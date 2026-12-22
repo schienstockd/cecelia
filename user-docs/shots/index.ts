@@ -4,6 +4,7 @@
 
 import type { ShotSet } from './spec.ts'
 import { IN_APP_SHOTS } from './in-app.ts'
+import { POSTER_AROUND_SHOTS } from './poster-around.ts'
 import { README_SHOTS } from './readme.ts'
 import { TRAINING_SHOTS } from './training.ts'
 import { USING_AI_SHOTS } from './using-ai.ts'
@@ -13,4 +14,5 @@ export const SHOT_SETS: ShotSet[] = [
   README_SHOTS,
   IN_APP_SHOTS,
   TRAINING_SHOTS,
+  POSTER_AROUND_SHOTS,
 ]

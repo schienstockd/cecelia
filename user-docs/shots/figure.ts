@@ -8,6 +8,10 @@ import { placeBox, type Side } from '../../frontend/src/utils/anchorPosition.ts'
 
 export interface Box { x: number; y: number; width: number; height: number }
 
+/** A button, field, tab or link on the page when it was captured. `clipped` = part of it was hidden by
+ *  its own scroll container, a panel's edge or the window's. */
+export interface Control extends Box { name: string; clipped: boolean }
+
 /** What capture.mjs writes next to each PNG. */
 export interface ShotMeta {
   id: string
@@ -15,6 +19,8 @@ export interface ShotMeta {
   boxes: Record<string, Box>
   point: { anchor: string; label?: string; side?: Side } | null
   crop: string[]
+  /** The page's visible controls, for `cutControls`. */
+  controls?: Control[]
 }
 
 /** The width a GitHub markdown page gives an image, in CSS px. */
@@ -57,6 +63,25 @@ export function labelBox(t: Box, label: string, vp: { width: number; height: num
  *  that shape, never grown past what was captured. `pad` is the margin around the crop (default 8;
  *  0 for a picture of the image, whose margin would be the page around the canvas). */
 export interface Slot { column?: number; aspect?: number; pad?: number }
+
+/** The controls a figure shows only part of: the crop's edge runs through one, or one inside it was
+ *  clipped on the page already. A poster shows whole controls (docs/todo/POSTERS_PLAN.md Decision 4). */
+export function cutControls(controls: Control[], f: Pick<Figure, 'x0' | 'y0' | 'w' | 'h'>): string[] {
+  const EDGE = 2   // a border's worth: a control flush with the crop's edge is whole
+  const out: string[] = []
+  for (const c of controls) {
+    const inW = Math.min(c.x + c.width, f.x0 + f.w) - Math.max(c.x, f.x0)
+    const inH = Math.min(c.y + c.height, f.y0 + f.h) - Math.max(c.y, f.y0)
+    if (inW <= EDGE || inH <= EDGE) continue
+    if (c.clipped) out.push(`${c.name} (cut off on the page)`)
+    else if (inW < c.width - EDGE || inH < c.height - EDGE) out.push(`${c.name} (cut by the crop)`)
+  }
+  return out
+}
+
+/** Whether box `b` lies whole inside the figure. */
+export const insideFigure = (b: Box, f: Pick<Figure, 'x0' | 'y0' | 'w' | 'h'>): boolean =>
+  b.x >= f.x0 - 2 && b.y >= f.y0 - 2 && b.x + b.width <= f.x0 + f.w + 2 && b.y + b.height <= f.y0 + f.h + 2
 
 export function figureGeometry(m: ShotMeta, slot: Slot = {}): Figure {
   const boxes = m.crop.map(a => m.boxes[a]).filter((b): b is Box => !!b)

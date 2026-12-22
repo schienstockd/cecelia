@@ -1,0 +1,71 @@
+{
+ "p1-chain": {
+  "version": "0.2.14",
+  "commit": "7a844becb",
+  "capturedAt": "2026-12-22",
+  "width": 642,
+  "height": 176,
+  "marks": {}
+ },
+ "p1-page": {
+  "version": "0.2.14",
+  "commit": "7a844becb",
+  "capturedAt": "2026-12-22",
+  "width": 1310,
+  "height": 742,
+  "marks": {
+   "nav:/segment": [
+    0.0043,
+    0.2889,
+    0.1357,
+    0.036
+   ],
+   "images.table": [
+    0.145,
+    0.271,
+    1.2321,
+    0.3356
+   ],
+   "task.fun": [
+    0.7905,
+    0.1482,
+    0.2003,
+    0.042
+   ],
+   "task.run": [
+    0.7905,
+    0.8941,
+    0.1087,
+    0.048
+   ],
+   "css:.result-log": [
+    0.4217,
+    0.188,
+    0.0145,
+    0.022
+   ],
+   "launcher.viewer": [
+    0.7318,
+    0.0101,
+    0.0542,
+    0.0323
+   ]
+  }
+ },
+ "p1-tasks": {
+  "version": "0.2.14",
+  "commit": "7a844becb",
+  "capturedAt": "2026-12-22",
+  "width": 960,
+  "height": 600,
+  "marks": {}
+ },
+ "p1-viewer": {
+  "version": "0.2.14",
+  "commit": "7a844becb",
+  "capturedAt": "2026-12-22",
+  "width": 720,
+  "height": 780,
+  "marks": {}
+ }
+}

@@ -45,8 +45,12 @@ export type Action =
   /** Unfold a fold toggle (`aria-expanded`): clicked only when folded, as a fold's state persists per
    *  profile and a plain click would close one the last shot left open. */
   | { open: Anchor }
+  /** Fold a page's section (CollapsibleSection): clicked only when open, for the same reason. */
+  | { fold: Anchor }
   /** Switch a pressed toggle button off (`cc-btn-on`): clicked only when on, for the same reason. */
   | { unpress: Anchor }
+  /** A view setting the page reads (`stores/settings.ts`), set for this shot. */
+  | { setting: string; value: boolean | number | string }
   /** Pick an option of a `<select>` by its label (a page's segmentation). */
   | { select: Anchor; option: string }
 
@@ -80,6 +84,8 @@ export interface Shot {
              top?: 99 | 99.8 | 99.99
              /** Both boxes over the image (On the image, How it looks) folded: the picture clear. */
              folded?: boolean
+             /** The channel cards compact, whichever way the last shot left them. */
+             compact?: boolean
              /** The population dots' size (the Populations section's point size, kept per set). */
              pointSize?: number
              /** What the tracks are coloured by (the Tracks section's colour, kept per set): `pop` = each
@@ -123,6 +129,9 @@ export interface Shot {
   windowWidth?: number
   /** Window height in CSS px when the target is taller than the default 900 (a gate plot). */
   height?: number
+  /** View choices the browser keeps (localStorage key → value: a column's or a panel's width), set before
+   *  the page opens. The app's own keys, so a shot shows a layout a user can make. */
+  stored?: Record<string, string>
   /** What the user does first. A shot shows the state BEFORE the action it illustrates, unless the result is the point. */
   actions?: Action[]
   /** The control the reader acts on, drawn as the pointer with this label. */
@@ -130,14 +139,20 @@ export interface Shot {
   point?: { anchor: Anchor; label?: string; side?: Side }
   /** The figure is the union of these boxes (and the pointer's target). */
   crop: Anchor[]
+  /** Where on the image these controls sit, recorded with a poster's image: its numbered pins. */
+  marks?: Anchor[]
   /** Text blanked before capture: names, ids, times. */
   masks?: Anchor[]
   /** Text the crop shows that reads like a time but is a fact of the image (its duration, its frame
    *  interval), so the check for times that go stale between captures passes over it. Facts allowed. */
   stable?: string[]
+  /** Parts whose times are recorded, not counted from now (the task list's run times and dates): the
+   *  same check passes over everything in them. */
+  recorded?: Anchor[]
   /** The app's labels the page cites: the capture fails when an anchor's text lacks one. `text` may be a
-   *  fixture fact (`{{project.image.fact}}`), so a number on the page is the number in the pixels. */
-  expect?: { anchor: Anchor; text: string }[]
+   *  fixture fact (`{{project.image.fact}}`), so a number on the page is the number in the pixels. No
+   *  `text` = the control only has to be there; a poster's must also sit whole inside the crop. */
+  expect?: { anchor: Anchor; text?: string }[]
   /** The line under the image where a page captions it (the README). Names the sample and its numbers
    *  by fact token (`{{project.image.name}}`), never typed: the caption says what the pixels show. */
   caption?: string
@@ -162,6 +177,16 @@ export interface Fixture {
     kiwi?: { image: string; question: string }
     /** Also copy what segmenting and measuring left (labels, cell table, QC). Never gates. */
     results?: boolean
+    /** Keep each image's attributes (mouse, panel, day): the columns a set is grouped by. */
+    attributes?: boolean
+    /** Functions whose newest run each copy's history shows (with `results`), without who ran it. */
+    history?: string[]
+    /** Chains made through the app's own route, as a person's New chain would be. */
+    chains?: { name: string; nodes: { id: string; fn: string; params?: Record<string, unknown> }[]; edges: { from: string; to: string }[]
+      /** Where each step stands on the whiteboard, as dragging it there would leave it. */
+      positions?: Record<string, { x: number; y: number }> }[]
+    /** The copy's set, as a person would name it, and the recipe it follows (`lib/guides/recipes.ts`). */
+    set?: { name: string; recipe?: string }
     /** Source image uid → its channel names, set through the app as a person would. */
     channels?: Record<string, string[]>
     /** Gates recreated through the app's own route (a person's gate, not a ✦ proposal). */
@@ -215,6 +240,11 @@ export const shotThemes = (set: ShotSet, x: Shot): ColourScheme[] => (isPicture(
  *  overview's text is not meant to be read; a UI screenshot is a PNG, its text sharp. */
 export const imageFile = (x: Shot, theme: ColourScheme): string =>
   isPicture(x) ? `${x.id}.jpg` : x.overview ? shotFile(x.id, theme).replace(/\.png$/, '.jpg') : shotFile(x.id, theme)
+/** A poster's set: its images stand on their own on a wall, so no control in them may be cut
+ *  (figure.ts → cutControls), and each carries the version it was captured at. */
+export const isPoster = (set: ShotSet): boolean => set.page.startsWith('posters/')
+/** The folder a set's images are composed into, relative to the repository. */
+export const imageDir = (set: ShotSet): string => (isPoster(set) ? 'user-docs/posters/img' : 'user-docs/images')
 /** An image file's key in `user-docs/images/images.json` (its width in CSS px, written by compose.mjs). */
 export const imageStem = (file: string): string => file.replace(/\.(png|jpg)$/, '')
 
@@ -275,7 +305,7 @@ export function checkShotSets(sets: ShotSet[]): ShotIssue[] {
       for (const a of shotAnchors(x))
         if (!/^(css:.+|nav:\/.*|[a-zA-Z][\w-]*\.[\w.-]+)(@@\d+)?$/.test(a))
           bad(`shot "${x.id}": "${a}" is not an anchor (data-guide id, nav:/route or css:…)`)
-      for (const text of [...(x.expect ?? []).map(e => e.text), ...(x.caption ? [x.caption] : [])]) for (const m of text.matchAll(FACT_TOKEN)) {
+      for (const text of [...(x.expect ?? []).flatMap(e => e.text ?? []), ...(x.caption ? [x.caption] : [])]) for (const m of text.matchAll(FACT_TOKEN)) {
         const [tok, proj, img, what, stat] = m
         const p = fx.projects?.[proj]
         if (!p?.images[img]) bad(`${tok}: the fixture copies no image "${img}" in project "${proj}"`)
@@ -302,10 +332,10 @@ export function fillFacts(text: string, facts: Record<string, number | string>):
 
 /** Every anchor a shot uses (actions' `text:` targets are not anchors and are left out). */
 export function shotAnchors(x: Shot): Anchor[] {
-  const out: Anchor[] = [...x.crop, ...(x.masks ?? []), ...(x.expect ?? []).map(e => e.anchor)]
+  const out: Anchor[] = [...x.crop, ...(x.marks ?? []), ...(x.masks ?? []), ...(x.recorded ?? []), ...(x.expect ?? []).map(e => e.anchor)]
   if (x.point) out.push(x.point.anchor)
   for (const a of x.actions ?? []) {
-    const t = 'click' in a ? a.click : 'fill' in a ? a.fill : 'hover' in a ? a.hover : 'waitFor' in a ? a.waitFor : 'scroll' in a ? a.scroll : 'open' in a ? a.open : 'unpress' in a ? a.unpress : 'select' in a ? a.select : null
+    const t = 'click' in a ? a.click : 'fill' in a ? a.fill : 'hover' in a ? a.hover : 'waitFor' in a ? a.waitFor : 'scroll' in a ? a.scroll : 'open' in a ? a.open : 'unpress' in a ? a.unpress : 'select' in a ? a.select : 'fold' in a ? a.fold : null
     if (t && !t.startsWith('text:')) out.push(t)
   }
   return out

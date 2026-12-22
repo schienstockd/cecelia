@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chromium, commit, findChromium, repo } from '../lib/chromium.mjs'
+import { chromium, commit, findChromium, repo, version } from '../lib/chromium.mjs'
 
 const docs = join(repo, 'user-docs')
 const { SHOT_SETS } = await import(pathToFileURL(join(docs, 'shots', 'index.ts')).href)
@@ -36,11 +36,8 @@ function parseArgs(argv) {
   return a
 }
 
-// The app version as tools outside Julia read it: frontend/package.json, kept in step with
-// app/Project.toml by a testset (app/src/config.jl → cecelia_version).
 function stamp() {
-  const { version } = JSON.parse(readFileSync(join(repo, 'frontend', 'package.json'), 'utf-8'))
-  return { version: version ?? '?', commit: commit(), date: new Date().toISOString().slice(0, 10) }
+  return { version: version(), commit: commit(), date: new Date().toISOString().slice(0, 10) }
 }
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
