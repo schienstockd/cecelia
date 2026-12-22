@@ -1,7 +1,8 @@
 <!--
   One round of the Workbench's Rounds view (WorkbenchRounds.vue): the units one add call put on the
   Workbench, under a fold line of its time and titles. A folded round mounts nothing, so its figures load
-  when it opens. Each still can be picked for Compare; any unit can be pinned to the canvas.
+  when it opens. Each still can be picked for Compare; any unit can be pinned to the canvas. A figure its
+  parked or resolved thread could not keep says why.
 -->
 <script setup lang="ts">
 import CollapsibleSection from '../CollapsibleSection.vue'
@@ -31,13 +32,14 @@ const summary = (r: Round) => r.units.map(unitTitle).join(' · ')
           <input v-if="isStill(u)" type="checkbox" :checked="picked.includes(u.id)"
                  v-tooltip.top="'Select to compare'" @change="emit('pick', u.id)" />
           <span class="wbr-title cc-fs-sm" v-tooltip.top="unitTitle(u)">{{ unitTitle(u) }}</span>
+          <span v-if="u.kept?.reason" class="cc-label-chip cc-label-chip-amber" v-tooltip.top="'Not kept: ' + u.kept.reason">Not kept</span>
           <button class="cc-btn cc-btn-bare cc-btn-icon cc-btn-micro" :class="{ 'cc-btn-on cc-btn-on-tint': pinned.has(u.id) }"
                   v-tooltip.top="pinned.has(u.id) ? 'On the canvas' : 'Pin to the canvas'"
                   @click="emit('pin', u)"><i class="pi pi-thumbtack" /></button>
         </div>
         <div class="wbr-body">
           <ScratchFileView v-if="u.ref === 'scratch'" :project-uid="projectUid"
-                           :state="(u.state ?? {}) as { file?: string; sha256?: string }" />
+                           :state="{ ...(u.state ?? {}), unitId: u.id } as { file?: string; sha256?: string; unitId: string }" />
           <div v-else class="cc-empty">Pin to open it on the canvas</div>
         </div>
       </div>

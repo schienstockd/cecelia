@@ -17,6 +17,7 @@ import ZoomableImage from '../ZoomableImage.vue'
 import WorkbenchRound from './WorkbenchRound.vue'
 import SectionVerdictControl from '../blackboard/SectionVerdict.vue'
 import { scratchFileUrl } from '../../utils/keptAnalysis'
+import { fetchCaptureFrame } from '../../utils/kiwiCaptures'
 import { toggleSelected } from '../../utils/selection'
 import { NORM_FIT, type NormView } from '../../utils/imagePanZoom'
 import { renderBlackboardMarkdown } from '../../utils/blackboardMd'
@@ -85,8 +86,16 @@ const comparing = ref(false)
 const compareView = ref<NormView>(NORM_FIT)
 const compareUnits = computed(() => picked.value.map(id => props.units.find(u => u.id === id))
   .filter((u): u is WorkbenchUnit => !!u))
-function openCompare() { compareView.value = NORM_FIT; comparing.value = true }
-const stillSrc = (u: WorkbenchUnit) =>
+// a kept figure compares as its capture, which outlives the scratch file (Decision 9)
+const keptFrames = ref<Record<string, string>>({})
+async function openCompare() {
+  compareView.value = NORM_FIT
+  const ids = compareUnits.value.flatMap(u => (u.kept?.captureId && !keptFrames.value[u.kept.captureId] ? [u.kept.captureId] : []))
+  const got = await Promise.all(ids.map(id => fetchCaptureFrame(props.projectUid, id)))
+  keptFrames.value = { ...keptFrames.value, ...Object.fromEntries(ids.map((id, i) => [id, got[i]!])) }
+  comparing.value = true
+}
+const stillSrc = (u: WorkbenchUnit) => (u.kept?.captureId && keptFrames.value[u.kept.captureId]) ||
   scratchFileUrl(props.projectUid, String(u.state?.file ?? ''), typeof u.state?.sha256 === 'string' ? u.state.sha256 : undefined)
 </script>
 

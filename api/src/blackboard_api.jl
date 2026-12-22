@@ -776,6 +776,58 @@ function api_blackboard_search(body_bytes::Vector{UInt8})
     200, JSON3.write((; results = out))
 end
 
+# ── A thread's Workbench figures (docs/todo/WORKBENCH_ROUNDS_PLAN.md → Decision 9) ──────────────
+# Parking or resolving an entry copies the scratch figures its Workbench rounds showed into `agent_run`
+# captures (the unit's file, checked against its `sha256`), so they outlive the 30-day scratch sweep and
+# ride in an export. The units file's `kept` list is where they are looked up; the entry's `attachments`
+# are the Blackboard page's copy, and a restore or revise that replaces that list gets them merged back.
+function _bb_project_sets(uid::AbstractString)
+    try
+        sets(load_project(uid))
+    catch e
+        @warn "Blackboard: could not load the project's sets to keep its Workbench figures" uid exception = e
+        CciaSet[]
+    end
+end
+
+function _keep_thread_figures!(uid::AbstractString, id::AbstractString, sets_)
+    write_capture = (png, u) -> begin
+        # a capture holds a PNG: the magic bytes, not the name, decide (`_decode_capture_png`)
+        (length(png) >= 8 && png[1:4] == UInt8[0x89, 0x50, 0x4E, 0x47]) || return nothing
+        st = get(u, "state", get(u, :state, nothing))
+        file = st isa AbstractDict ? string(get(st, "file", get(st, :file, ""))) : ""
+        body = Dict{Symbol,Any}(:surface => _AGENT_RUN_SURFACE,
+            :address => Dict{String,Any}("entryId" => String(id), "unitId" => string(get(u, "id", get(u, :id, ""))), "file" => file))
+        first(_write_capture!(uid, body, png))
+    end
+    keep_workbench_figures!(joinpath(projects_dir(), uid), sets_, id;
+                            write_capture, max_bytes = _CAPTURE_PNG_MAX_BYTES)
+end
+
+_bb_keeps_figures(status::AbstractString) = status in ("resolved", "parked")
+
+# Keep what is not kept yet and add it to the entry's `attachments` in place, for an entry already parked
+# or resolved: a status call that changes nothing, or a round added to it since (`api_canvas_add`).
+function _keep_into_closed_entry!(uid::AbstractString, id::AbstractString, sets_)
+    kept = _keep_thread_figures!(uid, id, sets_)
+    if any(k -> haskey(k, "captureId"), kept)
+        meta = _read_bb_meta(uid, id)
+        atts = meta === nothing ? Any[] : get(meta, "attachments", Any[])
+        _set_bb_meta_field!(uid, id, "attachments", _with_kept_captures(uid, id, atts isa AbstractVector ? atts : Any[], sets_))
+        broadcast_ws(Dict{String,Any}("type" => "blackboard:changed", "projectUid" => uid))
+    end
+    kept
+end
+
+# `atts` with the entry's kept figures added after it (those still on disk), in kept order.
+function _with_kept_captures(uid::AbstractString, id::AbstractString, atts, sets_ = _bb_project_sets(uid))
+    out = Any[a for a in atts]
+    for c in _clean_attachments(uid, workbench_kept_captures(sets_, id))
+        c in out || push!(out, c)
+    end
+    out
+end
+
 """
     POST /api/blackboard/status
 
@@ -784,6 +836,8 @@ Reply: `{ ok:true, status, unchanged? }`
 
 Flips an entry's status field in place. Does NOT touch entry.md or create a snapshot — status is
 entry-level metadata (not content), so a status change and a content revision travel separately.
+Parking or resolving keeps the figures the entry's Workbench rounds showed (`_keep_thread_figures!`):
+they become `agent_run` captures added to `attachments`, and the reply's `kept` counts the new ones.
 A no-op (same status as current) is idempotent: response carries `unchanged:true` and nothing is
 rewritten. Broadcasts `blackboard:changed` on a real transition so a Kiwi / Blackboard list
 refresh picks it up. PROJECT_MEMORY_PLAN Decision 3.
@@ -810,20 +864,32 @@ function api_blackboard_status(body_bytes::Vector{UInt8})
 
     prev = _status_from_meta(meta)
     if prev == status
-        return 200, JSON3.write((; ok = true, status = status, unchanged = true))
+        # nothing to flip, but a figure added since the entry was closed is kept now
+        n = _bb_keeps_figures(status) ?
+            count(k -> haskey(k, "captureId"), _keep_into_closed_entry!(uid, id, _bb_project_sets(uid))) : 0
+        return 200, JSON3.write((; ok = true, status = status, unchanged = true, kept = n))
     end
     # A note on a plot is the user's to resolve (WORKBENCH_PLAN step 3): Claude writes notes, never
     # closes one, so a call from a Claude session that would change one's status is refused.
     haskey(meta, "plotNote") && get(author_stamp(), "via", "") == "claude" &&
         return 409, JSON3.write((; error = "only the user resolves a note on a plot"))
 
+    atts = get(meta, "attachments", Any[])
+    atts isa AbstractVector || (atts = Any[])
+    kept = Dict{String,Any}[]
+    sets_ = CciaSet[]
+    if _bb_keeps_figures(status)
+        sets_ = _bb_project_sets(uid)
+        kept = _keep_thread_figures!(uid, id, sets_)
+        atts = _with_kept_captures(uid, id, atts, sets_)
+    end
     ts = string(Dates.now())
     _write_bb_meta!(uid, id;
         title = String(get(meta, "title", "")),
         createdAt = String(get(meta, "createdAt", ts)),
         updatedAt = ts,                                      # status change is a state transition — bumps updatedAt
         current = Int(get(meta, "current", 0)),
-        attachments = get(meta, "attachments", Any[]),
+        attachments = atts,
         snapshots = get(meta, "snapshots", Any[]),
         status = status,
         outcome = _outcome_from_meta(meta),
@@ -839,7 +905,9 @@ function api_blackboard_status(body_bytes::Vector{UInt8})
     _write_bb_registry!(uid, reg)
 
     broadcast_ws(Dict{String,Any}("type" => "blackboard:changed", "projectUid" => uid))
-    200, JSON3.write((; ok = true, status = status))
+    isempty(kept) || foreach(s -> broadcast_ws(Dict{String,Any}("type" => "canvas:changed", "projectUid" => uid,
+                                                               "setUid" => s.uid, "page" => WORKBENCH_PAGE)), sets_)
+    200, JSON3.write((; ok = true, status = status, kept = count(k -> haskey(k, "captureId"), kept)))
 end
 
 """
@@ -1060,8 +1128,9 @@ function api_blackboard_revise(body_bytes::Vector{UInt8})
     old_content = isfile(live) ? read(live, String) : ""
     old_atts = get(meta, "attachments", Any[])
     old_atts isa AbstractVector || (old_atts = Any[])
+    # a list passed in replaces the old one, but not the thread's kept figures (Decision 9)
     atts = haskey(body, :attachments) ?
-           _clean_attachments(uid, get(body, :attachments, nothing)) :
+           _with_kept_captures(uid, id, _clean_attachments(uid, get(body, :attachments, nothing))) :
            old_atts
     # No-op skip: a revise with the same content AND the same attachments as the current live
     # state is a redundant call — don't spend a snapshot on it. The response still resolves
@@ -1161,6 +1230,7 @@ function api_blackboard_restore(body_bytes::Vector{UInt8})
     # revise/restore both call _append_snapshot_record.
     restored_atts = _attachments_for_version(meta, v_asked)
     restored_atts === nothing && (restored_atts = old_atts_live)
+    restored_atts = _with_kept_captures(uid, id, restored_atts)   # the thread's kept figures stay (Decision 9)
     snapshots = _append_snapshot_record(
         get(meta, "snapshots", Any[]), v_new, old_atts_live, String(get(meta, "updatedAt", ts)))
     prev_status  = _status_from_meta(meta)

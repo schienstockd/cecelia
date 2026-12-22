@@ -72,14 +72,46 @@ function read_workbench_units(s::CciaSet; page::Union{AbstractString,Nothing} = 
     page === nothing ? all : Any[u for u in all if unit_page(u) == page]
 end
 
-function _read_all_units(s::CciaSet)
+_read_all_units(s::CciaSet) = first(_read_units_file(s))
+
+# Both add-only lists of the file: `units` (each one a board slot) and `kept` (one record per figure of
+# a parked or resolved thread, docs/todo/WORKBENCH_ROUNDS_PLAN.md → Decision 9).
+function _read_units_file(s::CciaSet)
     f = workbench_units_path(s)
-    isfile(f) || return Any[]
+    isfile(f) || return (Any[], Any[])
     d = read_state_json(f)   # names the file when it does not parse
     u = get(d, :units, nothing)
     u isa AbstractVector || error("$(f) has no `units` list")
-    Any[x for x in u]
+    k = get(d, :kept, nothing)
+    (Any[x for x in u], k isa AbstractVector ? Any[x for x in k] : Any[])
 end
+
+"""
+    update_workbench_units!(f, s::CciaSet)
+
+The one read-modify-write of a set's `workbenchUnits.json`, under `_WORKBENCH_UNITS_LOCK`: `f(units,
+kept)` gets both lists and returns `(units, kept, result)`; both are written back and `result` returned.
+Every writer goes through here, so an add after a keep never drops `kept`, nor a keep an add's units.
+"""
+function update_workbench_units!(f, s::CciaSet)
+    lock(_WORKBENCH_UNITS_LOCK) do
+        units, kept = _read_units_file(s)
+        units2, kept2, result = f(units, kept)
+        out = Dict{String,Any}("units" => units2)
+        isempty(kept2) || (out["kept"] = kept2)
+        write_json_atomic(workbench_units_path(s), out)
+        result
+    end
+end
+
+"""
+    read_workbench_kept(s::CciaSet) -> Vector{Any}
+
+The kept-figure records of this set's units, oldest first: `{unitId, entryId, captureId}` for a figure
+copied into a capture when its thread was parked or resolved, `{unitId, entryId, reason}` for one that
+could not be (gone, redrawn since, not a picture, too large). Empty when none.
+"""
+read_workbench_kept(s::CciaSet) = last(_read_units_file(s))
 
 """
     expand_workbench_units(proj, plots; page = "workbench", pops = nothing, figures = nothing,
@@ -239,8 +271,7 @@ panel); throws `BoardSpecError` otherwise, before writing. Returns the units as 
 """
 function append_workbench_units!(s::CciaSet, units::AbstractVector; created_by = nothing,
                                  thread::Union{Nothing,Tuple{<:AbstractString,<:AbstractString}} = nothing)
-    lock(_WORKBENCH_UNITS_LOCK) do
-        have = _read_all_units(s)
+    update_workbench_units!(s) do have, kept
         byid = Dict(string(get(u, "id", get(u, :id, ""))) => u for u in have)
         taken = Set(string(r) for u in have for r in (get(u, "replaces", get(u, :replaces, nothing)),) if r !== nothing)
         for (i, u) in enumerate(units)
@@ -286,7 +317,78 @@ function append_workbench_units!(s::CciaSet, units::AbstractVector; created_by =
             thread === nothing || ((d["entry"], d["section"]) = (String(thread[1]), String(thread[2])))
             push!(added, d)
         end
-        write_json_atomic(workbench_units_path(s), Dict{String,Any}("units" => vcat(have, added)))
-        added
+        (vcat(have, added), kept, added)
     end
 end
+
+"""
+    keep_workbench_figures!(proj_dir, sets, entry_id; write_capture, max_bytes) -> Vector{Dict}
+
+Keep the figures of a thread being parked or resolved (docs/todo/WORKBENCH_ROUNDS_PLAN.md → Decision 9):
+every `scratch` unit of `sets` that names `entry_id` and has no `kept` record yet is copied through
+`write_capture(png_bytes, unit) -> captureId` and gets `{unitId, entryId, captureId}`. One that cannot
+be gets `{unitId, entryId, reason}`, and keeps it: a file that is gone, or was redrawn since the unit
+was added (its `sha256` no longer matches), stays that way. Only a PNG up to `max_bytes` is copied, the
+form a capture holds. Returns the records this call added, across the sets.
+"""
+function keep_workbench_figures!(proj_dir::AbstractString, sets, entry_id::AbstractString;
+                                 write_capture, max_bytes::Integer)
+    out = Dict{String,Any}[]
+    for s in sets
+        isfile(workbench_units_path(s)) || continue
+        added = update_workbench_units!(s) do units, kept
+            done = Set(_rec(k, "unitId") for k in kept)
+            new = Dict{String,Any}[]
+            for u in units
+                _rec(u, "entry") == entry_id || continue
+                _rec(u, "ref") == "scratch" || continue
+                id = _rec(u, "id")
+                (isempty(id) || id in done) && continue
+                rec = Dict{String,Any}("unitId" => id, "entryId" => String(entry_id))
+                r = _keep_one(proj_dir, u, write_capture, max_bytes)
+                r isa Tuple ? (rec["reason"] = r[2]) : (rec["captureId"] = r)
+                push!(new, rec)
+                push!(done, id)
+            end
+            (units, vcat(kept, new), new)
+        end
+        append!(out, added)
+    end
+    out
+end
+
+# One unit's figure as a capture id, or `(:not_kept, reason)`.
+function _keep_one(proj_dir, u, write_capture, max_bytes)
+    st = get(u, "state", get(u, :state, nothing))
+    st isa AbstractDict || return (:not_kept, "no scratch file")
+    file = string(get(st, "file", get(st, :file, "")))
+    h = get(st, "sha256", get(st, :sha256, nothing))
+    f = scratch_file(proj_dir, file; sha256 = h isa AbstractString ? String(h) : nothing)
+    if f === nothing
+        return scratch_file(proj_dir, file) === nothing ? (:not_kept, "gone from scratch") :
+                                                          (:not_kept, "redrawn since it was added")
+    end
+    endswith(lowercase(f), ".png") || return (:not_kept, "not a picture")
+    filesize(f) > max_bytes && return (:not_kept, "over $(max_bytes ÷ (1024 * 1024)) MiB")
+    id = write_capture(read(f), u)
+    id isa AbstractString ? String(id) : (:not_kept, "could not be copied")
+end
+
+"""
+    workbench_kept_captures(sets, entry_id) -> Vector{String}
+
+The capture ids kept for `entry_id`'s figures across `sets`, oldest first: what the entry's
+`attachments` must hold whatever a restore or revise writes (Decision 9).
+"""
+function workbench_kept_captures(sets, entry_id::AbstractString)
+    out = String[]
+    for s in sets, k in read_workbench_kept(s)
+        _rec(k, "entryId") == entry_id || continue
+        c = _rec(k, "captureId")
+        isempty(c) || c in out || push!(out, c)
+    end
+    out
+end
+
+# A record's string field, from a fresh Dict (String keys) or a JSON3 read (Symbol keys); "" if absent.
+_rec(d, k::String) = (v = get(d, k, get(d, Symbol(k), nothing)); v === nothing ? "" : string(v))

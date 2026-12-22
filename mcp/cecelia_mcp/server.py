@@ -2245,6 +2245,10 @@ def set_blackboard_status(project_uid: str, entry_id: str, status: str) -> dict:
     revive a parked/resolved entry that has come back up → `"open"`. Don't blanket-close entries
     as noise — a real transition, not housekeeping.
 
+    Parking or resolving keeps the scratch figures you added to the Workbench naming this entry
+    (`add_to_canvas` with `entry`): each becomes a capture in the entry's attachments, so it outlives
+    the scratch sweep; the reply's `kept` counts the new ones.
+
     404 if the entry doesn't exist. Never deletes; delete stays user-driven."""
     return _client.set_blackboard_status(project_uid, entry_id, status)
 

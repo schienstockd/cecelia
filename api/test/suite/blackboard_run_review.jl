@@ -204,3 +204,65 @@ end
         rm(tmp; recursive = true, force = true)
     end
 end
+
+@testset "API: parking or resolving a thread keeps its Workbench figures (WORKBENCH_ROUNDS Decision 9)" begin
+    proj = create_project!(name = "api-wb-keep")
+    s    = add_set!(proj; name = "rounds")
+    uid  = proj.uid
+    try
+        q = "Which threshold?\n\n### s01 · 0.05\n- the question\n"
+        st, body = _post(api_blackboard_create, Dict("projectUid" => uid, "title" => "Threshold", "content" => q))
+        eid = String(JSON3.read(body).entryId)
+        # v1 is snapshotted with no attachments, so restoring it later must merge the kept figure back
+        @test _post(api_blackboard_revise, Dict("projectUid" => uid, "entryId" => eid, "content" => q * "\nmore\n"))[1] == 200
+        sd = joinpath(proj.root, "scratch", "s1"); mkpath(sd)
+        png = UInt8[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x07]
+        write(joinpath(sd, "a.png"), png)
+        unit = Dict{String,Any}("kind" => "interactive", "ref" => "scratch", "state" => Dict{String,Any}(
+            "file" => "s1/a.png", "sha256" => bytes2hex(Cecelia.SHA.sha256(png))))
+        added = append_workbench_units!(s, [unit]; thread = (eid, "s01"))
+
+        st, body = _post(api_blackboard_status, Dict("projectUid" => uid, "entryId" => eid, "status" => "resolved"))
+        @test st == 200 && JSON3.read(body).kept == 1
+        cid = String(read_workbench_kept(s)[1][:captureId])
+        @test read(joinpath(proj.root, "captures", cid, "frame.png")) == png          # the unit's bytes
+        @test _capture_surface(joinpath(proj.root, "captures", cid)) == "agent_run"   # not in the user's shares
+        atts() = String.(_read_bb_meta(uid, eid)["attachments"])
+        @test atts() == [cid]
+
+        # the scratch session is swept: the units route still names the capture, on the Workbench only
+        rm(joinpath(proj.root, "scratch"); recursive = true)
+        units_(page) = JSON3.read(api_canvas_units(HTTP.Request("GET",
+            "/api/canvas/units?projectUid=$uid&setUid=$(s.uid)&page=$page"))[2])
+        r = units_("workbench")
+        @test String(r.kept[1].captureId) == cid && String(r.kept[1].unitId) == added[1]["id"]
+        @test isempty(units_("population").kept)
+
+        # a revise that passes its own list, a restore, a reopen and a later add all keep it
+        @test _post(api_blackboard_revise, Dict("projectUid" => uid, "entryId" => eid, "content" => q,
+                                                "attachments" => String[]))[1] == 200
+        @test cid in atts()
+        @test _post(api_blackboard_restore, Dict("projectUid" => uid, "entryId" => eid, "version" => "1"))[1] == 200
+        @test cid in atts()
+        @test _post(api_blackboard_status, Dict("projectUid" => uid, "entryId" => eid, "status" => "open"))[1] == 200
+        @test cid in atts()
+        append_workbench_units!(s, [unit])
+        @test length(read_workbench_kept(s)) == 1
+        # resolved again: nothing copied twice
+        st, body = _post(api_blackboard_status, Dict("projectUid" => uid, "entryId" => eid, "status" => "parked"))
+        @test st == 200 && JSON3.read(body).kept == 0 && count(==(cid), atts()) == 1
+        # a round added to the parked thread is kept at once, not only at the next status change
+        mkpath(sd); png2 = vcat(png, UInt8[0x08]); write(joinpath(sd, "b.png"), png2)
+        st, body = _post(api_canvas_add, Dict("projectUid" => uid, "setUid" => s.uid, "entry" => eid, "section" => "s01",
+                                              "plots" => [Dict("plot" => "scratch", "file" => "s1/b.png")]))
+        @test st == 200
+        k2 = read_workbench_kept(s)
+        @test length(k2) == 2 && String(k2[2][:unitId]) == String(JSON3.read(body).added[1])
+        cid2 = String(k2[2][:captureId])
+        @test read(joinpath(proj.root, "captures", cid2, "frame.png")) == png2 && cid2 in atts()
+        st, body = _post(api_blackboard_status, Dict("projectUid" => uid, "entryId" => eid, "status" => "parked"))
+        @test JSON3.read(body).unchanged == true && JSON3.read(body).kept == 0
+    finally
+        rm(proj.root; recursive = true, force = true)
+    end
+end

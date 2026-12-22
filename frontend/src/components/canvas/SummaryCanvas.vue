@@ -18,7 +18,7 @@ import { scopeCopy, scopeSetter } from '../../utils/scopeSwitch'
 import { isTrackFamily } from '../../plots/popTypeRegistry'
 import { defaultSpecIds, shouldSeedDefaults } from '../../utils/defaultPlots'
 import { toggleSelected, narrowToSingle } from '../../utils/selection'
-import { computed, onActivated, onDeactivated, onScopeDispose, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onScopeDispose, provide, ref, watch } from 'vue'
 import CanvasArrangeButtons from './CanvasArrangeButtons.vue'
 import CanvasExportMenu from './CanvasExportMenu.vue'
 import { useProjectStore } from '../../stores/project'
@@ -63,7 +63,7 @@ import { NAV_GROUPS, navLabelFor } from '../../lib/navGroups'
 import { moduleRouteFor } from '../../utils/moduleRoute'
 import { panelUnitIds, replacesOf } from '../../utils/plotNotes'
 import { useToast } from '../../composables/useToast'
-import { boardFromCanvas, parseWorkbenchUnits, panelsByUnit, planPlacement, redrawState, unitPanelState, userCopy, unitsNeedLocalScope, PLACED_KEY, RETIRED_WORKBENCH_VIEWS, type WorkbenchUnit, type UnitPlacement } from '../../utils/workbenchUnits'
+import { boardFromCanvas, parseWorkbenchUnits, keptCaptures, KEPT_CAPTURES_KEY, panelsByUnit, planPlacement, redrawState, unitPanelState, userCopy, unitsNeedLocalScope, PLACED_KEY, RETIRED_WORKBENCH_VIEWS, type WorkbenchUnit, type UnitPlacement } from '../../utils/workbenchUnits'
 import { reresolvePops } from '../../plots/reresolvePops'
 import { useCanvasShare, type SharePanelExported } from '../../composables/useCanvasShare'
 
@@ -448,6 +448,8 @@ function pinUnit(u: WorkbenchUnit) {
   applySteps([step ?? { unit: u, panelId: null }])
 }
 const agentUnits = ref<WorkbenchUnit[]>([])
+// a scratch panel shows its kept capture once its thread is parked or resolved (WORKBENCH_ROUNDS Decision 9)
+provide(KEPT_CAPTURES_KEY, computed(() => keptCaptures(agentUnits.value)))
 const wbView = computed(() => (props.workbench ? workbenchView(shared.value) : 'canvas'))
 const viewOptions = [{ value: 'canvas', label: 'Canvas' }, { value: 'rounds', label: 'Rounds' }]
 const pinnedUnits = computed(() => new Set(panelsByUnit(panels.value as unknown as { id: number; state: Record<string, unknown> }[]).keys()))
