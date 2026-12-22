@@ -324,7 +324,7 @@ end
     @test Cecelia._mr_value_text(10, Dict("type" => "int", "label" => "Max search radius (µm)")) == "10 µm"
     @test Cecelia._mr_value_text(3, Dict("type" => "int", "label" => "Number of regions (k-means)")) == "3"
     @test Cecelia._mr_value_text(-2.0, Dict("type" => "float", "label" => "Cell probability threshold")) == "−2"
-    @test Cecelia._mr_value_text(5.0, Dict("type" => "float", "label" => "Max rotation per frame (°)")) == "5°"
+    @test Cecelia._mr_value_text(5.0, Dict("type" => "float", "label" => "Max rotation from first frame (°)")) == "5°"
     sel = Dict("type" => "select", "options" => [Dict("value" => "movie", "label" => "Whole movie (window graphs)")])
     @test Cecelia._mr_value_text("movie", sel) == "whole movie"
     @test Cecelia._mr_value_text("default", Dict("type" => "valueNameSelection")) == "raw"
@@ -398,6 +398,33 @@ end
     # must not add "the first is stated"
     @test !occursin("the first is stated", tri)
     @test txt("triangle", Dict{String,Any}("0" => combos["0"])) == tri
+end
+
+@testset "Methods report — drift correction states what each setting ran" begin
+    # docs/validation/runs/2026-12-22-methods-audit-drift-correct.md
+    txt(ps...) = Cecelia._mr_methods_text("cleanupImages.driftCorrect",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "cleanupImages.driftCorrect", "status" => "done",
+                             "at" => "2026-12-22T12:00:00",
+                             "params" => Dict{String,Any}("driftChannel" => ["SHG"], ps...))])
+    d = txt()
+    # the default runs skimage with normalization=None: cross-correlation, not phase correlation
+    @test occursin("on SHG by cross-correlation between frames up to 3 frames apart, combined by robust least squares", d)
+    @test occursin("window 4σ + 1 and at least 5 frames, σ = 6 frames", d) && occursin("in whole pixels, on a canvas", d) &&
+          occursin("back-and-forth motion much faster than the window stays in the movie", d)
+    @test !occursin("Z-plane", d) && !occursin("across planes", d) && !occursin("SimpleITK", d)
+    @test occursin("by phase correlation between consecutive frames;",
+                   txt("driftEstimator" => "chain", "driftNormalisation" => "phase"))
+    # σ = 0 is off, whichever way the run recorded the zero
+    @test all(z -> !occursin("smoothed", txt("driftSmoothSigma" => z)), (0, 0.0, "0"))
+    pp = txt("driftPerPlane" => true, "driftZSmoothness" => 1.0)
+    @test occursin("for each Z-plane separately and in X and Y only", pp)
+    @test occursin("across planes (Gaussian, σ = 1 plane; stacks of 3 or more)", pp)
+    @test !occursin("across planes", txt("driftPerPlane" => true))
+    # rigid ignores the per-plane settings a form may still hold
+    r = txt("driftEstimator" => "sitkRigid", "driftPerPlane" => true, "driftZSmoothness" => 1.0)
+    @test occursin("rotated more than 5° from the first", r) && occursin("linear interpolation", r)
+    @test !occursin("correlation", r) && !occursin("plane separately", r) && !occursin("whole pixels", r) &&
+          !occursin("across planes", r)
 end
 
 @testset "Methods report — chain-run scope lists every node with its status" begin

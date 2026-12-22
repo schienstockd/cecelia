@@ -396,7 +396,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "Their position was predicted from neighbours — check those timepoints before measuring on them."),
     "drift.rotation.capped" => (
         short = "{value} frame(s) rotated past the cap",
-        long  = "The rigid estimator hit the per-frame rotation cap and predicted those frames' rotation from neighbours — check whether the stage really rotated that much, or a moving object dominates the reference channel."),
+        long  = "They turned further from the first frame than Max rotation allows, so their shift and rotation came from neighbours — check whether the stage really rotated that much, or a moving object dominates the reference channel."),
 
     # flow-based per-pixel registration (cleanupImages.flowRegister). Fires when the dense-flow
     # aligner is chronically saturating its per-pixel clamp — either the sample is deforming more

@@ -1,8 +1,8 @@
 """
 Drift correction task.
 
-Reads an OME-ZARR image, estimates per-timepoint shifts by phase cross-correlation on a reference
-channel, applies them to all channels, and writes the drift-corrected image as a new OME-ZARR
+Reads an OME-ZARR image, estimates per-timepoint shifts on a reference channel (cross-correlation,
+phase correlation or rigid registration), applies them to all channels, and writes the drift-corrected image as a new OME-ZARR
 multiscale store.  The output array may be spatially larger than the input to accommodate the
 cumulative drift.  Called by the Julia DriftCorrect task handler.
 
@@ -16,7 +16,7 @@ Parameter contract (JSON written by Julia):
                        too broad. Default `none` matches the pre-existing behaviour.
   driftEstimator     - "multiLag" | "chain" | "sitkRigid"  (see correction_utils.estimate_drift)
   driftMaxLag        - int, how far apart two frames may be and still be compared (multiLag only)
-  driftMaxAngle      - float, degrees; per-frame |angle| cap (sitkRigid only)
+  driftMaxAngle      - float, degrees; cap on |angle| from the first frame (sitkRigid only)
   driftSmoothSigma   - float, smoothing scale (frames) on the cumulative trajectory: a step-aware
                        Savitzky–Golay fit, window 4σ+1, at least 5
                        (correction_utils._smooth_positions). Kills integer-rounding jitter from

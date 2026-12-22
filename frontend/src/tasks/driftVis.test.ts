@@ -51,7 +51,7 @@ describe('rotatingScene', () => {
 
 describe('phaseAlign', () => {
   it('recovers a known integer translation of the base scene', () => {
-    // The property of phase correlation the figure argues on: pure translation, subpixel accuracy.
+    // The property of cross-correlation the figure argues on: pure translation, subpixel accuracy.
     // If this is off, phase alignment is not doing its job on the figure's own sequence.
     const { base } = rotatingScene()
     const moved = warp(base, 0, 1.5, -2.0)
