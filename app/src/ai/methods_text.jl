@@ -176,33 +176,35 @@ function _mr_slot(k::AbstractString)
 end
 
 # A repeatable group's first entry speaks for its slots — the template has one `{diameter}`. The
-# flat keys of later entries are left to the table: group → how many entries the run had.
+# flat keys of later entries are left to the table: group → how many entries the run had, and
+# group → the slot names under it (a template naming none of them says nothing about its entries).
 function _mr_first_entries(keys)
-    first_ix = Dict{String,Int}(); n = Dict{String,Set{Int}}()
+    first_ix = Dict{String,Int}(); n = Dict{String,Set{Int}}(); slots = Dict{String,Set{String}}()
     for k in keys
-        _, g, i = _mr_slot(string(k))
+        s, g, i = _mr_slot(string(k))
         isempty(g) && continue
         first_ix[g] = min(get(first_ix, g, typemax(Int)), i)
         push!(get!(Set{Int}, n, g), i)
+        push!(get!(Set{String}, slots, g), s)
     end
     keep(k) = (s = _mr_slot(string(k)); isempty(s[2]) || s[3] == first_ix[s[2]])
-    keep, Dict(g => length(v) for (g, v) in n), first_ix
+    keep, Dict(g => length(v) for (g, v) in n), first_ix, slots
 end
 
 # What the step ran with, by param key: the spec defaults under the latest done run's params; how
-# many entries each repeatable group had, and the index of its first
+# many entries each repeatable group had, the index of its first, and the slot names under each
 function _mr_values(fn::AbstractString, entries, idx::Dict{String,Any})
     vals = Dict{String,Any}(k => p["default"] for (k, p) in idx if p isa AbstractDict && haskey(p, "default"))
     done = sort([e for e in entries if run_entry_status(e) == "done"]; by = e -> _rl_str(e, "at"))
-    isempty(done) && return vals, Dict{String,Int}(), Dict{String,Int}()
+    isempty(done) && return vals, Dict{String,Int}(), Dict{String,Int}(), Dict{String,Set{String}}()
     row = run_log_row(last(done))
     flat = _hp_flat(run_params_as_ran(fn, row.params), _history_param_defaults(String(fn)), _history_leaves(String(fn));
                     row.group_keys)
-    keep, groups, first_ix = _mr_first_entries(keys(flat))
+    keep, groups, first_ix, gslots = _mr_first_entries(keys(flat))
     for (k, v) in flat
         keep(k) && (vals[first(_mr_slot(k))] = v[1])
     end
-    vals, groups, first_ix
+    vals, groups, first_ix, gslots
 end
 
 _mr_template(spec) = (t = spec isa AbstractDict ? get(spec, "methodsText", nothing) : nothing;
@@ -220,7 +222,7 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
     parts = _mr_template(spec)
     parts === nothing && return nothing
     idx = _mr_param_index(fn)
-    vals, groups, first_ix = _mr_values(fn, entries, idx)
+    vals, groups, first_ix, gslots = _mr_values(fn, entries, idx)
     # a group's slots are its first entry's: another entry's spread is that entry's, left to the table
     speaks(k) = ((_, g, i) = _mr_slot(string(k)); isempty(g) || i == get(first_ix, g, 0))
     disputed = Dict{String,Any}(first(_mr_slot(string(k))) => v for (k, v) in spread if speaks(k))
@@ -252,10 +254,19 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
     isempty(s) && return nothing
     # the template speaks for a group's first entry; the others are named, not dropped. A later
     # entry some image has no value for = the images ran different entries (one ran a second model);
-    # an empty list is a value (no nucleus channels), only a missing key (`nothing`) is no entry
+    # an empty list is a value (no nucleus channels), only a missing key (`nothing`) is no entry.
+    # Only a group the template reads (a slot or a `showIf` key under it): a sentence that names none
+    # of a group's params states no entry of it, so "the first is stated" would be untrue
+    used = Set{String}()
+    for part in parts
+        text = part isa AbstractString ? part : part isa AbstractDict ? string(get(part, "text", "")) : ""
+        union!(used, (String(m.captures[1]) for m in eachmatch(r"\{([A-Za-z0-9_]+)\}", text)))
+        part isa AbstractDict && union!(used, (string(k) for k in keys(something(get(part, "showIf", nothing), Dict()))))
+    end
+    reads(g) = !isempty(intersect(get(gslots, g, Set{String}()), used))
     differs = Set(g for (k, vs) in spread for (_, g, i) in (_mr_slot(string(k)),)
                   if !isempty(g) && i != get(first_ix, g, 0) && any(((v, _),) -> v === nothing, vs))
-    for g in sort!(collect(union(differs, (g for (g, k) in groups if k > 1))))
+    for g in sort!(filter(reads, collect(union(differs, (g for (g, k) in groups if k > 1)))))
         p = get(idx, g, nothing)
         what = p isa AbstractDict ? string(get(p, "label", g)) : g
         s = rstrip(s, '.') * (g in differs ?

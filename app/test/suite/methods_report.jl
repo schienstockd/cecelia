@@ -379,6 +379,27 @@ end
     @test Cecelia.methods_reference_line("10.0000/unknown") == "doi:10.0000/unknown"
 end
 
+@testset "Methods report — AF correction states its method, and no group entry it does not read" begin
+    # docs/validation/runs/2026-12-21-methods-audit-af-correct.md: the text was written from the code
+    run(params) = Dict{String,Any}("taskId" => "x", "fun" => "cleanupImages.afCorrect", "status" => "done",
+                                   "at" => "2026-12-21T12:00:00", "params" => params)
+    combos = Dict{String,Any}(
+        "0" => Dict{String,Any}("targetChannel" => ["GFP"], "channelRoles" => Dict("TOM" => "competing", "AF" => "af")),
+        "1" => Dict{String,Any}("targetChannel" => ["TOM"], "channelRoles" => Dict("GFP" => "competing")))
+    txt(bm, c) = Cecelia._mr_methods_text("cleanupImages.afCorrect",
+        Any[run(Dict{String,Any}("afCombinations" => c, "backgroundMethod" => bm))])
+    tri, ots = txt("triangle", combos), txt("otsu", combos)
+    @test tri !== nothing && ots !== nothing
+    @test occursin("by the triangle method", tri) && !occursin("Otsu", tri)
+    @test occursin("by Otsu's method", ots) && !occursin("triangle", ots)
+    # the behaviour a reader needs to interpret the numbers (Decision 7 of METHODS_CODE_AUDIT_PLAN)
+    @test occursin("voxels below it set to zero", tri) && occursin("relative detector gain", tri)
+    # the template names no param of "Channels to correct", so it states no entry of it: two entries
+    # must not add "the first is stated"
+    @test !occursin("the first is stated", tri)
+    @test txt("triangle", Dict{String,Any}("0" => combos["0"])) == tri
+end
+
 @testset "Methods report — chain-run scope lists every node with its status" begin
     proj = create_project!(name = "methods-chain-$(rand(1000:9999))")
     s = add_set!(proj; name = "s")

@@ -119,6 +119,12 @@ export const GUIDE_MATURITY = {
         failsIf: 'the estimator under-recovers the leak' },
       { path: 'python/cecelia/tests/test_correction_utils.py', test: 'test_the_leaked_amount_is_subtracted_not_scaled',
         failsIf: 'a co-positive voxel is zeroed instead of having the leak subtracted' },
+      // methods audit (docs/validation/runs/2026-12-21-methods-audit-af-correct.md): claims of the methodsText
+      { path: 'python/cecelia/tests/test_correction_utils.py',
+        test: 'test_the_split_depends_on_detector_gain_and_dims_a_dim_rim_most',
+        failsIf: 'the split stops depending on detector gain, and the Methods text still says it does' },
+      { path: 'python/cecelia/tests/test_correction_utils.py', test: 'test_the_reference_is_smoothed_at_the_stated_microns',
+        failsIf: 'the AF reference is smoothed at other sigmas than the Methods text states' },
     ],
     next: [
       REVIEW,
