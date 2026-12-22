@@ -252,6 +252,10 @@ function _split_channel_column(c::AbstractString)
     (head = replace(base, r"\d+$" => ""), idx = _channel_index(base), tail = tail)
 end
 
+"""Obs column of channel `c`'s per-cell clipped-voxel count — `measure_utils.clipped_obs_column`."""
+clipped_obs_column(c::Integer) = "clipped_voxels_$(c)"
+const _CLIPPED_OBS_RE = r"^clipped_voxels_(\d+)$"
+
 # The other column family named by channel index: a clipped-voxel count (`clipped_voxels_1`, or its
 # per-track aggregate or share `clipped_voxels_1.mean` / `.0`; qc/clipped_cells.jl). `nothing` for any
 # other column.
