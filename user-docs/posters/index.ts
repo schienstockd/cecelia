@@ -3,7 +3,10 @@
 import { AROUND } from './around.ts'
 import { BEHAVIOUR } from './behaviour.ts'
 import { FIND_FOLLOW } from './find-follow.ts'
+import { GATING } from './gating.ts'
+import { PAPER } from './paper.ts'
 import type { Poster } from './shell.ts'
 import { SPATIAL } from './spatial.ts'
+import { WORKBENCH } from './workbench.ts'
 
-export const POSTERS: Poster[] = [AROUND, FIND_FOLLOW, SPATIAL, BEHAVIOUR]
+export const POSTERS: Poster[] = [AROUND, FIND_FOLLOW, GATING, SPATIAL, BEHAVIOUR, WORKBENCH, PAPER]

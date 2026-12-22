@@ -11,6 +11,7 @@ on:
       - user-docs/images/readme-lens.jpg
       - user-docs/images/readme-viewer.jpg
       - user-docs/posters/**
+      - user-docs/shots/**
       - user-docs/movies/**
       - frontend/public/feijoa.svg
       - frontend/src/lib/links.ts
@@ -28,6 +29,7 @@ on:
       - user-docs/images/readme-lens.jpg
       - user-docs/images/readme-viewer.jpg
       - user-docs/posters/**
+      - user-docs/shots/**
       - user-docs/movies/**
       - frontend/public/feijoa.svg
       - frontend/src/lib/links.ts

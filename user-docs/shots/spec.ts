@@ -7,6 +7,7 @@
 // directly (type stripping) — the scripts need no bundler.
 
 import type { Side } from '../../frontend/src/utils/anchorPosition.ts'
+import type { SectionVerdict } from '../../frontend/src/utils/blackboardApi.ts'
 import { COLOUR_SCHEMES, type ColourScheme } from '../../frontend/src/utils/colourScheme.ts'
 import type { MaskColour } from '../../frontend/src/utils/maskPopTable.ts'
 import type { TrackColorMode } from '../../frontend/src/utils/viewerOverlays.ts'
@@ -138,6 +139,9 @@ export interface Shot {
   stored?: Record<string, string>
   /** What the user does first. A shot shows the state BEFORE the action it illustrates, unless the result is the point. */
   actions?: Action[]
+  /** The file this item of the analysis board's Export menu makes, shown on its own instead of the page
+   *  (an SVG): the crop's anchors are found in the file. */
+  exported?: string
   /** The control the reader acts on, drawn as the pointer with this label. */
   /** No `label` = the ring alone, for a narrow panel where any label would cover its text. */
   point?: { anchor: Anchor; label?: string; side?: Side }
@@ -168,7 +172,8 @@ export interface Shot {
 export interface ShotCanvas {
   key: string
   shared?: Record<string, unknown>
-  panels: { w: number; h: number; state: Record<string, unknown> }[]
+  /** `x`, `y` place every panel by hand; none = left to right in rows. */
+  panels: { w: number; h: number; x?: number; y?: number; state: Record<string, unknown> }[]
 }
 
 /** Where doc-fixture records fixture key → the copy's uids, in the instance's config dir. */
@@ -200,6 +205,9 @@ export interface Fixture {
       positions?: Record<string, { x: number; y: number }> }[]
     /** The copy's set, as a person would name it, and the recipe it follows (`lib/guides/recipes.ts`). */
     set?: { name: string; recipe?: string }
+    /** A conversation with Claude Code on the set's Workbench, and the project's one analysis board. */
+    conversation?: FixtureConversation
+    board?: FixtureBoard
     /** Source image uid → its channel names, set through the app as a person would. */
     channels?: Record<string, string[]>
     /** Gates recreated through the app's own route (a person's gate, not a ✦ proposal). */
@@ -207,6 +215,26 @@ export interface Fixture {
   }>
   /** Profiles created on the instance, each owning every fixture project. `ai` turns AI on for it. */
   profiles?: { name: string; ai: boolean }[]
+}
+
+/** A Workbench conversation: a thread, a round for each question. `figure` = the picture Claude drew for it
+ *  (user-docs/shots/figures/); `suggested` = the verdict is Claude's proposal, not yet the person's. */
+export interface FixtureConversation {
+  title: string
+  about: string
+  rounds: { question: string; answer: string; figure: string; title: string; verdict: SectionVerdict; suggested?: boolean; note?: string }[]
+}
+
+/** An analysis board tab as the app keeps it (stores/analysisLayout.ts): its page, its slots, and each
+ *  slot's plot state in order. */
+export interface FixtureBoard {
+  name: string
+  sheet: string
+  cols: number
+  rows: number
+  slotAreas: string[]
+  shared: Record<string, unknown>
+  plots: ({ specId: string; title: string } & Record<string, unknown>)[]
 }
 
 /** A gate the fixture recreates on a copy, on segmentation `segmentation` (default `cells`). Either a

@@ -36,6 +36,7 @@ _MAX_TOTAL_BYTES = 2_000_000
 _MAX_POSTER_BYTES = 1_000_000
 _POSTER_DIR = 'user-docs/posters/img/'
 _MOVIE_DIR = 'user-docs/movies/'
+_FIGURE_DIR = 'user-docs/shots/figures/'
 _MAX_MOVIE_BYTES = 2 * 1024 * 1024   # what the pre-push hook lets through (scripts/pre_push_check.py)
 _MAX_STILL_BYTES = 120_000
 _MAX_MOVIES_BYTES = 10_000_000
@@ -84,6 +85,12 @@ class TestRepoImages(unittest.TestCase):
             per[prefix] = per.get(prefix, 0) + n
         self.assertEqual({k: n for k, n in per.items() if n > _MAX_POSTER_BYTES}, {},
                          f'a poster over {_MAX_POSTER_BYTES // 1000} kB of screens')
+
+    def test_figures_within_limits(self):
+        # pictures a fixture puts into the app, never shown by a page on their own
+        sizes = {p: os.path.getsize(os.path.join(_REPO, p)) for p in _images() if p.startswith(_FIGURE_DIR)}
+        self.assertTrue(sizes, f'no images under {_FIGURE_DIR}: the listing is broken')
+        self.assertEqual({p: n for p, n in sizes.items() if n > _MAX_STILL_BYTES}, {}, f'over {_MAX_STILL_BYTES // 1000} kB each')
 
     def test_movies_within_limits(self):
         files = _files()

@@ -83,6 +83,16 @@ describe('doc shots', () => {
       .toEqual({ text: '26 z-planes, ?%', missing: ['{{p.i.G.pct}}'] })
   })
 
+  // the fixture copies these pictures into the project; the board's slots are filled in order
+  it('a conversation\'s pictures are in the repository, and a board has a plot for every slot', () => {
+    const FIGURES = Object.keys(import.meta.glob('../../../user-docs/shots/figures/*.png')).map(p => p.split('/').pop()!)
+    const projects = SHOT_SETS.flatMap(s => Object.values(s.fixture?.projects ?? {}))
+    const shown = [...new Set(projects.flatMap(p => p.conversation?.rounds.map(r => r.figure) ?? []))]
+    expect(shown.length).toBeGreaterThan(0)
+    expect([...shown].sort()).toEqual([...FIGURES].sort())
+    for (const p of projects) if (p.board) expect(p.board.plots.length).toBe(p.board.slotAreas.length)
+  })
+
   // a gate's facts are keyed by its name (and segmentation), not its parent: the same name under two
   // parents would save one population's count over the other's
   it('refuses two gates on one image sharing a fact name', () => {

@@ -30,6 +30,17 @@ describe('posters', () => {
     }
   })
 
+  // poster 7: a number on a menu entry stands for the card that shows what the entry makes
+  it('a number on a card\'s picture has a card with that number, and the other way round', () => {
+    const numbered = POSTERS.filter(p => JSON.stringify(p.rows).includes('"n":') && !JSON.stringify(p.rows).includes('"steps"'))
+    expect(numbered.map(p => p.id)).toContain('paper')
+    for (const p of numbered) {
+      const html = posterHtml(p, Object.fromEntries(posterShots(p).map(s => [s, { src: `${s}.png`, cap: caps[s] }])))
+      const pins = [...html.matchAll(/class="n pin"[^>]*>(\d+)</g)].map(m => m[1]).sort()
+      expect([...html.matchAll(/<h2><span class="n">(\d+)</g)].map(m => m[1]).sort(), p.id).toEqual(pins)
+    }
+  })
+
   // posterHtml throws for a pin on a control its screen does not mark, or a screen with no image
   it('every pin has a marked control, and the page carries the version its screens were captured at', () => {
     for (const p of POSTERS) {

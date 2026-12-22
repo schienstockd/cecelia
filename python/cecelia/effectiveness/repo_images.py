@@ -14,7 +14,7 @@ IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff',
 
 VIDEO_EXTS = ('.mp4', '.webm', '.mov', '.avi', '.m4v', '.mkv')
 
-IMAGE_DIRS = ('user-docs/images/', 'user-docs/posters/img/', 'user-docs/movies/', 'frontend/public/icons/', 'frontend/src/assets/')
+IMAGE_DIRS = ('user-docs/images/', 'user-docs/posters/img/', 'user-docs/movies/', 'user-docs/shots/figures/', 'frontend/public/icons/', 'frontend/src/assets/')
 
 #: Images outside `IMAGE_DIRS` that a plan cites as its evidence. Left out of the release bundle
 #: (`.github/workflows/release.yml` excludes `docs/todo` images); delete them when their plan is archived.

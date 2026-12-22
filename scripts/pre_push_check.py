@@ -38,7 +38,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads  # noqa: E402
 from cecelia.effectiveness.licence_check import LOCKFILES  # noqa: E402
-from cecelia.effectiveness.repo_images import VIDEO_EXTS, image_allowed, is_image  # noqa: E402
+from cecelia.effectiveness.repo_images import IMAGE_DIRS, VIDEO_EXTS, image_allowed, is_image  # noqa: E402
 
 
 def refusals(stdin_lines: list[str], prs_for: Callable[[str], list[dict] | None]) -> list[str]:
@@ -85,7 +85,7 @@ def file_refusal(path: str, size: int) -> str | None:
     if (low.endswith(_ARRAY_EXT) or ".zarr/" in low) and not path.startswith("test-data/"):
         return "array data outside test-data/"
     if (is_image(path) or low.endswith(VIDEO_EXTS)) and not image_allowed(path):
-        return "image or video outside user-docs/images, user-docs/movies, the app icons and the plans' named evidence"
+        return f"image or video outside {', '.join(IMAGE_DIRS)} and the plans' named evidence"
     if size > _MAX_BYTES and not any(fnmatch.fnmatch(path, g) for g in LOCKFILES):
         return f"{size / 1024 / 1024:.1f} MB"
     return None

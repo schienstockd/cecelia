@@ -83,8 +83,8 @@ export const ring = (p: Point, r: number, colour = '#fff', width = 1, dash = '',
 
 /** A drawing with words, in units a quarter the size: the shell reads a word's own size, so it is set large. */
 const Z = 4
-export const say = (x: number, y: number, t: string, colour: string = HUE.dim, anchor = 'middle', weight = 400) =>
-  `<text x="${x * Z}" y="${y * Z}" font-size="${12 * Z}" font-weight="${weight}" text-anchor="${anchor}" fill="${colour}">${t}</text>`
+export const say = (x: number, y: number, t: string, colour: string = HUE.dim, anchor = 'middle', weight = 400, size = 12) =>
+  `<text x="${x * Z}" y="${y * Z}" font-size="${size * Z}" font-weight="${weight}" text-anchor="${anchor}" fill="${colour}">${t}</text>`
 export const chart = (w: number, h: number, body: string, words: string) => `<svg viewBox="0 0 ${w * Z} ${h * Z}"><g transform="scale(${Z})">${body}</g>${words}</svg>`
 
 /** Cells scattered at random, none closer to another than `gap` at its place. */

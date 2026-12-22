@@ -37,10 +37,16 @@ export interface Arrow {
 /** Text takes `**bold**`; a new line is a new line. */
 export type Block =
   | { kind: 'card'; name: string; title: string; text?: string; lines?: string[]; shot?: string
+      /** Its number, before the title: the one a pin elsewhere on the poster carries. */
+      n?: number
+      /** Numbers on the picture, as on a `screen` but smaller: they stand beside rows. */
+      pins?: Pin[]
       /** The picture left of the words, at the card's full height. */
       beside?: boolean
       /** Schematics (drawings.ts), instead of a screen: one, or two with an arrow from the first to the second. */
       draw?: string[]
+      /** Two drawings to compare, not a step from one to the other: no arrow. */
+      apart?: boolean
       /** What the colours in the picture mean, under the words. */
       key?: { colour: string; label: string }[] }
   /** Rows of blocks that belong together, under their own heading. An arrow to `name/title` ends on the heading. */
@@ -72,7 +78,7 @@ export interface Poster {
   /** The strip every poster ends on: how to see on the image whether it is right. */
   check: string
   /** What to check on, in the strip's first words (`image`). */
-  checkOn?: 'image' | 'movie'
+  checkOn?: 'image' | 'movie' | 'figure'
   /** Credits and what the screens show, before the version stamp. */
   foot?: string
 }
@@ -109,6 +115,9 @@ main.lanes{left:calc(44px + var(--lane));right:calc(44px + var(--lane))}
 .card img{border:1px solid var(--border);border-radius:8px;display:block}
 .pic{flex:1;min-height:0;margin-top:14px;display:flex;align-items:center;justify-content:center}
 .pic img{max-width:100%;max-height:100%;object-fit:contain}
+.pic.pins>div{position:relative;height:100%;max-width:100%}.pic.pins img{width:100%;height:100%;max-height:none;object-fit:fill}
+h2 .n{width:42px;height:42px;font-size:28px;margin-right:12px;vertical-align:3px}
+.pic.pins .pin{width:38px;height:38px;font-size:27px;box-shadow:0 0 0 3px #fff}
 .screen{position:relative;align-self:start}.screen img{width:100%;display:block;border:2px solid var(--text);border-radius:14px}
 .n{display:inline-flex;width:58px;height:58px;border-radius:50%;background:var(--step);color:#fff;font-weight:800;font-size:34px;align-items:center;justify-content:center;flex:none}
 .pin{position:absolute;transform:translate(-50%,-50%);box-shadow:0 0 0 6px #fff,0 6px 16px rgba(0,0,0,.35)}
@@ -137,17 +146,18 @@ const rowHtml = (r: Row, img: (shot: string) => { src: string; cap: Capture }, g
   `<div class="row${r.blocks.some(b => b.kind === 'screen') ? ' tall' : ''}" style="grid-template-columns:${
     r.widths.map(w => `minmax(0,${w}fr)`).join(' ')};gap:${r.gap ?? gap}px${r.share ? `;flex-grow:${r.share}` : ''}">${r.blocks.map(b => blockHtml(b, img)).join('')}</div>`
 
+const pinsHtml = (shot: string, cap: Capture, pins: Pin[] = []): string => pins.map(p => {
+  const box = cap.marks[p.mark]
+  if (!box) throw new Error(`${shot} marks no "${p.mark}" (Shot.marks), so pin ${p.n} has no place`)
+  const { x, y, dx, dy } = pinAt(p, box)
+  return `<span class="n pin" style="left:calc(${(x * 100).toFixed(2)}% + ${dx}px);top:calc(${(y * 100).toFixed(2)}% + ${dy}px)">${p.n}</span>`
+}).join('')
+
 function blockHtml(b: Block, img: (shot: string) => { src: string; cap: Capture }): string {
   const attr = `data-name="${escapeHtml(b.name)}"`
   if (b.kind === 'screen') {
     const { src, cap } = img(b.shot)
-    const pins = (b.pins ?? []).map(p => {
-      const box = cap.marks[p.mark]
-      if (!box) throw new Error(`${b.shot} marks no "${p.mark}" (Shot.marks), so pin ${p.n} has no place`)
-      const { x, y, dx, dy } = pinAt(p, box)
-      return `<span class="n pin" style="left:calc(${(x * 100).toFixed(2)}% + ${dx}px);top:calc(${(y * 100).toFixed(2)}% + ${dy}px)">${p.n}</span>`
-    })
-    return `<div class="screen" ${attr}><img src="${src}">${pins.join('')}</div>`
+    return `<div class="screen" ${attr}><img src="${src}">${pinsHtml(b.shot, cap, b.pins)}</div>`
   }
   if (b.kind === 'group') {
     const head = b.title ? `<h2 data-name="${escapeHtml(b.name)}/title">${rich(b.title)}${b.note ? `<span>${rich(b.note)}</span>` : ''}</h2>` : ''
@@ -158,11 +168,12 @@ function blockHtml(b: Block, img: (shot: string) => { src: string; cap: Capture 
     return `<div class="steps" ${attr}>${b.steps.map((s, i) =>
       `<div class="st" data-name="${escapeHtml(b.name)}/${i + 1}"><span class="n">${i + 1}</span><div><h2>${rich(s.title)}</h2><p>${rich(s.text)}</p></div></div>`).join('')}${tip}</div>`
   }
-  const words = `<h2>${rich(b.title)}</h2>${b.text ? `<p>${rich(b.text)}</p>` : ''}${(b.lines ?? []).map(l => `<p class="line">${rich(l)}</p>`).join('')}${
+  const words = `<h2>${b.n ? `<span class="n">${b.n}</span>` : ''}${rich(b.title)}</h2>${b.text ? `<p>${rich(b.text)}</p>` : ''}${(b.lines ?? []).map(l => `<p class="line">${rich(l)}</p>`).join('')}${
     b.key ? `<div class="key">${b.key.map(k => `<span><i style="background:${escapeHtml(k.colour)}"></i>${rich(k.label)}</span>`).join('')}</div>` : ''}`
-  if (b.draw) return `<div class="card" ${attr}>${words}<div class="draw${b.draw.length === 2 ? ' two' : ''}">${b.draw.join('')}</div></div>`
+  if (b.draw) return `<div class="card" ${attr}>${words}<div class="draw${b.draw.length === 2 && !b.apart ? ' two' : ''}">${b.draw.join('')}</div></div>`
   if (!b.shot) return `<div class="card" ${attr}>${words}</div>`
-  const pic = `<img src="${img(b.shot).src}">`
+  const { src, cap } = img(b.shot), pic = `<img src="${src}">`
+  if (b.pins) return `<div class="card" ${attr}>${words}<div class="pic pins"><div style="aspect-ratio:${cap.width}/${cap.height}">${pic}${pinsHtml(b.shot, cap, b.pins)}</div></div></div>`
   return b.beside ? `<div class="card beside" ${attr}>${pic}<div>${words}</div></div>` : `<div class="card" ${attr}>${words}<div class="pic">${pic}</div></div>`
 }
 
@@ -298,6 +309,7 @@ export function layoutProblems(): string[] {
     if (px < 24) out.push(`text in a drawing under 24 px: "${t.textContent}" (${Math.round(px)})`)
   }
   for (const e of document.querySelectorAll('footer span')) if (e.getBoundingClientRect().height > 40) out.push(`the footer takes more than one line: "${e.textContent!.slice(0, 40)}"`)
+  for (const i of document.querySelectorAll<HTMLImageElement>('.pic.pins img')) if (Math.abs(i.clientWidth / i.clientHeight / (i.naturalWidth / i.naturalHeight) - 1) > 0.02) out.push(`${i.closest('.card')!.getAttribute('data-name')}: its card is too narrow for its picture`)
   for (const i of document.querySelectorAll('img')) if (!i.naturalWidth) out.push(`image did not load: ${i.getAttribute('src')!.slice(0, 60)}`)
   return [...new Set(out)]
 }

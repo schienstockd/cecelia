@@ -9,6 +9,7 @@
  "p2-frame3": 320,
  "p2-frame4": 320,
  "p2-outlines": 640,
+ "p3-markers": 619,
  "p4-edge": 450,
  "p4-made-of": 708,
  "p4-regions": 450,
@@ -21,5 +22,13 @@
  "p5-state-share": 366,
  "p5-tracks": 710,
  "p5-tracks-kinds": 860,
- "p5-tracks-states": 860
+ "p5-tracks-states": 860,
+ "p6-board": 924,
+ "p6-canvas": 720,
+ "p6-pick": 186,
+ "p6-rounds": 626,
+ "p7-figure": 849,
+ "p7-legend": 514,
+ "p7-menu": 203,
+ "p7-methods": 591
 }

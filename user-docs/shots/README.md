@@ -86,11 +86,12 @@ its slot's shape (a tip's 2:1 frame); `inset` pulls the crop in from chrome over
 canvas' edge, or (0) drops the margin and the frame around it.
 
 **Plots.** `canvas` names the plot panels a shot's page shows, with their size and settings: capture lays
-them out itself, so a shot never depends on what the last one left on the canvas.
+them out itself, so a shot never depends on what the last one left on the canvas. `exported` shows the file an
+item of the board's Export menu makes (an SVG) instead of the page.
 
 `doc-fixture` sets up what a set's `fixture` names: lab images copied into the instance (never public
 data, never the source written; `results` also brings segmentation and cell tables), channel names,
-gates recreated through the app (a person's gate, not a ✦ one), profiles with AI on or off, and one
+gates recreated through the app (a person's gate, not a ✦ one), a Workbench `conversation` and an analysis `board`, profiles with AI on or off, and one
 saved Kiwi reply. A shot names those by key and runs as its `profile`. `doc-images` writes
 `user-docs/images/<id>.png` at 2× and their widths to `images.json`.
 

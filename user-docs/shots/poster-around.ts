@@ -4,6 +4,7 @@
 
 import { KIND_HUES } from '../posters/draw-behaviour.ts'
 import type { FixtureGate, ShotSet } from './spec.ts'
+import { BOARD, CONVERSATION } from './tcell-board.ts'
 import { TCELL_TIMELAPSE, type FixtureProject } from './fixtures.ts'
 
 const MOVIES = { TKufLV: 'M2 pos 1', dcLYob: 'M1 pos 2', jcRERt: 'M3 pos 1', VNvvA8: 'M3 pos 2' }
@@ -26,6 +27,8 @@ export const POSTER_TCELLS: FixtureProject = {
     ...['long migrating', 'slow', 'directed'].map((name, i): [string, string] => [name, KIND_HUES[i]])
       .map(([name, colour]): FixtureGate => ({ image, segmentation: 'Tcells', name, popType: 'trackclust', fromSource: true, colour })),
   ]),
+  conversation: CONVERSATION,
+  board: BOARD,
   // as the whiteboard's From history builds it from one movie's runs: each cell type tracked on its own
   chains: [{
     name: 'From history',
