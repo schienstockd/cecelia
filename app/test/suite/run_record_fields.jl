@@ -161,7 +161,8 @@ end
             # an item-count operator (`{"maxItems": 0}` = nothing picked), else the value itself
             sat(v) = v isa AbstractVector ? first(v) :
                      v isa AbstractDict && (haskey(v, "minItems") || haskey(v, "maxItems")) ?
-                         fill(string(get(v, "equals", "x")), Int(get(v, "minItems", 0))) : v
+                         fill(string(get(v, "equals", "x")), Int(get(v, "minItems", 0))) :
+                     v isa AbstractDict && haskey(v, "above") ? v["above"] + 1 : v
             when = e isa AbstractDict ? Dict{String,Any}(String(k) => sat(v) for (k, v) in e["showIf"]) :
                                         Dict{String,Any}()
             one = merge(spec, Dict{String,Any}("citations" => [e]))

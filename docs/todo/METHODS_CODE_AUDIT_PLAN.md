@@ -1,8 +1,10 @@
 # Methods ↔ code audit: does the text describing a step match the code that runs it?
 
 **Status:** P0 built (2026-12-21): `afCorrect` audited ([entry](../validation/runs/2026-12-21-methods-audit-af-correct.md)),
-`scripts/methods_audit_stale.py` reports stale audits. **P1 next** (`drift_correct`). What P0 taught is under
-*Lessons from P0*.
+`scripts/methods_audit_stale.py` reports stale audits. P1 built (2026-12-22): `driftCorrect` audited
+([entry](../validation/runs/2026-12-22-methods-audit-drift-correct.md)). **The kill criterion doesn't
+fire** (*P1 against the criteria*), so P2 is next, on the maintainer's go-ahead. What each pilot taught is
+under *Lessons from P0* and *Lessons from P1*.
 
 ## Goal
 
@@ -42,7 +44,7 @@ Cecelia's version of "the paper" is the text it generates for the user's paper.
 |---|---|---|---|
 | **C1** | **Stated → code.** Every claim in the text has the code that implements it | agent reads text and code | when either side changes |
 | **C2** | **Code → unstated.** Behaviour the text doesn't mention: clipping, zeroing, thresholds, fallbacks, edge-case branches, order of operations | agent reads code | when the code changes |
-| **C3** | **Claimed properties, measured.** A sentence that implies behaviour gets a small numeric test | a test in the suite | every CI run, once written |
+| **C3** | **Claimed properties, measured.** A sentence that implies behaviour gets a small numeric test, tried at the smallest input and lowest setting the form allows | a test in the suite | every CI run, once written |
 
 What C1 compares:
 - **Formula:** subtraction or division; multiplicative or additive weighting.
@@ -197,6 +199,40 @@ edit or a stated-elsewhere pointer (Decision 7). A missing `methodsText` is writ
   and 3 of about 30 verdicts overturned. A spec-only audit PR does get a result review
   (`RESULT_REVIEW.md`'s result paths include `app/src/tasks/*`); whether that reviewer checks a Methods
   sentence against the code is what P1 watches.
+
+## Lessons from P1 (2026-12-22)
+
+- **A function's name isn't its method.** The text said "phase cross-correlation" after skimage's
+  `phase_cross_correlation`, which runs plain cross-correlation unless told to normalise, and the task's
+  default doesn't. The same goes for a parameter's name: `driftSmoothSigma` sets a Savitzky–Golay window.
+  C1 checks the arguments of a library call, not the call's name.
+- **Read the parameter tips as claims, and try the value they recommend.** The Methods sentence had four drifts
+  and the tips five. Both defects filed (#3249, #3250) came from testing a tip ("keeps real drift", "for
+  breathing shear") at the task's defaults. The unit tests miss them because they switch the
+  smoothing or the solver's prior off, or use 8 frames, too few for #3250 to show.
+- **A template needs to know when a number means "off".** `showIf` had no numeric comparison, so the text
+  claimed a smoothing of σ = 0. It now has `above` (`docs/MODULES.md` → `showIf`).
+- **Mapping a claim to an existing test means checking that the test can fail.** The one for Z-plane
+  coupling passed with the coupling switched off.
+- **An issue's explanation needs the same check as its finding.** The audit's first reason for why the
+  tests miss #3250 (few frames) was a guess and only part of it: most of them switch the prior off.
+- **The result reviewer does check a Methods sentence against the code** (P0's open question). It ran the
+  code at the edges a form allows (4 frames, σ = 0.5, 2 planes) and found the new sentence untrue there.
+  Both overturned verdicts are about text this audit wrote, not text it read, so C3 now says to try a
+  new sentence at the smallest input and the lowest setting before review.
+- **Neither rate counts what the audit misses.** The fanout review found one drift this audit had read past:
+  comments saying the smoothing is "nearly transparent" to real motion, on a constant it lists as an input.
+
+### P1 against the criteria
+
+| Rate | P1 | P0 | Pooled | Limit |
+|---|---|---|---|---|
+| Drift calls that didn't hold up | 2 of 15 | 1 of 6 | 3 of 21 | about half |
+| Verdicts a reviewer overturned | 2 of 40 (both in the new sentence) | 3 of about 30 | 5 of about 70 | about one in five |
+
+The reading is reliable enough to judge P1. P1 found nine drifts in the spec, four of them in the sentence
+a user pastes into a paper, seven unstated behaviours a reader needs, and two filed defects. That isn't
+"no drift and nothing unstated", and it isn't one minor finding either.
 
 ## Kill / scope criteria
 

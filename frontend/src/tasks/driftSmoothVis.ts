@@ -417,8 +417,9 @@ export function driftSmoothVerdict(sigma: number): string {
   if (sigma <= 0) {
     return 'σ = 0 — no smoothing. Sub-pixel noise reaches the writer as per-frame jumps.'
   }
-  return `σ = ${sigma} — smoothing kills jitter (col 1). Motion faster than ~${Math.round(2 * sigma)} frames`
-       + ' gets rounded off (col 3); a stage bump stays sharp (col 4).'
+  return `σ = ${sigma} — smoothing kills jitter (col 1) and keeps a stage bump sharp (col 4). A move that takes`
+       + ` under ~${Math.round(2 * sigma)} frames is rounded off (col 3); back-and-forth motion faster than`
+       + ` ~${Math.round(3 * sigma)} frames stays in the movie.`
 }
 
 /** The figure and the line under it — what a consumer mounts. */

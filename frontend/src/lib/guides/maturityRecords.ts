@@ -100,6 +100,13 @@ export const GUIDE_MATURITY = {
         failsIf: 'the estimated rotation or translation is off' },
       { path: 'python/cecelia/tests/test_drift_estimate.py', test: 'test_recovers_a_known_linear_drift',
         failsIf: 'a known linear drift is not recovered' },
+      // methods audit (docs/validation/runs/2026-12-22-methods-audit-drift-correct.md): claims of the methodsText
+      { path: 'python/cecelia/tests/test_drift_estimate.py', test: 'test_default_is_cross_correlation_and_phase_is_whitened',
+        failsIf: 'the default stops being plain cross-correlation, or Phase stops being phase correlation' },
+      { path: 'python/cecelia/tests/test_drift_trajectory_smoothing.py', test: 'test_is_a_quadratic_fit_over_4_sigma_plus_1_frames',
+        failsIf: 'the trajectory smoothing is another filter than the Methods text states' },
+      { path: 'python/cecelia/tests/test_drift_estimate_rigid.py', test: 'test_the_cap_is_on_rotation_from_the_first_frame',
+        failsIf: 'the rotation cap stops being measured from the first frame' },
     ],
     next: [
       REVIEW,

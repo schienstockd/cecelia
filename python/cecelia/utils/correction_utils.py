@@ -57,7 +57,8 @@ _FFT_WORKERS = max(1, min(8, os.cpu_count() or 1))
 DRIFT_DEFAULT_MAX_LAG = 3
 DRIFT_DEFAULT_SMOOTHNESS = 0.5
 
-# Default cap on |angle| per frame for the `sitkRigid` estimator (see `sitk_estimate_rigid`).
+# Default cap on |angle| from the FIRST frame for the `sitkRigid` estimator (see `sitk_estimate_rigid`):
+# every fit is against frame 0, so a slow steady rotation reaches the cap too.
 # Above this, the frame is marked interpolated and its (angle, translation) is predicted from its
 # neighbours. 5° is well above any real stage bump on the author's rigs (usually sub-degree);
 # above 10°, the fit is almost always dominated by a moving object in the reference channel
@@ -74,8 +75,8 @@ DRIFT_DEFAULT_MAX_ANGLE = 5.0
 # integer transitions across 181 frames. Smoothing the *positions* (not the
 # deltas: a per-delta threshold amplifies drift when noise partially cancels
 # real deltas, verified in the same audit) at σ=6 collapses that to 11
-# transitions on 2h06xA, and is nearly transparent on movies with real motion
-# — on `d5vw7z/ttRMjQ` (peak drift 168 px, real ~2 px/frame) it changes the
+# transitions on 2h06xA, and is nearly transparent on movies with slow real motion
+# (back-and-forth motion faster than the window is smoothed away: #3249) — on `d5vw7z/ttRMjQ` (peak drift 168 px, real ~2 px/frame) it changes the
 # peak by 3% and reduces transitions by 1%.
 #
 # API default is 0 so direct callers keep the strict "recover the input drift"
@@ -702,7 +703,7 @@ def drift_residuals(pairs, positions):
 
 
 def _smooth_positions(positions, sigma):
-    """Post-solve gaussian smoothing on the cumulative trajectory, per axis.
+    """Post-solve smoothing on the cumulative trajectory, per axis (Savitzky–Golay, below).
 
     Runs on `positions`, not on the deltas: a per-delta deadzone or threshold
     can *amplify* the cumulative drift when small noise deltas partially
@@ -712,7 +713,7 @@ def _smooth_positions(positions, sigma):
     with a symmetric kernel commutes with the writer's rounding in a
     predictable way and has the property we want: it collapses to zero when
     the trajectory is dominated by noise, and is nearly transparent when it
-    is dominated by real motion — no per-movie tuning.
+    is dominated by slow real motion — no per-movie tuning (faster than the window: #3249).
 
     Two things make that last claim hold on movies that really move (on a set of two-photon movies
     with stage bumps, a plain σ=6 gaussian left 5–25 px of misalignment):
@@ -805,8 +806,8 @@ def _estimate_drift_per_plane(image_array, phase_shift_channel, dim_utils, n_t,
                 positions[t, :, dim] = scipy.ndimage.gaussian_filter1d(
                     positions[t, :, dim], sigma=float(z_smoothness), mode='nearest')
 
-    # Per-plane residuals on the UNSMOOTHED solution — same discipline as the volume path, so the
-    # QC metric measures the estimator's self-consistency, not the smoother's.
+    # Per-plane residuals before the smoothing over TIME, like the volume path, but after the Z-coupling
+    # above: with `z_smoothness` > 0 the QC number includes how far the coupling moved each plane.
     res_per_z = []
     if lag > 1:
         for z in range(n_z):
@@ -886,7 +887,7 @@ def estimate_drift(image_array, phase_shift_channel, dim_utils,
     * ``'sitkRigid'`` — 2D rigid (translation + rotation) via SimpleITK's `ImageRegistrationMethod`.
       For movies where the stage picked up rotation as well as translation, which phase correlation
       cannot see at all. Each frame is fit directly against ``t = 0`` seeded by the previous
-      frame's transform, and any per-frame ``|angle| > max_angle_deg`` is rejected and
+      frame's transform, and any frame whose ``|angle|`` from ``t = 0`` is over ``max_angle_deg`` is rejected and
       interpolated from its neighbours. Design: `docs/todo/DRIFT_RIGID_PLAN.md`.
 
     ``per_plane`` (multiLag / chain only) — fit ONE 2D (Y, X) shift per (t, z) instead of ONE 3D
@@ -1025,7 +1026,7 @@ def _estimate_drift(image_array, phase_shift_channel, dim_utils, n_t,
     # 181 frames from a ~1 px peak-to-peak trajectory). A wider low-pass on
     # the cumulative trajectory has the property we want: it goes to zero
     # when the trajectory is dominated by noise and is nearly transparent
-    # when it is dominated by real motion, without a per-movie threshold.
+    # when it is dominated by slow real motion, without a per-movie threshold.
     # Residuals are computed on the *unsmoothed* solution so the QC metric
     # still measures the estimator's self-consistency, not the smoother's.
     res = drift_residuals(pairs, positions) if lag > 1 else np.zeros(0)

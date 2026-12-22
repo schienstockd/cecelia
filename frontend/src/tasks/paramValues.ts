@@ -492,6 +492,11 @@ export function showIfSatisfied(
         if (ops.maxItems !== undefined && n > Number(ops.maxItems)) return false
         continue
       }
+      // `{ "sigma": { "above": 0 } }`: a number setting that is switched on
+      if (ops.above !== undefined) {
+        if (got.trim() === '' || !(Number(got) > Number(ops.above))) return false
+        continue
+      }
       const suffixes = (k: string) => {
         const v = ops[k]
         return v === undefined ? null : (Array.isArray(v) ? v : [v]).map(x => String(x).toLowerCase())

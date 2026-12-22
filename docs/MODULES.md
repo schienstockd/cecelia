@@ -577,8 +577,8 @@ evaluator), so one template covers every setting of a select:
 
 ```json
 "methodsText": [
-  "Stage drift was corrected on {driftChannel}",
-  { "showIf": { "driftEstimator": "multiLag" }, "text": " by phase cross-correlation between frames up to {driftMaxLag} frames apart" },
+  "Drift between timepoints was estimated on {driftChannel}",
+  { "showIf": { "driftEstimator": "multiLag" }, "text": " by cross-correlation between frames up to {driftMaxLag} frames apart" },
   { "showIf": { "driftEstimator": "sitkRigid" }, "text": " by rigid registration in SimpleITK" },
   "."
 ]
@@ -1026,13 +1026,13 @@ param it is about. Keys are AND-ed; a list within one key is OR-ed:
 { "key": "sigma",       "label": "Sigma",  "type": "float", "showIf": { "method": ["gaussian", "bilateral"] } }
 ```
 
-Two operator forms read the value rather than matching it: `{ "csvPath": { "notEndsWith": ".xml" } }`
+Three operator forms read the value rather than matching it: `{ "csvPath": { "notEndsWith": ".xml" } }`
 (also `endsWith`) for a path's extension, and `{ "correctChannels": { "minItems": 2 } }` for a
 multi-select holding at least n entries (`maxItems` for at most n: `{ "groupBy": { "maxItems": 0 } }`
 is "nothing selected") — add `"equals": v` to count only entries equal to v, of a
 list or of a map's values (AF correction's "different cell types" is
 `{ "channelRoles": { "minItems": 1, "equals": "competing" } }`: it only means something when
-something competes). An operator neither side implements satisfies nothing.
+something competes), and `{ "sigma": { "above": 0 } }` for a number that is switched on. An operator neither side implements satisfies nothing.
 
 Comparison is on the **string** form: a spec is JSON and a control's value is whatever the widget
 emits, so `"1"` in a spec matches the number `1` a slider produced. Without that the same condition

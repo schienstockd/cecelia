@@ -293,6 +293,12 @@ function _show_if_satisfied(p::AbstractDict, params::AbstractDict;
             haskey(want, "maxItems") && n > Int(want["maxItems"]) && return false
             continue
         end
+        # `{"sigma": {"above": 0}}`: a number setting that is switched on
+        if want isa AbstractDict && haskey(want, "above")
+            n = tryparse(Float64, got)
+            (isnothing(n) || !(n > Float64(want["above"]))) && return false
+            continue
+        end
         if want isa AbstractDict
             sfx(key) = (v = get(want, key, nothing);
                         isnothing(v) ? nothing :

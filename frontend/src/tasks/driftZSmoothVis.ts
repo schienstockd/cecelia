@@ -32,8 +32,8 @@
  *   - column 2's outlier plane snaps toward the ramp line (bad plane fixed)
  *   - column 3's dots collapse toward the centre axis (independent noise dampened)
  * σ = 0 is the identity (raw == smoothed everywhere); σ = 5 (the JSON max) is heavy coupling
- * that eats the shear at the extremes. The default JSON tip suggests 0.3 then 0.5 — this figure
- * is where you SEE the difference between those settings.
+ * that eats the shear at the extremes. Below 0.5 the neighbouring planes weigh
+ * next to nothing (0.4% each at 0.3), so the tip suggests 1.
  *
  * **The smoother is real, not a hand-wave.** `gaussianSmoothZ` is the same 1D gaussian
  * convolution with `mode='nearest'` that `driftSmoothVis` uses (matching the Python-side
@@ -348,7 +348,8 @@ export function driftZSmoothVerdict(sigma: number): string {
   if (sigma <= 0)   return 'σ = 0 — no coupling. Each plane keeps its own shift.'
   if (sigma >= 3)   return `σ = ${sigma} planes — shear erased. Same as whole-volume.`
   if (sigma >= 1.5) return `σ = ${sigma} planes — shear softening. Lower σ if that matters.`
-  return `σ = ${sigma} planes — bad planes fixed, shear kept.`
+  if (sigma < 0.5)  return `σ = ${sigma} planes — too weak to move a bad plane. Try 1.`
+  return `σ = ${sigma} planes — bad planes pulled in, shear kept.`
 }
 
 /** The figure and the line under it — what a consumer mounts. */

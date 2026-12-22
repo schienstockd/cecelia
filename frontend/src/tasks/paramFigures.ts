@@ -194,7 +194,7 @@ export const PARAM_FIGURES: Record<string, FigureBuilder> = {
    * static "on request" column for the deferred full 6-DOF 3D rigid (option A in
    * `docs/todo/DRIFT_RIGID_PLAN.md` P5).
    *
-   * The `Per-frame cap` row reads the current form values, so tuning `driftMaxLag` /
+   * The `Limit` row reads the current form values, so tuning `driftMaxLag` /
    * `driftMaxAngle` reflects in the figure the same way `smoothVis`' window count does.
    */
   driftEstimator: ctx => {

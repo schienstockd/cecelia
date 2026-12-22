@@ -127,7 +127,7 @@ function _mr_value_text(v, p)::String
 end
 
 # "gaps of up to 1 frames" → "1 frame": a template says the plural, a value of 1 takes the singular
-const _MR_ONE_PLURAL = r"(?<![\d.])1 (frame|image|timepoint|region|state|neighbour|cell)s\b"
+const _MR_ONE_PLURAL = r"(?<![\d.])1 (frame|image|timepoint|region|state|neighbour|cell|plane)s\b"
 
 # Where the images disagree: each value with its image count, or a pointer to the table when the
 # values are too long to read inline (a list of channels per image)
