@@ -57,7 +57,7 @@ describe('the Posters page', () => {
   const page = postersIndexHtml(site, POSTERS, MOVIES, () => [cap])
 
   it('has a tile per poster: picture, title, question, both sizes', () => {
-    const found = tiles(section(page, 'using'))
+    const found = [...tiles(section(page, 'using')), ...tiles(section(page, 'built'))]
     expect(found.length).toBe(POSTERS.length)
     found.forEach((t, i) => {
       const p = POSTERS[i]
@@ -79,6 +79,15 @@ describe('the Posters page', () => {
       expect(words(t)).toContain(MOVIES[i].credit.replace(/https?:\/\//g, ''))
     })
     expect(hrefs(section(page, 'movies'))).toContain('https://doi.org/10.35079/HBM666.MCZF.973')
+  })
+
+  it('puts each poster under its group, and shows no group without one', () => {
+    const using = poster({ id: 'one' }), built = poster({ id: 'two', group: 'built' })
+    const of = (posters: Poster[]) => ['using', 'built'].map(g =>
+      tiles(section(postersIndexHtml(site, posters, [], () => [cap]), g)).map(t => t.match(/<h3><a href="([^"]*)"/)![1]))
+    expect(of([built, using])).toEqual([['one/'], ['two/']])
+    expect(of([built])).toEqual([[], ['two/']])
+    expect(section(postersIndexHtml(site, [using], [], () => [cap]), 'built')).toBe('')
   })
 
   it('links a movie to its posters, and to none that is held back', () => {

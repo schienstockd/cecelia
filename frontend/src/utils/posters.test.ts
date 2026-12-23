@@ -2,7 +2,7 @@
 // pins point at blocks and controls that exist, and no screen in it cuts a control (figure.ts).
 import { describe, expect, it } from 'vitest'
 import { POSTERS } from '../../../user-docs/posters/index.ts'
-import { blockNames, captureStamp, pinAt, posterHtml, posterShots, rich, type Capture, type Poster } from '../../../user-docs/posters/shell.ts'
+import { blockNames, captureStamp, INK, pinAt, posterHtml, posterShots, rich, type Capture, type Poster } from '../../../user-docs/posters/shell.ts'
 import CAPTURES from '../../../user-docs/posters/img/captures.json'
 import { SHOT_SETS } from '../../../user-docs/shots/index.ts'
 import { imageDir, imageStem, isPoster, setImages } from '../../../user-docs/shots/spec.ts'
@@ -76,6 +76,16 @@ describe('posters', () => {
     const html = posterHtml(p, { s1: { src: 's1.png', cap: cap() } })
     expect(html).toContain('data-name="g/title"')
     expect(html).toContain('<div class="draw two"><svg id="d"/><svg/></div>')
+  })
+
+  it('draws the legend\'s arrows as the poster\'s own: the same colour and dashes', () => {
+    const p: Poster = { id: 'l', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', rows: [], arrows: [],
+      legend: [{ label: '**Claude** changes code', colour: 'claude', dash: true }, { label: 'a script', colour: 'plain' }] }
+    const lines = posterHtml(p, {}).match(/<div class="legend">[\s\S]*?<\/div>/)![0].split('</svg>')
+    expect(lines[0]).toContain(`stroke="${INK.claude}" stroke-width="9" stroke-dasharray="22 10"`)
+    expect(lines[1]).toContain('<b>Claude</b> changes code')
+    expect(lines[1]).toContain(`stroke="${INK.plain}" stroke-width="6"/>`)
+    expect(posterHtml({ ...p, legend: undefined }, {})).not.toContain('<div class="legend">')
   })
 
   it('escapes text and takes bold', () => {

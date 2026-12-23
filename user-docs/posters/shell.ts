@@ -10,7 +10,7 @@ import { escapeHtml } from '../../frontend/src/utils/escapeHtml.ts'
 export const PAGE = { width: 3200, height: 2263 }
 
 /** The arrows' colours (Okabe-Ito, darkened where the plain one is too light for text on cream). */
-export const INK = { step: '#5a45b0', good: '#00805d', wrong: '#D55E00', blue: '#0072B2', pink: '#b0578c', yellow: '#a87400', plain: '#2a2a2a' } as const
+export const INK = { step: '#5a45b0', good: '#00805d', wrong: '#D55E00', blue: '#0072B2', pink: '#b0578c', yellow: '#a87400', claude: '#b4532f', plain: '#2a2a2a' } as const
 
 /** What compose recorded about a poster's image (user-docs/posters/img/captures.json): the version
  *  (`0.3.0+` = on main, after that release) and commit it was captured at, and where its marked controls sit (x, y, width, height as fractions). */
@@ -28,7 +28,10 @@ export interface Arrow {
   label?: string; colour?: keyof typeof INK
   /** Dotted, no head: the two are alternatives. */
   or?: boolean
-  /** Out to this x (page px) and back: a loop beside the blocks (`Poster.lanes` makes the room). */
+  /** Dashed and thicker: another kind of arrow, which `Poster.legend` names. */
+  dash?: boolean
+  /** Out to this x (page px) and back: a loop beside the blocks (`Poster.lanes` makes the room). From a top or
+   *  bottom side it is a y: a loop above them (`Poster.top` makes the room) or below. */
   via?: number
   /** Blocks that join this arrow from the same side as `from`: several lead to one. */
   join?: string[]
@@ -59,8 +62,16 @@ export interface Row { widths: number[]; blocks: Block[]; gap?: number
   /** Its share of the height, against the other rows' (1). */
   share?: number }
 
+/** One line of the arrow legend: an arrow drawn as `colour` and `dash` say, and what such an arrow means. */
+export interface LegendItem { label: string; colour: keyof typeof INK; dash?: boolean }
+
+/** The Posters page's groups, in its order. */
+export const POSTER_GROUPS = { using: 'Using Cecelia', built: 'How it is built' } as const
+
 export interface Poster {
   id: string
+  /** Its group on the Posters page (`using`). */
+  group?: keyof typeof POSTER_GROUPS
   area: string
   /** `*word*` is highlighted. */
   title: string
@@ -74,7 +85,11 @@ export interface Poster {
   gap?: number
   /** Room left and right of the blocks for arrows that go round them (`Arrow.via`), page px. */
   lanes?: number
+  /** Where the blocks start, page px from the top (250): lower, to leave room for an arrow above them. */
+  top?: number
   arrows: Arrow[]
+  /** What the kinds of arrow mean, top right: for a poster that has more than one kind. Four lines fit. */
+  legend?: LegendItem[]
   /** The strip every poster ends on: how to see on the image whether it is right. */
   check: string
   /** What to check on, in the strip's first words (`image`). */
@@ -126,6 +141,7 @@ h2 .n{width:42px;height:42px;font-size:28px;margin-right:12px;vertical-align:3px
 .tip{background:#f1f5dc;border:1.5px solid #d6e0a0;border-radius:14px;padding:14px 24px;line-height:1.35}
 main>.tip{margin-top:min(0px,30px - var(--gap,84px))}
 footer{position:absolute;left:44px;right:44px;bottom:18px;font-size:27px;line-height:1.2;color:var(--dim);display:flex;justify-content:space-between;gap:40px}footer span:last-child{white-space:nowrap}
+.legend{position:absolute;right:44px;top:34px;display:grid;gap:6px;font-size:29px;line-height:1.3;color:var(--dim)}.legend span{display:flex;align-items:center;gap:18px}.legend svg{width:104px;height:26px;flex:none}
 #arrows{position:absolute;inset:0;width:${PAGE.width}px;height:${PAGE.height}px;pointer-events:none;overflow:visible}
 #arrows text{font-size:28px;font-style:italic;font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:9px;stroke-linejoin:round}
 `
@@ -177,6 +193,15 @@ function blockHtml(b: Block, img: (shot: string) => { src: string; cap: Capture 
   return b.beside ? `<div class="card beside" ${attr}>${pic}<div>${words}</div></div>` : `<div class="card" ${attr}>${words}<div class="pic">${pic}</div></div>`
 }
 
+/** An arrow's line: dashed, dotted (`or`) or plain. Sent into the page with drawArrows. */
+const LINE = { width: 6, dash: { 'stroke-width': 9, 'stroke-dasharray': '22 10' }, or: { 'stroke-dasharray': '2 12', 'stroke-linecap': 'round' } }
+
+const legendHtml = (items: LegendItem[]): string => `<div class="legend">${items.map(l => {
+  const c = INK[l.colour], dash = l.dash ? LINE.dash : {}
+  const line = Object.entries({ 'stroke-width': LINE.width, ...dash }).map(([k, v]) => `${k}="${v}"`).join(' ')
+  return `<span><svg viewBox="0 0 104 26"><path d="M0,13H86" fill="none" stroke="${c}" ${line}/><path d="M104,13L84,1V25Z" fill="${c}"/></svg><span>${rich(l.label)}</span></span>`
+}).join('')}</div>`
+
 /** Every block, those inside groups too. */
 export const posterBlocks = (rows: Row[]): Block[] => rows.flatMap(r => r.blocks).flatMap(b => (b.kind === 'group' ? [b, ...posterBlocks(b.rows)] : [b]))
 
@@ -206,15 +231,15 @@ export function posterHtml(p: Poster, images: Record<string, { src: string; cap:
   }
   const rows = p.rows.map(r => rowHtml(r, img, 44)).join('')
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(plainTitle(p.title))}</title><style>${CSS}</style></head><body>
-<header><div class="area">Cecelia · ${escapeHtml(p.area)}</div><h1>${markedTitle(p.title)}</h1><div class="sub">${rich(p.sub)}</div></header>
-<main${p.lanes ? ` class="lanes"` : ''} style="--lane:${p.lanes ?? 0}px${p.gap ? `;gap:${p.gap}px;--gap:${p.gap}px` : ''}">${rows}<div class="tip" data-name="check"><b>Check it on the ${p.checkOn ?? 'image'}.</b> ${rich(p.check)}</div></main>
+<header><div class="area">Cecelia · ${escapeHtml(p.area)}</div><h1>${markedTitle(p.title)}</h1><div class="sub">${rich(p.sub)}</div></header>${p.legend ? legendHtml(p.legend) : ''}
+<main${p.lanes ? ` class="lanes"` : ''} style="--lane:${p.lanes ?? 0}px${p.top ? `;top:${p.top}px` : ''}${p.gap ? `;gap:${p.gap}px;--gap:${p.gap}px` : ''}">${rows}<div class="tip" data-name="check"><b>Check it on the ${p.checkOn ?? 'image'}.</b> ${rich(p.check)}</div></main>
 <footer><span>${rich(p.foot ?? '')}</span><span>${escapeHtml(captureStamp(posterShots(p).map(s => img(s).cap)))}</span></footer>
-<script>window.drawPoster=()=>{document.getElementById('arrows')?.remove();return (${drawArrows.toString()})(${JSON.stringify(p.arrows)},${JSON.stringify(INK)}).concat((${layoutProblems.toString()})())};addEventListener('load',window.drawPoster)</script></body></html>`
+<script>window.drawPoster=()=>{document.getElementById('arrows')?.remove();return (${drawArrows.toString()})(${JSON.stringify(p.arrows)},${JSON.stringify(INK)},${JSON.stringify(LINE)}).concat((${layoutProblems.toString()})())};addEventListener('load',window.drawPoster)</script></body></html>`
 }
 
 /** Runs in the page, once it is laid out: draws the arrows and returns the labels that sit on a block
  *  or run off the page. Self-contained: its source is sent into the page. */
-export function drawArrows(arrows: Arrow[], ink: Record<string, string>): string[] {
+export function drawArrows(arrows: Arrow[], ink: Record<string, string>, look: typeof LINE): string[] {
   const NS = 'http://www.w3.org/2000/svg', problems: string[] = []
   const svg = document.createElementNS(NS, 'svg')
   svg.id = 'arrows'
@@ -243,11 +268,11 @@ export function drawArrows(arrows: Arrow[], ink: Record<string, string>): string
     const n = out[r.toSide]
     const [ax, ay] = [a[0] + out[r.side][0] * gap, a[1] + out[r.side][1] * gap], [zx, zy] = [z[0] + n[0] * gap, z[1] + n[1] * gap]
     const pts = [[ax, ay]]
-    if (r.via) pts.push([r.via, ay], [r.via, zy])
+    if (r.via) pts.push(...(upright ? [[ax, r.via], [zx, r.via]] : [[r.via, ay], [r.via, zy]]))
     else if (upright && Math.abs(ax - zx) > 2) pts.push([ax, (ay + zy) / 2], [zx, (ay + zy) / 2])
     else if (!upright && Math.abs(ay - zy) > 2) pts.push([(ax + zx) / 2, ay], [(ax + zx) / 2, zy])
     pts.push(r.or ? [zx, zy] : [zx + n[0] * head * 0.8, zy + n[1] * head * 0.8])
-    const bend = (ay + zy) / 2, joins = (r.join ?? []).map(name => {
+    const bend = r.via && upright ? r.via : (ay + zy) / 2, joins = (r.join ?? []).map(name => {
       const b = box(name, r.side)
       if (!b) { problems.push(`arrow ${name} → ${r.to}: no such block`); return [] }
       const q = at(b, r.side, 0.5)
@@ -263,16 +288,17 @@ export function drawArrows(arrows: Arrow[], ink: Record<string, string>): string
       })
       if (hit) problems.push(`arrow ${r.from} → ${r.to} crosses ${name}`)
     }
-    add('path', { d: 'M' + pts.map(p => p.join()).join('L'), fill: 'none', stroke: colour, 'stroke-width': 6, 'stroke-linejoin': 'round',
-      ...(r.or ? { 'stroke-dasharray': '2 12', 'stroke-linecap': 'round' } : {}) })
-    for (const j of joins) add('path', { d: 'M' + j.map(p => p.join()).join('L'), fill: 'none', stroke: colour, 'stroke-width': 6, 'stroke-linejoin': 'round' })
+    add('path', { d: 'M' + pts.map(p => p.join()).join('L'), fill: 'none', stroke: colour, 'stroke-width': look.width, 'stroke-linejoin': 'round',
+      ...(r.or ? look.or : r.dash ? look.dash : {}) })
+    for (const j of joins) add('path', { d: 'M' + j.map(p => p.join()).join('L'), fill: 'none', stroke: colour, 'stroke-width': look.width, 'stroke-linejoin': 'round', ...(r.dash ? look.dash : {}) })
     if (!r.or) {
       const s = head * 0.62, p = [-n[1], n[0]]
       add('path', { d: `M${zx},${zy}L${zx + n[0] * head + p[0] * s},${zy + n[1] * head + p[1] * s}L${zx + n[0] * head - p[0] * s},${zy + n[1] * head - p[1] * s}Z`, fill: colour })
     }
     if (!r.label) continue
     const texts: Element[] = [], lines = r.label.split('|')
-    if (r.via) {
+    if (r.via && upright) texts.push(add('text', { x: (ax + zx) / 2, y: r.via - 14, 'text-anchor': 'middle', fill: colour }, lines.join(' ')))
+    else if (r.via) {
       const x = r.via < document.body.clientWidth / 2 ? r.via - 14 : r.via + 32   // on the page's side of its line
       texts.push(add('text', { x, y: (ay + zy) / 2, 'text-anchor': 'middle', fill: colour, transform: `rotate(-90 ${x} ${(ay + zy) / 2})` }, lines.join(' ')))
     }
@@ -280,10 +306,10 @@ export function drawArrows(arrows: Arrow[], ink: Record<string, string>): string
     else lines.forEach((l, i) => texts.push(add('text', { x: (ax + zx) / 2, y: (ay + zy) / 2 - 20 - (lines.length - 1 - i) * 31, 'text-anchor': 'middle', fill: colour }, l)))
     for (const t of texts) {
       const q = t.getBoundingClientRect()
-      if (q.right > document.body.clientWidth - 4 || q.left < 4) problems.push(`label "${r.label}" runs off the page`)
-      for (const c of document.querySelectorAll('.card,.tip,.screen,.st')) {
+      if (q.right > document.body.clientWidth - 4 || q.left < 4 || q.top < 4 || q.bottom > document.body.clientHeight - 4) problems.push(`label "${r.label}" runs off the page`)
+      for (const c of document.querySelectorAll('.card,.tip,.screen,.st,header>*,.legend,footer')) {
         const b = c.getBoundingClientRect()
-        if (q.left < b.right - 2 && q.right > b.left + 2 && q.top + 5 < b.bottom && q.bottom - 7 > b.top) problems.push(`label "${r.label}" sits on ${c.getAttribute('data-name')}`)
+        if (q.left < b.right - 2 && q.right > b.left + 2 && q.top + 5 < b.bottom && q.bottom - 7 > b.top) problems.push(`label "${r.label}" sits on ${c.getAttribute('data-name') ?? 'the header, legend or footer'}`)
       }
     }
   }
@@ -300,7 +326,7 @@ export function layoutProblems(): string[] {
     }
     if (r.bottom > main.bottom + 2 || r.right > main.right + 2) out.push(`${name} runs off the page`)
   }
-  for (const e of document.querySelectorAll('header *,main *,footer *'))
+  for (const e of document.querySelectorAll('header *,.legend *,main *,footer *'))
     if (!e.closest('.draw') && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent!.trim()) && parseFloat(getComputedStyle(e).fontSize) < 27)
       out.push(`text under 27 px: "${e.textContent!.trim().slice(0, 40)}"`)
   // a drawing's words are set in its own units: what counts is their size on the page
@@ -308,6 +334,12 @@ export function layoutProblems(): string[] {
     const px = parseFloat(getComputedStyle(t).fontSize) * Math.hypot(t.getScreenCTM()?.a ?? 1, t.getScreenCTM()?.b ?? 0)   // turned words too
     if (px < 24) out.push(`text in a drawing under 24 px: "${t.textContent}" (${Math.round(px)})`)
   }
+  const legend = document.querySelector('.legend')?.getBoundingClientRect()
+  if (legend && (legend.bottom > main.top || [...document.querySelectorAll('header>*')].some(e => {
+    const r = document.createRange(); r.selectNodeContents(e)   // its words: the title's own box is as wide as the widest line
+    const t = r.getBoundingClientRect()
+    return t.right > legend.left - 20 && t.bottom > legend.top
+  }))) out.push('the legend runs into the title or the blocks')
   for (const e of document.querySelectorAll('footer span')) if (e.getBoundingClientRect().height > 40) out.push(`the footer takes more than one line: "${e.textContent!.slice(0, 40)}"`)
   for (const i of document.querySelectorAll<HTMLImageElement>('.pic.pins img')) if (Math.abs(i.clientWidth / i.clientHeight / (i.naturalWidth / i.naturalHeight) - 1) > 0.02) out.push(`${i.closest('.card')!.getAttribute('data-name')}: its card is too narrow for its picture`)
   for (const i of document.querySelectorAll('img')) if (!i.naturalWidth) out.push(`image did not load: ${i.getAttribute('src')!.slice(0, 60)}`)
