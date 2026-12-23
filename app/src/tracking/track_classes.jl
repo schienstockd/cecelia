@@ -138,7 +138,7 @@ function track_classes(img::CciaImage; value_name::Union{AbstractString,Nothing}
     nrow(df) == 0 && return empty_out
     labels_of(p) = Set(df.label[df.pop .== p])
     all_rows = findall(==(ROOT), df.pop)
-    tracked = [i for i in all_rows if (t = df.track_id[i]; t isa Real && isfinite(t) && t > 0)]
+    tracked = [i for i in all_rows if is_track_id(df.track_id[i])]
     tid = Int[Int(df.track_id[i]) for i in tracked]
     lab = df.label[tracked]
     # the parent's tracks: any cell in it
@@ -181,7 +181,7 @@ function track_step_children(img::CciaImage; value_name::Union{AbstractString,No
     order = Dict(k => j for (j, k) in enumerate(kids))
     for i in 1:nrow(df)
         t = df.track_id[i]; f = df.centroid_t[i]
-        (t isa Real && isfinite(t) && t > 0 && f isa Real && isfinite(f)) || continue
+        (is_track_id(t) && f isa Real && isfinite(f)) || continue
         key = (Int(t), Int(round(f))); j = order[df.pop[i]]
         step[key] = min(get(step, key, j), j)
     end
@@ -205,13 +205,12 @@ function _track_class_mask(m::PopulationTree, p, memb::Dict{String,BitVector}, d
     want = String(p.track_class_of)
     has_pop(m, want) || return _missing_ref_mask(n, path, want)
     tid = df.track_id
-    is_tr(t) = t isa Real && isfinite(t) && t > 0
     s = track_class_settings(get(m.pops, p.parent, nothing))
     lv = _class_level_for(m, p.parent, want, s.level)
     lv === nothing && return _missing_ref_mask(n, path, want)        # no longer one of the parent's sub-populations
     classes = get!(cache, "$(p.parent)@$lv") do
         kids = track_class_children(m, p.parent; level = lv)
-        rows = [i for i in 1:n if is_tr(tid[i])]
+        rows = [i for i in 1:n if is_track_id(tid[i])]
         ids = Int[Int(tid[i]) for i in rows]
         pm = get(memb, p.parent, trues(n))
         in_par = Set(ids[k] for (k, i) in enumerate(rows) if pm[i])     # the parent's tracks: any cell
@@ -221,7 +220,7 @@ function _track_class_mask(m::PopulationTree, p, memb::Dict{String,BitVector}, d
         Dict(c => Set(tab.track_id[tab.class .== c]) for c in kids)
     end
     tracks = classes[want]
-    BitVector(is_tr(t) && Int(t) in tracks for t in tid)
+    BitVector(is_track_id(t) && Int(t) in tracks for t in tid)
 end
 
 # The level a "mostly <child>" pop reads: the parent's stored level when `child` is a sub-population
@@ -274,10 +273,16 @@ function track_pop_fractions(img::CciaImage; value_name::Union{AbstractString,No
     vn = resolve_value_name(img, value_name)
     has_pop(load_pop_tree(img; value_name = vn, pop_type = "flow"), pop) || return nothing
     is_tracked(img; value_name = vn) || return Dict{Int,Float64}()
-    df = pop_df(img, "flow", [ROOT, String(pop)]; value_name = vn, pop_cols = ["track_id"], unique_labels = false)
+    track_pop_fractions(pop_df(img, "flow", [ROOT, String(pop)]; value_name = vn, pop_cols = ["track_id"],
+                               unique_labels = false), pop)
+end
+
+# The shares from the cell table itself: one row per (cell, population) — `pop` = ROOT for every cell,
+# `pop` = `pop` for those in it — with `label` and `track_id`, as `pop_df(…; unique_labels = false)`.
+function track_pop_fractions(df::AbstractDataFrame, pop::AbstractString)::Dict{Int,Float64}
     nrow(df) == 0 && return Dict{Int,Float64}()
     in_pop = Set(df.label[df.pop .== String(pop)])
-    rows = [i for i in 1:nrow(df) if df.pop[i] == ROOT && (t = df.track_id[i]; t isa Real && isfinite(t) && t > 0)]
+    rows = [i for i in 1:nrow(df) if df.pop[i] == ROOT && is_track_id(df.track_id[i])]
     tab = track_class_table(Int[Int(df.track_id[i]) for i in rows], [BitVector(df.label[i] in in_pop for i in rows)],
                             [String(pop)])
     Dict(zip(tab.track_id, tab[!, "frac.$pop"]))

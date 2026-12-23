@@ -1576,6 +1576,14 @@ panel body scrolls when the sections together exceed the height.
 
 Emits `selectionChange(uids: string[])`. `ModuleLayout` handles this internally.
 
+### On Cleanup and Segment, Status says what is left to check
+
+`RunCheckCell.vue` wraps the badge: a page that is done names the newest result not yet checked and how many
+are, and a click opens the list to tick them in, one line per output, each with who and when. Any other status
+(Active, Queued, Failed, …) keeps the badge below, with one line under it. A tick lapses when the output is
+written again, when something it was made from is replaced, or when a later run of it stops half-way. Rules:
+`app/src/run_checks.jl`; wording: `utils/checkedRuns.ts`; design: `docs/todo/CHECKED_TICK_PLAN.md`.
+
 ### The module status badge rolls up N runs, it does not pick one
 
 With `module` set the table shows a per-module status column — and an image routinely has **several**

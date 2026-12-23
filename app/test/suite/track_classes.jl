@@ -31,6 +31,27 @@
     @test tc([1, 1], Vector{Bool}[], String[]).class == [Cecelia.TRACK_CLASS_MIXED]
 end
 
+@testset "is_track_id — what names a track" begin
+    # btrack numbers tracks from 1; an untracked cell reads NaN in the table and -1 on the overlays route
+    @test Cecelia.is_track_id(1) && Cecelia.is_track_id(3.0)
+    @test !any(Cecelia.is_track_id, (0, 0.0, -1, -1.0, NaN, Inf, -Inf, missing, nothing, "3"))
+end
+
+@testset "track_pop_fractions — the definition, on a hand table" begin
+    # the table `pop_df(…; unique_labels = false)` gives: a ROOT row per cell, a `/p/A` row per cell in A
+    R = Cecelia.ROOT; A = "/p/A"
+    tbl(rows) = DataFrame(pop = String[r[1] for r in rows], label = Int[r[2] for r in rows],
+                          track_id = Float64[r[3] for r in rows])
+    # one tracked cell (a one-row table): not in A → 0 of 1; in A → 1 of 1
+    @test track_pop_fractions(tbl([(R, 1, 4.0)]), A) == Dict(4 => 0.0)
+    @test track_pop_fractions(tbl([(R, 1, 4.0), (A, 1, 4.0)]), A) == Dict(4 => 1.0)
+    # track 7 = cells 1–3, two in A → 2/3; cells 4–6 (NaN, 0, -1) are on no track, in A or not
+    fr = track_pop_fractions(tbl([(R, 1, 7.0), (R, 2, 7.0), (R, 3, 7.0), (R, 4, NaN), (R, 5, 0.0), (R, 6, -1.0),
+                                  (A, 1, 7.0), (A, 3, 7.0), (A, 4, NaN), (A, 5, 0.0), (A, 6, -1.0)]), A)
+    @test collect(keys(fr)) == [7] && fr[7] ≈ 2 / 3
+    @test isempty(track_pop_fractions(tbl(Tuple{String,Int,Float64}[]), A))
+end
+
 @testset "track class — children, level, settings" begin
     m = PopulationTree(; pop_type = "flow", value_name = "x")
     g = RectangleGate("area", "area", 0, 1, 0, 1)

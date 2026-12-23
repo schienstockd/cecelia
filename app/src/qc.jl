@@ -1053,14 +1053,13 @@ end
     track_count_metrics(track_ids) -> (n_tracks, mean_length, n_tracked_cells)
 
 From a per-cell `track_id` vector, count distinct tracks, mean cells-per-track, and total tracked
-cells. Untracked cells (`missing`/`nothing`/`NaN`/`≤ 0`) are ignored — matching the `track_id > 0`
-"tracked" convention used across gating/pop_df. Pure (no I/O) so it's unit-tested directly.
+cells. Untracked cells (`missing`/`nothing`/`NaN`/`≤ 0`) are ignored — `is_track_id`, the "tracked"
+convention used across gating/pop_df. Pure (no I/O) so it's unit-tested directly.
 """
 function track_count_metrics(track_ids)
     counts = Dict{Int,Int}()
     for t in track_ids
-        (ismissing(t) || t === nothing) && continue
-        (t isa Real && isnan(t)) && continue
+        is_track_id(t) || continue
         ti = t isa Integer ? Int(t) : Int(round(t))
         ti > 0 || continue
         counts[ti] = get(counts, ti, 0) + 1

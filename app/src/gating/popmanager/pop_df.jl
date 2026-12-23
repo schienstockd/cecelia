@@ -227,7 +227,7 @@ function _expand_tracks_to_cells(img::CciaImage, trackdf::DataFrame; cell_cols=S
         want = centroids === false ? unique(vcat("track_id", ccols)) :
                unique(vcat("track_id", ccols, centroid_columns(lp), temporal_columns(lp)))
         co = select_cols(lp, want) |> as_df
-        keep = [r isa Number && !isnan(r) && Int(r) > 0 for r in co.track_id]
+        keep = is_track_id.(co.track_id)
         co = co[keep, :]; nrow(co) == 0 && continue
         co[!, :track_id] = Int.(co.track_id)
         tid_rows = Dict{Int,Vector{Int}}()
@@ -660,7 +660,7 @@ function _tracked_label_ids(labs::AbstractVector, tids::AbstractVector)::Dict{In
     out = Dict{Int,Int}()
     @inbounds for i in eachindex(labs, tids)
         t = tids[i]
-        (t isa Real && isfinite(t) && t > 0) && (out[Int(labs[i])] = Int(t))
+        is_track_id(t) && (out[Int(labs[i])] = Int(t))
     end
     out
 end

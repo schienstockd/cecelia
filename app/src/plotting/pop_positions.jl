@@ -100,7 +100,7 @@ function pop_positions(img::CciaImage, value_name, tokens; default_pop_type::Abs
         # image would put µm on one axis and pixels on the other under one unit label
         calibrated && scale_centroids!(df, img)
         _widen_span!(span, df.centroid_x, df.centroid_y)
-        tracked && (df = df[_has_track.(df.track_id), :])
+        tracked && (df = df[is_track_id.(df.track_id), :])
         ls = Int.(df.label)
         append!(x, Float32.(df.centroid_x)); append!(y, Float32.(df.centroid_y))
         append!(t, "centroid_t" in names(df) ? Float32.(df.centroid_t) : zeros(Float32, length(ls)))
@@ -123,7 +123,6 @@ end
 # the plot draws only tracked cells, as background and as population: a plain gate read as `live`
 # (`/qc`) would otherwise colour every cell it holds, tracked or not.
 _tracked_only(pop_type)::Bool = (i = pop_type_info(pop_type); i !== nothing && i.track_family)
-_has_track(t)::Bool = t isa Real && !ismissing(t) && !isnan(t) && t > 0
 
 # The segmentations a set of tokens covers on this image: every one a resolved population has rows on,
 # plus a token's own segmentation (`_split_pop_ref` grammar) when the population is DEFINED there but

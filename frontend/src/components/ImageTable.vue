@@ -9,12 +9,15 @@ import { openViewerWindow } from '../utils/viewerWindow'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useLogStore } from '../stores/log'
 import { useTaskStore, type TaskStatus, type TaskEntry } from '../stores/tasks'
-import { rollupTaskStatus, tasksByImage } from '../lib/taskStatus'
+import { rollupTaskStatus, TASK_STATUS, tasksByImage } from '../lib/taskStatus'
 import { useTaskDefsStore } from '../stores/taskDefs'
+import { runOutputLabel } from '../utils/taskOutput'
 import { metadataWarning } from '../lib/imageMetadataWarnings'
 import { qcSummary, qcState as qcStateOf, qcTooltipHtml } from '../lib/qc'
 import { staleFindings } from '../lib/staleOutputs'
 import { useStaleOutputsStore } from '../stores/staleOutputs'
+import RunCheckCell from './RunCheckCell.vue'
+import { hasChecks } from '../utils/checkedRuns'
 import { isExcluded, isIncluded, isImported, imageRating, IMAGE_RATINGS, type ImageRating, isBlocked, blockedReason, excludedReason, canSelectExcluded as canSelectExcludedOn } from '../utils/inclusion'
 import { timelapseDuration, sortImages } from '../utils/imageTable'
 import { axisUnit, shortUnit, shortTimeUnit, fmtNum } from '../utils/physicalSize'
@@ -446,14 +449,17 @@ function imageModuleStatusTip(img: CciaImage): string | Record<string, unknown> 
   const label = s ? statusConfig[s]?.label ?? '' : ''
   const ts = moduleTasks.value.get(img.uid) ?? []
   if (ts.length < 2) return label
-  const lines = ts.map(t => `${statusConfig[t.status]?.label ?? t.status} · ${t.label}`
-                          + (t.params?.outputValueName ? ` → ${t.params.outputValueName}` : ''))
+  const lines = ts.map(t => {
+    const out = runOutputLabel(taskDefs.byFn.get(t.funName), t.params)
+    return `${statusConfig[t.status]?.label ?? t.status} · ${t.label}${out ? ` → ${out}` : ''}`
+  })
   return { value: `${ts.length} runs\n${lines.join('\n')}`, class: 'task-tip' }
 }
 
 const statusConfig: Record<string, { label: string; cls: string }> = {
   pending:   { label: 'Pending',   cls: ''                     },
   queued:    { label: 'Queued',    cls: 'cc-label-chip-accent' },
+  waiting:   { label: TASK_STATUS.waiting.label, cls: 'cc-label-chip-amber'  },
   running:   { label: 'Active',    cls: 'cc-label-chip-blue'   },
   done:      { label: 'Done',      cls: 'cc-label-chip-green'  },
   failed:    { label: 'Failed',    cls: 'cc-label-chip-red'    },
@@ -556,7 +562,7 @@ const COLUMNS = computed<SelectionColumn[]>(() => [
   { key: 'scale', label: 'Scale', sortable: true, fixed: true, width: 104 },
   // X × Y (× Z) of the ACTIVE version in µm/mm; click → area + volume (TissueExtent.vue)
   { key: 'tissue', label: 'Tissue', fixed: true, width: 132 },
-  ...(props.module ? [{ key: 'status', label: 'Status', fixed: true, width: 90 }] : []),
+  ...(props.module ? [{ key: 'status', label: 'Status', fixed: true, width: hasChecks(props.module) ? 190 : 90 }] : []),
 ])
 const shownColumns = computed(() => arrangeColumns(COLUMNS.value, columnPrefs.value))
 
@@ -940,6 +946,9 @@ function thumbTip(img: CciaImage): TooltipBinding {
     </template>
 
     <template #cell-status="{ row: img }">
+      <!-- where results can be checked, a page that is done says what is left to check instead -->
+      <RunCheckCell :image="img" :scope="module ?? ''"
+        :badge="!hasChecks(module) || !['done', null].includes(imageModuleStatus(img))">
       <span v-if="imageModuleStatus(img)"
         class="cc-label-chip status-badge"
         :class="statusConfig[imageModuleStatus(img)!]?.cls"
@@ -952,6 +961,7 @@ function thumbTip(img: CciaImage): TooltipBinding {
            lowercase text next to the real badges. A module with no task for this image has no status
            to report, so say so explicitly. -->
       <span v-else class="dim">—</span>
+      </RunCheckCell>
     </template>
   </SelectionTable>
   </div>

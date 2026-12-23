@@ -24,7 +24,7 @@ def _app_project():
 
 def _run(fun, at, status="done", **more):
     return {"fun": fun, "at": at, "status": status, "by": "someone", "author": {"name": "someone"},
-            "handChecked": {"by": "someone"}, "usage": {"host": "a-machine", "peakGiB": 2},
+            "handChecked": {"by": "someone"}, "userChecked": {"by": "someone"}, "usage": {"host": "a-machine", "peakGiB": 2},
             "gates": [{"path": "/qc", "hash": "h", "uid": "OLDUID"}], **more}
 
 

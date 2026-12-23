@@ -1643,9 +1643,9 @@ A composite task chains two or more existing tasks in sequence, reusing their Py
 }
 ```
 
-The `"composite"` array lists the `fun_name`s of constituent steps in execution order. No `"params"` block is needed — the GUI merges the param specs from each constituent task automatically (dedup by key, first step wins). A constituent param marked `"hideInComposite": true` is **omitted** from the merged form — use it for a value the composite derives internally rather than asking the user for. Example: `behaviour.hmm_transitions.hmmStates` is hidden in the `behaviour.hmm` composite because the states step's output column is threaded into it automatically (see *Runtime behaviour*).
+The `"composite"` array lists the `fun_name`s of constituent steps in execution order. No `"params"` block is needed — the GUI merges the param specs from each constituent task automatically (dedup by key, first step wins). A param marked `"hideInComposite": true` on any step after the first is **omitted** from the merged form — use it for a value the composite derives internally rather than asking the user for. Example: `behaviour.hmm_transitions.hmmStates` is hidden in the `behaviour.hmm` composite because the states step's output column is threaded into it automatically (see *Runtime behaviour*), and `segment.measureLabels.outputValueName` after `segment.correct`, which hands on the set it corrected.
 
-`hideInComposite` is **two** rules, and a param needs both or the task is unrunnable: the form omits it (above) *and* `validate_params` skips it when the step is validated as part of a composite (`in_composite = true`, `app/src/tasks/task.jl`). The wiring only happens inside `_run_task`, i.e. after validation, so a `required` hidden param would otherwise fail every composite run naming a field the form does not have. Standalone — a module page, a chain node, a REPL call — the requirement still applies, because then nothing supplies it.
+`hideInComposite` is **three** rules: the form omits it (above); a value saved under it is never read as something the run used (`_history_leaves` has no leaf for it; `_composite_sets`); *and*, or the task is unrunnable, `validate_params` skips it when the step is validated as part of a composite (`in_composite = true`, `app/src/tasks/task.jl`). The wiring only happens inside `_run_task`, i.e. after validation, so a `required` hidden param would otherwise fail every composite run naming a field the form does not have. Standalone — a module page, a chain node, a REPL call — the requirement still applies, because then nothing supplies it.
 
 ### `outputValueName` — canonical output registration
 
@@ -1928,7 +1928,9 @@ working untouched; there is no migration.
   `segment.correct`), declares `"rewritesInPlace": "<param key>"` instead — not `writesInto`: it banks
   nothing by name and is never a maker; the run log records a `replaces` of that set, so a reader of its
   pixels is reported stale (`task_rewrites_in_place_key`, `docs/SCHEDULER.md` → *What is stale
-  downstream*). Not folded through a composite.
+  downstream*). `task_corrected_key` folds it through a composite: `segment.correct_measures` is banked
+  under, and recorded as writing INTO, the set it corrected, whatever `outputValueName` says (its
+  correction step hands the set on). The definitions route serves such a composite with both keys.
   The track-set delete reads the rebuild's `dims` + `windowMinutes` from the run log's latest done
   measures run for the name — never from the by-name record, which dispatch writes whatever the
   outcome and which every params-era run also logged (one with no log entry means the log was lost) —

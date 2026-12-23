@@ -149,6 +149,11 @@ describe('handCheckRuns', () => {
                               { fun: 'f', at: '2', valueName: 'A', outputValueName: 'Y' }]
     expect(handCheckRuns(l, 'f').map(e => e.at)).toEqual(['2', '1'])
   })
+  it('leaves out a run whose label set is gone and its name another set\'s', () => {
+    const l: RunLogEntry[] = [{ fun: 'f', at: '1', valueName: 'A', taskId: 'real' },
+                              { fun: 'f', at: '2', valueName: 'A', taskId: 'gone', outputGone: true }]
+    expect(handCheckRuns(l, 'f').map(e => e.taskId)).toEqual(['real'])
+  })
   it('has nothing to check without a done run', () => {
     expect(handCheckRuns(log.slice(3, 4), 'tracking.bayesian_tracking')).toEqual([])
     expect(handCheckRuns(undefined, 'segment.cellpose')).toEqual([])

@@ -78,7 +78,7 @@ export interface NextStep {
 
 /** What one image needs for "which recipe pages are done on it": its state and its run log. */
 export type ProgressImage = Partial<Pick<CciaImage,
-  'runLog' | 'filepaths' | 'labels' | 'trackValueNames' | 'spatialGraphs' | 'regionSuffixes' | 'gatedValueNames'>>
+  'uid' | 'runLog' | 'filepaths' | 'labels' | 'trackValueNames' | 'spatialGraphs' | 'regionSuffixes' | 'gatedValueNames'>>
 
 // Pages whose "done" is read from what the image HAS (utils/imageState.ts), not from its run log: a
 // migrated project carries segmentations and tracks with no run-log entry (stores/project.ts,
