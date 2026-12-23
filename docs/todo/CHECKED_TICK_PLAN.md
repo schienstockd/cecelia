@@ -1,6 +1,6 @@
 # "I've checked this": a user's tick on a result
 
-**Status:** approved to build (2026-12-23), nothing built · branch `docs/checked-tick`. The maintainer
+**Status:** P0 (#3283) and P1 + P2 (#3287) built, P3 (#3288) open for the maintainer to decide. The maintainer
 picked the layout from mock-ups (*Layout*); the smaller choices marked *(proposed)* are the author's.
 
 ## Goal
@@ -20,7 +20,7 @@ correction someone checked is indistinguishable from the AF correction run after
 | `HandCheckButton.vue`, behind `recordHandChecks` | The maintainer's "Looks right", evidence for a feature's tier | Unchanged |
 | `handCheckRuns` (`utils/runLog.ts`) | Newest `done` run per output of ONE function, keyed on `outputValueName ?? valueName`; the backend sends that name for new image versions only, so two segmentations of one version collapse to one line | Not reused: the backend builds the list (Decision 6) |
 | `stale_outputs_for` (`correction_staleness.jl`) | `stale`, `unknown`, `out_of_step` (task ids: stale, or a current maker whose output is gone) | Says which ticks no longer stand |
-| `GET /api/analysis/lineage` → `stores/staleOutputs.ts` | Per image `stale` / `staleUnknown`, refetched when a task finishes `done` (not on a gate edit) | Carries the new list |
+| `GET /api/analysis/lineage` → `stores/staleOutputs.ts` | Per image `stale` / `staleUnknown`, refetched when a run starts or ends (not on a gate edit) | Carries the new list |
 | `imageModuleStatus` (`ImageTable.vue`) | The Status badge, from the task store, rolled up to one per page | Keeps saying Active / Queued / Failed |
 | `taskPageScope`, `taskLanding` (`utils/kiwiTurn.ts`) | Which page a function belongs to | Which runs a page's cell lists |
 | `pageCoverage` / `flowRows` (`setRecipe.ts`, `flowRail.ts`) | n of N images a page is done on, and the dot | The menu tick |
@@ -123,6 +123,18 @@ it. Where there is a run to tick, "Done" is no longer a badge: the function's na
 
 ## Build
 
+**As built** (P0 to P2, where it differs from the text around it; what follows is the plan as written, so P0
+describes the bug before #3283):
+- P0: `measureLabels`' picker is hidden from a composite's second step on (`hideInComposite`), and any run
+  that made the set counts as replaced by its correction. Corrections already logged are read the same way.
+- A restarted task keeps its id, so a tick is matched by id and start time (`runAt`), and staleness also
+  answers `out_of_step_runs`, by both.
+- Renaming a set to a deleted set's name marks the deleted set's runs `outputGone` (`run_log.jl`), so they
+  no longer pass for the maker. Readers still to follow (the
+  chain run record, banked params, track-measure params, claim times, the RO-Crate, methods text): #3286.
+- The store refetches when a run starts, fails or is cancelled too: those states are on the lines.
+- `checkable_runs` walks the log itself with `run_writes_pixels`; it does not call `_run_maker`.
+
 **P0. A cockpit correction names the segmentation it corrected** (its own PR, first: a bug on `main`,
 reproduced in this plan's review on a copy of the `testpr` fixture). For `{valueName: B, labelOps}`,
 `_run_output_identity` answers image version `default` for `segment.correct_measures`, so
@@ -167,7 +179,7 @@ never flagged, though `docs/SCHEDULER.md` says they are.
 - Frontend: a pure `utils/checkedRuns.ts`: (an image's list, page scope) → the cell's lines, and
   whether the page is fully checked. The cell and the menu both read it.
 - `staleOutputs` store: holds the list.
-- `ImageTable.vue`: the cell as its own component. Sorting on Status still works.
+- `ImageTable.vue`: the cell as its own component.
 
 **P2. The sidebar tick** (same PR if small): `flowRows` gains `checked`; the tooltip says "checked on
 9 of 16" while part-way.
