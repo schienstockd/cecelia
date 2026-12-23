@@ -130,6 +130,18 @@
 # across projects (`scripts/maturity_sweep.mjs`, docs/todo/FEATURE_MATURITY_PLAN.md → *Hand checks*).
 # Withdrawn by deleting it. Absent = nobody recorded a check, not that the result is wrong.
 #
+# ── A user's check: `userChecked` ────────────────────────────────────────────────────────────────────
+# `{by, at, outOfStep?, stoppedRun?}` on a `done` entry: the user says they have looked at that result (the
+# Status cell's list on Cleanup and Segment, `set_user_check!` in run_checks.jl). Its own field, because the
+# sweep above counts every `handChecked` whoever made it, and a user's tick is no evidence for a tier.
+# `outOfStep: true` = ticked although something it was made from had been replaced; `stoppedRun: <taskId>`
+# = although that later run, which may have rewritten the masks, stopped. Which run an output's tick goes
+# on, and whether it still stands, is `checkable_runs`. Absent = not ticked.
+#
+# ── `outputGone` ─────────────────────────────────────────────────────────────────────────────────────
+# `true` on an entry that wrote a label set since deleted, whose name another set was then renamed to
+# (`_rename_run_log!`): the name is the renamed set's now, so this run must not pass for its maker.
+#
 # Who reads it: the readers that answer "what made this output" — `run_log_params_for_output`, the
 # `replaces` lookup, the claim checks' lineage, the last track-measure params, Kiwi's task refs — and
 # `run_pop_reads`, the guard on editing a gate runs depend on — read it too (`read_run_log_history`). The
@@ -355,6 +367,10 @@ end
 # a `done` run that wrote nothing — never the maker of anything (see `unchanged` in the header)
 run_entry_unchanged(e)::Bool = _rl_get(e, "unchanged", false) === true
 
+# Whether an entry can be the maker of the output on the image under the name it wrote: not one that wrote
+# nothing, nor one whose output is gone and its name another's (`outputGone` in the header).
+run_entry_can_be_maker(e)::Bool = !run_entry_unchanged(e) && _rl_get(e, "outputGone", false) !== true
+
 """
     read_run_env(sidecar_path) -> Dict{String,Any}
 
@@ -499,30 +515,43 @@ function skip_run_log!(img::CciaImage, fun_name::AbstractString, reason::Abstrac
 end
 
 """
-    set_hand_check!(img, fun_name; by, checked = true, at, task_id = "", run_at = "") -> Bool
+Whose check a stamp is: the maintainer's evidence for a feature (`handChecked`) or a user's own "I've
+looked at this" (`userChecked`). See both headings in the header.
+"""
+@enum RunCheck MAINTAINER_CHECK USER_CHECK
+const _RUN_CHECK_FIELD = Dict(MAINTAINER_CHECK => "handChecked", USER_CHECK => "userChecked")
 
-Stamp a `done` run of `fun_name` on this image with `handChecked = {by, at}` (see *A hand check* in
-the header), or remove the stamp when `checked` is false: the run the user picked when the image
-holds several outputs of the function — by `task_id`, or by its start `run_at` for an entry logged
-before runs carried one (only such an entry: a start time, to the second, is not unique) — else the
-newest. `false` when there is
-no such `done` run, so there is nothing to check.
+"""
+    set_hand_check!(img, fun_name; by, check = MAINTAINER_CHECK, checked = true, at, task_id = "",
+                    run_at = "", spite = Dict()) -> Bool
+
+Stamp a `done` run of `fun_name` on this image with `check`'s field, `{by, at}` plus `spite` (what a user
+checked it in spite of), or remove the stamp when `checked` is false: the run the user picked when the image
+holds several outputs of the function — by `task_id`, by its start `run_at` for an entry logged before
+runs carried one (only such an entry: a start time, to the second, is not unique), or by both, since a
+restarted task keeps its id — else the newest. `false` when there is no such `done` run, so there is
+nothing to check. A user's check goes through `set_user_check!`, which says whether the run may be
+checked, and never lands on a run that changed nothing.
 """
 function set_hand_check!(img::CciaImage, fun_name::AbstractString; by::AbstractString,
+                         check::RunCheck = MAINTAINER_CHECK,
                          checked::Bool = true, at::AbstractString = _run_log_now(),
-                         task_id::AbstractString = "", run_at::AbstractString = "")::Bool
+                         task_id::AbstractString = "", run_at::AbstractString = "",
+                         spite::AbstractDict = Dict{String,Any}())::Bool
+    field = _RUN_CHECK_FIELD[check]
     hit = false
     _update_run_log!(img) do entries
         i = findlast(e -> _rl_str(e, "fun") == fun_name && run_entry_status(e) == "done" &&
                           (isempty(task_id) || _rl_str(e, "taskId") == task_id) &&
-                          (isempty(run_at) || (_rl_str(e, "at") == run_at && isempty(_rl_str(e, "taskId")))),
+                          (isempty(run_at) || (_rl_str(e, "at") == run_at && _rl_str(e, "taskId") == task_id)) &&
+                          !(check == USER_CHECK && run_entry_unchanged(e)),
                  entries)
         isnothing(i) && return entries
         e = Dict{String,Any}(String(k) => v for (k, v) in pairs(entries[i]))
         if checked
-            e["handChecked"] = Dict{String,Any}("by" => String(by), "at" => String(at))
+            e[field] = merge(Dict{String,Any}(spite), Dict{String,Any}("by" => String(by), "at" => String(at)))
         else
-            delete!(e, "handChecked")
+            delete!(e, field)
         end
         entries[i] = e
         hit = true

@@ -491,11 +491,24 @@ The param key naming the label set a task rewrites IN PLACE (its spec's `"rewrit
 A bare `segment.correct` edits the label pixels of the set it reads and names no output, so the run log
 records a `replaces` of that set (`run_replaces`) and the staleness walk flags readers of its pixels.
 Not folded through a composite: `segment.correct_measures` writes into the set through its re-measure.
+For "which label set's pixels does this run rewrite", composite or not, ask `task_corrected_key`.
 """
 function task_rewrites_in_place_key(fun_name::AbstractString)::String
     t = try _task_from_fun_name(String(fun_name)) catch; nothing end
-    (t === nothing || t isa CompositeTask) && return ""
-    spec = _task_spec(t)
+    (t === nothing || t isa CompositeTask) ? "" : task_corrected_key(t)
+end
+
+"""
+    task_corrected_key(fun_name | task) -> String
+
+The param key naming the label set whose PIXELS a run rewrites in place (`"rewritesInPlace"`), or `""`. A
+composite answers for its first step that declares one, so `segment.correct_measures` says `valueName`.
+"""
+task_corrected_key(fun_name::AbstractString)::String =
+    (t = try _task_from_fun_name(String(fun_name)) catch; nothing end; isnothing(t) ? "" : task_corrected_key(t))
+
+function task_corrected_key(task::CciaTask)::String
+    spec = _task_spec(task)
     isnothing(spec) ? "" : string(something(get(spec, "rewritesInPlace", nothing), ""))
 end
 

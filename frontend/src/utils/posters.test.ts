@@ -2,7 +2,9 @@
 // pins point at blocks and controls that exist, and no screen in it cuts a control (figure.ts).
 import { describe, expect, it } from 'vitest'
 import { POSTERS } from '../../../user-docs/posters/index.ts'
-import { blockNames, captureStamp, pinAt, posterHtml, posterShots, rich, type Capture, type Poster } from '../../../user-docs/posters/shell.ts'
+import { blockNames, captureStamp, INK, pinAt, posterHtml, posterShots, rich, TERM, terminal, type Capture, type Poster } from '../../../user-docs/posters/shell.ts'
+import STYLE from '../style.css?raw'
+import { schemeTokens, tokenHex } from './cssTokens'
 import CAPTURES from '../../../user-docs/posters/img/captures.json'
 import { SHOT_SETS } from '../../../user-docs/shots/index.ts'
 import { imageDir, imageStem, isPoster, setImages } from '../../../user-docs/shots/spec.ts'
@@ -14,8 +16,9 @@ const sets = SHOT_SETS.filter(isPoster)
 const cap = (over: Partial<Capture> = {}): Capture => ({ version: '1.0.0', commit: 'abc', capturedAt: '2026-01-02', width: 10, height: 10, marks: {}, ...over })
 
 describe('posters', () => {
-  it('each has a shot set of its own page, and the image folder holds exactly those sets\' images', () => {
-    expect(sets.map(s => s.page).sort()).toEqual(POSTERS.map(p => `posters/${p.id}`).sort())
+  it('each that shows a screen has a shot set of its own page, and the image folder holds exactly those sets\' images', () => {
+    expect(sets.map(s => s.page).sort()).toEqual(POSTERS.filter(p => posterShots(p).length).map(p => `posters/${p.id}`).sort())
+    for (const p of POSTERS) if (!posterShots(p).length) expect(p.asOf, `${p.id} has no screens to date it`).toBeTruthy()
     for (const s of sets) expect(imageDir(s)).toBe('user-docs/posters/img')
     expect([...FILES].sort()).toEqual(sets.flatMap(setImages).sort())
     expect(Object.keys(caps).sort()).toEqual(FILES.map(imageStem).sort())
@@ -23,7 +26,7 @@ describe('posters', () => {
 
   it('shows only its own shots, and every arrow joins blocks it has', () => {
     for (const p of POSTERS) {
-      const own = sets.find(s => s.page === `posters/${p.id}`)!.shots.map(s => s.id)
+      const own = sets.find(s => s.page === `posters/${p.id}`)?.shots.map(s => s.id) ?? []
       expect(posterShots(p).filter(s => !own.includes(s)), p.id).toEqual([])
       const names = blockNames(p)
       expect(p.arrows.flatMap(a => [a.from, a.to, ...(a.join ?? [])]).filter(n => !names.includes(n)), p.id).toEqual([])
@@ -45,7 +48,7 @@ describe('posters', () => {
   it('every pin has a marked control, and the page carries the version its screens were captured at', () => {
     for (const p of POSTERS) {
       const html = posterHtml(p, Object.fromEntries(posterShots(p).map(s => [s, { src: `${s}.png`, cap: caps[s] }])))
-      expect(html).toContain(captureStamp([caps[posterShots(p)[0]]]))
+      expect(html).toContain(captureStamp(posterShots(p).slice(0, 1).map(s => caps[s]), p.asOf))
     }
     const bad: Poster = { id: 'b', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', arrows: [],
       rows: [{ widths: [1], blocks: [{ kind: 'screen', name: 'x', shot: 's', pins: [{ n: 1, mark: 'gone', side: 'l' }] }] }] }
@@ -76,6 +79,34 @@ describe('posters', () => {
     const html = posterHtml(p, { s1: { src: 's1.png', cap: cap() } })
     expect(html).toContain('data-name="g/title"')
     expect(html).toContain('<div class="draw two"><svg id="d"/><svg/></div>')
+  })
+
+  it('nests boxes: each level inside the one before, the outermost first', () => {
+    const p: Poster = { id: 'n', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', arrows: [],
+      rows: [{ widths: [1], blocks: [{ kind: 'nest', name: 'holds', levels: [{ title: 'Set', note: 'its images' }, { title: 'Image' }] }] }] }
+    const nest = posterHtml(p, {}).match(/<div class="nest"[\s\S]*?<\/main>/)![0]
+    expect(nest).toMatch(/<b>Set<\/b> its images<\/div><div class="lv even"><div><b>Image<\/b>/)   // still open where the next one starts
+    expect(blockNames(p)).toContain('holds')
+  })
+
+  it('draws the legend\'s arrows as the poster\'s own: the same colour and dashes', () => {
+    const p: Poster = { id: 'l', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', rows: [], arrows: [],
+      legend: [{ label: '**Claude** changes code', colour: 'claude', dash: true }, { label: 'a script', colour: 'plain' }] }
+    const lines = posterHtml(p, {}).match(/<div class="legend">[\s\S]*?<\/div>/)![0].split('</svg>')
+    expect(lines[0]).toContain(`stroke="${INK.claude}" stroke-width="9" stroke-dasharray="22 10"`)
+    expect(lines[1]).toContain('<b>Claude</b> changes code')
+    expect(lines[1]).toContain(`stroke="${INK.plain}" stroke-width="6"/>`)
+    expect(posterHtml({ ...p, legend: undefined }, {})).not.toContain('<div class="legend">')
+  })
+
+  it('has the app\'s light-theme inks for a terminal\'s colours', () => {
+    const t = schemeTokens(STYLE, 'light')
+    const of = { red: '--cc-sev-fail', amber: '--cc-ink-amber', olive: '--cc-stage-analysis', blue: '--cc-active', cyan: '--cc-ink-cyan', green: '--cc-sev-ok', purple: '--cc-accent', dim: '--cc-text-dim' }
+    expect(TERM).toEqual(Object.fromEntries(Object.entries(of).map(([k, v]) => [k, tokenHex(t, v)])))
+  })
+
+  it('colours terminal text by name, and leaves any other brace as it is', () => {
+    expect(terminal('{amber 3 open} **x** {props} {nope a} <b>')).toBe('<span style="color:#935a0f">3 open</span> <b>x</b> {props} {nope a} &lt;b&gt;')
   })
 
   it('escapes text and takes bold', () => {

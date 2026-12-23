@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { flowRows, flowCount, splitPlaces } from './flowRail'
+import { checkedTip, flowRows, flowCount, rowChecked, splitPlaces } from './flowRail'
+import type { ImageChecks } from './checkedRuns'
 import { NAV_GROUPS, ICON_ROW_ROUTES, PLACE_ROUTES, placeItems, withoutPlaces } from '../lib/navGroups'
 import { WRITTEN_RECIPES, writtenRecipe } from './setRecipe'
 import { stepRoute } from './guideMap'
@@ -144,5 +145,39 @@ describe('places (the icon row)', () => {
       expect(splitPlaces(fake)).toMatchObject({ nextPlace: '/analysis' })
       expect(splitPlaces(fake).steps.some(x => x.next)).toBe(false)
     }
+  })
+})
+
+describe('flowRows — checked', () => {
+  const r = writtenRecipe('intravital-timelapse')!
+  const drift = 'cleanupImages.driftCorrect'
+  const img = (uid: string) => ({ uid, filepaths: { default: 'x.ome.zarr' }, runLog: ran(drift) })
+  const checks = (state: 'checked' | 'unchecked' | 'inputChanged'): ImageChecks =>
+    ({ runs: [{ fun: drift, name: 'driftCorrected', ns: '', taskId: 't', at, state }], ran: [drift] })
+  const cleanup = (images: Parameters<typeof flowRows>[1], c: Record<string, ImageChecks>) =>
+    flowRows(r, images, undefined, c).find(x => x.route === '/cleanup')!
+
+  it('ticks a page that is done and checked on every image', () => {
+    const row = cleanup([img('a'), img('b')], { a: checks('checked'), b: checks('checked') })
+    expect(rowChecked(row)).toBe(true)
+    expect(checkedTip(row)).toBe('')
+  })
+  it('part-way keeps the dot, and the tooltip says how far', () => {
+    for (const b of ['unchecked', 'inputChanged'] as const) {
+      const row = cleanup([img('a'), img('b')], { a: checks('checked'), b: checks(b) })
+      expect(row).toMatchObject({ status: 'all', checked: 1, of: 2 })
+      expect(rowChecked(row)).toBe(false)
+      expect(checkedTip(row)).toBe('Checked on 1 of 2')
+    }
+  })
+  it('is not ticked while an image has no result yet, nor before the checks are known', () => {
+    expect(rowChecked(cleanup([img('a'), { uid: 'b' }], { a: checks('checked') }))).toBe(false)
+    expect(rowChecked(cleanup([img('a')], {}))).toBe(false)
+    expect(rowChecked(cleanup([], {}))).toBe(false)
+  })
+  it('a page with no checks never ticks', () => {
+    const rows = flowRows(r, [{ uid: 'a', gatedValueNames: ['B'] }])
+    expect(rows.find(x => x.route === '/gate')).toMatchObject({ status: 'all', checked: null })
+    expect(rowChecked(rows.find(x => x.route === '/gate')!)).toBe(false)
   })
 })

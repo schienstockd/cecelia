@@ -34,6 +34,7 @@ Then open `docshots-out/site/index.html`; links to a folder (`posters/`) need it
   `index.html`, so a change there reaches every page. The few rules it adds are in that file.
 - **Posters** come from `user-docs/posters/` (`index.ts` is the order). The build makes the A1 and A3 PDFs, a
   thumbnail, a large picture and a 1200 × 630 link preview. `question` is the poster's line on the page.
+  `group` puts it under *Using Cecelia* (the default) or *How it is built*.
 - **A poster can wait for a release.** `from: '0.3.0'` keeps it off the site until 0.3.0 is the latest published
   release. When the latest release cannot be found, every poster with a `from` stays off and the rest is published.
 - **Movies** are `user-docs/movies/<id>.mp4` with a still `<id>.jpg`, listed in `index.ts` there. H.264, `yuv420p`,

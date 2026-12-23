@@ -336,7 +336,7 @@ function api_task_definitions(req::HTTP.Request)
                 # Each step's measured cluster-memory model (`"hpc".mem`), so the runner's memory
                 # hint covers the hungriest step without the composite repeating its steps' numbers.
                 mem_models = Any[]
-                for fn_ref in composite
+                for (i, fn_ref) in enumerate(composite)
                     sub = get(by_fun, string(fn_ref), nothing)
                     isnothing(sub) && continue
                     for p in get(sub, "params", [])
@@ -344,7 +344,8 @@ function api_task_definitions(req::HTTP.Request)
                         k ∈ seen && continue
                         # Skip params derived inside the composite (e.g. hmm_transitions.hmmStates,
                         # set automatically from the states step) — they shouldn't appear in the form.
-                        (p isa AbstractDict && get(p, "hideInComposite", false) == true) && continue
+                        # The first step's stay: nothing before it sets them.
+                        (i > 1 && p isa AbstractDict && get(p, "hideInComposite", false) == true) && continue
                         push!(seen, k)
                         push!(merged, p)
                     end
@@ -363,11 +364,16 @@ function api_task_definitions(req::HTTP.Request)
                     end
                 end
                 # Same for `writesInto` (`task_params_name`): the form names the params record by the
-                # first step that declares it, so the tracking composite restores per segmentation.
+                # first step that declares it, so the tracking composite restores per segmentation. A step
+                # that rewrites a label set in place is what the re-measure after it writes into
+                # (`task_writes_into_key`), so a label correction carries that key as both.
                 if !haskey(spec, "writesInto")
                     for fn_ref in composite
-                        wi = get(something(get(by_fun, string(fn_ref), nothing), Dict{String,Any}()), "writesInto", nothing)
+                        step = something(get(by_fun, string(fn_ref), nothing), Dict{String,Any}())
+                        wi = get(step, "writesInto", nothing)
                         wi === nothing || (spec["writesInto"] = wi; break)
+                        ri = get(step, "rewritesInPlace", nothing)
+                        ri === nothing || (spec["writesInto"] = spec["rewritesInPlace"] = ri; break)
                     end
                 end
                 hpc = get(spec, "hpc", nothing)

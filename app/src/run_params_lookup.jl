@@ -187,7 +187,7 @@ function _params_for_output_in(entries, task, fun::AbstractString, value_name::A
         # for :done/:failed only — see the header). `running` is skipped with the rest: a run in
         # flight has not written its output yet, so the picker is not offering that name either.
         run_entry_status(e) == "done" || continue
-        run_entry_unchanged(e) && continue       # wrote nothing, so it did not produce the output
+        run_entry_can_be_maker(e) || continue
         _rl_str(e, "fun") == String(fun) || continue
         params = _run_entry_params(e)
         isnothing(params) && continue
