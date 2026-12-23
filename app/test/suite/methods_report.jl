@@ -429,6 +429,31 @@ end
           !occursin("across planes", r)
 end
 
+@testset "Methods report — smoothing states what each setting ran" begin
+    # docs/validation/runs/2026-12-22-methods-audit-smooth.md
+    txt(ps...) = Cecelia._mr_methods_text("cleanupImages.smooth",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "cleanupImages.smooth", "status" => "done",
+                             "at" => "2026-12-22T12:00:00", "params" => Dict{String,Any}(ps...))])
+    d = txt("channels" => ["CD4", "CD8"])
+    @test startswith(d, "Smoothing was run on CD4 and CD8, each Z-plane separately. A Gaussian (σ = 1 px) was applied in X and Y. " *
+                        "Time-lapse images then had a running median over up to 3 frames, which dims")
+    @test occursin("one factor per image", d)
+    @test !occursin("Anscombe", d) && !occursin("running mean", d) && !occursin("warped", d)
+    # an empty picker smooths every channel (smooth_run.py)
+    @test startswith(txt("channels" => String[]), "Smoothing was run on all channels,")
+    # settings that switch a stage off say nothing about it; a window of 2 runs as 1
+    @test !occursin("Gaussian", txt("channels" => ["CD4"], "spatialSigma" => 0.0))
+    @test all(n -> !occursin("Time-lapse", txt("channels" => ["CD4"], "temporalFrames" => n)), (1, 2))
+    @test !occursin("factor", txt("channels" => ["CD4"], "restoreDynamicRange" => false))
+    b = txt("channels" => ["CD4"], "spatialMethod" => "bilateral_vst")
+    @test occursin("spatial σ = 3 px", b) && occursin("intensity σ = 10)", b) &&
+          occursin("photon counts, followed by a Gaussian (σ = 0.6 px). Time-lapse", b) && !occursin("σ = 1 px", b)
+    @test !occursin("followed", txt("channels" => ["CD4"], "spatialMethod" => "bilateral_vst", "bilateralPolish" => 0))
+    @test occursin("which smears moving cells", txt("channels" => ["CD4"], "temporalStat" => "mean"))
+    @test occursin("local agreement with the current one", txt("channels" => ["CD4"], "temporalStat" => "gated"))
+    @test occursin("optical flow; in dim images", txt("channels" => ["CD4"], "temporalStat" => "farneback"))
+end
+
 @testset "Methods report — chain-run scope lists every node with its status" begin
     proj = create_project!(name = "methods-chain-$(rand(1000:9999))")
     s = add_set!(proj; name = "s")
