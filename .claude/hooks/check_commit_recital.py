@@ -79,6 +79,7 @@ For real emergencies only.
 from __future__ import annotations
 
 import collections as _collections
+import itertools
 import json
 import os
 import pathlib
@@ -94,6 +95,7 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "python"))
 from cecelia.effectiveness import OUTCOME_VOCABULARY, append_event, read_events  # noqa: E402
 from cecelia.effectiveness.log import unresolved_findings  # noqa: E402
+from cecelia.effectiveness.shell_text import join_continued_lines, mask_heredocs, mask_quoted  # noqa: E402
 from cecelia.effectiveness.recital import (  # noqa: E402
     MARKERS, RESULT_NOT_RUN, SLUG_PATTERN, STAMP_RE, TAGGABLE_ADVISORY, outside_code, recital_body_path,
 )
@@ -598,7 +600,7 @@ _SKIPS_HOOKS = re.compile(r"(?:^|\s)(?:--no-verify|-n)(?=\s|$)|core\.hooksPath")
 #: branch from before this hook existed has no git hook to dodge, so allowing it is right too.
 _CECELIA_MARKER = pathlib.Path(".claude") / "hooks" / "check_commit_recital.py"
 
-#: A `cd` / `cd <dir>` step — its argument runs to the next separator.
+#: A `cd` / `cd <dir>` step in `mask_quoted` text — its argument runs to the next separator.
 _CD_STEP = re.compile(r"(?:^|[;&|(\n])\s*cd(?:[ \t]+([^;&|)\n]*))?(?=[;&|)\n]|$)")
 
 
@@ -635,11 +637,11 @@ def _commit_target(command: str, start: int, segment: str, cwd: str | None) -> s
     point git away from its cwd, so they leave it unresolved. A `cd` inside an earlier `( … )`
     subshell is still applied — modelling shell grouping from text is not worth its edge cases.
     """
-    if re.search(r"--git-dir|--work-tree|\bGIT_(?:DIR|WORK_TREE)=", command):
+    if re.search(r"--git-dir|--work-tree|\bGIT_(?:DIR|WORK_TREE)=", mask_quoted(command)):
         return None
     where = cwd or os.getcwd()
-    for m in _CD_STEP.finditer(command[:start]):
-        where = _static_path(m.group(1) or "", where)
+    for m in _CD_STEP.finditer(mask_quoted(command[:start])):
+        where = _static_path(command[slice(*m.span(1))] if m[1] else "", where)
         if where is None:
             return None
     sub = re.search(r"\scommit(?=\s|$)", segment)  # the subcommand, not `-c commit.gpgsign=…`
@@ -675,7 +677,9 @@ def guard(command: str, cwd: str | None) -> str | None:
     command); it never writes to the log, which is what the old in-command checks got wrong.
     """
     # `git [-c k=v …] commit …` segments; only their own flags count (`&& head -n 5` doesn't).
-    for m in _GIT_COMMIT_SEGMENT.finditer(command):
+    # Read twice: a stray quote in a heredoc message cuts the segment short of the flags after it, and a
+    # commit inside a heredoc (`bash <<EOF`) is only in the raw text.
+    for m in itertools.chain(*map(_GIT_COMMIT_SEGMENT.finditer, (command, mask_heredocs(command)))):
         seg = m.group(0)
         target = _commit_target(command, m.start(), seg, cwd)
         if target is not None and not _is_cecelia_checkout(target):
@@ -763,7 +767,7 @@ def main(argv: list[str] | None = None) -> int:
     data = _load_tool_call()
     if data.get("tool_name") != "Bash":
         return _EXIT_ALLOW
-    command, cwd = data.get("tool_input", {}).get("command", ""), data.get("cwd")
+    command, cwd = join_continued_lines(data.get("tool_input", {}).get("command", "")), data.get("cwd")
     record_requests(command, cwd, data)
     reason = (guard(command, cwd) or pr_footer_guard(command, cwd, data) or leftover_guard(command, cwd)
               or reply_guard(command, cwd, data))
