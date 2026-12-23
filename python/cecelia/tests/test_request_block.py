@@ -249,6 +249,8 @@ class PromptTest(unittest.TestCase):
     def test_a_brief_code_wrote_or_a_shell_command_is_not_a_prompt(self):
         for text in ("Work bug B60 (`result-7a153c3d`) from the weekly judge record of 2026-12-01 (`/x.json`).\n\nWhere: y",
                      "Work these 8 bugs from the weekly judge record of 2026-12-01 (`/x.json`) in one session.",
+                     "Work bug #3354 from the judge's list of open issues.\n\nWhere: y",
+                     "Work these 2 bugs from the judge's list of open issues in one session.",
                      "Work rule proposal P1 from the weekly judge record of 2026-12-01 (`/x.json`).",
                      "<bash-input>pixi run park</bash-input>", "<bash-stdout>parked</bash-stdout><bash-stderr></bash-stderr>",
                      "/compact", " /compact\n"):

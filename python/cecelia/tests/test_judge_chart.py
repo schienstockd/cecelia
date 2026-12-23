@@ -19,6 +19,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from cecelia.tests.test_judge_issues import FakeGitHub, issues as gh_issues
+
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 
 
@@ -97,7 +99,11 @@ class _Fixture(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.c = _load_chart()
-        self.c.WORK_LIST_FROM = "2000-01-01"   # the fixtures' passes are in October; one test checks the cutoff
+        # nor the real `gh`: `update` reads the issues
+        self.github = FakeGitHub()
+        gh = mock.patch.object(self.c._issues, "_default_run", self.github)
+        gh.start()
+        self.addCleanup(gh.stop)
         self.remote = FakeRemote()
         # never the real git: a test that forgot its fake would push to the real repo
         guard = mock.patch.object(self.c.Git, "_default_run",
@@ -239,16 +245,14 @@ class AggregateTest(_Fixture):
         self.assertIn(">12</text>", few)   # 12 changes reviewed, printed beside its dot
         self.assertTrue(joins.findall(weeks(self.c.MIN_LINE_WEEKS)))
 
-    def test_passes_are_every_pass_record_oldest_first_and_carry_no_text(self):
-        old = {"kind": "pass", "date": "2026-10-02",
-               "bugs": [{"key": "fanout-1", "status": "open", "desc": "secret text", "verify": {"verdict": "fix"}}]}
-        new = {"kind": "pass", "date": "2026-10-09", "bugs": [
-            {"key": "fanout-1", "status": "open", "desc": "/home/x/secret.py", "verify": {"verdict": "fix"}}]}
-        failure = {"kind": "failure", "date": "2026-10-10", "bugs": []}
-        data = self.c.aggregate(_week(), [new, failure, old])
-        self.assertEqual([p["date"] for p in data["passes"]], ["2026-10-02", "2026-10-09"])
-        svg = self.c.render_svg(data) + json.dumps(data)
-        self.assertNotIn("secret", svg)
+    def test_no_text_of_a_record_or_an_issue_gets_out(self):
+        records = [{"kind": "pass", "date": "2026-10-09", "bugs": [
+            {"key": "fanout-1", "status": "open", "desc": "/home/x/secret.py", "verify": {"verdict": "fix"}}]}]
+        row = {"title": "secret title", "body": "secret body", "labels": [{"name": "agent-found"}],
+               "created_at": "2026-10-06T00:00:00Z", "closed_at": None}
+        data = self.c.aggregate(_week(), records, issues=[row])
+        self.assertEqual(data["weeks"][0]["issues"], {"wrong": 0, "other": 1, "closed": 0})
+        self.assertNotIn("secret", self.c.render_svg(data) + json.dumps(data))
 
     def test_merged_prs_are_merge_commits_and_squash_subjects(self):
         log = ("2026-10-07 Merge pull request #12 from x/y\n"
@@ -268,63 +272,55 @@ class AggregateTest(_Fixture):
         self.assertEqual(w["by_reviewer"]["convention"]["false_positive"], 1)
         self.assertEqual(w["findings"]["fixed_pre_commit"] + w["findings"]["false_positive"] + w["findings"]["none"], 3)
 
-class JudgePassTest(_Fixture):
-    @staticmethod
-    def _pass(date, *bugs, tokens=None):
-        return {"kind": "pass", "date": date, "bugs": list(bugs),
-                "run": {"spend": {"tokens": tokens} if tokens is not None else {}}}
+def _issue(created, closed=None, *labels, **over):
+    """An issue as GitHub's REST list gives it, the fields the chart reads."""
+    return {"labels": [{"name": x} for x in labels or ("agent-found",)], "created_at": f"{created}T12:00:00Z",
+            "closed_at": closed and f"{closed}T12:00:00Z", **over}
 
-    def test_open_real_bugs_are_bucketed_by_age_since_first_flagged(self):
-        fix = {"verdict": "fix"}
-        a = lambda status, **kw: {"key": "fanout-a", "status": status, **kw}   # noqa: E731
-        passes = self.c.judge_passes([
-            self._pass("2026-10-01", a("open"), {"key": "fanout-g", "status": "open", "verify": {"verdict": "guard"}}),
-            self._pass("2026-10-02", a("open", verify=fix),                    # flagged here, not on Oct 1
-                       {"key": "fanout-d", "status": "open", "verify": {"verdict": "decide"}},
-                       {"key": "strand-s", "kind": "stranded", "status": "open"}),
-            self._pass("2026-10-08", a("open", verify=fix)),                    # 6 days
-            self._pass("2026-10-09", a("open", verify=fix),                     # 7 days
-                       {"key": "fanout-d", "status": "parked", "verify": {"verdict": "decide"}}),  # not open
-            self._pass("2026-10-15", a("open", verify=fix)),                    # 13 days
-            self._pass("2026-10-16", a("open", verify=fix)),                    # 14 days
-        ])
-        self.assertEqual([p["open"] for p in passes], [
-            {"under_1w": 0, "1_2w": 0, "over_2w": 0},   # unverified and guard bugs aren't real
-            {"under_1w": 3, "1_2w": 0, "over_2w": 0},
-            {"under_1w": 1, "1_2w": 0, "over_2w": 0},
-            {"under_1w": 0, "1_2w": 1, "over_2w": 0},
-            {"under_1w": 0, "1_2w": 1, "over_2w": 0},
-            {"under_1w": 0, "1_2w": 0, "over_2w": 1}])
 
-    def test_fixed_counts_a_real_bug_the_first_pass_it_is_gone_or_dismissed_as_landed(self):
-        fix = {"verdict": "fix"}
-        landed = {"status": "dismissed", "verify": {"verdict": "dismiss"}, "fix_landed": [{"commit": "f" * 40}]}
-        passes = self.c.judge_passes([
-            self._pass("2026-10-01", {"key": "k1", "status": "open", "verify": fix},
-                       {"key": "k2", "status": "open", "verify": fix},
-                       {"key": "k3", "status": "open", "verify": fix},
-                       {"key": "k4", "status": "gone"}),                                  # never real
-            self._pass("2026-10-08", {"key": "k1", "status": "gone", "verify": fix},
-                       {"key": "k2", **landed},                                           # verify found the fix
-                       {"key": "k3", "status": "dismissed", "verify": {"verdict": "dismiss"}},  # flagged, then not a bug
-                       {"key": "k4", "status": "gone"}),
-            self._pass("2026-10-15", {"key": "k1", "status": "gone", "verify": fix},       # already counted
-                       {"key": "k5", **{**landed, "status": "gone"}}),                    # found fixed on first look
-        ])
-        self.assertEqual([p["fixed"] for p in passes], [0, 2, 1])
+class IssuesAndTokensTest(_Fixture):
+    def test_an_issue_is_open_from_the_day_it_was_filed_to_the_day_it_closed(self):
+        rows = [_issue("2026-10-04", None, "agent-found", "wrong-result"), _issue("2026-10-05"),
+                _issue("2026-10-01", "2026-10-04"), _issue("2026-10-01", "2026-10-05"),
+                _issue("2026-09-01", "2026-09-27"), _issue("2026-09-01", "2026-09-28"),
+                _issue("2026-10-01", None, "judge-bug", "fix")]
+        got = self.c.open_issues(rows, dt.date(2026, 10, 4))
+        # filed on the 5th: not yet; closed on the 5th: still open; closed Sep 28 to Oct 4: this week's
+        self.assertEqual(got, {"wrong": 1, "other": 2, "closed": 2})
 
-    def test_a_pass_s_tokens_join_its_week_in_panel_f(self):
+    def test_only_the_judges_issues_count(self):
+        rows = [_issue("2026-10-01", None, "enhancement"), _issue("2026-10-01", None, "judge-bug", "test-gap"),
+                _issue("2026-10-01", pull_request={"url": "u"})]
+        self.assertEqual(self.c.open_issues(rows, dt.date(2026, 10, 4)), {"wrong": 0, "other": 0, "closed": 0})
+
+    def test_panel_c_stacks_wrong_results_and_others_and_says_how_many_closed(self):
+        rows = [_issue("2026-10-01", None, "agent-found", "wrong-result"), _issue("2026-10-01"), _issue("2026-10-01"),
+                _issue("2026-10-01", "2026-10-06")]
+        weeks = _week(day="2026-09-28") + _week(day="2026-10-06")
+        svg = self.c.render_svg(self.c.aggregate(weeks, [], as_of=dt.date(2026, 10, 20), issues=rows))
+        self.assertIn("Issues open at its end: 1 wrong results, 3 others; 0 closed.", svg)
+        self.assertIn("Issues open at its end: 1 wrong results, 2 others; 1 closed.", svg)
+        fills = {self.c.load_hex().get(f, f): name for _, name, f in self.c.ISSUE_KINDS}
+        top = svg.index("Judge issues open")
+        bars = [fills[f] for h, f in re.findall(r'<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="([\d.]+)" '
+                                                r'fill="(#\w+)"/>', svg[top:svg.index("Fix sessions", top)])
+                if f in fills and h != "10"]
+        self.assertEqual(bars, ["wrong results", "others"] * 2)
+
+    def test_a_render_that_couldnt_read_github_says_so(self):
+        svg = self.c.render_svg(self.c.aggregate(_week(), [], as_of=dt.date(2026, 10, 12)))
+        self.assertIn("GitHub couldn&#x27;t be read for this render.", svg.replace("&#39;", "&#x27;").replace("couldn't", "couldn&#x27;t"))
+
+    def test_verifys_and_the_weekly_passes_tokens_join_their_week_in_panel_f(self):
         tok = {"input": 0, "cache_write": 500_000, "cache_read": 1_000_000, "output": 0}
         rtok = {"input": 0, "cache_write": 0, "cache_read": 2_000_000, "output": 0}
-        records = [self._pass("2026-10-02"),
-                   self._pass("2026-10-07", tokens={"verify": tok, "sweep": tok, "rules": {}, "total": {}}),
-                   self._pass("2026-10-08", tokens={"sweep": {}, "verify": {}, "rules": {}, "total": {"input": 0}})]
+        records = [{"kind": "pass", "date": "2026-10-07", "run": {"spend": {"tokens": {"rules": tok, "total": tok}}}}]
         reviews = [_ev("fanout_audit_run", "2026-09-28T00:00:00Z", {"duration_s": 5, "tokens": rtok})]
         data = self.c.aggregate(reviews + _week(day="2026-09-28") + _week(day="2026-10-06"), records,
-                                as_of=dt.date(2026, 10, 20))
-        self.assertEqual([p["tokens"] for p in data["passes"]],
-                         [None, {"verify": 1_500_000, "sweep": 1_500_000, "rules": 0}, None])
+                                as_of=dt.date(2026, 10, 20),
+                                fix_rows=[{"ts": "2026-10-08T21:00:00Z", "step": "verify", "tokens": tok}])
         self.assertEqual([w["judge_tokens"] for w in data["weeks"]], [None, 3_000_000])
+        self.assertEqual([w["fix_tokens"] for w in data["weeks"]], [None, None])   # verify isn't a fix session
         svg = self.c.render_svg(data)
         neutral = self.c._style.NEUTRAL
         judge = re.findall(rf'<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="([\d.]+)" fill="{neutral}"/>', svg)
@@ -350,44 +346,6 @@ class JudgePassTest(_Fixture):
         self.assertIn(">fix sessions</text>", svg)
         self.assertIn("Fix sessions: 4.0M tokens.", svg)
         self.assertIn("fix sessions&#x27; from Oct 7", svg.replace("&#39;", "&#x27;"))
-
-    def test_the_work_list_stacks_each_bug_by_where_it_stands(self):
-        fix, decide = {"verdict": "fix"}, {"verdict": "decide"}
-        records = [self._pass("2026-10-01", {"key": "k1", "status": "open", "verify": fix, "logged": "2026-09-01"},
-                              {"key": "k2", "status": "open", "verify": fix, "logged": "2026-09-28"},
-                              {"key": "k3", "status": "unjudged"},
-                              {"key": "k9", "status": "parked", "verify": {"verdict": "guard"}}),   # off the list
-                   self._pass("2026-10-08", {"key": "k1", "status": "open", "verify": decide, "logged": "2026-09-01"},
-                              {"key": "k2", "status": "gone", "verify": fix},
-                              {"key": "k3", "status": "open"},
-                              {"key": "s", "kind": "stranded", "status": "open"},             # counts as fix
-                              {"key": "k4", "status": "gone", "verify": fix})]                # never on the list
-        passes = self.c.judge_passes(records)
-        self.assertEqual([p["list"] for p in passes], [
-            {"fix": 2, "decide": 0, "unverified": 0, "unjudged": 1},
-            {"fix": 1, "decide": 1, "unverified": 1, "unjudged": 0}])
-        self.assertEqual([p["old"] for p in passes], [1, 1])       # k1, logged a month before
-        self.assertEqual([p["cleared"] for p in passes], [0, 1])   # k2; k4 was never listed
-        data = self.c.aggregate(_week(day="2026-09-28") + _week(day="2026-10-06"), records, as_of=dt.date(2026, 10, 20))
-        svg = self.c.render_svg(data)
-        fills = {self.c.load_hex().get(f, f): name for _, name, f in self.c.WORK_LIST}
-        bars = [fills[f] for _, h, f in
-                re.findall(r'<rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)" fill="(#\w+)"/>', svg)
-                if f in fills and h != "10"]
-        self.assertEqual(bars, ["fix", "unjudged", "fix", "decide", "unverified"])   # bottom-up, pass by pass
-        blue = self.c.load_hex()["blue"]   # the darker blue: sky blue text is too faint on the light surface
-        self.assertRegex(svg, rf'fill="{blue}">1 fixed</text>|fill="{blue}">1</text>')
-        self.assertIn("3 bugs on the work list (1 fix, 1 decide, 1 unverified, 0 unjudged)", svg)
-
-    def test_passes_before_the_work_list_cutoff_are_in_the_json_not_the_picture(self):
-        records = [self._pass("2026-10-01", {"key": "k1", "status": "open", "verify": {"verdict": "fix"}}),
-                   self._pass("2026-10-08", {"key": "k1", "status": "open", "verify": {"verdict": "fix"}})]
-        self.c.WORK_LIST_FROM = "2026-10-05"
-        data = self.c.aggregate(_week(day="2026-09-28") + _week(day="2026-10-06"), records, as_of=dt.date(2026, 10, 20))
-        self.assertEqual(len(data["passes"]), 2)
-        svg = self.c.render_svg(data)
-        self.assertNotIn("Judge pass of Oct 1", svg)
-        self.assertIn("Judge pass of Oct 8", svg)
 
     def test_fix_sessions_count_by_outcome_in_the_week_they_were_logged(self):
         rows = [{"ts": "2026-09-29T01:00:00Z", "outcome": o} for o in ("fixed", "landed", "left", "not_real")] \
@@ -416,7 +374,6 @@ class JudgePassTest(_Fixture):
 
 class RenderTest(_Fixture):
     def test_the_week_still_running_is_in_the_json_not_the_picture(self):
-        # c and d can't show a pass that hasn't run, so a, b, e and f don't show a week that hasn't ended
         rows = _week(day="2026-09-28") + _week(day="2026-10-06")
         data = self.c.aggregate(rows, [], as_of=dt.date(2026, 10, 7))
         self.assertEqual([w["ongoing"] for w in data["weeks"]], [False, True])
@@ -431,13 +388,9 @@ class RenderTest(_Fixture):
         # a thin leading week and the running week aren't drawn, so the dates and sessions leave them out
         rows = _week(day="2026-09-23", sessions=3) + _week(day="2026-09-29") + _week(day="2026-10-06") \
             + _week(day="2026-10-13", sessions=5)
-        svg = self.c.render_svg(self.c.aggregate(rows, [{"kind": "pass", "date": "2026-10-09", "bugs": []}],
-                                                 as_of=dt.date(2026, 10, 14)))
+        svg = self.c.render_svg(self.c.aggregate(rows, [], as_of=dt.date(2026, 10, 14)))
         self.assertIn("Since Sep 28, 2026 ·", svg)
         self.assertIn("Data through Oct 11 · 12 sessions", svg)   # _week reuses session ids week to week
-        late = self.c.render_svg(self.c.aggregate(rows, [{"kind": "pass", "date": "2026-10-13", "bugs": []}],
-                                                  as_of=dt.date(2026, 10, 14)))
-        self.assertIn("Data through Oct 13 ·", late)   # a pass after the last whole week: c reaches it
 
     def test_only_a_running_week_says_so(self):
         data = self.c.aggregate(_week(day="2026-10-06"), [], as_of=dt.date(2026, 10, 7))
@@ -527,16 +480,14 @@ class PublishTest(_Fixture):
         self.assertEqual([line.split("\t")[1] for line in tree.splitlines()[1:]],
                          ["README.md", "effectiveness.json", "effectiveness.svg"])
 
-    def test_the_flow_and_week_charts_are_published_beside_the_weekly_one_and_a_change_pushes(self):
-        flow = self.c._flow.render_svg(self.c._flow.aggregate([], []))
+    def test_the_week_chart_is_published_beside_the_weekly_one_and_a_change_pushes(self):
         week = self.c._week.render_svg(self.c._week.history([], [], [], set(), as_of=dt.date(2026, 12, 8),
                                                             recital_from=None, last_pass=None))
-        others = {"findings-flow.svg": flow, "week-by-area.svg": week}
+        others = {"week-by-area.svg": week}
         result = self.c.publish(self.svg, self.data, git=self.git(), state_path=self.state, others=others)
         [commit] = [c for c in self.remote.calls if c[0] == "commit-tree"]
         tree = self.remote.objects[commit[1]]
         names = [line.split("\t")[1] for line in tree.splitlines()[1:]]
-        self.assertIn("findings-flow.svg", names)
         self.assertIn("week-by-area.svg", names)
         self.assertIn("pushed", result)
         changed = {**others, "week-by-area.svg": week.replace("prompts went", "prompts  went")}
@@ -605,6 +556,11 @@ class AllowlistTest(_Fixture):
 class UpdateTest(_Fixture):
     def setUp(self):
         super().setUp()
+        # nor this machine's real transcripts: the week chart counts the prompts in them
+        for p in (mock.patch.object(self.c, "_request_records", lambda: []),
+                  mock.patch.object(self.c, "merged_prs_since", lambda *a, **k: None)):   # nor its merged PRs
+            p.start()
+            self.addCleanup(p.stop)
         (self.tmp / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in _week()), encoding="utf-8")
 
     def test_update_writes_the_files_and_pushes(self):
@@ -612,6 +568,19 @@ class UpdateTest(_Fixture):
         self.assertIn("pushed", result)
         self.assertTrue((self.tmp / "out" / "effectiveness.svg").is_file())
         self.assertEqual(json.loads((self.tmp / "out" / "effectiveness.json").read_text(encoding="utf-8"))["weeks"][0]["changes"], 12)
+
+    def test_update_counts_the_owners_issues_and_a_github_failure_still_draws_the_rest(self):
+        self.github.add("t", labels=("agent-found",), created="2026-10-01T00:00:00Z")
+        self.c.update(push=False, git=self.git(), out_dir=self.tmp / "out")
+        read = lambda: json.loads((self.tmp / "out" / "effectiveness.json").read_text(encoding="utf-8"))  # noqa: E731
+        self.assertEqual(read()["weeks"][0]["issues"]["other"], 1)
+
+        def down(args, input):
+            raise gh_issues.GhError("gh api exited 1: HTTP 401: Bad credentials")
+        with mock.patch.object(self.c._issues, "_default_run", down):
+            result = self.c.update(push=False, git=self.git(), out_dir=self.tmp / "out")
+        self.assertNotIn("error", result)
+        self.assertIsNone(read()["weeks"][0]["issues"])
 
     def test_a_push_failure_comes_back_as_an_error_not_a_raise(self):
         self.remote.fail_push = True

@@ -1,5 +1,5 @@
 """Text bound for a public GitHub page, made safe: the one scrubber + backstop for prose written from
-local records. Used by the weekly judge's issue mirror (`scripts/judge/issues.py`) and the PR
+local records. Used by the judge's issues (`scripts/judge/issues.py`) and the PR
 `## Request` block (`request_block`).
 
 `defuse` rewrites what can be rewritten (`@name` and `#N` into code spans, home paths to `~`, uids
@@ -85,8 +85,8 @@ PATH_PLACEHOLDER = "<path>"
 def no_local_paths(text: str) -> str:
     """Home paths (`/home/<user>/…`, `/Users/…`, `C:\\Users\\…`) and `~/` paths → `PATH_PLACEHOLDER`,
     and nothing else (`defuse` also rewrites `@name`, `#N` and uids, which a committed file keeps): a
-    committed file or a PR body names repo-relative paths only. Used by the effectiveness rollup, the
-    weekly judge's PR body and its status comment."""
+    committed file or a PR body names repo-relative paths only. Used by the effectiveness rollup and
+    the weekly judge's PR body."""
     return TILDE_PATH.sub(PATH_PLACEHOLDER, HOME.sub("~", text))
 
 

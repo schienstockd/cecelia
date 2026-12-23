@@ -64,8 +64,8 @@ chart isn't a week behind waiting for Tuesday's pass. It costs nothing, so it do
 missed Monday (`Persistent=true`), and it skips while a judge pass holds the cron lock.
 
 `nightly-fix.service` runs every fix session there is, once a night, when the tick starts it at its
-turn (`cron_pass.sh --fix`: sync, agent-found intake and, when little verified work waits, a small verify,
-`judge-deps`, `judge-review --auto` on the newest record, `judge-gaps` once after each new weekly record; no
+turn (`cron_pass.sh --fix`: sync, `judge-verify --write` on the open issues,
+`judge-deps`, `judge-review --auto` on the verified ones, `judge-gaps` once after each new weekly record; no
 session started after 06:00, and no usage-limit wait past that). The weekly pass opens no fix PR. The tick
 starts it only while the cron lock is free and no hand-started `--auto` is alive. `JUDGE_AUTO_FIX=0` in a `systemctl --user edit nightly-fix.service`
 drop-in pauses the fix bugs (`JUDGE_DEPS_FIX`, `JUDGE_GAPS_FIX`, `JUDGE_VERIFY_TOPUP` the rest).
@@ -82,27 +82,13 @@ after the cut-off. A session that crashes on start stays parked for the next tic
 `pixi run release` / `park-resume` still do it by hand, with no cap. Design:
 [`docs/todo/PARK_RELEASE_PLAN.md`](../../../docs/todo/PARK_RELEASE_PLAN.md).
 
-## Issues are the default
+## The usage limit
 
-The pass files bugs as GitHub issues, comments on a pinned *Judge status* issue, and opens a PR only
-for rule proposals ([`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) step 7). An
-`Environment=JUDGE_ISSUES=1` drop-in from before it was the default is harmless. To go back to a
-record PR each week, set the switch off in your local unit (not the repo's copy):
-
-```bash
-systemctl --user edit weekly-judge.service   # add the two lines below
-#   [Service]
-#   Environment=JUDGE_ISSUES=0
-```
-
-`pixi run judge-issues` prints what the mirror would do for the newest record (reads only);
-`-- --apply` does it now, without waiting for the next pass.
-
-**The usage limit.** A pass that hits it exits 75. `cron_pass.sh` sleeps until 5 min after the reset
+A pass that hits it exits 75. `cron_pass.sh` sleeps until 5 min after the reset
 the CLI names and reruns the pass (3 attempts at most, a reset at most 8h off), holding the cron lock,
 so nothing else that needs the lock starts, but makes no retry that would start after the 06:00
 cut-off. That is why `TimeoutStartSec` is 12h. The pass opens no fix
-PR: those are the nightly window's ([`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *Who does what*). Each wait is in the cron
+PR: those are the nightly window's ([`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *The night*). Each wait is in the cron
 log: `usage limit, lifts …: waiting …s, then attempt 2/3`. Details:
 [`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *Waiting out the limit*.
 

@@ -37,7 +37,7 @@ Markers:
 
 Slugs start `plan-`. A `design flaw` is reasoning, not a reproduction: tag it `false_positive` with
 the counter-argument when the reviewer is wrong. **No later step re-checks the
-finding** (`scripts/judge/rules.py` and `flow_chart.py` leave plan findings out), so a `false_positive` reason here is read only by the maintainer, in the commit and the PR. Write it for them.
+finding** (`scripts/judge/rules.py` leaves plan findings out), so a `false_positive` reason here is read only by the maintainer, in the commit and the PR. Write it for them.
 
 **After the fact, the weekly judge holds the review to account** (`WEEKLY_JUDGE.md` → *Plan
 post-mortem*): when a merged change later edits a reviewed plan, it asks whether the edit fixed a

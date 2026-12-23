@@ -66,7 +66,7 @@ def is_bot_branch(branch: str) -> bool:
 
 def deps_path() -> pathlib.Path:
     """`deps_fix.jsonl` beside `auto_fix.jsonl`: one row per (PR, head commit) tried."""
-    return _rv.auto_path().parent / "deps_fix.jsonl"
+    return _rv._backlog.auto_path().parent / "deps_fix.jsonl"
 
 
 def read_tried(path: pathlib.Path | None = None) -> set[tuple[int, str]]:
@@ -131,6 +131,7 @@ def deps_brief(pr: dict, failed: _t.Sequence[str], logs: str, tree: pathlib.Path
         "`pixi.toml`, `.github/` or `CLAUDE.md` (the commit is refused). A comment at the fix names the "
         "upstream cause when there is one.",
         "", _af.RATCHETS_BRIEF,
+        "", _af.FOUND_BRIEF,
         "", f"Report one entry, key `{key_of(pr)}`: `fixed` (your fix is in the worktree); `not_real` "
         "(the failure doesn't reproduce here or isn't from the bump: a flaky or unrelated check); or "
         "`left` (no fix in our code: an upstream regression to wait out). For `left`, change nothing and "
@@ -158,8 +159,9 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
                       **({"tree": str(tree), "stage": stage if stage in _af.STAGES else "staged"}
                          if stopped and tree else {})}, log_path)
 
-    def log_failed(why: str) -> None:
-        append_tried({"pr": n, "head": pr["headRefOid"], "outcome": "failed", "reason": why, "pr_url": ""}, log_path)
+    def log_failed(why: str, models: _t.Sequence[str] = ()) -> None:
+        append_tried({"pr": n, "head": pr["headRefOid"], "outcome": "failed", "reason": why, "pr_url": "",
+                      **({"models": list(models)} if models else {})}, log_path)
 
     def commit_message(answer: dict, tags: _t.Sequence[str], recital: str, stamp: dict) -> str:
         return "\n".join([answer["title"].strip()[:72], "", answer["summary"].strip(), "",
@@ -176,8 +178,8 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
                           f"judge pass (`pixi run judge-deps`). Nothing here is merged until you merge it. {closes}",
                           *(["", "**Changes what is drawn on screen:** look at it before you merge."]
                             if answer.get("visual") else []),
-                          "", f"- `{key}`: **{r.get('outcome', 'left')}** — {r.get('reason', '')}", "",
-                          _af.footer(stamp or {})]) + "\n"
+                          "", f"- `{key}`: **{r.get('outcome', 'left')}** — {r.get('reason', '')}",
+                          *_af.found_rows(answer), "", _af.footer(stamp or {})]) + "\n"
 
     def handback(trusted: bool) -> str:
         return (f"back to you: #{n} stays red · " + (f"the work is in {tree.name}" if trusted else
@@ -189,7 +191,7 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
             f"Claude Code (the weekly judge's `judge-deps`), not by a person."], main)
 
     return _af.Job(brief=brief, log=log, log_failed=log_failed, commit_message=commit_message, pr_body=pr_body,
-                   handback=handback, on_green=on_green, tool="judge-deps")
+                   handback=handback, on_green=on_green, file_found=_af.file_found, tool="judge-deps")
 
 
 def work_pr(pr: dict, *, main: pathlib.Path, out: _t.TextIO, session: _t.Callable, sh: _t.Callable,
