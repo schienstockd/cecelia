@@ -256,7 +256,12 @@ include(joinpath(@__DIR__, "suite", "run_log_provenance.jl"))
 # …and its follow-ups: re-measure `replaces`, format number, custom weights, raw source check.
 include(joinpath(@__DIR__, "suite", "run_log_followups.jl"))
 include(joinpath(@__DIR__, "suite", "correction_output_name.jl"))   # a label correction names the set it corrected
-include(joinpath(@__DIR__, "suite", "correction_replaces_any_maker.jl"))   # a label correction names the set it corrected
+include(joinpath(@__DIR__, "suite", "correction_replaces_any_maker.jl"))   # …and replaces it, whoever made it
+include(joinpath(@__DIR__, "suite", "run_checks.jl"))   # which outputs a user can tick, and when a tick lapses
+include(joinpath(@__DIR__, "suite", "run_checks_same_id.jl"))   # …when runs share a task id
+include(joinpath(@__DIR__, "suite", "run_checks_renamed_set.jl"))   # …when a set took a deleted one's name
+include(joinpath(@__DIR__, "suite", "run_checks_renamed_running.jl"))   # …or a name a running segmentation writes
+include(joinpath(@__DIR__, "suite", "run_checks_noop_restart.jl"))   # …when a restart changed nothing
 include(joinpath(@__DIR__, "suite", "run_record_fields.jl"))
 include(joinpath(@__DIR__, "suite", "kept_analysis.jl"))
 include(joinpath(@__DIR__, "suite", "module_code_record.jl"))

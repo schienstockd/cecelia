@@ -13,6 +13,10 @@ stack. Per-tag notes are also on the
 
 ## [Unreleased]
 
+### Added
+
+- **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
+
 ## [0.2.15] — 2026-12-23
 
 ### Read this first
