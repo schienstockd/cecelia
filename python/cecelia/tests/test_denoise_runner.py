@@ -179,6 +179,7 @@ class DenoiseRunnerTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self._run(channels=[0])
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'out.ome.zarr')))
+
     def _run_with(self, fake, **size):
         """Run the runner with `denoise_stack` replaced, on channel 0 of a movie of `size`."""
         self.SHAPE = dict(self.SHAPE, **size)

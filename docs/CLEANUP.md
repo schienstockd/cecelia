@@ -126,8 +126,9 @@ package (`coastal.support.denoise_stack`; version pinned in `pixi.toml`). Below 
   8-bit export the clipping may come from the export, not the detector.
 - **Refused:** a movie with fewer timepoints than the model's window, and one smaller in X or Y than the
   model's patch (128 pixels by default; the error is the package's own, "patch size is larger than data size").
-- **A plane that never changes** (every pixel the same over the whole movie) comes out as 0 in an integer image and as NaN in a floating-point one, and one such
-  plane in the training set makes the whole model produce zeros, with no error: a defect, #3256.
+- **A plane that never changes** (every pixel the same over the whole movie) is copied through with a
+  `[WARN]`, and training leaves such planes out. A model with NaN weights is refused: one trained on such a
+  plane before #3267 wrote a denoised channel of zeros with no error (#3256). Retrain it.
 
-Pinned by `python/cecelia/tests/test_denoise_runner.py` and the *a clipped channel is dropped* testset in
+Pinned by `python/cecelia/tests/test_denoise_runner.py`, `test_denoise_float_constant_plane.py` and the *a clipped channel is dropped* testset in
 `app/test/suite/models_training.jl`. Design: [`docs/todo/DENOISE_INTEGRATION_PLAN.md`](todo/DENOISE_INTEGRATION_PLAN.md).
