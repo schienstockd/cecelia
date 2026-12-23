@@ -13,46 +13,95 @@ stack. Per-tag notes are also on the
 
 ## [Unreleased]
 
-### Read this first
-
-These change results when old work is re-run:
-
-- **Turning angles** skip turns across a missing frame (~1 in 9; no HMM state there). Uncomputable **straightness** and **asphericity** are NaN, not 1. Re-run track measures, then HMM states.
-- **Cluster cells / tracks** leave out cells or tracks with an uncomputable (NaN) measure instead of clustering them as 0: no cluster, no UMAP point. Re-run clusterings on motility measures.
-- **Immunemap Zeiss/Olympus `.ims` with no file timestamps** take Immunemap's measured interval, not the requested one. Re-import, then re-run tracking measures.
-- **Population summary plots** draw one point per mouse, not per image, when the set's design names replicates. Re-open the plot (#2854).
-- **TIFFs whose pixel size has no unit** no longer pass as µm: µm tasks wait until the pixel size is set in the metadata editor.
-- **3D shape measures** (axes, `ellipticity_*`, mesh surface/sphericity/feret) are in µm again; the PSF-stretched Z axis read as minor. Re-measure 3D labels; gates shift (#2812).
-- **Old placeholder channel names** (`Ch0, Ch1, …`) now read as `CH1, CH2, …`; `Ch<n>` and `CH<n>` never match: such a pick reads as missing. Re-pick it (#2906).
-- **Measuring a denoised image** reads intensities from the version it was denoised from: SUPPORT dims weak signal unevenly. Re-measure sets measured on `denoised`.
-- **3D optical-flow segmentation** joins each plane to its best-overlapping object, not the first one over the Z-stitch threshold; objects change across Z. Re-segment, then re-measure.
-- **Bayesian tracking** settings are minutes and µm/min; saved runs and chains keep their frames. New defaults track differently unless at 15 s/frame, and always on super-resolution images.
-- **Detect aggregates** linking and the **motif window** take minutes; saved runs and chains keep their frames. New defaults differ unless at 15 s/frame; motif discovery refuses mixed intervals.
-- **TrackMate CSV track imports** (example *Import tracks* plugin) keep TrackMate's 0-based frames; they landed one frame early, and attach mode matched spots to the previous frame's cells. Re-import.
-
-### Fixed
-
-- **Correct labels + measures** is recorded under the label set it corrected: tracks made before it now show as stale, the image it was segmented from no longer does.
-- **Methods text for Drift correction** names the method that ran (plain cross-correlation unless *Phase* is picked) and its smoothing. Check any Methods section already written from it.
-- **Board legends** use the caption typed above a plot; stacked bars no longer claim points and n = 0. A board PDF names its CSVs by measure.
-- **Label correction** rewrites the halo and nucleus stores too: no ghost rings around deleted or merged cells. Stale rings from earlier corrections go at the next one.
-- **Denoise (SUPPORT)**: a Z plane with one value over the whole movie no longer breaks the model. A model already broken (denoised channel all 0) is refused: retrain it.
-- **Plot CSV per replicate** now has `replicate`, `n_images` and image attribute columns, not a replicate key under `uID`.
-
 ### Added
 
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
-- **Optical flow segmentation**: *Cell boundaries → Follow image valleys* splits touching cells at the dark gap (use Merge distance 0); *Z-stitch small pieces* joins a cell's end slice. Both off.
-- **Methods report**: new Images and Models sections; each step states its engine version, device and seed, a hand correction its edits. Gated populations keep their segmentation.
-- **Board legends** state an image strip's display ranges; a strip frame coloured by a continuous measure shows a colour bar; **Save image** names its channels on the PNG.
-- **Cluster tracks / cells → Transformation → Only these**: log just the picked measures (speed, displacement), not angles. Empty logs all, as before.
-- **Clipped cells**: Measure labels counts the cells with voxels at a channel's detector ceiling, as a QC note, and stores each cell's count to filter on (#3218) (Experimental).
+
+## [0.2.15] — 2026-12-23
+
+### Read this first
+
+These change results when old work is re-run or re-opened:
+
+- **Turning angles** skip turns across a missing frame (~1 in 9; no HMM state there). Uncomputable **straightness** and **asphericity** are NaN, not 1. Re-run track measures, then HMM states (#3199).
+- **Cluster cells / tracks** leave out cells or tracks with an uncomputable (NaN) measure instead of clustering them as 0. Re-run clusterings on motility measures (#3207).
+- **Two segmentations clustered separately under one run name** are now two runs; heatmaps, UMAPs and cluster populations mixed their cluster IDs. Re-open those plots (#2763, #2782, #2811, #2890).
+- **Cluster-share plots across different runs** no longer draw a false 0 for a named cluster an image's run lacks. Averages rise and n drops; re-open them (#2746).
+- **Track plots and gates on a cell measure's mean or sum** could drop images, or come up empty, when it holds small whole numbers. Re-open and check counts (#2744, #2908).
+- **Population summary plots** draw and test one point per mouse, not per image, when the set's design names replicates. Re-open the plot (#2854).
+- **Significance letters on plots split into panels** were drawn over each other in every panel. Check figures exported from such plots (#2904).
+- **Immunemap Zeiss/Olympus `.ims` with no file timestamps** take Immunemap's measured interval, not the requested one. Re-import, then re-run tracking measures (#2745).
+- **Leica `.lif` files with tile scans** could import a different image than the one picked. Re-import images picked after a tile scan (#2790).
+- **TIFFs whose pixel size has no unit** no longer pass as µm: µm tasks wait until the pixel size is set in the metadata editor (#2910).
+- **Editing one pixel size** could relabel the untouched axes with its unit, 1000× off for nm and µm. Check images edited this way (#2794, #2931).
+- **3D shape measures** (axes, `ellipticity_*`, mesh surface/sphericity/feret) are in µm again; the PSF-stretched Z axis read as minor. Re-measure 3D labels; gates shift (#2812).
+- **Measuring a denoised image**: the form now preselects the version it was denoised from, as denoising dims weak signal unevenly. Re-measure sets measured on `denoised` (#3133, #3203).
+- **Denoise** no longer skips channels with only a trace of clipped voxels (under 1% of signal). Re-run it to denoise them (#2936).
+- **Old placeholder channel names** (`Ch0, Ch1, …`) now read as `CH1, CH2, …`; `Ch<n>` and `CH<n>` never match: such a pick reads as missing. Re-pick it (#2906, #3092).
+- **3D optical-flow segmentation** joins each plane to its best-overlapping object, not the first one over the threshold; objects change across Z. Re-segment, then re-measure (#3213).
+- **Bayesian tracking** settings are minutes and µm/min; saved runs and chains keep their frames. New defaults track differently unless at 15 s/frame, and always on super-resolution images (#3255).
+- **Detect aggregates** linking and the **motif window** take minutes; saved runs keep their frames. New defaults differ unless at 15 s/frame; motif discovery refuses mixed intervals (#3255).
+- **Small biopsies on slide scans** (under 0.5% of the scan) are found; the whole slide counted as tissue. Re-import, re-register or re-split such scans (#3130, #3178).
+- **Distance to region edge**: empty glass between a region and the image frame no longer reads as inside. Re-run it, then any Proximity profile on it (#3080).
+- **TrackMate CSV track imports** (example *Import tracks* plugin) keep TrackMate's 0-based frames; they landed one frame early, on the wrong frame's cells. Re-import (#3055).
+
+### Added
+
+- **Workbench**: one canvas per set for plots, figures, populations and kept analyses, to discuss with Claude; *Send to Workbench* copies a page's plot there (#2820, #2851, #2861, #2873) (Experimental).
+- **Workbench → Rounds**: Claude's figures round by round under their Blackboard entry, with Pin and Compare (#3227, #3233, #3234, #3238) (Experimental).
+- **Scratch views**: Claude shows an unsaved figure, table or plot on the Workbench, and labels or a processed channel in the viewer (#2940, #2968, #2969, #2983) (Experimental).
+- **Claude can run Python on the open project** with your approval, and keep an analysis as a module you can re-run (#2786, #2801) (Experimental).
+- **Claude in the viewer**: opens an image, switches segmentations and populations, goes to one ROI, and records a movie per ROI (#3070, #3105, #3163) (Experimental).
+- **ROI sets from Claude**: it saves candidate events with a reason each; you accept, reject or label them in the viewer (#3050) (Experimental).
+- **Gate overlays**: draw populations from another segmentation, another image, or all images sharing an attribute on a gate plot (#3225, #3229) (Experimental).
+- **All gates** (Gate page): one plot per gate, narrowed by ticked populations; duplicate a gate plot, or hide a gate's outline (#3069, #3161) (Experimental).
+- **Paired** (plot → Stats): test populations within each image or replicate, with lines linking the dots (#2796) (Experimental).
+- **Dots, Total and Per** (plot options): choose what a point is; show an image's total, or a value per another population (#2793, #2810) (Experimental).
+- **Export on module pages**: save a page's plot canvas as PDF, SVG or CSV, split over A4 pages (#2809) (Experimental).
+- **Notes on plots**: you or Claude leave a short note on a plot, and you resolve it (#3087) (Experimental).
+- **Clipped cells**: Measure labels counts the cells with voxels at a clipped channel's detector ceiling, and stores each cell's count to filter on (#3218) (Experimental).
+- **Optical flow segmentation**: *Follow image valleys* splits touching cells, *Z-stitch small pieces* joins end slices, *Outline threshold* tightens outlines. All off (#3190, #3213) (Experimental).
+- **Cluster tracks / cells → Transformation → Only these**: log just the picked measures (speed, displacement), not angles. Empty logs all, as before (#3073) (Experimental).
+- **Branching**: *Measure channels* gives each branch its mean intensity; branch types can be plotted in Cell properties (#3223) (Experimental).
+- **Ridge segmentation → Halo**: a ring around each fibre, so Measure reads the markers next to collagen. Off by default (#2882) (Experimental).
+- **Viewer**: turn the view 90° or straighten it; *Save as figure* keeps the view on screen in one click (#2878, #2879) (Experimental).
+- **Saved attribute rules** (Metadata page): images added to a set later get blank attributes filled from the same regex or table (#2813) (Experimental).
+- **Methods report**: new Images and Models sections, and papers cited for many more tasks; each step states its engine version, device and seed (#2735, #3146) (Experimental).
+- **Board legends** state an image strip's display ranges; **Save image** names its channels on the PNG (#3146) (Experimental).
 
 ### Changed
 
-- **Plot axes and legends** show population names (`gBT`), not gate paths (`qc/non-OTI/gBT`), adding a parent only where names clash. CSVs keep the path.
-- **Track measures and track diagnostics** are a clean-room implementation now, not a port of celltrackR (GPL-2 only). Outputs are unchanged.
-- **Viewer → Distinct colours** now start green, magenta, cyan, orange: the old order put green next to yellow, which colour-blind readers cannot tell apart.
+- **Viewer → Colour**: one pick colours points, mask and ribbons; track clusters colour the dots in their populations' colours. Re-recorded movies look different (#2872).
+- **Viewer → Distinct colours** is on by default and starts green, magenta, cyan, orange: colour-blind readers could not tell the old order apart (#2807, #3146).
+- **Viewer → Tracks → Untracked**: dim, hide or show the dots of cells without a track, in recordings too. Replaces *Tracked only* (#2859).
+- **Sidebar** is one list: the recipe's steps with image counts, other pages folded below (#2865).
+- **Plot axes and legends** show population names (`gBT`), not gate paths (`qc/non-OTI/gBT`), adding a parent only where names clash. CSVs keep the path (#3241).
+- **Panel letters** (A, B, C) show on analysis boards and their PDF/SVG. Turn off with *A B C* in the Layout row (#2795).
+- **Canvas plots** maximise to fill the canvas or minimise to a tray, replacing collapse (#3106, #3143, #3211).
+- **Time settings** are in minutes and search radius is a speed; the form shows the frames. Old frame values run as stored (#3075, #3222, #3255).
+- **Track measures and track diagnostics** are a clean-room implementation now, not a port of celltrackR (GPL-2 only). The rewrite itself leaves outputs unchanged (#3187).
+- **Stale flags** also catch moved gates, re-run lenses, gated tracking and label corrections. Existing projects may show new ones (#2866, #2909, #2913, #2991).
+- **Task panel** keeps Run in view, warns when channels missing on some images are left out, and has a number box for every numeric setting (#2747, #2792, #2864).
+
+### Fixed
+
+- **Correct labels + measures** is recorded under the label set it corrected: tracks made before it now show as stale, the image it was segmented from no longer does (#3283).
+- **Label correction** rewrites the halo and nucleus stores too: no ghost rings around deleted or merged cells. Stale rings from earlier corrections go at the next one (#2910).
+- **Denoise (SUPPORT)**: a Z plane with one value over the whole movie no longer breaks the model. A model already broken (output all 0) is refused: retrain it (#3267).
+- **Methods text for Drift correction** names the method that ran and its smoothing. Check any Methods section already written from it (#3251).
+- **Board legends** use the caption typed above a plot; stacked bars no longer claim points and n = 0 (#3241).
+- **Plot CSV per replicate** now has `replicate`, `n_images` and image attribute columns, not a replicate key under `uID` (#2799).
+- **Re-import and retraining** keep the current image or model until the new one succeeds (#2903, #3113).
+- **Cluster page counts** cover every image in the run, not just the first selected; clustering names the images it left out (#2966, #3160).
+- **Segmentation of small crops** with *normalise to whole image* no longer stops for too few pixels (#3180).
+- **Chains from history** no longer pin one image's µm defaults, and follow renamed populations. Rebuild affected chains (#2742, #2767).
+- **Cohort QC** no longer flags images for a different setup, and drops metrics of deleted runs (#2743, #2773, #3176).
+- **Plots, viewer and pickers** follow recoloured populations, moved gates and quick image switches at once (#2821, #2862, #2877, #2952).
+- **PDF export** no longer freezes the page; plot data over 1 MB is left out of the PDF (use PDF + CSV) (#2904, #2905).
+- **Viewer scale bar and ruler** were 1000× off on images stored in nm; colour by track matches the ribbons (#2794, #3200).
+- **Queue after** waits for every value of a parameter sweep, not just the first (#2848).
+- **Plugins**: a newly installed one runs without a restart, and *Reuse unchanged steps* notices its code changes (#2930, #2941, #3174).
+- **Security**: crafted requests could reach folders outside the projects folder (#2754).
 
 ## [0.2.14] — 2026-12-04
 
@@ -1668,7 +1717,8 @@ have reached an installed client at all. This tag ends that: it outranks every p
 - **Bootstrap installer** + release workflow (`release.yml`); CI smoke-test
   workflow; README + docs.
 
-[Unreleased]: https://github.com/schienstockd/cecelia/compare/v0.2.14...HEAD
+[Unreleased]: https://github.com/schienstockd/cecelia/compare/v0.2.15...HEAD
+[0.2.15]: https://github.com/schienstockd/cecelia/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/schienstockd/cecelia/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/schienstockd/cecelia/compare/v0.2.12...v0.2.13
 [0.2.12]: https://github.com/schienstockd/cecelia/compare/v0.2.11...v0.2.12

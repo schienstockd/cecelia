@@ -16,12 +16,12 @@ const CANVASES: (ShotCanvas & { route: string; scope: string })[] = [
   { key: 'summary:behaviourAnalysis', route: '/behaviour', scope: 'behaviourAnalysis',
     shared: { compareMode: 'summarised', scope: 'local' },
     panels: [
-      { w: 380, h: 530, state: { specId: 'track_measures', sel: TYPES, chartType: 'boxplot', measure: 'live.track.speed', vis: look({ labY: 'speed (µm/min)', pointOpacity: 0.35, fontSize: 22 }) } },
+      { w: 380, h: 440, state: { specId: 'track_measures', sel: TYPES, chartType: 'boxplot', measure: 'live.track.speed', vis: look({ labY: 'speed (µm/min)', pointOpacity: 0.35, fontSize: 22 }) } },
       { w: 390, h: 380, state: { specId: 'state_signature', sel: TYPES, groupBy: STATE, vis: look() } },
-      { w: 390, h: 480, state: { specId: 'hmm_state_frequency', sel: TYPES, chartType: 'stacked100', measure: STATE, vis: look({ title: ' ', labY: 'share of time' }) } },
+      { w: 390, h: 400, state: { specId: 'hmm_state_frequency', sel: TYPES, chartType: 'stacked100', measure: STATE, vis: look({ title: ' ', labY: 'share of time' }) } },
       { w: 390, h: 380, state: { specId: 'transition_matrix', sel: TYPES, measure: 'live.cell.hmm.transitions.movement_3', vis: look({ labX: ' ' }) } },
       // clusters 12 and 8 are in none of the three: grey. The colours go by the levels' order
-      { w: 390, h: 480, state: { specId: 'track_cluster_frequency', sel: TYPES, chartType: 'stacked100', measure: 'clusters.movement',
+      { w: 390, h: 400, state: { specId: 'track_cluster_frequency', sel: TYPES, chartType: 'stacked100', measure: 'clusters.movement',
           vis: look({ title: ' ', labY: 'share of tracks', palette: 'user', userColors: ['#9ca3af', '#9ca3af', KIND_HUES[2], KIND_HUES[0], KIND_HUES[1]].join() }) } },
       { w: 390, h: 380, state: { specId: 'population_over_time', popType: 'trackclust', sel: KINDS.map(k => `trackclust::Tcells/${k}`), vis: look({ labX: ' ', labY: 'share' }) } },
     ] },
