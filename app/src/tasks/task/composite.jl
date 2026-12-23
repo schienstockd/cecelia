@@ -18,6 +18,7 @@
 #   live_outputs        → concatenation of the steps' live outputs
 #   task_output_name    → the FIRST step that names an output
 #   task_params_name    → the FIRST step that names one (output, or the input it writes into)
+#   …both stop at a step that rewrites a label set in place (`task_corrected_key`): the rest runs on that set
 #
 # Forgetting one is SILENT and looks like "the feature doesn't work for the composite" — which is
 # exactly how the live preview first shipped broken (the segmentation module page runs
@@ -196,24 +197,42 @@ function task_output_name(task::CompositeTask, params::Dict{String,Any})::String
     for sub in _composite_steps(task)
         name = task_output_name(sub, params)
         isempty(name) || return name
+        # A label correction hands the set it corrected to every step after it (`_forward_step_names`),
+        # so a later step's own `outputValueName` names nothing this run writes.
+        isempty(task_corrected_key(sub)) || return ""
     end
     ""
 end
 
 # Same fold for `task_params_name`: a composite banks under the first step that names one, so
-# `tracking.bayesian_track_measures` banks under the segmentation its tracking step writes into.
+# `tracking.bayesian_track_measures` banks under the segmentation its tracking step writes into, and
+# `segment.correct_measures` under the one it corrected.
 function task_params_name(task::CompositeTask, params::Dict{String,Any})::String
     for sub in _composite_steps(task)
         name = task_params_name(sub, params)
         isempty(name) || return name
+        key = task_corrected_key(sub)
+        isempty(key) || return strip(string(something(get(params, key, nothing), "")))
     end
     ""
 end
 
-# Same fold for `task_writes_into_key`: the first step that declares one (a composite's own spec never does).
+# Same fold for `task_writes_into_key`: the first step that declares one (a composite's own spec never
+# does), or the set a correction step rewrote — what the re-measure after it then writes into.
 function task_writes_into_key(task::CompositeTask)::String
     for sub in _composite_steps(task)
         key = task_writes_into_key(sub)
+        isempty(key) || return key
+        key = task_corrected_key(sub)
+        isempty(key) || return key
+    end
+    ""
+end
+
+# The first step that rewrites a label set in place.
+function task_corrected_key(task::CompositeTask)::String
+    for sub in _composite_steps(task)
+        key = task_corrected_key(sub)
         isempty(key) || return key
     end
     ""
@@ -303,11 +322,11 @@ function validate_params(task::CompositeTask, params::Dict{String,Any};
     # An unresolvable step is skipped here (`_composite_steps`) and hard-errors in `_run_task`, where
     # the run can actually be stopped — validation stays about the PARAMS.
     #
-    # `in_composite = true` is the whole point of this method: a step is being validated as part of a
-    # composite, so its `hideInComposite` params are the composite's business, not the user's. (The
+    # `in_composite` is the whole point of this method: a step after the first is being validated as part of
+    # a composite, so its `hideInComposite` params are the composite's business, not the user's. (The
     # keyword is accepted and forwarded so a composite nested in a composite behaves the same.)
-    for sub_task in _composite_steps(task)
-        validate_params(sub_task, params; extra_options, in_composite = true, path_fence)
+    for (i, sub_task) in enumerate(_composite_steps(task))     # nothing runs before the first to set its params
+        validate_params(sub_task, params; extra_options, in_composite = in_composite || i > 1, path_fence)
     end
 end
 

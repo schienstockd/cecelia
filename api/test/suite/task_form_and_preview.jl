@@ -62,6 +62,23 @@ end
     @test !haskey(by_fun["behaviour.motif_discovery"], :sweep)   # not opted in: runs overwrite
 end
 
+@testset "API: a label correction is served as writing into the set it corrected" begin
+    # `utils/taskOutput.ts` reads these two keys to name the run; the same answers as Julia's own fold.
+    st, body = api_task_definitions(HTTP.Request("GET", "/api/tasks/definitions?category=segment"))
+    @test st == 200
+    by_fun = Dict(String(s.fun_name) => s for s in JSON3.read(body).segment if haskey(s, :fun_name))
+    s = by_fun["segment.correct_measures"]
+    @test String(s.writesInto) == String(s.rewritesInPlace) == "valueName"
+    @test !haskey(by_fun["segment.correct"], :writesInto)
+    # the re-measure's own picker is set by the correction, so the form doesn't ask; alone it still does
+    shows(fn) = any(p -> String(get(p, :key, "")) == "outputValueName", by_fun[fn].params)
+    @test !shows("segment.correct_measures") && shows("segment.measureLabels") && shows("segment.cellposeMeasure")
+    for (fn, d) in by_fun
+        @test String(get(d, :writesInto, "")) == Cecelia.task_writes_into_key(fn)
+        @test String(get(d, :rewritesInPlace, "")) == Cecelia.task_corrected_key(fn)
+    end
+end
+
 @testset "API: the served form resolves optionsFrom and defaultFrom" begin
     # The picker the USER sees comes from this route, not from `_task_spec` — the route walks the spec
     # FILES (it must serve a category's forms whether or not every fun_name resolves to a registered

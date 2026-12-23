@@ -199,7 +199,7 @@ function _mr_values(fn::AbstractString, entries, idx::Dict{String,Any})
     isempty(done) && return vals, Dict{String,Int}(), Dict{String,Int}(), Dict{String,Set{String}}()
     row = run_log_row(last(done))
     flat = _hp_flat(run_params_as_ran(fn, row.params), _history_param_defaults(String(fn)), _history_leaves(String(fn));
-                    row.group_keys)
+                    row.group_keys, fn)
     keep, groups, first_ix, gslots = _mr_first_entries(keys(flat))
     for (k, v) in flat
         keep(k) && (vals[first(_mr_slot(k))] = v[1])

@@ -11,6 +11,7 @@
 // for the `outputValueName` spelling:
 //   • `taskPreview.previewValueName` — the preview layer stem, params-only, always returns a string
 //   • `ChainModule.nodeOutputValueName` — edge propagation, def-aware, returns null for non-producers
+//     (through `taskHandsOn`, which adds the label set a correction changed in place)
 // Both now delegate here. A third variant is the bug (CLAUDE.md → divergent re-implementation), and
 // it is an easy one to write, because the two callers genuinely want different SHAPES of the answer —
 // that difference belongs in the callers, not in a second copy of the rule.
@@ -93,6 +94,39 @@ export function taskOutput(
   return null
 }
 
+/** The value of the param `key` names, else its spec default. */
+function namedInput(def: TaskDef, key: string | undefined, params: ParamValues | undefined | null): string | null {
+  if (!key) return null
+  const p = [...flatten(def.params)].find(d => d.key === key)
+  return str(p ? savedValueFor(p, params ?? {}) : params?.[key]) ?? str(p?.default)
+}
+
+/**
+ * What a downstream step should read after this task: its own output (`taskOutput`), or the label set
+ * it corrected in place. For an edge in a chain; not a name the task's params are remembered under.
+ */
+export function taskHandsOn(
+  def: TaskDef | undefined | null,
+  params: ParamValues | undefined | null,
+): TaskOutput | null {
+  const out = taskOutput(def, params)
+  if (out || !def) return out
+  const name = namedInput(def, def.rewritesInPlace, params)
+  return name ? { name, namespace: 'labels' } : null
+}
+
+/**
+ * The name a run is told apart by, from its params and the def's summary (no `params`): the set it
+ * corrected, else the output it named. A run saved with `measureLabels`' own picker in its params
+ * still says which set it corrected.
+ */
+export function runOutputLabel(
+  def: Pick<TaskDef, 'rewritesInPlace'> | undefined | null,
+  params: Record<string, unknown> | undefined | null,
+): string {
+  return str(params?.[def?.rewritesInPlace ?? 'outputValueName']) ?? ''
+}
+
 /**
  * The name a run's params are remembered under: `taskOutput`'s name, or, for a task that writes INTO
  * its input (`def.writesInto`, tracking), that input's value. Julia twin: `task_params_name`.
@@ -103,10 +137,7 @@ export function taskParamsName(
 ): string | null {
   const out = taskOutput(def, params)
   if (out) return out.name
-  const key = def?.writesInto
-  if (!key) return null
-  const p = [...flatten(def.params)].find(d => d.key === key)
-  return str(p ? savedValueFor(p, params ?? {}) : params?.[key]) ?? str(p?.default)
+  return def ? namedInput(def, def.writesInto, params) : null
 }
 
 /**
@@ -116,6 +147,8 @@ export function taskParamsName(
  */
 export function namesParamsRecord(def: TaskDef | undefined | null, key: string): boolean {
   if (!def) return false
+  // a correction's record holds its edits, already applied: picking the set to correct must not bring them back
+  if (def.rewritesInPlace) return false
   if (def.writesInto === key) return true
   for (const p of flatten(def.params)) {
     if (p.key !== key) continue
