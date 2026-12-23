@@ -33,6 +33,8 @@ export interface Arrow {
   /** Out to this x (page px) and back: a loop beside the blocks (`Poster.lanes` makes the room). From a top or
    *  bottom side it is a y: a loop above them (`Poster.top` makes the room) or below. */
   via?: number
+  /** With `via`: the label lies along its last stretch, not beside the turn. */
+  labelOn?: 'end'
   /** Blocks that join this arrow from the same side as `from`: several lead to one. */
   join?: string[]
 }
@@ -67,7 +69,11 @@ export type Block =
       /** Numbers to read across a room, side by side. */
       numbers?: { label: string; value: string; of?: string; text: string }[] }
   /** Rows of blocks that belong together, under their own heading. An arrow to `name/title` ends on the heading. */
-  | { kind: 'group'; name: string; title?: string; note?: string; colour?: keyof typeof INK; rows: Row[]; gap?: number }
+  | { kind: 'group'; name: string; title?: string; note?: string; colour?: keyof typeof INK; rows: Row[]; gap?: number
+      /** On a white sheet with an outline: the one thing the rest of the poster is about. */
+      frame?: boolean }
+  /** Boxes inside each other, the first outermost: what holds what. One level is a strip. */
+  | { kind: 'nest'; name: string; levels: { title: string; note?: string }[] }
   | { kind: 'screen'; name: string; shot: string; pins?: Pin[] }
   | { kind: 'steps'; name: string; steps: { title: string; text: string }[]; tip?: { name: string; text: string } }
 
@@ -151,6 +157,10 @@ main.lanes{left:calc(44px + var(--lane));right:calc(44px + var(--lane))}
 .group>h2{margin:0 0 14px;font-size:50px;letter-spacing:-.02em;line-height:1.1;display:flex;align-items:baseline;gap:20px;border-bottom:5px solid var(--c);padding-bottom:10px}
 .group>h2 span{font-size:30px;font-weight:400;color:var(--dim);letter-spacing:0}
 .group>.rows{flex:1;min-height:0;display:flex;flex-direction:column}
+.group.frame{background:#fff;border:4px solid var(--text);border-radius:18px;padding:22px 26px 26px}
+.nest{display:flex;flex-direction:column;min-width:0;min-height:0}
+.nest .lv{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;background:#fff;border:2px solid var(--border);border-radius:14px;padding:12px 18px 14px;font-size:30px;line-height:1.25;color:var(--dim)}
+.nest .lv.even{background:#f1f5dc;border-color:#d6e0a0}.nest .lv b{color:var(--text);font-size:34px}
 .key{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:8px;font-size:30px;color:var(--dim)}.key>span{display:flex;align-items:center;gap:10px}.key i{width:26px;height:26px;border-radius:6px}
 .draw{flex:1;min-height:0;margin-top:14px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:56px;position:relative}
 .draw svg{width:100%;height:100%;min-height:0;display:block;border-radius:8px}
@@ -221,7 +231,11 @@ function blockHtml(b: Block, img: (shot: string) => { src: string; cap: Capture 
   }
   if (b.kind === 'group') {
     const head = b.title ? `<h2 data-name="${escapeHtml(b.name)}/title">${rich(b.title)}${b.note ? `<span>${rich(b.note)}</span>` : ''}</h2>` : ''
-    return `<div class="group" ${attr} style="--c:${INK[b.colour ?? 'plain']}">${head}<div class="rows${b.rows.every(r => r.fit) ? ' fit' : ''}" style="gap:${b.gap ?? 22}px">${b.rows.map(r => rowHtml(r, img, 22)).join('')}</div></div>`
+    return `<div class="group${b.frame ? ' frame' : ''}" ${attr} style="--c:${INK[b.colour ?? 'plain']}">${head}<div class="rows${b.rows.every(r => r.fit) ? ' fit' : ''}" style="gap:${b.gap ?? 22}px">${b.rows.map(r => rowHtml(r, img, 22)).join('')}</div></div>`
+  }
+  if (b.kind === 'nest') {
+    const box = (i: number): string => b.levels[i] ? `<div class="lv${i % 2 ? ' even' : ''}"><div><b>${rich(b.levels[i].title)}</b>${b.levels[i].note ? ` ${rich(b.levels[i].note)}` : ''}</div>${box(i + 1)}</div>` : ''
+    return `<div class="nest" ${attr}>${box(0)}</div>`
   }
   if (b.kind === 'steps') {
     const tip = b.tip ? `<div class="tip" data-name="${escapeHtml(b.tip.name)}">${rich(b.tip.text)}</div>` : ''
@@ -325,7 +339,7 @@ export function drawArrows(arrows: Arrow[], ink: Record<string, string>, look: t
       return [[q[0] + out[r.side][0] * gap, q[1] + out[r.side][1] * gap], [q[0], bend], [ax, bend]]
     }).filter(j => j.length)
     // an arrow goes round the blocks, never over one
-    for (const c of document.querySelectorAll('.card,.tip,.screen,.st')) {
+    for (const c of document.querySelectorAll('.card,.tip,.screen,.st,.nest')) {
       const name = c.getAttribute('data-name')!, b = c.getBoundingClientRect()
       if ((name === r.from || name === r.to) && c.classList.contains('st')) continue
       const hit = pts.slice(1).some((q, i) => {
@@ -344,16 +358,16 @@ export function drawArrows(arrows: Arrow[], ink: Record<string, string>, look: t
     if (!r.label) continue
     const texts: Element[] = [], lines = r.label.split('|')
     if (r.via && upright) texts.push(add('text', { x: (ax + zx) / 2, y: r.via - 14, 'text-anchor': 'middle', fill: colour }, lines.join(' ')))
-    else if (r.via) {
+    else if (r.via && r.labelOn !== 'end') {
       const x = r.via < document.body.clientWidth / 2 ? r.via - 14 : r.via + 32   // on the page's side of its line
       texts.push(add('text', { x, y: (ay + zy) / 2, 'text-anchor': 'middle', fill: colour, transform: `rotate(-90 ${x} ${(ay + zy) / 2})` }, lines.join(' ')))
     }
     else if (upright) texts.push(add('text', { x: Math.max(ax, zx) + 18, y: (joins.length ? (bend + zy) / 2 : bend) + 9, fill: colour }, lines.join(' ')))
-    else lines.forEach((l, i) => texts.push(add('text', { x: (ax + zx) / 2, y: (ay + zy) / 2 - 20 - (lines.length - 1 - i) * 31, 'text-anchor': 'middle', fill: colour }, l)))
+    else lines.forEach((l, i) => texts.push(add('text', { x: ((r.via ?? ax) + zx) / 2, y: (r.via ? zy : (ay + zy) / 2) - 20 - (lines.length - 1 - i) * 31, 'text-anchor': 'middle', fill: colour }, l)))
     for (const t of texts) {
       const q = t.getBoundingClientRect()
       if (q.right > document.body.clientWidth - 4 || q.left < 4 || q.top < 4 || q.bottom > document.body.clientHeight - 4) problems.push(`label "${r.label}" runs off the page`)
-      for (const c of document.querySelectorAll('.card,.tip,.screen,.st,header>*,.legend,footer')) {
+      for (const c of document.querySelectorAll('.card,.tip,.screen,.st,.nest,header>*,.legend,footer')) {
         const words = document.createRange()   // the header's own boxes are as wide as its widest line
         words.selectNodeContents(c)
         const b = (c.parentElement!.tagName === 'HEADER' ? words : c).getBoundingClientRect()
@@ -367,8 +381,8 @@ export function drawArrows(arrows: Arrow[], ink: Record<string, string>, look: t
 /** Runs in the page: text too small to read, words or pictures that do not fit their block. */
 export function layoutProblems(): string[] {
   const out: string[] = [], main = document.querySelector('main')!.getBoundingClientRect()
-  for (const e of document.querySelectorAll('.card,.tip,.steps,.screen')) {
-    const r = e.getBoundingClientRect(), name = e.getAttribute('data-name')
+  for (const e of document.querySelectorAll('.card,.tip,.steps,.screen,.nest,.nest .lv')) {
+    const r = e.getBoundingClientRect(), name = e.getAttribute('data-name') ?? `the box "${e.querySelector('b')?.textContent}"`
     if (e.scrollHeight > e.clientHeight + 3 || e.scrollWidth > e.clientWidth + 3) {
       if (!e.classList.contains('screen')) out.push(`${name} does not fit its box`)   // a pin may stand over a screen's edge
     }

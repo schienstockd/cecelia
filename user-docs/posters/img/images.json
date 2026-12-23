@@ -30,5 +30,17 @@
  "p7-figure": 849,
  "p7-legend": 514,
  "p7-menu": 203,
- "p7-methods": 591
+ "p7-methods": 591,
+ "p8-board": 291,
+ "p8-chain": 204,
+ "p8-checks": 425,
+ "p8-gate": 644,
+ "p8-images": 402,
+ "p8-kiwi": 316,
+ "p8-methods": 380,
+ "p8-page": 187,
+ "p8-plot": 71,
+ "p8-tasks": 317,
+ "p8-viewer": 420,
+ "p8-workbench": 356
 }

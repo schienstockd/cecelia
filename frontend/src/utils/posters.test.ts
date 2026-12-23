@@ -81,6 +81,14 @@ describe('posters', () => {
     expect(html).toContain('<div class="draw two"><svg id="d"/><svg/></div>')
   })
 
+  it('nests boxes: each level inside the one before, the outermost first', () => {
+    const p: Poster = { id: 'n', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', arrows: [],
+      rows: [{ widths: [1], blocks: [{ kind: 'nest', name: 'holds', levels: [{ title: 'Set', note: 'its images' }, { title: 'Image' }] }] }] }
+    const nest = posterHtml(p, {}).match(/<div class="nest"[\s\S]*?<\/main>/)![0]
+    expect(nest).toMatch(/<b>Set<\/b> its images<\/div><div class="lv even"><div><b>Image<\/b>/)   // still open where the next one starts
+    expect(blockNames(p)).toContain('holds')
+  })
+
   it('draws the legend\'s arrows as the poster\'s own: the same colour and dashes', () => {
     const p: Poster = { id: 'l', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', rows: [], arrows: [],
       legend: [{ label: '**Claude** changes code', colour: 'claude', dash: true }, { label: 'a script', colour: 'plain' }] }
