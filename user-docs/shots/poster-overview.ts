@@ -64,7 +64,7 @@ export const POSTER_OVERVIEW_SHOTS: ShotSet = {
     { id: 'p8-gate', ...T, scope: 'gate', route: '/gate', windowWidth: 1300, height: 1300, canvas: GATE, crop: ['css:.panel-body'], inset: 0 },
     { id: 'p8-pops', ...T, scope: 'gate', route: '/gate', windowWidth: 1300, height: 1300, canvas: GATE, beside: 'p8-gate', crop: ['popmanager.allToggles', 'popmanager.row@@4'], inset: 0 },
     { id: 'p8-plot', ...T, profile: AI, scope: 'behaviourAnalysis', route: '/behaviour', windowWidth: 1300, height: 1300, canvas: PLOT,
-      actions: [...EVERY_MOVIE, { waitFor: 'css:.panel svg' }, { click: 'css:.panel .panel-btn' }], crop: ['css:.panel-foot button@@0', 'css:.panel-foot .claim-btn'], inset: -4 },
+      actions: [...EVERY_MOVIE, { waitFor: 'css:.panel svg' }, { click: 'css:.panel .panel-btn' }], crop: ['css:.panel-foot .claim-btn'], inset: -1 },
     { id: 'p8-images', ...T, scope: 'segment', route: '/segment', windowWidth: 1310, crop: ['css:.image-table thead th:nth-child(1)', 'css:.image-table tr:has-text("M3 pos 2") td:nth-child(4)'], inset: 0 },
     { id: 'p8-checks', ...T, scope: 'segment', route: '/segment', windowWidth: 1310, actions: [{ open: 'checks.toggle' }], crop: ['images.checks'], inset: 0 },
     {
