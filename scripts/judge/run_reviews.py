@@ -7,8 +7,8 @@ from (`scripts/agent_eval/run_record.py`). Its reviewer marks sections `bad` wit
 
 - `guide` (the guide didn't say it) and `platform` (the agent couldn't see it) are the app's to fix.
   Each one a person set (`by.via == "app"`, not a Claude proposal) is logged once as an
-  `agent_run_finding` with `kind: "review"`, keyed by project + entry + section, so the bug sweep
-  (`bugs.py`) opens it and verify checks whether the fix is in. A person set the cause, so whether
+  `agent_run_finding` with `kind: "review"`, keyed by project + entry + section, so the nightly
+  intake files it (`agent_found.file_logged`) and verify checks whether the fix is in. A person set the cause, so whether
   the finding is real is not the question.
 - `agent` (the guide and tools were enough) stays on the record. They are listed per guide in the
   pass's record; a guide whose `agent` notes span 2+ runs is flagged for the owner to compare. The
@@ -113,12 +113,8 @@ def finding(v: dict) -> dict:
 
 def log_new(verdicts: _t.Iterable[dict], events: _t.Iterable[dict], *, pass_ts: str, write: bool = True,
             log_path: pathlib.Path | None = None) -> list[dict]:
-    """Log each `guide` / `platform` verdict the log doesn't hold yet; return the rows. With
-    `write=False` (a dry run) the rows are built, not appended.
-
-    Rows are stamped one second before `pass_ts`, the pass's start: the sweep reads rows from the
-    previous pass's start on, so a row stamped inside this pass would be read again, as new, by the
-    next one (and a bug verify dismissed would re-open)."""
+    """Log each `guide` / `platform` verdict the log doesn't hold yet, stamped a second before `pass_ts`;
+    return the rows. With `write=False` (a dry run) they are built, not appended."""
     ts = (_dt.datetime.fromisoformat(pass_ts.replace("Z", "+00:00")) - _dt.timedelta(seconds=1)
           ).isoformat().replace("+00:00", "Z")
     seen = {(r.get("payload") or {}).get("key") for r in events if r.get("event") == EVENT}

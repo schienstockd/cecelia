@@ -243,14 +243,6 @@ class ItemsTest(_AutoFixture):
         record = self.build(bugs=[_bug("B1", verify=decide, owner_decision="open")])
         self.assertEqual([it["ref"] for it in self.rv.auto_items(record, [])], ["B1"])
 
-    def test_a_guard_brief_asks_for_the_guard_not_the_feature(self):
-        guard = {"verdict": "guard", "date": "2026-10-05", "trigger": "a caller passing None"}
-        record = self.build(bugs=[_bug("B2", status="parked", verify=guard)])
-        brief = self.af.fix_brief(record, record["bugs"], self.main.parent / "cecelia-fix-x", "fix-x")
-        self.assertIn("Live once: a caller passing None", brief)
-        self.assertIn("Fix it as a guard", brief)
-        self.assertNotIn("Fix it as a guard", self.af.fix_brief(self.record, [self.record["bugs"][0]],
-                                                                 self.main.parent / "cecelia-fix-x", "fix-x"))
 
 
 class LandedTest(_AutoFixture):

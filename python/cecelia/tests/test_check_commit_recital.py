@@ -201,8 +201,8 @@ class CheckTest(unittest.TestCase):
         self.assertIn("fanout-abcd1234", reason)
 
     def test_slug_pair_without_a_reason_blocks(self):
-        # Every outcome but `fixed_pre_commit` explains itself: the bug sweep's judge reads a
-        # `false_positive`'s reason, and a drop's reason tells deliberate from abandoned.
+        # Every outcome but `fixed_pre_commit` explains itself: nothing reads the finding
+        # again, so the reason is what says why it was no bug, or why it doesn't matter.
         for outcome in ("false_positive", "dropped_no_action"):
             reason = self._check(f"git commit -m 'foo [**confirmed**] [fanout-abcd1234: {outcome}]'")
             self.assertIsNotNone(reason, outcome)
