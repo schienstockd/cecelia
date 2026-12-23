@@ -692,7 +692,17 @@ include(joinpath(@__DIR__, "suite", "typed_params.jl"))
 include(joinpath(@__DIR__, "suite", "um_scale.jl"))   # µm defaults scale with the image
 include(joinpath(@__DIR__, "suite", "time_params.jl"))   # minutes / speed params → frames per image
 include(joinpath(@__DIR__, "suite", "result_review_um_group_order.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_omitted.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_override.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_sim_speed_default.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_repl.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_new_node.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_methods.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_aggregate_no_t_axis.jl"))
 include(joinpath(@__DIR__, "suite", "history_um_defaults.jl"))   # history readers vs image-scaled µm defaults
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_history.jl"))   # uses its project helper
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_nested.jl"))    # so does this
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_nested_override.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_history_um_group_order.jl"))
 # segment.afCells: per-cell AF correction — dye groups, params, QC findings, registration
 include(joinpath(@__DIR__, "suite", "af_cells.jl"))

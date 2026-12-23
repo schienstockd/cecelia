@@ -91,11 +91,22 @@ creates a track by hand (see correction, below) must follow that convention; wri
 - **µm-space tracking (2026-08-07).** Centroids are scaled to **µm** before btrack sees them
   — `physicalSizes` from `img_physical_sizes`, skimage order `[sz, sy, sx]`, the same
   accessor `track_measures`, `cellNeighbours` and the mesh tasks already use. Every distance
-  param is therefore µm: `maxSearchRadius` (default **20**, per frame — the form shows the µm/min it allows at each image's interval), `distThresh`,
-  `thetaDist`. Time stays in **frames** (`maxLost`, `timeThresh`) because btrack's `t` is a
-  frame index.
+  param is therefore µm: `maxSearchRadius` (per frame), `distThresh`, `thetaDist`. btrack's own
+  times stay in **frames** (`maxLost`, `timeThresh`, `minTimepoints`) because its `t` is a frame index.
+- **The settings are minutes and µm/min; each image runs them at its own interval** (`_at_interval`,
+  `bayesian_tracking_steps.jl`; `docs/MODULES.md` → *Time params*). The names btrack reads, used
+  below, come from them:
 
-  It was pixels until then, and tracking was the ONLY spatial task not calling
+  | Setting | Default | btrack gets | at 15 s/frame |
+  |---|---|---|---|
+  | `maxSpeed` | 80 µm/min | `maxSearchRadius` = speed × interval, at least `minSearchRadius` (5 µm) | 20 µm |
+  | `maxGapMin` | 1 min | `maxLost` = intervals − 1, 1–10 (btrack refuses more) | 3 |
+  | `minDurationMin` | 1 min | `minTimepoints` = intervals + 1, at least 3 | 5 |
+  | `timeThreshMin` | 1.25 min | `timeThresh` = intervals, at least 1 | 5 |
+
+  The log states each conversion. A run or chain node saved with the old keys runs them as stored,
+  and its Methods sentence says frames.
+- **Tracking was in pixels until 2026-08-07**, the ONLY spatial task not calling
   `img_physical_sizes` — so the linking ran in pixels while `track_measures` reported µm/min
   on its own output. One pipeline, two coordinate systems.
 
@@ -150,7 +161,7 @@ creates a track by hand (see correction, below) must follow that convention; wri
     geometry rather than the params.)
   * **`maxLost` does not bound the gaps you end up with.** Same run, `maxLost = 1`, and
     final tracks contain gaps of 2–5 frames: each tracklet respected `max_lost`, then the
-    optimiser joined them across up to `timeThresh` (5). To limit gaps, set `timeThresh`.
+    optimiser joined them across up to `timeThresh` (5). To limit gaps, set `timeThreshMin`.
 
   To diagnose "why is this linked", measure per-step displacement from the tracked
   `labelProps` (`LabelPropsView(...).view_centroid_cols()`, group by `track_id`, diff the
@@ -164,7 +175,7 @@ creates a track by hand (see correction, below) must follow that convention; wri
   `app/src/tasks/tracking/cell_config.json` and load it from disk. UI params override the
   motion/hypothesis fields on top of it (e.g. `accuracy*10`, `P*noiseInital`,
   reversed `prob_to_assign`, `+P_branch` when branching is on).
-- **`minTimepoints` is kept** as a basic tracking cutoff (drop tracks shorter than N) — it
+- **`minTimepoints` (from `minDurationMin`) is kept** as a basic tracking cutoff (drop tracks shorter than N) — it
   bounds what btrack emits and is distinct from the dropped displacement/angle *filters*.
 - **Tracking is a one-shot task subprocess** streaming `[PROGRESS] n/total`; nothing is
   hot-reloaded specially.

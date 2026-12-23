@@ -68,6 +68,11 @@ export function autoUmScale(pxUm: number | null | undefined): number {
   return nearestFactor(pxUm / UM_REFERENCE_PX, UM_SCALES.filter(s => s <= 1))
 }
 
+/** The µm factor a form shows and runs its defaults at: the one it is told, else its images'. */
+export function formUmScale(ctx: { umScale?: number; images?: Parameters<typeof finestPixelUm>[0] } | undefined): number {
+  return ctx?.umScale ?? autoUmScale(finestPixelUm(ctx?.images)?.um)
+}
+
 /** The entry of `factors` nearest `ratio` on a log scale (1 when none is nearer) — the 1-2-5 snap a
  *  span factor takes, for µm (`autoUmScale`) and minutes (`timeParams.autoTimeScale`). */
 export function nearestFactor(ratio: number, factors: readonly number[]): number {

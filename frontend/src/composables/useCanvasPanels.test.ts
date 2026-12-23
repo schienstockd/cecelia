@@ -94,3 +94,49 @@ describe('useCanvasPanels — minimised panels', () => {
     expect(c.panels.value.find(p => p.id === a)!.minimised).toBe(false)
   })
 })
+
+// The tray: a plot comes back to its own spot unless one was put there while it was away (a cascade's
+// overlap was there before, and stays); a close from the tray can be undone.
+describe('useCanvasPanels — back from the tray, and undo', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+  const geom = (x: number, y: number) => ({ x, y, w: 300, h: 200 })
+
+  it('its spot taken while minimised: back at the nearest spot clear of the plot that took it', () => {
+    const c = useCanvasPanels(ref(null), () => ({}), KEY, { tileBox: () => ({ w: 1200, h: 800 }) })
+    const store = useCanvasPanelsStore()
+    const [a, b] = [c.add(), c.add()]
+    store.setGeom(`${KEY}:${a}`, geom(0, 0)); store.setGeom(`${KEY}:${b}`, geom(600, 0))
+    c.setMinimised(a, true)
+    store.setGeom(`${KEY}:${b}`, geom(0, 0))                      // B dragged onto A's spot
+    c.setMinimised(a, false)
+    const arr = c.panels.value.find(p => p.id === a)!.arrange!
+    expect({ x: arr.x, y: arr.y }).toEqual({ x: 0, y: 208 })      // below B (200 tall + 8 gap): nearer than beside it
+  })
+
+  it('a cascade overlap from before minimising: back exactly where it was', () => {
+    const c = useCanvasPanels(ref(null), () => ({}), KEY, { tileBox: () => ({ w: 1200, h: 800 }) })
+    const store = useCanvasPanelsStore()
+    const [a, b] = [c.add(), c.add()]
+    store.setGeom(`${KEY}:${a}`, geom(0, 0)); store.setGeom(`${KEY}:${b}`, geom(30, 30))
+    c.setMinimised(a, true)
+    c.setMinimised(a, false)
+    expect(c.panels.value.find(p => p.id === a)!.arrange).toBeNull()
+  })
+
+  it('putBack restores closed panels at their place in the list, with their geometry and tray state', () => {
+    const c = useCanvasPanels(ref(null), () => ({ n: 0 }), KEY)
+    const store = useCanvasPanelsStore()
+    const [a, b, d] = [c.add(), c.add(), c.add()]
+    store.setGeom(`${KEY}:${b}`, geom(5, 6))
+    c.setMinimised(b, true)
+    const snap = c.snapshot([b])
+    c.remove(b)
+    expect(store.getGeom(`${KEY}:${b}`)).toBeUndefined()
+    c.putBack(snap)
+    expect(c.panels.value.map(p => p.id)).toEqual([a, b, d])
+    expect(c.panels.value[1]!.minimised).toBe(true)
+    expect(store.getGeom(`${KEY}:${b}`)).toEqual(geom(5, 6))
+    c.putBack(snap)                                                // twice: no duplicate
+    expect(c.panels.value).toHaveLength(3)
+  })
+})

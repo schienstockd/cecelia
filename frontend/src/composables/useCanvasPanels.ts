@@ -1,8 +1,9 @@
 import { computed, unref, watch, type Ref } from 'vue'
-import { useCanvasPanelsStore } from '../stores/canvasPanels'
+import { useCanvasPanelsStore, type PanelGeom } from '../stores/canvasPanels'
 import type { ArrangeCmd } from './useFloatingPanel'
 import { tileGrid, tileCell, fixedGrid, rowsLayout, completeRows, TILE_GAP } from '../utils/tileGrid'
 import { contentBox } from './useCanvasWorkspace'
+import { minimisePanel, unminimisePanel } from '../utils/canvasTray'
 
 /** One panel on a canvas: a stable id, an optional Tile/Cascade command, and opaque per-panel
  *  state owned by the host (e.g. gating's displayed-parent/highlight; a summary plot's spec). */
@@ -11,7 +12,11 @@ const DUP_OFFSET = 30
 
 // `minimised`: parked in the canvas's tray (FloatingCanvasHost) — still mounted, just hidden; Tile and
 // Cascade lay out the others. Persisted with the canvas, so a reload doesn't spread them back out.
-export interface CanvasItem<S> { id: number; arrange: ArrangeCmd | null; state: S; minimised?: boolean }
+// `minimisedAt` orders the tray, most recent first; `overlapped` names the plots that already overlapped
+// it then (a cascade), which don't count as having taken its spot when it comes back.
+export interface CanvasItem<S> { id: number; arrange: ArrangeCmd | null; state: S; minimised?: boolean; minimisedAt?: number; overlapped?: number[] }
+/** Closed panels as they were, for the tray's Undo (`snapshot` → close → `putBack`). */
+export interface PanelSnapshot { items: { index: number; item: CanvasItem<unknown> }[]; geoms: Record<string, PanelGeom> }
 
 /**
  * Workspace logic shared by every plot canvas (gating, summary, track-gating, the universal canvas):
@@ -141,15 +146,38 @@ export function useCanvasPanels<S>(
     const cells = new Map(rowsLayout(rows, box.w, box.h).map(c => [c.id, c]))
     e.panels = e.panels.map(p => {
       const c = cells.get(p.id)
-      return c ? { ...p, minimised: false, arrange: { x: c.x, y: c.y, w: c.w, h: c.h, cell: true, seq: ++e.arrangeSeq } } : p
+      if (!c) return p
+      const { minimisedAt: _at, overlapped: _ov, ...rest } = p   // out of the tray: drop its tray notes
+      return { ...rest, minimised: false, arrange: { x: c.x, y: c.y, w: c.w, h: c.h, cell: true, seq: ++e.arrangeSeq } }
     })
     return { arranged: cells.size, unknown }
   }
   const activePanel = computed(() => panels.value.find(p => p.id === activeId.value))
+  // Into the tray and back: `utils/canvasTray.ts` (the one way back, shared with Kiwi's mark, a focus
+  // restore and a redraw — to a clear spot if a plot was put on its own since).
   function setMinimised(id: number, on: boolean) {
-    const p = cur().panels.find(q => q.id === id)
-    if (p) p.minimised = on
-    if (!on) activeId.value = id   // back from the tray = the one you're about to use
+    const e = cur(), geomOf = (q: number) => store.getGeom(`${keyRef.value}:${q}`)
+    if (on) { minimisePanel(e, id, geomOf); return }
+    unminimisePanel(e, id, geomOf, tileBoxNow()?.w ?? Infinity)
+    if (e.panels.some(p => p.id === id)) activeId.value = id   // back from the tray = the one you're about to use
+  }
+  // The tray's Undo: what closing these panels would lose (the items, where they sat, their geometry) …
+  function snapshot(ids: number[]): PanelSnapshot {
+    const e = cur(), want = new Set(ids)
+    const items = e.panels.map((item, index) => ({ index, item: JSON.parse(JSON.stringify(item)) as CanvasItem<unknown> }))
+      .filter(x => want.has(x.item.id))
+    const geoms: Record<string, PanelGeom> = {}
+    for (const id of ids) { const g = store.getGeom(`${keyRef.value}:${id}`); if (g) geoms[id] = { ...g } }
+    return { items, geoms }
+  }
+  // … and putting them back, each at its old place in the list. Ids are never reused, so none clash.
+  function putBack(s: PanelSnapshot) {
+    const e = cur()
+    for (const [id, g] of Object.entries(s.geoms)) store.setGeom(`${keyRef.value}:${id}`, g)
+    const panels = [...e.panels]
+    for (const { index, item } of s.items)
+      if (!panels.some(p => p.id === item.id)) panels.splice(Math.min(index, panels.length), 0, item)
+    e.panels = panels
   }
 
   // Bounding box of the placed panels (max right/bottom over this canvas's persisted geometry), in
@@ -159,5 +187,5 @@ export function useCanvasPanels<S>(
   // but that panel (see `contentBox`).
   const contentBounds = computed<{ w: number; h: number }>(prev => contentBox(store.geom, `${keyRef.value}:`, prev))
 
-  return { panels, activeId, activePanel, shared, add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows, setMinimised, keyRef, contentBounds }
+  return { panels, activeId, activePanel, shared, add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows, setMinimised, snapshot, putBack, keyRef, contentBounds }
 }

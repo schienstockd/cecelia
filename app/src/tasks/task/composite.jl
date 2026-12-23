@@ -278,6 +278,8 @@ function _apply_spec_defaults(task::CompositeTask, params::Dict{String,Any};
                               um_scale::Union{Real,Nothing} = 1.0,
                               only::Function = _ -> true)::Dict{String,Any}
     for sub in _composite_steps(task)
+        # a step's settings saved in frames, µm or not (time_params.jl)
+        params, _ = _fill_old_frames(_task_spec(sub), params; um_scale, only)
         params = _apply_spec_defaults(sub, params; um_scale, only = p -> _scales_with_image(p) && only(p))
     end
     invoke(_apply_spec_defaults, Tuple{CciaTask,Dict{String,Any}}, task, params; um_scale, only)

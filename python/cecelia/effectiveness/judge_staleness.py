@@ -71,27 +71,64 @@ def judge_record_warning(store: pathlib.Path | None = None, *, today: _dt.date |
     return backlog_warning([p for _, p in sorted(dated)])
 
 
+#: By these local hours the night's file, then its summary (a fix run can go on past 06:00), must be there.
+FILE_BY, SUMMARY_BY = 7, 12
+
+
+def night_warning(folder: pathlib.Path, now: _dt.datetime) -> str | None:
+    """One line when last night did no work it had, or left no trace (`night.summarise` writes the summary).
+    None on a machine whose night scheduler never ran."""
+    if not any(folder.glob("????-??-??.json")):
+        return None
+    night = now.date() - _dt.timedelta(days=1)
+    path = folder / f"{night.isoformat()}.json"
+    if not path.is_file():
+        return "Last night: the night scheduler never ran; is night.timer on?" if now.hour >= FILE_BY else None
+    try:
+        s = json.loads(path.read_text(encoding="utf-8")).get("summary")
+    except (OSError, ValueError, AttributeError):
+        s = None
+    if not isinstance(s, dict):
+        return ("Last night: no summary written; see journalctl --user -u night.service"
+                if now.hour >= SUMMARY_BY else None)
+    said = []
+    if not s.get("pass_recorded"):
+        said.append(f"the weekly pass left no record ({s.get('pass_runs') or 0} runs)")
+    if not s.get("fix_sessions") and s.get("queued") != 0:
+        queued = "an unknown number" if s.get("queued") is None else s["queued"]
+        said.append(f"no fix session ran, {queued} queued" + (f" ({s['why']})" if s.get("why") else ""))
+    if not said:
+        return None
+    if s.get("parked_waiting"):
+        said.append(f"{s['parked_waiting']} parked waiting")
+    return "Last night: " + "; ".join(said)
+
+
 class JudgeWarning:
-    """The warning for a long-running console: recomputed when a run record is written or the day
-    changes, so a later good pass clears an old failure without a restart. Checking costs a
+    """The warning for a long-running console, last night's line first (`night_warning`): recomputed when a
+    run record or a night file is written or the hour changes, so a later good pass clears an old failure without a restart. Checking costs a
     directory listing; the records are only re-read when that changes."""
 
-    def __init__(self, store: pathlib.Path, *, today=None):
+    def __init__(self, store: pathlib.Path, *, today=None, now=None):
         self._store, self._today = store, today or (lambda: _dt.datetime.now(_dt.timezone.utc).date())
+        self._night, self._now = store.parent / "night", now or _dt.datetime.now   # the machine's clock
         self._key: tuple | None = None
         self._text: str | None = None
 
     def _signature(self) -> tuple:
         try:
-            files = tuple(sorted((p.name, p.stat().st_mtime_ns) for p in self._store.glob("*.json")))
+            files = tuple(sorted((str(p), p.stat().st_mtime_ns) for d in (self._store, self._night)
+                                 for p in d.glob("*.json")))
         except OSError:
             files = ()
-        return self._today(), files
+        now = self._now()
+        return self._today(), now.date(), now.hour, files
 
     def get(self) -> str | None:
         key = self._signature()
         if key != self._key:
-            self._key, self._text = key, judge_record_warning(self._store, today=key[0])
+            lines = (night_warning(self._night, self._now()), judge_record_warning(self._store, today=key[0]))
+            self._key, self._text = key, " · ".join(x for x in lines if x) or None
         return self._text
 
 

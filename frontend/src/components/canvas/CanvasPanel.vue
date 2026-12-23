@@ -231,12 +231,12 @@ function minimise() {
   if (maximised.value) setMaximised(false)   // comes back from the tray at its own size
   tray!.setMinimised(props.persistKey!, true)
 }
-watch(() => [props.persistKey, props.title] as const, ([k, t], old) => {
+watch(() => [props.persistKey, props.title, !!props.claude, props.removable] as const, ([k, t, c, r], old) => {
   if (!tray) return
-  if (old?.[0] && old[0] !== k) tray.setTitle(old[0], null)
-  if (k) tray.setTitle(k, t)
+  if (old?.[0] && old[0] !== k) tray.setMeta(old[0], null)
+  if (k) tray.setMeta(k, { title: t, claude: c, close: r ? () => emit('remove') : undefined })
 }, { immediate: true })
-onBeforeUnmount(() => { if (tray && props.persistKey) tray.setTitle(props.persistKey, null) })
+onBeforeUnmount(() => { if (tray && props.persistKey) tray.setMeta(props.persistKey, null) })
 
 const panelStyle = computed(() =>
   props.docked ? undefined

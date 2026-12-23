@@ -62,6 +62,9 @@ function _hp_defaults!(out, ps)
             _hp_defaults!(out, get(p, "params", []))   # children are stored under their own flat key
         elseif !isempty(k) && haskey(p, "default")
             out[k] = p["default"]
+            # a run saved in frames is compared with the default it had then
+            fk = get(p, "framesKey", nothing)
+            fk === nothing || !haskey(p, "framesDefault") || (out[string(fk)] = p["framesDefault"])
         end
     end
     out

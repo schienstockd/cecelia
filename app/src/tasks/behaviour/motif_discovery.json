@@ -3,7 +3,7 @@
   "fun_name": "behaviour.motif_discovery",
   "label": "Motif discovery",
   "citations": ["10.21105/joss.01504"],
-  "methodsText": ["Recurring movement motifs of {windowSize} were found in {pops} tracks with STUMPY."],
+  "methodsText": ["Recurring movement motifs of {windowMin} were found in {pops} tracks with STUMPY."],
   "purpose": "Find short movement patterns shared across tracks",
   "useWhen": ["Recurring patterns shorter than a whole track"],
   "notWhen": [
@@ -16,7 +16,7 @@
   "env": ["local"],
   "resource_pool": "cpu",
   "scope": "set",
-  "requires": { "axes": ["T"] },
+  "requires": { "axes": ["T"], "scale": ["t"] },
   "params": [
     {
       "key": "pops",
@@ -40,14 +40,19 @@
       "tip": "One HMM state column; leave empty to use the only one present"
     },
     {
-      "key": "windowSize",
-      "label": "Window (frames)",
-      "type": "int",
-      "min": 3,
-      "max": 64,
-      "step": 1,
-      "default": 8,
-      "tip": "Sub-track window length passed to STUMPY mstump; motifs of exactly this many frames"
+      "key": "windowMin",
+      "label": "Window (min)",
+      "unit": "min",
+      "type": "float",
+      "timeAs": "points",
+      "minFrames": 3,
+      "min": 0.5,
+      "max": 15,
+      "step": 0.25,
+      "default": 1.75,
+      "framesKey": "windowSize",
+      "framesDefault": 8,
+      "tip": "Length of a motif; every image needs the same frame interval"
     },
     {
       "key": "topK",

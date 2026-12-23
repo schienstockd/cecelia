@@ -30,10 +30,10 @@ end
 @testset "History params table — a µm param left at its image-scaled default is not changed" begin
     proj, imgs = _um_history_project("sim" => 0.041, "twoP" => 0.33)
     p = _um_log_btrack!(imgs["sim"])
-    @test p["distThresh"] == 1.0 && p["maxSearchRadius"] == 2.0   # the SIM fill (spec 10, 20 at ×0.1)
+    @test p["distThresh"] == 1.0 && p["minSearchRadius"] == 0.5   # the SIM fill (spec 10, 5 at ×0.1)
     row = only(r for r in history_params_table(proj, [imgs["sim"].uid]) if r["task"] == "tracking.bayesian_tracking")
     @test !occursin("distThresh", row["changedFromDefault"])
-    @test !occursin("maxSearchRadius", row["changedFromDefault"])
+    @test !occursin("minSearchRadius", row["changedFromDefault"])
     # a value the user set is still reported
     _um_log_btrack!(imgs["sim"], Dict{String,Any}("distThresh" => 3.0))
     row = only(r for r in history_params_table(proj, [imgs["sim"].uid]) if r["task"] == "tracking.bayesian_tracking")
@@ -55,11 +55,11 @@ end
     _um_log_btrack!(imgs["sim"]); _um_log_btrack!(imgs["twoP"])
     r = chain_from_history(proj, [imgs["sim"].uid])
     node = only(n for n in r["template"]["nodes"] if n["fn"] == "tracking.bayesian_tracking")
-    @test !haskey(node["params"], "distThresh") && !haskey(node["params"], "maxSearchRadius")
-    @test node["params"]["maxLost"] == 3                 # a non-µm param stays as it ran
+    @test !haskey(node["params"], "distThresh") && !haskey(node["params"], "minSearchRadius")
+    @test node["params"]["maxGapMin"] == 1                # a non-µm param stays as it ran
     # a SIM run and a 2P run that both kept the default are not a conflict
     r = chain_from_history(proj, [imgs["sim"].uid, imgs["twoP"].uid])
-    @test !any(c -> c["param"] in ("distThresh", "maxSearchRadius"), r["conflicts"])
+    @test !any(c -> c["param"] in ("distThresh", "minSearchRadius"), r["conflicts"])
     # a value the user set stays in the node
     _um_log_btrack!(imgs["sim"], Dict{String,Any}("distThresh" => 3.0))
     node = only(n for n in chain_from_history(proj, [imgs["sim"].uid])["template"]["nodes"] if n["fn"] == "tracking.bayesian_tracking")
@@ -69,6 +69,24 @@ end
         "0" => Dict{String,Any}("model" => "a"), "1" => Dict{String,Any}("model" => "a", "seedSize" => 7.0))), imgs["sim"])
     got = Cecelia._history_without_um_defaults("segment.coastal", res, 0.1)["models"]
     @test !haskey(got["0"], "seedSize") && got["0"]["model"] == "a" && got["1"]["seedSize"] == 7.0
+    rm(proj.root; recursive = true)
+end
+
+@testset "History of runs saved in frames — the old radius default scales, and is not a change" begin
+    proj, imgs = _um_history_project("sim" => 0.041, "twoP" => 0.33)
+    old = Dict{String,Any}("maxLost" => 3, "minTimepoints" => 5, "timeThresh" => 5, "maxSearchRadius" => Cecelia.OLD_DEFAULT)
+    @test _um_log_btrack!(imgs["sim"], old)["maxSearchRadius"] == 2.0
+    @test _um_log_btrack!(imgs["twoP"], old)["maxSearchRadius"] == 20
+    rows = history_params_table(proj, [imgs["sim"].uid])
+    row = only(r for r in rows if r["task"] == "tracking.bayesian_tracking")
+    @test !any(k -> occursin(k, row["changedFromDefault"]), ("maxSearchRadius", "maxLost", "minTimepoints", "timeThresh"))
+    r = chain_from_history(proj, [imgs["sim"].uid, imgs["twoP"].uid])
+    node = only(n for n in r["template"]["nodes"] if n["fn"] == "tracking.bayesian_tracking")
+    @test node["params"]["maxSearchRadius"] == Cecelia.OLD_DEFAULT && node["params"]["maxLost"] == 3
+    @test !any(c -> c["param"] == "maxSearchRadius", r["conflicts"])
+    _um_log_btrack!(imgs["sim"], merge(old, Dict{String,Any}("maxSearchRadius" => 4.0)))
+    node = only(n for n in chain_from_history(proj, [imgs["sim"].uid])["template"]["nodes"] if n["fn"] == "tracking.bayesian_tracking")
+    @test node["params"]["maxSearchRadius"] == 4.0
     rm(proj.root; recursive = true)
 end
 
@@ -95,8 +113,8 @@ end
     sim = _um_img(0.041)
     d = Cecelia._history_param_defaults("tracking.bayesian_tracking"; um_scale = 0.1)
     ran = Cecelia.resolve_run_params(Cecelia.BayesianTracking(), Dict{String,Any}("valueName" => "default"), sim)
-    @test d["distThresh"] == ran["distThresh"] == 1.0 && d["maxSearchRadius"] == ran["maxSearchRadius"] == 2.0
-    @test d["maxLost"] == 3                                   # not a length: the spec's own
+    @test d["distThresh"] == ran["distThresh"] == 1.0 && d["minSearchRadius"] == ran["minSearchRadius"] == 0.5
+    @test d["maxGapMin"] == 1                                 # not a length: the spec's own
     # a later position's seed (`entryDefaults`) scales too: coastal's second pass, as the server fills it
     c = Cecelia._history_param_defaults("segment.coastal"; um_scale = 0.1)
     filled = Cecelia.resolve_run_params(Cecelia.CoastalSegment(), Dict{String,Any}("models" => Dict{String,Any}(
@@ -227,7 +245,7 @@ end
     @test !occursin("distThresh", report([imgs["sim"].uid], Dict{String,Any}("distThresh" => 1.0)))
     @test occursin("distThresh=1", report([imgs["sim"].uid, imgs["twoP"].uid], Dict{String,Any}("distThresh" => 1.0)))
     # an omitted µm param is not in node_params at all, so it is never reported
-    @test !occursin(r"distThresh|maxSearchRadius", report([imgs["sim"].uid, imgs["twoP"].uid], Dict{String,Any}()))
+    @test !occursin(r"distThresh|minSearchRadius", report([imgs["sim"].uid, imgs["twoP"].uid], Dict{String,Any}()))
     # the RO-Crate's per-image description compares at that one image's scale
     @test Cecelia._mr_node_params((; node_params = Dict("x" => np(Dict{String,Any}("distThresh" => 10.0)))),
                                   (; id = "x", fn = "tracking.bayesian_tracking"); um_scales = (sim,)) |>

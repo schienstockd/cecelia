@@ -90,7 +90,37 @@ end
 # whiteboard's save keeps whatever the file had (`api_chains_save`). Decided by the stamp, never a date.
 const CHAIN_UM_STAMP = "umScaled"
 
-_um_stamped(raw)::Bool = get(raw, Symbol(CHAIN_UM_STAMP), get(raw, CHAIN_UM_STAMP, false)) === true
+_stamped(raw, stamp::AbstractString)::Bool = get(raw, Symbol(stamp), get(raw, stamp, false)) === true
+
+# Time settings went from frames to minutes (`framesKey`, docs/MODULES.md → *Time params*). A chain
+# without this stamp is from before: a frame setting a node left out ran at its old default, which
+# reading it writes down (`complete_old_frames!`). Stamped by every writer, the whiteboard's save too:
+# what it saves is what the GET completed.
+const CHAIN_MIN_STAMP = "timeInMinutes"
+
+function _complete_node_frames!(params::AbstractDict, fn::AbstractString; unstamped::Bool)::Bool
+    task = try _task_from_fun_name(String(fn)) catch; nothing end
+    task !== nothing && complete_old_frames!(params, task; unstamped)
+end
+
+"""
+    complete_template_frames!(doc; added = ()) -> Bool
+
+`complete_old_frames!` on every node of a raw chain document (with or without the stamp), for the
+readers that hand the stored JSON on as it is (the template GET, the whiteboard's save). In place;
+whether anything changed. `added`: ids of nodes newer than the stored file, so not from before the stamp.
+"""
+function complete_template_frames!(doc::AbstractDict; added = ())::Bool
+    unstamped = !_stamped(doc, CHAIN_MIN_STAMP)
+    changed = false
+    for n in something(get(doc, "nodes", nothing), Any[])
+        (n isa AbstractDict && get(n, "after_live", false) !== true) || continue
+        ps = get!(() -> Dict{String,Any}(), n, "params")
+        ps isa AbstractDict && (changed |= _complete_node_frames!(ps, string(get(n, "fn", ""));
+                                                                  unstamped = unstamped && !(string(get(n, "id", "")) in added)))
+    end
+    changed
+end
 
 # A node of an unstamped template, its omitted µm values filled at ×1. A wait step runs nothing, and
 # a function that no longer resolves is left for validation to name.
@@ -103,14 +133,15 @@ function _legacy_um_node(n::ChainNode)::ChainNode
 end
 
 """
-    chain_template_from_raw(raw; name="", um_scaled=nothing)
+    chain_template_from_raw(raw; name="", um_scaled=nothing, in_minutes=nothing)
 
 Build a `ChainTemplate` from a parsed template document (a `JSON3.Object` or any `AbstractDict`),
 defaulting its name to `name` when the document has none. Extra fields the whiteboard adds (e.g.
 `positions`) are ignored.
 
 A document without the `umScaled` stamp is a chain saved before µm defaults scaled: its nodes come back
-with their omitted µm values at ×1 (`_legacy_um_node`). `um_scaled` overrides the document — a
+with their omitted µm values at ×1 (`_legacy_um_node`), and one without `timeInMinutes` with its omitted
+frame settings at their old defaults. `um_scaled` / `in_minutes` override the document — a
 template authored now (the create route, an inline run) is never legacy.
 
 This is the ONE parse — `load_chain_template` reads a file through it, and the API's create route
@@ -118,9 +149,12 @@ runs an author's posted document through it before validating, so what gets vali
 `run_chain` will later load.
 """
 function chain_template_from_raw(raw; name::AbstractString = "",
-                                 um_scaled::Union{Bool,Nothing} = nothing)::ChainTemplate
+                                 um_scaled::Union{Bool,Nothing} = nothing,
+                                 in_minutes::Union{Bool,Nothing} = um_scaled === true ? true : nothing)::ChainTemplate
     nodes = [_node_from_dict(n) for n in get(raw, :nodes, get(raw, "nodes", []))]
-    something(um_scaled, _um_stamped(raw)) || (nodes = [_legacy_um_node(n) for n in nodes])
+    unstamped = !something(in_minutes, _stamped(raw, CHAIN_MIN_STAMP))
+    foreach(n -> n.after_live || _complete_node_frames!(n.params, n.fn; unstamped), nodes)
+    something(um_scaled, _stamped(raw, CHAIN_UM_STAMP)) || (nodes = [_legacy_um_node(n) for n in nodes])
     ChainTemplate(
         string(get(raw, :name, get(raw, "name", name))),
         nodes,
@@ -154,6 +188,7 @@ function save_chain_template!(proj::CciaProject, t::ChainTemplate;
         edges = [(; from=e.from, to=e.to) for e in t.edges],
         startTargets = t.start_targets,
         umScaled = true,   # CHAIN_UM_STAMP: a parsed template's omitted µm values scale with the image
+        timeInMinutes = true,   # CHAIN_MIN_STAMP: its old frame settings are all written down
     )
     # `author_stamp()`s — the API passes them; a REPL save leaves them off.
     created_by === nothing || (doc = merge(doc, (; createdBy = created_by)))

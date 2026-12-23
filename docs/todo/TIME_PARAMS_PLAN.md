@@ -1,7 +1,7 @@
 # Time params in minutes — plan
 
-**Status:** **IN PROGRESS** (2026-12-16). Un-parked the same day by the maintainer; built in the
-phases below (*Phases*). Written after the maintainer asked whether time settings should get a scale
+**Status:** **BUILT** (2026-12-22): P1 #3075, P2 #3222, P3 + P4 together. Reference:
+`docs/MODULES.md` → *Time params*. Left open: the 5 µm minimum radius (*Open*). Written after the maintainer asked whether time settings should get a scale
 like µm settings do.
 
 ## Problem
@@ -49,7 +49,7 @@ in minutes, not frames). This plan applies the same rule to the other time setti
    multiplies a spec span by a factor with 1-2-5 steps and the `hardMin`/`hardMax` clamp; it is
    generalised from its `isUmParam` gate rather than copied. Only the factor source is new: the
    selected images' frame interval (`runFrameSeconds`, `frontend/src/utils/frameDuration.ts`) over
-   the reference interval (automatic only: no picker, unlike µm). Beside the field, a param advisor (`paramAdvisors.ts`, the `searchRadiusSpeedAdvisory`
+   the reference interval (automatic only: no picker, unlike µm). Beside the field, a param advisor (`paramAdvisors.ts`, the search-radius note's
    pattern) reads the value back as frames at each selected interval (`1 min ≈ 4 frames at
    15 s/frame`), so the conversion is never hidden.
 3. **Server**: `_is_length_param` stays **µm-only**. It is the gate `um_scale.jl` uses to scale
@@ -104,8 +104,10 @@ in minutes, not frames). This plan applies the same rule to the other time setti
 5. **`minTimepoints` gets a floor of 3 frames** (a decision, below) — for a minutes value; an old
    frame value runs as stored (*Migration*).
 6. **Images without a frame interval**: Bayesian tracking and track measures already require
-   `scale: ["xy", "t"]`. Motif discovery and detect aggregates don't, so add `"t"` to their
-   `requires`.
+   `scale: ["xy", "t"]`. Motif discovery now requires `"t"` too, for a window saved in frames
+   as well: its speeds come from track measures, which need the interval already. Detect aggregates refuses only a run
+   that links across frames in minutes: detection itself needs no interval, so a movie without one
+   still gets its aggregates.
 
 ## Migration
 
@@ -126,6 +128,14 @@ spans images), float keys, and a floor that changes old results. Not converting 
   the frame count it gave before, on every image — rounded to nearest (ties to even), never floored,
   and held to `maxFrames` (the one bound it shares with the minutes path), so an old `maxLost` above
   10, which btrack refused, now runs at 10. A saved old `minTimepoints` of 1 stays 1.
+- A chain leaves settings out (Advanced ones, µm defaults), and those ran at the old defaults
+  (`framesDefault`). A chain file without the `timeInMinutes` stamp (like `umScaled`) is from before:
+  every omitted old key is written down as `"old-default"` when it is read. A save does the same for the
+  nodes already in the stored file, matched by id; a node added since is in minutes. A
+  record, stamped or not, that names old keys and no new one (an old script) is completed the same way. From then on each setting carries its own
+  unit, and an edit or an override moves only the setting it names (`_settle_frames`). One stamp
+  covers all tasks, so P3 and P4 land together: a chain saved between them would be stamped with its
+  aggregate and motif frames still unwritten. A setting converted later needs a stamp of its own.
 - The form never writes an old key, and never converts one. Opening a saved node that holds one
   keeps it as stored, sends it to the run as is, and warns beside the minutes field that it runs as
   N frames (rounded and capped, as the run does); an edit of that field drops it, so a node edited and saved is minutes from then on. A
@@ -166,13 +176,16 @@ spans images), float keys, and a floor that changes old results. Not converting 
 3. **Frame-only settings stay frames.** No role for them; their labels already say `(frames)`.
 4. **`maxSearchRadius` → `maxSpeed` in µm/min, with a minimum radius.** The radius really encodes
    how fast cells move, which is what a user knows, and the form already reads it back as a speed
-   (`searchRadiusSpeedAdvisory`). Per image, radius = max(`maxSpeed` × interval, `minSearchRadius`).
+   (P3 turned that note round: `speedRadiusAdvisory` reads the speed back as µm per frame). Per image, radius = max(`maxSpeed` × interval, `minSearchRadius`).
    The minimum is a µm param (`unit: "um"`, advanced, default 5 µm, so it scales with pixel size
    like every other length): centroid jitter from segmentation doesn't shrink with the interval,
    and at 10 s/frame 15 µm/min alone would be 2.5 µm. `"um/min"` is a unit role of its own:
    sign-only bounds, **no** slider scaling (a speed is a property of the cells, not of the pixel
    size or the interval), no default scaling. Old key `maxSearchRadius` runs as µm per frame
-   (`framesKey`, as Migration).
+   (`framesKey`, as Migration). Consequence: the old radius default shrank with pixel size (2 µm on
+   0.04 µm/px data), the speed does not, so super-resolution data gets the same radius as 2P at the
+   same interval — cells do not move slower under a finer pixel — down to the minimum radius, which
+   does scale (5 µm on 2P, 0.5 µm there; the 2P one applies below 3.75 s/frame). Said in the CHANGELOG.
 5. **`distThresh` stays µm.** It gates track-end joins at every gap from 1 to `timeThresh` frames
    with one distance, so there is no single interval to multiply a speed by, and btrack truncates
    it to whole coordinate units (`MIN_DIST_THRESH`, `tracking_utils.py`), so a converted fraction
@@ -181,7 +194,7 @@ spans images), float keys, and a floor that changes old results. Not converting 
 
 ## Phases
 
-Each phase is one PR, merged before the next starts.
+Each phase is one PR, merged before the next starts — except P3 and P4, one PR (*Migration*, the stamp).
 
 - **P1 — the roles, backend.** `"min"` and `"um/min"` units; `timeAs` / `minFrames` / `maxFrames`
   / `framesKey` spec fields, checked by the spec tests; `_is_unit_param` for sign-only bounds
@@ -195,7 +208,7 @@ Each phase is one PR, merged before the next starts.
   `minSearchRadius`; the composite and methods text; `MIN_USEFUL_TRACK_LENGTH` comment; CHANGELOG;
   the form's warning for a saved old `maxSearchRadius` (µm/frame) beside `maxSpeed`. An old radius
   runs raw: `minSearchRadius` applies only to `maxSpeed × interval`, so a saved 2 µm stays 2 µm.
-- **P4 — the rest.** Detect aggregates (`linkGapMin`, `lookBackMin`, `requires` `"t"`), motif
+- **P4 — the rest** (each with its `framesDefault`). Detect aggregates (`linkGapMin`, `lookBackMin`; Design 6), motif
   discovery (`windowMin`, converted once, mixed intervals refused, `requires` `"t"`), track
   measures' `windowMinutes` span; CHANGELOG; docs (MODULES, TRACKING) and this plan → BUILT.
 

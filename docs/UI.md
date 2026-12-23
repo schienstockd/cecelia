@@ -3531,8 +3531,16 @@ factored out of the gating page so every module canvas reuses them unchanged:
   page scroller's visible height at 1:1, `position: sticky` so it stays in view; toggling restores the
   untouched inline size and position. Transient. **Minimise** sets `minimised` on the panel item
   (persisted; Tile/Cascade skip it) and hides the panel in place — `visibility: hidden`, size kept, so
-  the plot and its exporter keep working; `FloatingCanvasHost` lists minimised panels as a tray above
-  the canvas (`CANVAS_TRAY_KEY`), a click restores. No collapse: minimise to the tray does that job.
+  the plot and its exporter keep working. **The tray** (`components/canvas/CanvasTray.vue`, placed
+  after `CanvasZoomControl` in each host's toolbar, so minimising never pushes the canvas down) lists
+  them on ONE row: yours, then Claude's after a ✦ (`createdBy`, or a title Claude started with ✦), each
+  most recently minimised first; when both groups have plots each keeps a chip on the row. Fixed-width
+  chips, titles cut in the middle (the end is what tells plots apart). What doesn't fit goes behind
+  "+N": a list that keeps its rows while open, and whose search covers every minimised plot. A chip
+  click restores — to its own spot, or the nearest clear one if a plot was put there since (an
+  overlap that was already there, a cascade, doesn't count). × closes through the panel's own remove;
+  a close from the tray can be undone for 10 s (`useFlash`). Rules: `utils/canvasTray.ts`.
+  No collapse: minimise to the tray does that job.
 - **`composables/useCanvasPanels.ts`** — the workspace logic: the panels array (`{id, arrange,
   state}` with host-owned per-panel `state`), `add`/`remove`/`arrangeGrid`/`arrangeCascade`, the
   active panel, and a per-canvas **`shared`** bag for canvas-level options. **Takes a `key`** (e.g.

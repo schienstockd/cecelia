@@ -1165,9 +1165,9 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
       <div class="cc-panel-heading">
         <h3 class="cc-eyebrow cc-fs-2xs">Parameters</h3>
         <div class="cc-panel-heading-actions">
-          <button class="cc-btn cc-btn-bare cc-fs-2xs"
+          <button class="cc-btn cc-btn-bare cc-fs-2xs copy-from"
                   v-tooltip.left="'Copy settings from a previous run on another image'"
-                  @click="copyOpen = true"><i class="pi pi-copy" /> Copy from…</button>
+                  @click="copyOpen = true"><i class="pi pi-copy" /> Copy…</button>
           <select v-if="showUmScale" class="cc-input-2xs um-scale" aria-label="µm slider scale"
                   :value="umScalePicked ?? ''"
                   v-tooltip.bottom="`µm sliders ${umScaleLabel(umScaleShown)} · ${umAutoReason(contextImages)}`"
@@ -1333,7 +1333,10 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
   background: var(--cc-surface-2); color: var(--cc-text-dim);
 }
 .handoff-note span { flex: 1; }
-.um-scale { width: auto; }
+/* Heading, Copy…, µm scale and Reset share one row at the panel's default width */
+.copy-from { padding-inline: var(--cc-space-2xs); }
+.params-section .cc-panel-heading-actions { min-width: 0; }
+.um-scale { width: auto; min-width: 0; }
 .task-runner {
   /* + .cc-side-panel: fills the host panel, which owns the width — see the note by the `pane` setup */
   overflow: hidden;

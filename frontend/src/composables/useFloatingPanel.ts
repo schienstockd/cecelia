@@ -8,12 +8,19 @@ export const CANVAS_SNAP_KEY: InjectionKey<() => boolean> = Symbol('canvasSnap')
  *  `useFloatingCanvas`. A maximised `CanvasPanel` teleports into it and fills its visible part. */
 export const CANVAS_HOST_KEY: InjectionKey<Ref<HTMLElement | null>> = Symbol('canvasHost')
 /** The canvas's minimise tray, provided by `useFloatingCanvas`. Panels are addressed by their
- *  `persistKey` (`${canvasKey}:${panelId}`); a panel reports its title so the tray chip can name it. */
+ *  `persistKey` (`${canvasKey}:${panelId}`); a panel reports its title, whether Claude added it, and
+ *  how to close it (its host's own remove), so the tray can name, group and close it. */
+export interface TrayPanelMeta { title: string; claude: boolean; close?: () => void }   // no close: not removable
 export interface CanvasTray {
   isMinimised: (persistKey: string) => boolean
   setMinimised: (persistKey: string, on: boolean) => void
-  setTitle: (persistKey: string, title: string | null) => void
-  items: Readonly<Ref<{ key: string; title: string }[]>>
+  setMeta: (persistKey: string, meta: TrayPanelMeta | null) => void
+  items: Readonly<Ref<{ key: string; title: string; claude: boolean; closable: boolean; at: number }[]>>
+  /** Close these panels (the closable ones); the last close can be undone until the next one or until it expires. */
+  close: (persistKeys: string[]) => void
+  undo: () => void
+  /** How many plots the last close took, while it can still be undone. */
+  undoable: Readonly<Ref<number>>
 }
 export const CANVAS_TRAY_KEY: InjectionKey<CanvasTray> = Symbol('canvasTray')
 /** Marks a floating panel's root, so a dragged panel can find the others to snap to. */

@@ -252,6 +252,27 @@ function _split_channel_column(c::AbstractString)
     (head = replace(base, r"\d+$" => ""), idx = _channel_index(base), tail = tail)
 end
 
+"""Obs column of channel `c`'s per-cell clipped-voxel count — `measure_utils.clipped_obs_column`."""
+clipped_obs_column(c::Integer) = "clipped_voxels_$(c)"
+const _CLIPPED_OBS_RE = r"^clipped_voxels_(\d+)$"
+
+# The other column family named by channel index: a clipped-voxel count (`clipped_voxels_1`, or its
+# per-track aggregate or share `clipped_voxels_1.mean` / `.0`; qc/clipped_cells.jl). `nothing` for any
+# other column.
+function _split_clipped_column(c::AbstractString)
+    dot = findfirst('.', c)
+    m = match(_CLIPPED_OBS_RE, dot === nothing ? c : c[1:prevind(c, dot)])
+    m === nothing ? nothing : (idx = parse(Int, m[1]), tail = dot === nothing ? "" : c[dot:end])
+end
+# `c` as the intensity column of the same channel, so matching a clipped count across images follows the
+# intensity columns' rules. `head` = the measure to name it by: the one `cols` use, or one channel would
+# have two columns. Anything else: itself.
+function _as_intensity_column(c::AbstractString; head::AbstractString = "mean_intensity_")
+    cl = _split_clipped_column(c)
+    cl === nothing ? String(c) : "$head$(cl.idx)"
+end
+_is_channel_indexed(c::AbstractString) = _split_channel_column(_as_intensity_column(c)) !== nothing
+
 """
     match_channel_columns(cols, ref_names, names) -> (; cols, remapped, problems)
 
@@ -261,8 +282,8 @@ copy across images*). Gates are the one place raw columns are stored (they belon
 is `canonical_channel_columns` on the source followed by `resolve_channel_columns` on the target — the
 same rules as every other channel lookup. Returns:
 
-- `cols` — `cols` in order, each intensity column (and per-track aggregate `mean_intensity_0.mean`)
-  re-indexed for the other image; every other column unchanged.
+- `cols` — `cols` in order, each intensity column or clipped-voxel count (and per-track aggregate
+  `mean_intensity_0.mean`) re-indexed for the other image; every other column unchanged.
 - `remapped` — the `(from, to, channel)` that changed.
 - `problems` — the `(column, channel, why)` with no right answer: `why = :absent` (the channel is not
   on the other image) or `:ambiguous` (the name is on more than one channel of either image).
@@ -278,21 +299,25 @@ function match_channel_columns(cols, ref_names::Union{Nothing,AbstractVector},
     (isnothing(ref_names) || isnothing(names) || isempty(ref_names) || isempty(names)) &&
         return (; cols = out, remapped, problems)
     refs = String.(collect(ref_names)); ref_lc = lowercase.(refs)
-    named = canonical_channel_columns(out, refs)
+    # a clipped count follows its channel's intensity, by the measure these columns use
+    head = any(c -> startswith(c, "median_intensity_"), out) ? "median_intensity_" : "mean_intensity_"
+    asked = _as_intensity_column.(out; head)
+    named = canonical_channel_columns(asked, refs)
     # the target's columns for the measures `cols` use (`mean_intensity_`, `nuc_mean_intensity_`, …)
-    heads = unique(sp.head for sp in (_split_channel_column(c) for c in out) if sp !== nothing)
+    heads = unique(sp.head for sp in (_split_channel_column(c) for c in asked) if sp !== nothing)
     r = resolve_channel_columns(named, ["$h$i" for h in heads for i in 0:length(names)-1], names)
     amb = Set(p.column for p in r.problems if p.why == :ambiguous)   # `:absent` ones fall through below
     for (k, c) in enumerate(out)
-        sp = _split_channel_column(c)
+        sp = _split_channel_column(asked[k])
         (sp === nothing || sp.idx + 1 > length(refs)) && continue
         channel = refs[sp.idx + 1]
         if count(==(ref_lc[sp.idx + 1]), ref_lc) > 1 || named[k] in amb
             push!(problems, (column = c, channel = channel, why = :ambiguous))
         elseif r.cols[k] == named[k]                     # the name resolved to no column there
             push!(problems, (column = c, channel = channel, why = :absent))
-        elseif r.cols[k] != c
-            out[k] = r.cols[k]
+        elseif r.cols[k] != asked[k]
+            cl = _split_clipped_column(c)
+            out[k] = cl === nothing ? r.cols[k] : clipped_obs_column(_channel_index(r.cols[k])) * cl.tail
             push!(remapped, (from = c, to = out[k], channel = channel))
         end
     end

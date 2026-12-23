@@ -241,6 +241,12 @@ function _validate_params_against_spec(params::Dict{String,Any}, spec_params::Ve
             continue
         end
 
+        # a value still saved in frames (`framesKey`) runs as stored, so it is checked like one
+        old = get(p, "framesKey", nothing)
+        if old !== nothing && !(get(params, string(old), nothing) in (nothing, OLD_DEFAULT))
+            _validate_leaf(string(old), params[string(old)], _old_frames_spec(p))
+        end
+
         # A param `showIf` has ruled out is NOT required — otherwise the two combine into a form that
         # cannot be submitted, with nothing on screen explaining why. Same rule as the frontend's
         # `missingRequired`, so the Run button and the server agree on which params are in play.

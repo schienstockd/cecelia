@@ -220,11 +220,19 @@ end
 # ── Per-image chain execution (runs in its own OS thread) ─────────────────────
 
 function _apply_overrides(params::Dict{String,Any}, node_id::String,
-                          overrides::Dict{String,Any})::Dict{String,Any}
+                          overrides::Dict{String,Any};
+                          task::Union{CciaTask,Nothing} = nothing)::Dict{String,Any}
     node_ov = get(overrides, node_id, nothing)
     isnothing(node_ov) && return params
-    merge(params, Dict{String,Any}(string(k) => v for (k, v) in node_ov))
+    ov = Dict{String,Any}(string(k) => v for (k, v) in node_ov)
+    task === nothing && return merge(params, ov)
+    # each time setting keeps the unit the NODE has it in, whatever unit an override brings for another
+    _names_time_setting(task, ov) || return merge(params, ov)
+    params = _settle_frames(task, params)
+    merge(_drop_overridden_frames(task, params, ov), ov)
 end
+_apply_overrides(node::ChainNode, overrides::Dict{String,Any}) =
+    _apply_overrides(node.params, node.id, overrides; task = try _task_from_fun_name(node.fn) catch; nothing end)
 
 # What a node actually runs with: its STORED params clamped to the current spec (`_clamp_to_spec`, one
 # log line per moved value), then this run's overrides on top, unclamped — those are the caller's own
@@ -235,7 +243,7 @@ end
 function _node_run_params(task, node::ChainNode, overrides::Dict{String,Any}, log::Function)
     clamped = _clamp_to_spec(task, node.params; on_clamp = (k, from, to) ->
         log("stored '$k' = $from is outside the current range of $(node.fn); running with $to"))
-    _apply_overrides(clamped, node.id, overrides)
+    _apply_overrides(clamped, node.id, overrides; task)
 end
 
 # What run.json records per node as `node_params` (types.jl → `ChainRun.node_params`): `_node_run_params`
@@ -249,12 +257,12 @@ function _record_node_params(t::ChainTemplate, overrides::Dict{String,Any})::Dic
     out = Dict{String,Any}()
     for node in t.nodes
         # a "Queue after" step ran nothing: what it records is what it waited for, never spec defaults
-        node.after_live && (out[node.id] = _apply_overrides(node.params, node.id, overrides); continue)
+        node.after_live && (out[node.id] = _apply_overrides(node, overrides); continue)
         out[node.id] = try
             task = _task_from_fun_name(node.fn)
             resolve_params_unscoped(task, _node_run_params(task, node, overrides, _ -> nothing); um_scale = nothing)
         catch
-            _apply_overrides(node.params, node.id, overrides)
+            _apply_overrides(node, overrides)
         end
     end
     out
@@ -327,7 +335,7 @@ function _execute_image_chain!(run::ChainRun, image_uid::String,
             end
         end
 
-        effective_params = _apply_overrides(node.params, node.id, overrides)
+        effective_params = _apply_overrides(node, overrides)
 
         # Resume: skip already-completed nodes when params are unchanged
         let st = run.image_states[image_uid][node.id]
@@ -474,7 +482,7 @@ function _run_set_scope_node!(run::ChainRun, node::ChainNode,
         return
     end
 
-    effective_params = _apply_overrides(node.params, node.id, overrides)
+    effective_params = _apply_overrides(node, overrides)
     ph = _params_hash(effective_params)
 
     # Resume: skip if all images already completed this node with matching params
@@ -677,7 +685,7 @@ function _run_incremental_node!(run::ChainRun, node::ChainNode,
                                  overrides::Dict{String,Any};
                                  on_log::Function,
                                  is_cancelled::Function = () -> false)
-    effective_params = _apply_overrides(node.params, node.id, overrides)
+    effective_params = _apply_overrides(node, overrides)
     ph               = _params_hash(effective_params)
 
     # Skip if all images already done with matching params (resume scenario)
@@ -944,7 +952,7 @@ function _reset_stale_nodes!(run::ChainRun, overrides::Dict{String,Any},
     any_changed = false
 
     for node in ordered_nodes
-        effective_params = _apply_overrides(node.params, node.id, overrides)
+        effective_params = _apply_overrides(node, overrides)
         ph = _params_hash(effective_params)
         for uid in run.image_uids
             st = run.image_states[uid][node.id]

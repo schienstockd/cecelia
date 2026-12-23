@@ -293,17 +293,22 @@ class LandedTest(_AutoFixture):
 
     def test_open_fix_prs_past_the_cap_start_fewer_or_no_sessions(self):
         record = self.build(bugs=[_bug("B1", verify=FIX), _bug("B4", verify=FIX, file="c.py", branch="feat/y")])
-        for waiting, ran_n, said in ((self.af.OPEN_PR_CAP - 1, 1, "running 1"),
-                                     (self.af.OPEN_PR_CAP, 0, "no new session until some merge"),
-                                     (None, 2, None)):   # gh can't say: no cap
+        cap = self.af.OPEN_PR_CAP
+        for waiting, ran_n, said, end in ((cap - 1, 1, "running 1", f"{cap}-PR cap reached, {cap - 1} already waiting"),
+                                          (cap, 0, "no new session until some merge",
+                                           f"{cap}-PR cap reached, {cap} already waiting"),
+                                          (cap - 2, 2, None, "done"),   # room for both: nothing was held back
+                                          (None, 2, None, "done")):   # gh can't say: no cap
             with self.subTest(waiting=waiting):
                 out = io.StringIO()
                 with mock.patch.object(self.af, "landed", return_value={}), \
                         mock.patch.object(self.af, "open_fix_prs", return_value=waiting), \
                         mock.patch.object(self.af, "work_one", return_value=0.0) as work:
-                    self.af.run(record, out=out, path=self.log, auto_log=self.auto, main=self.main,
+                    tracker = mock.Mock()
+                    self.af.run(record, out=out, path=self.log, auto_log=self.auto, main=self.main, tracker=tracker,
                                 sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
                 self.assertEqual(work.call_count, ran_n)
+                tracker.finish.assert_called_once_with(end)   # what the night's summary gives as the reason
                 if said:
                     self.assertIn(said, out.getvalue())
 

@@ -278,6 +278,7 @@ end
         cp(h5, joinpath(td, "labelProps", "B.h5ad"))
         img = CciaImage(uid="KDIeEm", dir=td)
         img.label_props["B"] = "B.h5ad"; img.label_props["_active"] = "B"
+        img.meta["TimeIncrement"] = 15; img.meta["TimeIncrementUnit"] = "second"   # linking is set in minutes
         m = PopulationTree(pop_type="flow", value_name="B")
         add_pop!(m, "all"; gate=RectangleGate("mean_intensity_0", "mean_intensity_1", -1e12, 1e12, -1e12, 1e12))
         save_pop_tree!(m, img)

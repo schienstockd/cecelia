@@ -2613,7 +2613,8 @@ def get_plot_image(project_uid: str, plot_id: str, max_side: int = 1600) -> list
 
     `max_side` caps the picture's long side in px (never upscales). Nothing changes.
     `{reason: "not_open"}` ⇒ no panel of that id is open: `list_open_plots` again, or
-    `open_analysis_board_plot` and ask the user to look. `{reason: "not_on_screen"}` ⇒ the panel's
+    `open_analysis_board_plot` and ask the user to look (a Workbench plot: they may be in its Rounds
+    view, so ask them to switch it to Canvas). `{reason: "not_on_screen"}` ⇒ the panel's
     page is open but hidden behind another: ask the user to switch to it. `{error}` ⇒ the panel has
     nothing drawn yet (still loading): say so, don't retry in a loop. For numbers, use the data
     tools (see `list_open_plots`); this is for what the plot LOOKS like — where groups sit, overlap, split.

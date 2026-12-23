@@ -233,7 +233,7 @@ axis lengths and ellipticity are the SAME moments-based values as the basic path
 
 | Column | Meaning |
 |---|---|
-| `clipped_voxels_{c}` | The cell's voxels at channel `c`'s detector ceiling (float64 count, 0 = none). Only for channels the import probe found clipped, and only when measured from the `default` image — absent otherwise (not checked, not 0). Kept out of X so it never joins a shape or clustering feature list; filter on it to leave clipped cells out. `docs/SEGMENTATION.md` → *Clipped cells* |
+| `clipped_voxels_{c}` | The cell's voxels at channel `c`'s detector ceiling (float64 count, 0 = none). Only for channels the import probe found clipped, and only when measured from the `default` image — absent otherwise (not checked, not 0). Kept out of X so it never joins a shape or clustering feature list; filter on it to leave clipped cells out. A gate copy or a gate-plot overlay matches it to the other image's channel by name, like an intensity column (`match_channel_columns`). `docs/SEGMENTATION.md` → *Clipped cells* |
 
 ### Autofluorescence-corrected intensities — `af_{measure}_intensity_{c}`
 

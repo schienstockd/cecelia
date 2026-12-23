@@ -197,6 +197,54 @@ class SupportTrainerSmokeTest(unittest.TestCase):
         # nothing landed in the vault
         self.assertFalse(os.path.isfile(model_path))
 
+    def _train(self, model_path, **over):
+        os.makedirs(os.path.dirname(model_path), exist_ok=True)
+        self.runner.run({
+            'movies': [{'uID': 'test', 'imPath': self.in_path}], 'taskDir': self.dir,
+            'modelPath': model_path, 'valueName': 'default',
+            'trainChannels': [0, 1], 'channelNames': ['CH1', 'CH2'],
+            'inputFrames': 5, 'patchXY': 16, 'epochs': 1, 'batchSize': 2,
+            'midChannels': [8, 16, 32], 'depth': 3, 'blindConvChannels': 4, **over})
+
+    def _set_channel(self, c, value):
+        store = zarr.open_group(self.in_path, mode='r+')['0']
+        data = store[:]
+        data[:, c] = value                      # TCZYX, as setUp writes it
+        store[:] = data
+
+    def test_a_constant_channel_is_left_out_of_a_pooled_run(self):
+        """One plane with a single value over the movie has standard deviation 0; its patches turned
+        the loss and every weight NaN, and the model was saved."""
+        self._set_channel(1, 0)
+        model_path = os.path.join(self.dir, 'vault', 'tiny.pt')
+        self._train(model_path)
+        sd = torch.load(model_path)
+        self.assertTrue(all(bool(torch.isfinite(v).all()) for v in sd.values() if v.is_floating_point()))
+        with open(os.path.splitext(model_path)[0] + '.json', encoding='utf-8') as f:
+            training = json.load(f)['training']
+        self.assertTrue(np.isfinite(training['finalLoss']))
+        self.assertEqual(len(training['framesPerImage']), 1)      # channel 0 only
+
+    def test_only_constant_planes_is_an_error(self):
+        self._set_channel(0, 0)
+        self._set_channel(1, 7)
+        model_path = os.path.join(self.dir, 'vault', 'tiny.pt')
+        with self.assertRaises(SystemExit):
+            self._train(model_path)
+        self.assertFalse(os.path.exists(model_path))
+
+    def test_a_diverged_model_is_not_saved(self):
+        real = self.runner.train_support
+
+        def diverged(**kw):
+            sd, losses = real(**kw)
+            return {k: torch.full_like(v, float('nan')) for k, v in sd.items()}, losses
+        self.runner.train_support = diverged
+        model_path = os.path.join(self.dir, 'vault', 'tiny.pt')
+        with self.assertRaises(SystemExit):
+            self._train(model_path)
+        self.assertFalse(os.path.exists(model_path))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -66,7 +66,7 @@ class StatusLineTest(_AutoFixture):
         self.tracker.start(record="2026-11-03", total=3, until=None, log=None)
         self.tracker.update(done=3, spent=4.5)
         self.tracker.finish("usage limit")
-        ended = auto_run._parse(auto_run.read()["finished"])
+        ended = auto_run.parse_time(auto_run.read()["finished"])
         kind, text = self.line(now=ended + _dt.timedelta(hours=1))
         self.assertEqual(kind, "finished")
         self.assertIn("(usage limit) · 3/3 sessions · $4.50", text)
@@ -96,11 +96,19 @@ class RunTracksTest(_AutoFixture):
                 mock.patch.dict(os.environ, {auto_run.LOG_ENV: "/x/auto.log"}):
             self.af.run(record, out=io.StringIO(), path=self.log, auto_log=self.auto, main=self.main,
                         session=self.session(*answers), sh=self.sh(), tracker=tracker)
-        self.assertEqual([(s["current"], s["done"]) for s in seen[:2]], [("B4", 0), ("B4", 1)])
+        self.assertEqual([(s["current"], s["done"]) for s in seen[:3]], [(None, 0), ("B4", 0), ("B4", 1)])
         final = auto_run.read()
         self.assertEqual((final["total"], final["done"], final["spent"], final["end"], final["log"]),
                          (2, 2, 3.0, "done", "/x/auto.log"))
         self.assertIsNotNone(final["finished"])
+
+    def test_a_run_that_ends_before_its_first_session_says_how(self):
+        def sh(argv, *a, **k):
+            return subprocess.CompletedProcess(argv, 1 if argv[:2] == ["git", "fetch"] else 0, "", "no route")
+        with mock.patch.object(self.af, "landed", return_value={}):
+            self.af.run(self.build(bugs=[_bug("B4", verify=FIX)]), out=io.StringIO(), path=self.log,
+                        auto_log=self.auto, main=self.main, sh=sh, tracker=auto_run.Tracker())
+        self.assertEqual((auto_run.read()["done"], auto_run.read()["end"]), (0, "git fetch failed"))
 
     def test_a_dry_run_writes_nothing(self):
         with mock.patch.object(self.af, "landed", return_value={}):
