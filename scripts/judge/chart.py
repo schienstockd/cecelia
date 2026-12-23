@@ -91,6 +91,7 @@ _RUN_EVENTS = ("fanout_audit_run", "convention_check_run", "result_review_run", 
 #: or one this map doesn't know. The chart never echoes a value from the log.
 _OUTCOME_LOOK = {
     "fixed_pre_commit": ("fixed before commit", "sky_blue"),
+    "filed": ("filed as an issue", "blue"),
     "shipped_with_finding": ("shipped knowingly", "orange"),
     "false_positive": ("called a false positive", "reddish_purple"),
     "dropped_no_action": ("dropped", "vermillion"),

@@ -120,7 +120,7 @@ class IssueTest(_ReviewFixture):
                       "expects the wrong unit. A shipped reason is a claim", self.rv.fix_brief(self.record, bug))
         # merged: the shipped repro was another member, and the lead's own fields say nothing about it
         merged = {**self.record["bugs"][2], "owner_only": True}
-        self.assertIn("A finding merged into it reproduced a wrong result its author shipped",
+        self.assertIn("A finding behind it reproduced a wrong result its author shipped",
                       self.rv.fix_brief(self.record, merged))
         self.assertNotIn("`None`", self.rv.fix_brief(self.record, merged))
 

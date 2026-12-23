@@ -39,8 +39,11 @@ This hook enforces these gates on a commit whose message carries reviewer findin
 
 1. **Outcome-tag presence.** For every `**confirmed**` fanout / `**should reuse**` or
    `**wrong home**` convention finding line, the message must carry an outcome tag from the
-   closed vocabulary — `fixed_pre_commit`, or `shipped_with_finding` / `false_positive` /
-   `dropped_no_action` with a reason (slug-paired: `[<slug>: false_positive: <reason>]`).
+   closed vocabulary — `fixed_pre_commit`, or `false_positive` / `dropped_no_action` / `filed` with a
+   reason (slug-paired: `[<slug>: false_positive: <reason>]`). `filed: #N` is for a wrong result in a
+   file the branch didn't touch: the hook checks the number is there and the file isn't in the
+   branch's diff (`filed_problem`); whether it is a wrong result is the author's claim.
+   `shipped_with_finding` is retired (`log.RETIRED_OUTCOMES`): a commit can't use it.
    Deliberately mechanical text-matching, not semantic judgment: an agent could still write
    `false_positive: reasons` untruthfully. The weekly bug sweep (`scripts/judge/bugs.py`) is what
    checks a `false_positive` against the code, with its reason in front of the judge.
@@ -50,8 +53,8 @@ This hook enforces these gates on a commit whose message carries reviewer findin
    hand-typed recital bodies with no real `pixi run recital` invocation, and stale reviews
    from before a rebase. If HEAD SHA can't be captured (not a repo, git missing), the check
    degrades to allow rather than block on its own failure.
-3. **Every logged finding tagged.** Each `_finding` row recital logged for this change (parent
-   SHA + branch) needs a `[slug: outcome]` pair in this commit or an earlier one on the
+3. **Every logged finding tagged.** Each finding row recital logged for this change (parent
+   SHA + branch), `plausible` and `inferred` notes included (`log.needs_tag`), needs a `[slug: outcome]` pair in this commit or an earlier one on the
    branch — even when the message no longer quotes the finding. A finding fixed and trimmed
    from the message must still say `fixed_pre_commit`; nothing closes it on the agent's behalf.
 
@@ -93,7 +96,7 @@ import sys
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "python"))
 from cecelia.effectiveness import OUTCOME_VOCABULARY, append_event, read_events  # noqa: E402
-from cecelia.effectiveness.log import unresolved_findings  # noqa: E402
+from cecelia.effectiveness.log import RETIRED_OUTCOMES, unresolved_findings  # noqa: E402
 from cecelia.effectiveness.recital import (  # noqa: E402
     MARKERS, RESULT_NOT_RUN, SLUG_PATTERN, STAMP_RE, TAGGABLE_ADVISORY, outside_code, recital_body_path,
 )
@@ -108,11 +111,13 @@ _spec = importlib.util.spec_from_file_location(
 leftovers = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(leftovers)
 from cecelia.effectiveness.git_context import (  # noqa: E402
+    branch_changed_files as _branch_changed_files,
     current_branch as _current_branch,
     current_head_sha as _current_head_sha,
     current_pr as _current_pr,
     git_output as _git,
     in_sequencer_commit as _in_sequencer_commit,
+    is_changed_file,
 )
 
 #: Every finding line in the recital carries one of these bold markers — built from recital's
@@ -126,9 +131,10 @@ _FINDING_MARKERS = re.compile(
 #: The standalone-vs-with-reason split is a hook convention, not a vocabulary property, so it
 #: lives here rather than in `log.py`.
 _STANDALONE_OUTCOMES = frozenset({"fixed_pre_commit"})
-_REASON_OUTCOMES = OUTCOME_VOCABULARY - _STANDALONE_OUTCOMES
+_REASON_OUTCOMES = OUTCOME_VOCABULARY - _STANDALONE_OUTCOMES - RETIRED_OUTCOMES
 
-_alternation_reason = "|".join(sorted(map(re.escape, _REASON_OUTCOMES)))
+#: `filed` has no bare form: without the slug the hook can't tell which file the finding is in.
+_alternation_reason = "|".join(sorted(map(re.escape, _REASON_OUTCOMES - {"filed"})))
 _alternation_standalone = "|".join(sorted(map(re.escape, _STANDALONE_OUTCOMES)))
 
 #: Slug-paired outcome — `[<slug>: <outcome>]` or `[<slug>: <outcome>: <reason>]`, where slug is
@@ -136,11 +142,14 @@ _alternation_standalone = "|".join(sorted(map(re.escape, _STANDALONE_OUTCOMES)))
 #: to the resolution row: the bug sweep shows a `false_positive`'s reason to its judge, which checks
 #: it against the code. Every outcome but `fixed_pre_commit` needs one (`check`).
 _alternation_all = "|".join(sorted(map(re.escape, OUTCOME_VOCABULARY)))
-#: A recital bullet for an optional-tag advisory note (`- [fanout-…] … [**plausible**]`). Its slug's
-#: tag is optional, so it must not count toward the outcomes the required findings need.
+#: A recital bullet for an advisory note (`- [fanout-…] … [**plausible**]`). Gate 1 counts `MARKERS`
+#: findings, so an advisory's tag must not stand in for one of theirs; gate 3 asks for its own.
 _TAGGABLE_ADVISORY_BULLET = re.compile(
     rf"^\s*-\s*\[({SLUG_PATTERN})\][^\n]*\[\*\*(?:"
     + "|".join(re.escape(m) for ms in TAGGABLE_ADVISORY.values() for m in ms) + r")\*\*\]", re.M)
+
+#: A recital bullet's leading slug. A repeat round lists a finding it raises again under the same slug.
+_BULLET_SLUG = re.compile(rf"^\s*-\s*\[({SLUG_PATTERN})\]")
 
 _SLUG_PAIR = re.compile(
     rf"\[({SLUG_PATTERN}):\s*({_alternation_all})(?:\s*:\s*([^\]\n]*?))?\s*\]"
@@ -159,12 +168,14 @@ def _outcome_help() -> str:
     lines = ["Slug-paired form (from `pixi run recital`):"]
     for tag in sorted(_STANDALONE_OUTCOMES):
         lines.append(f"  - `[<slug>: {tag}]`  # e.g. `[fanout-abcd1234: {tag}]`")
-    for tag in sorted(_REASON_OUTCOMES):
+    for tag in sorted(_REASON_OUTCOMES - {"filed"}):
         lines.append(f"  - `[<slug>: {tag}: <reason>]`")
+    lines.append("  - `[<slug>: filed: #N]`  # a wrong result in a file this branch doesn't change, filed "
+                 "with `pixi run agent-found`")
     lines.append("Legacy bare form (no slug):")
     for tag in sorted(_STANDALONE_OUTCOMES):
         lines.append(f"  - `[{tag}]`")
-    for tag in sorted(_REASON_OUTCOMES):
+    for tag in sorted(_REASON_OUTCOMES - {"filed"}):
         lines.append(f"  - `[{tag}: <reason>]`")
     return "\n".join(lines)
 
@@ -270,6 +281,55 @@ def foreign_stamp(message: str, head_sha: str | None, branch: str | None) -> str
     return None
 
 
+def _finding_count(message: str) -> int:
+    """How many findings the message carries. A marker quoted in backticks is prose, as in the recital
+    parser; a bullet repeating an earlier bullet's slug is the same finding, raised again by a later round."""
+    seen: set[str] = set()
+    n = 0
+    for raw, prose in zip(message.splitlines(), outside_code(message).splitlines()):
+        found = len(_FINDING_MARKERS.findall(prose))
+        slug = _BULLET_SLUG.match(raw)
+        if found and slug:
+            if slug.group(1) in seen:
+                continue
+            seen.add(slug.group(1))
+        n += found
+    return n
+
+
+def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str | None:
+    """Why a `filed` tag can't stand, or None. It needs the issue's number, and its finding in a file this
+    branch leaves alone: a wrong result in a file you touch is fixed, not filed. When git can't list the
+    branch's files, that half isn't checked."""
+    filed = [(s, r) for s, o, r in pairs if o == "filed"]
+    if not filed:
+        return None
+    no_number = [s for s, r in filed if not re.match(r"#\d+\b", r)]
+    if no_number:
+        return (f"`filed` with no issue number: {', '.join(no_number)}. File the wrong result with "
+                "`pixi run agent-found`, then tag `[<slug>: filed: #N]`.")
+    changed = _branch_changed_files()
+    if changed is None:
+        return None
+    try:
+        files = {p["slug"]: p["file"] for r in read_events() if r.get("branch") == branch
+                 and (p := r.get("payload") or {}).get("slug") and p.get("file")}
+    except OSError:
+        return None
+    problems = []
+    for slug, _ in filed:
+        file = files.get(slug)
+        if not file or file == "?":
+            problems.append(f"`{slug}`: the log has no file for it, so nothing shows this branch leaves it alone")
+        elif is_changed_file(file, changed):
+            problems.append(f"`{slug}`: this branch changes `{file}`")
+    if not problems:
+        return None
+    return ("`filed` is only for a wrong result in a file this branch doesn't change:\n"
+            + "\n".join(f"  - {p}" for p in problems)
+            + "\nFix it here. If the fix needs the maintainer's decision, ask before committing.")
+
+
 def check(command: str) -> str | None:
     """Return None if the commit message `command` is allowed; else a human-readable reason.
 
@@ -277,13 +337,14 @@ def check(command: str) -> str | None:
     0. **The recital is this change's** — no `recital_stamp` for another branch / parent SHA
        (`foreign_stamp`).
     1. **Outcome-tag presence** — every finding marker (recital's `MARKERS`)
-       needs a matching outcome tag (bare or slug-paired). Duplicate slugs are rejected.
+       needs a matching outcome tag (bare or slug-paired). Duplicate slugs and retired outcomes are
+       rejected, and a `filed` one is checked (`filed_problem`).
     2. **SHA-anchored real-review** — a findings-carrying commit must have at least one
        recital `_run` row in the effectiveness log with `commit == HEAD-at-hook-time` (i.e.
        recital ran against the same tree the commit is being made on top of). Catches
        hand-typed recital bodies with no real `pixi run recital` invocation, and stale
        reviews from before a rebase.
-    3. **Every logged slug tagged** — if the log holds `_finding` rows for this change that
+    3. **Every logged slug tagged** — if the log holds finding rows (`log.needs_tag`) for this change that
        neither this message nor an earlier commit on the branch tags by slug, block and list
        them — whether the message tags bare, or dropped the finding line altogether.
 
@@ -294,8 +355,7 @@ def check(command: str) -> str | None:
     foreign = foreign_stamp(command, _current_head_sha(), _current_branch())
     if foreign is not None:
         return foreign
-    # Same rule as the recital parser: a marker quoted in backticks is prose, not a finding.
-    findings = _FINDING_MARKERS.findall(outside_code(command))
+    findings = _finding_count(command)
     # Strip slug pairs first: the outcome word inside `[fanout-…: fixed_pre_commit]` also
     # matches the bare pattern, which made every slug-tagged commit look bare-tagged.
     # …and a quoted bare tag is prose too (a reviewer naming `fixed_pre_commit`), never an outcome.
@@ -313,6 +373,13 @@ def check(command: str) -> str | None:
             "appear at most once — the same finding cannot have two outcomes."
         )
 
+    retired = [f"[{s}: {o}]" for s, o, _ in pairs if o in RETIRED_OUTCOMES]
+    if retired:
+        return (
+            f"Outcome no longer accepted: {', '.join(retired)}. Fix the finding, or say why it is wrong "
+            "(`false_positive`) or minor (`dropped_no_action`); a wrong result in a file this branch doesn't "
+            "touch is filed (`filed: #N`)."
+        )
     # The reason is what the bug sweep's judge weighs a `false_positive` against, and what tells a
     # deliberate drop from an abandoned one. The legacy bare form already required it.
     no_reason = [f"[{s}: {o}]" for s, o, r in pairs if o in _REASON_OUTCOMES and not r]
@@ -324,12 +391,16 @@ def check(command: str) -> str | None:
             "(no `]` in the reason)."
         )
 
-    optional = set(_TAGGABLE_ADVISORY_BULLET.findall(command))
-    total_outcomes = len(bare_outcomes) + len(set(slugs) - optional)
+    wrong_file = filed_problem(pairs, _current_branch())
+    if wrong_file is not None:
+        return wrong_file
 
-    if len(findings) > total_outcomes:
+    advisory = set(_TAGGABLE_ADVISORY_BULLET.findall(command))
+    total_outcomes = len(bare_outcomes) + len(set(slugs) - advisory)
+
+    if findings > total_outcomes:
         return (
-            f"Recital carries {len(findings)} reviewer finding(s) marked "
+            f"Recital carries {findings} reviewer finding(s) marked "
             f"{' / '.join(f'**{m}**' for ms in MARKERS.values() for m in ms)} "
             f"but only {total_outcomes} outcome tag(s). "
             "Every finding needs one:\n"
@@ -342,7 +413,7 @@ def check(command: str) -> str | None:
         head_sha, branch = _current_head_sha(), _current_branch()
         if head_sha is not None and not _has_matching_run(head_sha, branch):
             return (
-                f"Recital carries {len(findings)} reviewer finding(s) but no matching "
+                f"Recital carries {findings} reviewer finding(s) but no matching "
                 f"`_run` row is in the effectiveness log for HEAD {head_sha[:8]}. Run "
                 "`pixi run recital` against the current tree, then retry — a hand-typed "
                 "recital body without a real reviewer invocation is what this check exists "
@@ -361,7 +432,8 @@ def check(command: str) -> str | None:
                 f"Recital logged {len(untagged)} finding(s) for HEAD {head_sha[:8]} that this "
                 f"commit doesn't tag by slug:\n{listed}\n"
                 "Tag each one `[<slug>: fixed_pre_commit]` if you fixed it, else "
-                "`[<slug>: shipped_with_finding | false_positive | dropped_no_action: <reason>]` "
+                "`[<slug>: false_positive | dropped_no_action: <reason>]`, or `[<slug>: filed: #N]` for a wrong "
+                "result in a file this branch doesn't touch "
                 "— even when the message no longer quotes the finding. Bare tags like "
                 "`[fixed_pre_commit]` don't reach the log. "
                 "Bypass in emergencies with `CECELIA_SKIP_RECITAL_CHECK=1 git commit …`."

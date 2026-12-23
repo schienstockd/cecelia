@@ -22,6 +22,7 @@ import importlib.util
 import os
 import pathlib
 import shlex
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -75,7 +76,7 @@ class CheckTest(unittest.TestCase):
     def test_git_commit_with_matching_outcomes_passes(self):
         msg = """git commit -m '
         - **file.jl:42** — foo shape [**confirmed**] [fixed_pre_commit]
-        - **file.jl:99** — bar shape [**should reuse**] [shipped_with_finding: user-requested]
+        - **file.jl:99** — bar shape [**should reuse**] [dropped_no_action: user-requested]
         '"""
         self.assertIsNone(self._check(msg))
 
@@ -102,9 +103,17 @@ class CheckTest(unittest.TestCase):
         msg = "git commit -m 'foo [**confirmed**] the false_positive rate is fine'"
         self.assertIsNotNone(self._check(msg))
 
-    def test_bare_shipped_with_finding_word_does_not_count(self):
-        msg = "git commit -m 'foo [**confirmed**] shipped_with_finding'"  # no colon
-        self.assertIsNotNone(self._check(msg))
+    def test_shipped_with_finding_is_no_longer_accepted(self):
+        for tag in ("[shipped_with_finding: later]", "[fanout-abcd1234: shipped_with_finding: later]"):
+            self.assertIsNotNone(self._check(f"git commit -m 'foo [**confirmed**] {tag}'"), tag)
+        self.assertIn("no longer accepted", self._check(
+            "git commit -m 'foo [**confirmed**] [fanout-abcd1234: shipped_with_finding: later]'"))
+
+    def test_a_finding_a_later_round_raises_again_under_its_slug_needs_one_tag(self):
+        bullet = "- [plan-abcd1234] **x_PLAN.md:3** — no null [**design flaw**]\n"
+        self.assertIsNone(self._check(f"{bullet}{bullet}[plan-abcd1234: fixed_pre_commit]"))
+        other = bullet.replace("abcd1234", "abcd9999")
+        self.assertIsNotNone(self._check(f"{bullet}{other}[plan-abcd1234: fixed_pre_commit]"))
 
     def test_fixed_pre_commit_bare_counts(self):
         # fixed_pre_commit stands alone (no reason needed) — the fix is in the diff itself.
@@ -119,12 +128,13 @@ class CheckTest(unittest.TestCase):
         self.assertIsNone(self._check(msg))
 
     def test_vocabulary_matches_effectiveness_log_module(self):
-        # The hook must always accept every tag the log module accepts — no divergent copies.
+        # The hook accepts every tag the log module accepts but the retired ones — no divergent copies.
+        # `filed` has its own checks (FiledTest).
         # (The reverse direction — hook accepts tags the log doesn't — is caught by log.py's own
         # UnknownOutcomeError test in test_effectiveness_log.py.)
-        from cecelia.effectiveness import OUTCOME_VOCABULARY
+        from cecelia.effectiveness.log import OUTCOME_VOCABULARY, RETIRED_OUTCOMES
 
-        for tag in OUTCOME_VOCABULARY:
+        for tag in OUTCOME_VOCABULARY - RETIRED_OUTCOMES - {"filed"}:
             body = f"[**confirmed**] [{tag}]" if tag == "fixed_pre_commit" else f"[**confirmed**] [{tag}: reason]"
             msg = f"git commit -m '{body}'"
             self.assertIsNone(self._check(msg), f"vocabulary tag not accepted: {tag}")
@@ -174,7 +184,7 @@ class CheckTest(unittest.TestCase):
         # Two findings, one bare tag and one slug pair — total covers both.
         msg = """git commit -m '
         - a [**confirmed**] [fixed_pre_commit]
-        - b [**should reuse**] [conv-abcdef00: shipped_with_finding: follow-up PR]
+        - b [**should reuse**] [conv-abcdef00: dropped_no_action: a nit]
         '"""
         self.assertIsNone(self._check(msg))
 
@@ -193,7 +203,7 @@ class CheckTest(unittest.TestCase):
     def test_slug_pair_without_a_reason_blocks(self):
         # Every outcome but `fixed_pre_commit` explains itself: the bug sweep's judge reads a
         # `false_positive`'s reason, and a drop's reason tells deliberate from abandoned.
-        for outcome in ("false_positive", "shipped_with_finding", "dropped_no_action"):
+        for outcome in ("false_positive", "dropped_no_action"):
             reason = self._check(f"git commit -m 'foo [**confirmed**] [fanout-abcd1234: {outcome}]'")
             self.assertIsNotNone(reason, outcome)
             self.assertIn(f"[fanout-abcd1234: {outcome}]", reason)
@@ -256,7 +266,7 @@ class ResolutionWritingTest(unittest.TestCase):
     def test_multiple_pairs_write_multiple_rows(self):
         msg = """git commit -m '
         - a [**confirmed**] [fanout-11111111: fixed_pre_commit]
-        - b [**confirmed**] [fanout-22222222: shipped_with_finding: later]
+        - b [**confirmed**] [fanout-22222222: dropped_no_action: a nit]
         - c [**should reuse**] [conv-33333333: false_positive: bespoke]
         '"""
         n = self.hook.write_resolutions(msg, pr="#1401")
@@ -415,6 +425,81 @@ class SHAAnchoredCheckTest(unittest.TestCase):
         self.assertIsNotNone(self.hook.check(self._msg_with_finding()))
 
 
+class FiledTest(unittest.TestCase):
+    """`filed: #N` is for a wrong result in a file the branch leaves alone: checked against a real branch."""
+
+    def setUp(self):
+        self.hook = _load_hook()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = pathlib.Path(tmp.name) / "repo"
+        self.repo.mkdir()
+        env = mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": str(pathlib.Path(tmp.name) / "events.jsonl")})
+        env.start()
+        self.addCleanup(env.stop)
+        self._git("init", "-q", "-b", "main")
+        for name in ("committed.py", "staged.py", "untouched.py", "main_only.py", "old_name.py"):
+            self._write(name, "x = 1\n" * 5 + name)
+        self._git("add", ".")
+        self._commit("base")
+        self._git("checkout", "-q", "-b", "feat/x")
+        self._write("committed.py", "x = 2\n")
+        self._git("add", ".")
+        self._commit("work")
+        self._git("checkout", "-q", "main")   # main moves on after the branch forked
+        self._write("main_only.py", "x = 3\n")
+        self._git("add", ".")
+        self._commit("main moves")
+        self._git("update-ref", "refs/remotes/origin/main", "main")
+        self._git("checkout", "-q", "feat/x")
+        self._write("staged.py", "x = 2\n")
+        self._git("mv", "old_name.py", "new_name.py")
+        self._git("add", ".")
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        self.addCleanup(os.chdir, cwd)
+        self.head = self.hook._current_head_sha()
+        append_event("fanout_audit_run", {"duration_s": 1.0}, commit=self.head, branch="feat/x")
+
+    def _git(self, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+                       cwd=self.repo, check=True, capture_output=True)
+
+    def _commit(self, msg):
+        self._git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", msg)
+
+    def _write(self, name, text):
+        (self.repo / name).write_text(text, encoding="utf-8")
+
+    def _check(self, file: str, reason: str = "#12"):
+        append_event("fanout_audit_finding", {"slug": "fanout-aaaaaaaa", "file": file, "line": 1, "desc": "d",
+                                              "marker": "confirmed"}, commit=self.head, branch="feat/x")
+        return self.hook.check(f"x [**confirmed**] [fanout-aaaaaaaa: filed: {reason}]")
+
+    def test_a_file_the_branch_leaves_alone_can_be_filed(self):
+        self.assertIsNone(self._check("untouched.py"))
+        self.assertIsNone(self._check("untouched.py", "#12 the mean is wrong"))
+
+    def test_a_file_only_main_changed_since_can_be_filed(self):
+        self.assertIsNone(self._check("main_only.py"))
+
+    def test_a_file_the_branch_changes_cannot(self):
+        for file in ("staged.py", "committed.py", "old_name.py", "new_name.py", "./staged.py"):
+            reason = self._check(file)
+            self.assertIsNotNone(reason, file)
+            self.assertIn("this branch changes", reason)
+
+    def test_it_needs_the_issue_number(self):
+        for reason in ("later", "12", "issue #12"):
+            self.assertIn("no issue number", self._check("untouched.py", reason))
+
+    def test_a_finding_with_no_file_cannot(self):
+        self.assertIn("no file for it", self._check("?"))
+
+    def test_the_bare_form_does_not_count(self):
+        self.assertIsNotNone(self.hook.check("x [**confirmed**] [filed: #12]"))
+
+
 class SlugFormGateTest(unittest.TestCase):
     """Bare tags write nothing to the log, so when recital slugged findings for HEAD the hook
     requires the slug form."""
@@ -471,6 +556,22 @@ class SlugFormGateTest(unittest.TestCase):
         self._emit_finding("fanout-11111111")
         self.assertIsNone(self.hook.check(
             "git commit -m 'x [**confirmed**] [fanout-11111111: fixed_pre_commit]'"))
+
+    def _emit_note(self, slug: str, **extra):
+        append_event("fanout_audit_advisory", {"slug": slug, "file": "x.py", "line": 1, "desc": "d",
+                                               "marker": "plausible", **extra}, commit=self.head, branch="feat/x")
+
+    def test_a_plausible_note_needs_its_tag(self):
+        self._emit_note("fanout-33333333", tag_required=True)
+        reason = self.hook.check("git commit -m 'x'")
+        self.assertIn("fanout-33333333", reason)
+        self.assertIn("plausible", reason)
+        self.assertIsNone(self.hook.check("git commit -m 'x [fanout-33333333: dropped_no_action: a nit]'"))
+
+    def test_a_note_logged_before_tags_were_required_blocks_nothing(self):
+        # a session mid-branch whose recital ran before the rule: its rows carry no `tag_required`
+        self._emit_note("fanout-33333333")
+        self.assertIsNone(self.hook.check("git commit -m 'x'"))
 
     def test_slug_on_other_branch_same_sha_does_not_block(self):
         append_event("fanout_audit_finding", {"slug": "fanout-22222222", "file": "x.py",

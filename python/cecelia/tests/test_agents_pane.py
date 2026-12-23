@@ -657,15 +657,15 @@ class PaneTest(unittest.TestCase):
         state.agents_expanded = True
         lines = console.agents_block(state, 100, use_colour=False, keys=True)
         text = "\n".join(lines)
-        self.assertIn("0 open · 1 fixed · 0 shipped · 0 false pos · 1 dropped", text)
+        self.assertIn("0 open · 1 fixed · 0 filed · 0 shipped · 0 false pos · 1 dropped", text)
         # The recital console's own head line, the outcome in front, the description under it.
         head = next(line for line in lines if "a.py:3" in line)
         self.assertRegex(head, r"^\s+dropped\s+\S+ fnut FIND confirmed  a\.py:3$")
         self.assertIn("↳ guard missing", text)
         # A pane too narrow for the outcome counts wraps them under the first, losing none.
         narrow = console.agents_block(state, 40, use_colour=False, keys=True)
-        i = narrow.index("      0 open · 1 fixed · 0 shipped")
-        self.assertEqual(narrow[i + 1], "      0 false pos · 1 dropped")
+        i = narrow.index("      0 open · 1 fixed · 0 filed")
+        self.assertEqual(narrow[i + 1], "      0 shipped · 0 false pos")
         self.assertIn("why out of scope", text)
         self.assertIn("fixed", next(line for line in lines if "b.py:9" in line))
         self.assertIn("no recital findings", text)

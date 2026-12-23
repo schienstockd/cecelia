@@ -5,8 +5,8 @@ Agents used to list what they saw and didn't fix only in the PR description ("le
 then had to go back to the agent. Now each such line needs one of:
 
 - an issue: `#123`, an issues URL, or `issue-123` (file one with `pixi run agent-found`);
-- a recital slug (`fanout-…`, `result-…`, …): the weekly judge already sweeps every finding that
-  isn't tagged `fixed_pre_commit`, so naming it says where it went;
+- a recital slug (`fanout-…`, `result-…`, …): its tag in the commit says why it was left or where it
+  was filed, and the weekly judge re-checks one called wrong or minor;
 - a reason it stays: by design / deliberate / intended / as the brief says, or the plan, TODO or
   FUTURE entry that holds it (a `docs/todo` plan, `docs/TODO.md`, `docs/FUTURE.md`).
 
@@ -38,8 +38,8 @@ _HEADING = re.compile(r"^\s{0,3}(?:#{1,6}\s|\*\*[^*]+\*\*\s*$)")
 SHOWN = 5
 
 FIX = ("File each defect you saw and didn't fix with `pixi run agent-found -- --where path:line "
-       "--body-file <file>` (first line: the title) and put its #number on the line. A recital finding you shipped "
-       "with: name its slug (the weekly judge sweeps it). Kept on purpose: say so (by design, or the "
+       "--body-file <file>` (first line: the title) and put its #number on the line. A recital finding you left: "
+       "name its slug (its tag says why). Kept on purpose: say so (by design, or the "
        "docs/todo plan that holds it). CLAUDE.md → Git & commits → *Found, not fixed*.")
 
 

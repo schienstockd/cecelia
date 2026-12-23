@@ -48,9 +48,9 @@ EVENT_TYPES = frozenset({
     "fanout_audit_run",
     "fanout_audit_finding",
     "fanout_audit_finding_resolved",
-    #: Advisory findings (`plausible` / `potential duplicate`) — logged so the console shows
-    #: them; the commit hook never asks for a tag. A `plausible` one carries a slug the author
-    #: MAY tag fixed, which writes a `_finding_resolved` row the bug sweep skips on.
+    #: Advisory findings (`plausible` / `potential duplicate`), logged so the console shows them. A
+    #: `plausible` one carries a slug and `tag_required`: the commit hook asks for its tag (`needs_tag`).
+    #: Rows from before that field never had to be tagged.
     "fanout_audit_advisory",
     "convention_check_run",
     "convention_check_finding",
@@ -59,8 +59,8 @@ EVENT_TYPES = frozenset({
     #: Result review — the third recital reviewer, for silent wrong results
     #: (`docs/ai-assist/RESULT_REVIEW.md`). `_run` carries `escape_valve` (`no_result_paths` /
     #: `unchanged_diff`) when it didn't spawn, else tokens/cost/models plus `paths` and `repro_dir`.
-    #: `_finding` = a `reproduced` bullet (outcome tag required); `_advisory` = `inferred` (optional
-    #: tag, swept by the weekly judge) or `display` (listed only).
+    #: `_finding` = a `reproduced` bullet (outcome tag required); `_advisory` = `inferred` (tag
+    #: required, as `plausible`) or `display` (listed only).
     "result_review_run",
     "result_review_finding",
     "result_review_finding_resolved",
@@ -159,10 +159,13 @@ REPRO_MARKER = re.compile(rf"RESULT-REVIEW:\s*({SLUG_PATTERN})")
 #: Used on `fanout_audit_finding`, `convention_check_finding`, `ratchet_hit` payloads.
 OUTCOME_VOCABULARY = frozenset({
     "fixed_pre_commit",
+    "filed",
     "shipped_with_finding",
     "false_positive",
     "dropped_no_action",
 })
+#: Outcomes a new commit can't use (the hook refuses them); rows that carry one stay readable.
+RETIRED_OUTCOMES = frozenset({"shipped_with_finding"})
 
 #: Display order for outcomes in the rollup + live console — most-consequential first, with the
 #: two pseudo-outcomes trailing. `unresolved` is a pending `_finding` with no matching
@@ -172,6 +175,7 @@ OUTCOME_VOCABULARY = frozenset({
 #: copy in either was the drift pattern convention-check catches.
 OUTCOME_DISPLAY_ORDER: tuple[str, ...] = (
     "fixed_pre_commit",
+    "filed",
     "shipped_with_finding",
     "false_positive",
     "dropped_no_action",
@@ -354,9 +358,16 @@ def latest_resolutions_by_slug(events: _t.Iterable[dict],
     return latest
 
 
-#: A finding resolved this way never shipped. Not `false_positive`: an agent wrongly calling a real
-#: finding false is the one way past the reviewer, so the bug sweep and the judge treat it as live.
-HANDLED_OUTCOMES = frozenset({"fixed_pre_commit"})
+#: A finding resolved this way needs nothing more: it never shipped, or its issue carries it (`filed`), and
+#: sweeping it too would list it twice. Not `false_positive`: an agent wrongly calling a real finding
+#: false is the one way past the reviewer, so the bug sweep and the judge treat it as live.
+HANDLED_OUTCOMES = frozenset({"fixed_pre_commit", "filed"})
+
+
+def needs_tag(row: dict) -> bool:
+    """Whether the commit hook asks for this row's tag: every `_finding`, and an advisory logged with
+    `tag_required` (`plausible`, `inferred`). An advisory row from before that field needs none."""
+    return row.get("event") in FINDING_EVENTS or bool((row.get("payload") or {}).get("tag_required"))
 
 
 def branch_resolutions(events: _t.Iterable[dict],
@@ -408,20 +419,20 @@ def per_branch_resolutions_by_slug(events: _t.Iterable[dict],
 
 def resolved_findings(rows: _t.Iterable[dict], branch: str,
                       commit: str | None = None) -> dict[str, tuple[dict, dict | None]]:
-    """Slugged `_finding` rows on `branch`, keyed by slug, each with its newest `_finding_resolved`
+    """Slugged rows on `branch` that need a tag (`needs_tag`), keyed by slug, each with its newest `_finding_resolved`
     row on the branch (None while unresolved).
 
     `commit` narrows the findings to one change (that parent SHA) — the commit hook's view;
     without it every round on the branch counts — the agents pane's view. Resolutions count
     from any SHA on the same branch, never another branch: slugs carry no branch, so two
     worktrees flagging the same `file:line` share a slug, and one's resolution mustn't hide
-    the other's. Advisory rows need no tag, so they are left out.
+    the other's.
     """
     on_branch = [r for r in rows if r.get("branch") == branch]
     findings: dict[str, dict] = {}
     for row in on_branch:
         slug = (row.get("payload") or {}).get("slug")
-        if (slug and row.get("event") in FINDING_EVENTS
+        if (slug and needs_tag(row)
                 and (commit is None or row.get("commit") == commit)):
             findings.setdefault(slug, row)
     resolution = latest_resolutions_by_slug(on_branch)

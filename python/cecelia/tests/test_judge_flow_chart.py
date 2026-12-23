@@ -90,7 +90,7 @@ class FlowTest(unittest.TestCase):
         d = self.f.aggregate(events, [record])
         into = d["into_check"]
         self.assertEqual(into, {"notes": 6, "rules_only": 1, "not_listed": 1, "since_pass": 1, "merged": 1,
-                                "tagged_later": 1, "last_pass": "2026-10-05", "agent_run": 1, "stranded": 0,
+                                "tagged_later": 1, "last_pass": "2026-10-05", "agent_run": 1, "agent_found": 0, "stranded": 0,
                                 "untested": 0})
         self.assertEqual(into["notes"], d["recital"]["not_fixed"] + d["recital"]["plausible"])
         ledger = self.f._ledger(into, sum(d["check"].values()))
@@ -145,6 +145,12 @@ class FlowTest(unittest.TestCase):
                _row("convention_check_finding", {"file": "c.py", "line": 2, "outcome": "dropped_no_action"})]
         d = self.f.aggregate(old, [])
         self.assertEqual((d["recital"]["fixed"], d["recital"]["not_fixed"], d["required"]), (1, 1, 2))
+
+    def test_a_filed_finding_is_answered_and_never_waits_for_the_bug_check(self):
+        d = self.f.aggregate([_finding("fanout-00000001"), _resolved("fanout-00000001", "filed"),
+                              _finding("fanout-00000002"), _resolved("fanout-00000002", "dropped_no_action")], [])
+        self.assertEqual(d["recital"], {"fixed": 1, "not_fixed": 1, "plausible": 0})
+        self.assertEqual(d["into_check"]["notes"], 1)
 
     def test_a_plausible_note_tagged_fixed_counts_as_fixed_in_the_commit(self):
         note = _plausible(9)
