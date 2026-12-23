@@ -91,3 +91,43 @@ The method is the task's `methodsText` (`drift_correct.json`). Below it:
 Pinned by `python/cecelia/tests/test_drift_*.py` and the *drift correction states what each setting ran*
 testset in `app/test/suite/methods_report.jl`. Why the smoother is what it is:
 [`docs/todo/DRIFT_JITTER_PLAN.md`](todo/DRIFT_JITTER_PLAN.md).
+
+## Denoising (`cleanupImages.denoise`)
+
+The method is the task's `methodsText` (`denoise.json`). The algorithm is SUPPORT, run from the `coastal`
+package (`coastal.support.denoise_stack`; version pinned in `pixi.toml`). Below the sentence:
+
+- **There is no built-in model.** Every model in the picker was trained with *Train denoise model
+  (SUPPORT)* or copied into this install's model folder. By default the trainer reads only the middle
+  Z-plane of each movie, and the model is then applied to every plane. The Methods report's *Models*
+  section says which images a model was trained on and whether the denoised image was one of them.
+- **A pooled model runs on any channel you pick**, one it was not trained on included, with no warning; the
+  picker label lists its channels. A per-channel model refuses a channel it doesn't cover.
+- **What the network sees.** For one pixel: the same Z-plane in the frames of the model's time window (61
+  frames unless trained otherwise), and in the pixel's own frame everything but a 3 × 3 patch around it. So
+  noise has to be independent between pixels further apart than that: smooth after denoising, not before.
+- **The first and last frames.** Half a window at either end is filled with mirrored frames, so
+  frame 5 also stands in for frame −5, and the pixel's own value is part of what the network sees. On
+  one trained model that was at most about 1% of the pixel's value; the first and the last frame are not affected.
+- **Scale.** Each channel and Z-plane is scaled by its own mean and standard deviation over the (mirrored) movie before the
+  network, and scaled back after. Empty canvas from drift correction counts towards both. The result is
+  rounded and clipped to the image's integer type; a floating-point image is neither, so it can hold
+  values below zero.
+- **Weak signal is lost first.** On one photon-starved movie, cells kept 5% of their raw signal at 1–5 counts,
+  42% at 5–10 and 97% above 20, and the scale changed with the frame the model was given (0.77× for the whole frame,
+  1.62× for a bright crop): [`EXTERNAL_AUDITS.md`](ai-assist/EXTERNAL_AUDITS.md) → CAREamics row. The
+  measure form therefore preselects the version the denoised one was made from
+  ([`MODULES.md`](MODULES.md) → `intensityCalibrated`). QC compares the channels of one pooled run
+  and flags one whose maximum fell to under half of what the others kept; it has no check for a single channel or
+  a per-channel model.
+- **Channels clipped at import** are dropped from the run with a `[WARN]` and a QC finding; if every
+  picked channel is clipped, the run stops. A light pile-up at the ceiling does not count. The Methods
+  sentence lists the channels you picked; the QC finding says which were dropped, image by image. In an
+  8-bit export the clipping may come from the export, not the detector.
+- **Refused:** a movie with fewer timepoints than the model's window, and one smaller in X or Y than the
+  model's patch (128 pixels by default; the error is the package's own, "patch size is larger than data size").
+- **A plane that never changes** (every pixel the same over the whole movie) comes out as 0 in an integer image and as NaN in a floating-point one, and one such
+  plane in the training set makes the whole model produce zeros, with no error: a defect, #3256.
+
+Pinned by `python/cecelia/tests/test_denoise_runner.py` and the *a clipped channel is dropped* testset in
+`app/test/suite/models_training.jl`. Design: [`docs/todo/DENOISE_INTEGRATION_PLAN.md`](todo/DENOISE_INTEGRATION_PLAN.md).

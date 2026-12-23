@@ -429,6 +429,20 @@ end
           !occursin("across planes", r)
 end
 
+@testset "Methods report — denoising names the model and what a reader must know of the intensities" begin
+    # docs/validation/runs/2026-12-22-methods-audit-denoise.md
+    d = Cecelia._mr_methods_text("cleanupImages.denoise",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "cleanupImages.denoise", "status" => "done",
+                             "at" => "2026-12-22T12:00:00",
+                             "params" => Dict{String,Any}("model" => "supp.T", "channels" => ["GFP", "TOM"]))])
+    @test occursin("(model supp.T; selected channels GFP and TOM)", d)
+    @test occursin("not calibrated and are not comparable between images or between Z-planes", d)
+    # the slot is the pick, not what ran: the sentence says a flagged one was left out
+    @test occursin("A selected channel that import had flagged as heavily clipped was not denoised", d)
+    # the sentence and the flag the measure form reads say the same thing
+    @test Cecelia._task_spec(Cecelia.Denoise())["intensityCalibrated"] === false
+end
+
 @testset "Methods report — chain-run scope lists every node with its status" begin
     proj = create_project!(name = "methods-chain-$(rand(1000:9999))")
     s = add_set!(proj; name = "s")

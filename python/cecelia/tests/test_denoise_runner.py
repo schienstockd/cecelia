@@ -179,12 +179,102 @@ class DenoiseRunnerTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self._run(channels=[0])
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'out.ome.zarr')))
+    def _run_with(self, fake, **size):
+        """Run the runner with `denoise_stack` replaced, on channel 0 of a movie of `size`."""
+        self.SHAPE = dict(self.SHAPE, **size)
+        self.setUp()
+        self.runner.denoise_stack = fake
+        out_path, _ = self._run(channels=[0])
+        return (zarr.open_group(out_path, mode='r')['0'][:],
+                zarr.open_group(self.in_path, mode='r')['0'][:])
+
+    def test_each_z_plane_is_denoised_over_time_on_its_own(self):
+        seen = []
+
+        def fake(sub, *args, **kwargs):
+            seen.append(sub.copy())
+            return sub
+        _, raw = self._run_with(fake, size_z=3)
+        self.assertEqual(len(seen), 3)
+        for z, sub in enumerate(seen):   # [T, C, Z, Y, X]: every timepoint of ONE plane, channel 0
+            np.testing.assert_array_equal(sub, raw[:, 0, z])
+
+    def test_predictions_are_rounded_and_clipped_to_the_input_type(self):
+        def fake(sub, *args, **kwargs):
+            out = np.full_like(sub, 1.6)
+            out[..., 0], out[..., 1] = -3.2, 70000.0
+            return out
+        out, _ = self._run_with(fake)
+        self.assertEqual(set(np.unique(out[:, 0, :, :, 2:])), {2})
+        self.assertEqual(set(np.unique(out[:, 0, :, :, 0])), {0})
+        self.assertEqual(set(np.unique(out[:, 0, :, :, 1])), {65535})
 
     def test_empty_channels_errors(self):
         """The Julia handler is expected to strip saturated channels before calling; if that leaves
         the list empty the runner must error, not silently write a copy of the input."""
         with self.assertRaises(SystemExit):
             self._run(channels=[])
+
+
+@unittest.skipUnless(_HAS_TORCH, 'torch + coastal.support required')
+class DenoiseMethodsClaimsTest(unittest.TestCase):
+    """What the `denoise.json` methodsText says about a denoised pixel, on random weights
+    (docs/validation/runs/2026-12-22-methods-audit-denoise.md). Each expected value is a definition:
+    a pixel the network cannot see must not move the output, and a z-score undone is an identity.
+
+    Two pixels of one frame are SWAPPED rather than edited, so the movie's mean and SD, which scale
+    every pixel, stay the same and only the network's view changes."""
+
+    # The trainer's 3 x 3 blind spot. Widest branch reaches 1 + 2 + (4 + 1) = 8 px within a frame.
+    ARCH = dict(inputFrames=5, patchXY=32, midChannels=[8, 16], depth=3, blindConvChannels=4,
+                oneByOneChannels=[8, 4], lastLayerChannels=[8, 4], bsSize=[3, 3], bp=False)
+    T, Y, X = 6, 20, 20
+    FAR = (40, 40)   # > 8 px from the pixel under test
+
+    def setUp(self):
+        from coastal.support import build_model
+        # A seed whose random network responds to every input it can see; some seeds leave ReLUs dead
+        # and the "does move" assertions fail.
+        torch.manual_seed(6)
+        self.state = build_model(self.ARCH, torch.device('cpu')).state_dict()
+        self.movie = np.random.default_rng(0).integers(0, 200, size=(13, 48, 48)).astype(np.float32)
+
+    def _denoise(self, movie):
+        return denoise_stack(movie, self.state, self.ARCH, batch_size=4, device=torch.device('cpu'))
+
+    def _moved_by_swap(self, t, y, x, at=T):
+        """How far the output at frame `at`, test pixel, moves when input (t, y, x) and a far one trade places."""
+        m = self.movie.copy()
+        m[t, y, x], m[t, self.FAR[0], self.FAR[1]] = 1000.0, 0.0
+        n = m.copy()
+        n[t, y, x], n[t, self.FAR[0], self.FAR[1]] = 0.0, 1000.0
+        return abs(float(self._denoise(m)[at, self.Y, self.X] - self._denoise(n)[at, self.Y, self.X]))
+
+    def test_a_pixel_is_predicted_without_its_own_value(self):
+        same = 1e-3   # float noise; what counts moves it by > 1e-2
+        self.assertLess(self._moved_by_swap(self.T, self.Y, self.X), same)          # itself
+        self.assertLess(self._moved_by_swap(self.T, self.Y, self.X + 1), same)      # its 8 neighbours
+        self.assertGreater(self._moved_by_swap(self.T, self.Y, self.X + 2), 1e-2)   # the surroundings do count
+        self.assertGreater(self._moved_by_swap(self.T - 1, self.Y, self.X), 1e-2)   # so do frames before
+        self.assertGreater(self._moved_by_swap(self.T + 2, self.Y, self.X), 1e-2)   # and after, to the window's edge
+        self.assertLess(self._moved_by_swap(self.T + 3, self.Y, self.X), same)      # not beyond it
+
+    def test_near_the_ends_the_mirrored_frames_bring_the_pixels_own_value_back(self):
+        # window of 5 frames at frame 1: -1 0 1 2 3, and frame -1 is the mirror image of frame 1
+        self.assertGreater(self._moved_by_swap(1, self.Y, self.X, at=1), 1e-2)
+        self.assertLess(self._moved_by_swap(0, self.Y, self.X, at=0), 1e-3)         # frame 0 has no mirror image
+
+    def test_the_scaling_is_by_the_movies_mean_and_sd_and_is_undone(self):
+        out = self._denoise(self.movie)
+        np.testing.assert_allclose(self._denoise(3.0 * self.movie + 50.0), 3.0 * out + 50.0, rtol=1e-3)
+
+    def test_a_pixel_depends_on_the_brightness_of_the_rest_of_the_movie(self):
+        """Why denoised intensities are not comparable between images: brightening pixels the network
+        cannot see from the test pixel still moves its value, through the mean and SD."""
+        bright = self.movie.copy()
+        bright[:, 36:, 36:] += 2000.0
+        d = abs(float(self._denoise(bright)[self.T, self.Y, self.X] - self._denoise(self.movie)[self.T, self.Y, self.X]))
+        self.assertGreater(d, 1.0)
 
 
 if __name__ == '__main__':

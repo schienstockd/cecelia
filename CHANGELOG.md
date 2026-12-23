@@ -17,6 +17,10 @@ stack. Per-tag notes are also on the
 
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
 
+### Fixed
+
+- **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
+
 ## [0.2.15] — 2026-12-23
 
 ### Read this first
