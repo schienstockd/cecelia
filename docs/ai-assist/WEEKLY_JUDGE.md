@@ -66,8 +66,8 @@ test whether an agent can actually use the framework.
    that fixture, its entry gaining the confirmed properties); `--discard` drops it. Committing it is the owner's
    call. `pixi run fixture-cut` still cuts one by hand, straight into `test-data/`.
 3. **Bug sweep** (`bugs.py`). Candidates are fanout findings logged since the last pass that were
-   never fixed (`shipped_with_finding`, `dropped_no_action`, `false_positive`, untagged, and every
-   `plausible` note not tagged `fixed_pre_commit`; a finding's tag is the newest resolution on its own
+   never fixed or filed (`dropped_no_action`, `false_positive`, the older `shipped_with_finding`, and
+   untagged ones from before `plausible` notes needed a tag; a finding's tag is the newest resolution on its own
    branch, since two worktrees flagging one `file:line` share a slug), plus the last record's `open` / `unjudged` / `unmerged` / `parked` bugs. Free checks
    come first:
    - findings on frozen paths (a judge record, `docs/archive/`) are dropped;
@@ -101,9 +101,9 @@ test whether an agent can actually use the framework.
      oldest parking first. The proxy was the whole file once, and a busy file sent its every parked bug
      back each week, half of them on code nobody had touched. The rest stay parked and go first next pass. A carried `open` bug whose verdict is `guard` (a record from before parking) is parked.
 
-   **Result review** (key `result-…`): `reproduced` findings not tagged `fixed_pre_commit`, and untagged
-   `inferred` notes, judged like fanout findings. `display` notes are never swept
-   ([`RESULT_REVIEW.md`](RESULT_REVIEW.md)). A `reproduced` one its author tagged anything but fixed
+   **Result review** (key `result-…`): `reproduced` findings and `inferred` notes not tagged
+   `fixed_pre_commit` or `filed`, judged like fanout findings. `display` notes are never swept
+   ([`RESULT_REVIEW.md`](RESULT_REVIEW.md)). A `reproduced` one its author tagged anything but fixed or filed
    can't be closed by an agent (`record.shipped_reproduced`): the excerpt judge's `not_a_bug` sends it
    back to verify, and verify's `dismiss` or `guard` goes to the owner as `decide`. Verify's `fix`
    stays `fix`: its PR goes to the owner, and the fix brief carries the author's tag and reason. Verify also says per bug whether it makes a result wrong (`result`); the record lists real
@@ -526,10 +526,9 @@ holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<k
 `acceptEdits` keeping edits in the worktree, then stages the diff, runs recital, resumes the agent
 to act on the findings and tag them, and runs recital again while that changed the diff. The first
 round's brief makes the advisory same-shape notes (`**plausible**` fanout, `**inferred**` result) part
-of the fix, to fix here or tag, since an untagged one comes back as a new bug (`ADVISORIES_BRIEF`: on
-2026-12-08, 128 of 167 new findings came from fix branches); from round 2 the agent may change the diff
-only for a bug in its own lines, and tags new same-shape sites `shipped_with_finding` (`NARROW_BRIEF`),
-so the rounds settle. Up to
+of the fix (`ADVISORIES_BRIEF`); from round 2 the agent may change the diff only for a bug in its own
+lines, and files a wrong result in a file it doesn't change (the script opens the issue and puts its
+number in the tag, `file_tags`) or drops a lesser one with the reason (`NARROW_BRIEF`), so the rounds settle. Up to
 `RECITAL_ROUNDS`, or once the session's agent has spent `BUNDLE_USD`, then it goes back to you; an agent that reverts its whole fix on a finding leaves
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same

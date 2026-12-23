@@ -347,7 +347,7 @@ class FindingsEmissionTest(unittest.TestCase):
     def test_plausible_and_potential_duplicate_emit_advisory_rows_only(self):
         # Advisory markers get no `_finding` row (the pending↔resolution contract stays 1:1 with
         # the hook's tag-count check) but do get an `_advisory` row, so the console shows them.
-        # A plausible note's carries the slug the author MAY tag fixed and the bug sweep keys it by.
+        # A plausible note's carries its slug and `tag_required`: the commit hook asks for its tag.
         def fake(prompt: str) -> str:
             if "SIBLING_CALL" in prompt or "FANOUT" in prompt:
                 return "- **foo.jl:1** — maybe [**plausible**]"
@@ -364,13 +364,12 @@ class FindingsEmissionTest(unittest.TestCase):
             ("convention_check_advisory",
              {"file": "bar.vue", "line": 2, "desc": "hmm", "marker": "potential duplicate"}),
             ("fanout_audit_advisory",
-             {"file": "foo.jl", "line": 1, "desc": "maybe", "marker": "plausible",
+             {"file": "foo.jl", "line": 1, "desc": "maybe", "marker": "plausible", "tag_required": True,
               "slug": _slug("fanout", "foo.jl", 1, "plausible", "maybe")}),
         ])
-        # The plausible note shows its slug and the optional-tag note; a potential duplicate, which
-        # no judge step re-checks, shows neither.
+        # The plausible note shows its slug and says it needs a tag; a potential duplicate shows neither.
         self.assertIn(f"- [{_slug('fanout', 'foo.jl', 1, 'plausible', 'maybe')}] ", body)
-        self.assertIn("Plausible notes need no tag", body)
+        self.assertIn("Plausible notes need an outcome tag too", body)
         self.assertNotIn("- [conv-", body)
         reviewer_run_events = [
             e for e in self._events()
@@ -718,7 +717,7 @@ class ResultReviewTest(unittest.TestCase):
         self.assertIn("slug", adv[0])      # inferred may be tagged fixed, so it carries a slug
         self.assertNotIn("slug", adv[1])   # display is listed only
         self.assertIn(f"[{found[0]['slug']}]", body)
-        self.assertIn("Inferred notes need no tag", body)
+        self.assertIn("Inferred notes need an outcome tag too", body)
         self.assertIn("_Result review: run_", body)
 
 

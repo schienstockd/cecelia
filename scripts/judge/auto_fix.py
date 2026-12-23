@@ -65,10 +65,10 @@ from cecelia.effectiveness.claude_cli import (  # noqa: E402
     RateLimited, failure_text, limit_in_text, limit_resets_at, models, rate_limit, read_result, reset_at, resolve_claude_bin,
     synthetic_limit, with_reset)
 from cecelia.effectiveness.agents import ci_state  # noqa: E402
-from cecelia.effectiveness.git_context import merged_pr_heads  # noqa: E402
+from cecelia.effectiveness.git_context import branch_changed_files, is_changed_file, merged_pr_heads  # noqa: E402
 from cecelia.effectiveness.attribution import coauthor_line, footer, trailer_lines  # noqa: E402
 from cecelia.effectiveness.claude_sessions import live_sessions, session_stamp, sessions_in  # noqa: E402
-from cecelia.effectiveness.recital import SLUG_PATTERN, reviewer_errors  # noqa: E402
+from cecelia.effectiveness.recital import SLUG_PATTERN, reviewer_errors, slugged_findings  # noqa: E402
 # one look with `judge-review` and `pixi run recital-console`: dividers, palette, hanging-indent wrap
 from cecelia.effectiveness.console import _BOLD, _DIM, _clip, _col, _fmt_duration, _hr, _terminal_size, _wrap_desc  # noqa: E402
 from cecelia.effectiveness.palette import GREY, ORANGE, SKY_BLUE, VERMILLION, YELLOW  # noqa: E402
@@ -276,22 +276,21 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
     return "\n".join(lines)
 
 
-#: Round 1: the advisory notes are part of the fix. An untagged `plausible` fanout note or `inferred`
-#: result note on a fix branch is swept as a new bug: on the 2026-12-08 pass, 128 of 167 new findings
-#: came from the judge's own fix branches (~3 per branch), 101 of them untagged advisories. The
-#: session that just fixed the shape has the context to settle them for far less than a new one.
+#: Round 1: the advisory notes are part of the fix. The session that just fixed the shape has the
+#: context to settle a same-shape site for far less than a new session would.
 ADVISORIES_BRIEF = (
     "\n\nThis branch fixes judge bugs, so a same-shape site the review names is part of this fix, not a "
-    "follow-up. Treat every `**plausible**` fanout note and `**inferred**` result note like a required "
-    "finding (their tag is optional elsewhere, not here): check it in the code; real, fix it here with a "
-    "test and tag `fixed_pre_commit`; not real, `false_positive: <why>`; needing a decision this brief "
-    "doesn't settle, `shipped_with_finding: <why>`. An untagged one comes back next week as a new bug.")
+    "follow-up. That includes every `**plausible**` fanout note and `**inferred**` result note: check it in "
+    "the code; real, fix it here with a test and tag `fixed_pre_commit`; not real, `false_positive: <why>`. "
+    "One that makes a result wrong and needs a decision this brief doesn't settle: undo your changes and say "
+    "which decision, so the bug goes back to the owner.")
 #: Round 2 on: the review now reads your round-1 changes and finds new same-shape sites of those, and
 #: chasing them never settles (16 of 78 `left` since 2026-12-01 stopped after `RECITAL_ROUNDS`).
 NARROW_BRIEF = (
-    "Change the diff only for a finding that is a bug in the lines you changed. Tag every other finding "
-    "(a same-shape site elsewhere, a follow-up, a nit) `shipped_with_finding: <why>`: the weekly judge picks "
-    "those up from the record.")
+    "Change the diff only for a finding that is a bug in the lines you changed. Tag every other finding: a "
+    "wrong result in a file this branch doesn't change, `filed: <what goes wrong, one line>` (an issue is "
+    "opened for it); a lesser one (a same-shape site elsewhere, a follow-up, a nit) `dropped_no_action: "
+    "<why it is minor>`; a wrong one `false_positive: <why, citing the code>`.")
 
 
 def tags_brief(recital: str, n: int = 1) -> str:
@@ -308,9 +307,8 @@ def tags_brief(recital: str, n: int = 1) -> str:
     return (f"Your changes are staged and `pixi run recital` reviewed them{again}. Its body:\n\n" + recital + "\n\n"
             "Act on the findings as CLAUDE.md → *Git & commits* says: fix what should be fixed (in the same "
             "worktree, then re-run the matching tests). Then return one `[<slug>: <outcome>]` tag per "
-            "outcome-tagged finding (copy each slug verbatim; `fixed_pre_commit`, or "
-            "`shipped_with_finding` / `false_positive` / `dropped_no_action` with `: <reason>`). Return an "
-            "empty list if it has none." + last)
+            "finding that has a slug (copy it verbatim; `fixed_pre_commit`, or `false_positive` / "
+            "`dropped_no_action` / `filed` with `: <reason>`). Return an empty list if it has none." + last)
 
 
 def describe_call(name: str, inp: dict, cwd: pathlib.Path | None = None) -> str:
@@ -721,6 +719,38 @@ def arm_merge(pr: str, cwd: pathlib.Path, sh: _t.Callable) -> str | None:
     ones too: `rerun_held` re-runs those). None when set; else what `gh` said."""
     done = sh(["gh", "pr", "merge", pr, "--auto", "--squash"], cwd)
     return None if done.returncode == 0 else _tail(done)
+
+
+#: A `filed` tag as the agent returns it (`[<slug>: filed: <what goes wrong>]`): it has no network, so the
+#: script opens the issue and puts its number in.
+_FILED_TAG = re.compile(rf"^\[\s*({SLUG_PATTERN})\s*:\s*filed\s*:\s*(?!\s*#\d)(.+?)\s*\]$", re.S)
+
+
+def file_tags(tags: _t.Mapping[str, str], recital: str, changed: set[str] | None, branch: str,
+              gh: "_t.Any | None" = None) -> dict[str, str]:
+    """`tags` (slug → tag) with an issue opened for each `filed` finding and its `#N` in the tag. Raises
+    `ValueError` for one in a file the branch changes (the commit hook would refuse it) or that can't be
+    filed: the fix then goes back to the owner rather than drop a wrong result."""
+    out = dict(tags)
+    asked = {slug: m[2] for slug, t in tags.items() if (m := _FILED_TAG.match(t.strip()))}
+    if not asked:
+        return out
+    found = {f.slug: f for f in slugged_findings(recital)}
+    af = _rv._load_sibling("agent_found")
+    gh = gh or _issues.Gh(_issues.repo_slug())
+    for slug, why in asked.items():
+        f = found.get(slug)
+        if f is None or f.line == 0:
+            raise ValueError(f"{slug} can't be filed: the review names no file for it")
+        if changed is not None and is_changed_file(f.file, changed):
+            raise ValueError(f"{slug} can't be filed: this branch changes {f.file}")
+        try:
+            n, _ = af.file_issue(gh, title=why[:200], text=f"{why}\n\n{f.desc}\n\nSeen by the review of `{branch}`, which "
+                                 "doesn't change this file.", where=f"{f.file}:{f.line}", uids=_issues.known_uids())
+        except (af.AgentFoundError, _issues.GhError) as e:
+            raise ValueError(f"{slug} couldn't be filed: {e}") from e
+        out[slug] = f"[{slug}: filed: #{n} {' '.join(why.split())}]"
+    return out
 
 
 def _tag_slug(tag: str) -> str:
@@ -1622,6 +1652,10 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             diff = now
         else:
             return stop(f"its diff still changed after {RECITAL_ROUNDS} recital rounds")
+        try:
+            tags = file_tags(tags, recital, branch_changed_files(str(tree)), branch)
+        except ValueError as e:
+            return stop(str(e))
         return commit_push(message(list(tags.values()), recital))
 
     def commit_push(text: str | None) -> float | None:

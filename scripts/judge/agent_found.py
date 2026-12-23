@@ -168,9 +168,11 @@ def nightly_intake(record: dict, date: str, *, gh: "_issues.Gh | None" = None,
     from cecelia.effectiveness import read_events
     gh = gh or _issues.Gh(_issues.repo_slug())
     ts = _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    rows, closed = intake(gh, list(read_events(log_path) if log_path else read_events()), pass_ts=ts,
-                          log_path=log_path)
-    return take_in(record, rows, closed, date)
+    events = list(read_events(log_path) if log_path else read_events())
+    rows, closed = intake(gh, events, pass_ts=ts, log_path=log_path)
+    record, ids = take_in(record, rows, closed, date)
+    _load_sibling("bugs").mark_reproduced(record["bugs"], events)
+    return record, ids
 
 
 def _verdict_id(b: dict) -> str:

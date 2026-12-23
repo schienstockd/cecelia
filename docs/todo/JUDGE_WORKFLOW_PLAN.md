@@ -107,7 +107,10 @@ status, `parked`, keeps such a bug and its `trigger`, off the owner's list and u
 The usage-limit retry (#1465) covers the night the limit is hit. Running nightly would collide with
 the overnight agent runs, which share the lock, and gain little.
 
-### D6. Leave inflow alone (rejected for now)
+### D6. Leave inflow alone (reversed 23 December 2026)
+
+**Reversed:** `plausible` and `inferred` notes need a tag. Of 77 real result bugs, 54 had
+no tag at commit, and more bugs came in than were fixed (`JUDGE_BACKLOG_PLAN.md` → *Why*, D1).
 
 Asking the committing agent to tag every `plausible` finding would cut the inflow. But it adds
 friction to every commit to save about $0.02 per item. Judging is cheaper than tagging.
@@ -475,7 +478,7 @@ whole bundle. Tests: `BundleTest` in `test_judge_review.py` covers:
   Answers come only through `judge-review`.
 - **Filing every candidate:** 100+ a week, mostly gone or dismissed.
 - **A bot identity:** see D8.
-- **Age-out, nightly passes, tagging plausible findings:** see D3, D5, D6.
+- **Age-out, nightly passes, tagging plausible findings:** see D3, D5, D6 (tagging was adopted later, see D6).
 - **Verify records the files or symbols a trigger depends on** (concern 5): the triggers are prose
   about callers that don't exist yet, so there is nothing to record. The cap (D4) bounds the cost of
   the proxy instead.

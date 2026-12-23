@@ -190,8 +190,8 @@ in [`docs/requests/`](docs/requests/README.md).
 **Claude checks its own drift.** Before each commit, `pixi run recital` has fresh reviewer agents
 read the diff. They look for a fix that missed sibling call sites, code that duplicates a helper or
 breaks a convention, a change that makes a result silently wrong, and a design plan whose claims
-don't hold. A git hook blocks the commit until every required finding is resolved, and each outcome is
-logged. Once a week an unattended judge re-checks what wasn't fixed and files the real bugs. The
+don't hold. A git hook blocks the commit until every finding is answered (fixed, wrong, minor, or a wrong result
+elsewhere filed as an issue), and each answer is logged. Once a week an unattended judge re-checks what wasn't fixed and files the real bugs. The
 setup is recent and is still being measured ([`docs/ai-assist/`](docs/ai-assist/GOVERNANCE_INDEX.md)).
 How the agents' work is checked, with charts the judge redraws each week:
 [`docs/ai-assist/AGENT_RECORD.md`](docs/ai-assist/AGENT_RECORD.md).

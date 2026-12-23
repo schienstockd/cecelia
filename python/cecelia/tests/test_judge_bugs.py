@@ -147,6 +147,31 @@ class CandidatesTest(_Repo):
         self.assertEqual((c["key"], c["marker"], c["outcome"]), ("result-0000aaaa", "reproduced", "false_positive"))
         self.assertTrue(self.b._record.shipped_reproduced(c))
 
+    def test_a_filed_finding_is_its_issues_and_an_old_shipped_one_still_comes_back(self):
+        events = [_finding("fanout-00000001"), _resolved("fanout-00000001", "filed"),
+                  _finding("fanout-00000002", line=2), _resolved("fanout-00000002", "shipped_with_finding")]
+        self.assertEqual([c["key"] for c in self.b.candidates(events, since="2026-10-01")], ["fanout-00000002"])
+
+    def test_the_issue_a_reproduced_finding_was_filed_as_stays_the_owners_to_close(self):
+        def issue(n):
+            return {"event": "agent_found_issue", "ts": "2026-10-05T00:00:00Z", "branch": None, "commit": None,
+                    "payload": {"key": f"issue-{n}", "number": n, "file": "a.py", "line": 1, "desc": "wrong"}}
+        repro = dict(_finding("result-00000001"), event="result_review_finding")
+        repro["payload"] = dict(repro["payload"], marker="reproduced")
+        filed = dict(_resolved("result-00000001", "filed", "#7"), event="result_review_finding_resolved")
+        other = [_finding("fanout-00000002"), _resolved("fanout-00000002", "filed", "#8")]
+        events = [repro, *other, issue(7), issue(8)]
+        def owned(events, previous=None):
+            bugs, _ = self.b.sweep(events, date="2026-10-06", sha="0" * 40, previous=previous, no_judge=True)
+            return bugs, {b["key"]: b.get("owner_only") for b in bugs if b.get("kind") == "agent_found"}
+        self.assertEqual(owned([*events, filed])[1], {"issue-7": True, "issue-8": None})
+        # taken in before the commit logged the tag: the next pass marks the bug it carries
+        early, marks = owned(events)
+        self.assertEqual(marks, {"issue-7": None, "issue-8": None})
+        previous = {"run": {"ts": "2026-10-06T00:00:00Z"}, "bugs": early}
+        self.assertEqual(owned([*events, filed], previous)[1], {"issue-7": True, "issue-8": None})
+        self.assertTrue(self.b._record.shipped_reproduced({"key": "issue-7", "owner_only": True}))
+
     def test_only_unhandled_fanout_findings_since_the_window(self):
         events = [_finding("fanout-00000001"), _resolved("fanout-00000001", "fixed_pre_commit"),
                   _finding("fanout-00000002"), _resolved("fanout-00000002", "false_positive"),

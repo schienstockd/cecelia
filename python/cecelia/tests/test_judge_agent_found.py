@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import pathlib
+import tempfile
 import unittest
 
 from cecelia.tests.test_judge_bugs import _Repo
@@ -26,6 +27,8 @@ def _load(path: pathlib.Path, name: str):
     spec.loader.exec_module(mod)
     return mod
 
+
+from cecelia.effectiveness import append_event  # noqa: E402
 
 af = _load(_ROOT / "scripts" / "judge" / "agent_found.py", "agent_found_t")
 leftovers = _load(_ROOT / ".claude" / "hooks" / "pr_leftovers.py", "pr_leftovers_t")
@@ -141,6 +144,20 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(out["bugs"][0]["status"], "wont_fix")
         again, more = af.take_in(out, rows, {}, "2026-12-19")   # a key the record has is never added twice
         self.assertEqual((more, len(again["bugs"])), ([], 3))
+
+    def test_the_nightly_intake_marks_a_reproduced_findings_issue_even_one_taken_in_earlier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = pathlib.Path(tmp) / "events.jsonl"
+            log.write_text("", encoding="utf-8")
+            record, _ = af.nightly_intake({"bugs": []}, "2026-12-18", gh=_gh(self.github), log_path=log)
+            self.assertNotIn("owner_only", record["bugs"][0])
+            for event, p in (("result_review_finding", {"slug": "result-00000001", "marker": "reproduced", "file": "a.jl",
+                                                        "line": 1, "desc": "wrong"}),
+                             ("result_review_finding_resolved", {"slug": "result-00000001", "outcome": "filed",
+                                                                 "reason": f"#{self.n}"})):
+                append_event(event, p, session="s", branch="b", commit="c", log_path=log)
+            record, _ = af.nightly_intake(record, "2026-12-19", gh=_gh(self.github), log_path=log)
+            self.assertTrue(record["bugs"][0]["owner_only"])
 
 class SweepTest(_Repo):
     def test_an_agent_found_issue_goes_straight_to_verify_with_its_issue_mapped(self):

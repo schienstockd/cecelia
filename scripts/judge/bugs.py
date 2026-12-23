@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Weekly judge — the bug sweep over the effectiveness log's reviewer findings.
 
-A fanout finding nobody fixed is a possible bug in shipped code: `**confirmed**` ones tagged
-`shipped_with_finding` / `dropped_no_action` / `false_positive` or never tagged, and every
-`**plausible**` (advisory: the tag is optional) not tagged `fixed_pre_commit`. A `false_positive` is the committing agent's claim, not a
+A fanout finding nobody fixed or filed is a possible bug in shipped code: `**confirmed**` and
+`**plausible**` ones tagged `dropped_no_action` / `false_positive`, or from before those rules
+`shipped_with_finding` or never tagged. A `false_positive` is the committing agent's claim, not a
 verdict: the judge sees it and its reason next to the code. Each pass collects those logged since the previous record, plus the previous
 record's open bugs, and asks one tool-less judge call whether each is still live at the pinned
 SHA. Python inlines the code around each `file:line` at that SHA, so the judge reads data, not
@@ -19,8 +19,8 @@ whose change hasn't reached the SHA yet (uncommitted, or on an unmerged branch) 
 and waits, unjudged. A change reaches it by ancestry or in the head of a PR from its branch that
 merged into the SHA (a squash or rebase merge leaves no ancestry): `gh` is asked once per branch.
 
-A result-review finding nobody fixed is swept like a fanout one: every `reproduced` finding not tagged
-`fixed_pre_commit`, and every untagged `inferred` note (`display` notes are listed only).
+A result-review finding nobody fixed is swept like a fanout one: every `reproduced` finding and
+`inferred` note not tagged `fixed_pre_commit` or `filed` (`display` notes are listed only).
 
 A convention finding marked `should reuse` that nobody fixed is swept too, as `kind: "duplicate"`:
 new code that copies a helper the codebase already has. It can't misbehave, so the judge asks a
@@ -285,6 +285,24 @@ def tag(resolved: dict[str | None, dict[str, dict]], row: dict) -> dict:
     """The payload of reviewer `row`'s tag on its own branch (`resolved`: `branch_resolutions`), or {}.
     Slugs carry no branch, so one worktree's `fixed_pre_commit` mustn't hide what another shipped."""
     return ((resolved.get(row.get("branch")) or {}).get(_key(row)) or {}).get("payload") or {}
+
+
+def reproduced_issues(events: _t.Iterable[dict]) -> set[int]:
+    """The issues a result review's `reproduced` finding was tagged `filed` with. The sweep skips the
+    finding, so its issue's bug carries the rule that only the owner closes it (`mark_reproduced`)."""
+    events = list(events)
+    resolved = branch_resolutions(events)
+    tags = [tag(resolved, r) for r in events if r.get("event") == _RESULT_FINDING]
+    return {int(m[1]) for t in tags if t.get("outcome") == "filed" and (m := re.match(r"#(\d+)", t.get("reason") or ""))}
+
+
+def mark_reproduced(bugs: _t.Iterable[dict], events: _t.Iterable[dict]) -> None:
+    """Set `owner_only` (`record.shipped_reproduced`) on the bugs whose issue is a reproduced finding's. Every
+    intake and pass marks the bugs it already had too: the issue is there before the commit logs the tag."""
+    numbers = reproduced_issues(events)
+    for b in bugs:
+        if b.get("kind") == "agent_found" and (b.get("issue") or {}).get("number") in numbers:
+            b["owner_only"] = True
 
 
 def agent_found_bug(r: dict) -> dict:
@@ -851,6 +869,7 @@ def sweep(events: _t.Sequence[dict], *, date: str, sha: str, previous: dict | No
     for c in found:
         if c.get("kind") == "agent_run" and c["key"] in carried:   # hit again: same bug, more runs
             _hit_again(carried[c["key"]], c)
+    mark_reproduced([*carried.values(), *found], events)
     fresh = [{**c, "first_seen": date} for c in found if c["key"] not in known and not _frozen(c.get("file"))]
     bugs: list[dict] = []
     groups: dict[tuple, list[dict]] = {}
