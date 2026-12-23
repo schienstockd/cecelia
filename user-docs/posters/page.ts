@@ -96,7 +96,7 @@ const tile = (p: Poster, caps: Capture[]): string => `<article class="bcard tile
 <a class="shot" href="${p.id}/" tabindex="-1" aria-hidden="true"><img src="${p.id}/thumb.jpg" alt="" width="${PICTURES.thumb.width}" height="${PICTURES.thumb.height}" loading="lazy"></a>
 <h3><a href="${p.id}/">${escapeHtml(plainTitle(p.title))}</a></h3>
 <p>${escapeHtml(p.question)}</p>
-<p class="small">${escapeHtml(captureStamp(caps))}</p>
+<p class="small">${escapeHtml(captureStamp(caps, p.asOf))}</p>
 ${downloads(p, `${p.id}/`)}
 </article>`
 
@@ -113,7 +113,7 @@ function movieTile(m: Movie, shown: Poster[]): string {
 
 /** posters/index.html: the movies, then a tile per poster, by group. `caps` = each poster's screens' records. */
 export function postersIndexHtml(site: SiteParts, posters: Poster[], movies: Movie[], caps: (p: Poster) => Capture[]): string {
-  const group = (id: keyof typeof POSTER_GROUPS, own: Poster[]): string => own.length ? `<section id="${id}"><div class="wrap"><h2>${POSTER_GROUPS[id]}</h2><div class="tiles">
+  const group = (id: keyof typeof POSTER_GROUPS, own: Poster[]): string => own.length ? `<section id="group-${id}"><div class="wrap"><h2>${POSTER_GROUPS[id]}</h2><div class="tiles">
 ${own.map(p => tile(p, caps(p))).join('\n')}
 </div></div></section>` : ''
   const first = posters.at(0)   // none when every poster waits for a release
@@ -150,7 +150,7 @@ export function posterPageHtml(site: SiteParts, p: Poster, caps: Capture[]): str
 <p class="lede">${escapeHtml(p.question)}</p>
 <a class="sheet" href="poster.jpg" aria-label="Open the picture on its own, to zoom in"><img src="poster.jpg" alt="${escapeHtml(posterAlt(p))}" width="${width}" height="${height}"></a>
 ${downloads(p, '')}
-<p>${p.foot ? `${linked(p.foot)}<br>` : ''}${escapeHtml(captureStamp(caps))}</p>
+<p>${p.foot ? `${linked(p.foot)}<br>` : ''}${escapeHtml(captureStamp(caps, p.asOf))}</p>
 </div></section>`,
   })
 }

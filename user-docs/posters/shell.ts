@@ -51,7 +51,21 @@ export type Block =
       /** Two drawings to compare, not a step from one to the other: no arrow. */
       apart?: boolean
       /** What the colours in the picture mean, under the words. */
-      key?: { colour: string; label: string }[] }
+      key?: { colour: string; label: string }[]
+      /** A few words above the title: what kind of thing it is, or when it runs. With `colour`, for a poster whose cards are of several kinds. */
+      kicker?: string
+      /** A bar along its top edge, and its kicker. */
+      colour?: keyof typeof INK
+      /** A remark beside the story, not a step in it: a dashed edge. */
+      aside?: boolean
+      /** Rows of a name (or a date) and what belongs to it. */
+      list?: [string, string][]
+      /** What a terminal shows, as text (`terminal`). */
+      term?: string
+      /** Counts as bars, to one scale. */
+      bars?: { label: string; n: number; colour: string }[]
+      /** Numbers to read across a room, side by side. */
+      numbers?: { label: string; value: string; of?: string; text: string }[] }
   /** Rows of blocks that belong together, under their own heading. An arrow to `name/title` ends on the heading. */
   | { kind: 'group'; name: string; title?: string; note?: string; colour?: keyof typeof INK; rows: Row[]; gap?: number }
   | { kind: 'screen'; name: string; shot: string; pins?: Pin[] }
@@ -60,7 +74,9 @@ export type Block =
 /** Blocks side by side; `widths` are their shares. The first row that holds a `screen` is as high as it. */
 export interface Row { widths: number[]; blocks: Block[]; gap?: number
   /** Its share of the height, against the other rows' (1). */
-  share?: number }
+  share?: number
+  /** As high as its words, not a share of the height: the rows of a group then stand apart evenly. */
+  fit?: boolean }
 
 /** One line of the arrow legend: an arrow drawn as `colour` and `dash` say, and what such an arrow means. */
 export interface LegendItem { label: string; colour: keyof typeof INK; dash?: boolean }
@@ -87,18 +103,30 @@ export interface Poster {
   lanes?: number
   /** Where the blocks start, page px from the top (250): lower, to leave room for an arrow above them. */
   top?: number
+  /** The same below them, page px from the bottom (78). */
+  bottom?: number
   arrows: Arrow[]
   /** What the kinds of arrow mean, top right: for a poster that has more than one kind. Four lines fit. */
   legend?: LegendItem[]
-  /** The strip every poster ends on: how to see on the image whether it is right. */
-  check: string
+  /** The strip a poster ends on: how to see on the image whether it is right. None on one that is not about using the app. */
+  check?: string
   /** What to check on, in the strip's first words (`image`). */
   checkOn?: 'image' | 'movie' | 'figure'
+  /** For one with no screens to date it: the day its text was last checked (`23 Dec 2026`). `foot` dates its numbers. */
+  asOf?: string
   /** Credits and what the screens show, before the version stamp. */
   foot?: string
 }
 
 export const rich = (s: string): string => escapeHtml(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')
+
+/** A terminal's colours, by what the consoles' swatches (share/console_palette.json) become on a light ground
+ *  (frontend/src/style.css, the light theme). */
+export const TERM: Record<string, string> = { red: '#941328', amber: '#935a0f', olive: '#5e5838', blue: '#0a44c7', cyan: '#06718d', green: '#17745d', purple: '#6a4bd0', dim: '#635d57' }
+
+/** Terminal text: `{amber 12 open}` is coloured (`TERM`, or a `#hex` for a mark that is no word), `**bold**` bold. Any other brace is itself. */
+export const terminal = (s: string): string => escapeHtml(s).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+  .replace(/\{(#[0-9a-fA-F]{6}|[a-z]+) ([^{}\n]*)\}/g, (all, c, t) => (c[0] === '#' || c in TERM ? `<span style="color:${TERM[c] ?? c}">${t}</span>` : all))
 
 const CSS = `
 @page{margin:0}
@@ -123,7 +151,7 @@ main.lanes{left:calc(44px + var(--lane));right:calc(44px + var(--lane))}
 .group>h2{margin:0 0 14px;font-size:50px;letter-spacing:-.02em;line-height:1.1;display:flex;align-items:baseline;gap:20px;border-bottom:5px solid var(--c);padding-bottom:10px}
 .group>h2 span{font-size:30px;font-weight:400;color:var(--dim);letter-spacing:0}
 .group>.rows{flex:1;min-height:0;display:flex;flex-direction:column}
-.key{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:8px;font-size:30px;color:var(--dim)}.key span{display:flex;align-items:center;gap:10px}.key i{width:26px;height:26px;border-radius:6px}
+.key{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:8px;font-size:30px;color:var(--dim)}.key>span{display:flex;align-items:center;gap:10px}.key i{width:26px;height:26px;border-radius:6px}
 .draw{flex:1;min-height:0;margin-top:14px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:56px;position:relative}
 .draw svg{width:100%;height:100%;min-height:0;display:block;border-radius:8px}
 .draw.two:after{content:'';position:absolute;left:50%;top:50%;width:40px;height:32px;transform:translate(-50%,-50%);background:var(--text);clip-path:polygon(0 36%,52% 36%,52% 0,100% 50%,52% 100%,52% 64%,0 64%)}
@@ -133,6 +161,13 @@ main.lanes{left:calc(44px + var(--lane));right:calc(44px + var(--lane))}
 .pic.pins>div{position:relative;height:100%;max-width:100%}.pic.pins img{width:100%;height:100%;max-height:none;object-fit:fill}
 h2 .n{width:42px;height:42px;font-size:28px;margin-right:12px;vertical-align:3px}
 .pic.pins .pin{width:38px;height:38px;font-size:27px;box-shadow:0 0 0 3px #fff}
+.row.fit{flex:none}.group>.rows.fit{justify-content:space-between}
+.card.bar{border-top:9px solid var(--c)}.kicker{font-size:27px;font-weight:650;letter-spacing:.04em;line-height:1.2;text-transform:uppercase;color:var(--c,var(--dim))}
+.card.aside{border:3px dashed #8a847c;box-shadow:none}
+.list{display:grid;grid-template-columns:max-content 1fr;gap:9px 22px;margin-top:12px;font-size:28px;line-height:1.24;color:var(--dim)}.list b{color:var(--text)}
+.term{margin:12px 0 0;background:#f7f6f4;color:#1d1b19;border:1.5px solid #d6d0c9;border-radius:10px;padding:12px 15px;font:27px/1.27 'DejaVu Sans Mono',ui-monospace,monospace;white-space:pre;overflow:hidden}
+.bars{display:grid;grid-template-columns:max-content 1fr max-content;gap:8px 14px;align-items:center;margin-top:12px;font-size:28px;line-height:1.2;color:var(--dim)}.bars i{height:22px;border-radius:4px;min-width:4px}.bars b{color:var(--text);text-align:right}
+.numbers{display:flex;justify-content:space-between;gap:34px;margin-top:16px;font-size:28px;line-height:1.24;color:var(--dim)}.numbers h3{margin:0;font-size:28px;color:var(--text)}.numbers strong{display:block;font-size:56px;line-height:1.1;letter-spacing:-.02em;color:var(--text)}.numbers small{font-size:32px;letter-spacing:0;color:var(--dim)}
 .screen{position:relative;align-self:start}.screen img{width:100%;display:block;border:2px solid var(--text);border-radius:14px}
 .n{display:inline-flex;width:58px;height:58px;border-radius:50%;background:var(--step);color:#fff;font-weight:800;font-size:34px;align-items:center;justify-content:center;flex:none}
 .pin{position:absolute;transform:translate(-50%,-50%);box-shadow:0 0 0 6px #fff,0 6px 16px rgba(0,0,0,.35)}
@@ -141,7 +176,7 @@ h2 .n{width:42px;height:42px;font-size:28px;margin-right:12px;vertical-align:3px
 .tip{background:#f1f5dc;border:1.5px solid #d6e0a0;border-radius:14px;padding:14px 24px;line-height:1.35}
 main>.tip{margin-top:min(0px,30px - var(--gap,84px))}
 footer{position:absolute;left:44px;right:44px;bottom:18px;font-size:27px;line-height:1.2;color:var(--dim);display:flex;justify-content:space-between;gap:40px}footer span:last-child{white-space:nowrap}
-.legend{position:absolute;right:44px;top:34px;display:grid;gap:6px;font-size:29px;line-height:1.3;color:var(--dim)}.legend span{display:flex;align-items:center;gap:18px}.legend svg{width:104px;height:26px;flex:none}
+.legend{position:absolute;right:44px;top:34px;display:grid;gap:6px;font-size:29px;line-height:1.3;color:var(--dim)}.legend>span{display:flex;align-items:center;gap:18px}.legend svg{width:104px;height:26px;flex:none}
 #arrows{position:absolute;inset:0;width:${PAGE.width}px;height:${PAGE.height}px;pointer-events:none;overflow:visible}
 #arrows text{font-size:28px;font-style:italic;font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:9px;stroke-linejoin:round}
 `
@@ -159,7 +194,7 @@ export function pinAt(p: Pin, box: number[]): { x: number; y: number; dx: number
 }
 
 const rowHtml = (r: Row, img: (shot: string) => { src: string; cap: Capture }, gap: number): string =>
-  `<div class="row${r.blocks.some(b => b.kind === 'screen') ? ' tall' : ''}" style="grid-template-columns:${
+  `<div class="row${r.blocks.some(b => b.kind === 'screen') ? ' tall' : ''}${r.fit ? ' fit' : ''}" style="grid-template-columns:${
     r.widths.map(w => `minmax(0,${w}fr)`).join(' ')};gap:${r.gap ?? gap}px${r.share ? `;flex-grow:${r.share}` : ''}">${r.blocks.map(b => blockHtml(b, img)).join('')}</div>`
 
 const pinsHtml = (shot: string, cap: Capture, pins: Pin[] = []): string => pins.map(p => {
@@ -169,6 +204,15 @@ const pinsHtml = (shot: string, cap: Capture, pins: Pin[] = []): string => pins.
   return `<span class="n pin" style="left:calc(${(x * 100).toFixed(2)}% + ${dx}px);top:calc(${(y * 100).toFixed(2)}% + ${dy}px)">${p.n}</span>`
 }).join('')
 
+/** What a card says in rows, terminal text, bars and numbers, in that order. */
+function dataHtml(b: Extract<Block, { kind: 'card' }>): string {
+  const most = Math.max(...(b.bars ?? []).map(x => x.n), 1)
+  return (b.list ? `<div class="list">${b.list.map(([k, v]) => `<b>${rich(k)}</b><span>${rich(v)}</span>`).join('')}</div>` : '') +
+    (b.term !== undefined ? `<pre class="term">${terminal(b.term)}</pre>` : '') +
+    (b.bars ? `<div class="bars">${b.bars.map(x => `<span>${rich(x.label)}</span><i style="width:${(x.n / most * 100).toFixed(1)}%;background:${escapeHtml(x.colour)}"></i><b>${x.n}</b>`).join('')}</div>` : '') +
+    (b.numbers ? `<div class="numbers">${b.numbers.map(x => `<div><h3>${rich(x.label)}</h3><strong>${rich(x.value)}${x.of ? ` <small>${rich(x.of)}</small>` : ''}</strong>${rich(x.text)}</div>`).join('')}</div>` : '')
+}
+
 function blockHtml(b: Block, img: (shot: string) => { src: string; cap: Capture }): string {
   const attr = `data-name="${escapeHtml(b.name)}"`
   if (b.kind === 'screen') {
@@ -177,20 +221,21 @@ function blockHtml(b: Block, img: (shot: string) => { src: string; cap: Capture 
   }
   if (b.kind === 'group') {
     const head = b.title ? `<h2 data-name="${escapeHtml(b.name)}/title">${rich(b.title)}${b.note ? `<span>${rich(b.note)}</span>` : ''}</h2>` : ''
-    return `<div class="group" ${attr} style="--c:${INK[b.colour ?? 'plain']}">${head}<div class="rows" style="gap:${b.gap ?? 22}px">${b.rows.map(r => rowHtml(r, img, 22)).join('')}</div></div>`
+    return `<div class="group" ${attr} style="--c:${INK[b.colour ?? 'plain']}">${head}<div class="rows${b.rows.every(r => r.fit) ? ' fit' : ''}" style="gap:${b.gap ?? 22}px">${b.rows.map(r => rowHtml(r, img, 22)).join('')}</div></div>`
   }
   if (b.kind === 'steps') {
     const tip = b.tip ? `<div class="tip" data-name="${escapeHtml(b.tip.name)}">${rich(b.tip.text)}</div>` : ''
     return `<div class="steps" ${attr}>${b.steps.map((s, i) =>
       `<div class="st" data-name="${escapeHtml(b.name)}/${i + 1}"><span class="n">${i + 1}</span><div><h2>${rich(s.title)}</h2><p>${rich(s.text)}</p></div></div>`).join('')}${tip}</div>`
   }
-  const words = `<h2>${b.n ? `<span class="n">${b.n}</span>` : ''}${rich(b.title)}</h2>${b.text ? `<p>${rich(b.text)}</p>` : ''}${(b.lines ?? []).map(l => `<p class="line">${rich(l)}</p>`).join('')}${
-    b.key ? `<div class="key">${b.key.map(k => `<span><i style="background:${escapeHtml(k.colour)}"></i>${rich(k.label)}</span>`).join('')}</div>` : ''}`
-  if (b.draw) return `<div class="card" ${attr}>${words}<div class="draw${b.draw.length === 2 && !b.apart ? ' two' : ''}">${b.draw.join('')}</div></div>`
-  if (!b.shot) return `<div class="card" ${attr}>${words}</div>`
+  const kind = `${b.colour ? ' bar' : ''}${b.aside ? ' aside' : ''}`, card = `${attr}${b.colour ? ` style="--c:${INK[b.colour]}"` : ''}`
+  const words = `${b.kicker ? `<div class="kicker">${rich(b.kicker)}</div>` : ''}<h2>${b.n ? `<span class="n">${b.n}</span>` : ''}${rich(b.title)}</h2>${b.text ? `<p>${rich(b.text)}</p>` : ''}${dataHtml(b)}${(b.lines ?? []).map(l => `<p class="line">${rich(l)}</p>`).join('')}${
+    b.key ? `<div class="key">${b.key.map(k => `<span><i style="background:${escapeHtml(k.colour)}"></i><span>${rich(k.label)}</span></span>`).join('')}</div>` : ''}`
+  if (b.draw) return `<div class="card${kind}" ${card}>${words}<div class="draw${b.draw.length === 2 && !b.apart ? ' two' : ''}">${b.draw.join('')}</div></div>`
+  if (!b.shot) return `<div class="card${kind}" ${card}>${words}</div>`
   const { src, cap } = img(b.shot), pic = `<img src="${src}">`
-  if (b.pins) return `<div class="card" ${attr}>${words}<div class="pic pins"><div style="aspect-ratio:${cap.width}/${cap.height}">${pic}${pinsHtml(b.shot, cap, b.pins)}</div></div></div>`
-  return b.beside ? `<div class="card beside" ${attr}>${pic}<div>${words}</div></div>` : `<div class="card" ${attr}>${words}<div class="pic">${pic}</div></div>`
+  if (b.pins) return `<div class="card${kind}" ${card}>${words}<div class="pic pins"><div style="aspect-ratio:${cap.width}/${cap.height}">${pic}${pinsHtml(b.shot, cap, b.pins)}</div></div></div>`
+  return b.beside ? `<div class="card beside${kind}" ${card}>${pic}<div>${words}</div></div>` : `<div class="card${kind}" ${card}>${words}<div class="pic">${pic}</div></div>`
 }
 
 /** An arrow's line: dashed, dotted (`or`) or plain. Sent into the page with drawArrows. */
@@ -207,14 +252,15 @@ export const posterBlocks = (rows: Row[]): Block[] => rows.flatMap(r => r.blocks
 
 /** The names an arrow can join. */
 export const blockNames = (p: Poster): string[] => [...posterBlocks(p.rows).flatMap(b => b.kind === 'steps'
-  ? [b.name, ...b.steps.map((_, i) => `${b.name}/${i + 1}`), ...(b.tip ? [b.tip.name] : [])] : b.kind === 'group' && b.title ? [b.name, `${b.name}/title`] : [b.name]), 'check']
+  ? [b.name, ...b.steps.map((_, i) => `${b.name}/${i + 1}`), ...(b.tip ? [b.tip.name] : [])] : b.kind === 'group' && b.title ? [b.name, `${b.name}/title`] : [b.name]), ...(p.check ? ['check'] : [])]
 
 /** The shots a poster shows. */
 export const posterShots = (p: Poster): string[] => [...new Set(posterBlocks(p.rows).flatMap(b => ('shot' in b && b.shot ? [b.shot] : [])))]
 
-/** "Cecelia 0.3.0 · screens from 22 Dec 2026 (abc123)": the oldest capture, never the build's own version. */
-export function captureStamp(caps: Capture[]): string {
-  if (!caps.length) return 'Cecelia'
+/** "Cecelia 0.3.0 · screens from 22 Dec 2026 (abc123)": the oldest capture, never the build's own version.
+ *  A poster with no screens has its `Poster.asOf` day instead. */
+export function captureStamp(caps: Capture[], asOf?: string): string {
+  if (!caps.length) return asOf ? `Cecelia · text checked ${asOf}` : 'Cecelia'
   const c = [...caps].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))[0]
   return `Cecelia ${c.version.replace(/^(.*)\+$/, 'after $1')} · screens from ${c.capturedAt} (${c.commit})`
 }
@@ -232,8 +278,8 @@ export function posterHtml(p: Poster, images: Record<string, { src: string; cap:
   const rows = p.rows.map(r => rowHtml(r, img, 44)).join('')
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(plainTitle(p.title))}</title><style>${CSS}</style></head><body>
 <header><div class="area">Cecelia · ${escapeHtml(p.area)}</div><h1>${markedTitle(p.title)}</h1><div class="sub">${rich(p.sub)}</div></header>${p.legend ? legendHtml(p.legend) : ''}
-<main${p.lanes ? ` class="lanes"` : ''} style="--lane:${p.lanes ?? 0}px${p.top ? `;top:${p.top}px` : ''}${p.gap ? `;gap:${p.gap}px;--gap:${p.gap}px` : ''}">${rows}<div class="tip" data-name="check"><b>Check it on the ${p.checkOn ?? 'image'}.</b> ${rich(p.check)}</div></main>
-<footer><span>${rich(p.foot ?? '')}</span><span>${escapeHtml(captureStamp(posterShots(p).map(s => img(s).cap)))}</span></footer>
+<main${p.lanes ? ` class="lanes"` : ''} style="--lane:${p.lanes ?? 0}px${p.top ? `;top:${p.top}px` : ''}${p.bottom ? `;bottom:${p.bottom}px` : ''}${p.gap ? `;gap:${p.gap}px;--gap:${p.gap}px` : ''}">${rows}${p.check ? `<div class="tip" data-name="check"><b>Check it on the ${p.checkOn ?? 'image'}.</b> ${rich(p.check)}</div>` : ''}</main>
+<footer><span>${rich(p.foot ?? '')}</span><span>${escapeHtml(captureStamp(posterShots(p).map(s => img(s).cap), p.asOf))}</span></footer>
 <script>window.drawPoster=()=>{document.getElementById('arrows')?.remove();return (${drawArrows.toString()})(${JSON.stringify(p.arrows)},${JSON.stringify(INK)},${JSON.stringify(LINE)}).concat((${layoutProblems.toString()})())};addEventListener('load',window.drawPoster)</script></body></html>`
 }
 
@@ -308,7 +354,9 @@ export function drawArrows(arrows: Arrow[], ink: Record<string, string>, look: t
       const q = t.getBoundingClientRect()
       if (q.right > document.body.clientWidth - 4 || q.left < 4 || q.top < 4 || q.bottom > document.body.clientHeight - 4) problems.push(`label "${r.label}" runs off the page`)
       for (const c of document.querySelectorAll('.card,.tip,.screen,.st,header>*,.legend,footer')) {
-        const b = c.getBoundingClientRect()
+        const words = document.createRange()   // the header's own boxes are as wide as its widest line
+        words.selectNodeContents(c)
+        const b = (c.parentElement!.tagName === 'HEADER' ? words : c).getBoundingClientRect()
         if (q.left < b.right - 2 && q.right > b.left + 2 && q.top + 5 < b.bottom && q.bottom - 7 > b.top) problems.push(`label "${r.label}" sits on ${c.getAttribute('data-name') ?? 'the header, legend or footer'}`)
       }
     }
@@ -326,6 +374,7 @@ export function layoutProblems(): string[] {
     }
     if (r.bottom > main.bottom + 2 || r.right > main.right + 2) out.push(`${name} runs off the page`)
   }
+  for (const e of document.querySelectorAll('.term')) if (e.scrollWidth > e.clientWidth + 1) out.push(`${e.closest('.card')!.getAttribute('data-name')}: a line of its terminal text is cut`)
   for (const e of document.querySelectorAll('header *,.legend *,main *,footer *'))
     if (!e.closest('.draw') && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent!.trim()) && parseFloat(getComputedStyle(e).fontSize) < 27)
       out.push(`text under 27 px: "${e.textContent!.trim().slice(0, 40)}"`)
