@@ -65,10 +65,10 @@ missed Monday (`Persistent=true`), and it skips while a judge pass holds the cro
 
 `nightly-fix.service` runs every fix session there is, once a night, when the tick starts it at its
 turn (`cron_pass.sh --fix`: sync, `judge-verify --write` on the open issues,
-`judge-deps`, `judge-review --auto` on the verified ones, `judge-gaps` once after each new weekly record; no
+`judge-deps`, `judge-rejections` until late January 2027, `judge-review --auto` on the verified issues, `judge-gaps` once after each new weekly record; no
 session started after 06:00, and no usage-limit wait past that). The weekly pass opens no fix PR. The tick
 starts it only while the cron lock is free and no hand-started `--auto` is alive. `JUDGE_AUTO_FIX=0` in a `systemctl --user edit nightly-fix.service`
-drop-in pauses the fix bugs (`JUDGE_DEPS_FIX`, `JUDGE_GAPS_FIX`, `JUDGE_VERIFY_TOPUP` the rest).
+drop-in pauses the fix bugs (`JUDGE_DEPS_FIX`, `JUDGE_GAPS_FIX`, `JUDGE_VERIFY_TOPUP`, `JUDGE_REJECTIONS` the rest).
 Both the nightly run and a weekly pass end with a tidy: `pixi run park-finish` stops the released
 sessions whose PR merged, then `pixi run prune-worktrees --remove` takes every merged, clean, unused
 worktree and fast-forwards the main checkout's untouched `main` (`tidy-*.log`; `JUDGE_TIDY=0` skips it).

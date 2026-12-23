@@ -95,7 +95,7 @@ correct but slow or memory-hungry; `hygiene` — nothing a user or a future chan
 branch, a log line, a comment. Pick the worst that applies."""
 
 _BRIEF = """You are verifying possible bugs in this repository, which is checked out at the commit to judge.
-Each BUG below is an open issue, most of them filed by an agent. A BUG marked `agent run` is an error an autonomous agent hit calling a tool; when it
+Each BUG below is an open issue, most of them filed by an agent, or a finding that is `not an issue yet`. A BUG marked `agent run` is an error an autonomous agent hit calling a tool; when it
 has no file:line, find the code path that returns that error from the tool's name and the message.
 A BUG marked `repeated agent error` is a 4xx the API answered with a reason, hit by agents in several
 separate runs: the input was wrong each time, so judge the guidance, not the input. Read what an agent
@@ -179,7 +179,7 @@ def prompt_for(group: _t.Sequence[dict]) -> str:
         + (f"cause {b.get('cause')}, run {b.get('run') or '?'}"
            + (f", guide {b['guide']}" if b.get("guide") else "") if b.get("review") else
            f"hit in {b.get('runs') or 1} run(s), first at commit {(b.get('commit') or '?')[:8]}" if b.get("log_key") else
-           f"issue #{b.get('number')}") + f"):\n{b['desc']}\n" for b in group)
+           f"issue #{b['number']}" if b.get("number") else "not an issue yet") + f"):\n{b['desc']}\n" for b in group)
 
 
 def default_agent(prompt: str, *, sha: str, repo: pathlib.Path = _REPO,

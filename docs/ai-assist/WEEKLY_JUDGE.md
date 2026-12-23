@@ -128,12 +128,13 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
    sessions wait (`--unless-queued`), only issues labelled wrong results are verified: the turn is for fixing. An answer
    GitHub refuses is verified again another night.
 2. **Red dependency PRs** (`judge-deps`, below).
-3. **`--auto`** on the list. It first re-checks the PRs earlier runs left at `ci-infra`, goes on
+3. **Checked rejections** (`judge-rejections --nightly`, `rejections-*.log`), until late January 2027: below.
+4. **`--auto`** on the list. It first re-checks the PRs earlier runs left at `ci-infra`, goes on
    from the PRs the usage limit stopped at (`limit`, below), and
    opens no new session while `OPEN_PR_CAP` (12) fix PRs wait to merge: past that the fixer only outruns
    the merging, and the waiting PRs drift into conflicts.
-4. **Coherence gaps** (`judge-gaps`, below), only in the first window after a new weekly record: three a week.
-5. **The tidy.**
+5. **Coherence gaps** (`judge-gaps`, below), only in the first window after a new weekly record: three a week.
+6. **The tidy.**
 
 None starts a session (or a verify agent) after the 06:00 cut-off, so the morning keeps most of its
 usage window. The scheduler starts the window only while the cron lock is free and no hand-started
@@ -142,6 +143,15 @@ are each call's share: a resumed `claude -p` reports its session's running total
 added up once per phase (`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
 The morning after a night that left its work undone, the recital console says so first (`night_warning`): no fix
 session with fixes queued, no pass that was due, or no trace of the scheduler at all.
+
+**Checked rejections.** For four weeks from 24 December 2026, when every finding had to be answered at its commit,
+the first window after each week ends draws 15 random fanout and result findings tagged `false_positive` or
+`dropped_no_action` since then and not drawn before, on branches that merged. Verify checks them (at most $15 a night) without being
+told what the author said. One that is a live wrong result was rejected wrongly: it is counted and filed. Findings
+tagged *the maintainer kept it* are listed instead. `pixi run judge-rejections` prints the count and that list;
+`-- --disown <slug>` counts and files one the maintainer never kept. Two or more wrong ones, and a sweep that files only
+wrong results comes back ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md), kill criterion).
+The script and its step go when the four weeks are over.
 
 **Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every bug verify called
 `fix`, the most important first (wrong results, then by impact, then the oldest), and every `decide` one you
@@ -505,6 +515,7 @@ next pass (or `pixi run effectiveness-chart -- --push`) recreates it.
 | `pixi run agent-found` | File a wrong result or a defect someone hit (`--where path:line --body-file F`; `--dry-run` prints it) |
 | `pixi run judge-review` | Your queue: the questions, the work the nights won't take (`[f] fix now` opens a briefed session), then the rule proposals; `--all` also shows what the nights have in hand |
 | `pixi run judge-review --auto` | Work the `fix` issues and the `decide` ones you answered, unattended, one PR per session (`--limit N`, `--dry-run`, `--detach` to run in the background, `--resume-stopped` for worktrees a run fixed but stopped before recital) |
+| `pixi run judge-rejections` | Rejected findings checked so far, and those the maintainer is said to have kept; `-- --disown <slug>` for one they didn't. Until late January 2027 |
 | `pixi run judge-verify -- --only N,M` | Verify those issues; prints, never writes. `--write` is the nightly step: file, verify, answer on the issues |
 | `pixi run judge-deps` | Work the red Dependabot / `update-deps` PRs unattended, one PR each (`--limit N`, `--dry-run`) |
 | `pixi run judge-gaps` | Close the easiest few coherence gaps from `docs/architecture/gaps.md` unattended, one PR each (`--limit N`, `--dry-run`) |
