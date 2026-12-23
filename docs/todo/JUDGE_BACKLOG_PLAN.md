@@ -1,6 +1,7 @@
 # Judge redesign — answer findings at commit, keep one list, fix from the top
 
-**Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1–S7 below not built.
+**Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289) and S2 built;
+S3–S7 below not built.
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
 **Changes:** [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D2 and D9 (S2).
@@ -64,8 +65,11 @@ and 78. That assumes authors comply.
    its issue.
    Failed attempts are noted on the issue; after two it is the maintainer's.
 8. **D8 — The fix gets one reserved turn a night.** It starts at the first limit reset after 20:00, or
-   at 00:45 if no limit was seen. It ends when the fix is done, after 5 hours, or at 06:00. No parked
-   session starts during it; running ones carry on.
+   at 00:45 if no reset is known, and never while any session's 5-hour limit still holds. It ends when the fix is
+   done, after 5 hours, or at 06:00. No parked session starts during it; running ones carry on, and so does
+   a fix still going after its 5 hours, beside the parked work, to 06:00. The 5 hours count from the
+   next reset when that comes within 2½ hours of the fix's start, and run out too when no fix can start. The turn is for
+   fixing: verify runs in it only when fewer than 20 verified fix sessions wait, and then up to $5.
 9. **D9 — Unchanged:** the night's fixes that change results wait for the maintainer's merge; reproduced findings are
    committed as tests; agents act only on issues the maintainer's account wrote; the fence around CI and hooks.
 10. **D10 — A scheduled task stays only if it fixes something itself or says something new.** S7 applies it
@@ -80,8 +84,12 @@ makes wrong.
 - **S1 — Commit rule** (D1, D2): `recital.py`, `check_commit_recital.py`, `log.py` (`HANDLED_OUTCOMES`: a filed
   finding isn't swept as a second bug), the charts' and console's outcome legends, the fix brief, root
   `CLAUDE.md`, `FANOUT_AUDIT.md`, `RESULT_REVIEW.md`, `CONVENTION_CHECK.md`.
-- **S2 — Reserved turn** (D8): `night.py`. Nothing for pass reruns or re-check budgets. Until S7 removes it, a due
-  weekly pass runs after the turn. D8 holds parked sessions back on purpose, so S2 also closes the night
+- **S2 — Reserved turn** (D8): `night.py`, `cron_pass.sh --fix`, `verify.py`. *Which reset* and *how much verify* were
+  settled on the night of 23–24 Dec (below). Nothing for pass reruns or re-check budgets. Until S7 removes it, a due
+  weekly pass runs after the turn, if it can start by 02:00 (it takes about 4 h). A long turn leaves it no such
+  night, so S7 should land before the pass of 29 December. The pass also carries the
+  request ledger's recovery of missed PRs, which looks back 14 days: if S7 isn't in by 5 January, that step moves
+  to the nightly window first. D8 holds parked sessions back on purpose, so S2 also closes the night
   scheduler plan's kill criterion, which counts how many of them finish by 06:00.
 - **S3 — One admission rule** (D3, D5): `agent_found.py`, `run_reviews.py`, and what reaches the judge only through
   the sweep today: agent-run errors and repeats (`run_findings.py`) and edited repro tests
@@ -118,6 +126,27 @@ makes wrong.
   - *The weekly pass:* nothing is left in it. Its service, its branch and overdue logic in `night.py`, the
     limit reruns and its console warnings go. The weekly chart goes too unless it still has something true to show.
 
+**What the night of 23–24 Dec showed (S2).** Read from the night journal, the `cron/` logs and the limit
+refusals in the transcripts (`quotaLimits.resetsAt`):
+
+- One limit was refused before the night (at 16:14, lifting 19:10) and the next at 01:24, lifting 05:10. So
+  the window between opened at 00:10, and nothing was refused in the four hours before it: a rule that waits
+  to *see* a limit would have fallen back to 00:45. By then seven parked sessions, started at 00:15 and 00:30, were on
+  the fresh window, and it was spent 40 minutes later.
+- Resets follow each other every 5 hours while the seat is in use. Of the 56 pairs of consecutive resets since
+  23 November that were about one window apart, 50 were exactly 5 h and 6 were 10 to 110 minutes more, never less. So the
+  turn starts at the reset worked out from the last one known, up to two windows back (`night.turn_start`).
+  When the seat was idle the real window opened later, so the fix starts partway into one. If less
+  than half a turn was left in it, the 5 hours count from its reset (`night.turn_ends`).
+- The fix window spent its first 29 minutes and $18.23 on verifying 76 bugs. 66 fix sessions then
+  waited; it ran one, and hit the limit about 10 minutes into it. The most fix sessions one night
+  has run since December began is 19 (5 Dec, counted by PR), hence *fewer than 20*. A new issue waits unverified until then; S5 verifies each one just
+  before its fix.
+
+Not known until it has run: how many sessions a whole turn buys. The nearest case is 21 Dec, started at 02:15,
+just after a limit lifted, with no parked session running: 5 sessions started, one after the other, in the
+three hours until the limit hit. The kill criterion's report counts it.
+
 **Order of merging.** The judge's checkout follows `main`, so S2–S7 merge only after the pass of 23–24 Dec has
 written its record. That pass is the last full sweep, and its open bugs are what S3 goes through.
 
@@ -138,5 +167,8 @@ S6's four weeks, reviewed by 31 January 2027. **Two or more live `result` bugs a
 wrongly: a sweep that files only `result` bugs comes back. Fewer than 60 checked by then is itself a result:
 extend, don't conclude.
 
-Also reported then: open issues against 23 December, wrong results among them, and recital rounds per branch
-before and after S1 (median 2, 90th percentile 6, since 24 November).
+Also reported then: open issues against 23 December, wrong results among them, recital rounds per branch
+before and after S1 (median 2, 90th percentile 6, since 24 November), and what S2's turn buys: fix sessions a
+night (rows with `tokens` in `auto_fix.jsonl`, 20:00 to 06:00, nights with none included) against 3, 0, 13, 0, 3, 5, 0, 0
+and 0 on 15–23 Dec (17 Dec was a run started by hand that morning; on 22 Dec another pass held the lock all
+night), and how many nights a parked session waited past 06:00.

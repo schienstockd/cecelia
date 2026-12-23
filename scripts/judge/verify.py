@@ -23,7 +23,8 @@ worktree, no credentials), no MCP servers, no session persisted. The bug text is
 in the prompt; the answer is schema-validated. Per-pass cap: groups over it wait, oldest first.
 
 The pass's cap leaves bugs waiting (55 of 182 on 2026-12-08); unverified, `--auto` can't take them and
-they reach the owner as cards. `--write` (the nightly fix window, before `judge-review --auto`) verifies
+they reach the owner as cards. `--write` (the nightly fix window, before `judge-review --auto`, and only while
+fewer than `--unless-queued` verified sessions wait) verifies
 what waits on the newest record against origin/main and writes the verdicts into it (`topup`), after
 taking in the agent-found issues filed since the pass (`agent_found.nightly_intake`).
 
@@ -446,12 +447,15 @@ def main(argv: list[str] | None = None) -> int:
                          "write the verdicts into the record")
     ap.add_argument("--until", type=float, default=None,
                     help="--write: start no agent after this time (epoch seconds)")
+    ap.add_argument("--unless-queued", type=int, default=None, metavar="N",
+                    help="--write: only take in new issues when `--auto` already has N verified sessions to run")
     args = ap.parse_args(argv)
     if args.write:
         if args.only or args.tag_impacts:
             print("judge-verify: --write goes without --only and --tag-impacts", file=sys.stderr)
             return 2
         return write_topup(args.date, ref=args.ref or "origin/main", cap_usd=args.cap, until=args.until,
+                           unless_queued=args.unless_queued,
                            intake=lambda record, today: _load_sibling("agent_found").nightly_intake(record, today))
     if not args.date:
         print("judge-verify: --date is required without --write", file=sys.stderr)
@@ -483,11 +487,12 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def write_topup(date: str | None, *, ref: str, cap_usd: float, until: float | None,
+def write_topup(date: str | None, *, ref: str, cap_usd: float, until: float | None, unless_queued: int | None = None,
                 intake: _t.Callable[[dict, str], tuple[dict, list[str]]] | None = None) -> int:
     """`--write`: top up the record of `date` (default: the newest pass record) and write it back. On the
     newest record, `intake(record, today)` first adds the agent-found issues filed since (the nightly
-    window's, `agent_found.nightly_intake`); its failure (GitHub down) leaves them for the next night."""
+    window's, `agent_found.nightly_intake`); its failure (GitHub down) leaves them for the next night.
+    `unless_queued`: with that many verified fix sessions waiting, nothing is verified: the fix comes first."""
     if date:
         record = _record.load(_record.store_root() / f"{date}.json")
     else:
@@ -506,6 +511,11 @@ def write_topup(date: str | None, *, ref: str, cap_usd: float, until: float | No
         if took:
             print(f"judge-verify --write: {record['date']}: took in {len(took)} agent-found issue(s) as "
                   f"{', '.join(took)}")
+    if unless_queued is not None and (queued := _load_sibling("review").queue_size()) >= unless_queued:
+        if took:
+            _record.write(record, force=True)
+        print(f"judge-verify --write: {record['date']}: {queued} verified fix session(s) wait already; nothing verified")
+        return 0
     sha = git_output("rev-parse", ref, cwd=str(_REPO))
     try:
         out, summary = topup(record, sha=sha, date=today, cap_usd=cap_usd, until=until)

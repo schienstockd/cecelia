@@ -402,6 +402,19 @@ class ParkTest(unittest.TestCase):
         self.assertFalse(park.waiting(rec))   # still released: the 20:00 run doesn't send it again
         self.assertIn(park.CONTINUE_MESSAGE, park.released_texts(SID, self.dir))   # not an ask in the ledger
 
+    def test_limit_resets_reads_every_sessions_five_hour_refusals(self):
+        home = self.dir / "home"
+        weekly = {**LIMIT_ROW, "quotaLimits": {**LIMIT_ROW["quotaLimits"], "rateLimitType": "seven_day", "resetsAt": 1796900000}}
+        quoted = {"type": "user", "timestamp": "2026-12-06T09:00:37Z", "message": {"content": json.dumps(SPEND_LIMIT_ROW)}}
+        for path, rows in (("-a/one.jsonl", (LIMIT_ROW, RELEASE_PROMPT)), ("-a/one/subagents/x.jsonl", (SPEND_LIMIT_ROW,)),
+                           ("-b/two.jsonl", (LIMIT_ROW, weekly)), ("-b/three.jsonl", (quoted,))):
+            file = home / "projects" / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        self.assertEqual(park.limit_resets(LIFTS - dt.timedelta(hours=10), home), [LIFTS, SPEND_LIFTS])
+        self.assertEqual(park.limit_resets(LIFTS + dt.timedelta(minutes=1), home), [SPEND_LIFTS])
+        self.assertEqual(park.limit_resets(LIFTS, self.dir / "nobody"), [])
+
     def test_it_waits_while_the_limit_holds(self):
         self.released()
         self.transcript(RELEASE_PROMPT, LIMIT_ROW)

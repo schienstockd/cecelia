@@ -4,8 +4,8 @@
 P2 (two weeks of nights) after merge and the one-time install.
 Depends on: branch `fix-pipeline-split` (PR #3119: the weekly pass finds, the nightly window fixes).
 Both merged. 2026-12-19: D9 (the fix first from 00:45) and the per-tick fix-PR upkeep, branch
-`judge/rerun-every-tick`. 2026-12-23: D2 and D9 change when [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md)
-S2 lands (one reserved fix turn). P2 also counts fix PRs the tick re-ran or set to merge (`night` journal).
+`judge/rerun-every-tick`. 2026-12-24: D2, D3, D6 and D9 replaced by one reserved fix turn
+([`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) D8, S2), and P2 and the kill criterion closed with them. P2 also counted fix PRs the tick re-ran or set to merge (`night` journal).
 **Siblings:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md) (park, release, limit resume — this
 plan changes *when* they run, not what they do); `docs/ai-assist/WEEKLY_JUDGE.md` (the weekly pass and
 the nightly fix window). **Schematics:** `~/Downloads/TMP/night_usage_collisions.png` (what happened),
@@ -45,6 +45,11 @@ limit stop also means a resume about 4 h later, past the 1-hour prompt cache, so
 reads its whole context again (cost not measured).
 
 ## Decisions (2026-12-18, agreed with the maintainer on the schematic)
+
+**Since 2026-12-24 the fix has one reserved turn a night, from the first limit reset after 20:00** (00:45 when
+none is known), reserved for 5 h (`JUDGE_BACKLOG_PLAN.md` D8 says how they count). It replaces D2's order, D3, D6's *first the next
+night* and D9: parked work runs before and after the turn, and a weekly pass that is due runs right after
+the turn, holding parked work while it does. D1, D4, D5, D7 and D8 stand.
 
 1. **D1 — At most 4 parked sessions run at once**; the rest queue (oldest parked first). Same work per
    window, fewer limit stops and cold resumes.
@@ -97,6 +102,9 @@ turn (merged, needs the maintainer, or out of resumes), or its window is open.
 `night.timer` fires every 15 min all day (`OnCalendar=*:00/15`). Each tick first runs the fix PRs'
 upkeep (above, outside the lock), then, under `parked/.lock` (the lock `release` / `resume` / `finish`
 take today):
+
+*Step 3 now holds on any session's 5-hour refusal too. Steps 4 to 6 are the 2026-12-18 order. The order now: limit holds → the fix's turn → a due weekly pass →
+parked work (`night.py`).*
 
 1. **Day** (06:00 ≤ now < 20:00) → resume only sessions the limit stopped whose current run started by
    day (`park.run_started` between 06:00 and 20:00: an ask run at once, a release by hand), as
@@ -152,7 +160,7 @@ retrying and its failure stays on the status issue.
   `nightly-fix.service`'s `TimeoutStartSec` goes from 8 h to 12 h: 20:00 to 06:00 plus the last session
   and its CI round.
 - **`cron_pass.sh` (the pass)**: a usage-limit retry whose wait ends after the next 06:00 is not made
-  (D6); the tick runs the pass again the next night.
+  (D6); the tick runs the pass again a later night.
 - **Gaps**: `judge-gaps` runs on the first fix window after a new weekly record (the record's date
   kept in `state_dir()/gaps-record`), not on ISO weekday 3: the fix can now start on Tuesday evening,
   after midnight or on Wednesday evening, and a D6-delayed pass would otherwise be overtaken.
@@ -191,10 +199,12 @@ sessions' steps are otherwise as they were.
   00:30 timer would share the cron lock with the fix: skipped when the fix holds it, or making the
   fix wait when parked work still runs at 00:30, the race this plan removes. Before it is enabled
   the tick gets a step for it, and a slot to decide with the maintainer against the whole order:
-  the weekly pass shares the lock too (Tuesday's D2 order, the overdue pass first by D6), and
-  before the fix it takes the fix's window.
+  the weekly pass shares the lock too, and before the fix's turn a run takes the fix's window.
 
-## Kill criterion
+## Kill criterion (closed 2026-12-24, no verdict)
+
+Its second clause counts parked sessions done by 06:00, which the reserved turn holds back on purpose. What
+the turn buys is reported with `JUDGE_BACKLOG_PLAN.md`'s kill criterion, by 31 January 2027. The criterion as it was:
 
 After two weeks, or longer until at least 4 nights qualify for each clause but never past four weeks
 (at four weeks, a clause short of 4 qualifying nights because `OPEN_PR_CAP` or a late finish

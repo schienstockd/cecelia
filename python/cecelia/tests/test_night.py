@@ -182,8 +182,7 @@ class NightTickTest(unittest.TestCase):
         systemd = FakeSystemd(at(16, 20))
         word, out, _ = self.tick(at(16, 20), systemd=systemd, fake=CrashingClaude(fake, self.home, "ed431782"))
         self.assertEqual(self.resumed(fake), [sid(1)])
-        # nothing parked is running, so the fix doesn't wait for 00:45
-        self.assertEqual((word, systemd.starts), ("fix", [night.FIX_UNIT]))
+        self.assertEqual((word, systemd.starts), ("wait-parked", []))   # the fix waits for its turn
         self.assertIn("refuses new sessions", out)
         self.assertTrue(park.waiting(next(r for r in park.load(self.parked_dir) if r["session"] == sid(2))))
 
@@ -200,7 +199,7 @@ class NightTickTest(unittest.TestCase):
         self.limit_stopped(1, SERVER_ERROR_ROW)
         self.park_one(2)
         self.record("2026-12-15")
-        soon = SERVER_ERROR_AT.astimezone(SYD) + dt.timedelta(minutes=1)   # 00:17, before D9's 00:45
+        soon = SERVER_ERROR_AT.astimezone(SYD) + dt.timedelta(minutes=1)   # 00:17, before 00:45
         word, _, fake = self.tick(soon)
         self.assertEqual((word, self.resumed(fake)), ("parked", [sid(2)]))   # not "limit": the backoff is its own
         word, out, fake = self.tick(soon + dt.timedelta(minutes=15))
@@ -222,19 +221,113 @@ class NightTickTest(unittest.TestCase):
         word, _, fake = self.tick(at(19, 22))   # the spend cap's five-hour window lifts 00:50
         self.assertEqual((word, self.resumed(fake)), ("limit", []))
 
-    # --- then the weekly pass, then the fix --------------------------------------------------------
+    # --- the fix's turn (D8 of JUDGE_BACKLOG_PLAN.md) ---------------------------------------------------
 
-    def test_parked_work_done_on_tuesday_starts_the_weekly_pass_then_the_fix(self):
-        systemd = FakeSystemd(at(15, 22))
-        word, _, _ = self.tick(at(15, 22), systemd=systemd)
-        self.assertEqual((word, systemd.starts), ("weekly", [night.WEEKLY_UNIT]))
-        word, _, _ = self.tick(at(15, 22, 15), systemd=systemd)
-        self.assertEqual(word, "wait")   # the pass is running: no fix beside it
+    def refused(self, *rows: dict, name: str = "elsewhere") -> None:
+        """Another session of this machine, not a parked one, that the limit refused."""
+        path = self.home / "projects" / "-other" / f"{name}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    def test_the_turn_starts_at_the_first_reset_after_eight(self):
+        def t(*resets):
+            return night.turn_start(dt.date(2026, 12, 23), SYD, [at(*r) for r in resets])
+        # 23 Dec: refused at 16:14 (lifts 19:10) and at 01:24 (lifts 05:10): the window between opened at 00:10
+        self.assertEqual(t((23, 19, 10)), at(24, 0, 10))
+        self.assertEqual(t((23, 19, 10), (24, 5, 10)), at(24, 0, 10))
+        self.assertEqual(t((24, 5, 10)), at(24, 0, 10))
+        self.assertEqual(t((23, 15, 10)), at(23, 20, 10))   # 22 Dec's: 15:10, then 01:10 seen at 22:42
+        self.assertEqual(t((23, 21, 0), (24, 2, 0)), at(23, 21, 0))   # 11 Dec's
+        self.assertEqual(t((23, 14, 0), (23, 23, 40)), at(23, 23, 40))   # seen tonight beats worked out
+        self.assertEqual(t((23, 20, 0)), at(23, 20))
+        self.assertEqual(t(), at(24, 0, 45))
+
+    def test_from_the_reset_the_fix_goes_and_no_parked_session_starts(self):
+        # a refusal that lifted at 15:50, so the window after opens at 20:50; the refused session is not a parked one
+        quota = LIMIT_ROW["quotaLimits"]
+        self.refused({**LIMIT_ROW, "quotaLimits": {**quota, "resetsAt": quota["resetsAt"] - 5 * 3600}})
+        self.record("2026-12-01")
+        for n in range(2):
+            self.park_one(n, parked_at="2026-12-06T09:00:00+11:00")
+        systemd = FakeSystemd(at(6, 20, 45))
+        word, _, fake = self.tick(at(6, 20, 45), systemd=systemd)
+        self.assertEqual((word, self.resumed(fake)), ("parked", [sid(0), sid(1)]))
+        self.park_one(2)
+        systemd.now = at(6, 21)
+        word, _, fake = self.tick(at(6, 21), systemd=systemd)
+        self.assertEqual((word, self.resumed(fake), systemd.starts), ("fix", [], [night.FIX_UNIT]))
+        word, _, fake = self.tick(at(7, 1, 45), systemd=systemd)
+        self.assertEqual((word, self.resumed(fake)), ("done", []))   # its 5 h aren't over
+        word, _, fake = self.tick(at(7, 2), systemd=systemd)
+        self.assertIn(sid(2), self.resumed(fake))   # over: a last session still going holds nothing
+        self.assertEqual(systemd.starts, [night.FIX_UNIT])
+
+    def test_a_refusal_of_any_session_holds_the_fix(self):
+        self.refused(LIMIT_ROW)   # lifts 20:50, so the turn worked out from it began at 20:50 or before
+        self.record("2026-12-01")
+        systemd = FakeSystemd(at(6, 20, 45))
+        self.park_one(0)
+        word, _, fake = self.tick(at(6, 20, 45), systemd=systemd)
+        self.assertEqual((word, self.resumed(fake), systemd.starts), ("limit", [], []))
+
+    def test_the_turn_is_5h_of_a_fresh_window_and_ends_without_a_fix_too(self):
+        turn, h5 = at(23, 22), dt.timedelta(hours=5)
+        ends = lambda run, resets, now: night.turn_ends(turn, run, resets, now)  # noqa: E731
+        self.assertEqual(ends(at(23, 22, 5), [at(23, 17)], at(23, 23)), at(23, 22, 5) + h5)
+        # idle from 17:00, so the window really opened later: at 19:00, the fix gets 2 h of it and waits
+        self.assertEqual(ends(at(23, 22, 5), [at(24, 0)], at(23, 23)), at(24, 0) + h5)
+        # at 20:20: it gets most of it, so it doesn't get a second one
+        self.assertEqual(ends(at(23, 22, 5), [at(24, 1, 20)], at(23, 23)), at(23, 22, 5) + h5)
+        # a fresh window it used up itself, and the one after, add nothing
+        self.assertEqual(ends(at(23, 22, 5), [at(24, 3), at(24, 8)], at(24, 4)), at(23, 22, 5) + h5)
+        self.assertEqual(ends(None, [], at(23, 23)), turn + h5)   # it never started
+        self.assertEqual(ends(None, [at(24, 1), at(24, 6)], at(24, 2)), at(24, 1) + h5)   # held by a limit until 01:00
+
+    def test_a_fix_that_cannot_start_gives_the_night_back_after_5h(self):
+        self.park_one(0)
+        self.record("2026-12-15")
+        systemd = FakeSystemd(at(17, 0, 45))
+        with mock.patch.object(night, "turn_start", return_value=at(16, 20)), \
+                mock.patch.object(night, "lock_free", return_value=False):
+            self.assertEqual(self.tick(at(17, 0, 45), systemd=systemd)[0], "wait")
+            word, _, fake = self.tick(at(17, 1), systemd=systemd)
+            self.refused({**LIMIT_ROW, "quotaLimits": {**LIMIT_ROW["quotaLimits"], "resetsAt": at(17, 5).timestamp()}})
+            self.assertEqual(self.tick(at(17, 1, 15), systemd=systemd)[0], "limit")
+        self.assertEqual((word, self.resumed(fake), systemd.starts), ("parked", [sid(0)], []))
+        # the morning line names what held the fix, not the limit that came after its turn
+        self.assertEqual(json.loads((self.night_dir / "2026-12-16.json").read_text(encoding="utf-8"))["last"],
+                         "another cron pass holds the lock")
+
+    def test_no_weekly_pass_starts_that_would_run_into_the_morning(self):
+        systemd = FakeSystemd(at(17, 2, 15))
+        self.fix_done(17, systemd)
+        systemd.now = at(17, 2, 15)
+        self.assertEqual(self.tick(at(17, 2, 15), systemd=systemd)[0], "done")
+        self.assertEqual(self.tick(at(17, 2), systemd=systemd)[0], "weekly")
+
+    def test_a_quiet_night_still_waits_for_the_turn(self):
+        self.record("2026-12-15")
+        systemd = FakeSystemd(at(16, 20))
+        word, out, _ = self.tick(at(16, 20), systemd=systemd)
+        self.assertEqual((word, systemd.starts), ("wait", []))
+        self.assertIn("turn starts at 00:45", out)
+
+    def test_the_weekly_pass_runs_after_the_turn_and_before_parked_work(self):
+        self.park_one(1)
+        systemd = FakeSystemd(at(16, 0, 45))   # Tuesday night
+        self.assertEqual(self.tick(at(16, 0, 45), systemd=systemd)[0], "fix")
+        self.assertEqual(self.tick(at(16, 1), systemd=systemd)[0], "done")   # the fix is running
+        systemd.finish(night.FIX_UNIT)
+        systemd.now = at(16, 2)
+        word, _, fake = self.tick(at(16, 2), systemd=systemd)
+        self.assertEqual((word, self.resumed(fake)), ("weekly", []))
+        word, _, fake = self.tick(at(16, 2, 15), systemd=systemd)
+        self.assertEqual((word, self.resumed(fake)), ("wait-weekly", []))
         systemd.finish(night.WEEKLY_UNIT)
         self.record("2026-12-15")
-        systemd.now = at(16, 2)
-        word, _, _ = self.tick(at(16, 2), systemd=systemd)
-        self.assertEqual((word, systemd.starts), ("fix", [night.WEEKLY_UNIT, night.FIX_UNIT]))
+        word, _, fake = self.tick(at(16, 5), systemd=systemd)
+        self.assertEqual((word, self.resumed(fake)), ("parked", [sid(1)]))
+        self.assertEqual(systemd.starts, [night.FIX_UNIT, night.WEEKLY_UNIT])
 
     def test_parked_work_running_holds_the_fix(self):
         self.park_one(1, released="2026-12-16T20:00:00+11:00")
@@ -245,28 +338,28 @@ class NightTickTest(unittest.TestCase):
 
     def test_the_fix_runs_once_a_night(self):
         self.record("2026-12-15")
-        systemd = FakeSystemd(at(16, 20))
-        self.assertEqual(self.tick(at(16, 20), systemd=systemd)[0], "fix")
+        systemd = FakeSystemd(at(17, 0, 45))
+        self.assertEqual(self.tick(at(17, 0, 45), systemd=systemd)[0], "fix")
         systemd.finish(night.FIX_UNIT)
-        self.assertEqual(self.tick(at(16, 23), systemd=systemd)[0], "done")
-        systemd.now = at(17, 20)
-        self.assertEqual(self.tick(at(17, 20), systemd=systemd)[0], "fix")   # the next night
+        self.assertEqual(self.tick(at(17, 3), systemd=systemd)[0], "done")
+        systemd.now = at(18, 0, 45)
+        self.assertEqual(self.tick(at(18, 0, 45), systemd=systemd)[0], "fix")   # the next night
         self.assertEqual(systemd.starts, [night.FIX_UNIT, night.FIX_UNIT])
 
     def test_a_start_systemd_skipped_on_battery_is_tried_again(self):
         self.record("2026-12-15")
-        systemd = FakeSystemd(at(16, 20), skip=True)
-        self.tick(at(16, 20), systemd=systemd)
-        self.tick(at(16, 20, 15), systemd=systemd)
+        systemd = FakeSystemd(at(17, 1), skip=True)
+        self.tick(at(17, 1), systemd=systemd)
+        self.tick(at(17, 1, 15), systemd=systemd)
         self.assertEqual(systemd.starts, [night.FIX_UNIT, night.FIX_UNIT])
 
     def test_a_hand_started_auto_run_or_a_held_cron_lock_makes_the_night_wait(self):
         self.record("2026-12-15")
-        systemd = FakeSystemd(at(16, 21))
+        systemd = FakeSystemd(at(17, 1))
         with mock.patch.object(night, "hand_auto_alive", return_value=True):
-            self.assertEqual(self.tick(at(16, 21), systemd=systemd)[0], "wait")
+            self.assertEqual(self.tick(at(17, 1), systemd=systemd)[0], "wait")
         with mock.patch.object(night, "lock_free", return_value=False):
-            self.assertEqual(self.tick(at(16, 21, 15), systemd=systemd)[0], "wait")
+            self.assertEqual(self.tick(at(17, 1, 15), systemd=systemd)[0], "wait")
         self.assertEqual(systemd.starts, [])
 
     def test_nothing_new_after_the_cut_off(self):
@@ -275,9 +368,7 @@ class NightTickTest(unittest.TestCase):
         word, _, fake = self.tick(at(17, 6), systemd=systemd)
         self.assertEqual((word, self.resumed(fake), systemd.starts), ("day", [], []))
 
-    # --- from 00:45 the fix goes first (D9) -----------------------------------------------------------
-
-    def test_from_0045_no_parked_session_starts_and_the_fix_does(self):
+    def test_with_no_reset_known_the_turn_starts_at_0045(self):
         self.record("2026-12-15")
         for n in range(2):
             self.park_one(n)
@@ -289,7 +380,7 @@ class NightTickTest(unittest.TestCase):
         systemd.now = at(17, 0, 45)
         word, out, fake = self.tick(at(17, 0, 45), agents=busy, systemd=systemd)
         self.assertEqual((word, self.resumed(fake), systemd.starts), ("fix", [], [night.FIX_UNIT]))
-        self.assertIn("2 running, 1 waiting", out)   # the running ones keep running
+        self.assertIn("2 parked running, 1 waiting", out)   # the running ones keep running
         word, _, fake = self.tick(at(17, 1), agents=busy, systemd=systemd)
         self.assertEqual((word, self.resumed(fake)), ("done", []))   # the fix is running: still no parked start
 
@@ -312,56 +403,41 @@ class NightTickTest(unittest.TestCase):
         self.tick(at(17, 6), systemd=systemd)
         self.assertEqual(self.summary()["why"], "on battery")
 
-    def test_the_fix_window_belongs_to_the_small_hours_only(self):
-        self.assertEqual([night.fix_first(at(17, h, m)) for h, m in ((20, 0), (23, 59), (0, 44), (0, 45), (5, 59), (6, 0))],
-                         [False, False, False, True, True, False])
+    # --- the weekly pass, after the turn ----------------------------------------------------------------
 
-    # --- an overdue weekly pass ---------------------------------------------------------------------
+    def fix_done(self, day: int, systemd: FakeSystemd) -> None:
+        """Tonight's fix ran at 00:45 and is over."""
+        systemd.now, systemd.folder = at(day, 0, 45), self.night_dir
+        systemd.start(night.FIX_UNIT)
+        systemd.finish(night.FIX_UNIT)
 
-    def test_an_overdue_weekly_pass_goes_first_and_holds_parked_work(self):
-        # Tuesday's pass never ran: on Wednesday night it starts before the parked sessions (D6)
+    def test_a_weekly_pass_waiting_for_the_cron_lock_holds_parked_work_too(self):
         self.park_one(1)
-        systemd = FakeSystemd(at(16, 20))
-        word, _, fake = self.tick(at(16, 20), systemd=systemd)
-        self.assertEqual((word, systemd.starts, self.resumed(fake)), ("weekly", [night.WEEKLY_UNIT], []))
-        word, _, fake = self.tick(at(16, 20, 15), systemd=systemd)
-        self.assertEqual((word, self.resumed(fake)), ("wait-weekly", []))
-        systemd.finish(night.WEEKLY_UNIT)
-        self.record("2026-12-15")
-        word, _, fake = self.tick(at(16, 21), systemd=systemd)
-        self.assertEqual((word, self.resumed(fake)), ("parked", [sid(1)]))
-
-    def test_an_overdue_weekly_pass_waiting_for_the_cron_lock_holds_parked_work_too(self):
-        self.park_one(1)
-        systemd = FakeSystemd(at(16, 20))
+        systemd = FakeSystemd(at(17, 2))
+        self.fix_done(17, systemd)
         with mock.patch.object(night, "lock_free", return_value=False):
-            word, _, fake = self.tick(at(16, 20), systemd=systemd)
-        self.assertEqual((word, systemd.starts, self.resumed(fake)), ("wait-weekly", [], []))
+            word, _, fake = self.tick(at(17, 2), systemd=systemd)
+        self.assertEqual((word, systemd.starts, self.resumed(fake)), ("wait-weekly", [night.FIX_UNIT], []))
 
     def test_a_weekly_pass_that_failed_tonight_is_not_rerun_tonight_and_stops_after_three_runs(self):
-        systemd = FakeSystemd(at(15, 21))
-        self.tick(at(15, 21), systemd=systemd)   # Tuesday: runs, fails (no record)
-        systemd.finish(night.WEEKLY_UNIT)
-        self.assertEqual(self.tick(at(15, 23), systemd=systemd)[0], "fix")   # not again tonight: the fix
-        systemd.finish(night.FIX_UNIT)
-        for day in (16, 17):   # overdue: first on the next nights
-            systemd.now = at(day, 20)
-            self.assertEqual(self.tick(at(day, 20), systemd=systemd)[0], "weekly")
+        systemd = FakeSystemd(at(16, 2))
+        for day in (16, 17, 18, 19):   # the nights from Tuesday 15 Dec on: each runs, fails (no record)
+            self.fix_done(day, systemd)
+            systemd.now = at(day, 2)
+            self.assertEqual(self.tick(at(day, 2), systemd=systemd)[0], "weekly" if day < 19 else "done")
             systemd.finish(night.WEEKLY_UNIT)
-        systemd.now = at(18, 20)
-        self.assertEqual(self.tick(at(18, 20), systemd=systemd)[0], "fix")   # three runs: left to the status issue
-        self.assertEqual(systemd.starts.count(night.WEEKLY_UNIT), 3)
+            self.assertEqual(self.tick(at(day, 4), systemd=systemd)[0], "done")   # not again tonight
+        self.assertEqual(systemd.starts.count(night.WEEKLY_UNIT), 3)   # then left to the status issue
 
     def test_a_pass_that_never_gets_the_lock_gives_the_night_back_after_three_starts(self):
         self.park_one(1)
-        systemd = FakeSystemd(at(16, 20))
+        systemd = FakeSystemd(at(17, 1))
+        self.fix_done(17, systemd)
         systemd.locked = True
-        words = [self.tick(at(16, 20, m), systemd=systemd)[0] for m in (0, 15, 30)]
-        self.assertEqual((words, systemd.starts), (["weekly"] * 3, [night.WEEKLY_UNIT] * 3))
-        word, _, fake = self.tick(at(16, 20, 45), systemd=systemd)
+        words = [self.tick(at(17, 1, m), systemd=systemd)[0] for m in (0, 15, 30)]
+        self.assertEqual((words, systemd.starts[1:]), (["weekly"] * 3, [night.WEEKLY_UNIT] * 3))
+        word, _, fake = self.tick(at(17, 1, 45), systemd=systemd)
         self.assertEqual((word, self.resumed(fake)), ("parked", [sid(1)]))
-        systemd.now, systemd.locked = at(17, 20), False   # the next night tries again: no run was used up
-        self.assertEqual(self.tick(at(17, 20), systemd=systemd)[0], "weekly")
 
     def test_a_fix_that_never_gets_going_stops_holding_parked_work(self):
         self.record("2026-12-15")
@@ -375,21 +451,14 @@ class NightTickTest(unittest.TestCase):
         self.tick(at(17, 6), systemd=systemd)
         self.assertEqual(self.summary()["why"], "the fix window never got going in 3 starts")   # not "started 1 parked"
 
-    def test_on_battery_an_overdue_pass_holds_no_parked_work(self):
-        self.park_one(1)
-        systemd = FakeSystemd(at(16, 20), skip=True)
-        systemd.ac = False
-        word, _, fake = self.tick(at(16, 20), systemd=systemd)
-        self.assertEqual((word, self.resumed(fake)), ("parked", [sid(1)]))
-
     def test_on_battery_nothing_starts_and_no_try_is_used_up(self):
-        self.record("2026-12-15")
-        systemd = FakeSystemd(at(16, 20), skip=True)
+        systemd = FakeSystemd(at(17, 1), skip=True)   # the week's pass is due too
         systemd.ac = False
-        self.assertEqual([self.tick(at(16, 20, m), systemd=systemd)[0] for m in (0, 15, 30, 45)], ["wait"] * 4)
-        self.assertEqual(json.loads((self.night_dir / "2026-12-16.json").read_text(encoding="utf-8"))["last"], "on battery")
+        self.assertEqual([self.tick(at(17, 1, m), systemd=systemd)[0] for m in (0, 15, 30, 45)], ["done"] * 4)
+        self.assertEqual(systemd.starts, [])
+        self.assertIn("on battery", json.loads((self.night_dir / "2026-12-16.json").read_text(encoding="utf-8"))["last"])
         systemd.ac, systemd.skip = True, False   # plugged in
-        self.assertEqual(self.tick(at(16, 21), systemd=systemd)[0], "fix")
+        self.assertEqual(self.tick(at(17, 2), systemd=systemd)[0], "fix")
 
     # --- the morning after ----------------------------------------------------------------------------
 
@@ -416,7 +485,7 @@ class NightTickTest(unittest.TestCase):
         self.record("2026-12-15")
         self.auto = {"started": at(16, 9).isoformat(), "done": 7, "end": "done"}   # by hand, the day before
         with mock.patch.object(night, "lock_free", return_value=False):
-            self.tick(at(17, 5, 45))
+            self.tick(at(17, 5, 30))
         self.tick(at(17, 6))
         s = self.summary()
         self.assertEqual((s["fix_runs"], s["fix_sessions"], s["why"]), (0, 0, "another cron pass holds the lock"))
