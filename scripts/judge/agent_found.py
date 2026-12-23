@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
-"""Agent-found issues: a defect an agent saw and didn't fix gets an issue, and the judge works it.
+"""Agent-found issues: a wrong result or a defect someone hit, left unfixed, gets an issue the judge works.
 
-An agent that finds a defect outside its change files it with `pixi run agent-found` instead of
+One admission rule (docs/todo/JUDGE_BACKLOG_PLAN.md D3): the text says which of the two it is, on a line of
+its own, or it isn't filed.
+
+- `Wrong result: <what comes out, what is right>`: a wrong value, plot, exported text or run record that
+  someone would use, whether or not anyone has met it yet.
+- `Hit: <the run, log, screenshot or report>`: any other defect, met while using or running something. A
+  case built to check the code is not a hit.
+
+An agent that finds such a defect outside its change files it with `pixi run agent-found` instead of
 leaving it in a PR description. The issue is authored by the owner's `gh`, labelled `agent-found`,
 signed and locked. Each weekly pass takes the open ones in (`intake`), and so does each night's fix
 window between passes (`take_in`, from `judge-verify --write`, into the newest record), so one filed on
@@ -57,6 +65,15 @@ FOOTER = "🤖 Filed by Claude Code (`agent-found`): the weekly judge verifies i
 #: Where a defect is, as the body states it: one line, so intake reads it back without prose parsing.
 _WHERE = re.compile(r"^\*\*Where:\*\* `([^`:\s]+):(\d+)`", re.M)
 _WHERE_ARG = re.compile(r"^([^:\s]+):(\d+)$")
+#: What makes it worth an issue, as the text states it: one line each, first word fixed.
+_EVIDENCE = re.compile(r"^(?:[-*] )?(?:\*\*)?(Wrong result|Hit):(?:\*\*)?[ \t]*\S", re.M | re.I)
+WRONG_RESULT, HIT = "Wrong result", "Hit"
+#: The label each evidence line gives its issue.
+EVIDENCE_LABELS = {WRONG_RESULT.lower(): _issues.WRONG_RESULT_LABEL, HIT.lower(): _issues.HIT_LABEL}
+NO_EVIDENCE = (f"not filed: the text has no `{WRONG_RESULT}: …` line (a wrong value, plot, exported text or run record "
+               f"that someone would use) and no `{HIT}: …` line (the run, log or report where it was met; a case "
+               "built to check the code doesn't count). A defect that is neither isn't filed: fix it, or call it "
+               "minor in the PR description")
 #: What a bug's `desc` keeps of a long body: verify gets the rest by reading the code.
 DESC_MAX = 4000
 
@@ -70,6 +87,12 @@ def body(text: str, where: str | None, uids: _t.Collection[str] = ()) -> str:
     return "\n".join([*lines, defuse(text.strip(), uids), "", "---", FOOTER]) + "\n"
 
 
+def evidence(text: str) -> list[str]:
+    """The labels `text`'s evidence lines earn (D3), in `EVIDENCE_LABELS` order; none: not an issue."""
+    said = {m.lower() for m in _EVIDENCE.findall(text)}
+    return [label for word, label in EVIDENCE_LABELS.items() if word in said]
+
+
 def open_titles(gh: "_issues.Gh", owner: str) -> dict[str, int]:
     """Open agent-found issues the owner filed, by title: a second filing of the same title is skipped."""
     return {i["title"]: n for n, i in gh.judge_issues(owner, LABEL).items() if i["state"] == "open"}
@@ -78,12 +101,16 @@ def open_titles(gh: "_issues.Gh", owner: str) -> dict[str, int]:
 def file_issue(gh: "_issues.Gh", *, title: str, text: str, where: str | None = None,
                uids: _t.Collection[str] = ()) -> tuple[int | None, bool]:
     """File one agent-found issue, locked; (number, new). An open one with the same title is reused
-    (`new` False). None in a dry run. Refuses a body the public-text backstop still flags."""
+    (`new` False). None in a dry run. Refuses a text with no evidence line (D3), and a body the public-text
+    backstop still flags."""
     if where and not _WHERE_ARG.match(where):
         raise AgentFoundError(f"--where {where!r}: give a repo-relative path:line, e.g. app/src/qc.jl:694")
     title = " ".join(title.split())
     if not title:
         raise AgentFoundError("an issue needs a title")
+    why = evidence(text)
+    if not why:
+        raise AgentFoundError(NO_EVIDENCE)
     text_out = body(text, where, uids)
     hits = leaks(title + "\n" + text_out, uids)
     if hits:
@@ -92,8 +119,11 @@ def file_issue(gh: "_issues.Gh", *, title: str, text: str, where: str | None = N
     have = open_titles(gh, owner).get(title)
     if have:
         return have, False
-    gh("label", "create", LABEL, "--color", _issues.LABELS[LABEL], "--force")
-    out = gh("issue", "create", "--title", title, "--body-file", "-", "--label", LABEL, input=text_out)
+    labels = [LABEL, *why]
+    for name in labels:
+        gh("label", "create", name, "--color", _issues.LABELS[name], "--force")
+    out = gh("issue", "create", "--title", title, "--body-file", "-",
+             *[a for name in labels for a in ("--label", name)], input=text_out)
     if gh.dry:
         return None, True
     n = int(out.strip().rstrip("/").rsplit("/", 1)[-1])
@@ -217,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--title", help="one line: what is wrong, where (default: the body file's first line)")
     ap.add_argument("--where", help="repo-relative path:line of the defect")
     src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--body", help="the issue text (what happens, what's right, how you saw it)")
+    src.add_argument("--body", help="the issue text, with a `Wrong result: …` or `Hit: …` line")
     src.add_argument("--body-file", type=pathlib.Path, help="read the issue text from this file")
     ap.add_argument("--dry-run", action="store_true", help="print the issue; file nothing")
     args = ap.parse_args(argv)
@@ -234,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"agent-found: {e}", file=sys.stderr)
         return 1
     if args.dry_run:
-        print(f"{title}\n\n{body(text, args.where)}")
+        print(f"[{', '.join([LABEL, *evidence(text)])}] {title}\n\n{body(text, args.where)}")
         return 0
     print(f"{'filed' if new else 'already open'}: {_issues.issue_url(gh.repo, n)}")
     return 0

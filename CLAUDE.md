@@ -306,10 +306,14 @@ cleanup nudge (how many worktrees can be removed now), or a PR of yours has just
 suggest `pixi run prune-worktrees` (report first, `--remove` on the maintainer's go-ahead). One line, not a menu — and
 don't run `--remove` unasked. [`docs/DEV.md`](docs/DEV.md) → *Removing worktrees*.
 
-**Found, not fixed → file it.** A defect you see and don't fix in your change (out of scope,
-pre-existing, a sibling you left) gets an issue, not just a line in the PR description:
-`pixi run agent-found -- --where <path:line> --body-file <file>`: the file's first line is the
-title (what is wrong, where), the rest says what happens, what's right and how you saw it. (Keep
+**Found, not fixed → file it, if it is one of two kinds.** A defect you see and don't fix in your change
+(out of scope, pre-existing, a sibling you left) gets an issue, not just a line in the PR description, when
+it is a **wrong result** (a wrong value, plot, exported text or run record that someone would use) or was
+**hit** (met while using or running something, not a case built to check the code):
+`pixi run agent-found -- --where <path:line> --body-file <file>`. The file's first line is the
+title (what is wrong, where); then a line `Wrong result: <what comes out, what is right>` or
+`Hit: <the run, log or report>`, and what happens. Without one of those lines it is refused: a lesser
+defect is fixed, or called minor in the PR description. (Keep
 the title in the file: pixi's task parser breaks on an apostrophe in a quoted argument.) The nightly fix window takes it in, verifies it, and a fix
 run or the maintainer picks it up; the issue closes with the bug. Then put its `#number` on the PR
 line. A recital finding you didn't fix needs only its slug there (its tag says why); a

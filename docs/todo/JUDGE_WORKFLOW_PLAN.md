@@ -137,7 +137,8 @@ numbers and open/closed state.
 **What is not filed:** `unjudged`, `unmerged`, `parked` (guard), `dismissed` and `gone`-on-arrival
 bugs. That is about 5–8 issues a week, not 100.
 
-**Agent-found issues (2026-12-14), the one issue the judge reads.** An agent that sees a defect and
+**Agent-found issues (2026-12-14), the one issue the judge reads.** (Since 2026-12-24 only a wrong result or a
+defect someone hit: [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) D3.) An agent that sees a defect and
 doesn't fix it files it with `pixi run agent-found` (`scripts/judge/agent_found.py`): the owner's
 `gh`, label `agent-found`, a fixed footer, locked at once. Each pass's intake reads the **body** of
 open `agent-found` issues the owner authored (REST list, the D14 GET) and logs each once as a
