@@ -224,6 +224,9 @@ export interface TaskDef {
   writesInto?: string     // a task with no output of its own that writes INTO an input names that
                           // input's param key (tracking → 'valueName'); its params are remembered
                           // under that input. `taskParamsName` in utils/taskOutput.ts.
+  rewritesInPlace?: string // the param naming the label set whose PIXELS the task rewrites (a label
+                          // correction). A correction + re-measure composite is served with `writesInto`
+                          // set to the same key (definitions route); a bare correction has this alone.
   outputNamespace?: string // the namespace a FIXED output lands in; supersedes outputField. Absent on
                            // every spec today — outputField still answers it for image versions/labels.
   qcPlot?: string         // plotDefinitions id of this task's default QC plot (e.g. "segmentation_qc"); if set,

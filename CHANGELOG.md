@@ -81,6 +81,7 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Correct labels + measures** is recorded under the label set it corrected: tracks made before it now show as stale, the image it was segmented from no longer does (#3283).
 - **Label correction** rewrites the halo and nucleus stores too: no ghost rings around deleted or merged cells. Stale rings from earlier corrections go at the next one (#2910).
 - **Denoise (SUPPORT)**: a Z plane with one value over the whole movie no longer breaks the model. A model already broken (output all 0) is refused: retrain it (#3267).
 - **Methods text for Drift correction** names the method that ran and its smoothing. Check any Methods section already written from it (#3251).

@@ -255,6 +255,8 @@ include(joinpath(@__DIR__, "suite", "ro_crate.jl"))
 include(joinpath(@__DIR__, "suite", "run_log_provenance.jl"))
 # …and its follow-ups: re-measure `replaces`, format number, custom weights, raw source check.
 include(joinpath(@__DIR__, "suite", "run_log_followups.jl"))
+include(joinpath(@__DIR__, "suite", "correction_output_name.jl"))   # a label correction names the set it corrected
+include(joinpath(@__DIR__, "suite", "correction_replaces_any_maker.jl"))   # a label correction names the set it corrected
 include(joinpath(@__DIR__, "suite", "run_record_fields.jl"))
 include(joinpath(@__DIR__, "suite", "kept_analysis.jl"))
 include(joinpath(@__DIR__, "suite", "module_code_record.jl"))
