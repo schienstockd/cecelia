@@ -4,7 +4,8 @@
 P2 (two weeks of nights) after merge and the one-time install.
 Depends on: branch `fix-pipeline-split` (PR #3119: the weekly pass finds, the nightly window fixes).
 Both merged. 2026-12-19: D9 (the fix first from 00:45) and the per-tick fix-PR upkeep, branch
-`judge/rerun-every-tick`; P2 also counts fix PRs the tick re-ran or set to merge (`night` journal).
+`judge/rerun-every-tick`. 2026-12-23: D2 and D9 change when [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md)
+S2 lands (one reserved fix turn). P2 also counts fix PRs the tick re-ran or set to merge (`night` journal).
 **Siblings:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md) (park, release, limit resume — this
 plan changes *when* they run, not what they do); `docs/ai-assist/WEEKLY_JUDGE.md` (the weekly pass and
 the nightly fix window). **Schematics:** `~/Downloads/TMP/night_usage_collisions.png` (what happened),
