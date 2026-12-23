@@ -197,6 +197,9 @@ gate G8 of 0.3.0).
    captured at; one found stale and not retaken stays out of the release. A poster with a `from`
    (`user-docs/posters/shell.ts`) goes into the zip, and onto the site, with the first release that is not
    earlier than it: check that `from` is the version being cut. An rc comes before its release, so it leaves them out.
+   A poster with `asOf` (`recital.ts`) has no screens to retake: read its cards against the docs its head names, redo its
+   numbers and console frame, and move `asOf` and the dates in `foot`;
+   not redone and no longer true, it comes out of `user-docs/posters/index.ts`.
 6. **`bash scripts/bundle_check.sh --build --launch`** — packs the bundle `release.yml` will pack,
    extracts it, and boots the API server from it on `:8099` (~1 min, leaves the running app alone).
    Pass `--build`: without it the bundle carries whatever `frontend/dist` is already on disk, which
