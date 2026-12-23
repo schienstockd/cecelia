@@ -84,12 +84,17 @@ function _image_gated_pops(img::CciaImage, segs::AbstractVector)
     out
 end
 
-function _image_lineage(img::CciaImage)
+function _image_lineage(img::CciaImage; checks::Bool = false)
     segs    = sort(img_value_names(img))                                      # segmentations (label_props keys), stable order
     tracked = String[v for v in segs if isfile(img_track_props_path(img, v))]  # those with a __tracks table
     st      = try stale_outputs_for(img) catch e                              # advisory: never fail the lineage
         @warn "lineage: staleness lookup failed" uid = img.uid exception = e
-        (; stale = Any[], unknown = Any[])
+        (; stale = Any[], unknown = Any[], out_of_step_runs = Set{Tuple{String,String}}())
+    end
+    # who checked what is the app's own business: only on request (the observer gets this reply as it is)
+    extra = !checks ? (;) : try (; checks = checkable_runs(img; staleness = st)) catch e
+        @warn "lineage: checked runs lookup failed" uid = img.uid exception = e
+        (;)
     end
     (; _observer_image_header(img)...,
        steps         = _run_log_steps(img),
@@ -98,7 +103,8 @@ function _image_lineage(img::CciaImage)
        clusterRuns   = _image_cluster_runs(img, segs),
        gatedPops     = _image_gated_pops(img, segs),
        stale         = st.stale,
-       staleUnknown  = st.unknown)
+       staleUnknown  = st.unknown,
+       extra...)
 end
 
 # Whiteboard chain templates wired for the project → name + the distinct task funs each wires (so the
@@ -280,17 +286,17 @@ function _lineage_rollup(entries::AbstractVector)
 end
 
 """
-    analysis_lineage(proj; image_uid="", set_uid="") -> NamedTuple
+    analysis_lineage(proj; image_uid="", set_uid="", checks=false) -> NamedTuple
 
 Synthesize the analysis lineage for a project (optionally scoped to one `image_uid` or `set_uid`): per
 image the ordered pipeline `steps`, its `segmentations`/`tracked`/`clusterRuns`/`gatedPops` links, the
 outputs an upstream re-run made `stale` (`stale_outputs_for`; `staleUnknown` = the record cannot tell —
-see its docstring), plus
-project-level `chains` (wired templates) and `boards` (tab names) and a `rollup` (common pipeline +
-divergences). Summary-level only (names/counts/order), read-only. See OBSERVER_DATA_ACCESS_PLAN.md.
+see its docstring), with `checks` what the user has ticked (`checkable_runs`), plus project-level `chains`
+(wired templates) and `boards` (tab names) and a `rollup` (common pipeline + divergences). Summary-level only (names/counts/order), read-only. See OBSERVER_DATA_ACCESS_PLAN.md.
 """
-function analysis_lineage(proj::CciaProject; image_uid::AbstractString = "", set_uid::AbstractString = "")
-    base = observer_image_summary(proj, _image_lineage; image_uid = image_uid, set_uid = set_uid)
+function analysis_lineage(proj::CciaProject; image_uid::AbstractString = "", set_uid::AbstractString = "",
+                          checks::Bool = false)
+    base = observer_image_summary(proj, img -> _image_lineage(img; checks); image_uid = image_uid, set_uid = set_uid)
     (; base...,                                # projectUid, images
        chains = _chain_summaries(proj),
        boards = _board_tabs(proj),

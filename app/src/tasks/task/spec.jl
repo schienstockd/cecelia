@@ -362,6 +362,9 @@ served spec by `/api/tasks/definitions` as `outputEffect`. Composites fold acros
 """
 task_output_effect(::CciaTask)::Union{String, Nothing} = nothing
 
+# whether the task's output is an image of its own, not something on the image it ran on
+task_makes_new_image(task::CciaTask)::Bool = task_output_effect(task) == "new-image"
+
 """
     task_written_columns(task, img, params) -> Union{Vector{String}, Nothing}
 

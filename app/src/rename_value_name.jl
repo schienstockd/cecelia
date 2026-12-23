@@ -212,9 +212,13 @@ function _rename_run_log!(img::CciaImage, from::String, to::String)
     function ren(e)
         e isa AbstractDict || return e
         d = Dict{String,Any}(String(k) => v for (k, v) in pairs(e))
-        _rl_str(e, "valueName") == from && (d["valueName"] = to)
         fn = _rl_str(e, "fun")
         lv = get!(() -> _history_leaves(fn), leaves, fn)
+        # `to` is free, so a run that wrote a set of that name wrote one deleted since (`outputGone`,
+        # run_log.jl); one still running has yet to write it
+        get(d, "params", nothing) isa AbstractDict && run_entry_status(e) != RUN_LOG_RUNNING &&
+            run_writes_pixels(fn, run_log_row(e).params, lv) == (to, "labels") && (d["outputGone"] = true)
+        _rl_str(e, "valueName") == from && (d["valueName"] = to)
         p = get(d, "params", nothing)
         (lv !== nothing && p isa AbstractDict) && (d["params"] = rename_label_set_in_params(p, lv, from, to))
         ins = get(d, "inputs", nothing)

@@ -27,13 +27,15 @@ const _FIELD_NS = Dict("labelPropsNames" => "labels", "statsSuffixes" => "stats"
 _field_ns(field) = (f = string(something(field, ""));
                     f in ("", "filepath", "filepaths") ? "" : get(_FIELD_NS, f, f))
 
-function _spec_leaf_params!(out::Dict{String,_HistoryLeaf}, spec)
+function _spec_leaf_params!(out::Dict{String,_HistoryLeaf}, spec; step::Bool = false)
     walk(ps) = for p in ps
         p isa AbstractDict || continue
         t = string(get(p, "type", ""))
         t in ("section", "group") && (walk(get(p, "params", [])); continue)
         k = string(get(p, "key", ""))
         isempty(k) && continue
+        # a param the composite sets itself (`_composite_sets`)
+        step && get(p, "hideInComposite", false) == true && continue
         ns_w = string(something(get(p, "namespace", nothing), ""))
         from = string(something(get(p, "optionsFrom", nothing), ""))
         ns   = !isempty(ns_w) ? ns_w : endswith(lowercase(from), "models") ? "models" : _field_ns(get(p, "field", nothing))
@@ -61,8 +63,19 @@ function _history_leaves(fn::String)::Union{Dict{String,_HistoryLeaf},Nothing}
     task = try _task_from_fun_name(fn) catch; nothing end
     task === nothing && return nothing
     out = Dict{String,_HistoryLeaf}()
-    task isa CompositeTask && foreach(sub -> _spec_leaf_params!(out, _task_spec(sub)), _composite_steps(task))
+    task isa CompositeTask && foreach(((i, sub),) -> _spec_leaf_params!(out, _task_spec(sub); step = i > 1),
+                                      enumerate(_composite_steps(task)))
     _spec_leaf_params!(out, _task_spec(task))
+end
+
+# Is `k` a param composite `fn` sets itself for a later step (`hideInComposite`), so whatever a run's
+# params hold under it was never used? An earlier step that shows the same key keeps it.
+function _composite_sets(fn::AbstractString, k::AbstractString)::Bool
+    task = try _task_from_fun_name(String(fn)) catch; nothing end
+    task isa CompositeTask || return false
+    hides(sub) = any(p -> p isa AbstractDict && get(p, "key", "") == k && get(p, "hideInComposite", false) == true,
+                     get(something(_task_spec(sub), Dict{String,Any}()), "params", []))
+    any(hides, Iterators.drop(_composite_steps(task), 1)) && !haskey(_history_leaves(String(fn)), k)
 end
 
 # Top-level params of task `fn` (a composite's steps too, by `_step_default_counts`, as

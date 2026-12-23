@@ -426,7 +426,7 @@ end
 function _add_track_colour_col!(df, tv, col)
     (tv === nothing || hasproperty(df, Symbol(col)) || !hasproperty(df, :track_id)) && return df
     tid = Cecelia._col_or(getproperty(df, :track_id), NaN)
-    df[!, String(col)] = Any[(isfinite(t) && t > 0) ? get(tv, Int(t), missing) : missing for t in tid]
+    df[!, String(col)] = Any[Cecelia.is_track_id(t) ? get(tv, Int(t), missing) : missing for t in tid]
     df
 end
 
@@ -716,7 +716,7 @@ function _overlay_parts(img; value_name::AbstractString, pop_type::PopTypeArg,
                 pz = has_z ? cz[i] : 0.0
                 ti = hasT ? Int(round(t)) : 0
                 colour = cb_resolve === nothing ? default_col : cb_resolve(default_col, i)
-                untracked = hasK && !_is_tracked_id(ck[i])
+                untracked = hasK && !Cecelia.is_track_id(ck[i])
                 pon && !(hide_untracked && untracked) &&
                     _push_point!(ti, (px, py, pz), (dim_untracked && untracked) ? _dim_untracked(colour) : colour)
                 if ton
@@ -1443,8 +1443,6 @@ end
 const UNTRACKED_DIM = 0.35
 _dim_untracked(c::RGB{N0f8})::RGB{N0f8} =
     RGB{N0f8}(float(c.r) * UNTRACKED_DIM, float(c.g) * UNTRACKED_DIM, float(c.b) * UNTRACKED_DIM)
-# a cell's `track_id` names a track (NaN / ≤ 0 = none, as the overlays route's -1)
-_is_tracked_id(t)::Bool = t isa Real && isfinite(t) && t > 0
 
 function _towards_white(c::RGB{N0f8}, t::Real)::RGB{N0f8}
     k = clamp(Float64(t), 0.0, 1.0)

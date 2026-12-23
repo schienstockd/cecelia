@@ -138,8 +138,7 @@ function _roc_node_action!(g::_RocGraph, run, n, img::CciaImage, root, e, label:
     st === nothing && return nothing
     row = run_log_row(e)
     obj = String[]
-    for d in _rl_get(e, "inputs", Any[])
-        d isa AbstractDict || continue
+    for d in run_entry_inputs(e)
         append!(obj, _roc_data!(g, img, root, _mr_str(d, "name"), _mr_str(d, "ns"), _mr_str(d, "version")))
     end
     res = String[]

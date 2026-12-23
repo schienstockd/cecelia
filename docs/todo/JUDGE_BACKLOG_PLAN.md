@@ -1,0 +1,142 @@
+# Judge redesign — answer findings at commit, keep one list, fix from the top
+
+**Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1–S7 below not built.
+**Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
+[`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
+**Changes:** [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D2 and D9 (S2).
+
+## Goal
+
+The maintainer can explain the loop in five sentences, and the list of open bugs gets shorter:
+
+1. Every reviewer finding gets an answer before merge: fixed, wrong, minor and dropped, or filed.
+2. A commit may only file a wrong result in a file it didn't touch.
+3. GitHub issues are the only list: wrong results, or something really hit, with evidence. Each is verified once.
+4. The night fixes from the top of the list, and merging the fix closes the issue.
+5. Wrong results never drop off the list.
+
+## Why (measured 2026-12-23)
+
+Counted by two sessions and a fresh read-only agent from `judge-runs/*.json`, `events.jsonl`,
+`auto_fix.jsonl` and GitHub.
+
+- **More comes in than goes out.** About 410 bugs were first verified `fix` or `decide` in the records of
+  10 Nov–15 Dec. Nights fixed 39 bugs over 8–21 Dec, about 19 a week; with daytime runs, about 40.
+- **The loop feeds itself.** About 140 of them came from `fix-*` branches.
+- **The leak is unanswered findings.** Of 77 real `result` bugs (92 with the older
+  `result: true` flag, same picture), 54 had no outcome tag at commit, 21 were
+  shipped knowingly, 1 dropped, 1 rejected (nothing to fix). The weekly sweep raises no fanout or result
+  bug a commit reviewer hadn't raised already.
+- **Wrong rejections are not shown to be a problem, nor ruled out.** Of about 200 `false_positive` tags,
+  48 have a verdict; the live ones since 10 Nov are test gaps. Most were never fully checked, and D1
+  raises the pressure to reject. Hence S6.
+- **Agent-found issues can outrun the nights.** 69 were filed 16–23 Dec; by one agent's reading 36 pass D3.
+
+Simulated on the 1, 8 and 15 Dec passes, D2 files 10, 3 and 1 bugs, where the current rule queues 44, 74
+and 78. That assumes authors comply.
+
+## Decisions
+
+1. **D1 — Every finding is answered at commit**, `plausible` and `inferred` included:
+   `fixed_pre_commit`; `false_positive: <reason citing the code>`; `dropped_no_action: <why it is minor>`;
+   or the new `filed: #N`. `shipped_with_finding` is no longer accepted on new commits. Old log rows with
+   it stay readable.
+2. **D2 — `filed` is for a wrong result in a file the branch didn't touch.** The hook checks the file
+   and that the issue number is there. Whether it is a wrong result is the author's claim, which D4 checks.
+   On a fix session's last allowed round, a late finding in an untouched file is filed or dropped, not fixed.
+   A wrong result in a file the branch did touch, whose fix needs the maintainer's decision, is asked before
+   the commit; a fix session hands the bug back to them. If they keep it, the tag is
+   `dropped_no_action: the maintainer kept it, <why>`.
+3. **D3 — One list, one admission rule, for every source.** An issue is a wrong result, or something a
+   person or agent hit, with the run, log or report as evidence. `agent-found` refuses a filing with
+   neither. Reviews of agent runs and repeated agent errors count as hit. The maintainer's own issues
+   are always in. Test gaps are a commit-time check only.
+4. **D4 — Verified once, before a fix is tried.** Verify says real or not, and the impact. Not real, or
+   neither a wrong result nor hit: closed with the reason. `decide` still goes to the maintainer.
+5. **D5 — At most 25 open issues that aren't wrong results.** Over that, the least important are closed
+   with the label `declined`. The cap never closes a wrong result, the maintainer's own issue or a user's
+   report. A filing that matches a declined issue is noted there and the issue stays closed, unless it now
+   shows a wrong result.
+6. **D6 — An audit fixes what it finds in its own PR**, and files only what D3 allows.
+7. **D7 — The fix PR closes its issue.** No scheduled re-check. The night's fix of a wrong result is checked
+   before it merges, by a test that fails without it and by the maintainer (D9). A session the maintainer
+   parked or asked for merges its own PR: parking it is the approval. A bug seen again after its fix reopens
+   its issue.
+   Failed attempts are noted on the issue; after two it is the maintainer's.
+8. **D8 — The fix gets one reserved turn a night.** It starts at the first limit reset after 20:00, or
+   at 00:45 if no limit was seen. It ends when the fix is done, after 5 hours, or at 06:00. No parked
+   session starts during it; running ones carry on.
+9. **D9 — Unchanged:** the night's fixes that change results wait for the maintainer's merge; reproduced findings are
+   committed as tests; agents act only on issues the maintainer's account wrote; the fence around CI and hooks.
+10. **D10 — A scheduled task stays only if it fixes something itself or says something new.** S7 applies it
+    to the rules tally, plan post-mortem, coherence counts, fixture requests, architecture gaps, dependency
+    fixes and request ledger.
+
+## Steps
+
+One PR each, in this order. Each deletes what it replaces, with its tests, and corrects the docs it
+makes wrong.
+
+- **S1 — Commit rule** (D1, D2): `recital.py`, `check_commit_recital.py`, `log.py` (`HANDLED_OUTCOMES`: a filed
+  finding isn't swept as a second bug), the charts' and console's outcome legends, the fix brief, root
+  `CLAUDE.md`, `FANOUT_AUDIT.md`, `RESULT_REVIEW.md`, `CONVENTION_CHECK.md`.
+- **S2 — Reserved turn** (D8): `night.py`. Nothing for pass reruns or re-check budgets. Until S7 removes it, a due
+  weekly pass runs after the turn. D8 holds parked sessions back on purpose, so S2 also closes the night
+  scheduler plan's kill criterion, which counts how many of them finish by 06:00.
+- **S3 — One admission rule** (D3, D5): `agent_found.py`, `run_reviews.py`, and what reaches the judge only through
+  the sweep today: agent-run errors and repeats (`run_findings.py`) and edited repro tests
+  (`result_review_test_edited`) are filed as issues before S4 deletes the sweep. Then go through the open issues
+  once: close the test gaps, the ones already fixed on main and the ones D3 refuses, each labelled so it
+  can be found again.
+- **S4 — Stop the sweep.** Delete the sweep, the mutation reruns, and the parked, unjudged, unmerged and digest
+  states. Keep the stranded-commit check. `pr_leftovers.py` stops accepting a bare slug as a
+  pointer, since nothing sweeps it any more.
+- **S5 — The fixer reads issues** (D4, D7). Then delete the bug records, the issue mirror and the re-checks.
+  Move the console, charts and `judge-review` to issues. Old records stay on disk as history.
+- **S6 — Check the rejections.** Weekly for four weeks from S1's merge, verify 15 random fanout and result
+  findings tagged `false_positive` or `dropped_no_action` (test-value and plan findings aren't code bugs).
+  Ones tagged *the maintainer kept it* are listed for the maintainer to confirm, not sampled; one they
+  disown counts as a wrong rejection and is filed. Build it with S1's merge in mind: it must run in the first
+  week.
+  It starts from the nightly fix window, not the weekly pass, which S7 removes. The script and its trigger go
+  when the four weeks are over.
+- **S7 — Fewer scheduled tasks** (D10), after S5:
+  - *Rules tally:* 4 of the last 5 passes proposed tightening the discovery-step rule. Use those findings once
+    to extend the write-time reuse check (`REUSE_RULES`), with the shapes that recur and match with few false
+    hits; name the ones that can't be. Then stop the tally and its rules PR. The findings stay logged, so one
+    on-demand command stays if it is little code.
+  - *Plan post-mortem:* removed. Plan review stays, and `PLAN_REVIEW.md` stops saying the judge checks it later.
+  - *Coherence counts:* monthly, and reported only when a count is up by at least 3 and 10% on the last month's.
+  - *Fixture requests:* on demand. No scheduled matching or cutting; the manual commands and the cuts already
+    staged stay.
+  - *Architecture gaps* (`judge-gaps`): removed. The ratchet that stops the list growing stays.
+  - *Dependency fixes* (`judge-deps`): stay nightly, silent when nothing is red.
+  - *Request ledger:* monthly. Today a run offers at most 60 entries (`MAX_ENTRIES`) and the rest wait, so the
+    cap must go. The recovery of PRs the guard missed becomes its own weekly step in
+    the nightly window, run whether or not a ledger PR is open: it reads transcripts, which are deleted after
+    30 days. A monthly PR is long (296 entries for November).
+  - *The weekly pass:* nothing is left in it. Its service, its branch and overdue logic in `night.py`, the
+    limit reruns and its console warnings go. The weekly chart goes too unless it still has something true to show.
+
+**Order of merging.** The judge's checkout follows `main`, so S2–S7 merge only after the pass of 23–24 Dec has
+written its record. That pass is the last full sweep, and its open bugs are what S3 goes through.
+
+**Docs.** `WEEKLY_JUDGE.md` is rewritten around the five sentences. Everything else that describes the loop
+follows it: `DEV.md`, `GOVERNANCE_INDEX.md`, `EFFECTIVENESS_METHODOLOGY.md`, `PLAN_REVIEW.md`,
+`inventory/PYTHON.md`, the plan index and sibling plans' status lines, README and its findings figure, `findings_flow.svg`, the recital
+poster (#3277), `pixi.toml` task descriptions, the systemd README.
+
+## Costs
+
+- About 11–35 real but lesser bugs a pass, in files the change didn't touch, are dropped.
+- Commits use more of the allocation: about 43 branches a week leave something unanswered today. Fewer fix
+  sessions should make up for it. Not measured.
+
+## Kill criterion
+
+S6's four weeks, reviewed by 31 January 2027. **Two or more live `result` bugs among the 60** mean authors reject
+wrongly: a sweep that files only `result` bugs comes back. Fewer than 60 checked by then is itself a result:
+extend, don't conclude.
+
+Also reported then: open issues against 23 December, wrong results among them, and recital rounds per branch
+before and after S1 (median 2, 90th percentile 6, since 24 November).

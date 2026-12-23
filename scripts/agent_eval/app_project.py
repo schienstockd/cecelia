@@ -152,7 +152,7 @@ def measured_run_log(src_img_dir: pathlib.Path, label_sets) -> list[dict]:
 
 
 # What a run entry says about who ran it and where; a copy that is shown to others leaves it out.
-_RUN_WHO = ("by", "author", "handChecked")
+_RUN_WHO = ("by", "author", "handChecked", "userChecked")
 
 
 def shown_run_log(src_img_dir: pathlib.Path, funs: list[str]) -> list[dict]:

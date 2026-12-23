@@ -262,20 +262,32 @@ end
 # POST /api/images/handcheck { projectUid, imageUid, fun, checked, taskId?, runAt? } → { ok, image }
 # Record (or withdraw) a hand check of this image's `done` run `taskId` (or started `runAt`) of `fun`, else its newest
 # (`set_hand_check!`): the "Looks right" on a module page's result line. Stamped with the active profile.
+# `kind: "user"` records the user's own tick instead (`set_user_check!`, the Status cell's list; `fun` not
+# needed, `runAt` is, and `taskId` where the run has one: a restarted task keeps its id) → { ok, checks }: the image's fresh `checkable_runs`, so a click needs no refetch.
+const _CHECK_KINDS = Dict("" => Cecelia.MAINTAINER_CHECK, "user" => Cecelia.USER_CHECK)
 function api_images_handcheck(body_bytes::Vector{UInt8})
     body = _parse_body(body_bytes)
     body isa Tuple && return body
     project_uid = _wstr(body, :projectUid)
     image_uid   = _wstr(body, :imageUid)
     fun         = _wstr(body, :fun)
+    kind        = get(_CHECK_KINDS, _wstr(body, :kind), nothing)
+    task_id, run_at = _wstr(body, :taskId), _wstr(body, :runAt)
+    kind === nothing     && return 400, JSON3.write((; error="kind must be \"user\" or left out"))
     isempty(project_uid) && return 400, JSON3.write((; error="projectUid required"))
     isempty(image_uid)   && return 400, JSON3.write((; error="imageUid required"))
-    isempty(fun)         && return 400, JSON3.write((; error="fun required"))
+    kind === Cecelia.USER_CHECK && isempty(run_at) && return 400, JSON3.write((; error="runAt required"))
+    kind === Cecelia.MAINTAINER_CHECK && isempty(fun) && return 400, JSON3.write((; error="fun required"))
     isdir(joinpath(projects_dir(), project_uid)) || return 404, JSON3.write((; error="Project not found"))
     img = init_object(project_uid, image_uid)
     img isa CciaImage || return 404, JSON3.write((; error="Image not found"))
     checked = _wbool(body, :checked, true)
-    set_hand_check!(img, fun; by = active_profile_name(), checked, task_id = _wstr(body, :taskId), run_at = _wstr(body, :runAt)) ||
+    if kind === Cecelia.USER_CHECK
+        set_user_check!(img; by = active_profile_name(), checked, task_id, run_at) ||
+            return 409, JSON3.write((; error="This result has changed since; reload the page"))
+        return 200, JSON3.write((; ok=true, checks=checkable_runs(img)))
+    end
+    set_hand_check!(img, fun; by = active_profile_name(), checked, task_id, run_at) ||
         return 409, JSON3.write((; error="No finished run of $fun on this image"))
     fresh = init_object(project_uid, image_uid)
     fresh isa CciaImage || return 200, JSON3.write((; ok=true))
