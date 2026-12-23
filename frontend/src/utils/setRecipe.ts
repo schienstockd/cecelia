@@ -4,6 +4,7 @@
 // The recipe is stored per set (`set.recipe`, written by `POST /api/sets/recipe`). Without one, the
 // set's axes SUGGEST a recipe, shown as a suggestion the user confirms, never applied silently. A
 // recipe lights pages and names the next one; it never hides a page and never runs anything.
+import type { StaleOutput } from '../lib/staleOutputs'
 import { RECIPES, isWanted, recipeById, type WrittenRecipe, type RecipeStep } from '../lib/guides/recipes'
 import { NAV_GROUPS, navLabelFor } from '../lib/navGroups'
 import { stepRoute } from './guideMap'
@@ -106,10 +107,17 @@ function pagesDoneOn(image: ProgressImage): Set<string> {
   return out
 }
 
-/** How many of a set's images each page is done on (`pagesDoneOn`); a page done on none is absent. */
-export function pageCoverage(images: readonly ProgressImage[]): Map<string, number> {
+/** Each image's stale outputs, by uid (`stores/staleOutputs.ts` `byImage`). */
+export type StaleByImage = Record<string, readonly Pick<StaleOutput, 'run'>[]>
+
+/** How many of a set's images each page is done on (`pagesDoneOn`); a page done on none is absent.
+ *  A page with a stale output on an image is not done on it: it is to be run again. */
+export function pageCoverage(images: readonly ProgressImage[], stale: StaleByImage = {}): Map<string, number> {
   const counts = new Map<string, number>()
-  for (const i of images) for (const p of pagesDoneOn(i)) counts.set(p, (counts.get(p) ?? 0) + 1)
+  for (const i of images) {
+    const redo = new Set((stale[i.uid ?? ''] ?? []).map(s => taskLanding(s.run.fun)?.path))
+    for (const p of pagesDoneOn(i)) if (!redo.has(p)) counts.set(p, (counts.get(p) ?? 0) + 1)
+  }
   return counts
 }
 
@@ -119,14 +127,16 @@ export function pageHasCoverage(route: string): boolean {
   return route in STATE_DONE || Object.values(TASK_PAGES).some(p => p.path === route)
 }
 
-/** The pages done on any one of a set's images. */
+/** The pages that have run on any one of a set's images, stale or not: how far the set has got. */
 export function ranPagesOf(images: readonly ProgressImage[]): Set<string> {
   return new Set(pageCoverage(images).keys())
 }
 
-/** The pages done on SOME of a set's images but not all: the phase still in progress. */
-export function partialPagesOf(images: readonly ProgressImage[]): Set<string> {
-  return new Set([...pageCoverage(images)].filter(([, n]) => n < images.length).map(([p]) => p))
+/** The pages that have run but are not done on every image: the phase still in progress, or one whose
+ *  results went stale (on every image too, when it is done on none). */
+export function partialPagesOf(images: readonly ProgressImage[], stale: StaleByImage = {}): Set<string> {
+  const done = pageCoverage(images, stale)
+  return new Set([...ranPagesOf(images)].filter(p => (done.get(p) ?? 0) < images.length))
 }
 
 /** One recipe step against a set: has its page run, and its place among the required steps. */
@@ -134,7 +144,7 @@ export interface StepProgress {
   step: RecipeStep
   route: string | null
   ran: boolean          // its page has a successful run on the set (`ranPagesOf`): ticked
-  partial: boolean      // ...on some of its images only (`partialPagesOf`): still in progress
+  partial: boolean      // ...but it is not done on every image (`partialPagesOf`): still in progress, or stale
   n: number | null      // 1-based among the REQUIRED steps; null for an optional one
 }
 

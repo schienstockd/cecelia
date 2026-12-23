@@ -13,6 +13,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectMetaStore } from '../stores/projectMeta'
+import { useStaleOutputsStore } from '../stores/staleOutputs'
 import { useAppControlStore } from '../stores/appControl'
 import { visibleToProfile } from '../utils/projectOwnership'
 import { useSetRecipe } from '../composables/useSetRecipe'
@@ -77,11 +78,12 @@ const changing = ref(false)
 async function pick(id: string) { await save(id); changing.value = false }
 const recipeRows = computed(() => recipeChoiceRows(suggestion.value))
 const RECIPE_COLUMNS: SelectionColumn[] = RECIPE_CHOICE_COLUMNS
+const staleStore = useStaleOutputsStore()
 // Pick the set up where it is: the step most of its images are still on (recipeProgress).
 const start = computed(() => {
   const r = own.value ?? suggestion.value?.recipe
   const imgs = set.value?.images
-  return r && imgs ? resumeStepOf(r, ranPagesOf(imgs), partialPagesOf(imgs)) : null
+  return r && imgs ? resumeStepOf(r, ranPagesOf(imgs), partialPagesOf(imgs, staleStore.byImage)) : null
 })
 </script>
 

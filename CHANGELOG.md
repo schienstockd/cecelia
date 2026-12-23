@@ -50,6 +50,7 @@ These change results when old work is re-run:
 
 ### Changed
 
+- **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
 - **Plot axes and legends** show population names (`gBT`), not gate paths (`qc/non-OTI/gBT`), adding a parent only where names clash. CSVs keep the path.
 - **Track measures and track diagnostics** are a clean-room implementation now, not a port of celltrackR (GPL-2 only). Outputs are unchanged.
 - **Viewer → Distinct colours** now start green, magenta, cyan, orange: the old order put green next to yellow, which colour-blind readers cannot tell apart.
