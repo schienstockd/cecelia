@@ -1,4 +1,4 @@
-"""GPU device detection + VRAM pre-flight for torch-backed tasks.
+"""GPU device detection, VRAM pre-flight and a finite-weights check for torch-backed tasks.
 
 One canonical place so the CUDA → MPS → CPU fallback and the "does this fit in memory" check
 aren't duplicated per task. Cellpose, coastal and denoise all read from here.
@@ -58,3 +58,10 @@ def require_free_vram_gb(min_gb, task_label, log=None, device=None):
         _emit(f'[ERROR] Not enough free VRAM for {task_label}: {free_gb:.1f} GB free, ~{min_gb} GB needed.')
         _emit(f'[ERROR] Try a smaller model size, or close other GPU processes and retry.')
         raise SystemExit(1)
+
+
+def weights_finite(state_dict):
+    """Whether every floating-point tensor of a model's `state_dict` is finite. One NaN weight makes
+    the whole output NaN, which an integer image stores as 0."""
+    return all(bool(torch.isfinite(v).all()) for v in state_dict.values()
+               if torch.is_tensor(v) and v.is_floating_point())
