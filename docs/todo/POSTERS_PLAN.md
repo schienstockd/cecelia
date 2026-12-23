@@ -1,6 +1,6 @@
 # Posters — one look, one build, one page that holds them all
 
-**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2–7 built (2026-12-22; 3, 6 and 7 come out with the next release), and P3, the Posters page. P4 next. Two finished A1
+**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2–7 built (2026-12-22; 3, 6 and 7 come out with the next release), and P3, the Posters page. P4: poster B built (2026-12-23), A next. Two finished A1
 posters and six mock-ups exist on the maintainer's machine (`~/Downloads/TMP/training-directions/`).
 Poster 6 needed the Workbench rounds (#3234), merged.
 
@@ -25,7 +25,7 @@ works we could produce more posters going forward and have them all in one place
 | 6 | How does a question become a figure? | Workbench (working something through, discussion) or analysis board (the final figures)? | built: `user-docs/posters/workbench.ts`; out from 0.2.15 |
 | 7 | What goes in the paper? | What does the board give me: figure, legend, methods, tables? | built: `user-docs/posters/paper.ts`; out from 0.2.15 |
 | A | One record in the middle | How do the parts of the app connect? | finished, older look |
-| B | The recital arc | How is a change to Cecelia checked? | finished, older look; under *How it is built* |
+| B | How is a change to Cecelia checked? | Who checks what Claude writes, and what happens to what they find? | built: `user-docs/posters/recital.ts`; under *How it is built* |
 
 ## What exists (read on `origin/main` 0a5f6eb7e)
 
@@ -62,7 +62,8 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
    a poster that needs a new element adds it to the shell.
 3. **Real screens only, through the docshots engine.** Each poster has a `ShotSet`. Drawings are allowed for an
    idea (what a gate does, what "neighbour" means, how to read a kind of plot, a typical cell), and where no good screen exists (maintainer, 2026-12-22), in the shared strokes of `drawings.ts`. Never for app UI, and never presented as data: the footer names them. What a state in the app means may be drawn (poster 6's three verdicts, as the badge a judged round shows). Mock-ups
-   may use stand-ins; a published poster may not.
+   may use stand-ins; a published poster may not. Poster B is not about the app and has no screens and no `ShotSet`: its terminal output is
+   set as text, real, shortened and dated.
 4. **No control is cut in half.** A shot shows the whole window, or is cropped so that every control in it is
    whole. The capture records the box of every visible button, input and tab, and whether its scroll container
    or panel clips it. Compose, which knows the final crop, then fails a poster shot when the crop edge passes through a
@@ -102,7 +103,8 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
 - Colours come from `frontend/src/plots/palettes.json`: Okabe-Ito for made-up cell groups, the app's own population colours for its populations, states and clusters.
   Magnitudes in one hue; above/below chance in red/blue, as the app draws it. The shell does not check colours; look.
 - An arrow says what happens next, in words. Cards that are alternatives join with a dotted *or*.
-- Each poster ends with the green strip that starts **Check it on the image** (or **on the movie**, **on the figure**).
+- Each poster about using the app ends with the green strip that starts **Check it on the image** (or **on the movie**, **on the figure**).
+- Where an arrow's colour means something its label does not say, the poster has a legend, top right (poster B: who acts; dashed is Claude changing code).
 - No screen is used on two posters unless it is the point of both. The viewer window belongs to poster 1.
 
 ## Phases
@@ -131,7 +133,11 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
 - **P3 — the Posters page.** Built (2026-12-22): `scripts/docshots/site.mjs`, `user-docs/posters/{page,release}.ts`, `site/README.md`. Site page and one page per poster with its link preview, PDF and thumbnail build in `pages.yml`, the
   same PDFs in `release.yml`'s manuals zip, `user-docs/posters/**` and the shell added to the paths that republish the site, links from the site, the user docs
   and the Help menu. Above the posters it shows short movies made elsewhere (`user-docs/movies/`: file, still, credit, and which posters cover the same steps).
-- **P4 — A and B move in**, redrawn in the shell. A's viewer shot is recropped (its play bar is missing). B needs a group on `Poster`: the page has one, *Using Cecelia*.
+- **P4 — A and B move in**, redrawn in the shell. A's viewer shot is recropped (its play bar is missing). B is built (2026-12-23): `Poster.group`
+  puts it under *How it is built*, and the shell got what it lacked (arrow legend, dashed arrows, loops above and below, terminal
+  text, rows, bars and numbers in a card). It has no screens, so `Poster.asOf`, the day its text was
+  checked, dates it instead of a capture (Decision 10); its footer gives the frame's and the counts' own dates. It is redone by hand
+  (the head of `recital.ts` says from what), at each release (`docs/RELEASING.md`).
 
 P3 can ship with whichever posters are done.
 
