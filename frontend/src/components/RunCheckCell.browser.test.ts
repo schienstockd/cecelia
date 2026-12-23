@@ -140,4 +140,28 @@ describe('the sidebar tick', () => {
     expect(rowOf(host, 'Cleanup').querySelector('.cc-dot')).toBeNull()
     expect(x()).toBe(before)
   })
+
+  it('is the same green tick in the sidebar, the cell and every line of the list, in both colour schemes', async () => {
+    server.a.runs = server.a.runs.map(r => ({ ...r, state: 'checked' as const, by: 'Sam', checkedAt: at }))
+    try {
+      const seen = new Set<string>()
+      for (const theme of ['dark', 'light']) {
+        document.documentElement.setAttribute('data-theme', theme)
+        const { host } = await mountPage()
+        await openList(host)
+        const probe = Object.assign(document.createElement('i'), { style: 'color:var(--cc-sev-ok)' })
+        document.body.append(probe)
+        const green = getComputedStyle(probe).color
+        probe.remove()
+        const ticks = [rowOf(host, 'Cleanup').querySelector('.flow-checked')!, cell(host).querySelector('.check-tick')!,
+                       ...items().map(i => i.querySelector('.check-tick')!)].map(e => getComputedStyle(e))
+        expect(ticks.map(t => t.color)).toEqual([green, green, green, green])
+        // an icon whose box snaps to 12px is drawn one pixel thin, which reads grey: 12.8px does on some rows
+        for (const t of ticks) expect(parseFloat(t.fontSize)).toBeGreaterThanOrEqual(13)
+        seen.add(green)
+        unmountAll()
+      }
+      expect(seen.size).toBe(2)      // the schemes have their own green
+    } finally { document.documentElement.removeAttribute('data-theme') }
+  })
 })

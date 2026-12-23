@@ -246,7 +246,7 @@ function isNavDisabled(item: NavItem): boolean {
 .flow-next { flex-shrink: 0; width: 7px; display: flex; justify-content: center;
              color: var(--cc-accent); font-size: var(--cc-fs-xs); }
 .flow-checked { flex-shrink: 0; width: 7px; display: flex; justify-content: center;
-                color: var(--cc-dot-ok); font-size: var(--cc-fs-sm); }
+                color: var(--cc-sev-ok); font-size: var(--cc-fs-md); }   /* below 13px the icon draws one pixel thin and reads grey */
 .flow-checked::before { flex-shrink: 0; }   /* wider than the slot, centred on it */
 /* a flow row is always one line: a long label ellipsises rather than pushing the count down */
 .flow-row .nav-label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

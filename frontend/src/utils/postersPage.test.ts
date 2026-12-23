@@ -57,7 +57,7 @@ describe('the Posters page', () => {
   const page = postersIndexHtml(site, POSTERS, MOVIES, () => [cap])
 
   it('has a tile per poster: picture, title, question, both sizes', () => {
-    const found = tiles(section(page, 'using'))
+    const found = [...tiles(section(page, 'group-using')), ...tiles(section(page, 'group-built'))]
     expect(found.length).toBe(POSTERS.length)
     found.forEach((t, i) => {
       const p = POSTERS[i]
@@ -70,7 +70,7 @@ describe('the Posters page', () => {
 
   it('shows every movie above the posters, not loaded until played, with its credit', () => {
     expect([...FILES].sort()).toEqual(MOVIES.flatMap(m => [`${m.id}.jpg`, `${m.id}.mp4`]).sort())
-    expect(page.indexOf('id="movies"')).toBeLessThan(page.indexOf('id="using"'))
+    expect(page.indexOf('id="movies"')).toBeLessThan(page.indexOf('id="group-using"'))
     const found = tiles(section(page, 'movies'))
     expect(found.length).toBe(MOVIES.length)
     found.forEach((t, i) => {
@@ -79,6 +79,22 @@ describe('the Posters page', () => {
       expect(words(t)).toContain(MOVIES[i].credit.replace(/https?:\/\//g, ''))
     })
     expect(hrefs(section(page, 'movies'))).toContain('https://doi.org/10.35079/HBM666.MCZF.973')
+  })
+
+  it('puts each poster under its group, and shows no group without one', () => {
+    const using = poster({ id: 'one' }), built = poster({ id: 'two', group: 'built' })
+    const of = (posters: Poster[]) => ['using', 'built'].map(g =>
+      tiles(section(postersIndexHtml(site, posters, [], () => [cap]), `group-${g}`)).map(t => t.match(/<h3><a href="([^"]*)"/)![1]))
+    expect(of([built, using])).toEqual([['one/'], ['two/']])
+    expect(of([built])).toEqual([[], ['two/']])
+    expect(section(postersIndexHtml(site, [using], [], () => [cap]), 'group-built')).toBe('')
+  })
+
+  // the main page's styles come along, and one of its sections is `built`
+  it('gives no section an id the main page styles', () => {
+    const ids = [...postersIndexHtml(site, POSTERS, MOVIES, () => [cap]).matchAll(/<section id="([^"]*)"/g)].map(m => m[1])
+    expect(ids.length).toBeGreaterThan(2)
+    expect(ids.filter(id => new RegExp(`#${id}\\b`).test(site.css))).toEqual([])
   })
 
   it('links a movie to its posters, and to none that is held back', () => {
@@ -92,7 +108,7 @@ describe('the Posters page', () => {
   it('still stands when every poster is held back', () => {
     const empty = postersIndexHtml(site, [], MOVIES, () => [])
     expect(tiles(section(empty, 'movies')).length).toBe(MOVIES.length)
-    expect(section(empty, 'using')).toBe('')
+    expect(section(empty, 'group-using')).toBe('')
     expect(metaOf(empty, 'og:image')).toBeUndefined()
   })
 })

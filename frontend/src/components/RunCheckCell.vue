@@ -83,7 +83,7 @@ async function toggle(r: CheckableRun) {
 .check-more { flex-shrink: 0; }
 .check-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* tick and ring share one box, so names line up down the column */
-.check-tick { width: 0.8rem; flex-shrink: 0; text-align: center; font-size: var(--cc-fs-md); }
+.check-tick { width: 0.8rem; flex-shrink: 0; text-align: center; font-size: var(--cc-fs-md); }   /* below 13px the icon draws one pixel thin and reads grey */
 .cc-actions-item { font-family: inherit; }
 .cc-actions-item .check-tick { width: 1rem; }
 .check-tick, .cc-actions-item .check-tick { color: var(--cc-sev-ok); }
