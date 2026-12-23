@@ -13,6 +13,12 @@ stack. Per-tag notes are also on the
 
 ## [Unreleased]
 
+### Read this first
+
+These change results when old work is re-run or re-opened:
+
+- **Cluster cells / tracks on few-valued measures only** (contact flags, HMM states, state shares of short tracks) no longer split identical cells or tracks over many clusters, and the behaviour path covers those tracks. Values that differ slightly can still get a cluster each: lower the resolution to merge them. Re-run such clusterings.
+
 ### Added
 
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
