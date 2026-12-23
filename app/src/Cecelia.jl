@@ -100,7 +100,7 @@ export cohort_has_answer, cohort_reply, cohort_check!, chain_cohort_qc!, cohort_
 export gating_qc!, gating_qc_findings, gating_value_names, gating_qc_summary_lines
 export ClaimScope, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_min_p_paired, claim_min_p_unpaired, claim_unit_attrs
 export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_output_name, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates
-export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
+export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, set_user_check!, checkable_runs, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env
 export RequestCancelledError, with_request_cancel, request_cancelled, check_request_cancelled
 export RunUsage, with_run_usage, record_run_usage!, run_usage, merge_run_usage!, read_local_py_usage, run_usage_from_hpc
@@ -412,6 +412,7 @@ include("label_correction.jl")
 # Enumerate downstream artefacts made stale by a label/track correction (P3 / Decision 5). Uses
 # `img_*` accessors (image.jl) + `gating_path` (gating/population_manager.jl); comes after both.
 include("correction_staleness.jl")
+include("run_checks.jl")   # which outputs a user can tick, and whether the tick stands
 include("tasks/testTasks/image_task.jl")
 include("tasks/testTasks/set_task.jl")
 include("tasks/testTasks/incremental_plot_task.jl")

@@ -41,6 +41,7 @@ These change results when old work is re-run:
 
 ### Added
 
+- **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
 - **Optical flow segmentation**: *Cell boundaries → Follow image valleys* splits touching cells at the dark gap (use Merge distance 0); *Z-stitch small pieces* joins a cell's end slice. Both off.
 - **Methods report**: new Images and Models sections; each step states its engine version, device and seed, a hand correction its edits. Gated populations keep their segmentation.
 - **Board legends** state an image strip's display ranges; a strip frame coloured by a continuous measure shows a colour bar; **Save image** names its channels on the PNG.

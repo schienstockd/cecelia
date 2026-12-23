@@ -230,6 +230,34 @@ end
         @test !("track" in d.rollup.pipeline)
         # scope to one image
         @test length(JSON3.read(_lin("?projectUid=$(proj.uid)&imageUid=$(img.uid)")[2]).images) == 1
+
+        # what the user has checked: only when asked (the observer isn't), and ticked through the route
+        @test !haskey(e, :checks)
+        commit_state!(img) do raw
+            raw["labels"] = Dict{String,Any}("B" => ["B.zarr"])
+        end
+        img = init_object(proj.uid, img.uid)
+        Cecelia.open_run_log!(img, "segment.cellpose", "default",
+                              Dict{String,Any}("valueName" => "default", "outputValueName" => "B");
+                              task_id = "seg1", inputs = Any[Dict{String,Any}("param" => "valueName", "name" => "default")])
+        close_run_log!(img, "seg1", "done")
+        checks() = only(JSON3.read(_lin("?projectUid=$(proj.uid)&checks=1")[2]).images).checks
+        r = only(checks().runs)
+        @test (r.fun, r.name, r.ns, r.taskId, r.state) == ("segment.cellpose", "B", "labels", "seg1", "unchecked")
+        @test "segment.cellpose" in checks().ran
+        _hc(b) = api_images_handcheck(Vector{UInt8}(JSON3.write(merge((; projectUid = proj.uid, imageUid = img.uid), b))))
+        logged(k) = any(x -> haskey(x, k), read_run_log(init_object(proj.uid, img.uid)))
+        st, body = _hc((; kind = "user", taskId = "seg1", runAt = r.at))
+        @test st == 200
+        @test only(JSON3.read(body).checks.runs).state == "checked" == only(checks().runs).state
+        @test logged("userChecked") && !logged("handChecked")
+        @test _hc((; kind = "user", taskId = "seg1", runAt = r.at, checked = false))[1] == 200
+        @test !logged("userChecked") && only(checks().runs).state == "unchecked"
+        @test _hc((; kind = "user", taskId = "seg1"))[1] == 400             # which of a restarted task's runs?
+        @test _hc((; kind = "maintainer", taskId = "seg1"))[1] == 400       # not a kind
+        @test _hc((; kind = "user", taskId = "seg1", runAt = "2020-01-01T00:00:00"))[1] == 409   # not the result there now
+        @test _hc((; fun = "segment.cellpose", taskId = "seg1"))[1] == 200  # without `kind`, as before
+        @test logged("handChecked") && !logged("userChecked")
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
         rm(tmp; recursive = true, force = true)

@@ -120,7 +120,7 @@ function _run_maker(entries, fun_name::AbstractString, name::AbstractString, ns:
         # no params at all = logged before params were recorded: its output name is unknowable. (Not
         # `r.legacy`, which also reads a run whose only param was its `valueName` as legacy.)
         _rl_get(e, "params", nothing) isa AbstractDict || continue
-        run_entry_unchanged(e) && continue          # wrote nothing, so made nothing
+        run_entry_can_be_maker(e) || continue
         r = run_log_row(e)
         shares = !into || !isdisjoint(mine, get!(() -> _run_step_funs(r.fn), steps_cache, r.fn))
         shares || corrects || continue
@@ -285,12 +285,13 @@ output, or one the staleness record cannot judge, still counts.
 function run_pop_reads(img::CciaImage; current::Bool = false)::Dict{Tuple{String,String},Vector{String}}
     out = Dict{Tuple{String,String},Vector{String}}()
     leaves = Dict{String,Any}()
-    gone = current ? stale_outputs_for(img).out_of_step : Set{String}()
+    # by run, not by task id: a restarted task keeps its id, and the restart's result may stand
+    gone = current ? stale_outputs_for(img).out_of_step_runs : Set{Tuple{String,String}}()
     # the whole history: this guards a gate edit against runs that depend on it, however old
     for e in read_run_log_history(img)
         r = run_log_row(e)
         r.status in ("done", RUN_LOG_RUNNING) || continue
-        _rl_str(e, "taskId") in gone && continue
+        _stale_run_key(e) in gone && continue
         lv = get!(() -> _history_leaves(r.fn), leaves, r.fn)
         lv === nothing && continue
         # every population picker: a track analysis on `B/qc/_tracked` reads the cell gate `/qc` too

@@ -14,8 +14,9 @@ import { NAV_PREFIX } from '../utils/guideAnchor'
 import { pageMaturity } from '../utils/maturity'
 import MaturityIndicator from './MaturityIndicator.vue'
 import { useProjectStore } from '../stores/project'
+import { useStaleOutputsStore } from '../stores/staleOutputs'
 import { writtenRecipe } from '../utils/setRecipe'
-import { flowRows, flowCount, splitPlaces, FLOW_TONE, type FlowRow } from '../utils/flowRail'
+import { checkedTip, flowRows, flowCount, rowChecked, splitPlaces, FLOW_TONE, type FlowRow } from '../utils/flowRail'
 import { dotClass } from '../utils/statusDot'
 import { taskHome } from '../utils/kiwiTurn'
 import { rememberTaskFn } from '../utils/taskModule'
@@ -76,10 +77,11 @@ const stageStyle = (heading: string): Record<string, string> | undefined => {
 // (one per page, with how many of its images each is done on: utils/flowRail.ts), then every other
 // page, grouped, folded under the rail. With no recipe there is no rail and the list is the menu.
 const project = useProjectStore()
+const staleStore = useStaleOutputsStore()
 const activeSet = computed(() => project.activeSet())
 const recipe = computed(() => writtenRecipe(activeSet.value?.recipe))
 const split = computed(() => splitPlaces(recipe.value && activeSet.value
-  ? flowRows(recipe.value, activeSet.value.images, allGroups.value) : []))
+  ? flowRows(recipe.value, activeSet.value.images, allGroups.value, staleStore.checksByImage) : []))
 const rows = computed<FlowRow[]>(() => split.value.steps)
 const flowRoutes = computed(() => new Set(rows.value.map(r => r.route)))
 const places = computed(() => placeItems(shownGroups.value))
@@ -100,7 +102,7 @@ function inPageList(path: string): boolean {
 // there, so the row itself stays one line (page · count)
 function flowTip(row: FlowRow): string {
   const why = (row.steps.find(s => !s.step.optional) ?? row.steps[0]).step.why
-  return row.optional ? `Optional. ${why}` : why
+  return [row.optional ? `Optional. ${why}` : why, checkedTip(row)].filter(Boolean).join(' ')
 }
 
 // decision F: a row opens its page on the step's function (`rowFunction`). The link stays the bare
@@ -153,6 +155,7 @@ function isNavDisabled(item: NavItem): boolean {
         <!-- the next row's arrow takes the status dot's slot, so it costs no width: inline after the label
              it wrapped the row onto two lines on the 190px sidebar. The count still says how far along it is. -->
         <i v-if="row.next" class="pi pi-arrow-right flow-next" aria-label="next" />
+        <i v-else-if="rowChecked(row)" class="pi pi-check flow-checked" aria-label="checked" />
         <span v-else :class="['cc-dot', dotClass(FLOW_TONE[row.status])]" :style="FLOW_TONE[row.status] ? undefined : { visibility: 'hidden' }" />
         <span class="nav-label">{{ row.label }}</span>
         <span class="flow-count cc-readout cc-fs-xs">{{ flowCount(row) }}</span>
@@ -242,6 +245,9 @@ function isNavDisabled(item: NavItem): boolean {
 /* sits in the dot's slot: same box width as `.cc-dot`, so labels stay aligned */
 .flow-next { flex-shrink: 0; width: 7px; display: flex; justify-content: center;
              color: var(--cc-accent); font-size: var(--cc-fs-xs); }
+.flow-checked { flex-shrink: 0; width: 7px; display: flex; justify-content: center;
+                color: var(--cc-dot-ok); font-size: var(--cc-fs-sm); }
+.flow-checked::before { flex-shrink: 0; }   /* wider than the slot, centred on it */
 /* a flow row is always one line: a long label ellipsises rather than pushing the count down */
 .flow-row .nav-label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flow-count { flex-shrink: 0; margin-left: auto; }

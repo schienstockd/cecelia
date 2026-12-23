@@ -33,7 +33,8 @@ One menu, top to bottom (2026-12-09: the Flow / All pages tabs were dropped for 
 2. **The rail**, under the recipe's name (the name is the recipe picker): the active set's recipe in
    order, one row per page. Consecutive steps on the same page fold into that row. The row is one line:
    dot, page, and n/N only while the row is part-done or not started (done everywhere = the green dot
-   alone). Its tooltip gives the reason; an optional row is dimmed and says "Optional" there.
+   alone; on Cleanup and Segment a green tick once every listed run there is checked, with at least one on
+   each image: `docs/todo/CHECKED_TICK_PLAN.md`). Its tooltip gives the reason; an optional row is dimmed and says "Optional" there.
    (Dropped as too crowded, 2026-12-09: step subtitles, group headings, a count on finished rows.)
    An optional step on a page the rail has already shown attaches to the row before it as a sub-step
    (the cellpose → flow model → segment by motion fork sits under Segment). So each page appears once

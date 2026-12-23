@@ -732,8 +732,11 @@ end
 # boards, rollup). GET /api/analysis/populations — the gate/filter DEFINITIONS behind lineage's
 # gatedPops. Both READ-ONLY, summary-level. See analysis_lineage / populations_summary and Slices A/B
 # of OBSERVER_DATA_ACCESS_PLAN.
-api_analysis_lineage(req::HTTP.Request) =
-    _observer_summary_route(req, (p, i, s) -> analysis_lineage(p; image_uid = i, set_uid = s))
+# `checks=1` adds what the user has ticked, per image (`checkable_runs`) — the browser asks, the observer doesn't.
+function api_analysis_lineage(req::HTTP.Request)
+    checks = get(HTTP.queryparams(HTTP.URI(req.target)), "checks", "") == "1"
+    _observer_summary_route(req, (p, i, s) -> analysis_lineage(p; image_uid = i, set_uid = s, checks))
+end
 api_analysis_populations(req::HTTP.Request) =
     _observer_summary_route(req, (p, i, s) -> populations_summary(p; image_uid = i, set_uid = s))
 # GET /api/analysis/measures — per-population phenotype + motility summaries (gated pops, else the base
