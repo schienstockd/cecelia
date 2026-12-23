@@ -43,6 +43,8 @@ end
               "no channel names on this image — name its channels to plot it by name"
         @test plan(unc, cal, ["mean_intensity_0", "area"]).skip ==
               "no channel names on the plot's image — name its channels to plot it by name"
+        @test plan(cal, unc, ["clipped_voxels_0", "area"]).skip ==
+              "no channel names on this image — name its channels to plot it by name"
         @test plan(cal, unc, ["area", "volume"]).skip === nothing
         @test plan(unc, unc, ["mean_intensity_0", "area"]).skip === nothing
         unc.im_channel_names = Dict{String,Any}()                     # none registered at all

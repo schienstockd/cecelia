@@ -56,10 +56,6 @@ function clip_check_applies(raw::AbstractDict, im_filename)::Bool
         !isempty(_saturation_channels(get(raw, "meta", Dict{String,Any}())))
 end
 
-"""Obs column of channel `c`'s per-cell clipped-voxel count — `measure_utils.clipped_obs_column`."""
-clipped_obs_column(c::Integer) = "clipped_voxels_$(c)"
-const _CLIPPED_OBS_RE = r"^clipped_voxels_(\d+)$"
-
 """
     count_clipped_cells(lp) -> Dict{Int,Int}
 
