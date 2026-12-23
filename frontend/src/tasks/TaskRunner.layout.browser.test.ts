@@ -47,3 +47,24 @@ describe('TaskRunner — a short panel keeps Run in view', () => {
     expect(run.bottom).toBeLessThanOrEqual(panel.bottom + 0.5)
   })
 })
+
+describe('TaskRunner — the Parameters heading fits the panel', () => {
+  it('Reset to defaults sits inside the panel beside Copy… and the µm scale', async () => {
+    const um = { ...def, params: [{ key: 'd', label: 'D', type: 'float', default: 10, min: 1, max: 100, unit: 'um' }] } as unknown as TaskDef
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { render: () => null } }] })
+    const host = mountInto({
+      render: () => h('div', { style: 'width:280px;height:700px;display:flex;flex-direction:column' }, [
+        h(TaskRunner, { defs: [um], module: 'demo', selectedUids: [], selectedNames: [] }),
+      ]),
+    }, app => app.use(router))
+    await frames()
+    const row = host.querySelector('.params-section .cc-panel-heading')!
+    expect(row.querySelector('.um-scale')).not.toBeNull()
+    // the longest label auto picks (very fine pixels)
+    row.querySelector<HTMLOptionElement>('.um-scale option')!.textContent = 'µm ×0.05 auto'
+    await frames()
+    const section = host.querySelector('.params-section')!, pad = parseFloat(getComputedStyle(section).paddingRight)
+    expect(row.querySelector('.pi-refresh')!.closest('button')!.getBoundingClientRect().right)
+      .toBeLessThanOrEqual(section.getBoundingClientRect().right - pad + 0.5)
+  })
+})
