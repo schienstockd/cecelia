@@ -26,6 +26,11 @@ export type WorkbenchView = 'canvas' | 'rounds'
 export const workbenchView = (shared: Record<string, unknown>): WorkbenchView =>
   shared[VIEW_KEY] === 'rounds' ? 'rounds' : 'canvas'
 
+/** Leave the Rounds view, for anything that acts on the canvas itself. A canvas already shown is untouched. */
+export function showCanvasView(shared: Record<string, unknown>): void {
+  if (workbenchView(shared) === 'rounds') shared[VIEW_KEY] = 'canvas'
+}
+
 export interface Round {
   /** The add call's `at` (ISO-8601 UTC); a unit with none goes in one round keyed ''. */
   key: string

@@ -75,6 +75,17 @@ describe('canvasPanels.showPanel', () => {
     store.showPanel('summary:other:IMG9:1')                       // another canvas: nothing to do
     expect(e.panels[0]!.minimised).toBe(true)
   })
+  it('leaves the Workbench\'s Rounds view, where the canvas is not drawn; revealCanvas keeps the tray', () => {
+    const store = useCanvasPanelsStore()
+    const e = store.ensure(KEY)
+    e.panels.push({ id: 1, arrange: null, state: {}, minimised: true })
+    e.shared.workbenchView = 'rounds'
+    store.revealCanvas(`${KEY}:1`)
+    expect([e.shared.workbenchView, e.panels[0]!.minimised]).toEqual(['canvas', true])
+    e.shared.workbenchView = 'rounds'
+    store.showPanel(`${KEY}:1`)
+    expect([e.shared.workbenchView, e.panels[0]!.minimised]).toEqual(['canvas', false])
+  })
   it('the same way back as the tray: a plot put on its spot meanwhile → a clear spot', () => {
     const store = useCanvasPanelsStore()
     const e = store.ensure(KEY)
