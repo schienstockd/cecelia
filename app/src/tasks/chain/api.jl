@@ -159,7 +159,7 @@ function run_chain(proj::CciaProject, image_uids::Vector{String};
         # top. Without this a GUI Resume (which sends none) of a run started with overrides — a REPL run,
         # or a replay (↻) — would count every :done node stale and re-run it without them. A run.json
         # from before overrides were recorded has none to keep (`nothing`), as before.
-        overrides     = _merge_overrides(something(run.overrides, Dict{String,Any}()), overrides)
+        overrides     = _merge_overrides(something(run.overrides, Dict{String,Any}()), overrides, run.template_snapshot)
         ordered_nodes = _topo_sort(run.template_snapshot)
         _reset_stale_nodes!(run, overrides, ordered_nodes)
         isnothing(start_node) || _force_restart_from!(run, start_node)
@@ -190,7 +190,7 @@ function run_chain(proj::CciaProject, image_uids::Vector{String};
                 Base.invokelatest(on_log, "[INFO] Replaying run $from_run: it predates recorded overrides, " *
                                           "so any it ran with are unknown — replaying its frozen template only")
             end
-            overrides = _merge_overrides(something(src.overrides, Dict{String,Any}()), overrides)
+            overrides = _merge_overrides(something(src.overrides, Dict{String,Any}()), overrides, template)
         elseif !isnothing(inline)
             validate_chain_template(inline)
             template = _prune_to_start(inline)
@@ -345,12 +345,38 @@ _copy_overrides(ov::AbstractDict)::Dict{String,Any} =
     Dict{String,Any}(string(k) => _spec_value(v) for (k, v) in ov)
 
 # A replay's overrides: the source run's, then the caller's on top, merged per node (a caller override
-# for one param of a node keeps the source's other overrides for that node).
-function _merge_overrides(base::AbstractDict, top::AbstractDict)::Dict{String,Any}
+# for one param of a node keeps the source's other overrides for that node, less an old frame value of it).
+function _merge_overrides(base::AbstractDict, top::AbstractDict, t::ChainTemplate)::Dict{String,Any}
     out = _copy_overrides(base)
+    task_of = Dict(n.id => (try _task_from_fun_name(n.fn) catch; nothing end) for n in t.nodes)
     for (nid, ov) in _copy_overrides(top)
         prev = get(out, nid, nothing)
-        out[nid] = prev isa AbstractDict && ov isa AbstractDict ? merge(prev, ov) : ov
+        if prev isa AbstractDict && ov isa AbstractDict
+            task = get(task_of, nid, nothing)
+            task === nothing || (prev = _drop_overridden_frames(task, prev, ov))
+            out[nid] = merge(prev, ov)
+        else
+            out[nid] = ov
+        end
+    end
+    out
+end
+
+# A composite's record leaves out the time settings its node did, while the replay's may state them
+# (`_settle_frames`). `was` with each of those as the source node ran it, in the unit that node had it in.
+function _with_unstated_times(n::ChainNode, was::AbstractDict, now::AbstractDict)::Dict{String,Any}
+    out = Dict{String,Any}(string(k) => v for (k, v) in was)
+    task = try _task_from_fun_name(n.fn) catch; nothing end
+    task === nothing && return out
+    ran = _flatten_sections(task, _settle_frames(task, n.params))
+    for sp in _task_specs(task), p in _frames_params(sp)
+        (_holds_time(out, p) || !_holds_time(now, p)) && continue
+        old, new = _time_keys(p)
+        if haskey(ran, old)
+            out[old] = ran[old] == OLD_DEFAULT ? get(p, "framesDefault", nothing) : ran[old]
+        elseif haskey(ran, new)
+            out[new] = ran[new]
+        end
     end
     out
 end
@@ -368,7 +394,8 @@ function _log_replay_drift(src::ChainRun, run::ChainRun, on_log::Function)
         # which it ran as its `absentDefault` (as `_mr_node_params` reads it). A "Queue after" node's
         # record is unstamped and is read as stored.
         n = get(src_nodes, nid, nothing)
-        (n === nothing || n.after_live) || (was = run_params_as_ran(n.fn, was))
+        (n === nothing || n.after_live) || (was = run_params_as_ran(n.fn, was; logged = false))
+        n === nothing || (was = _with_unstated_times(n, was, now))
         for k in sort!(collect(union(keys(was), keys(now))))
             a, b = get(was, k, nothing), get(now, k, nothing)
             isequal(a, b) && continue

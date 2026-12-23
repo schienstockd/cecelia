@@ -518,6 +518,7 @@ class SettleTest(_ReviewFixture):
         self.record = self.build(bugs=[
             _bug(f"B{i}", file=f"{i}.py", branch=f"feat/{i}", verify=fix) for i in range(1, 6)])
         self.record["bugs"][0]["fix_landed"] = [{"commit": "c" * 40, "subject": "fix it", "pr": 9}]
+        self.record["bugs"][0]["reverify"] = True   # as the sweep marks a verified bug whose fix landed
         for ref, outcome in (("B3", "not_real"), ("B4", "left"), ("B5", "not_real")):
             self.rv.append_auto({"record": "2026-10-05", "ref": ref, "key": f"fanout-{ref.lower()}",
                                  "outcome": outcome, "reason": f"{ref} said {outcome}.", "pr_url": ""})
@@ -531,6 +532,14 @@ class SettleTest(_ReviewFixture):
         self.assertEqual(gone, ["B1", "B2"])
         self.assertEqual([(i["kind"], i["ref"], i.get("refs")) for i in items],
                          [("agreed", "B3", ["B3", "B5"]), ("work", "B4", None)])
+
+    def test_a_commit_verify_already_answered_for_hides_nothing(self):
+        c = {"commit": "d" * 40, "subject": "fix it"}
+        b2 = self.record["bugs"][1]
+        self.record["bugs"][1] = {**b2, "verify": {**b2["verify"], "landed": [c["commit"]]}}
+        _, gone = self.rv.settle(self.record, self.rv.pending(self.record, []), self.rv.read_auto(),
+                                 landed={"fanout-b2": [c], "fanout-b4": [c]})
+        self.assertEqual(gone, ["B1", "B4"])
 
     def test_the_queue_says_what_it_hid_and_won_t_fix_closes_the_whole_card(self):
         n, out = self.queue("w", "q", landed={"fanout-b2"})
@@ -704,8 +713,30 @@ class AutoHeldTest(_ReviewFixture):
         self.rv.append_auto({"record": "2026-10-05", "ref": "B5", "key": "fanout-b5", "outcome": "left",
                              "reason": "CI couldn't run.", "pr_url": "u5", "stage": "ci-infra"})
 
+    def test_queue_size_counts_the_sessions_auto_would_find_on_the_newest_record(self):
+        with mock.patch.object(self.rv, "applied_pass_records", return_value=[{"bugs": []}, self.record]):
+            self.assertEqual(self.rv.queue_size(), len(self.rv.auto_items(self.record, [], [], self.rv.read_auto())))
+            self.assertGreater(self.rv.queue_size(), 0)
+        with mock.patch.object(self.rv, "applied_pass_records", return_value=[]):
+            self.assertEqual(self.rv.queue_size(), 0)
+
     def test_queued_and_ci_waiting_bugs_are_held_the_rest_are_the_owners(self):
         self.assertEqual(self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()), {"B1", "B5"})
+
+    def test_a_limit_stop_at_its_pr_is_held_until_its_one_resume(self):
+        row = {"record": "2026-10-05", "ref": "B2", "key": "fanout-b2", "outcome": "left",
+               "reason": "Stopped at its PR: usage limit.", "pr_url": "u2", "stage": "limit"}
+        self.rv.append_auto(row)
+        self.assertIn("B2", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()))
+        self.rv.append_auto({**row, "resumed": True})
+        self.assertNotIn("B2", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()))
+        # `--auto` runs on the newest record only, so it never resumes an older one's: the owner's card
+        self.rv.append_auto({**row, "record": "2026-09-28"})
+        self.assertNotIn("B2", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()))
+        self.rv.append_auto(row)   # this record's, but a newer record has landed since
+        tried = self.rv.read_auto()
+        self.assertIn("B2", self.rv.queued_for_auto(self.record, [], tried=tried, newest="2026-10-05"))
+        self.assertNotIn("B2", self.rv.queued_for_auto(self.record, [], tried=tried, newest="2026-10-12"))
 
     def test_the_queue_hides_them_and_says_so(self):
         _, out = self.queue("q", show_all=False)

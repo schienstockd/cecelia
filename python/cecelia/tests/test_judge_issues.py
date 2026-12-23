@@ -376,6 +376,29 @@ class MirrorTest(_IssuesFixture):
         self.assertEqual(len(self.github.issues[1]["comments"]), 1)
         self.assertIn(f"https://github.com/{REPO}/pull/7", self.github.issues[1]["comments"][0])
 
+    def test_a_landed_fix_awaiting_its_recheck_closes_with_the_commits_and_stays_closed(self):
+        record = self.build(bugs=[_fix("B1")])
+        self.mirror(record)
+        later = self.build("2026-10-12", bugs=[{**record["bugs"][0], "reverify": True,
+                                                "fix_landed": [{"commit": "c" * 40, "subject": "fix", "pr": 7}]}])
+        self.assertEqual(self.mirror(later, previous=record)["closed"], ["fanout-b1"])
+        i = self.github.issues[1]
+        self.assertEqual((i["state"], i["reason"]), ("closed", "completed"))
+        self.assertIn("`cccccccc` (#7)", i["comments"][-1])
+        self.assertEqual(len(i["comments"]), 1)   # no second "a commit landed" comment
+        report = self.mirror(later, previous=record)   # still waiting for verify: not reopened
+        self.assertEqual((report["reopened"], report["closed"], i["state"]), ([], [], "closed"))
+
+    def test_a_landed_fix_verify_finds_still_live_reopens(self):
+        record = self.build(bugs=[_fix("B1")])
+        self.mirror(record)
+        landed = {**record["bugs"][0], "reverify": True, "fix_landed": [{"commit": "c" * 40, "subject": "fix"}]}
+        later = self.build("2026-10-12", bugs=[landed])
+        self.mirror(later, previous=record)
+        checked = {k: v for k, v in later["bugs"][0].items() if k != "reverify"}   # verify answered: still `fix`
+        self.assertEqual(self.mirror(self.build("2026-10-19", bugs=[checked]), previous=later)["reopened"], ["fanout-b1"])
+        self.assertEqual(self.github.issues[1]["state"], "open")
+
     def test_a_fix_session_labels_in_progress_and_an_answer_comments_once(self):
         record = self.build(bugs=[_bug("B1", verify={"verdict": "decide", "date": "x", "question": "q?"})])
         self.mirror(record)
@@ -549,6 +572,95 @@ class AllowlistTest(_IssuesFixture):
         gh("api", "user")
         gh("issue", "lock", "1") if self.github.add("t") else None
         self.assertEqual([c[:2] for c, _ in self.github.calls], [["api", "user"], ["issue", "lock"]])
+
+
+class CloseLandedTest(_IssuesFixture):
+    """The nightly settle (`--landed`): an issue whose fix is on main closes that night, not at the weekly
+    pass, and reopens the night verify finds the bug still live."""
+
+    C = {"commit": "d" * 40, "subject": "fix", "pr": 9}
+
+    def landed(self, *keys):
+        return {k: [self.C] for k in keys}
+
+    def settle(self, record, landed=None, dry=False):
+        return self.i.close_landed(record, landed if landed is not None else {}, gh=self.gh(dry))
+
+    def filed(self, *bugs):
+        record = self.build(bugs=list(bugs) or [_fix("B1"), _fix("B2")])
+        self.mirror(record)
+        return record
+
+    def test_closes_only_the_issues_a_commit_names_and_marks_them_for_verify(self):
+        record = self.filed()
+        self.assertEqual(self.settle(record, self.landed("fanout-b1")), {"closed": ["fanout-b1"], "reopened": []})
+        self.assertEqual([self.github.issues[n]["state"] for n in (1, 2)], ["closed", "open"])
+        self.assertEqual(self.github.issues[1]["reason"], "completed")
+        self.assertIn("`dddddddd` (#9)", self.github.issues[1]["comments"][-1])
+        b1 = record["bugs"][0]
+        self.assertEqual((b1["status"], b1["reverify"], b1["issue"]["state"], b1["issue"]["by"]),
+                         ("open", True, "closed", "landed"))
+
+    def test_the_weekly_mirror_after_it_neither_reopens_nor_comments_again(self):
+        record = self.filed()
+        self.settle(record, self.landed("fanout-b1"))
+        report = self.mirror(record)
+        self.assertEqual((report["reopened"], report["closed"]), ([], []))
+        self.assertEqual(len(self.github.issues[1]["comments"]), 1)
+
+    def test_a_second_night_with_the_same_commit_does_nothing(self):
+        record = self.filed()
+        self.settle(record, self.landed("fanout-b1"))
+        n = len(self.github.writes())
+        self.assertEqual(self.settle(record, self.landed("fanout-b1")), {"closed": [], "reopened": []})
+        self.assertEqual(len(self.github.writes()), n)
+
+    def test_verify_finds_it_still_live_the_next_night_reopens_and_the_same_commit_never_closes_it_again(self):
+        record = self.filed()
+        self.settle(record, self.landed("fanout-b1"))
+        b1 = record["bugs"][0]   # the night's verify top-up: still `fix`, answered for the commit
+        b1.pop("reverify")
+        b1["verify"] = {**b1["verify"], "landed": [self.C["commit"]]}
+        self.assertEqual(self.settle(record, self.landed("fanout-b1")), {"closed": [], "reopened": ["fanout-b1"]})
+        self.assertEqual((self.github.issues[1]["state"], b1["issue"]["state"]), ("open", "open"))
+        self.assertNotIn("by", b1["issue"])
+        self.assertEqual(self.settle(record, self.landed("fanout-b1")), {"closed": [], "reopened": []})
+        self.assertEqual((self.mirror(record)["closed"], self.github.issues[1]["state"]), ([], "open"))
+
+    def test_a_later_commit_closes_it_again(self):
+        record = self.filed()
+        self.settle(record, self.landed("fanout-b1"))
+        b1 = record["bugs"][0]
+        b1.pop("reverify")
+        b1["verify"] = {**b1["verify"], "landed": [self.C["commit"]]}
+        self.settle(record, self.landed("fanout-b1"))
+        later = {"commit": "e" * 40, "subject": "fix again"}
+        self.assertEqual(self.settle(record, {"fanout-b1": [self.C, later]})["closed"], ["fanout-b1"])
+        self.assertIn("`eeeeeeee`", self.github.issues[1]["comments"][-1])
+        self.assertNotIn("`dddddddd`", self.github.issues[1]["comments"][-1])
+
+    def test_a_named_bug_with_no_issue_gets_the_commits_so_verify_can_answer_for_them(self):
+        record = self.build(bugs=[_fix("B1")])
+        self.assertEqual(self.settle(record, self.landed("fanout-b1")), {"closed": [], "reopened": []})
+        self.assertEqual((record["bugs"][0]["fix_landed"], record["bugs"][0]["reverify"]), ([self.C], True))
+        self.assertEqual(self.mirror(record)["filed"], [])   # its fix is on main: not filed while it waits
+
+    def test_a_utc_timestamp_is_compared_as_its_local_day(self):
+        import datetime as dt
+        sydney = dt.timezone(dt.timedelta(hours=11))   # a fixed offset: no tz database on every runner
+        self.assertEqual(self.i._record.local_day("2026-12-20T15:00:00Z", sydney), "2026-12-21")
+        self.assertEqual(self.i._record.local_day("2026-12-20", sydney), "2026-12-20")
+
+    def test_stranded_commits_never_wait_for_verify(self):
+        stranded = _bug("B1", kind="stranded", fix_landed=[self.C])
+        self.assertFalse(self.i.awaiting_recheck(stranded))
+
+    def test_a_dry_run_writes_nothing_and_leaves_the_record(self):
+        record = self.filed()
+        before = json.dumps(record, sort_keys=True)
+        n = len(self.github.writes())
+        self.assertEqual(self.settle(record, self.landed("fanout-b1"), dry=True)["closed"], ["fanout-b1"])
+        self.assertEqual((len(self.github.writes()), json.dumps(record, sort_keys=True)), (n, before))
 
 
 if __name__ == "__main__":

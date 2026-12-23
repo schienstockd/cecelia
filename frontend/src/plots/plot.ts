@@ -30,7 +30,7 @@ import { needsXRotation } from './autoOverride'
 import { rotatedXLayout, fitTickLabels, facetHeaderMaxPx, FACET_PADDING_INNER, AXIS_TITLE_STYLE, TICK_PAD_PX, yTitleRoomPx } from './axisLabelFit'
 import { plotTheme, PLOT_INK_DARK } from './overlays'
 import { categoryColours } from './categoryColours'
-import { trackLabelPath } from '../utils/popName'
+import { seriesPopLabels } from '../utils/popName'
 
 // charts valid for each measure type (panel intersects with the spec's allowed `chartTypes`)
 // charts whose series composite into a single frame — a `Facet by` request cannot be honoured on
@@ -322,6 +322,9 @@ const facetSingle = (v: Pick<VisProps, 'facetBy' | 'facet'>) => facetMode(v) ===
 const facetKeyOf = (v: Pick<VisProps, 'facetBy' | 'facet'>, s: PlotSeries, seriesKey: string) =>
   facetMode(v) === 'image' ? (s.uID ?? '') : seriesKey
 
+/** The charts that draw a dot per value (and the cells under a SuperPlot's means). */
+export const POINT_CHARTS: ReadonlySet<string> = new Set<ChartType>(['boxplot', 'strip'])
+
 /** Raw points per series the box/strip charts draw while Subsample is on. The server strides them
  *  evenly over the sorted values (plot_data.jl `_downsample`), so the cloud keeps the distribution's
  *  shape; box stats, n and the group tests always use every cell. Drawing is ~8 µs a dot (SVG). */
@@ -329,7 +332,7 @@ export const SUBSAMPLE_POINTS = 500
 /** The `maxPoints` a plot_data request sends: box/strip follow Subsample (0 = every point); any other
  *  chart sends none and keeps the server's default cap. */
 export const maxPointsFor = (c: ChartType, v: Pick<VisProps, 'subsample'>): number | undefined =>
-  c === 'boxplot' || c === 'strip' ? (v.subsample === false ? 0 : SUBSAMPLE_POINTS) : undefined
+  POINT_CHARTS.has(c) ? (v.subsample === false ? 0 : SUBSAMPLE_POINTS) : undefined
 
 export const defaultVis = (): VisProps => ({
   jitter: 'sina', pointSize: 2, pointOpacity: 0.5, colorData: true, superplot: true,
@@ -517,10 +520,11 @@ const THEME = {
 const pathOf = (s: PlotSeries) =>
   s.value_name && s.pop.startsWith(s.value_name + '/') ? s.pop.slice(s.value_name.length + 1) : s.pop
 
-// `tracks` (a track plot, or a track family's pops): a `_tracked` series is labelled by the population it tracks, "qc/OTI" not
-// "qc/OTI/_tracked" — the same rule as the picker (`trackLabelPath`, utils/popName.ts)
+// Labels are population names, not gate paths: "gBT", not "qc/non-OTI/gBT" (`seriesPopLabels`,
+// utils/popName.ts). `tracks` (a track plot, or a track family's pops): a `_tracked` series is labelled
+// by the population it tracks.
 function dimsOf(series: PlotSeries[], byImage: boolean, tracks = false) {
-  const lp = tracks ? trackLabelPath(series.map(pathOf)) : (p: string) => p
+  const lp = seriesPopLabels(series.map(pathOf), tracks)
   return {
     label: (s: PlotSeries) => lp(pathOf(s)),
     img:  byImage && new Set(series.map(s => s.uID)).size > 1,
@@ -594,7 +598,7 @@ const fmt = (x: unknown) => (typeof x === 'number' && Number.isFinite(x)) ? (Mat
 
 // A COUNT is not a measurement: `fmt` switches to exponential at 1000, so "59190 observed contacts"
 // read as "5.92e+4" — precision notation for a number that is exact. Grouped integers instead.
-const fmtCount = (x: unknown) =>
+export const fmtCount = (x: unknown) =>
   (typeof x === 'number' && Number.isFinite(x)) ? Math.round(x).toLocaleString('en-US') : ''
 
 // PlotModule is the @observablehq/plot namespace (typed loosely to avoid pulling its types in).
@@ -1281,8 +1285,7 @@ function distDomain(ext: { min: number; max: number }, o: Pick<BuildOpts, 'yMin'
 }
 
 type CellAxisOpts = Pick<BuildOpts, 'chartType' | 'superplot' | 'yMin' | 'yMax' | 'logScale' | 'nonNegative'>
-const SUPERPLOT_CHARTS = new Set<ChartType>(['boxplot', 'strip'])   // the builders that draw the cells
-const cellsDrawn = (r: PlotDataResponse, o: CellAxisOpts) => SUPERPLOT_CHARTS.has(o.chartType) && superplotOn(r.series, o.superplot)
+const cellsDrawn = (r: PlotDataResponse, o: CellAxisOpts) => POINT_CHARTS.has(o.chartType) && superplotOn(r.series, o.superplot)
 
 /** Are SuperPlot cells cut off by the auto axis top? Only when the cells set the top (not a box above
  *  them, not the user's Y max) and some lie past it — the panel's notice (`superplotClipNote`). */
@@ -1435,7 +1438,7 @@ export function reserveStatsBand(domain: number[], dataMax: number, band: number
  * Reuses `serverStatsLabels` so the note names a series exactly the way the chart and the stats
  * brackets do — one label derivation, not a third. `tracks` is the legend's track fold (a track
  * family's pops; a track-grained response folds anyway, as `dimsOf` does): a `_tracked` series is
- * then named "qc/OTI", as in the legend.
+ * then named "OTI", as in the legend.
  */
 export function emptySeriesLabels(r: Pick<PlotDataResponse, 'series'> & { granularity?: string }, tracks = false): string[] {
   const labels = serverStatsLabels(r.series, dimsOf(r.series, false, r.granularity === 'track' || tracks).label)

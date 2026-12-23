@@ -103,6 +103,18 @@ _set_names!(img, v) = (img.im_channel_names = Dict{String,Any}("default" => v, "
     @test Cecelia.describe_channel_problems(a.problems) == "CD4 (mean_intensity_0) not on this image"
     b = Cecelia.match_channel_columns(["mean_intensity_0"], ["CD4", "CD8"], ["CD8", "CD4", "cd4"])
     @test only(b.problems).why === :ambiguous
+    # a clipped-voxel count is named by channel index too: it follows its channel, per-track mean included
+    c = Cecelia.match_channel_columns(["clipped_voxels_1", "clipped_voxels_1.mean", "mean_intensity_1"],
+                                      ["CD4", "CD8"], ["CD8", "CD4"])
+    @test c.cols == ["clipped_voxels_0", "clipped_voxels_0.mean", "mean_intensity_0"]
+    @test c.remapped[1] == (from = "clipped_voxels_1", to = "clipped_voxels_0", channel = "CD8")
+    @test Cecelia.match_channel_columns(["clipped_voxels_1"], ["CD4", "CD8"], ["GFP", "CD4"]).problems ==
+          [(column = "clipped_voxels_1", channel = "CD8", why = :absent)]
+    # so does a per-track share, and beside median intensities the channel still has one column
+    @test Cecelia.match_channel_columns(["clipped_voxels_1.0"], ["CD4", "CD8"], ["CD8", "CD4"]).cols == ["clipped_voxels_0.0"]
+    med = ["median_intensity_0", "clipped_voxels_1"]
+    @test Cecelia.match_channel_columns(med, ["CD4", "CD8"], ["CD4", "CD8"]) == (cols = med, remapped = [], problems = [])
+    @test Cecelia.match_channel_columns(med, ["CD4", "CD8"], ["CD8", "CD4"]).cols == ["median_intensity_1", "clipped_voxels_0"]
     # nothing to match → columns as-is (an image without names must not be blocked)
     @test Cecelia.match_channel_columns(cols, nothing, ["CD8", "CD4"]).cols == cols
     @test Cecelia.match_channel_columns(cols, ["CD4", "CD8"], String[]).cols == cols
@@ -132,6 +144,10 @@ end
                                                 (from = "mean_intensity_1", to = "mean_intensity_0", channel = "CD8")])
         # the source keeps its own columns
         @test pop_at(load_pop_tree(src; value_name = "B", pop_type = "flow"), "/cd4").gate.x_channel == "mean_intensity_0"
+        # "leave out cells clipped in CD8" copies as CD8 on the target, not as whatever sits at that index
+        add_pop!(m, "unclipped"; filter_measure = "clipped_voxels_1", filter_fun = "lt", filter_values = 1.0)
+        pc = plan_gating_copy(m, tgt; value_name = "B", src_names = channel_names(src; value_name = "B"))
+        @test pop_at(pc.tree, "/unclipped").filter_measure == "clipped_voxels_0"
         # same order → copied as-is, nothing remapped
         _set_names!(tgt, ["CD4", "CD8", "GFP", "TOM"])
         r2 = copy_gating!(src, [tgt]; value_name = "B", pop_type = "flow")

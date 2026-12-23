@@ -29,6 +29,7 @@ import { provideGatingStore } from '../../stores/gating'
 import type { CanvasItem } from '../../composables/useCanvasPanels'
 import { useFloatingCanvas } from '../../composables/useFloatingCanvas'
 import FloatingCanvasHost from '../../components/canvas/FloatingCanvasHost.vue'
+import CanvasTray from '../../components/canvas/CanvasTray.vue'
 import { useViewState } from '../../composables/useViewState'
 import { useClusterContext } from '../../composables/useClusterContext'
 import InteractivePanel from '../../components/canvas/InteractivePanel.vue'
@@ -371,6 +372,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
           </button>
         </div>
         <CanvasZoomControl :zoom="zoom" @update:zoom="setZoom" @fit-width="fitWidth" @fit-height="fitHeight" @reset="resetZoom" />
+        <CanvasTray />
         <span class="cp-hint cc-muted cc-fs-xs">drag plots by their title · resize from the corner</span>
       </div>
 

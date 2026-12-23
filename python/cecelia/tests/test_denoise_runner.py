@@ -157,6 +157,29 @@ class DenoiseRunnerTest(unittest.TestCase):
         sl[c_idx] = 1
         np.testing.assert_array_equal(out[tuple(sl)], raw[tuple(sl)])
 
+    def test_a_constant_channel_keeps_its_value(self):
+        # its standard deviation is 0, so the denoiser's scaling returns NaN, stored as 0
+        store = zarr.open_group(self.in_path, mode='r+')['0']
+        data = store[:]
+        sl = [slice(None)] * len(self.shape)
+        sl[self.du.dim_idx('C')] = 0
+        data[tuple(sl)] = 5
+        store[:] = data
+        out_path, qc = self._run(channels=[0])
+        out = zarr.open_group(out_path, mode='r')['0'][:]
+        self.assertEqual(np.unique(out[tuple(sl)]).tolist(), [5])
+        self.assertNotIn('0', qc['perChannelMinMax'])      # never denoised: not in the collapse check
+
+    def test_a_model_with_nan_weights_is_refused(self):
+        # what a training run on a constant plane saved before the trainer refused it
+        sd = torch.load(self.model_path)
+        k = next(k for k, v in sd.items() if v.is_floating_point())
+        sd[k] = torch.full_like(sd[k], float('nan'))
+        torch.save(sd, self.model_path)
+        with self.assertRaises(SystemExit):
+            self._run(channels=[0])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'out.ome.zarr')))
+
     def test_empty_channels_errors(self):
         """The Julia handler is expected to strip saturated channels before calling; if that leaves
         the list empty the runner must error, not silently write a copy of the input."""

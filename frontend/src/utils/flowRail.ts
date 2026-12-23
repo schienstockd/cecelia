@@ -11,6 +11,7 @@ import { NAV_GROUPS, PLACE_ROUTES, navGroupFor, navLabelFor, type NavGroup } fro
 import { stepFunction, stepRoute } from './guideMap'
 import type { GuideTask } from '../lib/guides/types'
 import { funsRun } from './runLog'
+import { checkScopeOf, pageFullyChecked, type ImageChecks } from './checkedRuns'
 import type { DotTone } from './statusDot'
 import { pageCoverage, pageHasCoverage, ranPagesOf, partialPagesOf, recipeProgress, type ProgressImage } from './setRecipe'
 
@@ -32,6 +33,7 @@ export interface FlowRow {
   optional: boolean       // every step on it is optional
   done: number | null     // images it is done on; null when the page can't tell
   of: number              // images in the set
+  checked: number | null  // images whose every result on its page the user has checked; null = no checks there
   status: FlowStatus
   next: boolean           // the row `recipeProgress` sends the set to
   fn: GuideTask | null    // the function a click opens the page on (`rowFunction`)
@@ -56,9 +58,9 @@ function statusOf(done: number | null, of: number, optional: boolean): FlowStatu
   return optional ? 'optional' : 'none'
 }
 
-/** The recipe as rail rows against a set's images. */
+/** The recipe as rail rows against a set's images. `checks` = each image's checked results, by uid. */
 export function flowRows(recipe: WrittenRecipe, images: readonly ProgressImage[],
-                         groups: NavGroup[] = NAV_GROUPS): FlowRow[] {
+                         groups: NavGroup[] = NAV_GROUPS, checks: Record<string, ImageChecks> = {}): FlowRow[] {
   const rows: FlowRow[] = []
   for (const step of recipe.steps) {
     const route = stepRoute(step)
@@ -71,7 +73,7 @@ export function flowRows(recipe: WrittenRecipe, images: readonly ProgressImage[]
       continue
     }
     rows.push({ route, label: navLabelFor(groups, route), group: navGroupFor(groups, route), steps: [fs],
-                optional: false, done: null, of: images.length, status: 'unknown', next: false, fn: null })
+                optional: false, done: null, of: images.length, checked: null, status: 'unknown', next: false, fn: null })
   }
 
   const cover = pageCoverage(images)
@@ -83,6 +85,8 @@ export function flowRows(recipe: WrittenRecipe, images: readonly ProgressImage[]
     r.optional = r.steps.filter(s => s.route === r.route).every(s => s.step.optional)
     r.done = pageHasCoverage(r.route) ? (cover.get(r.route) ?? 0) : null
     r.status = statusOf(r.done, r.of, r.optional)
+    const scope = checkScopeOf(r.route)
+    if (scope) r.checked = images.filter(i => pageFullyChecked(checks[i.uid ?? ''], scope)).length
     if (!nextSet && r.route === next) { r.next = true; nextSet = true }
     r.fn = rowFunction(r, images)
   }
@@ -103,6 +107,13 @@ export function flowCount(row: FlowRow): string {
 export const FLOW_TONE: Record<FlowStatus, DotTone | null> = {
   all: 'ok', some: 'warn', none: 'idle', optional: 'idle', unknown: null,
 }
+
+/** Done AND checked on every image: the row's dot becomes a tick. */
+export const rowChecked = (row: FlowRow): boolean => row.status === 'all' && row.checked === row.of
+
+/** How far the checking is, for the tooltip: only while it is part-way. */
+export const checkedTip = (row: FlowRow): string =>
+  row.checked && row.checked < row.of ? `Checked on ${row.checked} of ${row.of}` : ''
 
 /** The rail without its places (`PLACE_ROUTES`: the board, Chains, …), which the sidebar shows as icons:
  *  `steps` are the rail's rows; `nextPlace` is the place the set goes to next, when the next step is

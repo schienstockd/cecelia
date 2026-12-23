@@ -57,3 +57,22 @@ end
     # a branch-only segmentation still gets its base-population measure summary (no branch target)
     @test !haskey(Cecelia._gated_by_value_name(img), "A")
 end
+
+# Branch populations live on SKELETONS (`img_branch_value_names`), which usually have no cell table — the
+# picker's source list has to include them for a branch pop type, and only then.
+@testset "pop-type registry — branch grain: picker value_names and granularity" begin
+    @test [pt for pt in string.(instances(PopType)) if is_branch_grained(pt)] == ["branch"]
+    @test !is_branch_grained("bogus") && !is_branch_grained("")
+    @test pop_granularity("branch", "/SHG/endpoint-to-junction") == "branch"
+    @test pop_granularity("track", "/a") == "track" && pop_granularity("live", "/a/_tracked") == "track"
+    @test pop_granularity("flow", "/a") == "cell" && pop_granularity("labels", "/labels") == "cell"
+    img = CciaImage(; uid = "bv1", dir = mktempdir())
+    img.label_props = Dict("B" => "B.h5ad")
+    mkpath(img_label_props_dir(img))
+    write(img_branch_props_path(img, "SHG"), "")           # a skeleton with no cell table
+    write(img_branch_props_path(img, "B"), "")             # and one on the measured segmentation
+    @test pop_value_names(img, ["live", "clust"]) == ["B"]             # cell pickers: unchanged
+    @test pop_value_names(img, ["branch"]) == ["B", "SHG"]             # no duplicate B
+    @test pop_value_names(img, ["live", "branch"]) == ["B", "SHG"]
+    @test pop_value_names(img, String[]) == ["B"]
+end

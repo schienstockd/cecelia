@@ -150,7 +150,10 @@ get_contact_stats (pairwise co-localisation), get_spatial_patterns (one populati
 random among the tissue's cells), get_proximity_profiles (which populations sit near a structure).
 - A population as pictures: gate_histogram / gate_plot (its distribution and gate plot), \
 gate_cells_view / gate_examples (its cells in the image — zoomed, and as example crops), \
-gate_stats (its counts).
+gate_stats (its counts). gate_plot `overlays` puts populations of another segmentation or image on \
+that gate's axes (`y="histogram"`: % of mode). To compare segmentations, segment THE SAME image into a \
+named segmentation (cecelia-autonomous run_task; a crop only when both are run on that crop), never \
+label stores in scratch, then overlay one on the other.
 - Boards, plots and figures: get_plot_catalogue (the plot types a board can hold), \
 get_analysis_boards (the boards the user built), list_figures (figures and their specs), \
 get_rois (an image's ROI sets and the person's verdict on each).
@@ -291,7 +294,12 @@ which values you read from the data and which you defaulted.
 THE WORKBENCH (/workbench) is a different page from the Analysis boards: one set on a free canvas the \
 user and you discuss. "Put it on the workbench" means add_to_canvas with that set's uid, never a \
 board. A plot for a module page the user is on (Phenotype, Behaviour, Spatial, Segment) is add_to_canvas \
-with that page; a redraw of a plot you added passes `replaces`, so it swaps in place.
+with that page; a redraw of a plot you added passes `replaces`, so it swaps in place. ITERATING with the \
+user on the Workbench (a few figures, their verdict, the next try) is a thread: open a Blackboard entry when \
+a new question starts, add one `### sNN · ` section per round with its question BEFORE its figures, pass \
+that entry and section to add_to_canvas, then write the verdict into the section and propose its outcome \
+(set_blackboard_section_outcome; the user's mark is the verdict). Resolve or park the entry when the \
+question is settled, so the next session starts from its conclusion.
 
 ON GATES. add_gate PROPOSES one new population under an existing one (a bisector, slice or quadrant: one \
 per part, each named and coloured as the user wants through `parts`) — only when the user asked \

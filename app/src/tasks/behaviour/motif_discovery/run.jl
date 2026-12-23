@@ -2,13 +2,12 @@ function parse_motif_discovery_params(d::AbstractDict)::MotifDiscoveryParams
     MotifDiscoveryParams(;
         pops              = _motif_pops(d),
         hmmState          = _str_list(d, "hmmState"),
-        windowSize        = Int(get(d, "windowSize", 8)),
         topK              = Int(get(d, "topK", 100)),
         numClasses        = Int(get(d, "numClasses", 3)),
         resolutionLocked  = Bool(get(d, "resolutionLocked", false)))
 end
 
-function _run_task(::MotifDiscovery, imgs::Vector{CciaImage}, params::Dict{String,Any};
+function _run_task(task::MotifDiscovery, imgs::Vector{CciaImage}, params::Dict{String,Any};
                    on_log::Function      = line -> println(line),
                    on_progress::Function = (n, t) -> nothing,
                    on_process::Function  = _ -> nothing)
@@ -17,8 +16,12 @@ function _run_task(::MotifDiscovery, imgs::Vector{CciaImage}, params::Dict{Strin
     p = parse_motif_discovery_params(params)
     isempty(p.pops) &&
         (on_log("[ERROR] Motif discovery: select at least one tracked population/segmentation"); return nothing)
+    window, note = _motif_window(task, params, [img_physical_sizes(img)[2] for img in imgs])
+    isnothing(window) && (on_log("[ERROR] Motif discovery: $note"); return nothing)
+    on_log("[INFO] $note")
+    p = _with_frames(p; windowSize = window)
     p.windowSize >= 3 ||
-        (on_log("[ERROR] Motif discovery: windowSize must be >= 3 (got $(p.windowSize))"); return nothing)
+        (on_log("[ERROR] Motif discovery: the window must be 3 frames or more (got $(p.windowSize))"); return nothing)
     p.topK >= 2 ||
         (on_log("[ERROR] Motif discovery: topK must be >= 2 (got $(p.topK))"); return nothing)
 

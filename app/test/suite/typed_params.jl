@@ -273,8 +273,7 @@ end
     let p = Cecelia.parse_bayesian_tracking_params(Dict{String,Any}(
             "valueName"      => "corrected",
             "popsToTrack"    => "T/tracked",
-            "maxSearchRadius"=> 30,
-            "maxLost"        => 5,
+            "minSearchRadius"=> 0.5,
             "trackBranching" => true,
             "accuracy"       => 0.9,
             "distThresh"     => 12.5,
@@ -282,8 +281,7 @@ end
             "thetaDist"      => 7.5))
         @test p.valueName == "corrected"
         @test p.popsToTrack == ["T/tracked"]         # a saved single-select string reads as a list
-        @test p.maxSearchRadius === 30.0             # µm, so a float: sub-µm on super-resolution data
-        @test p.maxLost === 5
+        @test p.minSearchRadius === 0.5              # µm, so a float: sub-µm on super-resolution data
         @test p.trackBranching === true
         @test p.accuracy === 0.9
         @test p.distThresh === 12.5
@@ -420,7 +418,8 @@ end
             "refPops" => "T/tracked", "calcAnisotropy" => true,
             "fibreChannels" => ["SHG"], "anisotropySource" => "channel",
             "structureTensorSigmaUm" => 5.0, "anisotropyBoxUm" => 3.0,
-            "integrateTime" => true))
+            "integrateTime" => true, "intensityChannels" => ["SHG", "GFP"]))
+        @test p.intensityChannels == ["SHG", "GFP"]   # names, resolved in the handler
         @test p.refPops == "T/tracked"
         @test p.calcAnisotropy === true
         @test p.fibreChannels == ["SHG"]
@@ -433,6 +432,7 @@ end
         @test p.refPops == "NONE"                # default: skeletonise whole segmentation
         @test p.calcAnisotropy === false
         @test p.anisotropySource == "skeleton"
+        @test isempty(p.intensityChannels)       # default: no per-branch intensities
     end
 
     # SegmentCorrect — same JSON-string trackOps pattern as tracking.correct.
@@ -644,16 +644,15 @@ end
     end
 
     # behaviour.motif_discovery (P1 POC) — mirror hmm_states: good case + defaults, and a
-    # validate_params bad-case (windowSize=0 violates the JSON spec's min=3). The output
+    # validate_params bad-case (a window of 0 frames). The output
     # suffix is derived from the source pops' value_name at run-time (not a param), so any
     # legacy `valueName` key in a saved chain is silently ignored — no field on the struct.
     let p = Cecelia.parse_motif_discovery_params(Dict{String,Any}(
             "pops" => ["/live"], "valueName" => "poc",
-            "windowSize" => 8, "topK" => 100, "numClasses" => 3,
+            "topK" => 100, "numClasses" => 3,
             "resolutionLocked" => true))
         @test p.pops == ["/live"]
         @test !hasproperty(p, :valueName)
-        @test p.windowSize === 8
         @test p.topK === 100
         @test p.numClasses === 3
         @test p.resolutionLocked === true
@@ -661,7 +660,6 @@ end
     let p = Cecelia.parse_motif_discovery_params(Dict{String,Any}())
         @test p.pops == String[]
         @test p.hmmState == String[]
-        @test p.windowSize === 8
         @test p.topK === 100
         @test p.numClasses === 3
         @test p.resolutionLocked === false
@@ -681,11 +679,14 @@ end
         @test Cecelia._motif_hmm_col(["a", "b"], String[])[1] === nothing                    # two picked
         @test Cecelia.parse_motif_discovery_params(Dict{String,Any}("hmmState" => written)).hmmState == [written]
     end
-    # Spec-level validation: windowSize=0 is below the JSON spec's min=3, so validate_params
+    # Spec-level validation: a window of 0 (minutes, or frames saved before) has no sense, so validate_params
     # rejects it as ParamValidationError before the handler ever runs.
     @test_throws Cecelia.ParamValidationError Cecelia.validate_params(
         Cecelia.MotifDiscovery(),
         Dict{String,Any}("pops" => ["flowTom/qc/CD169-/cells"], "windowSize" => 0))
+    @test_throws Cecelia.ParamValidationError Cecelia.validate_params(
+        Cecelia.MotifDiscovery(),
+        Dict{String,Any}("pops" => ["flowTom/qc/CD169-/cells"], "windowMin" => 0))
     # `pops` is required (matches hmm_states) — empty list is rejected by the spec's `required: true`.
     @test_throws Cecelia.ParamValidationError Cecelia.validate_params(
         Cecelia.MotifDiscovery(),

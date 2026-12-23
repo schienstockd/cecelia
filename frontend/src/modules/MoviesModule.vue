@@ -848,7 +848,7 @@ const hiddenCount = computed(() => allRows.value.length - movieTableRows.value.l
 <style scoped>
 .mov-ctl { display: flex; align-items: center; gap: 0.35rem; }
 .mov-select {
-  border-radius: var(--cc-radius-sm); padding: 0.15rem 0.35rem;
+  border-radius: var(--cc-radius-sm); padding: 0.15rem 1.4rem 0.15rem 0.35rem;
 }
 /* The zoom control takes what the speed picker leaves; the slider itself has a fixed intrinsic width
    and won't shrink on its own, so it needs `min-width: 0` to share a narrow panel. */

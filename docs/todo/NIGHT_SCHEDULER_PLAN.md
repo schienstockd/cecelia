@@ -106,30 +106,40 @@ take today):
    not passed, `park.limit_stop`) → start nothing. An API error's turn holds only its own session for
    `park.ERROR_BACKOFF`, counted as parked work running (`PARK_RELEASE_PLAN.md` → P2, stalled sessions).
 4. **The weekly pass is overdue** (D6: not done since the last Tuesday, and tonight is not that
-   Tuesday) → start it if it is not running, not started tonight and run fewer than 3 times this week
-   (the same guards as step 6); while it runs, start nothing else (no parked session).
+   Tuesday) and the machine is on mains power → start it under step 6's guards; while it runs, start
+   nothing else (no parked session). On battery it can't start, so it holds nothing.
 5. **Parked work** (and the weekly pass not running, and not D9's fix turn: 00:45 until tonight's fix
    has run) → fill up to D1's 4 running sessions (`claude agents --json`, background and busy):
    first the sessions the limit or an API error stopped whose reset or backoff has passed
    (`park.resume_limited`, the same checks and caps), then waiting records in parked order (`park.release`, one record at a time).
-6. **Parked work done** (or D9's fix turn) →
+   If none of it would start (each crashed on start, or Claude's background service refuses new
+   sessions) and none is running, go on to step 6 (2026-12-22). The cost, against
+   D2: a passing failure lets that night's weekly pass or fix go ahead of the parked queue. Parked work
+   then waits for the pass, and from 00:45 for the fix window too (D9), which can cost it the night.
+6. **Parked work done** (or D9's fix turn, or nothing parked would start) →
    - Tuesday night (or overdue), the weekly pass not done since Tuesday, not running, not started
-     tonight and started fewer than 3 times this week → start it
+     tonight, run fewer than 3 times this week and tried fewer than 3 times tonight → start it
      (`systemctl --user start --no-block weekly-judge.service`).
    - Else, the weekly pass not running, no hand-started `--auto` run alive (`auto_run.alive`), and the
-     fix not yet started tonight → start it (`nightly-fix.service`) and note it in the night file.
+     fix not yet run and tried fewer than 3 times tonight → start it (`nightly-fix.service`).
    - Else nothing.
 
-"Started tonight" for a unit is systemd's own record: `systemctl --user show -p InactiveExitTimestamp`
-on or after tonight's 20:00. The tick starts either unit only while the cron lock
-(`cron/.lock`, the one `cron_pass.sh` holds) is free: a pass started under a held lock exits 0 at
-once, which systemd would record as a run. A start that `ConditionACPower=true` skipped (on battery) leaves it
-unchanged, so a later tick tries again. The night file (`state_dir()/night/<evening-date>.json`) only
-says the tidy ran. "Weekly pass done" is a record in `judge-runs/` (`judge_staleness.judge_store()`)
-dated on or after the last Tuesday that `scripts/judge/record.load` accepts as a pass (`kind: pass`, valid;
-the gaps check reads the same way, through `record.pass_records`); it runs at most 3 times a week,
-counted as the distinct `InactiveExitTimestamp`s seen since Tuesday (kept in `night/weekly.json`): a
-start systemd skipped is not a run, so a pass that keeps failing on something else stops
+"Started tonight" for a unit is a run stamp from tonight's 20:00 on: `cron_pass.sh` appends one to
+`night/runs-pass` or `night/runs-fix` once it holds the cron lock (`night.runs_since`). It was systemd's
+`InactiveExitTimestamp` until 2026-12-23: it read empty for both idle units (probably unloaded), so
+nothing counted, and on 22–23 Dec the pass was started 19 times (the 19 `cron/judge-20261222T*.log`
+files): the sync's `git fetch` left a `git gc` running that had inherited the lock, so each pass found
+it held. The tick starts either unit only while the lock (`cron/.lock`) is free; a pass or fix window
+that still finds it held exits 73, not 0. A start that never becomes a run is tried `MAX_STARTS` (3)
+times a night, then parked work and the fix go on without it; on battery neither is started
+(`ConditionACPower=true` would skip it). The night file (`state_dir()/night/<evening-date>.json`) holds
+the tidy's time, the tries, the last thing the scheduler said and, from the first tick after 06:00 with
+neither unit running, the night's `summary`: the recital console shows a line when a due pass left no
+record, when no new fix session ran with bugs queued (one resumed at its open PR isn't counted), or when
+the file or its summary is missing (`judge_staleness.night_warning`). "Weekly pass done" is a record in
+`judge-runs/` (`judge_staleness.judge_store()`) dated on or after the last Tuesday that
+`scripts/judge/record.load` accepts as a pass (`kind: pass`, valid; the gaps check reads the same way,
+through `record.pass_records`); it runs at most 3 times a week, so a pass that keeps failing stops
 retrying and its failure stays on the status issue.
 
 ### What changes in the existing pieces
@@ -188,7 +198,8 @@ sessions' steps are otherwise as they were.
 After two weeks, or longer until at least 4 nights qualify for each clause but never past four weeks
 (at four weeks, a clause short of 4 qualifying nights because `OPEN_PR_CAP` or a late finish
 excluded them counts as failed; one short because there were fewer than 4 park nights, as over the
-holidays, gives no verdict and the review waits for them), counting only park nights on which `--auto` had room under `OPEN_PR_CAP` (its log
+holidays, gives no verdict and the review waits for them), leaving out 22–23 Dec 2026 (the leaked lock)
+and counting only park nights on which `--auto` had room under `OPEN_PR_CAP` (its log
 has no "no new session until some merge" line):
 
 - on those whose parked work was done before 03:00, the fix still runs 0–1 sessions on most, **or**

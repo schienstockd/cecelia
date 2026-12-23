@@ -23,6 +23,7 @@ import { hpcEligible, hpcDefaults, parseRunTargetChoice, hpcRunFields, runTarget
   hpcRunDestination, hpcRunEnvNote, hpcFieldsFor, hpcSteps, formatResource, hpcMemoryHint, type FrameSize,
   hpcShownStatus, type RunTargetChoice, type HpcResourcesForm } from '../utils/hpcRun'
 import type { TaskDef, ParamValues } from './types'
+import { framesKeysOf } from './timeParams'
 import { buildParamValues, flattenParams, resolveInitialParams, rescaleUmDefaults, draftValues, type UmDefaulted, missingRequired, findParamByKey,
          pruneChannelSelections, sharedChannels, trimmedChannelsNote } from './paramValues'
 import { cachedPyramidRecommendation } from './pyramidPeek'
@@ -564,6 +565,8 @@ function onParamEdit(key: string, value: unknown) {
   handoffNote.value = ''          // the form has moved on; the note described where it started
   const before = paramValues.value[key]
   paramValues.value[key] = value
+  // an edit is what runs from now on, over a value still saved in frames (`withStoredValue`)
+  for (const k of framesKeysOf(findParamByKey(taskDef.value?.params, key), before, value)) delete paramValues.value[k]
   syncGroupOrders(key, before, value)
   saveDraft()
   if (optionTriggerKeys.value.has(key)) optionRefetch.schedule(null)
@@ -1162,9 +1165,9 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
       <div class="cc-panel-heading">
         <h3 class="cc-eyebrow cc-fs-2xs">Parameters</h3>
         <div class="cc-panel-heading-actions">
-          <button class="cc-btn cc-btn-bare cc-fs-2xs"
+          <button class="cc-btn cc-btn-bare cc-fs-2xs copy-from"
                   v-tooltip.left="'Copy settings from a previous run on another image'"
-                  @click="copyOpen = true"><i class="pi pi-copy" /> Copy from…</button>
+                  @click="copyOpen = true"><i class="pi pi-copy" /> Copy…</button>
           <select v-if="showUmScale" class="cc-input-2xs um-scale" aria-label="µm slider scale"
                   :value="umScalePicked ?? ''"
                   v-tooltip.bottom="`µm sliders ${umScaleLabel(umScaleShown)} · ${umAutoReason(contextImages)}`"
@@ -1330,7 +1333,10 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
   background: var(--cc-surface-2); color: var(--cc-text-dim);
 }
 .handoff-note span { flex: 1; }
-.um-scale { width: auto; }
+/* Heading, Copy…, µm scale and Reset share one row at the panel's default width */
+.copy-from { padding-inline: var(--cc-space-2xs); }
+.params-section .cc-panel-heading-actions { min-width: 0; }
+.um-scale { width: auto; min-width: 0; }
 .task-runner {
   /* + .cc-side-panel: fills the host panel, which owns the width — see the note by the `pane` setup */
   overflow: hidden;
@@ -1377,7 +1383,7 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
 .fn-select {
   width: 100%;
   border-radius: var(--cc-radius-sm);
-  padding: 0.35rem 0.5rem;
+  padding: 0.35rem 1.4rem 0.35rem 0.5rem;
   cursor: pointer;
 }
 .fn-select:focus { outline: 1px solid var(--cc-accent); }

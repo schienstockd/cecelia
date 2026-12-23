@@ -321,15 +321,30 @@ def pending(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] =
             return row["value"]
         return (late_answer(late, event, bugs.get(ref)) or {}).get("value")
 
+    def found_wanting(ref: str) -> bool:
+        """Verify answered for a landed fix after the fix session started and found the bug still live."""
+        b = bugs.get(ref) or {}
+        v = b.get("verify") or {}
+        row = now.get((record["date"], "bug_work", ref))
+        if not (row and row.get("value") is not None):   # an undo: the answer `live` reads is the late one
+            row = late_answer(late, "bug_work", b) or {}
+        if not (row.get("ts") and b.get("status") == "open" and v.get("landed") and not _record.awaiting_recheck(b)):
+            return False
+        # a nightly verdict is dated by the local day, a weekly one by the pass's UTC day (earlier, so
+        # it reads as older: the bug waits for the next nightly answer rather than being offered twice)
+        return (v.get("date") or "") > _record.local_day(row["ts"])
+
     def answered(item: dict) -> bool:
         if item["kind"] == "rule":
             return ((now.get((record["date"], "rule_status", item["ref"])) or {}).get("value") is not None
                     or rule_of.get(item["ref"]) in late_rules)
         if item["kind"] == "decide":
             return live("bug_status", item["ref"]) is not None
-        # a work item is done once a fix session was started or it was answered won't-fix; a decide
-        # answer of `open` is what put it on the work list, so it doesn't count here
-        return live("bug_work", item["ref"]) is not None or live("bug_status", item["ref"]) == "wont_fix"
+        # a work item is done once a fix session was started (until verify finds its landed fix wanting)
+        # or it was answered won't-fix; a decide answer of `open` is what put it on the work list, so it
+        # doesn't count here
+        return ((live("bug_work", item["ref"]) is not None and not found_wanting(item["ref"]))
+                or live("bug_status", item["ref"]) == "wont_fix")
     return [item for item in items_of(record) if not answered(item)]
 
 
@@ -355,17 +370,22 @@ def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = 
 
 
 def settle(record: dict, items: _t.Sequence[dict], tried: _t.Mapping[str, dict],
-           landed: _t.Collection[str] = (), apart: _t.Collection[str] = ()) -> tuple[list[dict], list[str]]:
+           landed: _t.Mapping[str, _t.Sequence[dict]] | _t.Collection[str] = (), apart: _t.Collection[str] = ()) -> tuple[list[dict], list[str]]:
     """`items` without the work that needs no session. A bug a commit on main names (the record's
-    `fix_landed`, or a key in `landed`: named since the pass) is dropped: the next pass re-checks it,
-    and `[f]` would only hear the agent say it's done. Every bug an `--auto` session called `not_real`
+    `fix_landed`, or `landed`: named since the pass) is dropped while verify hasn't answered for the
+    commit (`record.awaiting_recheck`, `record.unchecked_landed`): verify re-checks it, and `[f]` would
+    only hear the agent say it's done. `landed` maps keys to commits; a bare set of keys drops any it names. Every bug an `--auto` session called `not_real`
     (`tried`) comes as one `agreed` card where the first one was, so one won't-fix answers them all;
     `apart` (the owner split it) stay single. Returns the items and the dropped bug ids."""
     by_id = {b["id"]: b for b in record.get("bugs", [])}
 
     def work(it: dict) -> dict | None:
         return by_id.get(it["ref"]) if it["kind"] == "work" else None
-    gone = [it["ref"] for it in items if (b := work(it)) and (b.get("fix_landed") or b["key"] in landed)]
+    def named(b: dict) -> bool:   # since the pass, by a commit verify hasn't answered for (keys alone: any)
+        if isinstance(landed, _t.Mapping):
+            return bool(_record.unchecked_landed({**b, "fix_landed": []}, landed.get(b["key"], ())))
+        return b["key"] in landed
+    gone = [it["ref"] for it in items if (b := work(it)) and (_record.awaiting_recheck(b) or named(b))]
     agreed = [it["ref"] for it in items if (b := work(it)) and it["ref"] not in gone and it["ref"] not in apart
               and (tried.get(b["key"]) or {}).get("outcome") == "not_real"]
     out: list[dict] = []
@@ -381,15 +401,22 @@ def settle(record: dict, items: _t.Sequence[dict], tried: _t.Mapping[str, dict],
 
 
 def queued_for_auto(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] = (),
-                    tried: _t.Mapping[str, dict] = {}) -> set[str]:
+                    tried: _t.Mapping[str, dict] = {}, newest: str | None = None) -> set[str]:
     """Bug ids `--auto` still has in hand, so a card would only ask the owner to start what the nightly
-    window starts anyway: every bug `auto_items` takes, and every bug whose PR waits on a CI re-check
-    (`auto_fix.recheck_infra`, stage `ci-infra`). One `--auto` gave up on (`left`, `not_real`, out of
-    attempts) or never may take (unverified, digest-only) isn't here: that is the owner's card."""
+    window starts anyway: every bug `auto_items` takes, every bug whose PR waits on a CI re-check
+    (`auto_fix.recheck_infra`, stage `ci-infra`, any record's), and every bug the usage limit stopped at
+    its PR, which the next run goes on from (`auto_fix.resume_at_pr`, stage `limit`, not `resumed` yet):
+    only while `record` is the newest (`newest`: its date, when it isn't this one) and the stop is
+    this record's, since `--auto` runs on the newest record only; any other stays the owner's. One `--auto`
+    gave up on (`left`, `not_real`, out of attempts) or never may take (unverified, digest-only) isn't
+    here: that is the owner's card."""
     reviews = list(reviews)
     queued = {r for it in auto_items(record, reviews, older, tried) for r in it.get("refs") or [it["ref"]]}
     waiting = {b["id"] for b in record.get("bugs", [])
-               if (row := tried.get(b["key"]) or {}).get("outcome") == "left" and row.get("stage") == "ci-infra"}
+               if (row := tried.get(b["key"]) or {}).get("outcome") == "left"
+               and (row.get("stage") == "ci-infra"
+                    or (row.get("stage") == "limit" and not row.get("resumed")
+                        and row.get("record") == record["date"] == (newest or record["date"])))}
     return queued | waiting
 
 
@@ -480,7 +507,9 @@ _STAGED = {"staged": "was stopped before its commit; its changes are staged ther
            "pr": "opened its PR, but was stopped there: CI still red, main still conflicting, or a step of a "
                  "follow-up fix failed",
            "ci-infra": "opened its PR, whose CI couldn't run (GitHub's storage failed, no test ran); the next "
-                       "`--auto` run re-checks it"}
+                       "`--auto` run re-checks it",
+           "limit": "opened its PR, then the usage limit stopped a follow-up (a CI fix or a recital round); "
+                    "anything it changed since is uncommitted there (`git status`)"}
 
 
 def _staged_line(tree: pathlib.Path, bugs: _t.Sequence[dict]) -> str:
@@ -499,7 +528,7 @@ def fix_brief(record: dict, bug: dict) -> str:
     if issue:
         lines.append(f"Tracked as issue #{issue}. Don't read it: this brief is the whole task, and the issue "
                      f"is a mirror of the record. Say `Refs #{issue}` in the commit message, never `fixes` or "
-                     "`closes`: the judge closes it once it confirms the fix.")
+                     "`closes`: the judge closes it once a commit naming the key is on main.")
     tree = auto_tree(bug)
     where = _staged_line(tree, [bug]) if tree else _worktree_line("fix-" + bug["key"])
     lines += ["", "Confirm it on origin/main first. If it isn't real, say so and stop; I'll answer it won't-fix. "
@@ -532,7 +561,7 @@ def bundle_brief(record: dict, bugs: _t.Sequence[dict]) -> str:
               f"run the matching tests, `pixi run test-ratchets` and recital, and name each fixed bug's key ({keys}) in the commit that "
               "fixes it."
               + (f" The issues ({', '.join(issues)}) mirror the record: don't read them. Say `Refs #N` for each "
-                 "one you fix, never `fixes` or `closes`: the judge closes it once it confirms the fix."
+                 "one you fix, never `fixes` or `closes`: the judge closes it once a commit naming the key is on main."
                  if issues else "")
               + " End by listing which keys you fixed and which you left, and why. Ask before committing, as usual."]
     return "\n".join(lines)
@@ -560,8 +589,9 @@ def auto_items(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict
                tried: _t.Mapping[str, dict] = {}) -> list[dict]:
     """The pending work `--auto` may take, bundled: every bug verify called `fix`, and every `decide` the
     owner answered `open` (its brief carries his answer, else the recommendation), with no landed fix
-    (`fix_landed`), except one an auto session already called `not_real` or `left`, found `landed`
-    on main, or failed on `AUTO_ATTEMPTS` times (its card says why; the owner takes it from there).
+    verify hasn't answered for (`record.awaiting_recheck`), except one an auto session already called
+    `not_real` or `left`, or failed on `AUTO_ATTEMPTS` times (its card says why; the owner takes it from
+    there). One found `landed` is skipped by that run's landed check, until verify answers for the commit.
     Only bugs whose verified impact earns a session (`record.worth_fixing`: a wrong result, a user-facing
     defect, a convention break), worst first; `perf` and `hygiene` go to the report's digest. `parked`
     (`guard`) bugs aren't taken: nothing triggers them today, and the sweep unparks one when a commit
@@ -574,10 +604,11 @@ def auto_items(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict
         v = (b.get("verify") or {}).get("verdict")
         return v == "fix" or (v == "decide" and b.get("owner_decision") == "open")
 
-    def eligible(ref: str, done: tuple[str, ...] = ("not_real", "left", "landed")) -> bool:
+    # `landed` isn't final: a fix verify then found wanting is worked again (the landed check skips it till then)
+    def eligible(ref: str, done: tuple[str, ...] = ("not_real", "left")) -> bool:
         b = by_id[ref]
         last = tried.get(b["key"]) or {}
-        return (not b.get("fix_landed")   # a commit naming it landed: the next pass re-checks it
+        return (not _record.awaiting_recheck(b)   # a commit naming it landed: verify re-checks it first
                 and last.get("outcome") not in done
                 and not (last.get("outcome") == "failed" and last.get("attempt", 1) >= AUTO_ATTEMPTS))
     work = [it for it in pending(record, reviews, older)
@@ -585,6 +616,13 @@ def auto_items(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict
             and (_record.worth_fixing(by_id[it["ref"]]) or by_id[it["ref"]].get("owner_decision") == "open")]
     work.sort(key=lambda it: _record.impact_rank(by_id[it["ref"]]))   # stable: queue order within a tier
     return bundles(record, work)
+
+
+def queue_size() -> int:
+    """How many sessions `--auto` would find on the newest record: what the night's summary reports beside
+    the sessions it ran (`night.summarise`). Without the run's own check for fixes on main, so it can count high."""
+    records = applied_pass_records()
+    return len(auto_items(records[-1], read_reviews(), records[:-1], read_auto())) if records else 0
 
 
 def rule_answers(records: _t.Iterable[dict], reviews: _t.Iterable[dict]) -> dict[str, str]:
@@ -911,7 +949,7 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
         left = [it for it in pending(rec, read_reviews(path), older) if (it["kind"], it["ref"]) not in skipped]
         left, gone[:] = settle(rec, left, tried, on_main, apart)
         if not show_all:
-            held = queued_for_auto(base, read_reviews(path), older, tried)
+            held = queued_for_auto(base, read_reviews(path), older, tried, newest)
             queued[:] = [it["ref"] for it in left if it["kind"] == "work" and it["ref"] in held]
             left = [it for it in left if not (it["kind"] == "work" and it["ref"] in held)]
         staged = [it for it in cut_items(test_data, cuts) if ("cut", it["ref"]) not in skipped]
@@ -931,7 +969,7 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                     + (f" · {counts['cut']} fixture cut(s)" if counts["cut"] else ""), use_colour=use_colour))
     if gone:
         title += "\n" + _col(_DIM, f"  {len(gone)} not shown: a commit on main names them ({', '.join(gone)}); "
-                                   "the next pass re-checks them", use_colour=use_colour)
+                                   "verify re-checks them", use_colour=use_colour)
     if queued:
         title += "\n" + _col(_DIM, f"  {len(queued)} not shown: queued for the nightly --auto fix, or its PR waits on "
                                    "a CI re-check (`--all` shows them)", use_colour=use_colour)

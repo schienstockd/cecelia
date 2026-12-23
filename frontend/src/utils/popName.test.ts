@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { popNameError, popPath, isInSubtree, nextClusterPopName, popDisplayLabels, popRowLabels, withOwnName,
-         trackedOwner } from './popName'
+         trackedOwner, seriesPopLabels } from './popName'
 
 describe('popNameError', () => {
   const existing = ['CD4', 'CD8', 'myeloid']
@@ -165,5 +165,23 @@ describe('popDisplayLabels — on a track plot', () => {
   it('trackedOwner: the parent of a _tracked leaf, nothing for the root or a plain pop', () => {
     expect([trackedOwner('/qc/OTI/_tracked'), trackedOwner('/_tracked'), trackedOwner('/qc/OTI')])
       .toEqual(['/qc/OTI', null, null])
+  })
+})
+
+describe('seriesPopLabels — a plot names its series as its legend does', () => {
+  it('is the population name, not the gate path, on a track plot', () => {
+    const ps = ['qc/OTI/_tracked', 'qc/non-OTI/gBT/_tracked', 'qc/non-OTI/P14/_tracked']
+    expect(ps.map(seriesPopLabels(ps, true))).toEqual(['OTI', 'gBT', 'P14'])
+  })
+  it('climbs only where two names clash', () => {
+    const ps = ['a/CD8', 'b/CD8', 'qc/CD4']
+    expect(ps.map(seriesPopLabels(ps))).toEqual(['a/CD8', 'b/CD8', 'CD4'])
+  })
+  it('a lone _tracked on a cell plot keeps the population it tracks', () => {
+    const ps = ['qc/OTI/_tracked', 'qc/dead']
+    expect(ps.map(seriesPopLabels(ps))).toEqual(['OTI/_tracked', 'dead'])
+  })
+  it('names the whole-segmentation series nothing, so the chart falls back to its id', () => {
+    expect(seriesPopLabels([''])('')).toBe('')
   })
 })

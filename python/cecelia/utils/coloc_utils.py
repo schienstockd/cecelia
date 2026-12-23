@@ -162,10 +162,11 @@ def envelope_slope(x, y, bins=ENVELOPE_BINS, floor_pct=ENVELOPE_FLOOR_PCT,
     caller must clamp the subtraction at zero and should treat the number as an upper bound.
 
     Returns ``(alpha, r_squared, n_bins_used)``; ``(nan, nan, 0)`` when there is not enough above-zero
-    source to fit. **``r_squared`` is not decoration** — a least-squares fit returns a slope for any
-    input, so it is the only thing separating a leak from a coincidence. Measured: two independent
-    channels give R^2 ~0.02-0.03 (and alpha ~0.0001), an injected proportional leak gives ~0.997, and a
-    real one on `WIaUjL/p6t4mC` gives 0.43 at alpha 0.023. A caller must gate on it.
+    source to fit. ``r_squared`` says how well the slope is determined, not whether it is non-zero:
+    two independent channels give R^2 ~0.02-0.03 (and alpha ~0.0001), an injected proportional leak
+    gives ~0.997, and a real one gives 0.43 at alpha 0.023 — while a leak-free pair
+    with a flat floor can score higher still. So neither AF caller gates on it (one breaks a tie with
+    it); they floor the slope instead (`correction_utils.AF_ALPHA_MIN`, which says why).
     """
     x = np.asarray(x, dtype=np.float64).ravel()
     y = np.asarray(y, dtype=np.float64).ravel()

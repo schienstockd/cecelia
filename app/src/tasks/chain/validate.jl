@@ -144,7 +144,8 @@ function _template_json(t::ChainTemplate)::String
         nodes = [_node_doc(n) for n in t.nodes],
         edges = [(; from=e.from, to=e.to) for e in t.edges],
         startTargets = t.start_targets,
-        umScaled = true,   # CHAIN_UM_STAMP (persistence.jl): read back, nothing is re-filled
+        umScaled = true,        # CHAIN_UM_STAMP, CHAIN_MIN_STAMP (persistence.jl): read back, nothing
+        timeInMinutes = true,   # is re-filled
     ))
 end
 
@@ -153,6 +154,7 @@ function _template_hash(t::ChainTemplate)::String
 end
 
 function _params_hash(params::Dict{String,Any})::String
-    sorted_pairs = [(k, params[k]) for k in sort(collect(keys(params)))]
+    # `OLD_DEFAULT` spells out what a node left unsaid: the hash stays that of the node as it was saved
+    sorted_pairs = [(k, params[k]) for k in sort(collect(keys(params))) if params[k] != OLD_DEFAULT]
     bytes2hex(SHA.sha256(JSON3.write(sorted_pairs)))
 end

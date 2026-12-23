@@ -226,6 +226,7 @@ include(joinpath(@__DIR__, "suite", "chain_after_live.jl"))   # "Queue after": w
 include(joinpath(@__DIR__, "suite", "chain_after_live_sweep_early_review.jl"))
 include(joinpath(@__DIR__, "suite", "chain_after_live_peer_process.jl"))
 include(joinpath(@__DIR__, "suite", "gate_manual.jl"))
+include(joinpath(@__DIR__, "suite", "gate_overlays.jl"))   # a gate-plot layer from another image / segmentation
 include(joinpath(@__DIR__, "suite", "channel_names_dotted.jl"))   # a dotted channel name is a name, not an aggregate
 # Gating + statistics QC and the chain's end-of-run cohort QC (CECELIA_STRUCTURE_PLAN rank 8).
 include(joinpath(@__DIR__, "suite", "structure_qc.jl"))
@@ -254,6 +255,13 @@ include(joinpath(@__DIR__, "suite", "ro_crate.jl"))
 include(joinpath(@__DIR__, "suite", "run_log_provenance.jl"))
 # …and its follow-ups: re-measure `replaces`, format number, custom weights, raw source check.
 include(joinpath(@__DIR__, "suite", "run_log_followups.jl"))
+include(joinpath(@__DIR__, "suite", "correction_output_name.jl"))   # a label correction names the set it corrected
+include(joinpath(@__DIR__, "suite", "correction_replaces_any_maker.jl"))   # …and replaces it, whoever made it
+include(joinpath(@__DIR__, "suite", "run_checks.jl"))   # which outputs a user can tick, and when a tick lapses
+include(joinpath(@__DIR__, "suite", "run_checks_same_id.jl"))   # …when runs share a task id
+include(joinpath(@__DIR__, "suite", "run_checks_renamed_set.jl"))   # …when a set took a deleted one's name
+include(joinpath(@__DIR__, "suite", "run_checks_renamed_running.jl"))   # …or a name a running segmentation writes
+include(joinpath(@__DIR__, "suite", "run_checks_noop_restart.jl"))   # …when a restart changed nothing
 include(joinpath(@__DIR__, "suite", "run_record_fields.jl"))
 include(joinpath(@__DIR__, "suite", "kept_analysis.jl"))
 include(joinpath(@__DIR__, "suite", "module_code_record.jl"))
@@ -423,6 +431,7 @@ include(joinpath(@__DIR__, "suite", "track_classes.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_pop_share_missing.jl"))
 
 include(joinpath(@__DIR__, "suite", "ome_qc.jl"))
+include(joinpath(@__DIR__, "suite", "clipped_cells.jl"))   # cells with clipped voxels, at measure time
 include(joinpath(@__DIR__, "suite", "board_spec_pop_types.jl"))   # a board slot keeps a gate's stored family (#2945)
 include(joinpath(@__DIR__, "suite", "ome_xml_units_legacy.jl"))   # per-axis spatial units, legacy root OME-XML
 include(joinpath(@__DIR__, "suite", "import_bf2raw_run.jl"))
@@ -573,6 +582,7 @@ include(joinpath(@__DIR__, "suite", "label_import.jl"))
 # After label_import.jl: its fixture project is what the dispatch end-to-end runs on.
 include(joinpath(@__DIR__, "suite", "hpc_dispatch.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_job.jl"))
+include(joinpath(@__DIR__, "suite", "clipped_cells_measure.jl"))   # after label_import.jl: its fixture project
 # After label_import.jl too: re-measure prunes run records; the correction composite keeps them.
 include(joinpath(@__DIR__, "suite", "correct_carryover_sidecars.jl"))
 include(joinpath(@__DIR__, "suite", "agent_keeps_default.jl"))
@@ -689,7 +699,17 @@ include(joinpath(@__DIR__, "suite", "typed_params.jl"))
 include(joinpath(@__DIR__, "suite", "um_scale.jl"))   # µm defaults scale with the image
 include(joinpath(@__DIR__, "suite", "time_params.jl"))   # minutes / speed params → frames per image
 include(joinpath(@__DIR__, "suite", "result_review_um_group_order.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_omitted.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_override.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_sim_speed_default.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_repl.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_new_node.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_methods.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_aggregate_no_t_axis.jl"))
 include(joinpath(@__DIR__, "suite", "history_um_defaults.jl"))   # history readers vs image-scaled µm defaults
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_history.jl"))   # uses its project helper
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_nested.jl"))    # so does this
+include(joinpath(@__DIR__, "suite", "result_review_old_frames_nested_override.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_history_um_group_order.jl"))
 # segment.afCells: per-cell AF correction — dye groups, params, QC findings, registration
 include(joinpath(@__DIR__, "suite", "af_cells.jl"))

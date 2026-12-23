@@ -501,10 +501,24 @@ Returns a `DataFrame` with a `pop` column (+ `value_name`, requested cols). Capa
   branches are the paths in a skeletonised segmentation (`segment.branching`, see
   `docs/SEGMENTATION.md`). `pop_df(img, "branch", pops)` reads the sidecar
   `labelProps/{vn}__branch.h5ad` (one row per skeleton path) via the same `_pop_df` core, and
-  membership resolves through filter pops in `gating/{vn}__branch.json` (typically an
-  auto-created `ensure_filter_pop!` per unique `branch-type`). `granularity` is ignored (a
-  branch has no cell/track duality). `popSelection accepts: ["branch"]` surfaces these under a
-  *"Branches · Gated"* header. The cache key folds the branch sidecar mtime.
+  membership resolves through filter pops in `gating/{vn}__branch.json` (typically the task's
+  auto-created hierarchy: a parent `/{vn}` holding one `branch-type` filter pop per code,
+  `_ensure_branch_type_pops!`). `granularity` is ignored (a branch has no cell/track duality).
+  `popSelection accepts: ["branch"]` surfaces these under a *"Branches · Gated"* header. The cache
+  key folds the branch sidecar mtime.
+
+  **Its value_names are the SKELETONS, not the measured segmentations.** A skeleton (`SHG`) usually
+  has no cell table, so everything that enumerates or resolves a value_name for a branch-grained pop
+  type (`is_branch_grained`) goes through `img_branch_value_names`: the picker's source list
+  (`pop_value_names(img, pop_types)` — label_props keys, plus the skeletons only when a branch type is
+  asked for; `/api/plots/populations`, whose all-cells `/` row is skipped on a skeleton with no cell
+  table), the routes' `_resolve_vn(img, requested, popType)` (a branch request is never redirected to
+  the active CELL segmentation), and `/api/gating/channels?popType=branch`, which answers from the
+  branch table (skan measures + the per-branch `mean_intensity_{i}` columns, `docs/SEGMENTATION.md` →
+  *Per-branch channel intensities*). The picker tags each pop's grain with `pop_granularity`
+  (`cell`/`track`/`branch`). A plot reads branch measures RAW (`_named_plot_cols` skips the
+  cell-table channel naming for a branch pop type); the Analysis board's *Cell properties* plot offers
+  **Branches**. No gating page draws gates on branches — they are plotted, not gated by hand.
 - **Completion join**: membership + label-props columns per value_name; `include_x`
   pulls the intensity matrix, `include_obs` pulls obs columns (read via `label_props`).
 - **Membership source by type**: `flow` → gate eval (recompute); `clust` → `.obs`
@@ -534,7 +548,8 @@ Returns a `DataFrame` with a `pop` column (+ `value_name`, requested cols). Capa
   the series picker shows ONE row named `P` that picks `P/_tracked` (`pickerRows`, `frontend/src/plots/series.ts`), greys
   a plain pop with no `_tracked` of its own, and names the root's `/_tracked` *All tracks*. Chips and
   legends follow (`popDisplayLabels(…, { tracks: true })` / `pop_display_labels(…; tracks = true)` →
-  `OTI`, `gBT`; summary-plot keys via `dimsOf(…, tracks)` in `plots/plot.ts`). Selections stay stored
+  `OTI`, `gBT`; summary-plot axes and legends via `seriesPopLabels` in `dimsOf`, `plots/plot.ts`, so a figure
+  says `gBT`, not `qc/non-OTI/gBT`; the CSV keeps the path). Selections stay stored
   as `…/_tracked` paths. On a cell-grain plot the fold applies too: the family switch reads
   *Tracked*, so a row named `P` there is P's tracked cells, not all of P. Phenotype offers that family
   on its cell plots (cell properties, proportion over time, population positions) beside Behaviour.
@@ -1116,6 +1131,49 @@ drawn alone on the image's gate-plot picture, dashed where it found no cloud, th
 did; an image the copy would skip (no segmentation, channels that don't match, an uncalibrated image for
 a µm position gate) says why. Nothing is written. Cell gating only — its pictures are cell plots, and a track gate's rule runs on per-track rows. The picture is `plot-image`'s (`_gate_plot_picture`), which also dashes a missed rule and crosses
 a peak (white over dark, so it reads on the dense core), so the agent's `gate_plot` shows the same.
+
+### Overlays on a gating plot
+
+A gate plot's **overlay** row puts populations of **another segmentation** of the image, or of
+**another image** of the set, on the plot's axes and transforms with its gates on top — "where does my
+cut fall on the new segmentation", "does this gate hold on the other movies". Design and phases:
+`docs/todo/GATE_OVERLAYS_PLAN.md`.
+
+- **A layer** is an image + segmentation + pop type + population (`plots/gateOverlays.ts` `GateOverlay`),
+  saved with the plot (`PlotState.overlays`, local to the plot) beside the highlights (`hl`, this tree's
+  backgating). The **+** opens `GateOverlayPicker.vue`: From (this image first, then the set's), the
+  image's segmentations (the base's preselected), and its populations. A layer from another image is
+  marked *different image*: a crop has a subset of the cells, so it is not the same population.
+- **Columns by channel NAME.** Each layer is read from `/api/gating/plotdata` with the base's `x`/`y`,
+  its effective transform specs and the base's ids (`refImageUid`/`refValueName`).
+  `plan_overlay_columns` (`app/src/gating/popmanager/copy.jl`) points each column at the layer's channel
+  of the same name (`match_channel_columns`, the copy's rule) — a layer from an image with another channel
+  order plots the same marker, not the same index. Unlike a copy, a channel column across two images
+  that either image has no name for is refused, not read by index. Position columns are read in the layer tree's unit and
+  converted to the base plot's tree (its pop type's, `refPopType`); a µm↔px axis with no pixel size on the side that needs one is refused.
+- **A layer that can't be drawn says why**: the server answers 4xx with the reason (population not on
+  that tree, segmentation missing, channel missing or ambiguous, column not measured, no pixel size), and
+  the plot names it on one line under the chips. An empty layer is 0 cells.
+- **Drawing:** 2D — dots in the layer's colour over the dimmed base, after the highlights, in chip order;
+  the chips are the legend (drag to reorder, click to remove). 1D — an outline per layer
+  (`histGeometry.ts` `histogramView`). The y axis is **counts** or **% of mode**, the default once any
+  overlay is on: each source (the base, each overlay) is scaled to its own peak, a highlighted subset to
+  its base's, so a backgated subset still reads as a share and overlays compare by shape. **stagger**
+  lifts each overlay one axis unit above the last, filled at low alpha (a ridgeline).
+- **Pooled layers** ("From: all images where `<attribute>` = `<value>`"): one layer over every image of
+  that attribute group (`poolImages`, the `attrGroupsOf` / `image_attr_groups` rule), picked on purpose —
+  drawing never pools by itself. By default **equal cells per image**: each image's population count
+  first (`/api/gating/stats`), then each read capped at the smallest non-empty count (plotdata `cap`,
+  the evenly strided `_downsample`), so one big image does not drown the rest; the picker's switch takes
+  all cells instead. The chip says what it drew (`MERTK · 4 images × 1,203`); an image it couldn't read
+  is named on the skipped line. A pooled layer is never the base's tree, so it doesn't follow renames;
+  it is re-read after a gate edit on a tree of its segmentation and pop type, since the base image may be
+  one of its images (`movesWithBase`).
+- **Renames:** a layer of the base's own tree follows a rename or delete like a highlight
+  (`remapOverlays` in `watchPopRenames`); a layer of another tree is left alone, and its own tree's rename
+  shows as "not found".
+- **MCP:** `gate_plot` takes `overlays: [{image_uid?, value_name?, pop}]` and `y="histogram"`; the
+  picture route (`/api/gating/plot-image`) draws them with the same rules and lists `layers` / `skipped`.
 
 ## Undo / redo
 

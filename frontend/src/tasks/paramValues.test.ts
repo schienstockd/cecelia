@@ -808,6 +808,13 @@ describe('showIfSatisfied — suffix operators', () => {
     expect(showIfSatisfied(cond, { correctChannels: [] })).toBe(false)
   })
 
+  it('above compares numbers, however the control holds them', () => {
+    const cond = { sigma: { above: 0 } }
+    for (const on of [0.5, 6, '6.0']) expect(showIfSatisfied(cond, { sigma: on })).toBe(true)
+    for (const off of [0, '0', '0.0', -1, '', 'x', true]) expect(showIfSatisfied(cond, { sigma: off })).toBe(false)
+    expect(showIfSatisfied(cond, {})).toBe(false)
+  })
+
   it('maxItems: 0 means nothing selected', () => {
     // ROI discovery runs HDBSCAN (and cites it) only when no group-by column is chosen
     const cond = { groupBy: { maxItems: 0 } }

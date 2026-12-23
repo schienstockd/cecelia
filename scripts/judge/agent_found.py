@@ -9,8 +9,8 @@ a Wednesday is verified and fixable that night, not six days later. Each becomes
 `issue-<n>` that goes straight to verify, then to a fix session or the owner's `decide` list like any
 other bug. The mirror (`issues.py`) closes the issue when the bug ends. Closed on GitHub by someone
 else: not planned ends the bug, completed sends it back to verify (`settle`). A fix names the
-bug's key and says `Refs #n`, like any judge bug, so verify confirms it before the mirror closes
-the issue.
+bug's key and says `Refs #n`, like any judge bug: the nightly window closes the issue once the commit
+is on main, and verify's re-check reopens it if the bug is still live (`issues.close_landed`).
 
 Trust (docs/todo/JUDGE_WORKFLOW_PLAN.md → D7, D8, D14): this is the one place the judge reads an
 issue body. Only an issue the owner authored, labelled `agent-found`, is read. Every one is locked

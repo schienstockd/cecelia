@@ -13,8 +13,10 @@ wrote it) and then followed here like a judge issue, except that its title and b
 What gets an issue: an `open` bug verify called `fix` or `decide`, stranded commits, and a repeated
 agent error. Not stranded commits that were never pushed (`local`): GitHub has nothing to link, and the
 record's card says what to do. A filed issue then follows its bug: closed when it is `gone` or verify found it
-`fixed` (completed), or `dismissed` / `wont_fix` / `parked` (not planned), reopened when it is
-live again, labelled `fix-landed` when a commit names its key, `in-progress` once a fix session
+`fixed` (completed), when a commit on main names its key and verify hasn't re-checked it since
+(`awaiting_recheck`: completed, every night by `--landed`), or `dismissed` / `wont_fix` / `parked` (not
+planned), reopened when it is live again (for a landed fix: verify found it still live), labelled
+`fix-landed` when a commit names its key, `in-progress` once a fix session
 started from `judge-review`, and a comment with the owner's answer to a `decide` bug. Every issue is locked once filed, so only collaborators
 can comment on it.
 
@@ -28,6 +30,7 @@ Usage:
     pixi run judge-issues                  # what the newest record would file, close, reopen; nothing written
     pixi run judge-issues -- --apply       # do it, and record the issue numbers in the record
     pixi run judge-issues -- --date D      # an older record, dry run only
+    pixi run judge-issues -- --landed --apply   # the nightly close: only issues whose fix is on main
 """
 from __future__ import annotations
 
@@ -294,7 +297,7 @@ def body(b: dict, *, repo: str, sha: str, uids: _t.Collection[str] = ()) -> str:
         lines += ["**Finding** (reviewer output, quoted):", ""] + [f"> {ln}" if ln else ">" for ln in d(b["desc"]).splitlines()] + [""]
     if b.get("fix_landed"):
         lines += ["**Fix landed:** " + ", ".join(f"`{c['commit'][:8]}`" for c in b["fix_landed"])
-                  + ", awaiting the judge's or verify's re-check.", ""]
+                  + (", awaiting verify's re-check." if awaiting_recheck(b) else "; verify found the bug still live."), ""]
     lines += ["---", FOOTER]
     return "\n".join(lines) + "\n"
 
@@ -310,9 +313,19 @@ def _sha(text: str) -> str:
 
 # ── the mirror ─────────────────────────────────────────────────────────────────────────────────
 
+awaiting_recheck = _record.awaiting_recheck
+
+
+def _commits(landed: _t.Sequence[dict]) -> str:
+    return ", ".join(f"`{c['commit'][:8]}`" + (f" (#{c['pr']})" if c.get("pr") else "") for c in landed)
+
+
 def _closing(b: dict, uids: _t.Collection[str] = ()) -> tuple[str, str] | None:
     """(reason, comment) for a filed bug whose issue should now be closed, or None."""
     v = b.get("verify") or {}
+    if awaiting_recheck(b):
+        return "completed", (f"Fix landed: {_commits(_record.unchecked_landed(b))}. Verify re-checks it; "
+                             "this reopens if the bug is still live.")
     if b["status"] == "gone":
         return "completed", safe(f"Confirmed gone by the judge: {defuse(b.get('why') or '', uids)}",
                                  "Confirmed gone by the judge.", uids)
@@ -450,7 +463,7 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
             report["missing"].append(b["key"])
             continue
         if not n:
-            if not filed(b):
+            if not filed(b) or awaiting_recheck(b):   # its fix is on main: filed only if verify finds it live
                 continue
             text, head = body(b, repo=gh.repo, sha=sha, uids=uids), title(b)
             hits = leaks(head + "\n" + text, uids)
@@ -482,7 +495,9 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
                 issue["labels"] = [*(issue.get("labels") or []), "parked"]
             close(str(n), b["key"], b, *closing)
             issue.update(state="closed")
-        elif filed(b) and state == "closed" and (b.get("kind") != "agent_found" or issue.get("state") == "closed"
+            if awaiting_recheck(b):   # the close comment named the commits
+                issue.update(by="landed", landed=[c["commit"] for c in b["fix_landed"]])
+        elif not closing and filed(b) and state == "closed" and (b.get("kind") != "agent_found" or issue.get("state") == "closed"
                                                  and not b.get("reverify")):
             # an agent-found issue is reopened once its bug is live: closed by the judge (parked, digest),
             # or closed as completed on GitHub and verify has since found it live (`agent_found.settle`
@@ -519,7 +534,7 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
                 gh("issue", "comment", str(n), "--body-file", "-", input="A commit naming this bug's key landed: "
                    + ", ".join(f"`{c['commit'][:8]}`" + (f" (https://github.com/{gh.repo}/pull/{c['pr']})"
                                                         if c.get("pr") else "") for c in new)
-                   + ". It stays open until the judge confirms it gone.\n")
+                   + ".\n")
                 issue["landed"] = [*issue.get("landed", []), *(c["commit"] for c in new)]
         if not gh.dry:
             b["issue"] = issue
@@ -540,6 +555,41 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
             ("not planned", "No longer tracked by the judge."))
         close(str(n), k, b, *closing)
     save()
+    return report
+
+
+def close_landed(record: dict, landed: _t.Mapping[str, _t.Sequence[dict]], *, gh: Gh) -> dict[str, list[str]]:
+    """The nightly settle of landed fixes. Every live bug of `record` a commit on main names (`landed`,
+    `review.landed_since_pass`) gets the commits in `fix_landed` and, if verify answered before them, a
+    re-check (`reverify`). Its open issue closes as completed while it waits for verify
+    (`awaiting_recheck`); one this step closed reopens once verify finds the bug still live. Nothing is
+    filed or edited: that stays the weekly mirror's. Returns {"closed": keys, "reopened": keys};
+    `record` is changed in place (not in a dry run)."""
+    owner = gh.login()
+    listed = gh.judge_issues(owner) | gh.judge_issues(owner, AGENT_FOUND_LABEL)
+    report: dict[str, list[str]] = {"closed": [], "reopened": []}
+    for b in record["bugs"]:
+        if b["status"] != "open":
+            continue
+        have = b.get("fix_landed") or []
+        new = [c for c in landed.get(b["key"], []) if c["commit"] not in {h["commit"] for h in have}]
+        nb = {**b, "fix_landed": [*have, *new]} if new else dict(b)
+        if new and nb.get("verify") and _record.unchecked_landed(nb):
+            nb["reverify"] = True
+        issue = dict(b.get("issue") or {})
+        n, state = issue.get("number"), (listed.get(issue.get("number")) or {}).get("state")
+        if state == "open" and awaiting_recheck(nb):
+            gh("issue", "close", str(n), "--reason", "completed", "--comment", _closing(nb)[1])
+            issue.update(state="closed", by="landed", landed=[c["commit"] for c in nb["fix_landed"]])
+            report["closed"].append(b["key"])
+        elif state == "closed" and issue.get("by") == "landed" and not awaiting_recheck(nb) and filed(nb):
+            gh("issue", "reopen", str(n), "--comment", "Reopened by the judge: verify found the bug still live "
+               "after the fix landed.")
+            issue.pop("by", None)
+            issue.update(state="open")
+            report["reopened"].append(b["key"])
+        if not gh.dry:
+            b.update(nb, **({"issue": issue} if n else {}))
     return report
 
 
@@ -636,6 +686,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--date", help="record to mirror (default: the newest pass record)")
     ap.add_argument("--apply", action="store_true", help="file, close and reopen for real; record the numbers")
+    ap.add_argument("--landed", action="store_true",
+                    help="only close the issues whose fix a commit on origin/main names (the nightly window's)")
+    ap.add_argument("--until", help=argparse.SUPPRESS)   # the nightly window passes one to every step
     args = ap.parse_args(argv)
     records = _record.pass_records()
     newest = records[-1]["date"] if records else None
@@ -649,6 +702,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"judge-issues: {records[-1]['date']} isn't the newest record ({newest}); --apply mirrors "
               "only the newest", file=sys.stderr)
         return 1
+    if args.landed:
+        return _main_landed(records[-1], apply=args.apply)
     # `previous` with the owner's answers in, as the weekly pass has it: a dropped bug's close says why
     earlier = _load_sibling("review").applied_pass_records(before=records[-1]["date"])
     record, previous = records[-1], (earlier[-1] if earlier else None)
@@ -661,6 +716,23 @@ def main(argv: list[str] | None = None) -> int:
             if text:
                 print("".join(f"    {ln}\n" for ln in text.splitlines()))
     print(f"{record['date']}: " + "; ".join(report_lines(report)) + ("" if args.apply else " (dry run: nothing written)"))
+    return 0
+
+
+def _main_landed(record: dict, *, apply: bool) -> int:
+    review = _load_sibling("review")
+    main = review.main_checkout()
+    git_output("fetch", "-q", "origin", "main", cwd=str(main))   # best effort: as last fetched if it fails
+    live = [b["key"] for b in record["bugs"] if b["status"] == "open"]
+    gh = Gh(repo_slug(), dry=not apply)
+    report = close_landed(record, review.landed_since_pass(record, live, main), gh=gh)
+    if not gh.dry:
+        _record.write(record, force=True)
+    for cmd, _ in gh.planned if gh.dry else ():
+        print("gh " + " ".join(json.dumps(a) if " " in a else a for a in cmd))
+    print(f"{record['date']}: " + "; ".join(f"{k} {len(v)}" + (f" ({', '.join(v)})" if v else "")
+                                            for k, v in report.items())
+          + ("" if apply else " (dry run: nothing written)"))
     return 0
 
 

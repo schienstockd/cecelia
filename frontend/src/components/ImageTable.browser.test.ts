@@ -79,3 +79,47 @@ describe('ImageTable on a large set', () => {
     expect(selection().length).toBe(N)
   })
 })
+
+describe('ImageTable header and name cell at their default widths', () => {
+  const mountSmall = () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { render: () => null } }] })
+    return mountInto({
+      setup() {
+        const project = useProjectStore()
+        project.sets = [{ uid: 'set1', name: 's', images: [{ uid: 'KuWgSn', name: 'M2 pos 1', filepaths: { default: 'a.ome.zarr' }, status: 'done' as const, sizeC: 4, attr: { Position: '1' },
+          channelNames: ['AF', 'Tom', 'GFP', 'CTV'],
+          runLog: [{ fun: 'behaviour.hmmStates', at: '2026-12-01T00:00:00Z', valueName: 'default' }] }] }]
+        project.activeSetUid = 'set1'
+        useTaskDefsStore().byFn = new Map([['behaviour.hmmStates', { label: 'HMM states' } as TaskDefSummary]])
+        return () => h('div', { style: 'width:800px;height:400px' }, [h(ImageTable, { setUid: 'set1', showAttrs: true })])
+      },
+    }, app => app.use(router))
+  }
+
+  it('gives the thumbnail and channel-count headers room for their button: nothing is cut to "…"', async () => {
+    const host = mountSmall()
+    await frames(4)
+    const heads = [...host.querySelectorAll<HTMLElement>('thead th')].filter(t => t.querySelector('.pi-image, .pi-tag'))
+    expect(heads.length).toBe(2)
+    for (const t of heads) expect(t.scrollWidth, t.textContent ?? '').toBeLessThanOrEqual(t.clientWidth)
+  })
+
+  it('keeps "Ch" on the line of the other headers, beside its button', async () => {
+    const host = mountSmall()
+    await frames(4)
+    const tops = [...host.querySelectorAll<HTMLElement>('thead .sel-th-sort')].map(e => [e.textContent!.trim(), e.getBoundingClientRect().top] as const)
+    const ch = tops.find(([t]) => t === 'Ch')![1], others = tops.filter(([t]) => t !== 'Ch')
+    expect(others.length).toBeGreaterThan(1)
+    for (const [t, top] of others) expect(Math.abs(ch - top), t).toBeLessThanOrEqual(1)
+  })
+
+  it('shows some of the function in the last-run tag, not the module and its divider alone', async () => {
+    const host = mountSmall()
+    await frames(4)
+    const tag = host.querySelector<HTMLElement>('.run-tag')!, fun = tag.querySelector<HTMLElement>('.cc-module-tag-fun')!
+    expect(fun.textContent).toMatch(/HMM/)
+    const shown = Math.min(fun.getBoundingClientRect().right, tag.getBoundingClientRect().right) - fun.getBoundingClientRect().left
+    expect(shown).toBeGreaterThan(24)                      // three letters and the "…"
+    expect(host.querySelector<HTMLElement>('.img-uid')!.scrollWidth).toBeLessThanOrEqual(host.querySelector<HTMLElement>('.img-uid')!.clientWidth)
+  })
+})

@@ -628,7 +628,7 @@ class SharedFlowBetweenTimepointsTest(unittest.TestCase):
                   'models': {'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0]})}}
         cu = CoastalUtils(params, _DimUtils(shape=(30, 2, n_z, 16, 16)))
         cu._get_inference = lambda _mp: _StubInference()
-        cu._match_3d = lambda planes, threshold: planes
+        cu._match_3d = lambda planes, model_params: planes
         cu._pairs = []
 
         def _metrics(window, center, scales, cumulative, flow_cache=None, window_offset=0):
@@ -765,7 +765,7 @@ class SharedFlowBetweenPassesTest(unittest.TestCase):
                   'models': {'0': dict(base), '1': dict(base, **(second or {}))}}
         cu = CoastalUtils(params, _DimUtils(shape=(30, 2, 3, 16, 16)))
         cu._get_inference = lambda _mp: _StubInference()
-        cu._match_3d = lambda planes, threshold: planes
+        cu._match_3d = lambda planes, model_params: planes
         cu._seen = []
 
         def _metrics(window, center, scales, cumulative, **_):
@@ -806,7 +806,7 @@ class SharedFlowBetweenPassesTest(unittest.TestCase):
 
     def test_a_single_group_run_caches_nothing(self):
         cu = _utils(dim_utils=_DimUtils(shape=(30, 2, 3, 16, 16)))
-        cu._match_3d = lambda planes, threshold: planes
+        cu._match_3d = lambda planes, model_params: planes
         ctx = np.ones((9, 2, 3, 16, 16), np.float32) * 500
         cu.predict_slice(ctx[3], spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0]}),
                          norm_params={0: (0.0, 1000.0)}, window=_window(ctx, 3, wid=1))
@@ -833,7 +833,7 @@ class PredictSliceTest(unittest.TestCase):
     def test_3d_runs_one_plane_per_z(self):
         cu = _utils()
         stitched = []
-        cu._match_3d = lambda planes, threshold: stitched.append(threshold) or planes
+        cu._match_3d = lambda planes, model_params: stitched.append(model_params["stitchThreshold"]) or planes
 
         ctx = np.ones((9, 2, 3, 16, 16), np.float32) * 500
         out = cu.predict_slice(ctx[3], spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0],
@@ -869,7 +869,7 @@ class PredictSliceTest(unittest.TestCase):
         import time
 
         cu = _utils(dim_utils=_DimUtils(shape=(30, 2, 8, 16, 16)))
-        cu._match_3d = lambda planes, threshold: planes
+        cu._match_3d = lambda planes, model_params: planes
 
         n_z = 8
         counter = {'z': 0}
@@ -902,7 +902,7 @@ class PredictSliceTest(unittest.TestCase):
         results = {}
         for workers in ((1, 1), (4, 3)):
             cu = _utils(dim_utils=_DimUtils(shape=(30, 2, 6, 16, 16)))
-            cu._match_3d = lambda planes, threshold: planes
+            cu._match_3d = lambda planes, model_params: planes
             before = (mod.FLOW_WORKERS, mod.PREDICT_WORKERS)
             mod.FLOW_WORKERS, mod.PREDICT_WORKERS = workers
             try:
@@ -1433,6 +1433,54 @@ class OutlineThresholdTest(unittest.TestCase):
         self.assertEqual(kw['outline_threshold'], 0.35)
         self.assertEqual(kw['prob_threshold'], float(spec_entry('coastal')['probThreshold']))
 
+
+
+class BoundaryAndZStitchParamsTest(unittest.TestCase):
+    """`boundaryMode` / `boundarySmoothing` reach coastal's inference, and `stitchCover` /
+    `stitchCoverMaxArea` its Z matching, with lengths and areas converted from µm (the fake image is
+    1 µm/px, so 2 µm² must arrive as 2 px) and the spec's 0 = no cap arriving as None."""
+
+    def _utils(self, extra):
+        import sys
+        import types
+        import unittest.mock
+        from cecelia.utils.coastal_utils import CoastalUtils
+
+        seen = {}
+        seg = types.ModuleType('coastal.segment')
+        seg.LearnedAffinityInference = lambda model, **kw: seen.update(inference=kw) or object()
+        train = types.ModuleType('coastal.train')
+        train.load_model = lambda path, device=None: object()
+        utils = types.ModuleType('coastal.utils')
+        utils.match_masks_3d = lambda planes, **kw: seen.update(match=kw) or planes
+        with tempfile.NamedTemporaryFile(suffix='.pt') as f, \
+                unittest.mock.patch.dict(sys.modules, {'coastal.segment': seg, 'coastal.train': train,
+                                                       'coastal.utils': utils}):
+            mp = spec_entry('coastal', {'model': f.name, 'cellChannels': [0], **extra})
+            cu = CoastalUtils({'taskDir': '/tmp', 'models': {'0': mp}}, _DimUtils())
+            cu._device = lambda: 'cpu'
+            cu._get_inference(mp)
+            cu._match_3d([np.zeros((4, 4), np.uint32)], mp)
+        return seen
+
+    def test_defaults_are_todays_behaviour(self):
+        seen = self._utils({})
+        self.assertEqual(seen['inference']['boundary_mode'], 'affinity')
+        self.assertEqual(seen['match']['stitch_cover'], 0.0)
+
+    def test_watershed_and_smoothing_pass_through_in_px(self):
+        seen = self._utils({'boundaryMode': 'watershed', 'boundarySmoothing': 1.5})
+        self.assertEqual(seen['inference']['boundary_mode'], 'watershed')
+        self.assertEqual(seen['inference']['boundary_sigma'], 1.5)
+
+    def test_small_piece_rule_converts_the_area_cap(self):
+        seen = self._utils({'stitchThreshold': 0.3, 'stitchCover': 0.5, 'stitchCoverMaxArea': 2.0})
+        self.assertEqual(seen['match'], {'stitch_threshold': 0.3, 'stitch_cover': 0.5,
+                                         'stitch_cover_max_area': 2})
+
+    def test_a_zero_area_cap_means_no_cap(self):
+        seen = self._utils({'stitchCover': 0.5, 'stitchCoverMaxArea': 0.0})
+        self.assertIsNone(seen['match']['stitch_cover_max_area'])
 
 if __name__ == '__main__':
     unittest.main()

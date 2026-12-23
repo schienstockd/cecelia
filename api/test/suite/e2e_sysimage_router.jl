@@ -349,6 +349,7 @@ end
         "/api/board-assets/delete", "/api/board-assets/save",
         "/api/boards/add",   # create-only board authoring (MCP write 6/6); NOT /api/projects/boards
         "/api/canvas/add",   # create-only: the agent adds plots to one page's canvas of one set
+        "/api/canvas/link",  # a transcript backfill puts existing units in a thread (refused from a session)
         "/api/blackboard/plot-note",   # a note on one canvas plot (WORKBENCH_PLAN step 3)
         "/api/cell_cards",   # docs/todo/CELL_CARDS_PLAN.md — snapshot cards on the offline renderer
         "/api/motif_cards",  # docs/todo/BEHAVIOUR_CARDS_PLAN.md Phase 2 — motif-class snapshot cards
@@ -523,7 +524,7 @@ end
 
     # Anti-vacuity: a loop over nothing passes trivially.
     @test checked >= 130
-    @test length(GET_ROUTES) == 139 && length(POST_ROUTES) == 219
+    @test length(GET_ROUTES) == 139 && length(POST_ROUTES) == 220
 
     # A path nobody registered must still 404, else "dispatched" means nothing.
     @test !dispatched("GET",  "/api/definitely-not-a-route")

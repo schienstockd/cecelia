@@ -123,7 +123,18 @@ end
 
 # resolve a requested value_name to a real label_props key (else the active one) — the
 # client may send a stale/blank value_name (e.g. "default") that this image doesn't have.
-function _resolve_vn(img::CciaImage, requested::AbstractString)::String
+#
+# A branch-grained `pop_type` resolves against the SKELETONS instead (`img_branch_value_names`): a
+# skeleton (`SHG`) usually has no cell table, so the label_props rule silently swapped it for the active
+# CELL segmentation and every branch read came back as cells. Unknown/blank → the first skeleton, the
+# same "fall back to something real" the cell rule does; none at all → the cell rule (the read then
+# reports the missing table itself).
+function _resolve_vn(img::CciaImage, requested::AbstractString, pop_type::AbstractString = "")::String
+    if is_branch_grained(pop_type)
+        bvns = img_branch_value_names(img)
+        (!isempty(requested) && requested in bvns) && return String(requested)
+        isempty(bvns) || return first(bvns)
+    end
     (!isempty(requested) && haskey(img.label_props, requested)) ? String(requested) : _active_vn(img)
 end
 
@@ -637,18 +648,46 @@ function _cluster_ids(project_uid::AbstractString, primary_path::AbstractString,
     out
 end
 
+# `/api/gating/channels?popType=branch`: one skeleton's branch table. Same keys as the cell reply so
+# every picker reads it unchanged; no spatial/temporal axes (a branch read carries no centroids —
+# `pop_df`'s branch frame is undecorated) and no cluster runs (none are written on branches).
+function _branch_channels(img::CciaImage, vn::AbstractString)
+    bvns = img_branch_value_names(img)
+    path = img_branch_props_path(img, vn)
+    cols, chans, obs = String[], String[], String[]
+    if vn in bvns && isfile(path)
+        lp = label_props(path; value_name = vn)
+        cols, chans, obs = col_names(lp; data_type = :vars), channel_columns(lp), col_names(lp; data_type = :obs)
+    end
+    versions, display = _channel_display_names(img, chans)
+    names = display === nothing ? String[] : String.(display)
+    200, JSON3.write((;
+        columns = cols, channels = chans, channelNames = names, channelNameVersions = versions,
+        channelNamesPerVn = Dict{String,Any}(), obsColumns = obs, trackColourColumns = String[],
+        markerColumns = Cecelia.canonical_channel_columns(chans, names; shadow = vcat(cols, obs)),
+        spatialColumns = String[], temporalColumns = String[],
+        clusterSuffixes = String[], clusterFeatures = Dict{String,Any}(), clusterMembers = Dict{String,Any}(),
+        clusterRunAt = Dict{String,Any}(), clusterRuns = Dict{String,Any}(),
+        clusterFeatureLabels = Dict{String,Any}(), clusterIds = Dict{String,Any}(),
+        valueNames = bvns, valueName = String(vn), popType = "branch"))
+end
+
 # ── GET /api/gating/channels — gateable columns + channel display names ───────
 function api_gating_channels(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))
     err === nothing || return err
-    vn = _resolve_vn(img, get(q, "valueName", ""))
+    vn = _resolve_vn(img, get(q, "valueName", ""), get(q, "popType", ""))
     # Multi-VN scope (`?valueNames=A,B`) — used by track-clustering pickers when the selected pops
     # span more than one segmentation. Only the picker-relevant column lists intersect;
     # metadata (versions, cluster IDs, channel display) stays scoped to the first VN.
     multi_vns = _parse_multi_vns(img, get(q, "valueNames", ""))
     scope_vn = length(multi_vns) >= 2 ? first(multi_vns) : vn
     do_intersect = length(multi_vns) >= 2
+    # branch pop_type: the gateable columns are the skeleton table's (`{vn}__branch.h5ad`) — skan's
+    # path measures plus the per-branch channel means (`intensityChannels`, `mean_intensity_{i}`).
+    # Before the label_props guard below: a skeleton usually has no cell table at all.
+    is_branch_grained(get(q, "popType", "")) && return _branch_channels(img, vn)
     # image not segmented yet: no labelProps → nothing is gateable. Return empty rather than 500ing
     # when the gating UI probes channels for it (label_props would throw "No labelProps …"). After
     # segmentation the image has labelProps and the normal path below runs.
@@ -849,7 +888,7 @@ function api_gating_pop_tree(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))
     err === nothing || return err
-    vn = _resolve_vn(img, get(q, "valueName", ""))
+    vn = _resolve_vn(img, get(q, "valueName", ""), get(q, "popType", ""))
     pt = get(q, "popType", "flow")
     m = load_pop_tree(img; value_name = vn, pop_type = pt)
     _inject_pick_pop!(m, img)
@@ -880,7 +919,7 @@ function api_gating_stats(req::HTTP.Request)
     proj = get(q, "projectUid", "")
     img, err = _gating_image(proj, get(q, "imageUid", ""))
     err === nothing || return err
-    vn = _resolve_vn(img, get(q, "valueName", "")); pop = get(q, "pop", ROOT)
+    vn = _resolve_vn(img, get(q, "valueName", ""), get(q, "popType", "")); pop = get(q, "pop", ROOT)
     pt = _read_pop_type(q, img, vn, pop)
     m = _live_map(img, vn, pt; labels_version = _labels_version_pin(q))
     (is_root(pop) || has_pop(m, pop)) || return _pop_not_found(m, pop)
@@ -960,7 +999,7 @@ function api_gating_membership(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))
     err === nothing || return err
-    vn = _resolve_vn(img, get(q, "valueName", ""))
+    vn = _resolve_vn(img, get(q, "valueName", ""), get(q, "popType", ""))
     pops = _query_list(q, "pops")
     isempty(pops) && return _gerr(400, "pops required")
     # one map serves every pop: `live` is `flow` plus the derived sets, so a mix of the two reads as live
@@ -1144,7 +1183,7 @@ function api_gating_plotmeta(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))
     err === nothing || return err
-    vn = _resolve_vn(img, get(q, "valueName", ""))
+    vn = _resolve_vn(img, get(q, "valueName", ""), get(q, "popType", ""))
     x = get(q, "x", ""); y = get(q, "y", "")
     (isempty(x) || isempty(y)) && return _gerr(400, "x and y required")
     pop = get(q, "pop", ROOT); pop_type = _read_pop_type(q, img, vn, pop)
@@ -1263,11 +1302,16 @@ end
 # round-trip. Layout with labels: pairs → [x, y, label] (3 f32); triples → [x, y, z, label] (4 f32).
 # Old callers get the untouched 2/3-float layout. Small ints stay exact in Float32; the frontend
 # knows the grain from the popType it sent.
+#
+# Opt-in `refImageUid` (+ `refValueName`): the request is a LAYER on another image's / segmentation's
+# plot — `x`/`y` are named on that base and read by channel name here, spatial axes in its unit, and a
+# layer that can't be drawn answers 4xx with the reason (gating_overlays.jl). Without them, unchanged.
 function api_gating_plotdata(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))
     err === nothing || return err
-    vn = _resolve_vn(img, get(q, "valueName", ""))
+    isempty(get(q, "refImageUid", "")) || return _overlay_plotdata(q, img)
+    vn = _resolve_vn(img, get(q, "valueName", ""), get(q, "popType", ""))
     x = get(q, "x", ""); y = get(q, "y", "")
     (isempty(x) || isempty(y)) && return _gerr(400, "x and y required")
     pop = get(q, "pop", ROOT); pop_type = _read_pop_type(q, img, vn, pop)
@@ -1523,7 +1567,7 @@ function api_gating_summary(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))
     err === nothing || return err
-    vn = _resolve_vn(img, get(q, "valueName", ""))
+    vn = _resolve_vn(img, get(q, "valueName", ""), get(q, "popType", ""))
     x = get(q, "x", ""); y = get(q, "y", "")
     (isempty(x) || isempty(y)) && return _gerr(400, "x and y required")
     pop = get(q, "pop", ROOT); pop_type = _read_pop_type(q, img, vn, pop)
@@ -1591,7 +1635,7 @@ function _gating_post(body_bytes::Vector{UInt8})
     end
     img, err = _gating_image(_wstr(body, "projectUid"), _wstr(body, "imageUid"))
     err === nothing || return (nothing, nothing, nothing, body, err)
-    vn = _resolve_vn(img, _wstr(body, "valueName"))
+    vn = _resolve_vn(img, _wstr(body, "valueName"), _wstr(body, "popType", ""))
     pt = _wstr(body, "popType", "flow")
     (img, vn, pt, body, nothing)
 end

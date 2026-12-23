@@ -1431,6 +1431,18 @@ class ViewerNavToolsTest(unittest.TestCase):
                          sent)
 
 
+class AddToCanvasThreadTest(unittest.TestCase):
+    """add_to_canvas sends `entry` + `section` only when a thread is named (WORKBENCH_ROUNDS Decision 3)."""
+
+    def test_thread_is_sent_only_when_named(self):
+        sent = []
+        with unittest.mock.patch.object(server._client, "_request", lambda *a, **k: sent.append(k["body"]) or {"ok": True}):
+            server.add_to_canvas("P", "S", [{"plot": "runs"}])
+            server.add_to_canvas("P", "S", [{"plot": "runs"}], entry="E1", section="s02")
+        self.assertNotIn("entry", sent[0])
+        self.assertEqual(("E1", "s02"), (sent[1]["entry"], sent[1]["section"]))
+
+
 class RoiToolsTest(unittest.TestCase):
     """add_roi_set / propose_roi_label send what the ROI routes take (api/src/rois_api.jl)."""
 

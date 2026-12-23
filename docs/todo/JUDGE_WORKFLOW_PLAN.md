@@ -59,7 +59,7 @@ corrects one of that brief's premises (below). The concerns review:
 The sweep judges 40 items per call, and calls again until nothing is left or `SWEEP_USD` is spent.
 Default: **$4**. A call starts only while what's spent plus its whole $1.50 budget fits, so the cap
 holds: four calls, 160 items, against a measured inflow of about 100 a week. Order:
-1. bugs with a landed fix (shipped in #1490);
+1. bugs with a landed fix (shipped in #1490; since 2026-12-21 one verify hasn't answered for);
 2. carried `open` bugs;
 3. oldest first.
 
@@ -93,7 +93,8 @@ status, `parked`, keeps such a bug and its `trigger`, off the owner's list and u
   normal way, as a new finding from the commit that wires the caller. A rename fires the check once:
   the rename commit touches the old path.
 - **Re-verify cap (P1b):** at most `PARKED_RECHECK` parked bugs go back to verify per pass on the
-  proxy, oldest parking first; every one a landed fix names goes back uncapped. The rest stay parked,
+  proxy, oldest parking first; every one a landed fix names goes back uncapped (since 2026-12-21: a
+  landed commit verify hasn't answered for, `record.unchecked_landed`). The rest stay parked,
   with why "…changed; waiting for a re-check slot". Superseded in part: the cap was 3 on a whole-file
   proxy, and the slots drained slower than they filled (18 waiting), so the proxy is now the function
   the bug sits in (half of those 18 sat in untouched functions), the cap 10, and `judge-review --auto`
@@ -142,8 +143,9 @@ close when the bug ends, reopen one it closed itself) but never rewrites its tit
 on GitHub by anyone but the judge: not planned ends the bug (`wont_fix`); completed sends it back to
 verify (`settle`), which confirms it (`gone`) or finds it live, and only then the mirror reopens
 the issue; until verify answers, the bug is sent back each pass, and after it the bug keeps
-verify's answer (a `guard` parks it like any bug). A fix says `Refs #n` like any judge bug (D9): the key in the commit sends it back to
-verify, which confirms it before the mirror closes the issue. Trust holds by the D8 argument plus
+verify's answer (a `guard` parks it like any bug). A fix says `Refs #n` like any judge bug (D9): the key in the commit closes the issue
+the night it lands on main and sends the bug back to verify, which reopens it if the bug is still live
+(since 2026-12-21; before, verify confirmed first). Trust holds by the D8 argument plus
 one assumption: an outsider can't author as the owner, locking keeps comments to collaborators
 (comments are still never read), and collaborators, who can still edit a body, are trusted, as they
 are with the code. Why: agents listed what they left
@@ -179,7 +181,7 @@ as the owner.
 | Bug state (JSON) | Issue |
 |---|---|
 | `open` (fix / decide) | open, labels `judge-bug` + `fix` or `decide` |
-| fix landed (a commit names the key) | stays open; label `fix-landed`; comment naming the commit and PR |
+| fix landed (a commit names the key), not yet re-checked by verify | closed as completed (nightly, `--landed`), comment naming the commits and PRs; reopened the night verify finds it still live. Stranded commits excepted: verify doesn't take them. Since 2026-12-21; before, it stayed open (label `fix-landed`) until verify confirmed |
 | judge confirms `gone` | closed as completed, with a comment saying which pass confirmed it |
 | `gone`, then live again | reopened, with a comment |
 | `wont_fix` (owner, in `judge-review`) | closed as not planned |
@@ -194,7 +196,8 @@ brief also says "don't read the issue; the brief is the whole task", as a second
 
 **Closing comes only from the judge.** Fix briefs say `Refs #N` and name the bug key, never
 `fixes #N`. If a merge keyword closes the issue anyway, the next pass reopens it, unless the judge
-confirms `gone` in that same pass. The state comes from the JSON. An `agent-found` issue closed
+confirms `gone` in that same pass or a commit naming the key landed and verify hasn't answered for it
+yet (the row above). The state comes from the JSON. An `agent-found` issue closed
 as completed by anyone but the judge sends its bug back to verify instead (`settle`), and the
 mirror reopens it if verify finds it still live; closed as not planned, the bug is `wont_fix`.
 

@@ -593,6 +593,10 @@ end
                                 Dict{String,Any}("probe$i" => eq for i in 1:n)
                             continue
                         end
+                        if want isa AbstractDict && haskey(want, "above")
+                            shown[String(ck)] = want["above"] + 1
+                            continue
+                        end
                         want isa AbstractDict && continue
                         shown[String(ck)] = want isa AbstractVector ? first(want) : want
                     end

@@ -2,7 +2,9 @@
 // written from the panel's own state, so it says what the panel shows now. The dataset's processing is
 // the Methods report's (docs/ANALYSIS.md → *Methods report*); a legend is per figure. The line under an
 // exported plot (`plotCaption`) is the short form of the same facts.
-import { popDisplayLabels } from './popName'
+import { popRowLabels } from './popName'
+import { isClusterColumn } from './clusterMeasure'
+import { POINT_CHARTS } from '../plots/plot'
 import { listWords } from './acqCheck'
 import { parseCellMeasure } from './cellMeasureLabel'
 import { IMAGE_AGG_WORD, type StatUnit, type ImageAgg } from './statUnitState'
@@ -28,6 +30,8 @@ export interface SummaryLegendFacts {
   series: { pop: string; uID?: string; n: number }[]
   /** 'track' | 'cell' — what one point is at the individual level. */
   pointKind?: 'track' | 'cell'
+  /** A track plot or a track family: a `_tracked` population goes by the one it tracks. */
+  tracks?: boolean
   statUnit: StatUnit
   imageAgg: ImageAgg
   /** The replicate noun ("mouse"/"mice") at the replicate level, else image/images. */
@@ -41,6 +45,18 @@ const CHART_WORDS: Record<string, string> = {
   bar: 'Bars show the mean',
   violin: 'Violins show the distribution',
   histogram: 'Histogram',
+}
+
+/** What a stacked bar is split by, as a reader says it. A run's own name (`movement_3`) stays in the
+ *  Methods report, which has to tell two runs apart. */
+const levelWord = (col: string): string =>
+  /\.hmm\.state\./.test(col) ? 'movement state' : /\.hmm\.transitions\./.test(col) ? 'state transition'
+    : isClusterColumn(col) ? (col.startsWith('regions.') ? 'region' : 'cluster') : 'category'
+
+/** Population names as the plot shows them, by manager id (`Tcells/qc/OTI`: segmentation, then path). */
+function legendNames(pops: readonly string[], tracks: boolean): Map<string, string> {
+  const rows = pops.map(p => ({ vn: p.split('/')[0]!, path: p.slice(p.split('/')[0]!.length) }))
+  return new Map(popRowLabels(rows, { tracks }).map((l, i) => [pops[i]!, l]))
 }
 
 // Measure columns a reader recognises: the few whose key is not already their name
@@ -63,15 +79,17 @@ export function measureWords(col: string): string {
 /** One summary panel's legend, prefixed with its panel letter. */
 export function summaryLegend(letter: string, f: SummaryLegendFacts): string {
   const pops = [...new Set(f.series.map(s => s.pop))]
-  const labels = popDisplayLabels(pops, undefined, { tracks: f.pointKind === 'track' })
-  const name = (p: string) => labels.get(p) ?? p
+  const names = legendNames(pops, f.tracks || f.pointKind === 'track')
+  const name = (p: string) => names.get(p) ?? p
   const images = new Set(f.series.map(s => s.uID ?? '').filter(Boolean)).size
-  const m = f.measure.includes('.') || f.measure.includes('_') ? measureWords(f.measure) : f.measure
+  const m = f.measure.includes('.') || f.measure.includes('_') ? measureWords(f.measure).replace(/^(HMM \w+) \(.*\)$/, '$1') : f.measure
   const objects = f.pointKind === 'track' ? ' tracks' : f.pointKind === 'cell' ? ' cells' : ''
-  const head = `**${letter} — ${f.title || f.plot}.** ${m[0]?.toUpperCase() ?? ''}${m.slice(1)} of ${listWords(pops.map(name))}${objects}` +
+  const head = `**${letter} — ${f.title?.trim() || f.plot}.** ${m[0]?.toUpperCase() ?? ''}${m.slice(1)} of ${listWords(pops.map(name))}${objects}` +
     (images > 1 ? `, ${images} images pooled` : '') + '.'
   const parts = [head]
-  const chart = CHART_WORDS[f.chart]
+  const chart = f.chart === 'stacked' ? `Each bar is one population, split by ${levelWord(f.measure)}`
+    : f.chart === 'stacked100' ? `Each bar is one population, split into the share in each ${levelWord(f.measure)}`
+    : CHART_WORDS[f.chart]
   if (chart) parts.push(`${chart}.`)
   // what a point is and n per population
   const noun = f.statUnit === 'individual'
@@ -80,19 +98,22 @@ export function summaryLegend(letter: string, f: SummaryLegendFacts): string {
   const nOf = (p: string) => f.series.filter(s => s.pop === p).reduce((a, s) => a + s.n, 0)
   const ns = pops.map(p => `${name(p)} ${nOf(p)}`)
   const a = (w: string) => (/^[aeiou]/i.test(w) ? 'an ' : 'a ') + w
-  const point = f.statUnit === 'individual' ? `Each point is ${a(noun.one)}`
-    : `Each point is the ${IMAGE_AGG_WORD[f.imageAgg].one} of ${a(noun.one)}`
-  parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
+  // on a chart that draws no dots the legend must not say "each point"
+  const one = POINT_CHARTS.has(f.chart) ? 'Each point' : 'Each value'
+  const point = f.statUnit === 'individual' ? `${one} is ${a(noun.one)}`
+    : `${one} is the ${IMAGE_AGG_WORD[f.imageAgg].one} of ${a(noun.one)}`
+  // a composition (stacked bars) carries no per-series n: say nothing rather than "n = 0"
+  if (f.series.some(s => s.n > 0)) parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
   parts.push(f.test ? `${f.test}.` : 'No statistical test.')
   return parts.join(' ')
 }
 
 /** A view with no summary facts (gating strategy, a viewer, a heatmap): what it is, of what. */
-export function viewLegend(letter: string, o: { label: string; title?: string; valueName?: string; pops?: readonly string[] }): string {
-  const pops = o.pops?.length ? [...popDisplayLabels([...o.pops]).values()] : []
+export function viewLegend(letter: string, o: { label: string; title?: string; valueName?: string; pops?: readonly string[]; tracks?: boolean }): string {
+  const pops = o.pops?.length ? [...legendNames([...new Set(o.pops)], !!o.tracks).values()] : []
   const of = [o.valueName ? `the ${o.valueName} segmentation` : '', pops.length ? listWords(pops) : '']
     .filter(Boolean).join(', ')
-  return `**${letter} — ${o.title || o.label}.**` + (of ? ` ${o.label} of ${of}.` : '')
+  return `**${letter} — ${o.title?.trim() || o.label}.**` + (of ? ` ${o.label} of ${of}.` : '')
 }
 
 /** The board's legends as Markdown, one paragraph per filled panel. */

@@ -47,7 +47,7 @@ import type { TaskDef, ChainTemplate, ParamDef } from '../tasks/types'
 import { taskRequiresAxes } from '../utils/taskGating'
 import { taskPageLabel } from '../utils/kiwiTurn'
 import { assertNoAfterLive } from '../utils/queueAfter'
-import { taskOutput, consumerField, consumerAccepts, type ConsumerField } from '../utils/taskOutput'
+import { runOutputLabel, taskHandsOn, taskOutput, consumerField, consumerAccepts, type ConsumerField } from '../utils/taskOutput'
 import { isExcluded, includedUids, excludedReason } from '../utils/inclusion'
 import type { CciaImage } from '../stores/project'
 import { START_ID, isStartId, startTargetsOf, touchesStart, buildStartGraph, startDotPosition, DEFAULT_START_POS, clearCanvas } from '../utils/startDot'
@@ -303,9 +303,9 @@ function imageName(uid: string): string {
 // A distinguishing suffix for a node — the value_name it produces (or consumes), so the two
 // branches of a fan-out (same fn, different output like "T" vs "default") are told apart.
 function nodeVariant(nodeId: string): string {
-  const p = liveTemplate.value?.nodes.find(n => n.id === nodeId)?.params ?? {}
-  const v = (p as Record<string, unknown>).outputValueName ?? (p as Record<string, unknown>).valueName
-  return v ? String(v) : ''
+  const n = liveTemplate.value?.nodes.find(x => x.id === nodeId)
+  const p = (n?.params ?? {}) as Record<string, unknown>
+  return runOutputLabel(defFor(n?.fn ?? ''), p) || String(p.valueName ?? '')
 }
 
 // Layered layout of the run's DAG (shared by nodes + edges):
@@ -1147,14 +1147,15 @@ function taskDefFor(fn: string): TaskDef | undefined {
 
 // The value_name a node produces, or null if it declares none (import, plots, …).
 //
-// WHAT it produces is `utils/taskOutput.taskOutput` — the ONE rule, shared with the task preview.
+// WHAT it hands on is `utils/taskOutput.taskHandsOn` — the ONE rule, shared with the task preview, plus
+// the label set a correction changed in place.
 // This wrapper only narrows the namespace to the field a downstream `valueNameSelection` can name.
 // It used to answer both halves itself, and only for the `outputValueName` spelling, so a clustering
 // or spatial node propagated nothing. `consumerField` also reports null for a namespace no consumer
 // param can name (a cluster suffix, a model) — the old `normField` collapsed those to 'filepath',
 // which offered a cluster suffix as an image version.
 function nodeOutputValueName(node: Node): { name: string; field: ConsumerField } | null {
-  const out = taskOutput(taskDefFor(node.data.fn), node.data.params)
+  const out = taskHandsOn(taskDefFor(node.data.fn), node.data.params)
   if (!out) return null
   const field = consumerField(out.namespace)
   return field ? { name: out.name, field } : null
@@ -2318,7 +2319,7 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
   flex: 1;
   min-width: 0;
   border-radius: var(--cc-radius-sm);
-  padding: 0.25rem 0.4rem;
+  padding: 0.25rem 1.4rem 0.25rem 0.4rem;
   cursor: pointer;
 }
 .chain-select:focus { outline: 1px solid var(--cc-accent); }
@@ -2443,8 +2444,9 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
 .config-select, .config-input {
   width: 100%;
   border-radius: var(--cc-radius-sm);
-  padding: 0.28rem 0.5rem;
 }
+.config-select { padding: 0.28rem 1.4rem 0.28rem 0.5rem; }
+.config-input { padding: 0.28rem 0.5rem; }
 .config-select:focus, .config-input:focus { outline: 1px solid var(--cc-accent); border-color: var(--cc-accent); }
 .config-input::placeholder { color: var(--cc-text-dim); font-style: italic; }
 

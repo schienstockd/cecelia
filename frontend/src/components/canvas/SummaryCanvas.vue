@@ -18,7 +18,7 @@ import { scopeCopy, scopeSetter } from '../../utils/scopeSwitch'
 import { isTrackFamily } from '../../plots/popTypeRegistry'
 import { defaultSpecIds, shouldSeedDefaults } from '../../utils/defaultPlots'
 import { toggleSelected, narrowToSingle } from '../../utils/selection'
-import { computed, onActivated, onDeactivated, onScopeDispose, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onScopeDispose, provide, ref, watch } from 'vue'
 import CanvasArrangeButtons from './CanvasArrangeButtons.vue'
 import CanvasExportMenu from './CanvasExportMenu.vue'
 import { useProjectStore } from '../../stores/project'
@@ -29,6 +29,10 @@ import { arrangeRequestFor } from '../../utils/plotRequest'
 import { replyToRequest } from '../../utils/viewer/viewerRequest'
 import { useFloatingCanvas } from '../../composables/useFloatingCanvas'
 import FloatingCanvasHost from './FloatingCanvasHost.vue'
+import CanvasTray from './CanvasTray.vue'
+import WorkbenchRounds from './WorkbenchRounds.vue'
+import ChipSelect from '../ChipSelect.vue'
+import { showCanvasView, workbenchView, VIEW_KEY } from '../../utils/workbenchRounds'
 import { useSummaryData } from '../../composables/useSummaryData'
 import SeriesPicker from './SeriesPicker.vue'
 import SummaryPanel from './SummaryPanel.vue'
@@ -60,7 +64,7 @@ import { NAV_GROUPS, navLabelFor } from '../../lib/navGroups'
 import { moduleRouteFor } from '../../utils/moduleRoute'
 import { panelUnitIds, replacesOf } from '../../utils/plotNotes'
 import { useToast } from '../../composables/useToast'
-import { boardFromCanvas, parseWorkbenchUnits, panelsByUnit, planPlacement, redrawState, unitPanelState, userCopy, unitsNeedLocalScope, PLACED_KEY, RETIRED_WORKBENCH_VIEWS, type WorkbenchUnit } from '../../utils/workbenchUnits'
+import { boardFromCanvas, parseWorkbenchUnits, keptCaptures, KEPT_CAPTURES_KEY, panelsByUnit, planPlacement, redrawState, unitPanelState, userCopy, unitsNeedLocalScope, PLACED_KEY, RETIRED_WORKBENCH_VIEWS, type WorkbenchUnit, type UnitPlacement } from '../../utils/workbenchUnits'
 import { reresolvePops } from '../../plots/reresolvePops'
 import { useCanvasShare, type SharePanelExported } from '../../composables/useCanvasShare'
 
@@ -132,7 +136,7 @@ interface PanelState {
 const {
   bindCanvas, bindZoom, workspaceStyle, hostStyle,
   panels, activeId, activePanel, shared, snap,
-  add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows,
+  add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows, setMinimised,
   zoom, fitWidth, fitHeight, setZoom, resetZoom,
 } = useFloatingCanvas<PanelState>(
   ckey,
@@ -387,7 +391,10 @@ watch(() => reshowStore.pending, () => {
 }, { immediate: true })
 // Show a capture over this canvas — the Workbench page's handoff. A method, not a prop: reopening the
 // same capture twice must show it twice, and nothing stale is left behind once the canvas closes it.
-function reshow(env: CaptureEnvelope) { reshown.value = { ...env } }
+function reshow(env: CaptureEnvelope) {
+  showCanvas()                         // a capture shows over the canvas
+  reshown.value = { ...env }
+}
 // The agent's units on this canvas's page (utils/workbenchUnits.ts; docs/todo/WORKBENCH_PLAN.md →
 // Step 1): each placed once, as a panel built from its board-slot state; the placed ids persist in
 // `shared`, so a closed unit stays closed. A redraw (`replaces`) swaps the plot of the panel showing the
@@ -395,26 +402,62 @@ function reshow(env: CaptureEnvelope) { reshown.value = { ...env } }
 // (`redrawState`; the server gives such a redraw the replaced unit's populations for a new panel.) A unit naming its own populations needs local scope,
 // flipped through the user's own scope switch, which first gives every open panel a copy of the global
 // selection so nothing already drawn changes.
+// In the Workbench's Rounds view (docs/todo/WORKBENCH_ROUNDS_PLAN.md → P1) the units show as rounds and
+// none lands on the canvas: they are recorded as placed, so going back to the canvas does not cascade
+// them; the user pins the ones they want there (`pinUnit`).
 function placeAgentUnits(units: readonly WorkbenchUnit[]) {
+  if (wbView.value === 'rounds') {
+    const placed = Array.isArray(shared.value[PLACED_KEY]) ? shared.value[PLACED_KEY] as string[] : []
+    const have = new Set(placed)
+    const add = units.map(u => u.id).filter(id => !have.has(id))
+    if (add.length) shared.value[PLACED_KEY] = [...placed, ...add]
+    return
+  }
   const plan = planPlacement(units, shared.value[PLACED_KEY],
                              panelsByUnit(panels.value as unknown as { id: number; state: Record<string, unknown> }[]))
   if (!plan.placed.length) return
+  applySteps(plan.steps)
+  shared.value[PLACED_KEY] = [...(Array.isArray(shared.value[PLACED_KEY]) ? shared.value[PLACED_KEY] as string[] : []),
+                              ...plan.placed]
+}
+// Each step: a redraw swaps the open panel's plot, anything else is a new panel.
+function applySteps(steps: readonly UnitPlacement[]) {
   // only a NEW panel needs local scope for its own populations; a redraw keeps its panel's scope
-  if (scope.value === 'global' && unitsNeedLocalScope(plan.steps.filter(s => s.panelId === null).map(s => s.unit))) setScope('local')
-  for (const { unit: u, panelId } of plan.steps) {
+  if (scope.value === 'global' && unitsNeedLocalScope(steps.filter(s => s.panelId === null).map(s => s.unit))) setScope('local')
+  for (const { unit: u, panelId } of steps) {
     const view = u.kind === 'interactive' ? INTERACTIVE_VIEWS[u.ref]?.initialState?.() : undefined
     if (panelId !== null) {
       const p = panels.value.find(q => q.id === panelId)
       // a redraw is new content the user asked for — out of the tray, like a new panel would show
-      if (p) { p.state = redrawState(p.state, unitPanelState(u, view), { specId: '', sel: [], vis: defaultVis() }, u.inheritedPops === true) as PanelState; p.minimised = false; continue }
+      if (p) { p.state = redrawState(p.state, unitPanelState(u, view), { specId: '', sel: [], vis: defaultVis() }, u.inheritedPops === true) as PanelState; setMinimised(p.id, false); continue }
     }
     add()
     const p = panels.value.at(-1)
     if (p) p.state = { ...p.state, ...unitPanelState(u, view) } as PanelState
   }
-  shared.value[PLACED_KEY] = [...(Array.isArray(shared.value[PLACED_KEY]) ? shared.value[PLACED_KEY] as string[] : []),
-                              ...plan.placed]
 }
+// Pin from the Rounds view: the unit's panel on the canvas, out of the tray if it is there; a redraw swaps
+// the plot of the panel showing the unit it replaces, as on the canvas; anything else is a new panel (an
+// older version pinned beside its redraw included: the timeline keeps both).
+function pinUnit(u: WorkbenchUnit) {
+  const byUnit = panelsByUnit(panels.value as unknown as { id: number; state: Record<string, unknown> }[])
+  const open = byUnit.get(u.id)
+  const have = open !== undefined ? panels.value.find(q => q.id === open) : undefined
+  if (have) { setMinimised(have.id, false); activeId.value = have.id; return }
+  const step = planPlacement(agentUnits.value, agentUnits.value.filter(x => x.id !== u.id).map(x => x.id), byUnit)
+    .steps.find(s => s.unit.id === u.id)
+  applySteps([step ?? { unit: u, panelId: null }])
+}
+const agentUnits = ref<WorkbenchUnit[]>([])
+// a scratch panel shows its kept capture once its thread is parked or resolved (WORKBENCH_ROUNDS Decision 9)
+provide(KEPT_CAPTURES_KEY, computed(() => keptCaptures(agentUnits.value)))
+const wbView = computed(() => (props.workbench ? workbenchView(shared.value) : 'canvas'))
+function showCanvas() { showCanvasView(shared.value) }
+const viewOptions = [{ value: 'canvas', label: 'Canvas' }, { value: 'rounds', label: 'Rounds' }]
+const pinnedUnits = computed(() => new Set(panelsByUnit(panels.value as unknown as { id: number; state: Record<string, unknown> }[]).keys()))
+const patchShared = (patch: Record<string, unknown>) => { Object.assign(shared.value, patch) }
+// a Share (Kiwi's included) selects on the canvas: show it as it starts
+watch(() => shareSel.active.value, on => { if (on) showCanvas() })
 // The page these units belong to: the Workbench, or this module page (none for a canvas with no module).
 const unitPage = computed(() => (props.workbench ? 'workbench' : props.module) || null)
 // Read on mount, on a set switch, on coming back on screen and on `canvas:changed` for this set and
@@ -428,6 +471,7 @@ async function fetchAgentUnits() {
     .catch(() => null)                    // logged by the client; the canvas stays as the user left it
   if (sid !== setUid.value || pu !== projectUid.value || !onScreen.value) return
   const units = parseWorkbenchUnits(raw)
+  agentUnits.value = units
   plotNotes.setUnitReplaces(replacesOf(units))
   placeAgentUnits(units)
 }
@@ -476,6 +520,7 @@ function sendToWorkbench(p: { id: number; state: PanelState }) {
   const { id, box } = sendPanelToWorkbench(target, p.state, { sel: panelSel(p.state), vis: panelVis(p.state) },
                                            geomStore.getGeom(`${ckey.value}:${p.id}`) ?? null, boxes)
   if (box) geomStore.setGeom(`${key}:${id}`, box)
+  showCanvasView(geomStore.ensure(key).shared)   // it landed on the canvas, so that is what opens
   useToast().add({ severity: 'success', summary: 'Sent to the Workbench', life: 3000 })
 }
 defineExpose({ reshow, placeAgentUnits })
@@ -496,9 +541,11 @@ const onScreen = ref(true)
 onActivated(() => { onScreen.value = true })
 onDeactivated(() => { onScreen.value = false })
 function onArrange(data: Record<string, unknown>) {
-  if (!onScreen.value) return
+  // over Rounds there is no canvas to lay out; another tab showing it answers
+  if (!onScreen.value || wbView.value === 'rounds') return
   const req = arrangeRequestFor(data, ckey.value, meta.current?.uid ?? '')
-  if (req) replyToRequest(req.requestId, arrangeRows(req.rows))
+  if (!req) return
+  replyToRequest(req.requestId, arrangeRows(req.rows))
 }
 ws.on('plot:request', onArrange)
 onScopeDispose(() => ws.off('plot:request', onArrange))
@@ -661,67 +708,76 @@ watch(segPops, () => {
     <div v-if="!imageUid" class="cc-empty-inline cc-empty-pane">Select images above to plot</div>
     <template v-else>
       <div class="sc-bar cc-row cc-row-loose">
-        <PlotPicker :options="pickerOptions" @pick="addPanel" />
-        <!-- compare cluster: mode + (by attribute) its attribute selects, kept tight in one group -->
-        <!-- the row's tip belongs on the mode select (the control it describes, and the only one here
-             without its own); on the container it fired over the attribute selects too -->
-        <div v-if="canCompare" class="sc-compare">
-          <span class="sc-lbl">compare</span>
-          <select v-model="compareMode" class="sc-cmp"
-                  v-tooltip.bottom="'How to compare across the selected images'">
-            <option value="image">this image</option>
-            <option value="per_image">per image</option>
-            <option value="summarised">pooled</option>
-            <option value="by_attr" :disabled="!setAttrs.length">by attribute</option>
-          </select>
-          <template v-if="compareMode === 'by_attr'">
-            <select v-model="compareAttr" class="sc-attr" v-tooltip.bottom="'Attribute to group by'">
-              <option v-for="a in setAttrs" :key="a.name" :value="a.name">{{ a.name }}</option>
+        <ChipSelect v-if="workbench" variant="segmented" :options="viewOptions" :model-value="wbView"
+                    :disabled="shareSel.active.value || !!pendingShare"
+                    aria-label="Workbench view" v-tooltip.bottom="'The canvas, or the agent\'s figures by round'" @update:model-value="v => patchShared({ [VIEW_KEY]: v })" />
+        <!-- everything below acts on the canvas: not while the Rounds view stands in for it -->
+        <template v-if="wbView !== 'rounds'">
+          <PlotPicker :options="pickerOptions" @pick="addPanel" />
+          <!-- compare cluster: mode + (by attribute) its attribute selects, kept tight in one group -->
+          <!-- the row's tip belongs on the mode select (the control it describes, and the only one here
+               without its own); on the container it fired over the attribute selects too -->
+          <div v-if="canCompare" class="sc-compare">
+            <span class="sc-lbl">compare</span>
+            <select v-model="compareMode" class="sc-cmp"
+                    v-tooltip.bottom="'How to compare across the selected images'">
+              <option value="image">this image</option>
+              <option value="per_image">per image</option>
+              <option value="summarised">pooled</option>
+              <option value="by_attr" :disabled="!setAttrs.length">by attribute</option>
             </select>
-            <template v-if="attrOptions2.length">
-              <span class="sc-x">×</span>
-              <select v-model="compareAttr2" class="sc-attr" v-tooltip.bottom="'Optional second attribute to combine (e.g. Treatment × Mouse)'">
-                <option value="">none</option>
-                <option v-for="a in attrOptions2" :key="a.name" :value="a.name">{{ a.name }}</option>
+            <template v-if="compareMode === 'by_attr'">
+              <select v-model="compareAttr" class="sc-attr" v-tooltip.bottom="'Attribute to group by'">
+                <option v-for="a in setAttrs" :key="a.name" :value="a.name">{{ a.name }}</option>
               </select>
+              <template v-if="attrOptions2.length">
+                <span class="sc-x">×</span>
+                <select v-model="compareAttr2" class="sc-attr" v-tooltip.bottom="'Optional second attribute to combine (e.g. Treatment × Mouse)'">
+                  <option value="">none</option>
+                  <option v-for="a in attrOptions2" :key="a.name" :value="a.name">{{ a.name }}</option>
+                </select>
+              </template>
             </template>
-          </template>
-          <button v-if="designMarkState" class="cc-btn cc-btn-bare cc-btn-icon cc-btn-dense design-mark"
-                  :class="`design-mark-${designMarkState.state}`" aria-label="Experiment design"
- v-tooltip.bottom="designMarkState.tip" @click="useDesignCompare">
-            <i class="pi pi-bullseye" />
-          </button>
-          <DotsSelect v-model="canvasDots" :levels="dotsLevels" :design-n="dotsLevels.find(l => l.value === 'replicate')?.label" />
-        </div>
-        <CcToggle class="sc-pool" v-model="poolGroups" label="pool to groups"
-          v-tooltip.bottom="'Pool populations and images — one series per Split-by group'" />
-        <CanvasArrangeButtons :count="panels.length" :cols="tileCols" :snap="snap"
-                              @update:cols="tileCols = $event" @update:snap="snap = $event"
-                              @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"
-                              @close-all="removeAllPanels" />
-        <CanvasExportMenu :canvas-key="ckey" :panels="panels" :title="exportTitle" :source="module ?? 'analysis'" />
-        <div class="cc-btn-group">
-          <button class="cc-btn cc-btn-bare cc-btn-icon" :disabled="!panels.length"
-                  @click="sendToBoard" v-tooltip.bottom="'Send these plots to a new Analysis board'">
-            <i class="pi pi-clone" />
-          </button>
-        </div>
-        <div class="cc-btn-group">
-          <button class="cc-btn cc-btn-bare cc-btn-icon" :class="{ 'cc-btn-on cc-btn-on-tint': showManager }"
-                  @click="showManager = !showManager"
-                  v-tooltip.bottom="showManager ? 'Hide the population picker' : 'Show the population picker'">
-            <i class="pi pi-sitemap" />
-          </button>
-        </div>
-        <CanvasZoomControl :zoom="zoom" @update:zoom="setZoom" @fit-width="fitWidth" @fit-height="fitHeight" @reset="resetZoom" />
-        <!-- A declared view that resolves to nothing: say which id, and which plugin asked for it.
-             Silently dropping it from the picker is the failure Decision 11 exists to avoid. -->
-        <PlotNotice v-if="unusableViews.length" :text="unusableViewText"
-                    tip="The plugin names a plot this Cecelia does not offer — update the plugin, or ask its author." />
-        <span v-if="!specs.length && !declaredViews.length && !pageViews.length" class="sc-hint cc-muted cc-fs-xs">No plot types available for this module yet.</span>
-        <span v-else-if="specs.length" class="sc-hint cc-muted cc-fs-xs">eye-select populations to plot · drag plots by their title</span>
+            <button v-if="designMarkState" class="cc-btn cc-btn-bare cc-btn-icon cc-btn-dense design-mark"
+                    :class="`design-mark-${designMarkState.state}`" aria-label="Experiment design"
+   v-tooltip.bottom="designMarkState.tip" @click="useDesignCompare">
+              <i class="pi pi-bullseye" />
+            </button>
+            <DotsSelect v-model="canvasDots" :levels="dotsLevels" :design-n="dotsLevels.find(l => l.value === 'replicate')?.label" />
+          </div>
+          <CcToggle class="sc-pool" v-model="poolGroups" label="pool to groups"
+            v-tooltip.bottom="'Pool populations and images — one series per Split-by group'" />
+          <CanvasArrangeButtons :count="panels.length" :cols="tileCols" :snap="snap"
+                                @update:cols="tileCols = $event" @update:snap="snap = $event"
+                                @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"
+                                @close-all="removeAllPanels" />
+          <CanvasExportMenu :canvas-key="ckey" :panels="panels" :title="exportTitle" :source="module ?? 'analysis'" />
+          <div class="cc-btn-group">
+            <button class="cc-btn cc-btn-bare cc-btn-icon" :disabled="!panels.length"
+                    @click="sendToBoard" v-tooltip.bottom="'Send these plots to a new Analysis board'">
+              <i class="pi pi-clone" />
+            </button>
+          </div>
+          <div class="cc-btn-group">
+            <button class="cc-btn cc-btn-bare cc-btn-icon" :class="{ 'cc-btn-on cc-btn-on-tint': showManager }"
+                    @click="showManager = !showManager"
+                    v-tooltip.bottom="showManager ? 'Hide the population picker' : 'Show the population picker'">
+              <i class="pi pi-sitemap" />
+            </button>
+          </div>
+          <CanvasZoomControl :zoom="zoom" @update:zoom="setZoom" @fit-width="fitWidth" @fit-height="fitHeight" @reset="resetZoom" />
+          <CanvasTray />
+          <!-- A declared view that resolves to nothing: say which id, and which plugin asked for it.
+               Silently dropping it from the picker is the failure Decision 11 exists to avoid. -->
+          <PlotNotice v-if="unusableViews.length" :text="unusableViewText"
+                      tip="The plugin names a plot this Cecelia does not offer — update the plugin, or ask its author." />
+          <span v-if="!specs.length && !declaredViews.length && !pageViews.length" class="sc-hint cc-muted cc-fs-xs">No plot types available for this module yet.</span>
+          <span v-else-if="specs.length" class="sc-hint cc-muted cc-fs-xs">eye-select populations to plot · drag plots by their title</span>
+        </template>
       </div>
-      <FloatingCanvasHost :bind-canvas="bindCanvas" :bind-zoom="bindZoom" :workspace-style="workspaceStyle" :host-style="hostStyle">
+      <WorkbenchRounds v-if="wbView === 'rounds'" :units="agentUnits" :project-uid="projectUid" :shared="shared"
+                       :pinned="pinnedUnits" @patch="patchShared" @pin="pinUnit" />
+      <FloatingCanvasHost v-else :bind-canvas="bindCanvas" :bind-zoom="bindZoom" :workspace-style="workspaceStyle" :host-style="hostStyle">
         <template v-for="(p, i) in panels" :key="`${ckey}:${p.id}`">
           <InteractivePanel v-if="p.state.kind" :index="i" :arrange="p.arrange"
                             :active="p.id === activeId" :view="p.state.kind"

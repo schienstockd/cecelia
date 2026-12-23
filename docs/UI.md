@@ -91,6 +91,8 @@ the user just triggered and is waiting on (a cohort check, a longer save) — NO
 scheduler progress (that's the task manager) nor for every lab-log entry (those badge). Severity maps
 to the traffic-light scale: `info` (in progress) · `success` (done, all-clear) · `warn` (done, findings)
 · `error` (failed). First consumer: `CohortCheckButton.vue`.
+An action whose effect isn't on screen where it was clicked (it changed other images, or it refused)
+says its outcome with `useAnnounce(source)` — the log line and the toast in one call.
 
 The four notification surfaces — pick the one that fits, don't invent a fifth:
 - **Toast** — transient, auto-dismiss; a foreground op in progress / just done.
@@ -1380,7 +1382,7 @@ nothing for anyone who already had the console open.
 ### The header's Help menu and outward links
 
 One worded **Help ▾** (`components/HelpMenu.vue`) holds what used to be six header icons, in two groups:
-**Learn** (Guides, Feature maturity, the icon key, the colour key, What's new) and **Get help** (GitHub issues,
+**Learn** (Guides, Feature maturity, the icon key, the colour key, What's new, Posters on the site) and **Get help** (GitHub issues,
 the Zulip chat, Call for datasets). The links are `<a target="_blank">` items in the shared
 `.cc-actions-menu`. The rest of the header: the project crumb on the left, then, right-aligned, the **jump search** (`JumpSearch.vue`, Ctrl K:
 pages, guides, task functions, images; nothing found → an "Ask Kiwi" row), the viewer chip, the lab-log button, **Ask Kiwi** and the avatar
@@ -1391,7 +1393,7 @@ it drops. Layout spec: `docs/todo/GUI_LAYOUT_PLAN.md`.
 
 Every outward URL lives in **`lib/links.ts`** — `CECELIA_REPO_URL`, `CECELIA_ISSUES_URL` (the list, for
 a browse-first entry point), `CECELIA_NEW_ISSUE_URL` (the form, for a "report this" action),
-`CECELIA_RELEASES_URL`, `CECELIA_CHAT_URL`. There were three hardcoded `github.com/schienstockd/cecelia`
+`CECELIA_RELEASES_URL`, `CECELIA_POSTERS_URL`, `CECELIA_CHAT_URL`. There were three hardcoded `github.com/schienstockd/cecelia`
 literals across the frontend before it and the header was about to add two more; a repo rename is
 pending (`docs/SHIPPING.md` → *Repo swap*) and should be one edit, not a grep. `lib/links.ts` is string
 constants only — anything that *asks* GitHub something (the update check) stays in
@@ -1573,6 +1575,14 @@ panel body scrolls when the sections together exceed the height.
 | `filter-uids` | `string[]?` | When set, only these UIDs are shown. Managed by `ModuleLayout`. |
 
 Emits `selectionChange(uids: string[])`. `ModuleLayout` handles this internally.
+
+### On Cleanup and Segment, Status says what is left to check
+
+`RunCheckCell.vue` wraps the badge: a page that is done names the newest result not yet checked and how many
+are, and a click opens the list to tick them in, one line per output, each with who and when. Any other status
+(Active, Queued, Failed, …) keeps the badge below, with one line under it. A tick lapses when the output is
+written again, when something it was made from is replaced, or when a later run of it stops half-way. Rules:
+`app/src/run_checks.jl`; wording: `utils/checkedRuns.ts`; design: `docs/todo/CHECKED_TICK_PLAN.md`.
 
 ### The module status badge rolls up N runs, it does not pick one
 
@@ -3529,8 +3539,16 @@ factored out of the gating page so every module canvas reuses them unchanged:
   page scroller's visible height at 1:1, `position: sticky` so it stays in view; toggling restores the
   untouched inline size and position. Transient. **Minimise** sets `minimised` on the panel item
   (persisted; Tile/Cascade skip it) and hides the panel in place — `visibility: hidden`, size kept, so
-  the plot and its exporter keep working; `FloatingCanvasHost` lists minimised panels as a tray above
-  the canvas (`CANVAS_TRAY_KEY`), a click restores. No collapse: minimise to the tray does that job.
+  the plot and its exporter keep working. **The tray** (`components/canvas/CanvasTray.vue`, placed
+  after `CanvasZoomControl` in each host's toolbar, so minimising never pushes the canvas down) lists
+  them on ONE row: yours, then Claude's after a ✦ (`createdBy`, or a title Claude started with ✦), each
+  most recently minimised first; when both groups have plots each keeps a chip on the row. Fixed-width
+  chips, titles cut in the middle (the end is what tells plots apart). What doesn't fit goes behind
+  "+N": a list that keeps its rows while open, and whose search covers every minimised plot. A chip
+  click restores — to its own spot, or the nearest clear one if a plot was put there since (an
+  overlap that was already there, a cascade, doesn't count). × closes through the panel's own remove;
+  a close from the tray can be undone for 10 s (`useFlash`). Rules: `utils/canvasTray.ts`.
+  No collapse: minimise to the tray does that job.
 - **`composables/useCanvasPanels.ts`** — the workspace logic: the panels array (`{id, arrange,
   state}` with host-owned per-panel `state`), `add`/`remove`/`arrangeGrid`/`arrangeCascade`, the
   active panel, and a per-canvas **`shared`** bag for canvas-level options. **Takes a `key`** (e.g.

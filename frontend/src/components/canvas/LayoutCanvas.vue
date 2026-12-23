@@ -36,7 +36,7 @@ import { tkey, seriesMemo } from '../../plots/series'
 import { defaultVis, DEFAULT_VIS, type VisProps } from '../../plots/plot'
 import { UNIFORM_PRESETS, COMIC_PRESETS, uniform, A4_PORTRAIT_ASPECT, A4_LANDSCAPE_ASPECT } from '../../plots/layoutTemplates'
 import type { SeriesTarget } from '../../plots/types'
-import { migrateSpecId, isPrecomputedSpec } from '../../plots/popTypes'
+import { drawnPicks, migrateSpecId, isPrecomputedSpec } from '../../plots/popTypes'
 import { emptyReadout, declaredReadout, type PlotReadout } from '../../plots/plotReadout'
 import SummaryPanel from './SummaryPanel.vue'
 import InteractivePanel from './InteractivePanel.vue'
@@ -574,22 +574,25 @@ async function capturePage(vector = false) {
       const sr = el.getBoundingClientRect()
       const rect = { x: (sr.left - gr.left) / gr.width, y: (sr.top - gr.top) / gr.height,
                      w: sr.width / gr.width, h: sr.height / gr.height }
-      slots.push({ rect, png, svg, name: labelFor(c), title: (c.state.title as string) || undefined, csv,
+      slots.push({ rect, png, svg, name: dataName(c, i), title: (c.state.title as string) || undefined, csv,
                    letter: showLetters.value ? letters.value[i] ?? undefined : undefined })
     }
   } finally { capturing.value = false }
   return { aspect: gr.width / Math.max(1, gr.height), slots }
 }
+// A slot's data file name: the plot's label plus its axis descriptor (measure ± groupBy), so two
+// same-type plots are told apart in the zip and among a PDF's attachments.
+function dataName(c: SlotContent, i: number): string {
+  const axis = summaryRefs.get(i)?.csvName?.() ?? ''
+  return axis ? `${labelFor(c)}_${axis}` : labelFor(c)
+}
 // the shown (aggregated) data for every summary slot — for the standalone CSV export (data → Prism).
-// Append the panel's axis descriptor (measure ± groupBy) to the plot label so two same-type plots are
-// distinguishable in the zip — "Track_measures" alone can't tell you WHICH track measure it is.
 async function collectCsvs(): Promise<{ name: string; csv: string | null }[]> {
   const out: { name: string; csv: string | null }[] = []
   for (let i = 0; i < entry.value.contents.length; i++) {
     const c = entry.value.contents[i]
     if (c && (c.kind === 'summary' || isClusterPanel(c.ref))) {
-      const axis = summaryRefs.get(i)?.csvName?.() ?? ''
-      const base = axis ? `${labelFor(c)}_${axis}` : labelFor(c)
+      const base = dataName(c, i)
       out.push({ name: base, csv: await summaryRefs.get(i)?.getCsv?.() ?? null })
       // Stats sidecar: `{base}.stats.csv`. Emit only when the panel actually has a `comparisons`
       // result to serialise; skipped entries would just be empty files in the zip. See
@@ -607,12 +610,16 @@ function collectLegends(): string[] {
   entry.value.contents.forEach((c, i) => {
     if (!c) return
     const letter = letters.value[i] ?? ''
-    const title = typeof st(c).vis === 'object' ? ((st(c).vis as { title?: string }).title || undefined) : undefined
+    // the caption typed above the slot names the panel; else the plot's own title
+    const title = slotTitle(i).trim() || (st(c).vis as { title?: string } | undefined)?.title
     const facts = c.kind === 'summary' ? summaryRefs.get(i)?.legendFacts?.() : null
     const valueName = typeof st(c).valueName === 'string' ? st(c).valueName as string : undefined
-    const legend = facts ? summaryLegend(letter, facts)
+    // the picks the view draws: the selection also keeps other plots' families
+    const { popType, picks } = drawnPicks(c.kind === 'interactive' ? popTypeSpecFor(c.ref) : null, st(c).popType as string | undefined,
+                                          railOf(c) === 'pops' ? panelSeries(i, c) : [])
+    const legend = facts ? summaryLegend(letter, { ...facts, title })
                    : viewLegend(letter, { label: labelFor(c), title, valueName,
-                     pops: railOf(c) === 'pops' ? panelSel(c).map(k => k.split('::').pop() ?? k) : [] })
+                     pops: picks.map(t => `${t.valueName}${t.pop}`), tracks: isTrackFamily(popType) })
     // a view's own addition (the image strip: its display ranges)
     const note = c.kind === 'interactive' ? INTERACTIVE_VIEWS[c.ref]?.legendNote?.(st(c)) : ''
     out.push(note ? `${legend} ${note}` : legend)

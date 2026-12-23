@@ -360,6 +360,15 @@ end
         @test gtrk in st.out_of_step
         @test !haskey(run_pop_reads(img; current = true), ("B", "/qc"))
         @test haskey(run_pop_reads(img), ("B", "/qc"))
+        # restarted, a task keeps its id: the stale run of that id does not hide the new one, which stands
+        p = Dict{String,Any}("valueName" => "B", "popsToTrack" => ["/qc"])
+        pv = run_provenance("tracking.bayesian_tracking", img, p)
+        before = read(run_log_path(img))
+        Cecelia.open_run_log!(img, "tracking.bayesian_tracking", "B", p; task_id = gtrk, at = "2099-01-01T00:00:00",
+                              inputs = pv.inputs, replaces = pv.replaces, gates = pv.gates)
+        close_run_log!(img, gtrk, "done")
+        @test haskey(run_pop_reads(img; current = true), ("B", "/qc"))
+        write(run_log_path(img), before)
         # a re-track on the moved gate is in step again, and guards it
         gtrk2 = run!("tracking.bayesian_tracking", Dict{String,Any}("valueName" => "B", "popsToTrack" => ["/qc"]))
         @test !any(d -> d["run"]["taskId"] == gtrk2, stale_outputs_for(img).stale)

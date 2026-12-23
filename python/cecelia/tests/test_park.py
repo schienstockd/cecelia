@@ -74,6 +74,40 @@ DONE_ROW = {"type": "assistant", "isSidechain": False, "timestamp": "2026-12-19T
                         "content": [{"type": "text", "text": "Merged #3169; done."}]}}
 
 
+#: `jobs/<short id>/state.json` of a start the background service refused, as 2.1.354 wrote it, trimmed.
+UPDATING = "Claude Code is updating — run your command again to use the new version"
+
+
+def job_file(home: pathlib.Path, short: str, state: str, detail: str, at: dt.datetime) -> None:
+    path = home / "jobs" / short / "state.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = at.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    path.write_text(json.dumps({"state": state, "detail": detail, "tempo": "idle", "updatedAt": stamp}), encoding="utf-8")
+
+
+def quiet_starts(test: unittest.TestCase, home: pathlib.Path) -> None:
+    """Look once for a crash on start, without waiting, and never in the real `~/.claude`."""
+    for p in (mock.patch.object(park, "START_WATCH", 0), mock.patch.dict("os.environ", CLAUDE_CONFIG_DIR=str(home))):
+        p.start()
+        test.addCleanup(p.stop)
+
+
+class CrashingClaude:
+    """Wraps a fake runner: `claude --bg` still prints its short id and exits 0, but the session has
+    crashed on start with `detail`, at most `times` times."""
+
+    def __init__(self, fake, home: pathlib.Path, short: str, detail: str = UPDATING, times: int = 99):
+        self.fake, self.home, self.short, self.detail, self.times = fake, home, short, detail, times
+
+    def __call__(self, argv, **kw):
+        done = self.fake(argv, **kw)
+        if argv[1:2] == ["--bg"]:
+            crash, self.times = self.times > 0, self.times - 1
+            job_file(self.home, self.short, *(("failed", self.detail) if crash else ("working", "")),
+                     dt.datetime.now(dt.timezone.utc))
+        return done
+
+
 class FakeClaude:
     def __init__(self, agents: list[dict] | None, resume_out: str = BACKGROUNDED, resume_rc: int = 0):
         self.agents, self.resume_out, self.resume_rc, self.calls = agents, resume_out, resume_rc, []
@@ -95,6 +129,7 @@ class ParkTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = pathlib.Path(tmp.name)
+        quiet_starts(self, self.dir / "home")
         self.real_merged = park.merged
         for p in (mock.patch.object(park, "resolve_claude_bin", return_value="/bin/claude"),
                   mock.patch.object(park, "merged", return_value=False)):
@@ -170,6 +205,51 @@ class ParkTest(unittest.TestCase):
         rc, out = self.release(FakeClaude([], resume_out="Workspace not trusted. Run `claude` in /x once", resume_rc=1))
         self.assertIn("fail", out)
         self.assertTrue(park.waiting(park.load(self.dir)[0]))
+
+    def test_a_session_that_crashes_on_start_stays_parked_and_the_next_one_still_starts(self):
+        other = "aa431782-41f2-4903-b1bf-bcb0e5e08164"
+        self.parked()
+        self.parked(session=other, name="s2", parked_at="2026-12-03T12:00:00+11:00")
+        fake = CrashingClaude(FakeClaude([]), self.dir / "home", "ed431782", "spawn failed", times=1)   # the oldest
+        went, out = [], io.StringIO()
+        self.assertEqual(park.release(self.dir, run=fake, out=out, went=went), 0)
+        self.assertIn("crashed on start: spawn failed", out.getvalue())
+        self.assertEqual(went, [other])
+        recs = park.load(self.dir)
+        self.assertEqual({r["session"]: park.waiting(r) for r in recs}, {SID: True, other: False})
+        self.assertEqual([(r["session"], why) for r, why in park.failed_starts(recs)],
+                         [(SID, "crashed on start: spawn failed")])
+        with mock.patch.object(park, "load", return_value=recs), mock.patch("sys.stdout", new=io.StringIO()) as listed:
+            park.main(["list"])
+        self.assertEqual(listed.getvalue().count("last start failed: crashed on start: spawn failed"), 1)
+        self.release(FakeClaude([]))   # it goes at the next pass, and the old reason with it
+        self.assertEqual(park.failed_starts(park.load(self.dir)), [])
+        self.assertNotIn("start_failed", park.load(self.dir)[0])
+
+    def test_a_background_service_that_refuses_starts_ends_the_pass_with_the_queue_intact(self):
+        for n in "abc":
+            self.parked(session=f"{n}d431782-41f2-4903-b1bf-bcb0e5e08164", name=n)
+        fake = FakeClaude([])
+        rc, out = self.release(CrashingClaude(fake, self.dir / "home", "ed431782"))
+        self.assertEqual((rc, len(fake.argv())), (1, 1))   # one try, not the whole queue
+        self.assertIn("claude daemon stop --any --keep-workers", out)
+        self.assertEqual([park.waiting(r) for r in park.load(self.dir)], [True] * 3)
+
+    def test_a_crash_a_moment_after_the_start_is_seen(self):
+        self.parked()
+        home = self.dir / "home"
+        with mock.patch.object(park, "START_WATCH", 30), \
+                mock.patch.object(park.time, "sleep", side_effect=lambda _: job_file(
+                    home, "ed431782", "failed", UPDATING, dt.datetime.now(dt.timezone.utc))):
+            self.assertEqual(self.release(FakeClaude([]))[0], 1)
+        self.assertTrue(park.waiting(park.load(self.dir)[0]))
+
+    def test_a_failure_from_an_earlier_run_is_not_this_starts(self):
+        self.parked()
+        job_file(self.dir / "home", "ed431782", "failed", UPDATING,
+                 dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1))
+        self.assertEqual(self.release(FakeClaude([]))[0], 0)
+        self.assertFalse(park.waiting(park.load(self.dir)[0]))
 
     def test_a_parked_session_whose_pr_already_merged_is_still_released(self):
         # parked right after its PR merged, with more work queued for the release
@@ -293,6 +373,19 @@ class ParkTest(unittest.TestCase):
         out = io.StringIO()
         self.assertEqual(park.resume_limited(self.dir, run=fake, out=out, now=now, home=self.dir / "home"), 0)
         return out.getvalue()
+
+    def test_a_refused_resume_is_not_counted_and_goes_again_at_the_next_pass(self):
+        self.released()
+        self.transcript(RELEASE_PROMPT, LIMIT_ROW)
+        now, home = LIFTS + dt.timedelta(minutes=5), self.dir / "home"
+        crashing = CrashingClaude(FakeClaude([]), home, "ed431782")
+        self.assertEqual(park.resume_limited(self.dir, run=crashing, out=io.StringIO(), now=now, home=home), 1)
+        self.assertEqual(len(park.load(self.dir)[0]["releases"]), 1)   # only the release
+        (_, why), = park.stalled(park.load(self.dir), home=home, now=now)
+        self.assertIn("refuses new sessions", why)
+        job_file(home, "ed431782", "working", "", dt.datetime.now(dt.timezone.utc))
+        self.resume(FakeClaude([]), now)
+        self.assertEqual(len(park.load(self.dir)[0]["releases"]), 2)
 
     def released(self) -> None:
         self.parked()

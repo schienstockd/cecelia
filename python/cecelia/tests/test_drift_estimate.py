@@ -228,6 +228,49 @@ class DriftEstimateTest(unittest.TestCase):
         est_chain = cu.estimate_drift(arr, 0, du, estimator='chain', normalisation='phase')
         self.assertTrue(np.all(np.isfinite(est_chain.positions)))
 
+    def test_the_pairs_are_every_frame_gap_up_to_the_lag(self):
+        """Six frames: 5 pairs one apart, 4 two apart, 3 three apart. Chain takes the first set."""
+        arr, du, _ = _movie([[0, t, 0] for t in range(6)])
+        for lag, expected in ((1, 5), (2, 5 + 4), (3, 5 + 4 + 3)):
+            pairs = cu._drift_pair_measurements(arr, du, 0, 6, lag)
+            self.assertEqual({j - i for i, j, _ in pairs}, set(range(1, lag + 1)))
+            self.assertEqual(cu.estimate_drift(arr, 0, du, max_lag=lag).n_pairs, expected)
+        self.assertEqual(cu.estimate_drift(arr, 0, du, estimator='chain', max_lag=3).n_pairs, 5)
+
+    def test_default_is_cross_correlation_and_phase_is_whitened(self):
+        """What the Methods text names. A bright smooth blob moves 6 px over a fine texture that
+        stays put: the cross-correlation peak follows the blob (it holds the energy), the phase
+        correlation peak the texture (it holds most of the frequencies). Both expected shifts are
+        the definitions, evaluated by brute force over circular shifts."""
+        import scipy.ndimage
+        n = 64
+        rng = np.random.default_rng(0)
+        texture = scipy.ndimage.gaussian_filter(rng.random((n, n)), 0.7)
+        texture = (texture - texture.min()) / np.ptp(texture) * 60
+        yy, xx = np.mgrid[:n, :n]
+        frames = [texture + 180 * np.exp(-((yy - 32) ** 2 + (xx - c) ** 2) / (2 * 8 ** 2))
+                  for c in (28, 34)]
+        _, du, _ = _movie([[0, 0, 0]] * 2, shape_zyx=(1, n, n))
+        arr = np.stack(frames).reshape(2, 1, 1, n, n).astype(np.uint8)
+
+        def brute(a, b):
+            shifts = [(dy, dx) for dy in range(-10, 11) for dx in range(-10, 11)]
+            return max(shifts, key=lambda s: (a * np.roll(b, s, axis=(0, 1))).sum())
+
+        def whiten(f):
+            spectrum = np.fft.fft2(f)
+            return np.fft.ifft2(spectrum / np.abs(spectrum)).real
+
+        a, b = arr[:, 0, 0].astype(float)
+        plain, phase = brute(a, b), brute(whiten(a), whiten(b))
+        self.assertNotEqual(plain, phase, 'the scene must tell the two methods apart')
+        for normalisation, expected in ((None, plain), ('phase', phase)):
+            for estimator in ('multiLag', 'chain'):
+                with self.subTest(normalisation=normalisation, estimator=estimator):
+                    est = cu.estimate_drift(arr, 0, du, estimator=estimator,
+                                            normalisation=normalisation)
+                    np.testing.assert_allclose(est.positions[1], expected, atol=0.5)
+
     @unittest.skipUnless(_SITK_LOADS, "SimpleITK's shared library failed to load")
     def test_sitk_rigid_dispatches_and_reports_angles(self):
         """Dispatch smoke test: `estimate_drift(estimator='sitkRigid')` returns a `DriftEstimate`
@@ -368,9 +411,8 @@ class DriftPerPlaneTest(unittest.TestCase):
 
     def test_z_smoothness_rescues_a_signal_poor_plane(self):
         """The last-mile fix: a plane with no reference signal (its pair measurements are noise)
-        would land at a random fit under independent per-plane. With Z-smoothness > 0, the joint
-        (T, Z) solver pulls it toward its neighbours' fits — the shear signal is preserved (second-
-        difference prior is transparent to a linear ramp), only the noisy plane is disciplined.
+        would land at a random fit under independent per-plane. With Z-smoothness > 0, the gaussian
+        across Z pulls it toward its neighbours' fits, and a linear shear survives it.
         """
         # Same shear scene, but blank out the reference channel at Z=4 (dim plane, PC returns
         # near-random shifts).
@@ -399,7 +441,7 @@ class DriftPerPlaneTest(unittest.TestCase):
         indep = cu.estimate_drift(arr, 0, du, estimator='multiLag', per_plane=True,
                                   smoothness=0.5, trajectory_smooth_sigma=0.0)
         joint = cu.estimate_drift(arr, 0, du, estimator='multiLag', per_plane=True,
-                                  smoothness=0.5, z_smoothness=0.3,
+                                  smoothness=0.5, z_smoothness=1.0,
                                   trajectory_smooth_sigma=0.0)
         # Bright neighbours (Z=3 and Z=5) have amp ≈ ±0.57 — expected first-shift ~±2. Their
         # average is the reference for what Z=4 SHOULD be under coupling.
@@ -407,9 +449,9 @@ class DriftPerPlaneTest(unittest.TestCase):
         # Joint solve must pull Z=4 closer to its neighbours than the independent solve did. Both
         # amounts are noise-driven for the blanked plane, so compare distance-from-neighbour.
         self.assertLess(abs(joint.shifts[0, 4, 0] - neighbours_first),
-                        abs(indep.shifts[0, 4, 0] - neighbours_first) + 0.5)
+                        abs(indep.shifts[0, 4, 0] - neighbours_first))
         # And the shear at Z=0 / Z=7 must survive — Z-smoothness dampens the extremes a bit
-        # (second-difference at the ends only sees one neighbour) but the DIRECTION and most of
+        # (a plane at the end has neighbours on one side only) but the DIRECTION and most of
         # the magnitude must be preserved. Assert same sign as the ideal and at least 60% of the
         # amplitude, not exact equality.
         for z in (0, 7):
@@ -418,6 +460,22 @@ class DriftPerPlaneTest(unittest.TestCase):
             self.assertGreater(got * ideal, 0, msg=f'Z={z} shift sign flipped under coupling')
             self.assertGreater(abs(got), 0.6 * abs(ideal),
                                msg=f'Z={z} shift dampened too far: got {got}, ideal {ideal}')
+
+    def test_z_coupling_is_a_gaussian_in_planes(self):
+        """`z_smoothness` is σ in planes: each plane's shift becomes the exp(−d²/2σ²)-weighted mean
+        of the planes d away (end planes repeated beyond the stack)."""
+        arr, du, _ = _shear_movie()
+        plain = cu.estimate_drift(arr, 0, du, per_plane=True).positions
+        n_z = plain.shape[1]
+        for sigma in (0.3, 1.0):
+            with self.subTest(sigma=sigma):
+                d = np.arange(-6, 7)
+                w = np.exp(-d ** 2 / (2 * sigma ** 2))
+                w /= w.sum()
+                expected = np.stack([(plain[:, np.clip(z + d, 0, n_z - 1)] * w[None, :, None]).sum(1)
+                                     for z in range(n_z)], axis=1)
+                got = cu.estimate_drift(arr, 0, du, per_plane=True, z_smoothness=sigma).positions
+                np.testing.assert_allclose(got, expected, atol=0.01)
 
     def test_per_plane_requires_3d(self):
         """A 2D image has no Z to fit per — the branch has to reject rather than silently return a

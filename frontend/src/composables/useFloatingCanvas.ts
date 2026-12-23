@@ -1,8 +1,12 @@
 import { ref, computed, provide, reactive, type Ref } from 'vue'
-import { CANVAS_SNAP_KEY, CANVAS_HOST_KEY, CANVAS_TRAY_KEY, type CanvasTray } from './useFloatingPanel'
-import { useCanvasPanels } from './useCanvasPanels'
+import { CANVAS_SNAP_KEY, CANVAS_HOST_KEY, CANVAS_TRAY_KEY, type CanvasTray, type TrayPanelMeta } from './useFloatingPanel'
+import { useCanvasPanels, type PanelSnapshot } from './useCanvasPanels'
 import { useCanvasWorkspace } from './useCanvasWorkspace'
 import { useCanvasZoom, CANVAS_ZOOM_KEY } from './useCanvasZoom'
+import { useFlash } from './useFlash'
+
+/** How long a close from the tray can be undone. */
+const UNDO_MS = 10_000
 
 /**
  * The wiring every free-floating plot canvas repeats: workspace shell + zoomable panels + a zoom
@@ -50,21 +54,37 @@ export function useFloatingCanvas<S>(
   provide(CANVAS_SNAP_KEY, () => snap.value)
   // Maximise: a panel fills the canvas's outer box (the scroll viewport's parent, unzoomed) — see CanvasPanel.
   provide(CANVAS_HOST_KEY, computed(() => canvasEl.value?.parentElement ?? null))
-  // Minimise: the flag lives on the panel item (persisted, skipped by Tile/Cascade); the tray strip in
-  // FloatingCanvasHost lists the minimised panels by the titles they report here.
-  const titles = reactive(new Map<string, string>())
+  // Minimise: the flag lives on the panel item (persisted, skipped by Tile/Cascade); the tray
+  // (CanvasTray, in the host's toolbar) lists the minimised panels by what they report here.
+  const metas = reactive(new Map<string, TrayPanelMeta>())
   const idOf = (persistKey: string) => {
     const pre = `${canvas.keyRef.value}:`
     return persistKey.startsWith(pre) ? Number(persistKey.slice(pre.length)) : NaN
   }
+  // Undo for a close from the tray: one step, kept until the next close or UNDO_MS (the flash window).
+  const undoSnap = ref<PanelSnapshot | null>(null)
+  const undoFlash = useFlash(UNDO_MS)
+  const undoable = computed(() => (undoFlash.isOn() && undoSnap.value ? undoSnap.value.items.length : 0))
   const tray: CanvasTray = {
     isMinimised: k => !!canvas.panels.value.find(p => p.id === idOf(k))?.minimised,
     setMinimised: (k, on) => { const id = idOf(k); if (!Number.isNaN(id)) canvas.setMinimised(id, on) },
-    setTitle: (k, t) => { if (t === null) titles.delete(k); else titles.set(k, t) },
+    setMeta: (k, m) => { if (m === null) metas.delete(k); else metas.set(k, m) },
     items: computed(() => canvas.panels.value.filter(p => p.minimised).map(p => {
-      const key = `${canvas.keyRef.value}:${p.id}`
-      return { key, title: titles.get(key) ?? `Plot ${p.id}` }
+      const key = `${canvas.keyRef.value}:${p.id}`, m = metas.get(key)
+      return { key, title: m?.title ?? `Plot ${p.id}`, claude: !!m?.claude, closable: !!m?.close, at: p.minimisedAt ?? 0 }
     })),
+    close: keys => {
+      keys = keys.filter(k => metas.get(k)?.close)
+      const ids = keys.map(idOf).filter(id => !Number.isNaN(id))
+      if (!ids.length) return
+      const snap = canvas.snapshot(ids)
+      // through the panel's own close (the host's remove, which also clears what it keeps per panel)
+      for (const k of keys) metas.get(k)!.close!()
+      undoSnap.value = snap
+      undoFlash.flash()
+    },
+    undo: () => { if (undoable.value) canvas.putBack(undoSnap.value!); undoSnap.value = null },
+    undoable,
   }
   provide(CANVAS_TRAY_KEY, tray)
   const workspace = useCanvasWorkspace(canvasEl, zoomApi.zoom, () => canvas.contentBounds.value)

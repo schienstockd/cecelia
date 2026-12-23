@@ -73,9 +73,13 @@
           "seedBlurSigma": 2.5,
           "probThreshold": 0.3,
           "outlineThreshold": 0.0,
+          "boundaryMode": "affinity",
+          "boundarySmoothing": 0.3,
           "affinityThreshold": 0.5,
           "minComponentSize": 2.0,
           "stitchThreshold": 0.2,
+          "stitchCover": 0.0,
+          "stitchCoverMaxArea": 25.0,
           "probBlurSigma": 0.0,
           "embeddingBlurSigma": 0.5,
           "mergeAffinityThreshold": 0.65,
@@ -164,6 +168,24 @@
           "tip": "Trims cells to a tighter outline, seeds kept; 0 = off, set it on every pass"
         },
         {
+          "key": "boundaryMode",
+          "vis": "text",
+          "label": "Cell boundaries",
+          "type": "select",
+          "default": "affinity",
+          "tip": "Where touching cells split; image valleys cut at the dark gap, then set Merge distance 0",
+          "options": [
+            {
+              "label": "Follow growth",
+              "value": "affinity"
+            },
+            {
+              "label": "Follow image valleys",
+              "value": "watershed"
+            }
+          ]
+        },
+        {
           "key": "advanced",
           "label": "Advanced",
           "type": "section",
@@ -224,6 +246,41 @@
               "step": 0.05,
               "default": 0.2,
               "tip": "IoU for matching labels across Z (3D only); 0 leaves every plane independent"
+            },
+            {
+              "key": "stitchCover",
+              "vis": "fraction",
+              "label": "Z-stitch small pieces",
+              "type": "float",
+              "min": 0.0,
+              "max": 1.0,
+              "step": 0.05,
+              "default": 0.0,
+              "tip": "Joins a cell's top or bottom slice if this share lies inside it; 0 = off"
+            },
+            {
+              "key": "stitchCoverMaxArea",
+              "vis": "area",
+              "label": "Small piece max (µm²)",
+              "unit": "um2",
+              "type": "float",
+              "min": 0.0,
+              "max": 200.0,
+              "step": 1.0,
+              "default": 25.0,
+              "tip": "Only pieces up to this area join; 0 = no cap"
+            },
+            {
+              "key": "boundarySmoothing",
+              "vis": "blur",
+              "label": "Boundary smoothing (µm)",
+              "unit": "um",
+              "type": "float",
+              "min": 0.0,
+              "max": 3.0,
+              "step": 0.1,
+              "default": 0.3,
+              "tip": "Blur before finding image valleys (Follow image valleys only)"
             },
             {
               "key": "probBlurSigma",

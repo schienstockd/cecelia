@@ -281,6 +281,9 @@ end
 _stale_ref(d) = (_rl_str(d, "name"), _rl_str(d, "ns"))
 _stale_ver(d) = _rl_str(d, "version")
 
+# one run of a task: its id and its start
+_stale_run_key(e) = (_rl_str(e, "taskId"), _rl_str(e, "at"))
+
 # the run an entry is, as the chain names it
 _stale_run(e) = Dict{String,Any}("fun" => _rl_str(e, "fun"), "taskId" => _rl_str(e, "taskId"), "at" => _rl_str(e, "at"))
 
@@ -289,7 +292,7 @@ _stale_reads_names(leaves) =
     leaves !== nothing && any(l -> l.type == "valueNameSelection" && !l.writes, values(leaves))
 
 """
-    stale_outputs_for(img) -> (; stale, unknown, out_of_step)
+    stale_outputs_for(img) -> (; stale, unknown, out_of_step, out_of_step_runs)
 
 Outputs on `img` whose producing run read an input that has since been replaced, from the run log
 (archive included). `stale` = `[{name, ns?, into?, run: {fun, taskId, at}, because: [link…], summary}]`,
@@ -302,7 +305,9 @@ disagree. An output no longer on the image is left out. A link may instead be `{
 popType?}, changed: "moved"|"removed"}`: a gate the run read (its stamped hash) has moved or gone since.
 `out_of_step` = the task ids of every run that wrote an output and whose own record says its result no
 longer stands: stale (current maker or not), or the current maker of an output now gone. A run merely
-followed by a later one of the same output name is not in it, nor is an `unknown` one. Read-only.
+followed by a later one of the same output name is not in it, nor is an `unknown` one.
+`out_of_step_runs` = the same runs by `_stale_run_key`: a restarted task keeps its id, so a stale run and
+the restart that replaced it differ only in when they started. Read-only.
 """
 function stale_outputs_for(img::CciaImage)
     entries = [e for e in read_run_log_history(img) if e isa AbstractDict]
@@ -313,7 +318,7 @@ function stale_outputs_for(img::CciaImage)
     for (i, e) in enumerate(entries)
         run_entry_status(e) == "done" || continue
         _rl_get(e, "params", nothing) isa AbstractDict || continue
-        run_entry_unchanged(e) && continue              # wrote nothing: not a writer, maker or replacer
+        run_entry_can_be_maker(e) || continue           # nor a writer or replacer
         push!(done, i)
         r = run_log_row(e)
         l = lv(r.fn); l === nothing && continue
@@ -357,16 +362,32 @@ function stale_outputs_for(img::CciaImage)
         refs = try gated_pop_refs(r.params, l; all_pickers = true) catch; Tuple{String,String}[] end
         any(p -> first(p) == ref[1], refs)
     end
+    # What run `j` replaced. A label correction with measures logged before it was named by the set it
+    # corrected carries no `replaces`, or one of another set: it replaced that set, made by the newest run
+    # before it that `_run_maker` finds — what `run_replaces` would have stamped.
+    reps = Dict{Int,Any}()
+    corrects(j) = !isempty(task_corrected_key(_rl_str(entries[j], "fun")))
+    function replaces_of(j)
+        get!(reps, j) do
+            rep = _rl_get(entries[j], "replaces", nothing)
+            rep = rep isa AbstractDict ? rep : nothing
+            (haskey(ident, j) && ident[j][3] && corrects(j)) || return rep
+            (name, ns, _) = ident[j]
+            rep !== nothing && _stale_ref(rep) == (name, ns) && return rep
+            m = _run_maker(view(entries, 1:(j - 1)), _rl_str(entries[j], "fun"), name, ns, true, leaves)
+            merge(Dict{String,Any}("name" => name, "ns" => ns), m === nothing ? Dict{String,Any}() : _stale_run(m))
+        end
+    end
     by_task = Dict{String,Int}(_rl_str(entries[j], "taskId") => j for j in done if !isempty(_rl_str(entries[j], "taskId")))
-    # does write-into `j` rebuild what a plain writer made? Follow its `replaces` chain back by taskId; a
+    # does write-into `j` rebuild what a plain writer made? A correction does: it rewrote the set. Else follow its `replaces` chain back by taskId; a
     # chain that ends at nothing, or at a run not in the log, is not known to rebuild and is skipped.
     function rebuilds(j)
         seen = Set{Int}()
         while !(j in seen)
             push!(seen, j)
-            haskey(ident, j) && !ident[j][3] && return true
-            rep = _rl_get(entries[j], "replaces", nothing)
-            rep isa AbstractDict || return false
+            haskey(ident, j) && (!ident[j][3] || corrects(j)) && return true
+            rep = replaces_of(j)
+            rep === nothing && return false
             j = get(by_task, _rl_str(rep, "taskId"), 0)
             j == 0 && return false
         end
@@ -380,8 +401,8 @@ function stale_outputs_for(img::CciaImage)
             j > i || continue
             (skip_into && writes_into(j) && (same_into(i, j) || !rebuilds(j))) && continue
             (skip_into && in_place(j)) && continue
-            rep = _rl_get(entries[j], "replaces", nothing)
-            rep isa AbstractDict && _stale_ref(rep) == ref || continue
+            rep = replaces_of(j)
+            rep !== nothing && _stale_ref(rep) == ref || continue
             rv = _stale_ver(rep)
             (isempty(ver) || isempty(rv) || rv == ver) && return j
         end
@@ -412,7 +433,7 @@ function stale_outputs_for(img::CciaImage)
         # label set in place and mints none (its `replaces` carries no version)
         ps  = filter(j -> !writes_into(j), ks)
         vs  = isempty(ps) ? ks : ps
-        rep = _rl_get(entries[last(vs)], "replaces", nothing)
+        rep = replaces_of(last(vs))
         pinned = _rl_get(inp, "pinned", false) === true
         if isempty(ver) || (rep isa AbstractDict && _stale_ver(rep) == ver) || (length(vs) == 1 && !pinned)
             m = length(ks)
@@ -473,8 +494,7 @@ function stale_outputs_for(img::CciaImage)
         inputs isa AbstractVector ||
             return memo[i] = (_stale_reads_names(lv(_rl_str(e, "fun"))) ? :unknown : nothing)
         unk = false
-        for inp in inputs
-            inp isa AbstractDict || continue
+        for inp in run_entry_inputs(e)
             read = Dict{String,Any}("name" => _rl_str(inp, "name"))
             isempty(_rl_str(inp, "ns")) || (read["ns"] = _rl_str(inp, "ns"))
             isempty(_stale_ver(inp)) || (read["version"] = _stale_ver(inp))
@@ -534,10 +554,10 @@ function stale_outputs_for(img::CciaImage)
         d["summary"] = _stale_summary(name, e, why)
         push!(stale, d)
     end
-    out_of_step = Set{String}(_rl_str(entries[i], "taskId") for i in keys(ident)
-                              if i in gone_ids || chain(i) isa AbstractVector)
-    delete!(out_of_step, "")
-    (; stale, unknown, out_of_step)
+    out_of_step_runs = Set(_stale_run_key(entries[i]) for i in keys(ident)
+                           if i in gone_ids || chain(i) isa AbstractVector)
+    out_of_step = delete!(Set{String}(first(k) for k in out_of_step_runs), "")
+    (; stale, unknown, out_of_step, out_of_step_runs)
 end
 
 # "B (segment.cellposeMeasure, 2026-…) read 'default' v2, which cleanupImages.smooth replaced at …"

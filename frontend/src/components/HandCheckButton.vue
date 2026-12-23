@@ -49,7 +49,7 @@ async function toggle(r: RunLogEntry) {
   try {
     const body = await postJson<{ image?: unknown }>('/api/images/handcheck',
       { projectUid, imageUid: img.value.uid, fun: props.fun, checked: !r.handChecked,
-        ...(r.taskId ? { taskId: r.taskId } : { runAt: r.at }) })
+        runAt: r.at, ...(r.taskId ? { taskId: r.taskId } : {}) })   // a restarted task keeps its id
     if (body?.image) project.updateImageMeta(img.value.uid, body.image as Partial<CciaImage>)
   } catch (e) {
     toast.add({ severity: 'error', summary: 'Hand check not saved', life: 4000,

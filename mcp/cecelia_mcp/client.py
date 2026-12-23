@@ -1051,8 +1051,12 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
             body["compareBy"] = compare_by
         return self._request("POST", "/api/boards/add", body=body)
 
-    def add_to_canvas(self, project_uid: str, set_uid: str, plots: list, page: str = "workbench"):
+    def add_to_canvas(self, project_uid: str, set_uid: str, plots: list, page: str = "workbench",
+                      entry: str = "", section: str = ""):
         # Create-only: appends plots to ONE page's canvas of ONE set (the set named here, never the
-        # active one). 422 on a plot that page cannot show, before anything is written.
-        return self._request("POST", "/api/canvas/add",
-                             body={"projectUid": project_uid, "setUid": set_uid, "page": page, "plots": plots})
+        # active one). 422 on a plot that page cannot show, or a thread (`entry` + `section`) the
+        # Blackboard does not have, before anything is written.
+        body = {"projectUid": project_uid, "setUid": set_uid, "page": page, "plots": plots}
+        if entry or section:
+            body.update(entry=entry, section=section)
+        return self._request("POST", "/api/canvas/add", body=body)

@@ -412,7 +412,7 @@ be unit-tested without a file:
 ones that were already short before it ran. Counting every short track would make a correction that
 edits nothing report a warning about the *tracking* run's leftovers, blaming the wrong task.
 """
-const MIN_USEFUL_TRACK_LENGTH = 5   # matches bayesian_tracking's own `minTimepoints` default
+const MIN_USEFUL_TRACK_LENGTH = 5   # frames: bayesian_tracking's `minDurationMin` default (1 min) at 15 s/frame; a correction has no interval to convert at
 
 # id → number of cells carrying it (untracked excluded)
 function _track_sizes(v::AbstractVector)::Dict{Int,Int}

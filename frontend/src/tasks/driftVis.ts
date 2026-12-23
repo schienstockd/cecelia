@@ -22,11 +22,11 @@
  *
  * **The rotation rate is over-dramatised (~2°/frame) on purpose.** Real datasets rotate under 1° per
  * frame (usually zero), and at that rate the two output columns would look identical at 24x24. What
- * the figure has to show is what phase correlation MISSES when there IS rotation — so the schematic
+ * the figure has to show is what a translation-only fit MISSES when there IS rotation — so the schematic
  * runs at a rate where the miss is visible. Same discipline as `smoothVis`, whose motion runs at the
  * regime the gate was BUILT for rather than a realistic one.
  *
- * **All three algorithms are real, not hand-waves.** `phaseAlign` is FFT phase correlation on the
+ * **All three algorithms are real, not hand-waves.** `phaseAlign` is cross-correlation on the
  * 24x24 field; `rigidAlign` is a brute (angle, shift) grid search around the previous frame's
  * solution then subpixel-refined. Same argument as `smoothVis`: an impression would be a second
  * description of the method free to drift from the one that runs.
@@ -155,7 +155,7 @@ export function rotatingScene(seed = 7): { base: VisFrame; frames: VisFrame[]; t
 }
 
 /**
- * FFT-based phase alignment of `moving` onto `fixed` — translation only, subpixel via parabolic
+ * Cross-correlation alignment of `moving` onto `fixed` — translation only, subpixel via parabolic
  * peak refinement. Same construction the Python task uses (skimage.registration.phase_cross_correlation).
  *
  * A full complex FFT for a 24x24 field is a Cooley-Tukey routine we don't want to hand-roll here; a
@@ -239,7 +239,7 @@ export function rigidAlign(fixed: VisFrame, moving: VisFrame,
 }
 
 /** Apply `phaseAlign` per frame to a sequence — the shift-only "corrected" output. Rotation is left
- *  in on purpose: that IS what phase correlation does with a rotating movie. */
+ *  in on purpose: that IS what a translation-only fit does with a rotating movie. */
 export function phaseAlignedSequence(seq: VisFrame[]): VisFrame[] {
   const fixed = seq[0]
   const out: VisFrame[] = [fixed]
@@ -322,7 +322,7 @@ export interface DriftVisInput {
 
 /**
  * Build the figure's columns. Grid row + a small parameter table underneath: what each estimator
- * corrects for and the per-frame cap value at the current settings. Same shape `smoothVis` uses
+ * corrects for and the limit (frame gap or rotation from the first frame) at the current settings. Same shape `smoothVis` uses
  * (grid → window → cost). No cost row here: `sitkRigid`'s wall-clock cost is measured only through
  * a real run and lands in the P5 nice-to-have, not this schematic.
  */
@@ -354,7 +354,7 @@ export function driftVisColumns(inp: DriftVisInput): VisColumns {
       cells: gridCells,
     },
     { key: 'corrects', label: 'Corrects for', role: 'text', uniform: false, cells: correctsCells },
-    { key: 'cap',      label: 'Per-frame cap', role: 'text', uniform: false, cells: capCells },
+    { key: 'cap',      label: 'Limit', role: 'text', uniform: false, cells: capCells },
   ]
   return { columns: [...DRIFT_VIS_COLUMNS], rows, pxSize: null, uniformKeys: [] }
 }

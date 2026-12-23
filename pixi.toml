@@ -127,6 +127,9 @@ btrack       = ">=0.7"
 # reuses ids on a plane with no overlap to the one above, so two cells come back as one label.
 # The floor also has `LearnedAffinityInference(outline_threshold=...)` (coastal #39): the
 # runner always passes it, so an older rev raises TypeError on the first tile.
+# The floor also has `LearnedAffinityInference(boundary_mode=, boundary_sigma=)` and
+# `match_masks_3d(stitch_cover=, stitch_cover_max_area=)` (coastal #40), passed on every run, and
+# `match_masks_3d` taking the best-IoU partner instead of the first one over the threshold.
 # An older rev mostly fails at RUN time (TypeError), not at install — the Python tests stub coastal
 # deliberately. The INSTALLED coastal is checked instead: `test_coastal_contract` checks the kwargs
 # above by signature, `test_cellpose_stitch_ids` calls `match_masks_3d`, and `smooth_run.py` imports
@@ -134,7 +137,7 @@ btrack       = ">=0.7"
 # past the floors (`history['floor_<term>']`), and it is silent: a rollback simply writes
 # `lossFloors: {}`, which the panel treats as "this model predates floors" and greys the toggle
 # out, so the feature disappears with no error anywhere.
-coastal      = { url = "https://github.com/schienstockd/coastal/archive/a9c84e3c70bf961c820d77cc80998586b9ca95a1.tar.gz" }
+coastal      = { url = "https://github.com/schienstockd/coastal/archive/77ae4d4103d361de73aeb1a98101afb12888b2c5.tar.gz" }
 # Leiden clustering (cells + tracks), CPU path. GPU (RAPIDS) is parked — see the gpu stub
 # below and docs/todo/CLUSTERING_PLAN.md.
 leidenalg    = ">=0.10"
@@ -369,6 +372,10 @@ doc-sheet = "node scripts/docshots/sheet.mjs"
 # Print the generated user-docs pages (using-ai, training) as stamped A4 PDFs into docshots-out/pdf/
 # (git-ignored), from the committed markdown and images. Usage in scripts/docshots/pdf.mjs.
 doc-pdf = "node scripts/docshots/pdf.mjs"
+# The posters (user-docs/posters) as A1 and A3 PDFs and a PNG each, from their committed images.
+doc-posters = "node scripts/docshots/posters.mjs"
+# The public site as published: main page, Posters page, movies, PDFs → docshots-out/site/. Usage in the script.
+doc-site = "node scripts/docshots/site.mjs"
 
 # Rebuild frontend/src/icons.css (the vendored Lucide glyphs) from the `lucide` names in
 # frontend/src/lib/iconLegend.ts. Run after adding or changing a glyph; iconLegend.test.ts fails
@@ -428,6 +435,10 @@ guide-run          = "python scripts/agent_eval/guide_run.py"
 # (docs/todo/CODRIVE_RECORD_PLAN.md): `codrive-record <transcript.jsonl | sessionId> [--dry-run DIR]`.
 # `#fix` in your message marks a correction. Spawns nothing; posts to the RUNNING app unless --dry-run.
 codrive-record     = "python scripts/agent_eval/codrive_record.py"
+# A session's Workbench adds as ONE Blackboard entry, a `### sNN` section per add, from its transcript
+# (docs/todo/WORKBENCH_ROUNDS_PLAN.md P4): `workbench-backfill [transcript.jsonl | sessionId] [--dry-run DIR]`.
+# Links the units the adds made, re-adds refused ones at their call's time. Posts to the RUNNING app.
+workbench-backfill = "python scripts/agent_eval/workbench_backfill.py"
 # A scripted co-driving run against an ISOLATED instance (docs/todo/CODRIVE_RUNS_PLAN.md): one agent
 # session fed a script's asks, each turn checked against the app. Spends real money, ≤ the script's budget.
 # `codrive-run <script.toml> --projects-dir … --dev-dir … --api-url … --root …`

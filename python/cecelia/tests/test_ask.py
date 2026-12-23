@@ -17,6 +17,7 @@ import unittest
 from unittest import mock
 
 from cecelia.effectiveness import ask, park
+from cecelia.tests.test_park import CrashingClaude, quiet_starts
 
 SID = "be343c05-b9bc-429e-a169-fbeec8fdf28e"
 #: `claude --bg -n ask-probe "<prompt>"`'s stdout, as 2.1.336 prints it.
@@ -65,6 +66,8 @@ class AskTest(unittest.TestCase):
         base = pathlib.Path(tmp.name)
         self.dir, self.repo = base / "parked", base / "ws" / "cecelia"
         self.repo.mkdir(parents=True)
+        self.home = base / "home"
+        quiet_starts(self, self.home)
         self.shots = base / "asks"
         for p in (mock.patch.object(park, "resolve_claude_bin", return_value="/bin/claude"),
                   mock.patch.object(park, "merged", return_value=False),
@@ -111,6 +114,12 @@ class AskTest(unittest.TestCase):
         self.assertEqual(park.load(self.dir)[0]["session"], SID)
         park.release(self.dir, run=fake, out=io.StringIO())   # started once is started
         self.assertEqual(len(fake.claude()), 1)
+
+    def test_an_ask_whose_start_crashes_stays_parked_for_the_release(self):
+        fake = FakeRun(self.repo)
+        rc, out, rec = self.ask(CrashingClaude(fake, self.home, "be343c05"))
+        self.assertEqual((rc, rec["releases"], rec["session"]), (1, [], ""))
+        self.assertTrue(park.waiting(rec))
 
     def test_one_file_per_ask_for_its_whole_life(self):
         fake = FakeRun(self.repo)
@@ -163,10 +172,12 @@ class AskTest(unittest.TestCase):
         fake = FakeRun(self.repo)
         _, _, rec = self.ask(fake)
         fake.live = [agent(rec["name"], status="busy")]
+        park.save({**rec, "start_failed": "crashed on start: x"}, self.dir)
         out = io.StringIO()
         ask.answer(f"ask-{rec['ask']}", "use the default colours", run=fake, folder=self.dir, out=out)
         self.assertIn("20:00", out.getvalue())
         self.assertTrue(park.waiting(park.load(self.dir)[0]))
+        self.assertEqual(park.failed_starts(park.load(self.dir)), [])   # that was the last run's start
         fake.live = [agent(rec["name"])]
         park.release(self.dir, run=fake, out=io.StringIO())
         self.assertEqual(park.load(self.dir)[0]["releases"][-1]["answer"], True)

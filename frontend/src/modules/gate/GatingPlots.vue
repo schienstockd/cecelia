@@ -21,6 +21,8 @@ import type { RenderMode } from '../../components/plots/RenderModeToggle.vue'
 import { toggleSelected, narrowToSingle, addSelected } from '../../utils/selection'
 import { addBypassingStaging } from '../../utils/manualApplyStaging'
 import { remapPopKeys, watchPopRenames } from '../../utils/popRenameRemap'
+import { remapOverlays, type GateOverlay } from '../../plots/gateOverlays'
+import type { HistScale } from '../../plots/histGeometry'
 import { watchAppearingTransientPops } from '../../utils/transientPopHighlight'
 import { usePopSelectionMode } from '../../composables/usePopSelectionMode'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
@@ -39,6 +41,7 @@ import { useProjectMetaStore } from '../../stores/projectMeta'
 import { openViewerWindow } from '../../utils/viewerWindow'
 import { useFloatingCanvas } from '../../composables/useFloatingCanvas'
 import FloatingCanvasHost from '../../components/canvas/FloatingCanvasHost.vue'
+import CanvasTray from '../../components/canvas/CanvasTray.vue'
 import { useViewState } from '../../composables/useViewState'
 import GatePlotPanel from './GatePlotPanel.vue'
 import InteractivePanel from '../../components/canvas/InteractivePanel.vue'
@@ -120,7 +123,10 @@ interface PlotState { [key: string]: unknown; kind: string; parent: string; hl: 
   z?: string; zt?: GateKind
   // "All gates" mode: the gate group (utils/gateHierarchy) this plot was laid out for. Unset = a plot
   // the user added, which the mode never removes.
-  gateGroup?: string }
+  gateGroup?: string
+  // populations of other images / segmentations drawn on this plot (plots/gateOverlays.ts) — local to
+  // the plot, never scoped like `hl` — and a histogram's y scale and stagger
+  overlays?: GateOverlay[]; histScale?: HistScale; histOffset?: number }
 // Per-image + segmentation: gating populations are per-value_name, so each (image, segmentation) keeps
 // its own plots/parents/highlights and the canvas rebinds when either the image or the segmentation
 // (g.valueName) changes.
@@ -585,6 +591,9 @@ watchPopRenames(() => g.flat, remap => {
       p.state.parent = mapped ?? 'root'
     }
     if (p.state.gateGroup) p.state.gateGroup = regroup(p.state.gateGroup)
+    // only a layer of THIS tree follows it; another tree's rename shows as its "not found" reason
+    if (p.state.overlays?.length) p.state.overlays = remapOverlays(p.state.overlays,
+      { imageUid: g.imageUid ?? '', valueName: g.valueName ?? '', popType: g.popType ?? '', pop: p.state.parent }, remap)
   }
   // "Show all" remembers a tick set by path: carry it through too, or a rename would re-narrow
   const shown = pageShared.value.allGatesShowAll
@@ -743,6 +752,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
         <button class="cc-btn" v-tooltip.bottom="'Copy this gating to other images in the set'"
                 @click="showCopy = true"><i class="pi pi-copy" /> Copy to set…</button>
         <CanvasZoomControl :zoom="zoom" @update:zoom="setZoom" @fit-width="fitWidth" @fit-height="fitHeight" @reset="resetZoom" />
+        <CanvasTray />
         <!-- Shown only on an EMPTY canvas: orientation a user needs exactly once (docs/UI.md → UI
              copy). `white-space: nowrap`, so on a full bar it wraps to its own line as one piece. -->
         <span v-if="!panels.length" class="gp-hint cc-gesture-line">drag plots by their title · resize from the corner</span>

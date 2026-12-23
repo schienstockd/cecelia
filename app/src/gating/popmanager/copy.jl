@@ -52,6 +52,61 @@ function plan_gating_copy(m::PopulationTree, timg::CciaImage; value_name::Abstra
 end
 
 """
+    plan_overlay_columns(ref, img; ref_value_name, ref_pop_type, value_name, pop_type, cols) -> (; cols, scale, skip)
+
+How a gate plot of `ref`'s segmentation `ref_value_name` (read under `ref_pop_type`) reads a LAYER from
+`img`'s `value_name` (under `pop_type`) — docs/POPULATION.md → *Overlays on a gating plot* — by the
+copy's rule:
+
+- `cols` — the plot's columns (named as on `ref`) pointed at `img`'s column for the same channel NAME
+  (`match_channel_columns`), so a layer from an image with another channel order plots the same marker;
+- `scale` — per column, the factor that puts the layer's spatial values (read in the layer tree's own
+  unit, `pop_plot_cols`) into the unit of the base plot's tree (`ref` under `ref_pop_type`: the tree the
+  base's dots were read in). The layer's tree is not touched: its position gates stay in their unit, so
+  its cells don't change. `1.0` for anything but `centroid_x/_y/_z`;
+- `skip` — why the layer can't be drawn: a channel it lacks or holds twice; a channel column across two
+  images when either has no channel names (the copy reads that by index; a plot of another marker under
+  this one's title is worse than no layer); or a position axis across units where the image on the px
+  side has no physical pixel size (never drawn in the wrong unit).
+"""
+function plan_overlay_columns(ref::CciaImage, img::CciaImage; ref_value_name::AbstractString, ref_pop_type,
+                              value_name::AbstractString, pop_type, cols)
+    rvn, vn = String(ref_value_name), String(value_name)
+    cs = String.(collect(cols))
+    scale = ones(Float64, length(cs))
+    skip(why) = (; cols = cs, scale, skip = why)
+    ref_names, names = channel_names(ref; value_name = rvn), channel_names(img; value_name = vn)
+    if ref.uid != img.uid && any(_is_channel_indexed, cs)
+        nn(v) = v === nothing ? 0 : length(v)
+        past = any(c -> (sp = _split_channel_column(_as_intensity_column(c)); sp !== nothing && sp.idx + 1 > nn(ref_names)), cs)
+        (past || nn(names) == 0) && return skip(
+            "no channel names on $(past ? "the plot's image" : "this image") — name its channels to plot it by name")
+    end
+    mt = match_channel_columns(cs, ref_names, names)
+    isempty(mt.problems) || return skip("channels don't match — " * describe_channel_problems(mt.problems))
+    if any(is_spatial_axis, cs)
+        base_um = gates_in_um(load_pop_tree(ref; value_name = rvn, pop_type = _stored_pop_type(ref_pop_type),
+                                            backfill_save = false))
+        lm = load_pop_tree(img; value_name = vn, pop_type = _stored_pop_type(pop_type), backfill_save = false)
+        if base_um != gates_in_um(lm)
+            # µm base, px layer: the layer image's own pixel size; px base, µm layer: back by the size the
+            # layer's values were scaled with (decision 4) — and the reverse is refused like the copy's
+            # (decision 5) when the base image has none
+            base_um && !img_is_calibrated(img) &&
+                return skip("no physical pixel size — set it to plot this image on a µm axis")
+            !base_um && !img_is_calibrated(ref) &&
+                return skip("no physical pixel size on the plot's image — its position axes are in px")
+            for (k, c) in enumerate(cs)
+                is_spatial_axis(c) || continue
+                scale[k] = base_um ? physical_size_for_axis(first(img_physical_sizes(img)), axis_of(c)) :
+                                     1.0 / gate_axis_scale(lm, c)
+            end
+        end
+    end
+    (; cols = mt.cols, scale, skip = nothing)
+end
+
+"""
     copy_gating!(src, targets; value_name, pop_type, replace = true, on_copied = (img, m) -> nothing)
         -> (; copied, skipped, warnings, remapped)
 

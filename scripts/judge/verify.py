@@ -315,6 +315,7 @@ def verify(bugs: _t.Sequence[dict], *, date: str, sha: str,
                  "question": f"{(note := _record.shipped_note(b))[0].upper()}{note[1:]}. Verify said `{v['verdict']}`. Real?",
                  "recommendation": v.get("recommendation") or v.get("effect", "")}
         b = {k: x for k, x in b.items() if k != "reverify"}
+        v["landed"] = [c["commit"] for c in b.get("fix_landed") or []]   # answered for these (`unchecked_landed`)
         if v["verdict"] == "fixed" and not b.get("repeat"):
             out.append({**b, "verify": v, "status": "gone", "why": f"verified fixed: {v['effect']}"})
         elif v["verdict"] in ("fixed", "dismiss"):

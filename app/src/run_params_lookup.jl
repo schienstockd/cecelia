@@ -68,8 +68,12 @@ end
 function _banked_as_ran(ccid_dir::String, fun::String, value_name::AbstractString,
                         hit::Dict{String,Any})::Dict{String,Any}
     isempty(hit) && return hit
-    lacking = [k for k in keys(_absent_param_defaults(fun)) if !haskey(hit, k)]
-    isempty(lacking) && return hit
+    task = try _task_from_fun_name(fun) catch; nothing end
+    flat = task === nothing ? hit : _flatten_sections(task, hit)   # the form banks a section's values nested
+    lacking = [k for k in keys(_absent_param_defaults(fun)) if !haskey(flat, k)]
+    # time settings it holds neither in frames nor in minutes
+    frames = [_time_keys(p) for sp in _fn_specs(fun) for p in _frames_params(sp) if !_holds_time(flat, p)]
+    isempty(lacking) && isempty(frames) && return hit
     best = nothing
     for d in [ccid_dir; set_member_meta_dirs(ccid_dir)]
         h = _run_log_hit_for_output(d, fun, value_name)
@@ -82,6 +86,10 @@ function _banked_as_ran(ccid_dir::String, fun::String, value_name::AbstractStrin
     out = copy(hit)
     for k in lacking
         out[k] = deepcopy(haskey(logged, k) ? logged[k] : as_ran[k])
+    end
+    # only the log knows which of the two the run used; with none, the record stays silent
+    for ks in frames, k in ks
+        haskey(logged, k) && (out[k] = logged[k])
     end
     out
 end
@@ -179,7 +187,7 @@ function _params_for_output_in(entries, task, fun::AbstractString, value_name::A
         # for :done/:failed only — see the header). `running` is skipped with the rest: a run in
         # flight has not written its output yet, so the picker is not offering that name either.
         run_entry_status(e) == "done" || continue
-        run_entry_unchanged(e) && continue       # wrote nothing, so it did not produce the output
+        run_entry_can_be_maker(e) || continue
         _rl_str(e, "fun") == String(fun) || continue
         params = _run_entry_params(e)
         isnothing(params) && continue

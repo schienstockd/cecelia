@@ -45,6 +45,10 @@ def _hm(minutes: float) -> str:
 # `git` fails `fetch` as often as $FETCH_FAILS says, then succeeds; every call is recorded
 _GIT = r"""#!/usr/bin/env bash
 echo "${*:3}" >> "$STUB_DIR/git"
+# $FETCH_LEAVES: like `git gc --auto`, a process that outlives the fetch, with whatever it inherited
+if [ "$3" = fetch ] && [ -n "$FETCH_LEAVES" ]; then
+    setsid sleep "$FETCH_LEAVES" >/dev/null 2>&1 & echo $! >> "$STUB_DIR/left"
+fi
 if [ "$3" = fetch ] && [ "$(grep -c '^fetch' "$STUB_DIR/git")" -le "${FETCH_FAILS:-0}" ]; then exit 1; fi
 """
 
@@ -73,7 +77,7 @@ class CronPassTest(unittest.TestCase):
                "CECELIA_JUDGE_SYSTEMCTL": "fake-systemctl", "CECELIA_JUDGE_INSTALL_TIMERS": "fake-install --links-only",
                "NIGHT_CUTOFF": _hm(6 * 60),   # a night deadline 6 h off; their own tests move it
                "JUDGE_DEPS_FIX": "0", "JUDGE_GAPS_FIX": "0", "JUDGE_REQUESTS": "0", "JUDGE_TIDY": "0",
-               "JUDGE_VERIFY_TOPUP": "0",
+               "JUDGE_VERIFY_TOPUP": "0", "JUDGE_CLOSE_LANDED": "0",
                **env_extra}   # their own tests switch them on
         return subprocess.run(["bash", str(_SCRIPT), mode], env=env, capture_output=True, text=True,
                               encoding="utf-8", timeout=60, check=False)
@@ -151,6 +155,32 @@ class CronPassTest(unittest.TestCase):
         # main may have added or removed a unit: re-link, enabling nothing
         self.assertEqual((self.lines("install"), self.lines("systemctl")), (["--links-only"], []))
 
+    def test_a_process_the_syncs_fetch_leaves_behind_does_not_hold_the_lock(self):
+        self.addCleanup(lambda: [subprocess.run(["kill", pid], check=False, capture_output=True)
+                                 for pid in self.lines("left")])
+        for mode in ("--sync", "--fix"):
+            with self.subTest(mode=mode):
+                (self.tmp / "calls").unlink(missing_ok=True)
+                self.assertEqual(self.run_wrapper("0", mode, FETCH_LEAVES="30").returncode, 0)
+                proc = self.run_wrapper("0,0")
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn("judge-weekly --ref HEAD", self.lines("calls")[-1])
+        for pid in self.lines("left"):   # it was there all along
+            self.assertTrue(pathlib.Path(f"/proc/{pid}").exists(), pid)
+
+    def test_a_run_is_stamped_only_once_it_has_the_lock(self):
+        import fcntl
+        stamps = lambda: {m: len(self.lines(f"state/night/runs-{m}")) for m in ("pass", "fix")}  # noqa: E731
+        (self.tmp / "cron").mkdir()
+        with open(self.tmp / "cron" / ".lock", "wb") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            for mode in ("--pinned", "--fix"):   # did no work: not a run, and not a success
+                self.assertEqual(self.run_wrapper("0", mode, CECELIA_JUDGE_LOCK_WAIT="1").returncode, 73, mode)
+        self.assertEqual(stamps(), {"pass": 0, "fix": 0})
+        for mode in ("--sync", "--chart", "--pinned", "--fix"):
+            self.run_wrapper("0", mode)
+        self.assertEqual(stamps(), {"pass": 1, "fix": 1})
+
     def test_a_failed_relink_still_reloads_and_never_fails_the_sync(self):
         proc = self.run_wrapper("0", "--sync", INSTALL_RC="1")
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -178,11 +208,13 @@ class CronPassTest(unittest.TestCase):
 
     def test_the_nightly_fix_order_deps_then_fix_bugs_then_gaps_with_one_deadline(self):
         self.record("2026-12-15")
-        proc = self.run_wrapper("0,0,0,0", "--fix", JUDGE_VERIFY_TOPUP="1", JUDGE_DEPS_FIX="1", JUDGE_GAPS_FIX="1")
+        proc = self.run_wrapper("0,0,0,0,0", "--fix", JUDGE_VERIFY_TOPUP="1", JUDGE_DEPS_FIX="1", JUDGE_GAPS_FIX="1",
+                                JUDGE_CLOSE_LANDED="1")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         calls = self.lines("calls")
         self.assertEqual([" ".join(c.split()[1:3]) for c in calls],
-                         ["judge-verify --write", "judge-deps --until", "judge-review --auto", "judge-gaps --until"], calls)
+                         ["judge-verify --write", "judge-deps --until", "judge-review --auto", "judge-issues --landed",
+                          "judge-gaps --until"], calls)
         self.assertEqual(len({c.split()[-1] for c in calls}), 1, calls)
         for name in ("verify", "deps", "auto", "gaps"):
             self.assertTrue(list((self.tmp / "cron").glob(f"{name}-*.log")), name)
@@ -290,7 +322,7 @@ class CronPassTest(unittest.TestCase):
         (self.tmp / "cron").mkdir()
         with open(self.tmp / "cron" / ".lock", "wb") as held:
             fcntl.flock(held, fcntl.LOCK_EX)   # a pass's lock: flock(1) locks the same way
-            for mode in ("--chart", "--sync", "--fix"):
+            for mode in ("--chart", "--sync"):
                 self.assertEqual(self.run_wrapper("0", mode, CECELIA_JUDGE_LOCK_WAIT="1").returncode, 0)
         self.assertEqual((self.lines("git"), self.lines("calls")), ([], []))
 

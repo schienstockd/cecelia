@@ -50,7 +50,7 @@ import cecelia.utils.zarr_utils as zarr_utils
 import cecelia.utils.ome_xml_utils as ome_xml_utils
 from cecelia.utils.dim_utils import DimUtils
 import cecelia.utils.script_utils as script_utils
-from cecelia.utils.gpu_utils import torch_device, require_free_vram_gb
+from cecelia.utils.gpu_utils import torch_device, require_free_vram_gb, weights_finite
 from cecelia.utils.atomic_io import (atomic_path, write_checkpoint_with_sidecar,
                                      write_json_atomic)
 
@@ -79,7 +79,8 @@ def _volume_for_zc(level, dim_utils, shape, c_idx, z_idx, c, z):
 
 def _load_training_volumes(movies, value_name, channels, input_frames, mid_z_only, log):
     """Open each image via zarr_utils and pull one (or all) mid-Z volumes per selected channel as
-    float32 [T, Y, X]. Returns `{channel_idx: [tensor, ...]}` — the pooled and per-channel training
+    float32 [T, Y, X]. Returns `({channel_idx: [tensor, ...]}, uids)` — `uids` are the images that gave
+    at least one volume, the ones the manifest may name. In the first, the pooled and per-channel training
     paths differ only in whether they flatten this dict or iterate its keys, so keeping the grouping
     intact here lets the caller pick.
 
@@ -89,6 +90,7 @@ def _load_training_volumes(movies, value_name, channels, input_frames, mid_z_onl
     weak channel, CD169-Kat): the pooled prior collapsed the weak channel, motivating the
     perChannel escape hatch (SUPPORT_PERCHANNEL_PLAN.md)."""
     vols = {int(c): [] for c in channels}
+    used = []
     for m in movies:
         im_path = m['imPath']
         uid = m['uID']
@@ -114,11 +116,23 @@ def _load_training_volumes(movies, value_name, channels, input_frames, mid_z_onl
                 log.log(f'[WARN] {uid}: channel {c} out of range ({nc} channels) — skipped')
                 continue
             planes = [nz // 2] if mid_z_only else list(range(nz))
+            constant = []
             for z in planes:
                 v = _volume_for_zc(level, du, shape, c_idx, z_idx, c, z)
+                # coastal divides each volume by its own standard deviation: a plane with one value
+                # over the whole movie becomes NaN, and one such patch makes every weight NaN
+                if v.min() == v.max():
+                    constant.append(z)
+                    continue
                 vols[int(c)].append(torch.from_numpy(v).float())
-            log.log(f'   ch{c}: pooled {len(planes)} Z plane(s) ({v.shape[0]} × {v.shape[1]} × {v.shape[2]})')
-    return vols
+                if uid not in used:
+                    used.append(uid)
+            if constant:
+                log.log(f'[WARN] {uid}: channel {c} has one value over the whole movie on '
+                        f'{len(constant)} of {len(planes)} Z plane(s) {constant} — left out of training')
+            log.log(f'   ch{c}: pooled {len(planes) - len(constant)} Z plane(s) '
+                    f'({v.shape[0]} × {v.shape[1]} × {v.shape[2]})')
+    return vols, used
 
 
 def _volume_snr(vol):
@@ -261,6 +275,11 @@ def _train_one(vols_list, arch, epochs, batch_size, lr, device, log, label,
         on_batch_loss=_on_batch_loss,
         patience=patience, min_delta=min_delta,
     )
+    # Both modes save only what this returns, so a broken model never reaches the vault.
+    if not weights_finite(state_dict):
+        log.log(f'[ERROR] [{label}] training diverged: the model has NaN or infinite weights and was '
+                f'not saved. Try a lower learning rate.')
+        raise SystemExit(1)
     final = float(epoch_losses[-1]) if epoch_losses else float('nan')
     first = float(epoch_losses[0]) if epoch_losses else float('nan')
     drop  = (first / final) if (final and final > 0) else float('nan')
@@ -356,7 +375,7 @@ def run(params):
         raise SystemExit(1)
 
     # ── data ────────────────────────────────────────────────────────────────
-    vols_by_ch = _load_training_volumes(movies, value_name, channels, input_frames, mid_z_only, log)
+    vols_by_ch, used_uids = _load_training_volumes(movies, value_name, channels, input_frames, mid_z_only, log)
     if not any(vols_by_ch.values()):
         log.log('[ERROR] no usable volumes across the set')
         raise SystemExit(1)
@@ -400,7 +419,7 @@ def run(params):
     origin = params.get('origin') or {}
 
     common_training = {
-        'imageUids': [m['uID'] for m in movies],
+        'imageUids': used_uids,
         'valueName': value_name,
         'epochs': epochs,
         'batchSize': batch_size,
@@ -411,7 +430,9 @@ def run(params):
     per_channel_summaries = {}   # for the QC sidecar; keyed by channel name
 
     if mode == 'pooled':
-        all_vols = [v for c in channels for v in vols_by_ch.get(int(c), [])]
+        # a channel that gave no volume is not one this model knows, as in perChannel mode
+        trained = [int(c) for c in channels if vols_by_ch.get(int(c))]
+        all_vols = [v for c in trained for v in vols_by_ch[c]]
         state_dict, epoch_losses, summary = _train_one(
             all_vols, arch, epochs, batch_size, lr, device, log, 'pooled',
             patience=patience_val, min_delta=min_loss_delta)
@@ -423,10 +444,10 @@ def run(params):
         manifest = {
             'kind': 'denoise-support',
             'mode': 'pooled',
-            'channels': channel_names,
+            'channels': [ch_name_by_idx[c] for c in trained],
             'arch': arch,
             'training': dict(common_training,
-                             channelIndices=[int(c) for c in channels],
+                             channelIndices=trained,
                              framesPerImage=[int(v.shape[0]) for v in all_vols],
                              **summary),
             **origin,
@@ -576,7 +597,7 @@ def run(params):
             'stopEpoch':   max((int(s.get('stopEpoch', 0)) for s in per_channel_summaries.values()),
                                default=0),
             'epochs': worst_epochs,
-            'nImages': len(movies),
+            'nImages': len(used_uids),
             'arch': arch,
         })
         log.log(f'>> saved QC stats: {qc_out_path}')

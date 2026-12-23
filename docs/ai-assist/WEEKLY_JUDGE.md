@@ -92,12 +92,12 @@ test whether an agent can actually use the framework.
    - a function that no longer exists is `gone`;
    - findings on one file + function are merged into one bug;
    - a `parked` bug (verify said `guard`, step 4) skips the judge and stays parked, unless a commit
-     names its key (*Landed fixes* below: a guard added from `pixi run judge-review`, or one that went in elsewhere) or
+     verify hasn't answered for names its key (`record.unchecked_landed`; *Landed fixes* below: a guard added from `pixi run judge-review`, or one that went in elsewhere) or
      the function it sits in changed since its verify SHA (its file, when there is no function; an
      agent-run error with no file: unless a run hit it again after it was verified). A file or
      function that no longer exists then makes it `gone` for free, as for an open bug, without taking
      a re-check slot. Otherwise it goes back to `open` with its verdict cleared, and verify looks at it
-     again: every one a landed fix names, plus 10 a pass (`PARKED_RECHECK`) on the function proxy, the
+     again: every one such a commit names, plus 10 a pass (`PARKED_RECHECK`) on the function proxy, the
      oldest parking first. The proxy was the whole file once, and a busy file sent its every parked bug
      back each week, half of them on code nobody had touched. The rest stay parked and go first next pass. A carried `open` bug whose verdict is `guard` (a record from before parking) is parked.
 
@@ -179,8 +179,9 @@ test whether an agent can actually use the framework.
    judge-review` shows up even on a pass whose judge failed. On 2026-10-05, 6 of the 7 carried open
    bugs had a fix commit naming their key on main; the judge never ran, so the record said "0 fixed".
    A bug with a landed fix that is still `open` after the judge (it said `live_bug`, failed, or the
-   bug has no code to excerpt) and has a verify verdict goes back to verify this pass (`reverify`):
-   that verdict predates the fix. The excerpt judge can't close it alone, because the excerpt can
+   bug has no code to excerpt) and has a verify verdict goes back to verify this pass (`reverify`)
+   when the verdict predates the fix: a commit verify hasn't answered for (`record.unchecked_landed`;
+   a nightly top-up keeps the commits it answered for in `verify.landed`). The excerpt judge can't close it alone, because the excerpt can
    miss the fix: on 2026-10-13, 9 bugs whose fixes had merged stayed open, the judge saying the
    fixed code wasn't in its excerpt, and verify skipped them for already having a verdict. The old
    verdict stands until a new one replaces it.
@@ -190,7 +191,7 @@ test whether an agent can actually use the framework.
    nothing is left or the next one could take the sweep past **$10** (`SWEEP_USD`): a call starts only
    while what's spent plus its whole $1.50 budget fits, and calls measure $0.70-1.30, so $10 is six
    calls, 240 bugs, against an inflow of 100-150 a week. It is a ceiling, not the throughput: at $4
-   only two calls fit, and the backlog outgrew them. Bugs with a landed fix go first, then carried `open` ones,
+   only two calls fit, and the backlog outgrew them. Bugs with a landed fix verify hasn't answered for go first, then carried `open` ones,
    then the rest oldest first. A failed call ends the sweep; what earlier calls judged stands.
    Commits pushed to a PR's branch after it merged are reported as `stranded` (`stranded-pr<N>`):
    by the scan of PRs merged since the last pass, and by any branch with findings waiting on it,
@@ -330,11 +331,17 @@ test whether an agent can actually use the framework.
    and a repeated agent error get a GitHub issue,
    titled `[<key>] <verdict>: <where>` and locked as soon as it's filed. The issue follows its bug:
    - closed as completed when it is `gone` (the judge, or verify's `fixed`);
+   - closed as completed when a commit on main names its key and verify hasn't re-checked it since
+     (`awaiting_recheck`; the comment names the commits). The nightly window does this too
+     (`judge-issues --landed --apply`, step 4 below), so an issue closes the night its fix merges, not at
+     the next pass. Verify then re-checks the bug (`reverify`): `fixed` keeps it closed; still live
+     reopens it;
    - closed as not planned when it's `dismissed` (the comment says by whom: the owner, verify or the
      judge), `wont_fix` or `parked`;
    - closed too when GitHub still lists it open but the record no longer has its bug live, whatever
      pass dropped it: the mirror reads the open judge issues, not just the last record;
-   - reopened when it's live again, a `fixes #N` close included;
+   - reopened when it's live again, a `fixes #N` close included (a landed-fix close only once verify
+     has answered since);
    - labelled `fix-landed`, with one comment, when a commit names its key.
 
    It is a write-only mirror. The record is the only source, and the one thing read back is each
@@ -385,6 +392,8 @@ own deadline): it would hit the same limit. The unit's `TimeoutStartSec=12h` cov
 doesn't stop the pass; the record's `run.failed` names the step, and the record and PR say that
 step didn't run instead of reporting a quiet week. The recital console warns when the newest record
 is more than 9 days old or failed, and when the backlog grew two passes in a row (`judge_staleness.py`).
+The morning after a night that left its work undone it says so first (`night_warning`): no pass record, no
+fix session with bugs queued, or no trace of the scheduler at all.
 A console left open re-checks when a record lands or the day changes, so a later good pass clears it.
 The append-only `--stream` view (`--follow`) re-checks on each event and appends a line when the
 warning changes: the new warning, or `Weekly judge: earlier warning cleared`.
@@ -429,10 +438,11 @@ than the screen, and a resize repaints it at once:
    takes them all back. `[s] one by one` splits the bundle into single cards for this session. A
    decide bug you answer joins its file's or branch's bundle at once.
 
-   **Nothing to do.** The queue doesn't offer a work bug that a commit on `origin/main` names: either
-   the record's `fix_landed`, or a commit since the pass, as the main checkout last fetched it. That
-   covers an `--auto` PR that merged after its run stopped on red CI. The title lists these bugs, and the
-   next pass re-checks them. The bugs an `--auto` session called `not_real` come as one card. `[w]`
+   **Nothing to do.** The queue doesn't offer a work bug that a commit on `origin/main` names, while
+   verify hasn't answered for that commit: either the record's `fix_landed`, or a commit since the pass,
+   as the main checkout last fetched it. That covers an `--auto` PR that merged after its run stopped on
+   red CI. The title lists these bugs, and verify re-checks them (the nightly top-up). One verify then
+   finds still live comes back, even after a `[f]` or an `--auto` session. The bugs an `--auto` session called `not_real` come as one card. `[w]`
    closes all of them as won't fix, one `[z]` takes them all back, and `[s]` shows them one by one.
 
    **Still `--auto`'s.** Nor does it offer a work bug `--auto` will take anyway (`review.queued_for_auto`):
@@ -450,8 +460,8 @@ than the screen, and a resize repaints it at once:
 *issue pending* (a pass stopped while filing it; the next adopts or files it), or *issue missing*
 (the record maps it to a number that isn't a judge issue you opened). All of it comes from the
 record; `judge-review` never calls GitHub. The fix brief names the issue, says not to read it, and
-asks for `Refs #N` in the commit, never `fixes` / `closes`: the judge closes it when it confirms the
-fix. Your answers reach the issue at the next pass: `[w]` closes it as not planned, `[o]` / `[a]`
+asks for `Refs #N` in the commit, never `fixes` / `closes`: the judge closes it once a commit
+naming the key is on main, and reopens it if verify finds the bug still live after the fix. Your answers reach the issue at the next pass: `[w]` closes it as not planned, `[o]` / `[a]`
 add one comment (your words, defused like a body; on a bug filed that pass, right after the
 create), and `[f]` labels it `in-progress` for one pass. A bug over the pass's create cap says
 *issue not filed yet*.
@@ -478,12 +488,22 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
    verified against origin/main (the same $20 cap). Unverified, `--auto` can't take them, and they used to
    reach you as cards (55 of the 12-08 pass's). A new `decide` joins your queue.
 2. **Red dependency PRs** (`judge-deps`, below).
-3. **`--auto`** on the newest record. It first re-checks the PRs earlier runs left at `ci-infra`, and
+3. **`--auto`** on the newest record. It first re-checks the PRs earlier runs left at `ci-infra`, goes on
+   from the PRs the usage limit stopped at (`limit`, below), and
    opens no new session while `OPEN_PR_CAP` (12) fix PRs wait to merge: past that the fixer only outruns
    the merging, and the waiting PRs drift into conflicts.
-4. **Coherence gaps** (`judge-gaps`, below), only in the first window after a new weekly record (the
+4. **Settle the landed fixes** (`judge-issues --landed --apply`, into `fix-*.log`; no Claude call, so it
+   runs on a spent usage window too): every live bug of the newest record whose key a commit on
+   origin/main names gets the commits (`fix_landed`) and, if verify answered before them, a re-check
+   (`reverify`), which the next night's verify top-up takes; its open issue closes as completed. Verify
+   keeps the commits it answered for (`verify.landed`), so the same commit never sends a bug back twice:
+   once verify finds it still live, this step reopens the issue, and `--auto` and `judge-review` take
+   the bug again (`record.awaiting_recheck`, `record.unchecked_landed`). Filing and edits stay the
+   weekly mirror's, which also leaves a bug unfiled while it waits. `JUDGE_CLOSE_LANDED=0` skips it. Before it, a fixed bug's issue stayed open until
+   the next pass's verify confirmed it: on 2026-12-21, 41 of the 95 open judge issues had their fix on main.
+5. **Coherence gaps** (`judge-gaps`, below), only in the first window after a new weekly record (the
    record's date kept in `gaps-record`): still three a week.
-5. **The tidy.**
+6. **The tidy.**
 
 None starts a session (or a verify agent) after the 06:00 cut-off, so the morning keeps most of its
 usage window. The scheduler starts the window only while the cron lock is free and no hand-started
@@ -497,8 +517,10 @@ impact is `result`, `user` or `convention` (worst first) and every `decide` bug 
 and the *Digest* are left to you, one session per bundle, one working at a time; unattended (the nightly window, `--detach`) the next starts while one waits on its PR's CI, so the agents never overlap but the ~20 min CI wait is worked (`CI_OVERLAP` = 2); `--dry-run` prints the briefs, with a live line
 per step: spinner, elapsed time, the agent's tool calls and its latest; `pixi run agents` lists
 the agent as `auto-fix^`. On the usage limit it waits for the reset and resumes the same
-session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A bug with a landed fix
-(`fix_landed` on the record, or a commit naming its key on origin/main since) gets no session. The agent never
+session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A limit that stops a bundle after its PR is open (a CI fix, its recital, a conflict) leaves it at stage `limit`, off your queue: the next run goes on from that PR before any new session (`resume_at_pr`): a recap session reports the fix, the follow-up the limit cut off (uncommitted in the worktree, if any) goes through recital onto the PR, and the CI rounds go on. Once only (`resumed`): stopped again, or the worktree has commits its PR lacks, or the PR isn't open, it is yours. Before this, PR #3210 sat red on a CodeQL alert whose fix was staged in its worktree. A bug with a landed fix
+(`fix_landed` on the record, or a commit naming its key on origin/main since) gets no session until
+verify has answered for that commit (`record.unchecked_landed`); one verify finds still live is worked
+again. The agent never
 holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<key>` /
 `fix-bundle-<key>`), runs it under the verify sandbox (no network, no `~/.config/gh`) with
 `acceptEdits` keeping edits in the worktree, then stages the diff, runs recital, resumes the agent
@@ -697,7 +719,7 @@ next pass (or `pixi run effectiveness-chart -- --push`) recreates it.
 | `pixi run judge-gaps` | Close the easiest few coherence gaps from `docs/architecture/gaps.md` unattended, one PR each (`--limit N`, `--dry-run`) |
 | `pixi run judge-record D --mirror` | Re-render a stored record |
 | `pixi run effectiveness-chart` | Render the public charts to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
-| `pixi run judge-issues` | What the issue mirror would do for the newest record, every body printed; reads only. `-- --apply` does it, for the newest record only |
+| `pixi run judge-issues` | What the issue mirror would do for the newest record, every body printed; reads only. `-- --apply` does it, for the newest record only. `-- --landed` only the nightly close of issues whose fix is on main (`--apply` to close) |
 
 On the usage limit, `judge-bugs` / `judge-verify` / `judge-rules` print one line with when it lifts
 (`judge-bugs: usage limit — lifts 2026-10-07T01:40+11:00: …`) and exit 75, not a traceback.

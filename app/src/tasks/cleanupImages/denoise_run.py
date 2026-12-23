@@ -34,7 +34,7 @@ import cecelia.utils.zarr_utils as zarr_utils
 import cecelia.utils.ome_xml_utils as ome_xml_utils
 from cecelia.utils.dim_utils import DimUtils
 import cecelia.utils.script_utils as script_utils
-from cecelia.utils.gpu_utils import torch_device
+from cecelia.utils.gpu_utils import torch_device, weights_finite
 from cecelia.utils.atomic_io import write_json_atomic
 
 from coastal.support import denoise_stack
@@ -71,6 +71,10 @@ def _load_state_dict(pt_path, device, log):
     if isinstance(sd, dict) and 'state_dict' in sd:
         sd = sd['state_dict']
     log.log(f'>> load model: {pt_path}')
+    if not weights_finite(sd):
+        log.log(f'[ERROR] this model has NaN or infinite weights, so its output would be blank: '
+                f'retrain it ({pt_path})')
+        raise SystemExit(1)
     return sd
 
 
@@ -188,6 +192,11 @@ def run(params):
                     # static image (no T) — nothing to do for a temporal denoiser
                     log.log(f'[WARN] no T axis on this image; passing channel {c} z {z} through')
                     denoised = sub
+                elif sub.min() == sub.max():
+                    # one value throughout: nothing to denoise, and scaling by its standard deviation
+                    # (0) would return NaN
+                    log.log(f'[WARN] channel {c} z {z} has one value over the whole movie; passed through')
+                    denoised = sub
                 else:
                     denoised = denoise_stack(sub, state_dict, arch,
                                              batch_size=batch_size, device=device)
@@ -206,8 +215,11 @@ def run(params):
                 log.progress(done, total)
                 log.log(f'   c {c} z {z + 1}/{nz}')
 
-            per_ch_stats[str(c)] = dict(inMin=in_min, inMax=in_max,
-                                        outMin=out_min, outMax=out_max)
+            # a channel with one value throughout was passed on, never denoised: no ratio for the
+            # collapse check to compare the others with
+            if in_min < in_max:
+                per_ch_stats[str(c)] = dict(inMin=in_min, inMax=in_max,
+                                            outMin=out_min, outMax=out_max)
 
         # Pass-through channels unchanged. Streamed per (t, c, z) so peak memory stays bounded.
         for c in others:
