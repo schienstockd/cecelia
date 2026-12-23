@@ -335,7 +335,7 @@ function _fill_track_sources!(out::Dict{Int,Union{String,Nothing}}, labs::Vector
                               tids::Vector{Float64}, srcs::Union{Nothing,Vector{String}})
     @inbounds for i in eachindex(labs, tids)
         tid = tids[i]
-        (isfinite(tid) && tid > 0) || continue
+        is_track_id(tid) || continue
         s = srcs === nothing ? "" : srcs[i]
         out[Int(labs[i])] = isempty(s) ? nothing : s
     end

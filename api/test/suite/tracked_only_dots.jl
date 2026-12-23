@@ -36,7 +36,7 @@
             # which cells have a track, frame 0, from the table itself
             df = Cecelia.label_props(img; value_name = vn) |> lp -> Cecelia.select_cols(lp, ["track_id", "centroid_t"]) |> Cecelia.as_df
             t0 = [i for i in 1:size(df, 1) if round(Int, df.centroid_t[i]) == 0]
-            tracked_t0 = count(i -> _is_tracked_id(df.track_id[i]), t0)
+            tracked_t0 = count(i -> Cecelia.is_track_id(df.track_id[i]), t0)
             @test 0 < tracked_t0 < length(t0)                       # the fixture has both kinds
 
             red = RGB{N0f8}(1, 0, 0)
