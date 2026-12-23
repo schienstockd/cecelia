@@ -123,7 +123,7 @@ function _edge_units(df::DataFrame)
     "track_id" in names(df) || return nothing
     uid = "uID" in names(df) ? df.uID : fill("", nrow(df))
     vn = "value_name" in names(df) ? df.value_name : fill("", nrow(df))
-    Any[(_isfin(t) && t > 0) ? (String(uid[i]), String(vn[i]), Int(t)) : i for (i, t) in enumerate(df.track_id)]
+    Any[is_track_id(t) ? (String(uid[i]), String(vn[i]), Int(t)) : i for (i, t) in enumerate(df.track_id)]
 end
 
 """

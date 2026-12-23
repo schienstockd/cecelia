@@ -535,7 +535,7 @@ function _tile_track_summary(img::CciaImage, vn::AbstractString, t::Int,
     duration_by_track = Dict{Int,Int}()
     @inbounds for i in eachindex(ck)
         tid = ck[i]
-        (isfinite(tid) && tid > 0) || continue
+        Cecelia.is_track_id(tid) || continue
         k = Int(round(tid))
         duration_by_track[k] = get(duration_by_track, k, 0) + 1
     end
@@ -548,7 +548,7 @@ function _tile_track_summary(img::CciaImage, vn::AbstractString, t::Int,
     tile_speed_n   = zeros(Int, n_tiles)
     @inbounds for i in eachindex(ck)
         tid = ck[i]
-        (isfinite(tid) && tid > 0) || continue
+        Cecelia.is_track_id(tid) || continue
         px = cx[i]; py = cy[i]
         (isfinite(px) && isfinite(py)) || continue
         if has_t

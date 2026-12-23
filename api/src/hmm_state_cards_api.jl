@@ -117,7 +117,7 @@ function _medoid_state_run(state_col::AbstractVector, tracks_col::AbstractVector
     rows_by_tid = Dict{Int,Vector{Int}}()
     for ri in eachindex(state_col)
         t = tracks_col[ri]
-        (t isa Real && !ismissing(t) && !isnan(t) && t > 0) || continue
+        Cecelia.is_track_id(t) || continue
         push!(get!(rows_by_tid, Int(round(Float64(t))), Int[]), ri)
     end
     isempty(rows_by_tid) && return nothing

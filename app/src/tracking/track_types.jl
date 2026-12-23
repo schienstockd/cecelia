@@ -1,6 +1,15 @@
 # track_types.jl — the `Track` struct and its axis order: one track's times and coordinates, which
 # the per-track measures, the tracklet windows and the measures task all read.
 
+"""
+    is_track_id(t) -> Bool
+
+Whether a cell's `track_id` names a track: a finite number above 0. Untracked cells read `NaN` in the
+cell table (docs/TRACKING.md → lineage columns) and `-1` on the overlays route; btrack numbers tracks
+from 1. Every read that asks "is this cell tracked" goes through this.
+"""
+is_track_id(t)::Bool = t isa Real && isfinite(t) && t > 0
+
 # ── Track data structure ───────────────────────────────────────────────────────
 
 struct Track
