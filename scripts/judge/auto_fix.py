@@ -1967,6 +1967,9 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
     global _deadline
     _deadline = None if dry_run else until
     main = main or _rv.main_checkout()
+    tracker = None if dry_run else tracker
+    if tracker:   # before anything that can end the run: the night's summary reads how it ended
+        tracker.start(record=record["date"], total=0, until=until, log=os.environ.get(auto_run.LOG_ENV))
     if not dry_run:   # first: an expired bug is back in the queue this run
         expire_stranded(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log)
         recheck_infra(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log, path=path)
@@ -1981,6 +1984,8 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
         fetched = (kw.get("sh") or default_sh)(["git", "fetch", "-q", "origin"], main)
         if fetched.returncode != 0:
             print(f"  {_col(VERMILLION, '✗', use_colour=colour)} git fetch failed: {_tail(fetched)}", file=out)
+            if tracker:
+                tracker.finish("git fetch failed")
             return 0
     keys = {by_id[r]["key"]: by_id[r] for it in items for r in it.get("refs") or [it["ref"]]}
     # a commit verify already answered for (it found the bug still live) doesn't take it off the queue
@@ -1997,6 +2002,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
     items = _without(items, by_id, done)
     limit = len(items) if limit is None else limit
     waiting = None if dry_run or not items else open_fix_prs(main)
+    capped = waiting is not None and waiting + min(limit, len(items)) > OPEN_PR_CAP
     if waiting is not None and waiting + limit > OPEN_PR_CAP:
         limit = max(0, OPEN_PR_CAP - waiting)
         print(_col(_DIM, f"  {waiting} fix PR(s) wait to merge (cap {OPEN_PR_CAP}): "
@@ -2010,13 +2016,14 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
           file=out, flush=True)
     for line in outcome_rows(rows, use_colour=colour):
         print(line, file=out)
-    tracker = None if dry_run else tracker
     if tracker:
-        tracker.start(record=record["date"], total=min(limit, len(items)), until=until,
-                      log=os.environ.get(auto_run.LOG_ENV))
+        tracker.update(total=min(limit, len(items)))
     spent, ran, handed = 0.0, 0, 0
     late, end = False, "done"
+    if capped:   # how it ends if it runs all the cap allows: the night's summary gives it as the reason
+        end = f"{OPEN_PR_CAP}-PR cap reached, {waiting} already waiting"
     working: list[str] = []
+    broken = False   # the worktree setup fails for every session
     halt = threading.Event()   # set by a bundle that stops the run: one queued behind it doesn't start
 
     def one(item: dict, queued: bool) -> str | None:
@@ -2065,7 +2072,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
     with (_futures.ThreadPoolExecutor(max_workers=width_) if width_ > 1 else _Inline()) as pool:
         going: set[_futures.Future] = set()
         while True:
-            while (queue and len(going) < width_ and not late and raised is None and end == "done"
+            while (queue and len(going) < width_ and not late and raised is None and not broken
                    and started - handed < limit):   # a handed-back worktree is no session
                 if until is not None and not dry_run and clock() >= until:
                     late = True
@@ -2081,7 +2088,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
                 except SetupFailed:
                     print(_col(_DIM, "  stopping: worktree setup fails the same way for every session",
                                use_colour=colour), file=out)
-                    end = "worktree setup failed"
+                    end, broken = "worktree setup failed", True
                     continue
                 except BaseException as e:   # a usage limit: the other bundle finishes, then it goes up
                     raised = raised or e
@@ -2113,6 +2120,9 @@ def resume_run(record: dict, *, limit: int | None = None, dry_run: bool = False,
     _deadline = None if dry_run else until
     main = main or _rv.main_checkout()
     sh = kw.get("sh") or default_sh
+    tracker = None if dry_run else tracker
+    if tracker:   # first, as in `run`
+        tracker.start(record=record["date"], total=0, until=until, log=os.environ.get(auto_run.LOG_ENV))
     found = resumable(record, main, auto_log)
     found.sort(key=lambda bt: len(_changes(bt[1], sh)))
     colour, width = out.isatty(), _width()
@@ -2120,15 +2130,15 @@ def resume_run(record: dict, *, limit: int | None = None, dry_run: bool = False,
         fetched = sh(["git", "fetch", "-q", "origin"], main)
         if fetched.returncode != 0:
             print(f"  {_col(VERMILLION, '✗', use_colour=colour)} git fetch failed: {_tail(fetched)}", file=out)
+            if tracker:
+                tracker.finish("git fetch failed")
             return 0
     limit = len(found) if limit is None else limit
     print(_col(_BOLD, "judge-review --auto --resume-stopped", use_colour=colour)
           + _col(_DIM, f" · {record['date']} · {len(found)} stopped worktree(s) · running {min(limit, len(found))}"
                  + (" · dry run" if dry_run else ""), use_colour=colour), file=out, flush=True)
-    tracker = None if dry_run else tracker
     if tracker:
-        tracker.start(record=record["date"], total=min(limit, len(found)), until=until,
-                      log=os.environ.get(auto_run.LOG_ENV))
+        tracker.update(total=min(limit, len(found)))
     spent, ran, handed, late = 0.0, 0, 0, False
     for bugs, tree in found[:limit]:
         if until is not None and not dry_run and clock() >= until:

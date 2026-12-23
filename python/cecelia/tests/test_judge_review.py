@@ -713,6 +713,13 @@ class AutoHeldTest(_ReviewFixture):
         self.rv.append_auto({"record": "2026-10-05", "ref": "B5", "key": "fanout-b5", "outcome": "left",
                              "reason": "CI couldn't run.", "pr_url": "u5", "stage": "ci-infra"})
 
+    def test_queue_size_counts_the_sessions_auto_would_find_on_the_newest_record(self):
+        with mock.patch.object(self.rv, "applied_pass_records", return_value=[{"bugs": []}, self.record]):
+            self.assertEqual(self.rv.queue_size(), len(self.rv.auto_items(self.record, [], [], self.rv.read_auto())))
+            self.assertGreater(self.rv.queue_size(), 0)
+        with mock.patch.object(self.rv, "applied_pass_records", return_value=[]):
+            self.assertEqual(self.rv.queue_size(), 0)
+
     def test_queued_and_ci_waiting_bugs_are_held_the_rest_are_the_owners(self):
         self.assertEqual(self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()), {"B1", "B5"})
 

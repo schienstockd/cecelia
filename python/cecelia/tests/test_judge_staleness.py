@@ -8,7 +8,7 @@ import pathlib
 import tempfile
 import unittest
 
-from cecelia.effectiveness.judge_staleness import JudgeWarning, judge_record_warning
+from cecelia.effectiveness.judge_staleness import JudgeWarning, judge_record_warning, night_warning
 
 
 class JudgeStalenessTest(unittest.TestCase):
@@ -104,6 +104,60 @@ class JudgeStalenessTest(unittest.TestCase):
     def test_files_that_are_not_dated_records_are_ignored(self):
         (self.store / "notes.json").write_text("{}", encoding="utf-8")
         self.assertIsNone(judge_record_warning(self.store, today=dt.date(2026, 9, 9)))
+
+
+
+class NightWarningTest(unittest.TestCase):
+    """The console's line for a night that did not do its work."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.folder = self.root / "night"
+        self.folder.mkdir()
+        (self.folder / "2026-12-21.json").write_text("{}", encoding="utf-8")   # the scheduler runs here
+
+    def night(self, **summary) -> None:
+        good = {"pass_recorded": True, "pass_runs": 0, "fix_runs": 1, "fix_sessions": 5, "queued": 38,
+                "parked_waiting": 0, "why": "past the deadline"}
+        (self.folder / "2026-12-22.json").write_text(json.dumps({"summary": {**good, **summary}}), encoding="utf-8")
+
+    def line(self, hour: int = 9) -> str | None:
+        return night_warning(self.folder, dt.datetime(2026, 12, 23, hour, 0))
+
+    def test_a_night_that_worked_is_silent(self):
+        self.night()
+        self.assertIsNone(self.line())
+        self.night(fix_sessions=0, queued=0)   # nothing to fix
+        self.assertIsNone(self.line())
+
+    def test_a_night_that_did_nothing_says_what_and_why(self):
+        self.night(pass_recorded=False, fix_runs=0, fix_sessions=0, parked_waiting=16, why="usage limit until 05:12")
+        self.assertEqual(self.line(), "Last night: the weekly pass left no record (0 runs); no fix session ran, "
+                                      "38 queued (usage limit until 05:12); 16 parked waiting")
+
+    def test_an_unreadable_queue_is_not_an_empty_one(self):
+        self.night(fix_sessions=0, queued=None)
+        self.assertIn("an unknown number queued", self.line())
+
+    def test_a_missing_file_or_summary_is_the_alarm(self):
+        self.assertIsNone(self.line(6))
+        self.assertIn("never ran", self.line(7))
+        (self.folder / "2026-12-22.json").write_text('{"tidied": "x"}', encoding="utf-8")
+        self.assertIsNone(self.line(11))   # a fix run may still be going
+        self.assertIn("no summary", self.line(12))
+
+    def test_silent_where_the_scheduler_never_ran(self):
+        (self.folder / "2026-12-21.json").unlink()
+        self.assertIsNone(self.line(12))
+        self.assertIsNone(night_warning(self.root / "nowhere", dt.datetime(2026, 12, 23, 12)))
+
+    def test_an_open_console_picks_up_the_night_file(self):
+        judge = JudgeWarning(self.root / "judge-runs", now=lambda: dt.datetime(2026, 12, 23, 9))
+        self.assertIn("never ran", judge.get())
+        self.night(fix_sessions=0)
+        self.assertIn("no fix session ran", judge.get())
 
 
 if __name__ == "__main__":

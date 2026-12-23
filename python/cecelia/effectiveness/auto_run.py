@@ -99,7 +99,7 @@ def alive(state: dict, proc: pathlib.Path = _PROC) -> bool:
     return isinstance(pid, int) and started is not None and proc_start(pid, proc) == str(started)
 
 
-def _parse(ts: _t.Any) -> _dt.datetime | None:
+def parse_time(ts: _t.Any) -> _dt.datetime | None:
     try:
         return _dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
     except ValueError:
@@ -118,11 +118,11 @@ def status_line(path: pathlib.Path | None = None, *, now: _dt.datetime | None = 
     if not state.get("started"):
         return None
     now = now or _dt.datetime.now(_dt.timezone.utc)
-    started, updated = _parse(state["started"]), _parse(state.get("updated"))
+    started, updated = parse_time(state["started"]), parse_time(state.get("updated"))
     progress = f"{state.get('done', 0)}/{state.get('total', '?')} sessions · ${float(state.get('spent') or 0):.2f}"
     log = f" · log {state['log']}" if state.get("log") else ""
     if state.get("finished"):
-        ended = _parse(state["finished"])
+        ended = parse_time(state["finished"])
         if ended is None or now - ended > _dt.timedelta(hours=RECENT_HOURS):
             return None
         end = state.get("end") or "done"

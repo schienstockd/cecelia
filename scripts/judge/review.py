@@ -618,6 +618,13 @@ def auto_items(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict
     return bundles(record, work)
 
 
+def queue_size() -> int:
+    """How many sessions `--auto` would find on the newest record: what the night's summary reports beside
+    the sessions it ran (`night.summarise`). Without the run's own check for fixes on main, so it can count high."""
+    records = applied_pass_records()
+    return len(auto_items(records[-1], read_reviews(), records[:-1], read_auto())) if records else 0
+
+
 def rule_answers(records: _t.Iterable[dict], reviews: _t.Iterable[dict]) -> dict[str, str]:
     """rule → when the owner last accepted or rejected a proposal for it, over every record. The
     rules step counts only the findings after it, as after an edit of the section (`rules.since_edit`)."""
