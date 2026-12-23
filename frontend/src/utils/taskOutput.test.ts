@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  taskOutput, taskParamsName, taskReads, namesParamsRecord, consumerField, normaliseField, isValueNameNamespace,
+  runOutputLabel, taskOutput, taskHandsOn, taskParamsName, taskReads, namesParamsRecord, consumerField, normaliseField, isValueNameNamespace,
 } from './taskOutput'
 import { previewValueName } from './taskPreview'
 import type { TaskDef } from '../tasks/types'
@@ -99,6 +99,55 @@ describe('taskParamsName', () => {
   it('is null for a task that reads a valueName but declares no writesInto', () => {
     const d = def({ params: [{ key: 'valueName', label: 'i', type: 'valueNameSelection' }] })
     expect(taskParamsName(d, { valueName: 'B' })).toBeNull()
+  })
+})
+
+// A label correction that re-measures, as the definitions route serves it (both keys `valueName`, no picker
+// of its re-measure's: api/test/suite/task_form_and_preview.jl). Julia half: correction_output_name.jl.
+describe('a label correction', () => {
+  const picker = (key: string) =>
+    ({ key, label: key, type: 'valueNameSelection' as const, field: 'labels' as const, default: 'default' })
+  const composite = def({
+    writesInto: 'valueName', rewritesInPlace: 'valueName', params: [picker('valueName')],
+  })
+  const bare = def({ rewritesInPlace: 'valueName', params: [picker('valueName')] })
+  // the cockpit's params (utils/labelOpsRun.ts), and a chain node's saved while that picker was on its form
+  const shapes = [
+    { valueName: 'B', labelOps: '[]' },
+    { valueName: 'B', labelOps: '[]', outputValueName: 'default', intensityValueName: 'default' },
+  ]
+
+  it('makes no output of its own, and is remembered under the set it corrected', () => {
+    for (const p of shapes) {
+      expect(taskOutput(composite, p)).toBeNull()
+      expect(taskParamsName(composite, p)).toBe('B')
+    }
+  })
+
+  it('restores nothing when the set to correct is picked: its record holds edits already applied', () => {
+    for (const key of ['valueName', 'outputValueName']) expect(namesParamsRecord(composite, key)).toBe(false)
+  })
+
+  it('is labelled by the set it corrected, any other run by its output', () => {
+    for (const p of shapes) expect(runOutputLabel(composite, p)).toBe('B')
+    expect(runOutputLabel(undefined, { valueName: 'A', outputValueName: 'B' })).toBe('B')
+    expect(runOutputLabel(undefined, { valueName: 'A' })).toBe('')
+  })
+
+  it('hands the corrected set to the next step of a chain', () => {
+    for (const p of shapes) expect(taskHandsOn(composite, p)).toEqual({ name: 'B', namespace: 'labels' })
+    expect(taskHandsOn(bare, { valueName: 'B' })).toEqual({ name: 'B', namespace: 'labels' })
+  })
+
+  it('does not read the label set its unused picker names', () => {
+    for (const p of shapes) expect(taskReads(composite, p)).toEqual([{ name: 'B', ns: 'labels' }])
+  })
+
+  it('on its own is remembered under nothing, and a measure alone still answers its picker', () => {
+    expect(taskParamsName(bare, { valueName: 'B' })).toBeNull()
+    const measure = def({ writesInto: 'outputValueName', params: [picker('outputValueName')] })
+    expect(taskOutput(measure, { outputValueName: 'B' })?.name).toBe('B')
+    expect(taskHandsOn(def({ writesInto: 'valueName', params: [picker('valueName')] }), { valueName: 'B' })).toBeNull()
   })
 })
 

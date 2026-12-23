@@ -45,6 +45,7 @@
       "type": "valueNameSelection",
       "field": "labels",
       "default": "default",
+      "hideInComposite": true,
       "tip": "Which label set to measure"
     },
     {

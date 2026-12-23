@@ -357,16 +357,32 @@ function stale_outputs_for(img::CciaImage)
         refs = try gated_pop_refs(r.params, l; all_pickers = true) catch; Tuple{String,String}[] end
         any(p -> first(p) == ref[1], refs)
     end
+    # What run `j` replaced. A label correction with measures logged before it was named by the set it
+    # corrected carries no `replaces`, or one of another set: it replaced that set, made by the newest run
+    # before it that `_run_maker` finds — what `run_replaces` would have stamped.
+    reps = Dict{Int,Any}()
+    corrects(j) = !isempty(task_corrected_key(_rl_str(entries[j], "fun")))
+    function replaces_of(j)
+        get!(reps, j) do
+            rep = _rl_get(entries[j], "replaces", nothing)
+            rep = rep isa AbstractDict ? rep : nothing
+            (haskey(ident, j) && ident[j][3] && corrects(j)) || return rep
+            (name, ns, _) = ident[j]
+            rep !== nothing && _stale_ref(rep) == (name, ns) && return rep
+            m = _run_maker(view(entries, 1:(j - 1)), _rl_str(entries[j], "fun"), name, ns, true, leaves)
+            merge(Dict{String,Any}("name" => name, "ns" => ns), m === nothing ? Dict{String,Any}() : _stale_run(m))
+        end
+    end
     by_task = Dict{String,Int}(_rl_str(entries[j], "taskId") => j for j in done if !isempty(_rl_str(entries[j], "taskId")))
-    # does write-into `j` rebuild what a plain writer made? Follow its `replaces` chain back by taskId; a
+    # does write-into `j` rebuild what a plain writer made? A correction does: it rewrote the set. Else follow its `replaces` chain back by taskId; a
     # chain that ends at nothing, or at a run not in the log, is not known to rebuild and is skipped.
     function rebuilds(j)
         seen = Set{Int}()
         while !(j in seen)
             push!(seen, j)
-            haskey(ident, j) && !ident[j][3] && return true
-            rep = _rl_get(entries[j], "replaces", nothing)
-            rep isa AbstractDict || return false
+            haskey(ident, j) && (!ident[j][3] || corrects(j)) && return true
+            rep = replaces_of(j)
+            rep === nothing && return false
             j = get(by_task, _rl_str(rep, "taskId"), 0)
             j == 0 && return false
         end
@@ -380,8 +396,8 @@ function stale_outputs_for(img::CciaImage)
             j > i || continue
             (skip_into && writes_into(j) && (same_into(i, j) || !rebuilds(j))) && continue
             (skip_into && in_place(j)) && continue
-            rep = _rl_get(entries[j], "replaces", nothing)
-            rep isa AbstractDict && _stale_ref(rep) == ref || continue
+            rep = replaces_of(j)
+            rep !== nothing && _stale_ref(rep) == ref || continue
             rv = _stale_ver(rep)
             (isempty(ver) || isempty(rv) || rv == ver) && return j
         end
@@ -412,7 +428,7 @@ function stale_outputs_for(img::CciaImage)
         # label set in place and mints none (its `replaces` carries no version)
         ps  = filter(j -> !writes_into(j), ks)
         vs  = isempty(ps) ? ks : ps
-        rep = _rl_get(entries[last(vs)], "replaces", nothing)
+        rep = replaces_of(last(vs))
         pinned = _rl_get(inp, "pinned", false) === true
         if isempty(ver) || (rep isa AbstractDict && _stale_ver(rep) == ver) || (length(vs) == 1 && !pinned)
             m = length(ks)
@@ -473,8 +489,7 @@ function stale_outputs_for(img::CciaImage)
         inputs isa AbstractVector ||
             return memo[i] = (_stale_reads_names(lv(_rl_str(e, "fun"))) ? :unknown : nothing)
         unk = false
-        for inp in inputs
-            inp isa AbstractDict || continue
+        for inp in run_entry_inputs(e)
             read = Dict{String,Any}("name" => _rl_str(inp, "name"))
             isempty(_rl_str(inp, "ns")) || (read["ns"] = _rl_str(inp, "ns"))
             isempty(_stale_ver(inp)) || (read["version"] = _stale_ver(inp))

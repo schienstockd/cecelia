@@ -11,6 +11,7 @@ import { useLogStore } from '../stores/log'
 import { useTaskStore, type TaskStatus, type TaskEntry } from '../stores/tasks'
 import { rollupTaskStatus, tasksByImage } from '../lib/taskStatus'
 import { useTaskDefsStore } from '../stores/taskDefs'
+import { runOutputLabel } from '../utils/taskOutput'
 import { metadataWarning } from '../lib/imageMetadataWarnings'
 import { qcSummary, qcState as qcStateOf, qcTooltipHtml } from '../lib/qc'
 import { staleFindings } from '../lib/staleOutputs'
@@ -446,8 +447,10 @@ function imageModuleStatusTip(img: CciaImage): string | Record<string, unknown> 
   const label = s ? statusConfig[s]?.label ?? '' : ''
   const ts = moduleTasks.value.get(img.uid) ?? []
   if (ts.length < 2) return label
-  const lines = ts.map(t => `${statusConfig[t.status]?.label ?? t.status} · ${t.label}`
-                          + (t.params?.outputValueName ? ` → ${t.params.outputValueName}` : ''))
+  const lines = ts.map(t => {
+    const out = runOutputLabel(taskDefs.byFn.get(t.funName), t.params)
+    return `${statusConfig[t.status]?.label ?? t.status} · ${t.label}${out ? ` → ${out}` : ''}`
+  })
   return { value: `${ts.length} runs\n${lines.join('\n')}`, class: 'task-tip' }
 }
 
