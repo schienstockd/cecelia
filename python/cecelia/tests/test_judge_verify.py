@@ -1,4 +1,4 @@
-"""Tests for `scripts/judge/verify.py` — tool-using verification of the bug sweep's open bugs.
+"""Tests for `scripts/judge/verify.py` — tool-using verification of open bugs.
 
 Design: docs/ai-assist/WEEKLY_JUDGE.md. The agent is injected; nothing
 spawns `claude` or creates a worktree.
@@ -126,16 +126,16 @@ class VerifyTest(unittest.TestCase):
                         issue={"number": 1, "labels": ["judge-bug", "fix-landed"]})
         self.assertEqual(self.v.precision([labelled])["plausible"]["fixed"], 1)
 
-    def test_guard_parks_a_bug_with_its_trigger(self):
+    def test_guard_closes_a_bug_and_says_what_would_make_it_live(self):
         def guard(prompt):
             return {"items": [{"key": "a", "verdict": "guard", "evidence": "a.py:1", "effect": "no caller passes None",
                                "trigger": "a caller passing None"}]}, 1.0
         out, _ = self.v.verify([_bug("a")], date="2026-10-03", sha="s" * 40, agent=guard)
         self.assertEqual((out[0]["status"], out[0]["why"]),
-                         ("parked", "verified guard (2026-10-03): can't happen yet; live once a caller passing None"))
+                         ("dismissed", "verified guard: can't happen today; live once a caller passing None"))
         self.assertEqual(self.v.eligible(out), [])
 
-    def test_guard_on_a_duplicate_is_a_fix_instead_of_parking(self):
+    def test_guard_on_a_duplicate_is_a_fix_instead_of_closing(self):
         # the copy is there, so the reuse is the fix: asking the owner only queued an approval
         def guard(prompt):
             return {"items": [{"key": "conv-1", "verdict": "guard", "evidence": "a.py:1", "effect": "both used",
@@ -307,15 +307,14 @@ class ImpactTagTest(unittest.TestCase):
 
     def test_live_verdicts_without_an_impact_are_tagged_and_the_rest_left_alone(self):
         fix = {"verdict": "fix", "effect": "slow render", "evidence": "a.py:1"}
-        bugs = [_bug("a", verify=fix), _bug("b", status="parked", verify={**fix, "verdict": "guard", "trigger": "t"}),
+        bugs = [_bug("a", verify=fix), _bug("b", verify={**fix, "verdict": "guard", "trigger": "t"}),
                 _bug("c", verify={**fix, "impact": "result"}),           # tagged already
                 _bug("d", status="gone", verify=fix),                    # not live
                 _bug("e", verify={**fix, "verdict": "dismiss"})]         # no defect to weigh
-        out, summary = self.v.tag_impacts(bugs, call=self.tagger({"a": "perf", "b": "hygiene"}))
+        out, summary = self.v.tag_impacts(bugs, call=self.tagger({"a": "perf"}))
         self.assertEqual({b["key"]: b["verify"].get("impact") for b in out},
-                         {"a": "perf", "b": "hygiene", "c": "result", "d": None, "e": None})
-        self.assertEqual((summary["tagged"], len(self.prompts)), (2, 1))
-        self.assertIn("Live once: t", self.prompts[0])
+                         {"a": "perf", "b": None, "c": "result", "d": None, "e": None})
+        self.assertEqual((summary["tagged"], len(self.prompts)), (1, 1))
 
     def test_a_failed_tag_call_leaves_the_bugs_untagged_and_still_worked(self):
         def broken(prompt):

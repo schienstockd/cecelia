@@ -2,7 +2,7 @@
 
 A tool error or a backend error during an unattended run is the app's fault, not the agent's: the run
 record lists them unscored, and this logs each as an `agent_run_finding` event to the effectiveness
-log, where the judge (`scripts/judge/bugs.py`) sweeps and verifies it like any other bug.
+log. The nightly intake files it as an issue (`scripts/judge/agent_found.py`), verified like any other.
 
 Row: `commit` = the SHA the run's app was on, `branch` = null (the code is landed). Payload
 `{key, tool, error, file, line, desc}` — `file`/`line` only when a backend stacktrace names repo code.

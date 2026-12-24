@@ -60,7 +60,7 @@ median" — it is what makes a WIDE window usable. The crossing above is the who
 at window 3 the median removes more noise (32% against 25%) and keeps 92% of the punctum, so it is
 both the better pick and the free one; from 5 up the two match on noise while the median's amplitude
 falls to 85% and then 69%. So the figure's line reads *Median is enough at this window* at 3 and
-*Gated keeps what the median smears at this window* from 5, and a user who never leaves the default
+*Gated keeps what the median dims at this window* from 5, and a user who never leaves the default
 window is told, correctly, not to spend the minutes.
 
 ## 2026-08-14 — a third statistic: `gated`
