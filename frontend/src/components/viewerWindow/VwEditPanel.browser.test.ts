@@ -7,7 +7,7 @@ import { mountInto } from '../../test/browser/mount'
 
 const RAIL_PX = 220
 const base = {
-  valueName: 'a_rather_long_segmentation_name', keepNeighbours: true, blocked: '',
+  valueName: 'a_rather_long_segmentation_name', keepNeighbours: true, brush: 100, blocked: '',
   state: { valueName: 'x', seq: 3, pending: 2, undo: 'draw', redo: null, foreign: 0, blocked: null },
   selected: [12, 40], cell: null, stack: true, note: null,
   images: ['default', 'a_smoothed_version_with_a_long_name'], image: 'default', updating: false, saving: false,
@@ -46,6 +46,13 @@ describe('VwEditPanel', () => {
     const running = mount({ updating: true })
     expect(running.button('Update measures')).toBeUndefined()
     expect(running.host.textContent).toContain('Updating the measures')
+  })
+  it('the brush size is there with a brush only', () => {
+    const sizes: number[] = []
+    const range = mount({ brush: 8 }, { 'onUpdate:brush': (v: number) => { sizes.push(v) } }).host.querySelector<HTMLInputElement>('input[type=range]')!
+    range.value = '12'; range.dispatchEvent(new Event('input'))
+    expect(sizes).toEqual([12])
+    expect(mount({ brush: null }).host.querySelector('input[type=range]')).toBeNull()
   })
   it('Undo and Redo follow the log', () => {
     const host = mountInto({ render: () => h(VwEditBar, { pending: 2, saving: false, canUndo: true, canRedo: false }) })

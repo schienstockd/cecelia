@@ -143,7 +143,7 @@ function _build_label_update(img, raw, vn, st, store, table, work, measure; on_l
                      "afParams" => af)
 end
 
-"""The correction journal's entries for `edits` (`append_label_corrections!`), one per action."""
+"""The correction journal's entries for `edits` (`append_label_corrections!`), one per action. `ids`: every cell it changed."""
 label_edit_journal(edits::AbstractVector{LabelEdit})::Vector{Dict{String,Any}} = map(edits) do e
     runs = [r for (_, rs) in e.planes for r in rs]
     ids  = sort!(collect(Set(Int(r.before) for r in runs if r.before != 0)))
@@ -151,7 +151,9 @@ label_edit_journal(edits::AbstractVector{LabelEdit})::Vector{Dict{String,Any}} =
                          "nPixels" => sum(r -> r.len, runs; init = 0))
     e.kind == "merge" ? merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "into" => e.cell)) :
     e.kind == "delete" ? merge!(d, Dict{String,Any}("ids" => ids)) :
-    merge!(d, Dict{String,Any}("ids" => [e.cell], "z" => first(first(e.planes))))
+    e.kind == "split" ? merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "id" => only(ids))) :
+    e.kind == "erase" ? merge!(d, Dict{String,Any}("ids" => ids, "z" => first(first(e.planes)))) :
+    merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "id" => e.cell, "z" => first(first(e.planes))))
 end
 
 """QC of an update: how much was edited, and whether cells nobody edited were measured the same again

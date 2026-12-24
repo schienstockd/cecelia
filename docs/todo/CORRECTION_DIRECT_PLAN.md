@@ -140,10 +140,19 @@ on the plane on screen; entering Edit from 3D switches to 2D.
   it does nothing to it. The shape overlaps the selected cell on this plane → it replaces that outline.
   The cell is not on this plane, but the shape overlaps it on the nearest plane where it is → the shape is
   added to that cell. Otherwise → a new cell, which becomes the selected one. The panel says which one
-  happened. The half is a starting value; the 20-cell check after S3 tries it on
+  happened. The half is a starting value; the 20-cell check (below the slices) tries it on
   touching cells.
 - **Neighbours are safe by default.** Draw, Paint and Fill never take a neighbour's pixels unless *Keep
   neighbours intact* is switched off.
+- **Paint and Erase.** A round brush, sized in image pixels. Paint goes onto the one selected cell, wherever
+  the stroke is, else it makes a new one, which the next stroke goes on with. Erase takes from the selected
+  cells only, or from any cell when none is selected. A plain click is a dab, not a pick; `Shift`+click
+  still adds a cell or takes it out. A cell erased whole leaves Erase on that cell until `Esc`, another pick
+  or another timepoint, so the next stroke doesn't take from its neighbours.
+- **Split** cuts the selected cell, or the one most under the line. The line goes on past the ends of the
+  drag, since the cell may be wider on another plane; any other bend of the cell that this longer line meets
+  stays with the part it is joined to; a piece joined to neither goes by the side it lies on. The larger
+  part keeps the id, and with it the track and clusters. Both parts stay selected.
 - **Ghost outline.** When the selected cell is not on this plane, its outline from the nearest plane is
   drawn dashed, to trace against.
 - **Fill planes between** interpolates the shape (signed distance maps, Raya & Udupa 1990).
@@ -236,7 +245,7 @@ measures are a dead end.
 | S1 (built) | Edit log + the server geometry for Draw, Merge, Delete, undo / redo; reads apply the log | Replaying a log from the original mask equals the viewer's mask, at every level; undoing everything gives back the original; neighbours unchanged; two windows can't interleave an edit; a re-segmented mask gets no edits |
 | S2, built | Edit panel: Select, Draw, Merge, Delete, undo / redo, ghost outline, keys in the shortcuts table; the route saying where a cell is, plane by plane | Browser tests of each tool; a refetch after an edit never returns the old mask; a second window shows the edit; matches the mock side by side |
 | S3, built | **Update measures**, badge off | The rewritten mask equals what was on screen; untouched cells keep every column and value, on a table measured with non-default settings, tracks, clusters and AF columns, also on a second press; the four promises of D6 |
-| S4 | Paint, Erase, Split. Split is written once, on the server and for all planes; the cockpit's one-plane split in `correct_run.py` goes in S7 | As S1 and S2, for these tools |
+| S4, built | Paint, Erase, Split. Split is written once, on the server and for all planes; the cockpit's one-plane split in `correct_run.py` goes in S7 | As S1 and S2, for these tools |
 | S5 | Fill planes between | Filled planes lie between their neighbours; an existing plane is never changed |
 | S6 | Nucleus and halo masks follow a drawn edit | A redrawn cell's halo equals one grown from the new outline |
 | S7 | Delete the label side of the cockpit: `labelOpsQueue.ts`, `labelOpsRun.ts`, `correctionSelections.ts` where unused, the Labels mode, and the label correction tasks (`segment.correct`, `segment.correct_measures`, its carry-over steps); their specs stay, hidden and not runnable, so old runs can still be read | Every label action it had works in Edit; a table the cockpit measured last still updates with its own settings |
@@ -245,9 +254,9 @@ Until S7, the cockpit's label Apply is refused while Edit has pending edits, and
 a task is writing that mask, checked again once the edit is saved (it is taken back if one has started),
 so the two never rewrite the same mask.
 
-**Check after S3, before S4:** the maintainer corrects about 20 cells on a real movie, some of them touching
-a neighbour, and counts the outlines that went to the wrong cell (the "half" rule of Draw). If drawing is
-slow or awkward there, fix that before adding tools.
+**Check on a real movie (not done yet):** the maintainer corrects about 20 cells, some of them touching a neighbour, and counts the outlines that went to the wrong cell (the "half" rule of Draw). If drawing is
+slow or awkward there, that is fixed before anything else. It was planned before S4; the maintainer asked for the
+slices to be built in one go, so S4 on is built ahead of it and it is due before S4 merges.
 
 #### What other tools do (looked at 2026-12-24)
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { editCommand, ghostPlane, planesText, runsOutline, takesText, type CellRun, type EditCell } from './labelEdit'
+import { clampBrush, editCommand, ghostPlane, planesText, runsOutline, stepBrush, takesText, type CellRun, type EditCell } from './labelEdit'
 
 /** Total length of the drawn edges, and whether every vertex has an even number of them (closed). */
 function edges(d: string) {
@@ -66,5 +66,14 @@ describe('editCommand', () => {
     expect(takesText({ tagName: 'TEXTAREA' })).toBe(true)
     expect(takesText({ tagName: 'INPUT', type: 'checkbox' })).toBe(false)
     expect(takesText({ tagName: 'CANVAS' })).toBe(false)
+  })
+})
+
+describe('the brush size', () => {
+  it('moves by a pixel when small and by about a tenth when wide', () => {
+    expect([stepBrush(8, 1), stepBrush(8, -1), stepBrush(40, 1), stepBrush(1, -1), stepBrush(100, 1)]).toEqual([9, 7, 44, 1, 100])
+  })
+  it('a stored value that is no size falls back', () => {
+    expect([clampBrush(NaN), clampBrush(0), clampBrush(500), clampBrush(12.4)]).toEqual([8, 1, 100, 12])
   })
 })

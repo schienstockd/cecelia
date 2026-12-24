@@ -44,16 +44,16 @@ export const at = (x: number, y: number, o: PointerEventInit = {}, type = 'point
   Object.defineProperty(new PointerEvent(type, { clientX: x, clientY: y, button: 0, ...o }), 'target', { value: {} })
 export const key = (k: string, o: KeyboardEventInit = {}) => new KeyboardEvent('keydown', { key: k, ...o })
 export async function setup(tool: EditTool = 'draw') {
-  const t = ref(0), z = ref(2), on = ref(true), vn = ref('Tcells'), shown = ref(true)
+  const t = ref(0), z = ref(2), brush = ref(8), on = ref(true), vn = ref('Tcells'), shown = ref(true)
   const e = scope.run(() => useVwLabelEdit({
-    projectUid: 'p', imageUid: 'i', on, t, z, shown: () => shown.value, tool: ref(tool), keepNeighbours: ref(true),
+    projectUid: 'p', imageUid: 'i', on, t, z, shown: () => shown.value, tool: ref(tool), brush, keepNeighbours: ref(true),
     valueName: () => vn.value, notHere: () => '',
     toL0: ev => [ev.clientX, ev.clientY], shownPixel: ev => [ev.clientX, ev.clientY],
     onSeq: (_, s) => srv.seqs.push(s),
   }))!
   await vi.waitFor(() => { expect(e.ready.value).toBe(true); expect(e.waiting.value).toBe(0) })
   srv.sent = []
-  return { e, t, z, on, vn, shown }
+  return { e, t, z, brush, on, vn, shown }
 }
 type Edit = Awaited<ReturnType<typeof setup>>['e']
 export const settle = (e: Edit) => vi.waitFor(() => expect(e.waiting.value).toBe(0))
@@ -61,6 +61,12 @@ export function circle(e: Edit) {
   expect(e.down(at(10, 10))).toBe(true)
   for (const [x, y] of [[30, 10], [30, 30], [10, 30]]) e.move(at(x, y))
   e.up(at(10, 30, {}, 'pointerup'))
+}
+/** A drag through these points. */
+export function drag(e: Edit, pts: [number, number][], o: PointerEventInit = {}) {
+  expect(e.down(at(...pts[0], o))).toBe(true)
+  for (const p of pts.slice(1)) e.move(at(...p, o))
+  e.up(at(...pts[pts.length - 1], o, 'pointerup'))
 }
 export const click = (e: Edit, id: number, shift = false) => {
   srv.under = id

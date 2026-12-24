@@ -2,7 +2,7 @@
 // after. The pixels themselves are the server's (`api/test/suite/label_edits_api.jl`).
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { at, circle, click, done, json, key, settle, setup, srv, state, useLabelEditServer } from '../test/browser/labelEditServer'
+import { at, circle, click, done, drag, json, key, settle, setup, srv, state, useLabelEditServer } from '../test/browser/labelEditServer'
 
 describe('Edit', () => {
   useLabelEditServer()
@@ -85,6 +85,7 @@ describe('Edit', () => {
     const { e } = await setup('select')
     click(e, 7); await vi.waitFor(() => expect(e.selected.value).toEqual([7]))
     srv.reply = () => json(state({ seq: ++srv.seq, outcome: 'delete', cell: 0, pending: 1, undo: 'delete', redo: 'draw' }))
+    delete srv.cells[7]
     e.onKey(key('Delete')); await settle(e)
     expect(srv.sent.at(-1)).toMatchObject({ action: 'delete', ids: [7] })
     expect(e.selected.value).toEqual([])
@@ -98,5 +99,108 @@ describe('Edit', () => {
     e.onEdited(state({ seq: 9, pending: 3 })); expect(e.state.value).toMatchObject({ seq: 9, pending: 3 })
     e.onEdited(state({ seq: 6, pending: 1 })); expect(e.state.value?.seq).toBe(9)
     e.onEdited(state({ seq: 12, valueName: 'other' })); expect(e.state.value?.seq).toBe(9)
+  })
+
+  it('Paint goes onto the one selected cell, else makes one, and the next stroke goes on with it', async () => {
+    const { e, brush } = await setup('paint')
+    brush.value = 6
+    drag(e, [[10, 10], [30, 10]]); drag(e, [[30, 10], [30, 30]])
+    expect(e.strokes.value).toHaveLength(2)             // both stay on screen until answered
+    await settle(e)
+    expect(e.strokes.value).toHaveLength(0)
+    expect(srv.sent.map(b => [b.action, b.selected, b.size, b.z, b.points])).toEqual([
+      ['paint', 0, 6, 2, [[10, 10], [30, 10]]], ['paint', 9, 6, 2, [[30, 10], [30, 30]]]])
+    expect(srv.sent[0].keepNeighbours).toBe(true)
+  })
+
+  it('a click with a brush is a dab; with Split it picks', async () => {
+    const { e } = await setup('paint')
+    drag(e, [[12, 14]]); await settle(e)
+    expect(srv.sent).toMatchObject([{ action: 'paint', points: [[12, 14]] }])
+    e.onKey(key('s')); click(e, 7)
+    await vi.waitFor(() => expect(e.selected.value).toEqual([7]))
+    expect(srv.sent).toHaveLength(1)
+  })
+
+  it('Erase, or Alt while painting, takes from the selected cells and keeps them selected', async () => {
+    const { e } = await setup('select')
+    click(e, 7); await vi.waitFor(() => expect(e.selected.value).toEqual([7]))
+    click(e, 9, true); await vi.waitFor(() => expect(e.selected.value).toEqual([7, 9]))
+    srv.reply = () => done('erase', 0)
+    e.onKey(key('e')); drag(e, [[10, 10], [30, 10]]); await settle(e)
+    e.onKey(key('b')); e.move(at(10, 10)); expect(e.brushAt.value).toMatchObject({ size: 8, erase: false })
+    expect(e.onKey(key('Alt', { altKey: true }))).toBe(true); expect(e.brushAt.value?.erase).toBe(true)
+    drag(e, [[10, 10], [30, 10]], { altKey: true }); await settle(e)
+    expect(srv.sent.map(b => [b.action, b.ids])).toEqual([['erase', [7, 9]], ['erase', [7, 9]]])
+    expect(e.selected.value).toEqual([7, 9])
+  })
+
+  it('Split sends the line from press to release, selects both parts, and one again after undo', async () => {
+    const { e } = await setup('split')
+    click(e, 7); await vi.waitFor(() => expect(e.selected.value).toEqual([7]))
+    srv.reply = () => json(state({ seq: ++srv.seq, outcome: 'split', cell: 9, from: 7, pending: 1, undo: 'split' }))
+    drag(e, [[0, 10], [15, 40], [40, 10]]); await settle(e)
+    expect(srv.sent).toMatchObject([{ action: 'split', selected: 7, points: [[0, 10], [40, 10]] }])
+    expect(e.selected.value).toEqual([7, 9])
+    srv.reply = () => { delete srv.cells[9]; return json(state({ seq: ++srv.seq, outcome: 'undo', cell: 9, redo: 'split' })) }
+    e.onKey(key('z', { ctrlKey: true })); await settle(e)
+    expect(e.selected.value).toEqual([7])
+  })
+
+  it('a cell erased whole keeps Erase to itself until Esc', async () => {
+    const { e } = await setup('select')
+    click(e, 7); await vi.waitFor(() => expect(e.selected.value).toEqual([7]))
+    e.setTool('erase'); srv.reply = () => { delete srv.cells[7]; return done('erase', 0) }
+    drag(e, [[10, 10], [30, 10]]); await settle(e)
+    expect(e.gone.value).toBe(true)
+    drag(e, [[10, 10], [30, 10]]); await settle(e)
+    e.onKey(key('Escape')); expect(e.gone.value).toBe(false)
+    drag(e, [[10, 10], [30, 10]]); await settle(e)
+    expect(srv.sent.map(b => b.ids)).toEqual([[7], [7], []])
+  })
+
+  it('undoing the erase selects the cell again', async () => {
+    const { e } = await setup('select')
+    click(e, 7); await vi.waitFor(() => expect(e.selected.value).toEqual([7]))
+    const was = srv.cells[7]
+    e.setTool('erase'); srv.reply = () => { delete srv.cells[7]; return done('erase', 0) }
+    drag(e, [[10, 10], [30, 10]]); await settle(e); expect(e.selected.value).toEqual([])
+    srv.reply = () => { srv.cells[7] = was; return done('undo', 0) }
+    e.onKey(key('z', { ctrlKey: true })); await settle(e)
+    expect([e.selected.value, e.gone.value]).toEqual([[7], false])
+  })
+
+  it('a stroke for a cell deleted meanwhile still names it; after a click that failed nothing is sent', async () => {
+    const { e } = await setup('select')
+    click(e, 7); await vi.waitFor(() => expect(e.selected.value).toEqual([7]))
+    srv.reply = b => { if (b.action === 'delete') delete srv.cells[7]; return done(b.action === 'delete' ? 'delete' : 'new', 0) }
+    e.onKey(key('Delete'))
+    for (const k of ['e', 's', 'd']) { e.onKey(key(k)); drag(e, [[10, 10], [30, 10], [30, 30]]) }
+    await settle(e)
+    expect(srv.sent.map(b => [b.action, b.ids ?? b.selected])).toEqual([['delete', [7]], ['erase', [7]], ['split', 7], ['draw', 0]])
+    // after it, Erase means any cell again
+    e.clear(); e.onKey(key('e')); drag(e, [[10, 10], [30, 10]]); await settle(e)
+    expect(srv.sent.at(-1)).toMatchObject({ action: 'erase', ids: [] })
+    srv.cellReply = () => json({ error: 'no' }, 422)
+    e.setTool('select'); click(e, 9); e.setTool('erase'); drag(e, [[10, 10], [30, 10]]); await settle(e)
+    expect(srv.sent).toHaveLength(5)
+  })
+
+  it('[ and ] size the brush, within its limits, and the circle shows it only with a brush', async () => {
+    const { e, brush } = await setup('erase')
+    e.move(at(20, 25)); expect(e.brushAt.value).toEqual({ at: [20, 25], size: 8, erase: true })
+    e.onKey(key(']')); expect(brush.value).toBe(9)
+    for (let i = 0; i < 60; i++) e.onKey(key(']')); expect(brush.value).toBe(100)
+    for (let i = 0; i < 90; i++) e.onKey(key('[')); expect(brush.value).toBe(1)
+    e.onKey(key('d')); expect(e.brushAt.value).toBeNull()
+  })
+
+  it('Esc drops only the stroke in hand, not one already sent', async () => {
+    const { e } = await setup('paint')
+    drag(e, [[10, 10], [30, 10]])
+    e.down(at(40, 40)); e.move(at(60, 40)); e.onKey(key('Escape'))
+    expect(e.strokes.value.map(s => s.pts[0])).toEqual([[10, 10]])
+    e.up(at(60, 40, {}, 'pointerup')); await settle(e)
+    expect(srv.sent).toHaveLength(1)
   })
 })
