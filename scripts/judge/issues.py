@@ -47,9 +47,10 @@ WRONG_RESULT_LABEL, HIT_LABEL = "wrong-result", "hit"
 DECIDE_LABEL, DECLINED_LABEL, GUARD_LABEL = "decide", "declined", "guard"
 #: Closed into an older issue with the same cause, which is the one to read from then on.
 DUPLICATE_LABEL = "duplicate"
+_areas = _load_sibling("areas")
 #: Colours of the labels set here, each created on first use (`gh label create --force` is idempotent).
 LABELS = {AGENT_FOUND_LABEL: "f9d0c4", WRONG_RESULT_LABEL: "b60205", HIT_LABEL: "e99695",
-          DECIDE_LABEL: "fbca04", DECLINED_LABEL: "cfd3d7", GUARD_LABEL: "c5def5", DUPLICATE_LABEL: "cfd3d7"}
+          DECIDE_LABEL: "fbca04", DECLINED_LABEL: "cfd3d7", GUARD_LABEL: "c5def5", DUPLICATE_LABEL: "cfd3d7", **dict.fromkeys(_areas.LABELS, "bfdadc")}
 #: The gap before every write after the first (create, lock, label, comment, close …), as GitHub asks
 #: of mutating calls: a create is two or three writes, so spacing only the creates ran ~2 a second.
 WRITE_GAP_S = 1.0

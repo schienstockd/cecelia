@@ -48,34 +48,13 @@ def _load_sibling(name: str):
 
 
 _style = _load_sibling("figure_style")
+_areas = _load_sibling("areas")
+
+#: The table both use (`areas.py`): a rename there renames the row here.
+AREAS, file_area = _areas.AREAS, _areas.chart_area
 
 WEEK_NAME = "week-by-area.svg"
 
-#: The areas, in the order a tie is broken. A path (lowercased) takes the first area whose pattern it
-#: matches; the order matters (`plot` in a gating file is still gating).
-RULES: tuple[tuple[str, str], ...] = (
-    ("Release & install", r"^pixi\.(toml|lock)$|installer|constructor|docs/(install|releasing|shipping|milestones)\.md"
-                          r"|changelogsection|^\.github/workflows/release|^install\.(sh|ps1)$|citation\.cff"),
-    ("Dev process", r"effectiveness/|^scripts/judge/|^\.claude/|^\.githooks/|^\.github/|docs/ai-assist/|docs/dev\.md"
-                    r"|recital|judge|park_|request_|worktree|maturity|fixture_accept|test_value|^scripts/"),
-    ("Notebooks & HPC", r"notebook|pluto|/hpc/|hpc_|\bhpc\b|slurm|custom_module"),
-    ("Agents & AI", r"^mcp/|agent|scratch|cecelia_client|workbench|codrive|observer|claude|/ai/|_ai\b|lablog|lab_log"
-                    r"|kiwi"),
-    ("Record & checks", r"claim|experiment_design|cohort|stale|provenance|methods|recipe|run_sidecars|run_params"
-                        r"|run_usage|/checks?\.|qc/|qc_|/qc\.|severity"),
-    ("Populations & clusters", r"gating|gate|pop|cluster|region|rename_value_name|writers/|attr_rule"),
-    ("Viewer", r"viewer|movie|overlay|render|landscape|slab|shader|webgpu|screenshot|graph_lines|tracking_api|napari"),
-    ("Plots & board", r"plot|canvas|analysis|chart|summary|stats|figure"),
-    ("Segmentation & tracking", r"segment|track|measure|label_props|cellpose|denois|shape|motility"),
-    ("Images & import", r"import|acq|image|zarr|ome|metadata|channel|calib|bioformats|preview|thumbnail|filebrowser"
-                        r"|storage"),
-    ("Tasks & app shell", r"task|chain|scheduler|runner|run_log|jobs|modules|settings|navgroups|stores/|utils\.jl"
-                          r"|server\.jl|routes|style\.css|app\.vue|main\.ts|appsidebar|appheader|config|sockets"
-                          r"|preferences|modulelayout|icon|project|setbar|selectiontable|console|collapsible|guides?/"
-                          r"|tips|whatsnew|user-docs/"),
-)
-AREAS = tuple(a for a, _ in RULES)
-_RULES = tuple((a, re.compile(rx)) for a, rx in RULES)
 #: Files most PRs touch whatever they are about: they say nothing about the area.
 _SKIP = re.compile(r"^changelog\.md$|^docs/inventory/|^docs/todo\.md$|^docs/todo/readme\.md$|^inventory\.md$"
                    r"|^user-docs/readme\.md$|^readme\.md$|^app/src/cecelia\.jl$|^(app|api)/test/(suite|runtests)\.jl$"
@@ -92,11 +71,6 @@ _ORIGIN_SWATCH = {"you": "blue", "brief": "sky_blue", "auto": "reddish_purple", 
 _FIX_BRANCH = re.compile(r"^fix-")
 
 
-def file_area(path: str) -> str | None:
-    p = path.lower()
-    return next((a for a, rx in _RULES if rx.search(p)), None)
-
-
 def area_of(files: _t.Iterable[dict], title: str = "") -> str:
     """The area a PR sits in: each touched file votes its changed lines (+1) for its area, and the
     title votes as much as all the files together, so it decides between two close areas."""
@@ -108,7 +82,7 @@ def area_of(files: _t.Iterable[dict], title: str = "") -> str:
         a = file_area(path)
         if a:
             votes[a] += int(f.get("additions") or 0) + int(f.get("deletions") or 0) + 1
-    t = file_area(title)
+    t = _areas.title_area(title)
     if t:
         votes[t] += max(sum(votes.values()), 1)
     if not votes:
@@ -154,7 +128,7 @@ CSV_FIELDS = ("week", "area", "whole", "origin_recorded", "bugs", "prompts", "as
 def rules_hash() -> str:
     """Short hash of the area rules: a row computed under other rules says so, and the run recomputes."""
     import hashlib
-    text = repr((RULES, _SKIP.pattern, _FALLBACK))
+    text = repr((_areas.FINE, _areas.RULES, _SKIP.pattern, _FALLBACK))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:10]
 
 

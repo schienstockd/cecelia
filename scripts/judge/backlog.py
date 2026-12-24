@@ -201,6 +201,8 @@ def bug_of(issue: dict, kept: dict, logged: _t.Mapping[str, dict] = {}, reproduc
             "file": where[1] if where else None if own_error or n in reproduced else _record.NO_FILE,
             "line": int(where[2]) if where else 0, "desc": desc,
             "first_seen": issue["created_at"][:10], "logged": issue["created_at"],
+            "area": next((_issues._areas.LABELS[x] for x in labels if x in _issues._areas.LABELS),
+                         _issues._areas.issue_area(where[1] if where else None, title)),
             "wrong_result": _issues.WRONG_RESULT_LABEL in labels, "hit": _issues.HIT_LABEL in labels,
             "own": not set(labels) & set(AGENT_LABELS), "asked": asked,
             "answered": bool(kept.get("answered") or decide and not asked),
@@ -213,6 +215,12 @@ def bug_of(issue: dict, kept: dict, logged: _t.Mapping[str, dict] = {}, reproduc
 def wrong(b: dict) -> bool:
     """A wrong result: labelled so, or verify's impact says it is one."""
     return bool(b.get("wrong_result")) or _record.impact(b) == "result"
+
+
+def merges_alone(b: dict) -> bool:
+    """Its fix may merge with no one looking (`auto_fix.merges_itself`): it changes no result, by its label or its
+    impact, and its impact is known."""
+    return _record.impact(b) in _record.AUTO_MERGE_IMPACTS and not wrong(b)
 
 
 def rank(b: dict) -> tuple:

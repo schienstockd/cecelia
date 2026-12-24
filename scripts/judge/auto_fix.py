@@ -248,7 +248,8 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
     one = len(bugs) == 1
     lines = [f"Work {'bug ' + bugs[0]['id'] if one else f'these {len(bugs)} bugs'} from {_rv.LIST}. "
              "You are running unattended: nobody will answer a question, so decide and carry on."
-             + ("" if one else " They share a file, so their fixes likely touch the same code.")]
+             + ("" if one else " They share a file or an area of the code: look first for a cause they share, and fix "
+                              "that once.")]
     for b in bugs:
         lines += ["", f"## `{b['key']}` ({b['id']})", *_rv._bug_lines(b)]
     lines += ["", f"You are in `{tree}`, a worktree on branch `{branch}` fresh off origin/main, with its own pixi "
@@ -751,10 +752,9 @@ def pr_body(record: dict, bugs: _t.Sequence[dict], answer: dict, stamp: dict | N
 
 def merges_itself(bugs: _t.Sequence[dict], answer: dict) -> bool:
     """A bug PR GitHub merges on its own once `main`'s required checks pass (`arm_merge`). Not one that
-    changes what is drawn (`visual`: the owner looks first), nor one with a bug that is a wrong result
-    (`backlog.wrong`), by its label or its impact, or whose impact is untagged: the owner reads those first."""
-    return not answer.get("visual") and all(_record.impact(b) in _record.AUTO_MERGE_IMPACTS and not _rv._backlog.wrong(b)
-                                            for b in bugs)
+    changes what is drawn (`visual`: the owner looks first), nor one with a bug whose fix changes a result or whose
+    impact is untagged (`backlog.merges_alone`): the owner reads those first."""
+    return not answer.get("visual") and all(map(_rv._backlog.merges_alone, bugs))
 
 
 def arm_merge(pr: str, cwd: pathlib.Path, sh: _t.Callable) -> str | None:

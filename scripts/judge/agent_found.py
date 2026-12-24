@@ -251,7 +251,7 @@ def _file(gh: "_issues.Gh", *, title: str, text: str, where: str | None, uids: _
         gh.label(n, add=why, remove=[_issues.DECLINED_LABEL, _issues.GUARD_LABEL])
         gh("issue", "reopen", str(n), "--comment", "Seen again: the text above is the new report.")
         return n, "reopened"
-    labels = [LABEL, *why, *labels]
+    labels = [LABEL, *why, _issues._areas.label(_issues._areas.issue_area((where or "").rpartition(":")[0], title)), *labels]
     for name in labels:
         gh("label", "create", name, "--color", _issues.LABELS[name], "--force")
     out = gh("issue", "create", "--title", title, "--body-file", "-",
