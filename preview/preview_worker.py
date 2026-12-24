@@ -79,6 +79,7 @@ import numpy as np
 import zarr
 
 import cecelia.utils.correction_utils as correction_utils
+import cecelia.utils.label_compare as label_compare
 import cecelia.utils.smooth_utils as smooth_utils
 import cecelia.utils.ome_xml_utils as ome_xml_utils
 import cecelia.utils.slice_utils as slice_utils
@@ -272,7 +273,10 @@ def _cellpose_imports():
 #:     "no preview backend" for it.
 #: 24: new backend `spatialAnalysis.regionEdge` — the shape the run measures from, whole image, one
 #:     colour per piece. A protocol-23 worker answers "no preview backend" for it.
-PROTOCOL = 24
+#: 25: `compare` on a segmentation preview — several models on one region (`_labels_reply`). A
+#:     protocol-24 worker ignores it: no outlines come back, and every compared model overwrites the
+#:     form's own mask on screen.
+PROTOCOL = 25
 
 #: Named in the error a channel NAME raises, so the message points at the Julia function that should
 #: have resolved it — see `script_utils.channel_indices`.
@@ -300,12 +304,13 @@ class PreviewState:
     other per-invocation cost a resident process removes."""
 
     def __init__(self):
-        self._images = {}        # im_path → (zarr levels, dim_utils)
+        self._images = {}        # im_path → (zarr levels, dim_utils, the OME-XML it was built from)
         self._model_cache = {}   # shared with each CellposeUtils instance (see `segmenter`)
         self._norm = {}          # (im_path, channels, normalise) → cellpose norm params
         self._af = {}            # (im_path, channel, method) → per-channel AF stats
         self._af_alpha = {}      # (im_path, src, dst, method) → bleedthrough coefficient (0.0 = none)
         self._af_mask = {}       # (im_path, ref, sources) → (per-scale levels, {source: leak alpha})
+        self._compare_ref = (None, None)   # (comparison id, mask) of the form's model — see `_labels_reply`
         self._smooth = {}        # (im_path, channels, spatial params, stat, frames) → (gain, gate sigma)
 
     def image(self, im_path):
@@ -316,12 +321,21 @@ class PreviewState:
         (`af_correct_image` 278.7 s → 30.1 s) and **12x** on a 17-frame temporal window (1.276 s →
         0.106 s on `zolIMa/VJy1Nx`, 512 px crop). Cellpose's whole-image normalisation streams too:
         `channel_histograms` reads one plane at a time (docs/todo/DASK_NARROW_PLAN.md Decision 7)."""
-        if im_path not in self._images:
-            levels, _ = zarr_utils.open_as_zarr(im_path)
-            dim_utils = DimUtils(ome_xml_utils.parse_meta(im_path), use_channel_axis=True)
+        # Asked every time, parsed only after a rewrite: `parse_meta` returns the same object until the
+        # file changes. The metadata editor corrects a pixel size in place, and every µm size below
+        # (diameters, filters) is read through `dim_utils`.
+        meta = ome_xml_utils.parse_meta(im_path)
+        held = self._images.get(im_path)
+        if held is None or held[2] is not meta:
+            levels = held[0] if held else zarr_utils.open_as_zarr(im_path)[0]
+            dim_utils = DimUtils(meta, use_channel_axis=True)
             dim_utils.calc_image_dimensions(levels[0].shape, axes=zarr_utils.read_axes(im_path))
-            self._images[im_path] = (levels, dim_utils)
-        return self._images[im_path]
+            self._images[im_path] = held = (levels, dim_utils, meta)
+            # what was derived at the old pixel size goes with it (AF mask levels, for one)
+            for cache in (self._norm, self._af, self._af_alpha, self._af_mask, self._smooth):
+                for key in [k for k in cache if k[0] == im_path]:
+                    del cache[key]
+        return held[:2]
 
     def segmenter(self, params, dim_utils):
         """A fresh `CellposeUtils` per preview — params change every time, and that is the point —
@@ -643,14 +657,15 @@ class PreviewContext:
     """
 
     __slots__ = ('im_path', 'task_dir', 'value_name', 'params', 'levels', 'dim_utils',
-                 'axis_len', 'bounds', 'fallback2d', 'given_names')
+                 'axis_len', 'bounds', 'fallback2d', 'given_names', 'compare')
 
     def __init__(self, im_path, task_dir, value_name, params, levels, dim_utils,
-                 axis_len, bounds, fallback2d, given_names=None):
+                 axis_len, bounds, fallback2d, given_names=None, compare=None):
         self.im_path, self.task_dir, self.value_name = im_path, task_dir, value_name
         self.params, self.levels, self.dim_utils = params, levels, dim_utils
         self.axis_len, self.bounds, self.fallback2d = axis_len, bounds, fallback2d
         self.given_names = list(given_names or ())
+        self.compare = compare or None
 
     def crop(self):
         """The visible region of the image, all channels, as `[C, Y, X]`."""
@@ -868,9 +883,7 @@ def _preview_cellpose(ctx):
     block = np.reshape(np.asarray(merged, dtype=seg.LABEL_DTYPE), block_shape)
 
     has_signal, why = _region_signal(ctx.im_path, ctx.bounds, tile)
-    preview_path = _stage_labels_store(
-        block, axes, full_shape, ctx.bounds, ctx.task_dir, ctx.value_name, im_path=ctx.im_path)
-    return {
+    return _labels_reply(ctx, merged, block, axes, full_shape, {
         'counts': counts,
         'passes': passes,
         'hasSignal': has_signal,
@@ -878,8 +891,37 @@ def _preview_cellpose(ctx):
         # tile seams the RUN would place inside this region, which the preview does not reproduce
         'runSeams': _run_tile_seams(ctx.bounds, ctx.axis_len, _run_block_size(seg, ctx)),
         'blockSize': int(seg.block_size),
-        'layers': [_layer_disk('labels', 'Preview', ctx.value_name, preview_path, axes, full_shape)],
-    }
+    })
+
+
+def _labels_reply(ctx, merged, block, axes, full_shape, reply):
+    """Finish a segmentation preview's reply: the mask on disk, and the model comparison if asked for.
+
+    A comparison is one request per model on the same region: first the form's own params
+    (`{"id": …, "reference": true}`), then each other model with the same `id`. The reference is an
+    ordinary preview, mask and all, and is kept to match the others against. The others write no store —
+    there is one per output name, and it belongs to the form's model — and answer with outlines.
+    """
+    cmp = ctx.compare
+    is_reference = not cmp or bool(cmp.get('reference'))
+    if is_reference:
+        path = _stage_labels_store(
+            block, axes, full_shape, ctx.bounds, ctx.task_dir, ctx.value_name, im_path=ctx.im_path)
+        reply['layers'] = [_layer_disk('labels', 'Preview', ctx.value_name, path, axes, full_shape)]
+    if cmp:
+        cmp_id, ref = str(cmp.get('id')), None
+        merged = np.asarray(merged)
+        if is_reference:
+            STATE._compare_ref = (cmp_id, merged)
+        else:
+            ref_id, ref = STATE._compare_ref
+            if ref_id != cmp_id:
+                raise ValueError('the comparison has no reference mask; preview the form first')
+        # the image's metadata, not the store's scale: an uncalibrated store is stamped 1.0 µm
+        diameter, unit = label_compare.median_diameter(
+            merged, tuple(ctx.dim_utils.im_physical_size_um(a, default=None) for a in ('x', 'y')))
+        reply['compare'] = {**label_compare.compare_to(ref, merged), 'medianDiameter': diameter, 'unit': unit}
+    return reply
 
 
 def _base_groups(seg, models):
@@ -1057,17 +1099,14 @@ def _preview_coastal(ctx):
     block = np.reshape(np.asarray(merged, dtype=seg.LABEL_DTYPE), block_shape)
 
     has_signal, why = _region_signal(ctx.im_path, ctx.bounds, tile)
-    preview_path = _stage_labels_store(
-        block, axes, full_shape, ctx.bounds, ctx.task_dir, ctx.value_name, im_path=ctx.im_path)
-    return {
+    return _labels_reply(ctx, merged, block, axes, full_shape, {
         'counts': counts,
         'passes': passes,
         'hasSignal': has_signal,
         'noSignalWhy': why,
         'runSeams': _run_tile_seams(ctx.bounds, ctx.axis_len, _run_block_size(seg, ctx)),
         'blockSize': int(seg.block_size),
-        'layers': [_layer_disk('labels', 'Preview', ctx.value_name, preview_path, axes, full_shape)],
-    }
+    })
 
 
 def _preview_flow_inspect(ctx):
@@ -1460,7 +1499,7 @@ def _preview_split_tissues(ctx):
     from cecelia.utils import tissue_split_utils
 
     p = ctx.params
-    px_um = _px_um_x(ctx.im_path)
+    px_um = ctx.dim_utils.im_physical_size_um('x', default=None)
     if not px_um:
         raise ValueError('pixel size not set — set it in the image metadata so areas and gaps mean µm')
     chs = p.get('channelIndices')
@@ -1535,16 +1574,6 @@ def _preview_region_edge(ctx):
     if has_z:
         out['fallback2d'] = True
     return out
-
-
-def _px_um_x(im_path):
-    """Full-resolution X pixel size in µm, or None when the store records none."""
-    scale = zarr_utils.read_scale_um(im_path)
-    axes = [str(a).upper() for a in (zarr_utils.read_axes(im_path) or [])]
-    if not scale or 'X' not in axes:
-        return None
-    v = float(scale[axes.index('X')])
-    return v if v > 0 else None
 
 
 def _stage_detection_labels(det, axes, full_shape, task_dir, value_name, im_path):
@@ -1631,7 +1660,7 @@ def preview(msg):
 
     ctx = PreviewContext(im_path, task_dir, value_name, params, levels, dim_utils,
                          axis_len, bounds, fallback2d,
-                         given_names=msg.get('channelNames'))
+                         given_names=msg.get('channelNames'), compare=msg.get('compare'))
     out = backend(ctx)
     out.setdefault('hasSignal', True)
     out.setdefault('noSignalWhy', '')

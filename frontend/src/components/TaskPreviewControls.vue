@@ -11,6 +11,11 @@
 import { computed, onMounted, watch } from 'vue'
 import { useTaskPreviewStore } from '../stores/taskPreview'
 import InlineNote from './InlineNote.vue'
+import { useVaultRows, useVaultScope } from '../composables/useVaultModel'
+import { vaultKindForSource } from '../utils/modelVaultKinds'
+import { vaultNamesInScope } from '../utils/vaultScope'
+import { COMPARE_MAX, formModels, picksAfterUse, type CompareOption } from '../utils/modelCompare'
+import { useViewerStore } from '../stores/viewer'
 import { startingLabel, previewToggleFace, type PreviewContext } from '../utils/taskPreview'
 
 const props = defineProps<{
@@ -21,7 +26,14 @@ const props = defineProps<{
   params: Record<string, unknown> | null
   /** false for tasks with no preview support — the control hides rather than offering a dead toggle */
   previewable?: boolean
+  /** the task's other models, for the comparison (`compareOptions`) */
+  models?: CompareOption[]
+  /** the picker's name for each model, the form's included (`modelLabels`) */
+  labels?: Record<string, string>
+  /** `optionsFrom` of the model picker: a vault's models keep the picker's scope */
+  modelSource?: string
 }>()
+const emit = defineEmits<{ 'use-model': [string] }>()
 
 const preview = useTaskPreviewStore()
 
@@ -30,14 +42,40 @@ const ctx = computed<PreviewContext>(() => ({
   projectUid: props.projectUid, imageUid: props.imageUid,
   valueName: props.valueName, funName: props.funName, params: props.params,
 }))
+// before the context, so the run it schedules knows the models
+watch(() => props.labels ?? {}, l => { preview.compareLabels = l }, { deep: true, immediate: true })
+// the picker hides other users' and projects' models (`vaultPickerLayout`); so does the comparison
+const { rowFor, ensure } = useVaultRows(() => props.models?.length ? vaultKindForSource(props.modelSource) : undefined)
+const vaultScope = useVaultScope()
+watch(() => (props.models ?? []).map(m => m.value), ensure, { immediate: true })
+const offered = computed(() => {
+  const { shown } = vaultNamesInScope((props.models ?? []).map(m => m.value), rowFor, vaultScope.value)
+  return (props.models ?? []).filter(m => shown.includes(m.value))
+})
+watch(offered, m => { preview.compareOffered = m }, { deep: true, immediate: true })
 watch(ctx, c => preview.setContext(c), { deep: true, immediate: true })
+
+const inForm = computed(() => formModels(props.params))
+const inFormLabel = computed(() => inForm.value.map(m => props.labels?.[m] ?? m).join(' + '))
+const picked = (m: string) => preview.compareWith.includes(m)
+const full = computed(() => preview.compareWith.length >= COMPARE_MAX - 1)
+function pick(m: string, on: boolean) {
+  preview.comparePicks = on ? [...preview.comparePicks, m] : preview.comparePicks.filter(x => x !== m)
+}
+// "Use this model" in the viewer. Several task pages can be alive at once; only the one being previewed answers.
+const viewerStore = useViewerStore()
+watch(() => viewerStore.compareAction, a => {
+  if (a?.kind !== 'use' || !a.model || !preview.enabled || preview.context?.funName !== props.funName) return
+  preview.comparePicks = picksAfterUse(preview.comparePicks, a.model, inForm.value)
+  emit('use-model', a.model)
+})
 onMounted(() => { void preview.refreshStatus() })
 
 const toggleFace = computed(() => previewToggleFace(preview))
 
 const label = computed(() => {
   if (preview.starting) return startingLabel(preview.status)
-  if (preview.runState !== 'idle') return 'Previewing…'
+  if (preview.runState !== 'idle') return preview.compareStatus || 'Previewing…'
   return preview.summary.text
 })
 </script>
@@ -90,6 +128,21 @@ const label = computed(() => {
       <InlineNote v-for="w in preview.warnings" :key="w.short" class="preview-warn cc-fs-2xs"
         severity="warn" :short="w.short" :detail="w.detail" />
     </div>
+    <!-- Other models on the same region with these settings, shown beside this one in the viewer -->
+    <div v-if="preview.enabled && offered.length" class="tp-compare" role="group" aria-label="Compare models">
+      <span class="cc-eyebrow cc-fs-2xs">Compare in preview</span>
+      <span class="cc-row cc-row-tight cc-fs-xs">
+        <input type="checkbox" checked disabled :aria-label="inFormLabel"
+               v-tooltip.left="'The others are matched to this one'" />
+        <span class="tp-model">{{ inFormLabel }}</span><span class="cc-muted cc-fs-2xs">in the form</span>
+      </span>
+      <label v-for="m in offered" :key="m.value" class="cc-row cc-row-tight cc-fs-xs">
+        <input type="checkbox" :checked="picked(m.value)" :disabled="full && !picked(m.value)"
+               v-tooltip.left="full && !picked(m.value) ? `At most ${COMPARE_MAX} models` : 'Same settings and region, shown in the viewer'"
+               @change="pick(m.value, ($event.target as HTMLInputElement).checked)" />
+        <span class="tp-model">{{ m.label }}</span>
+      </label>
+    </div>
   </div>
 </template>
 
@@ -100,5 +153,8 @@ const label = computed(() => {
 .tp-btn { align-self: stretch; height: auto; min-width: 2.4rem; }
 /* full basis → wraps onto its own line under Run, so a long warning never narrows the Run button */
 .tp-status { flex: 1 0 100%; order: 1; }   /* order: last, after any peer the parent adds */
+.tp-compare { flex: 1 0 100%; order: 2; display: flex; flex-direction: column; gap: 0.25rem;
+  max-height: 11rem; overflow-y: auto; }
+.tp-model { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-warn { color: var(--cc-sev-warn); display: inline-flex; align-items: center; gap: 0.2rem; }
 </style>

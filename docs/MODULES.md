@@ -1167,6 +1167,9 @@ Registered sources live in `_OPTION_SOURCES` (`app/src/tasks/task.jl`): `cellpos
 already declares — which is how coastal keeps `None` first and selectable, so a vault that is empty
 until you train something is a legible choice rather than a select that rejects its own default.
 
+`cellposeModels` options also carry `backend` (the pixi env the model runs in), which the preview's
+model comparison filters by; a source may add such fields and they reach the form unchanged.
+
 Resolved for every task before the dispatch hook, so no `_needs_dynamic_options` overload is needed.
 An unregistered name is warned about once and leaves the declared options alone, rather than emptying
 the picker.
