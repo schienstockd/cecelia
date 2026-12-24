@@ -26,6 +26,7 @@ These change results when old work is re-run or re-opened:
 ### Changed
 
 - **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
+- **Methods report, Cluster cells**: the sentence now states the pooling, scaling, transform, neighbour graph, UMAP and left-out cells; results are unchanged.
 
 ### Fixed
 
