@@ -275,7 +275,7 @@ class FixRunTest(unittest.TestCase):
         bugs = [{"id": "#9", "number": 9, "key": "issue-9", "kind": "agent_found"}]
         body = auto.pr_body({"date": "2026-12-08"}, bugs, {**answer, auto.FOUND_KEY: filed})
         self.assertIn("Fixes #9", body)
-        self.assertIn("- Found, not fixed: #1 Other bug", body)
+        self.assertIn("- Found and left open: #1 Other bug", body)
         left = {**answer, "bugs": [{**answer["bugs"][0], "outcome": "left"}]}
         self.assertNotIn("Fixes #9", auto.pr_body({"date": "2026-12-08"}, bugs, left))
         self.assertEqual(auto.file_found({"bugs": []}, gh=object()), [])   # nothing found: GitHub isn't asked
