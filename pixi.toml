@@ -460,7 +460,7 @@ park-finish        = "python -m cecelia.effectiveness.park finish"
 # By hand: resume released sessions the usage limit stopped, once it lifts (the night scheduler does it).
 park-resume        = "python -m cecelia.effectiveness.park resume"
 # The night scheduler's tick (night.timer, every 15 min; docs/todo/NIGHT_SCHEDULER_PLAN.md): parked
-# sessions (≤4 at once) → Tuesday's weekly pass → the nightly fix window, 20:00 to a 06:00 cut-off.
+# sessions (≤4 at once) around the nightly fix's reserved turn, then a due weekly pass; 20:00 to 06:00.
 night              = "python -m cecelia.effectiveness.night"
 parked             = "python -m cecelia.effectiveness.park list"
 # Link scripts/judge/systemd units from the judge worktree into ~/.config/systemd/user, retire links to

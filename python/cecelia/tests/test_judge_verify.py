@@ -368,7 +368,7 @@ class MainLimitTest(unittest.TestCase):
 class WriteTopupIntakeTest(unittest.TestCase):
     """`judge-verify --write` takes in agent-found issues on the newest record before verifying."""
 
-    def run_topup(self, intake, date=None):
+    def run_topup(self, intake, date=None, queued=0, **kw):
         v = _load()
         rec = {"date": "2026-12-15", "run": {"sha": "abc"}, "bugs": []}
         written = []
@@ -376,14 +376,24 @@ class WriteTopupIntakeTest(unittest.TestCase):
                 mock.patch.object(v._record, "load", return_value=rec), \
                 mock.patch.object(v._record, "write", side_effect=lambda r, **k: written.append(r)), \
                 mock.patch.object(v, "git_output", return_value="abc"), \
-                mock.patch.object(v, "topup", side_effect=lambda r, **k: (r, None)), \
+                mock.patch.object(v, "topup", side_effect=lambda r, **k: (r, None)) as topup, \
+                mock.patch.object(v, "_load_sibling", return_value=mock.Mock(queue_size=lambda: queued)), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
-            code = v.write_topup(date, ref="origin/main", cap_usd=1.0, until=None, intake=intake)
+            code = v.write_topup(date, ref="origin/main", cap_usd=1.0, until=None, intake=intake, **kw)
+        self.verified = topup.called
         return code, written, err.getvalue()
 
     def test_taken_in_bugs_are_written_even_with_nothing_else_to_verify(self):
         code, written, _ = self.run_topup(lambda r, d: ({**r, "bugs": [{"id": "B1"}]}, ["B1"]))
         self.assertEqual((code, [w["bugs"] for w in written]), (0, [[{"id": "B1"}]]))
+
+    def test_with_enough_verified_work_waiting_the_night_only_takes_issues_in(self):
+        intake = lambda r, d: ({**r, "bugs": [{"id": "B1"}]}, ["B1"])  # noqa: E731
+        for queued, verified in ((20, False), (19, True)):
+            code, written, _ = self.run_topup(intake, queued=queued, unless_queued=20)
+            self.assertEqual((code, len(written), self.verified), (0, 1, verified))
+        self.run_topup(intake, queued=99)   # by hand, without the flag
+        self.assertTrue(self.verified)
 
     def test_a_failed_intake_still_tops_up_and_a_past_record_takes_nothing_in(self):
         def broken(r, d):
