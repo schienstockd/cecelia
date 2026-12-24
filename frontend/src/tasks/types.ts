@@ -109,7 +109,8 @@ export interface ParamDef {
   producesColumns?: string[]
   showIf?: Record<string, string | number | boolean | (string | number | boolean)[]
                         | { endsWith?: string | string[]; notEndsWith?: string | string[];
-                            minItems?: number; maxItems?: number; equals?: string; above?: number }>
+                            minItems?: number; maxItems?: number; equals?: string; above?: number;
+                            notIn?: (string | number | boolean)[] }>
   // Gate this param on the IMAGE, not the form — `showIf`'s image-side counterpart. Same shape as
   // `TaskDef.requires`: `axes` lists axis codes the image must carry (e.g. `["T"]`). A param that
   // fails renders nowhere AND is filtered out of the effective run server-side, so the handler's

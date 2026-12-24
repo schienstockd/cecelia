@@ -305,6 +305,11 @@ function _show_if_satisfied(p::AbstractDict, params::AbstractDict;
             (isnothing(n) || !(n > Float64(want["above"]))) && return false
             continue
         end
+        # `{"model": {"notIn": ["cyto2", "cyto3"]}}`: any value but these
+        if want isa AbstractDict && haskey(want, "notIn")
+            got in string.(want["notIn"]) && return false
+            continue
+        end
         if want isa AbstractDict
             sfx(key) = (v = get(want, key, nothing);
                         isnothing(v) ? nothing :

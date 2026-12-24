@@ -72,7 +72,8 @@ table: the `cite` column of `history_params_table`. An entry is a bare DOI, or
 `{"doi": "...", "showIf": {"<param>": <value>}}` for a method only one setting runs (region clustering
 cites Leiden only when `clusterMethod` is `"leiden"`). The condition is a param's `showIf`, read by the
 same evaluator (`_show_if_satisfied`, with the spec defaults for a param the run did not record); with
-no params at all a conditional entry is left out rather than guessed. Entries that are not a
+no params at all a conditional entry is left out rather than guessed. A `"<group>.<param>"` key reads a
+repeatable group and holds when ANY of its entries does (cellpose cites by each pass's `models.model`). Entries that are not a
 bare DOI are dropped, so a plugin spec's typo shows as no citation rather than a broken one. The task
 form adds a composite's steps' citations after its own (a segment + measure run cites the segmenter).
 `docs/MODULES.md` → *citations*; `docs/todo/GALAXY_LESSONS_PLAN.md` (L0).
@@ -90,7 +91,7 @@ function task_citations(spec, params = nothing)::Vector{String}
             sp = get(spec, "params", nothing)
             defaults === nothing && (defaults = sp isa AbstractVector ? _spec_defaults(collect(sp)) : Dict{String,Any}())
             p = Dict{String,Any}(String(k) => v for (k, v) in params)
-            _show_if_satisfied(d, p; defaults) || continue
+            _citation_applies(d["showIf"], p, defaults) || continue
             d = get(d, "doi", nothing)
         end
         d isa AbstractString && occursin(_DOI_RE, strip(d)) && push!(out, String(strip(d)))
@@ -98,7 +99,27 @@ function task_citations(spec, params = nothing)::Vector{String}
     out
 end
 
+# A citation's condition, one key at a time: a plain key as a param's `showIf`, `"group.param"` against
+# each entry of the group. An entry without the sub-param ran its spec default (`_spec_defaults` is flat).
+function _citation_applies(cond::AbstractDict, params::AbstractDict, defaults::Dict{String,Any})::Bool
+    all(cond) do (k, want)
+        parts = split(string(k), '.'; limit = 2)
+        length(parts) == 1 && return _show_if_satisfied(Dict("showIf" => Dict(string(k) => want)), params; defaults)
+        group, sub = string.(parts)
+        entries = get(params, group, get(defaults, group, nothing))
+        entries isa AbstractDict || return false
+        any(values(entries)) do e
+            e isa AbstractDict || return false
+            _show_if_satisfied(Dict("showIf" => Dict(sub => want)),
+                               Dict{String,Any}(string(ek) => ev for (ek, ev) in e); defaults)
+        end
+    end
+end
+
 function task_citations(task::CciaTask, params = nothing)::Vector{String}
+    # a pass switched off in the order chips did not run, so it is not cited
+    params isa AbstractDict &&
+        (params = _apply_group_order(task, Dict{String,Any}(String(k) => v for (k, v) in params)))
     out = task_citations(try _task_spec(task) catch; nothing end, params)
     if task isa CompositeTask
         for sub in _composite_steps(task)
