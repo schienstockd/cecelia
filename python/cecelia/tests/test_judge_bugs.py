@@ -192,6 +192,21 @@ class LandedTest(_Repo):
         bugs = self.carry(previous={"run": {"sha": self.sha}, "bugs": stale})
         self.assertFalse([b for b in bugs if b.get("fix_landed")])   # nothing since `sha`: found afresh
 
+    def test_a_commit_naming_a_member_of_a_merged_bug_lands_on_its_lead(self):
+        lead = _bug("fanout-0000000a", sources=["fanout-0000000a", "fanout-00000001", "fanout-00000002"])
+        bugs = self.carry(previous={**self.previous, "bugs": [lead]})
+        self.assertEqual({c["commit"] for c in bugs[0].get("fix_landed") or []}, {self.fix, self.squash})
+
+    def test_since_the_pass_a_commit_naming_a_member_reaches_its_lead(self):
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        spec = importlib.util.spec_from_file_location("review", _REPO / "scripts" / "judge" / "review.py")
+        rv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rv)
+        lead = _bug("fanout-0000000a", sources=["fanout-0000000a", "fanout-00000001"])
+        got = rv.landed_since_pass({"run": self.previous["run"], "bugs": [lead]}, {"fanout-0000000a"}, self.repo)
+        self.assertEqual(got, {"fanout-0000000a": [{"commit": self.fix, "pr": 12,
+                                                   "subject": "fix: the thing (fanout-00000001)"}]})
+
     def test_a_merge_commit_alone_names_the_key(self):
         self.assertEqual(
             self.b.landed_fixes({"fix-only"}, self.previous["run"]["sha"], self.sha, self.repo), {})

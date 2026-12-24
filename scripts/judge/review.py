@@ -385,7 +385,7 @@ def settle(record: dict, items: _t.Sequence[dict], tried: _t.Mapping[str, dict],
         return b["key"] in landed
     gone = [it["ref"] for it in items if (b := work(it)) and (_record.awaiting_recheck(b) or named(b))]
     agreed = [it["ref"] for it in items if (b := work(it)) and it["ref"] not in gone and it["ref"] not in apart
-              and (tried.get(b["key"]) or {}).get("outcome") == "not_real"]
+              and auto_row(b, tried).get("outcome") == "not_real"]
     out: list[dict] = []
     for it in items:
         if it["kind"] == "work" and it["ref"] in gone:
@@ -411,7 +411,7 @@ def queued_for_auto(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence
     reviews = list(reviews)
     queued = {r for it in auto_items(record, reviews, older, tried) for r in it.get("refs") or [it["ref"]]}
     waiting = {b["id"] for b in record.get("bugs", [])
-               if (row := tried.get(b["key"]) or {}).get("outcome") == "left"
+               if (row := auto_row(b, tried)).get("outcome") == "left"
                and (row.get("stage") == "ci-infra"
                     or (row.get("stage") == "limit" and not row.get("resumed")
                         and row.get("record") == record["date"] == (newest or record["date"])))}
@@ -421,12 +421,15 @@ def queued_for_auto(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence
 def landed_since_pass(record: dict, keys: _t.Collection[str],
                       main: pathlib.Path | None = None) -> dict[str, list[dict]]:
     """Keys a commit on origin/main names since the record's pass, with those commits: fixed by hand
-    after the pass, or by a PR that merged after its `--auto` run stopped. Reads origin/main as `main`
-    (the main checkout) last fetched it; a caller that needs it current fetches first."""
+    after the pass, or by a PR that merged after its `--auto` run stopped. A merged bug is found by any
+    key it stands for, under its own (`bugs.landed_by_lead`). Reads origin/main as `main` (the main
+    checkout) last fetched it; a caller that needs it current fetches first."""
     if not keys:
         return {}
     bugs = _load_sibling("bugs")
-    return bugs.landed_fixes(keys, (record.get("run") or {}).get("sha"), "origin/main", main or main_checkout())
+    by_key = {b["key"]: b for b in record.get("bugs", []) if b.get("key") in keys}
+    return bugs.landed_by_lead({k: by_key.get(k, {}) for k in keys}, (record.get("run") or {}).get("sha"),
+                               "origin/main", main or main_checkout())
 
 
 def _origin(bug: dict) -> str:
@@ -496,7 +499,7 @@ def _worktree_line(name: str) -> str:
 
 def auto_tree(bug: dict, tried: _t.Mapping[str, dict] | None = None) -> pathlib.Path | None:
     """The worktree an `--auto` session stopped in with its work staged for this bug, while it exists."""
-    tree = ((read_auto() if tried is None else tried).get(bug["key"]) or {}).get("tree")
+    tree = auto_row(bug, tried).get("tree")
     return pathlib.Path(tree) if tree and pathlib.Path(tree).is_dir() else None
 
 
@@ -513,7 +516,7 @@ _STAGED = {"staged": "was stopped before its commit; its changes are staged ther
 
 
 def _staged_line(tree: pathlib.Path, bugs: _t.Sequence[dict]) -> str:
-    row = read_auto().get(bugs[0]["key"]) or {}
+    row = next((r for b in bugs if (r := auto_row(b)).get("tree") == str(tree)), None) or auto_row(bugs[0])
     return (f"An unattended `judge-review --auto` session already worked this in `{tree}` and "
             f"{_STAGED.get(row.get('stage'), _STAGED['staged'])}."
             + (f" Its PR: {row['pr_url']} (`gh pr view` shows its checks)." if row.get("pr_url") else "")
@@ -581,6 +584,15 @@ def read_auto(path: pathlib.Path | None = None) -> dict[str, dict]:
     return {row["key"]: row for row in read_events(path or auto_path()) if row.get("key")}
 
 
+def auto_row(b: dict, tried: _t.Mapping[str, dict] | None = None) -> dict:
+    """The latest `--auto` row (`read_auto`, or `tried`) for any key `b` stands for (`bug_keys`), else
+    `{}`: a session's outcome, staged worktree and reason on a bug a later pass folded into another lead
+    still reach that lead, as `late_answer` does for the owner's answers."""
+    tried = read_auto() if tried is None else tried
+    rows = [tried[k] for k in bug_keys(b) if tried.get(k)]
+    return max(rows, key=lambda r: r.get("ts") or "") if rows else {}
+
+
 def append_auto(row: dict, path: pathlib.Path | None = None) -> None:
     _append_jsonl(path or auto_path(), {"ts": _now(), **row})
 
@@ -605,7 +617,7 @@ def auto_items(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict
     # `landed` isn't final: a fix verify then found wanting is worked again (the landed check skips it till then)
     def eligible(ref: str, done: tuple[str, ...] = ("not_real", "left")) -> bool:
         b = by_id[ref]
-        last = tried.get(b["key"]) or {}
+        last = auto_row(b, tried)
         return (not _record.awaiting_recheck(b)   # a commit naming it landed: verify re-checks it first
                 and last.get("outcome") not in done
                 and not (last.get("outcome") == "failed" and last.get("attempt", 1) >= AUTO_ATTEMPTS))
@@ -835,7 +847,7 @@ def describe(record: dict, item: dict, *, width: int = _MAX_WIDTH, use_colour: b
     if note:
         out.append("  " + _col(_DIM, note, use_colour=use_colour))
     decide = item["kind"] == "decide"
-    auto = read_auto().get(b["key"]) or {}
+    auto = auto_row(b)
     staged = auto_tree(b)
     said = (auto.get("reason") or "—").rstrip()
     texts = {"Auto-fix": f"{auto['outcome'].replace('_', ' ')}: {said}"
