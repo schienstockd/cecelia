@@ -62,7 +62,7 @@ end
     # prose, not a log: the template's words and units, not `key=value`
     @test occursin("maximum speed 10 µm/frame", md) && !occursin("maxSearchRadius", md)
     # this log predates the minutes settings: what ran is its stored frames, not the new defaults
-    @test !occursin("µm/min, gaps", md) && occursin(r"gaps of up to \d+ frames?, tracks of at least \d+ timepoints", md)
+    @test !occursin("µm/min, search", md) && occursin(r"within \d+ µm and \d+ frames?, tracks of at least \d+ timepoints", md)
     # the step Claude started names the recorded model, in its sentence and in the AI section
     # (the clustering's run-log env follows: the CPU it ran on and its seed)
     @test occursin("(started by Claude ($model); run on the CPU, random seed 0)", md)
