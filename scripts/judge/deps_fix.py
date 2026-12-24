@@ -171,8 +171,8 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
 
     def pr_body(answer: dict, stamp: dict) -> str:
         r = next((b for b in answer.get("bugs", []) if b.get("key") == key), {})
-        closes = (f"Dependabot closes #{n} itself once these versions are on main." if bot == "Dependabot"
-                  else f"Close #{n} by hand after merging: the next run rebuilds `{UPDATE_DEPS_BRANCH}` from main.")
+        closes = (f"Dependabot closes its own PR once these versions are on main." if bot == "Dependabot"
+                  else f"#{n} is closed by hand after merging: the next run rebuilds `{UPDATE_DEPS_BRANCH}` from main.")
         return "\n".join([answer["summary"].strip(), "",
                           f"Carries #{n}'s bump plus the fix that makes CI pass, worked unattended by the weekly "
                           f"judge pass (`pixi run judge-deps`). Nothing here is merged until you merge it. {closes}",

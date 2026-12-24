@@ -1080,14 +1080,13 @@ def cluster_composition(X, var_names, method="leiden", num_clusters=5, resolutio
     adata.var_names = [str(c) for c in var_names]
     adata.obs_names = [str(i) for i in range(adata.n_obs)]
     if method == "kmeans":
-        import scanpy as sc
         from sklearn.cluster import KMeans
+        from cecelia.utils.clustering_utils import umap_rows
         km = KMeans(n_clusters=int(num_clusters), random_state=random_state, n_init=10).fit(adata.X)
         adata.obs["clusters"] = pd.Categorical([str(c) for c in km.labels_])
         _log(f">> k-means: {num_clusters} regions")
         if create_umap:
-            sc.pp.neighbors(adata, use_rep="X")
-            sc.tl.umap(adata, random_state=random_state)
+            umap_rows(adata, random_state=random_state)
     else:
         # compositions repeat exactly (k/6 steps on a Delaunay graph), which splits Leiden's kNN graph
         # into one island per repeated vector — cluster the distinct vectors once, then map back

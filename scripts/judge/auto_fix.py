@@ -66,6 +66,7 @@ from cecelia.effectiveness.claude_cli import (  # noqa: E402
     server_error, synthetic_limit, with_reset)
 from cecelia.effectiveness.agents import ci_state  # noqa: E402
 from cecelia.effectiveness.git_context import branch_changed_files, is_changed_file, merged_pr_heads  # noqa: E402
+from cecelia.effectiveness.public_text import quiet_closing  # noqa: E402
 from cecelia.effectiveness.attribution import coauthor_line, footer, trailer_lines  # noqa: E402
 from cecelia.effectiveness.claude_sessions import live_sessions, session_stamp, sessions_in  # noqa: E402
 from cecelia.effectiveness.recital import SLUG_PATTERN, reviewer_errors, slugged_findings  # noqa: E402
@@ -725,7 +726,7 @@ def commit_message(record: dict, bugs: _t.Sequence[dict], answer: dict, tags: _t
 
 def found_rows(answer: dict) -> list[str]:
     """A PR body's line per issue filed for the answer's `found`."""
-    return [f"- Found, not fixed: #{n} {t}" for n, t in answer.get(FOUND_KEY) or []]
+    return [f"- Found and left open: #{n} {t}" for n, t in answer.get(FOUND_KEY) or []]
 
 
 def pr_body(record: dict, bugs: _t.Sequence[dict], answer: dict, stamp: dict | None = None) -> str:
@@ -1556,6 +1557,15 @@ def run_job(job: Job, tree: pathlib.Path, branch: str, *, main: pathlib.Path, ou
                      out=out, session=session, sh=sh)
 
 
+def quiet_reply(reply: tuple) -> tuple:
+    """A session's reply with no `fixes #N` in what the agent wrote: its title, summary, reasons and tags go into
+    commits and PRs, where only the lines this script writes (`commit_message`, `pr_body`) may close an issue."""
+    def quiet(x: _t.Any) -> _t.Any:
+        return (quiet_closing(x) if isinstance(x, str) else [quiet(y) for y in x] if isinstance(x, list) else
+                {k: quiet(y) for k, y in x.items()} if isinstance(x, dict) else x)
+    return (quiet(reply[0]), *reply[1:])
+
+
 def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str | None = None,
           pr: str | None = None) -> float:
     """`_work_metered`, its session's calls metered and the tokens logged (`Job.log_tokens`) once it ends:
@@ -1563,7 +1573,7 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
     meter: dict = {}
     try:
         return _work_metered(job, tree, branch, hooks, main=main, say=say, out=out, sh=sh, recap=recap, pr=pr,
-                             session=lambda *a, **kw: session(*a, meter=meter, **kw))
+                             session=lambda *a, **kw: quiet_reply(session(*a, meter=meter, **kw)))
     finally:
         if any(meter.values()):
             job.log_tokens(meter)

@@ -229,6 +229,23 @@ export function buildParamValues(def: TaskDef, saved: ParamValues, umScale = 1,
 }
 
 /**
+ * `saved` without its `oneOff` params (top level only). A correction's edit list names labels and tracks
+ * by id, so an earlier run's list would edit whatever holds those ids now.
+ */
+export function withoutOneOff(def: TaskDef, saved: ParamValues): ParamValues {
+  const out: ParamValues = { ...saved }
+  for (const p of def.params) if (p.oneOff) for (const k of [p.key, ...(p.formerKeys ?? [])]) delete out[k]
+  return out
+}
+
+/** The form after a run was submitted: its `oneOff` params back at their default, the rest untouched. */
+export function afterSubmit(def: TaskDef, vals: ParamValues): ParamValues {
+  const out = withoutOneOff(def, vals)
+  for (const p of def.params) if (p.oneOff) out[p.key] = (p.default ?? null) as ParamValues[string]
+  return out
+}
+
+/**
  * What the form should become on (re)init, or `null` for "leave it alone".
  *
  * The distinction this exists to make: **"you have no saved params" and "I could not load your saved
@@ -243,6 +260,8 @@ export function buildParamValues(def: TaskDef, saved: ParamValues, umScale = 1,
  *
  * A DRAFT wins over both: it is what the user typed and has not run yet. Reconciled through
  * `buildParamValues` rather than restored raw, because a draft outlives a spec change.
+ *
+ * `saved` is an earlier run's, so its `oneOff` params are left out; a draft's have not run yet and stay.
  */
 export function resolveInitialParams(
   def: TaskDef, draft: ParamValues | undefined, saved: ParamValues | null,
@@ -250,7 +269,7 @@ export function resolveInitialParams(
 ): ParamValues | null {
   if (draft) return buildParamValues(def, draft, umScale, defaulted)
   if (saved === null) return null
-  return buildParamValues(def, saved, umScale, defaulted)
+  return buildParamValues(def, withoutOneOff(def, saved), umScale, defaulted)
 }
 
 /** Does `p`'s default depend on the image — a `unit` param, or a group holding one? The Julia twin is

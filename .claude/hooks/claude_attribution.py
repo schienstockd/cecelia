@@ -161,7 +161,7 @@ def stamp_commit_msg(message_path: str, env: dict | None = None) -> None:
 #: The rest of a shell segment: up to the next `;`, `&`, `|` or newline that isn't inside quotes, so
 #: a PR title "a; b" or a quoted multi-line `--body` stays in its segment. A stray unpaired quote
 #: ends the segment there (it then reads as if cut short, never as running on).
-SEGMENT_REST = r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|[^;&|\n"'])*"""
+SEGMENT_REST = r"""(?:\$'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|'[^']*'|\\[^\n]|[^;&|\n"'\\])*"""
 #: `gh pr create|edit …` or `gh api …`, up to the next shell separator.
 GH_PR_SEGMENT = re.compile(r"\bgh\s+(?:pr\s+(?:create|edit)|api)\b" + SEGMENT_REST)
 #: A PR's own endpoint (`repos/o/r/pulls`, `…/pulls/12`): not its comments or reviews, whose
