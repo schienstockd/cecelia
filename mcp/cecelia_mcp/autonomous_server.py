@@ -52,7 +52,8 @@ GUI_INSTRUCTIONS = (
     "whose output can't be checked, and any run that would replace an existing output — the refusal "
     "names a free name to use instead. A new segmentation (measured or not: your runs never become the "
     "set their images open on; a measure is refused on an image whose default is unclear), measuring or tracking into a set you made, a new image (bin, crop, "
-    "register) and a new cluster, region or HMM name run. Before a long or GPU run, say what it is and roughly how "
+    "register) and a new cluster, region or HMM name run. A chain that segments and then tracks or measures "
+    "its own new set runs. Before a long or GPU run, say what it is and roughly how "
     "long it takes. replace_gate moves a gate the observer's set_gate refuses (the user's, or one a run read) — "
     "only when they asked you to redo it: dry run, old → new count to them, then the call with expect_count. "
     "record_roi_movies renders an ROI set as movies onto their Movies page — the way to show candidate "
@@ -63,7 +64,8 @@ SCRATCH_INSTRUCTIONS = (
     " run_scratch runs Python against the project's data with the readers preset, and keeps its state "
     "between calls: use it to explore, not to report — before you answer, promote_scratch the code behind "
     "each number you report. promote_scratch keeps a scratch analysis as a module and reruns it "
-    "clean, so its tables live in the project."
+    "clean, so its tables live in the project. After you write a custom module (docs/CUSTOM_MODULES.md), "
+    "reload_modules loads it: never ask the user to press Reload."
 )
 if no_gui_enabled():
     INSTRUCTIONS += NO_GUI_INSTRUCTIONS
@@ -174,6 +176,8 @@ def run_chain(project_uid: str, chain_name: str, image_uids: list[str]) -> dict:
     """Run a chain (authored with the observer's create_chain) over `image_uids` — the
     same `chain:run` the Chains page's Run button sends. Every node's params are checked against the
     lock first. A node's file or folder param outside the project fails that node, as in run_task.
+    With the GUI open, a step may write into a label set an upstream step of the chain creates (segment →
+    track); any other set the user made is refused, as in run_task.
     Returns `{runId}`; then wait_for_chain. To change a chain, create a new one under a
     new name (create_chain never overwrites) and run that — both stay on the Chains page as the record."""
     return _client.run_chain(project_uid, chain_name, image_uids)
@@ -193,7 +197,7 @@ def wait_for_chain(project_uid: str, run_id: str, timeout_s: int = 1800) -> dict
 def _approved_tool(fn):
     """A tool that exists only where a user approves each call (GUI mode, no-GUI chat) — never in the eval
     runner, which has no unapproved code path (`user_approves_each_call`): run_scratch, promote_scratch,
-    replace_gate."""
+    reload_modules, replace_gate."""
     return _tool(fn) if user_approves_each_call() else fn
 
 
@@ -275,6 +279,19 @@ def promote_scratch(name: str, code: str, image_set: str, run: str = "run1", lab
     project_uid = _client.scratch_project()
     return promote_analysis(_client, project_uid, name, code, image_set, run, label,
                             min(max(timeout_s, 10), 1800))
+
+
+@_approved_tool
+def reload_modules() -> dict:
+    """Load the custom modules you just wrote into the user's modules folder (docs/CUSTOM_MODULES.md), so
+    run_task and chains can use them: what Settings → Custom modules → Reload does. Say what the module does
+    before you call it. promote_scratch loads its own.
+
+    Returns `loaded` and `removed` (paths), `failed` (`{path, error}`: fix the file and call again) and
+    `clashes` (a task name another module already holds). A new `.jl` loads; an edit to a `.json` or a
+    `_run.py` needs no reload; an edit to a `.jl` that is already loaded does NOT take effect until the user
+    restarts Cecelia (`restartNeeded`, `stale`), so get the `.jl` right first and keep the logic in `_run.py`."""
+    return _client.reload_modules()
 
 
 @_approved_tool

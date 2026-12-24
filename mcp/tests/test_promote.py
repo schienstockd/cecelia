@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from cecelia_mcp import promote as pr
+from cecelia_mcp.autonomous import AutonomousClient
 
 
 class ModuleFiles(unittest.TestCase):
@@ -81,6 +82,8 @@ class FakeClient:
             jl = str(Path(self.modules_dir, "analysis", "kept.jl"))
             return {"failed": [{"path": jl, "error": e} for e in self.reload_failed]}
         raise AssertionError(path)
+
+    reload_modules = AutonomousClient.reload_modules
 
     def forget_definitions(self):
         self.calls.append(("forget",))

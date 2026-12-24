@@ -52,7 +52,8 @@ describe('the run handler and the draft', () => {
     // replaces it as before.
     // (through `saveDraft`, which leaves out µm values still at their filled default — `draftValues`)
     expect(RUNNER).toMatch(/drafts\.set\(currentDraftKey\.value, def \? draftValues\(def, paramValues\.value, umDefaulted\) : paramValues\.value\)/)
-    expect(RUNNER).toMatch(/KEEP the draft[\s\S]*?saveDraft\(\)/)
+    expect(RUNNER).toMatch(/KEEP the draft[\s\S]*?\n  settleDrafts\(def\)\n/)
+    expect(RUNNER).toMatch(/function settleDrafts\([^}]*?saveDraft\(\)/)
   })
 
   it('still reports a failed load as "leave the form alone"', () => {

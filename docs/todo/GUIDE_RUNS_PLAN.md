@@ -127,11 +127,11 @@ The repeated tool errors (the mechanical part) already reach the judge.
   verdict is logged once.
 - `agent` causes are listed per guide. Two that match across runs are proposed as one guide gap.
 - **Checkpoint:** P1's marks appear in `pixi run judge-review`.
-- *Built:* `scripts/judge/run_reviews.py`, run by `weekly.py` before the bug sweep (and
+- *Built:* `scripts/judge/run_reviews.py`, run by the nightly intake (`agent_found.collect`) and `weekly.py` (and
   `pixi run judge-run-reviews` to print). It scans `*/blackboard/*/meta.json` under the
   projects dir (`--projects-dir`, else `CECELIA_AGENT_APP_PROJECTS`, else `~/cecelia-feijoa/projects`). A person's `bad` with
   `guide` / `platform` → one row, key `rev-` + sha1(project, entry, section), carrying run, section,
-  heading, cause, note and `agentRun.guide`. The sweep opens it without the judge; verify checks
+  heading, cause, note and `agentRun.guide`. Each becomes an issue; verify checks
   whether the fix is in. The rows are stamped a second before the pass started, so the next pass
   never reads them as new. **Matching is not built:** no judge step compares free-text notes, and one
   would be a new LLM layer. The record lists `agent` causes per guide and flags a guide whose notes

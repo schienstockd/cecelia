@@ -287,11 +287,9 @@ def act_on_cut(rid: str, key: str, *, test_data: pathlib.Path | None = None,
 
 
 def work_items(record: dict) -> list[dict]:
-    """Every open bug, live ones first, except a decide item the owner hasn't answered yet and a
-    `guard` one: parked (`bugs.py`), though a record from before parking still has it `open`."""
+    """Every open bug, live ones first, except a decide item the owner hasn't answered yet."""
     queued = {item["ref"] for item in record.get("queue", [])}
     bugs = [b for b in record.get("bugs", []) if b["status"] == "open"
-            and (b.get("verify") or {}).get("verdict") != "guard"
             and (b["id"] not in queued or b.get("owner_decision") == "open")]
     bugs.sort(key=lambda b: _WORK_ORDER.get((b.get("verify") or {}).get("verdict"), 3))
     return [{"kind": "work", "ref": b["id"]} for b in bugs]
@@ -436,6 +434,8 @@ def _origin(bug: dict) -> str:
     if bug.get("review"):
         return (f"marked bad (cause {bug.get('cause')}) by the reviewer of agent run {bug.get('run') or '?'}, "
                 f"Blackboard entry `{bug.get('entry')}` in project `{bug.get('project')}`")
+    if bug.get("log_key") and not bug.get("review"):
+        return f"hit in {bug.get('runs') or 1} agent run(s), filed as issue #{(bug.get('issue') or {}).get('number')}"
     if bug.get("kind") == "agent_found":
         return f"filed as issue #{(bug.get('issue') or {}).get('number')} by an agent that saw it and didn't fix it"
     if bug.get("kind") == "agent_run":
@@ -593,9 +593,7 @@ def auto_items(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict
     `not_real` or `left`, or failed on `AUTO_ATTEMPTS` times (its card says why; the owner takes it from
     there). One found `landed` is skipped by that run's landed check, until verify answers for the commit.
     Only bugs whose verified impact earns a session (`record.worth_fixing`: a wrong result, a user-facing
-    defect, a convention break), worst first; `perf` and `hygiene` go to the report's digest. `parked`
-    (`guard`) bugs aren't taken: nothing triggers them today, and the sweep unparks one when a commit
-    touches its file."""
+    defect, a convention break), worst first; `perf` and `hygiene` go to the report's digest."""
     reviews = list(reviews)
     record = apply_reviews(record, reviews, older)   # an answer given since the pass counts
     by_id = {b["id"]: b for b in record.get("bugs", [])}
@@ -830,7 +828,7 @@ def describe(record: dict, item: dict, *, width: int = _MAX_WIDTH, use_colour: b
     verdict = v.get("verdict") or b.get("status", "?")
     head = (f"  {_col(_VERDICT_COLOUR.get(verdict, YELLOW), verdict, use_colour=use_colour)}  "
             f"{_col(_BOLD, where, use_colour=use_colour)}  "
-            + _col(_DIM, f"{b.get('branch') or ('run ' + str(b.get('run') or '?') if b.get('review') else str(b.get('runs') or 1) + ' agent run(s)' if b.get('kind') == 'agent_run' else '?')}"
+            + _col(_DIM, f"{b.get('branch') or ('run ' + str(b.get('run') or '?') if b.get('review') else str(b.get('runs') or 1) + ' agent run(s)' if b.get('kind') == 'agent_run' or b.get('log_key') else '?')}"
                          f" · {b['key']}", use_colour=use_colour))
     out = [head]
     note = _issues.issue_note(record, b, repo_slug())

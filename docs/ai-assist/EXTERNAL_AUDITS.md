@@ -16,6 +16,7 @@ The session adds the tool's row to the [registry](#registry) in the same change 
 |---|---|---|---|
 | **Pull** | A gap we already have (an open plan, bug or need) | Should we adopt this for that gap? | Every *adopt* in the registry so far |
 | **Probe** | A link that arrived with no gap attached | Where do we disagree on our data? | Bugs in Cecelia: TACIT → per-cell AF correction, CoReg → drift fix, FastTIFF → OIR timepoint |
+| **Position** | The pitch: measure, group, track and compare, with a record | Does Cecelia do the whole chain better than the stack of tools a user would otherwise combine? | Gaps in the chain and its record; a "Compared with" section for the README |
 
 A probe goes on only if **we can run it head-to-head on our data**, or **it makes the opposite
 assumption from ours on something we care about** (units, anisotropic z, the statistical unit, AF).
@@ -40,6 +41,37 @@ author**, one for us, and a synthetic dataset with a known answer that would set
 step-2 run). The deliverable is section 5: a ready-to-post question a human checks and sends, not
 a backlog item. Check every Cecelia claim in the answer against the code first; one trial run cited
 only our design docs.
+
+**How a Position comparison is run.** A Pull or a Probe looks at one tool. A Position comparison
+looks at the *chain*: the stack a user would combine to do what the pitch says, run end to end on
+the same data as Cecelia. Each tool in the stack gets its triage row first (step 1). One comparison
+per data type, since the stacks differ: 3D time-lapse (e.g. Fiji/TrackMate → CellTracksColab) and
+fixed multiplex tissue (e.g. QuPath → CellProfiler).
+
+- **Data:** public where possible (a comparison anyone can rerun can be published), plus a
+  synthetic scenario with a known answer, so a disagreement says which side is wrong.
+- **Same segmentation on both sides** (one label image, imported into each), so differences come
+  from tracking, grouping, the joins and the record. Each tool's own segmentation is a second pass.
+- **Their side runs on their settings:** tutorial defaults or a published example pipeline, scripted
+  headless where the tool allows it. The maintainer looks at one of their outputs (a track overlay,
+  a phenotype map) before anything is published, to confirm the run is fair.
+- **The sheet**, filled per hand-off in the chain, for both stacks:
+
+| Join | Scored as |
+|---|---|
+| Files | Files exported and re-imported by hand between steps |
+| Identity | Object and track IDs survive the hand-off, or are remapped (and by what) |
+| Units | µm, anisotropic z and the frame interval carry through, or are re-entered |
+| Statistical unit | The comparison is made per replicate, and where that is declared |
+| Record | The final number can be rebuilt from the record alone: settings, versions, inputs |
+| Effort | Hands-on steps and wall time; only from a human GUI pass, otherwise left blank |
+
+- **Triage rows** carry verdict *—* until the comparison runs; its findings then set the verdict.
+- **What a finding becomes:** a different answer on the same data is a bug until shown otherwise
+  (fixed or handed off, as in step 2); something they do that the pitch covers and we don't is a
+  gap, with the grep or run that shows it and its cost in touchpoints; something outside
+  [README → Scope](../../README.md#scope) is written down as out of scope, not as a gap. A break in
+  our own record (an imported number that loses its trail) ranks above any missing feature.
 
 ### 1. Triage — about 10 minutes, answers four questions
 
@@ -96,6 +128,12 @@ claim is not one.
 |---|---|---|---|---|---|
 | [No AI Slop manifesto](https://www.slopmanifesto.com/) (AIE Code Summit 2026) and the "No-Slop Cookbook" slide (Rafael Avigad, *Slop: A Deep Dive*, Perth AI, AI Disrupt Summit 2026; headings only seen) | 2026-12-23 | none stated | Probe: where does our process fall short of what they ask? | ideas | Values, not a tool, and no rubric, so not scored. Measured over 30 days instead: process tooling grew 59%, backend + frontend 13%, tests 33%, docs about a quarter. 236 of 608 merged PRs touched a result path; of 40 read at random, 19 could change a result and none records a person checking the numbers (unrecorded, not undone: the *Looks right* stamp exists but is off by default). All 236 trace to a prompt or a judge finding, so nothing to fix there. Taken: one number a week checked by the maintainer, and new process tooling replaces something or names its bug: [`WEEKLY_NUMBER_CHECK_PLAN.md`](../todo/WEEKLY_NUMBER_CHECK_PLAN.md). Not taken: longer human reviews of everything |
 | Neutrophil tracking pipeline (Li 2026, [doi:10.3389/fbinf.2026.1748364](https://doi.org/10.3389/fbinf.2026.1748364)) | 2026-12-24 | no code link found | Probe: it lets two tracks share an object while cells touch, we end one | ideas | Method not run: 2D projections, needs hand-tracked training data, btrack not compared, and its merge step loses to its own plain version on HL60/HeLa. The question was measured on 16 of our T cell movies instead: 13% of mid-movie track ends, beyond chance, fall where a neighbour takes on the lost cell's volume. About half start the next track in the same frame, mostly one cell cut in two, which neither btrack's join nor our Flagged list can see. Both cases: [`TRACK_CUT_TOUCH_PLAN.md`](../todo/TRACK_CUT_TOUCH_PLAN.md) |
+| [Imaris](https://imaris.oxinst.com/support/imaris-release-notes/) 11.1 (Oxford Instruments, commercial) | 2026-12-21 | Proprietary, perpetual + maintenance | Position triage: which stack, which data type | — | Time-lapse rival in one app: Spots/Surfaces, trackers, ML filter, Vantage plots across groups (11.0 notes); Rebuild keeps creation parameters. Windows/macOS only, no licence here, so not run. The [Leukocyte Tracking Database](https://doi.org/10.1038/sdata.2018.129) (CC0) publishes two-photon videos with expert consensus tracks (drawn by hand in Imaris); its *automatic* Imaris tracks are shown only for one video (Fig. 2b, LTDB017a: shorter tracklets, speed and length differ from the experts at p ≤ 0.0001), not published as data. So Cecelia can be scored against the experts, Imaris cannot |
+| [Mastodon](https://github.com/mastodon-sc/mastodon) ([bioRxiv](https://doi.org/10.64898/2025.12.10.693416)) | 2026-12-21 | BSD-2 | Position triage: which stack, which data type | — | Large 3D+t lineage tracking, still beta (README: "not released"). Measures, tags, CSV export; no comparison across datasets (docs: done "in MATLAB or Python"). Project file keeps units, no detector/linker settings found. Reads TrackMate XML, GEFF. Not in either stack: lineage, not the four verbs |
+| [CellTracksColab](https://github.com/CellMigrationLab/CellTracksColab) ([doi:10.1371/journal.pbio.3002740](https://doi.org/10.1371/journal.pbio.3002740)) | 2026-12-21 | MIT | Position triage: which stack, which data type | — | Time-lapse stack, after TrackMate: Condition/Repeat/FOV by folder, 3D track metrics, UMAP+HDBSCAN. Statistical unit differs by test: t-test on per-repeat means, randomisation test and Cohen's d pool tracks (`BoxPlots_Statistics.py` 270–370); Ripley's L and FMI 2D only. Every step an ipywidgets callback, no headless path: the run scripts the `celltracks` package. Record: filter and similarity settings to CSV, no versions or calibration |
+| [TrackMate](https://github.com/trackmate-sc/TrackMate) 7 ([doi:10.1038/s41592-022-01507-1](https://doi.org/10.1038/s41592-022-01507-1)) | 2026-12-21 | GPL-3 | Position triage: which stack, which data type | — | Time-lapse stack, first step. Label-image detector has a 3D branch (`LabelImageDetector.java`), so it takes our labels. XML keeps version, calibration, frame interval, detector/tracker settings and the model. Jython scripting documented; headless Fiji not documented for TrackMate, test first. We already read its exports (`ccia-importTracks`) |
+| [CellProfiler](https://github.com/CellProfiler/CellProfiler) 4.2.9 ([doi:10.1186/s12859-021-04344-9](https://doi.org/10.1186/s12859-021-04344-9)) | 2026-12-21 | BSD-3 (modified text) | Position triage: which stack, which data type | — | Tissue stack, measure step. TrackObjects 2D only and sizes in pixels (z spacing relative only), so out of the time-lapse stack. Headless `cellprofiler -c -r -p`. Record: whole pipeline, module revisions, version and timestamp written into every output (`Pipeline_Pipeline`). No multiplex example pipeline |
+| [QuPath](https://github.com/qupath/qupath) 0.7.1 ([doi:10.1038/s41598-017-17204-5](https://doi.org/10.1038/s41598-017-17204-5)) | 2026-12-21 | GPL-3 | Position triage: which stack, which data type | — | Tissue stack, first step: 2D only (every object on one z/t plane), no tracking, no clustering. Matched HALO at r > 0.89 on densities and distances ([Lab Invest 2025](https://doi.org/10.1016/j.labinv.2025.104246)). Headless `QuPath script`; classifier training is by clicking. Record: command history per image, "not fully exhaustive" (manual annotations missing) |
 | [LangSlice](https://github.com/greenpolo/LangSlice) (atlas registration by coding agents: ~8 MCP tools, the rest in scripts on its library) | 2026-12-20 | BSD-3 | Probe: do our agents do better with the observer's data reads removed, reading through `run_scratch` instead? | reject | Claim test rerun with 24 reads removed: headline 3/3 and strict 1/3 in both arms; 6 of 93 numbers left unkept in scratch (0 of 67 with all tools), 0 misquotes (2), 10% cheaper. Agent `work/` made writable in the harness. Replies not trimmed: none too big for context: [`LANGSLICE_REDUCED_TOOLS_RESULTS.md`](../archive/LANGSLICE_REDUCED_TOOLS_RESULTS.md) |
 | [idetik](https://github.com/Biohub/idetik) (CZ Biohub, WebGL2 OME-Zarr viewer library) | 2026-12-18 | MIT | Probe: does its browser-side chunk streaming beat our brick viewer? | reject | Not run. Every mechanism has ours on `origin/main`: pixel-matched LOD (`sseLod.ts`, ours with hysteresis), view halo (`brickScheduler.ts`, µm-sized for anisotropic z), 20-t playback prefetch (`volumeCache.ts` `prefetchWindow`, direction-aware and budget-capped), GPU budget + kept-until-needed eviction (page-table LRU), `settled()` (`awaitIdle` in `useVwShare.ts`). Real differences: it reads zarr in browser workers where we serve `/api/viewer/slab` from Julia; WebGL2 vs WebGPU; many viewports on one canvas, mesh/GLB layer, bloom. A head-to-head would vary all three at once. Look again if cold first-open becomes a complaint: time `/api/viewer/slab` against a browser zarr read of the same brick (one variable) |
 | [napari-aft](https://github.com/DBI-INFRA/napari-aft) (AFT, Marcotti 2021, [doi:10.3389/fcomp.2021.745831](https://doi.org/10.3389/fcomp.2021.745831)) | 2026-12-18 | MIT | Probe: FFT-window orientation + neighbour order parameter vs our structure-tensor anisotropy (`segment.branching`) | reject | 2D-only napari plugin, one author, regression-tested. Synthetic fibres: same angle error clean (1.3–2.3°), ours better noisy (5–7° vs ~9°). EaMaVq SHG Z-MIP, 21 frames: angles agree at median 12–19° but p90 49–66°; their order parameter 0.09–0.34 (null ≤0.09) tracks our coherence only loosely (Spearman 0.51). The same order parameter on our σ=12 px field reads 0.38–0.62: it scores the smoothing, the blur bias SPATIAL_ANISOTROPY_PLAN Decision 4 rejected as an objective, so no cheap add-on; only a second estimator, unasked. **Better when:** direction rotates across the field: order parameter 0.997 → 0.66, our coherence 0.92 → 0.79; or a reviewer wants the published AFT number |
@@ -165,5 +203,4 @@ claim is not one.
 *—* = looked at, no verdict recorded. Rows before 2026-11 were rebuilt from plans, archived briefs and
 notes, since the session logs before then are gone: an audit that left none of those is missing.
 Licences are as GitHub or the plan reported them at the time; check again before lifting any code.
-Never formally compared, only mentioned: StarDist, QuPath, CellProfiler, ilastik, Imaris,
-CellTracksColab, Trackastra, Ultrack.
+Never formally compared, only mentioned: StarDist, ilastik, Trackastra, Ultrack.
