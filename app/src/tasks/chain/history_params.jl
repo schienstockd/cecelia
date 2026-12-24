@@ -117,11 +117,13 @@ function _hp_flat(params::AbstractDict, defaults::Dict{String,Any}, leaves = not
 end
 
 # a row's `cite`: the citation DOIs of the task (and a composite's steps) under every image's params,
-# one cell. `nothing` = a task that no longer exists.
+# one cell. `nothing` = a task that no longer exists. Read by current key: a run saved before a param's
+# rename has its value under the former one, which a citation's condition does not name.
 function _hp_cite(fn::AbstractString, params_list = [nothing])
     task = try _task_from_fun_name(fn) catch; nothing end
     task === nothing && return ""
-    join(unique!(reduce(vcat, (task_citations(task, p) for p in params_list); init = String[])), "; ")
+    leaves = _history_leaves(fn)
+    join(unique!(reduce(vcat, (task_citations(task, p isa AbstractDict ? _history_current_params(p, leaves) : p) for p in params_list); init = String[])), "; ")
 end
 _hp_empty(v) = v === nothing || v === missing || v == "" || (v isa Union{AbstractVector,AbstractDict} && isempty(v))
 _hp_key(v) = _hp_empty(v) ? "" : v isa Real && !(v isa Bool) ? string(Float64(v)) : JSON3.write(v)
