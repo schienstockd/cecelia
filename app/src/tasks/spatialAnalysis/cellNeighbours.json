@@ -3,12 +3,24 @@
   "fun_name": "spatialAnalysis.cellNeighbours",
   "label": "Neighbour graph",
   "citations": [{ "doi": "10.1038/s41592-021-01358-2", "showIf": {"neighbourMethod": ["delaunay", "radius", "knn"]} }, { "doi": "10.1016/j.celrep.2020.107523", "showIf": {"neighbourMethod": "windows"} }],
-  "methodsText": ["A neighbour graph of {pops} cells was built", {"showIf": {"neighbourMethod": "delaunay"}, "text": " by Delaunay triangulation, with edges longer than {neighbourRadius} removed"}, {"showIf": {"neighbourMethod": "radius"}, "text": " from cells within {neighbourRadius}"}, {"showIf": {"neighbourMethod": "knn"}, "text": " from each cell's {nNeighbours} nearest neighbours"}, {"showIf": {"neighbourMethod": "windows"}, "text": " in {windowSize} windows"}, "."],
+  "methodsText": [
+    { "showIf": { "neighbourMethod": ["delaunay", "radius", "knn"] }, "text": "A neighbour graph of {pops} cells was built for each image" },
+    { "showIf": { "neighbourMethod": "delaunay" }, "text": " by Delaunay triangulation of the cell centroids, with links longer than {neighbourRadius} removed." },
+    { "showIf": { "neighbourMethod": "radius" }, "text": " by linking cells whose centroids are within {neighbourRadius} of each other." },
+    { "showIf": { "neighbourMethod": "knn" }, "text": " by linking each cell to its nearest {nNeighbours} neighbours by centroid distance." },
+    { "showIf": { "neighbourMethod": ["delaunay", "radius", "knn"], "perTimepoint": true }, "text": " In time-lapse images, cells were linked only within a frame, and a frame with " },
+    { "showIf": { "neighbourMethod": "delaunay", "perTimepoint": true }, "text": "fewer than 3 cells (4 in a z-stack) has no links." },
+    { "showIf": { "neighbourMethod": "radius", "perTimepoint": true }, "text": "fewer than 3 cells has no links." },
+    { "showIf": { "neighbourMethod": "knn", "nNeighbours": { "above": 1 }, "perTimepoint": true }, "text": "{nNeighbours} cells or fewer has no links." },
+    { "showIf": { "neighbourMethod": "knn", "nNeighbours": 1, "perTimepoint": true }, "text": "fewer than 3 cells has no links." },
+    { "showIf": { "neighbourMethod": ["delaunay", "radius", "knn"], "perTimepoint": false }, "text": " In time-lapse images, the cells of all frames were linked together, so a cell can neighbour itself in another frame." },
+    { "showIf": { "neighbourMethod": "windows" }, "text": "For {pops} cells, each image was tiled into overlapping {windowSize} windows, spaced half a window apart: squares through the full depth, or cubes where the cells span at least two windows in depth." }
+  ],
   "purpose": "Build the neighbour graph that interaction and region steps read",
   "useWhen": [
-    "Before Interaction matrix or Cluster regions: both need this graph",
+    "Before Interaction matrix, Cluster regions or Spatial pattern: each reads this graph",
     "Live imaging: per timepoint links cells only within one frame",
-    "Fixed windows: regions as places on a grid, not around each cell"
+    "Fixed windows: Cluster regions by place on a grid, not around each cell; no Interaction matrix"
   ],
   "notWhen": [],
   "category": "Spatial analysis",
@@ -47,7 +59,7 @@
         { "value": "radius",   "label": "Fixed radius" },
         { "value": "windows",  "label": "Fixed windows" }
       ],
-      "tip": "Delaunay (radius-pruned), kNN, fixed radius, or a grid of overlapping square windows",
+      "tip": "Delaunay (radius-pruned), kNN, fixed radius, or a grid of overlapping windows",
       "figure": "neighbourGraph"
     },
     {
@@ -71,7 +83,7 @@
       "step": 1,
       "default": 6,
       "showIf": { "neighbourMethod": "knn" },
-      "tip": "Number of nearest neighbours for the kNN graph"
+      "tip": "Nearest cells each cell links to; a frame with this many cells or fewer gets no links"
     },
     {
       "key": "windowSize",
@@ -83,7 +95,7 @@
       "step": 1,
       "default": 50,
       "showIf": { "neighbourMethod": "windows" },
-      "tip": "Side of each square window; windows overlap by half"
+      "tip": "Side of each window; they overlap by half. Cubes only if cells span two windows in Z"
     },
     {
       "key": "advanced",
@@ -97,7 +109,7 @@
           "type": "bool",
           "default": true,
           "showIf": { "neighbourMethod": ["delaunay", "knn", "radius"] },
-          "tip": "Link cells only within the same frame; off = pool all frames"
+          "tip": "Link cells only within a frame; off = across frames too, so a cell can link to itself"
         }
       ]
     }
