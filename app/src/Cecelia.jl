@@ -186,8 +186,8 @@ export LABEL_OP_KINDS, validate_label_op, build_rewrite
 export label_corrections_path, load_label_corrections, append_label_corrections!
 export label_correction_metrics, label_correction_qc_findings, LABEL_CORRECTION_WARN_FRAC
 # finding what needs correcting — the triage worklist (old R had no equivalent)
-export TrackIssue, find_track_issues, track_issues_for, issue_to_dict
-export TRACK_GAP_MAX_FRAMES, TRACK_GAP_STEPS, TRACK_JUMP_FACTOR, TRACK_JUMP_QUANTILE
+export TrackIssue, find_track_issues, track_issues_for, issue_to_dict, add_cell_volumes!
+export TRACK_GAP_MAX_FRAMES, TRACK_GAP_STEPS, TRACK_TOUCH_MAX_FRAMES, TRACK_JUMP_FACTOR, TRACK_JUMP_QUANTILE
 export track_step_scale, analyze_cell_pairs, find_duplicate_tracks, track_pair_drift
 export track_path_dicts
 # ── Track diagnostics (celltrackR QC battery) ─────────────────────────────────

@@ -657,6 +657,11 @@ include(joinpath(@__DIR__, "suite", "runner_http.jl"))
 # scope, so any helpers defined earlier in suite.jl are still in scope for the correction
 # fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "correction.jl"))
+include(joinpath(@__DIR__, "suite", "track_swap_then_join_daughters.jl"))
+include(joinpath(@__DIR__, "suite", "track_swap_earlier_daughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_swap_granddaughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_join_mother_into_daughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_join_grandmother_kept.jl"))
 include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
 
 # ── Which segmentation / version a result came from ───────────────────────

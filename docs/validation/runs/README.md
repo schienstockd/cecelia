@@ -5,6 +5,10 @@ verdict. Agent-run entries are `scripts/agent_eval/run_record.py`'s render text,
 pictures, and lab project and image identifiers withheld until the plan's open question on lab uids
 is answered.
 
+## Known-answer checks
+
+- [Cut and touching cells](2026-12-24-cut-and-touching-cells.md): a rule that rejoins a cut cell's track, and the timeline's touching-cells flag, on T cell movies.
+
 ## Methods audits (`docs/todo/METHODS_CODE_AUDIT_PLAN.md`)
 
 `<date>-methods-audit-<task>.md`: does a step's Methods text match its code. An audit runs nothing,

@@ -132,7 +132,7 @@ end
 @testset "track correction — unknown op" begin
     @test_throws ArgumentError Cecelia.apply_track_op!(_corr_df(), Dict("op" => "track.frobnicate"))
     @test Set(Cecelia.TRACK_OP_KINDS) ==
-        Set(["points.remove", "points.add", "track.remove", "track.join", "track.split"])
+        Set(["points.remove", "points.add", "track.remove", "track.join", "track.split", "track.swap"])
 end
 
 @testset "track correction — QC metrics + findings" begin
@@ -586,6 +586,100 @@ end
     df2 = _issue_df([(1, 0, 3, 0.0, 1.0), (2, 5, 3, 3.0, 1.0)])
     @test isempty(filter(i -> i.kind == "gap",
                          find_track_issues(df2, ["centroid_x", "centroid_y"]; gap_frames = 1)))
+end
+
+# Two cells that touch: track 1 ends at t=4, track 2 keeps the merged object (volume 200) to t=7, and
+# track 3 starts at t=8 as it shrinks back to 100. Volume 100 is a 5.8 µm sphere, 11.3 µm circle.
+function _touch_df(; merged = 200.0, split_t = 8, apart = 6.0)
+    df = _issue_df([(1, 0, 5, 0.0, 0.1), (2, 0, 12, apart, 0.1), (3, split_t, 6, 0.0, 0.1)])
+    df[!, :volume] = [r.track_id == 2.0 && 5 <= r.centroid_t < split_t ? merged : 100.0 for r in eachrow(df)]
+    df
+end
+
+@testset "track issues — touching cells → join" begin
+    xy = ["centroid_x", "centroid_y"]
+    touch(df; kw...) = filter(i -> i.kind == "touch", find_track_issues(df, xy; kw...))
+    i = only(touch(_touch_df()))
+    @test i.op == Dict{String,Any}("op" => "track.join", "trackIds" => [1, 3])
+    @test i.track_ids == [1, 3, 2] && i.at_t == 5.0
+    @test occursin("t=8", i.reason) && occursin("swap 2 and 3 at t=8", i.advice)
+
+    @test isempty(touch(_touch_df(merged = 140.0)))         # gains less than half the lost cell
+    @test isempty(touch(_touch_df(apart = 15.0)))           # more than 1.25 diameters (14.1 µm) away
+    @test length(touch(_touch_df(apart = 13.0))) == 1
+    @test isempty(touch(_touch_df(); touch_frames = 3))     # apart again after 4 frames
+    @test length(touch(_touch_df(); touch_frames = 4)) == 1
+    @test isempty(touch(_touch_df(); touch_frames = 0))     # turned off
+    never = _touch_df()
+    @test isempty(touch(never[never.track_id .!= 3.0, :]))  # the cells never separate
+    @test isempty(touch(never[!, filter(!=("volume"), names(never))]))   # a table with no volumes
+
+    # apart again within the gap window too: one flag, not a gap flag for the same pair as well
+    short = filter(i -> i.op == Dict{String,Any}("op" => "track.join", "trackIds" => [1, 3]),
+                   find_track_issues(_touch_df(split_t = 7), xy; gap_steps = 100.0))
+    @test [i.kind for i in short] == ["touch"]
+end
+
+@testset "add_cell_volumes! — voxel counts become µm³, matched by label" begin
+    fx = fixture_for(:cells, :movie, Symbol("3d"), :calibrated)
+    h5 = fixture_table(fx)
+    sizes, _ = Cecelia.img_physical_sizes(Cecelia._load_image(fx.dir))
+    counts = as_df(select_cols(label_props(h5), ["area"]); include_x = false, include_obs = false)
+    df = DataFrame(label = Float64[reverse(counts.label); -1])      # another row order, and an unknown label
+    @test add_cell_volumes!(df, h5, sizes) === df
+    @test df.volume[1:end-1] ≈ reverse(Float64.(counts.area)) .* prod(sizes)
+    @test isnan(df.volume[end])
+end
+
+@testset "track.swap — two cells that changed places" begin
+    df = _touch_df()
+    df[!, :track_root] = copy(df.track_id); df[!, :track_parent] = copy(df.track_id)
+    df[!, :track_generation] = zeros(nrow(df)); df[!, :cell_id] = zeros(nrow(df))
+    df[!, :track_source] = [t == 3.0 ? "popB" : "popA" for t in df.track_id]
+    was2 = df.label[(df.track_id .== 2) .& (df.centroid_t .>= 8)]
+    was3 = df.label[df.track_id .== 3]
+    Cecelia.apply_track_ops!(df, [Dict("op" => "track.swap", "trackIds" => [2, 3], "atT" => 8),
+                                  Dict("op" => "track.join", "trackIds" => [1, 3])])
+    # cell 1 leaves as track 2's old tail; cell 2 leaves as track 3's
+    @test sort(df.label[(df.track_id .== 1) .& (df.centroid_t .>= 8)]) == sort(was2)
+    @test sort(df.label[(df.track_id .== 2) .& (df.centroid_t .>= 8)]) == sort(was3)
+    @test track_ids_present(df) == [1, 2]
+    @test df.track_root == df.track_id && df.track_parent == df.track_id
+    @test all(==("popA"), df.track_source)
+    @test all(allunique(df.centroid_t[df.track_id .== t]) for t in (1, 2))
+
+    # track 2 divides into 4, and 4 into 5; track 3 is itself a daughter (of 9, generation 1)
+    fam = _issue_df([(1, 0, 5, 0.0, 0.1), (2, 0, 8, 6.0, 0.1), (3, 0, 8, 12.0, 0.1), (4, 8, 3, 6.0, 0.1), (5, 11, 3, 6.0, 0.1)])
+    lin = Dict(1.0 => (1.0, 1.0, 0.0), 2.0 => (2.0, 2.0, 0.0), 3.0 => (9.0, 9.0, 1.0), 4.0 => (2.0, 2.0, 1.0), 5.0 => (4.0, 2.0, 2.0))
+    for (k, c) in enumerate(("track_parent", "track_root", "track_generation")); fam[!, c] = [lin[t][k] for t in fam.track_id]; end
+    Cecelia.apply_track_op!(fam, Dict("op" => "track.swap", "trackIds" => [2, 3], "atT" => 4))
+    of(id) = only(unique(collect(zip(fam.track_parent, fam.track_root, fam.track_generation))[fam.track_id .== id]))
+    @test of(4) == (3.0, 9.0, 2.0) && of(5) == (4.0, 9.0, 3.0)     # the cell that divided is track 3 now
+    @test of(1) == lin[1.0] && of(2) == lin[2.0] && of(3) == lin[3.0]
+    @test_throws ErrorException Cecelia.apply_track_op!(fam, Dict("op" => "track.swap", "trackIds" => [3, 4], "atT" => 9))
+    @test_throws ErrorException Cecelia.apply_track_op!(fam, Dict("op" => "track.swap", "trackIds" => [4, 5], "atT" => 9))
+
+    # the other edits that take a mother's end away: 2 (t=0-7) divides into 4, 4 into 5
+    lab2 = _issue_df([(2, 0, 8, 6.0, 0.1), (4, 8, 3, 6.0, 0.1), (5, 11, 3, 6.0, 0.1)]).label[1:8]
+    kin(op) = begin
+        d = _issue_df([(2, 0, 8, 6.0, 0.1), (4, 8, 3, 6.0, 0.1), (5, 11, 3, 6.0, 0.1)])
+        for (k, c) in enumerate(("track_parent", "track_root", "track_generation")); d[!, c] = [lin[t][k] for t in d.track_id]; end
+        Cecelia.apply_track_op!(d, op)
+        Dict(id => only(unique(collect(zip(d.track_parent, d.track_root, d.track_generation))[d.track_id .== id])) for id in track_ids_present(d))
+    end
+    cut = kin(Dict("op" => "track.split", "trackId" => 2, "atT" => 4))                 # 6 holds the end that divided
+    @test cut[4] == (6.0, 6.0, 1.0) && cut[5] == (4.0, 6.0, 2.0) && cut[2] == lin[2.0]
+    whole = kin(Dict("op" => "points.add", "labels" => lab2, "trackId" => 9))        # 2's cells, all of them, renamed
+    @test whole[4] == (9.0, 9.0, 1.0) && whole[5] == (4.0, 9.0, 2.0)
+    @test kin(Dict("op" => "points.remove", "labels" => lab2)) == kin(Dict("op" => "track.remove", "trackIds" => [2]))
+    gone = kin(Dict("op" => "track.remove", "trackIds" => [2]))
+    @test gone[4] == (4.0, 4.0, 0.0) && gone[5] == (4.0, 4.0, 1.0)
+
+    swap(a, b, t) = Cecelia.apply_track_op!(_touch_df(), Dict("op" => "track.swap", "trackIds" => [a, b], "atT" => t))
+    @test_throws ErrorException swap(2, 2, 8)
+    @test_throws ErrorException swap(1, 2, 8)      # track 1 has no cell from t=8
+    @test_throws ErrorException swap(1, 2, 0)      # both start there: only the names would change
+    @test_throws Cecelia.ParamValidationError Cecelia.parse_track_ops([Dict("op" => "track.swap", "trackIds" => [2, 3])])
 end
 
 @testset "track issues — jump → split" begin
