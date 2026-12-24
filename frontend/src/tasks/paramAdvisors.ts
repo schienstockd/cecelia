@@ -23,10 +23,12 @@ import type { Severity } from '../lib/severity'
 import type { ParamDef, ParamValues } from './types'
 import { formUmScale, scaledDefault } from './umRange'
 import { framesReadback, heldFrame, oldFrameValue, runSeconds, storedFramesRun } from './timeParams'
+import type { CciaImage } from '../stores/project'
 import { axisUnit, pixelSizeUm } from '../utils/physicalSize'
 import { findParamByKey, isImageVersionField } from './paramValues'
 import { DEFAULT_VALUE_NAME } from '../utils/imageDelete'
 import { spanAnchorRate, secondsLabel, type RateImage } from '../utils/frameDuration'
+import { imageAxes } from '../utils/taskGating'
 import { getSystemEnvs } from '../utils/systemEnvs'
 import { getJson, postJson } from '../utils/api'
 
@@ -614,7 +616,8 @@ export function cellposeModelAdvisory(
  * regime rather than an arithmetic certainty; `smooth_run.py` makes the actual call, refusing the run
  * when the estimate really does come back at zero rather than spending minutes producing a copy.
  */
-export function spatialSigmaAdvisory(value: unknown, stat: unknown): ParamAdvisory | null {
+export function spatialSigmaAdvisory(value: unknown, stat: unknown, frames?: unknown): ParamAdvisory | null {
+  if (Number(frames) < 3) return null   // a window of 1 or 2 runs no temporal step (smooth_run.py `half`)
   const sigma = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(sigma) || sigma > 0) return null
   return stat === 'gated'
@@ -623,12 +626,19 @@ export function spatialSigmaAdvisory(value: unknown, stat: unknown): ParamAdviso
         tip: 'The gate scales its weights by the noise it measures between frames. With no Gaussian '
            + 'to fill the counts first, photon-limited data measures zero noise, every weight '
            + 'collapses and each frame is returned as it was. The run stops rather than spending '
-           + 'minutes a channel copying the input.' }
+           + 'minutes copying the input.' }
     : { severity: 'warn',
         message: 'temporal smoothing alone keeps less signal than none',
-        tip: 'On photon-limited data a median over three mostly-zero frames is zero, so the temporal '
-           + 'term removes signal rather than noise — measured worse than not smoothing at all. The '
-           + 'Gaussian has to fill the counts before a statistic across frames means anything.' }
+        tip: 'On photon-limited data a median over three mostly-zero frames is zero, and an average '
+           + 'of them rounds to zero, so the temporal term removes signal rather than noise '
+           + '— measured worse than not smoothing at all. The Gaussian has to fill the counts before a statistic across frames means anything.' }
+}
+
+/** The temporal window that will run: 1 when every selected image is a still (the run drops the setting,
+ *  the form's hidden control keeps its default). */
+export function temporalWindow(ctx: AdvisorContext): unknown {
+  const imgs = ctx.images ?? []
+  return imgs.length && !imgs.some(i => imageAxes(i as CciaImage).has('T')) ? 1 : ctx.values?.temporalFrames
 }
 
 /**
@@ -1101,9 +1111,9 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
   inputFrames: backendAdvisor('opticalFlow.trainSupportDenoise', 'inputFrames'),
 
   spatialSigma: {
-    // the verdict depends on the statistic beside it, so it has to re-run when that changes
-    reloadOn: ctx => [ctx.values?.temporalStat],
-    advise: async (value, ctx) => spatialSigmaAdvisory(value, ctx.values?.temporalStat),
+    // the verdict depends on the statistic and window beside it, so it has to re-run when they change
+    reloadOn: ctx => [ctx.values?.temporalStat, temporalWindow(ctx)],
+    advise: async (value, ctx) => spatialSigmaAdvisory(value, ctx.values?.temporalStat, temporalWindow(ctx)),
   },
 
   // Cellpose model dropdown. `model` is the KEY on `segment.cellpose.json` (and also on
