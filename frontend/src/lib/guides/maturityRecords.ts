@@ -296,9 +296,14 @@ export const GUIDE_MATURITY = {
   // ── Explore ──
   'behaviour-states': {
     tier: 'experimental',
-    testedOn: 'A real measured + tracked fixture',
+    testedOn: 'A real measured + tracked fixture; synthetic',
+    evidence: [
+      { path: 'app/test/suite/harness_behaviour.jl', test: 'harness phase 2 — behaviour on planted states',
+        failsIf: 'planted fast and slow stretches decode to the wrong state, or a switch lands on another frame' },
+      { path: 'app/test/suite/tracking_hmm.jl', test: 'HMM states and transitions do what the Methods sentence says',
+        failsIf: 'the model, its start, the smoothing windows or the gap rules differ from the Methods text' },
+    ],
     next: [
-      todo('Simulated tracks switching between two speed states on a known schedule'),
       todo('An interleaved-track-order fixture'),
     ],
     needs: 'Tracks with known behaviour switches',

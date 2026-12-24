@@ -454,6 +454,42 @@ end
     @test occursin("optical flow; in dim images", txt("channels" => ["CD4"], "temporalStat" => "farneback"))
 end
 
+@testset "Methods report — HMM states and transitions state what each setting ran" begin
+    # docs/validation/runs/2026-12-25-methods-audit-hmm{,-states,-transitions}.md
+    txt(fn, ps...) = Cecelia._mr_methods_text(fn,
+        Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done", "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("pops" => ["T/qc/_tracked"], ps...))])
+    s = txt("behaviour.hmm_states")
+    @test startswith(s, "Behaviour states were fitted with a 2-state hidden Markov model on speed and angle of qc cells, ")
+    @test occursin("ranked by the first of these measures", s) && endswith(s, "do not carry over between runs.")
+    # filters are off at 0 and at 1
+    @test !occursin("window", s) && !occursin("window", txt("behaviour.hmm_states", "noiseFilterMeasurements" => 1, "postFiltering" => 1, "postIterations" => 3))
+    @test occursin("a centred window of 5 cells (an even number", txt("behaviour.hmm_states", "noiseFilterMeasurements" => 5))
+    # divided only when a measure AND a statistic are picked
+    n = "normaliseMeasurements" => ["live.cell.speed"]
+    @test occursin("each value of speed was divided by the max over", txt("behaviour.hmm_states", n, "normaliseTo" => "max"))
+    @test !occursin("divided", s) && !occursin("divided", txt("behaviour.hmm_states", n)) &&
+          !occursin("divided", txt("behaviour.hmm_states", "normaliseTo" => "max"))
+    @test occursin("each value of angle was divided by its standard deviation", txt("behaviour.hmm_states", "scaleMeasurements" => ["live.cell.angle"]))
+    p = txt("behaviour.hmm_states", "postFiltering" => 3)
+    @test occursin("window of 3 cells along the track (an even number counts one more). State numbers", p)
+    @test occursin("counts one more), 2 times over. State", txt("behaviour.hmm_states", "postFiltering" => 3, "postIterations" => 2))
+
+    st = "hmmStates" => ["live.cell.hmm.state.movement"]
+    t = txt("behaviour.hmm_transitions", st)
+    @test startswith(t, "Transitions in HMM states (movement) were recorded from each cell to the next along the tracks of qc cells, including those that kept the state. None")
+    @test occursin("(movement) and HMM states (shape), combined into one state per cell, were",
+                   txt("behaviour.hmm_transitions", "hmmStates" => ["live.cell.hmm.state.movement", "live.cell.hmm.state.shape"]))
+    off = txt("behaviour.hmm_transitions", st, "includeSelfTransitions" => false, "includeStart" => true)
+    @test occursin(", only where the state changed. None", off)
+    # Include start does nothing without self transitions, so it is not claimed
+    @test !occursin("as a start", off) && !occursin("as a start", t)
+    @test occursin("recorded as a start.", txt("behaviour.hmm_transitions", st, "includeStart" => true))
+    # the composite says what its two steps say
+    c = txt("behaviour.hmm", "noiseFilterMeasurements" => 5)
+    @test startswith(c, txt("behaviour.hmm_states", "noiseFilterMeasurements" => 5)) && endswith(c, last(split(t, "kept the state")))
+end
+
 @testset "Methods report — chain-run scope lists every node with its status" begin
     proj = create_project!(name = "methods-chain-$(rand(1000:9999))")
     s = add_set!(proj; name = "s")

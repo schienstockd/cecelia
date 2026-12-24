@@ -572,6 +572,39 @@ invalidation** — when btrack writes new `track_id`s it drops any stale `live.c
 `live.track.*` from the cell obs when it runs. Re-running the composite recomputes against the
 fresh tracking and rewrites the track table.
 
+## HMM states and transitions (`behaviour.hmm_states`, `behaviour.hmm_transitions`)
+
+The method is the tasks' `methodsText`; the code is `app/src/behaviour/hmm.jl`. Below it, from the
+methods audit (`docs/validation/runs/*-methods-audit-hmm*.md`):
+
+- **Order.** Cells missing a measure are dropped, then per track the noise filter, then *Normalise* and
+  *Scale* over all pooled cells, then the fit, the decoding and the post-filter.
+- **Normalise and Scale seldom change the states.** Each divides a measure by one number for all pooled
+  cells, and a normal distribution per state absorbs that; only the log-likelihood, AIC and BIC move.
+  They don't correct differences between images. Two exceptions: dividing by a negative statistic reverses
+  the measure, so state numbers can swap, and a standard deviation is never fitted below 0.001 in the
+  measure's own unit, after normalising. So states merge in a measure that varies less than that, or that
+  *Normalise to* max shrinks that far because of one very bright cell (#3398); *Scale* keeps them apart. A
+  statistic of 0, and a pick that isn't among the *Properties*, is skipped without a message.
+- **Cells that don't move.** A step of exactly zero length has no direction, so with turning angle in the
+  model the cell has no state there, nor at the step after. State shares then leave out cells at a full
+  stop. A centroid rarely repeats exactly: none of 5,717 tracked cells in two real datasets did.
+- **Weights.** Every cell with a state counts once, so long tracks and images with many cells weigh more.
+  Tracks have no minimum length. One set of transition probabilities, per step and not per minute, serves
+  all images, whatever their frame intervals.
+- **Start.** Equal groups of cells by rank of the first measure, 0.9 probability of staying in a state,
+  equal initial probabilities. A repeated run gives identical states. Picking the measures in another
+  order can give another fit from 3 states on (#3395). Numbers often rise with the first measure, but
+  nothing sorts them.
+- **Stopping.** An iteration that adds less than 1e-5 to the log-likelihood, or 200 iterations; a fit that
+  used all 200 is kept, with the QC warning `hmm.not_converged`.
+- **Windows** (noise filter, post-filter) count the cells that have every measure, not frames, so they reach
+  across gaps, and they shorten at the ends of a track. A post-filter tie goes to the lowest state number,
+  also when the cell's own state is among the tied ones.
+- **Include start** writes `NA_<state>` on every cell with a state and none before it, so also after a gap in
+  the states, and does nothing with *Self transitions* off.
+- **Combined states** join the numbers with a dot (`1.2_1.3`); a cell missing any of them has none.
+
 ## Manual track correction (`tracking.correct`)
 
 Fixing a wrong track by hand. Design + the old-R ground truth it ports:

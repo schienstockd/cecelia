@@ -26,6 +26,7 @@ These change results when old work is re-run or re-opened:
 ### Changed
 
 - **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
+- **Methods report, HMM**: the sentences now state the model, how it is fitted, the smoothing, cells without a state and how transitions are recorded; results are unchanged.
 
 ### Fixed
 

@@ -3,7 +3,22 @@
   "fun_name": "behaviour.hmm",
   "label": "HMM (states + transitions)",
   "citations": [],
-  "methodsText": ["Per-cell behaviour was modelled with a {numStates}-state hidden Markov model on {modelMeasurements} of {pops} cells, fitted across all images, and state transitions were counted per track."],
+  "methodsText": [
+    "Behaviour states were fitted with a {numStates}-state hidden Markov model on {modelMeasurements} of {pops} cells, pooled over all images with each track as its own sequence. Cells missing a value for any of these measures were left out and have no state (speed and turning angle are missing at the start of a track, turning angle also after a missing frame and where a cell didn't move); the cells on either side were treated as consecutive.",
+    { "showIf": { "noiseFilterMeasurements": { "above": 1 } }, "text": " The measures were first averaged along each track over a centred window of {noiseFilterMeasurements} cells (an even number counts one more)." },
+    { "showIf": { "normaliseMeasurements": { "minItems": 1 }, "normaliseTo": ["min", "max", "median", "mean"] }, "text": " Before the fit, each value of {normaliseMeasurements} was divided by the {normaliseTo} over all pooled cells, if it was among these measures and the {normaliseTo} was not 0." },
+    { "showIf": { "scaleMeasurements": { "minItems": 1 } }, "text": " Before the fit, each value of {scaleMeasurements} was divided by its standard deviation over all pooled cells, if it was among these measures and varied." },
+    " Each state had a normal distribution per measure, independent of the others. The model was fitted by the Baum–Welch algorithm for up to 200 iterations from a single start, equal groups of cells ranked by the first of these measures, and the most likely sequence of states along each track was found by the Viterbi algorithm.",
+    { "showIf": { "postFiltering": { "above": 1 } }, "text": " Each state was then replaced by the most common one in a centred window of {postFiltering} cells along the track (an even number counts one more)" },
+    { "showIf": { "postFiltering": { "above": 1 }, "postIterations": { "above": 1 } }, "text": ", {postIterations} times over" },
+    { "showIf": { "postFiltering": { "above": 1 } }, "text": "." },
+    " State numbers are arbitrary and do not carry over between runs.",
+    " Transitions were recorded from each cell to the next along each track",
+    { "showIf": { "includeSelfTransitions": true }, "text": ", including those that kept the state" },
+    { "showIf": { "includeSelfTransitions": false }, "text": ", only where the state changed" },
+    ". None was recorded into or out of a cell without a state, and where both have one, the cells either side of a missing frame count as one step.",
+    { "showIf": { "includeStart": true, "includeSelfTransitions": true }, "text": " The first cell with a state at the start of a track, or after a cell without one, was recorded as a start." }
+  ],
   "purpose": "Run HMM states, then HMM transitions",
   "useWhen": [
     "The usual way to give each cell a behaviour state per timepoint",
