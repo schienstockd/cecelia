@@ -50,6 +50,9 @@ export interface ParamDef {
   hardMin?: number
   hardMax?: number
   default?: unknown
+  // The value belongs to ONE run (a correction's edit list): never filled in from an earlier run, and
+  // emptied once run, because running it again applies it again. See `withoutOneOff` (paramValues.ts).
+  oneOff?: boolean
   // select / valueNameSelection
   // `help` is per-OPTION guidance — "when would I pick this one" — shown under the select once that
   // option is chosen. Distinct from `tip`, which describes the PARAM: a label like "Gated" says

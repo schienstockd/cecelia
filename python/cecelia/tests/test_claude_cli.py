@@ -74,11 +74,11 @@ class RateLimitTest(unittest.TestCase):
         now = dt.datetime(2026, 10, 6, 0, 3, tzinfo=zoneinfo.ZoneInfo("Australia/Sydney"))
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = claude_cli.limit_exit("judge-bugs", claude_cli.RateLimited(_LIMIT), now)
+            code = claude_cli.limit_exit("judge-verify", claude_cli.RateLimited(_LIMIT), now)
         self.assertEqual(code, claude_cli.EX_TEMPFAIL)
         self.assertEqual(code, 75)
         self.assertEqual(err.getvalue().count("\n"), 1)
-        self.assertIn("judge-bugs: usage limit — lifts 2026-10-06T01:40+11:00", err.getvalue())
+        self.assertIn("judge-verify: usage limit — lifts 2026-10-06T01:40+11:00", err.getvalue())
 
 
 class WordingTest(unittest.TestCase):

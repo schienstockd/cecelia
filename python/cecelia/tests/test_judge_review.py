@@ -236,9 +236,7 @@ class WorkTest(_ReviewFixture):
         self.record = self.build(bugs=[_bug("B1", verify=fix), _bug("B2", file="b.py", branch="feat/y"),
                                        _bug("B3", status="gone")])
 
-    def test_live_bugs_lead_the_work_list_and_closed_or_guard_ones_are_not_on_it(self):
-        # an open guard bug: a record from before parking
-        self.record["bugs"].append(_bug("B4", verify={"verdict": "guard", "trigger": "a map-shaped input"}))
+    def test_live_bugs_lead_the_work_list_and_closed_ones_are_not_on_it(self):
         self.assertEqual([(i["kind"], i["ref"]) for i in self.rv.pending(self.record, [])],
                          [("work", "B1"), ("work", "B2")])
 

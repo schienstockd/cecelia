@@ -280,6 +280,62 @@ class GuiMode(unittest.TestCase):
                 c.run_chain("open01", "seg", ["img1"])
         ws.assert_not_called()
 
+    def _run_segment_then_track(self, *, edges, seg_extra=None, track_name="cellsP1"):
+        """run_chain on segment → track, each node answered as /api/tasks/write-check answers it on an image
+        where no `cellsP1` exists yet: the track has no `aiMade`."""
+        c = au.AutonomousClient("http://x")
+        chain = {"name": "frag", "edges": edges, "nodes": [   # listed track first: order is the edges', not the list's
+            {"id": "track", "fn": "tracking.bayesian_track_measures", "params": {"valueName": track_name}},
+            {"id": "pass1", "fn": "segment.cellpose", "params": {"valueName": "cellsP1"}}]}
+        checks = {"segment.cellpose": {"output": {"name": "cellsP1", "ns": "labels", "into": False,
+                                                  "key": "valueName"}, "measures": True, **(seg_extra or {})},
+                  "tracking.bayesian_track_measures": {"output": {"name": track_name, "ns": "labels", "into": True,
+                                                                  "key": "valueName"}}}
+        replies = {"/api/projects": self.PROJECTS, "/api/tasks/definitions": DEFS, "/api/chains/get": chain,
+                   "/api/chains/runs": {"runs": [{"chainName": "frag", "runId": "r1", "createdAt": 9e12}]}}
+
+        def request(method, route, params=None, body=None, **kw):
+            return checks[body["funName"]] if route == "/api/tasks/write-check" else replies[route]
+        with mock.patch.dict(os.environ, self.GUI), mock.patch.object(c, "_request", side_effect=request), \
+                mock.patch.object(c, "_ws_send", return_value=[{"type": "chain:run:started"}]) as ws:
+            try:
+                return c.run_chain("open01", "frag", ["img1"]), ws
+            except au.LockViolation as e:
+                return str(e), ws
+
+    def test_a_chain_may_track_into_the_set_its_own_upstream_step_creates(self):
+        out, ws = self._run_segment_then_track(edges=[{"from": "pass1", "to": "track"}])
+        self.assertEqual(out["runId"], "r1")
+        self.assertEqual(ws.call_count, 1)
+
+    def test_a_chain_step_is_still_refused_when_no_upstream_step_creates_its_set(self):
+        into_users = "which the user made"
+        for why, kw in {
+            "parallel branch": {"edges": []},
+            "maker runs after": {"edges": [{"from": "track", "to": "pass1"}]},
+            "another set": {"edges": [{"from": "pass1", "to": "track"}], "track_name": "Bcells"},
+            "maker replaces an existing set": {"edges": [{"from": "pass1", "to": "track"}],
+                                               "seg_extra": {"replaces": {"img1": {}}}},
+        }.items():
+            with self.subTest(why):
+                out, ws = self._run_segment_then_track(**kw)
+                self.assertIn(into_users, out)
+                ws.assert_not_called()
+
+    def test_reload_modules_reports_what_changed_and_rereads_the_specs(self):
+        c, _ = self._client({})
+        c._definitions = {"old": []}
+        reply = {"dir": "/m", "modules": [{"path": "/m/a.jl"}], "loaded": ["/m/b.jl"], "removed": [], "skipped": ["/m/a.jl"],
+                 "failed": [{"path": "/m/c.jl", "error": "x"}], "clashes": [], "runnerStale": ["/m/a.jl"],
+                 "runnerRestartRequired": True}
+        with mock.patch.dict(os.environ, self.GUI), mock.patch.object(c, "_request", return_value=reply) as req:
+            out = c.reload_modules()
+        self.assertEqual(req.call_args.args[:2], ("POST", "/api/tasks/custom-modules/reload"))
+        self.assertEqual(out, {"dir": "/m", "loaded": ["/m/b.jl"], "removed": [], "clashes": [],
+                               "failed": [{"path": "/m/c.jl", "error": "x"}],
+                               "restartNeeded": True, "stale": ["/m/a.jl"]})
+        self.assertIsNone(c._definitions)
+
     def test_gui_routes_open_only_in_gui_mode(self):
         c = au.AutonomousClient("http://127.0.0.1:1")
         with mock.patch.dict(os.environ, {"CECELIA_MCP_GUI": ""}):
@@ -430,7 +486,8 @@ class GuiTools(unittest.TestCase):
             text = mod.INSTRUCTIONS
         importlib.reload(autonomous_server)
         self.assertEqual(names, {"get_lock", "run_task", "wait_for_tasks", "run_chain", "wait_for_chain",
-                                 "run_scratch", "promote_scratch", "replace_gate", "record_roi_movies"})
+                                 "run_scratch", "promote_scratch", "reload_modules", "replace_gate",
+                                 "record_roi_movies"})
         self.assertIn("approving each call", text)
         self.assertIn("free name", text)
 
