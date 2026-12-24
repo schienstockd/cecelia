@@ -70,7 +70,8 @@ disagreed:
 - **The matrix:** the maturity registry (`frontend/src/lib/guides/maturityRecords.ts` + `unguided.ts`) has
   62 records: 43 Experimental, 17 Beta, 1 Tested, 1 exempt.
 - **Bug backlog (2026-12-16):** open wrong-result reports #2978, #3053, #3052, #3001, #2971, #2950;
-  duplicate pairs #2988/#2977, #2986/#2974, #2985/#2973. No `wrong-result` label exists yet.
+  duplicate pairs #2988/#2977, #2986/#2974, #2985/#2973. `pixi run agent-found` labels new ones `wrong-result`
+  since 2026-12-24.
 
 ## Decisions (2026-12-16, taken by Claude on a parked brief; the maintainer reviews at the PR)
 
@@ -167,8 +168,8 @@ Each is one PR unless noted. Order is cheapest first; P1–P4 do not depend on e
   what that release reads (the tables in G3) as expected files beside it; store both via `fixture_for`
   (`test-data/fixtures.toml`). A test opens the project on `main` and compares. Written once; each later
   minor adds its own fixture.
-- **P4 — Backlog (G6).** Close the three duplicate pairs. Create the `wrong-result` label and apply it to
-  the six reports above and to open `result-` issues. Add it to the intake label list in
+- **P4 — Backlog (G6).** Close the three duplicate pairs. Apply the `wrong-result` label (`agent-found`
+  sets it on new issues since 2026-12-24) to the six reports above and to open `result-` issues. Add it to the intake label list in
   `docs/USER_REPORTS.md` → *File issues*, and have the judge apply it to `result-` issues and take them
   before `tv-` and `fanout-` items. Agent + one judge change.
 - **P5 — Downstream harness (G4).** #3049 merged 2026-12-16. Land #3051 (phase 1) then #3055 (phase 2),

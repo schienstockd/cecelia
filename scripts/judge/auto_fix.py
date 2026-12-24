@@ -106,8 +106,9 @@ FIX_SCHEMA = {
         # defects seen outside these bugs and not fixed: each is filed as an `agent-found` issue
         "found": {"type": "array", "items": {
             "type": "object",
-            "properties": {"title": {"type": "string"}, "where": {"type": "string"}, "what": {"type": "string"}},
-            "required": ["title", "what"], "additionalProperties": False}}},
+            "properties": {"title": {"type": "string"}, "where": {"type": "string"}, "what": {"type": "string"},
+                           "kind": {"enum": ["Wrong result", "Hit"]}, "evidence": {"type": "string"}},
+            "required": ["title", "what", "kind", "evidence"], "additionalProperties": False}}},
     "required": ["bugs", "title", "summary", "visual"], "additionalProperties": False}
 #: Where `_work` puts the issues it filed for `found` on the answer (`[(number, title)]`); not a schema field.
 FOUND_KEY = "_found_issues"
@@ -270,9 +271,12 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
               "what stopped you); the detail follows. `title` is the commit's subject line; `summary` is its body: what was wrong "
               "and what changed, naming each fixed bug's key. Set `visual` if the fix changes what is drawn on "
               "screen: the owner looks at those before they merge.",
-              "", "A defect you see outside these bugs and don't fix: list it in `found` (`where` as "
-              "path:line, a one-line `title`, `what` goes wrong and how you saw it). Each becomes an issue "
-              "the judge verifies and a later run fixes; one left only in `summary` is lost."]
+              "", "A defect you see outside these bugs and don't fix: list it in `found` if it is one of two "
+              "kinds. `Wrong result`: a wrong value, plot, exported text or run record that someone would use; "
+              "`evidence` says what comes out and what is right. `Hit`: you met it while using or running "
+              "something; `evidence` is that run, log or report (a case built to check the code isn't one). Give "
+              "`where` as path:line, a one-line `title`, and `what` goes wrong. Each becomes an issue the judge "
+              "verifies and a later run fixes. Anything lesser isn't filed: name it in `summary` or leave it."]
     return "\n".join(lines)
 
 
@@ -745,7 +749,7 @@ def file_tags(tags: _t.Mapping[str, str], recital: str, changed: set[str] | None
         if changed is not None and is_changed_file(f.file, changed):
             raise ValueError(f"{slug} can't be filed: this branch changes {f.file}")
         try:
-            n, _ = af.file_issue(gh, title=why[:200], text=f"{why}\n\n{f.desc}\n\nSeen by the review of `{branch}`, which "
+            n, _ = af.file_issue(gh, title=why[:200], text=f"{af.WRONG_RESULT}: {why}\n\n{f.desc}\n\nSeen by the review of `{branch}`, which "
                                  "doesn't change this file.", where=f"{f.file}:{f.line}", uids=_issues.known_uids())
         except (af.AgentFoundError, _issues.GhError) as e:
             raise ValueError(f"{slug} couldn't be filed: {e}") from e
@@ -1247,7 +1251,7 @@ def bug_job(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch: s
 
 def file_found(answer: dict, gh: "_t.Any | None" = None) -> list[tuple[int, str]]:
     """File each `found` defect of `answer` as an agent-found issue; `[(number, title)]`. One that
-    can't be filed (the backstop, GitHub down) is printed and skipped: it must not stop the PR."""
+    can't be filed (no evidence, the backstop, GitHub down) is printed and skipped: it must not stop the PR."""
     found = answer.get("found") or []
     if not found:
         return []
@@ -1256,7 +1260,7 @@ def file_found(answer: dict, gh: "_t.Any | None" = None) -> list[tuple[int, str]
     out = []
     for f in found:
         try:
-            n, _ = af.file_issue(gh, title=f["title"], text=f["what"], where=(f.get("where") or "").strip() or None,
+            n, _ = af.file_issue(gh, title=f["title"], text=f"{f.get('kind')}: {f.get('evidence') or ''}\n\n{f['what']}", where=(f.get("where") or "").strip() or None,
                                  uids=_issues.known_uids())
         except (af.AgentFoundError, _issues.GhError) as e:
             print(f"  found, not filed ({f['title'][:60]}): {e}", file=sys.stderr)
