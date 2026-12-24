@@ -79,12 +79,14 @@ class ListTest(_Backlog):
     def test_the_list_is_the_owners_open_issues_with_a_judge_label_or_bug(self):
         a, b = self.issue(), self.issue(labels=("judge-bug", "fix"))
         own = self.issue(labels=("bug",))
-        self.issue(labels=("judge-bug", "test-gap"))
+        gap = self.issue(labels=("judge-bug", "test-gap"))
+        self.issue("[tv-0a0a0a0a] fix: untested at a/b.py:3", labels=("judge-bug", "fix"))   # a missing test, label or not
         self.issue(labels=("enhancement",))
         self.issue(state="closed")
         self.issue(user="mallory")
         self.issue(pr=True)
         self.assertEqual(sorted(self.ids()), [a, b, own])
+        self.assertEqual(self.github.labels(gap), {"judge-bug", "test-gap"})
 
     def test_an_issue_becomes_a_bug_with_its_place_and_text(self):
         n = self.issue(text="Wrong result: 3, not 4")
@@ -134,8 +136,17 @@ class FixPrTest(_Backlog):
             pr = self.github.add("fix", body, pr=True)
             b = self.load()["bugs"][0]
             self.assertEqual((b["pr"], b["in_hand"]), (pr, True), body)
-        self.github.rows[pr]["body"] = f"See #{n}"
-        self.assertFalse(self.load()["bugs"][0]["in_hand"])
+        # a pasted review names numbers and keys: neither closes an issue nor says someone fixes it
+        for quoted in (f"See #{n}", f"- [plan-0aecb0df] #{n} (`issue-{n}`) is open", f"It says `fixes #{n}`", f"> Fixes #{n}"):
+            self.github.rows[pr]["body"] = f"_Plan review (evidence):_\n\n{quoted}"
+            self.assertFalse(self.load()["bugs"][0]["in_hand"], quoted)
+        self.assertEqual(self.state(n)[0], "open")
+
+    def test_a_pr_from_the_unattended_run_is_known_from_its_own_log(self):
+        n = self.issue()
+        pr = self.github.add("fix", "no keyword", pr=True)
+        self.tried(f"issue-{n}", "fixed", pr_url=f"https://github.com/o/r/pull/{pr}")
+        self.assertEqual(self.load()["bugs"][0]["pr"], pr)
 
     def test_a_pr_the_unattended_run_stopped_at_waits_for_the_owner(self):
         n = self.issue()

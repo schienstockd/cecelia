@@ -163,9 +163,9 @@ def promote_analysis(client, project_uid: str, name: str, code: str, set_key: st
     modules_dir = Path(client._request("GET", "/api/tasks/custom-modules")["dir"])
     fun = f"{CATEGORY}.{name}"
     if write_module(modules_dir, name, files, project_uid):
-        res = client._request("POST", "/api/tasks/custom-modules/reload", body={})
+        res = client.reload_modules()
         jl = str(modules_dir / CATEGORY / f"{name}.jl")
-        failed = [f.get("error", "") for f in res.get("failed") or [] if Path(f.get("path", "")) == Path(jl)]
+        failed = [f.get("error", "") for f in res["failed"] if Path(f.get("path", "")) == Path(jl)]
         if failed:
             remove_module(modules_dir, name, files)
             raise PromoteError(f"{fun} did not load: {failed[0]}")

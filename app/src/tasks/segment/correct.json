@@ -27,6 +27,7 @@
       "label": "Edits",
       "type": "text",
       "default": "[]",
+      "oneOff": true,
       "tip": "Supplied by the correction cockpit — a JSON list of edit ops"
     }
   ]

@@ -341,8 +341,8 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "Dynamic-range gain clipped {value} voxels",
         long  = "Turn 'Restore dynamic range' off and re-run — the bright end of every smoothed channel is flat."),
     "smooth.no_effect" => (
-        short = "Smoothing changed little",
-        long  = "This input was not photon-limited — the extra store is likely redundant."),
+        short = "Smoothing filled few empty pixels",
+        long  = "Either the input had few, so it was not photon-limited and smoothing mostly blurred it, or it is too sparse for these settings — compare it with the unsmoothed version."),
 
     # denoise (SUPPORT) — the input is what matters, since a shot-noise denoiser can't help what it
     # can't see. When ALL selected channels are saturated the task errors before writing anything;

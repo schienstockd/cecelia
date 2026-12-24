@@ -119,7 +119,8 @@ For each bug give one verdict:
 - guard: the code has the flaw, but nothing reachable today triggers it. Put what would make it
   live in `trigger`.
 - fixed: the finding was right, but this code no longer has the defect: fixed since it was raised,
-  or the code was removed.
+  or the code was removed. Read that in the code. A commit, a PR or a comment that names the issue's number
+  or key is no evidence of a fix: they quote reviews that name both.
 - dismiss: the finding is wrong, or describes intended behaviour. Not for a defect that was fixed.
 `evidence`: `file:line` references in this checkout, with a few words each. `effect`: one line on
 what a user would see if it's live (or why not). `wrong_result`: true when, live, it gives a wrong

@@ -24,7 +24,7 @@ import { hpcEligible, hpcDefaults, parseRunTargetChoice, hpcRunFields, runTarget
   hpcShownStatus, type RunTargetChoice, type HpcResourcesForm } from '../utils/hpcRun'
 import type { TaskDef, ParamValues } from './types'
 import { framesKeysOf } from './timeParams'
-import { buildParamValues, flattenParams, resolveInitialParams, rescaleUmDefaults, draftValues, type UmDefaulted, missingRequired, findParamByKey,
+import { buildParamValues, flattenParams, resolveInitialParams, afterSubmit, withoutOneOff, rescaleUmDefaults, draftValues, type UmDefaulted, missingRequired, findParamByKey,
          pruneChannelSelections, sharedChannels, trimmedChannelsNote } from './paramValues'
 import { cachedPyramidRecommendation } from './pyramidPeek'
 import { useSettingsStore } from '../stores/settings'
@@ -545,7 +545,7 @@ function applyOffer() {
   const offer = handoff.take(def.fun_name)
   if (!offer) return
   const filled: UmDefaulted = new Map()
-  const next = resolveInitialParams(def, offer.values, null, umScaleShown.value, filled)
+  const next = resolveInitialParams(def, undefined, offer.values, umScaleShown.value, filled)
   if (next === null) return
   umDefaulted = filled
   paramValues.value = next
@@ -807,6 +807,19 @@ const canRun = computed(() =>
   !(sweepPlan.value && (sweepPlan.value.error || !sweepPlan.value.runs.length))
 )
 
+// After a submit: the form and its draft hold what was sent, less the `oneOff` params. The selected images'
+// drafts and the set's lose theirs too: edits typed on one selection and run on another would still wait
+// there, and the ids they name are out of date now.
+function settleDrafts(def: TaskDef) {
+  paramValues.value = afterSubmit(def, paramValues.value)
+  saveDraft()
+  for (const uid of [...props.selectedUids, setUid.value]) {
+    const key = taskDraftKey(projectUid.value, def.fun_name, uid)
+    const own = drafts.get(key)
+    if (own) drafts.set(key, withoutOneOff(def, own))
+  }
+}
+
 function run() {
   if (!canRun.value || !taskDef.value) return
 
@@ -830,8 +843,9 @@ function run() {
   // Writing the submitted values rather than leaving the previous draft: they are the same thing here
   // (the draft is what was just submitted), and being explicit means this stays correct if a future
   // caller transforms params on the way out. It converges with the server record — same values — and
-  // the next edit replaces it as before.
-  saveDraft()
+  // the next edit replaces it as before. Only `oneOff` params (a correction's edits) go back to empty:
+  // they are applied now, and a second Run would apply them again.
+  settleDrafts(def)
 
   // pinned NOW: a sequential sweep sends its later runs minutes from now, after the selection may have moved
   const at = pinSweepTarget({
@@ -938,11 +952,11 @@ function queueAfter(live: LiveGroup | null) {
   if (!live || !canRun.value || !taskDef.value) return
   const def = taskDef.value
   rememberTaskFn(props.module, def.task)
-  saveDraft()   // as `run()`: keep what was submitted
   const template = queueAfterTemplate(live, {
     funName: def.fun_name, label: def.label, scope: def.scope === 'set' ? 'set' : 'image',
     params: flattenParams(def, runValues.value) as Record<string, unknown>, pool: selectedPool.value,
   })
+  settleDrafts(def)   // as `run()`: keep what was submitted
   log.info(`Queued "${def.label}" after "${live.label}" on ${props.selectedUids.length} image(s)`,
            { source: props.module, detail: JSON.stringify(template, null, 2) })
   ws.send({ type: 'chain:run', projectUid: projectUid.value, imageUids: [...props.selectedUids], template })

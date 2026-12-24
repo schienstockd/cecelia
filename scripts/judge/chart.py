@@ -186,7 +186,7 @@ def open_issues(rows: _t.Iterable[dict], at: _dt.date) -> dict[str, int]:
     out = {"wrong": 0, "other": 0, "closed": 0}
     for i in rows:
         names = _backlog._agent_found.label_names(i)
-        if "pull_request" in i or not {*_backlog.AGENT_LABELS} & {*names} or _backlog.SKIP_LABEL in names:
+        if "pull_request" in i or not {*_backlog.AGENT_LABELS} & {*names} or _backlog.is_test_gap(i["title"], names):
             continue
         opened, closed = _day(i.get("created_at")), _day(i.get("closed_at"))
         if opened and opened <= at and not (closed and closed <= at):
