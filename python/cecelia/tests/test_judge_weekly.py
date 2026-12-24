@@ -8,7 +8,9 @@ Run with `pixi run test-py`.
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -376,14 +378,14 @@ class WeeklyTest(_WeeklyFixture):
 class IssueLayoutTest(_WeeklyFixture):
     """The issue layout, the default (plan P4): issues + a status comment, a PR only for rules."""
 
-    def _main(self, argv, *, proposals=True, env=None):
+    def _main(self, argv, *, proposals=True, env=None, report=None):
         record = self.run_pass()
         if not proposals:
             record["proposals"] = []
         env = env or {}
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(self.w, "weekly", return_value=record), \
-                mock.patch.object(self.w, "mirror_issues", return_value={"filed": []}) as mirror, \
+                mock.patch.object(self.w, "mirror_issues", return_value=report or {"filed": []}) as mirror, \
                 mock.patch.object(self.w, "publish", return_value="pr-url") as publish, \
                 mock.patch.object(self.w, "close_run_prs", return_value=[]) as close, \
                 mock.patch.object(self.w, "post_status", return_value="status") as status:
@@ -412,6 +414,19 @@ class IssueLayoutTest(_WeeklyFixture):
         _, _, publish, close, _ = self._main(["--issues"], proposals=False)
         publish.assert_not_called()
         close.assert_not_called()
+
+    def test_the_cron_log_says_a_back_dated_pass_was_superseded_not_that_the_mirror_failed(self):
+        # fanout-53b55606: its report carries `error` alongside `superseded_by`
+        superseded = {"error": "2026-10-05 isn't the newest pass record (2026-10-12); issues not mirrored",
+                      "superseded_by": "2026-10-12"}
+        for report, says, never in ((superseded, "issues: not mirrored, a back-dated pass; superseded by the "
+                                                 "pass of 2026-10-12", "failed"),
+                                    ({"error": "RuntimeError: pass died"}, "issues: failed: RuntimeError: pass died",
+                                     "superseded")):
+            with self.subTest(report=report), contextlib.redirect_stderr(io.StringIO()) as err:
+                self._main(["--issues", "--no-pr"], report=report)
+            self.assertIn(says, err.getvalue())
+            self.assertNotIn(never, err.getvalue().split("issues: ", 1)[1].splitlines()[0])
 
     def test_it_is_the_default_and_only_no_issues_or_judge_issues_0_turn_it_off(self):
         for argv, env in (([], {}), ([], {"JUDGE_ISSUES": "1"}), (["--issues"], {})):

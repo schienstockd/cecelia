@@ -484,6 +484,16 @@ def newer_record(record: dict) -> str | None:
     return newest if newest > record["date"] else None
 
 
+def issues_line(report: dict) -> str:
+    """The cron log's word on the issue mirror. A back-dated pass's report carries `error` too, but
+    it was superseded, not broken: said apart, as its status comment does."""
+    if report.get("superseded_by"):
+        return _issues.superseded_line(report)
+    if "error" in report:
+        return "failed: " + report["error"]
+    return "; ".join(_issues.report_lines(report))
+
+
 def mirror_issues(record: dict, gh: "_issues.Gh | None" = None) -> dict:
     """The issue mirror for this pass's record, its report kept on `run.issues`. A failure is said
     there and on stderr, never fails the pass: the record is written, and the next pass catches up."""
@@ -601,8 +611,7 @@ def main(argv: list[str] | None = None) -> int:
         if issues_on(args):
             state["stage"] = "issues"
             report = mirror_issues(record)
-            print("  issues: " + ("failed: " + report["error"] if "error" in report else
-                                  "; ".join(_issues.report_lines(report))), file=sys.stderr)
+            print("  issues: " + issues_line(report), file=sys.stderr)
             pr = None
             if not args.no_pr:
                 state["stage"] = "publish"

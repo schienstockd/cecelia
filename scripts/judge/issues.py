@@ -618,6 +618,13 @@ def _keys(record: dict, keys: _t.Sequence[str], repo: str) -> str:
     return ", ".join(f"[`{k}`]({issue_url(repo, nums[k])})" if nums.get(k) else f"`{k}`" for k in keys)
 
 
+def superseded_line(report: dict) -> str:
+    """A back-dated pass's mirror report (`superseded_by`) in words: superseded, not failed, though
+    the report carries `error` too. The status comment and the cron log both say it."""
+    return (f"not mirrored, a back-dated pass; superseded by the pass of {report['superseded_by']}, "
+            "which the issues follow")
+
+
 def status_text(record: dict, report: dict | None, *, repo: str, pr: str | None = None) -> str:
     """One pass's status comment, from structured fields only: no finding text, no error text (a
     failure points at the record and the cron log, which hold it)."""
@@ -631,8 +638,7 @@ def status_text(record: dict, report: dict | None, *, repo: str, pr: str | None 
     if report is None:
         lines.append("- Issues: not mirrored this pass.")
     elif report.get("superseded_by"):   # `--date <past>`: the newest record owns the issues
-        lines.append(f"- Issues: not mirrored, a back-dated pass; superseded by the pass of "
-                     f"{report['superseded_by']}, which the issues follow.")
+        lines.append(f"- Issues: {superseded_line(report)}.")
     elif "error" in report:
         lines.append("- Issues: **the mirror failed**; the record's `run.issues` and the cron log say why. "
                      "The next pass catches up.")
