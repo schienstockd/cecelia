@@ -130,6 +130,11 @@ makes wrong.
     on main or minor; 14 were filed (#3354–#3367).
   - The cap is in the code but off (`OTHERS_CAP`) until the clean-up has labelled the older issues: before that it
     would close wrong results nobody labelled. The clean-up's PR turns it on.
+  - *Held until the clean-up* (24 December, asked for with [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md)): nothing
+    unattended writes to an issue opened before S5 merged (`issues.held_before`), but for a merged fix PR closing its own.
+    So D5's note and D7's reopening wait too: a filing that matches a closed old issue opens a new one that names it,
+    and a failed attempt is only in the local log. S6's filings go through `issues.unattended()` as well. The
+    clean-up's PR removes the hold with the cap's switch.
   - A question for the maintainer stays a label (`decide`). One of the maintainer's own issues joins with the label
     `bug`, and is never closed by an answer of verify's: it asks instead.
   - The findings-flow chart is gone: it was drawn from the bug records. The weekly chart's panel c counts the open

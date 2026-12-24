@@ -802,7 +802,7 @@ def main(argv: list[str] | None = None) -> int:
             auto_fix.unattended(tracker)
             try:
                 work(record, limit=args.limit, until=args.until, tracker=tracker, out=sys.stdout,
-                     gh=_issues.Gh(_issues.repo_slug()))
+                     gh=_issues.unattended())
             except RateLimited as e:
                 tracker.finish("usage limit")
                 return limit_exit("judge-review --auto", e)

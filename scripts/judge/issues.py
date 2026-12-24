@@ -8,6 +8,7 @@ repo's issues and pull requests (docs/todo/JUDGE_WORKFLOW_PLAN.md, D14). Texts r
 """
 from __future__ import annotations
 
+import datetime as _dt
 import importlib.util as _importlib_util
 import json
 import os
@@ -88,6 +89,25 @@ class GhError(RuntimeError):
         return transient(str(self))
 
 
+class GhHeld(GhError):
+    """A write to an issue from before the hold (`held_before`)."""
+
+
+def held_before() -> str:
+    """Issues opened before this are the maintainer's to go through first (docs/todo/ISSUE_FILING_PLAN.md I4, which
+    removes the hold): nothing unattended closes, labels, edits or comments on one. The time main got
+    `backlog.py`, which is when these steps began to; every issue, when git can't say."""
+    added = git_output("log", "-1", "--diff-filter=A", "--format=%cI", "--", "scripts/judge/backlog.py", cwd=str(_REPO))
+    if not added:
+        return "9999"
+    return _dt.datetime.fromisoformat(added.strip()).astimezone(_dt.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def unattended(*, dry: bool = False) -> "Gh":
+    """The `Gh` of every step nobody answers for as it runs: it keeps the hold."""
+    return Gh(repo_slug(), dry=dry, held_before=held_before())
+
+
 #: Calls safe to repeat after a transient failure: reads, and writes that land the same state twice.
 #: `issue create` and `issue comment` are not (a 502 can come back after GitHub did the write).
 _IDEMPOTENT = {("issue", "edit"), ("issue", "close"), ("issue", "reopen"), ("issue", "lock"), ("issue", "pin"),
@@ -134,18 +154,34 @@ def _default_run(args: list[str], input: str | None) -> str:
 
 class Gh:
     """Every `gh` call the judge makes about issues. `run(args, input)` does the call (a fake in tests); `dry`
-    runs only the reads and collects the writes as `planned`."""
+    runs only the reads and collects the writes as `planned`. With `held_before` it refuses (`GhHeld`) a write
+    to an issue opened before that time."""
 
     def __init__(self, repo: str, run: _t.Callable[[list[str], str | None], str] | None = None, *, dry: bool = False,
-                 sleep: _t.Callable[[float], None] = time.sleep):
+                 sleep: _t.Callable[[float], None] = time.sleep, held_before: str | None = None):
         self.repo, self._run, self.dry, self.sleep = repo, run or _default_run, dry, sleep
         self.planned: list[tuple[list[str], str | None]] = []
         self._wrote = False
+        self.held_before = held_before
+        self._created: dict[int, str] = {}
+
+    def held(self, n: int) -> bool:
+        """Issue `n` is from before `held_before`. One GitHub doesn't list is held too, unless it is newer than all
+        it does."""
+        if self.held_before is None:
+            return False
+        if n not in self._created:
+            self.issues(self.login())
+        if n not in self._created:
+            return n <= max(self._created, default=0)
+        return self._created[n] < self.held_before
 
     def __call__(self, *args: str, input: str | None = None) -> str:
         args = list(args)
         if not allowed(args, self.repo):
             raise GhRefused(f"gh {' '.join(args[:3])} is not on the judge's allowlist")
+        if args[0] == "issue" and args[1] != "create" and self.held(int(args[2])):
+            raise GhHeld(f"issue {args[2]} is from before {self.held_before}: held for the maintainer")
         if args[0] != "api":
             args += ["--repo", self.repo]
         if self.dry and args[0] != "api":
@@ -179,6 +215,7 @@ class Gh:
                                            + f"&per_page={_PAGE}&page={page}") or "[]")
             out += [i for i in batch if (i.get("user") or {}).get("login") == owner]
             if len(batch) < _PAGE:
+                self._created |= {i["number"]: i["created_at"] for i in out}
                 return out
             page += 1
 

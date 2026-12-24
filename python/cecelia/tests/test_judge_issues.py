@@ -12,6 +12,7 @@ import importlib.util
 import json
 import pathlib
 import unittest
+from unittest import mock
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 REPO = "owner/repo"
@@ -102,8 +103,38 @@ def _opts(args):
     return out
 
 
-def fake_gh(github, dry=False, slept=None):
-    return issues.Gh(REPO, github, dry=dry, sleep=(slept if slept is not None else []).append)
+def fake_gh(github, dry=False, slept=None, held_before=None):
+    return issues.Gh(REPO, github, dry=dry, sleep=(slept if slept is not None else []).append, held_before=held_before)
+
+
+class HeldTest(unittest.TestCase):
+    """Issues from before the hold are the maintainer's to go through: no unattended write reaches one."""
+
+    def setUp(self):
+        self.github = FakeGitHub()
+        self.old = self.github.add("old", created="2026-12-23T10:00:00Z")
+        self.new = self.github.add("new", created="2026-12-25T10:00:00Z")
+        self.gh = fake_gh(self.github, held_before="2026-12-24T10:00:00Z")
+
+    def test_every_kind_of_write_to_an_old_one_is_refused_and_a_new_one_takes_them(self):
+        writes = [("comment", "--body-file", "-"), ("edit", "--add-label", "hit"), ("lock",), ("close", "--reason", "completed"),
+                  ("reopen",)]
+        self.assertEqual({w[0] for w in writes} | {"create", "pin"}, {b for a, b in issues._ALLOWED if a == "issue"})
+        for verb, *rest in writes:
+            with self.subTest(verb):
+                with self.assertRaises(issues.GhHeld):
+                    self.gh("issue", verb, str(self.old), *rest, input="x")
+                self.gh("issue", verb, str(self.new), *rest, input="x")
+        self.assertFalse([a for a in self.github.writes() if a[0] == "issue" and a[2] == str(self.old)])
+
+    def test_one_github_does_not_list_is_held_unless_it_is_newer_than_all_it_does(self):
+        self.github.rows[self.old]["user"]["login"] = "someone"
+        self.assertEqual([self.gh.held(n) for n in (self.old, self.new, 99)], [True, False, False])
+
+    def test_the_hold_starts_when_main_got_the_list_and_holds_everything_when_git_cannot_say(self):
+        for said, before in (("2026-12-25T01:02:03+11:00", "2026-12-24T14:02:03Z"), (None, "9999")):
+            with mock.patch.object(issues, "git_output", return_value=said):
+                self.assertEqual(issues.held_before(), before)
 
 
 class TransientTest(unittest.TestCase):
