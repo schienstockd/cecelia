@@ -68,18 +68,27 @@ match more often (94% under 6 µm) because many are two pieces of one cell, so t
 Limits: ×1.5 was chosen on these movies; joins between long tracks, which matter most, are the
 weakest row; and this says nothing about how many cuts are missed.
 
+**Which movies can test the rule** (2026-12-24, one crowded 70 µm crop over five frames per movie, looked at
+by Claude, plus the change in cell count from frame to frame). Bad masks would test the segmentation, not the rule.
+
+| Movies | Segmentation | Use |
+|---|---|---|
+| "T cells", `7b1jqm` and `J3ujwy` viewed of 16 | most cells outlined well, some bright debris; count changes 4–5% per frame in these two, 2.8–7.2% across all 16 | yes |
+| "unimelb 3P spleen", 8 | masks on noise, unclear edges, too few cells, or failed drift correction; count typically changes 10–34% per frame | no |
+| MERTK `fXgbTl`, 31 frames | `default` mostly sensible; `memTom` and `flowTom` poor | a reported extra only |
+| MERTK, four more movies (`hAiGuB`, `UMq4v3`, `Dml3RG`, `x4E5HU`; 71–181 frames) | masks not looked at; count changes 0.8–5.4% per frame | not decided: look first, a candidate second dataset |
+
 ## Decisions (proposed 2026-12-24)
 
 1. **Cut cells are repaired during tracking, behind a toggle.** `rejoinCutCells` on
    `tracking.bayesian_tracking`, label "Rejoin cut cells", beside "Track branching". Not a separate task:
    the repair has to run before `minTimepoints` drops short tracks, and nobody should have to know
    to run a second step.
-2. **On by default if P0 passes, and the change is announced.** The spec default becomes `true`. A replayed run or
-   an old chain then gets it as well: replay fills missing settings from today's specs
-   (`_apply_spec_defaults`; `docs/SCHEDULER.md` → *Replay*), and one setting should not break that rule.
-   So: a *Read this first* entry in `CHANGELOG.md`, and `absentDefault: false`, so old results and their
-   Methods text still say it was off. Existing tracks change only when tracking is run again.
-   Turning the toggle off gives today's tracks.
+2. **Off by default, even if P0 passes.** The evidence comes from one kind of data, so the user turns it on for data
+   like it. The default can change once a second well-segmented dataset passes P0. Old runs and old chains
+   keep today's tracks: replay fills a missing setting from today's specs (`_apply_spec_defaults`;
+   `docs/SCHEDULER.md` → *Replay*), and that value is `false`. A later switch to on would reach replays too, so
+   it needs `absentDefault: false` and a *Read this first* entry in `CHANGELOG.md` then.
 3. **Track ids change, masks do not.** In the shared frame the old track keeps the larger piece, the
    smaller piece becomes untracked (`NaN`), and the new track's later cells take the old track's id. Lineage
    follows: parent and root of the absorbed cells, and of any daughters of the absorbed track, are remapped. No
@@ -106,8 +115,15 @@ more than one frame (count them in P0 first).
 
 **P0 — is the cut-cell rule right? No product code.** Script in `scripts/agent_eval/`, result as one dated entry in
 `docs/validation/runs/`. Freeze the rule (Decision 4) first. Score btrack's output **before** the
-`minTimepoints` filter, on movies not used above, re-tracked in a scratch copy: four of the "unimelb 3P spleen"
-movies. Hold back the other three and the MERTK movie. Try `score_tracking`
+`minTimepoints` filter, re-tracked in a scratch copy.
+
+Movies: the "T cells" project only. Look through all 16 first: Claude makes the sheets, the maintainer decides
+which are dropped (masks on debris or background, or several cells in one mask, in most of the view). Write the
+dropped ones and the reason down before scoring. Then split the rest at random, about half for the test and half held
+back, **by mouse and date**: the 16 cover only 8 such pairs, and some are repeat recordings of one field.
+Fix the split before scoring. ×1.5 was chosen on all 16, so the
+held-back half is unseen by P0 but not by the rule; the planted events are new, the movies are not. MERTK
+`default` is run and reported, and decides nothing. Try `score_tracking`
 (`scripts/agent_eval/score.py`) for the scoring before writing another.
 - **Planted cuts:** cut one cell in two for one frame and re-track. Of the cuts that break a track, how many
   does the rule restore? Report isolated cells and crowded ones separately; the bar is on both together, half each.
@@ -119,28 +135,34 @@ movies. Hold back the other three and the MERTK movie. Try `score_tracking`
 
 *Pass, both:* at least 80% of track-breaking cuts restored; at most 5% of the coincidences that reach the
 tests joined.
-*Fail:* tighten the rule once and score it on the held-back movies; failing again, the toggle ships off.
-*Stop:* more than 20% of coincidences joined. Cut cells then go to the Flagged list, with `label.merge` then
-`track.join` as the fix.
+*Fail:* tighten the rule once and score it on the held-back movies.
+*Stop:* more than 20% of coincidences joined, or still more than 5% after tightening. The toggle is not built. Cut
+cells then go to the Flagged list (P2), with `label.merge` then `track.join` as the fix.
+*Safe but misses cuts:* a second score that joins at most 5% but restores less than 80% is still built, with the
+restored share in `docs/TRACKING.md`. A missed cut only leaves today's track. Below 50%, ask the maintainer whether
+it is worth building.
 
 The colour result is a prior check, not a gate: it was run on the movies the rule was built on, and no other project
-here has several types in one segmentation. If the rule changes, rerun it; a lower result than 98.4%
-counts as a fail.
+here has several types in one segmentation. If the rule changes, rerun it; a result below 97.6%, the
+low end of its interval, counts as a wrong-join failure.
 
 **P1 — cut cells.** A pure function in `tracking_utils.py` called in `track_objects` between `_track` and the
 `minTimepoints` filter; it needs the volume column beside the centroids, read by name. The
 cell diameter shares its formula with `object_stats` (`segmentation_utils.py`: sphere in 3D, circle in 2D); an
 uncalibrated image compares in pixels, as tracking already does there. Then
 the param in `bayesian_tracking.json`, `BayesianTrackingParams` and `_btrack_run` (the `bayesian_track_measures`
-composite takes it from its step), the QC count, the Methods sentence in both specs, and `docs/TRACKING.md`. Tests:
+composite takes it from its step), the QC count, the Methods sentence in both specs, and `docs/TRACKING.md`.
+The param's `tip` and `docs/TRACKING.md` say what it was tested on (T cells with good outlines, 10 s frames). Tests:
 planted cut, planted coincidence, two possible partners, toggle off gives identical tracks, lineage after a
-repair, an old run reported as off. Divisions: with "Track branching" on, a start whose
+repair, a replay without the setting gives today's tracks. Divisions: with "Track branching" on, a start whose
 parent is the ending track is a daughter and is left alone.
 
 **P2 — touching cells on the timeline.** A `touch` kind in `find_track_issues`: both tracks exist before, one
 ends as the other gains its volume, and a track starts as that object shrinks again. The op is `track.join` across
 the gap. The scan reads volume as well as position, so `track_issues_for` and
 `/api/tracking/issues` pass it. Tests on planted tracks, including cells that never separate (no flag).
+If P0 stops the automatic repair, this phase also flags same-frame handovers that pass Decision 4's rule; the `gap`
+scan starts at 1 frame later and cannot see them.
 
 **P3 — the swap choice.** Two same-type cells can leave as either track. That repair is a split plus two
 joins, and `TrackIssue` holds one op, so it needs a list of ops applied together. Build only if the
