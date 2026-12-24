@@ -486,7 +486,8 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 
 1. **Intake and verify** (`judge-verify --write`, `verify-*.log`): the agent-found issues filed since the
    pass join the newest record as open bugs (`agent_found.take_in`), so one filed on a Thursday is fixable
-   that night, not after the next pass. Then, only when fewer than 20 verified fix sessions wait
+   that night, not after the next pass. `agent-found` files only a wrong result or a defect someone hit, on the
+   text's own `Wrong result: …` or `Hit: …` line, and labels the issue `wrong-result` or `hit`. Then, only when fewer than 20 verified fix sessions wait
    (`--unless-queued`), up to $5 of what is unverified is verified against origin/main: the turn is for
    fixing, and unverified bugs `--auto` can't take. A new `decide` joins your queue. By hand,
    `pixi run judge-verify -- --write` verifies up to $20 whatever waits.

@@ -1,7 +1,7 @@
 # Judge redesign — answer findings at commit, keep one list, fix from the top
 
-**Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289) and S2 built;
-S3–S7 below not built.
+**Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350)
+and S3 built; S4–S7 below not built.
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
 **Changes:** [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D2 and D9 (S2).
@@ -49,7 +49,9 @@ and 78. That assumes authors comply.
    the commit; a fix session hands the bug back to them. If they keep it, the tag is
    `dropped_no_action: the maintainer kept it, <why>`.
 3. **D3 — One list, one admission rule, for every source.** An issue is a wrong result, or something a
-   person or agent hit, with the run, log or report as evidence. `agent-found` refuses a filing with
+   person or agent hit, with the run, log or report as evidence. A *wrong result* is a wrong value, plot,
+   exported text or run record that someone would use, whether or not anyone has met it. *Hit* means met while
+   using or running something; a case built to check the code is not a hit. `agent-found` refuses a filing with
    neither. Reviews of agent runs and repeated agent errors count as hit. The maintainer's own issues
    are always in. Test gaps are a commit-time check only.
 4. **D4 — Verified once, before a fix is tried.** Verify says real or not, and the impact. Not real, or
@@ -91,16 +93,26 @@ makes wrong.
   request ledger's recovery of missed PRs, which looks back 14 days: if S7 isn't in by 5 January, that step moves
   to the nightly window first. D8 holds parked sessions back on purpose, so S2 also closes the night
   scheduler plan's kill criterion, which counts how many of them finish by 06:00.
-- **S3 — One admission rule** (D3, D5): `agent_found.py`, `run_reviews.py`, and what reaches the judge only through
-  the sweep today: agent-run errors and repeats (`run_findings.py`) and edited repro tests
-  (`result_review_test_edited`) are filed as issues before S4 deletes the sweep. Then go through the open issues
-  once: close the test gaps, the ones already fixed on main and the ones D3 refuses, each labelled so it
-  can be found again.
+- **S3 — One admission rule** (D3): `agent_found.py`, the fix brief, the PR-description guard, root `CLAUDE.md`.
+  The filer states which kind it is on a line of its own, `Wrong result: …` or `Hit: …`, and the issue gets the
+  label `wrong-result` or `hit`. Verify's `result` tag is not the test: of the open issues on 24 December, nine
+  it had tagged `user`, or not reached yet (#3260), give a wrong value, text or run record (#3135, #3215, #2980,
+  #3260, #3309, #3076, #3319, #2971, #3328).
 - **S4 — Stop the sweep.** Delete the sweep, the mutation reruns, and the parked, unjudged, unmerged and digest
-  states. Keep the stranded-commit check. `pr_leftovers.py` stops accepting a bare slug as a
-  pointer, since nothing sweeps it any more.
-- **S5 — The fixer reads issues** (D4, D7). Then delete the bug records, the issue mirror and the re-checks.
-  Move the console, charts and `judge-review` to issues. Old records stay on disk as history.
+  states. Keep the stranded-commit check. What reaches the judge only through the sweep today is filed as issues
+  instead, in the same change so that no row has two owners: agent-run errors and repeats (`run_findings.py`),
+  reviews of runs (`run_reviews.py`) and edited repro tests (`result_review_test_edited`). `pr_leftovers.py` stops
+  accepting a bare slug as a pointer, since nothing sweeps it any more. For the filed log rows:
+  - The nightly intake files them, and scans for new run reviews itself, since S7 removes the pass that does.
+  - One issue per log key, matched on the key: a repeated error's run count grows, so its title can't be the match.
+  - A key whose issue was declined stays closed, except a repeated error whose count has doubled. One closed as
+    fixed is reopened by a sighting later than the close (D7). An edited repro test is new each time.
+  - Repeated errors and run reviews keep their own verify rules.
+  - A key the newest record already carries as a live bug isn't filed.
+- **S5 — The fixer reads issues** (D4, D5, D7). The cap and the match with declined issues came here from S3:
+  until the mirror is gone it reopens its own issues when someone closes them. Then delete the bug records, the issue mirror and the re-checks.
+  Move the console, charts and `judge-review` to issues. Old records stay on disk as history. Then go through the open issues once: close the test gaps, the ones already
+  fixed on main and the ones D3 refuses, each labelled so it can be found again.
 - **S6 — Check the rejections.** Weekly for four weeks from S1's merge, verify 15 random fanout and result
   findings tagged `false_positive` or `dropped_no_action` (test-value and plan findings aren't code bugs).
   Ones tagged *left out of this commit, waits for the maintainer* (what `park.RULES` tells a parked session to
@@ -151,7 +163,7 @@ just after a limit lifted, with no parked session running: 5 sessions started, o
 three hours until the limit hit. The kill criterion's report counts it.
 
 **Order of merging.** The judge's checkout follows `main`, so S2–S7 merge only after the pass of 23–24 Dec has
-written its record. That pass is the last full sweep, and its open bugs are what S3 goes through.
+written its record. That pass is the last full sweep, and its open issues are what S5 goes through.
 
 **Docs.** `WEEKLY_JUDGE.md` is rewritten around the five sentences. Everything else that describes the loop
 follows it: `DEV.md`, `GOVERNANCE_INDEX.md`, `EFFECTIVENESS_METHODOLOGY.md`, `PLAN_REVIEW.md`,

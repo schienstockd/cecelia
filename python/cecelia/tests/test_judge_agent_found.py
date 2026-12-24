@@ -56,29 +56,44 @@ def _gh(github, dry=False):
 class FileIssueTest(unittest.TestCase):
     def test_files_a_locked_labelled_signed_issue_with_its_place(self):
         github = BodyGitHub()
-        n, new = af.file_issue(_gh(github), title="Box plot  ignores Y max", text="Bars run past the frame.",
+        n, new = af.file_issue(_gh(github), title="Box plot  ignores Y max", text="Wrong result: bars run past the frame.",
                                where="frontend/src/plots/box.ts:42")
         i = github.issues[n]
         self.assertTrue(new)
         self.assertEqual(i["title"], "Box plot ignores Y max")
-        self.assertEqual(i["labels"], {"agent-found"})
+        self.assertEqual(i["labels"], {"agent-found", "wrong-result"})
         self.assertTrue(i["locked"])
         self.assertTrue(i["body"].startswith("**Where:** `frontend/src/plots/box.ts:42`"))
         self.assertIn(af.FOOTER, i["body"])
 
     def test_the_same_open_title_is_not_filed_twice(self):
         github = BodyGitHub()
-        n, _ = af.file_issue(_gh(github), title="Same bug", text="x")
-        again, new = af.file_issue(_gh(github), title="Same bug", text="y")
+        n, _ = af.file_issue(_gh(github), title="Same bug", text="Hit: x")
+        again, new = af.file_issue(_gh(github), title="Same bug", text="Hit: y")
         self.assertEqual((again, new), (n, False))
         self.assertEqual(len(github.issues), 1)
 
     def test_refuses_a_bad_place_or_a_body_the_backstop_flags(self):
         with self.assertRaises(af.AgentFoundError):
-            af.file_issue(_gh(BodyGitHub()), title="t", text="x", where="no line here")
+            af.file_issue(_gh(BodyGitHub()), title="t", text="Hit: x", where="no line here")
         with self.assertRaises(af.AgentFoundError):   # a uid survives `defuse` only when it isn't known; here it is
-            af.file_issue(_gh(BodyGitHub()), title="t @someone", text="x")
+            af.file_issue(_gh(BodyGitHub()), title="t @someone", text="Hit: x")
         self.assertEqual(BodyGitHub().issues, {})
+
+
+    def test_a_text_that_is_neither_a_wrong_result_nor_hit_is_refused(self):
+        github = BodyGitHub()
+        for text in ("The helper is duplicated.", "This is a wrong result: no line says so.", "Hit:", "Hit:\n\nnothing after it"):
+            with self.assertRaisesRegex(af.AgentFoundError, "Wrong result"):
+                af.file_issue(_gh(github), title="t", text=text)
+        self.assertEqual(github.issues, {})
+
+    def test_each_evidence_line_gives_its_label(self):
+        for text, labels in (("x\n\n**Hit:** run 3 stopped", {"hit"}), ("- wrong result: 3, not 4", {"wrong-result"}),
+                             ("Hit: the export\nWrong result: 3, not 4", {"hit", "wrong-result"})):
+            github = BodyGitHub()
+            n, _ = af.file_issue(_gh(github), title="t", text=text)
+            self.assertEqual(github.issues[n]["labels"], {"agent-found", *labels})
 
 
 class TitleTest(unittest.TestCase):
@@ -91,7 +106,7 @@ class TitleTest(unittest.TestCase):
 class IntakeTest(unittest.TestCase):
     def setUp(self):
         self.github = BodyGitHub()
-        self.n, _ = af.file_issue(_gh(self.github), title="Gate drop loses pop", text="It drops.",
+        self.n, _ = af.file_issue(_gh(self.github), title="Gate drop loses pop", text="Hit: It drops.",
                                   where="app/src/gating/gates.jl:10")
 
     def test_an_open_issue_is_logged_once_with_its_place_and_text(self):
@@ -177,7 +192,7 @@ class MirrorTest(_IssuesFixture):
     def setUp(self):
         super().setUp()
         self.github = BodyGitHub()
-        self.n, _ = af.file_issue(self.gh(), title="Found it", text="the text")
+        self.n, _ = af.file_issue(self.gh(), title="Found it", text="Hit: the text")
         self.body = self.github.issues[self.n]["body"]
 
     def _bug(self, **over):
@@ -189,7 +204,7 @@ class MirrorTest(_IssuesFixture):
         i = self.github.issues[self.n]
         self.assertEqual(report["filed"], [])
         self.assertEqual(report["missing"], [])
-        self.assertEqual(i["labels"], {"agent-found", "judge-bug", "fix"})
+        self.assertEqual(i["labels"], {"agent-found", "hit", "judge-bug", "fix"})
         self.assertEqual((i["title"], i["body"]), ("Found it", self.body))
 
     def test_a_dismissed_bug_closes_its_issue(self):
@@ -241,7 +256,9 @@ class FixRunTest(unittest.TestCase):
     def test_found_defects_are_filed_and_listed_and_a_fix_only_refers_to_its_issue(self):
         github = BodyGitHub()
         answer = {"bugs": [{"key": "issue-9", "outcome": "fixed", "reason": "r"}], "title": "t", "summary": "s",
-                  "visual": False, "found": [{"title": "Other bug", "where": "a.py:1", "what": "w"}]}
+                  "visual": False, "found": [{"title": "Other bug", "where": "a.py:1", "what": "w", "kind": "Wrong result",
+                                               "evidence": "the mean skips frame 0"},
+                                              {"title": "No evidence", "what": "w"}]}
         filed = self.auto.file_found(answer, gh=_gh(github))
         self.assertEqual(filed, [(1, "Other bug")])
         bugs = [{"id": "B1", "key": "issue-9", "kind": "agent_found", "issue": {"number": 9}}]
@@ -264,6 +281,9 @@ class PrLeftoversTest(unittest.TestCase):
         body = ("- Left as is: filed as #2990.\n- Out of scope (fanout-1a2b3c4d, the judge sweeps it).\n"
                 "- The label is left as is by design.\n- Not in this PR: docs/todo/RULE_GATING_PLAN.md P5.\n")
         self.assertEqual(leftovers.unpointed(body), [])
+
+    def test_a_minor_one_is_answered_by_saying_so(self):   # agent-found refuses it, so there is no number to give
+        self.assertEqual(leftovers.unpointed("- The sibling label is left as is: minor, a tooltip only.\n"), [])
 
     def test_a_not_in_this_pr_heading_covers_its_list_only(self):
         body = "## Not in this PR\n- slice two\n- slice three (#12)\n\nTests pass.\n\n🤖 Generated\n"
