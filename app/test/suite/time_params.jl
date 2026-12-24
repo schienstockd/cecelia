@@ -115,6 +115,29 @@ end
     @test Cecelia._mr_methods_text(fn, entry(old), Dict{String,Any}("timeThresh" => [(1, 2), (nothing, 1)])) === nothing
 end
 
+# An empty value among the images that disagree is said only where the spec says what it means.
+@testset "Methods text says an empty value only where its meaning is declared" begin
+    p = Dict{String,Any}("type" => "channelSelection"); q = merge(p, Dict{String,Any}("emptyText" => "the first channel"))
+    @test !Cecelia._mr_sayable([Any["GFP"], Any[]], p)
+    @test Cecelia._mr_spread_text([(5, 2), (nothing, 1)], nothing) == "5 (2 images) or not recorded (1 image)"
+    @test Cecelia._mr_spread_text([(Any["GFP"], 1), (nothing, 1)], q) == "GFP (1 image) or the first channel (1 image)"
+    @test !Cecelia._mr_sayable([Any["GFP"], nothing], p) && Cecelia._mr_sayable([5, nothing], nothing)
+    @test Cecelia._mr_sayable([Any["GFP"], Any["SHG"]], p) && Cecelia._mr_sayable([Any["GFP"], Any[]], q)
+end
+
+# No population picked = the whole segmentation was tracked: the sentence says so, settings and all.
+@testset "Methods text of a run with no population names the whole segmentation" begin
+    for fn in ("tracking.bayesian_tracking", "tracking.bayesian_track_measures"), pops in (Any[], nothing, "NONE")   # "NONE": the picker before it took a list
+        params = Dict{String,Any}("maxSpeed" => 80, "maxGapMin" => 1, "timeThreshMin" => 1.25, "minDurationMin" => 1)
+        pops === nothing || (params["popsToTrack"] = pops)
+        run = [Dict{String,Any}("fun" => fn, "valueName" => "popa", "status" => "done", "taskId" => "t1",
+                                "at" => "2026-12-01T10:00:00", "params" => params)]
+        @test startswith(something(Cecelia._mr_methods_text(fn, run), ""), "All segmented (popa) cells were tracked with btrack (maximum speed 80")
+        mixed = Dict{String,Any}("popsToTrack" => [(Any[], 2), (Any["T/qc"], 1)])
+        @test startswith(something(Cecelia._mr_methods_text(fn, run, mixed), ""), "All segmented (popa) (2 images) or qc (1 image) cells")
+    end
+end
+
 # Bayesian tracking's frames at each image's interval (`_at_interval`). Expected values from the
 # definitions: missed = whole intervals − 1, points = intervals + 1, interval = intervals; radius =
 # µm/min × min/frame, never below `minSearchRadius`; an old key runs as stored (rounded, capped).

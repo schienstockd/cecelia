@@ -47,6 +47,8 @@ export interface ParamDef {
   framesDefault?: number
   // A speed: the param that sets the smallest search radius it runs with, stated in Methods.
   floorKey?: string
+  // What an empty value means in a Methods sentence ("all segmented"); without it the sentence is dropped.
+  emptyText?: string
   // A `unit` param's limits the TOOL enforces whatever the image (btrack: join distance ≥ 1 µm), which
   // scaling never crosses — slider, scaled default and the server check all hold them
   hardMin?: number
