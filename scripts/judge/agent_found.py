@@ -135,6 +135,9 @@ def file_issue(gh: "_issues.Gh", *, title: str, text: str, where: str | None = N
     if hits:
         raise AgentFoundError("not filed, the body still carries: " + "; ".join(hits))
     had = None if new else match(gh.issues(gh.login(), label=LABEL), title, where)
+    if had and had["state"] != "open" and gh.held(had["number"]):   # nothing may be written there yet
+        text_out = body(f"{text.strip()}\n\nSeen before as issue {had['number']}.", where, uids)
+        had = None
     declined = had is not None and had.get("state_reason") == "not_planned"
     if had and had["state"] == "open":
         return had["number"], "open"
@@ -305,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.body is not None:
             ap.error("--title is needed with --body")
         title, text = split_title(text)
-    gh = _issues.Gh(_issues.repo_slug(), dry=args.dry_run)
+    gh = _issues.unattended(dry=args.dry_run)
     try:
         n, done = file_issue(gh, title=title, text=text, where=args.where, uids=_issues.known_uids(), new=args.new)
     except (AgentFoundError, _issues.GhError) as e:

@@ -344,7 +344,8 @@ def enforce_cap(gh: "_issues.Gh", bugs: _t.Sequence[dict], cap: int | None = Non
     if cap is None or len(others) <= cap:
         return []
     out = []
-    for b in sorted((b for b in others if not b.get("in_hand") and not b.get("pr")), key=rank, reverse=True)[:len(others) - cap]:
+    for b in sorted((b for b in others if not b.get("in_hand") and not b.get("pr")
+                     and not gh.held(b["number"])), key=rank, reverse=True)[:len(others) - cap]:
         close(gh, b["number"], done=False, label=_issues.DECLINED_LABEL,
               why=f"Declined: more than {cap} open issues aren't wrong results, and this is the least important of "
                   "them. It comes back if it turns out to give a wrong result, or if the maintainer reopens it.")
@@ -364,6 +365,8 @@ def file_stranded(gh: "_issues.Gh", *, sha: str, merged_prs: _t.Callable[[str], 
     state, out = read_state(path), []
     for key, had in list(state["stranded"].items()):
         if not _bugs.stranded_commits(had["head"], had["head_oid"], sha, repo, local=had["local"]):
+            if had["number"] and gh.held(had["number"]):
+                continue
             if had["number"]:
                 close(gh, had["number"], done=True, why="The commits are on main, or the branch was deleted.")
             del state["stranded"][key]
@@ -415,6 +418,8 @@ def intake(gh: "_issues.Gh", *, sha: str, events: _t.Sequence[dict], log_path: p
     # not one the maintainer reopened since, whose old answer is only back because the state file was lost
     still = {i["number"] for i in gh.issues(gh.login(), state="open") if i.get("state_reason") != "reopened"} if refused else set()
     for n in refused:
+        if gh.held(n):   # the maintainer's answer is kept until the hold ends
+            continue
         if n in still:
             close(gh, n, done=False, why="Closed as won't fix by the maintainer.")
         remember(n, path, wont_fix=None)

@@ -41,6 +41,11 @@ answers and when a fix session started, per issue. Losing it costs verifying aga
 - **The cap.** At most 25 open issues that aren't wrong results: over that the least important close as `declined`
   (`backlog.enforce_cap`). Never a wrong result, one of the maintainer's own, or a user's report (`user-report`).
   *Off (`OTHERS_CAP`) until the issues from before the evidence labels have been gone through once.*
+- **Held.** Until the maintainer has gone through the issues from before this list took over, nothing unattended
+  verifies, closes, labels, edits or comments on one of them (`issues.held_before`, enforced in `issues.Gh`). A fix
+  session still works those verified before, and its merged PR closes its own issue. A filing that matches a closed
+  one opens a new issue that names it. `judge-verify` prints how many are held each night
+  ([`ISSUE_FILING_PLAN.md`](../todo/ISSUE_FILING_PLAN.md) I4 ends it).
 - **Filed again.** A filing that matches an issue opens no second one (`agent_found.file_issue`): on an open one
   nothing changes, a fixed one reopens, and a declined one gets a note and stays closed unless the filing shows a
   wrong result.

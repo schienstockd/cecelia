@@ -333,6 +333,10 @@ class IntakeTest(_Backlog):
             self.assertEqual(load_judge("verify").eligible(rec["bugs"]), [])
             self.assertEqual(load_judge("review").queued_for_auto(rec), set())
             left.clear()
+            self.gh = fake_gh(self.github, held_before="2099-01-01T00:00:00Z")
+            self.intake(merged_prs=lambda since: [pr])
+            self.assertEqual(self.state(1)[0], "open")   # held: closed once the hold ends
+            self.gh = fake_gh(self.github)
             self.intake(merged_prs=lambda since: [pr])
         self.assertEqual(self.state(1), ("closed", "completed"))
 

@@ -15,7 +15,7 @@ import re
 import unittest
 from unittest import mock
 
-from cecelia.effectiveness.log import read_events
+from cecelia.effectiveness.log import append_event, read_events
 from cecelia.tests.test_judge_issues import FakeGitHub, fake_gh, load_judge
 from cecelia.tests.test_judge_record import _Fixture
 
@@ -216,6 +216,31 @@ class NightlyTest(_Fixture):
         self.assertIn("real", self.github.comments[self.wrong][-1])
         self.nightly()
         self.assertEqual(len(self.asked), 2)
+
+    def test_an_issue_from_before_the_hold_gets_no_write_from_the_night_and_is_counted(self):
+        old = dict(created="2026-12-20T00:00:00Z")
+        labels = ("agent-found", "hit")
+        for title in ("Unverified", "Over the cap"):
+            self.github.add(title, "Hit: x", labels=labels, **old)
+        refused = self.github.add("[fanout-1] fix: x", labels=("judge-bug",), **old)
+        self.github.add("Declined error", "Hit: x", labels=(*labels, "guard"), state="closed", reason="not_planned",
+                        closed="2026-12-21T00:00:00Z", **old)
+        held, backlog = set(self.github.rows) - {self.wrong, self.hit}, self.v._load_sibling("backlog")
+        backlog.remember(refused, wont_fix=True)
+        log = self.tmp / "events.jsonl"
+        append_event("issue_filed", {"key": "run-1", "row_ts": "2026-12-20T00:00:00Z", "number": max(held), "runs": 1}, log_path=log)
+        append_event("agent_run_finding", {"key": "run-1", "tool": "t", "error": "HTTP 500", "run": "r", "desc": "d"},
+                     ts="2026-12-27T00:00:00Z", log_path=log)   # hit again: it would reopen the declined one
+        gh = fake_gh(self.github, held_before="2026-12-24T00:00:00Z")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), mock.patch.object(backlog, "OTHERS_CAP", 0):
+            done = self.v.nightly(gh, sha="c" * 40, cap_usd=20.0, agent=self.agent, events=list(read_events(log)),
+                                  merged_prs=lambda since: [], projects=self.tmp / "none", log_path=log)
+        touched = {int(a[2]) for a in self.github.writes() if a[0] == "issue" and a[1] != "create"}
+        self.assertEqual((touched & held, touched), (set(), {self.wrong, self.hit}))
+        self.assertEqual((sorted(self.asked), done["held"]), (["issue-1", "issue-2"], 3))
+        self.assertIn("held for the maintainer", err.getvalue())   # the error is tried again another night
+        self.assertTrue(backlog.read_state()["issues"][str(refused)]["wont_fix"])
 
     def test_with_enough_fixes_queued_only_wrong_results_are_verified(self):
         self.nightly(unless_queued=20, queued=lambda rec: 20)
