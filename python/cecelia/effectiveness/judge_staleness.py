@@ -53,9 +53,11 @@ def judge_record_warning(store: pathlib.Path | None = None, *, today: _dt.date |
     steps = sorted((record.get("run") or {}).get("failed") or {})
     if steps:
         return f"Weekly judge: the {newest} pass ran, but its {' and '.join(steps)} judge failed; see {path}"
-    # the issue layout: a gh failure leaves the pass good but GitHub behind it
+    # the issue layout: a gh failure leaves the pass good but GitHub behind it. A back-dated pass's
+    # report carries `error` too, but it was superseded (`superseded_by`), not a failure
     gh = [what for what, key in (("issue mirror", "issues"), ("status comment", "status_comment"))
-          if isinstance((record.get("run") or {}).get(key), dict) and "error" in record["run"][key]]
+          if isinstance((record.get("run") or {}).get(key), dict) and "error" in record["run"][key]
+          and not record["run"][key].get("superseded_by")]
     if gh:
         return f"Weekly judge: the {newest} pass ran, but its {' and '.join(gh)} failed; see {path}"
     return None
