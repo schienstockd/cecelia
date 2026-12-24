@@ -197,7 +197,7 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
     } : null
     viewerStore.setModelCompare(compare)
     const setPane = (i: number, pane: ComparePane) => {
-      if (!compare) return
+      if (!compare || !viewerStore.modelCompare) return   // closed while this model ran: stay closed
       compare = { ...compare, panes: compare.panes.map((p, j) => (j === i ? { ...pane, label: p.label } : p)) }
       viewerStore.setModelCompare(compare)
     }
@@ -235,20 +235,23 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
     errorCode.value = ''
     if (!compare) return
     setPane(0, paneFromReply(compare.panes[0].model, res?.compare))
+    const wanted = () => isCurrent() && !!viewerStore.modelCompare   // superseded, or closed
     for (const [i, model] of others.entries()) {
+      if (!wanted()) return
       let pane: ComparePane
       try {
         const r = await ask(withModel(ctx.params ?? {}, model), false)
         pane = r?.starting ? { model, state: 'failed', error: 'Preview restarted' } : paneFromReply(model, r?.compare)
       } catch (e) {
         // one model failing (weights still downloading, a checkpoint it can't load) leaves the others up
+        if (!wanted()) return
         const err = { message: e instanceof Error ? e.message : String(e), code: (e as SvcError)?.code ?? '' }
         const said = previewNotice(null, err)
         const entry = previewFailureLog(err)
         if (entry) log[entry.level](`${model}: ${entry.message}`, { detail: entry.detail, source: entry.source })
         pane = { model, state: 'failed', error: said.short, errorDetail: said.detail, errorCode: err.code }
       }
-      if (!isCurrent()) return
+      if (!wanted()) return
       setPane(i + 1, pane)
     }
   }, {
@@ -375,7 +378,10 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
   // peer store.
   watch(() => viewerStore.visibleRegion, () => { request() })
   // a model ticked or unticked; by value, since the list is recomputed whenever the form changes
-  watch(() => compareWith.value.join('\n'), () => { request() })
+  watch(() => compareWith.value.join('\n'), v => {
+    if (!v) viewerStore.setModelCompare(null)   // now, not when the model still running has finished
+    request()
+  })
   watch(() => viewerStore.compareAction, a => { if (a?.kind === 'close') comparePicks.value = [] })
   // A preview refused with `weights-downloading` waits on the `model-weights:` job; when that job
   // ends, ask again — a `done` previews, a `failed` comes back as the same refusal with a fresh job.

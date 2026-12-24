@@ -21,6 +21,19 @@ function stubRun(reply: (b: Body) => { status?: number; body: unknown }) {
   }))
   return runs
 }
+/** Every model answers at once but `cpsam`, whose reply waits for `finish()`. */
+function heldRun() {
+  let release = () => {}
+  const runs = stubRun(() => ({ body: { counts: { base: 3 }, compare: { cells: 3, paths } } }))
+  const inner = fetch
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const res = await inner(url, init)
+    if (String(url).includes('/api/preview/run') && modelOf(JSON.parse(String(init?.body))) === 'cpsam')
+      await new Promise<void>(r => { release = r })
+    return res
+  }))
+  return { runs, finish: () => release() }
+}
 const modelOf = (b: Body) => b.params.models['0'].model
 const params = { valueName: 'default', models: { '0': { model: 'cpsam_v2', matchAs: 'base' } } }
 
@@ -78,5 +91,29 @@ describe('taskPreview — comparing models', () => {
     expect(preview.comparePicks).toEqual([])
     expect(viewer.modelCompare).toBeNull()
     expect(runs.at(-1)?.compare).toBeUndefined()
+  })
+
+  it('closing while a model is still running closes at once, and its late result does not reopen it', async () => {
+    const { runs, finish } = heldRun()
+    const { viewer } = await started(['cpsam'])
+    expect(viewer.modelCompare?.panes.map(p => p.state)).toEqual(['done', 'running'])
+    viewer.sendCompareAction('close')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(viewer.modelCompare).toBeNull()
+    finish()
+    await vi.runAllTimersAsync()
+    expect(viewer.modelCompare).toBeNull()
+    expect(runs.at(-1)?.compare).toBeUndefined()
+  })
+
+  it('closing a pinned preview runs none of the models still waiting', async () => {
+    const { runs, finish } = heldRun()
+    const { viewer, preview } = await started(['cpsam', 'mine'])
+    preview.pinned = true
+    viewer.sendCompareAction('close')
+    finish()
+    await vi.runAllTimersAsync()
+    expect(runs.map(modelOf)).not.toContain('mine')
+    expect(viewer.modelCompare).toBeNull()
   })
 })
