@@ -107,9 +107,96 @@ class TestFile(_LifCase):
         self.assertIn('not in the file', self.settings(_xml(), series=3)['reason'])
         self.assertIn('reason', lif_meta.acquisition_settings('/nonexistent/x.lif'))
 
-    def test_neither_camera_nor_confocal_is_a_reason(self):
+    def test_neither_camera_nor_confocal_names_the_recorded_source(self):
         xml = _xml().replace('ATLCameraSettingDefinition', 'ATLUnknownSettingDefinition')
-        self.assertIn('no camera settings', self.settings(xml, series=0)['reason'])
+        self.assertEqual(self.settings(xml, series=0), {'reason': 'no camera settings (Camera)'})
+        xml = xml.replace(' DataSourceTypeName="Camera"', '')
+        self.assertEqual(self.settings(xml, series=0), {'reason': 'no camera settings (unknown source)'})
+
+    def test_no_recorded_channels_is_a_reason(self):
+        root = ET.fromstring(_xml())
+        for channels in root.iter('Channels'):
+            channels.clear()
+        self.assertEqual(self.settings(_text(root), series=1), {'reason': 'no channels in the image description'})
+
+    def test_a_slash_in_an_image_name_is_a_reason(self):
+        # readlif joins folder and image names with '/', so such a name can't be split back
+        for top_level in (False, True):
+            with self.subTest(top_level=top_level):
+                root = _top_level() if top_level else ET.fromstring(_xml())
+                next(e for e in root.iter('Element') if e.get('Name') == 'Image002').set('Name', 'day1/Image002')
+                xml = _text(root)
+                self.assertEqual(self.settings(xml, series=1),
+                                 {'reason': "image 'day1/Image002' not found in the header"})
+                self.assertEqual(self.settings(xml, series=2)['imageName'], 'Image007')
+
+
+def _text(root):
+    return ET.tostring(root, encoding='unicode')
+
+
+def _top_level():
+    """The fixture's images directly under the header root, not in a project. No committed real header has
+    this shape; readlif lists such an image with path '/' (`LifFile._recursive_image_find`)."""
+    root = ET.fromstring(_xml())
+    project = root.find('Element')
+    images = project.findall('Children/Element')
+    root.remove(project)
+    root.extend(images)
+    return root
+
+
+class TestImagesAtTheTopLevel(_LifCase):
+    def setUp(self):
+        self.root = _top_level()
+        self.objectives = ['first', 'second', 'third']     # a different one per image, to tell them apart
+        for image, name in zip(self.root, self.objectives):
+            image.find('.//ATLCameraSettingDefinition').set('ObjectiveName', name)
+
+    def read(self):
+        return [self.settings(_text(self.root), i) for i in range(3)]
+
+    def test_each_series_reads_its_own_image(self):
+        got = self.read()
+        self.assertEqual([s.get('imageName') for s in got], ['Image001', 'Image002', 'Image007'])
+        self.assertEqual([s['objective']['name'] for s in got], self.objectives)
+
+    def test_same_named_images_are_told_apart_by_order(self):
+        for image in self.root:
+            image.set('Name', 'Image')
+        self.assertEqual([s.get('objective', {}).get('name') for s in self.read()], self.objectives)
+
+
+class TestCameraFields(_LifCase):
+    """One recorded camera value changed or removed per test."""
+
+    def setUp(self):
+        self.root = ET.fromstring(_xml())
+        self.hw = self.root.find(".//Element[@Name='Image002']/Data/Image/Attachment[@Name='HardwareSetting']")
+        self.cam = self.hw.find('.//ATLCameraSettingDefinition')
+
+    def camera(self):
+        return self.settings(_text(self.root), series=1)['camera']
+
+    def test_no_camera_name_anywhere_is_none(self):
+        for e in self.hw.iter():
+            e.attrib.pop('CameraName', None)
+        self.assertIsNone(self.camera()['name'])
+
+    def test_binning_is_the_camera_formats(self):
+        self.cam.set('BinningValuePrecise', '4')
+        self.assertEqual(self.camera()['binning'], 2)
+
+    def test_without_a_camera_format_binning_is_the_definitions(self):
+        self.cam.remove(self.cam.find('CameraFormat'))
+        self.cam.set('BinningValuePrecise', '4')
+        self.assertEqual((self.camera()['binning'], self.camera()['bitDepth']), (4, None))
+
+    def test_sensor_pixel_to_the_nanometre_or_none(self):
+        self.cam.set('TheoCamSensorPixelSizeX', '0.0000064512')
+        self.assertEqual(self.camera()['sensorPixelUm'], 6.451)
+        del self.cam.attrib['TheoCamSensorPixelSizeX']
+        self.assertIsNone(self.camera()['sensorPixelUm'])
 
 
 CONFOCAL = os.path.join(_FIX, 'lif_sp8_las-x-3.5.7_header.xml')
