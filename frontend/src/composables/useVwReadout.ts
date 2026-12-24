@@ -31,6 +31,8 @@ export interface VwReadoutDeps {
   previewVn: () => string
   liveVn: () => string
   labelName: () => string
+  /** which picture of the mask is on screen: moves with a rewrite and with a hand edit */
+  maskRev: () => string | number
   maskHidden: () => boolean
   popLayers: () => VwPopLayer[]
   popDrawn: (l: VwPopLayer, path: string) => boolean
@@ -45,8 +47,8 @@ export function useVwReadout(d: VwReadoutDeps) {
   // `/api/viewer/peek` once the pointer rests (`debouncedLatest`), and only show while they belong to the
   // pixel under the pointer. Populations come from the overlay payloads already drawn — no extra request.
   const hoverAt = ref<{ cx: number; cy: number } | null>(null)
-  /** `vn`: the image version read — a version swap under a resting pointer must refetch, not keep the old values */
-  interface PeekKey { x: number; y: number; t: number; z: number; labels: string; vn: string }
+  /** `vn`: the image version read, `rev`: the mask's — a swap or an edit under a resting pointer must refetch, not keep the old values */
+  interface PeekKey { x: number; y: number; t: number; z: number; labels: string; vn: string; rev: string | number }
   const peeked = ref<{ key: PeekKey; values: number[]; label: number | null; note: string | null } | null>(null)
   const readoutOn = computed(() => settings.viewerCursorReadout && d.mode() === 'plane' && !!d.meta.value)
   /** The mask the readout names a cell in: the one drawn, never a preview / live store (no cell ids yet). */
@@ -62,10 +64,10 @@ export function useVwReadout(d: VwReadoutDeps) {
     if (!p.in) return null
     const z = Math.max(0, Math.min(m.nZ - 1, Math.round(d.zPlane())))
     const tt = Math.max(0, Math.round(d.t()))
-    return { ...p, z, t: tt, key: { x: p.x, y: p.y, t: tt, z, labels: readoutMaskVn.value, vn: d.valueName() } as PeekKey }
+    return { ...p, z, t: tt, key: { x: p.x, y: p.y, t: tt, z, labels: readoutMaskVn.value, vn: d.valueName(), rev: d.maskRev() } as PeekKey }
   })
   const samePeek = (a: PeekKey, b: PeekKey) =>
-    a.x === b.x && a.y === b.y && a.t === b.t && a.z === b.z && a.labels === b.labels && a.vn === b.vn
+    a.x === b.x && a.y === b.y && a.t === b.t && a.z === b.z && a.labels === b.labels && a.vn === b.vn && a.rev === b.rev
   const peekRequest = debouncedLatest<{ key: PeekKey; lx: number; ly: number; level: number }>(
     async ({ key, lx, ly, level }, isCurrent) => {
       const m = d.meta.value

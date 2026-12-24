@@ -123,7 +123,7 @@ two-state pick vs focus was enough to unblock P2–P5.
 
 #### What it does
 
-The viewer's **Edit** mode (today an empty slot, `ViewerWindow.vue` → `editMode`) gets the tools. All work
+The viewer's **Edit** mode (`composables/useVwEditMode.ts`, `useVwLabelEdit.ts`) holds the tools. All work
 on the plane on screen; entering Edit from 3D switches to 2D.
 
 | Tool | What happens | Reaches |
@@ -140,19 +140,21 @@ on the plane on screen; entering Edit from 3D switches to 2D.
   it does nothing to it. The shape overlaps the selected cell on this plane → it replaces that outline.
   The cell is not on this plane, but the shape overlaps it on the nearest plane where it is → the shape is
   added to that cell. Otherwise → a new cell, which becomes the selected one. The panel says which one
-  happened. The half is a starting value; S2 tries it on touching cells.
+  happened. The half is a starting value; the 20-cell check after S3 tries it on
+  touching cells.
 - **Neighbours are safe by default.** Draw, Paint and Fill never take a neighbour's pixels unless *Keep
   neighbours intact* is switched off.
 - **Ghost outline.** When the selected cell is not on this plane, its outline from the nearest plane is
   drawn dashed, to trace against.
 - **Fill planes between** interpolates the shape (signed distance maps, Raya & Udupa 1990).
 - **Existing code to build on:** `utils/drawGeometry.ts` has the freehand stroke handling.
-- **The panel** shows the tools, the selected cell's planes ("Planes 6, 8"), *Saved*, Undo / Redo, and
-  "N edits not in the measures yet → **Update measures**".
+- **On the image:** the tools at the middle left, and one hint line at the top (the corners belong to the
+  other overlays). **In the strip above it:** *Saved*, Undo / Redo. **In the panel:** the selected cell's
+  planes ("Planes 6, 8") and "N edits not in the measures yet → **Update measures**".
 
-A clickable mock-up with these rules exists on the maintainer's machine. It holds a lab image, so it is
-not in the repo; S2 remakes it on synthetic data as `docs/todo/correction-draw/mock.html`, which is then
-the layout spec.
+`docs/todo/correction-draw/mock.html` is a clickable mock-up on synthetic data. It is the layout spec
+only: where it behaves differently from the rules here, or places the tools and the hint line elsewhere,
+the text here holds.
 
 #### Decisions for P2 (2026-12-24)
 
@@ -178,7 +180,7 @@ the layout spec.
   A log that was never applied is this store's if `store_rev` matches or, when that moved (a copied
   project, a changed pixel size), the checksum does. Once applied, only the log's id in the store counts:
   re-running the same segmentation can bring back the original mask, checksum and all. For any other store (a re-segmentation) a log
-  with nothing pending is restarted; pending edits are not applied, and the panel offers to discard them.
+  with nothing pending is restarted; pending edits are not applied, and the panel offers to remove them.
 - **D5. New ids go above every id used by the segmentation**, at any timepoint and in any pending edit, as the
   existing split does (`correct_run.py`): ids are not reused between timepoints.
 - **D6. Update measures is one task that swaps its results in last.** In a working folder it writes the
@@ -222,7 +224,7 @@ measures are a dead end.
 | | Slice | Done when |
 |---|---|---|
 | S1 (built) | Edit log + the server geometry for Draw, Merge, Delete, undo / redo; reads apply the log | Replaying a log from the original mask equals the viewer's mask, at every level; undoing everything gives back the original; neighbours unchanged; two windows can't interleave an edit; a re-segmented mask gets no edits |
-| S2 | Edit panel: Select, Draw, Merge, Delete, undo / redo, ghost outline, keys in the shortcuts table; the route saying where a cell is, plane by plane | Browser tests of each tool; a refetch after an edit never returns the old mask; a second window shows the edit; matches the mock side by side |
+| S2, built | Edit panel: Select, Draw, Merge, Delete, undo / redo, ghost outline, keys in the shortcuts table; the route saying where a cell is, plane by plane | Browser tests of each tool; a refetch after an edit never returns the old mask; a second window shows the edit; matches the mock side by side |
 | S3 | **Update measures**, badge off | The rewritten mask equals what was on screen; untouched cells keep every column and value, on a table measured with non-default settings, tracks, clusters and AF columns, also on a second press; the four promises of D6 |
 | S4 | Paint, Erase, Split. Split is written once, on the server and for all planes; the cockpit's one-plane split in `correct_run.py` goes in S7 | As S1 and S2, for these tools |
 | S5 | Fill planes between | Filled planes lie between their neighbours; an existing plane is never changed |
@@ -233,7 +235,8 @@ Until S7, the cockpit's label Apply is refused while Edit has pending edits, and
 a task is writing that mask, checked again once the edit is saved (it is taken back if one has started),
 so the two never rewrite the same mask.
 
-**Check after S3, before S4:** the maintainer corrects about 20 cells on a real movie. If drawing is
+**Check after S3, before S4:** the maintainer corrects about 20 cells on a real movie, some of them touching
+a neighbour, and counts the outlines that went to the wrong cell (the "half" rule of Draw). If drawing is
 slow or awkward there, fix that before adding tools.
 
 #### What other tools do (looked at 2026-12-24)
@@ -322,7 +325,7 @@ picker). The additions were estimated for the old P2 and have not been redone.
   (sort combobox + `,`/`.` pager). Reference for P5.
 - Current code:
   - `frontend/src/components/correction/CorrectionCockpit.vue` (to be shrunk)
-  - `frontend/src/modules/ViewerWindow.vue` — `editMode` and its empty panel, where P2 lands
+  - `frontend/src/composables/useVwEditMode.ts` — the viewer's Edit mode, where P2 lands
   - `frontend/src/lib/labelCorrection.ts`, `lib/trackCorrection.ts` — the cockpit's queue-side code
   - `app/src/tasks/segment/correct_run.py`, `measure_labels_run.py`, `carry_over_run.py` — the rewrite,
     re-measure and carry-over whose parts *Update measures* reuses (P2, D6)

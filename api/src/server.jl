@@ -394,6 +394,7 @@ const _GET_ROUTES = Dict{String, Function}(
     "/api/push/target" => (req, body_bytes) -> (api_push_target_get(req)),
     "/api/labels/ids" => (req, body_bytes) -> (api_labels_ids(req)),
     "/api/labels/edits" => (req, body_bytes) -> (api_label_edits_get(req)),
+    "/api/labels/edits/cell" => (req, body_bytes) -> (api_label_edits_cell(req)),
     "/api/plots/cluster-map" => (req, body_bytes) -> (api_plots_cluster_map(req)),
     "/api/plots/pop-positions" => (req, body_bytes) -> (api_plots_pop_positions(req)),
     "/api/plots/definitions" => (req, body_bytes) -> (api_plot_definitions(req)),

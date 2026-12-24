@@ -2926,6 +2926,10 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
 - **Version** — the provenance chip in `VwHeader.vue` (a picker when the image has several).
 - **Share ▾** (`VwHeader.vue`) — Save image, Save as figure (one click, the frame on screen, `utils/viewFigure.ts`), Record movie… (`QuickMovie.vue` in a popover), Draw and
   note (AI on only).
+- **Edit** (interaction mode, one plane) — correct the shown mask: Select, Draw, Merge, Delete, undo / redo.
+  Each edit is saved to the mask's log and drawn at once; the mask store is not rewritten
+  (`api/src/label_edits_api.jl`). Edit's letter keys work only while it is on, and leaving the single plane
+  leaves Edit. Layout: `docs/todo/correction-draw/mock.html`.
 - **⚙ Advanced** — Remember (`viewerAutoSaveLayerProps`) and Re-read from disk.
 - **Auto-update on task results** — `composables/useViewerAutoUpdate.ts`, mounted once in `App.vue`
   (main window), so it runs whether or not the viewer is open.
