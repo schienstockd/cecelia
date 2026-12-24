@@ -56,7 +56,7 @@ _PAGE = 100
 # ── gh, allowlisted ────────────────────────────────────────────────────────────────────────────
 
 class GhRefused(RuntimeError):
-    """A `gh` call outside the allowlist: the pass's token is the owner's, so this is what bounds it."""
+    """A `gh` call outside the allowlist: the judge's token is the owner's, so this is what bounds it."""
 
 
 #: GitHub's side failed (`HTTP 502`, `503`, …, or GraphQL's 5xx in words), or the network between did
@@ -71,8 +71,8 @@ RATE_LIMIT_GAP_S = 60.0
 
 
 def transient(message: str) -> bool:
-    """The same call can work a moment later (`_TRANSIENT`). Also what `weekly.publish` and `auto_fix`
-    retry their own `gh pr` calls on: each create there looks its result up before trying again."""
+    """The same call can work a moment later (`_TRANSIENT`). Also what `auto_fix` retries its
+    own `gh pr` calls on: a create there looks its result up before trying again."""
     return bool(_TRANSIENT.search(message) or _RATE_LIMITED.search(message))
 
 

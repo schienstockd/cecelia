@@ -1,4 +1,4 @@
-"""An agent run's platform errors, logged for the weekly judge (docs/todo/AGENT_RUN_REVIEW_PLAN.md P1b).
+"""An agent run's platform errors, logged for the judge (docs/todo/AGENT_RUN_REVIEW_PLAN.md P1b).
 
 A tool error or a backend error during an unattended run is the app's fault, not the agent's: the run
 record lists them unscored, and this logs each as an `agent_run_finding` event to the effectiveness

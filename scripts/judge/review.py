@@ -11,12 +11,7 @@ it back.
 
 Before them, the fixture cuts staged for `test-data/NEEDS.toml` (`fixture_requests.py`):
 `accept` moves one into this checkout's `test-data/` (`fixture_accept.py`; you commit it: it is lab
-data), `discard` drops it and the next pass cuts the next candidate.
-
-Last, the weekly record's rule proposals: `edit the rule` starts a session briefed on the CLAUDE.md section
-and the findings that broke it; `reject` drops it. Either way the next pass counts only the findings
-made after the answer, so a rule is proposed again only if sessions keep breaking it. Those answers are
-append-only events in `~/.cecelia-effectiveness/review.jsonl`; an undo is a correcting event, never an edit.
+data), `discard` drops it and the next `pixi run judge-fixtures -- --cut` cuts the next candidate.
 
 `--auto` works the bugs verify called `fix` without the owner, one sandboxed session per bundle,
 each ending in a PR; never a merge (`auto_fix.py`).
@@ -40,7 +35,6 @@ import re
 import subprocess
 import sys
 import typing as _t
-import uuid
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -67,15 +61,12 @@ def _load_sibling(name: str):
 _record = _load_sibling("record")
 _issues = _load_sibling("issues")
 _backlog = _load_sibling("backlog")
-_rules = _load_sibling("rules")
 _verify = _load_sibling("verify")
 _fixture_requests = _load_sibling("fixture_requests")
 
-REVIEW_SCHEMA_VERSION = 1
-
 #: queue item kind → {key the owner presses: (what it does, value)}. `decide` items are the questions; `work`
 #: items the rest of the open bugs; a `bundle` is work items one session takes together. `answer` acts on the
-#: issues (`answer_bugs`), `session` starts a fix session, `rule_status` is an event in `review.jsonl`.
+#: issues (`answer_bugs`), `session` starts a fix session.
 #: `s` (one by one) does nothing: it splits the bundle for this session.
 ANSWERS: dict[str, dict[str, tuple[str, str] | None]] = {
     "decide": {"w": ("answer", "wont_fix"), "o": ("answer", "open"), "a": ("answer", "open")},
@@ -83,33 +74,10 @@ ANSWERS: dict[str, dict[str, tuple[str, str] | None]] = {
     "bundle": {"f": ("session", "fix"), "s": None},
     # the bugs an --auto session called `not_real` (`settle`): one won't-fix closes them all
     "agreed": {"w": ("answer", "wont_fix"), "s": None},
-    "rule": {"e": ("rule_status", "accepted"), "r": ("rule_status", "rejected")},
     # a staged fixture cut: acts on files (`fixture_accept.py`)
     "cut": {"y": None, "d": None},
 }
-REVIEW_EVENTS = ("rule_status",)
 _CONTROL = {"n": "skip", "z": "undo", "q": "quit"}
-
-
-def review_path() -> pathlib.Path:
-    """`review.jsonl` beside the record store and the effectiveness log."""
-    return _record.store_root().parent / "review.jsonl"
-
-
-def append_review(event: str, record_date: str, ref: str, value: str | None, *,
-                  note: str | None = None, corrects: str | None = None,
-                  path: pathlib.Path | None = None) -> dict:
-    """Append one owner event. `value=None` with `corrects` is an undo."""
-    if event not in REVIEW_EVENTS:
-        raise ValueError(f"unknown review event {event!r}")
-    row = {"schema_version": REVIEW_SCHEMA_VERSION, "id": uuid.uuid4().hex[:12],
-           "ts": _now(), "event": event, "record": record_date, "ref": ref, "value": value}
-    if note:
-        row["note"] = note
-    if corrects:
-        row["corrects"] = corrects
-    _append_jsonl(path or review_path(), row)
-    return row
 
 
 def _now() -> str:
@@ -123,21 +91,6 @@ def _append_jsonl(path: pathlib.Path, row: dict) -> None:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         fh.flush()
         os.fsync(fh.fileno())
-
-
-def read_reviews(path: pathlib.Path | None = None) -> list[dict]:
-    """Every owner event, oldest first. Torn lines are skipped by `read_events`; rows of another
-    schema or event are skipped here."""
-    return [row for row in read_events(path or review_path())
-            if row.get("schema_version") == REVIEW_SCHEMA_VERSION and row.get("event") in REVIEW_EVENTS]
-
-
-def current(reviews: _t.Iterable[dict]) -> dict[tuple[str, str, str], dict]:
-    """The latest event per (record, event, ref): later events, undos included, win."""
-    out: dict[tuple[str, str, str], dict] = {}
-    for r in reviews:
-        out[(r["record"], r["event"], r["ref"])] = r
-    return out
 
 
 def answer_bugs(gh: "_issues.Gh", bugs: _t.Sequence[dict], value: str, note: str | None = None,
@@ -235,22 +188,16 @@ def act_on_cut(rid: str, key: str, *, test_data: pathlib.Path | None = None,
 
 
 def items_of(record: dict) -> list[dict]:
-    """The whole queue: the questions, the rest of the open bugs, then the weekly record's rule proposals."""
+    """The whole queue: the questions, then the rest of the open bugs."""
     live = [b for b in record.get("bugs", []) if b["status"] == "open"]
     return ([{"kind": "decide", "ref": b["id"]} for b in live if b["asked"]]
-            + [{"kind": "work", "ref": b["id"]} for b in live if not b["asked"]]
-            + [{"kind": "rule", "ref": p["id"]} for p in record.get("proposals", [])])
+            + [{"kind": "work", "ref": b["id"]} for b in live if not b["asked"]])
 
 
-def pending(record: dict, reviews: _t.Iterable[dict]) -> list[dict]:
-    """The queue's items still to do: not a bug someone has in hand (`backlog.load`), nor a rule proposal
-    answered on this weekly record, or since it was written."""
-    now = current(reviews)
+def pending(record: dict) -> list[dict]:
+    """The queue's items still to do: not a bug someone has in hand (`backlog.load`)."""
     by_id = {b["id"]: b for b in record.get("bugs", [])}
-    answered = {ref for (date, event, ref), row in now.items()
-                if event == "rule_status" and date == record.get("weekly") and row.get("value") is not None}
-    return [it for it in items_of(record) if not (it["ref"] in answered if it["kind"] == "rule" else
-                                                 it["kind"] == "work" and by_id[it["ref"]].get("in_hand"))]
+    return [it for it in items_of(record) if not (it["kind"] == "work" and by_id[it["ref"]].get("in_hand"))]
 
 
 def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = ()) -> list[dict]:
@@ -433,75 +380,6 @@ def queue_size(record: dict | None = None) -> int:
     return len(auto_items(_backlog.load() if record is None else record))
 
 
-def rule_answers(records: _t.Iterable[dict], reviews: _t.Iterable[dict]) -> dict[str, str]:
-    """rule → when the owner last accepted or rejected a proposal for it, over every record. The
-    rules step counts only the findings after it, as after an edit of the section (`rules.since_edit`)."""
-    now = current(reviews)
-    out: dict[str, str] = {}
-    for r in records:
-        rules = {p["id"]: p["rule"] for p in r.get("proposals", [])}
-        for (date, event, ref), row in now.items():
-            if event == "rule_status" and date == r.get("date") and ref in rules and row.get("value") is not None:
-                out = _rules.latest(out, {rules[ref]: row.get("ts", "")})
-    return out
-
-
-_RULE_HOW = {"tighten": "Agents keep breaking it in code they wrote. Reword the rule so the next agent can't "
-                        "miss it, or turn it into a mechanical check (a test, a lint, a recital step).",
-             "ratchet": "Older code keeps the shape alive, and new code copies it. Add a test that bans the "
-                        "shape, with the existing sites as an allow-list that may only shrink.",
-             # the plan post-mortem's (`plan_postmortem.py`): a doc to edit, briefed on the cases
-             "plan_miss": "Later edits corrected errors of this kind that the plan review had seen and not "
-                          "flagged. Add the check that would have caught them to the reviewer prompt: a step, "
-                          "a grep, a question, not more general advice.",
-             "plan_noise": "Authors keep calling findings of this kind false positives, and no later edit has "
-                           "shown them wrong. Read the reasons: narrow what the prompt counts as this marker, "
-                           "or demote it to advisory.",
-             "plan_dismissed": "Authors tagged plan findings through that later edits fixed after all. Make the "
-                               "author side harder to skip: a convention, or a line in PLAN_REVIEW.md on "
-                               "answering a finding."}
-
-
-def _case_line(c: dict) -> str:
-    """One plan post-mortem case, as a card or a brief lists it."""
-    return (f"{c['kind']} · {c['plan']} · {c.get('marker')} · {c.get('sha', '')[:12] or c.get('slug', '')}: "
-            f"{c.get('what', '')}" + (f" Lesson: {c['lesson']}" if c.get("lesson") else ""))
-
-
-def source_findings(slugs: _t.Iterable[str], events: _t.Iterable[dict] | None = None) -> list[dict]:
-    """The finding rows a proposal cites, from the effectiveness log, in `slugs` order."""
-    want = list(slugs)
-    found: dict[str, dict] = {}
-    for e in (read_events() if events is None else events):
-        slug = (e.get("payload") or {}).get("slug")
-        if slug in want and e.get("event") in _rules._FINDING_EVENTS:
-            found[slug] = e["payload"]
-    return [found[s] for s in want if s in found]
-
-
-def rule_brief(record: dict, p: dict, findings: _t.Sequence[dict]) -> str:
-    """The opening prompt of a rule session: the section, why the judge proposes it, and its sources."""
-    weekly = record["weekly"]
-    worktree = f"rule-{p['id'].lower()}-{weekly}"
-    file, _, heading = p["rule"].partition(" → ")
-    lines = [f"Work rule proposal {p['id']} from the weekly judge record of {weekly} "
-             f"(`{_record.store_root() / (weekly + '.md')}`, section *Rules*).", "",
-             f"Rule: `{file}` → section {heading}. Proposal ({p['kind']}): {_why(p)}.",
-             _RULE_HOW[p["kind"]], ""]
-    if p.get("cases"):   # a plan post-mortem proposal carries its cases; there's no finding row to look up
-        lines += [f"The cases behind it ({len(p['cases'])}):", *(f"- {_case_line(c)}"[:700] for c in p["cases"])]
-    else:
-        lines += [f"The findings that broke it ({len(p['sources'])}):"]
-        lines += [f"- `{f.get('slug')}` {f.get('file') or ''}: {f.get('desc', '')[:400]}" for f in findings]
-        lines += [f"- `{s}` (not in the log any more)" for s in p["sources"][len(findings):]
-                  if s not in {f.get("slug") for f in findings}]
-    lines += ["", "Read the section and the findings, then say in two or three sentences what the findings have "
-              "in common and why the rule didn't stop them. If they don't share a cause the rule can fix, say so "
-              f"and stop. Otherwise {_worktree_line(worktree)} Keep the rule as short as it is now or shorter; "
-              "a mechanical check beats more words. Run recital and ask before committing, as usual."]
-    return "\n".join(lines)
-
-
 def main_checkout(repo: pathlib.Path = _REPO) -> pathlib.Path:
     return git_context.main_checkout(str(repo)) or repo
 
@@ -530,8 +408,8 @@ def default_launch(prompt: str, cwd: pathlib.Path) -> str | None:
 #: How each answer reads on the prompt and after it, and its colour. Following the recommendation
 #: is sky blue against won't-fix's vermillion, not green (lost to red-green colour blindness).
 _LABELS = {"w": ("won't fix", VERMILLION), "o": ("follow recommendation", SKY_BLUE), "a": ("answer", REDDISH_PURPLE),
-           "f": ("fix now", BLUE), "s": ("one by one", GREY), "e": ("edit the rule", BLUE),
-           "r": ("reject", VERMILLION), "y": ("accept", SKY_BLUE), "d": ("discard", VERMILLION)}
+           "f": ("fix now", BLUE), "s": ("one by one", GREY),
+           "y": ("accept", SKY_BLUE), "d": ("discard", VERMILLION)}
 _VERDICT_COLOUR = {"decide": ORANGE, "fix": VERMILLION, "guard": YELLOW, "fixed": SKY_BLUE, "dismiss": GREY}
 #: Section label → colour, in the order they are shown; a card shows the ones it has text for.
 _SECTIONS = (("Question", BLUE), ("Bug", BLUE), ("Verified", ORANGE), ("Auto-fix", BLUE),
@@ -571,45 +449,10 @@ def _paragraph(text: str, *, width: int, use_colour: bool, bullets: bool = False
     return out
 
 
-_FINDINGS: dict[tuple, list[dict]] = {}
-_CARD_FINDINGS = 8   # a card shows the first few; the brief carries every one
-
-
-def _why(p: dict) -> str:
-    """The proposal's summary without the rule it starts with: "Agents broke it in 4 sessions (5 findings)"."""
-    why = p["summary"].removeprefix(p["rule"] + ": ")
-    return why[:1].upper() + why[1:]
-
-
-def describe_rule(record: dict, p: dict, findings: _t.Sequence[dict], *, width: int = _MAX_WIDTH,
-                  use_colour: bool = True) -> list[str]:
-    """The card for one rule proposal: the section, what to do about it, and the findings behind it."""
-    file, _, heading = p["rule"].partition(" → ")
-    out = [f"  {_col(ORANGE, p['kind'], use_colour=use_colour)}  {_col(_BOLD, file + ' → ' + heading, use_colour=use_colour)}",
-           "", "  " + _col(BLUE, "Proposal", use_colour=use_colour)]
-    out += _paragraph(f"{_why(p)}. {_RULE_HOW[p['kind']]}", width=width, use_colour=use_colour)
-    cases = p.get("cases") or []
-    out += ["", "  " + _col(GREY, f"Cases ({len(cases)})" if cases else f"Findings ({len(p['sources'])})",
-                            use_colour=use_colour)]
-    texts = ([' '.join(_case_line(c).split())[:300] for c in cases] if cases else
-             [f"{f.get('file') or f.get('slug')}: {' '.join(str(f.get('desc', '')).split())[:300]}" for f in findings])
-    for text in texts[:_CARD_FINDINGS]:
-        wrapped = [_highlight(ln, use_colour=use_colour) for ln in _wrap_desc(
-            text, width=width, indent="      ", first_prefix="    • ").splitlines()]
-        if wrapped:
-            wrapped[0] = "    " + _col(_DIM, "•", use_colour=use_colour) + wrapped[0][5:]
-        out += wrapped
-    if len(texts) > _CARD_FINDINGS:
-        out.append("    " + _col(_DIM, f"… {len(texts) - _CARD_FINDINGS} more; the session gets them all",
-                                 use_colour=use_colour))
-    return out
-
-
 def describe(record: dict, item: dict, *, width: int = _MAX_WIDTH, use_colour: bool = True,
              evidence: bool = True) -> list[str]:
     """The card for one bug: where it is, then the agent's question (a decide item) or the bug and what
-    verify found (a work item), the answer or recommendation, and the evidence. A rule item's card is
-    `describe_rule`'s; a bundle's is every bug's card without its evidence (the session gets it)."""
+    verify found (a work item), the answer or recommendation, and the evidence. A bundle's is every bug's card without its evidence (the session gets it)."""
     if item["kind"] == "bundle":
         out = ["  " + _col(_BOLD, f"{len(item['refs'])} bugs on one branch or file", use_colour=use_colour)
                + _col(_DIM, ": one session fixes them together; the brief carries each one's evidence",
@@ -627,12 +470,6 @@ def describe(record: dict, item: dict, *, width: int = _MAX_WIDTH, use_colour: b
             out += ["", *describe(record, {"kind": "work", "ref": ref}, width=width, use_colour=use_colour,
                                   evidence=False)]
         return out
-    if item["kind"] == "rule":
-        p = next(p for p in record.get("proposals", []) if p["id"] == item["ref"])
-        key = tuple(p["sources"])
-        if key not in _FINDINGS:   # a repaint (scroll, resize) doesn't re-read the log
-            _FINDINGS[key] = source_findings(p["sources"])
-        return describe_rule(record, p, _FINDINGS[key], width=width, use_colour=use_colour)
     b = next(b for b in record.get("bugs", []) if b["id"] == item["ref"])
     v = b.get("verify") or {}
     where = _record.bug_location(b)
@@ -714,7 +551,7 @@ def read_key(prompt: str) -> str:
 
 def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
               press: _t.Callable[[str], str] | None = None, out: _t.TextIO = sys.stdout,
-              path: pathlib.Path | None = None, use_colour: bool = True, width: int | None = None,
+              use_colour: bool = True, width: int | None = None,
               fullscreen: bool = False, launch: _t.Callable[[str, pathlib.Path], str | None] = default_launch,
               cwd: pathlib.Path | None = None, test_data: pathlib.Path | None = None,
               cuts: pathlib.Path | None = None, gh: "_issues.Gh | None" = None,
@@ -731,8 +568,7 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     `press` is None. Full screen, PgUp/PgDn and ↑/↓ (the wheel) scroll a card taller than the terminal, and every paint
     re-measures it, so a resize (`RESIZE` from `press`) re-wraps the card.
     The staged fixture cuts (`cut_items`, read from `cuts`, accepted into `test_data`) come first: each
-    is a quick look, and it unblocks the tests waiting on it. `path`: `review.jsonl`; `state_file`: the list's
-    local state.
+    is a quick look, and it unblocks the tests waiting on it. `state_file`: the list's local state.
     The bugs `--auto` called `not_real` come as one `agreed` card (`settle`). Work the nights still have in hand
     (`queued_for_auto`) isn't offered, unless `show_all`: the title counts it.
     """
@@ -745,7 +581,7 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     rec = record
 
     def state() -> tuple[list[dict], int]:
-        left = [it for it in pending(rec, read_reviews(path)) if (it["kind"], it["ref"]) not in skipped]
+        left = [it for it in pending(rec) if (it["kind"], it["ref"]) not in skipped]
         if not show_all:
             held = queued_for_auto(rec)
             queued[:] = [it["ref"] for it in left if it["kind"] == "work" and it["ref"] in held]
@@ -763,14 +599,13 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     sessions = f" in {counts['work'] + counts['bundle']} session(s)" if counts["bundle"] else ""
     title = (_col(_BOLD, "Judge review", use_colour=use_colour) + "  "
              + _col(_DIM, f"{record['date']} · {counts['decide']} to decide · {work} to work{sessions}"
-                    + (f" · {counts['rule']} rule proposal(s)" if counts["rule"] else "")
                     + (f" · {counts['cut']} fixture cut(s)" if counts["cut"] else ""), use_colour=use_colour))
     if queued:
         title += "\n" + _col(_DIM, f"  {len(queued)} not shown: waiting for the nights to verify or fix "
                                    "(`--all` shows them)", use_colour=use_colour)
     if not items:
         print(title, file=out)
-        print(_col(SKY_BLUE, "  nothing to review: every question, rule proposal and fixture cut is answered",
+        print(_col(SKY_BLUE, "  nothing to review: every question and fixture cut is answered",
                    use_colour=use_colour), file=out)
         return 0
     done: list[tuple[_t.Callable[[], None], int, str, str]] = []   # (undo, how many it answers, key, card ref)
@@ -779,11 +614,8 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     if fullscreen:
         out.write(_ENTER)
 
-    def answer(event: str, value: str, bugs: list[dict], item: dict, note: str | None) -> _t.Callable[[], None]:
+    def answer(event: str, value: str, bugs: list[dict], note: str | None) -> _t.Callable[[], None]:
         """Do what the key says; returns its undo."""
-        if event == "rule_status":
-            row = append_review(event, rec["weekly"], item["ref"], value, path=path)
-            return lambda: append_review(event, row["record"], row["ref"], None, corrects=row["id"], path=path)
         if event == "answer":
             return answer_bugs(gh or _issues.Gh(_issues.repo_slug()), bugs, value, note, state_file)
         for b in bugs:
@@ -882,12 +714,8 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                 if key == "a" and not note:
                     status = _col(YELLOW, "  empty answer: nothing recorded", use_colour=use_colour)
                     continue
-                if key in ("f", "e"):
-                    if key == "f":
-                        brief = bundle_brief(rec, bugs) if kind == "bundle" else fix_brief(rec, bugs[0])
-                    else:
-                        p = next(p for p in rec["proposals"] if p["id"] == item["ref"])
-                        brief = rule_brief(rec, p, source_findings(p["sources"]))
+                if key == "f":
+                    brief = bundle_brief(rec, bugs) if kind == "bundle" else fix_brief(rec, bugs[0])
                     if fullscreen:   # the session gets the real screen; the queue comes back after
                         out.write(_LEAVE)
                         out.flush()
@@ -896,7 +724,7 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                         out.write(_ENTER)
                 if not failed:
                     try:
-                        undo = answer(event, value, bugs, item, note)
+                        undo = answer(event, value, bugs, note)
                     except _issues.GhError as e:
                         failed = f"GitHub failed, still to answer: {str(e)[:200]}"
                 if failed:
@@ -904,14 +732,13 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                 else:
                     done.append((undo, len(refs), key, label_ref))
                     label, colour = _LABELS[key]
-                    status = _col(colour, f"  ✓ {label_ref} → " + (f"{'fix' if key == 'f' else 'rule'} session ended"
-                                                                  if key in ("f", "e") else label), use_colour=use_colour)
+                    status = _col(colour, f"  ✓ {label_ref} → " + ("fix session ended" if key == "f" else label), use_colour=use_colour)
             items, total = state()
     finally:
         if fullscreen:
             out.write(_LEAVE)
             out.flush()
-    left_n = len(pending(rec, read_reviews(path))) + len(cut_items(test_data, cuts))
+    left_n = len(pending(rec)) + len(cut_items(test_data, cuts))
     answered = sum(n for _, n, _, _ in done) + len(acted)   # per bug: a bundle's fix now answers each
     if fullscreen:   # the alternate screen is gone; leave the outcome in the shell
         print(title, file=out)
@@ -952,7 +779,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         record = _backlog.load()
-    except (_issues.GhError, _record.RecordError) as e:
+    except _issues.GhError as e:
         print(f"judge-review: {str(e)[:300]}", file=sys.stderr)
         return 1
     if args.auto:

@@ -75,7 +75,7 @@ evidence (`check_claim`). It does not score the analysis, except where an answer
    under test as they ship. Migration uses the scenario-set brief's neutral question
    (`set_questions.toml`), so it tests the tools only, not the in-vitro-migration guide.
 4. **A plumbing check, not a score.** A run's findings are tool errors, refusals, 4xx with a reason,
-   and dead ends; they go to the weekly judge through `run_findings.py`, as today. A wrong analysis
+   and dead ends; they become issues through `run_findings.py` and the nightly fix window. A wrong analysis
    on real data is not a finding, because nothing tells it apart from a wrong tool. Only the migration
    run has an answer key, and its score is reported beside the findings, not instead of them.
 5. **Live + structures and few-marker wait for a project, not a stand-in.** No local project pairs a short in vitro
