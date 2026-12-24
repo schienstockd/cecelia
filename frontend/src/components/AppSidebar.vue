@@ -16,7 +16,7 @@ import MaturityIndicator from './MaturityIndicator.vue'
 import { useProjectStore } from '../stores/project'
 import { useStaleOutputsStore } from '../stores/staleOutputs'
 import { writtenRecipe } from '../utils/setRecipe'
-import { checkedTip, flowRows, flowCount, rowChecked, splitPlaces, FLOW_TONE, type FlowRow } from '../utils/flowRail'
+import { checkedTip, staleTip, flowRows, flowCount, rowChecked, splitPlaces, FLOW_TONE, type FlowRow } from '../utils/flowRail'
 import { dotClass } from '../utils/statusDot'
 import { taskHome } from '../utils/kiwiTurn'
 import { rememberTaskFn } from '../utils/taskModule'
@@ -81,7 +81,7 @@ const staleStore = useStaleOutputsStore()
 const activeSet = computed(() => project.activeSet())
 const recipe = computed(() => writtenRecipe(activeSet.value?.recipe))
 const split = computed(() => splitPlaces(recipe.value && activeSet.value
-  ? flowRows(recipe.value, activeSet.value.images, allGroups.value, staleStore.checksByImage) : []))
+  ? flowRows(recipe.value, activeSet.value.images, allGroups.value, staleStore.checksByImage, staleStore.byImage) : []))
 const rows = computed<FlowRow[]>(() => split.value.steps)
 const flowRoutes = computed(() => new Set(rows.value.map(r => r.route)))
 const places = computed(() => placeItems(shownGroups.value))
@@ -102,7 +102,7 @@ function inPageList(path: string): boolean {
 // there, so the row itself stays one line (page · count)
 function flowTip(row: FlowRow): string {
   const why = (row.steps.find(s => !s.step.optional) ?? row.steps[0]).step.why
-  return [row.optional ? `Optional. ${why}` : why, checkedTip(row)].filter(Boolean).join(' ')
+  return [row.optional ? `Optional. ${why}` : why, staleTip(row), checkedTip(row)].filter(Boolean).join(' ')
 }
 
 // decision F: a row opens its page on the step's function (`rowFunction`). The link stays the bare

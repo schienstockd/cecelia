@@ -17,6 +17,10 @@ stack. Per-tag notes are also on the
 
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
 
+### Changed
+
+- **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
+
 ## [0.2.15] — 2026-12-23
 
 ### Read this first
