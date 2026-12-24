@@ -825,6 +825,59 @@ class GuardScopeTest(unittest.TestCase):
         # Unchanged from before: the fallback only blocks when the session cwd is a repo.
         self.assertIsNone(self.hook.guard('cd "$WT" && git commit -m x', cwd=str(self.root)))
 
+    def test_a_cd_in_quoted_text_does_not_move_the_commit(self):
+        o = self.sh_other
+        for lead in (f'git commit -m "a; cd {o}"', f'git commit -m "note\n\ncd {o}\n"', f"echo 'x\ncd {o}'",
+                     f'echo "say \\"hi\\"; cd {o}"', f"echo $'it\\'s; cd {o}'", f"true  # it's; cd {o}",
+                     f"cat > m.txt <<'EOF'\nit's\ncd {o}\nEOF", f'git commit -m "$(cat <<EOF\na "quoted" word\ncd {o}\nEOF\n)"'):
+            with self.subTest(lead):
+                self.assertEqual(self.hook._commit_target(lead + "\n", len(lead) + 1, "git commit -m x", self.cecelia),
+                                 self.cecelia)
+                self.assertIsNotNone(self.hook.guard(f"{lead}\ngit commit -m x --no-verify", cwd=self.cecelia))
+
+    def test_a_flag_after_an_escaped_or_unpaired_quote_is_still_seen(self):
+        self.hook._git("config", "core.hooksPath", ".githooks", cwd=self.cecelia)
+        for msg in ("don\\'t","$'don\\'t'", "\"$(cat <<'EOF'\nan inch: 1\"\nEOF\n)\""):
+            with self.subTest(msg):
+                self.assertIsNone(self.hook.guard(f"git commit -m {msg}", cwd=self.cecelia))
+                self.assertIsNotNone(self.hook.guard(f"git commit -m {msg} --no-verify", cwd=self.cecelia))
+
+    def test_a_command_continued_over_lines_is_still_checked(self):
+        for cmd in ("git \\\n  commit -m x --no-verify", f"git -C {self.sh_cecelia} \\\n  commit -m x --no-verify",
+                    "git commit -m x \\\n  --no-verify",
+                    f"git -C {self.sh_other} commit -m x  # note \\\ngit commit -m y --no-verify",
+                    "bash <<'EOF'\ngit \\\n  commit -m x --no-verify\nEOF",
+                    "out=\"$(git \\\n  commit -m x --no-verify)\"",
+                    "gh pr \\\n  create --title t --body 'no footer'",
+                    "gh api \\\n  repos/o/r/pulls -f title=t -f body='no footer'"):
+            with self.subTest(cmd), mock.patch.object(self.hook, "record_requests"), \
+                    mock.patch.object(self.hook.attribution, "caller_stamp", return_value={"model": "m"}), \
+                    mock.patch.object(self.hook, "_load_tool_call", return_value={
+                        "tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": self.cecelia}):
+                self.assertEqual(self.hook.main([]), 2)
+
+    def test_joining_continued_lines_does_not_hide_the_next_line(self):
+        for cmd in ("true  # note \\\ncd /b", "cat > f <<'EOF'\ncd /a\nend \\\nEOF\ncd /b"):
+            with self.subTest(cmd):
+                self.assertEqual(self.hook.join_continued_lines(cmd), cmd)
+        self.assertEqual(self.hook.join_continued_lines("a \\\n b '\\\n' \\\\\nc"), "a  b '' \\\\\nc")
+
+    def test_a_flag_named_in_a_message_does_not_lose_the_directory(self):
+        cmd = 'git commit -m "document --git-dir"'
+        self.assertEqual(self.hook._commit_target(cmd, 0, cmd, self.cecelia), self.cecelia)
+
+    def test_a_real_cd_after_quoted_text_or_with_a_quoted_path_still_counts(self):
+        odd = self.root / "dir; x"
+        odd.mkdir()
+        for lead, want in ((f'git commit -m "note (cd into it)" && cd {self.sh_other} && ', self.other),
+                           (f"true  # don't\ncd {self.sh_other} && echo 'x' && ", self.other),
+                           (f"cat <<<x\ncd {self.sh_other} && ", self.other),
+                           (f"echo $((1<<n))\ncd {self.sh_other} && ", self.other),
+                           (f"cat > m.txt <<'EOF'\nit's\nEOF\ncd {self.sh_other} && ", self.other),
+                           (f"cd {shlex.quote(str(odd))} && ", str(odd))):
+            with self.subTest(lead):
+                self.assertEqual(self.hook._commit_target(lead, len(lead), "git commit -m x", self.cecelia), want)
+
 
 class CommitMsgHookTest(unittest.TestCase):
     """git `commit-msg` entry point: gates run on the real message file; resolutions written."""
