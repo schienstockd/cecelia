@@ -81,6 +81,7 @@ Worth knowing it exists, because it saves people writing Julia they did not need
 | a default that follows a Settings choice | `defaultFrom` |
 | the user to choose a file on disk | `type: "filePath"` |
 | a short either/or shown as buttons | `variant: "chips"` |
+| a value that must not come back on the next run | `oneOff` |
 
 ## Where the files go
 

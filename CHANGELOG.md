@@ -21,6 +21,11 @@ stack. Per-tag notes are also on the
 
 - **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
 
+### Fixed
+
+- **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
+- **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
+
 ## [0.2.15] — 2026-12-23
 
 ### Read this first
