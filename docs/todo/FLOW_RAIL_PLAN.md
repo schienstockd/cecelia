@@ -77,9 +77,18 @@ doesn't say whether an image is tracked: a migrated project has tracks with no `
 - **No source:** Metadata (a pixel size is no sign it was checked: import writes 1 µm/px when the file
   has none), the Analysis board and Chains (places, off the rail). Metadata shows no count.
 
+A page with a **stale** output on an image (`stale_outputs_for`: an input its run recorded was replaced, or
+a gate it read moved) is not done on that image: its row turns amber, says so in its tooltip and opens on the
+stale function, and "next" goes back to it, also when it is stale on all. Limits:
+- "Next" names required steps only. When an optional step is stale and a required one was made from it (AF,
+  then Segment), it names Segment, though the optional step has to be run again first; that row is amber.
+- An output nobody uses any more counts too: its page stays amber until it is run again or deleted.
+- What reads populations (Gate, Cluster cells, the neighbour graph) doesn't record the segmentation behind
+  them, so it stays done after a new segmentation. So does a run from before inputs were recorded.
+
 `pageCoverage` counts per page and image; `ranPagesOf` / `partialPagesOf` are built on it.
-`recipeProgress` still takes those page sets: next = the earliest required step whose page is done on
-only some images, else the required step after the furthest one whose page is done on any image
+`recipeProgress` still takes those page sets: next = the earliest required step whose page has run but
+is not done on every image, else the required step after the furthest one whose page is done on any image
 (clamped to the last step). A no-source step is never skipped, so right after import Metadata is next,
 and once the furthest step is the last with a source, next stays on the step after it: on few-marker
 and multiplex that is the board (it can't record "done"), so Chains is reached only by its icon.
