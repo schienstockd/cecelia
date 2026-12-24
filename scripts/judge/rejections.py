@@ -240,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         print(report(read_events()))
         return 0
     try:
-        gh = _issues.Gh(_issues.repo_slug())
+        gh = _issues.unattended()
         if args.disown:
             print(f"filed: {_issues.issue_url(gh.repo, disown(gh, args.disown))}")
             return 0

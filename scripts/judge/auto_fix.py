@@ -776,7 +776,7 @@ def file_tags(tags: _t.Mapping[str, str], recital: str, changed: set[str] | None
         return out
     found = {f.slug: f for f in slugged_findings(recital)}
     af = _rv._load_sibling("agent_found")
-    gh = gh or _issues.Gh(_issues.repo_slug())
+    gh = gh or _issues.unattended()
     for slug, why in asked.items():
         f = found.get(slug)
         if f is None or f.line == 0:
@@ -1306,7 +1306,7 @@ def file_found(answer: dict, gh: "_t.Any | None" = None) -> list[tuple[int, str]
     if not found:
         return []
     af = _rv._load_sibling("agent_found")
-    gh = gh or _issues.Gh(_issues.repo_slug())
+    gh = gh or _issues.unattended()
     out = []
     for f in found:
         try:

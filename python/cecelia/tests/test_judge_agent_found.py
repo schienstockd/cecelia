@@ -67,6 +67,14 @@ class FileIssueTest(unittest.TestCase):
         self.assertEqual(self.file("Export drops the unit row", "Wrong result: um read as px", where="a/b.py:3"), (n, "reopened"))
         self.assertEqual(self.github.labels(n), {"agent-found", "hit", "wrong-result"})
 
+    def test_one_that_matches_a_held_issue_is_new_and_names_the_older_one(self):
+        n, _ = self.file("Export drops the unit row", where="a/b.py:3")
+        self.github.rows[n].update(state="closed", state_reason="completed", created_at="2026-12-20T00:00:00Z")
+        m, done = af.file_issue(fake_gh(self.github, held_before="2026-12-24T00:00:00Z"), title="Export drops the unit row",
+                                text="Hit: again", where="a/b.py:3")
+        self.assertEqual((done, self.github.rows[n]["state"]), ("filed", "closed"))
+        self.assertIn(f"Seen before as issue {n}.", self.github.rows[m]["body"])
+
     def test_a_wrong_result_like_a_declined_one_is_an_issue_of_its_own(self):   # it might be another defect
         n, _ = self.file("Export drops the unit row", where="a/b.py:3")
         self.github.rows[n].update(state="closed", state_reason="not_planned")
