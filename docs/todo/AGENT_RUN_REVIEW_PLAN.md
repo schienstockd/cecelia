@@ -89,7 +89,7 @@ Corrections become lab knowledge for later runs only after a person rewrites the
 10. **Platform findings are recorded apart from the agent's score.** A tool error or a backend error
    during the run is the app's fault, not the agent's: the record lists them in their own section,
    unscored, and the harness logs each as an `agent_run_finding` event to the effectiveness log so the
-   weekly judge sweeps and verifies them like any other bug (Decision 10 detail below, agreed with the
+   judge files each as an issue and verifies them like any other bug (Decision 10 detail below, agreed with the
    judge session 2026-10-04). Not `fanout_audit_finding`: those feed the commit hook's must-tag gate,
    reviewer precision and the rule mapping, where a tool error would count as a CLAUDE.md violation.
 11. **Lab knowledge lives in the project's own blackboard.** An entry marked as knowledge stays in the
@@ -159,22 +159,20 @@ Repeats built (2026-10-05): a 4xx-with-reason is logged as an `agent_run_misuse`
 by tool + status + the reason's template; hit in 2+ separate runs, it is an `agent_run_finding`
 with `kind: "repeat"` + `runs`, framed for verify as "is the guidance failing them?". Every row now
 carries `run` (the run directory), so re-running the emitter logs nothing twice. Design and the
-dismissal rule (muted until the count doubles): `docs/ai-assist/WEEKLY_JUDGE.md` → *Bug sweep*.*
+dismissal rule (closed until the count doubles): `docs/ai-assist/WEEKLY_JUDGE.md` → *Bugs*.*
 - `agent_run_finding` added to the closed event taxonomy (`python/cecelia/effectiveness/log.py`).
   Payload `{key, tool, error, file, line, desc}`; row `commit` = the SHA the run checked out, `branch`
-  = null, so the judge's sweep treats it as landed and reads the function at that commit.
+  = null.
 - Sources: the run's tool errors (name + the API's error text) and backend errors logged in the run
   window (`file:line` from the stacktrace when it has one). Dropped only when the error is empty or is
   plainly the agent's own misuse; everything else goes to verify.
 - `key` = sha1(tool + error text with uuids, paths, numbers and timestamps stripped), so the same
   error does not open a new bug every night.
-- Judge side: **built** (`scripts/judge/bugs.py` → `AGENT_RUN_EVENT`; design in
-  `docs/ai-assist/WEEKLY_JUDGE.md` → *Bug sweep*). One bug per `key` counting the runs that hit it; no
-  `file:line` → `open` without the judge, verified by an agent per run; `wont_fix` ones are carried so
-  a repeat isn't raised as new.
-- **Checkpoint:** a back-filled run's set_gate errors (fixed in #1405) appear in a judge dry run as
-  one bug, then closed at a SHA after the fix (`gone` with a `file:line`; without one, verify
-  dismisses it).
+- Judge side: **built** (`scripts/judge/agent_found.py` → `file_logged`; design in
+  `docs/ai-assist/WEEKLY_JUDGE.md` → *Bugs*). One issue per `key` counting the runs that hit it, its
+  message kept in the local log; verified by an agent per run; one closed as declined stays closed.
+- **Checkpoint:** a back-filled run's set_gate errors (fixed in #1405) become one issue, which
+  verify closes at a SHA after the fix. (A dry run files nothing, so it shows none.)
 
 ### P2 — refs into the copy + section verdicts
 *Section verdicts built (`api/src/blackboard_run_review.jl`, `components/blackboard/`); `by` is the

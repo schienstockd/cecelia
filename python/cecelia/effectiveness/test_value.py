@@ -24,9 +24,8 @@ its code is wrong (`docs/todo/TEST_VALUE_PLAN.md` → P4). Three findings, all o
 
 Both are claims to check, not verdicts: a refactor's tests pass on base by design, and a mutant can be
 equivalent (it changes nothing a caller can see). The tag says which; the reason is the record the
-two-week review reads (TEST_VALUE_PLAN.md → P4). The weekly judge sweeps every `untested` one, tagged
-`fixed_pre_commit` or not: it mutates the function again at main and judges the survivors
-(`scripts/judge/bugs.py`). `passes on base` isn't swept: after the merge there is no base.
+two-week review reads (TEST_VALUE_PLAN.md → P4). Nothing looks at either again after
+the commit: a test gap is answered there.
 
 `run_test_value_check` is what recital calls; it runs in a thread beside the reviewers. The
 subprocess seams (`on_base`, `mutate`) are injectable, so tests never start Julia or mutmut.
@@ -424,7 +423,7 @@ class MutationTimeout(RuntimeError):
 def run_mutate_changed(root: pathlib.Path, mode: _t.Sequence[str], *, python: _t.Sequence[str] = (sys.executable,),
                        env: dict | None = None, timeout: float | None = None) -> dict:
     """`mutate_changed.py <mode>`'s rows (`{"total_secs", "files"}`), run in checkout `root` by `python`
-    (default this interpreter; the weekly judge gives the pinned worktree's `pixi run … python`).
+    (default this interpreter).
     `SAMPLE` mutants a file, `BUDGET_S` in all; past `timeout` (default `CAP_S`) it is killed with
     every process it started and `MutationTimeout` raised."""
     cap = timeout or CAP_S

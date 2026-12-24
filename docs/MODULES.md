@@ -1066,6 +1066,13 @@ the new one is absent: the form (`savedValueFor` in `paramValues.ts`) and every 
 { "key": "createUmap", "formerKeys": ["mergeUmap"], "label": "Calculate UMAP", "type": "bool", "default": true }
 ```
 
+**`oneOff` — a value that belongs to one run.** A correction's edit list (`labelOps`, `trackOps`) names
+labels and tracks by id, so an earlier run's list would edit whatever holds those ids now. Set
+`"oneOff": true` and the form never fills the param from an earlier run, another image's settings or a
+vault (`withoutOneOff` in `paramValues.ts`), and empties it once the run is sent (`afterSubmit`). Typed
+but not run, it survives navigation like any edit. The run log still records it, and chain from history
+leaves the task out (`_has_one_off`). Top-level params only.
+
 **`absentDefault` — what a run logged before the param existed ran with.** When a new param's
 `default` changes behaviour (the old behaviour is now one option, not the default), a past run's
 logged params lack the key, and reading them against the spec default misdescribes it: the Methods

@@ -261,12 +261,6 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
               "what the copy did; for a test gap, the test is the fix: see its bug), and run the matching tests. One you can't finish (it needs a decision this "
               "brief doesn't settle, or a fix you can't test): undo your changes for it and report it `left` "
               "with why, rather than guess.", "", RATCHETS_BRIEF]
-    if any((b.get("verify") or {}).get("verdict") == "guard" for b in bugs):
-        lines += ["", "A bug verified `guard` has the flaw, but nothing reachable triggers it today; its "
-                  "`Live once` line says what would. Fix it as a guard: the smallest change that makes that "
-                  "trigger fail loudly or be handled right, where the flaw is (an explicit error, an assertion, "
-                  "the missing case), plus a test that drives the trigger. Don't build what the trigger "
-                  "describes. A guard that would need a design decision is `left`."]
     lines += ["", "Report every key. Open each `reason` with one short sentence that says it all (for `left`: "
               "what stopped you); the detail follows. `title` is the commit's subject line; `summary` is its body: what was wrong "
               "and what changed, naming each fixed bug's key. Set `visual` if the fix changes what is drawn on "

@@ -84,7 +84,7 @@ register_param_validator!("opticalFlow.trainSupportDenoise", "trainChannels",
 
 register_param_validator!("cleanupImages.smooth", "channels",
     (v, imgs, _) -> channel_pick_advisory(v, imgs;
-        not_photon_limited = ("smoothing changes little", _NPL_TIP)))
+        not_photon_limited = ("little noise to smooth", _NPL_TIP)))
 
 register_param_validator!("cleanupImages.afCorrect", "targetChannel",
     (v, imgs, _) -> channel_pick_advisory(v, imgs;

@@ -45,8 +45,8 @@ This hook enforces these gates on a commit whose message carries reviewer findin
    branch's diff (`filed_problem`); whether it is a wrong result is the author's claim.
    `shipped_with_finding` is retired (`log.RETIRED_OUTCOMES`): a commit can't use it.
    Deliberately mechanical text-matching, not semantic judgment: an agent could still write
-   `false_positive: reasons` untruthfully. The weekly bug sweep (`scripts/judge/bugs.py`) is what
-   checks a `false_positive` against the code, with its reason in front of the judge.
+   `false_positive: reasons` untruthfully. Nothing re-checks one as a rule;
+   four weeks of sampling says how often they are wrong (docs/todo/JUDGE_BACKLOG_PLAN.md S6).
 2. **SHA-anchored real-review.** A findings-carrying commit must have at least one recital
    `_run` row in the effectiveness log with `commit == HEAD-at-hook-time` — i.e. recital
    actually ran, and against the same tree the commit is being made on top of. Catches
@@ -82,6 +82,7 @@ For real emergencies only.
 from __future__ import annotations
 
 import collections as _collections
+import itertools
 import json
 import os
 import pathlib
@@ -97,6 +98,7 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "python"))
 from cecelia.effectiveness import OUTCOME_VOCABULARY, append_event, read_events  # noqa: E402
 from cecelia.effectiveness.log import RETIRED_OUTCOMES, unresolved_findings  # noqa: E402
+from cecelia.effectiveness.shell_text import join_continued_lines, mask_heredocs, mask_quoted  # noqa: E402
 from cecelia.effectiveness.recital import (  # noqa: E402
     MARKERS, RESULT_NOT_RUN, SLUG_PATTERN, STAMP_RE, TAGGABLE_ADVISORY, outside_code, recital_body_path,
 )
@@ -139,8 +141,7 @@ _alternation_standalone = "|".join(sorted(map(re.escape, _STANDALONE_OUTCOMES)))
 
 #: Slug-paired outcome — `[<slug>: <outcome>]` or `[<slug>: <outcome>: <reason>]`, where slug is
 #: `<mechanism>-<8 hex>`. The reason runs to the closing `]` (so it can't contain one) and is written
-#: to the resolution row: the bug sweep shows a `false_positive`'s reason to its judge, which checks
-#: it against the code. Every outcome but `fixed_pre_commit` needs one (`check`).
+#: to the resolution row: what the sampled re-check reads. Every outcome but `fixed_pre_commit` needs one (`check`).
 _alternation_all = "|".join(sorted(map(re.escape, OUTCOME_VOCABULARY)))
 #: A recital bullet for an advisory note (`- [fanout-…] … [**plausible**]`). Gate 1 counts `MARKERS`
 #: findings, so an advisory's tag must not stand in for one of theirs; gate 3 asks for its own.
@@ -380,7 +381,7 @@ def check(command: str) -> str | None:
             "(`false_positive`) or minor (`dropped_no_action`); a wrong result in a file this branch doesn't "
             "touch is filed (`filed: #N`)."
         )
-    # The reason is what the bug sweep's judge weighs a `false_positive` against, and what tells a
+    # The reason is what a re-check weighs a `false_positive` against, and what tells a
     # deliberate drop from an abandoned one. The legacy bare form already required it.
     no_reason = [f"[{s}: {o}]" for s, o, r in pairs if o in _REASON_OUTCOMES and not r]
     if no_reason:
@@ -630,7 +631,8 @@ def reviewer_test_gate(message: str) -> str | None:
 def log_reviewer_test_edits(message: str, *, pr: str | None, commit: str | None, branch: str | None) -> None:
     """One `result_review_test_edited` row per repro this commit changes under a `false_positive` tag.
     Its own event, not just the resolution row: a resolution counts only on the finding's branch, and
-    a repro is often edited on a later one. The bug sweep sends each to the owner."""
+    a repro is often edited on a later one. The nightly intake files each as an issue only the
+    owner closes (`agent_found.file_logged`)."""
     reasons = {s: r for s, o, r in _parse_pairs(message) if o == "false_positive"}
     for path in _staged_changed_files():
         for slug in sorted(set(REPRO_MARKER.findall(_head_text(path)))):
@@ -670,7 +672,7 @@ _SKIPS_HOOKS = re.compile(r"(?:^|\s)(?:--no-verify|-n)(?=\s|$)|core\.hooksPath")
 #: branch from before this hook existed has no git hook to dodge, so allowing it is right too.
 _CECELIA_MARKER = pathlib.Path(".claude") / "hooks" / "check_commit_recital.py"
 
-#: A `cd` / `cd <dir>` step — its argument runs to the next separator.
+#: A `cd` / `cd <dir>` step in `mask_quoted` text — its argument runs to the next separator.
 _CD_STEP = re.compile(r"(?:^|[;&|(\n])\s*cd(?:[ \t]+([^;&|)\n]*))?(?=[;&|)\n]|$)")
 
 
@@ -707,11 +709,11 @@ def _commit_target(command: str, start: int, segment: str, cwd: str | None) -> s
     point git away from its cwd, so they leave it unresolved. A `cd` inside an earlier `( … )`
     subshell is still applied — modelling shell grouping from text is not worth its edge cases.
     """
-    if re.search(r"--git-dir|--work-tree|\bGIT_(?:DIR|WORK_TREE)=", command):
+    if re.search(r"--git-dir|--work-tree|\bGIT_(?:DIR|WORK_TREE)=", mask_quoted(command)):
         return None
     where = cwd or os.getcwd()
-    for m in _CD_STEP.finditer(command[:start]):
-        where = _static_path(m.group(1) or "", where)
+    for m in _CD_STEP.finditer(mask_quoted(command[:start])):
+        where = _static_path(command[slice(*m.span(1))] if m[1] else "", where)
         if where is None:
             return None
     sub = re.search(r"\scommit(?=\s|$)", segment)  # the subcommand, not `-c commit.gpgsign=…`
@@ -747,7 +749,9 @@ def guard(command: str, cwd: str | None) -> str | None:
     command); it never writes to the log, which is what the old in-command checks got wrong.
     """
     # `git [-c k=v …] commit …` segments; only their own flags count (`&& head -n 5` doesn't).
-    for m in _GIT_COMMIT_SEGMENT.finditer(command):
+    # Read twice: a stray quote in a heredoc message cuts the segment short of the flags after it, and a
+    # commit inside a heredoc (`bash <<EOF`) is only in the raw text.
+    for m in itertools.chain(*map(_GIT_COMMIT_SEGMENT.finditer, (command, mask_heredocs(command)))):
         seg = m.group(0)
         target = _commit_target(command, m.start(), seg, cwd)
         if target is not None and not _is_cecelia_checkout(target):
@@ -835,7 +839,7 @@ def main(argv: list[str] | None = None) -> int:
     data = _load_tool_call()
     if data.get("tool_name") != "Bash":
         return _EXIT_ALLOW
-    command, cwd = data.get("tool_input", {}).get("command", ""), data.get("cwd")
+    command, cwd = join_continued_lines(data.get("tool_input", {}).get("command", "")), data.get("cwd")
     record_requests(command, cwd, data)
     reason = (guard(command, cwd) or pr_footer_guard(command, cwd, data) or leftover_guard(command, cwd)
               or reply_guard(command, cwd, data))

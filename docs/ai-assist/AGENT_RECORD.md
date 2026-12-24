@@ -17,12 +17,13 @@ are counted from when the pre-commit reviews began.
 
 ## Where the findings go
 
-<p align="center"><img src="../../frontend/public/readme-findings.svg" alt="Where a reviewer finding goes. Each finding is answered in its commit: fixed or filed as an issue, and it ends there, or called wrong or minor. Fan-out plausible notes left that way go to the weekly bug check. Fan-out confirmed and convention should-reuse findings go to both the bug check and the rule count, and convention wrong-home findings to the rule count only, unless they were fixed or filed. Result-review reproduced findings and inferred notes go to the bug check unless fixed or filed. Plan-review wrong claim, already exists and design flaw findings go to the plan post-mortem unless fixed in the commit; it looks at later edits to the plan, and a pattern across 2+ plans becomes a proposal in the same rules PR. Convention potential duplicates, result-review display notes, plan-review scope, answered and unverified notes and the mechanical checks are only listed at commit and end there. A bug still on main becomes a GitHub issue after a verify agent has looked at it; the maintainer or the auto-fix agent opens a fix PR, and the issue is closed once the judge sees the bug gone. A rule broken in 3+ sessions becomes a proposal in a rules PR; the maintainer edits the rule or the reviewer prompt, or rejects it, in judge-review." width="100%"></p>
+<p align="center"><img src="../../frontend/public/readme-findings.svg" alt="Where a reviewer finding goes. Every finding is answered in its commit. A wrong result in a file the change doesn't touch can be filed: it becomes a GitHub issue, on the same list as the wrong results and defects agents hit while working. An agent traces each issue, a fix PR follows, and the issue closes. Fan-out confirmed and convention should-reuse and wrong-home findings that were not fixed count toward the weekly rule count: a rule broken in 3 or more sessions becomes a proposal in a rules PR, and the maintainer edits the rule or the reviewer prompt, or rejects it, in judge-review. Plan-review wrong claim, already exists and design flaw findings not fixed in the commit go to the plan post-mortem, which looks at later edits to the plan; a pattern across 2 or more plans becomes a proposal in the same PR. Everything else ends at the commit, with the potential duplicates, display notes, plan scope, answered and unverified notes and mechanical checks, which are only listed." width="100%"></p>
 
-Lines into the bug check are vermillion, lines into the rule count blue, the line into the plan
-post-mortem reddish purple. *Not fixed* includes
-*false positive*: that's the agent's own call, so the judge re-checks it. The bug check also takes
-errors from unattended agent runs, and runs the maintainer reviewed as bad.
+The line into the issues is vermillion, lines into the rule count blue, the line into the plan
+post-mortem reddish purple. *Not fixed* includes *false positive*: that's the agent's own call, and
+nothing re-reads it. The issues agents hit include errors from their unattended runs, and runs the
+maintainer reviewed as bad. Until 24 December 2026 a weekly bug check also re-read every finding that
+wasn't fixed; its counts are in the two charts below.
 
 The terms, in all three figures: *confirmed* and *plausible* are the fan-out reviewer's sure and
 unsure calls. The result review's *reproduced* finding ran something that shows the wrong result;
@@ -108,8 +109,8 @@ closed list), the footer saying what each was:
   so far (counted per week in `effectiveness.json`). A week with more findings may have a stricter
   reviewer, not a worse agent.
 - **Fixed before commit is the agent's own word.** The hook checks that every finding got an
-  outcome, not that the outcome is true. The weekly judge re-checks the ones that weren't fixed;
-  nothing re-checks the ones marked fixed.
+  outcome, not that the outcome is true. Nothing re-checks an answer (until 24 December 2026 the weekly
+  judge re-read the ones that weren't fixed).
 - **Silent misses aren't here.** A bug neither reviewer raised doesn't appear anywhere. A falling
   finding rate can mean cleaner code or blinder reviewers.
 - **No causal claims.** A rule edited one week and fewer findings the next is a coincidence until
