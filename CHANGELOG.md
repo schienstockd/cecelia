@@ -13,6 +13,12 @@ stack. Per-tag notes are also on the
 
 ## [Unreleased]
 
+### Read this first
+
+These change results when old work is re-run or re-opened:
+
+- **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
+
 ### Added
 
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
