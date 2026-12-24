@@ -275,6 +275,8 @@ def _bug_lines(bug: dict) -> list[str]:
         lines.append(f"Recommendation: {v['recommendation']}")
     if v.get("evidence"):
         lines.append(f"Evidence: {v['evidence']}")
+    if _backlog._agent_found.ALSO.search(bug["desc"]):
+        lines.append("It lists more places (`Also:`): `fixed` only when each one is, else `left` with which aren't.")
     return lines
 
 

@@ -107,7 +107,8 @@ FIX_SCHEMA = {
         "found": {"type": "array", "items": {
             "type": "object",
             "properties": {"title": {"type": "string"}, "where": {"type": "string"}, "what": {"type": "string"},
-                           "kind": {"enum": ["Wrong result", "Hit"]}, "evidence": {"type": "string"}},
+                           "kind": {"enum": ["Wrong result", "Hit"]}, "evidence": {"type": "string"},
+                           "who_hits": {"type": "string"}},
             "required": ["title", "what", "kind", "evidence"], "additionalProperties": False}}},
     "required": ["bugs", "title", "summary", "visual"], "additionalProperties": False}
 #: Where `_work` puts the issues it filed for `found` on the answer (`[(number, title)]`); not a schema field.
@@ -271,10 +272,12 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
 #: What goes in `found` (`FIX_SCHEMA`): the admission rule of `agent_found.py`.
 FOUND_BRIEF = (
     "A defect you see outside this and don't fix: list it in `found` if it is one of two kinds. "
-    "`Wrong result`: a wrong value, plot, exported text or run record that someone would use; "
-    "`evidence` says what comes out and what is right. `Hit`: you met it while using or running "
+    "`Wrong result`: a wrong value, plot, exported text or run record that ordinary settings, data and steps "
+    "give; `evidence` says what comes out and what is right, `who_hits` which setting, data and steps. Not one that "
+    "only unlikely steps, an input nobody has or a documented limit gives. `Hit`: you met it while using or running "
     "something; `evidence` is that run, log or report (a case built to check the code isn't one). Give "
-    "`where` as path:line, a one-line `title`, and `what` goes wrong. Each becomes an issue the judge "
+    "`where` as path:line, a one-line `title` in plain words, and `what` goes wrong. In our own tools (`scripts/`, "
+    "`.claude/`, `python/cecelia/effectiveness/`) only a `Hit` counts. Each becomes an issue the judge "
     "verifies and a later run fixes. Anything lesser isn't filed: name it in `summary` or leave it.")
 
 
@@ -290,8 +293,9 @@ ADVISORIES_BRIEF = (
 #: chasing them never settles (16 of 78 `left` since 2026-12-01 stopped after `RECITAL_ROUNDS`).
 NARROW_BRIEF = (
     "Change the diff only for a finding that is a bug in the lines you changed. Tag every other finding: a "
-    "wrong result in a file this branch doesn't change, `filed: <what goes wrong, one line>` (an issue is "
-    "opened for it); a lesser one (a same-shape site elsewhere, a follow-up, a nit) `dropped_no_action: "
+    "wrong result that ordinary use hits, in a file this branch doesn't change and not in our own tools, "
+    "`filed: <what goes wrong, one line>` (an issue is opened for it); a lesser one (a same-shape site "
+    "elsewhere, a follow-up, a nit, one nobody would hit) `dropped_no_action: "
     "<why it is minor>`; a wrong one `false_positive: <why, citing the code>`.")
 
 
@@ -784,8 +788,9 @@ def file_tags(tags: _t.Mapping[str, str], recital: str, changed: set[str] | None
         if changed is not None and is_changed_file(f.file, changed):
             raise ValueError(f"{slug} can't be filed: this branch changes {f.file}")
         try:
-            n, _ = af.file_issue(gh, title=why[:200], text=f"{af.WRONG_RESULT}: {why}\n\n{f.desc}\n\nSeen by the review of `{branch}`, which "
-                                 "doesn't change this file.", where=f"{f.file}:{f.line}", uids=_issues.known_uids())
+            n, _ = af.file_issue(gh, title=af.clip(why, 20), text=f"{af.WRONG_RESULT}: {af.clip(why, 40)}", where=f"{f.file}:{f.line}",
+                                 uids=_issues.known_uids(), found=f"{why}\n\n{f.desc}\n\nSeen by the review of `{branch}`, "
+                                 "which doesn't change this file.")
         except (af.AgentFoundError, _issues.GhError) as e:
             raise ValueError(f"{slug} couldn't be filed: {e}") from e
         out[slug] = f"[{slug}: filed: #{n} {' '.join(why.split())}]"
@@ -1310,8 +1315,10 @@ def file_found(answer: dict, gh: "_t.Any | None" = None) -> list[tuple[int, str]
     out = []
     for f in found:
         try:
-            n, _ = af.file_issue(gh, title=f["title"], text=f"{f.get('kind')}: {f.get('evidence') or ''}\n\n{f['what']}", where=(f.get("where") or "").strip() or None,
-                                 uids=_issues.known_uids())
+            n, _ = af.file_issue(gh, title=f["title"], where=(f.get("where") or "").strip() or None, uids=_issues.known_uids(),
+                                 text=f"{f.get('kind')}: {af.clip(f.get('evidence') or '', 25)}"
+                                 + (f"\n{af.WHO}: {af.clip(f['who_hits'], 20)}" if f.get("who_hits") else ""),
+                                 found=f"{f['what']}\n\n{f.get('evidence') or ''}")
         except (af.AgentFoundError, _issues.GhError) as e:
             print(f"  found, not filed ({f['title'][:60]}): {e}", file=sys.stderr)
             continue

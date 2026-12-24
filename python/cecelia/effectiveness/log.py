@@ -124,6 +124,9 @@ EVENT_TYPES = frozenset({
     #: A row of this log that became an issue, or was seen again (`agent_found.file_logged`). Payload:
     #: `key`, `row_ts` (the row's), `number`, `runs`, `reopened`.
     "issue_filed",
+    #: The full finding behind an agent-found issue, whose text is at most 60 words (`agent_found.keep_evidence`);
+    #: verify and the fix session read it (`backlog.load`). Payload: `number`, `text`.
+    "issue_evidence",
     #: Maintainability lint — mechanical fourth recital step: warns when the staged diff pushes a
     #: task file past 200 lines or adds incident history to a source comment. Payload:
     #: `files_checked`, `warnings_emitted`, `findings` (check / path / line / detail),

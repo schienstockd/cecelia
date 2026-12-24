@@ -498,9 +498,10 @@ fixture-accept = "python scripts/fixture_accept.py"
 # the issue at once, after the staged fixture cuts. `-- --auto --detach` works the `fix` ones in
 # the background (log in ~/.cecelia-effectiveness/cron/); `recital-console` shows the run's progress.
 judge-review = "python scripts/judge/review.py"
-# File a wrong result, or a defect someone hit, that you didn't fix as an `agent-found` issue, locked, under the
-# owner's gh (`-- --where path:line --body-file F`: first line the title, then a `Wrong result: …` or `Hit: …`
-# line, else it is refused; `--dry-run` prints it). The nightly fix window verifies it, then a fix run or the owner's decide list. CLAUDE.md → Git & commits → *Found, not fixed*.
+# File a wrong result ordinary use hits, or a defect a real run hit, that you didn't fix as an `agent-found` issue,
+# locked, under the owner's gh (`-- --where path:line --body-file F`: first line the title, then `Wrong result: …` and
+# `Who hits it: …`, or `Hit: …`, 60 words in all, the evidence below a line `---`; `--add-to N` adds the place to an
+# open issue, `--new-cause` says none has its cause; `--dry-run` prints it). The nightly fix window verifies it, then a fix run or the owner's decide list. CLAUDE.md → Git & commits → *Found, not fixed*.
 agent-found = "python scripts/judge/agent_found.py"
 # Red dependency-bot PRs (Dependabot, update-deps): one unattended session each finds the bump that
 # broke CI and opens a PR with the bump plus the fix; never a merge. `-- --dry-run` prints the briefs.

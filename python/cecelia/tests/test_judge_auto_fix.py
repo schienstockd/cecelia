@@ -1772,12 +1772,13 @@ class ExpireTest(_AutoFixture):
         class FakeAgentFound:
             AgentFoundError = type("AgentFoundError", (RuntimeError,), {})
             WRONG_RESULT = "Wrong result"
+            clip = staticmethod(self.af._rv._backlog._agent_found.clip)
 
             @staticmethod
-            def file_issue(gh, *, title, text, where, uids):
+            def file_issue(gh, *, title, text, where, uids, found):
                 if create:
                     raise FakeAgentFound.AgentFoundError(create)
-                filed.append((title, where, text))
+                filed.append((title, where, text, found))
                 return 41, True
         with mock.patch.object(self.af._rv, "_load_sibling", lambda name: FakeAgentFound), \
                 mock.patch.object(self.af._issues, "known_uids", lambda: ()):
@@ -1789,9 +1790,9 @@ class ExpireTest(_AutoFixture):
                                       "[result-bbbb0002: fixed_pre_commit]")
         self.assertEqual(tags, ["[fanout-aaaa0001: filed: #41 means skip the first frame]",
                                 "[result-bbbb0002: fixed_pre_commit]"])
-        self.assertEqual([(t, w) for t, w, _ in filed], [("means skip the first frame", "api/src/x.jl:12")])
-        self.assertIn("the mean skips frame 0", filed[0][2])
-        self.assertTrue(filed[0][2].startswith("Wrong result: means skip the first frame\n"))   # agent-found needs it
+        self.assertEqual([f[:3] for f in filed], [("means skip the first frame", "api/src/x.jl:12",
+                                                   "Wrong result: means skip the first frame")])
+        self.assertIn("the mean skips frame 0", filed[0][3])   # the whole finding, for the log
 
     def test_no_issue_is_opened_for_a_file_the_fix_changes_or_a_tag_that_has_its_number(self):
         with self.assertRaisesRegex(ValueError, "this branch changes a.py"):

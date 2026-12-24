@@ -7,9 +7,13 @@ Run with `pixi run test-py`.
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
+import os
 import pathlib
 import unittest
+from unittest import mock
 
 from cecelia.effectiveness import append_event, read_events
 from cecelia.tests.test_judge_issues import FakeGitHub, fake_gh, load_judge
@@ -29,8 +33,9 @@ af = load_judge("agent_found")
 leftovers = _load(_ROOT / ".claude" / "hooks" / "pr_leftovers.py", "pr_leftovers_t")
 
 
-class FileIssueTest(unittest.TestCase):
+class FileIssueTest(_Fixture):
     def setUp(self):
+        super().setUp()
         self.github = FakeGitHub()
 
     def file(self, title="Same bug", text="Hit: x", **kw):
@@ -66,6 +71,15 @@ class FileIssueTest(unittest.TestCase):
         self.assertIn("run 4", self.github.comments[n][-1])
         self.assertEqual(self.file("Export drops the unit row", "Wrong result: um read as px", where="a/b.py:3"), (n, "reopened"))
         self.assertEqual(self.github.labels(n), {"agent-found", "hit", "wrong-result"})
+
+    def test_one_merged_into_another_is_found_there(self):
+        n, _ = self.file("Export drops the unit row", where="a/b.py:3")
+        self.github.rows[n].update(state="closed", state_reason="not_planned")
+        self.github.rows[n]["labels"].append({"name": "duplicate"})
+        older, _ = self.file("CSV header", "Hit: x\n\n- Also: `a/b.py:3`: Export drops the unit row", where="a/c.py:1")
+        self.assertEqual(self.file("Export drops the unit row", "Wrong result: x", where="a/b.py:3"), (older, "open"))
+        self.github.rows[older].update(state="closed", state_reason="completed")
+        self.assertEqual(self.file("Export drops the unit row", "Wrong result: x", where="a/b.py:3")[1], "filed")
 
     def test_one_that_matches_a_held_issue_is_new_and_names_the_older_one(self):
         n, _ = self.file("Export drops the unit row", where="a/b.py:3")
@@ -106,6 +120,103 @@ class FileIssueTest(unittest.TestCase):
                              ("Hit: the export\nWrong result: 3, not 4", {"hit", "wrong-result"})):
             n, _ = self.file(text, text)
             self.assertEqual(self.github.labels(n), {"agent-found", *labels})
+
+
+class CommandTest(_Fixture):
+    """`pixi run agent-found`: what it takes, and one issue per cause (docs/todo/ISSUE_FILING_PLAN.md D1-D4, D6)."""
+
+    WRONG = "Wrong result: a leak in the part that isn't read stays in the image.\nWho hits it: a 10-frame 512x512 movie."
+
+    def setUp(self):
+        super().setUp()
+        self.github = FakeGitHub()
+
+    def run_it(self, body, *args, where="a/b.py:3", held_before=None):
+        """The exit code, stdout and stderr."""
+        file = self.tmp / "body.md"
+        file.write_text(body, encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(af._issues, "unattended", lambda dry=False: fake_gh(self.github, dry=dry, held_before=held_before)), \
+                mock.patch.object(af._issues, "known_uids", lambda: ()), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = af.main(["--where", where, "--body-file", str(file), *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def listed(self):
+        return {b["number"]: b for b in load_judge("backlog").load(fake_gh(self.github))["bugs"]}
+
+    def test_the_plans_example_is_filed_and_its_evidence_goes_to_the_log_only(self):
+        code, *_ = self.run_it(f"AF correction can miss bleedthrough in the later part of a frame\n\n{self.WRONG}\n"
+                               "Fix: spread the samples over the whole frame.\n\n---\nThe slice stops at 2 million voxels.\n")
+        self.assertEqual(code, 0)
+        self.assertNotIn("2 million", self.github.rows[1]["body"])
+        self.assertIn("2 million voxels", self.listed()[1]["desc"])   # verify and the fix session read it
+
+    def test_what_is_not_an_issue_is_refused_with_why(self):
+        for body, where, why in (
+                ("T\n\nWrong result: 3, not 4.", "a/b.py:3", "Who hits it"),
+                ("T\n\nWrong result: 3, not 4.\nWho hits it: every night.", "scripts/judge/x.py:3", "our own tooling"),
+                ("T\n\nHit: " + "word " * 60, "a/b.py:3", "at most 60"),
+                ("T\n\nThe helper is duplicated.", "a/b.py:3", "Hit: ")):
+            code, _, err = self.run_it(body, where=where)
+            self.assertEqual(code, 1)
+            self.assertIn(why, err)
+        self.assertEqual(self.github.rows, {})
+        self.assertEqual(self.run_it("T\n\nHit: the night of 23 December stopped.", where="scripts/judge/x.py:3")[0], 0)
+
+    def test_an_open_issue_on_the_file_or_with_a_like_title_is_shown_first(self):
+        self.run_it(f"Export drops the unit row\n\n{self.WRONG}")
+        for title, where in (("The mean is off", "a/b.py:90"), ("The unit row is dropped by an export", "c.py:1")):
+            code, _, err = self.run_it(f"{title}\n\n{self.WRONG}", where=where)
+            self.assertEqual((code, len(self.github.rows)), (1, 1))
+            self.assertIn("#1  Export drops the unit row", err)
+        self.assertEqual(self.run_it(f"The mean is off\n\n{self.WRONG}", "--new-cause", where="a/b.py:90")[0], 0)
+        self.assertEqual(self.run_it(f"Colours swap\n\n{self.WRONG}", where="c.py:1")[0], 0)
+        self.assertEqual(len(self.github.rows), 3)
+
+    def test_a_place_added_goes_in_the_text_and_the_issue_is_verified_again(self):
+        backlog = load_judge("backlog")
+        self.run_it(f"Export drops the unit row\n\n{self.WRONG}")
+        backlog.remember(1, verify={"verdict": "decide", "date": "2026-12-28"}, labelled=True)
+        self.github.rows[1]["labels"].append({"name": "decide"})
+        self.assertTrue(self.listed()[1]["asked"])
+        for _ in range(2):   # said twice, listed once
+            self.assertEqual(self.run_it("The CSV loses it too\n\nseen in review\n", "--add-to", "1", where="c/d.py:9")[0], 0)
+        body = self.github.rows[1]["body"]
+        self.assertEqual(body.count("- Also: `c/d.py:9`: The CSV loses it too"), 1)
+        self.assertLess(body.index("- Also:"), body.index(af.FOOTER))
+        b = self.listed()[1]
+        self.assertIn("- Also: `c/d.py:9`", b["desc"])
+        self.assertIn("seen in review", b["desc"])
+        self.assertEqual((b["asked"], b.get("verify"), b["file"]), (False, None, "a/b.py"))
+        self.assertEqual(self.run_it(f"Another\n\n{self.WRONG}", where="c/d.py:50")[0], 1)   # that file is known now
+        self.assertEqual((len(self.github.rows), self.run_it("word " * 21, "--add-to", "1", where="e.py:1")[0]), (1, 1))
+
+    def test_no_place_is_added_to_an_issue_being_fixed_or_one_of_the_maintainers(self):
+        self.run_it(f"Export drops the unit row\n\n{self.WRONG}")
+        self.github.add("Fix", "Fixes #1", labels=(), pr=True)
+        mine = self.github.add("Mine", "x", labels=("bug",))
+        for n in (1, mine, 99):
+            code, _, err = self.run_it("Here too", "--add-to", str(n), where="c/d.py:9")
+            self.assertEqual(code, 1)
+            self.assertIn("--new-cause", err)
+        auto = {"started": "x", "finished": None, "current": "#1 + #7"}
+        self.github.rows.pop(2)
+        with mock.patch.object(af.auto_run, "read", lambda: auto), mock.patch.object(af.auto_run, "alive", lambda s: True):
+            self.assertIn("being fixed", self.run_it("Here too", "--add-to", "1", where="c/d.py:9")[2])
+
+    def test_a_place_for_a_held_issue_becomes_a_new_one_that_names_it(self):
+        n = self.github.add("Old", "Hit: x", created="2026-12-20T00:00:00Z")
+        before = dict(self.github.rows[n])
+        self.assertEqual(self.run_it(f"Same here\n\n{self.WRONG}", "--add-to", str(n), held_before="2026-12-24T00:00:00Z")[0], 0)
+        self.assertIn(f"Same cause as issue {n}.", self.github.rows[2]["body"])
+        self.assertEqual(self.github.rows[n], before)
+
+    def test_a_test_without_its_own_log_never_reaches_the_real_one(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CECELIA_EFFECTIVENESS_LOG")
+            with self.assertRaisesRegex(RuntimeError, "its own log"):
+                af.keep_evidence(1, "x")
 
 
 class FileLoggedTest(_Fixture):
@@ -278,7 +389,7 @@ class TitleTest(unittest.TestCase):
         self.assertEqual(af.split_title(""), ("", ""))
 
 
-class FixRunTest(unittest.TestCase):
+class FixRunTest(_Fixture):
     def test_found_defects_are_filed_and_listed_and_the_fix_closes_its_issue(self):
         auto, github = load_judge("auto_fix"), FakeGitHub()
         answer = {"bugs": [{"key": "issue-9", "outcome": "fixed", "reason": "r"}], "title": "t", "summary": "s",

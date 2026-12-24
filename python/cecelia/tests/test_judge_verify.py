@@ -79,6 +79,16 @@ class VerifyTest(unittest.TestCase):
         out, _ = self.v.verify([_bug("a")], date="d", sha="s", agent=agent)
         self.assertIs(out[0]["verify"]["wrong_result"], False)
 
+    def test_a_repeat_is_named_only_from_the_issues_it_was_shown(self):
+        def agent(prompt):
+            self.prompt = prompt
+            return {"items": [{"key": k, "verdict": "fix", "evidence": "e", "effect": "e", "impact": "user", "wrong_result": True,
+                               "ordinary": False, "who_hits": "w", "same_as": 7} for k in ("a", "b")]}, 0.1
+        got, _ = self.v.verify([_bug("a", near={7: "Older"}), _bug("b")], date="d", sha="s", agent=agent)
+        self.assertEqual([b["verify"].get("same_as") for b in got], [7, None])
+        self.assertIs(got[0]["verify"]["ordinary"], False)
+        self.assertEqual(self.prompt.count("Open on this file already: issue 7, Older"), 1)
+
     def test_only_the_owner_dismisses_a_reproduced_result(self):
         def agent(prompt):
             say = {"no": ("dismiss", True), "cant": ("guard", True), "mild": ("fix", False), "real": ("fix", True),
@@ -247,6 +257,14 @@ class NightlyTest(_Fixture):
         self.assertEqual(self.asked, ["issue-1"])
         self.nightly(unless_queued=20, queued=lambda rec: 19)
         self.assertEqual(self.asked, ["issue-1", "issue-2"])
+
+    def test_each_issue_is_shown_the_older_ones_on_its_file(self):
+        for n, file in ((self.wrong, "a.py"), (self.hit, "a.py")):
+            self.github.rows[n]["body"] = f"**Where:** `{file}:3`\n\nHit: x"
+        prompts = []
+        self.nightly(agent=lambda p: (prompts.append(p), self.agent(p))[1])
+        (prompt,) = prompts
+        self.assertEqual(re.findall(r"already: (.*)", prompt), ["issue 1, Wrong"])
 
     def test_what_it_spent_is_logged_for_the_chart(self):
         self.nightly()

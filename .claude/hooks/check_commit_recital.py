@@ -169,7 +169,7 @@ def _outcome_help() -> str:
         lines.append(f"  - `[<slug>: {tag}]`  # e.g. `[fanout-abcd1234: {tag}]`")
     for tag in sorted(_REASON_OUTCOMES - {"filed"}):
         lines.append(f"  - `[<slug>: {tag}: <reason>]`")
-    lines.append("  - `[<slug>: filed: #N]`  # a wrong result in a file this branch doesn't change, filed "
+    lines.append("  - `[<slug>: filed: #N]`  # a wrong result ordinary use hits, in a file this branch doesn't change, filed "
                  "with `pixi run agent-found`")
     lines.append("Legacy bare form (no slug):")
     for tag in sorted(_STANDALONE_OUTCOMES):
@@ -305,7 +305,7 @@ def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str 
         return None
     no_number = [s for s, r in filed if not re.match(r"#\d+\b", r)]
     if no_number:
-        return (f"`filed` with no issue number: {', '.join(no_number)}. File the wrong result with "
+        return (f"`filed` with no issue number: {', '.join(no_number)}. File a wrong result that ordinary use hits with "
                 "`pixi run agent-found`, then tag `[<slug>: filed: #N]`.")
     changed = _branch_changed_files()
     if changed is None:
@@ -324,7 +324,7 @@ def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str 
             problems.append(f"`{slug}`: this branch changes `{file}`")
     if not problems:
         return None
-    return ("`filed` is only for a wrong result in a file this branch doesn't change:\n"
+    return ("`filed` is only for a wrong result that ordinary use hits, in a file this branch doesn't change:\n"
             + "\n".join(f"  - {p}" for p in problems)
             + "\nFix it here. If the fix needs the maintainer's decision, ask before committing.")
 
@@ -376,8 +376,8 @@ def check(command: str) -> str | None:
     if retired:
         return (
             f"Outcome no longer accepted: {', '.join(retired)}. Fix the finding, or say why it is wrong "
-            "(`false_positive`) or minor (`dropped_no_action`); a wrong result in a file this branch doesn't "
-            "touch is filed (`filed: #N`)."
+            "(`false_positive`) or minor (`dropped_no_action`); a wrong result that ordinary use hits, in a file "
+            "this branch doesn't touch, is filed (`filed: #N`)."
         )
     # The reason is what a re-check weighs a `false_positive` against, and what tells a
     # deliberate drop from an abandoned one. The legacy bare form already required it.
@@ -432,7 +432,7 @@ def check(command: str) -> str | None:
                 f"commit doesn't tag by slug:\n{listed}\n"
                 "Tag each one `[<slug>: fixed_pre_commit]` if you fixed it, else "
                 "`[<slug>: false_positive | dropped_no_action: <reason>]`, or `[<slug>: filed: #N]` for a wrong "
-                "result in a file this branch doesn't touch "
+                "result that ordinary use hits, in a file this branch doesn't touch "
                 "— even when the message no longer quotes the finding. Bare tags like "
                 "`[fixed_pre_commit]` don't reach the log. "
                 "Bypass in emergencies with `CECELIA_SKIP_RECITAL_CHECK=1 git commit …`."

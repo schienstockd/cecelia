@@ -36,7 +36,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
-from cecelia.effectiveness.log import read_events  # noqa: E402
+from cecelia.effectiveness.log import append_event, read_events  # noqa: E402
 from cecelia.effectiveness.public_text import defuse  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
@@ -68,7 +68,7 @@ USER_LABEL = "user-report"
 OTHERS_CAP: int | None = None
 #: A fix session started by hand keeps its bug off the queue this long without an open PR.
 SESSION_DAYS = 7
-#: What a bug's `desc` keeps of a long body: verify gets the rest by reading the code.
+#: What a bug's `desc` keeps of a long body, and again of its evidence: verify gets the rest by reading the code.
 DESC_MAX = 4000
 #: How far back the stranded-commit check looks for merged PRs.
 STRANDED_DAYS = 14
@@ -168,9 +168,10 @@ def _origin(row: dict) -> dict:
                                  "section", "run") if p.get(f)}}
 
 
-def bug_of(issue: dict, kept: dict, logged: _t.Mapping[str, dict] = {}, reproduced: _t.Collection[int] = ()) -> dict:
+def bug_of(issue: dict, kept: dict, logged: _t.Mapping[str, dict] = {}, reproduced: _t.Collection[int] = (),
+           found: _t.Sequence[str] = ()) -> dict:
     """One open issue (GitHub's row) as a bug. `kept`: its entry in the state; `logged`: the newest local log
-    row by key; `reproduced`: issues a reproduced result finding was filed as."""
+    row by key; `reproduced`: issues a reproduced result finding was filed as; `found`: the evidence the log has."""
     n, title, body = issue["number"], issue["title"], (issue.get("body") or "").replace("\r\n", "\n")
     labels = _agent_found.label_names(issue)
     legacy = _LEGACY_TITLE.match(title)
@@ -178,13 +179,17 @@ def bug_of(issue: dict, kept: dict, logged: _t.Mapping[str, dict] = {}, reproduc
     quoted = _LEGACY_FINDING.search(body)
     text = _agent_found.WHERE.sub("", body.split("\n---\n")[0], count=1).strip()
     if quoted and legacy:   # the rest of such a body is verify's answer, kept in the state
-        text = "\n".join(ln.removeprefix(">").strip() for ln in quoted[1].strip().splitlines())
+        also = [m[0] for m in _agent_found.ALSO.finditer(text)]
+        text = "\n".join([*(ln.removeprefix(">").strip() for ln in quoted[1].strip().splitlines()), *also])
     named = _agent_found.LOG_KEY.search(text)
     row = logged.get(named[1] if named else legacy[1] if legacy else "")
     own_error = _origin(row) if row and row["event"] == _run_reviews.EVENT else {}
     if own_error:
         text += f"\n\nThe log says: {row['payload'].get('desc')}"
     desc = text if legacy else f"{title}\n\n{text}".strip()
+    desc = desc[:DESC_MAX] + (" …" if len(desc) > DESC_MAX else "")
+    if found:   # each its share, so a place added later isn't cut off by a long first one
+        desc += "\n\nThe evidence, from the local log:\n" + "\n\n".join(f[:DESC_MAX // len(found)] for f in found)
     verify = kept.get("verify")
     if (verify or {}).get("verdict") not in ("fix", "decide"):   # closed on that answer, so someone reopened it
         verify = None
@@ -194,7 +199,7 @@ def bug_of(issue: dict, kept: dict, logged: _t.Mapping[str, dict] = {}, reproduc
     return {"id": f"#{n}", "key": legacy[1] if legacy else f"issue-{n}", "number": n, "title": title,
             "kind": "agent_found", "marker": "agent found", "status": "open", "labels": labels,
             "file": where[1] if where else None if own_error or n in reproduced else _record.NO_FILE,
-            "line": int(where[2]) if where else 0, "desc": desc[:DESC_MAX] + (" …" if len(desc) > DESC_MAX else ""),
+            "line": int(where[2]) if where else 0, "desc": desc,
             "first_seen": issue["created_at"][:10], "logged": issue["created_at"],
             "wrong_result": _issues.WRONG_RESULT_LABEL in labels, "hit": _issues.HIT_LABEL in labels,
             "own": not set(labels) & set(AGENT_LABELS), "asked": asked,
@@ -237,11 +242,13 @@ def load(gh: "_issues.Gh | None" = None, *, events: _t.Iterable[dict] | None = N
     gh = gh or _issues.Gh(_issues.repo_slug())
     now = now or _now()
     state = read_state(path)
-    logged, reproduced = {}, set()
+    logged, reproduced, found = {}, set(), {}
     events = list(read_events() if events is None else events)
     for r in events:
         if r.get("event") in (_run_reviews.EVENT, _agent_found.TEST_EDITED_EVENT):
             logged[r["payload"].get("key") or r["payload"].get("slug")] = r
+        elif r.get("event") == _agent_found.EVIDENCE_EVENT:
+            found.setdefault(r["payload"]["number"], []).append(r["payload"]["text"])
     reproduced = _bugs.reproduced_issues(events)
     rows = gh.issues(gh.login(), state="open")
     prs = [i for i in rows if "pull_request" in i]
@@ -252,7 +259,8 @@ def load(gh: "_issues.Gh | None" = None, *, events: _t.Iterable[dict] | None = N
         labels = set(_agent_found.label_names(i))
         if "pull_request" in i or SKIP_LABEL in labels or not labels & {*AGENT_LABELS, OWN_LABEL}:
             continue
-        b = bug_of(i, state["issues"].get(str(i["number"]), {}), logged, reproduced)
+        b = bug_of(i, state["issues"].get(str(i["number"]), {}), logged, reproduced,
+                   found.get(i["number"], ()))
         b["pr"] = next((p["number"] for p in prs if str(b["number"]) in _CLOSES.findall(p.get("body") or "")
                         # a fix PR from before they said `Fixes` names the bug's key
                         or f"`{b['key']}`" in (p.get("body") or "")), None)
@@ -276,9 +284,9 @@ def load(gh: "_issues.Gh | None" = None, *, events: _t.Iterable[dict] | None = N
 
 # ── what the judge says on an issue ────────────────────────────────────────────────────────────
 
-def close(gh: "_issues.Gh", n: int, *, done: bool, why: str, label: str | None = None) -> None:
+def close(gh: "_issues.Gh", n: int, *, done: bool, why: str, label: str | _t.Sequence[str] | None = None) -> None:
     if label:
-        gh.label(n, add=[label])
+        gh.label(n, add=[label] if isinstance(label, str) else label)
     gh("issue", "close", str(n), "--reason", "completed" if done else "not planned", "--comment", why)
 
 
@@ -286,11 +294,56 @@ def _say(b: dict, lead: str, text: str, uids: _t.Collection[str]) -> str:
     return _issues.safe(f"{lead} {defuse(text, uids)}".strip(), lead, uids)
 
 
-def settle_verdict(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), path: pathlib.Path | None = None) -> str:
-    """Put verify's answer on `b`'s issue: `closed` with the reason, `asked` (the maintainer's `decide`), or
-    `kept`, to be fixed. The state is written last, so one GitHub refused is verified again."""
+def merge_repeat(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), path: pathlib.Path | None = None,
+                 log_path: pathlib.Path | None = None) -> bool:
+    """Close `b` into the older issue verify says has its cause (`same_as`), its places added there; False when that
+    one can't take them: closed since, being fixed, the maintainer's, or held."""
+    n, older = b["number"], b["verify"]["same_as"]
+    if b["own"] or b.get("owner_only") or gh.held(older) or b["file"] in (None, _record.NO_FILE):
+        return False
+    short = _agent_found.clip
+    sites = [(f"{b['file']}:{b['line']}", short(b["title"], _agent_found.SITE_WORDS)),
+             *((f"{m[1]}:{m[2]}", short(m[3], _agent_found.SITE_WORDS)) for m in _agent_found.ALSO.finditer(b["desc"]))]
+    try:
+        _agent_found.add_sites(gh, older, sites, found=b["desc"], uids=uids, path=path, log_path=log_path,
+                               labels=[label for label, on in ((_issues.WRONG_RESULT_LABEL, b["verify"].get("wrong_result")),
+                                                               (_issues.HIT_LABEL, b["hit"])) if on])
+    except _agent_found.AgentFoundError as e:
+        print(f"judge: {b['id']} has the cause of issue {older}, but stays: {e}", file=sys.stderr)
+        return False
+    close(gh, n, done=False, why=f"The same cause as issue {older}, which lists this place now.", label=_issues.DUPLICATE_LABEL)
+    if b.get("log_key"):   # the next time a run hits it, the older issue is the one to look at
+        append_event(_agent_found.FILED_EVENT, {"key": b["log_key"], "row_ts": "", "number": older, "runs": b["runs"]},
+                     session="judge", commit=None, branch=None, log_path=log_path)
+    remember(n, path, verify=b["verify"])
+    return True
+
+
+#: The most words of verify's comment, without its first line; `judge-review` shows the whole answer.
+COMMENT_WORDS = 60
+
+
+def _answer_text(v: dict, ask: bool) -> str:
+    """Verify's answer for the issue, `COMMENT_WORDS` at most. Its evidence stays in the state."""
+    fields = (("Question", "question"), ("Recommendation", "recommendation"), ("Effect", "effect")) if ask else (
+        ("Effect", "effect"), ("Who hits it", "who_hits"), ("Recommendation", "recommendation"))
+    out, left = [], COMMENT_WORDS
+    for label, key in fields:
+        if v.get(key) and left > 0:
+            out.append(f"**{label}:** {_agent_found.clip(v[key], left)}")
+            left -= len(v[key].split())
+    return "\n\n".join(out)
+
+
+def settle_verdict(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), path: pathlib.Path | None = None,
+                   log_path: pathlib.Path | None = None) -> str:
+    """Put verify's answer on `b`'s issue: `closed` with the reason, `merged` into an older issue with its cause,
+    `asked` (the maintainer's `decide`), or `kept`, to be fixed. The state is written last, so one GitHub refused is
+    verified again."""
     n, v = b["number"], b["verify"]
     verdict, seen = v["verdict"], f"Checked against `{(v.get('sha') or '')[:8]}`:"
+    if v.get("same_as") and verdict in ("fix", "decide") and merge_repeat(gh, b, uids, path, log_path):
+        return "merged"
     evidenced = b["wrong_result"] or b["hit"]
     shut: tuple | None = None   # (done, lead, text, label)
     if verdict == "fixed":
@@ -300,10 +353,13 @@ def settle_verdict(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), pat
     elif verdict == "guard":
         shut = (False, f"{seen} it can't happen today.", f"It could once {v['trigger']}" if v.get("trigger") else "",
                 _issues.GUARD_LABEL)
+    elif v.get("ordinary") is False and not b["hit"]:
+        shut = False, f"{seen} real, but ordinary use doesn't hit it.", v.get("who_hits", ""), \
+            (_issues.DECLINED_LABEL, _issues.GUARD_LABEL)
     elif evidenced and not v.get("wrong_result") and not b["hit"]:
         shut = (False, f"{seen} real, but neither a wrong result nor something anyone hit.", v.get("effect", ""),
                 _issues.DECLINED_LABEL)
-    if shut and not b["own"]:
+    if shut and not b["own"] and (shut[0] or not b.get("owner_only")):
         done, lead, text, label = shut
         close(gh, n, done=done, why=_say(b, lead, text, uids), label=label)
         remember(n, path, verify=v)
@@ -314,9 +370,7 @@ def settle_verdict(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), pat
     gh.label(n, add=[result] if v.get("wrong_result") and not b["wrong_result"] else [],
              remove=[result] if b["wrong_result"] and not v.get("wrong_result") else [])
     ask = v["verdict"] == "decide"
-    text = "\n\n".join(f"**{k}:** {defuse(v[f], uids)}" for k, f in (
-        ("Effect", "effect"), ("Question", "question"), ("Recommendation", "recommendation"),
-        ("Evidence", "evidence")) if v.get(f))
+    text = defuse(_answer_text(v, ask), uids) + (f"\n\nSame cause as issue {v['same_as']}." if v.get("same_as") else "")
     lead = f"{seen} real." + (" It needs the maintainer's answer (`pixi run judge-review`)." if ask else "")
     gh("issue", "comment", str(n), "--body-file", "-", input=_issues.safe(f"{lead}\n\n{text}", lead, uids) + "\n")
     if ask:
@@ -382,12 +436,12 @@ def file_stranded(gh: "_issues.Gh", *, sha: str, merged_prs: _t.Callable[[str], 
             said = "; ".join(f"`{c[:8]}` {git_output('log', '-1', '--format=%s (%as)', c, cwd=str(repo)) or ''}".rstrip()
                              for c in commits)
             text = (f"{_agent_found.HIT}: {len(commits)} commit(s) {'made on the local branch' if local else 'pushed to'} "
-                    f"`{head}` after PR {n} merged never reached main{' and were never pushed' if local else ''}: {said}.\n\n"
+                    f"`{head}` after PR {n} merged never reached main{' and were never pushed' if local else ''}.\n\n"
                     + (f"Push them on a new branch and open a PR, or delete the branch (`git branch -D {head}`)."
                        if local else "Land them in a new PR from that branch, or close this if they were dropped on purpose."))
             try:
                 number, _ = _agent_found.file_issue(gh, title=f"Commits left behind on {head} after PR {n} merged", text=text,
-                                                    uids=uids, labels=[_issues.DECIDE_LABEL])
+                                                    uids=uids, labels=[_issues.DECIDE_LABEL], found=f"The commits: {said}.")
             except (_agent_found.AgentFoundError, _issues.GhError) as e:
                 print(f"judge: stranded commits of {head} not filed: {e}", file=sys.stderr)
                 continue

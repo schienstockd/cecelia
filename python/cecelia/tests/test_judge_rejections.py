@@ -123,6 +123,21 @@ class RejectionsTest(_Fixture):
         self.assertIn("Rejections checked: 5 of 5 sampled, 1 of 4 weeks drawn.", text)
         self.assertIn("Rejected wrongly: 2 (2 or more", text)
 
+    def test_one_nobody_hits_is_counted_and_said_but_not_filed(self):
+        rare = {"verdict": "fix", "wrong_result": True, "ordinary": False, "who_hits": "an axis in furlongs", "evidence": "e",
+                "effect": "the mean is wrong", "impact": "result"}
+
+        def agent(prompt):
+            return {"items": [{"key": k, **rare, "ordinary": k == "bad"} for k in re.findall(r"^BUG (\S+) ", prompt, re.M)]}, 0.1
+        events = finding("bad") + finding("rare")
+        self.night(events, days=7.1, agent=agent)
+        self.assertEqual([r["title"] for r in self.github.rows.values()], ["f drops rows in bad"])
+        self.assertIn("Who hits it: an axis in furlongs", self.github.rows[1]["body"])
+        text = rej.report(events)
+        self.assertIn("Rejected wrongly: 2 (2 or more", text)   # the count keeps its definition for all four weeks
+        self.assertIn("Ordinary use would hit 1 of the 2", text)
+        self.assertIn("nobody hits it  rare", text)
+
     def test_one_github_refuses_is_filed_another_night_without_asking_again(self):
         with mock.patch.object(rej._agent_found, "file_issue", side_effect=rej._issues.GhError("down")):
             self.night(finding("bad"), days=7.1, said={"bad": ("fix", True)})
