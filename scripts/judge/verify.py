@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
-"""Weekly judge — verify the bug sweep's open bugs with tool-using agents.
+"""Weekly judge — verify the open bugs with tool-using agents.
 
-The sweep's judge (`bugs.py`) reads an excerpt and has no tools, so it can't follow a caller, a
-producer or a merge. Here, every open bug without a verdict goes to an agent that can read the
-code at the pinned SHA. Bugs that
+Every open bug without a verdict goes to an agent that can read the code at the pinned SHA. Bugs that
 share a reviewed branch or a file go to the same agent (one diff's fanout findings are usually one
 pattern). Each comes back as:
 
 - `fix`: live; a session or the fix stage should fix it.
 - `decide`: a question only the owner can answer. Only these go on the owner queue.
-- `guard`: can't happen today; `trigger` names what would make it live. The bug becomes `parked`:
-  off the work list until a commit touches its file (`bugs.py` checks each pass).
+- `guard`: can't happen today; `trigger` names what would make it live. The bug becomes `dismissed`:
+  neither a wrong result nor something anyone hit.
 - `fixed`: the flaw was real, but this code no longer has it (fixed since, or the code was removed).
-  The bug becomes `gone`, as when the sweep's judge says so.
+  The bug becomes `gone`.
 - `dismiss`: not a bug. The bug becomes `dismissed`, and counts against the reviewer's precision.
   A `dismiss` on a bug a commit naming its key landed for (`fix_landed`) is taken as `fixed`
   (`record.verify_verdict`).
@@ -23,9 +21,10 @@ worktree, no credentials), no MCP servers, no session persisted. The bug text is
 in the prompt; the answer is schema-validated. Per-pass cap: groups over it wait, oldest first.
 
 The pass's cap leaves bugs waiting (55 of 182 on 2026-12-08); unverified, `--auto` can't take them and
-they reach the owner as cards. `--write` (the nightly fix window, before `judge-review --auto`) verifies
+they reach the owner as cards. `--write` (the nightly fix window, before `judge-review --auto`, and only while
+fewer than `--unless-queued` verified sessions wait) verifies
 what waits on the newest record against origin/main and writes the verdicts into it (`topup`), after
-taking in the agent-found issues filed since the pass (`agent_found.nightly_intake`).
+filing what only the local log knows and taking in the issues filed since the pass (`agent_found.nightly_intake`).
 
 Usage:
     pixi run judge-verify --date 2026-10-02 --ref fff22d82 [--only B5,B7] [--cap 10]
@@ -69,8 +68,7 @@ GROUP_MAX = 8
 #: Budget per agent (`--max-budget-usd`) and per pass, set from the measured cost per agent (the
 #: plan's phase 9 entry; the summary's `group_usd` records each one). The pass cap is checked against
 #: the worst case (every agent spending GROUP_USD), so a pass starts at least 10 agents. Agents measure
-#: $0.20-0.75; a pass runs about 25 groups of new bugs, plus the parked ones coming back (each guard an
-#: `--auto` session added is re-verified, which is how it closes). The cap is a ceiling: what it
+#: $0.20-0.75. The cap is a ceiling: what it
 #: doesn't reach waits, oldest first.
 GROUP_USD = 2.0
 PASS_USD = 20.0
@@ -107,8 +105,7 @@ gap on a path no caller can tell apart, a dead branch, a log line, a comment. Pi
 applies."""
 
 _BRIEF = """You are verifying possible bugs in this repository, which is checked out at the commit to judge.
-Each BUG below came from a code reviewer on some branch, and a quick excerpt check could not rule
-it out. A BUG marked `agent run` is instead an error an autonomous agent hit calling a tool; when it
+Each BUG below came from a code reviewer on some branch, or from an issue an agent filed. A BUG marked `agent run` is instead an error an autonomous agent hit calling a tool; when it
 has no file:line, find the code path that returns that error from the tool's name and the message.
 A BUG marked `repeated agent error` is a 4xx the API answered with a reason, hit by agents in several
 separate runs: the input was wrong each time, so judge the guidance, not the input. Read what an agent
@@ -181,7 +178,7 @@ def groups(bugs: _t.Sequence[dict]) -> list[list[dict]]:
     for i, b in enumerate(bugs):
         # one run's errors: one agent; a repeat spans runs, so it joins none
         run = (("review", b.get("entry")) if b.get("review") else
-               b.get("commit") if b.get("kind") == "agent_run" and not b.get("repeat") else None)
+               b.get("commit") if (b.get("kind") == "agent_run" or b.get("log_key")) and not b.get("repeat") else None)
         file = None if b.get("file") == _record.NO_FILE else b.get("file")   # `?` is no file: joins nothing
         for k in (("branch", b.get("branch")), ("file", file), ("run", run)):
             if k[1] is None:
@@ -207,15 +204,14 @@ def prompt_for(group: _t.Sequence[dict]) -> str:
         + (f"cause {b.get('cause')}, run {b.get('run') or '?'}"
            + (f", guide {b['guide']}" if b.get("guide") else "") + "):\n" if b.get("review") else
            f"hit in {b.get('runs') or 1} run(s), first at commit {(b.get('commit') or '?')[:8]}):\n"
-           if b.get("kind") == "agent_run" else
+           if b.get("kind") == "agent_run" or b.get("log_key") else
            f"filed as issue #{(b.get('issue') or {}).get('number')} by an agent that saw it and didn't fix it):\n"
            if b.get("kind") == "agent_found" else f"raised on branch {b.get('branch') or '?'}):\n")
         + f"{b['desc']}\n"
         + "".join(f"(also raised: {a['desc']})\n" for a in b.get("also", []))
         + _record.landed_hint(b)
         + (f"Mutated again at {b['rerun']['sha'][:8]}: {b['rerun']['why']}: {b['rerun']['survivors']}\n"
-           if b.get("rerun") else "")
-        + f"Excerpt check said: {b.get('why') or '—'}" for b in group)
+           if b.get("rerun") else "") for b in group)
 
 
 def default_agent(prompt: str, *, sha: str, repo: pathlib.Path = _REPO,
@@ -259,7 +255,7 @@ def verify(bugs: _t.Sequence[dict], *, date: str, sha: str,
     A group starts only while `reserved + group_usd <= cap_usd`, so the cap holds even if every
     agent spends its whole budget. A group that fails or isn't reached stays unverified and waits
     for the next pass; so does one not started by `until` (epoch seconds). `fixed` sets the bug's status to `gone` (a repeated agent error's to
-    `dismissed`, which keeps it muted), `dismiss` to `dismissed`, `guard` to `parked` (on a
+    `dismissed`, which keeps it muted), `dismiss` to `dismissed`, `guard` to `dismissed` (on a
     duplicate, where it can't apply, `guard` becomes `fix`). A `dismiss` on a bug with a landed
     fix is `fixed`.
 
@@ -300,7 +296,7 @@ def verify(bugs: _t.Sequence[dict], *, date: str, sha: str,
     for b in bugs:
         v = verdicts.get(b["key"])
         if v and v["verdict"] == "guard" and b.get("kind") == "duplicate":
-            # a copy can't be "not reachable yet": parking it would drop it off the work list unseen.
+            # a copy can't be "not reachable yet".
             # The copy is there, so the fix is the reuse; the trigger says what it would take.
             v = {**{k: x for k, x in v.items() if k != "trigger"}, "verdict": "fix",
                  **({"recommendation": v["trigger"]} if v.get("trigger") and not v.get("recommendation") else {})}
@@ -321,7 +317,8 @@ def verify(bugs: _t.Sequence[dict], *, date: str, sha: str,
         elif v["verdict"] in ("fixed", "dismiss"):
             out.append({**b, "verify": v, "status": "dismissed", "why": f"verified: {v['effect']}"})
         elif v["verdict"] == "guard":
-            out.append({**b, "verify": v, "status": "parked", "why": _record.parked_why(v)})
+            out.append({**b, "verify": v, "status": "dismissed", "why": "verified guard: can't happen today"
+                        + (f"; live once {v['trigger']}" if v.get("trigger") else "")})
         else:
             out.append({**b, "verify": v})
     tagged = None
@@ -355,9 +352,9 @@ _TAG_BRIEF = ("Each BUG below is a code-review finding an agent already verified
 
 
 def untagged(bugs: _t.Sequence[dict]) -> list[dict]:
-    """Live verdicts (open or parked) from before the `impact` tag."""
-    return [b for b in bugs if b.get("status") in ("open", "parked") and _record.impact(b) is None
-            and (b.get("verify") or {}).get("verdict") in ("fix", "decide", "guard")]
+    """Live verdicts from before the `impact` tag."""
+    return [b for b in bugs if b.get("status") == "open" and _record.impact(b) is None
+            and (b.get("verify") or {}).get("verdict") in ("fix", "decide")]
 
 
 def tag_prompt(group: _t.Sequence[dict]) -> str:
@@ -446,12 +443,15 @@ def main(argv: list[str] | None = None) -> int:
                          "write the verdicts into the record")
     ap.add_argument("--until", type=float, default=None,
                     help="--write: start no agent after this time (epoch seconds)")
+    ap.add_argument("--unless-queued", type=int, default=None, metavar="N",
+                    help="--write: only take in new issues when `--auto` already has N verified sessions to run")
     args = ap.parse_args(argv)
     if args.write:
         if args.only or args.tag_impacts:
             print("judge-verify: --write goes without --only and --tag-impacts", file=sys.stderr)
             return 2
         return write_topup(args.date, ref=args.ref or "origin/main", cap_usd=args.cap, until=args.until,
+                           unless_queued=args.unless_queued,
                            intake=lambda record, today: _load_sibling("agent_found").nightly_intake(record, today))
     if not args.date:
         print("judge-verify: --date is required without --write", file=sys.stderr)
@@ -464,7 +464,7 @@ def main(argv: list[str] | None = None) -> int:
             return _judge.limit_exit("judge-verify", e)
         print(json.dumps([{"id": b["id"], "key": b["key"], "status": b["status"], "verdict": b["verify"]["verdict"],
                            "impact": _record.impact(b)} for b in out if b.get("verify")
-                          and b["status"] in ("open", "parked")], indent=2, ensure_ascii=False))
+                          and b["status"] == "open"], indent=2, ensure_ascii=False))
         print(json.dumps(summary), file=sys.stderr)
         return 0
     sha = git_output("rev-parse", args.ref or record["run"]["sha"], cwd=str(_REPO))
@@ -483,11 +483,12 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def write_topup(date: str | None, *, ref: str, cap_usd: float, until: float | None,
+def write_topup(date: str | None, *, ref: str, cap_usd: float, until: float | None, unless_queued: int | None = None,
                 intake: _t.Callable[[dict, str], tuple[dict, list[str]]] | None = None) -> int:
     """`--write`: top up the record of `date` (default: the newest pass record) and write it back. On the
     newest record, `intake(record, today)` first adds the agent-found issues filed since (the nightly
-    window's, `agent_found.nightly_intake`); its failure (GitHub down) leaves them for the next night."""
+    window's, `agent_found.nightly_intake`); its failure (GitHub down) leaves them for the next night.
+    `unless_queued`: with that many verified fix sessions waiting, nothing is verified: the fix comes first."""
     if date:
         record = _record.load(_record.store_root() / f"{date}.json")
     else:
@@ -506,6 +507,11 @@ def write_topup(date: str | None, *, ref: str, cap_usd: float, until: float | No
         if took:
             print(f"judge-verify --write: {record['date']}: took in {len(took)} agent-found issue(s) as "
                   f"{', '.join(took)}")
+    if unless_queued is not None and (queued := _load_sibling("review").queue_size()) >= unless_queued:
+        if took:
+            _record.write(record, force=True)
+        print(f"judge-verify --write: {record['date']}: {queued} verified fix session(s) wait already; nothing verified")
+        return 0
     sha = git_output("rev-parse", ref, cwd=str(_REPO))
     try:
         out, summary = topup(record, sha=sha, date=today, cap_usd=cap_usd, until=until)

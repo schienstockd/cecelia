@@ -39,12 +39,13 @@ const N = 16
 /** Frames in the loop. Must exceed the largest window (9) so a centred window is never all clamped. */
 const T = 12
 
-/** Seconds per z-plane per channel for `gated`, measured through the task (#554: 180t x 19z ~ 7 min). */
+/** Seconds per z-plane for `gated`, measured through the task (#554: 180t x 19z ~ 7 min). Whatever the
+ *  channel count: the match is computed once and shared, and applying it to another channel is ~3%. */
 export const GATED_SEC_PER_PLANE = 0.12
 
 /** Block-match search radius and patch width — coastal's defaults, which the task does not expose. */
 const SEARCH = 1
-const PATCH = 3
+const PATCH = 5
 
 /** `k` in the agreement scale. 1.0 is coastal's default and the task never varies it. */
 const K = 1.0
@@ -274,7 +275,7 @@ export const SMOOTH_VIS_METHODS = ['median', 'gated', 'farneback'] as const
  * Compared to `gated`: gated weights by patch agreement so mismatches fall out of the average and
  * the identity is the floor; farneback moves the frame first and then averages, so on smooth motion
  * both keep the moving spot bright and either can top the other by a small margin depending on the
- * clamp. What the figure argues is that BOTH keep what the median smears — which one to pick is a
+ * clamp. What the figure argues is that BOTH keep what the median dims — which one to pick is a
  * property of the data (smooth deformation vs. discrete cell motion, sparsity, noise), not of this
  * schematic; the `Max shift` row shows the knob that can flip the picture between them.
  */
@@ -524,25 +525,23 @@ export interface SmoothVisInput {
   sigma: number
   /** z-planes x timepoints across the selected images, or null when nothing is selected yet */
   planes: number | null
-  /** how many channels are selected — `gated`/`farneback`'s cost is per channel */
-  channels: number
   /** `farnebackMaxShiftPx` — per-pixel warp clamp; the knob the farneback column reflects */
   farnebackMaxShiftPx: number
 }
 
 /**
- * The cost row, in the units a person schedules by. NOT #554's headline "~7 min/channel": that was a
+ * The cost row, in the units a person schedules by. NOT #554's headline "~7 min": that was a
  * 180t x 19z movie, so it is a property of that acquisition, not of the method — the same reason the
  * amplitude numbers stay out of this figure. The rate is the measured constant; the size is the
  * user's own.
  */
-export function gatedCost(planes: number | null, channels: number): string {
+export function gatedCost(planes: number | null): string {
   // No image selected yet — `TaskRunner` builds the context from the ticked rows, so this is the
   // ordinary state of someone opening the figure to decide BEFORE picking anything. The rate is
   // known regardless, and a rate is a number you can act on; the previous fallback said "minutes",
   // which is the shape of an answer without being one.
-  if (!planes || planes <= 0 || channels <= 0) return `${GATED_SEC_PER_PLANE} s / plane`
-  const sec = planes * channels * GATED_SEC_PER_PLANE
+  if (!planes || planes <= 0) return `${GATED_SEC_PER_PLANE} s / plane`
+  const sec = planes * GATED_SEC_PER_PLANE
   if (sec < 90) return `~${Math.max(1, Math.round(sec))} s`
   return `~${Math.round(sec / 60)} min`
 }
@@ -609,8 +608,8 @@ export function smoothVerdict(gapMedGate: number, gapMedFlow: number): string {
   const gap = Math.max(gapMedGate, gapMedFlow)
   if (gap < GAP_WORTH_PAYING_FOR) return 'Median is enough at this window'
   return gapMedFlow > gapMedGate
-    ? 'Flow-warp keeps what the median smears at this window'
-    : 'Gated keeps what the median smears at this window'
+    ? 'Flow-warp keeps what the median dims at this window'
+    : 'Gated keeps what the median dims at this window'
 }
 
 /**
@@ -681,7 +680,7 @@ export function smoothVisColumns(inp: SmoothVisInput): VisColumns {
     // pattern with one heavy op per neighbour, so they are in the same league; we have not measured
     // a s/plane rate for farneback yet, and inventing a number would be a memorised false claim.
     { key: 'cost', label: 'Extra time', role: 'text', uniform: false,
-      cells: [cell(''), cell('~free'), cell(gatedCost(inp.planes, inp.channels)), cell('~gated')] },
+      cells: [cell(''), cell('~free'), cell(gatedCost(inp.planes)), cell('~gated')] },
   ]
 
   return { columns: ['input', ...SMOOTH_VIS_METHODS], rows, pxSize: null, uniformKeys: [] }

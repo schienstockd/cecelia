@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Scheduled `pixi run judge-weekly` pass: weekly-judge.service, which the night scheduler starts on
-# Tuesday night once parked work is done (`night.py`, docs/todo/NIGHT_SCHEDULER_PLAN.md).
+# Tuesday night after the fix's turn (`night.py`, docs/todo/NIGHT_SCHEDULER_PLAN.md).
 #
 # Wraps the pass with (a) logging to `~/.cecelia-effectiveness/cron/`, (b) a `nice`/`ionice` bump so
 # a mid-run pass doesn't fight interactive work, (c) the lock the overnight agent runs share
@@ -11,7 +11,7 @@
 # with the reset time and whether to `retry` (weekly.py decides: attempts left, reset within 8h).
 # This waits until 5 min after the reset and reruns the whole pass, at most MAX_ATTEMPTS times, but
 # never a rerun that would start after the night's cut-off (NIGHT_CUTOFF, 06:00): that would land on
-# the maintainer's morning window, and the night scheduler runs a pass not done the next night. The
+# the maintainer's morning window, and the night scheduler runs a pass not done a later night. The
 # lock stays held through the wait: an overnight agent run would hit the same limit. A rerun pins
 # the same commit: `--ref HEAD` is this checkout, and a pass that stops on the limit never commits.
 #
@@ -20,7 +20,7 @@
 # resets the worktree under a running pass. Every reset then re-links the units (`install-timers
 # --links-only`): one added on main is linked, one removed is stopped and unlinked, none is enabled.
 #
-# (e) No fixes in the weekly pass: it finds and sorts (sweep, verify, impact tags, the issue mirror). Every
+# (e) No fixes in the weekly pass: it finds and sorts (intake, verify, impact tags, the issue mirror). Every
 # fix session (`judge-deps`, `judge-review --auto`, `judge-gaps`) runs in the nightly window (`--fix`),
 # so one place opens PRs and the pass never holds the lock through a night's fixing. Its record is
 # what the next night works.
@@ -35,11 +35,11 @@
 # clean and no longer in use, theirs and the fix agent's. Plain code, its own log (`tidy-*.log`), never
 # fails the run. `JUDGE_TIDY=0` skips it.
 #
-# `--fix` is the nightly fix window (nightly-fix.service, started by the night scheduler once parked work
-# is done), every fix session there is: sync; take in the
-# agent-found issues filed since and verify what waits on the newest record (`judge-verify --write`,
-# `verify-*.log`; unverified, `--auto` can't take them and they reach the owner as cards;
-# `JUDGE_VERIFY_TOPUP=0` skips it); the red dependency-bot PRs (`judge-deps`, `deps-*.log`: they block
+# `--fix` is the nightly fix window (nightly-fix.service, started by the night scheduler at the fix's turn),
+# every fix session there is: sync; take in the
+# agent-found issues filed since (`judge-verify --write`, `verify-*.log`) and, only when fewer than
+# `VERIFY_BELOW` verified fix sessions wait, verify up to `VERIFY_USD` of what waits on the newest record.
+# The turn is for fixing (`JUDGE_VERIFY_TOPUP=0` skips it); the red dependency-bot PRs (`judge-deps`, `deps-*.log`: they block
 # every update behind them, usually 0-2; `JUDGE_DEPS_FIX=0` skips it); `judge-review --auto` on the newest
 # record (`auto-*.log`; it first re-checks the PRs earlier runs left open, and opens no new one while
 # `auto_fix.OPEN_PR_CAP` fix PRs wait to merge; `JUDGE_AUTO_FIX=0` skips it); closing the issues whose fix
@@ -107,6 +107,10 @@ CUTOFF_S=$(cutoff_after "$STARTED_S")
 # start. Started by hand in the day (more than 10 h before the cut-off): 4 h, as before.
 FIX_UNTIL_SEC=$((CUTOFF_S - STARTED_S))
 [ "$FIX_UNTIL_SEC" -gt $((10 * 3600)) ] && FIX_UNTIL_SEC=$((4 * 3600))
+# Verify only when the turn could run out of verified work: the most sessions a night has run since
+# December 2026 is 19.
+VERIFY_BELOW=20
+VERIFY_USD=5
 [ "$MODE" = fix ] && AUTO_UNTIL_SEC=$FIX_UNTIL_SEC
 
 log() { echo "$(date -Is) $*" | tee -a "$LOG_FILE" >&2; }
@@ -209,7 +213,8 @@ main() {
         fix)
             sync_worktree 200>&-
             log "nightly fix window: no new session after $(date -Is -d "@$((STARTED_S + AUTO_UNTIL_SEC))")"
-            run_unattended JUDGE_VERIFY_TOPUP "$VERIFY_LOG_FILE" judge-verify --write
+            run_unattended JUDGE_VERIFY_TOPUP "$VERIFY_LOG_FILE" judge-verify --write \
+                --unless-queued "$VERIFY_BELOW" --cap "$VERIFY_USD"
             run_unattended JUDGE_DEPS_FIX "$DEPS_LOG_FILE" judge-deps   # red bot PRs block every update behind them
             # the log the consoles' judge --auto line points at (`effectiveness/auto_run.py`)
             CECELIA_JUDGE_AUTO_LOG="$AUTO_LOG_FILE" run_unattended JUDGE_AUTO_FIX "$AUTO_LOG_FILE" judge-review --auto
@@ -251,7 +256,7 @@ print("1" if d.get("retry") else "0", d.get("reset") or "")' "$LIMIT_FILE") || r
         fi
         reset_s=$(date -d "$reset" +%s 2>/dev/null) || reset_s=$(( $(date +%s) + 3600 ))   # unreadable: an hour
         if [ $((reset_s + AFTER_RESET_SEC)) -gt "$CUTOFF_S" ]; then
-            log "usage limit, lifts $reset: after the $NIGHT_CUTOFF cut-off, no retry; the night scheduler runs the pass next night"
+            log "usage limit, lifts $reset: after the $NIGHT_CUTOFF cut-off, no retry; the night scheduler runs the pass a later night"
             return "$rc"
         fi
         wait_s=$(( reset_s + AFTER_RESET_SEC - $(date +%s) ))

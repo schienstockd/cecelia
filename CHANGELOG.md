@@ -13,12 +13,24 @@ stack. Per-tag notes are also on the
 
 ## [Unreleased]
 
+### Read this first
+
+These change results when old work is re-run or re-opened:
+
+- **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
+
 ### Added
 
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
 
+### Changed
+
+- **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
+
 ### Fixed
 
+- **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
+- **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
 
 ## [0.2.15] — 2026-12-23

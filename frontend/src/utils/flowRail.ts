@@ -13,7 +13,7 @@ import type { GuideTask } from '../lib/guides/types'
 import { funsRun } from './runLog'
 import { checkScopeOf, pageFullyChecked, type ImageChecks } from './checkedRuns'
 import type { DotTone } from './statusDot'
-import { pageCoverage, pageHasCoverage, ranPagesOf, partialPagesOf, recipeProgress, type ProgressImage } from './setRecipe'
+import { pageCoverage, pageHasCoverage, ranPagesOf, partialPagesOf, recipeProgress, type ProgressImage, type StaleByImage } from './setRecipe'
 
 /** all = done on every image · some = on some · none = on none · optional = an optional row not
  *  started · unknown = the page can't tell (Metadata, the board, Chains): shown without a count. */
@@ -33,6 +33,7 @@ export interface FlowRow {
   optional: boolean       // every step on it is optional
   done: number | null     // images it is done on; null when the page can't tell
   of: number              // images in the set
+  stale: number           // images whose page ran but is out of date (a stale output on it)
   checked: number | null  // images whose every result on its page the user has checked; null = no checks there
   status: FlowStatus
   next: boolean           // the row `recipeProgress` sends the set to
@@ -40,12 +41,16 @@ export interface FlowRow {
 }
 
 /** The function a row opens its page on (decision F): of the steps on the row's own page that name a
- *  function, the first not yet run on every image, required steps before optional ones; when all are
+ *  function, the first not yet run on every image or stale on one, required steps before optional ones; when all are
  *  done, the first. Null when none names one: the page opens on what it last showed. */
-export function rowFunction(row: Pick<FlowRow, 'route' | 'steps'>, images: readonly ProgressImage[]): GuideTask | null {
+export function rowFunction(row: Pick<FlowRow, 'route' | 'steps'>, images: readonly ProgressImage[],
+                            stale: StaleByImage = {}): GuideTask | null {
   const own = row.steps.filter(s => s.route === row.route && s.fn)
   if (!own.length) return null
-  const runs = images.map(i => funsRun(i.runLog))
+  const runs = images.map(i => {
+    const redo = new Set((stale[i.uid ?? ''] ?? []).map(s => s.run.fun))
+    return new Set([...funsRun(i.runLog)].filter(f => !redo.has(f)))
+  })
   const doneOnAll = (fn: GuideTask) => runs.length > 0 && runs.every(r => r.has(fn.funName))
   const ordered = [...own.filter(s => !s.step.optional), ...own.filter(s => s.step.optional)]
   return (ordered.find(s => !doneOnAll(s.fn!)) ?? own[0]!).fn
@@ -58,9 +63,11 @@ function statusOf(done: number | null, of: number, optional: boolean): FlowStatu
   return optional ? 'optional' : 'none'
 }
 
-/** The recipe as rail rows against a set's images. `checks` = each image's checked results, by uid. */
+/** The recipe as rail rows against a set's images. `checks` = each image's checked results, `stale` = its
+ *  stale outputs, by uid. */
 export function flowRows(recipe: WrittenRecipe, images: readonly ProgressImage[],
-                         groups: NavGroup[] = NAV_GROUPS, checks: Record<string, ImageChecks> = {}): FlowRow[] {
+                         groups: NavGroup[] = NAV_GROUPS, checks: Record<string, ImageChecks> = {},
+                         stale: StaleByImage = {}): FlowRow[] {
   const rows: FlowRow[] = []
   for (const step of recipe.steps) {
     const route = stepRoute(step)
@@ -73,22 +80,25 @@ export function flowRows(recipe: WrittenRecipe, images: readonly ProgressImage[]
       continue
     }
     rows.push({ route, label: navLabelFor(groups, route), group: navGroupFor(groups, route), steps: [fs],
-                optional: false, done: null, of: images.length, checked: null, status: 'unknown', next: false, fn: null })
+                optional: false, done: null, of: images.length, stale: 0, checked: null, status: 'unknown', next: false, fn: null })
   }
 
-  const cover = pageCoverage(images)
-  const next = recipeProgress(recipe, ranPagesOf(images), partialPagesOf(images)).next?.route ?? null
+  const ran = pageCoverage(images), cover = pageCoverage(images, stale)
+  const partial = partialPagesOf(images, stale)
+  const next = recipeProgress(recipe, ranPagesOf(images), partial).next?.route ?? null
   let nextSet = false
   for (const r of rows) {
     // a row's count is its own page's: a sub-step on another page (the flow model under Segment) is
     // optional and doesn't move it
     r.optional = r.steps.filter(s => s.route === r.route).every(s => s.step.optional)
     r.done = pageHasCoverage(r.route) ? (cover.get(r.route) ?? 0) : null
-    r.status = statusOf(r.done, r.of, r.optional)
+    r.stale = (ran.get(r.route) ?? 0) - (cover.get(r.route) ?? 0)
+    // run everywhere but stale everywhere is 0/N and still part-done: there is something to redo
+    r.status = r.done !== null && partial.has(r.route) ? 'some' : statusOf(r.done, r.of, r.optional)
     const scope = checkScopeOf(r.route)
     if (scope) r.checked = images.filter(i => pageFullyChecked(checks[i.uid ?? ''], scope)).length
     if (!nextSet && r.route === next) { r.next = true; nextSet = true }
-    r.fn = rowFunction(r, images)
+    r.fn = rowFunction(r, images, stale)
   }
   return rows
 }
@@ -114,6 +124,10 @@ export const rowChecked = (row: FlowRow): boolean => row.status === 'all' && row
 /** How far the checking is, for the tooltip: only while it is part-way. */
 export const checkedTip = (row: FlowRow): string =>
   row.checked && row.checked < row.of ? `Checked on ${row.checked} of ${row.of}` : ''
+
+/** Why a row that ran is not done, for the tooltip. */
+export const staleTip = (row: FlowRow): string =>
+  row.stale ? `Out of date on ${row.stale} of ${row.of}` : ''
 
 /** The rail without its places (`PLACE_ROUTES`: the board, Chains, …), which the sidebar shows as icons:
  *  `steps` are the rail's rows; `nextPlace` is the place the set goes to next, when the next step is

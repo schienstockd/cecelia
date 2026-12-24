@@ -120,7 +120,7 @@ class IssueTest(_ReviewFixture):
                       "expects the wrong unit. A shipped reason is a claim", self.rv.fix_brief(self.record, bug))
         # merged: the shipped repro was another member, and the lead's own fields say nothing about it
         merged = {**self.record["bugs"][2], "owner_only": True}
-        self.assertIn("A finding merged into it reproduced a wrong result its author shipped",
+        self.assertIn("A finding behind it reproduced a wrong result its author shipped",
                       self.rv.fix_brief(self.record, merged))
         self.assertNotIn("`None`", self.rv.fix_brief(self.record, merged))
 
@@ -236,9 +236,7 @@ class WorkTest(_ReviewFixture):
         self.record = self.build(bugs=[_bug("B1", verify=fix), _bug("B2", file="b.py", branch="feat/y"),
                                        _bug("B3", status="gone")])
 
-    def test_live_bugs_lead_the_work_list_and_closed_or_guard_ones_are_not_on_it(self):
-        # an open guard bug: a record from before parking
-        self.record["bugs"].append(_bug("B4", verify={"verdict": "guard", "trigger": "a map-shaped input"}))
+    def test_live_bugs_lead_the_work_list_and_closed_ones_are_not_on_it(self):
         self.assertEqual([(i["kind"], i["ref"]) for i in self.rv.pending(self.record, [])],
                          [("work", "B1"), ("work", "B2")])
 

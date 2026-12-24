@@ -5,13 +5,13 @@ elsewhere) isn't changed. TEST_VALUE_PLAN.md → P4(b).
 
     python scripts/mutate_changed.py BASE [--out DIR] [--timeout 120] [--sample N] [--dry-run] [--keep]
     python scripts/mutate_changed.py --staged [--sample N] [--budget S] [--grace S] [--json FILE]   # recital's call
-    python scripts/mutate_changed.py --at FILE:LO-HI [...]   # these lines as they are now (the weekly judge)
+    python scripts/mutate_changed.py --at FILE:LO-HI [...]   # these lines as they are now
 
 Run in a checkout of the change itself (its HEAD is what gets mutated); BASE is the commit it is
 compared to (for a merged PR, `<merge>^1`). `--staged` takes the staged diff instead and mutates the
 files on disk; a file with unstaged edits on top is skipped (what is on disk is not what is committed).
-`--at` mutates the given lines of HEAD's files, no diff: the weekly judge's re-check of a function an
-`untested` finding named (`scripts/judge/bugs.py`). `--budget` starts no Julia mutant and no file after
+`--at` mutates the given lines of HEAD's files, no diff: a test-gap fix checks its
+function with it. `--budget` starts no Julia mutant and no file after
 that many seconds, and kills a file still running `--grace` seconds later, mutmut's workers and test
 runners included (its row: timed out); `--json` writes the rows. Result files are the `result-paths` globs of
 `docs/ai-assist/RESULT_REVIEW.md`, as recital reads them (`is_result_path`). Per file:

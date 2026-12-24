@@ -136,6 +136,12 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(texts(rb.block(ws[0].prompts)), ["the sidebar toggle hides the wrong panel"])
         self.assertEqual(texts(rb.request_block(t, uids=())), ["now make the legend wrap"])
 
+    def test_a_create_continued_over_lines_counts_with_its_branch(self):
+        t = write(self.dir / f"{SID}.jsonl", [
+            bash("2026-11-20T01:30:00.000Z", "toolu_a", "gh pr \\\n  create --head \\\n  feat/a --body-file b.md"),
+            result("2026-11-20T01:30:05.000Z", "toolu_a", OK_URL)])
+        self.assertEqual([(c.branch, c.pr) for c in rb._scan(t)[1]], [("feat/a", 41)])
+
     def test_a_blocked_or_failed_create_does_not_move_the_window(self):
         t = write(self.dir / f"{SID}.jsonl", [
             human("2026-11-20T01:00:00.000Z", "rename the export button"),

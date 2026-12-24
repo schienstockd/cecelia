@@ -104,8 +104,8 @@ MARKERS: dict[str, tuple[str, ...]] = {
     "plan": ("wrong claim", "already exists", "design flaw"),
 }
 
-#: Advisory markers — no outcome tag required and no `_finding` row, but still a finding the
-#: reader should see: each becomes an `_advisory` row the console lists.
+#: Advisory markers — no `_finding` row, but still a finding the reader should see: each becomes an
+#: `_advisory` row the console lists. The `TAGGABLE_ADVISORY` ones need an outcome tag all the same.
 ADVISORY_MARKERS: dict[str, tuple[str, ...]] = {
     "fanout": ("plausible",),
     "convention": ("potential duplicate",),
@@ -114,14 +114,13 @@ ADVISORY_MARKERS: dict[str, tuple[str, ...]] = {
     "plan": ("scope", "answered", "unverified"),
 }
 
-#: Advisory markers that still get a printed slug, so the author MAY tag one fixed. The weekly bug
-#: sweep re-checks every untagged `plausible` note (the same slug is its key); about half are fixed
-#: at commit, and a `[slug: fixed_pre_commit]` lets it skip those. Optional: the hook never asks.
+#: Advisory markers that are reviewer findings about code: each gets a slug and needs its outcome tag
+#: like a `MARKERS` one (its row carries `tag_required`, which the hook reads: `log.needs_tag`). A
+#: finding nobody answers at commit is how a real bug ships unnoticed.
 TAGGABLE_ADVISORY: dict[str, tuple[str, ...]] = {"fanout": ("plausible",), "convention": (), "result": ("inferred",),
                                                  "test_value": (), "plan": ()}
 
-_OPTIONAL_TAG_NOTE = ("_{Marker} notes need no tag. If you fixed one, tag it `[<slug>: fixed_pre_commit]` "
-                      "so the weekly judge doesn't re-check it._")
+_ADVISORY_TAG_NOTE = "_{Marker} notes need an outcome tag too: check each in the code, then answer it by its slug._"
 
 #: Bullet-line grammar the reviewer prompts ask for:
 #:   `- **file:LINE** — <prose> [**marker**]`
@@ -230,6 +229,23 @@ def _parse_findings(output: str, mechanism: str,
         if f is not None:
             findings.append(f)
     return findings
+
+
+def slugged_findings(body: str) -> list[Finding]:
+    """The findings of a printed recital body, by the slug each bullet leads with."""
+    out = []
+    for line in body.splitlines():
+        m = _SLUG_LEAD_RE.match(line)
+        if not m:
+            continue
+        text = _SLUG_LEAD_RE.sub("", line)
+        slug = line[m.end(1) + 1:m.end() - 2]
+        for mechanism in MARKERS:
+            f = _parse_bullet(text, mechanism, (*MARKERS[mechanism], *TAGGABLE_ADVISORY[mechanism]))
+            if f is not None:
+                out.append(f._replace(slug=slug))
+                break
+    return out
 
 
 def _inject_slugs(output: str, mechanism: str) -> str:
@@ -606,14 +622,14 @@ def _review_section(
         append_event(
             advisory_event_name,
             {"file": f.file, "line": f.line, "desc": f.desc, "marker": f.marker,
-             **({"slug": f.slug} if f.marker in TAGGABLE_ADVISORY[mechanism] else {})},
+             **({"slug": f.slug, "tag_required": True} if f.marker in TAGGABLE_ADVISORY[mechanism] else {})},
             pr=pr,
             commit=commit,
             branch=branch,
         )
 
     # Inject slugs so the author can copy each into a `[slug: outcome]` pair in the commit
-    # message: the outcome-tag-requiring findings, and the optional-tag `plausible` notes.
+    # message: the findings and the `TAGGABLE_ADVISORY` notes.
     slugged = _inject_slugs(stripped, mechanism)
 
     # Defensive strip: even with the "no tail line" directive in the prompt, the subagent
@@ -633,7 +649,8 @@ def _review_section(
         cleaned += (
             f"\n\n> **RECITAL PARSE WARNING** — {unparsed_adv} advisory marker(s) are not in a "
             "`- …[**marker**]` bullet the parser knows, so they got no log row and won't show on "
-            "the console. No tag needed; report the reviewer output shape."
+            "the console. Answer a plausible or inferred one in the commit message, and report the "
+            "reviewer output shape."
         )
 
     if mechanism == "result" and findings:
@@ -641,7 +658,7 @@ def _review_section(
                     "`RESULT-REVIEW: <slug>` comment, then fix the code. The commit hook keeps that test as "
                     "written unless the message says `[<slug>: false_positive: <reason>]`._")
     if any(f.marker in TAGGABLE_ADVISORY[mechanism] for f in advisories):
-        cleaned += "\n\n" + _OPTIONAL_TAG_NOTE.replace("{Marker}", TAGGABLE_ADVISORY[mechanism][0].capitalize())
+        cleaned += "\n\n" + _ADVISORY_TAG_NOTE.replace("{Marker}", TAGGABLE_ADVISORY[mechanism][0].capitalize())
     return f"_{title} (evidence):_\n\n{cleaned}\n\n_{title}: run_"
 
 

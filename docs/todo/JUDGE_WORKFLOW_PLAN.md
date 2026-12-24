@@ -6,7 +6,8 @@ and amendments to D2, D4, D9, D11). P1 merged (#1513), P1b merged (#1515). P2–
 for the old record PR). P5 audited 2026-10-09; its fixes are in (see P5). Rule proposals are answered
 in `judge-review` after the bugs (the maintainer, 2026-10-09: "I will probably forget otherwise"); the
 rules-only PR only carries `EFFECTIVENESS.md`.
-**Part 4 (pooling by root cause, D16–D18, P6) proposed 2026-10-11, not built. Part 5 (fix bundles in
+**Superseded 2026-12-23 by [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md): Part 4 (pooling by root cause,
+D16–D18, P6) won't be built, its S4 removed the sweep and parking (D1, D2, D4), and its S5 replaces the issue mirror. Part 5 (fix bundles in
 `judge-review`, D19, P7) built 2026-10-11.**
 Revises how [`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) handles volume and where bugs
 live. The brief behind the issues half:
@@ -107,7 +108,10 @@ status, `parked`, keeps such a bug and its `trigger`, off the owner's list and u
 The usage-limit retry (#1465) covers the night the limit is hit. Running nightly would collide with
 the overnight agent runs, which share the lock, and gain little.
 
-### D6. Leave inflow alone (rejected for now)
+### D6. Leave inflow alone (reversed 23 December 2026)
+
+**Reversed:** `plausible` and `inferred` notes need a tag. Of 77 real result bugs, 54 had
+no tag at commit, and more bugs came in than were fixed (`JUDGE_BACKLOG_PLAN.md` → *Why*, D1).
 
 Asking the committing agent to tag every `plausible` finding would cut the inflow. But it adds
 friction to every commit to save about $0.02 per item. Judging is cheaper than tagging.
@@ -133,7 +137,8 @@ numbers and open/closed state.
 **What is not filed:** `unjudged`, `unmerged`, `parked` (guard), `dismissed` and `gone`-on-arrival
 bugs. That is about 5–8 issues a week, not 100.
 
-**Agent-found issues (2026-12-14), the one issue the judge reads.** An agent that sees a defect and
+**Agent-found issues (2026-12-14), the one issue the judge reads.** (Since 2026-12-24 only a wrong result or a
+defect someone hit: [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) D3.) An agent that sees a defect and
 doesn't fix it files it with `pixi run agent-found` (`scripts/judge/agent_found.py`): the owner's
 `gh`, label `agent-found`, a fixed footer, locked at once. Each pass's intake reads the **body** of
 open `agent-found` issues the owner authored (REST list, the D14 GET) and logs each once as a
@@ -475,7 +480,7 @@ whole bundle. Tests: `BundleTest` in `test_judge_review.py` covers:
   Answers come only through `judge-review`.
 - **Filing every candidate:** 100+ a week, mostly gone or dismissed.
 - **A bot identity:** see D8.
-- **Age-out, nightly passes, tagging plausible findings:** see D3, D5, D6.
+- **Age-out, nightly passes, tagging plausible findings:** see D3, D5, D6 (tagging was adopted later, see D6).
 - **Verify records the files or symbols a trigger depends on** (concern 5): the triggers are prose
   about callers that don't exist yet, so there is nothing to record. The cap (D4) bounds the cost of
   the proxy instead.

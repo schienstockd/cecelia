@@ -92,6 +92,52 @@ Pinned by `python/cecelia/tests/test_drift_*.py` and the *drift correction state
 testset in `app/test/suite/methods_report.jl`. Why the smoother is what it is:
 [`docs/todo/DRIFT_JITTER_PLAN.md`](todo/DRIFT_JITTER_PLAN.md).
 
+## Smoothing (`cleanupImages.smooth`)
+
+The method is the task's `methodsText` (`smooth.json`). Below it:
+
+- **Axes.** Space is X and Y only, in pixels, so the same σ covers a different distance at another pixel
+  size. Nothing is ever averaged across Z. Spatial smoothing runs first, and the temporal statistic reads
+  the smoothed frames.
+- **Ends of the movie.** The first and last frame are repeated to fill the window. The median therefore
+  returns them spatially smoothed only, noisier than the frames between. *Mean*, *Gated* and *Farneback*
+  count the repeated frame again, so it weighs more there. An even window runs as one less (4 as 3, 2 as none).
+- **Edges of the data.** At the image border the Gaussian mirrors the image. At the zero padding drift
+  correction adds there is no such handling: the zeros are averaged in, so data within a few pixels of
+  the padding is dimmed.
+- **Restore dynamic range** multiplies by one factor for all smoothed channels: the mean 99.99th percentile
+  of up to 24 sampled planes before spatial smoothing over the same after it, never below 1. The temporal
+  statistic isn't in the estimate. The factor is in the QC record and differs per image; nothing divides it
+  out, so intensities on the smoothed version aren't comparable between images (#3265). Values are rounded,
+  and clipped at the largest value the data type holds; QC counts the clipped voxels. Off, integer images
+  are still rounded, which costs precision in dim channels: at σ = 0 a lone count averaged over 3 frames is stored as 0, so on sparse
+  data every temporal statistic but *Gated* then loses signal. A floating-point image is never rescaled.
+- **Bilateral (VST)** takes a pixel value as a photon count, transforms back with the unbiased inverse, and cuts its
+  neighbourhood at about 1.5σ. An image already scaled (smoothed, corrected,
+  or from a detector with a gain or offset) is transformed all the same, but its noise is then not uniform.
+  The tolerance is in transformed units, where shot noise has an SD of about 1. At the default of 10 a step
+  from 2 to 30 counts blurs over 4.3 px, against 2.7 px for the Gaussian at σ = 1; a step from 20 to 500 stays
+  at 1.8 px. At 3 the dim step is 2.0 px. A floating-point image in 0–1 is distorted: #3266.
+- **Gated.** The match and the weights come from the sum of the smoothed channels and are shared by all of
+  them, so their ratios hold. A neighbour is matched within ±1 pixel and weighted by the mean squared difference over a 5 × 5 patch.
+  The noise level is one per image, from up to 3 Z-planes and the first 8 timepoints. The Methods sentence's "local agreement" is relative to that level. Shot noise grows with
+  brightness, so a bright cell exceeds that level even when it doesn't move and is hardly averaged. Zero
+  padding from drift correction lowers the level, so a movie that drifted more is smoothed less (#3264). With
+  a noise level of zero the run stops.
+- **Farneback (flow-warped)** needs bright signal: at a peak of about 5 or less after spatial smoothing the
+  flow is close to zero and the result is a running mean, at 10–20 it follows part of the motion, and from about
+  30 nearly all of it (#3263). A pixel whose
+  shift exceeds the limit is averaged unwarped, not left out. The flow also comes from the summed channels.
+- **The QC note "Smoothing filled few empty pixels"** looks only at how far the share of zero pixels fell (under
+  5 points in every channel). That happens on dense input, and on input so sparse that the smoothed values round
+  back to zero. It doesn't mean the image is unchanged.
+- **The "does not look drift-corrected" log warning** goes by the version's name, so a drift-corrected image
+  saved under another name triggers it too.
+
+Pinned by `python/cecelia/tests/test_smooth_runner.py` and the *smoothing states what each setting ran* testset
+in `app/test/suite/methods_report.jl`. Why each statistic exists and what was measured on real movies:
+[`docs/todo/SMOOTHING_PLAN.md`](todo/SMOOTHING_PLAN.md).
+
 ## Denoising (`cleanupImages.denoise`)
 
 The method is the task's `methodsText` (`denoise.json`). The algorithm is SUPPORT, run from the `coastal`

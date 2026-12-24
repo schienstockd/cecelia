@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resumeStepOf, ranPagesOf, partialPagesOf, suggestRecipe, resolveSetRecipe, writtenRecipe, WRITTEN_RECIPES, recipeProgress, guideStartView, recipeChoiceRows } from './setRecipe'
+import { pageCoverage, type StaleByImage, resumeStepOf, ranPagesOf, partialPagesOf, suggestRecipe, resolveSetRecipe, writtenRecipe, WRITTEN_RECIPES, recipeProgress, guideStartView, recipeChoiceRows } from './setRecipe'
 import { RECIPES } from '../lib/guides/recipes'
 
 const imgs = (n: number, sizeT: number, sizeC: number) => Array.from({ length: n }, () => ({ sizeT, sizeC }))
@@ -139,6 +139,29 @@ describe('a step part-done across the set is where it picks up', () => {
   it('a failed run leaves its image still to do', () => {
     const failed = [...images.slice(0, 6), { runLog: [...log(...base), { fun: 'segment.cellposeMeasure', status: 'failed', at: '2026-11-15T13:00:00' }] }]
     expect(partialPagesOf(failed).has('/segment')).toBe(true)
+  })
+})
+
+describe('a stale result is not done', () => {
+  const r = writtenRecipe('few-marker-tissue')!
+  const seg = 'segment.cellposeMeasure'
+  const image = (uid: string) => ({ uid, filepaths: { default: 'x' }, labels: { B: ['a'] }, gatedValueNames: ['B'], runLog: [
+    { fun: 'cleanupImages.afCorrect', at: '2026-12-01T10:00:00' }, { fun: seg, at: '2026-12-01T11:00:00' }] })
+  const images = [image('a'), image('b')]
+  const staleSeg = { run: { fun: seg } }
+  it('takes the page back out of the count on that image only', () => {
+    expect(pageCoverage(images).get('/segment')).toBe(2)
+    expect(pageCoverage(images, { b: [staleSeg] }).get('/segment')).toBe(1)
+    expect(pageCoverage(images, { b: [staleSeg] }).get('/gate')).toBe(2)
+  })
+  it('sends the set back to it, also when it is stale on every image', () => {
+    const next = (stale: StaleByImage) => resumeStepOf(r, ranPagesOf(images), partialPagesOf(images, stale))?.route
+    expect(next({})).not.toBe('/segment')
+    expect(next({ b: [staleSeg] })).toBe('/segment')
+    expect(next({ a: [staleSeg], b: [staleSeg] })).toBe('/segment')     // not past the gates made on it
+  })
+  it('a page never run stays not run, whatever the log says is stale', () => {
+    expect(partialPagesOf([{ uid: 'a' }], { a: [staleSeg] }).size).toBe(0)
   })
 })
 

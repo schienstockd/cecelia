@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { checkedTip, flowRows, flowCount, rowChecked, splitPlaces } from './flowRail'
+import { checkedTip, staleTip, flowRows, flowCount, rowChecked, splitPlaces } from './flowRail'
 import type { ImageChecks } from './checkedRuns'
 import { NAV_GROUPS, ICON_ROW_ROUTES, PLACE_ROUTES, placeItems, withoutPlaces } from '../lib/navGroups'
 import { WRITTEN_RECIPES, writtenRecipe } from './setRecipe'
@@ -174,6 +174,25 @@ describe('flowRows — checked', () => {
     expect(rowChecked(cleanup([img('a'), { uid: 'b' }], { a: checks('checked') }))).toBe(false)
     expect(rowChecked(cleanup([img('a')], {}))).toBe(false)
     expect(rowChecked(cleanup([], {}))).toBe(false)
+  })
+  it('a stale result turns the row amber and next, however many are checked', () => {
+    const images = [img('a'), img('b')], c = { a: checks('checked'), b: checks('checked') }
+    const row = (stale: Parameters<typeof flowRows>[4]) => flowRows(r, images, undefined, c, stale).find(x => x.route === '/cleanup')!
+    const redo = [{ run: { fun: drift } }]
+    expect(row({})).toMatchObject({ status: 'all', next: false })
+    expect(row({ b: redo })).toMatchObject({ status: 'some', done: 1, next: true })
+    expect(row({ a: redo, b: redo })).toMatchObject({ status: 'some', done: 0, next: true })
+    expect(flowCount(row({ a: redo, b: redo }))).toBe('0/2')
+    expect(rowChecked(row({ b: redo }))).toBe(false)
+    expect([staleTip(row({})), staleTip(row({ b: redo }))]).toEqual(['', 'Out of date on 1 of 2'])
+  })
+  it('opens on the function that is stale, not the one just run again', () => {
+    const live = writtenRecipe('intravital-timelapse')!
+    const af = 'cleanupImages.afCorrect'
+    const images = [{ uid: 'a', filepaths: { default: 'x' }, runLog: ran(drift, af) }]
+    const fn = (...stale: string[]) => flowRows(live, images, undefined, {}, { a: stale.map(fun => ({ run: { fun } })) })
+      .find(x => x.route === '/cleanup')!.fn?.funName
+    expect([fn(), fn(af), fn(drift)]).toEqual([drift, af, drift])
   })
   it('a page with no checks never ticks', () => {
     const rows = flowRows(r, [{ uid: 'a', gatedValueNames: ['B'] }])

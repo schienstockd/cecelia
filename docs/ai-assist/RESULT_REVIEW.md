@@ -35,7 +35,7 @@ The path gate keeps the cost off most commits. Each run row logs the `models` it
 | Marker | Meaning | Author |
 |---|---|---|
 | `**reproduced**` | It ran something that shows the wrong result | **Outcome tag required.** Commit the repro as a test in the right suite, as its own file, with a `RESULT-REVIEW: <slug>` comment in its first lines (the maintainability lint flags one lower down, or with a slug the hook can't parse — the hook guards the whole file), then fix the code in place: `fixed_pre_commit`. The commit hook blocks any later commit that edits, renames or deletes that file unless its message tags the slug `false_positive`. A repro committed inside a larger file holds all of it; move it into a file of its own, marker in the header — that one edit passes untagged. So does an edit that keeps every assertion line (`expect(`/matcher, `assert`, `@test`) and the marker it had, adding only new ones — a reshaped fake backend, a moved import, a new test beside the repro in a shared suite file (`_assertions_kept`); changing or dropping one is still an edit. Never change the reviewer's test to make it pass; if it expects the wrong thing, tag `false_positive: <reason>`. Any tag but `fixed_pre_commit` sends it to the owner's `decide` queue at the next weekly pass, whatever the verify agent says: a session can't tag a failing repro away |
-| `**inferred**` | Read from code only | Optional tag (like fanout `plausible`). Untagged, the weekly bug sweep checks it at `origin/main` |
+| `**inferred**` | Read from code only | **Outcome tag required** (like fanout `plausible`): check it in the code, then fix it, or say why it is wrong or minor |
 | `**display**` | Wrong only in what is drawn; no number, membership or export changes | Listed only |
 
 Log rows: `result_review_run` (tokens, cost, models, `escape_valve`: `no_result_paths` /
@@ -57,7 +57,7 @@ adding branches:
 2. **Send everything ambiguous or outside the domain to the function's "can't tell" answer** (e.g.
    `indeterminate`), never to a confident label. Use one rule, not a branch per case. This often
    makes the open repros pass for the right reason: `fixed_pre_commit`.
-3. **Tag a reproduced case still outside the domain `shipped_with_finding: outside <domain>`**, and
+3. **Tag a reproduced case still outside the domain `dropped_no_action: outside <domain>`**, and
    list it in the PR's reservations. That tag sends it to the owner's `decide` queue (table above),
    so the owner accepts the gap, not the session.
 

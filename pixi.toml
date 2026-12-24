@@ -460,7 +460,7 @@ park-finish        = "python -m cecelia.effectiveness.park finish"
 # By hand: resume released sessions the usage limit stopped, once it lifts (the night scheduler does it).
 park-resume        = "python -m cecelia.effectiveness.park resume"
 # The night scheduler's tick (night.timer, every 15 min; docs/todo/NIGHT_SCHEDULER_PLAN.md): parked
-# sessions (≤4 at once) → Tuesday's weekly pass → the nightly fix window, 20:00 to a 06:00 cut-off.
+# sessions (≤4 at once) around the nightly fix's reserved turn, then a due weekly pass; 20:00 to 06:00.
 night              = "python -m cecelia.effectiveness.night"
 parked             = "python -m cecelia.effectiveness.park list"
 # Link scripts/judge/systemd units from the judge worktree into ~/.config/systemd/user, retire links to
@@ -472,19 +472,17 @@ install-timers     = "python -m cecelia.effectiveness.timers"
 # "<text>"` answers one that stopped on a question.
 ask                = "python -m cecelia.effectiveness.ask"
 
-# The weekly judge (docs/ai-assist/WEEKLY_JUDGE.md): pin origin/main, sweep the reviewer findings
-# nobody fixed, verify the open ones with sandboxed read-only agents, tally which CLAUDE.md rules
+# The weekly judge (docs/ai-assist/WEEKLY_JUDGE.md): pin origin/main, carry the open bugs and
+# take in new issues, verify them with sandboxed read-only agents, tally which CLAUDE.md rules
 # keep breaking, write the run record, mirror the bugs to issues and comment on the status issue (a PR
 # only for rule proposals; `-- --no-issues` for the old record PR). Real API spend, capped (~$14). The
 # Tuesday timer runs it; `-- --no-pr` skips the PR, `-- --dry-run` prints the record.
 judge-weekly = "python scripts/judge/weekly.py"
-# The pieces on their own, printed, never written: the bug sweep (one judge call; `--no-judge` is
-# free), verify a record's bugs (`--date D`, spends up to `--cap`), the rule tally (one judge call).
-judge-bugs   = "python scripts/judge/bugs.py"
+# The pieces on their own, printed, never written: verify a record's bugs (`--date D`, spends up to `--cap`), the rule tally (one judge call).
 judge-verify = "python scripts/judge/verify.py"
 judge-rules  = "python scripts/judge/rules.py"
 judge-plans  = "python scripts/judge/plan_postmortem.py"
-# The agent run reviews a pass would log (guide / platform causes) and its agent causes per guide,
+# The agent run reviews the intake would log (guide / platform causes) and its agent causes per guide,
 # printed; reads the run harness's projects dir (`--projects-dir D`), logs nothing.
 judge-run-reviews = "python scripts/judge/run_reviews.py"
 # Open fixture requests (test-data/NEEDS.toml) matched against a projects dir (`--projects-dir`,
@@ -502,9 +500,9 @@ judge-record = "python scripts/judge/record.py"
 # applied by the next pass. `--date D` for another record. `-- --auto --detach` works the `fix` bugs in
 # the background (log in ~/.cecelia-effectiveness/cron/); `recital-console` shows the run's progress.
 judge-review = "python scripts/judge/review.py"
-# File a defect you saw and didn't fix as an `agent-found` issue, locked, under the owner's gh
-# (`-- --where path:line --body-file F`, the file's first line the title; `--dry-run` prints it). The weekly pass takes it in:
-# verify, then a fix run or the owner's decide list. CLAUDE.md → Git & commits → *Found, not fixed*.
+# File a wrong result, or a defect someone hit, that you didn't fix as an `agent-found` issue, locked, under the
+# owner's gh (`-- --where path:line --body-file F`: first line the title, then a `Wrong result: …` or `Hit: …`
+# line, else it is refused; `--dry-run` prints it). The nightly fix window takes it in: verify, then a fix run or the owner's decide list. CLAUDE.md → Git & commits → *Found, not fixed*.
 agent-found = "python scripts/judge/agent_found.py"
 # Red dependency-bot PRs (Dependabot, update-deps): one unattended session each finds the bump that
 # broke CI and opens a PR with the bump plus the fix; never a merge. `-- --dry-run` prints the briefs.

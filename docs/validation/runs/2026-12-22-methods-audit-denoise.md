@@ -16,8 +16,8 @@ named in the tables (CPU only, no GPU training), and the ones worth keeping are 
 ## Inputs (hashed — `python scripts/methods_audit_stale.py` re-checks them)
 
 Functions by span, callees included; spec fields by value. `DenoiseParams` counts under
-`_COLLAPSE_RATIO_FACTOR`, the definition before it. **The stale script can't hash an installed package**, so a new `coastal` pin
-doesn't mark this audit stale: re-read its `support` subpackage (`_support`, `_dataset`, `_model`, `_convhole`) when the pin moves.
+`_COLLAPSE_RATIO_FACTOR`, the definition before it. The last line is the `coastal` pin: when it
+moves, re-read the package's `support` subpackage (`_support`, `_dataset`, `_model`, `_convhole`).
 The tests of rows 13, 14 and 16 run against the installed version and fail if it stops doing what the text says.
 
 ```methods-audit
@@ -53,6 +53,7 @@ bc7184ecab48  app/src/tasks/cleanupImages/denoise_run.py:_volume_slice
 e7113c6d8a39  app/src/tasks/cleanupImages/denoise_run.py:_load_state_dict
 06a3b1170b22  app/src/tasks/cleanupImages/denoise_run.py:_resolve_channel_model
 6f8733a6b244  app/src/tasks/opticalFlow/train_support_denoise_run.py:_load_training_volumes
+31468babbdda  pixi.toml#pypi-dependencies.coastal
 ```
 
 ## Claims

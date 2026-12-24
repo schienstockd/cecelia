@@ -243,14 +243,6 @@ class ItemsTest(_AutoFixture):
         record = self.build(bugs=[_bug("B1", verify=decide, owner_decision="open")])
         self.assertEqual([it["ref"] for it in self.rv.auto_items(record, [])], ["B1"])
 
-    def test_a_guard_brief_asks_for_the_guard_not_the_feature(self):
-        guard = {"verdict": "guard", "date": "2026-10-05", "trigger": "a caller passing None"}
-        record = self.build(bugs=[_bug("B2", status="parked", verify=guard)])
-        brief = self.af.fix_brief(record, record["bugs"], self.main.parent / "cecelia-fix-x", "fix-x")
-        self.assertIn("Live once: a caller passing None", brief)
-        self.assertIn("Fix it as a guard", brief)
-        self.assertNotIn("Fix it as a guard", self.af.fix_brief(self.record, [self.record["bugs"][0]],
-                                                                 self.main.parent / "cecelia-fix-x", "fix-x"))
 
 
 class LandedTest(_AutoFixture):
@@ -1781,9 +1773,47 @@ class ExpireTest(_AutoFixture):
         self.assertIn("This is the last round", last)
         self.assertIn(self.af.NARROW_BRIEF, last)
 
+    BODY = ("- [fanout-aaaa0001] **api/src/x.jl:12** — the mean skips frame 0 [**plausible**]\n"
+            "- [result-bbbb0002] **a.py:3** — wrong unit [**inferred**]\n")
+
+    def _file_tags(self, *tags, changed=frozenset({"a.py"}), create=None):
+        filed = []
+
+        class FakeAgentFound:
+            AgentFoundError = type("AgentFoundError", (RuntimeError,), {})
+            WRONG_RESULT = "Wrong result"
+
+            @staticmethod
+            def file_issue(gh, *, title, text, where, uids):
+                if create:
+                    raise FakeAgentFound.AgentFoundError(create)
+                filed.append((title, where, text))
+                return 41, True
+        with mock.patch.object(self.af._rv, "_load_sibling", lambda name: FakeAgentFound), \
+                mock.patch.object(self.af._issues, "known_uids", lambda: ()):
+            out = self.af.file_tags({self.af._tag_slug(t): t for t in tags}, self.BODY, set(changed), "fix-b1", gh=object())
+        return list(out.values()), filed
+
+    def test_a_late_wrong_result_elsewhere_is_filed_and_its_number_goes_in_the_tag(self):
+        tags, filed = self._file_tags("[fanout-aaaa0001: filed: means skip the first frame]",
+                                      "[result-bbbb0002: fixed_pre_commit]")
+        self.assertEqual(tags, ["[fanout-aaaa0001: filed: #41 means skip the first frame]",
+                                "[result-bbbb0002: fixed_pre_commit]"])
+        self.assertEqual([(t, w) for t, w, _ in filed], [("means skip the first frame", "api/src/x.jl:12")])
+        self.assertIn("the mean skips frame 0", filed[0][2])
+        self.assertTrue(filed[0][2].startswith("Wrong result: means skip the first frame\n"))   # agent-found needs it
+
+    def test_no_issue_is_opened_for_a_file_the_fix_changes_or_a_tag_that_has_its_number(self):
+        with self.assertRaisesRegex(ValueError, "this branch changes a.py"):
+            self._file_tags("[result-bbbb0002: filed: wrong unit]")
+        self.assertEqual(self._file_tags("[fanout-aaaa0001: filed: #7]"), (["[fanout-aaaa0001: filed: #7]"], []))
+
+    def test_a_finding_that_cannot_be_filed_stops_the_fix(self):
+        with self.assertRaisesRegex(ValueError, "couldn't be filed: HTTP 502"):
+            self._file_tags("[fanout-aaaa0001: filed: means skip the first frame]", create="HTTP 502")
+
     def test_round_one_takes_in_the_advisories_and_later_rounds_narrow(self):
-        # 2026-12-08: 101 of the 128 findings from fix branches were untagged advisories, swept as new
-        # bugs; and sessions that chased new same-shape sites every round never settled
+        # sessions that chased new same-shape sites every round never settled
         first = self.af.tags_brief("body", 1)
         self.assertIn("**plausible**", first)
         self.assertNotIn(self.af.NARROW_BRIEF, first)

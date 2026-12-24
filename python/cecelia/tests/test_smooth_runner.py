@@ -358,6 +358,115 @@ class SmoothRunnerTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self._run(imPath=flat, temporalStat='gated', spatialSigma=0.0)
 
+    # ── the Methods sentence, claim by claim (docs/validation/runs/2026-12-22-methods-audit-smooth.md) ──
+
+    def _planes(self, arr):
+        """`arr` as float (T, C, Z, Y, X), whatever the store's axis order."""
+        order = [self.du.dim_idx(a) for a in 'TCZYX']
+        return np.transpose(np.asarray(arr), order).astype(np.float64)
+
+    def test_gaussian_then_centred_median_is_the_definition(self):
+        """An X/Y Gaussian (σ in px) on each plane first, then the median of the window's frames. The
+        first and last timepoint are the Gaussian alone: the window repeats them, so they are its median."""
+        from scipy.ndimage import gaussian_filter
+        raw = self._planes(self.data)
+        blurred = np.stack([gaussian_filter(p, 1.5) for p in raw.reshape(-1, *raw.shape[-2:])]).reshape(raw.shape)
+        out = self._planes(self._run(spatialSigma=1.5, temporalFrames=5))
+        for t in range(2, raw.shape[0] - 2):
+            np.testing.assert_allclose(out[t], np.median(blurred[t - 2:t + 3], axis=0), atol=0.51)
+        for t in (0, -1):
+            np.testing.assert_allclose(out[t], blurred[t], atol=0.51)
+
+    def test_an_even_window_runs_as_one_less(self):
+        np.testing.assert_array_equal(self._run(temporalFrames=4), self._run(temporalFrames=3))
+        np.testing.assert_array_equal(self._run(temporalFrames=2), self._run(temporalFrames=1))
+
+    def test_one_factor_for_all_smoothed_channels_and_the_rest_copied(self):
+        """`restoreGain` multiplies every smoothed channel by one factor of at least 1; a channel that was
+        not selected keeps its input values, so its ratio to a smoothed one moves by that factor."""
+        plain = self._planes(self._run(channels=[0, 2]))
+        gained = self._planes(self._run(channels=[0, 2], restoreGain=True))
+        np.testing.assert_array_equal(gained[:, 1], self._planes(self.data)[:, 1])
+        factor = [gained[:, c].sum() / plain[:, c].sum() for c in (0, 2)]
+        self.assertGreater(factor[0], 1.02)
+        self.assertAlmostEqual(factor[0], factor[1], delta=0.01)
+
+
+@unittest.skipUnless(HAVE_GATED, 'installed coastal predates gated_frames')
+class SmoothMethodClaimsTest(unittest.TestCase):
+    """What the Methods sentence and the param tips say each option does, on planted inputs."""
+
+    @staticmethod
+    def _temporal(frames, stat, gate_sigma=None, clamp=8.0):
+        import cecelia.utils.smooth_utils as su
+        n = len(frames)
+        return su.smooth_timepoint(lambda t, c: frames[t], [0], n // 2, n // 2, n, stat, gate_sigma, clamp)[0]
+
+    @staticmethod
+    def _spots(dx, peak):
+        y, x = np.mgrid[:96, :96]
+        return sum(peak * np.exp(-((y - cy) ** 2 + (x - cx - dx) ** 2) / 32.0)
+                   for cy in (20, 48, 76) for cx in (20, 48, 76)).astype(np.float32)
+
+    def test_a_cell_in_one_frame_of_three_is_removed_by_the_median_and_smeared_by_the_mean(self):
+        frames = [np.full((16, 48), 10, np.float32) for _ in range(3)]
+        for t, f in enumerate(frames):
+            f[4:10, 6 + 12 * t:12 + 12 * t] = 100.0        # moves two of its widths per frame
+        np.testing.assert_array_equal(self._temporal(frames, 'median'), np.full((16, 48), 10, np.float32))
+        mean = self._temporal(frames, 'mean')
+        for t in range(3):                                 # a third of the cell at each of its positions
+            np.testing.assert_allclose(mean[4:10, 6 + 12 * t:12 + 12 * t], 40.0, rtol=1e-5)
+
+    def test_gated_averages_a_static_bright_cell_less_than_background(self):
+        """Nothing moves, only shot noise: its size grows with brightness and the gate has ONE noise level."""
+        from coastal.smooth import noise_sigma, spatial_smooth
+        rng = np.random.default_rng(0)
+        y, x = np.mgrid[:128, :128]
+        cell = (y - 64) ** 2 + (x - 64) ** 2 < 20 ** 2
+        inner, bg = (y - 64) ** 2 + (x - 64) ** 2 < 14 ** 2, (y - 64) ** 2 + (x - 64) ** 2 > 30 ** 2
+        frames = np.stack([spatial_smooth(rng.poisson(3.0 + 100.0 * cell).astype(np.float32), 1.0) for _ in range(5)])
+        out = self._temporal(frames, 'gated', noise_sigma(frames))
+        kept = [out[m].std() / frames[2][m].std() for m in (inner, bg)]
+        self.assertGreater(kept[0], 0.95)
+        self.assertLess(kept[1], 0.85)
+
+    def test_farneback_follows_bright_cells_and_is_a_plain_mean_on_dim_ones(self):
+        """Known defect the text states (#3263): OpenCV's flow is damped by a fixed term, so it depends on brightness."""
+        def error(peak):                                   # against the centre frame, 1 = the plain mean's error
+            f = [self._spots(d, peak) for d in (-3, 0, 3)]
+            return np.abs(self._temporal(f, 'farneback') - f[1]).mean() / np.abs(np.mean(f, 0) - f[1]).mean()
+        self.assertLess(error(200.0), 0.1)
+        self.assertGreater(error(3.0), 0.95)
+
+    def test_a_shift_over_the_limit_is_averaged_unwarped(self):
+        f = [self._spots(d, 200.0) for d in (-3, 0, 3)]
+        spot = f[1] > 100
+        np.testing.assert_allclose(self._temporal(f, 'farneback', clamp=1.0)[spot], np.mean(f, 0)[spot], rtol=1e-5)
+
+    def test_bilateral_keeps_the_mean_of_photon_counts(self):
+        """The transform and its unbiased inverse: averaging in the root domain alone would read low by 1/4."""
+        import cecelia.utils.smooth_utils as su
+        fn = su.build_spatial_fn('bilateral_vst', 1.0, 10.0, 3.0, 0.6)
+        for lam in (1.0, 3.0, 10.0):
+            counts = np.random.default_rng(1).poisson(lam, (256, 256)).astype(np.float32)
+            self.assertAlmostEqual(float(fn(counts).mean()), float(counts.mean()), delta=0.05)
+
+    def test_bilateral_spares_bright_edges_only_at_the_default_tolerance(self):
+        import cecelia.utils.smooth_utils as su
+
+        def width(fn, lo, hi):                             # 10-90% rise of a step edge, px
+            im = np.full((64, 96), lo, np.float32)
+            im[:, 48:] = hi
+            p = (fn(im)[32] - lo) / (hi - lo)
+            p = (p - p[8]) / (p[-8] - p[8])
+            return np.interp(0.9, p, np.arange(96)) - np.interp(0.1, p, np.arange(96))
+        gauss = su.build_spatial_fn('gaussian', 1.0, 10.0, 3.0, 0.6)
+        default = su.build_spatial_fn('bilateral_vst', 1.0, 10.0, 3.0, 0.6)
+        tight = su.build_spatial_fn('bilateral_vst', 1.0, 3.0, 3.0, 0.6)
+        self.assertLess(width(default, 20, 500), width(gauss, 20, 500))
+        self.assertGreater(width(default, 2, 30), width(gauss, 2, 30))
+        self.assertLess(width(tight, 2, 30), width(gauss, 2, 30))
+
 
 if __name__ == '__main__':
     unittest.main()

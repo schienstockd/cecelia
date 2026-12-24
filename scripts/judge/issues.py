@@ -14,7 +14,7 @@ What gets an issue: an `open` bug verify called `fix` or `decide`, stranded comm
 agent error. Not stranded commits that were never pushed (`local`): GitHub has nothing to link, and the
 record's card says what to do. A filed issue then follows its bug: closed when it is `gone` or verify found it
 `fixed` (completed), when a commit on main names its key and verify hasn't re-checked it since
-(`awaiting_recheck`: completed, every night by `--landed`), or `dismissed` / `wont_fix` / `parked` (not
+(`awaiting_recheck`: completed, every night by `--landed`), or `dismissed` / `wont_fix` (not
 planned), reopened when it is live again (for a landed fix: verify found it still live), labelled
 `fix-landed` when a commit names its key, `in-progress` once a fix session
 started from `judge-review`, and a comment with the owner's answer to a `decide` bug. Every issue is locked once filed, so only collaborators
@@ -75,8 +75,11 @@ UNTESTED_LABEL = "test-gap"
 #: An agent filed it itself (`agent_found.py`): the issue is the agent's, so the mirror never rewrites
 #: its title or body, only its labels, and closes it when the bug ends.
 AGENT_FOUND_LABEL = "agent-found"
-LABELS = {LABEL: "5319e7", DUPLICATE_LABEL: "a2eeef", UNTESTED_LABEL: "bfdadc", "fix": "d73a4a", "decide": "fbca04", "fix-landed": "0e8a16", "parked": "c5def5",
-          "in-progress": "1d76db", STATUS_LABEL: "bfdadc", AGENT_FOUND_LABEL: "f9d0c4"}
+#: Why an agent-found issue was let in (`agent_found.evidence`).
+WRONG_RESULT_LABEL, HIT_LABEL = "wrong-result", "hit"
+LABELS = {LABEL: "5319e7", DUPLICATE_LABEL: "a2eeef", UNTESTED_LABEL: "bfdadc", "fix": "d73a4a", "decide": "fbca04", "fix-landed": "0e8a16",
+          "in-progress": "1d76db", STATUS_LABEL: "bfdadc", AGENT_FOUND_LABEL: "f9d0c4",
+          WRONG_RESULT_LABEL: "b60205", HIT_LABEL: "e99695"}
 #: Issues created per mirror run. More are reported and filed next pass. A guard against a runaway
 #: pass, not a pace: at 20 every pass from 2026-11-10 to 12-15 hit it, with up to 87 bugs waiting,
 #: and fixes never wait on an issue (`--auto` reads the record).
@@ -199,8 +202,8 @@ class Gh:
 
     def judge_issues(self, owner: str, label: str = LABEL, *, bodies: bool = False) -> dict[int, dict]:
         """Every issue labelled `label` that `owner` opened, by number: `{state, title}`. The REST
-        list, not search (which lags), and each one's author checked again. `bodies` adds `body` and
-        `reason` (`state_reason`): only `agent_found.intake` asks, for issues an agent filed."""
+        list, not search (which lags), and each one's author checked again. `bodies` adds `body`,
+        `reason` (`state_reason`) and `closed` (`closed_at`): only `agent_found` asks, for issues an agent filed."""
         out: dict[int, dict] = {}
         page = 1
         while True:
@@ -209,7 +212,7 @@ class Gh:
             for i in batch:
                 if "pull_request" not in i and (i.get("user") or {}).get("login") == owner:
                     out[i["number"]] = {"state": i["state"], "title": i["title"],
-                                        **({"body": i.get("body") or "", "reason": i.get("state_reason")} if bodies else {})}
+                                        **({"body": i.get("body") or "", "reason": i.get("state_reason"), "closed": i.get("closed_at")} if bodies else {})}
             if len(batch) < _PAGE:
                 return out
             page += 1
@@ -258,7 +261,7 @@ def title(b: dict) -> str:
     return f"[{b['key']}] {_verdict(b) or 'open'}: {where}"
 
 
-def _agent_error(b: dict) -> str:
+def agent_error(b: dict) -> str:
     """An agent run's error by its form only (D11): the tool, the HTTP status, the repeat template."""
     m = re.match(r"HTTP (\d{3})", b.get("error") or "")
     return (f"`{b.get('tool') or '?'}` failed" + (f" with HTTP {m[1]}" if m else "")
@@ -288,7 +291,7 @@ def body(b: dict, *, repo: str, sha: str, uids: _t.Collection[str] = ()) -> str:
             lines += [f"**Where:** [`{file}:{line}`](https://github.com/{repo}/blob/{at}/{file}#L{line})"
                       f" at `{at[:8]}`" + (" (from verify; the finding named none)" if from_verify else ""), ""]
     else:
-        lines += [f"**Where:** {_agent_error(b)}", ""]
+        lines += [f"**Where:** {agent_error(b)}", ""]
     lines += [f"**Effect:** {d(v['effect'])}", ""] if v.get("effect") else []
     lines += [f"**Question:** {d(v['question'])}", ""] if v.get("question") else []
     lines += [f"**Recommendation:** {d(v['recommendation'])}", ""] if v.get("recommendation") else []
@@ -329,7 +332,7 @@ def _closing(b: dict, uids: _t.Collection[str] = ()) -> tuple[str, str] | None:
     if b["status"] == "gone":
         return "completed", safe(f"Confirmed gone by the judge: {defuse(b.get('why') or '', uids)}",
                                  "Confirmed gone by the judge.", uids)
-    if b["status"] == "dismissed":   # said by whoever dismissed it: the owner, verify, or the sweep's judge
+    if b["status"] == "dismissed":   # said by whoever dismissed it: the owner, verify, or an older pass's judge
         if b.get("owner_decision") == "dismissed":
             return "not planned", safe("Dismissed by the owner" + (f": {defuse(b['owner_answer'], uids)}"
                                                                    if b.get("owner_answer") else "."),
@@ -340,14 +343,14 @@ def _closing(b: dict, uids: _t.Collection[str] = ()) -> tuple[str, str] | None:
         if v.get("verdict") in ("dismiss", "not_a_bug"):
             return "not planned", safe("Dismissed by verify" + (f": {defuse(v['effect'], uids)}" if v.get("effect") else "."),
                                        "Dismissed by verify.", uids)
+        if v.get("verdict") == "guard":
+            return "not planned", safe("Closed by verify: it can't happen today"
+                                       + (f"; live once {defuse(v['trigger'], uids)}" if v.get("trigger") else "."),
+                                       "Closed by verify: it can't happen today.", uids)
         return "not planned", safe("Dismissed by the judge" + (f": {defuse(b['why'], uids)}" if b.get("why") else "."),
                                    "Dismissed by the judge.", uids)
     if b["status"] == "wont_fix":
         return "not planned", "Closed as won't fix in `pixi run judge-review`."
-    if b["status"] == "parked":
-        return "not planned", safe("Parked: verify found it can't happen yet"
-                                   + (f"; live once {defuse(v['trigger'], uids)}" if v.get("trigger") else "") + ".",
-                                   "Parked: verify found it can't happen yet.", uids)
     if in_digest(b):
         return "not planned", (f"Real, but its impact is {_record.impact(b)}: listed in the weekly judge's digest, "
                                "with no fix session. It reopens if a later verify finds it worse.")
@@ -361,7 +364,6 @@ def _labels(b: dict) -> list[str]:
     out += [AGENT_FOUND_LABEL] if b.get("kind") == "agent_found" else []
     out += [_verdict(b)] if _verdict(b) in FILED_VERDICTS else []
     out += ["fix-landed"] if b.get("fix_landed") else []
-    out += ["parked"] if b["status"] == "parked" else []
     out += ["in-progress"] if b.get("fix_session") and b["status"] == "open" else []
     return out
 
@@ -417,9 +419,6 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
                 labels_made.add(n)
 
     def close(n: str, key: str, b: dict | None, reason: str, comment: str) -> None:
-        if b and b["status"] == "parked":
-            label(["parked"])
-            gh("issue", "edit", n, "--add-label", "parked")
         gh("issue", "close", n, "--reason", reason, "--comment", comment)
         if n != "<new>":
             listed[int(n)]["state"] = "closed"
@@ -491,15 +490,13 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
         state = listed[n]["state"]
         closing = _closing(b, uids)
         if closing and state == "open":
-            if b["status"] == "parked":
-                issue["labels"] = [*(issue.get("labels") or []), "parked"]
             close(str(n), b["key"], b, *closing)
             issue.update(state="closed")
             if awaiting_recheck(b):   # the close comment named the commits
                 issue.update(by="landed", landed=[c["commit"] for c in b["fix_landed"]])
         elif not closing and filed(b) and state == "closed" and (b.get("kind") != "agent_found" or issue.get("state") == "closed"
                                                  and not b.get("reverify")):
-            # an agent-found issue is reopened once its bug is live: closed by the judge (parked, digest),
+            # an agent-found issue is reopened once its bug is live: closed by the judge (digest),
             # or closed as completed on GitHub and verify has since found it live (`agent_found.settle`
             # sets `reverify`; verify drops it when it answers)
             gh("issue", "reopen", str(n), "--comment", safe(f"Reopened by the judge: live again ({defuse(b.get('why') or '', uids)}).",
@@ -621,8 +618,7 @@ def _keys(record: dict, keys: _t.Sequence[str], repo: str) -> str:
     return ", ".join(f"[`{k}`]({issue_url(repo, nums[k])})" if nums.get(k) else f"`{k}`" for k in keys)
 
 
-def status_text(record: dict, report: dict | None, *, repo: str, pr: str | None = None,
-                warning: str | None = None) -> str:
+def status_text(record: dict, report: dict | None, *, repo: str, pr: str | None = None) -> str:
     """One pass's status comment, from structured fields only: no finding text, no error text (a
     failure points at the record and the cron log, which hold it)."""
     if record.get("kind") == "failure":
@@ -630,9 +626,8 @@ def status_text(record: dict, report: dict | None, *, repo: str, pr: str | None 
                 "issues: the last pass's bugs stay the work list. The pass's local record and cron log "
                 "have the error.\n")
     bugs = record["bugs"]
-    n = {s: sum(b["status"] == s for b in bugs) for s in ("open", "parked")}
-    lines = [f"**Pass {record['date']}** at `{record['run']['sha'][:8]}`: {n['open']} open, {n['parked']} parked, "
-             f"{_record.backlog_line(record)}.", ""]
+    lines = [f"**Pass {record['date']}** at `{record['run']['sha'][:8]}`: "
+             f"{sum(b['status'] == 'open' for b in bugs)} open.", ""]
     if report is None:
         lines.append("- Issues: not mirrored this pass.")
     elif report.get("superseded_by"):   # `--date <past>`: the newest record owns the issues
@@ -657,8 +652,6 @@ def status_text(record: dict, report: dict | None, *, repo: str, pr: str | None 
     failed = sorted((record["run"].get("failed") or {}))
     if failed:
         lines.append(f"- **Judge failed** for: {', '.join(failed)}. That step didn't run this pass.")
-    if warning:
-        lines.append(f"- **{warning}**")
     for label, props in (("Rules", _record.rule_proposals(record)), ("Plan review", _record.plan_proposals(record))):
         if props or label == "Rules":
             lines.append(f"- {label}: {len(props)} proposal(s) in {pr}" if props and pr else
