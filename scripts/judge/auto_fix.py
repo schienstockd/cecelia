@@ -808,7 +808,7 @@ def _log_failed(record: dict, bugs: _t.Sequence[dict], why: str, auto_log: pathl
                 mark: dict | None = None) -> None:
     tried = _rv.read_auto(auto_log)
     for b in bugs:
-        last = tried.get(b["key"]) or {}
+        last = _rv.auto_row(b, tried)
         attempt = last.get("attempt", 1) + 1 if last.get("outcome") == "failed" else 1
         _rv.append_auto({"record": record["date"], "ref": b["id"], "key": b["key"], "outcome": "failed",
                          "reason": why, "attempt": attempt, "pr_url": "", **(mark or {})}, auto_log)
