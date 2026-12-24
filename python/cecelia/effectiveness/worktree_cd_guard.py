@@ -27,6 +27,7 @@ import sys
 import typing as _t
 
 from cecelia.effectiveness import claude_sessions
+from cecelia.effectiveness.shell_text import join_continued_lines, mask_comments
 
 #: Tokens after which the next word is in command position.
 _SEPARATORS = {";", "&&", "||", "&", "\n"}
@@ -38,9 +39,11 @@ def top_level_cd_targets(command: str) -> list[str]:
     Skips `cd` inside a subshell `( … )`, in a pipeline stage (each runs in a subshell) and inside
     quotes (shlex keeps a quoted `bash -c 'cd x'` as one word). `cd` with no argument or `cd -`
     yields nothing — neither goes to a checkout we can name. Raises ValueError when shlex can't
-    tokenise the command (unbalanced quotes, a heredoc body)."""
-    lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=";&|()")
+    tokenise the command (unbalanced quotes)."""
+    text = join_continued_lines(mask_comments(command))
+    lexer = shlex.shlex(text.replace("\n", " ; "), posix=True, punctuation_chars=";&|()")
     lexer.whitespace_split = True
+    lexer.commenters = ""   # blanked above: on one line, `#` would swallow every later command
     tokens = list(lexer)
     targets: list[str] = []
     depth = 0

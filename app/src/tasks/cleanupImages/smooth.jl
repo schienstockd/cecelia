@@ -68,8 +68,9 @@ end
 #    it is checked in the task body, not here.
 #  • gain clipping — restoring dynamic range pushed voxels past the dtype maximum, i.e. the bright
 #    end is now flat and any ratio computed there is wrong.
-#  • no effect — the zero fraction barely moved, which means the input was not photon-limited and
-#    this step bought nothing (fine, but worth saying so rather than leaving a redundant store).
+#  • no effect — the zero fraction barely moved, which means either
+#    few zeros to begin with (not photon-limited; the filter still blurred it, which this does not measure)
+#    or an input so sparse that the smoothed values round back to zero.
 function _smooth_qc_findings(meta)
     findings = Dict{String,Any}[]
 
@@ -86,7 +87,7 @@ function _smooth_qc_findings(meta)
     if !isempty(zin)
         drops = [Float64(get(zin, k, 0.0)) - Float64(get(zout, k, 0.0)) for k in keys(zin)]
         # Photon-limited input starts at 85-95% zeros and lands near 5%, so a drop under 5 points
-        # means there was nothing sparse to fill.
+        # means few zeros were filled: there were few, or the result rounded back to zero.
         if maximum(drops) < 0.05
             push!(findings, qc_finding("info", "smooth.no_effect";
                 detail = Dict{String,Any}("zeroFracIn" => zin, "zeroFracOut" => zout)))
@@ -170,7 +171,7 @@ function _run_task(task::Smooth, img::CciaImage, params::Dict{String,Any};
     # reference channel's signal kept, against 15.4% for no smoothing at all). Guard it explicitly —
     # the ordering invariant lives in coastal.smooth, but this is where the GUI can produce it.
     # Only relevant to the gaussian arm; bilateral_vst has its own "reach" knob.
-    if p.spatialMethod == "gaussian" && p.spatialSigma <= 0 && p.temporalFrames > 1
+    if p.spatialMethod == "gaussian" && p.spatialSigma <= 0 && p.temporalFrames > 2
         on_log("[WARN] Spatial sigma 0 with a temporal window keeps LESS signal than no smoothing " *
                "on photon-limited data. Use sigma >= 1 unless you know the input is dense.")
     end

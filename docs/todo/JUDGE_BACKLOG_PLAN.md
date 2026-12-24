@@ -1,7 +1,7 @@
 # Judge redesign — answer findings at commit, keep one list, fix from the top
 
-**Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350)
-and S3 built; S4–S7 below not built.
+**Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350),
+S3 (#3351) and S4 built; S5–S7 below not built.
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
 **Changes:** [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D2 and D9 (S2).
@@ -98,7 +98,7 @@ makes wrong.
   label `wrong-result` or `hit`. Verify's `result` tag is not the test: of the open issues on 24 December, nine
   it had tagged `user`, or not reached yet (#3260), give a wrong value, text or run record (#3135, #3215, #2980,
   #3260, #3309, #3076, #3319, #2971, #3328).
-- **S4 — Stop the sweep.** Delete the sweep, the mutation reruns, and the parked, unjudged, unmerged and digest
+- **S4 — Stop the sweep.** Delete the sweep, the mutation reruns, and the parked, unjudged and unmerged
   states. Keep the stranded-commit check. What reaches the judge only through the sweep today is filed as issues
   instead, in the same change so that no row has two owners: agent-run errors and repeats (`run_findings.py`),
   reviews of runs (`run_reviews.py`) and edited repro tests (`result_review_test_edited`). `pr_leftovers.py` stops
@@ -109,8 +109,17 @@ makes wrong.
     fixed is reopened by a sighting later than the close (D7). An edited repro test is new each time.
   - Repeated errors and run reviews keep their own verify rules.
   - A key the newest record already carries as a live bug isn't filed.
+  - *As built:* the pass takes the same intake (`agent_found.collect`) until S7 removes it. Verify's `guard` now
+    closes the bug and its issue, with what would make it live; an agent run that hits it after that reopens it.
+    The digest stays until S5: it keeps the mirror from filing `perf` and `hygiene` bugs. What the record of
+    23 December held as unjudged, unmerged or parked isn't carried (98 parked, 67 unmerged, 29 unjudged).
 - **S5 — The fixer reads issues** (D4, D5, D7). The cap and the match with declined issues came here from S3:
-  until the mirror is gone it reopens its own issues when someone closes them. Then delete the bug records, the issue mirror and the re-checks.
+  until the mirror is gone it reopens its own issues when someone closes them. Then delete the bug records, the issue mirror, the digest and the re-checks.
+  Before that, list every possible wrong result in the record of 23 December that has no issue, whatever its
+  status there (parked with impact `result`, unmerged `reproduced`, unjudged), check each on main, and file the live ones:
+  S4 stopped carrying them. The intake of log rows reads three things off the records, which need a new home: when
+  the last sweep ran (a fixed date); which bugs verify closed as `guard` (a label on the issue); and what became
+  of the log keys the sweep took in (open, declined, or dismissed at how many runs: written once to the log).
   Move the console, charts and `judge-review` to issues. Old records stay on disk as history. Then go through the open issues once: close the test gaps, the ones already
   fixed on main and the ones D3 refuses, each labelled so it can be found again.
 - **S6 — Check the rejections.** Weekly for four weeks from S1's merge, verify 15 random fanout and result
