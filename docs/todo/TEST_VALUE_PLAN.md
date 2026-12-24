@@ -244,13 +244,9 @@ name a changed function.
     (registry.jl; by name and by type, so a renamed `fun_name` swaps too) before each include, in
     `julia_on_base.jl` and in `julia_mutate.jl`, which hit the same error on any task file.
   - Open: whether the 86 `fixed_pre_commit` tests pin the code's own output was not read.
-  **The weekly judge keeps watch (2026-11-16):** every `untested` finding, whatever its tag, is swept
-  as `kind: "untested"`. The pass mutates the function again in its worktree at the pinned SHA
-  (`mutate_changed.py --at`; a carried one only when its file or a test it ran changed, so the
-  unfixed ones cost nothing and the queue drains; 60 min of reruns a pass): all killed → `gone`; survivors → the judge asks
-  whether one changes a value a caller sees (`live_bug`) or all are equivalent (`not_a_bug`), and
-  verify traces the callers. So a `fixed_pre_commit` whose test doesn't kill the mutants, or a
-  `false_positive` that is wrong, comes back as a `test-gap` issue. `passes on base` stays rollup-only.
+  **The weekly judge kept watch from 2026-11-16 to 2026-12-24** by mutating every `untested` function again on
+  main. Stopped by [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) S4: the finding is answered at its commit, and a
+  test gap that is neither a wrong result nor something met isn't an issue.
 
 ## Tooling
 

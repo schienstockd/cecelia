@@ -45,8 +45,8 @@ This hook enforces these gates on a commit whose message carries reviewer findin
    branch's diff (`filed_problem`); whether it is a wrong result is the author's claim.
    `shipped_with_finding` is retired (`log.RETIRED_OUTCOMES`): a commit can't use it.
    Deliberately mechanical text-matching, not semantic judgment: an agent could still write
-   `false_positive: reasons` untruthfully. The weekly bug sweep (`scripts/judge/bugs.py`) is what
-   checks a `false_positive` against the code, with its reason in front of the judge.
+   `false_positive: reasons` untruthfully. Nothing re-checks one as a rule;
+   four weeks of sampling says how often they are wrong (docs/todo/JUDGE_BACKLOG_PLAN.md S6).
 2. **SHA-anchored real-review.** A findings-carrying commit must have at least one recital
    `_run` row in the effectiveness log with `commit == HEAD-at-hook-time` — i.e. recital
    actually ran, and against the same tree the commit is being made on top of. Catches
@@ -139,8 +139,7 @@ _alternation_standalone = "|".join(sorted(map(re.escape, _STANDALONE_OUTCOMES)))
 
 #: Slug-paired outcome — `[<slug>: <outcome>]` or `[<slug>: <outcome>: <reason>]`, where slug is
 #: `<mechanism>-<8 hex>`. The reason runs to the closing `]` (so it can't contain one) and is written
-#: to the resolution row: the bug sweep shows a `false_positive`'s reason to its judge, which checks
-#: it against the code. Every outcome but `fixed_pre_commit` needs one (`check`).
+#: to the resolution row: what the sampled re-check reads. Every outcome but `fixed_pre_commit` needs one (`check`).
 _alternation_all = "|".join(sorted(map(re.escape, OUTCOME_VOCABULARY)))
 #: A recital bullet for an advisory note (`- [fanout-…] … [**plausible**]`). Gate 1 counts `MARKERS`
 #: findings, so an advisory's tag must not stand in for one of theirs; gate 3 asks for its own.
@@ -380,7 +379,7 @@ def check(command: str) -> str | None:
             "(`false_positive`) or minor (`dropped_no_action`); a wrong result in a file this branch doesn't "
             "touch is filed (`filed: #N`)."
         )
-    # The reason is what the bug sweep's judge weighs a `false_positive` against, and what tells a
+    # The reason is what a re-check weighs a `false_positive` against, and what tells a
     # deliberate drop from an abandoned one. The legacy bare form already required it.
     no_reason = [f"[{s}: {o}]" for s, o, r in pairs if o in _REASON_OUTCOMES and not r]
     if no_reason:
@@ -630,7 +629,8 @@ def reviewer_test_gate(message: str) -> str | None:
 def log_reviewer_test_edits(message: str, *, pr: str | None, commit: str | None, branch: str | None) -> None:
     """One `result_review_test_edited` row per repro this commit changes under a `false_positive` tag.
     Its own event, not just the resolution row: a resolution counts only on the finding's branch, and
-    a repro is often edited on a later one. The bug sweep sends each to the owner."""
+    a repro is often edited on a later one. The nightly intake files each as an issue only the
+    owner closes (`agent_found.file_logged`)."""
     reasons = {s: r for s, o, r in _parse_pairs(message) if o == "false_positive"}
     for path in _staged_changed_files():
         for slug in sorted(set(REPRO_MARKER.findall(_head_text(path)))):

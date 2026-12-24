@@ -1,6 +1,6 @@
 """Weekly judge — one tool-less, schema-validated `claude -p` call.
 
-The bug sweep and the finding→rule mapping both judge through this. The call gets **no tools**, no MCP
+The finding→rule mapping, the plan post-mortem and the impact tags judge through this. The call gets **no tools**, no MCP
 servers, no CLAUDE.md and an empty working directory: everything it needs is inlined into the
 prompt as data, so there is nothing for it to act on. `--json-schema` makes the answer a value
 the caller can check, not prose.

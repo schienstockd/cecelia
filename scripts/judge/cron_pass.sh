@@ -20,7 +20,7 @@
 # resets the worktree under a running pass. Every reset then re-links the units (`install-timers
 # --links-only`): one added on main is linked, one removed is stopped and unlinked, none is enabled.
 #
-# (e) No fixes in the weekly pass: it finds and sorts (sweep, verify, impact tags, the issue mirror). Every
+# (e) No fixes in the weekly pass: it finds and sorts (intake, verify, impact tags, the issue mirror). Every
 # fix session (`judge-deps`, `judge-review --auto`, `judge-gaps`) runs in the nightly window (`--fix`),
 # so one place opens PRs and the pass never holds the lock through a night's fixing. Its record is
 # what the next night works.

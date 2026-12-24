@@ -62,7 +62,7 @@ class TallyTest(unittest.TestCase):
 
     def test_findings_fixed_before_commit_count_as_caught_not_toward_a_proposal(self):
         # a and b were caught before their commits: the check worked, the rule didn't fail. c's
-        # false_positive is the agent's word, not the reviewer's, so it still counts, as in the bug sweep
+        # false_positive is the agent's word, not the reviewer's, so it still counts
         ev = [_finding_event(s, session=f"s{i}") for i, s in enumerate("abcd")]
         outcomes = {"a": "fixed_pre_commit", "b": "fixed_pre_commit", "c": "false_positive",
                     "d": "shipped_with_finding"}

@@ -266,26 +266,16 @@ class MirrorTest(_IssuesFixture):
         self.assertEqual(self.mirror(record)["reopened"], ["fanout-b1"])
         self.assertEqual(self.github.issues[1]["state"], "open")
 
-    def test_gone_closes_completed_parked_and_dismissed_close_not_planned(self):
+    def test_gone_closes_completed_and_dismissed_closes_not_planned(self):
         record = self.build(bugs=[_fix("B1"), _fix("B2"), _fix("B3")])
         self.mirror(record)
         later = self.build("2026-10-12", bugs=[
             {**record["bugs"][0], "status": "gone", "why": "the function no longer exists"},
-            {**record["bugs"][1], "status": "parked", "verify": {"verdict": "guard", "trigger": "a caller"}},
+            {**record["bugs"][1], "status": "dismissed", "verify": {"verdict": "guard", "trigger": "a caller passing None"}},
             {**record["bugs"][2], "status": "dismissed", "verify": {"verdict": "dismiss", "effect": "nothing"}}])
         self.assertEqual(self.mirror(later, previous=record)["closed"], ["fanout-b1", "fanout-b2", "fanout-b3"])
         self.assertEqual([self.github.issues[n]["reason"] for n in (1, 2, 3)], ["completed", "not planned", "not planned"])
-        self.assertIn("parked", self.github.issues[2]["labels"])
-
-    def test_a_parked_issue_reopens_without_its_label_once_verified_live_again(self):
-        record = self.build(bugs=[_fix("B1")])
-        self.mirror(record)
-        parked = self.build("2026-10-12", bugs=[{**record["bugs"][0], "status": "parked", "verify": {"verdict": "guard"}}])
-        self.mirror(parked, previous=record)
-        live = self.build("2026-10-19", bugs=[{**parked["bugs"][0], "status": "open",
-                                               "verify": {"verdict": "fix", "effect": "live now"}}])
-        self.assertEqual(self.mirror(live, previous=parked)["reopened"], ["fanout-b1"])
-        self.assertEqual(sorted(self.github.issues[1]["labels"]), ["fix", "judge-bug"])
+        self.assertEqual(self.github.issues[2]["comments"], ["Closed by verify: it can't happen today; live once a caller passing None"])
 
     def test_a_wont_fix_bug_no_longer_carried_closes_its_issue(self):
         record = self.build(bugs=[_fix("B1")])
@@ -530,15 +520,13 @@ class StatusTest(_IssuesFixture):
 
     def test_the_comment_holds_no_finding_or_error_text(self):
         record = self.build(bugs=[_fix("B1", desc="see @someone in #3", issue={"number": 4}), _fix("B2")])
-        record["run"].update(backlog_last=2, failed={"rules": "claude said /home/me/x"})
+        record["run"].update(failed={"rules": "claude said /home/me/x"})
         report = {"filed": ["fanout-b1"], "held": [{"key": "fanout-b2", "why": "mention @someone"}],
                   "closed": [], "reopened": [], "updated": [], "over_cap": [], "missing": []}
-        text = self.i.status_text(record, report, repo=REPO, pr="https://github.com/owner/repo/pull/9",
-                                  warning="Weekly judge: the backlog grew 2 passes in a row (1 → 2 → 3 waiting)")
+        text = self.i.status_text(record, report, repo=REPO, pr="https://github.com/owner/repo/pull/9")
         self.assertIn(f"- Filed: [`fanout-b1`](https://github.com/{REPO}/issues/4)", text)
         self.assertIn("**Held** by the body backstop, not filed: `fanout-b2`", text)
         self.assertIn("**Judge failed** for: rules", text)
-        self.assertIn("backlog grew 2 passes in a row", text)
         self.assertEqual(self.i.leaks(text), [])
         record["run"]["spend"]["verify"] = {"waiting": 2, "cap_usd": 10.0}
         self.assertIn("- Verify: 2 waiting for verify (over the $10 verify cap)",

@@ -158,7 +158,7 @@ def plan_findings(events: _t.Iterable[dict]) -> tuple[list[dict], dict[str, list
 
 def plan_resolutions(events: _t.Iterable[dict]) -> dict[str, dict | None]:
     """slug → the `plan_review_finding_resolved` row that answers for it (None while unresolved), by the
-    per-branch policy the bug sweep shares: a slug carries no branch, so two worktrees flagging the same
+    per-branch policy the rules step shares: a slug carries no branch, so two worktrees flagging the same
     plan line share one, and one's later fix must not hide (or stand in for) what the other tagged."""
     return per_branch_resolutions_by_slug(events, ("plan_review_finding",), ("plan_review_finding_resolved",))
 
