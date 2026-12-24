@@ -229,6 +229,17 @@ function _mr_frame_bounds(p)::String
         lo !== nothing ? " (never under $lo $unit)" : hi !== nothing ? " (never over $hi $unit)" : ""
 end
 
+# A speed's search radius is held to the distance its `floorKey` param sets, said beside it: at a short
+# interval that floor, not the speed, is what ran. A radius stored per frame (`_mr_ran_slot`) has none.
+function _mr_speed_floor(p, idx::AbstractDict, vals::AbstractDict, disputed::AbstractDict)::String
+    k = p isa AbstractDict ? string(something(get(p, "floorKey", nothing), "")) : ""
+    isempty(k) && return ""
+    q = get(idx, k, nothing)
+    floor = haskey(disputed, k) ? _mr_spread_text(disputed[k], q) :
+            _hp_empty(get(vals, k, nothing)) ? "" : _mr_value_text(vals[k], q)
+    isempty(floor) ? "" : ", search radius never under $floor"
+end
+
 _mr_template(spec) = (t = spec isa AbstractDict ? get(spec, "methodsText", nothing) : nothing;
                       t isa AbstractString ? (isempty(t) ? nothing : Any[t]) : t isa AbstractVector ? collect(t) : nothing)
 
@@ -272,7 +283,7 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
             filled = haskey(disputed, sk) ? _mr_spread_text([(ran(v), n) for (v, n) in disputed[sk]], p) :
                      haskey(vals, sk) && !_hp_empty(vals[sk]) ? _mr_value_text(ran(vals[sk]), p) : nothing
             filled === nothing && return nothing
-            filled *= _mr_frame_bounds(p)
+            filled *= _mr_frame_bounds(p) * _mr_speed_floor(p, idx, vals, disputed)
             text = replace(text, "{$k}" => filled)
         end
         print(out, text)

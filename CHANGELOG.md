@@ -30,6 +30,7 @@ These change results when old work is re-run or re-opened:
 ### Fixed
 
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
+- **Tracking's Methods sentence states the gaps the tracks really keep**: it gave the Allowed gap as the limit, but btrack bridges up to 5 missed frames whatever it is set to, and joins track ends after that. It also states the smallest search radius.
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
 
 ## [0.2.15] — 2026-12-23

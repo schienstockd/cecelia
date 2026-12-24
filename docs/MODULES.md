@@ -1334,6 +1334,8 @@ Design and decisions: `docs/todo/TIME_PARAMS_PLAN.md`.
   `framesDefault` (a speed's scaled to the image, as the µm default was), so it never runs half in
   frames. Overriding a setting in minutes drops its old key (`_drop_overridden_frames`). Not `formerKeys`, which would copy a
   frame count across as minutes.
+- **`floorKey`** (`"um/min"` only) — the param holding the smallest distance the speed runs as
+  (tracking's `minSearchRadius`). The Methods sentence states it beside the speed; the handler applies it.
 - **Run time** — the handler calls `time_param_frames(task, key, params, time_step)` →
   `(; frames, note)` or `speed_param_distance(…)` → `(; distance, note)` per image and logs `note`
   (minutes, frames, interval, and any floor or cap).

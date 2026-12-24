@@ -45,6 +45,8 @@ export interface ParamDef {
   framesKey?: string
   // What the old key defaulted to (µm per frame for a speed): `OLD_DEFAULT` runs at it.
   framesDefault?: number
+  // A speed: the param that sets the smallest search radius it runs with, stated in Methods.
+  floorKey?: string
   // A `unit` param's limits the TOOL enforces whatever the image (btrack: join distance ≥ 1 µm), which
   // scaling never crosses — slider, scaled default and the server check all hold them
   hardMin?: number

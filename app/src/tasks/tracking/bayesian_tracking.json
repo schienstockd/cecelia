@@ -3,7 +3,7 @@
   "fun_name": "tracking.bayesian_tracking",
   "label": "Bayesian tracking",
   "citations": ["10.3389/fcomp.2021.734559"],
-  "methodsText": ["{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, gaps of up to {maxGapMin}, tracks of at least {minDurationMin})."],
+  "methodsText": ["{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, matches fading over gaps of {maxGapMin} with at most 5 missed frames bridged, track ends joined if within {distThresh} and {timeThreshMin}, tracks of at least {minDurationMin})."],
   "purpose": "Link segmented cells across frames into tracks",
   "useWhen": [
     "Time-lapse with cells segmented on every frame",
@@ -53,6 +53,7 @@
       "default": 80,
       "framesKey": "maxSearchRadius",
       "framesDefault": 20,
+      "floorKey": "minSearchRadius",
       "tip": "Fastest a cell moves; × the frame interval is the search radius"
     },
     {
@@ -69,7 +70,7 @@
       "default": 1,
       "framesKey": "maxLost",
       "framesDefault": 3,
-      "tip": "Longest a track may go unseen while being built; joins use Time threshold"
+      "tip": "How long an unseen cell stays a good match; btrack itself stops at 5 missed frames"
     },
     {
       "key": "trackBranching",
@@ -185,7 +186,7 @@
           "default": 1.25,
           "framesKey": "timeThresh",
           "framesDefault": 5,
-          "tip": "Longest gap two track ends may be joined across — what gaps end up being"
+          "tip": "Longest gap two track ends may be joined across after linking"
         },
         {
           "key": "segmentationMissRate",

@@ -100,19 +100,19 @@ end
     fn = "tracking.bayesian_tracking"
     entry(p) = [Dict{String,Any}("fun" => fn, "valueName" => "default", "status" => "done", "taskId" => "t1",
                                  "at" => "2026-11-01T10:00:00", "params" => merge(Dict{String,Any}("popsToTrack" => Any["T/qc"]), p))]
-    old = Dict{String,Any}("maxSearchRadius" => 10, "maxLost" => 1, "minTimepoints" => 4)
-    @test occursin("maximum speed 80 µm/min, gaps of up to 1 min (within 1–10 frames), tracks of at least 1 min (never under 3 timepoints)",
-                   Cecelia._mr_methods_text(fn, entry(Dict{String,Any}("maxSpeed" => 80, "maxGapMin" => 1, "minDurationMin" => 1))))
+    old = Dict{String,Any}("maxSearchRadius" => 10, "maxLost" => 1, "timeThresh" => 2, "minTimepoints" => 4)
+    @test occursin("maximum speed 80 µm/min, search radius never under 5 µm, matches fading over gaps of 1 min (within 1–10 frames) with at most 5 missed frames bridged, track ends joined if within 10 µm and 1.25 min (never under 1 frame), tracks of at least 1 min (never under 3 timepoints)",
+                   Cecelia._mr_methods_text(fn, entry(Dict{String,Any}("maxSpeed" => 80, "maxGapMin" => 1, "timeThreshMin" => 1.25, "minDurationMin" => 1))))
     # a log with neither spelling is from before: the old defaults ran
-    @test occursin("gaps of up to 3 frames, tracks of at least 5 timepoints", Cecelia._mr_methods_text(fn, entry(Dict{String,Any}())))
-    said = "maximum speed 10 µm/frame, gaps of up to 1 frame, tracks of at least 4 timepoints"
+    @test occursin("within 10 µm and 5 frames, tracks of at least 5 timepoints", Cecelia._mr_methods_text(fn, entry(Dict{String,Any}())))
+    said = "maximum speed 10 µm/frame, matches fading over gaps of 1 frame with at most 5 missed frames bridged, track ends joined if within 10 µm and 2 frames, tracks of at least 4 timepoints"
     @test occursin(said, Cecelia._mr_methods_text(fn, entry(old)))
     # re-run from the form: the log holds the filled minutes default too; the stored frames ran
     @test occursin(said, Cecelia._mr_methods_text(fn, entry(merge(old, Dict{String,Any}("maxGapMin" => 1.0, "maxSpeed" => 80.0)))))
     # images that disagree: both frame counts; frames on some and minutes on others: no sentence
-    @test occursin("gaps of up to 1 frame (2 images) or 3 frames (1 image)",
-                   Cecelia._mr_methods_text(fn, entry(old), Dict{String,Any}("maxLost" => [(1, 2), (3, 1)])))
-    @test Cecelia._mr_methods_text(fn, entry(old), Dict{String,Any}("maxLost" => [(1, 2), (nothing, 1)])) === nothing
+    @test occursin("within 10 µm and 1 frame (2 images) or 3 frames (1 image)",
+                   Cecelia._mr_methods_text(fn, entry(old), Dict{String,Any}("timeThresh" => [(1, 2), (3, 1)])))
+    @test Cecelia._mr_methods_text(fn, entry(old), Dict{String,Any}("timeThresh" => [(1, 2), (nothing, 1)])) === nothing
 end
 
 # Bayesian tracking's frames at each image's interval (`_at_interval`). Expected values from the
