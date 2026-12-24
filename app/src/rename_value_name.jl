@@ -110,6 +110,26 @@ function _rename_roi_sets!(img::CciaImage, from::String, to::String, on_log)
     nothing
 end
 
+# Hand corrections (`corrections/`): the journals name the segmentation inside too; the viewer's edit log
+# does not, and its fingerprint of the mask survives the move. Left behind, its edits would vanish from
+# the renamed mask.
+function _rename_corrections!(img::CciaImage, from::String, to::String, on_log)
+    for path_of in (corrections_path, label_corrections_path, staleness_sidecar_path, label_edits_path)
+        old, new = path_of(img._dir, from), path_of(img._dir, to)
+        isfile(old) || continue
+        if path_of === label_edits_path
+            mv(old, new; force = true)
+        else
+            doc = JSON3.read(read(old, String), Dict{String,Any})
+            doc["valueName"] = to
+            write_json_atomic(new, doc)
+            rm(old; force = true)
+        end
+        on_log("[INFO] Renamed: corrections/$(basename(old)) → $(basename(new))")
+    end
+    nothing
+end
+
 # The ccid.json registrations that key by value_name. Every write goes into ONE `commit_state!` block
 # so a concurrent task's writes are re-read fresh, not clobbered. `funParamsByName[fun][from]` is the
 # per-output-name recall bank (`FUN_PARAMS_BY_NAME_META_KEY`); if we skip it, the form for the renamed
@@ -449,23 +469,38 @@ function _rename_would_break_cross_image_clustering(img::CciaImage, from::String
     false
 end
 
-# Guard: is a task currently running on this image whose `valueName == from`? Rename mid-run would
-# leave the running task holding a stale `img_*_path(img, from)` for a file that no longer exists.
-function _rename_active_task_on_vn(img::CciaImage, from::String)::Bool
-    for e in read_run_log(img)
-        e isa AbstractDict || continue
-        _rl_str(e, "status") == RUN_LOG_RUNNING || continue
-        _rl_str(e, "valueName") == from && return true
+"""
+    mask_task_running(img, value_name) -> Bool
+
+Is a running task writing the pixels of segmentation `value_name`? An edit drawn meanwhile would belong
+to the mask being replaced. Asks what the run writes: a segmentation's `valueName` is the image version
+it reads, its mask is `outputValueName`.
+"""
+mask_task_running(img::CciaImage, value_name::AbstractString)::Bool =
+    any(_running_entries(img)) do e
+        fn = _rl_str(e, "fun")
+        run_writes_pixels(fn, run_log_row(e).params, _history_leaves(fn)) == (value_name, "labels")
     end
-    false
-end
+
+_running_entries(img::CciaImage) =
+    [e for e in read_run_log(img) if e isa AbstractDict && _rl_str(e, "status") == RUN_LOG_RUNNING]
+
+# A running task on `value_name`, reading it or writing any of it (mask, measures, branches): renamed
+# under it, its paths no longer exist.
+_rename_active_task_on_vn(img::CciaImage, value_name::AbstractString)::Bool =
+    any(_running_entries(img)) do e
+        fn, params = _rl_str(e, "fun"), run_log_row(e).params
+        lv = _history_leaves(fn)
+        _rl_str(e, "valueName") == value_name ||
+            (lv !== nothing && first(_run_output_identity(fn, params, lv)) == value_name)
+    end
 
 """
     rename_value_name!(img, from, to; on_log) -> Dict{String,Any}
 
 Rename a segmentation's value_name (`labels[from]` → `labels[to]`) across every artifact keyed by it:
 `labels/{from}*.zarr`, `branchLabels/{from}*.zarr`, `labelProps/{from}{,__tracks,__branch}.h5ad` and
-`.clustfeatures.json` companions, `gating/{from}{,__tracks,__clust,__trackclust,__region,__branch}.json`
+`.clustfeatures.json` companions, `corrections/` journals and edit log, `gating/{from}{,__tracks,__clust,__trackclust,__region,__branch}.json`
 sidecars (loaded, `value_name` fields rewritten, saved under the new path), plus `ccid.json`'s
 `labels`/`label_props`/`branch_labels` keys, `label_props._active` when it named `from`, and
 `meta.funParamsByName[fun][from]`. Also rewrites every `runlog.json` entry with `valueName == from`, and
@@ -525,6 +560,7 @@ function rename_value_name!(img::CciaImage, from::AbstractString, to::AbstractSt
     _rename_label_props_dir!(img, from_s, to_s, on_log)
     _rename_gating_sidecars!(img, from_s, to_s, on_log)
     _rename_roi_sets!(img, from_s, to_s, on_log)
+    _rename_corrections!(img, from_s, to_s, on_log)
 
     # ONE commit — re-read fresh so a concurrent write isn't clobbered.
     commit_state!(img) do raw
