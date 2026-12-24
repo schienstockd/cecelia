@@ -290,6 +290,7 @@ class VerifyTest(unittest.TestCase):
             self.assertIn(flag, cmd)
         self.assertEqual(cmd[cmd.index("--max-budget-usd") + 1], "2.5")
         self.assertEqual(calls["kw"]["env"]["CECELIA_OBSERVER_NO_PAIR"], "1")
+        self.assertEqual(calls["kw"]["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"], "1")   # one result: all its tokens
 
 
 

@@ -623,7 +623,12 @@ def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, t
                     if isinstance(ev, dict):
                         progress.event(ev)
                         sid = ev.get("session_id") or sid
-                        result = ev if ev.get("type") == "result" else result
+                        if ev.get("type") == "result":
+                            # its `usage` is that stretch's alone, after a resume or a finished background
+                            # command (`total_cost_usd` and `modelUsage` are the session's running totals):
+                            # summing the results counts each token once
+                            result = ev
+                            _judge.add_tokens(meter, _judge.usage(ev))
                         cut_off = synthetic_limit(ev) or cut_off
                         resets = limit_resets_at(ev) or resets
                 code = proc.wait()
@@ -638,9 +643,6 @@ def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, t
             stderr = err.read()
     except OSError as e:
         return None, 0.0, None, f"session failed: {e}", None
-    # a result's `usage` is that call's alone, a resumed one's too (its `total_cost_usd` and `modelUsage`
-    # are the session's running totals): summing the calls counts each token once
-    _judge.add_tokens(meter, _judge.usage(result))
     if timed_out.is_set():
         return None, 0.0, sid, f"session failed: timed out after {timeout:.0f}s", None
     cost = float(result.get("total_cost_usd") or 0.0)

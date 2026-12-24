@@ -49,7 +49,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import agent_sandbox  # noqa: E402
-from cecelia.effectiveness.claude_cli import MEASURED_MODEL, resolve_claude_bin  # noqa: E402
+from cecelia.effectiveness.claude_cli import LAST_MESSAGE_ENV, MEASURED_MODEL, resolve_claude_bin  # noqa: E402
 from cecelia.effectiveness.proc_tree import run_tree  # noqa: E402
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
 
@@ -233,7 +233,7 @@ def default_agent(prompt: str, *, sha: str, repo: pathlib.Path = _REPO,
              "--settings", json.dumps(agent_sandbox.SANDBOX_SETTINGS), "--tools", TOOLS,
              "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
              "--max-budget-usd", str(budget_usd), "--json-schema", json.dumps(SCHEMA)],
-            input=prompt, cwd=str(dest), env=agent_sandbox.agent_env(),
+            input=prompt, cwd=str(dest), env=agent_sandbox.agent_env(**LAST_MESSAGE_ENV),
             text=True, encoding="utf-8", timeout=timeout)
     except subprocess.TimeoutExpired as e:   # its text is the whole argv, which buries the reason
         raise VerifyError(f"verify agent timed out after {timeout:.0f}s") from e

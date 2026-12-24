@@ -171,6 +171,9 @@ class StreamSignals:
     cost_usd: float = 0.0
     turns: int = 0
     final_message: str = ""
+    #: Every text the agent itself wrote (not its subagents), in order. `final_message` is only the last: a
+    #: background command that finishes after the answer wakes the agent, and its closing note takes that place.
+    texts: list[str] = dataclasses.field(default_factory=list)
     parse_errors: int = 0
     #: The CLI's message when the run ended on the account's usage limit (`claude_cli.rate_limit`):
     #: the run was cut short by quota, so what it left is not the agent's result.
@@ -185,8 +188,16 @@ def tool_uses(ev: dict) -> list[dict]:
             if isinstance(c, dict) and c.get("type") == "tool_use"]
 
 
+def _texts(ev: dict) -> list[str]:
+    msg = ev.get("message")
+    if ev.get("type") != "assistant" or ev.get("parent_tool_use_id") or not isinstance(msg, dict):
+        return []
+    return [c["text"] for c in (msg.get("content") or [])
+            if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str)]
+
+
 def parse_stream_json(stdout: str) -> StreamSignals:
-    """Every `tool_use` block in order, plus the terminal `result` event's cost, turns, text and
+    """Every `tool_use` block and text in order, plus the terminal `result` event's cost, turns, text and
     whether it was a usage-limit refusal (the CLI's `<synthetic>` limit turn when no result came), with
     the refusal's exact reset appended when the stream carried one (`with_reset`). A malformed line is
     counted in `parse_errors` and skipped."""
@@ -204,11 +215,12 @@ def parse_stream_json(stdout: str) -> StreamSignals:
         if not isinstance(ev, dict):
             continue
         sig.tool_calls += tool_uses(ev)
+        sig.texts += _texts(ev)
         resets = limit_resets_at(ev) or resets
         sig.rate_limited = sig.rate_limited or synthetic_limit(ev)   # a run cut off with no result event
         if ev.get("type") == "result":
             sig.cost_usd = float(ev.get("total_cost_usd") or 0.0)
-            sig.turns = int(ev.get("num_turns") or 0)
+            sig.turns += int(ev.get("num_turns") or 0)   # counted afresh per result event; the cost is a total
             if isinstance(ev.get("result"), str):
                 sig.final_message = ev["result"]
             sig.rate_limited = rate_limit(ev)

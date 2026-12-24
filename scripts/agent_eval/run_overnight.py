@@ -352,7 +352,10 @@ def run(a, runner=default_runner) -> dict:
     sig = agent_sandbox.parse_stream_json(stdout)
     if not sig.rate_limited and code != 0:   # died without a result: the limit may be on stderr only
         sig.rate_limited = claude_cli.limit_in_text(stderr)
-    declared = parse_result_line(sig.final_message)
+    # the answer can come before the last message (`StreamSignals.texts`); this agent needs background
+    # commands for its long pipelines, so they stay on
+    answer = next((t for t in (sig.final_message, *reversed(sig.texts)) if parse_result_line(t)), sig.final_message)
+    declared = parse_result_line(answer)
     # cut short by quota: what it left is not the agent's result, so it is not scored; a deferred
     # arm is scored later, with the comparison's other arms
     deferred = bool(getattr(a, "defer_scoring", False))
@@ -372,7 +375,7 @@ def run(a, runner=default_runner) -> dict:
         "navigation": {"costUsd": sig.cost_usd, "turns": sig.turns, "toolCalls": len(sig.tool_calls),
                        "toolErrors": tool_errors(stdout), "exitCode": code, "wallClockMin": minutes,
                        "tasksRun": tasks_run(state), "newValueNames": new_value_names(state)},
-        "finalMessage": sig.final_message, "root": str(root),
+        "finalMessage": answer, "root": str(root),
     }
     write_json_atomic(root / "record.json", rec, indent=2, default=float)
     with write_atomic(root / "record.md") as f:
