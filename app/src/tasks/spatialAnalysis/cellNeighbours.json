@@ -18,9 +18,9 @@
   ],
   "purpose": "Build the neighbour graph that interaction and region steps read",
   "useWhen": [
-    "Before Interaction matrix, Cluster regions or Spatial pattern: each reads this graph",
+    "Before Interaction matrix, Cluster regions or Spatial pattern: each reads it",
     "Live imaging: per timepoint links cells only within one frame",
-    "Fixed windows: Cluster regions by place on a grid, not around each cell; no Interaction matrix"
+    "Fixed windows: regions by place on a grid; not for Interaction matrix"
   ],
   "notWhen": [],
   "category": "Spatial analysis",
@@ -95,7 +95,7 @@
       "step": 1,
       "default": 50,
       "showIf": { "neighbourMethod": "windows" },
-      "tip": "Side of each window; they overlap by half. Cubes only if cells span two windows in Z"
+      "tip": "Side of each window; they overlap by half, and are cubes if cells span two windows in Z"
     },
     {
       "key": "advanced",

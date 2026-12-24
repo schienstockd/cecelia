@@ -24,14 +24,14 @@ squidpy, so its pin stands for `spatial_neighbors` and its builders. `CellNeighb
 task: spatialAnalysis.cellNeighbours
 e22066f69ffd  app/src/tasks/spatialAnalysis/cellNeighbours.json#methodsText
 be68ae7630a1  app/src/tasks/spatialAnalysis/cellNeighbours.json#purpose
-3e8526ae56a0  app/src/tasks/spatialAnalysis/cellNeighbours.json#useWhen
+ec773731d3f3  app/src/tasks/spatialAnalysis/cellNeighbours.json#useWhen
 4f53cda18c2b  app/src/tasks/spatialAnalysis/cellNeighbours.json#notWhen
 903c3ac8c04b  app/src/tasks/spatialAnalysis/cellNeighbours.json#citations
 92d7043b33cc  app/src/tasks/spatialAnalysis/cellNeighbours.json#requires
 7a5913fcba25  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.label
 0b9116e75408  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.default
 87a203262782  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.options
-c394e0454551  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.tip
+c7b6ebadfa0c  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.tip
 4a4c62e5eb54  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.showIf
 f4367037e944  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.min
 39dfd618b677  app/src/tasks/spatialAnalysis/cellNeighbours.jl:CellNeighbours
