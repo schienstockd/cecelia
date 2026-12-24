@@ -13,7 +13,7 @@ is of its switch. In GUI mode the autonomous server:
   exists (naming a free name instead), and a run whose writes `POST /api/tasks/write-check` cannot name.
   A new segmentation (measured or not: a run Claude starts never becomes the set the images open on;
   measured, it is refused on an image whose default segmentation is unclear, `defaultUnclear`),
-  measuring or tracking into a set Claude made, a new image (bin, crop, register) and a new cluster /
+  measuring or tracking into a set Claude made (or one an upstream step of the same chain creates), a new image (bin, crop, register) and a new cluster /
   region / HMM name run;
 - offers only the run and wait tools — gating and figures stay the observer's.
 
@@ -42,12 +42,22 @@ def gui_mode_enabled() -> bool:
     return True
 
 
-def write_refusals(fun_name: str, check: dict) -> list[str]:
+def new_label_set(check: dict) -> str:
+    """The label set a run would CREATE on every image, from `/api/tasks/write-check`'s answer; "" when it
+    writes into a set, replaces one, or makes none. In a chain, a later step may write into it."""
+    out = check.get("output") or {}
+    if str(out.get("ns") or "") != "labels" or out.get("into") or check.get("replaces"):
+        return ""
+    return str(out.get("name") or "")
+
+
+def write_refusals(fun_name: str, check: dict, made_upstream: frozenset[str] = frozenset()) -> list[str]:
     """Why a GUI-mode run is refused, from `/api/tasks/write-check`'s answer. Empty = allowed.
 
     Allowed: a run that only ADDS — a new label set from segmentation, measured or not (a run Claude
     starts never becomes the active set: `run_by_ai`, app/src/run_log.jl), a write into a label set
-    Claude made (`aiMade`), a new image (bin, crop, register), a new region / cluster / HMM name.
+    Claude made (`aiMade`) or that an upstream step of the same chain run creates (`made_upstream`:
+    `aiMade` reads the images as they are now, where that set does not exist yet), a new image (bin, crop, register), a new region / cluster / HMM name.
     Refused: what changes the user's own results or what their images open on, and a run whose writes
     the check cannot name."""
     out = check.get("output") or {}
@@ -56,7 +66,7 @@ def write_refusals(fun_name: str, check: dict) -> list[str]:
         return _column_refusals(fun_name, check)
     ns, into = str(out.get("ns") or ""), bool(out.get("into"))
     bad = []
-    if ns == "labels" and into and not check.get("aiMade"):
+    if ns == "labels" and into and not check.get("aiMade") and name not in made_upstream:
         # writing INTO a set (measure, tracking) rebuilds or drops its columns: only Claude's own set
         bad.append(f"{fun_name} writes into the label set {name!r}, which the user made, so it changes "
                    "their cell table — segment a set of your own first, or design it (create_chain) "

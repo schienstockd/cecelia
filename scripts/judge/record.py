@@ -28,7 +28,7 @@ sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.claude_cli import USAGE_KEYS  # noqa: E402
 from cecelia.effectiveness.log import OUTCOME_VOCABULARY  # noqa: E402
 from cecelia.effectiveness.recital import is_result_path, repo_result_paths  # noqa: E402
-from cecelia.effectiveness.judge_staleness import backlog, judge_store  # noqa: E402
+from cecelia.effectiveness.judge_staleness import judge_store  # noqa: E402
 from cecelia.utils.atomic_io import write_atomic, write_json_atomic  # noqa: E402
 
 SCHEMA_VERSION = 1
@@ -45,32 +45,29 @@ def rule_proposals(record: dict) -> list[dict]:
 def plan_proposals(record: dict) -> list[dict]:
     """The plan post-mortem's proposals (`M…`): an edit to the plan review prompt or conventions."""
     return [p for p in record.get("proposals") or [] if p.get("kind") not in RULE_KINDS]
+#: `unjudged`, `unmerged` and `parked` are in older records only.
 BUG_STATUSES = ("open", "unjudged", "unmerged", "parked", "gone", "dismissed", "wont_fix")
 
 _HOW_TO_USE = (
     "Point a session at this file. To fix bugs, work the `open` ones under *Bugs*. To tighten a "
     "rule, take a proposal under *Rules*. Generated from `{json}`; edit the JSON, never this page.")
 _BUGS_HOW_TO = (
-    "Possible bugs in shipped code, from fanout findings nobody fixed, checked against the pinned SHA, "
-    "and duplicates: code a convention check said copies an existing helper, still unfixed. "
+    "Defects in shipped code: issues agents filed, bugs earlier passes left open, and commits a merge never took. "
     "To work them: for each `open` bug, read the code at `file:line` on `origin/main`, confirm it, "
     "and fix it on a normal branch (recital, PR), naming the bug's key in the commit message. "
     "A bug an agent verified says how: `fix` is live, `decide` waits for the owner's answer; an *Owner's "
-    "answer* overrides the agent's recommendation. A `guard` bug can't happen yet: it is `parked`, off the "
-    "work list, and goes back to verify when a commit touches its file (add the guard or test its *Live once* "
-    "names to close it sooner). "
+    "answer* overrides the agent's recommendation. "
     "The next pass checks each one again and marks the fixed ones `gone`. "
     "`pixi run judge-review` walks these one at a time and can open a briefed fix session for each, "
     "or answer `wont_fix` for a bug that isn't worth fixing. "
     "A `stranded` bug is commits pushed to a PR's branch after it merged: land them in a new PR. A local one "
     "(`stranded-local-…`) is commits made on the local branch after its PR merged and never pushed: push them "
-    "in a new PR, or delete the branch if they were abandoned. Findings raised on those commits wait under it. "
+    "in a new PR, or delete the branch if they were abandoned. "
     "An *agent run* bug is an error an autonomous run hit; with no `file:line`, start from the tool and the error. "
     "A *repeated agent error* is a 4xx with a reason that agents hit in several runs: the input was wrong each "
     "time, so the fix is the guidance (the tool's description, the MCP guidance, the error message), not the API. "
     "A *run review* is a section of an agent run's record a person marked bad with cause `guide` (the guide didn't "
-    "say it) or `platform` (the agent couldn't see it): fix the guide or the surface the note names. "
-    "*Waiting for the judge* lists candidates nobody has checked yet: not work until a pass judges them.")
+    "say it) or `platform` (the agent couldn't see it): fix the guide or the surface the note names.")
 
 
 def verify_verdict(verdict: str | None, b: dict) -> str | None:
@@ -148,16 +145,6 @@ def verified_fixed(b: dict) -> bool:
     return verify_verdict((b.get("verify") or {}).get("verdict"), b) == "fixed"
 
 
-def parked_why(v: dict) -> str:
-    """A parked bug's `why`, from its `guard` verdict."""
-    return (f"verified guard ({v.get('date') or '?'}): can't happen yet"
-            + (f"; live once {v['trigger']}" if v.get("trigger") else ""))
-
-
-def backlog_line(record: dict) -> str:
-    """`N waiting for the judge (last pass M)`; the trend is the point, so it's said even at 0."""
-    last = record["run"].get("backlog_last")
-    return f"{backlog(record['bugs'])} waiting for the judge" + (f" (last pass {last})" if last is not None else "")
 def verify_waiting(spend: dict) -> str | None:
     """`N waiting for verify (over the $X verify cap)`: open bugs verify's cap held back this pass,
     unverified and so unfiled; None when there are none."""
@@ -190,8 +177,7 @@ def owner_bug(bug: dict, date: str) -> bool:
 
 
 def newly_open(bug: dict, date: str) -> bool:
-    """An `open` bug new to the work list: it became open on `date` (a carried `unjudged`/`unmerged`
-    one judged live now counts). The PR body's "N new"."""
+    """An `open` bug new to the work list: it became open on `date`. The PR body's "N new"."""
     return bug.get("status") == "open" and (bug.get("opened") or bug.get("first_seen")) == date
 
 
@@ -199,8 +185,8 @@ def build(date: str, *, ts: str, sha: str, bugs: _t.Sequence[dict], rules: _t.Se
           proposals: _t.Sequence[dict], spend: dict, agent_causes: _t.Sequence[dict] = (),
           fixture_requests: dict | None = None, coherence: dict | None = None,
           plan_postmortem: dict | None = None) -> dict:
-    """The record for the pass on `date`. `ts` is when the pass started: the next pass's sweep
-    window opens there. `agent_causes`: run reviews' `agent` causes per guide (`run_reviews.py`).
+    """The record for the pass on `date`. `ts` is when the pass started: the next pass looks
+    for landed fixes and merged PRs from there. `agent_causes`: run reviews' `agent` causes per guide (`run_reviews.py`).
     `fixture_requests`: open fixture requests and candidate COUNTS (`fixture_requests.summary`) —
     the record is published, so never image names. `coherence`: whole-repo counts (`coherence.trend`).
     `plan_postmortem`: the plan post-mortem's judged changes and cases (`plan_postmortem.run`)."""
@@ -294,7 +280,7 @@ def pass_records(before: str | None = None) -> list[dict]:
 
 
 def spend_line(spend: dict) -> str:
-    return (f"${spend.get('total_usd', 0):.2f} · bug sweep ${spend.get('sweep_usd', 0):.2f} · "
+    return (f"${spend.get('total_usd', 0):.2f} · "
             f"verify ${spend.get('verify_usd', 0):.2f} · rules ${spend.get('rules_usd', 0):.2f}")
 
 
@@ -343,10 +329,9 @@ _CONFIRMED = ("gone", "dismissed")
 
 
 def landed_counts(bugs: _t.Sequence[dict]) -> tuple[int, int]:
-    """(bugs with a landed fix, of those confirmed fixed: the judge said `gone` or verify dismissed it).
-    Not only this pass's: a parked bug waiting for a re-check slot, or an open one verify didn't reach
-    (`reverify`), keeps an earlier pass's `fix_landed` (`bugs.py` `sweep`), so it counts on every pass
-    until it is re-checked."""
+    """(bugs with a landed fix, of those confirmed fixed: verify found them so).
+    Not only this pass's: an open one verify didn't reach (`reverify`) keeps an earlier pass's `fix_landed`
+    (`bugs.carry`), so it counts on every pass until it is re-checked."""
     landed = [b for b in bugs if b.get("fix_landed")]
     return len(landed), sum(b["status"] in _CONFIRMED for b in landed)
 
@@ -400,7 +385,7 @@ def _render_bugs(bugs: _t.Sequence[dict]) -> list[str]:
     if landed:
         out += [f"A fix landed for {landed} bug(s) (a commit names the bug's key): "
                 f"{confirmed} confirmed fixed, {landed - confirmed} awaiting re-check.", ""]
-    for b in (b for b in bugs if b["status"] not in ("unjudged", "parked") and not b.get("muted")):
+    for b in bugs:
         v = b.get("verify") or {}
         out += [f"### {b['id']} · {b['status']}{' · ' + v['verdict'] if v else ''} · {_bug_where(b)} · `{b['key']}`", "",
                 f"**Check:** {b['why']}", ""]
@@ -428,12 +413,14 @@ def _render_bugs(bugs: _t.Sequence[dict]) -> list[str]:
             out += [f"**Run review** (cause `{b.get('cause')}`, run {b.get('run') or '?'}, entry `{b.get('entry')}` in "
                     f"`{b.get('project')}`" + (f", guide `{b['guide']}`" if b.get("guide") else "")
                     + f", first seen {b['first_seen']}): {b['desc']}", ""]
-        elif b.get("kind") == "agent_found":
+        elif b.get("kind") == "agent_found" and not b.get("log_key"):
             out += [f"**Agent-found issue** (#{(b.get('issue') or {}).get('number')}, first seen {b['first_seen']}): {b['desc']}", ""]
-        elif b.get("kind") == "agent_run":
+        elif b.get("kind") == "agent_run" or b.get("log_key"):
             # first and last hit, both run dates: `first_seen` is the pass that listed it, after the run
-            out += [f"**{'Repeated error' if b.get('repeat') else 'Error'}** (`{b.get('tool') or '?'}`, hit in {b.get('runs') or 1} run(s), first hit "
-                    f"{(b.get('logged') or b['first_seen'])[:10]}, last {(b.get('last_seen') or '?')[:10]}): {b['desc']}", ""]
+            when = (f"issue #{b['issue']['number']}" if b.get("log_key") else
+                    f"first hit {(b.get('logged') or b['first_seen'])[:10]}, last {(b.get('last_seen') or '?')[:10]}")
+            out += [f"**{'Repeated error' if b.get('repeat') else 'Error'}** (`{b.get('tool') or '?'}`, hit in "
+                    f"{b.get('runs') or 1} run(s), {when}): {b['desc']}", ""]
         else:
             out += [f"**{({'duplicate': 'Duplicate', 'untested': 'Test gap'}).get(b.get('kind'), 'Finding')}** ({b.get('marker') or '?'}, branch `{b.get('branch') or '?'}`, "
                     f"first seen {b['first_seen']}): {b['desc']}", ""]
@@ -442,29 +429,6 @@ def _render_bugs(bugs: _t.Sequence[dict]) -> list[str]:
         out += [f"**Also raised** (`{a['key']}`, branch `{a.get('branch') or '?'}`): {a['desc']}"
                 for a in b.get("also", [])]
         out += [""] if b.get("also") else []
-    muted = [b for b in bugs if b.get("muted")]
-    if muted:
-        out += ["### Closed agent-run errors", "", "Carried so a run that hits one again doesn't raise it as new; "
-                "a dismissed repeated error re-opens once its run count doubles.", ""]
-        out += [f"- {b['id']} · {b['status'].replace('_', ' ')} · {_bug_where(b)} · `{b['key']}` — "
-                f"hit in {b.get('runs') or 1} run(s), last {(b.get('last_seen') or '?')[:10]}" for b in muted]
-        out.append("")
-    parked = [b for b in bugs if b["status"] == "parked"]
-    if parked:
-        out += ["### Parked", "", "Verified `guard`: the flaw is there, but nothing reachable triggers it. "
-                "Each goes back to verify when a commit touches its file or names its key, a few a pass; "
-                "one marked *re-check due* waits for the next slot.", ""]
-        out += [f"- {b['id']} · {_bug_where(b)} · `{b['key']}` — {(b.get('verify') or {}).get('effect') or b['desc']}"
-                + (f" Live once: {b['verify']['trigger']}" if (b.get("verify") or {}).get("trigger") else "")
-                + (f" · *re-check due:* {b['recheck']}" if b.get("recheck") else "")
-                for b in parked]
-        out.append("")
-    waiting = [b for b in bugs if b["status"] == "unjudged"]
-    if waiting:
-        out += ["### Waiting for the judge", ""]
-        out += [f"- {b['id']} · {_bug_where(b)} · `{b['key']}` — {b['why']}"
-                + (f" · fix landed {_landed(b)}" if b.get("fix_landed") else "") for b in waiting]
-        out.append("")
     return out
 
 
@@ -555,10 +519,10 @@ def _render_agent_causes(record: dict) -> list[str]:
 
 def shipped_reproduced(b: dict) -> bool:
     """A result review's `reproduced` finding its author tagged anything but fixed. The tag is the
-    author's word against a failing repro, so only the owner closes it: neither the sweep's excerpt
-    judge nor verify may dismiss it (verify's `dismiss` or `guard` becomes `decide`; a `fix` goes
+    author's word against a failing repro, so only the owner closes it: verify may not
+    dismiss it (verify's `dismiss` or `guard` becomes `decide`; a `fix` goes
     through a PR the owner merges)."""
-    return bool(b.get("owner_only")) or _shipped_itself(b)  # owner_only: set by the sweep's merge, or `bugs.mark_reproduced`
+    return bool(b.get("owner_only")) or _shipped_itself(b)  # owner_only: set by `bugs.mark_reproduced`, or an edited repro test's issue
 
 
 def _shipped_itself(b: dict) -> bool:
@@ -629,14 +593,10 @@ def render_markdown(record: dict) -> str:
            f"| Tokens | {tokens_line(run['spend'])} |",
            f"| Spend (list price) | {spend_line(run['spend'])} |",
            f"| Owner queue | {len(record['queue'])} (`pixi run judge-review`) |",
-           f"| Backlog | {backlog_line(record)} |",
            *([f"| Verify | {verify_waiting(run['spend'])} |"] if verify_waiting(run["spend"]) else []),
            *(f"| Failed | {step}: `{_cell(one_line(why))}` |" for step, why in (run.get("failed") or {}).items()),
            "",
            "## Bugs", "",
-           *([f"The bug sweep's judge failed, so nothing was re-checked: open bugs stay open (marked "
-              "*still open*), new findings wait for the next pass, and none can be marked fixed.", ""]
-             if (run.get("failed") or {}).get("sweep") else []),
            *_render_bugs(record["bugs"]), "",
            *(_render_path_misses(misses) if misses else []),
            *(_render_digest(dg) if (dg := digest(record["bugs"])) else []),

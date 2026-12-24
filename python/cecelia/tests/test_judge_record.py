@@ -47,7 +47,7 @@ class _Fixture(unittest.TestCase):
     def build(self, date="2026-10-05", bugs=(), proposals=(), rules=()):
         return self.rec.build(date, ts=f"{date}T13:59:00Z", sha="a" * 40, bugs=list(bugs), rules=list(rules),
                               proposals=list(proposals),
-                              spend={"sweep_usd": 0.4, "verify_usd": 2.0, "rules_usd": 0.5, "total_usd": 2.9})
+                              spend={"verify_usd": 2.0, "rules_usd": 0.5, "total_usd": 2.5})
 
 
 class RecordTest(_Fixture):
@@ -143,7 +143,7 @@ class RenderTest(_Fixture):
 
     def test_bugs_rules_and_spend_render(self):
         record = self.build(
-            bugs=[_bug("B1"), _bug("B2", status="unjudged", why="waiting for the judge")],
+            bugs=[_bug("B1"), _bug("B2", status="dismissed")],
             rules=[{"rule": "CLAUDE.md → *Testing*", "findings": 5, "sessions": 3, "agent_made": 5, "legacy": 0}],
             proposals=[{"id": "P1", "kind": "tighten", "rule": "CLAUDE.md → *Testing*",
                         "summary": "CLAUDE.md → *Testing*: agents broke it in 3 sessions (5 findings)",
@@ -151,28 +151,11 @@ class RenderTest(_Fixture):
         record["run"].update(rules_window_days=30, min_sessions=3)
         md = self.rec.render_markdown(record)
         self.assertIn("### B1 · open · `a.py:3` · `fanout-b1`", md)
-        self.assertIn("### Waiting for the judge", md)
+        self.assertIn("### B2 · dismissed", md)
         self.assertIn("| CLAUDE.md → *Testing* | 5 | 3 | 5 | 0 |", md)
         self.assertIn("**P1 · tighten**", md)
-        self.assertIn("$2.90 · bug sweep $0.40 · verify $2.00 · rules $0.50", md)
+        self.assertIn("$2.50 · verify $2.00 · rules $0.50", md)
         self.assertIn("needs 3 different sessions", md)
-
-    def test_parked_bugs_render_apart_and_the_backlog_shows_its_trend(self):
-        guard = {"verdict": "guard", "date": "2026-10-05", "effect": "no caller passes None",
-                 "trigger": "a caller passing None"}
-        record = self.build(bugs=[_bug("B1"), _bug("B2", status="parked", verify=guard),
-                                  _bug("B3", status="unjudged"),
-                                  _bug("B4", status="parked", verify=guard, recheck="`a.py` changed since it was verified")])
-        record["run"]["backlog_last"] = 64
-        md = self.rec.render_markdown(record)
-        self.assertIn("1 open · 1 unjudged · 2 parked", md)
-        self.assertNotIn("### B2", md)
-        self.assertIn("### Parked", md)
-        self.assertIn("- B2 · `a.py:3` · `fanout-b2` — no caller passes None Live once: a caller passing None", md)
-        self.assertIn("- B4 · `a.py:3` · `fanout-b4` — no caller passes None Live once: a caller passing None"
-                      " · *re-check due:* `a.py` changed since it was verified", md)
-        self.assertIn("| Backlog | 1 waiting for the judge (last pass 64) |", md)
-        self.assertEqual(self.rec.validate(record), [])
 
     def test_a_landed_fix_verify_dismissed_counts_as_confirmed(self):
         fix = [{"commit": "abcdef0123", "subject": "fix"}]

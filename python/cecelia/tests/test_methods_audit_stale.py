@@ -46,7 +46,7 @@ _SPEC = {"fun_name": "t.task", "methodsText": ["It doubled {a}."], "purpose": "D
                     {"key": "g", "type": "group", "params": [{"key": "b", "label": "B", "default": True}]}]}
 
 _REFS = ["lib/m.py:audited", "lib/m.py:K", "lib/m.jl:audited_jl", "spec.json#methodsText",
-         "spec.json#params.default"]
+         "spec.json#params.default", "env.toml#deps.engine"]
 
 
 class StaleAuditTest(unittest.TestCase):
@@ -58,6 +58,7 @@ class StaleAuditTest(unittest.TestCase):
         (self.root / "lib" / "m.py").write_text(_PY, encoding="utf-8")
         (self.root / "lib" / "m.jl").write_text(_JL, encoding="utf-8")
         (self.root / "spec.json").write_text(json.dumps(_SPEC), encoding="utf-8")
+        (self.root / "env.toml").write_text('[deps]\nengine = { url = "e/1.tar.gz" }\nother = "1"\n', encoding="utf-8")
         runs = self.root / "docs" / "validation" / "runs"
         runs.mkdir(parents=True)
         lines = "\n".join(f"{mas.input_hash(self.root, r)}  {r}" for r in _REFS)
@@ -106,6 +107,13 @@ class StaleAuditTest(unittest.TestCase):
         (self.root / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
         (row,) = self.stale()
         self.assertEqual(row["changed"], ["spec.json#params.default"])
+
+    def test_a_pinned_dependency_does_and_its_neighbour_does_not(self):
+        self.edit("env.toml", 'other = "1"', 'other = "2"')
+        self.assertEqual(self.stale(), [])
+        self.edit("env.toml", "e/1.tar.gz", "e/2.tar.gz")
+        (row,) = self.stale()
+        self.assertEqual(row["changed"], ["env.toml#deps.engine"])
 
     def test_a_removed_function_is_gone_and_an_unhashed_entry_is_named(self):
         self.edit("lib/m.py", "def audited(x):", "def renamed(x):")

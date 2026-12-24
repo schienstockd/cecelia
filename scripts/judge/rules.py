@@ -11,8 +11,8 @@ proposal that cites every finding:
 
 Sessions, not findings: one session's fanout can raise ten findings about one pattern. A finding
 tagged `fixed_pre_commit` never shipped: the reviewer caught it, which is the mechanical check working,
-so it counts toward no proposal and shows in the table as `caught`. A `false_positive` still counts,
-as in the bug sweep: an agent wrongly calling a real finding false is the one way past the reviewer.
+so it counts toward no proposal and shows in the table as `caught`. A `false_positive` still counts:
+an agent wrongly calling a real finding false is the one way past the reviewer.
 
 Usage:
     pixi run judge-rules [--date D]        # print the table and proposals
@@ -36,7 +36,7 @@ from cecelia.effectiveness import read_events  # noqa: E402
 from cecelia.effectiveness.log import FINDING_EVENTS as _ALL_FINDING_EVENTS  # noqa: E402
 from cecelia.effectiveness.log import per_branch_resolutions_by_slug  # noqa: E402
 
-#: A result-review finding is a wrong result, not a CLAUDE.md rule broken: the bug sweep's input only.
+#: A result-review finding is a wrong result, not a CLAUDE.md rule broken: not this step's input.
 #: A test-value finding is a test that can't fail, read by the P4 review (TEST_VALUE_PLAN.md), not here.
 #: A plan-review finding is about a design doc, not a rule a code change broke.
 _FINDING_EVENTS = _ALL_FINDING_EVENTS - {"result_review_finding", "test_value_finding", "plan_review_finding"}
@@ -283,10 +283,10 @@ def _named(assignments: _t.Iterable[dict], rule_list: _t.Sequence[str]) -> list[
 
 
 def resolutions(events: _t.Iterable[dict]) -> dict[str, str]:
-    """slug → the outcome `tally` reads ("" while unresolved), by the per-branch policy the bug sweep
-    shares (`log.per_branch_resolutions_by_slug`): one branch's fix can't hide what another shipped.
+    """slug → the outcome `tally` reads ("" while unresolved), by the per-branch policy
+    (`log.per_branch_resolutions_by_slug`): one branch's fix can't hide what another shipped.
     A fix logged from a branch that never flagged the slug (a session that switched branch before
-    committing) counts as caught here, while the sweep gives it a judge look and may still list it."""
+    committing) counts as caught here."""
     return {slug: ((row or {}).get("payload") or {}).get("outcome") or ""
             for slug, row in per_branch_resolutions_by_slug(events, _FINDING_EVENTS).items()}
 
@@ -305,7 +305,7 @@ def tally(findings: _t.Sequence[dict], assignments: _t.Iterable[dict], bins: _t.
             continue
         r = rows.setdefault(a["rule"], {"rule": a["rule"], "sources": {b: [] for b in BINS},
                                         "sessions": {b: set() for b in BINS}, "caught": 0})
-        if outcomes.get(a["slug"]) in _bugs._HANDLED:   # the bug sweep's "handled", one policy
+        if outcomes.get(a["slug"]) in _bugs._HANDLED:   # one policy for "handled"
             r["caught"] += 1
             continue
         b = bins.get(a["slug"], "unknown")

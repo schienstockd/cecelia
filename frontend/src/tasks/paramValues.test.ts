@@ -2,13 +2,15 @@ import { describe, it, expect } from 'vitest'
 import {
   buildParamValues, flattenParams, missingParamKeys,
   preferredValueName, isKnownValueNameField, VALUE_NAME_FIELDS, isChosenValueName, autoValueName, preselectVersion,
-  resolveInitialParams, valueNameOptions, imageNamesForField,
+  resolveInitialParams, afterSubmit, withoutOneOff, valueNameOptions, imageNamesForField,
   showIfSatisfied, showIfKeys, scopeValueName, scopeValueNames, siblingKeyOfType, popRefList, segmentationKey,
   missingRequired, groupOrderKeysFor, newEntryDefaults,
   paramAppliesToImages, paramApplies, resolveParamTip, findParamByKey, clampParamsToSpec,
   rescaleUmDefaults, topLevelDefaults, scaledParamDefault, type UmDefaulted } from './paramValues'
 import cellNeighbours from '../../../app/src/tasks/spatialAnalysis/cellNeighbours.json'
 import measureLabels from '../../../app/src/tasks/segment/measure_labels.json'
+import segmentCorrect from '../../../app/src/tasks/segment/correct.json'
+import trackCorrect from '../../../app/src/tasks/tracking/correct.json'
 import type { TaskDef, ParamValues, ParamDef } from './types'
 import type { CciaImage } from '../stores/project'
 
@@ -389,6 +391,44 @@ describe('resolveInitialParams — a failed load must not reset the form', () =>
     expect(resolveInitialParams(def, stale, null)).toEqual({
       backgroundMethod: 'otsu', valueName: 'default',
     })
+  })
+})
+
+describe('oneOff params — a correction\'s edits are never replayed', () => {
+  const EDITS = '[{"op":"label.merge","t":0,"labels":[3,7]}]'
+  const label = segmentCorrect as unknown as TaskDef
+  const track = trackCorrect as unknown as TaskDef
+
+  it('both correction specs mark their edit list', () => {
+    expect(label.params.find(p => p.key === 'labelOps')?.oneOff).toBe(true)
+    expect(track.params.find(p => p.key === 'trackOps')?.oneOff).toBe(true)
+  })
+
+  it('an earlier run fills the label set but not the edits', () => {
+    expect(resolveInitialParams(label, undefined, { valueName: 'B', labelOps: EDITS }))
+      .toEqual({ valueName: 'B', labelOps: '[]' })
+    expect(resolveInitialParams(track, undefined, { valueName: 'B', trackOps: EDITS }))
+      .toEqual({ valueName: 'B', trackOps: '[]' })
+  })
+
+  it('edits typed but not run yet survive as a draft', () => {
+    expect(resolveInitialParams(label, { valueName: 'B', labelOps: EDITS }, null))
+      .toEqual({ valueName: 'B', labelOps: EDITS })
+  })
+
+  it('a submitted run empties the edits and keeps the rest', () => {
+    expect(afterSubmit(label, { valueName: 'B', labelOps: EDITS })).toEqual({ valueName: 'B', labelOps: '[]' })
+  })
+
+  it('drops a list saved under a former key too', () => {
+    const def = { fun_name: 'x', params: [{ key: 'ops', formerKeys: ['oldOps'], type: 'text', default: '[]', oneOff: true }] } as unknown as TaskDef
+    expect(resolveInitialParams(def, undefined, { oldOps: EDITS })).toEqual({ ops: '[]' })
+  })
+
+  it('leaves a form without one-off params as it was', () => {
+    const def = { fun_name: 'x', params: [{ key: 'a', type: 'int', default: 1 }] } as unknown as TaskDef
+    expect(afterSubmit(def, { a: 4 })).toEqual({ a: 4 })
+    expect(withoutOneOff(def, { a: 4, extra: 'kept' })).toEqual({ a: 4, extra: 'kept' })
   })
 })
 
