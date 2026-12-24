@@ -75,8 +75,11 @@ UNTESTED_LABEL = "test-gap"
 #: An agent filed it itself (`agent_found.py`): the issue is the agent's, so the mirror never rewrites
 #: its title or body, only its labels, and closes it when the bug ends.
 AGENT_FOUND_LABEL = "agent-found"
+#: Why an agent-found issue was let in (`agent_found.evidence`).
+WRONG_RESULT_LABEL, HIT_LABEL = "wrong-result", "hit"
 LABELS = {LABEL: "5319e7", DUPLICATE_LABEL: "a2eeef", UNTESTED_LABEL: "bfdadc", "fix": "d73a4a", "decide": "fbca04", "fix-landed": "0e8a16", "parked": "c5def5",
-          "in-progress": "1d76db", STATUS_LABEL: "bfdadc", AGENT_FOUND_LABEL: "f9d0c4"}
+          "in-progress": "1d76db", STATUS_LABEL: "bfdadc", AGENT_FOUND_LABEL: "f9d0c4",
+          WRONG_RESULT_LABEL: "b60205", HIT_LABEL: "e99695"}
 #: Issues created per mirror run. More are reported and filed next pass. A guard against a runaway
 #: pass, not a pace: at 20 every pass from 2026-11-10 to 12-15 hit it, with up to 87 bugs waiting,
 #: and fixes never wait on an issue (`--auto` reads the record).
