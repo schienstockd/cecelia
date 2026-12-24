@@ -1,0 +1,1106 @@
+pmcid,stratum,in_scope,field,value,quote
+PMC10050773,intravital,,tool,"{""name"": ""Imaris""}","we advise to use Imaris for image processing, cell segmentation, and extracting single cell measurements"
+PMC10050773,intravital,,frame_interval,"{""value"": ""around 1 min""}",a minimal time interval (usually around 1 min when scanning at 1024 × 1024 pixels
+PMC10154232,intravital,True,tool,"{""name"": ""Manual tracking plugin function in ImageJ""}",Tracking of newborn granule cells over time was performed using the Manual tracking plugin function in ImageJ.
+PMC10164931,intravital,,frame_interval,"{""value"": ""5s""}",Temporal resolution = 5s.
+PMC10164931,intravital,,drift,"{""method"": ""SIFT 2D registration""}",SIFT 2D registered data (E) provides visual confirmation of sample drift compensation
+PMC10371334,intravital,True,tool,"{""name"": ""IMARIS 9""}",Tracks were generated automatically in IMARIS 9.
+PMC10371334,intravital,True,max_link,"{""value"": ""20 μm""}",a maximum distance of 20 μm between frames
+PMC10371334,intravital,True,gap,"{""value"": ""between 0 and 3 frames""}",a frame gap size of between 0 and 3 frames
+PMC10371334,intravital,True,min_track,"{""value"": ""5 minutes""}",filtered for a minimum track duration of 5 minutes
+PMC10371334,intravital,True,drift,"{""method"": ""IMARIS shift correction""}",shifts in the videos were corrected with IMARIS shift correction if necessary
+PMC10584350,intravital,True,tool,"{""name"": ""ImageJ plugin “Manual Tracking.”""}",We tracked individual RFP+ that contacted YFP+ ASCs and ASCs using the ImageJ plugin “Manual Tracking.”
+PMC10584350,intravital,True,frame_interval,"{""value"": ""every 5 min""}",to a total depth of 60 to 90 μm every 5 min
+PMC10584350,intravital,True,contact,"{""distance"": ""at least one RFP+ pixel juxtaposed to at least one YFP+ pixel""}",Direct cell-cell contact was defined by at least one RFP+ pixel juxtaposed to at least one YFP+ pixel
+PMC10584350,intravital,True,drift,"{""method"": ""“Correct 3D drift” in ImageJ""}",aligned by reference to the SHG signal using the plugin “Correct 3D drift” in ImageJ
+PMC10761324,intravital,True,tool,"{""name"": ""Imaris""}",Cell count was analyzed with Imaris automatic spot tracking aided by manual verification
+PMC10954206,intravital,False,frame_interval,"{""value"": ""6 s per volumetric frame rate""}",to monitor blood vessel development continuously (6 s per volumetric frame rate)
+PMC11153152,intravital,,tool,"{""name"": ""Imaris 9.7""}",Timelapse image analysis and visualization were performed using Imaris 9.7 (Bitplane).
+PMC11153152,intravital,,frame_interval,"{""value"": ""every 10 min""}",imaged as z-stacks (40–50 µm) every 10 min for 6 h
+PMC11153152,intravital,,drift,"{""method"": ""Imaris ‘reference frame’""}",The Imaris ‘reference frame’ was first used to correct for xyz drift.
+PMC11189170,intravital,True,tool,"{""name"": ""TrackMate""}",The probability maps generated were then used as input for TrackMate to track moving cells.
+PMC11189170,intravital,True,max_link,"{""value"": ""20μm""}",The maximum linking distance was set to 20μm based on ground truth provided by manual tracking.
+PMC11189170,intravital,True,min_track,"{""value"": ""Above, 60 (tracked in more than 3 frames)""}","Track duration: Above, 60 (tracked in more than 3 frames)"
+PMC11189170,intravital,True,frame_interval,"{""value"": ""30-second interval""}",time-lapse (30-second interval for 30 minutes)
+PMC11189170,intravital,True,contact,"{""distance"": ""within 16μm distance"", ""min_duration"": ""≥ 5 time frames, 150 seconds""}","proximity (within 16μm distance) for a prolonged duration (≥ 5 time frames, 150 seconds)"
+PMC11189170,intravital,True,drift,"{""method"": ""Image Stabilizer plugin""}",The image stacks were drift-corrected using the Image Stabilizer plugin
+PMC11254756,intravital,,tool,"{""name"": ""Imaris v.9.2""}",Videos and images were analysed using Imaris v.9.2 (Oxford Instruments/Imaris)
+PMC11254756,intravital,,frame_interval,"{""value"": ""1 min""}",with a z interval of 2 or 3 μm and a frame rate of 1 min
+PMC11459072,intravital,True,tool,"{""name"": ""Imaris""}",we chose to quantify the motility and activation of tumor-associated T cells using Imaris
+PMC11459072,intravital,True,frame_interval,"{""value"": ""5 s or less""}",Set the time interval between Z-stacks to 5 s or less
+PMC11459072,intravital,True,drift,"{""method"": ""Imaris Spot function on static objects""}","Track static objects, such as tumor cells, collagen fibers, or blood vessels, using the Imaris Spot function"
+PMC11522295,intravital,True,tool,"{""name"": ""Imaris x64 9.0.1""}","tracked by the ‘spot’ function in Imaris (Imaris x64 9.0.1, Oxford Instrument, UK)"
+PMC11955551,intravital,False,frame_interval,"{""value"": ""every 10 min""}",cell migration was monitored with a 10× objective every 10 min for 24 h
+PMC11955551,intravital,False,drift,"{""method"": ""custom-written software""}",Images were corrected for XY and Z drift using custom-written software.
+PMC11994454,intravital,True,tool,"{""name"": ""Imaris""}",The 3D tracking of immune cells in the spleen was carried out automatically using Imaris.
+PMC12138553,intravital,True,tool,"{""name"": ""TrackMate""}","We use an ImageJ/Fiji plugin, TrackMate, for segmentation and tracking of single cells"
+PMC12191385,intravital,True,tool,"{""name"": ""TrackMate (manual tracking)""}",manually selected and tracked frame-by-frame using the manual tracking function of the TrackMate plugin
+PMC12191385,intravital,True,drift,"{""method"": ""Linear Stack Alignment with SIFT MultiChannel plugin""}",we utilized the Linear Stack Alignment with SIFT MultiChannel plugin
+PMC12527384,intravital,True,tool,"{""name"": ""Imaris Spots ImarisTrack module""}",The Spots ImarisTrack module was used for object detection and semi-automated tracking of tumor cells (autoregressive motion).
+PMC12527384,intravital,True,frame_interval,"{""value"": ""20 min""}",The minimal time interval between serial images was set to 20 min.
+PMC12527384,intravital,True,unit,"{""kind"": ""movie_or_field""}","Each point represents an individual imaged position, with shape indicating the mouse of origin."
+PMC12527384,intravital,True,drift,"{""method"": ""shift correction (Imaris)""}","for 3D visualization, shift correction, object rendering, and cell tracking of time-lapse movies"
+PMC12604266,intravital,False,tool,"{""name"": ""IMARIS software (version 10.1.0)""}",filaments function of the IMARIS software (version 10.1.0)
+PMC12604266,intravital,False,frame_interval,"{""value"": ""every 2 min""}","using two images per layer, every 2 min for a period of 2 h"
+PMC12604266,intravital,False,unit,"{""kind"": ""mixed_model""}",we used linear mixed effects models with mouse as a random effect
+PMC12700918,intravital,False,tool,"{""name"": ""TrackMate""}",The thresholded images were then run in TrackMate93 with the following settings
+PMC12700918,intravital,False,max_link,"{""value"": ""3 microns""}",the linking and gap-closing max distance was set at 3 microns
+PMC12700918,intravital,False,gap,"{""value"": ""2""}",gap-closing max frame gap at 2
+PMC12700918,intravital,False,min_track,"{""value"": ""5 spots""}",The tracks with less than 5 spots were excluded
+PMC12700918,intravital,False,frame_interval,"{""value"": ""every 1 min""}",taking a Z-stack image every 1 min
+PMC12700918,intravital,False,drift,"{""method"": ""3D Drift Corrected (FIJI)""}",the time-series was 3D Drift Corrected based on the tdTomato channel
+PMC12749375,intravital,False,tool,"{""name"": ""Imaris""}",The 3D tracking of blood cells in the zebrafish beating heart was carried out automatically using Imaris.
+PMC13059123,intravital,True,tool,"{""name"": ""Imaris v.8.2.1""}",4D reconstructed in Imaris v.8.2.1 for manual cell tracking using the surface tool
+PMC13059123,intravital,True,frame_interval,"{""value"": ""0.66–33 s""}","with a frame rate of 0.66–33 s, depending on the movie"
+PMC13059123,intravital,True,drift,"{""method"": ""digital 3D drift correction""}","After digital 3D drift correction, the same FOV remained highly stable"
+PMC13064391,intravital,True,tool,"{""name"": ""Imaris (Oxford Instruments, v10.2.0)""}","Cell detection, tracking and volumetric reconstruction from 4D 2P-IVM data were performed using Imaris (Oxford Instruments, v10.2.0)."
+PMC13064391,intravital,True,min_track,"{""value"": ""5 timeframes (equivalent to 300 s)""}",Tracks with a duration < 5 timeframes (equivalent to 300 s) were excluded from the analysis.
+PMC13064391,intravital,True,drift,"{""method"": ""translational-drift correction""}",Videos were stabilized using translational-drift correction.
+PMC13100021,intravital,False,tool,"{""name"": ""ZEN 3.1; Imaris 10.2.0""}",Image processing and visualization were carried out using ZEN 3.1 (Zeiss) and Imaris 10.2.0 (Oxford Instruments).
+PMC13100021,intravital,False,frame_interval,"{""value"": ""10 s""}",on an image sequence (with a frame rate of 10 s)
+PMC13171100,intravital,False,frame_interval,"{""value"": ""1.03 Hz""}",1.03 Hz temporal resolution
+PMC13171100,intravital,False,drift,"{""method"": ""discrete Fourier transform rigid registration""}",We used a discrete Fourier transform to perform rigid registration to correct for translation changes caused by brain motion
+PMC13193709,intravital,True,tool,"{""name"": ""Imaris""}","For analysis of 3D images obtained by two-photon microscopy, raw (.oir) image files were imported into Imaris (Oxford Instruments)."
+PMC13193709,intravital,True,min_track,"{""value"": ""five frames""}",We retained tracks with a minimum length of five frames
+PMC13193709,intravital,True,frame_interval,"{""value"": ""50–60-s intervals""}",Image stacks were acquired at 50–60-s intervals for 30-min movies
+PMC13193709,intravital,True,drift,"{""method"": ""Imaris Correct Drift function""}",Movies were stabilized for rotational/translational drift using the Imaris Correct Drift function.
+PMC13367743,intravital,True,frame_interval,"{""value"": ""30 min intervals""}",longitudinal in vivo cell tracking over 4 h at 30 min intervals
+PMC13393075,intravital,False,frame_interval,"{""value"": ""4.3 Hz""}",using a minimal frame rate of 4.3 Hz
+PMC13393075,intravital,False,unit,"{""kind"": ""mixed_model""}",with genotype as a fixed effect and animal as a random effect
+PMC13393075,intravital,False,drift,"{""method"": ""non‐rigid motion correction algorithm""}",Image frames were pre‐processed using a non‐rigid motion correction algorithm
+PMC13495834,intravital,True,tool,"{""name"": ""Imaris v9.8""}",Imaris v9.8 (Oxford Instruments) was used to quantify neutrophil motion.
+PMC13495834,intravital,True,max_link,"{""value"": ""4.55 µm""}",with the spot diameter set to 6.6 µm and a maximum distance of 4.55 µm
+PMC13495834,intravital,True,frame_interval,"{""value"": ""every 15 s""}",acquired every 15 s to visualize TAN dynamics
+PMC13556241,intravital,True,tool,"{""name"": ""Imaris Bitplane version 9.5""}",Raw imaging data were processed and quantified using Imaris Bitplane version 9.5.
+PMC13578765,intravital,False,tool,"{""name"": ""TrackMate""}","The TrackMate program, developed by Jean-Yves Tinevez, was utilized to generate kymographs"
+PMC13578765,intravital,False,frame_interval,"{""value"": ""2 min""}",with a 2 min interval between frames
+PMC13721799,intravital,True,tool,"{""name"": ""btrack""}","tracked using btrack,24 with a maximum search radius of twice the cell diameter (20 μm)"
+PMC13721799,intravital,True,max_link,"{""value"": ""twice the cell diameter (20 μm)""}",with a maximum search radius of twice the cell diameter (20 μm)
+PMC13721799,intravital,True,frame_interval,"{""value"": ""30 s""}","Images were acquired with 2× frame averages, a 30 s interval"
+PMC13721799,intravital,True,drift,"{""method"": ""skimage’s phase cross correlation""}",drift with skimage’s phase cross correlation
+PMC13722571,intravital,True,tool,"{""name"": ""Imaris (Bitplane, version 11.0)""}","In Imaris software (Bitplane, version 11.0), many of these parameters are automatically calculated once T-cells are identified as Spot or Surface objects."
+PMC13722571,intravital,True,frame_interval,"{""value"": ""15–20 s""}",we generally select frame intervals of 15–20 s
+PMC13743370,intravital,True,tool,"{""name"": ""Imaris 10.2""}",then imported into Imaris 10.2 (Bitplane)
+PMC13743370,intravital,True,max_link,"{""value"": ""20 μm""}",20 μm maximum distance between spots
+PMC13743370,intravital,True,gap,"{""value"": ""3 frames""}",3 frames maximum gap size
+PMC13743370,intravital,True,min_track,"{""value"": ""5 min""}",5 min minimum track duration
+PMC13743370,intravital,True,arrest,"{""definition"": ""<4 μm/min""}",arrest coefficient (proportion of time that a cell was arrested <4 μm/min)
+PMC13743370,intravital,True,unit,"{""kind"": ""track_or_cell""}",Each dot represents an individual NK cell track
+PMC13743370,intravital,True,drift,"{""method"": ""correcting for drift from any movement artifacts""}",After correcting for drift from any movement artifacts
+PMC6354922,intravital,False,tool,"{""name"": ""TrackMate version v3.5.1 or lower""}",live cell time-lapse movies of plaque formation were analyzed using TrackMate version v3.5.1 or lower
+PMC6354922,intravital,False,max_link,"{""value"": ""30 μm""}",maximum frame-to-frame linking of 30 μm
+PMC6354922,intravital,False,gap,"{""value"": ""1""}",maximum gap-closing frame gap of 1
+PMC6354922,intravital,False,frame_interval,"{""value"": ""every 10 min""}",images were acquired every 10 min for 27 h
+PMC6375955,intravital,True,tool,"{""name"": ""Imaris""}",The results of Imaris tracking were converted in 2D along the x and y axes
+PMC6375955,intravital,True,frame_interval,"{""value"": ""45 minutes""}",The minimal time interval between serial images was set to 45 minutes.
+PMC6375955,intravital,True,arrest,"{""definition"": ""not motile if velocity (displacement) ≤ 2.0 µm/hour""}",only cells with a velocity (displacement) more than 2.0 µm/hour were classified as motile
+PMC6375955,intravital,True,drift,"{""method"": ""shift correction (Imaris)""}","For 3D visualization, shift correction, rendering and data analysis time-lapse movies were processed with Imaris"
+PMC6423744,intravital,True,tool,"{""name"": ""IMARIS 8.4.2""}","IMARIS 8.4.2 (Bitplane, Inc.)"
+PMC6423744,intravital,True,frame_interval,"{""value"": ""26 s""}",the frame rate of one multi-channel fluorescence image in 26 s
+PMC6423744,intravital,True,unit,"{""kind"": ""track_or_cell""}",Each symbol represents a T cell instance
+PMC6423744,intravital,True,drift,"{""method"": ""corrected based on tracked landmark features""}","If drift was present, it was corrected based on tracked landmark features."
+PMC6593301,intravital,True,tool,"{""name"": ""Volocity 6.1.1""}",Cellular 3D tracking was done using Volocity 6.1.1
+PMC6593301,intravital,True,contact,"{""distance"": ""Intersection of DsREd and YFP objects""}",Intersection of DsREd and YFP objects was used to determine interaction between T cells and DCs
+PMC7076033,intravital,True,tool,"{""name"": ""Imaris""}",OB motility was analyzed using the Imaris software (Bitplane).
+PMC7076033,intravital,True,frame_interval,"{""value"": ""10-min intervals""}",the OBs were tracked semi-automatically at 10-min intervals for 3 h
+PMC7076033,intravital,True,drift,"{""method"": ""NIS Elements integrated software""}",corrected for XY drift using the NIS Elements integrated software
+PMC7227427,intravital,True,tool,"{""name"": ""Imaris""}",3D measurements of cell morphology and cell motility were calculated using Imaris
+PMC7360550,intravital,False,tool,"{""name"": ""U-track""}",The following U-track parameters and the defined ranges were used to achieve accurate tracking
+PMC7360550,intravital,False,gap,"{""value"": ""a maximum of one gap""}",only a maximum of one gap is present
+PMC7360550,intravital,False,min_track,"{""value"": ""at least three frames""}",comets must be detected in at least three frames
+PMC7360550,intravital,False,frame_interval,"{""value"": ""between 0.8 and 2.7 s per frame""}",with a frame rate of between 0.8 and 2.7 s per frame
+PMC7360550,intravital,False,contact,"{""distance"": ""<5 µm""}","in contact (<5 µm), nearby (6–30 µm), or far (>30 µm) from the nearest MΦ"
+PMC7387409,intravital,True,tool,"{""name"": ""Spot Detector plugin and Manual Tracking plugin (Icy)""}",Tracking of individual T-cells was performed semi-automatically using the Spot Detector plugin for T-cell centroid identification and Manual Tracking plugin
+PMC7387409,intravital,True,min_track,"{""value"": ""more than 5 timepoints""}",T-cells that could not be tracked for more than 5 timepoints were excluded from the analysis.
+PMC7387409,intravital,True,frame_interval,"{""value"": ""30 s""}",a frame interval of 30 s
+PMC7387409,intravital,True,drift,"{""method"": ""Rigid registration plugin of the Icy software package""}",corrected for motion artifacts or drifts using the Rigid registration plugin of the Icy software package
+PMC7399493,intravital,,tool,"{""name"": ""Manual Tracking and MTrackJ plugins of ImageJ""}","The Manual Tracking (Cordelières F, Institut Curie, Orsay, France) and MTrackJ (44) plugins of ImageJ"
+PMC7434984,intravital,True,tool,"{""name"": ""Imaris""}",a 4D movie was generated by importing the image stacks to the Imaris software
+PMC7502685,intravital,True,tool,"{""name"": ""TrackMate""}","(ImageJ or Fiji64,65, plugin TrackMate66)"
+PMC7502685,intravital,True,max_link,"{""value"": ""slightly larger than the corresponding maximal frame-to-frame velocities""}",such that the maximally allowed step size was slightly larger than the corresponding maximal frame-to-frame velocities
+PMC7502685,intravital,True,min_track,"{""value"": ""ten frames""}",Tracks shorter than ten frames were excluded from analysis.
+PMC7502685,intravital,True,frame_interval,"{""value"": ""4 min""}",with a frame interval of 4 min
+PMC7502685,intravital,True,drift,"{""method"": ""custom MATLAB script""}",The 3D data was registered using a custom MATLAB script before tracking
+PMC7593243,intravital,True,tool,"{""name"": ""Volocity software""}",Neutrophil migration patterns were quantified using Volocity software
+PMC7593243,intravital,True,frame_interval,"{""value"": ""every 1–2 min""}",Time-lapse Z-stack images were acquired every 1–2 min
+PMC7659729,intravital,True,tool,"{""name"": ""manual tracking plugin in Fiji""}","To measure neutrophil velocity, we used a manual tracking plugin in Fiji."
+PMC7659729,intravital,True,frame_interval,"{""value"": ""∼6–10 s between frames""}",at a frame rate of ∼6–10 s between frames) for a total period of 15–20 min
+PMC7659729,intravital,True,drift,"{""method"": ""customized MATLAB function based on a maximum cross-correlation image registration algorithm""}",a customized MATLAB function based on a maximum cross-correlation image registration algorithm
+PMC7696495,intravital,False,frame_interval,"{""value"": ""above 200 frames per second""}",frame rates above 200 frames per second were necessary to collect individual particles without blurring
+PMC7723264,intravital,,frame_interval,"{""value"": ""every 30 min""}",Images were recorded every 30 min as three-dimensional tile scans
+PMC7723264,intravital,,drift,"{""method"": ""custom-made software""}",corrected for XYZ drift using custom-made software
+PMC7797696,intravital,True,tool,"{""name"": ""Imaris 7.4.2""}","Cell movements were analyzed using Imaris 7.4.2 (Bitplane, Zurich, Switzerland)."
+PMC7797696,intravital,True,unit,"{""kind"": ""track_or_cell""}",Thirty migrating iNKT cells from three independent experiments were pooled.
+PMC7806478,intravital,True,tool,"{""name"": ""ImageJ (tracking); IMARIS (track analysis)""}",Cell tracking was created using ImageJ (NIH). The track analysis was manually performed using IMARIS (Bitplane)
+PMC7806478,intravital,True,min_track,"{""value"": ""more than four consecutive sequences (3 min)""}",cells that appeared in more than four consecutive sequences (3 min)
+PMC7938889,intravital,,tool,"{""name"": ""Imaris""}",Raw image files were imported into Imaris (Bitplane).
+PMC7938889,intravital,,frame_interval,"{""value"": ""every 20-90 s intervals""}",time lapse images were acquired every 20-90 s intervals
+PMC8060033,intravital,True,frame_interval,"{""value"": ""every 30 s""}",z-stacks were acquired over a time period of 30–50 min with image acquisition every 30 s
+PMC8143438,intravital,True,tool,"{""name"": ""Imaris""}",Treg behaviour was analysed using Imaris image analysis software
+PMC8143438,intravital,True,frame_interval,"{""value"": ""every 60 seconds""}",acquired every 60 seconds for a total of 30 minutes per recording
+PMC8163758,intravital,,tool,"{""name"": ""Imaris""}",Images and movies were analyzed using Imaris software (Bitplane).
+PMC8163758,intravital,,frame_interval,"{""value"": ""every 2 min""}",a 5-µm z step for a depth of 100-µm every 2 min
+PMC8379651,intravital,,tool,"{""name"": ""Volocity and Imaris""}",we employ both Volocity and Imaris software for data processing and analyses
+PMC8415880,intravital,True,tool,"{""name"": ""Imaris and ImageJ""}",Intravital movies and confocal images were processed using Imaris (Bitplane) and ImageJ (NIH).
+PMC8415880,intravital,True,frame_interval,"{""value"": ""every 40 seconds or less""}",with one Z stack every 40 seconds or less
+PMC8450000,intravital,True,tool,"{""name"": ""Imaris version 9.5.1""}",The first 10 minutes of each video was analyzed using Imaris version 9.5.1 (Oxford Instruments).
+PMC8450000,intravital,True,frame_interval,"{""value"": ""every 30 s""}",Images were collected every 30 s for 20 minutes
+PMC8450000,intravital,True,drift,"{""method"": ""manual stabilization""}",a manual stabilization to minimize translational drift
+PMC8748899,intravital,True,tool,"{""name"": ""MTrackJ""}",Up to 300 cells per mouse were tracked manually with an ImageJ plugin (“MTrackJ”
+PMC8748899,intravital,True,frame_interval,"{""value"": ""every 45 min""}",acquired every 45 min for a maximum of 6 h
+PMC8748899,intravital,True,drift,"{""method"": ""Huygens Professional software program (version20.10)""}",acquired z-stacks were corrected for z and xy shifts with Huygens Professional software program (version20.10)
+PMC8822685,intravital,False,tool,"{""name"": ""TrackMate""}",The videos were then analysed using the TrackMate plugin in FIJI
+PMC8822685,intravital,False,frame_interval,"{""value"": ""24 frames per sec""}",temporal resolution of 24 frames per sec
+PMC8849286,intravital,True,tool,"{""name"": ""Imaris (3D tracking function)""}",Tracking of NK cells or tumor cells was performed by the 3D tracking function of Imaris.
+PMC8849286,intravital,True,max_link,"{""value"": ""30 μm""}","max distance, 30 μm; max frame gap, 2"
+PMC8849286,intravital,True,gap,"{""value"": ""2""}","max distance, 30 μm; max frame gap, 2"
+PMC8849286,intravital,True,frame_interval,"{""value"": ""every 30 s""}",were acquired every 30 s for 60–120 min
+PMC9232499,intravital,,tool,"{""name"": ""Imaris viewer version 9.8""}",Z-stacks were then imported to Imaris viewer version 9.8
+PMC9232499,intravital,,frame_interval,"{""value"": ""Δt = 10 min""}",for a frame rate of Δt = 10 min between image acquisition
+PMC9271212,intravital,False,tool,"{""name"": ""HybTrack software""}",HybTrack software (54) was used to measure the fluorescence intensity of TSs
+PMC9271212,intravital,False,frame_interval,"{""value"": ""every 10 min""}",CA1 neurons were acquired every 10 min for 2 hours
+PMC9271212,intravital,False,drift,"{""method"": ""NoRMCorre and StackReg""}",motion correction of the Arc mRNA images using NoRMCorre (56) and StackReg (57) software
+PMC9324761,intravital,True,tool,"{""name"": ""MtrackJ""}",using the ‘MtrackJ’ plug-in for ImageJ
+PMC9324761,intravital,True,frame_interval,"{""value"": ""every 20 min""}",an image was taken every 20 min
+PMC9324761,intravital,True,drift,"{""method"": ""Jittering Corrector software""}",Z-drifts were corrected for using Jittering Corrector software.
+PMC9338956,intravital,False,drift,"{""method"": ""rigid-body registration, followed by an elastic one""}","we applied a rigid-body registration, followed by an elastic one"
+PMC9469899,intravital,True,frame_interval,"{""value"": ""every 30 seconds""}",taken at an interval of 4 μm every 30 seconds
+PMC9477741,intravital,True,tool,"{""name"": ""Imaris 7.4.2 or Fiji 2""}",Movies were processed with the Imaris 7.4.2 (Bitplane) or Fiji 2 (ImageJ2) software
+PMC9477741,intravital,True,frame_interval,"{""value"": ""60-s intervals""}",at 7-μm Z-steps and 60-s intervals
+PMC9477741,intravital,True,arrest,"{""definition"": ""<3 µm min−1""}",The arrest coefficient was defined as the percentage of time where instantaneous velocity was <3 µm min−1.
+PMC9477741,intravital,True,drift,"{""method"": ""‘Correct Drift’ function in Imaris""}",drifting correction was also applied using the ‘Correct Drift’ function in Imaris
+PMC9872328,intravital,True,tool,"{""name"": ""Imaris 9.1.2""}",Cell migration analysis was performed using Imaris 9.1.2 software (Bitplane).
+PMC9872328,intravital,True,frame_interval,"{""value"": ""every 20 s""}",was recorded every 20 s for 20–30 min
+PMC9872328,intravital,True,drift,"{""method"": ""Vivofollow software""}",Vivofollow software allowed a continuous drift offset correction in real time using fine pattern matching
+PMC9983229,intravital,True,tool,"{""name"": ""Imaris""}",EGFP+ cells were automatically identified using Imaris software (Bitplane).
+PMC9983229,intravital,True,max_link,"{""value"": ""6 µm""}",with max distance of 6 µm and gap size of 3
+PMC9983229,intravital,True,gap,"{""value"": ""3""}",with max distance of 6 µm and gap size of 3
+PMC9983229,intravital,True,frame_interval,"{""value"": ""30 s""}",and a time resolution of 30 s
+PMC9983229,intravital,True,drift,"{""method"": ""NIS-Elements software (Nikon)""}","To correct the drift of visual fields, raw time-lapse imaging data were processed using NIS-Elements software (Nikon)."
+PMC13012241,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}","We used Leiden clustering, set to detect 50 neighbors"
+PMC13201759,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1""}",transformed using an arcsinh transform (with a cofactor of 1)
+PMC13201759,mx_imc,True,segmentation,"{""tool"": ""steinbock""}","the three main steps are “Denoising”, “Segmentation” and “Aggregation” all of which are run using steinbock"
+PMC13201759,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",per-sample “bulk” mean m/z profiles were constructed and compared with cell type proportions per sample
+PMC10258364,mx_imc,True,phenotyping,"{""kind"": ""clustering""}",identify 19 additional cell clusters associated with different cell subsets
+PMC11180132,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""150"", ""then"": [""percentile_clip""]}",normalised with arcsinh transformation and cofactor 150 and winsorsised to 0–99% for outlier removal
+PMC11180132,mx_imc,True,segmentation,"{""tool"": ""deep-imcyto"", ""mode"": ""nuclear_expansion"", ""expansion"": ""1 pixel dilation""}",deep-imcyto simple segmentation workflow (1 pixel dilation)
+PMC11180132,mx_imc,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""CellAssign""}","To stratify by major cell lineage, TYPEx used the probabilistic approach CellAssign17"
+PMC11180132,mx_imc,True,batch_correction,"{""kind"": ""TMA identifier covariate""}","For batch effect correction, we specified a unique TMA identifier for the TRACERx and CODEX datasets."
+PMC13130692,mx_mibi,True,segmentation,"{""tool"": ""deepcell-tf 0.6.0"", ""mode"": ""whole_cell""}","Cell segmentation of the cHL MIBI datasets was performed using a local implementation of deepcell-tf 0.6.0 as described.87,88 Histone H3 channel was used for the nucleus"
+PMC11802768,mx_phenocycler,True,segmentation,"{""tool"": ""CODEX Processor""}","processed, stitched, and segmented using the CODEX Processor set at default manufacturer values with a radius of 10 for segmentation"
+PMC11802768,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}","among a set of nearest neighbors, defined here as 20"
+PMC13337490,mx_phenocycler,True,transform,"{""kind"": ""log"", ""then"": [""zscore""]}",the expression values in each cell were first log-transformed using log(1+p)
+PMC13337490,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",ran Leiden clustering based on the cell neighbor graph
+PMC13337490,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""15 μm""}",measured the frequency of other cell centroids in a small radius of 15 μm
+PMC13337490,mx_phenocycler,True,batch_correction,"{""kind"": ""ComBat""}",we then performed batch-effect removal using Scanpy’s Combat function
+PMC13198283,mx_phenocycler,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""nuclear_expansion"", ""expansion"": ""4 pixels (equivalent to 2 μm)""}",Nuclear segmentation with a fixed pixel expansion of 4 pixels (equivalent to 2 μm) was performed using Mesmer86
+PMC13198283,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}",a k-nearest neighbors graph from all cells was constructed using the buildSpatialGraph function in imcRtools with k = 20
+PMC13024979,mx_imc,True,transform,"{""kind"": ""asinh""}",Marker intensities were asinh-transformed
+PMC13024979,mx_imc,True,segmentation,"{""tool"": ""Mesmer""}",Single-cell segmentation was performed using the Mesmer algorithm (DeepCell)
+PMC13024979,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Louvain""}",Shared nearest-neighbor graph-based clustering with Louvain community detection was performed using scran/bluster.
+PMC13024979,mx_imc,True,neighbourhood,"{""kind"": ""knn""}",centroid-to-centroid distances to construct k-nearest-neighbor (kNN) graphs
+PMC13024979,mx_imc,True,batch_correction,"{""kind"": ""fastMNN""}",mutual nearest neighbors correction with batchelor::fastMNN
+PMC13844928,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""minmax""]}",marker intensities underwent min‐max normalization to standardize the data
+PMC13844928,mx_imc,True,segmentation,"{""tool"": ""Dice‐XMBD""}","For single‐cell segmentation, we applied Dice‐XMBD [61] to generate nuclear and cytoplasmic masks."
+PMC13844928,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM + PhenoGraph""}",a two‐step clustering pipeline that combines FlowSOM [23] and PhenoGraph [24] algorithms
+PMC13844928,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}",we defined its neighborhood as the 20 nearest cells
+PMC13844928,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}","For patient‐level analyses, image‐derived features from multiple ROIs were averaged per patient before analysis."
+PMC8034356,mx_phenocycler,True,segmentation,"{""tool"": ""CellProfiler 3.0"", ""mode"": ""nuclear_expansion"", ""expansion"": ""7 pixels""}","nuclear segmentation with CellProfiler 3.0 (McQuin et al, 2018). A 7 pixels expansion of nuclear segmentation"
+PMC9858501,mx_phenocycler,True,transform,"{""kind"": ""none_stated""}",Feature rescaling: none. Normalization: none.
+PMC9858501,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""X-shift""}",Clustering algorithm: X-shift (gradient assignment).
+PMC12246171,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}","We then used CellProfiler (Broad Institute of the Massachusetts Institute of Technology, Boston, MA, USA)125 to identify individual nuclei, define cell borders"
+PMC12246171,mx_imc,True,phenotyping,"{""kind"": ""gating"", ""algorithm"": ""Cytobank""}",using the gating function of the Cytobank™ platform
+PMC8938904,mx_imc,True,segmentation,"{""mode"": ""nuclear_expansion"", ""expansion"": ""up to 7 pixels""}","Identified nuclear objects were restricted to those greater than 10μm2, then dilated up to 7 pixels to approximate cell boundaries."
+PMC8938904,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",Each dot is an HPAP donor.
+PMC11438971,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}","rescaled the mean intensity to a [0,1] range where values equal or greater to the 99th percentile of all cells were mapped to 1"
+PMC11438971,mx_imc,True,segmentation,"{""tool"": ""Ilastik, CellProfiler"", ""mode"": ""nuclear_expansion""}",This dataset was originally segmented using nuclear expansion as implemented in Ilastik32 and CellProfiler33.
+PMC11438971,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""hierarchical clustering (Ward)""}",Then we applied hierarchical clustering with Ward’s method and annotated the top 20 clusters
+PMC11438971,mx_imc,True,neighbourhood,"{""kind"": ""other""}",The RDF (Fig. 4) was calculated using the nearest neighbors algorithm from the Python package scikit-learn69.
+PMC13372751,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""h-SNE""}","First, h-SNE was performed using 15 markers. Three major cell type groups were clustered"
+PMC13372751,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""20""}",constructing a spatial graph on expansion base with a threshold of 20
+PMC8119221,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",Cell channel values were normalized for each image by converting to Z scores
+PMC8119221,mx_imc,True,segmentation,"{""tool"": ""CellProfiler (3.0.0)""}",followed by cell segmentation using CellProfiler (3.0.0) (47) to generate cell and PT masks
+PMC8119221,mx_imc,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""PhenoGraph""}",events defined by the subclusters also colocalized with manually gated immune subsets
+PMC12817544,mx_phenocycler,,segmentation,"{""tool"": ""Stardist""}",Cell segmentation was performed by using the Stardist algorithm.
+PMC10230698,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",The single-cell data was then normalized to the 99th percentile for phenograph clustering
+PMC10230698,mx_imc,True,segmentation,"{""tool"": ""ilastik Version 1.3.2""}",cell segmentation masks were generated by ilastik Version 1.3.2
+PMC10230698,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",normalized to the 99th percentile for phenograph clustering according to an algorithm implemented in histoCAT
+PMC10876948,mx_phenocycler,True,segmentation,"{""mode"": ""nuclear_expansion"", ""expansion"": ""6 µm""}","Membrane segmentation was done using EpCAM as the reference dye, and a cytoplasm radius of 6 µm was set"
+PMC10876948,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}",20 phenotypes each corresponding to a major cell type were created based on positive and/or negative channel selection criteria.
+PMC10876948,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn""}",Nearest Neighbor Analysis was conducted on the object data from each suitable core to determine the average distance between two cells or object populations.
+PMC9673683,mx_mibi,True,segmentation,"{""mode"": ""whole_cell""}","images of HH3 and human-specific mitochondrial marker as input, to account for the nucleus and cytoplasm, respectively."
+PMC9673683,mx_mibi,True,phenotyping,"{""kind"": ""clustering""}",A heatmap of mean marker expression in the eight phenotypic clusters
+PMC9673683,mx_mibi,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""30""}",Phenotypes identified in the NCI-H82 xenografts were clustered based on their 30 nearest neighbors to obtain seven distinctive CNs
+PMC8593213,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""0.2"", ""then"": [""percentile_clip""]}",arcsinh transformation cofactor: 0.2
+PMC8593213,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",data was normalized to the 99th percentile for PhenoGraph clustering (36) (nearest neighbors = 15)
+PMC8593213,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",Each dot represents one sample.
+PMC10482679,mx_imc,True,transform,"{""kind"": ""asinh"", ""then"": [""percentile_clip""]}",the single-cell protein expression data were arcsinh transformed and normalized to the 99.5th percentile
+PMC10482679,mx_imc,True,segmentation,"{""tool"": ""CellProfiler"", ""mode"": ""nuclear_expansion"", ""expansion"": ""to the borders with the propagation method""}","using CellProfiler. Here, the nuclei were detected and cytoplasm identified by expanding the nuclei to the borders with the propagation method."
+PMC10482679,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}","For subsequent PhenoGraph clustering, the single-cell protein expression data were arcsinh transformed"
+PMC12571875,mx_phenocycler,True,transform,"{""kind"": ""log""}",The resulting datasets were log(normalized) using scanpy.pp.normalize_total and scanpy.pp.log1p methods
+PMC12571875,mx_phenocycler,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""LogisticRegressionCV""}",LogisticRegressionCV class from scikit-learn (v.1.3.1) was used to train for the classification task
+PMC12571875,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",This resulted in a single representative PC1 value per patient biopsy.
+PMC11874287,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",Image channels were normalised using PENGUIN—PErcentile Normalisation GUI Image deNoising
+PMC11874287,mx_imc,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}",expanded to cells based on membrane and cytoplasmic markers using the deep-learning segmentation algorithm Mesmer
+PMC11874287,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",Phenograph clustering was performed using the Rphenograph package with k=50
+PMC11874287,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""distance"": ""75 µm"", ""k"": ""40""}",Each cell’s 40 closest neighbours on the image within a maximum radius of 75 µm were identified.
+PMC11874287,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}","If more than one ROI per patient existed, the mean was calculated for that patient."
+PMC11621540,mx_phenocycler,True,transform,"{""kind"": ""other""}",The data was normalized using the centered log-ratio (CLR) method across cells (margin = 2).
+PMC11621540,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist (QuPath StarDist extension, version 0.3.2)"", ""mode"": ""nuclear_expansion"", ""expansion"": ""5 µm""}",The pixel size was set to 0.37 μm with a nucleus expansion of 5 µm.
+PMC9811165,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""CACTI""}","By harnessing the information available about each cell's local neighborhood to form a richer feature space, we improved the clustering of any specific index cell."
+PMC9811165,mx_phenocycler,True,neighbourhood,"{""kind"": ""delaunay""}",the first step of CACTI is to identify the Delaunay neighbors of each index cell
+PMC8379580,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""5""}",HistoCAT software was first used for an arcsinh transformation (cofactor = 5) of the data.
+PMC8379580,mx_imc,True,segmentation,"{""tool"": ""Ilastik, CellProfiler""}",The created probability maps were used in CellProfiler to create single-cell masks.
+PMC8379580,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",the Phenograph28 function of HistoCAT served to cluster cells according to their marker expression (k nearest neighbor = 80)
+PMC12012066,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",represents the z-normalized intensity value indicating the Intensity level of a specific marker
+PMC12012066,mx_phenocycler,True,segmentation,"{""tool"": ""QuPath (Watershed)"", ""mode"": ""nuclear_expansion"", ""expansion"": ""10""}",The linear nuclei expansion was obtained using Watershed directly from QuPath.
+PMC12012066,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Louvain""}",Louvain clustering method from the Seurat version 5 toolkit was applied on the CELLxFEATURE matrix
+PMC12012066,mx_phenocycler,True,neighbourhood,"{""kind"": ""delaunay""}",edges potential cellular interactions as determined by Delaunay triangulation
+PMC10688981,mx_phenocycler,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""nuclear_expansion"", ""expansion"": ""9 cycles""}",Nuclear segmentation masks were stochastically dilated by flipping pixels with a probability equal to the fraction of positive neighboring pixels. This dilation was repeated for 9 cycles
+PMC10688981,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}","For certain biomarkers, manual gating was applied to define a threshold of positivity."
+PMC10688981,mx_phenocycler,True,neighbourhood,"{""kind"": ""voronoi""}","To define cells directly in contact, we generated Voronoi tessellations from the centroids of the segmentation masks."
+PMC10688981,mx_phenocycler,True,unit,"{""kind"": ""roi_or_image""}","(n=9, per image)"
+PMC13369846,mx_phenocycler,True,segmentation,"{""tool"": ""Cellpose (QuPath extension)""}",We used an extension for Cellpose within QuPath to segment
+PMC13369846,mx_phenocycler,True,phenotyping,"{""algorithm"": ""TACIT""}",Following cell assignment of spatial multiomics data using TACIT
+PMC10866933,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}","In this analysis, Phenograph assigned all cells to one of 22 phenotypic clusters."
+PMC10866933,mx_imc,True,neighbourhood,"{""kind"": ""other""}",The resulting symmetric pairwise distance rank (PDR) between select non-parenchymal clusters and cC3+ hepatocytes
+PMC10098144,mx_imc,True,segmentation,"{""tool"": ""QuPath with Stardist extension v0.3.0""}",Cell segmentation was performed using QuPath with Stardist extension v0.3.0.
+PMC10098144,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSom""}",Unsupervised analysis on phenotype and location was performed with FlowSom
+PMC9336209,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}","For t-SNE and PhenoGraph, the data were normalized to the 99th percentile"
+PMC9336209,mx_imc,True,segmentation,"{""tool"": ""Ilastik v.1.3.3, CellProfiler v.3.1.8""}",individual cells were segmented using a combination of Ilastik v.1.3.3 (3) and CellProfiler v.3.1.8 (25)
+PMC9336209,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",PhenoGraph version 0.2 was used (26).
+PMC11068798,mx_imc,True,segmentation,"{""mode"": ""nuclear_expansion"", ""expansion"": ""up to seven pixels""}",The detected objects were dilated up to seven pixels to approximate cell boundaries.
+PMC11068798,mx_imc,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""AnnoSpat (constrained K-means semi-supervised clustering)""}","First, AnnoSpat deploys a constrained K-means semi-supervised clustering (SSC) algorithm to create training data"
+PMC11068798,mx_imc,True,neighbourhood,"{""kind"": ""other""}",The Spatial Pattern Finder algorithm applies point process theory to summarize cell relationships across a range of distances
+PMC7618987,mx_imc,True,segmentation,"{""tool"": ""StarDist2D ‘versatile_he’"", ""mode"": ""nuclear_only"", ""expansion"": ""2-µm buffer""}",dilated by a 2-µm buffer to approximate true nuclear boundaries
+PMC7618987,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""100 µm""}","For each cell i, neighboring cells within a radius of 100 µm were identified."
+PMC7618987,mx_imc,True,unit,"{""kind"": ""mixed_model""}","Where donor information was available, patient ID was added as a random intercept"
+PMC13509488,mx_imc,True,segmentation,"{""tool"": ""ilastik, CellProfiler""}","ilastik (University of Heidelberg, Heidelberg, Germany) for cell segmentation, CellProfiler (Broad Institute, Cambridge, MA, USA) for single cell analysis to produce cell masks"
+PMC13509488,mx_imc,True,phenotyping,"{""kind"": ""gating""}",IMC gating and quantitative analysis were conducted with knowledge of group allocation
+PMC13530994,mx_imc,True,segmentation,"{""tool"": ""Deepcell"", ""mode"": ""nuclear_expansion""}","Cell segmentation was performed using Deepcell, applying a neural network to identify nuclei and dilating the masks to obtain whole-cell segmentation."
+PMC13530994,mx_imc,True,phenotyping,"{""kind"": ""clustering""}","Mass spillover compensation, cell segmentation, cell clustering, phenotyping, and spatial analysis were performed using the Enable Medicine software program."
+PMC12049019,mx_phenocycler,,neighbourhood,"{""kind"": ""radius"", ""distance"": ""50 μm""}",subdivided into four regions by a 50 μm-radius raster-scanned neighborhoods function
+PMC10761880,mx_cycif,True,segmentation,"{""tool"": ""watershed algorithm"", ""mode"": ""nuclear_expansion"", ""expansion"": ""3 pixels""}","used the watershed algorithm based on nuclear staining of Hoechst 33342 to generate a nuclear mask image, which defines the single-cell regions extended by 3 pixels"
+PMC10761880,mx_cycif,True,phenotyping,"{""kind"": ""gating"", ""algorithm"": ""local minimum (custom ImageJ/Matlab script)""}",gating a ‘positive’ or ‘negative’ status for each marker is conducted based on the local minimum implemented in a custom ImageJ/Matlab script
+PMC13737523,mx_imc,True,segmentation,"{""tool"": ""IMC-R pipeline (Steinbock)""}","For automated single-cell segmentation and annotation, we employed the IMC-R pipeline"
+PMC12219098,mx_imc,True,segmentation,"{""tool"": ""MATLAB regionprops""}",The regionprops function in MATLAB was utilized to identify connected components for cell segmentation.
+PMC12219098,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Rphenograph""}",Cell clustering was performed via the “Rphenograph” package with 100 nearest neighbors
+PMC12219098,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}","To determine the CN of each cell, the 20 nearest neighboring cells were identified based on Euclidean distance."
+PMC12219098,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",batch effects were corrected via the “Harmony” package
+PMC12219098,mx_imc,True,unit,"{""kind"": ""roi_or_image""}",Barrier scores were calculated as the average of all CD4+ T cells per image
+PMC13470486,mx_phenocycler,True,segmentation,"{""mode"": ""nuclear_expansion"", ""expansion"": ""a maximum of 15 pixels""}",Cell boundaries were estimated by expanding the detected nuclei by a maximum of 15 pixels
+PMC12643260,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""80""}",we score each cell based on the composition of its 80 nearest neighbours
+PMC11730317,mx_phenocycler,True,segmentation,"{""tool"": ""CODEX Processor""}","Raw images were processed and stitched using CODEX Processor software including cycle alignment, drift compensation, background subtraction, and cell segmentation."
+PMC11730317,mx_phenocycler,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""KNN/FLANN clustering""}","Akoya Multiplex Analysis Viewer in Fiji with KNN/FLANN clustering, gating and spatial network mapping"
+PMC13863472,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist"", ""mode"": ""nuclear_expansion""}","Nuclear segmentation was performed using StarDist, followed by cell expansion to approximate whole-cell boundaries."
+PMC11234426,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",Marker expression was normalized to the 99th percentile for each channel.
+PMC11234426,mx_imc,True,segmentation,"{""tool"": ""region props function in MATLAB""}","For cell segmentation, we used the region props function in MATLAB to identify connected components within the image."
+PMC11234426,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Rphenograph""}",The “Rphenograph” (version 0.99.1) with 100 nearest neighbors was used for cell clustering.
+PMC11234426,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}",The CN of each cell was determined by identifying the 20 nearest neighboring cells based on the Euclidean distance.
+PMC11234426,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",The “Harmony” package (version 0.1.0) was used to correct batch effects.
+PMC10600153,mx_phenocycler,True,transform,"{""kind"": ""log"", ""then"": [""zscore""]}",the values of each feature were logarithmized and scaled to unit variance using the scanpy.pp.log1p() and scanpy.pp.scale() functions respectively.
+PMC10600153,mx_phenocycler,True,segmentation,"{""tool"": ""Hover-Net"", ""mode"": ""nuclear_only""}","Hover-Net output the information on centroid, contour and nuclear type of detected nuclei"
+PMC10600153,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",Leiden clustering implemented by the scanpy.tl.leiden() function was performed to classify the cells based on their features
+PMC10600153,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn""}","spatially close cells are more likely to interact with each other58, k-nearest"
+PMC11267849,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist (v0.8.5)""}","Cell segmentation was then performed by applying the StarDist (v0.8.5) [33, 34] model dsb2018_heavy_augment to the DAPI image."
+PMC11267849,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""phenograph""}","After performing PCA and batch correction, phenograph clustering was conducted using sixteen markers"
+PMC11267849,mx_phenocycler,True,batch_correction,"{""kind"": ""unnamed""}","After performing PCA and batch correction, phenograph clustering was conducted"
+PMC9257341,mx_imc,True,segmentation,"{""tool"": ""Cellprofiler (v2.3.1)"", ""mode"": ""nuclear_expansion"", ""expansion"": ""2 pixels (2 μm)""}","loaded in Cellprofiler (v2.3.1), with DNA as primary object, their size was increased by 2 pixels (2 μm)"
+PMC9257341,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""10-pixel radius""}",the count of at least one co-localized cell in a 10-pixel radius
+PMC9257341,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}","The microenvironment analysis was done per sample, combining all ROIs per sample (Table 1)."
+PMC10154785,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist"", ""mode"": ""nuclear_expansion""}","Nuclear segmentation was first performed using StarDist (15) method applied to the DAPI channel, then cytoplasm segmentation was established by nuclear expansion using morphological dilation"
+PMC10154785,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",The feature matrix returned by Harmony was then used for unsupervised clustering using Leiden algorithm (17)
+PMC10154785,mx_phenocycler,True,batch_correction,"{""kind"": ""Harmony""}",Batch correction was then performed using Harmony (16) based on 17 lineage markers
+PMC10154785,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",Normalized replicate measurements in tumor/stroma compartment were averaged per patient for survival analysis.
+PMC11525936,mx_phenocycler,True,transform,"{""kind"": ""asinh""}",Data was then normalized using Arcsinh normalization50.
+PMC11525936,mx_phenocycler,True,segmentation,"{""tool"": ""Stardist"", ""mode"": ""nuclear_expansion""}",The IF Stardist ML model47 was executed over the preprocessed DAPI marker to get the pure and expanded nuclei shapes (nuclei masks).
+PMC11525936,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}","Leiden clustering (sc.tl.leiden(adata,resolution = 1)) functions were used"
+PMC11525936,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""50""}","sq.gr.spatial_neighbors(adata, radius = 50, coord_type = “generic”)"
+PMC11525936,mx_phenocycler,True,batch_correction,"{""kind"": ""ComBat""}",Datasets of each sample after artifact removal were merged using ComBat52
+PMC6605753,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}","we normalized the individual channels, such that the first percentile was assigned to 0 and the 99th percentile to 1."
+PMC6605753,mx_imc,True,segmentation,"{""tool"": ""watershed transformation"", ""mode"": ""whole_cell""}",applying the watershed transformation to a linear combination of the distance map of the segmentation background and the average image of all membrane-bound marker proteins
+PMC6605753,mx_imc,True,phenotyping,"{""kind"": ""clustering""}",We then performed clustering of single-cell expression profiles and extracted 60 clusters.
+PMC13139845,mx_imc,True,transform,"{""kind"": ""asinh""}",Arcsinh-transformed median protein marker expression of cells in different NBHs
+PMC13139845,mx_imc,True,segmentation,"{""tool"": ""DeepCells’ MESMER"", ""mode"": ""whole_cell""}",Whole-cell segmentation was performed with DeepCells’ MESMER (14)
+PMC13139845,mx_imc,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""XGBoost; FlowSOM""}","An Optuna-optimized XGBoost model was trained to predict cell annotation in remaining images (15, 16). Unknown cells were subjected to flowSOM clustering"
+PMC13139845,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""20 μm""}",Fraction of PCs within a 20 μm radius of OCs as median per image.
+PMC13139845,mx_imc,True,batch_correction,"{""kind"": ""scanorama""}",The single-cell data were batch-corrected using scanorama’s integration with scanpy
+PMC13139845,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}","Fraction of Ki67+ PCs of all PCs in 20 μm increments relative to distance to bone surfaces (μm), averaged per patient."
+PMC12356270,mx_phenocycler,True,segmentation,"{""tool"": ""VTEA"", ""mode"": ""nuclear_expansion""}",segmented with VTEA. A morphological dilation around each segmented nucleus was used as a proxy segmentation of cytosol.
+PMC12356270,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Louvain""}",Uniform manifold approximation and projection (UMAP) plot of the Louvain clusters identified from the reference and disease specimens.
+PMC12037860,mx_cycif,True,segmentation,"{""tool"": ""StarDist"", ""mode"": ""nuclear_expansion""}","Cell segmentation was performed by applying StarDist, a deep learning-based algorithm, to the DAPI channel to segment nuclei; cells were approximated based on expansion from the nuclei."
+PMC12037860,mx_cycif,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}","To define cellular neighborhoods (CNs), the nearest 20 neighbors for each cell were recorded and set as a window."
+PMC10973471,mx_cycif,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",followed by Z-score normalization and k-means clustering which were performed using QiTissue.
+PMC10973471,mx_cycif,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}",Mesmer nuclei segmentation was performed using a deep-learning based segmentation model59 with DAPI as the nuclear marker. Whole-cell segmentation was performed using ECAD as the cell membrane marker.
+PMC10973471,mx_cycif,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""k-means""}",followed by Z-score normalization and k-means clustering which were performed using QiTissue.
+PMC12516992,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",Marker expression was range-normalized to the 99th percentile per channel
+PMC12516992,mx_imc,True,segmentation,"{""tool"": ""regionprops""}",Cell segmentation employs a connectivity-aware method using regionprops to detect connected components.
+PMC12516992,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""RphenoGraph""}",Cells were clustered with RphenographRphenoGraph (V.0.99.1) using 100 nearest neighbors
+PMC12516992,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}",CNs were identified by clustering windows of 20 nearest cells (based on Euclidean distance) using K-means with k=15.
+PMC12516992,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",batch effects were corrected using Harmony (V.0.1.0)
+PMC12516992,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",A tensor capturing CN and cell-type frequencies per patient was generated
+PMC10692669,mx_imc,True,neighbourhood,"{""kind"": ""voronoi""}",We applied cell neighborhood analysis by defining cell nuclei and associating polygons (Voronoi diagram) to each nucleus
+PMC12271405,mx_imc,True,transform,"{""kind"": ""log"", ""then"": [""zscore""]}","We applied log-transformation and z-scoring, initially across all cells and then across all protein markers."
+PMC12271405,mx_imc,True,segmentation,"{""tool"": ""HistoCAT, CellProfiler, and CellPose""}","For cell segmentation, we used tools such as HistoCAT68, CellProfiler72, and CellPose73."
+PMC12271405,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""K-means""}","Next, we used K-means clustering with a high number of random starts (nstart = 100,000)"
+PMC12271405,mx_imc,True,neighbourhood,"{""kind"": ""delaunay""}",We constructed a Delauney spatial graph for single cells in each ROI
+PMC12271405,mx_imc,True,unit,"{""kind"": ""mixed_model""}","patient the random effect), whereas"
+PMC13185684,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM""}","we performed unsupervised clustering using FlowSOM, which is based on a self‐organizing map approach"
+PMC13185684,mx_imc,True,neighbourhood,"{""kind"": ""other""}",we performed spatial neighborhood analysis using lisaClust
+PMC11525554,mx_phenocycler,False,transform,"{""kind"": ""log""}","y=log10xμx+1, where x is the unnormalized data"
+PMC13728803,mx_imc,True,segmentation,"{""mode"": ""whole_cell""}",leveraging the Cell-ID Intercalator staining for nuclear segmentation and a combination of cytoplasmic markers
+PMC13728803,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",Cells were integrated using Harmony (62) and manually annotated based on marker expression.
+PMC13728803,mx_imc,True,unit,"{""kind"": ""mixed_model""}",assessed using a linear mixed-effects model (lme4::lmer)
+PMC12322046,mx_imc,True,transform,"{""kind"": ""asinh""}",Mean arcsinh transformed marker signal intensities were extracted from the segmentation masks
+PMC12322046,mx_imc,True,segmentation,"{""tool"": ""SpOOx 2.0 pipeline""}","Single cell segmentation, dimensionality reduction, cell clustering and annotation were performed according to the SpOOx 2.0 (Spatial Omics Oxford) pipeline"
+PMC12322046,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""R phenograph""}",Clustering was performed with R phenograph49 with parameter k = 15
+PMC12322046,mx_imc,True,neighbourhood,"{""kind"": ""other""}",neighbourhood correlation function analysis and generation of statistically robust adjacency cell networks
+PMC12322046,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",with Harmony for correction of sample and batch effects
+PMC13401605,mx_cycif,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}","For all training data, channel-specific mean and standard deviation were calculated for normalization purposes."
+PMC13401605,mx_cycif,True,segmentation,"{""tool"": ""stardist""}","cell segmentation was performed in QuPath with stardist (dsb2018_heavy_augment.pb)46,47."
+PMC13401605,mx_cycif,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""six""}","Graphs were constructed via KNN, with each cell having edges to its six nearest neighbors."
+PMC8819393,mx_imc,True,phenotyping,"{""kind"": ""clustering""}","Then, CD8+ T cells were observed dividing into 11 subgroups (Figures 3E and S3H)."
+PMC11999700,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",Marker expression was z-normalized within each donor and subsequently clustered in two steps.
+PMC11999700,mx_phenocycler,True,segmentation,"{""tool"": ""CellSeg""}","Cell segmentation using the DRAQ5 nuclear channel and lateral bleed compensation was performed with CellSeg (Lee et al., 2022)."
+PMC11999700,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",Cell types were gated using Leiden clustering and manual merging.
+PMC11999700,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}",defining its ‘window’ as the 20 spatial nearest neighbors.
+PMC10356953,mx_phenocycler,True,segmentation,"{""tool"": ""VTEA""}",CODEX images were segmented and analyzed using VTEA version 1.0.375.
+PMC10356953,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Ward clustering""}",Cell clusters were identified using unsupervised Ward clustering
+PMC11375292,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1""}",arcsine-transformed (cofactor 1)
+PMC11375292,mx_imc,True,phenotyping,"{""kind"": ""both""}",Each cell was assigned a cell-type label using a combination of unsupervised clustering plus manual merging and gating
+PMC11375292,mx_imc,True,batch_correction,"{""kind"": ""Harmony + Seurat""}","first using the Harmony package to generate batch-corrected UMAP-reduced dimensions of type marker expression per cell ( Supplementary Figure 7A ), and later using the Seurat package"
+PMC10365994,mx_phenocycler,,segmentation,"{""tool"": ""QuPath"", ""mode"": ""nuclear_expansion"", ""expansion"": ""5 µm""}","intensity threshold, 15; cell expansion, 5 µm"
+PMC13487194,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""minmax""]}",Pixel intensity matrices were normalized to a range from 0 to 3.
+PMC13487194,mx_imc,True,segmentation,"{""tool"": ""Ilastik (v.1.4.0.post1) and CellProfiler (v4.2.6)""}",cell segmentation was performed via supervised pixel classification in Ilastik (v.1.4.0.post1) and CellProfiler (v4.2.6).
+PMC13487194,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Shared Nearest Neighbor Graph method""}",Cells were then clustered with the Shared Nearest Neighbor Graph method and manually labeled based on the expression of major B cell markers
+PMC13487194,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}","Normalized counts were used for dimensionality reduction, batch-effect correction, and data integration in Harmony."
+PMC12916744,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""5""}",Single-cell expression values were transformed using the asinh function (cofactor = 5)
+PMC12916744,mx_imc,True,segmentation,"{""tool"": ""Cellpose""}","Segmentation was performed using Cellpose17 (v2.0) with the “cyto2” model, refined iteratively."
+PMC12916744,mx_imc,True,phenotyping,"{""kind"": ""gating""}",Cell types were assigned using a logical gating strategy (Supplementary Table 4) based on marker-specific thresholds.
+PMC12916744,mx_imc,True,neighbourhood,"{""kind"": ""delaunay"", ""distance"": ""max_dist = 50 µm""}",Spatial interaction graphs were created using Delaunay triangulation (imcRtools)18 and pruned (max_dist = 50 µm).
+PMC12916744,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",batch effects across patients were corrected using Harmony
+PMC12803924,mx_imc,,neighbourhood,"{""kind"": ""knn"", ""distance"": ""50 μm"", ""k"": ""5""}",the average distance from each naïve B cell to its 5 nearest neighboring cells of interest within a maximum interaction radius of 50 μm
+PMC9331563,mx_phenocycler,True,segmentation,"{""tool"": ""CODEX-MAV plugin in Image J"", ""mode"": ""nuclear_only""}","The processed data were analyzed using the CODEX-MAV plugin in Image J. Then, nuclei segmentation was performed"
+PMC9331563,mx_phenocycler,True,phenotyping,"{""kind"": ""both""}","nuclei segmentation was performed, followed by gating and clustering of the CD8+ T cells populations."
+PMC13225665,mx_imc,True,segmentation,"{""tool"": ""Ilastik + CellProfiler"", ""mode"": ""whole_cell""}","Probability maps from Ilastik output were saved as red, green and blue tiff files and fed into CellProfiler to generate whole-cell image masks."
+PMC13225665,mx_imc,True,neighbourhood,"{""kind"": ""other""}","we calculated neighborhood “interaction” scores, akin to Gaussian filters in image processing"
+PMC10929690,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1"", ""then"": [""percentile_clip""]}",The raw counts were then censored using a 99th-percentile cut-off and transformed using arc-sinh transformation with a cofactor of 1.
+PMC10929690,mx_imc,True,phenotyping,"{""kind"": ""clustering""}",193Ir and 191Ir and Histone were used for segmentation but excluded from subsequent clustering analyses.
+PMC10929690,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""distance"": ""20 μm"", ""k"": ""15""}","The maximal radius per cell was set to 20 μm, and we analysed the 15 nearest neighbours of each cell."
+PMC10929690,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}","For patients with two cores, proportions were thus calculated for the respective cell type category for both cores together."
+PMC11948582,mx_cycif,True,segmentation,"{""tool"": ""mplexable"", ""mode"": ""whole_cell""}",Matching of cell IDs in the nuclear and cell masks was done with mplexable (17)
+PMC11948582,mx_cycif,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",generate single-cell phenotypes via unsupervised Leiden clustering (19) followed by visual inspection and annotation.
+PMC11948582,mx_cycif,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""20 μm""}",defined as fewer than 5 lymphocytes per 20 μm radius
+PMC13710547,mx_imc,True,segmentation,"{""mode"": ""whole_cell""}","Histone H3 and Iridium were used for nuclei detection and E-cadherin, CD3, CD8, CD20, CD163, were used as markers for cellular boundaries."
+PMC13710547,mx_imc,True,neighbourhood,"{""kind"": ""other"", ""distance"": ""4 μm""}",Cellular interactions were quantified as cells that touch after a cell boundary expansion of 4 μm.
+PMC13710547,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",Cell type densities per patient were calculated by summing up individual cell type counts across all images
+PMC13717891,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist and Cellpose plugins (QuPath v0.5.1)""}",Single-cell segmentation and spatial marker quantification were performed in QuPath v0.5.151 using the StarDist (https://arxiv.org/abs/1806.03535) and Cellpose52 plugins.
+PMC8112868,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""0.8""}",asinh (co-factor 0.8) transformed in R Studio
+PMC8112868,mx_imc,True,segmentation,"{""tool"": ""Python scripts and CellProfiler pipelines""}","processed with Python scripts and CellProfiler pipelines according to Schulz et al., 2018 to segment the image data into individual cells"
+PMC8112868,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM + ConsensusClusterPlus""}","an ensemble (use of multiple algorithms) clustering method of FlowSOM (Van Gassen, 2015b) and Consensus clustering"
+PMC13216088,mx_phenocycler,True,transform,"{""kind"": ""log"", ""then"": [""zscore""]}","Gene expression was log-normalized, and highly variable genes (HVGs) were identified using thresholds of min_mean = 0.095 and min_disp = 0.5. z-scored HVG expression values"
+PMC13216088,mx_phenocycler,True,segmentation,"{""tool"": ""Stardist"", ""mode"": ""nuclear_expansion"", ""expansion"": ""up to 6 µm""}","Stardist algorithm63 implemented within QuPath, utilizing the pre-trained H&E model he_heavy_augment. Segmented nuclei were expanded by up to 6 µm"
+PMC13216088,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}","A second round of HVG selection, PCA, Harmony batch correction, UMAP and Leiden clustering was then performed"
+PMC13216088,mx_phenocycler,True,batch_correction,"{""kind"": ""Harmony""}",batch correction was performed using the Harmony algorithm (Harmonypy 0.0.10)
+PMC9587266,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip"", ""minmax""]}","Single-cell protein expression data were clipped at the 99th percentile, followed by min–max normalization."
+PMC9587266,mx_imc,True,phenotyping,"{""kind"": ""clustering""}","Three main cell types (lymphoid cells, myeloid cells, and other cells) were clustered and identified based on the protein expression pattern of each cluster."
+PMC9587266,mx_imc,True,batch_correction,"{""kind"": ""positive-cell-based normalization across ROIs""}",normalized expressions of the segmented single cells across ROIs based on the expression of positive cells
+PMC10320832,mx_imc,,segmentation,"{""tool"": ""cell profiler (v4.1.3)""}","All TIFF files were opened in cell profiler (v4.1.3) to perform cell segmentation and generate nucleus, cellular and cytoplasmic masks."
+PMC10533410,mx_imc,True,transform,"{""kind"": ""log""}",log-transformed cell expression was predicted using the carboplatin isotope
+PMC10533410,mx_imc,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}",A two-channel image was passed to the Mesmer deep learning single-cell segmentation model15: a nuclear channel (sum of Histone H3 and Ir191) and a cytoplasmic channel (sum of panCK and CK5).
+PMC10533410,mx_imc,True,phenotyping,"{""kind"": ""clustering""}",Cell phenotypes were assigned by semi-supervised clustering.
+PMC13421338,mx_phenocycler,True,segmentation,"{""tool"": ""DeepCell"", ""mode"": ""whole_cell""}",Nuclear- and membrane-based segmentation was completed on the DAPI and pseudo-membrane marker channels using DeepCell [44].
+PMC13421338,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM""}","Clustering was performed with FlowSOM, with lineage markers used as input."
+PMC13421338,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""10""}",by calculating the 10 nearest neighbours (RANN library) of each cell
+PMC13421338,mx_phenocycler,True,unit,"{""kind"": ""roi_or_image""}",Abundances of each cluster were calculated as a percentage of the total detected cells per region.
+PMC10855072,mx_imc,True,transform,"{""kind"": ""asinh"", ""then"": [""percentile_clip""]}",Inverse hyperbolic sine was used to rescale the data before normalization between 1% and 99% of the overall signal.
+PMC10855072,mx_imc,True,segmentation,"{""tool"": ""CellProfiler v4.2.1""}","Then, segmentation masks were created using CellProfiler v4.2.1 [51]."
+PMC10855072,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""phenograph""}",phenograph (version 0.99) [53] (k = 100) were used to cluster the data and classify cellular subpopulations.
+PMC10855072,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""30 μm""}","cells were considered as neighbors if their distance, calculated using the 3D interaction Fiji plugin (version mcib3D 4.1.5) [55] between their borders, was less than 30 μm."
+PMC8792442,mx_mibi,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""5"", ""then"": [""percentile_clip""]}",subsequently asinh-transformed with a co-factor of 5. All mass channels were scaled to 99.9th percentile.
+PMC8792442,mx_mibi,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""nuclear_expansion"", ""expansion"": ""two pixels""}",used a radial expansion of two pixels from the nuclear border detected by Mesmer to generate a cell object
+PMC8792442,mx_mibi,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM""}",the FlowSOM clustering algorithm was used in iterative rounds
+PMC8792442,mx_mibi,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""~50 μm""}",the number of times the centroid of cell X was within a ~50 μm radius of cell Y was counted
+PMC10824073,mx_imc,True,segmentation,"{""tool"": ""Ilastik""}",Probability masks were generated in Ilastik by using a multicolored image including the DNA channel
+PMC10824073,mx_imc,True,neighbourhood,"{""kind"": ""other""}",ImaCytE uses a 1000-iteration permutation test which calculates a Z-score for the interaction between adjacent cells
+PMC10824073,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",Phenotypes per image were extracted to calculate the mean cell density per mm2 for every sample
+PMC13289805,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",Marker expression levels were compensated for lateral spillover and subsequently z-normalized per imaging run for further analysis.
+PMC13289805,mx_phenocycler,True,segmentation,"{""tool"": ""CellSeg"", ""mode"": ""nuclear_expansion""}","derived nuclear masks were dilated, and cellular marker expression levels were quantified using a modified version of the Mask region-convolutional neural network-based CellSeg"
+PMC13289805,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",the data were over-clustered using a Leiden-based clustering approach in the scanpy Python package
+PMC13289805,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""15""}",A window size of 15 nearest neighbors was taken across the tissue cell-type maps.
+PMC13289805,mx_phenocycler,True,batch_correction,"{""kind"": ""per-imaging-run z-normalization""}",subsequently z-normalized per imaging run for further analysis
+PMC8188302,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",clustered them using the PhenoGraph algorithm to identify the cellular composition across the entire cohort of patients
+PMC8188302,mx_imc,True,neighbourhood,"{""kind"": ""other""}",Spatial interactions between each pair of cell types in patients with COVID-19 were analyzed by permutation-based neighborhood analysis.
+PMC8188302,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",scattered dot plots with bar graphs indicating means ± SEM; each dot represents one patient
+PMC9852875,mx_phenocycler,True,segmentation,"{""tool"": ""Phenocycler Processor platform""}",Slides were imaged and segmented using the Phenocycler Processor platform (Akoya Biosciences)
+PMC9852875,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}","Cells were then gated to determine T cell phenotypes using CD4, CD8, CD44 and CD45RO expression"
+PMC11445892,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",the script further z-scored the marker signal s and used Phenograph to cluster
+PMC11445892,mx_imc,True,segmentation,"{""tool"": ""Steinbock""}",Pre-processed images of the marker channels and segmentation masks generated by Steinbock were both loaded
+PMC11445892,mx_imc,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""Phenograph""}","cells were Boolean gated into B cells, T cells, remaining immune cells, and stromal cells according to user-defined marker combinations"
+PMC11014454,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""5"", ""then"": [""zscore""]}",Data were arcsin-transformed using a cofactor of 5 and standardized by channel to account for differences in signal intensities.
+PMC11014454,mx_imc,True,segmentation,"{""tool"": ""Mesmer (DeepCell)""}",Cell segmentation was performed using Mesmer (DeepCell) and following the Bodenmiller Steinbock pipeline
+PMC11014454,mx_imc,True,phenotyping,"{""kind"": ""supervised""}",Metaclusters were identified using a supervised clustering approach outlined in table S4.
+PMC11014454,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""10""}",The k-nearest neighbor approach (k = 10) was used to create the cell-cell interaction graph
+PMC11014454,mx_imc,True,batch_correction,"{""kind"": ""mutual nearest neighbor (performed but not used downstream)""}","Batch correction was performed using the mutual nearest neighbor method, but ultimately not used for downstream analysis"
+PMC11014454,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}","For each patient, metacluster proportions were calculated using the overall cell count as baseline and statistically compared across clinical groups."
+PMC12589501,mx_imc,True,segmentation,"{""tool"": ""DeepCell Mesmer""}",Image segmentation utilized the DeepCell Mesmer model81 (version 0.11) with standard parameters
+PMC12589501,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""hierarchical clustering (Ward)""}",Hierarchical clustering was applied to all 106 ROIs individually using the Ward method with Euclidean distances
+PMC12589501,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""25- and 50-µm""}","Using 25- and 50-µm (equivalent to pixel in IMC) radii, for any given source cell, we assigned interaction scores to neighboring cells"
+PMC12589501,mx_imc,True,batch_correction,"{""kind"": ""cyCombine""}","we judged cyCombine82, which employs an empirical Bayesian method to reduce the Earth Mover’s distance among batch distributions"
+PMC12589501,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",in each ROI and averaging ROIs when more than one is available per patient
+PMC10329015,mx_mibi,True,transform,"{""kind"": ""log"", ""then"": [""zscore""]}","Marker expression levels for each single-cell from MIBI and IMC images were extracted, log1p transformed, and z-normalized"
+PMC10329015,mx_mibi,True,segmentation,"{""tool"": ""deepcell-tf (MESMER)""}",Cell segmentation was performed with a local implementation of deepcell-tf 0.6.0 or 0.9.1 as described
+PMC10329015,mx_mibi,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Seurat""}",The R package Seurat (3.2.3) was then used for unsupervised clustering and cell phenotyping.
+PMC9021033,mx_imc,True,segmentation,"{""tool"": ""Ilastik; CellProfiler""}","Segmentation of single cells was conducted using an adapted unbiased, supervised analysis pipeline using Ilastik (v 1.3.3) and CellProfiler (v 3.1.9)."
+PMC9021033,mx_imc,True,phenotyping,"{""kind"": ""gating""}",added to the high-dimensional information of each cell and used for gating in OMIQ (Omiq Inc)
+PMC12923947,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1""}","using an inverse hyperbolic sine function (y = sinh−1(x/c)), where the scaling factor c = 1"
+PMC12923947,mx_imc,True,segmentation,"{""tool"": ""Ilastik; CellProfiler""}",we used a trained Ilastik pixel classifier to produce object probability images
+PMC12923947,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}","We performed unsupervised, marker-based clustering of the cell phenotypes using PhenoGraph (RPhenograph, version 0.99.1)"
+PMC12923947,mx_imc,True,neighbourhood,"{""kind"": ""other""}","We performed statistical testing of significant pairwise interactions between cell types as described previously24,25 using testInteractions function"
+PMC12923947,mx_imc,True,batch_correction,"{""kind"": ""MNN (mnnCorrect)""}","we applied batch correction using the mutual nearest neighbor (MNN) method62 and the mnnCorrect function (batchelor, version 1.16.0)"
+PMC12923947,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",with p-value <0.01 for each cell type-specific interaction per sample
+PMC13400304,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1"", ""then"": [""minmax"", ""percentile_clip""]}",Single-cell expression counts were normalized by (1) arcsine transformation (co-factor of 1)
+PMC13400304,mx_imc,True,segmentation,"{""tool"": ""Mesmer (steinbock)"", ""mode"": ""whole_cell""}",Whole-cell segmentation masks were generated using Mesmer69 as implemented in steinbock (v. 0.16).
+PMC13400304,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph; Leiden""}",Unsupervised clustering was carried out: by using the PhenoGraph algorithm
+PMC13400304,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""ten""}","We identified the ten nearest neighbours of all cells, clustered the resulting cell populations into 70 cellular neighbourhoods"
+PMC13400304,mx_imc,True,batch_correction,"{""kind"": ""fastMNN""}",batch correction of arcsine-transformed counts using the fastMNN functionality from the batchelor package71
+PMC13400304,mx_imc,True,unit,"{""kind"": ""mixed_model""}",Differential expression was calculated using linear mixed-effects models
+PMC9931585,mx_imc,True,transform,"{""kind"": ""none_stated""}",All analyses were based on raw IMC measurements.
+PMC9931585,mx_imc,True,phenotyping,"{""kind"": ""supervised""}","uses a supervised hierarchal approach that integrates the staining quality, the expected population abundance and cell lineage maturation to assign cells"
+PMC9931585,mx_imc,True,neighbourhood,"{""kind"": ""other""}",We performed a permutation-test-based analysis of spatial single-cell interactions
+PMC9931585,mx_imc,True,unit,"{""kind"": ""roi_or_image""}",cores with a z-score above or equal to 0 and below 0 were compared for survival outcomes
+PMC11145179,mx_imc,True,transform,"{""kind"": ""none_stated""}",no transformation was applied to the raw mean pixel intensities per cell prior to clustering
+PMC11145179,mx_imc,True,segmentation,"{""tool"": ""UNet++ (custom)"", ""mode"": ""whole_cell""}",These nuclear masks were then fed into a multiplexed imaging–specific whole-cell segmentation procedure
+PMC11145179,mx_imc,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""CellAssign; FastPG""}",cells were assigned to the most likely major cell lineage using CellAssign (85) accounting for TMA ID as a potential batch effect
+PMC11145179,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""10""}",A window was defined around every cell in an image and its 10 nearest neighboring cells including the center cell.
+PMC11145179,mx_imc,True,batch_correction,"{""kind"": ""TMA ID as covariate in CellAssign""}",using CellAssign (85) accounting for TMA ID as a potential batch effect
+PMC12069457,mx_imc,True,segmentation,"{""tool"": ""Visiopharm"", ""mode"": ""nuclear_expansion"", ""expansion"": ""3 microns""}","AI-driven nuclear segmentation in Visiopharm identified individual nuclei based on DAPI signal in the mIF image. To approximate cellular boundaries, each nuclear object was expanded by 3 microns."
+PMC12069457,mx_imc,True,phenotyping,"{""kind"": ""gating""}",Cells were then classified as positive for specific biomarkers or biomarker combinations using intensity thresholding.
+PMC12069457,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""20–80 microns""}",their surrounding neighborhoods (20–80 microns) were defined as Regions of Interest (ROIs)
+PMC12069457,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",To account for intra-patient correlation when patients contributed more than one sample
+PMC13211618,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1""}",on arcsinh-transformed (cofactor = 1) marker intensities
+PMC13211618,mx_imc,True,segmentation,"{""tool"": ""Cellpose-SAM (cpsam model, v4.0)""}","Cell segmentation was performed using Cellpose-SAM (cpsam model, v4.0)."
+PMC13211618,mx_imc,True,phenotyping,"{""kind"": ""gating""}",Nine exclusive cell types were assigned using percentile-based thresholds
+PMC13211618,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""30-pixel (30 µm)""}",Spatial neighbor graphs were constructed using scipy.spatial.cKDTree with a 30-pixel (30 µm) interaction radius.
+PMC13211618,mx_imc,True,unit,"{""kind"": ""roi_or_image""}",yielding enrichment z-scores per image
+PMC8115071,mx_imc,True,transform,"{""kind"": ""log""}",Using the natural log-transformed intensity value of individual neuron
+PMC8114487,mx_imc,True,transform,"{""kind"": ""log""}",Single cell data was log1p transformed for clustering and tSNE.
+PMC8114487,mx_imc,True,segmentation,"{""tool"": ""MATISSE (Ilastik)"", ""mode"": ""nuclear_expansion""}",cells were identified firstly by identification of individual nuclei and secondly by expansion of these nuclei to the full extent of the cells
+PMC8114487,mx_imc,True,phenotyping,"{""kind"": ""clustering""}",The number of nearest neighbors was kept at the default value of 30 for clustering.
+PMC8114487,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""10 μm""}",A radius of 10 μm was used to count the number of direct neighbors for each cell
+PMC13791741,mx_phenocycler,True,segmentation,"{""tool"": ""QuPath cell detection"", ""mode"": ""nuclear_expansion"", ""expansion"": ""5 µm""}",QuPath ‘cell detection’ function based on the DAPI signal. The pixel size was set to 0.37 μm with a cell expansion of 5 µm
+PMC13791741,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""50 μm""}",cellular neighborhood (CN) analysis was performed by defining local microenvironments within a 50 μm radius for each cell
+PMC13791741,mx_phenocycler,True,batch_correction,"{""kind"": ""none_stated""}",No explicit batch correction was performed to preserve biologically meaningful inter-patient and intra-tumoral heterogeneity.
+PMC13791741,mx_phenocycler,True,unit,"{""kind"": ""mixed_model""}",Statistical differences in protein expression were evaluated using a linear mixed-effects mode
+PMC10520880,mx_imc,True,transform,"{""kind"": ""log""}",Data were natural-log transformed.
+PMC10520880,mx_imc,True,segmentation,"{""tool"": ""Ilastik; CellProfiler""}","Probability maps for nuclear and cellular objects were created in Ilastik,51 and cell segmentation was performed with CellProfiler using these probability maps."
+PMC10520880,mx_imc,True,phenotyping,"{""kind"": ""gating""}",channel positivity thresholds were defined for markers that were selected for lineage determination
+PMC10520880,mx_imc,True,neighbourhood,"{""kind"": ""other""}","investigated by neighborhood analysis as described in Schapiro et al. using the neighbouRhood package with n=10,000 permutations"
+PMC10520880,mx_imc,True,unit,"{""kind"": ""mixed_model""}",linear mixed-effects model with random intercept for patients and fixed effects for all covariates
+PMC12679700,mx_imc,True,segmentation,"{""tool"": ""HALO Highplex FL module""}",The Highplex FL module was used for cell segmentation and marker quantification
+PMC12679700,mx_imc,True,neighbourhood,"{""kind"": ""other""}",including nearest neighbor and proximity-based interaction mapping
+PMC11401883,mx_imc,True,segmentation,"{""tool"": ""QuPath Cell detection; Fiji"", ""mode"": ""nuclear_expansion"", ""expansion"": ""5 µm""}","We defined a minimum pixel size at 5 µm, a maximum at 200 µm with a cell expansion of 5 µm in order to detect all nuclei."
+PMC11401883,mx_imc,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""Phenograph""}","Also, the proportion of cell type were calculated using a gating strategy on FlowJO software."
+PMC13448213,mx_phenocycler,True,segmentation,"{""tool"": ""Cellpose (cyto3)""}",Single-cell segmentation of CODEX images was performed using Cellpose69 with the cyto3 model.
+PMC13448213,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",identified cell clusters with the Leiden algorithm (resolution 1.2)
+PMC13448213,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""100""}","first, we identified k = 100 nearest neighboring cells for each cell and calculated neighbor association probabilities"
+PMC13448213,mx_phenocycler,True,batch_correction,"{""kind"": ""Harmony""}",applied Harmony batch correction (lambda = 1) using the sample as covariate
+PMC13448213,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",we first calculated the percentage of each cell type per sample
+PMC11495755,mx_imc,True,segmentation,"{""tool"": ""Ilastik (multicut)""}",Cell segmentation using multicut was done in Ilastik (version 1.4.0b27)
+PMC11495755,mx_imc,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""X-shift""}","Single cells were manually gated using FlowJo (version 10.8, BD Bioscience)"
+PMC13245478,mx_imc,True,segmentation,"{""tool"": ""Ilastik; CellProfiler""}","CellProfiler (23, 24) version 4.2.4 (RRID:SCR_007358) was then used to generate segmentation masks for these images based on the resulting probability maps."
+PMC13245478,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",Clustering of individual cells was achieved using the relative expression of cell subtyping and functional markers using Phenograph
+PMC12551790,mx_phenocycler,True,transform,"{""kind"": ""log""}",The count data were log-normalized using the logNormCounts function from scater.
+PMC12551790,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""InSituType""}",Using the InSituType (IST)16 algorithm for unsupervised clustering
+PMC12551790,mx_phenocycler,True,batch_correction,"{""kind"": ""Harmony""}","The batch effect introduced by the panels and platforms, captured by PC1 was successfully removed using Harmony integration17"
+PMC13546898,mx_imc,True,transform,"{""kind"": ""asinh""}",arcsinh transformation to distinguish between positive and negative expression
+PMC13546898,mx_imc,True,segmentation,"{""tool"": ""Ilastik; CellProfiler""}",Deep learning cell segmentation was performed using Ilastik (v1.4.0) to convert each cell into its own data object
+PMC13546898,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""k-means""}",We performed k-means nearest neighborhood clustering due to its advantage in modeling functional for multidimensional data
+PMC11812577,mx_imc,True,segmentation,"{""tool"": ""Ilastik; CellProfiler""}",the creation of cell segmentation masks using semiautomated background identification with Ilastik27 and CellProfiler
+PMC11812577,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",Bars indicate median with interquartile range. Each dot represents an individual sample.
+PMC9059779,mx_imc,True,transform,"{""kind"": ""log"", ""then"": [""other:total_count"", ""zscore""]}",Values were log1p transformed and normalized in order for the sum of each cell to equal 1 × 104.
+PMC9059779,mx_imc,True,segmentation,"{""tool"": ""ilastik; CellProfiler"", ""mode"": ""nuclear_expansion""}",identified nuclei are used to seed an expansion of the cell area to generate a cellular mask
+PMC9059779,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",clustering the cells with the Leiden algorithm (Traag et al. 2019) in the Python implementation
+PMC10840224,mx_phenocycler,True,segmentation,"{""tool"": ""QuPath""}","In this pipeline, we use the open source QuPath software, v3.2"
+PMC9815805,mx_imc,True,phenotyping,"{""kind"": ""supervised""}",The cells were segmented and then classified into superpopulations using a trained machine learning approach.
+PMC9815805,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}","The distribution of the superpopulations per patient is shown in Figure 6B, yet none of which correlated with PFS"
+PMC12446868,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",Data were first z-normalized across all samples
+PMC12446868,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist (QuPath)"", ""mode"": ""nuclear_only""}",nuclear segmentation was performed on the DAPI channel using the StarDist pretrained model for fluorescent nuclei
+PMC12446868,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Seurat FindClusters""}","followed by clustering (FindNeighbors, FindClusters, resolution = 0.4)"
+PMC12446868,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""10""}",we retained the barcodes of the 10 nearest neighbors for every index endothelial cell
+PMC11385471,mx_imc,True,phenotyping,"{""kind"": ""gating""}",Further supporting our threshold strategy
+PMC11385471,mx_imc,True,batch_correction,"{""kind"": ""none_stated""}",Data was obtained from two biological replicates having similar protein expression profiles with no batch effects
+PMC12560956,mx_imc,True,segmentation,"{""tool"": ""Ilastik; CellProfiler""}","Next, CellProfiler was used for nucleus and cell mask generation."
+PMC12560956,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""RPhenograph""}",we performed RPhenograph clustering with 31 major lineage markers
+PMC12560956,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""4 pixels (1 pixel ~ 1 μm)""}",Interactions within and avoidance outside of 4 pixels (1 pixel ~ 1 μm) present in > 10 % of images
+PMC13645638,mx_imc,True,transform,"{""kind"": ""asinh""}",data were transformed using an inverse hyperbolic sine function (asinh function from the rrscale v.1.0 package)
+PMC13645638,mx_imc,True,segmentation,"{""tool"": ""CellProfiler; Ilastik""}","segmentation was performed in accordance with the Bodenmiller IMC segmentation pipeline49, including the use of CellProfiler v.4.2.550 and Ilastik v.1.4.051"
+PMC13645638,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Rphenograph""}","FastMNN-corrected data were clustered using the Rphenograph package (v.0.1.1)54, with k = 40."
+PMC13645638,mx_imc,True,neighbourhood,"{""kind"": ""delaunay"", ""distance"": ""20""}","with the Delaunay triangulation method, resulting in a definition of the nearest neighbours for each cell in the IMC dataset (maximum distance parameter = 20)"
+PMC13645638,mx_imc,True,batch_correction,"{""kind"": ""fastMNN""}","batch correction was then applied to the data per ablation run, as well as Ki-67 expression, using the fastMNN method53"
+PMC13645638,mx_imc,True,unit,"{""kind"": ""roi_or_image""}","Per ROI image, we used ‘testInteractions’ to compute the average cell-type–cell-type interaction counts"
+PMC12589135,mx_phenocycler,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""150"", ""then"": [""zscore""]}",normalized using arcsinh transformation of the intensity matrix that scaled with a cofactor of 150
+PMC12589135,mx_phenocycler,True,segmentation,"{""tool"": ""Cellpose (cyto)"", ""mode"": ""whole_cell""}",Whole-cell segmentation was performed with Cellpose100 using the Cytoplasm model cyto.
+PMC12589135,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Seurat""}","Segmentation, Seurat clustering and cell typing of the CODEX data"
+PMC12081299,mx_phenocycler,,segmentation,"{""tool"": ""Mesmer""}",Cell segmentation was conducted via Mesmer67 for each image.
+PMC12705465,mx_phenocycler,True,segmentation,"{""tool"": ""HALO AI"", ""mode"": ""nuclear_expansion"", ""expansion"": ""3-µm""}",the cytoplasm compartment was approximated as a 3-µm radius from segmented nuclei
+PMC11030795,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",followed by z-normalization of protein markers used for clustering
+PMC11030795,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",The data were overclustered with Leiden-based clustering with the scanpy Python package.
+PMC11694063,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",the single-cell marker expression levels were range-normalized using the 99th percentile normalization to account for outliers
+PMC11694063,mx_imc,True,segmentation,"{""tool"": ""ilastik""}",Pixel classification based on the random forest algorithm was performed using an ilastik v.1.3.3
+PMC11694063,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Louvain (Phenograph-like)""}",a Louvain community detection was applied to the graph structure as implemented in igraph
+PMC11694063,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",to compute the Shannon entropy based on tumor phenotype abundances per patient
+PMC13521922,mx_phenocycler,True,transform,"{""kind"": ""other""}",We performed Box-Cox (BCx) normalization on the central signal intensity values of CD11c
+PMC13521922,mx_phenocycler,True,segmentation,"{""mode"": ""nuclear_expansion"", ""expansion"": ""1 µm""}",Cytoplasmic regions were extended from the nuclear boundary with a maximum cytoplasm diameter of 1 µm
+PMC13521922,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}",as a threshold for classifying macrophages as CD11chigh (above 0) or CD11clow (below 0)
+PMC13521922,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""distance"": ""20 pixels"", ""k"": ""20""}",with a k-nearest neighbors graph (k = 20) for neighborhood aggregation and an expansion graph (threshold = 20 pixels)
+PMC13521922,mx_phenocycler,True,batch_correction,"{""kind"": ""Harmony""}",This step corrected for composite batch effects using a single identifier combining donor (batch) and tissue of origin
+PMC12962623,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}","CellProfiler was used to prepare images for segmentation using the nuclear (histone H3, Ir-191, and Ir-193) and pan-membrane signals."
+PMC12962623,mx_imc,True,phenotyping,"{""kind"": ""gating"", ""algorithm"": ""manual gating""}","A total of 232,957 glioma cells were computationally isolated by manual gating"
+PMC13223973,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist"", ""mode"": ""nuclear_only""}",Nuclei were segmented using DAPI staining and the StarDist algorithm in Qupath.
+PMC13223973,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""100""}",The networking method used was Proximity with a max edge distance of 100
+PMC8454101,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",The single cell data was normalized to the 99th percentile for Phenograph clustering
+PMC8454101,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}",Subsequently the probability maps were uploaded into CellProfiler [10] (Version 3.1.8) to create cell masks
+PMC8454101,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",The single cell data was normalized to the 99th percentile for Phenograph clustering
+PMC10172319,mx_phenocycler,True,phenotyping,"{""kind"": ""both""}","we had to utilize fluoresce thresholds to identify cell types as CD3+FOXP3- and CD3+FOXP3+ cells because although distinct visually, they clustered mainly with one another."
+PMC11178863,mx_phenocycler,True,neighbourhood,"{""kind"": ""delaunay""}",Edges connecting the nodes were created using Delaunay triangulation and were assumed to represent two interacting cells.
+PMC8767664,mx_phenocycler,True,segmentation,"{""tool"": ""CellSeg"", ""expansion"": ""a user-defined number of pixels""}",The first algorithm expands the boundary of each mask by a user-defined number of pixels.
+PMC8767664,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}",Resulting segmented data was gated in CellEngine
+PMC10689473,mx_phenocycler,True,transform,"{""kind"": ""log""}","The corrected intensity values were then log transformed and imported into VisCello47,48 for clustering"
+PMC10689473,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering""}","The corrected intensity values were then log transformed and imported into VisCello47,48 for clustering, cell type annotation and visualization."
+PMC6689891,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}","mean single-cell marker intensity values were extracted via segmentation masks from raw, 16-bit tiff images for each antibody channel and Z-score normalized per marker."
+PMC6689891,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}",The resulting images served as the staining template to segment single cell objects on CellProfiler (version 3.0.0)
+PMC6689891,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",cell clusters were defined using the PhenoGraph algorithm [19] integrated into histoCAT.
+PMC10683105,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist""}",we employed the StarDist (arXiv:1806.03535) algorithm for cell segmentation using the DAPI channel
+PMC11655871,mx_imc,True,segmentation,"{""tool"": ""deepCell""}","Then, deepCell, a deep learning library for single-cell analysis of biological images, was used to obtain cells by segmenting images."
+PMC11655871,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",Comprehensive clustering analysis was conducted on all cells using the PhenoGraph algorithm.
+PMC11655871,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""k = 10""}",we constructed spatial graphs by detecting the k-nearest neighbors (k = 10) based on the cell distances between cells measured by Steinbock.
+PMC11655871,mx_imc,True,batch_correction,"{""kind"": ""FastMNN""}","To remove technical noise and batch effect, we employed the FastMNN algorithm included in the batchelor package."
+PMC9631676,mx_imc,True,transform,"{""kind"": ""asinh"", ""then"": [""minmax"", ""percentile_clip""]}",Phenotype classification used hyperbolic arc-sine transformation and Min/Max scaling relative to the 99th percentile.
+PMC9631676,mx_imc,True,segmentation,"{""tool"": ""CellProfiler"", ""mode"": ""nuclear_expansion"", ""expansion"": ""4 pixels""}",then expanding the nuclei by 4 pixels
+PMC9631676,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""meta-clustering""}","Phenotype components/states applied meta-clustering over lineage, inducible and morphological features (k1 = 45, k2 = 15)."
+PMC9631676,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""15 µm""}","Spatial interaction parameters were n = 1000, α-level = 0.01, r = 15 µm"
+PMC9631676,mx_imc,True,batch_correction,"{""kind"": ""Z-standardized each ROI""}",The integration analysis between cohorts Z-standardized each ROI and adjusted for the batch effect.
+PMC9631676,mx_imc,True,unit,"{""kind"": ""mixed_model""}","modeling, we used the mixed-effects linear model with the single-cell marker expression"
+PMC10978886,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}","The single-cell data were censored at the 99-th percentile to remove outliers, and normalized to the 99-th percentile"
+PMC10978886,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM and PhenoGraph""}","Single cells from clinical cohorts were clustered into groups with functionally similar using two unsupervised clustering methods, FlowSOM and PhenoGraph."
+PMC10978886,mx_imc,True,batch_correction,"{""kind"": ""internal metal isotope bead normalization""}","To minimize batch-to-batch variance, a standard internal metal isotope bead was acquired with samples together as a normalization guideline."
+PMC11844119,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",The maximum threshold was fixed at 98th percentile of the original raw data.
+PMC11844119,mx_imc,True,segmentation,"{""tool"": ""Cell Profiler"", ""mode"": ""nuclear_expansion"", ""expansion"": ""2 pixels""}",The edges of the nuclear objects were then expanded 2 pixels to create the secondary objects (cells).
+PMC11844119,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",FCS were imported in R for unsupervised analysis of single cell data using the clustering algorithm Phenograph implemented on R.
+PMC8160218,mx_imc,True,segmentation,"{""tool"": ""CellProfiler"", ""mode"": ""nuclear_expansion"", ""expansion"": ""pixel size by three""}",Cell membrane boundaries were segmented using the “IdentifySecondaryObjects” module by expanding the primary objects’ pixel size by three.
+PMC8160218,mx_imc,True,phenotyping,"{""kind"": ""clustering""}",the original images and their segmentation masks were imported into the HistoCAT to create cell phenotype clusters
+PMC8160218,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""ten-cell radius""}",measures the k-nearest neighbors (k-NN) distance across a ten-cell radius between each pair of markers
+PMC10354071,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1"", ""then"": [""percentile_clip""]}","raw counts were censored, excluding the 99.99 percentile before being arc-sinh transformed using cofactor 1."
+PMC10354071,mx_imc,True,segmentation,"{""tool"": ""ilastik""}",The tiff files were used for cellular segmentation based on nuclear and membrane markers using the ilastik software (version 1.3.3)
+PMC10354071,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""distance"": ""25 µm"", ""k"": ""15""}",The neighbourhood analysis was carried out analysing the 15 nearest cells in a defined radius of 25 µm of each cells’ centroid using imcRtools
+PMC12177066,mx_phenocycler,True,segmentation,"{""tool"": ""Cellpose"", ""mode"": ""nuclear_expansion""}",Cell segmentation was performed across the TMA using Cellpose47 (v.2.0) based on DAPI staining and cell expansion.
+PMC12177066,mx_phenocycler,True,phenotyping,"{""kind"": ""gating"", ""algorithm"": ""mmochi""}","Using the gating classifier that is based on a Gaussian mixed model, mmochi, cells were assigned tumour and nontumour phenotypes"
+PMC13384480,mx_phenocycler,,neighbourhood,"{""kind"": ""other"", ""distance"": ""1–500 μm""}",25 Euclidean annuli spanning 1–500 μm from the follicle center (both ~20 μm wide) were used.
+PMC10765501,mx_phenocycler,,neighbourhood,"{""kind"": ""other""}",This is measured using mathematical functions (Nearest Neighbor-G function or pair correlation function).
+PMC11094119,mx_imc,True,transform,"{""kind"": ""asinh""}",Intensities were arcsinh transformed for analysis
+PMC11094119,mx_imc,True,phenotyping,"{""kind"": ""gating""}",Cells were phenotyped by a gating technique per image in the cytomapper R package66.
+PMC11922765,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1"", ""then"": [""percentile_clip""]}",which were then arcsinh transformed using a cofactor of 1 and censored at the 99th percentile.
+PMC11922765,mx_imc,True,segmentation,"{""tool"": ""ImcSegmentationPipeline""}",Raw IMC images were processed to obtain single-cell masks using the ImcSegmentationPipeline48.
+PMC11922765,mx_imc,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""PhenoGraph""}",Cell clusters were determined by applying PhenoGraph52 on the single-cell expression vectors using default hyperparameters. Channel gating was used to refine the identification
+PMC9896310,mx_imc,True,neighbourhood,"{""kind"": ""other""}",Cellular neighborhoods were generated by employing a ‘window’ capture strategy.
+PMC11128903,mx_imc,True,segmentation,"{""tool"": ""Deepcell""}",Segmentation of raw IMC data was done following the Steinbock framework with Docker container (Deepcell)
+PMC11128903,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM""}",Initially the FlowSOM algorithm [22] was used to generate 225 (grid of 15x15) group of cells.
+PMC10861942,mx_phenocycler,True,segmentation,"{""tool"": ""CellSeg-CRISP-master""}",Images were processed and segmented using the CRISP-CODEX-Processor-main and CellSeg-CRISP-master packages.
+PMC10861942,mx_phenocycler,True,phenotyping,"{""kind"": ""both""}",Correlations between cell counts of identical cell types identified by manual gating and by clustering were established
+PMC11564109,mx_phenocycler,True,segmentation,"{""tool"": ""CellVisionSegmenter""}",CellVisionSegmenter was trained on manually annotated CODEX multiplexed imaging data
+PMC11564109,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}","observations colored by TACCO-OT annotated cell type, patient/sample and Leiden clusters (resolution, 0.8)."
+PMC11564109,mx_phenocycler,True,neighbourhood,"{""kind"": ""other"", ""distance"": ""100 × 100-μm bins""}",EMT-high (> sample median) and EMT-low (< sample median) local neighborhoods (100 × 100-μm bins)
+PMC11564109,mx_phenocycler,True,batch_correction,"{""kind"": ""Harmony""}",we integrated all observations identified as macrophages using Harmony37 (within each method separately)
+PMC11564109,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",pseudobulk data (average expression across all cells per sample and compartment)
+PMC10694604,mx_phenocycler,True,transform,"{""kind"": ""other""}",normalizing individual protein channels to a Gaussian distribution.
+PMC10694604,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}",Segmented cells were gated for marker expression and exported as.fcs files
+PMC10694604,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""k = 20""}","an adjacency matrix, j, was extracted to identify neighboring points within k = 20 nearest neighbors of each other using AdjacencyScore."
+PMC10694604,mx_phenocycler,True,batch_correction,"{""kind"": ""mutual nearest neighbors (Batchelor)""}",protein expression was batch corrected between specimens by imputing mutual nearest neighbors
+PMC10694604,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",To calculate normalized patient-level interaction scores
+PMC13710848,mx_phenocycler,True,segmentation,"{""tool"": ""PIPΣX""}",PIPΣX improves segmentation accuracy in densely packed pancreatic islet cells by combining StarDist-based nuclear detection with membrane-aware watershed refinement
+PMC13710848,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering""}","combined with clustering and annotation refinement tools, enables the reliable identification of both abundant and rare cell populations."
+PMC11929469,mx_phenocycler,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}","Input to the model included a nuclear biomarker and, optionally, a cytoplasmic or membrane biomarker to segment whole cells."
+PMC11929469,mx_phenocycler,True,phenotyping,"{""kind"": ""gating"", ""algorithm"": ""RESTORE""}","Following this, automated gating was applied using the RESTORE algorithm (23)"
+PMC11929469,mx_phenocycler,True,neighbourhood,"{""kind"": ""other""}","For each cell of a given “from” cell type, the nearest neighbor of a different “to” cell type was identified, and the Euclidean distance between these cells was computed."
+PMC12728825,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}","for each image channel, the single-channel intensity was clipped at the 98th percentile of nonzero pixels"
+PMC12728825,mx_phenocycler,True,segmentation,"{""tool"": ""CellPose 3.0""}","For published datasets without cell segmentation, we performed cell segmentation using CellPose 3.0."
+PMC12728825,mx_phenocycler,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""RIBCA""}",To quantitatively show the benefit of RIBCA for cell-type annotation
+PMC11065703,mx_imc,True,segmentation,"{""tool"": ""Ilastik""}",This JPEG was then used in Ilastik (1.1.3post3) using the pixel classification tool
+PMC11065703,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Seurat""}","Seurat, included in SIMPLI, was then used for unsupervised clustering of the identified cells (resolution 0.8)."
+PMC11065703,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",Proportion of senescent nuclei per sample was then calculated
+PMC11794701,mx_imc,True,transform,"{""kind"": ""none_stated""}",Analyses used raw IMC measurements.
+PMC11794701,mx_imc,True,phenotyping,"{""kind"": ""clustering""}",The z-scored cluster means are depicted in the heatmaps
+PMC11794701,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""10 nearest neighbours""}","(10 nearest neighbours, 10 neighbourhoods)"
+PMC8501076,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",channels scaled to the 99th percentile.
+PMC8501076,mx_imc,True,segmentation,"{""tool"": ""CellProfiler"", ""mode"": ""nuclear_expansion"", ""expansion"": ""1 or 3""}",segmented nuclei were expanded by a set number of pixels (1 or 3) to identify whole-cell objects
+PMC8501076,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""15-pixel distance""}",listing each cell and all its identified neighbours within a 15-pixel distance
+PMC8501076,mx_imc,True,unit,"{""kind"": ""mixed_model""}",We used the ‘lme4‘ package within R to fit a mixed-effects model
+PMC10952805,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1"", ""then"": [""zscore""]}",two sets of subsequent parameters were created (i) arcsinh c.f. 1 transformed and (ii) a subsequent Z‐score normalized set.
+PMC10952805,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}",Then single‐ or multiple‐membrane channel images were used in conjunction with the p‐map to create single‐cell objects via CellProfiler
+PMC10952805,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FLOWSOM""}",clustering via FLOWSOM and heat map creation/interpretation.
+PMC10952805,mx_imc,True,batch_correction,"{""kind"": ""Z-score normalization""}",This additional Z‐score normalization was used to remove batch effect
+PMC8602403,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering""}",Identification of 21 cell types by clustering
+PMC8602403,mx_phenocycler,True,unit,"{""kind"": ""mixed_model""}",P values calculated with a linear mixed-effect model with Bonferroni’s corrections
+PMC12198043,mx_imc,True,transform,"{""kind"": ""log""}","Second, the signal channels were log-transformed."
+PMC12198043,mx_imc,True,segmentation,"{""tool"": ""CellProfiler"", ""mode"": ""nuclear_expansion"", ""expansion"": ""a maximum of 10 pixels""}","Distance-B method is used, in which the expansion is guided by the membrane probability map. and a maximum of 10 pixels is allowed."
+PMC12198043,mx_imc,True,phenotyping,"{""kind"": ""gating""}",we gated channel strengths per-image according to the expected proportions of the cells they indicate.
+PMC12198043,mx_imc,True,unit,"{""kind"": ""mixed_model""}","we first fitted the following generalized linear mixed models (GLMMs) separately for CH, FALD, and control image subsets"
+PMC13042775,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""other:standardized""]}",We next standardized expression values for the cell markers
+PMC13042775,mx_imc,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""nuclear_expansion"", ""expansion"": ""two pixels; three pixels""}",The nonepithelial setting used a radial expansion of two pixels from the detected nuclear border to generate cell objects
+PMC13042775,mx_imc,True,phenotyping,"{""kind"": ""clustering""}",Cell clustering was performed in two stages: building an integrated reference dataset using subset of the original data
+PMC13042775,mx_imc,True,neighbourhood,"{""kind"": ""knn""}","we used the “window capturing” strategy, which consists of the number of cells (n) in closest proximity to a given cell"
+PMC13042775,mx_imc,True,batch_correction,"{""kind"": ""shared reference integration""}","First, we identify two batches of data and integrate them into a shared reference"
+PMC9123517,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",The data was normalized to the 99th percentile for PhenoGraph clustering35 (nearest neighbors = 15).
+PMC9123517,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}",prior to uploading the probability maps into CellProfiler33 (version 3.1.8).
+PMC9123517,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",The data was normalized to the 99th percentile for PhenoGraph clustering35 (nearest neighbors = 15).
+PMC7935366,mx_phenocycler,True,transform,"{""kind"": ""other""}",We normalized the processed CODEX data by the total levels in each cell
+PMC7935366,mx_phenocycler,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""STvEA""}",A nonuniform cut of this tree was chosen on the basis of the Louvain modularity of the resulting populations in the CODEX protein expression space upon STvEA mapping
+PMC12514571,mx_phenocycler,True,transform,"{""kind"": ""other""}",This marker subset were normalized using a percentile transformation prior to cell typing.
+PMC12514571,mx_phenocycler,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""mmochi""}","the non-tumour cell phenotypes were classified using the gating method, mmochi,46"
+PMC12514571,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn""}",Cellular Neighbourhoods were created using a K Nearest-Neighbours (KNN) approach
+PMC12319405,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",All mass channels per image were individually censored at the 99th percentile to remove outliers.
+PMC12319405,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Rphenograph""}",we used 15 markers to cluster the retained cells using the Rphenograph R package
+PMC12319405,mx_phenocycler,True,batch_correction,"{""kind"": ""ComBat""}",removed batch effects using ComBat in the sva package
+PMC12318747,mx_imc,True,transform,"{""kind"": ""asinh""}",we applied asinh transformation to the raw count data for normalization of marker expressions at a single-cell level.
+PMC12318747,mx_imc,True,segmentation,"{""tool"": ""Steinbock""}","Raw IMC data were obtained and using Steinbock software, and segmentation of single cells within tissues and single-cell data extraction were performed."
+PMC12318747,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM""}","For clustering of cell population, we implemented the FlowSOM algorithm as our primary clustering method."
+PMC12318747,mx_imc,True,neighbourhood,"{""kind"": ""other""}","we constructed spatial interaction graphs through a combination of k-nearest neighbors (KNN) analysis, Delaunay triangulation, and distance-based expansion methods."
+PMC12758321,mx_phenocycler,True,segmentation,"{""tool"": ""Cellpose 3.0""}",It processes a CELLxFEATURE matrix from Cellpose 3.0 segmentation
+PMC12758321,mx_phenocycler,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""TACIT""}",The threshold-based assignment of cell types from multiplexed imaging data (TACIT) is an unsupervised method for annotating cell types
+PMC13860327,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",corrected on the z-score–normalized single-cell marker-expression matrix using ComBat (72).
+PMC13860327,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist"", ""mode"": ""nuclear_expansion"", ""expansion"": ""5 μm""}",Cytoplasm segmentation was estimated using morphological dilation (5 μm) of the nucleus mask.
+PMC13860327,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",cell-type annotation was performed in a hierarchical manner using Leiden clustering on the filtered and normalized expression matrices.
+PMC13860327,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""k = 70""}",the fraction of each of the seven CNs among each cell’s k = 70 nearest neighbors in CN-label space
+PMC13860327,mx_phenocycler,True,batch_correction,"{""kind"": ""ComBat""}","Technical variation between slides, staining runs, and image batches were corrected on the z-score–normalized single-cell marker-expression matrix using ComBat (72)."
+PMC13860327,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",observed cell-cell distances were computed per sample and compared against a sample-specific null generated by within-sample label permutation
+PMC9893499,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",Single-cell data were censored at the 99th percentile to remove outliers.
+PMC9893499,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}","Then, a segmentation mask was created from the probability map using CellProfiler v4.1.3."
+PMC9893499,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",The Phenograph algorithm in R was used to analyze the dataset after the 99th percentile normalization
+PMC9893499,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""<12 µm""}",Cells were considered as neighbors if the distance between them was <12 µm
+PMC13226724,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",Marker intensities per channel were normalized to the 99th percentile.
+PMC13226724,mx_imc,True,segmentation,"{""tool"": ""MATLAB regionprops""}","Individual cell boundaries were delineated via connectivity-aware segmentation, and discrete cellular objects were identified using the MATLAB regionprops function."
+PMC13226724,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Rphenograph""}",cell phenotyping was performed through Rphenograph (v7) clustering.
+PMC13226724,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}","For each HLA-I–positive tumor cell, the 20 nearest neighboring cells were identified on the basis of Euclidean distance between centroid X/Y coordinates."
+PMC13226724,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",Batch effects across samples were corrected with Harmony (v0.1.0)
+PMC13793253,mx_phenocycler,True,segmentation,"{""tool"": ""CODEX Processor""}","Raw images were processed and stitched using CODEX Processor software (Version 1.7.0.6), including cycle alignment, drift compensation, background subtraction, and cell segmentation."
+PMC13793253,mx_phenocycler,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""KNN/FLANN clustering""}","Image analysis was performed with the Akoya Multiplex Analysis Viewer (MAV) in Fiji (Version 1.5) with KNN/FLANN clustering, gating and spatial network mapping."
+PMC12137956,mx_imc,True,transform,"{""kind"": ""other"", ""then"": [""other:scaled""]}",Data was first normalized and scaled using Seurat’s NormalizeData and ScaleData functions respectively.
+PMC12137956,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Seurat""}",underwent unsupervised clustering and representation in UMAP space with Seurat (resolution 0.9)
+PMC12137956,mx_imc,True,neighbourhood,"{""kind"": ""knn""}",The 2D k-nearest neighbours of nuclei included in the neuronal and glial clusters were detected using the buildSpatialGraph function
+PMC12827353,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",PhenoGraph was used to identify the subpopulations
+PMC12827353,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}","a k-nearest neighbour graph (k = 20, validated through spatial autocorrelation) was constructed based on cell centroids"
+PMC12827353,mx_imc,True,batch_correction,"{""kind"": ""FastMNN""}",FastMNN was used to correct batch effects.
+PMC13591831,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1.0"", ""then"": [""zscore""]}",arcsinh scaled with a cofactor of 1.0
+PMC13591831,mx_imc,True,segmentation,"{""tool"": ""CellSAM or Cellpose cyto 3""}","For segmentation, the two DNA channels (DNA1 and DNA2) were passed through either CellSAM or Cellpose cyto 3."
+PMC13591831,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",Each cell was clustered based on the z-scored mean intensity of the channels using the Leiden algorithm on a k-NN graph with 15 neighbors
+PMC13591831,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}","Batch effect correction was performed with Harmony [45] within OpenIMC, with each slide acting as a batch."
+PMC13591831,mx_imc,True,unit,"{""kind"": ""roi_or_image""}",Neighborhood enrichment was computed per ROI with a permutation test (n = 1000)
+PMC11100569,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",The mean cell intensity of each marker was normalized to the 99th percentile of its expression.
+PMC11100569,mx_imc,True,segmentation,"{""tool"": ""Ilastik""}","Ilastik (64) was then used to produce a pixel probability classifier that identified background, cytoplasmic, and nuclear pixels."
+PMC11100569,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",Leiden clustering (19) was then used to identify cell populations present in the IMC data
+PMC11100569,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""six""}",the number of interactions made by each cell (either calculated as six nearest neighbors or cell-to-cell contact)
+PMC12534522,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist"", ""mode"": ""nuclear_expansion"", ""expansion"": ""5 μm""}",we first performed nuclear segmentation using StarDist38 (v.0.5.0) in QuPath57 (v.0.5.1). Cell boundaries were defined by expanding the nuclear boundaries by 5 μm.
+PMC11497117,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}",Cell-type annotation and differential marker analysis cell populations were gated as follows.
+PMC11497117,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""0 to 25, 25 to 50, 50 to 100, 100 to 150, and 150 to 200 μm""}","calculated using all nearby cells within specific distance ranges of 0 to 25, 25 to 50, 50 to 100, 100 to 150, and 150 to 200 μm"
+PMC11876345,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""minmax""]}",We pre-processed data with MinMaxScaler of Sklearn implemented in Python for normalization.
+PMC11876345,mx_imc,True,segmentation,"{""tool"": ""IdentifyPrimaryObject"", ""mode"": ""nuclear_expansion"", ""expansion"": ""the pixel number of three""}",The segmented nuclei were expanded by the pixel number of three with the Distance-N method to identify the whole-cell objects.
+PMC11876345,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""histoCAT""}",The histoCAT-analysis82 provides clustering at the single-cell level.
+PMC11876345,mx_imc,True,batch_correction,"{""kind"": ""pyComBat""}",We performed batch effect correction by employing pyComBat to mitigate any batch-related variations in the integrated dataset.
+PMC13547089,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip"", ""zscore""]}",Outliers were removed from the single-cell data by setting a 95th percentile threshold.
+PMC13547089,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}",Single-cell segmentation was performed using CellProfiler software (version 3.1.8).
+PMC13547089,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",Cell phenotypes were clustered using the PhenoGraph algorithm.
+PMC13547089,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",Inter-sample normalisation was performed using the Harmony algorithm to correct for technical errors caused by staining batch and instrument variation.
+PMC9009043,mx_imc,True,segmentation,"{""tool"": ""Ilastik""}","Image crops were then loaded into Ilastik Ver. 1.3.2 to manually train the pixel classifier to distinguish three classes of pixels: nuclear, cytoplasmic/membrane, and background."
+PMC9009043,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",the Phenograph function in Histocat v1.76
+PMC9009043,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""4 pixels""}","a neighboring cell was defined as a cell located within 4 pixels (99 permutations, p<0.05)"
+PMC9009043,mx_imc,True,unit,"{""kind"": ""roi_or_image""}",the total number of immune cells per ROI; differences between study populations were tested using the Wilcoxon Rank-Sum test
+PMC13855554,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",The expression level of each marker was normalized to the 99th percentile intensity value of its corresponding channel to account for technical variations.
+PMC13855554,mx_imc,True,segmentation,"{""tool"": ""regionprops function in MATLAB""}",the regionprops function in MATLAB was employed to identify and quantify connected components within the image
+PMC13855554,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Rphenograph""}",Cellular subpopulations were identified by clustering the single-cell data with the Rphenograph algorithm
+PMC13855554,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""25""}",The 25 nearest neighboring cells of each cell were determined as CN based on Euclidean distance.
+PMC13855554,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",the Harmony package was utilized to correct for batch effects arising from sample processing
+PMC11973205,mx_imc,True,segmentation,"{""tool"": ""ilastik""}","we trained a pixel segmentation model in ilastik60 to categorize pixels as cell nuclei, cytoplasm, or background"
+PMC11973205,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",using Scanpy we performed unsupervised Leiden clustering (resolution = 1) to identify 22 clusters
+PMC11973205,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",we first used Harmony63 for batch correction to account for technical variations between each batch of image acquisitions
+PMC11973205,mx_imc,True,unit,"{""kind"": ""mixed_model""}",We fitted a mixed effects linear model to the transformed proportions using lmFit in limma.
+PMC12357954,mx_phenocycler,True,segmentation,"{""tool"": ""DeepCell""}",Cell segmentation is performed using the DeepCell algorithm49.
+PMC12357954,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",cell clusters are produced using Leiden clustering based on the cell-level CODEX measured expressions
+PMC12578395,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""minmax"", ""percentile_clip""]}",the resulting full biopsy image stacks were min-max normalized to the 99th percentile for each channel
+PMC12578395,mx_phenocycler,True,segmentation,"{""tool"": ""Cellpose 2.0"", ""mode"": ""nuclear_expansion"", ""expansion"": ""approximately 1 micron""}",The Cellpose DAPI nuclear segmentation mask was dilated approximately 1 micron with Voronoi tessellation
+PMC12578395,mx_phenocycler,True,neighbourhood,"{""kind"": ""other""}",K-means clustering and bootstrapping were first used to estimate the optimal number of states using spatial coordinates for all immune cells
+PMC13179517,mx_phenocycler,True,segmentation,"{""tool"": ""Cellpose3"", ""mode"": ""nuclear_expansion""}",The cell expansion was based on the auto-calibration tool from Cellpose3 and the starting trained model used was the Cyto2.
+PMC13179517,mx_phenocycler,True,phenotyping,"{""algorithm"": ""TACIT""}","In cases where cells are labeled with multiple cell types, TACIT employs a deconvolution step"
+PMC13179517,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn""}",The edge set Ei connects nodes based on the k-nearest neighbors determined by Euclidean distance in the spatial coordinate space.
+PMC13091597,mx_imc,True,transform,"{""kind"": ""asinh"", ""then"": [""percentile_clip""]}","Mean intensities were asinh-transformed, then clipped, and normalized to the 99th percentile per channel."
+PMC13091597,mx_imc,True,segmentation,"{""tool"": ""DeepCell"", ""mode"": ""whole_cell""}",Images were then segmented with the Steinbock implementation of DeepCell with minmax normalization.18 The mean intensities of the ICSK1/2/3 and DNA1/2 channels were used for membrane and nuclear
+PMC13091597,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",Leiden clustering was performed on the Harmony-corrected PCA embeddings (resolution 0.8)
+PMC13091597,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}","Following dimensional reduction by PCA, batch correction was applied using Harmony"
+PMC13091597,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",This was done for each biopsy that was obtained from an individual patient and represented a single biological replicate
+PMC13295879,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""5""}","spillover-corrected, and arcsinh-transformed with a cofactor of 5"
+PMC13295879,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}",CellProfiler pipelines then applied watershed segmentation seeded by nuclear masks to delineate individual cells.
+PMC13295879,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",Phenograph clustering (k=10) identified cell populations which were visualized with UMAP.
+PMC13295879,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""10""}",Spatial CNs were constructed with imcRtools by identifying the 10 nearest neighbors for every cell.
+PMC13295879,mx_imc,True,unit,"{""kind"": ""roi_or_image""}",All compositional analyses were performed on cell-type and CN proportions (fraction of each type relative to total segmented cells per ROI)
+PMC13541625,mx_phenocycler,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}",Whole-cell segmentation was performed using the Mesmer method14 using pretrained weights.
+PMC13541625,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}",we applied a gating strategy based on cell with size and normalized CD20 and Ki67 expression
+PMC11299982,mx_imc,True,transform,"{""kind"": ""asinh"", ""then"": [""zscore""]}",the dataset was transformed using ArcSinh to enhance the signal over the background
+PMC11299982,mx_imc,True,segmentation,"{""tool"": ""CellProfiler"", ""mode"": ""nuclear_expansion"", ""expansion"": ""two pixels""}",the cellular membranes were identified using the “IdentifySecondaryObjects” module by expanding the primary objects by two pixels.
+PMC11299982,mx_imc,True,phenotyping,"{""kind"": ""both""}",FlowJo where single-cell phenotypes were gated for the manual gating approach
+PMC11299982,mx_imc,True,batch_correction,"{""kind"": ""Scanorama""}",batch correction between samples was performed using the Scanorama pipeline
+PMC10284839,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",Marker expression was firstly range normalized to the 99th percentile across all cells for each channel separately
+PMC10284839,mx_imc,True,segmentation,"{""tool"": ""Matlab function regionprops""}",We applied the Matlab function regionprops to detect connected components in the image for cell segmentation.
+PMC10284839,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Rphenograph""}","Then we used Rphenograph (version 0.99.1), an R implementation of Phenograph66, and 100 nearest neighbors to cluster cells"
+PMC10284839,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}",The cellular neighborhood for each cell was captured using windows consisting of the 20 nearest neighboring cells
+PMC10284839,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",R package Harmony (version 0.1.0) was applied to align batch effects
+PMC11584403,mx_phenocycler,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}",Multiplex images were segmented using the Mesmer pretrained nuclei + membrane segmentation model in the Deepcell116 cell segmentation library.
+PMC11584403,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}",cells were classified as positive or negative for the following epithelial markers
+PMC11584403,mx_phenocycler,True,batch_correction,"{""kind"": ""per-image manual marker thresholds""}","To eliminate batch effects, marker thresholds were set manually for each image."
+PMC9822999,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""other:01-normalized""]}",A multi-step graph-based clustering approach based on the 01-normalized data was used to identify single-cell phenotypes.
+PMC9822999,mx_imc,True,segmentation,"{""tool"": ""ilastik v.1.3.3 and CellProfiler v.3.1.9""}",single cells were segmented using a combination of ilastik88 v.1.3.3 and CellProfiler89 v.3.1.9
+PMC9822999,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Louvain""}",a shared nearest neighbor graph was built using the scran R package (v.1.16.0)93 followed by Louvain community detection
+PMC9822999,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""8 pixels (8 μm)""}",the circumference of each cell was expanded by 8 pixels (8 μm) and overlapping cells were defined as neighbors
+PMC13049665,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""minmax"", ""percentile_clip""]}","This method scales signal intensities between 0 and 1, removes background noise, and applies a percentile-based approach to reduce marker-specific signal noise."
+PMC13049665,mx_imc,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}","single-cell segmentation with Mesmer based on nuclear, membrane, and cytoplasmic markers"
+PMC13049665,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Rphenograph""}",PhenoGraph clustering was carried out using the Rphenograph package (k = 30)
+PMC13049665,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}","If more than one ROI per patient existed, the mean was calculated."
+PMC8384397,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}",Cell segmentation was performed in CellProfiler (version 3.1.8)32 using size-gated nuclei to define a cell and the surrounding membrane pixels to define cell borders.
+PMC8384397,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}","using the Phenograph algorithm,34 with each cell cluster manually annotated for phenotypic identity by canonical protein expression"
+PMC13130666,mx_phenocycler,True,transform,"{""kind"": ""other""}","Sometimes applied for protein-count data in CITE-Seq,62 CLR is similar to the log transformation"
+PMC13130666,mx_phenocycler,True,segmentation,"{""tool"": ""Instnseg""}",Nuclear and cell segmentation were performed with the Instnseg50 plugin within QuPath
+PMC13130666,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Louvain""}",overclustering of the UMAP coordinate matrix through Louvain clustering (k = 15)
+PMC8289692,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}","these probability maps were imported into CellProfiler to identify nuclei, define cell borders, and generate cell masks."
+PMC8289692,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""3 pixels""}","Nearest neighborhood analysis was performed in histocat 1.7.6.1, identifying neighboring cells within 3 pixels"
+PMC11315450,mx_imc,True,segmentation,"{""tool"": ""DeepCell tool with Mesmer""}","The DeepCell tool with Mesmer, a pre-trained deep learning segmentation algorithm from TissueNet, was used to automate cell mask generation"
+PMC11315450,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",unsupervised PhenoGraph clustering in R (v 4. 3. 2) was used to categorize cell types.
+PMC11315450,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""five-pixel radius (5 µm)""}",Neighboring cells were defined as those within a five-pixel radius (5 µm)
+PMC11315450,mx_imc,True,batch_correction,"{""kind"": ""harmony""}",we performed batch effect corrections using the harmony algorithm
+PMC13093778,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip"", ""minmax""]}",raw IMC data were normalised to the 99th percentile and scaled to a range of 0–1
+PMC13093778,mx_imc,True,segmentation,"{""tool"": ""CellProfiler"", ""mode"": ""nuclear_expansion"", ""expansion"": ""until reaching adjacent cells or the background""}","Nuclei were initially detected as primary objects using ilastik‐generated probability maps, followed by cytoplasmic expansion until reaching adjacent cells or the background."
+PMC13093778,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM""}",Cell types were classified using an R‐based implementation of FlowSOM.
+PMC13093778,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""4‐pixel""}",applying a 4‐pixel expansion to identify neighbouring cells
+PMC12217393,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",followed by Z-normalisation of protein markers used for clustering
+PMC12217393,mx_phenocycler,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}","Mesmer was used for our segmentation, with DAPI (nuclei) along with CD45 and CD90 (surface membrane) as reference channels."
+PMC12217393,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",The data were overclustered with Leiden-based clustering with the scanpy Python package.
+PMC13099655,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",Cellular expression values across the entire dataset were scaled and clipped at the 99th centile
+PMC13099655,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",were clustered with the PhenoGraph algorithm63 (k = 590) to identify distinct phenotypes
+PMC13099655,mx_imc,True,neighbourhood,"{""kind"": ""delaunay"", ""distance"": ""20 µm""}",Cell–cell interaction quantification was estimated by constructing Delaunay graphs of cells and removing edges greater than 20 µm.
+PMC13099655,mx_imc,True,unit,"{""kind"": ""mixed_model""}",Both image and patient identifiers were modeled as grouping random effects terms to account for the hierarchical structure of the data.
+PMC12597830,mx_phenocycler,True,transform,"{""kind"": ""other""}",Data normalization was performed using the SCTransform function in Seurat45.
+PMC12597830,mx_phenocycler,True,segmentation,"{""tool"": ""Cellpose""}",machine learning-based cell segmentation (developed upon Cellpose) were performed as previously described
+PMC12597830,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Louvain""}",unsupervised cell clustering was conducted using the Louvain algorithm with the FindClusters function
+PMC12597830,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""200 pixels (24 µm)""}",We defined a cellular neighborhood as the collection of cells whose centroid lies within 200 pixels (24 µm) of the centroid of the center cell.
+PMC12597830,mx_phenocycler,True,batch_correction,"{""kind"": ""Harmony""}","TMA-specific batch effects were evaluated, and data integration in the PCA space was performed using the R package Harmony (v.0.1.1)47"
+PMC12539258,mx_imc,True,segmentation,"{""tool"": ""IFQuant"", ""mode"": ""nuclear_expansion""}",using IFQuant.(D) Single cells were defined using DAPI-based nuclear segmentation followed by nuclear mask expansion for single-cell detection.
+PMC12539258,mx_imc,True,phenotyping,"{""kind"": ""gating""}",Channel-specific thresholding is performed manually to identify marker-positive cells.
+PMC12695663,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1"", ""then"": [""percentile_clip"", ""minmax""]}",The raw counts were adjusted by applying a 99th-percentile cutoff and then subjected to arc-sinh transformation with a cofactor of 1.
+PMC12695663,mx_imc,True,segmentation,"{""tool"": ""DeepCell""}","Cell segmentation was performed using the pretrained neural network DeepCell, with min–max normalization applied to each channel"
+PMC12695663,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Rphenograph""}",The Rphenograph algorithm21 was used to construct a shared nearest-neighbor graph (k = 20) using Euclidean distance
+PMC13587405,mx_phenocycler,True,segmentation,"{""tool"": ""QuPath""}",cell segmentation based on nuclear DAPI staining using the QuPath software (v0.4.3)
+PMC13587405,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Seurat""}",Clustering for phenotyping was performed according to the Seurat standard protocol.
+PMC13316146,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist plugin of QuPath"", ""mode"": ""nuclear_expansion"", ""expansion"": ""1.5""}","performed using the StarDist plugin of QuPath, with a fine-tuned model for pancreatic cells (probability threshold 0.3; cytoplasm expansion 1.5)"
+PMC13316146,mx_phenocycler,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""random forest""}",random-forest object classifiers were trained for each marker based on ~100 manually annotated cells
+PMC13616907,mx_imc,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""nuclear_expansion"", ""expansion"": ""1 µm""}",Cell segmentation was performed by the expansion method by expanding by 1 µm around the nucleus.
+PMC13616907,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""RPhenoGraph""}",We employed the RPhenoGraph clustering approach
+PMC13616907,mx_imc,True,neighbourhood,"{""kind"": ""knn""}","Using a k-nearest neighbors-based approach calibrated to capture only the direct, immediate neighboring cells of each cell"
+PMC13616907,mx_imc,True,batch_correction,"{""kind"": ""fast mutual nearest neighbors (Batchelor)""}",Batch effect correction was performed between different batches (slides) using the fast mutual nearest neighbors function within the Batchelor package76.
+PMC13616907,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}","Cell type densities (cells/mm²) in IMC data were calculated per patient by dividing total cell count by tissue area, yielding one density value per cell type per patient."
+PMC13390730,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",following TMA-specific z normalization
+PMC13390730,mx_phenocycler,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}",Whole-cell-based segmentation was performed using Mesmer21
+PMC13390730,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}","Using unsupervised Leiden clustering22, we identified 15 cell types at the coarse level"
+PMC13390730,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""25-μm radius""}",We defined the ECM neighborhood of each cell as a circular window (25-μm radius) centered on each cell
+PMC13390730,mx_phenocycler,True,batch_correction,"{""kind"": ""TMA-specific z normalization""}","To assess potential batch effects across TMAs and coverslips, we evaluated cell-level and region-level structure following TMA-specific z normalization"
+PMC10040454,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip"", ""minmax""]}",The single-cell expression data were normalized between 0 and 1 for each marker using the 99th percentile normalization to account for outliers.
+PMC10040454,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""RPhenoGraph""}",using the RPhenoGraph34 implementation from cytofkit (v.1.10.0)
+PMC10040454,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""4 pixels (4 μm)""}",Cellular neighborhoods were extracted by expanding the circumference of each cell by 4 pixels (4 μm)
+PMC13201536,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1""}",An inverse hyperbolic sine transformation (arcsinh) with a coefficient of 1 was applied to the data.
+PMC13201536,mx_imc,True,segmentation,"{""tool"": ""DeepCell""}",Cell segmentation was performed using the publicly available Steinbock pipeline and its DeepCell implementation96.
+PMC13201536,mx_imc,True,phenotyping,"{""kind"": ""gating"", ""algorithm"": ""FlowJo""}",the main cell types were identified by manual gating also using FlowJo software
+PMC13201536,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""10""}","Individual vessel structures were identified as cellular patches with at least three endothelial cells in the neighborhood, defined by knn (k = 10)."
+PMC13369907,mx_phenocycler,True,segmentation,"{""tool"": ""DeepCell"", ""mode"": ""nuclear_expansion"", ""expansion"": ""number of dilations = 10""}","the DeepCell cell segmentation was performed using DAPI channel to identify nuclei, and the nuclear masks were dilated to obtain whole-cell segmented cells (number of dilations = 10"
+PMC13369907,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}","normalization using Leiden clustering (min dist = 0.1, resolution = 0.3 or 0.25; neighbors = 50) were performed"
+PMC13550667,mx_imc,True,transform,"{""kind"": ""asinh""}",Raw counts were arc-sinh transformed for subsequent analysis.
+PMC13550667,mx_imc,True,segmentation,"{""tool"": ""deepcell"", ""mode"": ""nuclear_only""}",using a pre-trained deep-learning cell segmentation algorithm (segment deepcell—type nuclear)
+PMC13550667,mx_imc,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""Rphenoannoy""}",Graph-based clustering was then performed using the Rphenoannoy algorithm
+PMC13550667,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""dmax 4""}",Neighboring cells were identified using Euclidean pixel expansion (parameter—type expansion—dmax 4)
+PMC13550667,mx_imc,True,batch_correction,"{""kind"": ""fasMNN (batchelor)""}",Batch effect correction was performed using the fasMNN algorithm from the batchelor package
+PMC13550667,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",Patient-level estimates were derived by averaging densities across all ROIs per patient sample.
+PMC8068305,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",It was normalized by calculating the z-score zjkm = (Ijkm − μjm)/σjm
+PMC8068305,mx_imc,True,segmentation,"{""tool"": ""Watershed""}",Watershed segmentation was performed on the maximal projection of normalized images of H3 and nucleic acid intercalator
+PMC8068305,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",Phenograph clustering was performed using the Matlab cyt package.
+PMC8068305,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""20 μm""}","if the distance between the centroids of two cells < 20 μm, the two cells are considered as the nearest neighbors"
+PMC12217310,mx_phenocycler,True,transform,"{""kind"": ""log"", ""then"": [""other:scaled""]}",marker intensities were log-normalized and scaled
+PMC12217310,mx_phenocycler,True,segmentation,"{""tool"": ""CellSeg"", ""mode"": ""nuclear_expansion"", ""expansion"": ""5""}","The GROWTH_METHOD and GROWTH_PIXELS parameters were determined through an iterative process, ultimately set as ‘Sequential’ and 5, respectively."
+PMC12217310,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",clustered using the Leiden algorithm29
+PMC12217310,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""radius=50""}","Cell-cell distances and interactions (method = ‘radius’, radius=50) were calculated on a disease level."
+PMC12217310,mx_phenocycler,True,batch_correction,"{""kind"": ""Symphony and Harmony""}",predict cell labels for the remaining regions using Symphony30 and Harmony31
+PMC12487671,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",Protein expressions were normalized across all cells on a slide using z scoring
+PMC12487671,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist"", ""mode"": ""nuclear_expansion"", ""expansion"": ""6-μm""}",cytoplasmic segmentation was carried out using a 6-μm morphological expansion based on the nuclear mask
+PMC12487671,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",using a GPU-accelerated Leiden algorithm
+PMC8527923,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Seurat""}",Unsupervised cell clustering was performed with Seurat9
+PMC13541623,mx_phenocycler,,segmentation,"{""tool"": ""StarDist""}",Cell segmentation was performed using a StarDist47-based model in QuPath48.
+PMC13736489,mx_phenocycler,True,segmentation,"{""tool"": ""Mesmer""}",which incorporates the deep-learning-based Mesmer segmentation method
+PMC13736489,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering""}",Cells were segmented and classified by unsupervised clustering based on protein expression from the full CODEX antibody panel.
+PMC10761896,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""other:histoneH3_fov_scaling""]}","all FOVs Histone H3 counts were normalized towards the highest counts, while other channels were multiplied by the same coefficient"
+PMC10761896,mx_phenocycler,True,segmentation,"{""tool"": ""deepcell-tf""}",Cell segmentation of the CODEX cHL dataset was performed using a local implementation of deepcell-tf 0.12.2.
+PMC10761896,mx_phenocycler,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""MAPS""}","MAPS, ASTIR and CellSighter were trained on the same ground truth data"
+PMC11490492,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1"", ""then"": [""percentile_clip"", ""zscore""]}",with an arcsinh cofactor of 1 for parameter transformation
+PMC11490492,mx_imc,True,segmentation,"{""tool"": ""ilastik + Cellprofiler""}",Pixel classification training was performed using ilastik software (ver. 1.3.3 post1)52 to enhance the quality of cell identification in Cellprofiler (ver. 4.2.1)53
+PMC11490492,mx_imc,True,phenotyping,"{""kind"": ""clustering""}",The analysis identified 225 clusters and 7 metaclusters specifically for CD8+ T cells.
+PMC11490492,mx_imc,True,batch_correction,"{""kind"": ""separate processing per dataset""}","Due to batch effects among individual cases, each analysis using HALO modules was processed separately for each dataset."
+PMC11490492,mx_imc,True,unit,"{""kind"": ""mixed_model""}",including one model using a mixed-effect model
+PMC11408617,mx_phenocycler,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}","cell segmentation using Mesmer57, cell type identification using CELESTA25"
+PMC11408617,mx_phenocycler,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""CELESTA""}",cell type identification using CELESTA25
+PMC11408617,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""100""}",we first defined a neighborhood for each cell with its 100-nearest-neighbor cells based on Euclidean distances
+PMC11006421,mx_phenocycler,True,segmentation,"{""tool"": ""Ilastik + IMARIS""}","a pixel classifier (Ilastik) was trained for semantic segmentation of nucleated, Iba1+ or CD150+ cells"
+PMC11006421,mx_phenocycler,True,phenotyping,"{""kind"": ""gating"", ""algorithm"": ""CODEX MAV""}",A manual cell classification was performed in CODEX MAV 1.5 (Akoya Biosciences).
+PMC11006421,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""50 µm""}",A raster scan with a radius of 50 µm was performed to spatially segment the image.
+PMC11063690,mx_imc,True,segmentation,"{""tool"": ""Ilastik + CellProfiler""}",imported into Ilastik (Version 1.3.2) to produce cell segmentation masks followed by generation of probability masks using CellProfiler
+PMC11063690,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",a Phenograph to define complex phenotypes shared across tumors based on the staining intensity of tested cell markers
+PMC11063690,mx_imc,True,neighbourhood,"{""kind"": ""other""}",The phenograph was used to perform neighborhood analysis with histoCAT default settings
+PMC11063690,mx_imc,True,unit,"{""kind"": ""roi_or_image""}","Waterfall plots showing the percentage of images, in which each cluster significantly interacts"
+PMC11699133,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Louvain""}",cells were clustered via Louvain graph-based clustering36 based on a nearest neighbor-graph with k = 50
+PMC11699133,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius""}",draws a neighborhood around cells of a reference cell type based on a user-defined neighborhood distance d
+PMC11699133,mx_phenocycler,True,batch_correction,"{""kind"": ""harmonization""}",were harmonized24 due to observed batch effects
+PMC7613779,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip""]}",marker expression was range normalized to the 99th percentile across all cells for each channel separately
+PMC7613779,mx_imc,True,segmentation,"{""tool"": ""3D watershed"", ""mode"": ""nuclear_expansion"", ""expansion"": ""1 pixel""}",all remaining object labels were expanded by 1 pixel on x–y plane
+PMC7613779,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",Single-cell marker expression data was clustered with Python3 implementation of Phenograph20
+PMC7613779,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""50-pixel""}",within 50-pixel radius from the centroid of each invasive cell
+PMC13600164,mx_cycif,True,segmentation,"{""tool"": ""MCMICRO""}",MCMICRO was subsequently used to segment images and quantify cell fluorescence intensities
+PMC13600164,mx_cycif,True,phenotyping,"{""kind"": ""gating"", ""algorithm"": ""two-component Gaussian mixture modeling""}",All samples were gated independently using two-component Gaussian mixture modeling
+PMC13600164,mx_cycif,True,neighbourhood,"{""kind"": ""knn""}",we computed pairwise nearest-neighbor distances using K-nearest-neighbor search
+PMC12903365,mx_phenocycler,,segmentation,"{""tool"": ""Xenium Analyzer"", ""mode"": ""nuclear_expansion"", ""expansion"": ""15μM""}","For samples processed with Xenium Analyzer99 v1.0–1.9, cellular segmentation was performed through nuclear expansion 15μM"
+PMC12460317,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""k-means""}",Phenotype classification was performed using unsupervised k-means clustering.
+PMC12460317,mx_imc,True,neighbourhood,"{""kind"": ""voronoi"", ""distance"": ""100µm""}",Direct cell-cell interactions were defined as those with a shared Voronoi edge and a nucleus center-to-center distance of less than 100µm.
+PMC8828885,mx_imc,True,transform,"{""kind"": ""other""}",we extracted and normalised the 28 single-channel images
+PMC8828885,mx_imc,True,segmentation,"{""tool"": ""CellProfiler4"", ""mode"": ""nuclear_expansion"", ""expansion"": ""up to 10 pixels""}",cells were identified by radially expanding each nucleus for up to 10 pixels over a membrane mask
+PMC8828885,mx_imc,True,phenotyping,"{""kind"": ""gating""}",This normalisation enabled the selection of a single threshold for each marker to be used across all samples
+PMC8828885,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""12 μm""}",we identified 35 PDL1+ cells and 21 PD1+CD8+ T cells at a distance lower than 12 μm apart
+PMC13041199,mx_phenocycler,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""150"", ""then"": [""other:scaled""]}","Expression matrices were transformed using arcsinh (cofactor 150), scaled within columns (markers), then scaled across rows (cells)"
+PMC13041199,mx_phenocycler,True,segmentation,"{""tool"": ""Qupath""}",Cell segmentation in Qupath was the first step in image analysis.
+PMC13041199,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",adjusted principal components used to cluster data with Leiden
+PMC13041199,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""10""}",conducted to identify the cell types of the 10 nearest nearby cells
+PMC13041199,mx_phenocycler,True,batch_correction,"{""kind"": ""Harmony""}",Data was then integrated using the Scanpy integration of Harmony
+PMC13041199,mx_phenocycler,True,unit,"{""kind"": ""roi_or_image""}",The frequency of each neighborhood in each core was calculated
+PMC12360647,mx_imc,True,segmentation,"{""tool"": ""ilastik and cell profiler""}",Cell segmentation masks were created in ilastik and cell profiler
+PMC12360647,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""5 pixels""}",The settings used for this analysis were a distance of 5 pixels and a minimum of 20 occurrences of a neighborhood.
+PMC11404160,mx_imc,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""Phenograph""}",Phenograph algorithm (RRID:SCR_016919)39 was used to refine the cellular annotation
+PMC13613828,mx_phenocycler,True,transform,"{""kind"": ""other""}",The merged dataset was normalized and variance-stabilized using SCTransform()
+PMC13613828,mx_phenocycler,True,segmentation,"{""tool"": ""HALO""}","HALO Image Analysis Platform (Indica Labs, Albuquerque, NM, USA), an AI-assisted image segmentation software"
+PMC13613828,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering""}",Cell identities were assigned by identifying cluster-specific marker genes using FindAllMarkers() and manually annotating clusters
+PMC13613828,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""40 μm""}",within a 40 μm radius was computed for each cell using a fixed-radius nearest neighbor search
+PMC13613828,mx_phenocycler,True,batch_correction,"{""kind"": ""Harmony""}","Batch effects across patients were corrected using Harmony [16] (HarmonyMatrix), with core ID specified as the grouping variable."
+PMC13613828,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",calculated as the fraction of cells per patient in each cluster
+PMC10277918,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""5""}",arcsinh normalized using a cofactor of 5 in HistoCat
+PMC10277918,mx_imc,True,segmentation,"{""tool"": ""CellProfiler""}","Probability maps were segmented in CellProfiler (v. 3.1.9, RRID:SCR_007358)24 to produce single-cell masks."
+PMC10277918,mx_imc,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""phenograph""}",Manually gated cell types were defined by gating on scatterplots in HistoCat.
+PMC10277918,mx_imc,True,neighbourhood,"{""kind"": ""other""}",Cells directly adjacent to epithelial and CD8+ T cells were identified in HistoCat using the import cell neighbors function
+PMC10277918,mx_imc,True,batch_correction,"{""kind"": ""Cydar range algorithm""}",Batch correction was performed on signal intensities of all cells using the range algorithm in the Cydar package
+PMC10277918,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",Spearman correlation was used to compare cell numbers per patient
+PMC11384092,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",z-scored protein expression values
+PMC11384092,mx_phenocycler,True,segmentation,"{""tool"": ""DeepCell"", ""mode"": ""nuclear_expansion""}","DeepCell20 was applied to DAPI images to identify nuclei, which were further dilated to obtain whole-cell segmentation"
+PMC11384092,mx_phenocycler,True,neighbourhood,"{""kind"": ""delaunay""}",A Delaunay triangulation is conducted on centroid coordinates of all cells from the same sample.
+PMC8810384,mx_mibi,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""5""}",Single-cell data were linearly scaled with a scaling factor of 100 and asinh-transformed with a cofactor of 5.
+PMC8810384,mx_mibi,True,segmentation,"{""tool"": ""DeepCell"", ""mode"": ""nuclear_expansion"", ""expansion"": ""three-pixel""}",we applied a three-pixel radial expansion around each nucleus to define the cell object boundaries
+PMC8810384,mx_mibi,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM""}",the FlowSOM clustering algorithm was used in iterative rounds
+PMC8810384,mx_mibi,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""~50-μm""}",within a ~50-μm radius of cells positive for protein Y was counted
+PMC12458699,mx_phenocycler,True,segmentation,"{""tool"": ""HALO""}","Cell segmentation and cell type identification were performed on the processed data using HALO (Indica Labs, New Mexico, USA)."
+PMC8883276,mx_imc,True,transform,"{""kind"": ""other""}","First, the signal of the markers was normalized to prevent sample biased clustering"
+PMC8883276,mx_imc,True,segmentation,"{""tool"": ""Ilastik and CellProfiler""}",using the software programs Ilastik and CellProfiler
+PMC8883276,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""HSNE""}",Hierarchical Stochastic Neighbor Embedding (HSNE)-based cell clustering was performed with Cytosplore
+PMC8883276,mx_imc,True,neighbourhood,"{""kind"": ""other""}",cellular microaggregate detection (more than three cells directly neighboring each other) were performed using ImaCyte
+PMC9849344,mx_phenocycler,True,segmentation,"{""tool"": ""CODEX Processor""}","Raw images were processed and stitched using CODEX Processor software including cycle alignment, drift compensation, background subtraction, and cell segmentation."
+PMC9849344,mx_phenocycler,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""KNN/FLANN""}","with KNN/FLANN clustering, gating and spatial network mapping"
+PMC9931580,mx_imc,True,phenotyping,"{""kind"": ""supervised""}",we established a supervised approach based on canonical lineage markers
+PMC9931580,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""6 pixel radius (6 µm)""}",Cells within a 6 pixel radius (6 µm) were considered interacting.
+PMC9931580,mx_imc,True,unit,"{""kind"": ""roi_or_image""}",cores with z-score above or equal to 0 and below 0 were compared for survival outcome
+PMC13630007,mx_phenocycler,True,segmentation,"{""tool"": ""Stardist""}",Images were segmented using Stardist71 in QuPath V.5.0.72
+PMC12818349,mx_phenocycler,True,transform,"{""kind"": ""log""}","For the CODEX data, protein marker intensities were normalized using the log transformation"
+PMC12818349,mx_phenocycler,True,segmentation,"{""tool"": ""HALO AI""}","Cell segmentation was performed using HALO AI (Indica Labs), trained on manually annotated DAPI images."
+PMC12818349,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}","Leiden clustering (resolution = 2) was applied, yielding discrete cell clusters"
+PMC10824838,mx_phenocycler,,segmentation,"{""tool"": ""PhenoCycler Processor (watershed)""}","processed using the PhenoCycler Processor which executes drift compensation, deconvolution, background subtraction, cycle alignment, and cell segmentation via a watershed"
+PMC12420805,mx_phenocycler,True,transform,"{""kind"": ""asinh""}",Arcsinh transformation was applied to the raw fluorescence intensity values to normalize the PhenoCycler-Fusion single-cell data.
+PMC12420805,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist""}",Whole-tissue cell segmentation was performed via the StarDist plugin in QuPath.
+PMC7878201,mx_mibi,True,phenotyping,"{""kind"": ""clustering""}",we identified single cells and clustered them into the main cell lineages
+PMC7878201,mx_mibi,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""50-pixel (~20 um)""}",within a 50-pixel (~20 um) radius of cells positive for protein Y was counted
+PMC9636771,mx_mibi,True,segmentation,"{""tool"": ""DeepCell"", ""mode"": ""nuclear_expansion""}",using a pixel-based convolution neural network (DeepCell neural network) and custom pixel expansion around the nuclei
+PMC9636771,mx_mibi,True,neighbourhood,"{""kind"": ""other""}","Using CytoMAP [18], we grouped local neighborhoods of similar protein aggregates and cell types"
+PMC11436896,mx_phenocycler,True,segmentation,"{""tool"": ""DeepCell"", ""mode"": ""nuclear_expansion"", ""expansion"": ""number of dilations = 9""}","number of dilations = 9, segmentation method = dilation"
+PMC11436896,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",Leiden clustering with a resolution = 1 was performed
+PMC11436896,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""10""}",k-nearest spatial neighbor (with k = 10) in Euclidean space
+PMC13091187,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""minmax""]}","The extracted features were first scaled to a standardized range of [0,1]"
+PMC13091187,mx_phenocycler,True,segmentation,"{""tool"": ""MESMER""}",The nuclear channel input of MESMER was DAPI for all datasets.
+PMC13091187,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}","iterative clustering and annotating process with PhenoGraph (k = 45, seed = 23; ref. 89)"
+PMC13091187,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""20 μm""}",Two nodes (cells) were connected if their Euclidean distance was less than or equal to 20 μm.
+PMC11994941,mx_phenocycler,True,segmentation,"{""tool"": ""QuPath"", ""mode"": ""nuclear_only""}",nuclei segmentation and marker expression for cell detection and quantified in QuPath112
+PMC11994941,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}",quantified in QuPath112 using specific threshold for each marker
+PMC11994941,mx_phenocycler,True,unit,"{""kind"": ""mixed_model""}",fitting generalized estimating equations (GEE) with animal as a random effect
+PMC13743456,mx_imc,True,transform,"{""kind"": ""asinh""}",The IMC data underwent pre-processing via the cytomapper measureObjects feature for arcsinh transformation
+PMC13743456,mx_imc,True,segmentation,"{""tool"": ""CellProfiler"", ""mode"": ""nuclear_expansion""}",cytoplasm and cell membrane were delineated by expanding identified nuclei to the border between the cell cytoplasm/membrane and background
+PMC13743456,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}","An unsupervised clustering algorithm, PhenoGraph, was used to classify cell phenotypes"
+PMC13743456,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""30-μm""}",characterize the cellular composition within a 30-μm radius around individual cells
+PMC13743456,mx_imc,True,batch_correction,"{""kind"": ""fastMNN""}",integrated using the fast mutual nearest neighbor correction method (fastMNN)
+PMC12059142,mx_phenocycler,True,segmentation,"{""tool"": ""HALO HiPlex FL"", ""mode"": ""nuclear_expansion"", ""expansion"": ""2 μm""}",The cell size was set to 6–600 μm with a cytoplasm radius of 2 μm.
+PMC12433390,mx_imc,True,transform,"{""kind"": ""log""}",Single-cell data was log1p transformed for clustering and expression analyses
+PMC12433390,mx_imc,True,segmentation,"{""tool"": ""Cellpose""}","Image analysis was performed using Cellpose [26], a deep-learning-based UNET architecture"
+PMC12433390,mx_imc,True,phenotyping,"{""kind"": ""both""}","B cells and neutrophils were manually gated based on CD20 and CD15 expression, respectively."
+PMC12433390,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""50 µm""}",CytoMAP was used for neighborhood analysis using a raster scanned approach with a radius of 50 µm
+PMC12433390,mx_imc,True,batch_correction,"{""kind"": ""FastMNN""}",all cells across samples were integrated by FastMNN mutual nearest neighbor correction (batchelor package)
+PMC10940160,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",the range of each marker was z normalized per imaging run
+PMC10940160,mx_phenocycler,True,segmentation,"{""tool"": ""CellSeg"", ""mode"": ""nuclear_expansion"", ""expansion"": ""GROWTH_PIXELS_PLANE = 1.0""}",CellSeg software65 run on the full-resolution RAPID stitched images with the following parameters: GROWTH_PIXELS_PLANE = 1.0
+PMC10940160,mx_phenocycler,True,batch_correction,"{""kind"": ""z normalization per imaging run""}",the range of each marker was z normalized per imaging run
+PMC8361097,mx_phenocycler,True,segmentation,"{""mode"": ""nuclear_expansion""}",segmentation was obtained expanding the nuclear segmen
+PMC8361097,mx_phenocycler,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""kNN classifier""}","first gating average marker intensity, then applying a k-Nearest Neighbor (kNN) classifier"
+PMC13710554,mx_imc,True,transform,"{""kind"": ""asinh"", ""then"": [""percentile_clip"", ""minmax""]}",hyperbolic arc-sine transformed and capped at the 1st and 99th percentiles as minimum and maximum values for each channel. Max-min normalization was applied
+PMC13710554,mx_imc,True,segmentation,"{""tool"": ""TissueNet""}",The TissueNet requires two channels of imaging data for its operation.
+PMC13710554,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Rphenograph""}","Then we used Rphenograph (version 0.99.1), an R implementation of Phenograph66 and 100 nearest neighbors to cluster cells"
+PMC13710554,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""10""}",windows consisting of the 10 nearest neighboring cells
+PMC13710554,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",followed by R package Harmony (version 0.1.0)65 to align batch effects
+PMC13710554,mx_imc,True,unit,"{""kind"": ""roi_or_image""}",the average number of neighbors of type B (neighbor) per region of interest (ROI)
+PMC12868679,mx_phenocycler,True,transform,"{""kind"": ""other""}",normalized using per-channel per-slide normalization
+PMC12868679,mx_phenocycler,True,segmentation,"{""mode"": ""whole_cell""}",Nuclear segmentation was based on the DAPI channel and whole cell segmentation was based on the sum of all available membrane and cytoplasmic channels.
+PMC12868679,mx_phenocycler,True,phenotyping,"{""kind"": ""supervised"", ""algorithm"": ""DL binary classifier""}",single-channel classifier (DL binary classifier)
+PMC12868679,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""50""}",computed by clustering the neighborhood histogram from a KNN window of N = 50 into K = 2 CNs
+PMC12868679,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",computed within the tumor/stroma/interface compartments per patient
+PMC7785801,mx_imc,True,transform,"{""kind"": ""log"", ""then"": [""percentile_clip""]}","multiplied by a factor of 107 to yield values larger than 1, and then log-transformed. The single-cell data were censored at the 95th percentile"
+PMC7785801,mx_imc,True,segmentation,"{""tool"": ""Cellprofiler""}",Data were segregated into single cells using Cellprofiler v3.1.8
+PMC7785801,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",Single cells from the large cohort were clustered into groups according to their phenotypic similarity using PhenoGraph
+PMC7785801,mx_imc,True,neighbourhood,"{""kind"": ""other""}",the Cellprofier MeasureObjectNeighbors module and neighborhood
+PMC7785801,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}","For t-SNE and PhenoGraph, the data were normalized with Harmony"
+PMC11717494,mx_phenocycler,True,segmentation,"{""tool"": ""CODEX Processor software""}",Cell segmentation and marker quantification of the mIF image data were performed using the CODEX Processor software.
+PMC11717494,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}",Detected cells were subsequently grouped into cell types by manual gating of the markers specific to the given type.
+PMC11717494,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""100 pixels (equivalent to 44 μm)""}",its neighbourhood was defined as a circle with a radius of 100 pixels (equivalent to 44 μm)
+PMC11717494,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",Slide-level metrics were aggregated into patient level metrics by taking the mean across all samples belonging to the patient.
+PMC10482696,mx_imc,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}",We segmented individual whole cells and nuclei using cytoplasm and/or membrane and nuclear marker channels with the deep learning-based cell segmentation model Mesmer29
+PMC10482696,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",Leiden clustering on single-cell intensities of an informative marker (one per cell type)
+PMC13388089,mx_imc,True,transform,"{""kind"": ""asinh"", ""then"": [""minmax""]}",raw marker values were arcsinh-transformed and min-max scaled (0–1)
+PMC13388089,mx_imc,True,segmentation,"{""tool"": ""Cellpose""}","A custom cell segmentation model was trained in Cellpose, then used for batch cell segmentation in Jupyter Notebook."
+PMC13388089,mx_imc,True,phenotyping,"{""kind"": ""gating""}","a gating strategy, in conjunction with visual confirmation in Mantis Viewer (35), was used to identify cell populations of interest"
+PMC13388089,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""40 μm""}",A 40 μm radius was used as a conservative operational upper limit for potential cell-nerve fibre spatial interactions
+PMC10982643,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",the whole dataset was normalized using the z-score normalization method
+PMC10982643,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""NN Self Organizing Map""}",cells were over-clustered into 100 groups by the NN Self Organizing Map algorithm
+PMC10982643,mx_imc,True,batch_correction,"{""kind"": ""ComBat_seq""}",Observed technical variation due to tissue ablation was adjusted by applying the ComBat_seq function (sva R package)
+PMC10982643,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",represent the absolute cell numbers per mm2 in n=9 NSCLC whole slides
+PMC11845590,mx_phenocycler,True,transform,"{""kind"": ""asinh"", ""then"": [""zscore""]}","performing an inverse hyperbolic sine transform (“base::asinh”) on cell expression values for every marker, in every ROI"
+PMC11845590,mx_phenocycler,True,segmentation,"{""tool"": ""DeepCell"", ""mode"": ""nuclear_expansion""}","applied to pre-processed images on DAPI channels to identify nuclei, and these nuclear masks were dilated to obtain whole-cell segmented cells"
+PMC11845590,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}","cells were clustered using the Leiden graph clustering algorithm (“igraph::cluster_leiden”, cluster_resolution = 1.0)"
+PMC11845590,mx_phenocycler,True,neighbourhood,"{""kind"": ""knn""}","To perform cell to cell interaction, a spatial graph of nearest neighbor was first constructed."
+PMC11845590,mx_phenocycler,True,batch_correction,"{""kind"": ""asinh transform per ROI""}",Possible batch effects were addressed by performing an inverse hyperbolic sine transform (“base::asinh”) on cell expression values
+PMC11167053,mx_phenocycler,True,transform,"{""kind"": ""other""}","Then, these intensities are preprocessed as in a recent article53"
+PMC11167053,mx_phenocycler,True,segmentation,"{""tool"": ""Cellpose""}",this involves 25 Cellpose patches and 4 Baysor patches
+PMC11167053,mx_phenocycler,True,neighbourhood,"{""kind"": ""delaunay""}",All spatial statistics are performed after computing a Delaunay graph based on the spatial location of cells.
+PMC9239468,mx_mibi,True,segmentation,"{""tool"": ""Akoya’s inForm tissue analysis software""}",The acquired images were then processed using Akoya’s inForm tissue analysis software
+PMC9239468,mx_mibi,True,neighbourhood,"{""kind"": ""other""}",We utilize mark connection function (mcf) [32] and Moran’s I statistic [33] to represent qualitative and quantitative spatial information
+PMC10883360,mx_phenocycler,True,transform,"{""kind"": ""none_stated""}","numerical transformation, none; noise threshold, no; feature rescaling, none; normalization, none"
+PMC10883360,mx_phenocycler,True,segmentation,"{""tool"": ""CODEX Toolkit segmenter""}","segmented based on DRAQ5 nuclear stain, pixel intensities were quantified, and spatial fluorescence compensation was performed using the CODEX Toolkit segmenter"
+PMC10883360,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""X-shift""}",subjected to unsupervised hierarchical X-shift clustering using an angular distance algorithm
+PMC10883360,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""r = 75 μm""}",with a distance between TC centers of half of the user-defined radius (r = 75 μm)
+PMC10883360,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",TC prevalence and cell type composition per sample were exported and analyzed per treatment condition or location
+PMC13194580,mx_imc,True,phenotyping,"{""kind"": ""clustering""}",Data-driven derivation of cell phenotypes. (A) Cluster results obtained by tSNE dimension reduction analysis
+PMC13194580,mx_imc,True,neighbourhood,"{""kind"": ""knn""}",The KNN algorithm was used to calculate the cell type components surrounding each cell
+PMC13194580,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",the batch effect was removed via Harmony (v0.1.0)
+PMC9010440,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore"", ""other:clip""]}","z-normalized, and clipped at ±3σ"
+PMC9010440,mx_phenocycler,True,segmentation,"{""tool"": ""Cytokit"", ""mode"": ""whole_cell""}",The Cytokit parameters for segmentation with a membrane channel were specified as follows
+PMC9010440,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",followed by Leiden clustering of all cells
+PMC11525187,mx_phenocycler,True,segmentation,"{""tool"": ""Mesmer"", ""mode"": ""whole_cell""}",We then used the Mesmer pre-trained nuclei + membrane segmentation model in the DeepCell framework75 to segment nuclei and whole cells.
+PMC11525187,mx_phenocycler,True,neighbourhood,"{""kind"": ""other""}",The neighbourhood annotation model consisted of an autoencoder with a vision transformer (ViT) backbone
+PMC12259253,mx_imc,True,segmentation,"{""tool"": ""CellProfiler"", ""mode"": ""nuclear_expansion"", ""expansion"": ""3 pixels""}",Cell segmentation was automated and based on distance approximation using a standard radius of 3 pixels from all previously identified primary objects
+PMC12259253,mx_imc,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""PhenoGraph""}",PhenoGraph was used for unsupervised clustering through the MATLAB-based tool CYT
+PMC12259253,mx_imc,True,unit,"{""kind"": ""mixed_model""}",statistical analyses were conducted using a linear mixed-effects model to account for between-individuals variability
+PMC10632491,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""5""}",For all downstream analysis the intensity values were arcsinh transformed with a cofactor 5.
+PMC10632491,mx_imc,True,segmentation,"{""tool"": ""Mesmer""}",Single cell segmentation performed using Mesmer library from the DeepCell algorithm29
+PMC10632491,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",Cell clusters were derived using Phenograph
+PMC10632491,mx_imc,True,neighbourhood,"{""kind"": ""other"", ""distance"": ""5 pixels""}",we expand the border of each segmented cell by 5 pixels before generating the network
+PMC10632491,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",Their arcsinh transformed values were integrated using Harmony with the same parameters as in the main analysis
+PMC8047498,mx_imc,True,transform,"{""kind"": ""log"", ""then"": [""percentile_clip""]}",and then log-transformed. The single-cell data were censored at the 95th percentile to remove outliers
+PMC8047498,mx_imc,True,segmentation,"{""tool"": ""Cellprofiler"", ""mode"": ""whole_cell""}",which identified single-cell object masks based on the Fluidigm markers for nuclei and the cell surface
+PMC8047498,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PhenoGraph""}",PhenoGraph analysis (B) and t-distributed stochastic neighbor embedding plots (D) were used to divide the cell populations into 30 clusters
+PMC8047498,mx_imc,True,neighbourhood,"{""kind"": ""other""}",using the CellProfiler MeasureObjectNeighbors module and neighborhood functions
+PMC8047498,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}",PhenoGraph analyses were performed using data that were normalized using Harmony software
+PMC12749614,mx_imc,True,segmentation,"{""tool"": ""HALO Highplex FL (Version 4.2)""}",Nuclear segmentation was performed using HALO Highplex FL (Version 4.2) based on DAPI staining.
+PMC12749614,mx_imc,True,phenotyping,"{""kind"": ""gating""}",Positivity thresholds for each marker were set based on staining intensity
+PMC12749614,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""30 µm""}",Neighborhoods were defined within a 30 µm radius around each cell
+PMC11362340,mx_phenocycler,,segmentation,"{""tool"": ""Cellpose"", ""mode"": ""nuclear_only""}",Each patch is processed by Cellpose for nuclei segmentation using the default parameter.
+PMC10499928,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""d = 55 μm""}","cells in PhenoCycler data can be grouped by the Visium spatial radius (d = 55 μm, a diameter equivalent to a Visium spot size)"
+PMC7501294,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""five times the average effective radius of fibres for that patient""}",A fibre’s neighbourhood was defined as any fibre where its centre lay within five times the average effective radius of fibres for that patient.
+PMC13557079,mx_imc,True,neighbourhood,"{""kind"": ""knn""}",immune cell interactions were analyzed using a k-nearest neighbor graph built with the buildSpatialGraph function from the imcRtools package
+PMC11314888,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",The expression of each protein is then z-scored across all cells in the slide
+PMC11314888,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist"", ""mode"": ""nuclear_expansion"", ""expansion"": ""6 μm""}",Cytoplasmic segmentation is achieved by expanding the nuclei with a morphological dilation of 6 μm applied to the labeled nuclear mask.
+PMC11314888,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",unsupervised graph-based clustering (or community detection) algorithms such as the Leiden algorithm
+PMC11314888,mx_phenocycler,True,neighbourhood,"{""kind"": ""other""}","through the Cellular Neighborhood method, as described in Schürch et al."
+PMC11289302,mx_imc,True,transform,"{""kind"": ""asinh""}",The data were scaled with arcsinh-transformation and analyzed in R (v3.6.3).
+PMC11289302,mx_imc,True,segmentation,"{""tool"": ""CellProfiler (v.4.1.3)""}",The individual cells were segmented using CellProfiler (v.4.1.3)
+PMC11289302,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}","single alive cells were clustered using a deep-learning-based clustering algorithm, followed by Phenograph (v0.99.1) analysis"
+PMC12765947,mx_imc,True,segmentation,"{""tool"": ""connectivity-aware method""}",Cell segmentation was performed using a connectivity-aware method described previously.
+PMC13441886,mx_phenocycler,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""5""}",We then applied an arcsinh transform with a cofactor of 5 to the resulting expression matrix.
+PMC13441886,mx_phenocycler,True,segmentation,"{""tool"": ""cellpose v.3.0.7"", ""mode"": ""nuclear_expansion"", ""expansion"": ""two pixels""}","Subsequently, masks were expanded into each direction by two pixels."
+PMC13441886,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}",Mean neighborhood enrichment z-scores from squidpy on level 0 of the gating tree.
+PMC13441886,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""<70 μm""}",computing squidpy’s neighborhood enrichment score29 at distances of <70 μm
+PMC11355562,mx_phenocycler,,neighbourhood,"{""kind"": ""knn"", ""k"": ""hyperparameter k""}",embed cells in each image (considered as a k-NN graph with hyperparameter k)
+PMC9437065,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip"", ""zscore""]}",Each image intensity range was then scaled to 0 and 99.9th intensity percentile for processing.
+PMC9437065,mx_imc,True,segmentation,"{""tool"": ""CellProfiler"", ""mode"": ""nuclear_expansion"", ""expansion"": ""3 pixels""}",the cell membrane was segmented by expanding the nuclear segmentation mask by 3 pixels to generate the cell segmentation masks
+PMC9437065,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",Cell phenotypes were clustered using a Leiden algorithm24
+PMC9437065,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""30 pixels (equivalent to 30-µm)""}",Two cells were considered neighbors if the centroid of the cell was within a distance of 30 pixels (equivalent to 30-µm).
+PMC8170307,mx_phenocycler,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""X-shift""}",subjected to unsupervised X-shift clustering
+PMC9176741,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""X-shift""}",CODEX data were clustered using X-shift clustering to identify groups of cells expressing common subsets of protein markers.
+PMC11892681,mx_imc,True,segmentation,"{""tool"": ""Halo HighPlex v3.02 module"", ""mode"": ""nuclear_expansion"", ""expansion"": ""4 μm""}",Cytoplasm detection was performed assuming a concentric expansion from the cell nucleus with maximum cytoplasm radius of 4 μm.
+PMC13853133,mx_cycif,True,segmentation,"{""tool"": ""Cellpose"", ""mode"": ""nuclear_expansion"", ""expansion"": ""default expansion ratio of 0.50""}","For distance-based expansion, begin with the default expansion ratio of 0.50."
+PMC13853133,mx_cycif,True,phenotyping,"{""kind"": ""gating"", ""algorithm"": ""Otsu, Triangle, or Yen""}","Otsu, Triangle, or Yen estimate of the marker-positivity threshold in the fluorescence branch."
+PMC12647654,mx_imc,True,segmentation,"{""tool"": ""StarDist (v0.8.0)"", ""mode"": ""nuclear_expansion""}","Nuclear segmentation on the fluorescent slides was performed using StarDist (v0.8.0)50,51, followed by expansion implemented in the QuPath StarDist extension."
+PMC12647654,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",Each dot represents an individual slide from a patient.
+PMC12660697,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",we perform Z-score normalization for each CODEX image (sample) per marker
+PMC12660697,mx_phenocycler,True,segmentation,"{""tool"": ""Deepcell/Mesmer, Cellpose""}",SPACEc includes two segmentation methods: Deepcell/Mesmer33 and Cellpose34.
+PMC12660697,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}","the single-cell matrix cells are clustered using Leiden clustering, Louvain, or FlowSOM clustering"
+PMC12660697,mx_phenocycler,True,batch_correction,"{""kind"": ""none""}","We did not observe a batch effect in this dataset, and therefore, we did not perform any batch correction."
+PMC12660697,mx_phenocycler,True,unit,"{""kind"": ""cell""}",tonsil. Each dot represents a cell.
+PMC12092627,mx_imc,True,transform,"{""kind"": ""asinh""}","Marker expression was arcsinh-transformed, batch-corrected with Harmony62"
+PMC12092627,mx_imc,True,phenotyping,"{""kind"": ""gating""}",Cells were classified using a supervised gating strategy based on mean intensity thresholds applied to canonical markers
+PMC12092627,mx_imc,True,neighbourhood,"{""kind"": ""knn""}",Cellular regions by clustering on KNN.
+PMC12092627,mx_imc,True,batch_correction,"{""kind"": ""Harmony""}","Marker expression was arcsinh-transformed, batch-corrected with Harmony62"
+PMC10948878,mx_imc,True,transform,"{""kind"": ""log"", ""then"": [""zscore"", ""other:cap""]}","we log-transformed the quantification matrix, and Z-scored values per image, capping the signal at −3 and 3"
+PMC10948878,mx_imc,True,segmentation,"{""tool"": ""ilastik (version 1.3.3)""}",Segmentation of cells in the image was performed with ilastik (version 1.3.3)50
+PMC10948878,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Leiden""}",clustered the cells with the Leiden algorithm55 with resolution 0.5
+PMC10948878,mx_imc,True,batch_correction,"{""kind"": ""Combat""}",The batch was removed with Combat (Scanpy implementation)
+PMC10948878,mx_imc,True,unit,"{""kind"": ""roi_or_image""}","standpoint to compare amount of cells per images, between groups that have been defined per patient."
+PMC11910986,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""5""}",Raw ion counts were transformed using the inverse hyperbolic sine transform with a cofactor of 5
+PMC11910986,mx_imc,True,segmentation,"{""tool"": ""DeepCell Mesmer""}",Single-cell segmentation was performed on IMC images using the DeepCell Mesmer machine learning-based segmentation model52.
+PMC11910986,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",Cell clustering was performed with the Phenograph algorithm5 using the Package ‘Rphenograph’ in R.
+PMC10025454,mx_phenocycler,True,segmentation,"{""tool"": ""StarDist"", ""mode"": ""nuclear_expansion""}","segmentation was obtained by expanding the nuclear segmentation area by morphological dilation, without introducing overlaps in adjacent nuclei"
+PMC10025454,mx_phenocycler,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""100px (∼32.5μm)""}",we retained all cells within 100px (∼32.5μm) distance from these epithelial cells
+PMC8415085,mx_phenocycler,True,transform,"{""kind"": ""none_stated"", ""then"": [""zscore""]}",Each marker intensity was Z normalized separately for all cells within the dataset.
+PMC8415085,mx_phenocycler,True,segmentation,"{""tool"": ""CODEX Segmenter""}","Processed data were segmented using the CODEX Segmenter, a watershed-based single-cell segmentation algorithm."
+PMC8415085,mx_phenocycler,True,phenotyping,"{""kind"": ""both"", ""algorithm"": ""X-shift""}","using CellEngine (https://cellengine.com/). X-shift with angular distance, X-shift with Euclidian distance, and k-means clustering"
+PMC10036333,mx_imc,True,segmentation,"{""tool"": ""ilastik"", ""mode"": ""nuclear_expansion""}",nuclei were first identified as primary objects based on ilastik probability maps and expanded through the cytoplasm compartment
+PMC10036333,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Phenograph""}",the DIMR data was clustered by the Phenograph algorithm with 20 nearest neighbors of each cell46 with the Leiden community detection algorithm47
+PMC11525956,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""percentile_clip"", ""minmax""]}",Intensity values were clipped at 99.5 percentile to eliminate outliers and subsequently normalized to 0 to 1 range
+PMC11525956,mx_imc,True,segmentation,"{""tool"": ""ilastik (29) and CellProfiler (30)""}",single cells were segmented using ilastik (29) and CellProfiler (30)
+PMC11525956,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""Louvain""}",unsupervised clustering in Seurat (32) using Louvain algorithm (33)
+PMC11525956,mx_imc,True,batch_correction,"{""kind"": ""alignment by geometrical means within tissue type""}",expression values were aligned using geometrical means of marker expression within the same tissue type
+PMC11525956,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",each cluster was averaged across ROIs on a per-patient basis to create one representative primary tumor and BCLM sample pair per patient
+PMC7479520,mx_phenocycler,True,transform,"{""kind"": ""none_stated""}",Feature rescaling: none. Normalization: none.
+PMC7479520,mx_phenocycler,True,segmentation,"{""tool"": ""CODEX toolkit""}",Cells were segmented using the CODEX toolkit and clustered using X-shift (VorteX).
+PMC7479520,mx_phenocycler,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""X-shift""}","By unsupervised clustering using X-shift (Samusik et al., 2016) followed by supervised cluster merging"
+PMC7479520,mx_phenocycler,True,unit,"{""kind"": ""patient_or_sample""}",Each point represents the mean CN frequency from four TMA cores per patient
+PMC12711568,mx_imc,True,transform,"{""kind"": ""none_stated"", ""then"": [""minmax"", ""percentile_clip""]}","rescaling all images and markers between 0 and 1 followed by a two-step denoising, where first a minimal signal threshold of 0.1 was set followed by per marker percentile normalization"
+PMC12711568,mx_imc,True,segmentation,"{""tool"": ""CellProfiler (v4.2.1)""}",Cell segmentation masks were generated from the normalized images using CellProfiler (v4.2.1).
+PMC12711568,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""mean-shift""}",cells were clustered by mean-shift clustering in Cytosplore (v2.3.1)69
+PMC12711568,mx_imc,True,unit,"{""kind"": ""patient_or_sample""}",cluster abundances per image were combined per sample and visualized as cells per mm2
+PMC10414095,mx_imc,,segmentation,"{""tool"": ""HALO (Indica labs)""}","IMC images were produced using MCD viewer (V.1.0, Fluidigm) and analysis was performed using HALO (Indica labs)."
+PMC12501404,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1"", ""then"": [""percentile_clip""]}",Intensities were asinh‐normalized (cofactor 1) and clipped to the first–99th percentile
+PMC12501404,mx_imc,True,segmentation,"{""tool"": ""MESMER"", ""mode"": ""whole_cell""}","Cell segmentation was performed using the MESMER model (1 µm/pixel) at DeepCell.org [48] with merged nuclear (DNA1, Histone H3) and cytoplasmic markers"
+PMC12501404,mx_imc,True,neighbourhood,"{""kind"": ""radius"", ""distance"": ""20 µm""}",Neighbourhoods were defined using a 20 µm interaction radius.
+PMC6707785,mx_imc,True,transform,"{""kind"": ""other""}",the intensities of each marker were normalized using a modified z score approach
+PMC6707785,mx_imc,True,segmentation,"{""mode"": ""nuclear_expansion""}","Segmentation around the nuclei was expanded to simulate the cytoplasm, corresponding to individual cell areas"
+PMC6707785,mx_imc,True,phenotyping,"{""kind"": ""gating""}",we pre-set thresholds for each marker and analysed combinations of markers that identify the phenotype and functional status of immune cells
+PMC9220319,mx_mibi,True,transform,"{""kind"": ""none_stated"", ""then"": [""other:fov_histone_h3_median""]}",normalization the markers for each cell on a per-FOV basis using the FOV-specific median Histone H3 ion counts
+PMC9220319,mx_mibi,True,segmentation,"{""tool"": ""Mesmer""}","We used Mesmer and FlowSOM for cell type segmentation and clustering, respectively"
+PMC9220319,mx_mibi,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""FlowSOM""}","We used Mesmer and FlowSOM for cell type segmentation and clustering, respectively"
+PMC9220319,mx_mibi,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""Twenty""}",Twenty nearest neighboring cells (including itself) around each cell were defined
+PMC9220319,mx_mibi,True,unit,"{""kind"": ""roi_or_image""}",Each dot represents data from a single SIV-infected FOV.
+PMC13212963,mx_imc,True,transform,"{""kind"": ""asinh"", ""cofactor"": ""1"", ""then"": [""percentile_clip""]}",All the data were processed via the arcsinh transformation (cofactor set to 1) and normalized before clustering.
+PMC13212963,mx_imc,True,segmentation,"{""tool"": ""MATLAB function region props""}",MATLAB function region props were applied to detect connected components in the image for cell segmentation
+PMC13212963,mx_imc,True,phenotyping,"{""kind"": ""clustering"", ""algorithm"": ""PARC""}",The PARC clustering algorithm was applied to all cells to partition the cells into distinct phenotypes
+PMC13212963,mx_imc,True,neighbourhood,"{""kind"": ""knn"", ""k"": ""20""}",The cell neighborhood (CN) of each cell was composed of its 20 nearest neighbors.
+PMC11147775,mx_phenocycler,True,segmentation,"{""mode"": ""whole_cell""}",Cells were segmented using DAPI signals and ATPase I membrane staining to define the cell borders.
+PMC11147775,mx_phenocycler,True,phenotyping,"{""kind"": ""gating""}","Cell classification to detect AMs and other MPs was performed in CODEX MAV (Akoya Biosciences), following a similar gating scheme"
+PMC11147775,mx_phenocycler,True,unit,"{""kind"": ""cell""}",Each dot represents an individual cell.

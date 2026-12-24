@@ -560,6 +560,61 @@ class SettleTest(_ReviewFixture):
         self.assertIn("── B3 · work", out)
 
 
+class MergedAutoRowTest(_ReviewFixture):
+    """An `--auto` row logged under a bug's own key still counts once a later pass folds that bug into a
+    merged bug with a different lead (`bugs._merge` keeps the member's key only in `sources`)."""
+
+    def setUp(self):
+        super().setUp()
+        fix = {"verdict": "fix", "date": "2026-10-05", "effect": "drops the tail", "evidence": "b.py:9",
+               "impact": "result"}
+        # B1 leads; fanout-b9 is a member an earlier record's --auto session already worked
+        self.record = self.build(bugs=[_bug("B1", file="1.py", branch="feat/1", verify=fix,
+                                            sources=["fanout-b1", "fanout-b9"])])
+        self.bug = self.record["bugs"][0]
+        self.tree = self.tmp / "cecelia-fix-fanout-b9"
+        self.tree.mkdir()
+
+    def member_row(self, outcome, **row):
+        self.rv.append_auto({"record": "2026-09-28", "ref": "B9", "key": "fanout-b9", "outcome": outcome,
+                             "reason": f"B9 said {outcome}.", "pr_url": "", **row})
+
+    def test_auto_row_takes_the_latest_row_over_every_key(self):
+        self.assertEqual(self.rv.auto_row(self.bug), {})
+        self.member_row("failed", attempt=1)
+        self.assertEqual(self.rv.auto_row(self.bug)["key"], "fanout-b9")
+        self.rv.append_auto({"record": "2026-10-05", "ref": "B1", "key": "fanout-b1", "outcome": "left",
+                             "reason": "later", "pr_url": ""})
+        self.assertEqual(self.rv.auto_row(self.bug)["reason"], "later")
+        tried = {"fanout-b1": {"ts": "1", "outcome": "a"}, "fanout-b9": {"ts": "2", "outcome": "b"}}
+        self.assertEqual(self.rv.auto_row(self.bug, tried)["outcome"], "b")
+
+    def test_a_member_auto_left_or_found_not_real_is_not_queued_again(self):
+        self.assertEqual(len(self.rv.auto_items(self.record, [], tried=self.rv.read_auto())), 1)
+        for outcome in ("left", "not_real"):   # `landed` isn't final: verify re-checks it first
+            with self.subTest(outcome=outcome):
+                self.member_row(outcome)
+                self.assertEqual(self.rv.auto_items(self.record, [], tried=self.rv.read_auto()), [])
+
+    def test_a_member_whose_pr_waits_on_ci_is_held_and_a_not_real_one_is_agreed(self):
+        self.member_row("left", stage="ci-infra", pr_url="u9")
+        self.assertEqual(self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()), {"B1"})
+        self.member_row("not_real")
+        items, _ = self.rv.settle(self.record, self.rv.pending(self.record, []), self.rv.read_auto())
+        self.assertEqual([(i["kind"], i["ref"]) for i in items], [("agreed", "B1")])
+
+    def test_a_member_s_staged_worktree_reaches_the_card_and_the_brief(self):
+        self.member_row("left", tree=str(self.tree), stage="staged")
+        self.assertEqual(self.rv.auto_tree(self.bug), self.tree)
+        brief = self.rv.fix_brief(self.record, self.bug)
+        self.assertIn(f"already worked this in `{self.tree}`", brief)
+        self.assertIn("What it said: B9 said left.", brief)
+        self.assertNotIn("bootstrap-worktree", brief)
+        card = " ".join("\n".join(self.rv.describe(self.record, {"kind": "work", "ref": "B1"},
+                                                   use_colour=False)).split())
+        self.assertIn("left: B9 said left. Its work is in `cecelia-fix-fanout-b9`", card)
+
+
 class FullscreenTest(_ReviewFixture):
     def test_one_card_per_screen_and_the_shell_gets_the_outcome(self):
         _, text = self.queue("o", "q", fullscreen=True)

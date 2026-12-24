@@ -50,6 +50,11 @@ class JudgeStalenessTest(unittest.TestCase):
         (self.store / "2026-09-08.json").write_text(json.dumps(
             {"kind": "pass", "run": {"issues": {"filed": []}}}), encoding="utf-8")
         self.assertIsNone(judge_record_warning(self.store, today=dt.date(2026, 9, 9)))
+        # a back-dated pass's report carries `error` beside `superseded_by`: superseded, not failed
+        (self.store / "2026-09-08.json").write_text(json.dumps({"kind": "pass", "run": {"issues": {
+            "error": "2026-09-08 isn't the newest pass record (2026-09-09); issues not mirrored",
+            "superseded_by": "2026-09-09"}}}), encoding="utf-8")
+        self.assertIsNone(judge_record_warning(self.store, today=dt.date(2026, 9, 9)))
 
     def test_a_long_running_console_drops_a_superseded_failure(self):
         (self.store / "2026-09-08.json").write_text(json.dumps(
