@@ -2,8 +2,26 @@
   "task": "clusterCells",
   "fun_name": "clustPops.cluster",
   "label": "Cluster cells",
-  "citations": ["10.1186/s13059-017-1382-0", "10.1038/s41598-019-41695-z"],
-  "methodsText": ["{popsToCluster} cells were clustered by Leiden (resolution {resolution}) on {clusterMeasures}."],
+  "citations": ["10.1186/s13059-017-1382-0", "10.1038/s41598-019-41695-z", "10.21105/joss.00861",
+    { "doi": "10.1186/s13059-019-1663-x", "showIf": { "createUmap": true, "usePaga": true } }],
+  "methodsText": [
+    "{popsToCluster} cells were pooled from the images that had them, without batch correction, and clustered together on {clusterMeasures}. Cells missing a value for any of these measures were left out.",
+    { "showIf": { "transformation": "log" }, "text": " Before any scaling, {logBase}(1 + x) was applied to " },
+    { "showIf": { "transformation": "reversedLog" }, "text": " Before any scaling, a reversed log, −{logBase}(1 + max − x) shifted to start at 0, was applied to " },
+    { "showIf": { "transformation": ["log", "reversedLog"], "transformMeasures": { "maxItems": 0 } }, "text": "every measure." },
+    { "showIf": { "transformation": ["log", "reversedLog"], "transformMeasures": { "minItems": 1 } }, "text": "{transformMeasures}." },
+    { "showIf": { "normaliseAxis": "channels" }, "text": " Each measure was " },
+    { "showIf": { "normaliseAxis": "channels", "normaliseToMedian": true }, "text": "divided by its median and " },
+    { "showIf": { "normaliseAxis": "channels" }, "text": "rescaled to 0–1 between percentiles {normalisePercentileBottom} and {normalisePercentile} of all clustered cells, and values outside that range were set to 0 or 1." },
+    { "showIf": { "normaliseAxis": "cells" }, "text": " Each cell's measures were divided by their sum" },
+    { "showIf": { "normaliseAxis": "cells", "maxFraction": { "above": 0 } }, "text": ", which left out any measure above {maxFraction} of the sum in at least one cell" },
+    { "showIf": { "normaliseAxis": "cells" }, "text": "." },
+    { "showIf": { "normaliseAxis": "NONE" }, "text": " The measures were not rescaled." },
+    " The Leiden algorithm (modularity, resolution {resolution}) was run on a nearest-neighbour graph from scanpy (Euclidean distance, n_neighbors = 15, UMAP edge weights). With identical values in 15 or more cells, each distinct set of values entered the graph once, weighted by its number of cells.",
+    { "showIf": { "createUmap": true }, "text": " A UMAP of the same graph was computed for display" },
+    { "showIf": { "createUmap": true, "usePaga": true }, "text": ", starting from a PAGA layout of the clusters (edge threshold {pagaThreshold})" },
+    { "showIf": { "createUmap": true }, "text": "." }
+  ],
   "purpose": "Group cells into phenotypes from many measures at once",
   "useWhen": [
     "Finding cell types without drawing gates two channels at a time",
@@ -12,7 +30,7 @@
   "notWhen": [
     "Grouping by movement over time: use Cluster tracks",
     "Grouping by what surrounds each cell: use Cluster regions",
-    "Images with different channel orders: channels are matched by position"
+    "Images naming a channel differently: channels match by name, so the run stops"
   ],
   "category": "Clustering",
   "env": ["local"],
@@ -79,8 +97,8 @@
             { "value": "NONE",     "label": "No normalisation" }
           ],
           "tip": "Per-channel percentile rescale to [0,1], per-cell total normalisation, or none" },
-        { "key": "normaliseToMedian", "showIf": { "normaliseAxis": "channels" }, "label": "Normalise to median", "type": "bool", "default": false, "tip": "Divide each channel by its median before the percentile rescale" },
-        { "key": "maxFraction", "showIf": { "normaliseAxis": "cells" }, "label": "Max fraction (per-cell)", "type": "float", "min": 0, "max": 1, "step": 0.01, "default": 0, "tip": "Exclude channels above this fraction of a cell's total (0 = off)" },
+        { "key": "normaliseToMedian", "showIf": { "normaliseAxis": "channels" }, "label": "Normalise to median", "type": "bool", "default": false, "tip": "Leave off: no effect on positive medians; 0 stops the run, negative flips the measure" },
+        { "key": "maxFraction", "showIf": { "normaliseAxis": "cells" }, "label": "Max fraction (per-cell)", "type": "float", "min": 0, "max": 1, "step": 0.01, "default": 0, "tip": "Leave a channel above this share of any cell's total out of the total only (0 = off)" },
         { "key": "normalisePercentile", "showIf": { "normaliseAxis": "channels" }, "label": "Top percentile", "type": "float", "min": 50, "max": 100, "step": 0.1, "default": 99.8, "tip": "Upper percentile mapped to 1.0 in per-channel normalisation" },
         { "key": "normalisePercentileBottom", "showIf": { "normaliseAxis": "channels" }, "label": "Bottom percentile", "type": "float", "min": 0, "max": 50, "step": 0.1, "default": 0, "tip": "Lower percentile mapped to 0.0 in per-channel normalisation" }
       ]

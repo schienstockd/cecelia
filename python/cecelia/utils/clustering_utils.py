@@ -26,6 +26,13 @@ import scanpy as sc
 from cecelia.utils.label_props_utils import LabelPropsView
 
 
+# kNN size of the graph Leiden and the UMAP run on. scanpy counts the row itself, so this many identical
+# rows link only to each other.
+N_NEIGHBORS = 15
+# fewer points than this give scanpy's UMAP no spectral layout (it raises)
+_MIN_GRAPH_ROWS = 4
+
+
 # ── backend detection (cached) ───────────────────────────────────────────────────
 _GPU_AVAILABLE = None
 
@@ -142,7 +149,8 @@ def find_populations(adata, resolution: float = 1.0, axis: str = "channels",
                      transformation: str = "NONE", log_base: float = 0, transform_cols=None,
                      create_umap: bool = True, use_paga: bool = False,
                      paga_threshold: float = 0.1, backend: str = "auto",
-                     random_state: int = 0, log=None, run_env: dict | None = None):
+                     random_state: int = 0, log=None, run_env: dict | None = None,
+                     collapse_at: int = N_NEIGHBORS, weigh_copies: bool = True):
     """Cluster `adata` in place: transform -> normalise -> neighbours -> Leiden (`obs['clusters']`,
     categorical string codes) -> optional UMAP (`obsm['X_umap']`).
 
@@ -158,7 +166,22 @@ def find_populations(adata, resolution: float = 1.0, axis: str = "channels",
     `obs['clusters']`), a NaN UMAP position and no edges in the neighbour graph, and the count is
     logged. Setting it to 0 instead made it a real value, often an extreme one after normalisation.
     A measured value the transform cannot map (log of a value below -1) is an error naming the columns:
-    dropping those rows would silently cluster a biased subset."""
+    dropping those rows would silently cluster a biased subset.
+
+    REPEATED ROWS. Leiden runs on a kNN graph. Once `N_NEIGHBORS` rows are identical, each links only to
+    its own copies, so the graph falls apart into islands: identical points land in different clusters
+    and no resolution can merge them. Few-valued features do this (contact flags, HMM states, state
+    shares of short tracks, neighbourhood compositions). So when any normalised row occurs `collapse_at`
+    times or more, each DISTINCT row is one node of the graph and every point takes its row's cluster and
+    UMAP position. Transform and normalisation still see every point, so percentiles stay those of the
+    cells. `weigh_copies` keeps how many points sit on each row in the Leiden graph (`_copy_weights`):
+    without it a value held by thousands of cells is one lone point that joins whatever lies nearest, and
+    a handful of distinct states merge into one cluster. That Leiden runs on the CPU. The price is on
+    graded values (state shares, neighbour counts): at resolution 1 values held by `N_NEIGHBORS` points or
+    more stay apart even when close, so more points give more clusters; a lower resolution merges them.
+    The graph then has one node per distinct row, so it is not on
+    `adata`: `uns['distinct_rows']` holds it and `obs['distinct_row']` each point's node, which is what
+    `behaviour_axes` reads. Without such repeats the points themselves are clustered."""
     _log = log if callable(log) else (lambda _m: None)
 
     # Every step below rewrites `adata.X` in place, so it must be writable. A matrix built with
@@ -186,9 +209,14 @@ def find_populations(adata, resolution: float = 1.0, axis: str = "channels",
 
     normalise_adata(target, axis=axis, to_median=to_median, max_fraction=max_fraction,
                     percentile=percentile, percentile_bottom=percentile_bottom)
-    _cluster_rows(target, resolution=resolution, create_umap=create_umap, use_paga=use_paga,
+    fit_kw = dict(resolution=resolution, create_umap=create_umap, use_paga=use_paga,
                   paga_threshold=paga_threshold, backend=backend, random_state=random_state,
                   log=_log, run_env=run_env)
+    rows = _repeated_rows(target, collapse_at)
+    if rows is None:
+        _cluster_rows(target, **fit_kw)
+    else:
+        _cluster_distinct(target, *rows, weigh_copies=weigh_copies, **fit_kw)
     if target is not adata:
         _merge_fit_back(adata, target, fit)
     return adata.obs["clusters"], adata.obsm.get("X_umap")
@@ -207,6 +235,10 @@ def _merge_fit_back(adata, sub, fit):
     full = np.full(n, np.nan, dtype=object)
     full[fit] = codes.astype(str).to_numpy()
     adata.obs["clusters"] = pd.Categorical(full, categories=codes.cat.categories)
+    if "distinct_row" in sub.obs:
+        node = np.full(n, -1)
+        node[fit] = sub.obs["distinct_row"].to_numpy()
+        adata.obs["distinct_row"] = node
     for key, emb in sub.obsm.items():
         emb = np.asarray(emb)
         out = np.full((n,) + emb.shape[1:], np.nan)
@@ -220,11 +252,20 @@ def _merge_fit_back(adata, sub, fit):
 
 
 def _cluster_rows(adata, resolution, create_umap, use_paga, paga_threshold, backend, random_state,
-                  log, run_env):
-    """Neighbours -> Leiden (-> UMAP) on a finite, normalised `adata`, GPU first when available."""
+                  log, run_env, copies=None):
+    """Neighbours -> Leiden (-> UMAP) on a finite, normalised `adata`, GPU first when available.
+    `copies`: how many points each row stands for (`_copy_weights`)."""
     _log = log
     use_rep = "X"
-    backend = _resolve_backend(backend)
+    if adata.n_obs < _MIN_GRAPH_ROWS:        # too few points for a graph: each is its own cluster
+        adata.obs["clusters"] = pd.Categorical([str(i) for i in range(adata.n_obs)])
+        if create_umap:                      # NaN, not absent, so a previous run's UMAP is overwritten
+            _log(f">> {adata.n_obs} distinct points are too few for a UMAP")
+            adata.obsm["X_umap"] = np.full((adata.n_obs, 2), np.nan)
+        if run_env is not None:
+            run_env["device"] = "cpu"
+        return
+    backend = "cpu" if copies is not None else _resolve_backend(backend)
     if backend == "gpu":
         try:
             _log(">> clustering on GPU (rapids_singlecell)")
@@ -237,13 +278,21 @@ def _cluster_rows(adata, resolution, create_umap, use_paga, paga_threshold, back
             _log(f">> GPU clustering failed ({e}); falling back to CPU")
 
     _log(">> clustering on CPU (scanpy + leidenalg)")
-    sc.pp.neighbors(adata, use_rep=use_rep)
+    sc.pp.neighbors(adata, use_rep=use_rep, n_neighbors=N_NEIGHBORS)
     # flavor='leidenalg' keeps parity with the old engine (scanpy's default flavor is migrating to
     # 'igraph', which would change labels); random_state pins reproducibility.
     sc.tl.leiden(adata, resolution=resolution, key_added="clusters",
+                 adjacency=None if copies is None else _copy_weights(adata.obsp["connectivities"], copies),
                  flavor="leidenalg", random_state=random_state)
     if create_umap:
-        if use_paga:
+        linked = False
+        if use_paga and adata.n_obs > N_NEIGHBORS:   # its positions can be non-finite on a handful of points
+            codes = adata.obs["clusters"].cat.codes.to_numpy()
+            i, j = adata.obsp["distances"].nonzero()
+            linked = bool((codes[i] != codes[j]).any())   # scanpy's PAGA raises when no two clusters are
+            if not linked:
+                _log(">> no two clusters are linked — UMAP without PAGA")
+        if linked:
             sc.tl.paga(adata, groups="clusters")
             sc.pl.paga(adata, plot=False, show=False, threshold=paga_threshold)
             sc.tl.umap(adata, init_pos="paga", random_state=random_state)
@@ -254,36 +303,79 @@ def _cluster_rows(adata, resolution, create_umap, use_paga, paga_threshold, back
         run_env["device"] = "cpu"
 
 
-def find_populations_on_distinct_rows(adata, log=None, **kwargs):
-    """`find_populations` for a feature matrix with many EXACTLY repeated rows — clusters each distinct
-    row once and gives every cell its row's cluster (and UMAP position).
+def _copy_weights(conn, copies):
+    """The Leiden graph of all the points, with the copies of a row contracted to one node.
 
-    Leiden runs on a kNN graph (15 neighbours). When more than 15 cells share one row, every cell of
-    that row links only to its own copies, so the graph falls apart into one island per repeated row
-    and Leiden returns roughly one cluster per island — resolution cannot merge islands. Neighbourhood
-    compositions are this case: over a ~6-cell Delaunay neighbourhood each fraction is a step of 1/6.
-    Identical rows must share a cluster anyway, so clustering the distinct rows loses nothing that
-    defines a cluster; it does drop how many cells sit on each row from the graph, so a region holding
-    most of the cells can split at a resolution that suits balanced data (weighting rows by their cell
-    count splits it more, not less). On a matrix without repeats it is exactly `find_populations`."""
-    _log = log if callable(log) else (lambda _m: None)
+    Modularity is unchanged when nodes sharing a cluster are merged into one whose self-loop carries
+    their internal edges (Blondel et al. 2008, doi:10.1088/1742-5468/2008/10/P10008, phase 2). So a row
+    held by m points gets the edges those points have among themselves in a kNN graph (m-1 of them each,
+    at most N_NEIGHBORS-1, weight 1 at distance 0), and two rows are linked copy to copy: their
+    connectivity times the smaller count. With one copy each it is `conn`.
+
+    Two rows that both have N_NEIGHBORS copies or more share no edge in that kNN graph. They are linked
+    here so a low resolution can merge them, at half their connectivity times the weight chance gives the
+    pair (d_i d_j / total). The total grows by at most half from these links, so at resolution 1 or more
+    no set of such rows gains by merging over them, however rare the rows are; a link that grew with the
+    counts alone would merge every rare state beside a common one (modularity's resolution limit)."""
+    from scipy import sparse
+
+    m = np.asarray(copies, dtype=float)
+    own = m * np.minimum(m - 1, N_NEIGHBORS - 1)
+    coo = sparse.coo_matrix(conn)
+    i, j = coo.row, coo.col
+    w = coo.data * np.minimum(m[i], m[j])
+    heavy = (m[i] >= N_NEIGHBORS) & (m[j] >= N_NEIGHBORS)
+    total = own.sum() + w[~heavy].sum()
+    w[heavy] = coo.data[heavy] * own[i[heavy]] * own[j[heavy]] / (2 * total)
+    return sparse.csr_matrix(sparse.csr_matrix((w, (i, j)), shape=coo.shape) + sparse.diags(own))
+
+
+def _repeated_rows(adata, collapse_at: int):
+    """`(sub, inverse, copies)` when some row of `adata.X` occurs `collapse_at` times or more, else None:
+    `sub` holds each distinct row once, `inverse` is every row's index in it, `copies` how often each
+    occurs."""
     X = np.asarray(adata.X)
-    distinct, first, inverse = np.unique(X, axis=0, return_index=True, return_inverse=True)
-    inverse = np.asarray(inverse).ravel()
-    if len(distinct) == X.shape[0]:
-        return find_populations(adata, log=log, **kwargs)
-    _log(f">> {X.shape[0]} rows hold {len(distinct)} distinct values — clustering the distinct rows")
-    sub = adata[np.sort(first)].copy()
-    sub.X = distinct.astype(X.dtype)     # `distinct` is sorted by value; `inverse` indexes into it
-    if len(distinct) < 3:                # too few points for a kNN graph: each value is its own cluster
-        sub.obs["clusters"] = pd.Categorical([str(i) for i in range(len(distinct))])
-    else:
-        find_populations(sub, log=log, **kwargs)
+    distinct, first, inverse, copies = np.unique(X, axis=0, return_index=True, return_inverse=True,
+                                                 return_counts=True)
+    if copies.max() < collapse_at:
+        return None
+    sub = adata[first].copy()
+    sub.X = distinct
+    return sub, np.asarray(inverse).ravel(), copies
+
+
+def _cluster_distinct(adata, sub, inverse, copies, *, weigh_copies, log, **kwargs):
+    """`_cluster_rows` on the distinct rows of `adata`, mapped back to every row (see `find_populations`)."""
+    log(f">> {adata.n_obs} rows hold {sub.n_obs} distinct values — clustering the distinct rows")
+    _cluster_rows(sub, log=log, copies=copies if weigh_copies else None, **kwargs)
     codes = sub.obs["clusters"]
     adata.obs["clusters"] = pd.Categorical(codes.to_numpy()[inverse], categories=codes.cat.categories)
     if "X_umap" in sub.obsm:
         adata.obsm["X_umap"] = np.asarray(sub.obsm["X_umap"])[inverse]
-    return adata.obs["clusters"], adata.obsm.get("X_umap")
+    adata.obs["distinct_row"] = inverse
+    adata.uns["distinct_rows"] = sub
+
+
+def find_populations_on_distinct_rows(adata, **kwargs):
+    """`find_populations` that clusters each distinct row once as soon as ANY row repeats. For
+    neighbourhood compositions, where exact repeats are the rule: over a ~6-cell Delaunay neighbourhood
+    each fraction is a step of 1/6. Copies are not weighed: that splits regions more, not less. A region
+    holding most of the cells can still split at a resolution that suits balanced data."""
+    return find_populations(adata, collapse_at=2, weigh_copies=False, **kwargs)
+
+
+def umap_rows(adata, random_state: int = 0):
+    """UMAP of `adata.X` alone (`obsm['X_umap']`), for clusters that did not come from the graph
+    (k-means). Heavily repeated rows are embedded once, as in `find_populations`."""
+    rows = _repeated_rows(adata, N_NEIGHBORS)
+    sub = adata if rows is None else rows[0]
+    if sub.n_obs < _MIN_GRAPH_ROWS:
+        adata.obsm["X_umap"] = np.full((adata.n_obs, 2), np.nan)
+        return
+    sc.pp.neighbors(sub, use_rep="X", n_neighbors=N_NEIGHBORS)
+    sc.tl.umap(sub, random_state=random_state)
+    if rows is not None:
+        adata.obsm["X_umap"] = np.asarray(sub.obsm["X_umap"])[rows[1]]
 
 
 # ── QC: per-segment cluster distribution ─────────────────────────────────────────
@@ -291,7 +383,8 @@ def find_populations_on_distinct_rows(adata, log=None, **kwargs):
 def behaviour_axes(adata, features=None, n_axes: int = 2, reverse: bool = False,
                    n_comps: int = 10, top_n: int = 3, log=None):
     """Named behaviour axes + a path position per point, from the neighbour graph `find_populations`
-    already built (`adata.obsp['connectivities']`) — no second kNN.
+    already built (`adata.obsp['connectivities']`, or the distinct-row graph in
+    `adata.uns['distinct_rows']` when it clustered distinct rows) — no second kNN.
 
     Diffusion map (Coifman & Lafon 2006, doi:10.1016/j.acha.2006.04.006; scanpy `tl.diffmap`, Haghverdi
     et al. 2015, doi:10.1093/bioinformatics/btv325) → DC1..DC`n_axes`; diffusion pseudotime (Haghverdi
@@ -328,12 +421,16 @@ def behaviour_axes(adata, features=None, n_axes: int = 2, reverse: bool = False,
             adata.obsm["X_diffmap_axes"] = ax
             return meta
     n = adata.n_obs
-    if "neighbors" not in adata.uns or n <= n_comps + 1:
-        _log(f">> behaviour axes skipped ({n} points, graph {'present' if 'neighbors' in adata.uns else 'missing'})")
+    # `graph` carries the neighbour graph, `node` is each point's row in it
+    graph = adata.uns.get("distinct_rows", adata)
+    node = np.arange(n) if graph is adata else adata.obs["distinct_row"].to_numpy(dtype=int)
+    if "neighbors" not in graph.uns or graph.n_obs <= n_comps + 1:
+        _log(f">> behaviour axes skipped ({graph.n_obs} {'points' if graph is adata else 'distinct points'}, "
+             f"graph {'present' if 'neighbors' in graph.uns else 'missing'})")
         return None
 
-    sc.tl.diffmap(adata, n_comps=n_comps)
-    dm = adata.obsm["X_diffmap"]                # column 0 is the trivial stationary component
+    sc.tl.diffmap(graph, n_comps=n_comps)
+    dm = np.asarray(graph.obsm["X_diffmap"])[node]   # column 0 is the trivial stationary component
     feats = pd.DataFrame(np.asarray(adata.X if features is None else features, dtype=float),
                          columns=list(adata.var_names))
 
@@ -347,9 +444,9 @@ def behaviour_axes(adata, features=None, n_axes: int = 2, reverse: bool = False,
                      "top": [{"feature": f, "rho": round(float(sign * rho[f]), 3)} for f in top]})
 
     iroot = int(np.argmax(aligned[:, 0]) if reverse else np.argmin(aligned[:, 0]))
-    adata.uns["iroot"] = iroot
-    sc.tl.dpt(adata, n_dcs=n_comps)
-    path = adata.obs["dpt_pseudotime"].to_numpy(dtype=float)
+    graph.uns["iroot"] = int(node[iroot])
+    sc.tl.dpt(graph, n_dcs=n_comps)
+    path = graph.obs["dpt_pseudotime"].to_numpy(dtype=float)[node]
     unreached = ~np.isfinite(path)
     if unreached.any():                         # a disconnected graph component has no path from the root
         _log(f">> {int(unreached.sum())} point(s) unreachable from the path root → NaN")
@@ -362,7 +459,7 @@ def behaviour_axes(adata, features=None, n_axes: int = 2, reverse: bool = False,
         _log(f">> {a['name']}: " + ", ".join(f"{t['feature']} {t['rho']:+.2f}" for t in a["top"]))
     _log(f">> path rooted at the {'high' if reverse else 'low'} end of DC1 (cluster {root_cluster})")
     return {"axes": axes, "root": {"end": "high" if reverse else "low", "cluster": root_cluster},
-            "evals": [round(float(e), 4) for e in adata.uns["diffmap_evals"][1:n_axes + 1]]}
+            "evals": [round(float(e), 4) for e in graph.uns["diffmap_evals"][1:n_axes + 1]]}
 
 
 def cluster_seg_stats(seg_codes):
@@ -477,7 +574,7 @@ def _find_gpu(adata, resolution: float, create_umap: bool, random_state: int):
     import rapids_singlecell as rsc
 
     rsc.get.anndata_to_GPU(adata)
-    rsc.pp.neighbors(adata, use_rep="X")
+    rsc.pp.neighbors(adata, use_rep="X", n_neighbors=N_NEIGHBORS)
     rsc.tl.leiden(adata, resolution=resolution, key_added="clusters", random_state=random_state)
     if create_umap:
         rsc.tl.umap(adata, random_state=random_state)

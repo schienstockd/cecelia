@@ -29,6 +29,7 @@ import subprocess
 import sys
 
 from cecelia.effectiveness.git_context import git_output, in_sequencer_commit
+from cecelia.effectiveness.public_text import quiet_closing
 from cecelia.effectiveness.recital import RecitalError, recital_body_path, run_recital
 
 
@@ -80,6 +81,7 @@ def main() -> int:
         print(f"recital: {e}", file=sys.stderr)
         return 1
 
+    recital = quiet_closing(recital)   # the commit message carries it to main, where GitHub reads it
     print(recital)
     _save_body(recital)
     return 0

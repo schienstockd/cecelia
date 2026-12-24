@@ -141,6 +141,12 @@ makes wrong.
     So D5's note and D7's reopening wait too: a filing that matches a closed old issue opens a new one that names it,
     and a failed attempt is only in the local log. S6's filings go through `issues.unattended()` as well. The
     clean-up's PR removes the hold with the cap's switch.
+  - *Only a PR's own `Fixes #N` closes an issue.* On 24 December the old mirror closed two bugs still open, because a
+    commit's pasted review named their keys. No step matches keys or numbers in commits any more, and verify takes no
+    mention as evidence of a fix. GitHub's own closing words are a second way in: they are taken out of the recital body
+    and of what an unattended session writes (`public_text.quiet_closing`), not out of an interactive session's own text.
+  - The nights skip missing tests (`tv-…`) and leave their issues as they are until the clean-up: that night they were 7
+    of the 12 bugs worked.
   - A question for the maintainer stays a label (`decide`). One of the maintainer's own issues joins with the label
     `bug`, and is never closed by an answer of verify's: it asks instead.
   - The findings-flow chart is gone: it was drawn from the bug records. The weekly chart's panel c counts the open

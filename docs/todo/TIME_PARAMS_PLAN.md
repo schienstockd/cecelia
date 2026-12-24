@@ -81,7 +81,8 @@ in minutes, not frames). This plan applies the same rule to the other time setti
      the tracklet window.
    - `"missed"`: frames a track may go unobserved, `frames_in(…) − 1`. Used for btrack `maxLost`.
      Checked in btrack's source: `Tracklet::append` counts consecutive dummy (unobserved) frames
-     and the track ends when that count exceeds `max_lost` (`src/tracklet.cc:49-60`), so a gap of
+     and the track is meant to end when that count exceeds `max_lost` (`src/tracklet.cc:49-60`; in
+     0.7.0 it ends at 5 whatever the setting, `docs/TRACKING.md` → *btrack runs TWO phases*), so a gap of
      g intervals between two detections is g−1 missed frames. btrack refuses `max_lost > 10`
      (`src/tracker.cc:97`, `ERROR_max_lost_out_of_range`), so the converted value is also capped
      at 10 (`maxFrames: 10`), and the cap is logged. Today's spec allows 20, which btrack refuses.

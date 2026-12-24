@@ -106,8 +106,8 @@ function movieTile(m: Movie, shown: Poster[]): string {
 <video controls playsinline preload="none" poster="movies/${m.id}.jpg" width="1280" height="720" aria-label="${escapeHtml(`${m.title}. ${m.alt}`)}">
 <source src="movies/${m.id}.mp4" type="video/mp4"><a href="movies/${m.id}.mp4">${escapeHtml(m.title)} (MP4)</a></video>
 <h3>${escapeHtml(m.title)}</h3>
-<p>${escapeHtml(m.length)}, no sound.${own.length ? ` ${own.length > 1 ? 'Posters' : 'Poster'}: ${own.map(p => `<a href="${p.id}/">${escapeHtml(plainTitle(p.title))}</a>`).join(' · ')}` : ''}</p>
-<p class="small">${linked(m.credit)}</p>
+${own.length ? `<p>${own.length > 1 ? 'Posters' : 'Poster'}: ${own.map(p => `<a href="${p.id}/">${escapeHtml(plainTitle(p.title))}</a>`).join(' · ')}</p>
+` : ''}<p class="small">${linked(m.credit)}</p>
 </article>`
 }
 

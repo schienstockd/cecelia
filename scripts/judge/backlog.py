@@ -37,7 +37,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
 from cecelia.effectiveness.log import append_event, read_events  # noqa: E402
-from cecelia.effectiveness.public_text import defuse  # noqa: E402
+from cecelia.effectiveness.public_text import closes, defuse  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 
@@ -75,7 +75,6 @@ STRANDED_DAYS = 14
 
 _LEGACY_TITLE = re.compile(r"^\[([\w-]+)\] \w+: ")
 _LEGACY_FINDING = re.compile(r"^\*\*Finding\*\* \(reviewer output, quoted\):\n+((?:^>.*\n?)+)", re.M)
-_CLOSES = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s*:?\s+#(\d+)\b", re.I)
 PR_NUMBER = re.compile(r"/pull/(\d+)")
 
 
@@ -210,6 +209,11 @@ def bug_of(issue: dict, kept: dict, logged: _t.Mapping[str, dict] = {}, reproduc
             **own_error}
 
 
+def is_test_gap(title: str, labels: _t.Collection[str]) -> bool:
+    """A missing test: the commit's own check, never work for the nights (D3). Its issue is left as it is."""
+    return SKIP_LABEL in labels or title.startswith("[tv-")
+
+
 def wrong(b: dict) -> bool:
     """A wrong result: labelled so, or verify's impact says it is one."""
     return bool(b.get("wrong_result")) or _record.impact(b) == "result"
@@ -257,21 +261,22 @@ def load(gh: "_issues.Gh | None" = None, *, events: _t.Iterable[dict] | None = N
     bugs = []
     for i in rows:
         labels = set(_agent_found.label_names(i))
-        if "pull_request" in i or SKIP_LABEL in labels or not labels & {*AGENT_LABELS, OWN_LABEL}:
+        if "pull_request" in i or not labels & {*AGENT_LABELS, OWN_LABEL} or is_test_gap(i["title"], labels):
             continue
         b = bug_of(i, state["issues"].get(str(i["number"]), {}), logged, reproduced,
                    found.get(i["number"], ()))
-        b["pr"] = next((p["number"] for p in prs if str(b["number"]) in _CLOSES.findall(p.get("body") or "")
-                        # a fix PR from before they said `Fixes` names the bug's key
-                        or f"`{b['key']}`" in (p.get("body") or "")), None)
         last = tried.get(b["key"]) or {}
+        # a PR that only mentions the number or the key says nothing: reviews quote both
+        its = PR_NUMBER.search(last.get("pr_url") or "")   # one from before they said `Fixes`
+        b["pr"] = next((p["number"] for p in prs if b["number"] in closes(p.get("body") or "")
+                        or its and int(its[1]) == p["number"]), None)
         if last.get("ts", "") < state["issues"].get(str(b["number"]), {}).get("closed", ""):   # `forget_closed`
             tried.pop(b["key"], None)
             last = {}
         if b["number"] in stranded:
             b["stranded"] = True
-        if last.get("outcome") == "fixed" and not b["pr"] and (m := PR_NUMBER.search(last.get("pr_url") or "")):
-            merged = gh.pull(int(m[1])).get("merged_at")
+        if last.get("outcome") == "fixed" and not b["pr"] and its:
+            merged = gh.pull(int(its[1])).get("merged_at")
             if merged:   # seen again after its fix (D7): the old attempts and the old answer don't count
                 tried.pop(b["key"])
                 if (b.get("verify") or {}).get("date", "") <= merged[:10]:
