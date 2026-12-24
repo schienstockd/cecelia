@@ -70,8 +70,8 @@ test of whether an agent can use the framework.
    parameters first. If we can't get a good score, the fixture is wrong, not the agent.
 8. **Cost discipline.** First runs are N=1, started by hand, spend reported. Nightly only once a run's
    cost is measured. A hard per-run cap in the runner. Never overlaps the weekly judge or the nightly fix (shared
-   lock: busy = skip). Since 2026-12-18 the nightly fix holds that lock from the end of the parked
-   sessions to 06:00, so P4's own 00:30 timer would skip most nights: before P4 is enabled, the night
+   lock: busy = skip). The nightly fix holds that lock from its turn (the first limit
+   reset after 20:00) to 06:00 at most, so P4's own 00:30 timer would skip most nights: before P4 is enabled, the night
    scheduler's tick ([`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md)) should start it instead.
 
 ## Phases

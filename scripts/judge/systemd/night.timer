@@ -1,10 +1,10 @@
 [Unit]
-Description=Night scheduler — a tick every 15 min (parked sessions, weekly pass, nightly fix)
+Description=Night scheduler — a tick every 15 min (parked sessions, nightly fix, weekly pass)
 Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/todo/NIGHT_SCHEDULER_PLAN.md
 
 [Timer]
-# All day: by night the tick runs parked work, then the weekly pass, then the fix window (20:00 to the
-# 06:00 cut-off, the fix first from 00:45); by day it only resumes sessions started by day that the
+# All day: by night (20:00 to the 06:00 cut-off) the tick runs parked work and, from the first limit reset,
+# the fix's reserved turn, then a weekly pass that is due; by day it only resumes sessions started by day that the
 # usage limit stopped. Every tick also does the fix PRs' GitHub upkeep (re-runs, auto-merge; no usage).
 OnCalendar=*-*-* *:00/15:00
 Unit=night.service

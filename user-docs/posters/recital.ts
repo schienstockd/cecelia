@@ -118,7 +118,7 @@ export const RECITAL: Poster = {
       ] },
       { kind: 'group', name: 'night-side', gap: 60, rows: [
         { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'night', kicker: '20:00 to 06:00', colour: 'plain', title: 'Night scheduler',
-          text: 'Every 15 minutes it starts what is next: parked sessions (4 at once), Tuesday’s judge, then the fixes. From 00:45 fixes go before parked work.' }] },
+          text: 'Every 15 minutes it starts what is next: parked sessions, 4 at once. The fixes get one turn a night, on a fresh usage limit; then Tuesday’s judge.' }] },
         { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'review', kicker: 'The maintainer', colour: 'step', title: 'Judge review',
           text: 'One bug per screen, one key to answer. Bugs the nightly fix gave up on come here too.',
           term: '{dim ── B92 · decide ──}\nDrop the old lens scores,\nor flag them stale?\n{amber [o]} follow recommendation\n{amber [a]} answer {amber [w]} won’t fix',

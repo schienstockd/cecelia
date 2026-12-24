@@ -301,7 +301,7 @@ class CronPassTest(unittest.TestCase):
         proc = self.run_wrapper("0,0", "--fix", JUDGE_VERIFY_TOPUP="1")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         calls = self.lines("calls")
-        self.assertTrue(calls[0].startswith(" run judge-verify --write --until "), calls)
+        self.assertTrue(calls[0].startswith(" run judge-verify --write --unless-queued 20 --cap 5 --until "), calls)
         self.assertTrue(calls[1].startswith(" run judge-review --auto --until "), calls)
         self.assertEqual(calls[0].split()[-1], calls[1].split()[-1])
         self.assertTrue(list((self.tmp / "cron").glob("verify-*.log")))
