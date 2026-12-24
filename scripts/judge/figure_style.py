@@ -1,6 +1,6 @@
 """The look every public figure shares (README, `docs/ai-assist/AGENT_RECORD.md`): the hand-drawn
-ones in `frontend/public/readme-*.svg` and the three the weekly judge draws (`chart.py`,
-`flow_chart.py`, `week_chart.py`), and the two helpers every drawn one shares: `esc` for text and
+ones in `frontend/public/readme-*.svg` and the two the weekly judge draws (`chart.py`,
+`week_chart.py`), and the two helpers every drawn one shares: `esc` for text and
 `ticks` for a count axis.
 
 A light paper surface of its own, so a figure reads the same on GitHub's light and dark themes; dark

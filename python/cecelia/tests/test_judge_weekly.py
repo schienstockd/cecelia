@@ -1,16 +1,14 @@
 """Tests for `scripts/judge/weekly.py` — the weekly judge pass.
 
 Design: docs/ai-assist/WEEKLY_JUDGE.md. No test spawns `claude`, `gh` or `pixi`, or touches the real
-repo's git: the carry, verify and rule steps, `pin` and `prepare_worktree` are patched or injected, and
+repo's git: the rule and plan steps, `pin` and `prepare_worktree` are patched or injected, and
 publish gets a fake runner. The store is a temp dir.
 
 Run with `pixi run test-py`.
 """
 from __future__ import annotations
 
-import contextlib
 import importlib.util
-import io
 import json
 import os
 import pathlib
@@ -20,7 +18,8 @@ import unittest
 from unittest import mock
 
 from cecelia.tests.test_judge_chart import FakeRemote
-from cecelia.tests.test_judge_record import _bug, _Fixture
+from cecelia.tests.test_judge_issues import FakeGitHub
+from cecelia.tests.test_judge_record import _Fixture
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 _WEEKLY_PATH = _REPO / "scripts" / "judge" / "weekly.py"
@@ -58,17 +57,11 @@ class _WeeklyFixture(_Fixture):
         cfg = mock.patch.object(self.w._fixture_requests, "configured_projects", no_config)
         cfg.start()
         self.addCleanup(cfg.stop)
-        # never the real `gh`: the issue layout is the default, and a test that reached it would file,
-        # close and comment on the real repo. A test that wants issues passes a fake `Gh`
-        def no_gh(args, input):
-            raise AssertionError(f"a test reached the real gh: gh {' '.join(args[:3])}")
-        guard = mock.patch.object(self.w._issues, "_default_run", no_gh)
+        # never the real `gh`: the chart step reads the issues
+        self.github = FakeGitHub()
+        guard = mock.patch.object(self.w._issues, "_default_run", self.github)
         guard.start()
         self.addCleanup(guard.stop)
-        # a live pass reads the agent-found issues through that `gh`: none here, unless a test passes `agent_found=`
-        intake = mock.patch.object(self.w, "_default_intake", lambda events, ts, write, projects: ([], {}))
-        intake.start()
-        self.addCleanup(intake.stop)
         # never the real coherence tools: a live pass would run npx/uvx over the checkout. A test that wants
         # counts passes `coherence=`
         self.counted = []
@@ -83,6 +76,11 @@ class _WeeklyFixture(_Fixture):
                                         lambda _self, args, input: self.chart_remote(args, input))
         chart_guard.start()
         self.addCleanup(chart_guard.stop)
+        # nor this machine's real transcripts, which the week chart counts prompts in
+        for p in (mock.patch.object(self.w._chart, "_request_records", lambda: []),
+                  mock.patch.object(self.w._chart, "merged_prs_since", lambda *a, **k: None)):   # nor its merged PRs
+            p.start()
+            self.addCleanup(p.stop)
         # never the real repo's git: `main()` runs a live pass, whose `pin` fetches and whose
         # `prepare_worktree` adds `<state_dir>/judge-worktree` to the repo the tests run in. The state
         # dir is a temp dir, so each run left a `prunable` worktree in the real repo. The fakes record
@@ -97,27 +95,16 @@ class _WeeklyFixture(_Fixture):
         # the guard: no worktree of the real repo under this test's temp dir (other sessions add
         # and remove worktrees of the same repo meanwhile, so a before/after diff would be flaky)
         self.addCleanup(lambda: self.assertEqual(_worktrees_under(self.w._REPO, self.tmp), []))
-        self.carried: dict = {}
-
         self.fail_steps: dict = {}   # step → error its judge "failed" with
-
-        def carry(events, *, date, sha, previous, taken=(), merged_prs=None):
-            self.carried.update(previous=previous, sha=sha, taken=list(taken))
-            return [_bug("B1"), _bug("B2", verify={"verdict": "decide", "date": date})]
-
-        def verify(bugs, *, date, sha, agent=None):
-            if self.fail_steps.get("verify"):
-                raise self.fail_steps["verify"]
-            return bugs, {"groups": 1, "verified": 1, "failed": 0, "waiting": 0, "usd": 2.0,
-                          "tokens": {"input": 5, "cache_write": 1000, "cache_read": 50000, "output": 4000,
-                                     "models": ["claude-opus-5-5"]}}
 
         def propose(events, *, date, assign=None, meter=None, failures=None, answered=None):
             self.answered = answered
+            if isinstance(self.fail_steps.get("rules"), Exception):
+                raise self.fail_steps["rules"]
             if self.fail_steps.get("rules"):
                 failures["rules"] = self.fail_steps["rules"]
                 return [], [], {"agent_made": 0, "legacy": 0, "unknown": 0}, 0.0
-            meter.update(input=1, output=200)
+            meter.update(input=1, output=200, models=["claude-opus-5-5"])
             rows = [{"rule": "CLAUDE.md → *Testing*", "findings": 4, "sessions": 3, "agent_made": 4, "legacy": 0}]
             props = [{"id": "P1", "kind": "tighten", "rule": rows[0]["rule"], "summary": "s", "sources": ["a"]}]
             return rows, props, {"agent_made": 4, "legacy": 0, "unknown": 0}, 0.5
@@ -127,8 +114,7 @@ class _WeeklyFixture(_Fixture):
             return {"edits": 0, "judged": [], "cases": [], "noise": 0}, list(self.plan_props), 0.0
 
         self.plan_props: list = []
-        for mod, name, fn in ((self.w._bugs, "carry", carry), (self.w._verify, "verify", verify),
-                              (self.w._rules, "propose", propose),
+        for mod, name, fn in ((self.w._rules, "propose", propose),
                               (self.w._plan_postmortem, "run", plan_postmortem)):
             p = mock.patch.object(mod, name, fn)
             p.start()
@@ -139,19 +125,6 @@ class _WeeklyFixture(_Fixture):
 
 
 class WeeklyTest(_WeeklyFixture):
-    def test_agent_found_issues_are_carried_in(self):
-        row = {"event": "agent_found_issue", "ts": "2026-10-04T00:00:00Z", "payload": {"key": "issue-5", "number": 5}}
-        record = self.run_pass(agent_found=lambda events, ts, write, projects: ([row], {1: "not_planned"}))
-        self.assertEqual(self.carried["taken"], [row])
-        self.assertNotIn("agent_found", record["run"].get("failed") or {})
-
-    def test_a_failing_intake_is_said_and_the_pass_goes_on(self):
-        def down(events, ts, write, projects):
-            raise RuntimeError("HTTP 502")
-        record = self.run_pass(agent_found=down)
-        self.assertIn("HTTP 502", record["run"]["failed"]["agent_found"])
-        self.assertEqual(len(record["bugs"]), 2)
-
     def test_a_live_pass_counts_coherence_in_its_pinned_worktree_and_a_dry_one_does_not(self):
         self.assertNotIn("coherence", self.run_pass())
         self.assertEqual(self.counted, [])
@@ -165,39 +138,17 @@ class WeeklyTest(_WeeklyFixture):
     def test_a_pass_makes_a_valid_record_with_its_spend_summed(self):
         record = self.run_pass()
         self.assertEqual(self.rec.validate(record), [])
-        self.assertEqual(record["run"]["sha"], self.carried["sha"])
-        self.assertEqual(record["run"]["spend"]["total_usd"], 2.5)
-        self.assertEqual(record["queue"], [{"kind": "bug", "ref": "B2"}])
+        self.assertEqual(record["run"]["spend"]["total_usd"], 0.5)
+        self.assertEqual((record["bugs"], record["queue"]), ([], []))   # the bugs are the open issues
         self.assertEqual(record["proposals"][0]["kind"], "tighten")
         self.assertEqual((record["run"]["rules_window_days"], record["run"]["min_sessions"]), (30, 3))
 
     def test_tokens_are_kept_per_step_and_summed(self):
-        tok = self.run_pass()["run"]["spend"]["tokens"]
-        self.assertEqual(tok["total"], {"input": 6, "cache_write": 1000, "cache_read": 50000, "output": 4200,
-                                        "models": ["claude-opus-5-5"]})
-        self.assertEqual(tok["rules"], {"input": 1, "output": 200})
-        md = self.rec.render_markdown(self.run_pass())
-        self.assertIn("| Tokens | 4.2k out · 6 in (+ cache read 50.0k, cache write 1.0k) — "
-                      "verify 55.0k · rules 201 |", md)
-
-    def test_owner_answers_go_into_the_previous_record_before_its_bugs_are_carried(self):
-        prev = self.build("2026-09-28", bugs=[_bug("B1")])
-        self.rec.write(prev)
-        self.w._review.append_review("bug_status", "2026-09-28", "B1", "wont_fix")
-        stored = self.tmp / "judge-runs" / "2026-09-28.json"
-        self.run_pass(persist=False)
-        self.assertEqual(self.rec.load(stored)["bugs"][0]["status"], "open")       # a dry run writes nothing
-        self.assertEqual(self.carried["previous"]["bugs"][0]["status"], "wont_fix")
-        self.run_pass()
-        self.assertEqual(self.rec.load(stored)["bugs"][0]["status"], "wont_fix")
-
-    def test_an_answer_to_an_older_record_given_after_the_last_pass_reaches_its_bug(self):
-        self.rec.write(self.build("2026-09-21", bugs=[_bug("B1")]))
-        self.rec.write(self.build("2026-09-28", bugs=[_bug("B3", key="fanout-b1")]))
-        self.w._review.append_review("bug_status", "2026-09-21", "B1", "wont_fix")   # now: after 09-28's pass
-        self.assertEqual(self.w._review.applied_pass_records()[-1]["bugs"][0]["status"], "wont_fix")   # judge-review's view
-        self.run_pass()
-        self.assertEqual(self.carried["previous"]["bugs"][0]["status"], "wont_fix")
+        record = self.run_pass()
+        rules = {"input": 1, "output": 200, "models": ["claude-opus-5-5"]}
+        self.assertEqual(record["run"]["spend"]["tokens"], {
+            "rules": rules, "total": {**rules, "cache_write": 0, "cache_read": 0}})
+        self.assertIn("| Tokens | 200 out · 1 in (+ cache read 0, cache write 0) — rules 201 |", self.rec.render_markdown(record))
 
     def test_an_answer_to_a_rule_proposal_reaches_the_rules_step(self):
         rule = "CLAUDE.md → *Testing*"
@@ -207,42 +158,37 @@ class WeeklyTest(_WeeklyFixture):
         self.run_pass()
         self.assertEqual(self.answered, {rule: row["ts"]})
 
-    def test_a_crash_still_writes_a_failure_record_and_its_pr(self):
+    def test_a_crash_still_writes_a_failure_record_and_opens_no_pr(self):
         def crash(**kwargs):
-            kwargs["state"].update(stage="verify", sha="abc123")
+            kwargs["state"].update(stage="rules", sha="abc123")
             raise RuntimeError("agent down")
-        with mock.patch.object(self.w, "weekly", crash), \
-                mock.patch.object(self.w, "publish", return_value="url") as publish:
-            self.assertEqual(self.w.main(["--no-issues", "--date", "2026-10-05"]), 1)
-        self.assertEqual(publish.call_args.args[0]["kind"], "failure")
+        with mock.patch.object(self.w, "weekly", crash), mock.patch.object(self.w, "publish") as publish:
+            self.assertEqual(self.w.main(["--date", "2026-10-05"]), 1)
+        publish.assert_not_called()
         rec = self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")
-        self.assertEqual((rec["kind"], rec["run"]["stage"], rec["run"]["sha"]), ("failure", "verify", "abc123"))
+        self.assertEqual((rec["kind"], rec["run"]["stage"], rec["run"]["sha"]), ("failure", "rules", "abc123"))
 
     def _limited(self, retry_left, message="You've hit your session limit · resets 1:40am (Australia/Sydney)"):
-        self.fail_steps["verify"] = self.w._judge.RateLimited(message)
-        with mock.patch.dict(os.environ, {"JUDGE_RETRY_LEFT": str(retry_left)}), \
-                mock.patch.object(self.w, "publish", return_value="url") as publish:
-            code = self.w.main(["--no-issues", "--date", "2026-10-05"])
+        self.fail_steps["rules"] = self.w._judge.RateLimited(message)
+        with mock.patch.dict(os.environ, {"JUDGE_RETRY_LEFT": str(retry_left)}):
+            code = self.w.main(["--date", "2026-10-05"])
         self.assertEqual(self.prepared, [self.tmp / "judge-worktree"])   # the live pass, against the fake
-        return code, publish, json.loads(self.w.ratelimit_path().read_text(encoding="utf-8"))
+        return code, json.loads(self.w.ratelimit_path().read_text(encoding="utf-8"))
 
     def test_a_usage_limit_fails_the_pass_instead_of_recording_nothing_judged(self):
-        code, publish, limit = self._limited(0)
+        code, limit = self._limited(0)
         self.assertEqual(code, self.w.EX_TEMPFAIL)
         rec = self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")
-        self.assertEqual((rec["kind"], rec["run"]["stage"]), ("failure", "verify"))
+        self.assertEqual((rec["kind"], rec["run"]["stage"]), ("failure", "rules"))
         self.assertIn("session limit · resets 1:40am", rec["run"]["error"])
-        # no attempts left: this one's failure is the PR
-        self.assertEqual(publish.call_args.args[0]["kind"], "failure")
         self.assertFalse(limit["retry"])
-        self.assertEqual(limit["stage"], "verify")
+        self.assertEqual(limit["stage"], "rules")
 
-    def test_a_usage_limit_with_a_retry_to_follow_opens_no_pr(self):
+    def test_a_usage_limit_with_a_retry_to_follow_says_so(self):
         # 1:40am Sydney is up to 24h off on the real clock: any reset is "close enough" here
         with mock.patch.object(self.w, "RETRY_MAX_WAIT", self.w._dt.timedelta(days=1)):
-            code, publish, limit = self._limited(2)
+            code, limit = self._limited(2)
         self.assertEqual(code, self.w.EX_TEMPFAIL)
-        publish.assert_not_called()
         self.assertTrue(limit["retry"])
         reset = self.w._dt.datetime.fromisoformat(limit["reset"])
         self.assertLess(reset - self.w._dt.datetime.now(self.w._dt.timezone.utc), self.w._dt.timedelta(days=1))
@@ -251,97 +197,34 @@ class WeeklyTest(_WeeklyFixture):
 
     def test_a_reset_too_far_off_is_not_waited_for(self):
         with mock.patch.object(self.w, "RETRY_MAX_WAIT", self.w._dt.timedelta(minutes=1)):
-            code, publish, limit = self._limited(2)
+            code, limit = self._limited(2)
         self.assertEqual((code, limit["retry"]), (self.w.EX_TEMPFAIL, False))
-        self.assertEqual(publish.call_args.args[0]["kind"], "failure")
 
     def test_a_failed_step_is_recorded_and_said_not_read_as_a_quiet_week(self):
         self.fail_steps.update(rules="judge failed (exit 1): `boom`")
         record = self.run_pass()
         self.assertEqual(self.rec.validate(record), [])
         self.assertEqual(set(record["run"]["failed"]), {"rules"})
-        body = self.w._pr_body(record)
-        self.assertIn("**Rules: the judge failed** (`judge failed (exit 1): 'boom'`)", body)
-        self.assertNotIn("nothing broken in enough sessions", body)
         md = self.rec.render_markdown(record)
         self.assertIn("| Failed | rules: `judge failed (exit 1): 'boom'` |", md)
         self.assertIn("The rule-mapping judge failed this pass", md)
         self.fail_steps.clear()
         self.assertNotIn("failed", self.run_pass()["run"])
 
-    def test_a_plan_proposal_does_not_hide_a_failed_rules_step(self):
-        self.fail_steps.update(rules="judge failed (exit 1): boom")
+    def test_the_pr_body_counts_rule_and_plan_proposals_apart_and_names_no_local_path(self):
         self.plan_props = [{"id": "M1", "kind": "plan_miss", "rule": "PLAN_REVIEW.md → *Reviewer prompt* (x)",
                             "summary": "missed x in 2 plans", "sources": ["s"], "cases": []}]
-        record = self.run_pass()
-        self.assertEqual(self.rec.validate(record), [])
-        body = self.w._pr_body(record)
-        self.assertIn("**Rules: the judge failed**", body)
-        self.assertIn("**Plan review: 1 proposal(s).**", body)
-        self.assertNotIn("Rules: 1 proposal", body)
-        self.assertIn("and **1 plan review proposal(s)**", self.w._rules_body(record))
-        self.assertNotIn("~/", self.w._rules_body(record))   # a PR body names no local path
-
-    def test_the_headline_counts_verified_bugs_and_landed_fixes(self):
-        fix = {"commit": "abcdef0123" + "0" * 30, "subject": "fix: x (fanout-b1)", "pr": 1430}
-        bugs = [_bug("B1", fix_landed=[fix], first_seen="2026-09-28", opened="2026-09-28"),
-                _bug("B2", verify={"verdict": "fix", "date": "2026-10-05"}),
-                _bug("B3", status="gone", fix_landed=[{**fix, "pr": None}]),
-                _bug("B4", fix_landed=[fix], first_seen="2026-09-28", opened="2026-09-28")]
-        record = self.build("2026-10-05", bugs=bugs)
-        body = self.w._pr_body(record)
-        # B1 is open but no agent checked it: "verified" counts only B2
-        # the confirmed one is among the fixed; verify hasn't re-checked the other two
-        self.assertIn("**Bugs: 3 open** (1 verified, 1 new), 1 fixed since the last pass, "
-                      "2 more with a fix landed, awaiting re-check.", body)
-        md = self.rec.render_markdown(record)
-        self.assertIn("**Fix landed:** `abcdef01` #1430 — awaiting re-check", md)
-        self.assertIn("**Fix landed:** `abcdef01` — confirmed fixed", md)
-        self.assertIn("A fix landed for 3 bug(s) (a commit names the bug's key): "
-                      "1 confirmed fixed, 2 awaiting re-check.", md)
-
-    def test_a_landed_fix_verify_dismissed_counts_as_fixed_in_the_headline(self):
-        fix = [{"commit": "abcdef0123", "subject": "fix"}]
-        record = self.build("2026-10-05", bugs=[_bug("B1", status="dismissed", fix_landed=fix),
-                                                _bug("B2", status="gone"), _bug("B3", status="dismissed"),
-                                                # a repeated error verify found fixed stays dismissed (muted)
-                                                _bug("B4", status="dismissed", repeat=True, verify={"verdict": "fixed"})])
-        self.assertIn("3 fixed since the last pass.", self.w._pr_body(record))
-
-    def test_the_issue_mirror_reports_on_the_record_and_never_fails_the_pass(self):
-        from cecelia.tests.test_judge_issues import REPO, FakeGitHub
-        record = self.run_pass()
-        self.rec.write(record)
-        github = FakeGitHub()
-        report = self.w.mirror_issues(record, gh=self.w._issues.Gh(REPO, github, sleep=lambda s: None))
-        self.assertEqual(report["filed"], ["fanout-b2"])   # B2 is `decide`; B1 has no verdict yet
-        self.assertEqual(self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")["run"]["issues"], report)
-        github.crash_on = ["api", "user"]
-        broken = self.w.mirror_issues(record, gh=self.w._issues.Gh(REPO, github, sleep=lambda s: None))
-        self.assertEqual(broken, {"error": "RuntimeError: pass died"})
-        self.assertEqual(self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")["run"]["issues"], broken)
-
-    def test_an_older_record_than_the_newest_is_never_mirrored(self):
-        # `judge-weekly --date <past>`: the issues follow the newest record, as `judge-issues --apply` insists
-        from cecelia.tests.test_judge_issues import REPO, FakeGitHub
-        self.rec.write(self.build("2026-10-12"))
-        record = self.run_pass()
-        self.rec.write(record)
-        github = FakeGitHub()
-        report = self.w.mirror_issues(record, gh=self.w._issues.Gh(REPO, github, sleep=lambda s: None))
-        self.assertEqual(github.calls, [])
-        self.assertIn("isn't the newest pass record (2026-10-12)", report["error"])
-        # its status comment says it is superseded, not that the mirror failed
-        text = self.w._issues.status_text(record, report, repo=REPO)
-        self.assertIn("superseded by the pass of 2026-10-12", text)
-        self.assertNotIn("mirror failed", text)
-        self.assertEqual(self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")["run"]["issues"], report)
+        body = self.w._pr_body(self.run_pass())
+        self.assertIn("**1 rule proposal(s)**", body)
+        self.assertIn("and **1 plan review proposal(s)**", body)
+        self.assertIn("- M1 · plan_miss: missed x in 2 plans", body)
+        self.assertNotIn("~/", body)
 
     def test_a_failure_never_replaces_a_pass_record(self):
         self.rec.write(self.build("2026-10-05"))
         with mock.patch.object(self.w, "weekly", side_effect=RuntimeError("boom")), \
                 mock.patch.object(self.w, "publish") as publish:
-            self.assertEqual(self.w.main(["--no-issues", "--date", "2026-10-05"]), 1)
+            self.assertEqual(self.w.main(["--date", "2026-10-05"]), 1)
         publish.assert_not_called()
         self.assertEqual(self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")["kind"], "pass")
 
@@ -350,17 +233,17 @@ class WeeklyTest(_WeeklyFixture):
         self.rec.write(record)
         with mock.patch.object(self.w, "weekly", return_value=record), \
                 mock.patch.object(self.w, "publish", return_value="url"):
-            self.assertEqual(self.w.main(["--no-issues"]), 0)
-            self.assertEqual(self.w.main(["--no-issues", "--no-pr"]), 0)
+            self.assertEqual(self.w.main([]), 0)
+            self.assertEqual(self.w.main(["--no-pr"]), 0)
 
 
     def test_the_chart_is_pushed_after_the_pass_and_not_with_no_pr(self):
         record = self.run_pass()
         with mock.patch.object(self.w, "weekly", return_value=record), \
                 mock.patch.object(self.w, "publish", return_value="url"):
-            self.assertEqual(self.w.main(["--no-issues", "--no-pr"]), 0)
+            self.assertEqual(self.w.main(["--no-pr"]), 0)
             self.assertEqual(self.chart_remote.pushes(), [])
-            self.assertEqual(self.w.main(["--no-issues"]), 0)
+            self.assertEqual(self.w.main([]), 0)
         [push] = self.chart_remote.pushes()
         self.assertTrue(push[3].endswith(":refs/heads/judge-assets"))
         self.assertIn("pushed", self.rec.load(self.tmp / "judge-runs" / f"{record['date']}.json")["run"]["chart"])
@@ -370,107 +253,20 @@ class WeeklyTest(_WeeklyFixture):
         with mock.patch.object(self.w, "weekly", return_value=record), \
                 mock.patch.object(self.w, "publish", return_value="url"), \
                 mock.patch.object(self.w._chart, "render_svg", side_effect=ValueError("bad data")):
-            self.assertEqual(self.w.main(["--no-issues"]), 0)
+            self.assertEqual(self.w.main([]), 0)
         chart = self.rec.load(self.tmp / "judge-runs" / f"{record['date']}.json")["run"]["chart"]
         self.assertEqual(chart, {"error": "ValueError: bad data"})
 
 
-class IssueLayoutTest(_WeeklyFixture):
-    """The issue layout, the default (plan P4): issues + a status comment, a PR only for rules."""
-
-    def _main(self, argv, *, proposals=True, env=None, report=None):
+class MainTest(_WeeklyFixture):
+    def test_a_pr_only_when_there_are_proposals(self):
         record = self.run_pass()
-        if not proposals:
-            record["proposals"] = []
-        env = env or {}
-        with mock.patch.dict(os.environ, env), \
-                mock.patch.object(self.w, "weekly", return_value=record), \
-                mock.patch.object(self.w, "mirror_issues", return_value=report or {"filed": []}) as mirror, \
-                mock.patch.object(self.w, "publish", return_value="pr-url") as publish, \
-                mock.patch.object(self.w, "close_run_prs", return_value=[]) as close, \
-                mock.patch.object(self.w, "post_status", return_value="status") as status:
-            if "JUDGE_ISSUES" not in env:   # the default, whatever the shell running the tests set
-                os.environ.pop("JUDGE_ISSUES", None)
-            code = self.w.main(argv)
-        return code, mirror, publish, close, status
-
-    def test_proposals_get_a_rules_only_pr_and_every_pass_a_status_comment(self):
-        code, mirror, publish, close, status = self._main(["--issues"])
-        self.assertEqual(code, 0)
-        mirror.assert_called_once()
-        self.assertTrue(publish.call_args.kwargs["rules_only"])
-        self.assertEqual(status.call_args.kwargs["pr"], "pr-url")
-        close.assert_not_called()   # publish closes the older ones itself
-
-    def test_no_proposals_no_pr_and_the_old_record_prs_are_closed(self):
-        _, _, publish, close, status = self._main(["--issues"], proposals=False)
-        publish.assert_not_called()
-        close.assert_called_once()
-        self.assertTrue(close.call_args.kwargs["records_only"])   # an open rules PR still carries its rollup
-        self.assertIsNone(status.call_args.kwargs["pr"])
-
-    def test_a_back_dated_pass_without_proposals_closes_no_run_pr(self):
-        self.rec.write(self.build("2026-10-12"))   # newer than the pass's 2026-10-05
-        _, _, publish, close, _ = self._main(["--issues"], proposals=False)
-        publish.assert_not_called()
-        close.assert_not_called()
-
-    def test_the_cron_log_says_a_back_dated_pass_was_superseded_not_that_the_mirror_failed(self):
-        # fanout-53b55606: its report carries `error` alongside `superseded_by`
-        superseded = {"error": "2026-10-05 isn't the newest pass record (2026-10-12); issues not mirrored",
-                      "superseded_by": "2026-10-12"}
-        for report, says, never in ((superseded, "issues: not mirrored, a back-dated pass; superseded by the "
-                                                 "pass of 2026-10-12", "failed"),
-                                    ({"error": "RuntimeError: pass died"}, "issues: failed: RuntimeError: pass died",
-                                     "superseded")):
-            with self.subTest(report=report), contextlib.redirect_stderr(io.StringIO()) as err:
-                self._main(["--issues", "--no-pr"], report=report)
-            self.assertIn(says, err.getvalue())
-            self.assertNotIn(never, err.getvalue().split("issues: ", 1)[1].splitlines()[0])
-
-    def test_it_is_the_default_and_only_no_issues_or_judge_issues_0_turn_it_off(self):
-        for argv, env in (([], {}), ([], {"JUDGE_ISSUES": "1"}), (["--issues"], {})):
-            with self.subTest(argv=argv, env=env):
-                _, mirror, publish, _, _ = self._main(argv, env=env)
-                mirror.assert_called_once()
-                self.assertTrue(publish.call_args.kwargs["rules_only"])
-        for argv, env in ((["--no-issues"], {}), ([], {"JUDGE_ISSUES": "0"})):
-            with self.subTest(argv=argv, env=env):
-                _, mirror, publish, _, status = self._main(argv, env=env)
-                mirror.assert_not_called()
-                status.assert_not_called()
-                self.assertNotIn("rules_only", publish.call_args.kwargs)
-
-    def test_a_failed_pass_comments_on_the_status_issue_instead_of_a_failed_pr(self):
-        def crash(**kwargs):
-            kwargs["state"].update(stage="verify", sha="abc123")
-            raise RuntimeError("agent down")
-        with mock.patch.object(self.w, "weekly", crash), \
-                mock.patch.object(self.w, "publish") as publish, \
-                mock.patch.object(self.w, "post_status", return_value="status") as status:
-            self.assertEqual(self.w.main(["--issues", "--date", "2026-10-05"]), 1)
-        publish.assert_not_called()
-        self.assertEqual(status.call_args.args[0]["kind"], "failure")
-
-    def test_the_status_comment_goes_through_the_issue_mirror(self):
-        from cecelia.tests.test_judge_issues import REPO, FakeGitHub
-        record = self.run_pass()
-        self.rec.write(record)
-        github = FakeGitHub()
-        line = self.w.post_status(record, {"filed": []}, gh=self.w._issues.Gh(REPO, github, sleep=lambda s: None))
-        self.assertEqual(line, f"status comment on https://github.com/{REPO}/issues/1")
-        self.assertIn("**Pass 2026-10-05**", github.issues[1]["comments"][0])
-
-    def test_a_failed_status_comment_is_kept_on_the_record(self):
-        from cecelia.tests.test_judge_issues import REPO, FakeGitHub
-        record = self.run_pass()
-        self.rec.write(record)
-        github = FakeGitHub()
-        github.crash_on = ["api", "user"]
-        line = self.w.post_status(record, {"filed": []}, gh=self.w._issues.Gh(REPO, github, sleep=lambda s: None))
-        self.assertTrue(line.startswith("status comment failed"))
-        stored = self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")
-        self.assertEqual(stored["run"]["status_comment"], {"error": "RuntimeError: pass died"})
+        for proposals, opened in ((record["proposals"], 1), ([], 0)):
+            with self.subTest(opened=opened), \
+                    mock.patch.object(self.w, "weekly", return_value={**record, "proposals": proposals}), \
+                    mock.patch.object(self.w, "publish", return_value="url") as publish:
+                self.assertEqual(self.w.main([]), 0)
+            self.assertEqual(publish.call_count, opened)
 
     def test_the_record_is_rendered_beside_its_json(self):
         self.rec.write(self.run_pass())
@@ -493,7 +289,7 @@ class PublishTest(_WeeklyFixture):
             return subprocess.CompletedProcess(cmd, 0, out, "")
         return run
 
-    def test_commits_the_record_then_closes_the_older_run_pr(self):
+    def test_the_pr_carries_the_rollup_and_closes_the_older_run_pr(self):
         wt = self.tmp / "wt"
         url = self.w.publish(self.run_pass(), worktree=wt, run=self._fake_run(
             [{"number": 5, "headRefName": "judge-run/2026-09-28", "url": "u5"},
@@ -502,59 +298,34 @@ class PublishTest(_WeeklyFixture):
         names = [" ".join(c[1:4]) for c, _ in self.cmds]
         self.assertEqual(names[0], "checkout --quiet -B")
         self.assertIn("run audit-rollup", names)
-        commit = next(i for c, i in self.cmds if c[1] == "commit")
-        self.assertTrue(commit.startswith("judge: run record 2026-10-05 (2 open bugs)"))
+        args, commit = next((c, i) for c, i in self.cmds if c[1] == "commit")
+        self.assertIn("--allow-empty", args)
+        self.assertTrue(commit.startswith("judge: rule proposals 2026-10-05 (1 rule)\n"))
         self.assertIn("docs-only diff", commit)
         for line in ("Co-Authored-By: Claude Opus 5.5 <", "Claude-Model: claude-opus-5-5"):
             self.assertIn(line, commit)   # the models the pass ran on, never a pinned name
         body = next(i for c, i in self.cmds if c[1:3] == ["pr", "create"])
-        self.assertIn("**Bugs: 2 open** (1 verified, 2 new)", body)
-        self.assertIn("1 for you to decide", body)
         self.assertIn("P1 · tighten", body)
         self.assertIn("(https://claude.com/claude-code) · claude-opus-5-5", body)
         closed = [c for c, _ in self.cmds if c[1:3] == ["pr", "close"]]
         self.assertEqual([c[3] for c in closed], ["5"])             # never the unrelated PR
-        self.assertTrue((wt / "docs" / "ai-assist" / "judge-runs" / "2026-10-05.md").is_file())
-
-    def test_a_rules_only_pr_carries_the_rollup_not_the_record(self):
-        wt = self.tmp / "wt"
-        self.w.publish(self.run_pass(), worktree=wt, rules_only=True, run=self._fake_run(
-            [{"number": 5, "headRefName": "judge-run/2026-09-28", "url": "u5"}]))
-        commit = next((c, i) for c, i in self.cmds if c[1] == "commit")
-        self.assertIn("--allow-empty", commit[0])
-        self.assertTrue(commit[1].startswith("judge: rule proposals 2026-10-05 (1 rule)\n"))
-        body = next(i for c, i in self.cmds if c[1:3] == ["pr", "create"])
-        self.assertIn("P1 · tighten", body)
-        self.assertNotIn("**Bugs:", body)
-        self.assertFalse((wt / "docs" / "ai-assist" / "judge-runs").exists())
-        self.assertEqual([c[3] for c, _ in self.cmds if c[1:3] == ["pr", "close"]], ["5"])
+        self.assertFalse((wt / "docs" / "ai-assist" / "judge-runs").exists())   # the record stays local
 
     def test_the_rules_pr_title_counts_rule_and_plan_proposals_apart(self):
         record = self.run_pass()
         plan = {"id": "M1", "kind": "plan_miss", "summary": "missed x in 2 plans"}
         record["proposals"] = [*record["proposals"], plan]
-        self.assertEqual(self.w._rules_title(record), "judge: rule proposals 2026-10-05 (1 rule, 1 plan)")
+        self.assertEqual(self.w._title(record), "judge: rule proposals 2026-10-05 (1 rule, 1 plan)")
         record["proposals"] = [plan]   # a plan-only pass still opens the PR, but has no rule proposal
-        self.assertEqual(self.w._rules_title(record), "judge: rule proposals 2026-10-05 (0 rule, 1 plan)")
-        self.assertTrue(self.w._rules_title(record).startswith(self.w._RULES_PREFIX))
+        self.assertEqual(self.w._title(record), "judge: rule proposals 2026-10-05 (0 rule, 1 plan)")
 
     def test_a_back_dated_pass_leaves_the_newest_records_pr_open(self):
         # `judge-weekly --date <past>`: the newest record's PR isn't superseded by an older one
         self.rec.write(self.build("2026-10-12"))
-        for rules_only in (True, False):
-            with self.subTest(rules_only=rules_only):
-                url = self.w.publish(self.run_pass(), worktree=self.tmp / "wt", rules_only=rules_only, run=self._fake_run(
-                    [{"number": 7, "headRefName": "judge-run/2026-10-12", "url": "u7", "title": "x"}]))
-                self.assertEqual(url, "https://github.com/o/r/pull/9")
-                self.assertEqual([c for c, _ in self.cmds if c[1:3] == ["pr", "close"]], [])
-
-    def test_a_pass_without_proposals_leaves_the_open_rules_pr_alone(self):
-        prs = [{"number": 5, "headRefName": "judge-run/2026-09-28", "title": "judge: run record 2026-09-28 (3 open bugs)"},
-               {"number": 6, "headRefName": "judge-run/2026-10-05", "title": "judge: rule proposals 2026-10-05 (1)"}]
-        run = self._fake_run(prs)
-        self.assertEqual(self.w.close_run_prs("superseded", run=run, records_only=True), [5])
-        self.assertEqual(self.w.close_run_prs("superseded", run=run), [5, 6])   # with proposals: a new one replaces it
-        self.assertIn("title", next(c for c, _ in self.cmds if c[1:3] == ["pr", "list"])[-1])
+        url = self.w.publish(self.run_pass(), worktree=self.tmp / "wt", run=self._fake_run(
+            [{"number": 7, "headRefName": "judge-run/2026-10-12", "url": "u7", "title": "x"}]))
+        self.assertEqual(url, "https://github.com/o/r/pull/9")
+        self.assertEqual([c for c, _ in self.cmds if c[1:3] == ["pr", "close"]], [])
 
     def _gateway(self, prs, fails: dict, landed=None):
         """`_fake_run(prs)` behind a gateway answering the first `fails[(sub, verb)]` calls of that `gh`
@@ -590,44 +361,21 @@ class PublishTest(_WeeklyFixture):
         self.assertEqual(self.w.publish(self.run_pass(), worktree=self.tmp / "wt", run=run), "u8")
         self.assertEqual(len([c for c, _ in self.cmds if c[1:3] == ["pr", "create"]]), 1)
 
-    def test_a_502_listing_or_closing_old_run_prs_is_retried(self):
-        prs = [{"number": 5, "headRefName": "judge-run/2026-09-28", "title": "judge: run record 2026-09-28 (3 open bugs)"}]
-        run = self._gateway(prs, {("pr", "list"): 2, ("pr", "close"): 2})
-        self.assertEqual(self.w.close_run_prs("superseded", run=run), [5])
-        self.assertEqual(self.sleep.call_count, 4)
-
     def test_a_502_that_persists_or_a_real_failure_still_fails_publish(self):
         run = self._gateway([], {("pr", "list"): 3})
         with self.assertRaisesRegex(self.w.JudgeRunError, "502"):
-            self.w.close_run_prs("superseded", run=run)
+            self.w._open_prs(run, "gh")
 
         def broken(cmd, input=None, **kw):
             raise self.w.JudgeRunError("publish", "gh pr list exited 1: HTTP 401: Bad credentials")
         with self.assertRaisesRegex(self.w.JudgeRunError, "401"):
-            self.w.close_run_prs("superseded", run=broken)
+            self.w._open_prs(broken, "gh")
         self.assertEqual(self.sleep.call_count, 2)   # the 401 is never retried
-
-    def test_the_pr_says_bugs_waiting_for_verify(self):
-        record = self.run_pass()
-        record["run"]["spend"]["verify"].update(waiting=2, cap_usd=10.0)
-        self.assertIn("**Verify:** 2 waiting for verify (over the $10 verify cap)", self.w._pr_body(record))
-        self.assertIn("| Verify | 2 waiting for verify (over the $10 verify cap) |", self.rec.render_markdown(record))
-        record["run"]["spend"]["verify"]["waiting"] = 0
-        self.assertNotIn("waiting for verify", self.w._pr_body(record) + self.rec.render_markdown(record))
 
     def test_a_rerun_of_the_same_date_reuses_its_pr(self):
         self.w.publish(self.run_pass(), worktree=self.tmp / "wt", run=self._fake_run(
             [{"number": 7, "headRefName": "judge-run/2026-10-05", "url": "u7"}]))
         self.assertFalse([c for c, _ in self.cmds if c[1:3] in (["pr", "create"], ["pr", "close"])])
-
-    def test_a_failure_record_skips_the_rollup_and_closes_no_older_pr(self):
-        failed = self.rec.failure_record("2026-10-05", stage="bugs", error="boom", sha="abc")
-        self.w.publish(failed, worktree=self.tmp / "wt", run=self._fake_run(
-            [{"number": 5, "headRefName": "judge-run/2026-09-28", "url": "u5"}]))
-        self.assertFalse([c for c, _ in self.cmds if "rollup" in c[-1]])
-        self.assertFalse([c for c, _ in self.cmds if c[1:3] == ["pr", "close"]])   # last week's bugs stay the work list
-        body = next(i for c, i in self.cmds if c[1:3] == ["pr", "create"])
-        self.assertIn("**failed** at `bugs`", body)
 
 
 class CleanEnvTest(_WeeklyFixture):

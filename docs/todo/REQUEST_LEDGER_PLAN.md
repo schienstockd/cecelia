@@ -92,8 +92,8 @@ publish gate.
      through `defuse`. IP addresses become `<host>`.
    - `defuse`, `leaks` and `known_uids` live in `cecelia.effectiveness.public_text`, which
      `scripts/judge/issues.py` now imports. The guard checks uids against `local_uids`, the union of
-     `known_uids` over the dev projects dir and the agent-app dir. The judge's issue mirror still
-     checks the agent-app dir only. The dev dir is read by `configured_projects()`, which moves out of
+     `known_uids` over the dev projects dir and the agent-app dir. The judge's issues still
+     check the agent-app dir only. The dev dir is read by `configured_projects()`, which moves out of
      `scripts/judge/fixture_requests.py` into the package with it, rather than a second reader of
      `custom.toml` `[dirs] projects`. Uids of data only on the lab box are not in
      either and are caught only by pattern (strict `defuse` rewrites a uid-shaped token to `<uid>`),

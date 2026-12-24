@@ -41,28 +41,13 @@ class JudgeStalenessTest(unittest.TestCase):
         msg = judge_record_warning(self.store, today=dt.date(2026, 9, 9))
         self.assertIn("its rules and sweep judge failed", msg)
 
-    def test_a_pass_whose_gh_failed_says_so(self):
-        for run, what in (({"issues": {"error": "GhError: gh api exited 1"}}, "its issue mirror failed"),
-                          ({"status_comment": {"error": "GhError: x"}}, "its status comment failed")):
-            with self.subTest(what=what):
-                (self.store / "2026-09-08.json").write_text(json.dumps({"kind": "pass", "run": run}), encoding="utf-8")
-                self.assertIn(what, judge_record_warning(self.store, today=dt.date(2026, 9, 9)))
-        (self.store / "2026-09-08.json").write_text(json.dumps(
-            {"kind": "pass", "run": {"issues": {"filed": []}}}), encoding="utf-8")
-        self.assertIsNone(judge_record_warning(self.store, today=dt.date(2026, 9, 9)))
-        # a back-dated pass's report carries `error` beside `superseded_by`: superseded, not failed
-        (self.store / "2026-09-08.json").write_text(json.dumps({"kind": "pass", "run": {"issues": {
-            "error": "2026-09-08 isn't the newest pass record (2026-09-09); issues not mirrored",
-            "superseded_by": "2026-09-09"}}}), encoding="utf-8")
-        self.assertIsNone(judge_record_warning(self.store, today=dt.date(2026, 9, 9)))
-
     def test_a_long_running_console_drops_a_superseded_failure(self):
         (self.store / "2026-09-08.json").write_text(json.dumps(
-            {"kind": "pass", "run": {"issues": {"error": "GhError: 502"}}}), encoding="utf-8")
+            {"kind": "pass", "run": {"failed": {"rules": "boom"}}}), encoding="utf-8")
         today = [dt.date(2026, 9, 9)]
         judge = JudgeWarning(self.store, today=lambda: today[0])
-        self.assertIn("issue mirror failed", judge.get())
-        self._record("2026-09-15")   # the next pass mirrors fine
+        self.assertIn("its rules judge failed", judge.get())
+        self._record("2026-09-15")   # the next pass is fine
         today[0] = dt.date(2026, 9, 16)
         self.assertIsNone(judge.get())
         today[0] = dt.date(2026, 9, 30)   # and a stopped timer still surfaces, from the date alone

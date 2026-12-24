@@ -43,7 +43,8 @@ For each item:
 One issue per item, following [`bug_report.yml`](../.github/ISSUE_TEMPLATE/bug_report.yml)'s fields
 (what happened, version, OS, install method, logs, data context).
 
-- **Labels:** `user-report` always; `bug` or `enhancement`; `blocker` if it stops the reporter's
+- **Labels:** `user-report` always; `bug` (this puts it on the judge's list, to be verified and fixed at night:
+  [`ai-assist/WEEKLY_JUDGE.md`](ai-assist/WEEKLY_JUDGE.md)) or `enhancement`; `blocker` if it stops the reporter's
   work; `needs-mac` (or another platform) if it can't be reproduced on a Linux workstation.
 - **Body:** technical content only — no reporter name or initials, and data described by shape,
   dtype and pixel size, never by what it is or whose it is.
@@ -59,8 +60,7 @@ One issue per item, following [`bug_report.yml`](../.github/ISSUE_TEMPLATE/bug_r
   (<model>) on @schienstockd's behalf — anything marked unverified wasn't. Decisions here are theirs.*
   ```
 
-  It carries provenance (a user hit this, not our own review — the judge's ⚖️ footer is the other
-  source), what was verified, and the attribution [`DEV.md`](DEV.md) → *Agent-authored public
+  It carries provenance (a user hit this; issues from our own reviews carry the label `agent-found`), what was verified, and the attribution [`DEV.md`](DEV.md) → *Agent-authored public
   replies are attributed* requires for anything posted under the maintainer's account. Drop the Claude
   part if a person triaged it.
 - Write the issue number back into `index.md`, status `open`.

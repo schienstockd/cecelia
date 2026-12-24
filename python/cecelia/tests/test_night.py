@@ -427,7 +427,7 @@ class NightTickTest(unittest.TestCase):
             self.assertEqual(self.tick(at(day, 2), systemd=systemd)[0], "weekly" if day < 19 else "done")
             systemd.finish(night.WEEKLY_UNIT)
             self.assertEqual(self.tick(at(day, 4), systemd=systemd)[0], "done")   # not again tonight
-        self.assertEqual(systemd.starts.count(night.WEEKLY_UNIT), 3)   # then left to the status issue
+        self.assertEqual(systemd.starts.count(night.WEEKLY_UNIT), 3)   # then left
 
     def test_a_pass_that_never_gets_the_lock_gives_the_night_back_after_three_starts(self):
         self.park_one(1)
