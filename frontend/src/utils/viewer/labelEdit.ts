@@ -16,6 +16,20 @@ export interface LabelEditState {
   foreign: number
   /** why this segmentation can't be edited, or null */
   blocked: string | null
+  /** a task is writing this mask: edits wait */
+  updating?: boolean
+  /** how the cells were last measured, `null` when no run on record says; only GET sends it */
+  measured?: MeasureSettings | null
+  /** without that record: whether the cell table holds means or medians */
+  tableIntensity?: 'mean' | 'median' | null
+}
+
+/** What *Update measures* measures with (the Measure labels task's settings). */
+export interface MeasureSettings {
+  intensityValueName: string
+  intensityMeasure: 'mean' | 'median'
+  gaussianFilter: number
+  extendedMeasures: boolean
 }
 
 /** A row run of one cell's pixels: `[x, y, length]`, level-0 pixels. */

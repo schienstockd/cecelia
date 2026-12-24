@@ -177,7 +177,8 @@ outliers). Add a `docs/inventory/` entry for `scan_bboxes` if it becomes a share
 `segmentCorrectMeasures` re-measures the whole image after hand edits. With bboxes and ownership, it
 could re-measure only the edited labels' blocks, which narrows the frame-scoped re-measure already
 tracked in `docs/TODO.md` → *Frame-scoped `segment.measureLabels` for the correction composite*
-down to the edited objects. Build it with that item, not separately.
+down to the edited objects. Build it with that item, not separately. (By timepoint it is built for the
+viewer's edits: `splice_timepoints`.)
 
 ## Found while building (not fixed here)
 

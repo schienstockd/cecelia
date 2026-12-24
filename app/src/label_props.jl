@@ -215,6 +215,8 @@ n_obs(lp::LabelProps)::Int = _with_h5(_n_obs, lp.path, "r")
 _n_obs(fid)::Int = haskey(fid, "obs/_index") ?
     (idx = fid["obs/_index"]; Int(first(size(idx isa HDF5.Group ? idx["values"] : idx)))) : 0
 
+"""The statistic a cell table's intensities are: `"mean"` or `"median"`."""
+table_intensity_measure(lp::LabelProps)::String = _with_h5(_intensity_measure, lp.path, "r")
 _intensity_measure(fid) = haskey(fid, "uns/intensity_measure") ?
                           String(read(fid["uns/intensity_measure"])) : "mean"
 

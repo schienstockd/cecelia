@@ -1915,6 +1915,23 @@ was OOM-killed. Peak is now one block per worker (measured on that scan: 1.8 GB 
   ~2 workers, processes scale ~5× at 8. Started with `spawn` on every OS, so a caller's `__main__`
   must be import-safe (`measure_labels_run.py` is).
 
+### Update measures (edits drawn in the viewer)
+
+`segment.update_measures` (`update_measures.jl`, hidden; the button in the viewer's Edit panel) writes the
+edit log into a copy of the mask, measures it with the settings of the last measure (`last_measure_settings`),
+carries over every column, embedding and run record only the old table has (`carry_table`), then swaps mask
+and table in together (`app/src/label_update.jl`).
+
+- **Only the edited timepoints are measured.** A cell's measures come from its own timepoint, so
+  `splice_timepoints` (`measure_utils.py`) puts the new rows beside the old ones: 14 s instead of 190 s on
+  180 timepoints and 47k cells. It needs a run log with nothing on the mask or image since the last measure
+  (`table_measured_as_is`), and the unedited cells at those timepoints to come out as before. Otherwise
+  (settings changed, a table from before the µm fix, no cell to compare) everything is measured again.
+- **A table of another mask stops it.** An unedited cell that is gone, new or elsewhere means the ids name other
+  cells now, so tracks can't be carried over by id: *Measure labels* first. The edits stay.
+- **Killed or refused, nothing is lost.** Before the swap the edits still wait; inside it, the next task,
+  export or project open finishes it (`finish_label_updates!`).
+
 ### Output
 
 | File | Contents |

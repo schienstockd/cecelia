@@ -95,7 +95,8 @@ end
         @test Cecelia._run_task(Cecelia.ImportLabels(), img, Dict{String,Any}(
             "labelsPath" => paths.basePath, "outputValueName" => "cells"); on_log = quiet) !== nothing
         h5 = joinpath(img._dir, "labelProps", "cells.h5ad")
-        measure = Dict{String,Any}("outputValueName" => "cells", "intensityValueName" => "default")
+        measure = Cecelia.resolve_run_params(Cecelia.MeasureLabels(),
+            Dict{String,Any}("outputValueName" => "cells", "intensityValueName" => "default"), img)
         n = Ref(0)
         # as the scheduler records a run: inputs + replaces, then the outcome
         function run!(task, fn, vn, p)
@@ -124,6 +125,20 @@ end
         @test last_af["status"] == "done" && last_af["params"]["groupBy"] == "order" &&
               last_af["params"]["period"] == 2
         @test isempty(stale_outputs_for(img).stale)   # made from the new table, not left over
+
+        # cells edited in the viewer (update_measures.jl): made again too, as a run of its own
+        mask = joinpath(img._dir, "labels", "cells.zarr")
+        start_label_edits!(img._dir, "cells", mask; max_id = 6)
+        append_label_edit!(img._dir, "cells", load_label_edits(img._dir, "cells"); kind = "delete", t = 0, cell = 0,
+                           planes = [0 => [LabelEditRun(2, y, 10, 1, 0) for y in 2:11]])
+        p = Cecelia.resolve_run_params(Cecelia.SegmentUpdateMeasures(), Dict{String,Any}("valueName" => "cells"), img)
+        res, log = run!(Cecelia.SegmentUpdateMeasures(), "segment.update_measures", "cells",
+                        merge(p, Dict{String,Any}("_task_id" => "t$(n[] + 1)")))
+        @test res !== nothing || error(join(log, "\n"))
+        @test n_obs(label_props(h5)) == 5 && count(startswith("af_"), col_names(label_props(h5))) == n_af
+        last_af = filter(e -> String(get(e, "fun", "")) == "segment.afCells", read_run_log(img))[end]
+        @test startswith(last_af["taskId"], "afCells-t") && last_af["params"]["period"] == 2
+        @test isempty(stale_outputs_for(img).stale)
 
         # a record whose settings no longer validate (an older spec) is not run blind: the user is told
         Cecelia.append_run_log!(img, "segment.afCells", "cells", "done",

@@ -192,6 +192,16 @@ the text here holds.
     table, itself included: it records both in its own run entry. Not on record → the button asks for them
     (`uns['intensity_measure']` in the table already tells mean from median). Never a plain *Measure*
     first, which drops tracks and clusters, and never defaults, which would change every cell's columns.
+  - **Only the edited timepoints are measured**, when the run log shows no run on the mask or the image
+    since the last measure, and that measure used the same settings (`table_measured_as_is`), and the unedited cells there come out as before; else all
+    of them. A full re-measure of 180 timepoints took over 3 minutes, too slow for correcting by hand. It is the
+    core of `docs/TODO.md` → *Frame-scoped `segment.measureLabels`* and `MEASURE_TILING_PLAN.md` P4;
+    the cockpit's composite doesn't use it and goes in S7.
+  - **A table of another mask stops it.** After a re-segmentation without a measure the ids name other cells;
+    carrying tracks over by id would put them on the wrong ones. So would a mask the cockpit rewrote in a run
+    killed before it measured. The user then has to *Measure labels*, which drops tracks and clusters: they no
+    longer match the mask. The cockpit case goes with S7. With every cell of the table edited there is nothing
+    to compare, so the run log has to vouch for the mask, or it stops too.
   - **Everything the table had.** `obs` columns, the run records in `carry_over_sidecars.jl`, and the AF
     columns with the settings lookup of `af_cells_reapply!`, computed on the working table. Its run record
     and QC are written with the swap, not before it, and a failed AF step stops the update.
@@ -204,9 +214,9 @@ the text here holds.
     3. Only one process swaps or finishes a swap at a time, across the server and the task runner
        (`with_transaction` is the existing cross-process lock; it drops a lock after 120 s, so slow
        deletes stay outside it). A viewer reading meanwhile never starts a second one.
-    4. Its working folder is never exported and never cleaned up while an unfinished swap needs it. Neither
-       is true today: export skips folders by suffix (`_SKIP_DIR_SUFFIXES`) and the cleanup offers any
-       `.partial` folder left alone for 5 minutes (`store_sweep.py`). Export finishes the swap first.
+    4. Its working folder is never exported and never cleaned up while an unfinished swap needs it. Export
+       skips both folder names and finishes the swap first (`project_io.jl`); the cleanup looks for other
+       names (`store_sweep.py`).
   - The log is not a task param, so a rerun or a chain can't apply the same edits twice (the open problem
     of #3369 for the cockpit's op lists).
 - **D7. Tracks: nothing automatic in P2.** A cell that keeps its id keeps its track and cluster columns
@@ -225,11 +235,11 @@ measures are a dead end.
 |---|---|---|
 | S1 (built) | Edit log + the server geometry for Draw, Merge, Delete, undo / redo; reads apply the log | Replaying a log from the original mask equals the viewer's mask, at every level; undoing everything gives back the original; neighbours unchanged; two windows can't interleave an edit; a re-segmented mask gets no edits |
 | S2, built | Edit panel: Select, Draw, Merge, Delete, undo / redo, ghost outline, keys in the shortcuts table; the route saying where a cell is, plane by plane | Browser tests of each tool; a refetch after an edit never returns the old mask; a second window shows the edit; matches the mock side by side |
-| S3 | **Update measures**, badge off | The rewritten mask equals what was on screen; untouched cells keep every column and value, on a table measured with non-default settings, tracks, clusters and AF columns, also on a second press; the four promises of D6 |
+| S3, built | **Update measures**, badge off | The rewritten mask equals what was on screen; untouched cells keep every column and value, on a table measured with non-default settings, tracks, clusters and AF columns, also on a second press; the four promises of D6 |
 | S4 | Paint, Erase, Split. Split is written once, on the server and for all planes; the cockpit's one-plane split in `correct_run.py` goes in S7 | As S1 and S2, for these tools |
 | S5 | Fill planes between | Filled planes lie between their neighbours; an existing plane is never changed |
 | S6 | Nucleus and halo masks follow a drawn edit | A redrawn cell's halo equals one grown from the new outline |
-| S7 | Delete the label side of the cockpit: `labelOpsQueue.ts`, `labelOpsRun.ts`, `correctionSelections.ts` where unused, the Labels mode | Every label action it had works in Edit |
+| S7 | Delete the label side of the cockpit: `labelOpsQueue.ts`, `labelOpsRun.ts`, `correctionSelections.ts` where unused, the Labels mode, and the label correction tasks (`segment.correct`, `segment.correct_measures`, its carry-over steps); their specs stay, hidden and not runnable, so old runs can still be read | Every label action it had works in Edit; a table the cockpit measured last still updates with its own settings |
 
 Until S7, the cockpit's label Apply is refused while Edit has pending edits, and an edit is refused while
 a task is writing that mask, checked again once the edit is saved (it is taken back if one has started),

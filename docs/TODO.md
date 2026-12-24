@@ -87,6 +87,10 @@ on any drift-corrected labels will trip it.
 
 ### Frame-scoped `segment.measureLabels` for the correction composite
 
+**Built for the viewer's edits** (`segment.update_measures`: `timepoints`, `splice_timepoints`,
+`docs/SEGMENTATION.md` → *Update measures*). What is left is this composite, which
+`docs/todo/CORRECTION_DIRECT_PLAN.md` S7 deletes: do it only if S7 is dropped.
+
 `segment.correct_measures` re-measures every label at every timepoint after any correction — the
 `measureLabels` step rebuilds the whole `labelProps/{vn}.h5ad` from scratch (`measure_labels_run.py`
 constructs a fresh AnnData; see `carry_over.jl` header). A brush op that edits one label at one

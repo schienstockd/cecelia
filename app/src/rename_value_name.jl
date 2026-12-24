@@ -482,18 +482,10 @@ mask_task_running(img::CciaImage, value_name::AbstractString)::Bool =
         run_writes_pixels(fn, run_log_row(e).params, _history_leaves(fn)) == (value_name, "labels")
     end
 
-_running_entries(img::CciaImage) =
-    [e for e in read_run_log(img) if e isa AbstractDict && _rl_str(e, "status") == RUN_LOG_RUNNING]
-
 # A running task on `value_name`, reading it or writing any of it (mask, measures, branches): renamed
 # under it, its paths no longer exist.
 _rename_active_task_on_vn(img::CciaImage, value_name::AbstractString)::Bool =
-    any(_running_entries(img)) do e
-        fn, params = _rl_str(e, "fun"), run_log_row(e).params
-        lv = _history_leaves(fn)
-        _rl_str(e, "valueName") == value_name ||
-            (lv !== nothing && first(_run_output_identity(fn, params, lv)) == value_name)
-    end
+    label_update_blocker(img, value_name) !== nothing
 
 """
     rename_value_name!(img, from, to; on_log) -> Dict{String,Any}
@@ -552,6 +544,7 @@ function rename_value_name!(img::CciaImage, from::AbstractString, to::AbstractSt
     _rename_would_break_cross_image_clustering(img, from_s) &&
         error("rename_value_name!: '$(from_s)' takes part in a clustering run that spans other images " *
               "— rename would leave the siblings out of sync; drop the clustering first")
+    finish_label_updates!(img)      # its folder and manifest name the old value_name
 
     # IO outside the lock — the label store can be many GB.
     on_log("[INFO] Renaming value_name '$(from_s)' → '$(to_s)' on image $(img.uid)")

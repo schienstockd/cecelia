@@ -157,7 +157,7 @@ function _run_task(task::SegmentCorrect, img::CciaImage, params::Dict{String,Any
     n_drawn = pending_label_edits(task_dir, p.valueName, labels_path)
     n_drawn == 0 || begin
         on_log("[ERROR] '$(p.valueName)' has $n_drawn edit(s) drawn in the viewer that are not in the mask " *
-               "yet. Undo them in the viewer's Edit mode first.")
+               "yet. Press Update measures in the viewer's Edit mode, or undo them, first.")
         return nothing
     end
 

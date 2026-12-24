@@ -244,13 +244,15 @@ export const GUIDE_MATURITY = {
     evidence: [
       { path: 'app/test/suite/correction.jl', test: 'track correction — join and split',
         failsIf: 'a join or split gives the wrong track ids' },
+      { path: 'app/test/suite/label_update.jl', test: 'update measures — end to end, twice',
+        failsIf: 'an edited mask changes the measures or tracks of cells nobody edited' },
     ],
     next: [
       byTest('A test that correct + re-measure forwards the corrected output name', 'app/test/suite/segmentation_selection.jl',
         'correct + re-measure composite re-measures the CORRECTED segmentation', true),
       todo('The op loop on ZTYX labels, not just the detector'),
     ],
-    covers: ['segment.correct', 'segment.correct_measures', 'tracking.correct', 'tracking.correct_measures'],
+    covers: ['segment.correct', 'segment.correct_measures', 'segment.update_measures', 'tracking.correct', 'tracking.correct_measures'],
   },
   'cluster-cells': {
     tier: 'beta',

@@ -132,6 +132,10 @@ function api_images_delete_labels(body_bytes::Vector{UInt8})
     ccid     = state_file(task_dir)
     isdir(proj_dir) || return 404, JSON3.write((; error="Project not found"))
     isfile(ccid)    || return 404, JSON3.write((; error="Image not found"))
+    # an update cut short would otherwise put its mask and table back later
+    let img = init_object(project_uid, image_uid)
+        img isa CciaImage && finish_label_updates!(img)
+    end
 
     raw = read_ccid_raw(ccid)
 

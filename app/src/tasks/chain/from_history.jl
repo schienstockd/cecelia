@@ -314,7 +314,7 @@ function _history_latest(rows, leaves_of)
         why = startswith(r.fn, "importImages.") ? "imports an image — never replayed" :
               r.legacy ? "ran before params were recorded" :
               any(l -> l.type == "imagePicker", values(lv)) ? "per-image geometry (e.g. a crop box)" :
-              _has_one_off(r.fn) ? "hand edits to one image's cells or tracks — never replayed" : ""
+              _has_one_off(r.fn) || !isempty(task_corrected_key(r.fn)) ? "hand edits to one image's cells or tracks — never replayed" : ""
         isempty(why) || push!(skipped, (r, why))
         r.legacy && continue
         out, _ = _history_output(r.fn, r.params, lv)

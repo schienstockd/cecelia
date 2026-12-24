@@ -4,17 +4,24 @@
   place of the other sections while Edit is on. State and requests are `composables/useVwLabelEdit.ts`.
 -->
 <script setup lang="ts">
+import { ref } from 'vue'
 import CcToggle from '../CcToggle.vue'
 import ConfirmButton from '../ConfirmButton.vue'
-import { planesText, type EditCell, type LabelEditState } from '../../utils/viewer/labelEdit'
+import VwMeasureSettings from './VwMeasureSettings.vue'
+import { planesText, type EditCell, type LabelEditState, type MeasureSettings } from '../../utils/viewer/labelEdit'
 
 defineProps<{
   valueName: string; keepNeighbours: boolean
   state: LabelEditState | null; blocked: string
   selected: number[]; cell: EditCell | null; stack: boolean
   note: { text: string; bad?: boolean } | null
+  /** the image's versions, and the one on screen: what to measure from, when it has to ask */
+  images: string[]; image: string
+  updating: boolean; saving: boolean
 }>()
-defineEmits<{ 'update:keepNeighbours': [boolean]; merge: []; remove: []; clear: []; discard: [] }>()
+/** Asked for only when the server has no record (`state.measured` is null). */
+const asked = ref<MeasureSettings>()
+defineEmits<{ 'update:keepNeighbours': [boolean]; merge: []; remove: []; clear: []; discard: []; update: [MeasureSettings?] }>()
 </script>
 
 <template>
@@ -55,8 +62,17 @@ defineEmits<{ 'update:keepNeighbours': [boolean]; merge: []; remove: []; clear: 
         </template>
         <span v-else class="cc-muted cc-fs-xs">No cell selected</span>
       </div>
-      <p v-if="state?.pending" class="cc-muted cc-fs-xs vw-edit-line">
-        {{ state.pending }} edit{{ state.pending === 1 ? '' : 's' }} not in the measures yet</p>
+      <p v-if="updating" class="cc-muted cc-fs-xs vw-edit-line" role="status">
+        <i class="pi pi-spin pi-spinner" /> Updating the measures. You can edit again when it's done.</p>
+      <div v-else-if="state?.pending" class="cc-card cc-card-2 vw-edit-box">
+        <span class="cc-muted cc-fs-xs">{{ state.pending }} edit{{ state.pending === 1 ? '' : 's' }} not in the measures yet</span>
+        <VwMeasureSettings v-if="state.measured === null" :images="images" :image="image" :stack="stack"
+                           :intensity="state.tableIntensity ?? 'mean'"
+                           @change="(v: MeasureSettings) => asked = v" />
+        <button class="cc-btn cc-btn-primary" :disabled="saving"
+                v-tooltip.bottom="'Keeps tracks and clusters; edits can\'t be undone after'"
+                @click="$emit('update', state.measured === null ? asked : undefined)">Update measures</button>
+      </div>
     </template>
     <p v-if="note" class="cc-fs-xs vw-edit-line" :class="note.bad ? 'cc-muted-error' : 'cc-muted'" role="status">{{ note.text }}</p>
   </div>
@@ -67,5 +83,6 @@ defineEmits<{ 'update:keepNeighbours': [boolean]; merge: []; remove: []; clear: 
 .vw-edit-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .vw-edit-end { margin-left: auto; }
 .vw-edit-box { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.5rem; }
+.vw-edit-box > .cc-btn { align-self: flex-start; }
 .vw-edit-line { margin: 0; }
 </style>

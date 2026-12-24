@@ -35,7 +35,7 @@ describe('Edit in the viewer window', () => {
         projectUid: 'p', imageUid: 'i', on: w.on, t: ref(0), z: ref(2), shown: () => true, meta: w.meta, cam: w.cam,
         canvas: shallowRef(canvas), canvasSize: ref({ w: 200, h: 160 }), mode: w.mode, labelName: ref('Tcells'),
         zWindowActive: w.zWindowActive, otherMask: () => w.other, slabLevel: ref(0), renderNX: ref(100), renderNY: ref(80),
-        redraw: () => {}, leave: w.leave,
+        redraw: () => {}, leave: w.leave, imageName: () => 'movie',
       })
       return () => null
     } })

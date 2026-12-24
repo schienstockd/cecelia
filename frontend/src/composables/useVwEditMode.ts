@@ -8,6 +8,7 @@ import { screenToImagePx, screenToL0, l0RectToScreen } from '../utils/viewerPick
 import { labelDimsMismatch, newerEditSeqs, type OrbitCamera, type ViewerMeta } from '../utils/volumeViewer'
 import { editHint, type LabelEditState } from '../utils/viewer/labelEdit'
 import { useVwLabelEdit, type VwLabelEditDeps } from './useVwLabelEdit'
+import { useVwMeasureUpdate } from './useVwMeasureUpdate'
 
 export interface VwEditModeDeps extends Pick<VwLabelEditDeps, 'projectUid' | 'imageUid' | 'on' | 't' | 'z' | 'shown'> {
   meta: Ref<ViewerMeta | null>
@@ -16,6 +17,7 @@ export interface VwEditModeDeps extends Pick<VwLabelEditDeps, 'projectUid' | 'im
   canvasSize: Ref<{ w: number; h: number }>
   mode: Ref<'plane' | 'volume'>
   labelName: Ref<string>
+  imageName: () => string
   /** several planes are projected together */
   zWindowActive: Ref<boolean>
   /** a preview or scratch mask stands in for the saved one */
@@ -65,6 +67,7 @@ export function useVwEditMode(d: VwEditModeDeps) {
     },
     onSeq: setSeq,
   })
+  const measures = useVwMeasureUpdate({ projectUid: d.projectUid, imageUid: d.imageUid, imageName: d.imageName, edit })
 
   watch([edit.selected, d.on], () => d.redraw())
   // a saved view or keyframe sets the mode itself, so leaving Edit hangs on the mode, not on the 2D / 3D buttons
@@ -91,5 +94,5 @@ export function useVwEditMode(d: VwEditModeDeps) {
   onMounted(() => ws.on('labels:edited', onLabelsEdited))
   onUnmounted(() => ws.off('labels:edited', onLabelsEdited))
 
-  return { ...edit, matrix, hint }
+  return { ...edit, ...measures, matrix, hint }
 }

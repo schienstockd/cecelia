@@ -41,18 +41,6 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
     raw                  = read_ccid_raw(ccid)
     assert_unversioned_field(raw, "label_props", p.outputValueName)   # before the runner overwrites it
 
-    # Resolve the intensity image path
-    im_filename = versioned_get_field_at(raw, "filepath", p.intensityValueName; version = p.version)
-    if isnothing(im_filename)
-        on_log("[ERROR] No filepath for intensityValueName='$(p.intensityValueName)'")
-        return nothing
-    end
-    im_path  = joinpath(img_zero_dir(img), string(im_filename))
-    if !ispath(im_path)
-        on_log("[ERROR] Intensity image not found: $im_path")
-        return nothing
-    end
-
     # Resolve label zarr paths from the labels dict
     labels_dict_raw = get(raw, "labels", Dict{String,Any}())
     label_entry = get(labels_dict_raw, p.outputValueName,
@@ -66,43 +54,10 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
                   collect(String, label_entry) : [string(label_entry)]
     label_dir   = joinpath(task_dir, "labels")
 
-    on_log("[INFO] Labels: $(join(label_files, ", "))")
-    on_log("[INFO] Image:  $im_path")
-    on_log("[INFO] Output: $(joinpath(task_dir, "labelProps", p.outputValueName)).h5ad")
-
-    # Intra-task workers capped at the CPU pool's current headroom: for a scheduled job, which
-    # already holds a slot, `limit - in_flight + 1`; for a run outside the scheduler, what is free
-    # (`with_run_cpu_budget`, run_usage.jl). Racy
-    # (read as the job starts; a peer may submit before the workers spawn), but the cap moves down when the user
-    # tightens the PoolThrottle. Also capped at 8: each worker is a process holding one block
-    # (~0.4 GB measured), and more would just steal from peers. No tiling params: the block is a
-    # fixed, chunk-aligned size in `measure_utils` (docs/todo/MEASURE_TILING_PLAN.md, Decision 8).
-    # On a cluster the job's own allocation is the budget, not this machine's pool (HPC_PLAN code reality 7).
-    # Both are bound as `RUN_CPU_BUDGET` (run_usage.jl): `with_run_cpu_budget`, then the HPC dispatch.
-    n_threads = run_cpu_threads(; cap = 8)
     h5ad_path = joinpath(task_dir, "labelProps", "$(p.outputValueName).h5ad")
     had_af    = af_cells_had_columns(h5ad_path)   # the rebuilt table drops them; put back after
-    # Per-cell clipping, at the import probe's ceiling — only when measuring the store it probed
-    # (`measure_clip_ceilings`, qc/clipped_cells.jl).
-    ceilings  = measure_clip_ceilings(raw, im_filename)
-    isempty(ceilings) && !isempty(clip_ceilings(get(raw, "meta", Dict{String,Any}()))) &&
-        on_log("[INFO] Clipped cells not counted: the clipping ceiling is known for the default image only.")
-
-    ok = run_py("tasks/segment/measure_labels_run.py",
-        (; imPath            = im_path,
-           taskDir           = task_dir,
-           outputValueName   = p.outputValueName,
-           labelDir          = label_dir,
-           labelFiles        = label_files,
-           intensityMeasure  = p.intensityMeasure,
-           gaussianFilter    = p.gaussianFilter,
-           extendedMeasures  = p.extendedMeasures,
-           clipCeilings      = Dict(string(c) => v for (c, v) in ceilings),
-           nThreads          = n_threads),
-        task_run_dir(task_dir);
-        reads  = vcat([im_path], [joinpath(label_dir, f) for f in label_files]),
-        writes = [h5ad_path],
-        on_log = on_log, on_progress = on_progress, on_process = on_process)
+    ok = measure_label_files(img, raw, p; label_dir, label_files, out_dir = task_dir,
+                             on_log, on_progress, on_process)
     ok || return nothing
 
     on_log("[INFO] Measurement complete.")
@@ -119,25 +74,12 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
     # restore prunes once it knows which columns came back (carry_over.jl)
     _carryover_from_this_run(task_dir, params) || prune_stale_cell_run_qc!(img, p.outputValueName; on_log = on_log)
 
-    # QC (advisory): bank the objective cell count so cohort stats can later flag anomalies. A count
-    # of 0 (measured nothing) is the one unambiguous problem → an advisory finding. Read the count
-    # from the just-written .h5ad by path (img.label_props in-memory isn't refreshed here yet).
+    # QC (advisory; img.label_props in-memory isn't refreshed here yet, so by path)
     try
-        h5ad_path = joinpath(task_dir, "labelProps", h5ad_filename)
-        lp = label_props(h5ad_path)
-        n = n_obs(lp)
-        findings = n == 0 ?
-            [qc_finding("warn", "measure.no_cells", "No cells measured",
-                "The segmentation produced no measurable objects — check the segmentation and re-run this step.")] :
-            Dict{String,Any}[]
-        clip_findings, clip_metrics = clipped_cells_qc(count_clipped_cells(lp), n,
-            something(channel_names(img; value_name = p.intensityValueName), String[]);
-            checked = clip_check_applies(raw, im_filename))
-        append!(findings, clip_findings)
-        write_qc(img, "segment.measureLabels", p.outputValueName, findings;
-                 metrics = merge(Dict{String,Any}("nCells" => n), clip_metrics))
-        on_log("[QC] measured $n cell(s).")
-        foreach(f -> on_log("[QC] " * f["short"]), clip_findings)
+        qc = measured_cells_qc(img, raw, p, new_props)
+        write_qc(img, "segment.measureLabels", p.outputValueName, qc.findings; metrics = qc.metrics)
+        on_log("[QC] measured $(qc.metrics["nCells"]) cell(s).")
+        foreach(f -> on_log("[QC] " * f["short"]), qc.findings)
     catch e
         on_log("[QC] could not compute measure QC: $e")
     end

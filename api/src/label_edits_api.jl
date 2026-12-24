@@ -133,12 +133,13 @@ function _label_edit_status(img::CciaImage, vn::AbstractString, zp::AbstractStri
        undo = live && !isempty(st.edits) ? last(st.edits).kind : nothing,
        redo = live && !isempty(st.undone) ? last(st.undone).kind : nothing,
        foreign = st !== nothing && !ours && !isempty(st.edits) ? length(st.edits) : 0,
-       blocked = _label_edit_block(img, vn))
+       blocked = _label_edit_block(img, vn), updating = mask_task_running(img, vn))
 end
 
 function _label_edit_target(pu::AbstractString, iu::AbstractString, vn::AbstractString)
     img, err = _gating_image(pu, iu)
     err === nothing || return (nothing, nothing, err)
+    finish_label_updates!(img)          # a swap a kill cut short may have left no mask
     zp, lerr = label_store_path(pu, iu, vn)
     zp === nothing && return (nothing, nothing, (404, JSON3.write((; error = lerr))))
     (img, String(zp), nothing)
@@ -147,14 +148,19 @@ end
 """
     GET /api/labels/edits?projectUid=…&imageUid=…&valueName=…
 
-The edit log's state for one mask: `{valueName, seq, logId, pending, undo, redo, foreign, blocked}`.
+The edit log's state for one mask: `{valueName, seq, logId, pending, undo, redo, foreign, blocked,
+updating, measured}`. `updating`: a task is writing this mask, so edits are refused. `measured`: the settings
+its table was last measured with, which *Update measures* uses again; `null` = not on record, and then
+`tableIntensity` says whether the table holds means or medians.
 """
 function api_label_edits_get(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     vn = get(q, "valueName", "")
     img, zp, err = _label_edit_target(get(q, "projectUid", ""), get(q, "imageUid", ""), vn)
     err === nothing || return err
-    200, JSON3.write(_label_edit_status(img, vn, zp))
+    measured, table = last_measure_settings(img, vn), img_label_props_path(img, vn)
+    kind = measured !== nothing || !isfile(table) ? nothing : table_intensity_measure(label_props(table))
+    200, JSON3.write(merge(_label_edit_status(img, vn, zp), (; measured, tableIntensity = kind)))
 end
 
 """
