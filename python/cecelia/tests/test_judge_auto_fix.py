@@ -1250,6 +1250,13 @@ class WorkTest(_AutoFixture):
         self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["attempt"], 2)
         self.assertEqual(self.rv.auto_items(self.record, [], tried=self.rv.read_auto(self.auto)), [])
 
+    def test_a_failure_on_a_merged_member_counts_toward_the_lead_s_cap(self):
+        self.rv.append_auto({"record": "2026-09-28", "ref": "B9", "key": "fanout-b9", "outcome": "failed",
+                             "reason": "no answer", "attempt": 1, "pr_url": ""}, self.auto)
+        lead = {**self.record["bugs"][0], "sources": ["fanout-b1", "fanout-b9"]}
+        self.af._log_failed(self.record, [lead], "no answer", self.auto)
+        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["attempt"], 2)
+
     def test_an_agent_that_writes_what_runs_outside_its_sandbox_stops_before_it_runs(self):
         for touch in (".githooks/commit-msg", ".claude/settings.local.json", ".git"):
             with self.subTest(touch=touch):

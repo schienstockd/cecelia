@@ -179,6 +179,18 @@ def landed_fixes(keys: _t.Iterable[str], since: str | None, sha: str, repo: path
     return found
 
 
+def landed_by_lead(bugs: _t.Mapping[str, dict], since: str | None, sha: str,
+                   repo: pathlib.Path) -> dict[str, list[dict]]:
+    """`landed_fixes` for bugs keyed by their own key, looked up over every key each stands for (a merged
+    bug's `sources`, as `review.bug_keys`): a commit naming a member reaches its lead, once per commit."""
+    lead_of = {k: lead for lead, b in bugs.items() for k in ((b or {}).get("sources") or [lead])}
+    out: dict[str, list[dict]] = {}
+    for k, commits in landed_fixes(lead_of, since, sha, repo).items():
+        have = out.setdefault(lead_of[k], [])
+        have += [c for c in commits if c["commit"] not in {h["commit"] for h in have}]
+    return out
+
+
 def stranded_commits(head: str | None, head_oid: str | None, sha: str, repo: pathlib.Path,
                      local: bool = False) -> list[str]:
     """Commits on `origin/<head>` after `head_oid` (the head the PR merged at) that `sha` lacks.
@@ -256,7 +268,7 @@ def carry(events: _t.Iterable[dict], *, date: str, sha: str, previous: dict | No
     last_ts = run.get("ts") or ""
     since = last_ts or (_dt.date.fromisoformat(date) - _dt.timedelta(days=WINDOW_DAYS)).isoformat()
     bugs = {b["key"]: _carried(b, last_ts) for b in had if b.get("status") == "open"}
-    for k, commits in landed_fixes(bugs, run.get("sha"), sha, repo).items():
+    for k, commits in landed_by_lead(bugs, run.get("sha"), sha, repo).items():
         have = bugs[k].setdefault("fix_landed", [])
         have += [c for c in commits if c["commit"] not in {h["commit"] for h in have}]
     seen = {b["key"] for b in had}

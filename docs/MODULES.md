@@ -587,7 +587,9 @@ evaluator), so one template covers every setting of a select:
 
 Values are filled from the run's params over the spec defaults and read as a reader says them
 (`app/src/ai/methods_text.jl`): a number takes the unit in its label's brackets (`"Radius (µm)"` → 50 µm),
-a select its option label, a channel/population/measure picker the names in words. Write the plural —
+a select its option label, a channel/population/measure picker the names in words. A picker whose empty value means something (none
+picked = the whole segmentation) says it in `emptyText` (`{valueName}` there is the label set the run read); without one, an empty
+slot drops the sentence, also when only some of the images are empty. Write the plural —
 "{n} frames" — and a value of 1 reads "1 frame". A setting
 that was saved in frames (`framesKey`) is stated as those frames for the runs that hold them. Where the images disagree on a slot the report
 states the spread itself. A step whose template cannot be filled falls back to a plain sentence from its
@@ -1336,6 +1338,8 @@ Design and decisions: `docs/todo/TIME_PARAMS_PLAN.md`.
   `framesDefault` (a speed's scaled to the image, as the µm default was), so it never runs half in
   frames. Overriding a setting in minutes drops its old key (`_drop_overridden_frames`). Not `formerKeys`, which would copy a
   frame count across as minutes.
+- **`floorKey`** (`"um/min"` only) — the param holding the smallest distance the speed runs as
+  (tracking's `minSearchRadius`). The Methods sentence states it beside the speed; the handler applies it.
 - **Run time** — the handler calls `time_param_frames(task, key, params, time_step)` →
   `(; frames, note)` or `speed_param_distance(…)` → `(; distance, note)` per image and logs `note`
   (minutes, frames, interval, and any floor or cap).
