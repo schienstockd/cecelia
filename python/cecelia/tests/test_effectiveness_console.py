@@ -715,7 +715,7 @@ class DashboardTest(unittest.TestCase):
         plain = render_dashboard(self._state_with(events), pathlib.Path("/tmp/x"),
                                  width=120, use_colour=False).splitlines()[1]
         self.assertEqual(plain, "2 runs (1 errored) · 4 findings · 4 resolved")
-        # advisory notes need no tag, so they don't count as findings
+        # advisory notes are counted apart from the findings
         events.append(dict(row, event="fanout_audit_advisory", payload={
             "file": "a.jl", "line": 9, "desc": "d", "marker": "plausible"}))
         plain = render_dashboard(self._state_with(events), pathlib.Path("/tmp/x"),
@@ -723,7 +723,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(plain, "2 runs (1 errored) · 4 findings + 1 advisory · 4 resolved")
 
     def test_a_tagged_plausible_fix_is_counted_apart_from_the_required_resolutions(self):
-        # A plausible note's tag is optional: its fix must not lift "resolved" past the
+        # Advisories are counted apart: a plausible note's fix must not lift "resolved" past the
         # required findings, or the header stops saying how many are still open.
         row = {"pr": None, "branch": None, "commit": None, "session": "s", "source": "live",
                "schema_version": 1, "ts": "2026-09-27T10:00:00Z"}
@@ -735,13 +735,15 @@ class DashboardTest(unittest.TestCase):
                   dict(row, event="fanout_audit_advisory", payload={
                       "slug": "fanout-0000000b", "file": "c.jl", "line": 3, "desc": "d", "marker": "plausible"}),
                   dict(row, event="fanout_audit_finding_resolved",
-                       payload={"slug": "fanout-0000000a", "outcome": "fixed_pre_commit"})]
+                       payload={"slug": "fanout-0000000a", "outcome": "fixed_pre_commit"}),
+                  dict(row, event="fanout_audit_finding_resolved",
+                       payload={"slug": "fanout-0000000b", "outcome": "false_positive", "reason": "x"})]
         out = render_dashboard(self._state_with(events), pathlib.Path("/tmp/x"),
                                width=120, use_colour=False).splitlines()
-        self.assertEqual(out[1], "1 run · 1 finding + 2 advisory (1 tagged fixed)")
+        self.assertEqual(out[1], "1 run · 1 finding + 2 advisory (2 answered)")
         fanout_row = next(ln for ln in out if "confirmed" in ln)
         self.assertIn("1 confirmed", fanout_row)
-        self.assertIn("2 plausible → 1 tagged fixed", fanout_row)
+        self.assertIn("2 plausible → 1 tagged fixed · 1 tagged false pos", fanout_row)
         self.assertNotIn("→ 1 fixed", fanout_row.split("2 plausible")[0])
 
     def test_mechanism_row_is_compact(self):

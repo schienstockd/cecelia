@@ -212,7 +212,7 @@ class ReuseRule:
 _PY = re.compile(r"^(?!docs/).*\.py$")
 _PY_JL = re.compile(r"^(?!docs/).*\.(?:py|jl)$")
 #: Outcome / marker words; two in one literal list is a hand copy of the vocabulary.
-_VOCAB = r"(?:shipped_with_finding|false_positive|dropped_no_action|fixed_pre_commit|should reuse|wrong home)"
+_VOCAB = r"(?:shipped_with_finding|false_positive|dropped_no_action|fixed_pre_commit|filed|should reuse|wrong home)"
 _FRONT = re.compile(r"^frontend/src/.*\.(?:ts|vue)$")
 
 #: The should-reuse shapes a regex can see. Read by recital (`lint_diff`) and, on every Edit / Write,

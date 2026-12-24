@@ -40,7 +40,7 @@ from .claude_sessions import live_sessions
 from .git_context import recent_prs
 from . import auto_run, park
 from .judge_staleness import JudgeWarning, judge_store
-from .log import OUTCOME_DISPLAY_ORDER, default_log_path, is_errored_run, read_events
+from .log import OUTCOME_DISPLAY_ORDER, OUTCOME_VOCABULARY, default_log_path, is_errored_run, read_events
 from .recital import ADVISORY_MARKERS, TAGGABLE_ADVISORY
 
 # ── Palette ────────────────────────────────────────────────────────────────────────────────
@@ -301,6 +301,7 @@ _MARKER_COLOUR: dict[str, str] = {
 }
 _OUTCOME_COLOUR: dict[str, str] = {
     "fixed_pre_commit": _GOOD,
+    "filed": _YELLOW,
     "shipped_with_finding": _YELLOW,
     "false_positive": _GREY,
     "dropped_no_action": _GREY,
@@ -311,6 +312,7 @@ _OUTCOME_COLOUR: dict[str, str] = {
 #: The full names stay on the activity pane's RSLV rows, which the eye reads one at a time.
 _OUTCOME_SHORT: dict[str, str] = {
     "fixed_pre_commit": "fixed",
+    "filed": "filed",
     "shipped_with_finding": "shipped",
     "false_positive": "false pos",
     "dropped_no_action": "dropped",
@@ -449,7 +451,7 @@ class _Tally:
         split in `rollup.py::_mechanism_section`.
       - `findings`: total finding events, broken down by marker (`confirmed`/`should reuse`).
       - `resolved`: total `_finding_resolved` events, broken down by outcome — required findings only.
-      - `advisory_resolved`: the resolutions of advisory notes (a `plausible` one MAY be tagged fixed),
+      - `advisory_resolved`: the resolutions of advisory notes (older ones needed no tag),
         kept apart so `resolved` never counts more than the required findings it resolves.
         A resolution row carries no advisory marker, so it is sorted by its slug: pass
         `advisory_slugs` (see `advisory_slugs`) from the whole log, or a note older than the
@@ -503,7 +505,7 @@ class _Tally:
         return not (self.runs or self.skipped or self.findings or self.resolved)
 
 
-#: Advisory markers (no tag required), and those whose note the author may tag fixed.
+#: Advisory markers, and those that need a tag all the same.
 _ADVISORY = {m for ms in ADVISORY_MARKERS.values() for m in ms}
 _TAGGABLE = {m for ms in TAGGABLE_ADVISORY.values() for m in ms}
 
@@ -611,13 +613,15 @@ def _tally_parts(tally: _Tally, mech: str, *, use_colour: bool) -> tuple[str, li
             if outcomes:
                 parts.append((_ARROW, outcomes[0]))
                 parts.extend((_DOT, o) for o in outcomes[1:])
-        # Advisory notes apart: their tag is optional, so a fix of one isn't a required outcome.
-        fixed = tally.advisory_resolved.get(mech, {}).get("fixed_pre_commit", 0)
+        # Advisory notes apart: older ones needed no tag, so their outcomes don't join the ones above.
+        adv = tally.advisory_resolved.get(mech, {})
+        answers = [_col(_OUTCOME_COLOUR.get(o, _GREY), f"{adv[o]} tagged {_OUTCOME_SHORT.get(o, o)}",
+                        use_colour=use_colour) for o in OUTCOME_DISPLAY_ORDER if adv.get(o)]
         for marker, n in sorted(advisory.items(), key=lambda x: -x[1]):
             parts.append(_col(_MARKER_COLOUR.get(marker, _YELLOW), f"{n} {marker}", use_colour=use_colour))
-            if fixed and marker in _TAGGABLE:
-                parts.append((_ARROW, _col(_OUTCOME_COLOUR.get("fixed_pre_commit", _GREY),
-                                           f"{fixed} tagged fixed", use_colour=use_colour)))
+            if answers and marker in _TAGGABLE:
+                parts.append((_ARROW, answers[0]))
+                parts.extend((_DOT, a) for a in answers[1:])
     elif tally.resolved.get(mech):
         # Resolutions whose findings fell outside the seeded window — still worth a count.
         res = tally.resolved[mech]
@@ -829,8 +833,7 @@ def _pr_word(row: AgentRow) -> tuple[str, str]:
 
 
 #: Outcome order in the detail view's count line: what still needs work first.
-_DETAIL_OUTCOMES = ("unresolved", "fixed_pre_commit", "shipped_with_finding", "false_positive",
-                    "dropped_no_action")
+_DETAIL_OUTCOMES = ("unresolved", *(o for o in OUTCOME_DISPLAY_ORDER if o in OUTCOME_VOCABULARY))
 
 
 def _agent_detail(row: AgentRow, width: int, *, use_colour: bool) -> list[str]:
@@ -1042,14 +1045,14 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
 
     total_runs = sum(state.tally.runs.values())
     total_errored = sum(state.tally.errored_runs.values())
-    # Advisory findings need no tag (a `plausible` one MAY be tagged fixed) — counted apart, or
-    # the header reads as a backlog of untagged findings.
+    # Advisory findings are counted apart: most in the log predate their required tag, so together
+    # the header would read as a backlog of untagged findings.
     advisory = sum(n for v in state.tally.findings.values()
                    for m, n in v.items() if m in _ADVISORY)
     total_findings = sum(sum(v.values()) for v in state.tally.findings.values()) - advisory
     confirmed = sum(v.get("confirmed", 0) for v in state.tally.findings.values())
     total_resolved = sum(sum(v.values()) for v in state.tally.resolved.values())
-    advisory_fixed = sum(v.get("fixed_pre_commit", 0) for v in state.tally.advisory_resolved.values())
+    advisory_answered = sum(sum(v.values()) for v in state.tally.advisory_resolved.values())
     # Totals only, three segments max — the per-marker / per-outcome breakdown lives in the
     # by-mechanism rows, and spelling it out here ran the line off-screen as outcomes piled
     # up. Run count is plain (the rows below colour it by mechanism); only `errored` is red.
@@ -1063,7 +1066,7 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
         txt = f"{total_findings} finding{'' if total_findings == 1 else 's'}"
         header_parts.append(_col(_ORANGE if confirmed else _YELLOW,
                                  txt + (f" + {advisory} advisory" if advisory else "")
-                                 + (f" ({advisory_fixed} tagged fixed)" if advisory_fixed else ""),
+                                 + (f" ({advisory_answered} answered)" if advisory_answered else ""),
                                  use_colour=use_colour))
     if total_resolved:
         header_parts.append(_col(_GOOD, f"{total_resolved} resolved", use_colour=use_colour))

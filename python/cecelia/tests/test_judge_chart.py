@@ -122,7 +122,7 @@ class AggregateTest(_Fixture):
         [w] = data["weeks"]
         self.assertEqual(w["week"], "2026-10-05")
         self.assertEqual((w["changes"], w["sessions"]), (12, 12))
-        self.assertEqual(w["findings"], {"fixed_pre_commit": 1, "shipped_with_finding": 0, "false_positive": 1,
+        self.assertEqual(w["findings"], {"fixed_pre_commit": 1, "filed": 0, "shipped_with_finding": 0, "false_positive": 1,
                                          "dropped_no_action": 0, "none": 1})
         self.assertTrue(w["partial"])   # nothing logged after it: still filling up
 

@@ -306,13 +306,17 @@ cleanup nudge (how many worktrees can be removed now), or a PR of yours has just
 suggest `pixi run prune-worktrees` (report first, `--remove` on the maintainer's go-ahead). One line, not a menu — and
 don't run `--remove` unasked. [`docs/DEV.md`](docs/DEV.md) → *Removing worktrees*.
 
-**Found, not fixed → file it.** A defect you see and don't fix in your change (out of scope,
-pre-existing, a sibling you left) gets an issue, not just a line in the PR description:
-`pixi run agent-found -- --where <path:line> --body-file <file>`: the file's first line is the
-title (what is wrong, where), the rest says what happens, what's right and how you saw it. (Keep
+**Found, not fixed → file it, if it is one of two kinds.** A defect you see and don't fix in your change
+(out of scope, pre-existing, a sibling you left) gets an issue, not just a line in the PR description, when
+it is a **wrong result** (a wrong value, plot, exported text or run record that someone would use) or was
+**hit** (met while using or running something, not a case built to check the code):
+`pixi run agent-found -- --where <path:line> --body-file <file>`. The file's first line is the
+title (what is wrong, where); then a line `Wrong result: <what comes out, what is right>` or
+`Hit: <the run, log or report>`, and what happens. Without one of those lines it is refused: a lesser
+defect is fixed, or called minor in the PR description. (Keep
 the title in the file: pixi's task parser breaks on an apostrophe in a quoted argument.) The nightly fix window takes it in, verifies it, and a fix
 run or the maintainer picks it up; the issue closes with the bug. Then put its `#number` on the PR
-line. A recital finding you ship with needs only its slug there (the judge already sweeps it); a
+line. A recital finding you didn't fix needs only its slug there (its tag says why); a
 choice kept on purpose says why (by design, or the `docs/todo` plan that holds it). The Bash guard
 blocks a `gh pr create|edit` body with an unpointed "left as is / out of scope / pre-existing /
 not in this PR" line (`.claude/hooks/pr_leftovers.py`).
@@ -341,16 +345,22 @@ into your prioritized reservations list, tag each with a `[slug: outcome]` pair 
 closed vocabulary (copy the slug from the recital body verbatim):
 
 - `[<slug>: fixed_pre_commit]` — the fix is in the diff you're about to commit.
-- `[<slug>: shipped_with_finding: <reason>]` — shipping despite the finding.
 - `[<slug>: false_positive: <reason>]` — the finding is wrong; the reason says why, citing the code.
-- `[<slug>: dropped_no_action: <reason>]` — raised but not resolved before session ended.
+- `[<slug>: dropped_no_action: <reason>]` — right but minor; the reason says why it doesn't matter.
+- `[<slug>: filed: #N]` — a **wrong result** in a file this branch doesn't change, filed with
+  `pixi run agent-found`. The hook checks the file and the number; that it is a wrong result is your word.
+
+Shipping with a known finding is not an answer (`shipped_with_finding` is refused). A wrong result in a file
+you did change is fixed here; if the fix needs the maintainer's decision, ask before committing, and if they
+keep it, tag `dropped_no_action: the maintainer kept it, <why>`.
 
 The reason is one line inside the tag (no `]`); the hook blocks a pair that needs one and has none,
 and logs it on the resolution row. The weekly bug sweep re-judges `false_positive` findings
 against the code with that reason in front of it, so a wrong one doesn't hide a real bug.
 
-**`plausible` fanout notes need no tag**, but they get a slug too: if you fixed one, tag it
-`[<slug>: fixed_pre_commit]` so the weekly judge doesn't re-check it. Untagged, it is re-checked.
+**`plausible` fanout notes and `inferred` result notes need a tag too**: check each in the code, then
+answer it. The other advisories (`potential duplicate`, `display`, plan `scope` / `answered` /
+`unverified`) and the inventory, lint, changelog and licence checks need none.
 
 Bare `[fixed_pre_commit]` / `[<outcome>: <reason>]` forms are still accepted for legacy /
 un-slugged findings, but slug-paired form is preferred — the commit hook writes a
@@ -408,9 +418,8 @@ effectiveness log, but do not block a commit. Locked decision #4 in
 `docs/todo/CONVENTION_CHECK_PLAN.md` — flip to hard-required once the effectiveness log shows the
 FP rate is tolerable. The reservations recital itself and its tail lines are hard from day one.
 
-**Per-finding outcome tag — required, enforced by a pre-commit hook.** Every `**confirmed**`
-fanout finding and every `**should reuse**` / `**wrong home**` convention finding in the recital
-must carry an outcome tag. Preferred form is the slug-paired `[<slug>: <outcome>]` — copy the slug printed by
+**Per-finding outcome tag — required, enforced by a pre-commit hook.** Every finding recital gives a
+`[slug]` must carry an outcome tag. Preferred form is the slug-paired `[<slug>: <outcome>]` — copy the slug printed by
 `pixi run recital` verbatim; the hook parses each pair and writes a matching
 `_finding_resolved` row to `~/.cecelia-effectiveness/events.jsonl`, so the effectiveness rollup
 can join it back to the pending `_finding` row and render evidence rather than just counts.
@@ -420,7 +429,8 @@ findings.
 The hook is a **git `commit-msg` hook** (`.githooks/commit-msg` → `.claude/hooks/check_commit_recital.py`),
 so it reads the real message — `-m`, `-F`, editor — in the worktree actually committed to. It
 checks for a matching outcome tag per finding, blocks the commit if any are missing, blocks if
-any slug is duplicated (the same finding can't have two outcomes), and writes resolution rows
+any slug is tagged twice (the same finding can't have two outcomes) or `filed` for a file the branch
+changes, and writes resolution rows
 for each slug-paired outcome. **Activate once per clone: `pixi run install-git-hooks`** — the
 Claude Code Bash guard (`.claude/settings.json` PreToolUse) blocks `git commit` into a cecelia
 checkout until it's set, and blocks `--no-verify` / `-n` (commits into other repos pass).
@@ -432,10 +442,10 @@ findings in the log become gradeable later (did shipped-anyway correlate with re
 rather than just noise in a text output the reader may not see.
 
 **Every logged finding needs its tag — even one you fixed and trimmed from the message.** The
-hook blocks the commit while any `_finding` row recital logged for this change (same parent SHA
+hook blocks the commit while any finding recital logged for this change (same parent SHA
 **and** branch — parallel worktrees share a base SHA) has no `[slug: outcome]` pair in this commit
 or an earlier one on the branch, and lists them by slug and `file:line`. Nothing closes a finding
-for you: a fixed one says `fixed_pre_commit`, an abandoned one says `dropped_no_action`.
+for you: a fixed one says `fixed_pre_commit`, a minor one you leave says `dropped_no_action`.
 
 **A merge of main needs no recital:** its changes were reviewed in their own PRs. The hook doesn't
 ask for one, and `pixi run recital` skips it: reviewing main's code logs findings no commit can close.

@@ -46,8 +46,8 @@ Lessons:
 5. **Three markers.**
    - `**reproduced**`: needs an outcome tag. The author commits the failing test as its own file, then
      fixes the code in place.
-   - `**inferred**`: advisory. Tag it optional, as for fanout `plausible`. Untagged, it goes to the
-     weekly sweep.
+   - `**inferred**`: advisory, but needs an outcome tag like fanout `plausible` (optional until
+     December 2026: `JUDGE_WORKFLOW_PLAN.md` → D6). The sweep still reads one not tagged fixed or filed.
    - `**display**`: listed only.
 6. **The author may fix the code, never the reviewer's test.** Changing a reviewer test's expectation
    needs `[<slug>: false_positive: <reason>]`, and the judge re-checks it.
@@ -79,7 +79,9 @@ P1 as built:
 
 **P1b (follow-up):**
 - A `reproduced` finding tagged anything but fixed goes to the owner's `decide` queue, so a session
-  can't tag a failing repro away.
+  can't tag a failing repro away. One tagged `filed` is its issue's: every intake and pass marks
+  that bug `owner_only`, so verify can't close it either (`bugs.mark_reproduced`). Accepted gap: a night run that takes the
+  issue in and verifies it in the minutes between filing and the commit sees no tag yet.
 - Verify's `result` flag, and the record's list of real result bugs outside the path list: the
   path list's recall check.
 

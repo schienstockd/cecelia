@@ -2,23 +2,25 @@
 
 One 5-hour usage window is shared by the parked sessions (`park.py`), the weekly judge pass and the
 nightly fix window (`scripts/judge/cron_pass.sh`). Started on their own clocks they raced: the
-parked sessions took every window and the fix started on a spent one. The tick starts them in the
-order the maintainer chose (docs/todo/NIGHT_SCHEDULER_PLAN.md, decisions D1–D9):
+parked sessions took every window and the fix started on a spent one. So the fix gets one reserved
+turn a night, on a fresh window (docs/todo/NIGHT_SCHEDULER_PLAN.md; the turn: JUDGE_BACKLOG_PLAN.md D8):
 
 - **Every tick**, day or night, limit or not: the fix PRs' GitHub upkeep (`upkeep`: re-run their held
   CI jobs, set green ones to merge on their own). It only calls `gh`, so it spends no usage.
 
 - **Night** (20:00 to the 06:00 cut-off, D4):
   1. the first tick tidies (`park.finish`, then `prune-worktrees --remove`);
-  2. while a usage limit holds (a released session's last real turn is the CLI's refusal and its
-     reset has not passed), nothing starts; an API error holds only its own session (`park.ERROR_BACKOFF`);
-  3. an overdue weekly pass (not done since Tuesday, tonight is later in the week) goes first: while
-     it runs nothing else starts (D6);
-  4. parked work: up to `MAX_PARKED` sessions run at once (D1); sessions the limit or an API error
-     stopped first, then waiting records, oldest parked first (D5, D8). From `FIX_START` (00:45) until
-     tonight's fix has run, no parked session starts and those still running don't hold the fix (D9);
-  5. once parked work is done, or none of it would start (`park._launch`): Tuesday's weekly pass (D2), else the nightly fix, once a night, not
-     while a hand-started `--auto` run is alive (D7).
+  2. while a usage limit holds (any session of this machine was refused by the 5-hour one, or a released
+     session by any, and the reset has not passed),
+     nothing starts; an API error holds only its own session (`park.ERROR_BACKOFF`);
+  3. the fix's turn: from the first limit reset after 20:00 (`turn_start`; 00:45 when none is known)
+     the nightly fix goes, once a night, not while a hand-started `--auto` run is alive (D7). The turn
+     ends when the fix is done, or after `TURN` (5 h, `turn_ends`). During it no parked session starts;
+     those running carry on, and so does a fix still going when it ends;
+  4. after the turn, a weekly pass not done since Tuesday, if it can be done by the cut-off: while it runs
+     nothing else starts;
+  5. before and after the turn, parked work: up to `MAX_PARKED` sessions run at once (D1); sessions the
+     limit or an API error stopped first, then waiting records, oldest parked first (D5, D8).
 - **Day**: only sessions whose run started by day (an ask run at once, a release by hand) are
   resumed after a limit, as `park-resume.timer` did all day; night work waits for 20:00 (D5).
 
@@ -28,7 +30,7 @@ by `cron_pass.sh`) is free. A run is what `cron_pass.sh` stamps once it has that
 `night/runs-fix`), not systemd's `InactiveExitTimestamp`: systemd forgets an idle unit and its times. A
 start that never becomes a run (the lock was taken, the unit failed first) is tried `MAX_STARTS` times a
 night, then the rest of the night goes on without it. On battery neither is started (`ConditionACPower`
-would skip it) and an overdue pass holds nothing.
+would skip it), so neither holds parked work.
 
 The first tick after the cut-off with neither unit running writes the night's `summary` to its file
 (`night/<evening>.json`), which `judge_staleness.night_warning` turns into the console's morning line.
@@ -56,8 +58,13 @@ from cecelia.utils.atomic_io import write_json_atomic
 MAX_PARKED = 4
 #: D4: the night runs from `NIGHT_START` to `CUTOFF` (local hours).
 NIGHT_START, CUTOFF = 20, 6
-#: D9: from here to the cut-off the nightly fix goes first: no parked session starts until it has run.
+#: The fix's turn on a night with no known limit reset (`turn_start`), and how long it is reserved (from when: `turn_ends`).
 FIX_START = _dt.time(0, 45)
+TURN = _dt.timedelta(hours=5)
+#: What a weekly pass takes: none starts later than this before the cut-off, so it leaves the morning its usage.
+WEEKLY_TAKES = _dt.timedelta(hours=4)
+#: How far before 20:00 a limit's reset still says when the next ones come: two windows.
+RESETS_BACK = 2 * park.WINDOW
 #: How long the fix PRs' upkeep may take before the tick gives up on it (one GraphQL read, a few re-runs).
 UPKEEP_TIMEOUT = 300
 #: The weekly pass: the most runs a week, so a pass failing on something other than the limit stops
@@ -88,11 +95,6 @@ def is_night(now: _dt.datetime) -> bool:
     return now.hour >= NIGHT_START or now.hour < CUTOFF
 
 
-def fix_first(now: _dt.datetime) -> bool:
-    """D9: past `FIX_START` and before the cut-off, the fix's part of the night."""
-    return FIX_START <= now.time() and now.hour < CUTOFF
-
-
 def evening(now: _dt.datetime) -> _dt.date:
     """The date the night began: 02:00 on the 19th belongs to the night of the 18th."""
     return (now - _dt.timedelta(hours=12)).date()
@@ -105,6 +107,30 @@ def night_start(now: _dt.datetime) -> _dt.datetime:
 def begins(night: _dt.date, tz: _dt.tzinfo | None) -> _dt.datetime:
     """20:00 on the evening `night`, on the clock `tz` (the machine's when None)."""
     return _dt.datetime.combine(night, _dt.time(NIGHT_START), tzinfo=tz).astimezone(tz)
+
+
+def turn_start(night: _dt.date, tz: _dt.tzinfo | None, resets: _t.Sequence[_dt.datetime]) -> _dt.datetime:
+    """When the fix's turn starts on the night of `night`: the first limit reset after 20:00, so it has a
+    whole window. `resets`: the known ones (`park.limit_resets`). Windows follow each other every 5 h while
+    the seat is in use, so one reset gives the others: a refusal at 01:24 that lifts at 05:10 says the window
+    opened at 00:10, and one that lifted at 19:10 says 00:10 comes next, before anything is refused tonight.
+    The first reset known after 20:00 counts, else the last before it. None known: `FIX_START`."""
+    begin = begins(night, tz)
+    known = next((r for r in resets if r >= begin), resets[-1] if resets else None)
+    if known is None:
+        return _dt.datetime.combine(night + _dt.timedelta(days=1), FIX_START, tzinfo=tz).astimezone(tz)
+    return (begin + (known - begin) % park.WINDOW).astimezone(tz)
+
+
+def turn_ends(turn: _dt.datetime, run: _dt.datetime | None, resets: _t.Sequence[_dt.datetime],
+              now: _dt.datetime) -> _dt.datetime:
+    """When the turn is over even if the fix isn't: `TURN` after the fix started, or after the next reset when
+    that came within half a turn: it started late in a window (the turn's start was worked out, and the seat had
+    been idle), so most of what it gets comes after the reset. While no fix has run, `TURN` after the turn or the last limit that held it back: a fix that can't
+    start doesn't hold parked work all night."""
+    if run is None:
+        return max([turn, *(r for r in resets if turn <= r <= now)]) + TURN
+    return next((r for r in resets if run < r < run + TURN / 2), run) + TURN
 
 
 def last_tuesday(night: _dt.date) -> _dt.date:
@@ -163,7 +189,7 @@ class Systemd:
 
     def on_ac(self) -> bool:
         """Mains power, as the units' `ConditionACPower=true` reads it (`systemd-ac-power`); True when it
-        can't say. On battery the fix can't start, so D9 doesn't hold parked work for it."""
+        can't say. On battery the fix can't start, so its turn doesn't hold parked work."""
         binary = shutil.which("systemd-ac-power")
         if binary is None:
             return True
@@ -217,8 +243,8 @@ def parked_state(records: _t.Sequence[dict], agents: _t.Sequence[dict], now: _dt
         if now < lifts:
             if stop.limit:
                 holds.append(lifts)
-            else:   # an API error's backoff holds only its own session, and counts as work going on, so
-                running += 1   # the fix or the weekly pass doesn't start as if parked work were done
+            else:   # an API error's backoff holds only its own session, which keeps its place among
+                running += 1   # the `MAX_PARKED`
             continue
         if park.out_of_resumes(rec, stop, now) is None:   # out of resumes: stalled, the console shows it
             pending += 1
@@ -299,11 +325,12 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
         print("night: can't read `claude agents --json`; nothing started", file=out)
         return "no-agents"
     records = park.load(parked_folder)
+    after_turn = False
 
     def say(word: str, why: str) -> str:
         print(f"{now:%a %H:%M} night: {why}", file=out)
-        # what held the fix, for the summary: parked work in the fix's own hours is a result of that, not a cause
-        if is_night(now) and not (fix_first(now) and word in ("parked", "wait-parked")):
+        # what held the fix, for the summary: what runs after its turn is a result of that, not a cause
+        if is_night(now) and not after_turn:
             _note(folder, evening(now), last=why)
         return word
 
@@ -343,30 +370,51 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
     weekly_may_start = (weekly_due and not weekly_running and weekly_runs < MAX_WEEKLY_RUNS
                         and not runs_since(WEEKLY_UNIT, begin, folder) and starts.get(WEEKLY_UNIT, 0) < MAX_STARTS)
     state = parked_state(records, agents, now, home)
+    on_ac = systemd.on_ac()
     fix_running = systemd.running(FIX_UNIT)
-    fix_ran = fix_running or bool(runs_since(FIX_UNIT, begin, folder))
+    fix_runs = runs_since(FIX_UNIT, begin, folder)
+    fix_ran = fix_running or bool(fix_runs)
     fix_given_up = not fix_ran and starts.get(FIX_UNIT, 0) >= MAX_STARTS
-    # D9: from 00:45 parked work neither starts nor holds the fix, until the fix has run tonight (on
-    # battery the fix can't start, so parked work isn't held for it)
-    fix_turn = fix_first(now) and not ((fix_ran or fix_given_up) and not fix_running) and systemd.on_ac()
-    if fix_first(now) and not fix_ran:   # the tick goes on to parked work without saying these
+    resets = park.limit_resets(begins(night, now.tzinfo) - RESETS_BACK, home)
+    turn = turn_start(night, now.tzinfo, resets)
+    fix_run = _dt.datetime.fromtimestamp(fix_runs[0], _dt.timezone.utc) if fix_runs else None
+    spent = now >= turn_ends(turn, fix_run, resets, now)
+    # on battery the fix can't start, so its turn holds nothing
+    in_turn = now >= turn and on_ac and not fix_given_up and not spent and (fix_running or not fix_ran)
+    after_turn = now >= turn and not in_turn
+    if now >= turn and not fix_ran:   # the tick goes on to parked work without saying these
         if fix_given_up:
             _note(folder, night, last=f"the fix window never got going in {MAX_STARTS} starts")
-        elif not systemd.on_ac():
+        elif not on_ac:
             _note(folder, night, last="on battery")
-    if state.limit_until is not None:   # anything started now would stop on it (a pass would use up a run)
-        return say("limit", f"usage limit until {state.limit_until.astimezone(now.tzinfo):%H:%M}; nothing starts")
-    # D6: overdue, first; on battery systemd skips its start, so it holds nothing
-    if weekly_due and night != tuesday and (weekly_running or systemd.on_ac()):
+    # the 5-hour limit is the seat's: any session's refusal holds the night. A weekly one holds it only from a
+    # released session (`parked_state`): it can be one model's, with a reset days off.
+    holds = [until for until in (state.limit_until, *(r + park.RESET_GRACE for r in resets)) if until and until > now]
+    if holds:   # anything started now would stop on it (a pass would use up a run)
+        return say("limit", f"usage limit until {max(holds).astimezone(now.tzinfo):%H:%M}; nothing starts")
+    if in_turn:
+        if fix_running:
+            return say("done", "the fix window is running")
         if weekly_running:
-            return say("wait-weekly", "the overdue weekly pass is running; nothing else starts")
-        if weekly_may_start:   # it goes first: a held lock makes the night wait, not parked work start
+            return say("wait", "the weekly pass is running")
+        if hand_auto_alive():
+            return say("wait", "a `judge-review --auto` run started by hand is still going")
+        if not lock_free(cron_lock):
+            return say("wait", "another cron pass holds the lock")
+        if start(FIX_UNIT):
+            return say("fix", f"the fix's turn (from {turn:%H:%M}): started the nightly fix window "
+                              f"({state.running} parked running, {state.pending} waiting)")
+        return say("wait", "couldn't start the nightly fix window (no systemctl?)")
+    if after_turn and weekly_due and (weekly_running or on_ac):   # until its last run a week, then the night goes on
+        if weekly_running:
+            return say("wait-weekly", "the weekly pass is running; nothing else starts")
+        if weekly_may_start and not fix_running and _dt.datetime.combine(
+                night + _dt.timedelta(days=1), _dt.time(CUTOFF), tzinfo=now.tzinfo) - now >= WEEKLY_TAKES:
             if not lock_free(cron_lock):
-                return say("wait-weekly", "the overdue weekly pass waits for the cron lock; nothing else starts")
+                return say("wait-weekly", "the weekly pass waits for the cron lock; nothing else starts")
             if start(WEEKLY_UNIT):
-                return say("weekly", f"started the overdue weekly pass (Tuesday {tuesday}, run {weekly_runs + 1})")
-    none_started = False
-    if state.pending and not weekly_running and not fix_turn:
+                return say("weekly", f"started the weekly pass (Tuesday {tuesday}, run {weekly_runs + 1})")
+    if state.pending and not weekly_running:
         slots = MAX_PARKED - state.running
         if slots <= 0:
             return say("wait-parked", f"{state.running} parked session(s) running, {state.pending} waiting their turn")
@@ -376,31 +424,11 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
             park.release(parked_folder, run=run, out=out, limit=slots - len(went), went=went, home=home)
         if went or state.running:
             return say("parked", f"started {len(went)} parked session(s); {state.running} were running")
-        none_started = True   # no parked work is going on, so it doesn't hold what comes after it (D3)
-    if (state.running or state.pending) and not fix_turn and not none_started:
+    if state.running or state.pending:
         return say("wait-parked", f"{state.running} parked session(s) running, {state.pending} waiting")
-    done = ("parked work done" if not (state.running or state.pending) else
-            f"no parked session would start ({state.pending} waiting)" if none_started else
-            f"past {FIX_START:%H:%M}, parked work no longer holds the fix ({state.running} running, {state.pending} waiting)")
-
-    if weekly_running:
-        return say("wait", "the weekly pass is running")
-    if not fix_ran and not systemd.on_ac():   # systemd would skip either start (`ConditionACPower`)
-        return say("wait", "on battery")
-    if weekly_may_start and lock_free(cron_lock) and start(WEEKLY_UNIT):
-        return say("weekly", f"{done}: started the weekly pass (run {weekly_runs + 1} this week)")
-    if fix_ran:
-        return say("done", "the fix window already ran tonight" if not fix_running
-                   else "the fix window is running")
-    if fix_given_up:
-        return say("done", f"the fix window never got going in {MAX_STARTS} starts; not tried again tonight")
-    if hand_auto_alive():
-        return say("wait", "a `judge-review --auto` run started by hand is still going")
-    if not lock_free(cron_lock):
-        return say("wait", "another cron pass holds the lock")
-    if start(FIX_UNIT):
-        return say("fix", f"{done}: started the nightly fix window")
-    return say("wait", "couldn't start the nightly fix window (no systemctl?)")
+    if after_turn:
+        return say("done", f"parked work done; the fix window {'already ran' if fix_ran else 'could not start'} tonight")
+    return say("wait", f"parked work done; the fix's turn starts at {turn:%H:%M}")
 
 
 def upkeep(out: _t.TextIO = sys.stdout, run: Runner = run_tree) -> bool:

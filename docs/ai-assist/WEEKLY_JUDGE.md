@@ -18,8 +18,8 @@ test whether an agent can actually use the framework.
 ## What a pass does
 
 `pixi run judge-weekly` (`scripts/judge/weekly.py`), run every Tuesday night by the night scheduler
-(`night.timer`, `pixi run night`) once that night's parked sessions are done; a pass not done by the
-06:00 cut-off goes first the next night ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)):
+(`night.timer`, `pixi run night`) after the nightly fix's turn; a pass not done by the 06:00 cut-off
+or that couldn't start by 02:00 runs after a later night's turn ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)):
 
 1. **Pin.** Fetch, resolve `origin/main` to a SHA, and reset the persistent worktree
    (`~/.cecelia-effectiveness/judge-worktree`) to it.
@@ -66,8 +66,8 @@ test whether an agent can actually use the framework.
    that fixture, its entry gaining the confirmed properties); `--discard` drops it. Committing it is the owner's
    call. `pixi run fixture-cut` still cuts one by hand, straight into `test-data/`.
 3. **Bug sweep** (`bugs.py`). Candidates are fanout findings logged since the last pass that were
-   never fixed (`shipped_with_finding`, `dropped_no_action`, `false_positive`, untagged, and every
-   `plausible` note not tagged `fixed_pre_commit`; a finding's tag is the newest resolution on its own
+   never fixed or filed (`dropped_no_action`, `false_positive`, the older `shipped_with_finding`, and
+   untagged ones from before `plausible` notes needed a tag; a finding's tag is the newest resolution on its own
    branch, since two worktrees flagging one `file:line` share a slug), plus the last record's `open` / `unjudged` / `unmerged` / `parked` bugs. Free checks
    come first:
    - findings on frozen paths (a judge record, `docs/archive/`) are dropped;
@@ -101,9 +101,9 @@ test whether an agent can actually use the framework.
      oldest parking first. The proxy was the whole file once, and a busy file sent its every parked bug
      back each week, half of them on code nobody had touched. The rest stay parked and go first next pass. A carried `open` bug whose verdict is `guard` (a record from before parking) is parked.
 
-   **Result review** (key `result-…`): `reproduced` findings not tagged `fixed_pre_commit`, and untagged
-   `inferred` notes, judged like fanout findings. `display` notes are never swept
-   ([`RESULT_REVIEW.md`](RESULT_REVIEW.md)). A `reproduced` one its author tagged anything but fixed
+   **Result review** (key `result-…`): `reproduced` findings and `inferred` notes not tagged
+   `fixed_pre_commit` or `filed`, judged like fanout findings. `display` notes are never swept
+   ([`RESULT_REVIEW.md`](RESULT_REVIEW.md)). A `reproduced` one its author tagged anything but fixed or filed
    can't be closed by an agent (`record.shipped_reproduced`): the excerpt judge's `not_a_bug` sends it
    back to verify, and verify's `dismiss` or `guard` goes to the owner as `decide`. Verify's `fix`
    stays `fix`: its PR goes to the owner, and the fix brief carries the author's tag and reason. Verify also says per bug whether it makes a result wrong (`result`); the record lists real
@@ -382,13 +382,13 @@ read from the CLI's message ("resets 1:40am (Australia/Sydney)") as the next tim
 1:40 in that zone, or an hour from now when it can't be read. `cron_pass.sh` sleeps until 5 min
 after the reset and reruns the whole pass, at most 3 attempts. weekly.py decides whether a retry
 follows (`retry`: attempts left in `JUDGE_RETRY_LEFT`, and the reset at most 8h off; `cron_pass.sh`
-also makes none that would start after the 06:00 cut-off, and the night scheduler runs the pass the
-next night), and while one
+also makes none that would start after the 06:00 cut-off, and the night scheduler runs the pass a
+later night), and while one
 does it opens no FAILED PR. The failure record is still written; the retry's pass record replaces
 it. The attempt that gives up opens the FAILED PR as before. A retry pins the same commit: the timer
 runs `--ref HEAD` in the judge worktree, and a pass stopped by the limit never commits there. The
-wrapper **keeps the cron lock through the wait**, so the nightly fix window waits behind it (up to its
-own deadline): it would hit the same limit. The unit's `TimeoutStartSec=12h` covers the waits. Any other failed judge call
+wrapper **keeps the cron lock through the wait**, so nothing else that needs it starts: it would hit the
+same limit. The unit's `TimeoutStartSec=12h` covers the waits. Any other failed judge call
 doesn't stop the pass; the record's `run.failed` names the step, and the record and PR say that
 step didn't run instead of reporting a quiet week. The recital console warns when the newest record
 is more than 9 days old or failed, and when the backlog grew two passes in a row (`judge_staleness.py`).
@@ -441,7 +441,7 @@ than the screen, and a resize repaints it at once:
    **Nothing to do.** The queue doesn't offer a work bug that a commit on `origin/main` names, while
    verify hasn't answered for that commit: either the record's `fix_landed`, or a commit since the pass,
    as the main checkout last fetched it. That covers an `--auto` PR that merged after its run stopped on
-   red CI. The title lists these bugs, and verify re-checks them (the nightly top-up). One verify then
+   red CI. The title lists these bugs, and verify re-checks them (the nightly top-up, when it verifies). One verify then
    finds still live comes back, even after a `[f]` or an `--auto` session. The bugs an `--auto` session called `not_real` come as one card. `[w]`
    closes all of them as won't fix, one `[z]` takes them all back, and `[s]` shows them one by one.
 
@@ -471,11 +471,13 @@ rules, the request ledger. It opens no fix PR. Every fix session runs in the nig
 place opens PRs, and a pass that runs long or hits the usage limit never costs a night of fixing.
 
 **Every night: the night scheduler.** `night.timer` ticks every 15 min (`pixi run night`,
-`effectiveness/night.py`). From 20:00 it runs the parked sessions first, at most 4 at once, then
-Tuesday's weekly pass, and once both are done starts `nightly-fix.service`, once a night: one 5-hour
-usage window has to carry all three, and when they started on their own clocks the fix window found it
-spent ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)). From 00:45 the fix goes
-first: no parked session starts until it has run, and the ones still running don't hold it (D9).
+`effectiveness/night.py`). The fix gets one reserved turn a night: at the first usage-limit reset after
+20:00 (`turn_start`: worked out from the last reset any session met; 00:45 when none is known) it starts
+`nightly-fix.service`, and until that is done, or 5 h have passed (`turn_ends`), no parked session starts; those
+running carry on. While any session's 5-hour limit holds, nothing starts. Before and after the turn it runs the parked sessions, at most 4 at once; a weekly pass that is
+due goes right after the turn, if it can start by 02:00. All three share one 5-hour usage window, and when they started on their
+own clocks the fix window found it spent ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md)
+D8, [`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)).
 Every tick, day or night and under a usage limit too, also does the open fix PRs' GitHub side, which
 spends no usage (`auto_fix.py --upkeep`): it re-runs their held CI jobs (`rerun_held`) and sets the
 green ones to merge on their own as a session would have (`arm_green`, below). On the night of
@@ -484,9 +486,11 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 
 1. **Intake and verify** (`judge-verify --write`, `verify-*.log`): the agent-found issues filed since the
    pass join the newest record as open bugs (`agent_found.take_in`), so one filed on a Thursday is fixable
-   that night, not after the next pass; then the bugs the pass's verify cap left waiting, and those, are
-   verified against origin/main (the same $20 cap). Unverified, `--auto` can't take them, and they used to
-   reach you as cards (55 of the 12-08 pass's). A new `decide` joins your queue.
+   that night, not after the next pass. `agent-found` files only a wrong result or a defect someone hit, on the
+   text's own `Wrong result: …` or `Hit: …` line, and labels the issue `wrong-result` or `hit`. Then, only when fewer than 20 verified fix sessions wait
+   (`--unless-queued`), up to $5 of what is unverified is verified against origin/main: the turn is for
+   fixing, and unverified bugs `--auto` can't take. A new `decide` joins your queue. By hand,
+   `pixi run judge-verify -- --write` verifies up to $20 whatever waits.
 2. **Red dependency PRs** (`judge-deps`, below).
 3. **`--auto`** on the newest record. It first re-checks the PRs earlier runs left at `ci-infra`, goes on
    from the PRs the usage limit stopped at (`limit`, below), and
@@ -495,7 +499,7 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 4. **Settle the landed fixes** (`judge-issues --landed --apply`, into `fix-*.log`; no Claude call, so it
    runs on a spent usage window too): every live bug of the newest record whose key a commit on
    origin/main names gets the commits (`fix_landed`) and, if verify answered before them, a re-check
-   (`reverify`), which the next night's verify top-up takes; its open issue closes as completed. Verify
+   (`reverify`), which the next verify top-up takes (it waits while 20 verified sessions do); its open issue closes as completed. Verify
    keeps the commits it answered for (`verify.landed`), so the same commit never sends a bug back twice:
    once verify finds it still live, this step reopens the issue, and `--auto` and `judge-review` take
    the bug again (`record.awaiting_recheck`, `record.unchecked_landed`). Filing and edits stay the
@@ -526,10 +530,9 @@ holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<k
 `acceptEdits` keeping edits in the worktree, then stages the diff, runs recital, resumes the agent
 to act on the findings and tag them, and runs recital again while that changed the diff. The first
 round's brief makes the advisory same-shape notes (`**plausible**` fanout, `**inferred**` result) part
-of the fix, to fix here or tag, since an untagged one comes back as a new bug (`ADVISORIES_BRIEF`: on
-2026-12-08, 128 of 167 new findings came from fix branches); from round 2 the agent may change the diff
-only for a bug in its own lines, and tags new same-shape sites `shipped_with_finding` (`NARROW_BRIEF`),
-so the rounds settle. Up to
+of the fix (`ADVISORIES_BRIEF`); from round 2 the agent may change the diff only for a bug in its own
+lines, and files a wrong result in a file it doesn't change (the script opens the issue and puts its
+number in the tag, `file_tags`) or drops a lesser one with the reason (`NARROW_BRIEF`), so the rounds settle. Up to
 `RECITAL_ROUNDS`, or once the session's agent has spent `BUNDLE_USD`, then it goes back to you; an agent that reverts its whole fix on a finding leaves
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
