@@ -57,8 +57,15 @@ end
     # Whether the env is present depends on the machine running the tests; assert both branches
     # of the gate.
     names = [m.name for m in list_cellpose_models(td)]
-    @test names[1:2] == ["cpsam_v2", "cpsam"]
-    if Cecelia._cellpose_v3_env_installed()
+    @test names[1:4] == ["cpsam_v2", "cpsam", "cpdino-vitb", "cpdino"]
+    # The DINO rows are listed with or without their env; without it the label says so.
+    for m in list_cellpose_models(td)
+        m.backend === :dino || continue
+        @test m.installed == Cecelia._cellpose_env_installed(:dino)
+        @test occursin("not installed", m.label) != m.installed
+    end
+    @test Cecelia._cellpose_env_installed(:v4)
+    if Cecelia._cellpose_env_installed(:v3)
         @test any(m.name == "cyto3" for m in list_cellpose_models(td))
         @test any(m.name == "cyto2" for m in list_cellpose_models(td))
     else

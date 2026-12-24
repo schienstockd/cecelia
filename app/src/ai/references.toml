@@ -1,5 +1,6 @@
 # Reference lines for the DOIs task specs cite (`"citations"`), for the Methods report's reference list.
-# Generated from Crossref (api.crossref.org/works/<doi>) — regenerate an entry from there, never by hand.
+# Generated from Crossref (api.crossref.org/works/<doi>) — regenerate an entry from there, never by hand
+# (an arXiv DOI is DataCite's: api.datacite.org/dois/<doi>).
 # A DOI a spec cites must have an entry: the `references cover every cited DOI` testset fails otherwise.
 
 "10.1002/cyto.a.20022" = "Meijering E et al. (2004) Design and validation of a tool for neurite tracing and analysis in fluorescence microscopy images. Cytometry Part A."
@@ -34,6 +35,7 @@
 "10.2307/1934352" = "Hill MO (1973) Diversity and Evenness: A Unifying Notation and Its Consequences. Ecology."
 "10.3389/fcomp.2021.734559" = "Ulicna K et al. (2021) Automated Deep Lineage Tree Analysis Using a Bayesian Single Cell Tracking Approach. Frontiers in Computer Science."
 "10.3389/fninf.2013.00045" = "Lowekamp BC et al. (2013) The Design of SimpleITK. Frontiers in Neuroinformatics."
+"10.48550/arXiv.2508.10104" = "Siméoni O et al. (2025) DINOv3. arXiv."
 "10.7554/eLife.35800" = "Warren SC et al. (2018) Removing physiological motion from intravital and clinical functional imaging data. eLife."
 "10.7717/peerj.4312" = "Nunez-Iglesias J et al. (2018) A new Python library to analyse skeleton images confirms malaria parasite remodelling of the red blood cell membrane skeleton. PeerJ."
 "10.7717/peerj.453" = "van der Walt S et al. (2014) scikit-image: image processing in Python. PeerJ."

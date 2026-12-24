@@ -40,6 +40,7 @@ THIRD_PARTY.md → Design patterns adopted.`), same as the inline-cite conventio
 |---------|---------|
 | napari | BSD-3-Clause |
 | Cellpose | BSD-3-Clause |
+| DINOv3 (`dinov3`, optional) | DINOv3 License (Meta) |
 | btrack | MIT |
 | scanpy | BSD-3-Clause |
 | anndata | BSD-3-Clause |
@@ -57,6 +58,11 @@ THIRD_PARTY.md → Design patterns adopted.`), same as the inline-cite conventio
 | PyQt5 | GPL-3.0 (Qt bindings) |
 | websockets | BSD-3-Clause |
 | SimpleITK | Apache-2.0 |
+
+> **DINOv3** is not shipped with cecelia. It is downloaded from Meta's repository only when a user
+> installs the Cellpose-DINO models, under the
+> [DINOv3 License](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md). Publications that
+> use those models must acknowledge the use of DINO Materials.
 
 > **Cellpose image restoration (denoise) — method lineage.** cecelia no longer runs a Cellpose
 > denoiser: `cleanupImages.cellposeCorrect` was retired with the move to **cellpose 4**, which has no
