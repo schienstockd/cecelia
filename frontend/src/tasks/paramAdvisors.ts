@@ -63,12 +63,12 @@ export interface ParamAdvisory {
  *
  * | | message / severity | flag |
  * |---|---|---|
- * | motion dims | "2D recommended" — a mild, actionable note | z is *reversing*: the axis is jitter (`fail`) |
+ * | motion dims | "2D recommended" — a mild, actionable note | z is *reversing*: the axis reads as jitter (`fail`) |
  * | grid spacing | "64×64 grid · 33 MB" — a fine, ordinary setting | image is uncalibrated, so µm are being read as px (`warn`) |
  *
  * Merging them loses information in a specific way: the advice's tone swallows the data's. That is
  * exactly what happened when the motion advisory was first generalised — "2D recommended" reads as
- * mild, and the severe fact underneath ("your z axis is noise") vanished from the UI.
+ * mild, and the severe fact underneath ("your z axis may be noise") vanished from the UI.
  *
  * Rule of thumb: if re-running the task with a different setting would NOT change it, it is a flag,
  * not a severity.
@@ -344,33 +344,36 @@ export function motionDimsAdvisory(value: unknown, m: MotionDims | null): ParamA
                 + `${m.dims}D to be safe; review whether that is right for this acquisition.` }
   }
   const aZ = mt.autocorrZ
-  const straight = (typeof mt.persist2D === 'number' && typeof mt.persist3D === 'number')
-    ? ` Path straightness is ${f(mt.persist2D)} in-plane vs ${f(mt.persist3D)} once z is included.` : ''
+  const persistence = (typeof mt.persist2D === 'number' && typeof mt.persist3D === 'number')
+    ? ` Directional persistence (mean cosine of the turning angle) is ${f(mt.persist2D)} in-plane vs `
+      + `${f(mt.persist3D)} once z is included.` : ''
 
   // The Z-AXIS QUALITY flag — a separate signal from the recommendation. ok = real 3D motion,
-  // warn = borderline/uncertain, fail = z is clearly jitter (anti-persistent, i.e. reversing).
+  // warn = borderline/uncertain, fail = z reads as jitter (anti-persistent, i.e. reversing).
   const reversing = typeof aZ === 'number' && aZ <= 0
   const flagSev: Severity = m.dims === 3
     ? (m.confidence === 'high' ? 'ok' : 'warn')
     : (reversing ? 'fail' : 'warn')
   const flagTip = flagSev === 'ok' ? 'z carries real migration'
-    : flagSev === 'fail' ? 'z is clearly jitter — 2D strongly advised'
+    : flagSev === 'fail' ? 'z reads as jitter — check, if cells move at random'
     : 'borderline — only just decided'
   const flag: DataFlag = { severity: flagSev, tip: flagTip }
 
   if (m.dims === 3) {
     return { severity: m.confidence === 'high' ? 'ok' : 'warn', flag,
              message: `3D recommended${m.confidence === 'high' ? '' : ' — uncertain'}`,
-             tip: `z carries real migration (autocorrelation ${f(aZ)}).${straight}` }
+             tip: m.confidence === 'high'
+               ? `z carries real migration (autocorrelation ${f(aZ)}).${persistence}`
+               : `z is neither clearly migration nor clearly jitter (autocorrelation ${f(aZ)}), so it is kept.${persistence}` }
   }
   return {
     severity: 'warn',                     // the RECOMMENDATION is a mild note; severity of the DATA
     flag,                                 // is what `flag` carries — do not merge them
     message: `2D recommended${m.confidence === 'low' ? ' — uncertain' : ''}`,
     tip: reversing
-      ? `z reverses direction step to step (autocorrelation ${f(aZ)}), i.e. jitter rather than `
-        + `migration — 2D strongly advised.${straight}`
-      : `z did not clear the migration cutoff (autocorrelation ${f(aZ)}).${straight}`,
+      ? `z reverses direction step to step (autocorrelation ${f(aZ)}), which reads as jitter. `
+        + `Cells that move at random can look the same; for those, select 2D or 3D yourself.${persistence}`
+      : `z did not clear the migration cutoff (autocorrelation ${f(aZ)}).${persistence}`,
   }
 }
 

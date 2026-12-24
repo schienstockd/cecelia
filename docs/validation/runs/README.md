@@ -12,7 +12,9 @@ so it keeps the commit and the verdict and replaces command/data/numbers with it
 fenced `methods-audit` block) and a claim table. `python scripts/methods_audit_stale.py` re-hashes the
 inputs and prints the audits a later change made stale (advisory, exit 0).
 So far: [`afCorrect`](2026-12-21-methods-audit-af-correct.md),
-[`driftCorrect`](2026-12-22-methods-audit-drift-correct.md).
+[`driftCorrect`](2026-12-22-methods-audit-drift-correct.md),
+[`smooth`](2026-12-22-methods-audit-smooth.md),
+[`track_measures`](2026-12-24-methods-audit-track-measures.md).
 
 ## Tool coverage: recipe agent runs (`docs/todo/RECIPE_AGENT_RUNS_PLAN.md` Decision 6)
 

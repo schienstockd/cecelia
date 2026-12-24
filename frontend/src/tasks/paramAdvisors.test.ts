@@ -196,6 +196,9 @@ describe('motionDimsAdvisory', () => {
     const borderline = motionDimsAdvisory('auto', M({ confidence: 'low' }))!
     expect(borderline.flag!.severity).toBe('warn')
     expect(borderline.flag!.tip).toContain('borderline')
+    // 3D kept because Z was unclear: the tip must not say the movie shows real migration in Z
+    expect(borderline.tip).not.toContain('real migration')
+    expect(borderline.tip).toContain('so it is kept')
   })
 
   it('no flag when the user overrode the recommendation, or when there is nothing to assess', () => {
