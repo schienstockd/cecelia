@@ -139,15 +139,15 @@ All three per-run manifests — `clustfeatures`, `motiffeatures`, `hmmfit` — g
 The `behaviour.motif_discovery` task (set-scope) writes sub-track motif discovery back through
 the `LabelProps` writer, on the SAME segmentation the pops came from. Column names are
 **unsuffixed** — matching the HMM convention (`live.cell.hmm.state.movement` in every
-`{vn}.h5ad`) so that B and T pops co-plot on one axis. The per-run manifest (params, medoids,
+`{vn}.h5ad`) so that B and T pops co-plot on one axis. The per-run manifest (feature list,
 `partOf`) lives on the `{props}.motiffeatures.json` sidecar, keyed by suffix.
 
 | Column | Where | Type | Meaning |
 |---|---|---|---|
 | `motif.class` | `{value_name}.h5ad` per-cell obs | categorical string | e.g. `"Motif 1"` — span-broadcast over each instance's window; overlap resolved to the highest-confidence class (Decision 9) |
 | `motif.distance` | same | Float32 | DTW distance from the instance's window to its class medoid (lower = more confident) |
-| `motif.instance_id` | same | Int | per-run instance UID so overlapping structure remains answerable off the sidecar |
-| `motif.sequence` | `{value_name}__tracks.h5ad` per-track obs | categorical string | `"A_B_A_C"` — the ordered classes of every instance whose window contained ≥1 cell of the track |
+| `motif.instance_id` | same | Int | per-run instance UID: the instance that labelled this cell. An overlapped instance leaves no other record |
+| `motif.sequence` | `{value_name}__tracks.h5ad` per-track obs | categorical string | meant as `"A_B_A_C"`, one class per instance in time order; written with one entry per labelled **frame**, so an 8-frame motif repeats its class 8 times (#3402). An image a re-run finds no motif in keeps the old run's column (#3427) |
 
 - **The h5ad file's own value_name is the pop namespace** — `T.h5ad` carries T-pop's motif
   columns, `B.h5ad` carries B's. A per-vn suffix on the column name would just repeat what the
@@ -161,6 +161,22 @@ the `LabelProps` writer, on the SAME segmentation the pops came from. Column nam
 - The per-run sidecar `{props}.motiffeatures.json` records feature list + partOf UIDs +
   `resolutionLockedAt` (Decision 8's advisory receipt). Family `"motifs"` to prevent clashing
   with a sibling `clustfeatures.json`/`regionfeatures.json` on the same suffix.
+- **What a run compares.**
+  - *Finding* runs within one track, on speed, turning angle and HMM state, each z-normalised per window.
+    The three distances to the same other window are averaged. Any two windows with a constant state match
+    on state, whichever states they are. The other window may overlap: its start must be more than a
+    quarter window away, so 3 frames for an 8-frame window.
+  - A window with a missing value is skipped. The turning angle is missing on a track's first two cells,
+    next to a missing frame and where a cell didn't move, so no window spans a gap, and a track needs
+    window + ¼ window + 3 frames (13 for 8) to have any match.
+  - *Grouping* is DTW on the unscaled values, so the angle in degrees decides the class (#3401). Leiden runs
+    on a neighbour graph of up to 15 windows, at resolution 0.5 and a fixed seed: the same input gives the
+    same classes. *Target classes* and *Lock resolution* change nothing.
+  - The top K windows are kept at any distance, neighbouring positions of one pattern included, so a run on
+    tracks with nothing recurring still returns classes. The run log gives the range of the kept distances (`MP min`, `max`).
+    A pattern each track shows once isn't found (#3052).
+  - A cell in several windows takes the one nearest its class medoid. `Motif 1` is the class with the most
+    windows of that run, so the numbers don't carry over to another run.
 - See also: the `motifClassFrequency` plot (`app/src/plotDefinitions/motif_class_frequency.json`),
   which reads `motif.class` via the `obsMeasurePatterns` shape used by `hmm_state_frequency`
   — same three popTypes, same granularity, same measure-name shape.

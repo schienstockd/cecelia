@@ -3,10 +3,9 @@
 # Set-scope task (docs/todo/MOTIF_DISCOVERY_PLAN.md P1): pools the selected tracked
 # populations' per-cell stream (speed, angle, HMM state) across every image in the set, hands
 # the pooled frame to `motif_discovery_run.py` which runs STUMPY multivariate matrix profile
-# (Yeh et al. 2017 / Law 2019 JOSS), takes the top-K matrix-profile positions as motif
-# instances, clusters them with DTW-precomputed k-NN + Leiden into a small number of motif classes
-# (Berman et al. 2014, J. R. Soc. Interface), and writes three per-cell obs columns +
-# one per-track obs column back to each image's labelProps.
+# within each track (Yeh et al. 2017 / Law 2019 JOSS), takes the top-K matrix-profile positions as motif
+# instances, clusters them with DTW-precomputed k-NN + Leiden into motif classes, and writes three
+# per-cell obs columns + one per-track obs column back to each image's labelProps.
 #
 # Per-cell obs (in `{value_name}.h5ad`):
 #   • motif.class       — categorical string ("Motif 1", "Motif 2", …), span-broadcast over
@@ -18,8 +17,8 @@
 #                         off the sidecar.
 #
 # Per-track obs (in `{value_name}__tracks.h5ad`):
-#   • motif.sequence    — categorical string, "A_B_A_C", the ordered classes of every instance
-#                         whose window contains ≥1 cell of the track. Ordered by t.
+#   • motif.sequence    — categorical string, the class of every labelled cell of the track, ordered
+#                         by t: one entry per frame, not per instance (#3402).
 #
 # Columns are unsuffixed — matches the HMM convention (`live.cell.hmm.state.movement` in every
 # `{vn}.h5ad`). The h5ad file's own value_name already carries the pop namespace, so a per-vn
