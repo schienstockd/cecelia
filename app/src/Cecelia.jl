@@ -187,7 +187,9 @@ export label_corrections_path, load_label_corrections, append_label_corrections!
 # edits drawn in the viewer's Edit mode, kept in a log (docs/todo/CORRECTION_DIRECT_PLAN.md, P2)
 export LabelEdit, LabelEditRun, LabelEditState, label_edits_path, load_label_edits, fold_label_edits
 export label_store_checksum, label_edits_match, pending_label_edits, start_label_edits!, append_label_edit!, step_label_edits!
+export finish_label_updates!, discard_dead_label_updates!, last_measure_settings, table_measured_as_is, table_intensity_measure
 export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, draw_label
+export rasterise_brush, paint_label, erase_label, split_label, interpolate_shape
 export label_correction_metrics, label_correction_qc_findings, LABEL_CORRECTION_WARN_FRAC
 # finding what needs correcting — the triage worklist (old R had no equivalent)
 export TrackIssue, find_track_issues, track_issues_for, issue_to_dict
@@ -414,6 +416,7 @@ include("segmentation.jl")
 # `tracking/track_correction.jl`; docs/todo/CORRECTION_PLAN.md, P2.
 include("label_correction.jl")
 include("label_edits.jl")
+include("label_update.jl")     # swapping an *Update measures* in: mask + table + log, finishable after a kill
 # Enumerate downstream artefacts made stale by a label/track correction (P3 / Decision 5). Uses
 # `img_*` accessors (image.jl) + `gating_path` (gating/population_manager.jl); comes after both.
 include("correction_staleness.jl")
@@ -450,6 +453,7 @@ include("tasks/exportImages/ome_tiff.jl")
 include("tasks/segment/cellpose.jl")
 include("tasks/opticalFlow/train.jl")
 include("tasks/segment/coastal.jl")
+include("tasks/segment/measure_step.jl")   # measuring a label set, wherever the table goes
 include("tasks/segment/measure_labels.jl")
 include("tasks/segment/af_cells.jl")      # per-cell AF correction → af_ intensity columns
 include("tasks/segment/af_cells_reapply.jl")   # a re-measure re-applies it
@@ -459,6 +463,7 @@ include("tasks/gate/manual_gate.jl")
 include("tasks/segment/import_labels.jl")
 include("tasks/segment/correct.jl")     # manual label correction — pairs with `label_correction.jl`
 include("tasks/segment/carry_over_sidecars.jl")  # per-run sidecars the carry-over saves + restores
+include("tasks/segment/update_measures.jl")  # drawn edits into the mask + table
 include("tasks/segment/stale_run_qc.jl")  # QC of the runs a rebuilt cell table lost (`prune_stale_cell_run_qc!`)
 include("tasks/segment/carry_over.jl")  # obs carry-over across measureLabels in the correction composite
 include("tasks/tracking/bayesian_tracking_steps.jl")

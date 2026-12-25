@@ -86,8 +86,10 @@ def job_file(home: pathlib.Path, short: str, state: str, detail: str, at: dt.dat
 
 
 def quiet_starts(test: unittest.TestCase, home: pathlib.Path) -> None:
-    """Look once for a crash on start, without waiting, and never in the real `~/.claude`."""
-    for p in (mock.patch.object(park, "START_WATCH", 0), mock.patch.dict("os.environ", CLAUDE_CONFIG_DIR=str(home))):
+    """Look once for a crash on start, without waiting (nor for a stop), and never in the real `~/.claude`."""
+    for p in (mock.patch.object(park, "START_WATCH", 0), mock.patch.object(park, "STOP_WAIT", 0),
+              mock.patch.object(park, "proc_start", return_value=None),   # a fake's pid may be a real process here
+              mock.patch.dict("os.environ", CLAUDE_CONFIG_DIR=str(home))):
         p.start()
         test.addCleanup(p.stop)
 
@@ -109,7 +111,11 @@ class CrashingClaude:
 
 
 class FakeClaude:
-    def __init__(self, agents: list[dict] | None, resume_out: str = BACKGROUNDED, resume_rc: int = 0):
+    """`resume_out` None: what `--bg` prints for a session that keeps its id, as a resume does. `stops`
+    False: a stopped run stays on the list."""
+    stops = True
+
+    def __init__(self, agents: list[dict] | None, resume_out: str | None = None, resume_rc: int = 0):
         self.agents, self.resume_out, self.resume_rc, self.calls = agents, resume_out, resume_rc, []
 
     def __call__(self, argv, **kw):
@@ -117,7 +123,10 @@ class FakeClaude:
         if argv[1:3] == ["agents", "--json"]:
             return subprocess.CompletedProcess(argv, 0, "not json" if self.agents is None else json.dumps(self.agents), "")
         if argv[1] == "--bg":
-            return subprocess.CompletedProcess(argv, self.resume_rc, self.resume_out, "")
+            own = BACKGROUNDED.replace("ed431782", argv[3][:8]) if argv[2] == "--resume" else BACKGROUNDED
+            return subprocess.CompletedProcess(argv, self.resume_rc, own if self.resume_out is None else self.resume_out, "")
+        if argv[1] == "stop" and self.stops:
+            self.agents = [a for a in self.agents or [] if a.get("id") != argv[2]]
         return subprocess.CompletedProcess(argv, 0, "stopped ed431782\n", "")
 
     def argv(self) -> list[list[str]]:
@@ -151,7 +160,7 @@ class ParkTest(unittest.TestCase):
         self.parked()
         fake = FakeClaude([])
         self.assertEqual(self.release(fake)[0], 0)
-        self.assertEqual(fake.calls[-1], (["--bg", "--resume", SID, park.DEFAULT_MESSAGE], "/home/me/ws"))
+        self.assertEqual(fake.calls[-1], (["--bg", "--resume", SID, park.told(park.DEFAULT_MESSAGE)], "/home/me/ws"))
         rec = park.load(self.dir)[0]
         self.assertEqual(rec["releases"][0]["id"], "ed431782")
         self.assertFalse(park.waiting(rec))
@@ -170,7 +179,7 @@ class ParkTest(unittest.TestCase):
         fake = FakeClaude([BG])
         self.release(fake)
         # left idle in the background from the first release: stopped first, or the resume would copy it
-        self.assertEqual(fake.argv(), [["stop", "ed431782"], ["--bg", "--resume", SID, "answer: use the default"]])
+        self.assertEqual(fake.argv(), [["stop", "ed431782"], ["--bg", "--resume", SID, park.told("answer: use the default")]])
         self.assertEqual(len(park.load(self.dir)[0]["releases"]), 2)
 
     def test_a_limit_releases_that_many_oldest_parked_first_and_the_rest_wait(self):
@@ -229,7 +238,7 @@ class ParkTest(unittest.TestCase):
     def test_a_background_service_that_refuses_starts_ends_the_pass_with_the_queue_intact(self):
         for n in "abc":
             self.parked(session=f"{n}d431782-41f2-4903-b1bf-bcb0e5e08164", name=n)
-        fake = FakeClaude([])
+        fake = FakeClaude([], resume_out=BACKGROUNDED)
         rc, out = self.release(CrashingClaude(fake, self.dir / "home", "ed431782"))
         self.assertEqual((rc, len(fake.argv())), (1, 1))   # one try, not the whole queue
         self.assertIn("claude daemon stop --any --keep-workers", out)
@@ -257,7 +266,7 @@ class ParkTest(unittest.TestCase):
         self.patched.return_value = True
         fake = FakeClaude([])
         self.release(fake)
-        self.assertEqual(fake.argv(), [["--bg", "--resume", SID, park.DEFAULT_MESSAGE]])
+        self.assertEqual(fake.argv(), [["--bg", "--resume", SID, park.told(park.DEFAULT_MESSAGE)]])
         self.assertNotIn("finished", park.load(self.dir)[0])
 
     def test_merged_counts_only_a_pr_merged_since_the_release(self):
@@ -313,7 +322,7 @@ class ParkTest(unittest.TestCase):
                 self.assertEqual(fake.argv(), stops)
                 rec = park.load(self.dir)[0]
                 self.assertEqual("finished" not in rec, kept)
-        self.assertEqual(rec["releases"][0]["message"], park.DEFAULT_MESSAGE)   # kept for a later ledger rescan
+        self.assertEqual(rec["releases"][0]["message"], park.told(park.DEFAULT_MESSAGE))   # kept for a later ledger rescan
         fake = FakeClaude([])
         park.finish(self.dir, run=fake, out=out)   # finished once is finished
         self.assertEqual(fake.argv(), [])
@@ -396,11 +405,11 @@ class ParkTest(unittest.TestCase):
         self.transcript(RELEASE_PROMPT, LIMIT_ROW)
         fake = FakeClaude([BG])
         self.assertIn("went", self.resume(fake, LIFTS + dt.timedelta(minutes=5)))
-        self.assertEqual(fake.argv(), [["stop", "ed431782"], ["--bg", "--resume", SID, park.CONTINUE_MESSAGE]])
+        self.assertEqual(fake.argv(), [["stop", "ed431782"], ["--bg", "--resume", SID, park.told(park.CONTINUE_MESSAGE)]])
         rec = park.load(self.dir)[0]
         self.assertTrue(rec["releases"][-1]["resume"])
         self.assertFalse(park.waiting(rec))   # still released: the 20:00 run doesn't send it again
-        self.assertIn(park.CONTINUE_MESSAGE, park.released_texts(SID, self.dir))   # not an ask in the ledger
+        self.assertIn(park.told(park.CONTINUE_MESSAGE).replace("\n\n", " "), park.released_texts(SID, self.dir))   # not an ask in the ledger
 
     def test_limit_resets_reads_every_sessions_five_hour_refusals(self):
         home = self.dir / "home"
@@ -496,7 +505,7 @@ class ParkTest(unittest.TestCase):
         self.assertEqual((stop.limit, stop.lifts), (True, SPEND_LIFTS))
         fake = FakeClaude([BG])
         self.assertIn("went", self.resume(fake, SPEND_LIFTS + dt.timedelta(minutes=5)))
-        self.assertEqual(fake.argv()[-1], ["--bg", "--resume", SID, park.CONTINUE_MESSAGE])
+        self.assertEqual(fake.argv()[-1], ["--bg", "--resume", SID, park.told(park.CONTINUE_MESSAGE)])
 
     def test_finish_keeps_a_merged_session_the_limit_stopped_open_and_resume_takes_it(self):
         self.released()
@@ -518,7 +527,7 @@ class ParkTest(unittest.TestCase):
         self.assertEqual(fake.argv(), [])
         later = SERVER_ERROR_AT + park.ERROR_BACKOFF + park.RESET_GRACE
         self.assertIn("went", self.resume(fake, later))
-        self.assertEqual(fake.argv()[-1], ["--bg", "--resume", SID, park.ERROR_MESSAGE])
+        self.assertEqual(fake.argv()[-1], ["--bg", "--resume", SID, park.told(park.ERROR_MESSAGE)])
         self.assertEqual(park.load(self.dir)[0]["releases"][-1]["stop"], "error")
         resumed = {**RELEASE_PROMPT, "timestamp": "2026-12-16T13:30:00.000Z", "message": {"role": "user", "content": park.ERROR_MESSAGE}}
         self.transcript(RELEASE_PROMPT, SERVER_ERROR_ROW, resumed)   # the resume's prompt: it went on
@@ -548,6 +557,170 @@ class ParkTest(unittest.TestCase):
         park.finish(self.dir, run=FakeClaude([BG]), out=io.StringIO(), home=self.dir / "home")
         self.assertIn("finished", park.load(self.dir)[0])
         self.assertEqual(park.stalled(park.load(self.dir), home=self.dir / "home"), [])
+
+    # --- a resume that starts a copy ------------------------------------------------------------------
+
+    def test_a_resume_that_starts_a_copy_stops_it_and_goes_again_until_the_cap(self):
+        self.parked()
+        copying = FakeClaude([], resume_out=BACKGROUNDED.replace("ed431782", "8956ec70"))
+        for n in range(1, park.MAX_COPIES + 1):
+            _, out = self.release(copying)
+            self.assertEqual(copying.argv()[-1], ["stop", "8956ec70"])
+            self.assertIn("started a copy", out)
+            rec = park.load(self.dir)[0]
+            self.assertEqual((park.waiting(rec), rec["copies"], rec["releases"]), (True, n, []))
+        sent = len(copying.argv())
+        self.assertIn("hold", self.release(copying)[1])
+        self.assertEqual(len(copying.argv()), sent)   # each copy reads the whole conversation: no fourth
+        self.parked()   # parked again: starts over
+        self.release(FakeClaude([]))
+        rec = park.load(self.dir)[0]
+        self.assertNotIn("copies", rec)
+        self.assertFalse(park.waiting(rec))
+        self.assertEqual([(c["id"], bool(c["stopped"])) for c in rec["copied"]], [("8956ec70", True)] * park.MAX_COPIES)   # kept
+
+    def test_a_copy_still_listed_after_its_stop_is_recorded_as_such(self):
+        self.parked()
+        copy = {**BG, "id": "8956ec70", "sessionId": "8956ec70" + SID[8:]}
+        fake = FakeClaude([copy], resume_out=BACKGROUNDED.replace("ed431782", "8956ec70"))
+        fake.stops = False
+        self.assertIn("still listed: claude stop 8956ec70", self.release(fake)[1])
+        fake.calls.clear()
+        self.assertIn("still running", self.release(fake)[1])
+        self.assertEqual(fake.argv(), [["stop", "8956ec70"]])   # not resumed beside it
+        self.assertEqual([c["stopped"] for c in park.load(self.dir)[0]["copied"]], [None])
+        self.patched.return_value = True
+        rec = park.load(self.dir)[0]
+        park.save({**rec, "releases": [{"message": "", "at": "2026-12-03T20:00:00+11:00", "id": "x"}]}, self.dir)
+        park.finish(self.dir, run=fake, out=io.StringIO(), home=self.dir / "home")
+        self.assertNotIn("finished", park.load(self.dir)[0])   # not closed beside it either
+        park.save(rec, self.dir)
+        self.patched.return_value = False
+        fake.stops, fake.resume_out = True, None
+        self.release(fake)
+        rec = park.load(self.dir)[0]
+        self.assertFalse(park.waiting(rec))
+        self.assertTrue(rec["copied"][0]["stopped"])
+
+    def test_a_copy_left_by_a_held_session_is_stopped_again_until_gone(self):
+        left = {"at": "2026-12-03T20:00:00+11:00", "id": "8956ec70", "stopped": None}
+        self.parked(copies=park.MAX_COPIES, copied=[left])
+        fake = FakeClaude([{**BG, "id": "8956ec70", "sessionId": "8956ec70" + SID[8:]}])
+        park.stop_copies(self.dir, run=fake)
+        self.assertEqual(fake.argv(), [["stop", "8956ec70"]])
+        self.assertTrue(park.load(self.dir)[0]["copied"][0]["stopped"])
+        park.stop_copies(self.dir, run=fake)
+        self.assertEqual(len(fake.argv()), 1)   # seen gone: left alone
+
+    def test_a_run_off_the_list_whose_process_is_still_there_is_not_resumed(self):
+        self.parked()
+        fake = FakeClaude([BG])
+        with mock.patch.object(park, "proc_start", return_value="123") as proc:
+            self.release(fake)
+        self.assertEqual(proc.call_args[0][0], BG["pid"])
+        self.assertEqual(fake.argv(), [["stop", BG["id"]]])
+        self.release(fake)   # ended since
+        self.assertEqual(fake.argv()[-1][:2], ["--bg", "--resume"])
+
+    def test_a_stop_that_hangs_counts_as_not_stopped(self):
+        def hangs(argv, **kw):
+            raise subprocess.TimeoutExpired(argv, 60)
+        self.parked(copied=[{"at": "2026-12-03T20:00:00+11:00", "id": "8956ec70", "stopped": None}])
+        park.stop_copies(self.dir, run=hangs)
+        self.assertIsNone(park.load(self.dir)[0]["copied"][0]["stopped"])
+
+    def test_a_run_still_listed_after_its_stop_is_neither_resumed_nor_closed(self):
+        self.parked()
+        fake = FakeClaude([BG])
+        fake.stops = False
+        self.assertIn("still listed", self.release(fake)[1])
+        self.assertEqual(fake.argv(), [["stop", BG["id"]]])
+        self.assertTrue(park.waiting(park.load(self.dir)[0]))
+        self.released()
+        self.patched.return_value = True
+        park.finish(self.dir, run=fake, out=io.StringIO(), home=self.dir / "home")
+        self.assertNotIn("finished", park.load(self.dir)[0])
+
+    def test_a_limit_stopped_session_that_only_copies_is_held_and_shown_so(self):
+        self.released()
+        self.transcript(RELEASE_PROMPT, LIMIT_ROW)
+        park.save({**park.load(self.dir)[0], "copies": park.MAX_COPIES}, self.dir)
+        now, fake = LIFTS + dt.timedelta(minutes=5), FakeClaude([BG])
+        self.assertIn("hold", self.resume(fake, now))
+        self.assertEqual(fake.argv(), [])
+        [(_, why)] = park.stalled(park.load(self.dir), home=self.dir / "home", now=now)
+        self.assertIn("park it again", why)
+
+    def test_the_resume_waits_until_the_stopped_run_is_off_the_list(self):
+        self.parked()
+        fake, looks = FakeClaude([BG]), []
+        fake.stops = False
+
+        def gone(_):
+            looks.append(len(fake.argv()))
+            if len(looks) == 2:
+                fake.agents = []
+        with mock.patch.object(park, "STOP_WAIT", 30), mock.patch.object(park.time, "sleep", side_effect=gone):
+            self.release(fake)
+        self.assertEqual(looks[:2], [1, 1])   # only the stop had been sent while it was still listed
+        self.assertEqual(fake.argv()[1][:2], ["--bg", "--resume"])
+
+    # --- how a run ended: done, or waiting for him -----------------------------------------------------
+
+    def job(self, state: str, *prs: str, at: dt.datetime | None = None, **extra) -> None:
+        """The job file as Claude Code 2.1.355 wrote it for a finished parked session, trimmed."""
+        stamp = (at or dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        path = self.dir / "home" / "jobs" / "ed431782" / "state.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"state": state, "updatedAt": stamp, "children": [
+            {"id": p, "href": f"https://github.com/o/r/pull/{p}", "kind": "pr"} for p in prs] or None, **extra}), encoding="utf-8")
+
+    def test_finish_closes_a_done_session_whose_worktree_is_gone_once_none_of_its_prs_is_open(self):
+        self.released()   # `merged` is False throughout: it can't tell without the worktree
+        self.transcript(RELEASE_PROMPT, DONE_ROW)
+        home, earlier = self.dir / "home", dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
+        for state, prs, states, at, closed in (("done", ("1", "2"), {"1": "MERGED", "2": "OPEN"}, None, False),
+                                               ("done", ("1",), {"1": None}, None, False),   # gh can't say
+                                               ("done", (), {}, None, False),
+                                               ("working", ("1",), {"1": "MERGED"}, None, False),
+                                               ("done", ("1",), {"1": "MERGED"}, earlier, False),   # an earlier run's
+                                               ("done", ("1", "2"), {"1": "MERGED", "2": "CLOSED"}, None, True)):
+            with self.subTest(state=state, states=states, at=at), \
+                    mock.patch.object(park, "pr_url_state", side_effect=lambda url: states[url.rsplit("/", 1)[1]]):
+                self.job(state, *prs, at=at)
+                park.finish(self.dir, run=FakeClaude([BG]), out=io.StringIO(), home=home)
+                self.assertEqual("finished" in park.load(self.dir)[0], closed)
+
+    def test_a_session_that_needs_him_is_listed_with_what_for_and_not_finished(self):
+        self.released()
+        home = self.dir / "home"
+        said = lambda text: {**DONE_ROW, "message": {**DONE_ROW["message"], "content": [{"type": "text", "text": text}]}}   # noqa: E731
+        listed = lambda **kw: [why for _, why in park.waiting_on_you(park.load(self.dir), home=home, **kw)]   # noqa: E731
+        self.job("done", "1")
+        with mock.patch.object(park, "pr_url_state", return_value="MERGED"):
+            self.transcript(RELEASE_PROMPT, said("The rest merged.\n\n**NEEDS YOU:** keep NaN tracks, or drop them?"), TASK_NOTIFICATION)
+            self.assertEqual(listed(), ["keep NaN tracks, or drop them?"])
+            self.assertEqual(listed(busy={SID}), [])
+            park.finish(self.dir, run=FakeClaude([BG]), out=io.StringIO(), home=home)
+            self.assertNotIn("finished", park.load(self.dir)[0])
+            self.patched.return_value = True   # its own PR merged too: the question still stands
+            park.finish(self.dir, run=FakeClaude([BG]), out=io.StringIO(), home=home)
+            self.assertNotIn("finished", park.load(self.dir)[0])
+        self.transcript(RELEASE_PROMPT, said("Merged #1; done."))
+        self.assertEqual(listed(), [])
+        self.job("done")
+        self.assertEqual(listed(), ["ended without a PR"])
+        self.transcript(RELEASE_PROMPT, LIMIT_ROW)   # cut off by the limit, whatever its job file says
+        self.assertEqual(listed(), [])
+        self.transcript(RELEASE_PROMPT, DONE_ROW)
+        self.job("blocked", needs="which colour?")
+        self.assertEqual(listed(), ["which colour?"])
+        self.transcript(RELEASE_PROMPT, LIMIT_ROW)   # the limit's: stalled, not his
+        self.assertEqual(listed(), [])
+        self.transcript(RELEASE_PROMPT, DONE_ROW)
+        self.assertTrue(park.unpark("cecelia-47", self.dir))   # dealt with: closed by hand
+        self.assertEqual(listed(), [])
+        self.assertIn("finished", park.load(self.dir)[0])
 
 
 if __name__ == "__main__":

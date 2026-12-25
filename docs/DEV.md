@@ -191,8 +191,12 @@ sessions in the background, oldest first and at most 4 at once, with `claude --b
 own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto`, fix CI and
 conflicts, stop when merged or when it needs you.
 `! pixi run park "<message>"` tells one session something else; `pixi run release` releases now;
-`pixi run parked` lists them, and `pixi run parked -- --drop <name>` takes one out.
+`pixi run parked` lists them, and `pixi run parked -- --drop <name>` takes one out, or closes a
+released one you have dealt with.
 
+- **Recital rules:** every release and resume also tells the session to come up to `origin/main`, re-read the
+  recital rules and answer every finding (`park.RULES`): they can change while it is parked. A wrong result
+  only you can decide on is left uncommitted.
 - **Skipped:** a session whose window is still open (a resume would start a copy).
 - **Usage limit:** a released session the limit stops is resumed with "continue" within 15 min of the
   reset, before any new one starts (at most 3 times a day). Nothing new starts after 06:00: night work
@@ -201,9 +205,10 @@ conflicts, stop when merged or when it needs you.
   starts until the nightly fix is done or its 5 h are over (counted from the next reset when it started late in a window); one already running carries on
   ([`todo/NIGHT_SCHEDULER_PLAN.md`](todo/NIGHT_SCHEDULER_PLAN.md)).
 - **Morning:** released sessions are background rows in `pixi run agents`, with their PR and CI;
-  `claude attach <id>` opens one that asks something, and `! pixi run park` parks it again.
+  a yellow *needs you* line names each one that ended on something for you (its `NEEDS YOU:` line, what it
+  is blocked on, or no PR); `claude attach <id>` opens it, and `! pixi run park` parks it again.
 - **Tidy:** the nightly fix run ends with `pixi run park-finish` (stops the released sessions whose PR
-  merged) and `pixi run prune-worktrees --remove`, so their worktrees go once they are a day old.
+  merged, or that are done with none of their PRs open) and `pixi run prune-worktrees --remove`, so their worktrees go once they are a day old.
 - **Ledger:** what release sends is not recorded as your ask or approval.
 
 Design: [`todo/PARK_RELEASE_PLAN.md`](todo/PARK_RELEASE_PLAN.md).

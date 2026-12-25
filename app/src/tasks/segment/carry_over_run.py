@@ -29,27 +29,8 @@ import pandas as pd
 
 from cecelia.utils import script_utils
 from cecelia.utils.atomic_io import write_json_atomic
-from cecelia.utils.label_props_utils import LabelPropsUtils, LabelPropsView
+from cecelia.utils.label_props_utils import LabelPropsUtils, LabelPropsView, is_categorical_obs
 from cecelia.utils.measure_utils import is_clipped_obs_column
-
-
-def _is_categorical(series: pd.Series) -> bool:
-    """A column snapshots as categorical iff its dtype needs `add_categorical_obs` on restore.
-    That's the pandas Categorical dtype, plus object/string dtypes (HMM state strings, cluster
-    ids written as `"1"` etc. — encoded as categorical on write per `add_categorical_obs`).
-
-    Pandas' nullable string extension dtype (`pd.StringDtype`) is NOT `object` — it's an extension
-    dtype with its own class. Treat it as categorical too: without this, F6 sent a `StringDtype`
-    column through `_serialise_numeric` → `np.asarray(dtype=float)` → TypeError.
-    """
-    dtype = series.dtype
-    if isinstance(dtype, pd.CategoricalDtype):
-        return True
-    if dtype == object:
-        return True
-    if isinstance(dtype, pd.StringDtype):
-        return True
-    return False
 
 
 def _serialise_numeric(series: pd.Series) -> list:
@@ -97,7 +78,7 @@ def run_snapshot(params: dict, log) -> None:
     categorical_cols: dict = {}
     for col in obs.columns:
         series = obs[col]
-        if _is_categorical(series):
+        if is_categorical_obs(series):
             categorical_cols[col] = _serialise_categorical(series)
         else:
             numeric_cols[col] = _serialise_numeric(series)

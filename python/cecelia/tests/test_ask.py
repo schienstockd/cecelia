@@ -53,6 +53,8 @@ class FakeRun:
             if argv[2] == "-n":
                 self.live.append(agent(argv[3]))
             return subprocess.CompletedProcess(argv, 0, STARTED, "")
+        if argv[1] == "stop":
+            self.live = [a for a in self.live if a["id"] != argv[2]]
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     def claude(self) -> list[tuple[list[str], str | None]]:
@@ -97,7 +99,7 @@ class AskTest(unittest.TestCase):
         self.assertEqual((argv[:3], cwd), (["--bg", "-n", name], wt))
         # the ask first, then the branch it stays on, then park's release line, last
         self.assertTrue(argv[3].startswith("the legend overlaps the plot\n\n"))
-        self.assertTrue(argv[3].endswith(f"Work in {wt} on branch `{name}`; don't create another branch. {park.DEFAULT_MESSAGE}"))
+        self.assertTrue(argv[3].endswith(f"Work in {wt} on branch `{name}`; don't create another branch. {park.told(park.DEFAULT_MESSAGE)}"))
         self.assertEqual(rec["session"], SID)   # looked up by the short id `--bg` printed
         self.assertFalse(park.waiting(rec))      # the start is a release: 20:00 never sends it again
         self.assertIn("claude attach be343c05", out)
@@ -172,7 +174,7 @@ class AskTest(unittest.TestCase):
         fake = FakeRun(self.repo)
         _, _, rec = self.ask(fake)
         fake.live = [agent(rec["name"], status="busy")]
-        park.save({**rec, "start_failed": "crashed on start: x"}, self.dir)
+        park.save({**rec, "start_failed": "crashed on start: x", "copies": park.MAX_COPIES}, self.dir)
         out = io.StringIO()
         ask.answer(f"ask-{rec['ask']}", "use the default colours", run=fake, folder=self.dir, out=out)
         self.assertIn("20:00", out.getvalue())

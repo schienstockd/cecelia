@@ -192,7 +192,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "Check the behaviour is really this uniform, or the model may have too many states."),
     "hmm.not_converged" => (
         short = "Model stopped before converging ({iterations} iterations)",
-        long  = "States may change on a re-run — try fewer states or measures, or check the measurements."),
+        long  = "A re-run gives the same states — try fewer states or measures, or check the measurements."),
     "hmm.no_transitions" => (
         short = "No state transitions found",
         long  = "Tracks may be too short or the model produced one state — check HMM states and track lengths."),
@@ -443,6 +443,9 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "afcells.little_removed" => (
         short = "Markers on one dye still move together",
         long  = "The grouping may not match the dyes — check the acquisition record or set the channel order."),
+    "update.other_cells_changed" => (
+        short = "Cells you did not edit were measured differently",
+        long  = "The image or the measure settings changed since the last measure — check them in the task log."),
 
     "contact.no_cells" => (
         short = "No A cells",
@@ -485,7 +488,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     # per cell for interaction stats. Re-judged on the graph's consumers (clustRegions, neighbourStats).
     "spatial.sparse_graph" => (
         short = "Very sparse neighbour graph",
-        long  = "Cells average {value} neighbours — raise the radius above the cell spacing, or use a kNN graph."),
+        long  = "Cells average {value} neighbours — raise the radius above the cell spacing, or k on a kNN graph."),
 
     # the stratified null (stratified_null.jl `_stratified_null_findings`): many shuffled cells sit in
     # strata holding one label only, so the shuffle barely moves anything. Share in the detail.

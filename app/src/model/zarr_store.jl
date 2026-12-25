@@ -68,6 +68,21 @@ function ngff_attrs(group_dir::AbstractString)
 end
 
 """
+Cecelia's own block in a zarr group's attributes (`CECELIA_ATTR` in zarr_utils.py: `labelPasses`, `labelEdits`,
+…), or `nothing`. Beside the NGFF block in either format, so `ngff_attrs` drops it on v3.
+"""
+function cecelia_attrs(group_dir::AbstractString)
+    zattrs, zjson = joinpath(group_dir, ".zattrs"), joinpath(group_dir, "zarr.json")
+    try
+        attrs = isfile(zattrs) ? JSON3.read(read(zattrs, String)) :
+                isfile(zjson)  ? get(JSON3.read(read(zjson, String)), :attributes, nothing) : nothing
+        attrs === nothing ? nothing : get(attrs, :cecelia, nothing)
+    catch
+        nothing
+    end
+end
+
+"""
 `multiscales` list of a zarr group directory, or `nothing` — version-agnostic (see `ngff_attrs`).
 """
 function ngff_multiscales(group_dir::AbstractString)

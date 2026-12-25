@@ -18,12 +18,13 @@ usage limit, at whatever hour it lifts).
   itself, at most `MAX_LIMIT_RESUMES` times a day (an API error: `MAX_ERROR_RESUMES` times a run);
   then it is `stalled`, which the console shows.
 - `finish` (end of the nightly fix window, start of each release, or by hand) stops every released
-  session whose PR merged (`merged`, an earlier merge too) and is no longer working, unless the CLI
-  stopped its last turn, and marks its record
+  session whose PR merged (`merged`, an earlier merge too), or that is done with none of its PRs open
+  (`settled`), and is no longer working, unless the CLI stopped its last turn, and marks its record
   `finished`, so the `prune-worktrees --remove` that follows it can take the worktree. Records are
   kept, `releases` and all: a later rescan of the transcript (`request_ledger --backfill`,
   `pixi run request-block`) still needs them. `pixi run parked -- --drop <name>` forgets one parked by
-  mistake.
+  mistake, or closes a released one. A session that ended on something only the maintainer can do
+  stays open, and the console and `pixi run parked` say what (`needs_you`).
 
 `claude --bg` prints a short id and exits 0 even when the session then crashes on start, so every
 start is watched for `START_WATCH` (`_launch`): a crashed one adds no `releases` entry, so it stays
@@ -60,9 +61,9 @@ import typing as _t
 from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, api_error, limit_resets_at, parse_reset,
                                               resolve_claude_bin, synthetic_limit)
 from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, claude_home, job_state,
-                                                   recent_cwds, session_file_meta, session_name, session_transcripts,
+                                                   proc_start, recent_cwds, session_file_meta, session_name, session_transcripts,
                                                    typed_by_a_person)
-from cecelia.effectiveness.git_context import git_output, merged_pr_heads
+from cecelia.effectiveness.git_context import git_output, merged_pr_heads, pr_url_state
 from cecelia.effectiveness.state import state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
 
@@ -77,6 +78,17 @@ DEFAULT_MESSAGE = ("go ahead and work through the whole arc autonomously, I'm aw
 #: What a session the usage limit stopped is told once it lifts: the release's instructions still stand.
 CONTINUE_MESSAGE = ("the usage limit has reset: continue where you left off, same instructions as before "
                     "(the whole arc alone, no check-ins; stop when merged or when you need me).")
+#: Sent with every release and resume (`told`), not stored in the record: the rules can change while a
+#: session is parked, and what it read of them is old. The recital wants an answer to every finding, and
+#: one answer, a wrong result only the maintainer can decide on, isn't the session's to give.
+RULES = ("The recital rules may have changed since you last read them: before you commit, bring your branch up to "
+         "origin/main, re-read *Per-finding outcome tag* in CLAUDE.md, run the recital again and answer every finding, "
+         "ones you had left for later included. If a wrong result in a file you changed needs the maintainer's "
+         "decision, don't commit it and don't tag it as kept by them: take it out of the change (tag its finding "
+         "`dropped_no_action: left out of this commit, waits for the maintainer`), finish what doesn't depend on it, then "
+         "end your last message with a line `NEEDS YOU: <the decision>`.")
+#: The line `RULES` asks for, as the console reads it back (`needs_you`).
+_NEEDS_YOU = re.compile(r"^[\s>*_`-]*NEEDS YOU:[\s*_`]*(.+?)[\s*_`]*$", re.M)
 #: Resumes after a limit for one record within a day. A limit whose reset can't be read looks an hour
 #: away every hour (`claude_cli.RESET_FALLBACK`), so without a cap it would be resumed hourly.
 MAX_LIMIT_RESUMES = 3
@@ -108,6 +120,10 @@ _BACKGROUNDED = re.compile(r"backgrounded\s*\S\s*([0-9a-f]{6,})")
 #: Seconds a new background session is watched for a crash on start, and between looks. The service
 #: writes a refused start's `failed` within milliseconds; a session that gets past it is running.
 START_WATCH, START_POLL = 3.0, 0.25
+#: Seconds to wait for a stopped background run to end (`_stop`): a resume before that can start a copy of
+#: the session. And the copies one record may start before it is left alone.
+STOP_WAIT, MAX_COPIES = 15.0, 3
+_PROC = pathlib.Path("/proc")
 #: `detail` of a start the background service refused because its own program file was replaced under
 #: it by an update. It refuses every start until it is restarted.
 _SERVICE_REFUSED = re.compile(r"Claude Code is updating")
@@ -162,23 +178,26 @@ def mark_finished(rec: dict, folder: pathlib.Path | None = None) -> None:
 
 
 def unpark(name: str, folder: pathlib.Path | None = None) -> bool:
-    """Take a waiting record out of the next release (by session id prefix or name); False when none."""
-    for rec in load(folder):
-        if waiting(rec) and (rec["session"] and rec["session"].startswith(name) or name in (rec.get("name"), rec.get("ask"))):
+    """Take a waiting record out of the next release, or close a released one that is still open (by session
+    id prefix or name; a waiting one first); False when none."""
+    named = [r for r in load(folder) if not r.get("finished") or waiting(r)]
+    named = [r for r in named if r["session"] and r["session"].startswith(name) or name in (r.get("name"), r.get("ask"))]
+    for rec in sorted(named, key=lambda r: not waiting(r))[:1]:
+        if waiting(rec):
             rec["releases"] = [*(rec.get("releases") or []), {"message": "", "at": _now(), "id": UNPARKED}]
-            mark_finished(rec, folder)
-            return True
+        mark_finished(rec, folder)
+        return True
     return False
 
 
 def park_record(session: str, *, cwd: str, worktree: str, branch: str, name: str, message: str,
                 now: str, folder: pathlib.Path | None = None) -> dict:
     """The record for parking `session` now. Parking again updates its fields and keeps its
-    `releases`, which the request ledger matches prompts against, and an ask's fields, so an ask
+    `releases`, which the request ledger matches prompts against, its `copied` (`_resume`), and an ask's fields, so an ask
     parked from its attached window stays one record."""
     old = next((r for r in load(folder) if r["session"] == session
                 or not r["session"] and name and r.get("name") == name), {})
-    return {**{k: old[k] for k in _ASK_FIELDS if k in old},
+    return {**{k: old[k] for k in (*_ASK_FIELDS, "copied") if k in old},
             "session": session, "name": name or old.get("name", ""), "cwd": cwd, "worktree": worktree,
             "branch": branch, "message": message, "parked_at": now, "releases": list(old.get("releases") or [])}
 
@@ -271,10 +290,93 @@ def merged(rec: dict, *, before_run: bool = False) -> bool:
                and (head is None or p.get("headRefOid") == head) for p in prs)
 
 
+def told(message: str) -> str:
+    """What a release or resume sends: its message, then `RULES`."""
+    return f"{message}\n\n{RULES}"
+
+
+def _job(rec: dict, home: pathlib.Path | None) -> dict:
+    """Claude Code's own state of the record's background run since its last release, else {}: a
+    resumed session keeps its id, whose first 8 characters are the short one."""
+    state = job_state(rec["session"][:8], home) if rec.get("session") and rec.get("releases") else {}
+    at = _when(str(state.get("updatedAt")).replace("Z", "+00:00"))
+    return state if state and at >= _when(rec["releases"][-1].get("at")) else {}
+
+
+def _job_prs(job: dict) -> list[str]:
+    """The URLs of the PRs the session opened, as Claude Code lists them."""
+    return [str(c["href"]) for c in job.get("children") or []
+            if isinstance(c, dict) and c.get("kind") == "pr" and c.get("href")]
+
+
+def settled(rec: dict, home: pathlib.Path | None = None) -> bool:
+    """The session said it was done, asks for nothing, and none of the PRs it opened is open. `merged` can't
+    tell once its worktree is gone, or when it was parked from the workspace folder: the record then
+    names no branch of its own. One that opened no PR isn't settled: `needs_you` lists it."""
+    job = _job(rec, home)
+    prs = _job_prs(job)
+    return (job.get("state") == "done" and bool(prs) and asks_you(rec, home) is None
+            and all(pr_url_state(url) in ("MERGED", "CLOSED") for url in prs))
+
+
+def asks_you(rec: dict, home: pathlib.Path | None = None) -> str | None:
+    """What a released session that ended asks the maintainer, or None: the `NEEDS YOU:` line of its last turn,
+    or what Claude Code says it is blocked on. Not one the CLI stopped (`limit_stop`): that one goes on by
+    itself."""
+    if waiting(rec) or rec.get("finished") or not rec.get("session") or limit_stop(rec["session"], home) is not None:
+        return None
+    last = _last_turn(rec["session"], home) or {}
+    if last.get("type") == "assistant":
+        for part in (last.get("message") or {}).get("content") or []:
+            asked = _NEEDS_YOU.findall(part.get("text") or "") if isinstance(part, dict) else []
+            if asked:
+                return asked[-1]
+    job = _job(rec, home)
+    return str(job.get("needs") or job.get("detail") or "blocked, no reason given") if job.get("state") == "blocked" else None
+
+
+def needs_you(rec: dict, home: pathlib.Path | None = None) -> str | None:
+    """Why a released session that ended needs the maintainer, or None: what it asks (`asks_you`), or that it
+    ended without opening a PR."""
+    asked = asks_you(rec, home)
+    if asked or waiting(rec) or rec.get("finished") or not rec.get("session") or limit_stop(rec["session"], home) is not None:
+        return asked
+    job = _job(rec, home)
+    return "ended without a PR" if job.get("state") == "done" and not _job_prs(job) else None
+
+
+def waiting_on_you(records: _t.Iterable[dict], busy: _t.Container[str] = (),
+                   home: pathlib.Path | None = None) -> list[tuple[dict, str]]:
+    """(record, what it waits for) for each released session that needs the maintainer (`needs_you`) and
+    isn't working (`busy`: session ids with a turn running)."""
+    return [(r, why) for r in records if r["session"] not in busy and (why := needs_you(r, home))]
+
+
+def _stop(short: str, claude: str, run: Runner) -> bool:
+    """`claude stop` a background run by its short id and wait (`STOP_WAIT`) until it has ended: whether it has.
+    It leaves the list up to a second before its process exits, and a resume in between can still start a
+    copy, so both are waited for. A stop that hangs or can't run is one that didn't work, not the end of
+    the caller's tick."""
+    pid = next((a.get("pid") for a in background_agents(run) or [] if a.get("id") == short), None)
+    try:
+        run([claude, "stop", short], capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    deadline = time.monotonic() + STOP_WAIT
+    while True:
+        agents = background_agents(run)
+        if agents is not None and all(a.get("id") != short for a in agents) and not (pid and proc_start(pid, _PROC)):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(START_POLL)
+
+
 def plan(records: _t.Iterable[dict], agents: _t.Sequence[dict]) -> list[tuple[dict, str, dict | None]]:
     """(record, action, its live agent entry) for each waiting record: `start` (an ask never run),
     `release`, `restart` (a background run is left from before and idle: stop it, then release),
-    `open` (its window is open: skip) or `busy` (its background run is still working: skip)."""
+    `open` (its window is open: skip), `busy` (its background run is still working: skip) or `hold`
+    (`copied_out`: skip)."""
     by_session = {a.get("sessionId"): a for a in agents}
     out = []
     for rec in records:
@@ -283,6 +385,8 @@ def plan(records: _t.Iterable[dict], agents: _t.Sequence[dict]) -> list[tuple[di
         live = by_session.get(rec["session"]) if rec["session"] else None
         if not rec["session"]:
             out.append((rec, "start", None))
+        elif copied_out(rec):
+            out.append((rec, "hold", live))
         elif live is None:
             out.append((rec, "release", None))
         elif live.get("kind") != "background":
@@ -324,12 +428,14 @@ def release(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
         if action in ("open", "busy"):
             print(f"  skip  {label}: {'its window is still open' if action == 'open' else 'still working'}", file=out)
             continue
-        if action == "restart":
-            run([claude, "stop", str(live.get("id"))], capture_output=True, text=True, encoding="utf-8",
-                timeout=60, check=False)
+        if action == "hold":
+            print(f"  hold  {label}: {copied_out(rec)}", file=out)
+            continue
         message = rec.get("message") or DEFAULT_MESSAGE
+        if not rec.get("answering"):   # an answer is the maintainer's words, which the ledger keeps as they are
+            message = told(message)
         try:
-            short = _resume(rec, claude, message, folder, run=run, out=out, home=home)
+            short = _resume(rec, live, claude, message, folder, run=run, out=out, home=home)
         except ServiceRefused:
             return 1
         if short is None:
@@ -356,44 +462,89 @@ def _start_crash(short: str, since: _dt.datetime, home: pathlib.Path | None) -> 
         time.sleep(START_POLL)
 
 
+def _failed(rec: dict, why: str, folder: pathlib.Path | None, out: _t.TextIO) -> None:
+    """A start or resume that didn't go: a `fail` line, and the reason saved as `start_failed`."""
+    print(f"  fail  {rec.get('name') or rec['session'][:8]}: {why}", file=out)
+    rec["start_failed"] = why
+    save(rec, folder)
+
+
+def _copies_gone(rec: dict, claude: str, folder: pathlib.Path | None, run: Runner) -> bool:
+    """Stop again each copy of the session still listed after its last stop (`_resume`): whether all are gone."""
+    left = [c for c in rec.get("copied") or [] if not c["stopped"]]
+    for copy in left:
+        copy["stopped"] = _now() if _stop(copy["id"], claude, run) else None
+    if left:
+        save(rec, folder)
+    return all(c["stopped"] for c in left)
+
+
+def stop_copies(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run) -> None:
+    """`_copies_gone` for every record, held and closed ones too: the night scheduler calls it each tick."""
+    claude = resolve_claude_bin()
+    for rec in load(folder) if claude else []:
+        _copies_gone(rec, claude, folder, run)
+
+
 def _launch(rec: dict, argv: list[str], cwd: str | None, folder: pathlib.Path | None, *, run: Runner,
             out: _t.TextIO, home: pathlib.Path | None) -> str | None:
     """Run a `claude --bg …` for the record: the new session's short id once it is past its start, or
     None when it didn't go (a `fail` line, and the reason saved as `start_failed`; the caller's save
     of a start that went drops an older one). Raises `ServiceRefused` when no other would go either."""
-    def failed(why: str) -> None:
-        print(f"  fail  {rec.get('name') or rec['session'][:8]}: {why}", file=out)
-        rec["start_failed"] = why
-        save(rec, folder)
-
     since = _dt.datetime.now(_dt.timezone.utc)
     since = since.replace(microsecond=since.microsecond // 1000 * 1000)   # `updatedAt` is cut to milliseconds
     try:
         proc = run(argv, cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as e:
-        failed(str(e))
+        _failed(rec, str(e), folder, out)
         return None
     m = _BACKGROUNDED.search(proc.stdout or "")
     if proc.returncode != 0 or not m:
-        failed((proc.stderr or proc.stdout or "").strip()[:200])
+        _failed(rec, (proc.stderr or proc.stdout or "").strip()[:200], folder, out)
         return None
     crash = _start_crash(m[1], since, home)
     if crash is None:
         rec.pop("start_failed", None)
         return m[1]
     if _SERVICE_REFUSED.search(crash):
-        failed(REFUSED_WHY)
+        _failed(rec, REFUSED_WHY, folder, out)
         print(f"  restart it: {RESTART_SERVICE}", file=out)
         raise ServiceRefused(crash)
-    failed(f"crashed on start: {crash[:200]}")
+    _failed(rec, f"crashed on start: {crash[:200]}", folder, out)
     return None
 
 
-def _resume(rec: dict, claude: str, message: str, folder: pathlib.Path | None, *, run: Runner,
+def _resume(rec: dict, live: dict | None, claude: str, message: str, folder: pathlib.Path | None, *, run: Runner,
             out: _t.TextIO, home: pathlib.Path | None) -> str | None:
-    """`claude --bg --resume` the record's session from the folder it was launched in (`_launch`)."""
-    return _launch(rec, [claude, "--bg", "--resume", rec["session"], message], rec.get("cwd") or None, folder,
-                   run=run, out=out, home=home)
+    """`claude --bg --resume` the record's session from the folder it was launched in (`_launch`), once its idle
+    run (`live`) and any copy left from before are stopped; not while one is still listed. A short id that
+    isn't the session's own is a copy Claude Code started, because the session was still running: two of them
+    would do the same work, and the record would watch the wrong one. It is stopped, and the record goes again
+    at the next pass. `copied` keeps each copy and when it was seen gone (`stopped`, else
+    None), for the plan's kill criterion."""
+    if not _copies_gone(rec, claude, folder, run):
+        _failed(rec, "a copy of it is still running", folder, out)
+        return None
+    if live is not None and not _stop(str(live.get("id")), claude, run):
+        _failed(rec, "its last run is still listed after a stop", folder, out)
+        return None
+    short = _launch(rec, [claude, "--bg", "--resume", rec["session"], message], rec.get("cwd") or None, folder,
+                    run=run, out=out, home=home)
+    if short is None or rec["session"].startswith(short):
+        rec.pop("copies", None)
+        return short
+    stopped = _now() if _stop(short, claude, run) else None
+    rec["copies"] = int(rec.get("copies") or 0) + 1
+    rec.setdefault("copied", []).append({"at": _now(), "id": short, "stopped": stopped})
+    _failed(rec, f"resuming it started a copy ({short}, {'stopped' if stopped else f'still listed: claude stop {short}'})", folder, out)
+    return None
+
+
+def copied_out(rec: dict) -> str | None:
+    """Why the record isn't resumed any more, or None: resuming it started `MAX_COPIES` copies in a row. Each
+    reads the whole conversation again, so it is left for the maintainer (parking it again starts over)."""
+    copies = int(rec.get("copies") or 0)
+    return f"resuming it started {copies} copies in a row: park it again" if copies >= MAX_COPIES else None
 
 
 def failed_starts(records: _t.Iterable[dict]) -> list[tuple[dict, str]]:
@@ -422,31 +573,36 @@ def _real_turn(entry: dict) -> bool:
     return typed_by_a_person(entry) and not str(first).lstrip().startswith("<task-notification>")
 
 
+def _last_turn(session: str, home: pathlib.Path | None = None) -> dict | None:
+    """The session's last real turn (`_real_turn`), or None when there is none or it can't be read."""
+    for transcript in session_transcripts(session, home)[:1]:
+        try:   # newest first; notifications and reminders can follow, hence the recap's width
+            return next((r for r in _tail_entries(transcript, RECAP_TAIL_BYTES) if _real_turn(r)), None)
+        except OSError:
+            return None
+    return None
+
+
 def limit_stop(session: str, home: pathlib.Path | None = None) -> Stop | None:
     """A `Stop` when the session's last real turn (`_real_turn`) is the CLI's own refusal or error turn
     (`synthetic_limit`, `api_error`), else None: a turn after it means it went on. A limit lifts at the
     refusal's `resetsAt` when the row carries it, else at the message's clock time read as of when it
     was written (not now: "resets 8:50pm" read the next morning is last night's); an API error has no
     reset, so it may be resumed `ERROR_BACKOFF` after it."""
-    for transcript in session_transcripts(session, home)[:1]:
-        try:   # newest first; notifications and reminders can follow, hence the recap's width
-            last = next((r for r in _tail_entries(transcript, RECAP_TAIL_BYTES) if _real_turn(r)), None)
-        except OSError:
-            return None
-        if last is None:
-            return None
-        limit = synthetic_limit(last)
-        epoch = limit_resets_at(last)
-        message = limit or api_error(last)
-        if not message:
-            return None
-        written = _when(str(last.get("timestamp") or "").replace("Z", "+00:00"))
-        if not (limit or epoch or last.get("apiErrorStatus") == 429):
-            return Stop(message, written + ERROR_BACKOFF, False)
-        lifts = (_dt.datetime.fromtimestamp(epoch, _dt.timezone.utc) if epoch
-                 else parse_reset(message, written) or written + RESET_FALLBACK)
-        return Stop(message, lifts, True)
-    return None
+    last = _last_turn(session, home)
+    if last is None:
+        return None
+    limit = synthetic_limit(last)
+    epoch = limit_resets_at(last)
+    message = limit or api_error(last)
+    if not message:
+        return None
+    written = _when(str(last.get("timestamp") or "").replace("Z", "+00:00"))
+    if not (limit or epoch or last.get("apiErrorStatus") == 429):
+        return Stop(message, written + ERROR_BACKOFF, False)
+    lifts = (_dt.datetime.fromtimestamp(epoch, _dt.timezone.utc) if epoch
+             else parse_reset(message, written) or written + RESET_FALLBACK)
+    return Stop(message, lifts, True)
 
 
 def limit_resets(since: _dt.datetime, home: pathlib.Path | None = None) -> list[_dt.datetime]:
@@ -472,7 +628,9 @@ def limit_resets(since: _dt.datetime, home: pathlib.Path | None = None) -> list[
 def out_of_resumes(rec: dict, stop: Stop, now: _dt.datetime) -> str | None:
     """Why a stopped session isn't resumed now, or None while it may be: after an API error, resumed
     `MAX_ERROR_RESUMES` times in this run (since it was last parked: left for the maintainer), or
-    `MAX_LIMIT_RESUMES` times within a day (it goes on once a day has passed)."""
+    `MAX_LIMIT_RESUMES` times within a day (it goes on once a day has passed), or it only copies (`copied_out`)."""
+    if copied_out(rec):
+        return copied_out(rec)
     rel = rec.get("releases") or []
     started = run_started(rec)
     errors = [r for r in rel if r.get("stop") == "error" and started is not None and _when(r.get("at")) >= started]
@@ -544,12 +702,9 @@ def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subproce
         if limit is not None and len(went) - first >= limit:
             print(f"  queue {label}: {limit} resumed this pass, the rest wait their turn", file=out)
             continue
-        if live is not None:
-            run([claude, "stop", str(live.get("id"))], capture_output=True, text=True, encoding="utf-8",
-                timeout=60, check=False)
-        message = CONTINUE_MESSAGE if stop.limit else ERROR_MESSAGE
+        message = told(CONTINUE_MESSAGE if stop.limit else ERROR_MESSAGE)
         try:
-            short = _resume(rec, claude, message, folder, run=run, out=out, home=home)
+            short = _resume(rec, live, claude, message, folder, run=run, out=out, home=home)
         except ServiceRefused:
             return 1
         if short is None:
@@ -567,7 +722,7 @@ def _start(rec: dict, claude: str, folder: pathlib.Path | None, *, run: Runner, 
     """Start a never-run ask: a new background session named for it, in its worktree, told its ask
     with the instruction text last (the ledger cuts it off there). The start is its first `releases`
     entry, so release never sends it again, and the session id comes from `claude agents --json`."""
-    label, message = rec.get("name") or rec["ask"], rec.get("message") or DEFAULT_MESSAGE
+    label, message = rec.get("name") or rec["ask"], told(rec.get("message") or DEFAULT_MESSAGE)
     short = _launch(rec, [claude, "--bg", "-n", label, f"{rec.get('prompt', '').rstrip()}\n\n{message}"],
                     rec.get("worktree") or rec.get("cwd") or None, folder, run=run, out=out, home=home)
     if short is None:
@@ -587,10 +742,12 @@ def _start(rec: dict, claude: str, folder: pathlib.Path | None, *, run: Runner, 
 
 def finish(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
            out: _t.TextIO = sys.stdout, home: pathlib.Path | None = None) -> int:
-    """Stop each released session whose PR merged and that isn't working; mark its record finished.
+    """Stop each released session whose PR merged, or that is done with no PR open (`settled`), and that
+    isn't working; mark its record finished.
     Not one whose last real turn the CLI stopped (`limit_stop`): the stop may have cut off work after
     the merge (a subagent's, in another worktree), so `resume_limited` resumes it, and it shows as
-    stalled (`stalled`) once out of resumes."""
+    stalled (`stalled`) once out of resumes. Nor one that asks the maintainer something (`asks_you`): what it
+    could do without them may have merged, and closing it would drop the question."""
     claude, agents = resolve_claude_bin(), background_agents(run)
     if claude is None or agents is None:
         print("finish: can't read `claude agents --json`; nothing stopped", file=out)
@@ -599,14 +756,14 @@ def finish(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
     for rec in load(folder):
         fill_session(rec, agents, folder)
         if waiting(rec) or rec.get("finished") or rec["session"] and limit_stop(rec["session"], home) is not None \
-                or not merged(rec, before_run=True):
+                or asks_you(rec, home) is not None or not (merged(rec, before_run=True) or settled(rec, home)):
             continue
         live = by_session.get(rec["session"]) if rec["session"] else None
         if live is not None and (live.get("kind") != "background" or live.get("status") == "busy"):
             continue   # a window someone opened on it, or still finishing a turn
-        if live is not None:
-            run([claude, "stop", str(live.get("id"))], capture_output=True, text=True, encoding="utf-8",
-                timeout=60, check=False)
+        if not _copies_gone(rec, claude, folder, run) or live is not None and not _stop(str(live.get("id")), claude, run):
+            print(f"  wait  {rec.get('name') or rec['session'][:8]}: done, but it or a copy is still listed after a stop", file=out)
+            continue
         mark_finished(rec, folder)
         print(f"  done  {rec.get('name') or rec['session'][:8]}: merged, stopped", file=out)
     return 0
@@ -653,21 +810,23 @@ def main(argv: _t.Sequence[str] | None = None) -> int:
     sub.add_parser("finish", help="stop released sessions whose PR merged")
     sub.add_parser("resume", help="resume released sessions the usage limit stopped, once it has lifted")
     ls = sub.add_parser("list", help="show parked and released sessions")
-    ls.add_argument("--drop", metavar="NAME", help="take a parked session (name or id prefix) out of the release")
+    ls.add_argument("--drop", metavar="NAME", help="take a parked session (name or id prefix) out of the release, or close a released one")
     args = ap.parse_args(argv)
     if args.cmd == "park":
         return park(args.message)
     if args.cmd == "list":
         if args.drop:
             ok = unpark(args.drop)
-            print(f"{args.drop}: {'not released tonight' if ok else 'no parked session by that name'}")
+            print(f"{args.drop}: {'closed, not released again' if ok else 'no parked session by that name'}")
             return 0 if ok else 1
         records = load()
         failed = {key(r): why for r, why in failed_starts(records)}
+        asks = {key(r): why for r, why in waiting_on_you(records)}
         for rec in records:
             state = (("parked" if rec["session"] else "starts at 20:00") if waiting(rec) else "finished" if rec.get("finished")
                      else f"released → claude attach {rec['releases'][-1].get('id')}")
             why = f" (last start failed: {failed[key(rec)]})" if key(rec) in failed else ""
+            why += f" (needs you: {asks[key(rec)]})" if key(rec) in asks else ""
             print(f"  {rec.get('name') or rec['session'][:8]:<16} {rec.get('branch') or '—':<40} {state}{why}")
         if REFUSED_WHY in failed.values():
             print(f"  restart it: {RESTART_SERVICE}")

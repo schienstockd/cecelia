@@ -20,7 +20,8 @@ import sys
 import tempfile
 
 from cecelia.effectiveness import agent_sandbox
-from cecelia.effectiveness.claude_cli import RateLimited, failure_text, limit_exit, read_result, resolve_claude_bin
+from cecelia.effectiveness.claude_cli import (
+    LAST_MESSAGE_ENV, RateLimited, failure_text, limit_exit, read_result, resolve_claude_bin)
 from cecelia.effectiveness.proc_tree import run_tree
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -83,7 +84,7 @@ def main(argv=None) -> int:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="peer-audit-", dir=agent_sandbox.WORKTREE_ROOT))
     try:
         proc = run_tree(build_command(claude, ext, a.budget_usd, a.model), input=prompt,
-                        cwd=str(snapshot(tmp, a.ref)), env=env,
+                        cwd=str(snapshot(tmp, a.ref)), env={**env, **LAST_MESSAGE_ENV},
                         text=True, encoding="utf-8", timeout=TIMEOUT_SEC)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -1,6 +1,7 @@
 # System envs — probe + install opt-in pixi environments.
 #
-# One consumer today: `cellpose-v3` on macOS. See docs/todo/CELLPOSE_V3_OPTIN_PLAN.md.
+# Two today: `cellpose-v3` on macOS (docs/todo/CELLPOSE_V3_OPTIN_PLAN.md) and `cellpose-dino`
+# (docs/SEGMENTATION.md → *Cellpose-DINO models*).
 # Not a general "install any package" surface — the catalog is a small, static set of extras the app
 # knows about; adding a new one = one row in `_OPT_IN_ENVS` and a `[feature.<name>]` block in
 # pixi.toml.
@@ -27,6 +28,13 @@ const _OPT_IN_ENVS = Dict(
         approx_size_mb      = 500,
         description         = "Cellpose 3 (cyto2/cyto3) — fast on Apple Silicon MPS.",
         weights             = [m for (m, _, b) in Cecelia.BUILTIN_CELLPOSE_MODELS if b === :v3],
+    ),
+    "cellpose-dino" => (
+        supported_platforms = ["linux-64", "osx-arm64", "win-64"],
+        approx_size_mb      = 600,
+        description         = "Cellpose-DINO models, built on Meta's DINOv3 (DINOv3 License).",
+        # the small one; `cpdino` (1.2 GB) is fetched when it is first used, as `cpsam` is
+        weights             = ["cpdino-vitb"],
     ),
 )
 
@@ -159,12 +167,13 @@ end
 #   3. a preview that needs them (`missing_weights_job`, preview_api.jl) or the route below.
 #
 # The cellpose 4 built-ins of `BUILTIN_CELLPOSE_MODELS`: their file is `<cellpose model dir>/<name>`,
-# so presence is a stat. One architecture, so one size. Cellpose 3 weights (cyto2/cyto3) are fetched
+# so presence is a stat. The DINO models' weights come from the same place and need no `dinov3` to
+# fetch, so the default env downloads those too. Cellpose 3 weights (cyto2/cyto3) are fetched
 # by the `cellpose-v3` install job instead (`_OPT_IN_ENVS` → `weights`).
 const _V4_WEIGHTS_MB = 1200
 const _MODEL_WEIGHTS = Dict(
-    m => (label = "$label weights", approx_size_mb = _V4_WEIGHTS_MB)
-    for (m, label, backend) in Cecelia.BUILTIN_CELLPOSE_MODELS if backend === :v4)
+    m => (label = "$label weights", approx_size_mb = m == "cpdino-vitb" ? 350 : _V4_WEIGHTS_MB)
+    for (m, label, backend) in Cecelia.BUILTIN_CELLPOSE_MODELS if backend !== :v3)
 
 const _WEIGHTS_JOB_PREFIX = "model-weights:"
 _weights_job_id(name::AbstractString)::String = _WEIGHTS_JOB_PREFIX * String(name)

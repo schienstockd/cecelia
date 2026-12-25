@@ -651,7 +651,12 @@ def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, t
                     if isinstance(ev, dict):
                         progress.event(ev)
                         sid = ev.get("session_id") or sid
-                        result = ev if ev.get("type") == "result" else result
+                        if ev.get("type") == "result":
+                            # its `usage` is that stretch's alone, after a resume or a finished background
+                            # command (`total_cost_usd` and `modelUsage` are the session's running totals):
+                            # summing the results counts each token once
+                            result = ev
+                            _judge.add_tokens(meter, _judge.usage(ev))
                         cut_off = synthetic_limit(ev) or cut_off
                         resets = limit_resets_at(ev) or resets
                         last = ev if ev.get("type") == "assistant" else last
@@ -667,9 +672,6 @@ def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, t
             stderr = err.read()
     except OSError as e:
         return None, 0.0, None, f"session failed: {e}", None, None
-    # a result's `usage` is that call's alone, a resumed one's too (its `total_cost_usd` and `modelUsage`
-    # are the session's running totals): summing the calls counts each token once
-    _judge.add_tokens(meter, _judge.usage(result))
     if timed_out.is_set():
         return None, 0.0, sid, f"session failed: timed out after {timeout:.0f}s", None, None
     cost = float(result.get("total_cost_usd") or 0.0)
@@ -1004,9 +1006,14 @@ def held(check: dict) -> bool:
     return bool(_job(check)) and (conclusion == "CANCELLED" or (not gating([check]) and ci_state([check]) == "fail"))
 
 
+def _fix_pr(pr: dict) -> bool:
+    return (pr.get("headRefName") or "").startswith("fix-")
+
+
 def rerun_held(cwd: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = default_sh,
                prs: _t.Sequence[dict] | None = None) -> list[str]:
-    """Re-run the `held` jobs of every open fix PR (`fix-*`). `main`'s ruleset requires every check, the
+    """Re-run the `held` jobs of every open fix PR (`fix-*`), and of any other PR set to auto-merge: it is
+    meant to go in and only a held job stops it (a parked session's, whose run has ended). `main`'s ruleset requires every check, the
     macOS ones too, so a cancelled or macOS-red job holds the merge (and its auto-merge) though `gating`
     counts the PR green. A run is re-run once it has finished (`gh run rerun --failed` takes its failed
     and cancelled jobs) and while its `run_attempt` is under `RERUN_ATTEMPTS`; a macOS failure that is
@@ -1022,7 +1029,7 @@ def rerun_held(cwd: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = default_s
             prs = []
     rerun, colour = [], out.isatty()
     for pr in prs:
-        if not (pr.get("headRefName") or "").startswith("fix-"):
+        if not _fix_pr(pr) and not pr.get("autoMergeRequest"):
             continue
         rollup = pr.get("statusCheckRollup") or []
         if any(ci_state([c]) == "fail" and (c.get("conclusion") or "").upper() != "CANCELLED"
@@ -1056,7 +1063,7 @@ _OPEN_PRS_QUERY = """query($owner: String!, $name: String!) { repository(owner: 
 
 
 def open_pr_states(cwd: pathlib.Path, sh: _t.Callable = default_sh) -> list[dict] | None:
-    """Every open fix PR (`fix-*`), shaped as `gh pr list --json` gives them (`statusCheckRollup` a flat
+    """Every open fix PR (`fix-*`) and every other one set to auto-merge, shaped as `gh pr list --json` gives them (`statusCheckRollup` a flat
     list), plus `autoMergeDisabled`: how often auto-merge was turned off on it. None when `gh` couldn't say."""
     done = sh(["gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", f"query={_OPEN_PRS_QUERY}"],
               cwd)
@@ -1068,7 +1075,7 @@ def open_pr_states(cwd: pathlib.Path, sh: _t.Callable = default_sh) -> list[dict
         return None
     prs = []
     for n in nodes:
-        if not (n.get("headRefName") or "").startswith("fix-"):
+        if not _fix_pr(n) and not n.get("autoMergeRequest"):
             continue
         commits = (n.get("commits") or {}).get("nodes") or [{}]
         rollup = ((commits[-1].get("commit") or {}).get("statusCheckRollup") or {})
@@ -1109,8 +1116,8 @@ def arm_green(prs: _t.Sequence[dict], cwd: pathlib.Path, *, out: _t.TextIO, sh: 
 
 def upkeep(cwd: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = default_sh,
            auto_log: pathlib.Path | None = None) -> int:
-    """The GitHub side of the open fix PRs, which spends no usage: `rerun_held`, then `arm_green`, from one
-    read of the PRs. The night tick runs it every 15 minutes (`night.upkeep`), whatever the hour or the
+    """The GitHub side of the open fix PRs, which spends no usage: `rerun_held` (other PRs set to auto-merge
+    too), then `arm_green`, from one read of the PRs. The night tick runs it every 15 minutes (`night.upkeep`), whatever the hour or the
     usage limit; both are idempotent (GitHub's `run_attempt` caps the re-runs). 1 when `gh` couldn't
     list the PRs, else 0."""
     prs = open_pr_states(cwd, sh)
@@ -1118,8 +1125,9 @@ def upkeep(cwd: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = default_sh,
         print("upkeep: couldn't list the open fix PRs (gh or the network); next tick", file=out, flush=True)
         return 1
     rerun = rerun_held(cwd, out=out, sh=sh, prs=prs)
-    armed = arm_green(prs, cwd, out=out, sh=sh, auto_log=auto_log)
-    print(f"upkeep: {len(prs)} open fix PR(s) · {len(rerun)} run(s) re-run · {len(armed)} set to auto-merge",
+    fixes = [p for p in prs if _fix_pr(p)]
+    armed = arm_green(fixes, cwd, out=out, sh=sh, auto_log=auto_log)
+    print(f"upkeep: {len(fixes)} open fix PR(s) · {len(rerun)} run(s) re-run · {len(armed)} set to auto-merge",
           file=out, flush=True)
     return 0
 

@@ -38,6 +38,12 @@ end
     @test only(Cecelia._neighbours_qc_findings(100, 0, 0.0))["code"] == "spatial.no_edges"
     @test only(Cecelia._neighbours_qc_findings(100, 40, 0.7))["code"] == "spatial.many_isolated"
     @test isempty(Cecelia._neighbours_qc_findings(100, 40, 0.3))         # some isolated, under half → fine
+    # Delaunay is cut at the same radius, so it isolates the same cells as a radius graph: not offered as a
+    # way out (python/cecelia/tests/test_neighbour_graph_definition.py)
+    for args in ((100, 0, 0.0), (100, 40, 0.7))
+        advice = only(Cecelia._neighbours_qc_findings(args...))["long"]
+        @test !occursin("Delaunay", advice) && occursin("radius", advice) && occursin("frames with few cells", advice)
+    end
     # sparse graph: a radius-pruned Delaunay at mean degree 2.2 made region clustering meaningless
     sparse = only(Cecelia._neighbours_qc_findings(100, 110, 0.1, 2.2))
     @test sparse["code"] == "spatial.sparse_graph"

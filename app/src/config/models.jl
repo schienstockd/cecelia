@@ -54,17 +54,30 @@ end
 # **This is the one copy.** `cellpose.jl` reads it for the builtin-vs-custom fork rather than
 # keeping a second tuple (it did, and the two could drift). Cellpose 4 has one architecture and
 # publishes its weights on HuggingFace; `cpsam_v2` is the current default, `cpsam` the v1 release,
-# kept so a run recorded against it stays reproducible. `cpdino*` is deliberately absent — it needs
-# `dinov3` from git, which we do not ship.
+# kept so a run recorded against it stays reproducible.
 #
-# Fourth field is `backend :: Symbol` — `:v4` for the default env (`cellpose>=4.2`), `:v3` for the
-# opt-in Mac-only `cellpose-v3` env. See docs/todo/CELLPOSE_V3_OPTIN_PLAN.md.
+# Last field is `backend :: Symbol`, the env it runs in (`_CELLPOSE_ENVS`): `:v4` the default env
+# (`cellpose>=4.2`); `:dino` the opt-in `cellpose-dino` env, the default one plus Meta's `dinov3`
+# (docs/SEGMENTATION.md → *Cellpose-DINO models*); `:v3` the opt-in Mac-only `cellpose-v3` env
+# (docs/todo/CELLPOSE_V3_OPTIN_PLAN.md).
 const BUILTIN_CELLPOSE_MODELS = (
     ("cpsam_v2", "Cellpose-SAM v2",       :v4),
     ("cpsam",    "Cellpose-SAM v1",       :v4),
+    ("cpdino-vitb", "Cellpose-DINO ViT-B", :dino),
+    ("cpdino",   "Cellpose-DINO ViT-L",   :dino),
     ("cyto3",    "cyto3 (cellpose 3)",    :v3),
     ("cyto2",    "cyto2 (cellpose 3)",    :v3),
 )
+
+# The pixi env of each backend, as `run_py`'s `env` spells it (`nothing` = the default env).
+const _CELLPOSE_ENVS = (v4 = nothing, dino = :cellpose_dino, v3 = :cellpose_v3)
+
+# Is the env that runs `backend` installed? Its python interpreter is the only reliable signal: a
+# half-cancelled install can leave an empty directory. One stat, so cheap enough per request.
+function _cellpose_env_installed(backend::Symbol)::Bool
+    env = _CELLPOSE_ENVS[backend]
+    env === nothing || !isempty(_python_bin_for_env(env))
+end
 
 # Cellpose 3 checkpoint filenames that never got a v4 equivalent AND that our v3 env doesn't ship
 # either. `cyto`/`nuclei` were the pre-v3 zoo; the `*torch_0` suffixes are v3-era model filenames.
@@ -81,35 +94,30 @@ const RETIRED_CELLPOSE_MODELS = ("cyto", "nuclei",
 Every cellpose model the picker should offer: the built-ins, then any filenames present
 in the bundled `<install>/models/cellposeModels/` and the user drop-in
 `<config_dir>/models/cellposeModels/`. Deduped by name; a user drop-in shadows a bundled file
-of the same name (matches the resolver's precedence). Each entry is `(name, label, source)`,
-where `source ∈ {"builtin", "bundled", "user"}` and `label` is what the picker displays.
+of the same name (matches the resolver's precedence). Each entry is
+`(name, stem, label, source, backend, installed)`, where `source ∈ {"builtin", "bundled", "user"}`,
+`label` is what the picker displays, and `installed` says whether its env is there.
 
 This is the enumeration the `/api/tasks/definitions` route uses to REPLACE the static options
 list in `cellpose.json`'s Model select, so a user's newly-dropped checkpoint appears without a
 rebuild. See `docs/SEGMENTATION.md` → *Custom cellpose checkpoints*.
 """
-# Is the opt-in `cellpose-v3` pixi env installed? Presence of its python interpreter is the
-# only reliable signal — an empty directory can be left by a half-cancelled install. Mirrors
-# `_env_installed` in `api/src/system_api.jl` (kept local because config.jl is loaded before the
-# api layer). Called per `/api/tasks/definitions` request; that's a stat() on a known path — cheap.
-function _cellpose_v3_env_installed()::Bool
-    root = abspath(joinpath(@__DIR__, "..", "..", ".."))   # app/src/config → repo root
-    isfile(joinpath(root, ".pixi", "envs", "cellpose-v3",
-                    Sys.iswindows() ? "python.exe" : joinpath("bin", "python")))
-end
-
 function list_cellpose_models(dev_dir::Union{String,Nothing} = nothing)::Vector{NamedTuple}
     out = NamedTuple[]
-    v3_ok = _cellpose_v3_env_installed()
     for (m, label, backend) in BUILTIN_CELLPOSE_MODELS
         # Hide v3 built-ins from the picker when the v3 env isn't installed — a user picking one
         # of those and hitting Run would only get `run_py`'s missing-env error, which is worse
         # than not showing them at all. The InlineNote advisor on this dropdown still fires with
         # an Install button, so discoverability is preserved. When the env lands, the next
         # `/api/tasks/definitions` request re-runs this filter and the two names appear.
-        (backend === :v3 && !v3_ok) && continue
-        push!(out, (name = m, stem = vault_model_stem(m), label = label,
-                    source = "builtin", backend = backend))
+        #
+        # The DINO models stay listed without their env: they run on every platform, and the picker is
+        # the only place that says they exist. Picking one offers the install (`cellposeDinoAdvisory`).
+        installed = _cellpose_env_installed(backend)
+        (backend === :v3 && !installed) && continue
+        push!(out, (name = m, stem = vault_model_stem(m),
+                    label = installed ? label : "$label (not installed)",
+                    source = "builtin", backend = backend, installed = installed))
     end
     seen = Set{String}(String(m.name) for m in out)
     user_dir    = cellpose_models_dir(dev_dir)
@@ -123,7 +131,7 @@ function list_cellpose_models(dev_dir::Union{String,Nothing} = nothing)::Vector{
             # Custom checkpoints are treated as v4 by default (a user-dropped file for the v3 env is
             # not on the current drop path — those two model names are the built-in cyto2/cyto3).
             push!(out, (name = name, stem = vault_model_stem(name),
-                        label = "$(name) ($(tag))", source = tag, backend = :v4))
+                        label = "$(name) ($(tag))", source = tag, backend = :v4, installed = true))
             push!(seen, name)
         end
     end
@@ -133,7 +141,7 @@ end
 """
     cellpose_model_backend(name) -> Symbol
 
-`:v3` if `name` is a built-in v3 model, `:v4` otherwise. Custom checkpoints are treated as v4
+A built-in's backend (`:v4`, `:dino` or `:v3`), `:v4` for any other name. Custom checkpoints are treated as v4
 (they load through `CellposeModel(pretrained_model=<path>)` and cellpose 4 rejects a v3 file up
 front — see `cellpose_models_for_python`). Case-sensitive; the picker's `optionsFrom` builds from
 `list_cellpose_models`, which uses the canonical spelling.

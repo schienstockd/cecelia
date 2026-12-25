@@ -55,7 +55,8 @@ class CellposeSmokeTest(unittest.TestCase):
 
     def setUp(self):
         self.major = cpu._cellpose_major_version()
-        self.model = 'cyto3' if self.major == 3 else 'cpsam_v2'
+        # CECELIA_SMOKE_MODEL=cpdino-vitb under `pixi run -e cellpose-dino` covers the DINO models
+        self.model = os.environ.get('CECELIA_SMOKE_MODEL') or ('cyto3' if self.major == 3 else 'cpsam_v2')
         self.tmp = tempfile.mkdtemp()
 
     def tearDown(self):

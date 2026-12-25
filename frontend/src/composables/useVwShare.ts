@@ -31,12 +31,13 @@ import { announceShareOutcome, shareFailMessage } from '../utils/shareOutcome'
 import { MEDIA_BG } from '../plots/fixedColours'
 import { postJson, tryApi } from '../utils/api'
 import type { VolumeRenderer } from '../lib/webgpu/volumeRenderer'
-import type { TileRenderer, TileDraw } from '../lib/webgpu/tileRenderer'
+import type { TileRenderer } from '../lib/webgpu/tileRenderer'
 import { quarterTurns, type OrbitCamera, type ViewerMeta } from '../utils/volumeViewer'
 import type { ViewerViewState } from '../utils/viewer/viewState'
 import type { OverlayPayload, MultiTrackResult } from '../utils/viewerOverlays'
 import type { VwPopLayer } from '../components/viewerWindow/VwPopulationsSection.vue'
 import { stillChannelKey } from '../utils/viewLegend'
+import { tileDrawList } from '../utils/tileViewer'
 
 export interface VwShareDeps {
   projectUid: string
@@ -53,7 +54,6 @@ export interface VwShareDeps {
   renderer: () => VolumeRenderer | null
   tileRenderer: () => TileRenderer | null
   useTiles: () => boolean
-  tileDrawList: (tr: TileRenderer, m: ViewerMeta) => TileDraw[]
   overlayExtent: () => { x: number; y: number; unit?: string | null } | null
   popLayers: () => VwPopLayer[]
   popDrawn: (l: VwPopLayer, path: string) => boolean
@@ -105,7 +105,7 @@ export function useVwShare(d: VwShareDeps) {
     if (!el) return null
     const tr = d.tileRenderer(), m = d.meta.value
     const data = d.useTiles()
-      ? (tr && m ? await tr.readFrame(d.tileDrawList(tr, m)) : null)
+      ? (tr && m ? await tr.readFrame(tileDrawList(tr.residentTiles(), m, d.t(), d.zPlane.value)) : null)
       : (await d.renderer()?.readFrame()) ?? null
     const out = document.createElement('canvas')
     const ctx2d = out.getContext('2d')

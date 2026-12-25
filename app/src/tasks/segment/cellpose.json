@@ -5,7 +5,8 @@
   "citations": [
     { "doi": "10.1038/s41592-026-03283-8", "showIf": { "models.model": { "notIn": ["cyto", "cyto2", "cyto3", "nuclei", "cytotorch_0", "cyto2torch_0", "cyto3torch_0", "nucleitorch_0", "ccia.fluo"] } } },
     { "doi": "10.1038/s41592-020-01018-x", "showIf": { "models.model": ["cyto", "cyto2", "cyto3", "nuclei", "cytotorch_0", "cyto2torch_0", "cyto3torch_0", "nucleitorch_0", "ccia.fluo"] } },
-    { "doi": "10.1038/s41592-025-02595-5", "showIf": { "models.model": ["cyto3", "cyto3torch_0"] } }
+    { "doi": "10.1038/s41592-025-02595-5", "showIf": { "models.model": ["cyto3", "cyto3torch_0"] } },
+    { "doi": "10.48550/arXiv.2508.10104", "showIf": { "models.model": ["cpdino", "cpdino-vitb"] } }
   ],
   "methodsText": ["Cells were segmented on the {valueName} image with Cellpose (model {model}; channels {cellChannels}; diameter {cellDiameter}; cell probability threshold {cellprobThreshold})."],
   "purpose": "Find cells by their appearance, one frame at a time",

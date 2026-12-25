@@ -1,5 +1,6 @@
 # Reference lines for the DOIs task specs cite (`"citations"`), for the Methods report's reference list.
-# Generated from Crossref (api.crossref.org/works/<doi>) — regenerate an entry from there, never by hand.
+# Generated from Crossref (api.crossref.org/works/<doi>) — regenerate an entry from there, never by hand
+# (an arXiv DOI is DataCite's: api.datacite.org/dois/<doi>).
 # A DOI a spec cites must have an entry: the `references cover every cited DOI` testset fails otherwise.
 
 "10.1002/cyto.a.20022" = "Meijering E et al. (2004) Design and validation of a tool for neurite tracing and analysis in fluorescence microscopy images. Cytometry Part A."
@@ -22,6 +23,7 @@
 "10.1038/s44318-025-00629-4" = "Pizzagalli DU et al. (2025) Systematic analysis of immune cell motility leveraging the open intravital microscopy database Immunemap. The EMBO Journal."
 "10.1083/jcb.201004104" = "Linkert M et al. (2010) Metadata matters: access to image data in the real world. Journal of Cell Biology."
 "10.1093/biomet/35.3-4.246" = "Anscombe FJ (1948) The transformation of Poisson, binomial and negative-binomial data. Biometrika."
+"10.1109/5.18626" = "Rabiner LR (1989) A tutorial on hidden Markov models and selected applications in speech recognition. Proceedings of the IEEE."
 "10.1109/ICCV.1998.710815" = "Tomasi C, Manduchi R (1998) Bilateral filtering for gray and color images. Sixth International Conference on Computer Vision."
 "10.1109/TIP.2011.2121085" = "Makitalo M, Foi A (2011) A Closed-Form Approximation of the Exact Unbiased Inverse of the Anscombe Variance-Stabilizing Transformation. IEEE Transactions on Image Processing."
 "10.1109/TSMC.1979.4310076" = "Otsu N (1979) A Threshold Selection Method from Gray-Level Histograms. IEEE Transactions on Systems, Man, and Cybernetics."
@@ -36,6 +38,7 @@
 "10.2307/1934352" = "Hill MO (1973) Diversity and Evenness: A Unifying Notation and Its Consequences. Ecology."
 "10.3389/fcomp.2021.734559" = "Ulicna K et al. (2021) Automated Deep Lineage Tree Analysis Using a Bayesian Single Cell Tracking Approach. Frontiers in Computer Science."
 "10.3389/fninf.2013.00045" = "Lowekamp BC et al. (2013) The Design of SimpleITK. Frontiers in Neuroinformatics."
+"10.48550/arXiv.2508.10104" = "Siméoni O et al. (2025) DINOv3. arXiv."
 "10.7554/eLife.35800" = "Warren SC et al. (2018) Removing physiological motion from intravital and clinical functional imaging data. eLife."
 "10.7717/peerj.4312" = "Nunez-Iglesias J et al. (2018) A new Python library to analyse skeleton images confirms malaria parasite remodelling of the red blood cell membrane skeleton. PeerJ."
 "10.7717/peerj.453" = "van der Walt S et al. (2014) scikit-image: image processing in Python. PeerJ."

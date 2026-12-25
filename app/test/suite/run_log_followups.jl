@@ -198,6 +198,12 @@
                               task_id = "noop2", replaces = r)
         close_run_log!(img, "noop2", "done"; unchanged = true)
         @test !haskey(_rl_find(img, "noop2"), "replaces")
+        # *Update measures* rewrites the pixels and measures them again: tracks linked before it are stale
+        trk = run!("tracking.bayesian_tracking", tp)
+        @test !any(d -> d["run"]["taskId"] == trk, stale_outputs_for(img).stale)
+        upd = run!("segment.update_measures", Dict{String,Any}("valueName" => "B", "intensityValueName" => "default"))
+        s = only(filter(d -> d["run"]["taskId"] == trk, stale_outputs_for(img).stale))
+        @test only(s["because"])["replacedBy"]["taskId"] == upd
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
         had_kpv ? (zarr["keepPreviousVersion"] = old_kpv) : delete!(zarr, "keepPreviousVersion")

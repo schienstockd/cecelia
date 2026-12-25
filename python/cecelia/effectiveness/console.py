@@ -697,6 +697,8 @@ class DashboardState:
         #: Released sessions the CLI stopped (usage limit, API error) and nothing has resumed yet
         #: (`park.stalled`), as "name: why".
         self.stalled: list[str] = []
+        #: Released sessions that ended on something for the maintainer (`park.waiting_on_you`), as "name: what".
+        self.needs_you: list[str] = []
         #: `pixi run agents` only (in `recital-console` the arrows drive the findings pane, whose
         #: rows carry the session badge instead): → shows each session's recap and recital findings with outcomes;
         #: PgUp/PgDn scroll it (`agents_offset`, step `agents_page`).
@@ -727,6 +729,7 @@ def refresh_agents(state: "DashboardState", log_path: pathlib.Path,
     sessions = live_sessions()
     busy = {s.session_id for s in sessions or () if s.status == "busy"}
     state.stalled = [f"{r.get('name') or r['session'][:8]}: {why}" for r, why in park.stalled(records, busy)]
+    state.needs_you = [f"{r.get('name') or r['session'][:8]}: {why}" for r, why in park.waiting_on_you(records, busy)]
     if sessions is None:
         state.agents, state.agents_note = [], "can't list sessions on this OS (needs /proc)"
     elif not sessions:
@@ -915,6 +918,8 @@ def agents_block(state: "DashboardState", width: int, *, use_colour: bool,
         rows.append(_col(_DIM, f"  {state.agents_note}", use_colour=use_colour))
     if state.parked:
         rows.append(_clip(_col(_DIM, f"  {len(state.parked)} parked for 20:00", use_colour=use_colour), width))
+    for line in state.needs_you:
+        rows.append(_clip(_col(_YELLOW, f"  needs you {line}", use_colour=use_colour), width))
     for line in state.not_started:
         rows.append(_clip(_col(_YELLOW, f"  not started {line}", use_colour=use_colour), width))
     for line in state.stalled:

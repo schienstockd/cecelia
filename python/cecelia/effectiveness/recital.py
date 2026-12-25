@@ -271,7 +271,8 @@ def _unparsed_marker_count(output: str, findings: _t.Sequence[Finding],
     return bold - len(findings)
 
 
-from .claude_cli import MEASURED_MODEL, RateLimited, failure_text, read_result, resolve_claude_bin  # noqa: E402
+from .claude_cli import (  # noqa: E402
+    LAST_MESSAGE_ENV, MEASURED_MODEL, RateLimited, failure_text, read_result, resolve_claude_bin)
 from .claude_cli import models as _models  # noqa: E402
 from .claude_cli import tokens as _tokens  # noqa: E402
 from .git_context import current_branch as _current_branch  # noqa: E402
@@ -319,7 +320,7 @@ def _default_runner(prompt: str, timeout: float = 180.0, *, cwd: str | None = No
     # `mcp/cecelia_mcp/client.py`, inherited by MCP children) stops a throwaway turn re-pairing
     # the user's project. Siblings: `scripts/judge/verify.py`, `scripts/agent_eval/run_overnight.py`.
     # `env` replaces the whole environment (a sandboxed agent's `agent_env`, credentials stripped).
-    env = {**os.environ, "CECELIA_OBSERVER_NO_PAIR": "1"} if env is None else env
+    env = {**(env if env is not None else {**os.environ, "CECELIA_OBSERVER_NO_PAIR": "1"}), **LAST_MESSAGE_ENV}
     try:
         # `run_tree`: a timeout kills claude's MCP servers and the tools it started too, not claude alone
         result = run_tree(

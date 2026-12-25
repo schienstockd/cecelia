@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   anisoGridEstimate, anisoGridAdvisory, motionDimsAdvisory, imageVersionAdvisory, formatBytes,
   paramAdvisor, spatialSigmaAdvisory, temporalSpanAdvisory, backendAdvisor, taskBackendAdvisor, popsCompatAdvisor,
-  cellposeModelAdvisory, pyramidLevelsAdvisory, speedRadiusAdvisory, pyramidDeepestDims, labelsTakenAdvisory, freeLabelName,
+  cellposeDinoAdvisory, cellposeModelAdvisory, pyramidLevelsAdvisory, speedRadiusAdvisory, pyramidDeepestDims, labelsTakenAdvisory, freeLabelName,
   ANISO_BYTES_PER_BOX_PER_FRAME, ANISO_WARN_BYTES, ANISO_MIN_BOX_PX, type AdvisorParam, type AdvisorContext,
 } from './paramAdvisors'
 import { isImageVersionField, preferredValueName } from './paramValues'
@@ -717,6 +717,26 @@ describe('temporalSpanAdvisory', () => {
     expect(paramAdvisor({ key: 'temporalScales', type: 'chipSelect' })).toBeDefined()
     // Otherwise every chipSelect in every task would get a frame-rate readout.
     expect(paramAdvisor({ key: 'flowMetrics', type: 'chipSelect' })).toBeUndefined()
+  })
+})
+
+describe('cellposeDinoAdvisory', () => {
+  const env = { installed: false, supported: true, approxSizeMb: 600 }
+  it('offers the install, naming the licence, when a DINO model is picked without its env', () => {
+    const a = cellposeDinoAdvisory('dino', env)!
+    expect(a.severity).toBe('fail')
+    expect(a.tip).toContain('DINOv3 License')
+    expect(a.action).toMatchObject({ kind: 'install-env', env: 'cellpose-dino' })
+  })
+  it('is silent on other models and once installed', () => {
+    expect(cellposeDinoAdvisory('v4', env)).toBeNull()
+    expect(cellposeDinoAdvisory(undefined, env)).toBeNull()
+    expect(cellposeDinoAdvisory('dino', { ...env, installed: true })).toBeNull()
+  })
+  it('offers no install where the env cannot be installed', () => {
+    const a = cellposeDinoAdvisory('dino', { ...env, supported: false })!
+    expect(a.severity).toBe('fail')
+    expect(a.action).toBeUndefined()
   })
 })
 

@@ -149,3 +149,24 @@ ssh_bin()::String = _resolve_tool_bin(_cfg_dir("ssh", ""), "ssh")
 The rsync the HPC mirror spawns: `[dirs] rsync` → `PATH` → `""` when there is none (Windows, Q8).
 """
 rsync_bin()::String = _resolve_tool_bin(_cfg_dir("rsync", ""), "rsync")
+
+# Resolve the python interpreter for a named opt-in pixi env (e.g. `:cellpose_v3` →
+# `.pixi/envs/cellpose-v3/bin/python`), or `""` if the env is not installed. Symbol names use
+# underscores (Julia convention) and are translated to pixi's dashed form. Off-default entry point;
+# `python_bin_path()` remains the answer for the default env — see `config.jl`.
+function _python_bin_for_env(env_name::Symbol)::String
+    dashed = pixi_env_name(env_name)
+    root   = abspath(joinpath(@__DIR__, "..", "..", ".."))   # app/src/config → repo root
+    bin    = joinpath(root, ".pixi", "envs", dashed,
+                      Sys.iswindows() ? "python.exe" : joinpath("bin", "python"))
+    isfile(bin) ? bin : ""
+end
+
+"""
+    pixi_env_name(env) -> String
+
+`run_py`'s `env` as pixi spells it — `:cellpose_v3` → `"cellpose-v3"`, `nothing` → `"default"`. The one
+spelling; the preview worker's ping reports it too.
+"""
+pixi_env_name(env::Union{Symbol,Nothing})::String =
+    env === nothing ? "default" : replace(String(env), "_" => "-")

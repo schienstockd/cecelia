@@ -3,7 +3,15 @@
   "fun_name": "behaviour.hmm_transitions",
   "label": "HMM transitions",
   "citations": [],
-  "methodsText": ["Transitions between HMM states were counted per track for {pops} cells."],
+  "methodsText": [
+    "Transitions in {hmmStates}",
+    { "showIf": { "hmmStates": { "minItems": 2 } }, "text": ", combined into one state per cell," },
+    " were recorded from each cell to the next along the tracks of {pops} cells",
+    { "showIf": { "includeSelfTransitions": true }, "text": ", including those that kept the state" },
+    { "showIf": { "includeSelfTransitions": false }, "text": ", only where the state changed" },
+    ". None was recorded into or out of a cell without a state, and where both have one, the cells either side of a missing frame count as one step.",
+    { "showIf": { "includeStart": true, "includeSelfTransitions": true }, "text": " The first cell with a state at the start of a track, or after a cell without one, was recorded as a start." }
+  ],
   "purpose": "Record each cell's change of behaviour state along its track",
   "useWhen": [
     "After HMM states, to see how cells switch between behaviours",
@@ -54,7 +62,7 @@
       "label": "Include start",
       "type": "bool",
       "default": false,
-      "tip": "Emit the first in-track transition (from the track start)"
+      "tip": "Record the first state of a track, or after a break, as NA_1; needs Self transitions"
     },
     {
       "key": "includeSelfTransitions",
