@@ -15,6 +15,7 @@ import unittest
 import zoneinfo
 
 from cecelia.effectiveness import claude_cli
+from cecelia.tests.test_park import SERVER_ERROR_ROW
 
 _LIMIT = "You've hit your session limit · resets 1:40am (Australia/Sydney)"
 
@@ -93,6 +94,17 @@ class WordingTest(unittest.TestCase):
             self.assertIsNone(claude_cli.limit_in_text(text), text)
         self.assertIsNone(claude_cli.limit_in_text(""))
         self.assertIsNone(claude_cli.limit_in_text(None))
+
+    def test_a_passing_api_error_is_told_from_a_refusal_and_the_limit(self):
+        said = "API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment."
+        for ev in (SERVER_ERROR_ROW, {"type": "result", "is_error": True, "result": said}):
+            self.assertTrue(claude_cli.server_error(ev), ev)
+        for ev in ({"type": "result", "is_error": False, "result": said},
+                   {"type": "result", "is_error": True, "result": "API Error: 400 prompt is too long"},
+                   {"type": "result", "is_error": True, "result": "You've hit your session limit · resets 2:20pm (UTC)"},
+                   {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [{"type": "text", "text": said}]}},
+                   {}, None):
+            self.assertIsNone(claude_cli.server_error(ev), ev)
 
     def test_the_clis_synthetic_limit_turn(self):
         self.assertEqual(claude_cli.synthetic_limit(_REAL_SYNTHETIC),

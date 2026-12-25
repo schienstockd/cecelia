@@ -259,6 +259,7 @@ class RecordAndReviewTest(unittest.TestCase):
         self.assertIn("## Plan post-mortem", md)
         self.assertIn("dwell metric was in another plan", md)
         self.assertNotIn("M1", md.split("## Plan post-mortem")[0])   # the rules section doesn't list it
+        rec = {**rec, "weekly": rec["date"]}   # as `backlog.load` gives the queue its proposals
         brief = review_mod.rule_brief(rec, props[0], [])
         self.assertIn("The cases behind it (2)", brief)
         self.assertIn("grep synonyms", brief)

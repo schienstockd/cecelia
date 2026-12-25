@@ -149,7 +149,7 @@ the file or its summary is missing (`judge_staleness.night_warning`). "Weekly pa
 `judge-runs/` (`judge_staleness.judge_store()`) dated on or after the last Tuesday that
 `scripts/judge/record.load` accepts as a pass (`kind: pass`, valid; the gaps check reads the same way,
 through `record.pass_records`); it runs at most 3 times a week, so a pass that keeps failing stops
-retrying and its failure stays on the status issue.
+retrying, and the console says it failed.
 
 ### What changes in the existing pieces
 
@@ -177,7 +177,7 @@ retrying and its failure stays on the status issue.
   `install-timers` links from there, not from the checkout it runs in; it exits 0 without syncing when
   a pass holds the lock, so check the worktree's HEAD is `origin/main`), then `pixi run install-timers`
   (links, enables `night.timer`, retires the old timers).
-- **Docs**: `WEEKLY_JUDGE.md` → *Every night* and the timers table, `scripts/judge/systemd/README.md`,
+- **Docs**: `WEEKLY_JUDGE.md` → *The night* and the timers table, `scripts/judge/systemd/README.md`,
   `PARK_RELEASE_PLAN.md` (status line: release/resume now run by the tick).
 
 ### Not changed

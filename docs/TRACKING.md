@@ -124,7 +124,7 @@ creates a track by hand (see correction, below) must follow that convention; wri
   An image with no calibration falls back to unscaled — old pixel behaviour — rather than
   pretending 1 px = 1 µm.
 - **btrack runs TWO phases, and different params bound each.** `tracker.track()` links
-  frame to frame under `maxSearchRadius` (per STEP) and `maxLost`. Then
+  frame to frame under `maxSearchRadius` (per STEP). Then
   `tracker.optimize()` runs the global hypothesis optimiser, which **joins finished track
   ends** under `distThresh` / `timeThresh` / `thetaDist` / `lambdaDist`. `maxSearchRadius`
   and `maxLost` are not consulted there. The optimiser runs with **no time limit**, on
@@ -159,9 +159,15 @@ creates a track by hand (see correction, below) must follow that convention; wri
     tracker. (Open: on that run a single-frame jump was still reported by eye across two
     consecutive frames, which the cell table does not contain — check the viewer's track
     geometry rather than the params.)
-  * **`maxLost` does not bound the gaps you end up with.** Same run, `maxLost = 1`, and
-    final tracks contain gaps of 2–5 frames: each tracklet respected `max_lost`, then the
-    optimiser joined them across up to `timeThresh` (5). To limit gaps, set `timeThreshMin`.
+  * **`maxLost` does not bound the gaps you end up with, not even in linking.** btrack 0.7.0
+    passes `max_lost` to each track's constructor, which never stores it
+    (`btrack/src/tracklet.cc`, `Tracklet::Tracklet`), so every track lives through up to 5 missed
+    frames, the `MAX_LOST` in `btrack/include/defs.h`. The setting only shapes the match score: it
+    halves after `max_lost` missed frames (`PROB_ASSIGN_EXP_DECAY`). One made-up cell: `maxLost` 1
+    bridges 2 missed frames, 3 bridges 4, 5 bridges 4 or 5, 10 bridges 5. Then the optimiser joins track ends up
+    to `timeThresh` frames and `distThresh` apart. The Methods sentence states the setting, the 5-frame ceiling and the joining limits;
+    `python/cecelia/tests/test_tracking_max_lost.py` fails when btrack fixes it, which is when the
+    sentence and the setting's tip change back.
 
   To diagnose "why is this linked", measure per-step displacement from the tracked
   `labelProps` (`LabelPropsView(...).view_centroid_cols()`, group by `track_id`, diff the

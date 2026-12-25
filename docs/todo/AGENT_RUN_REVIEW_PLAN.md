@@ -159,7 +159,7 @@ Repeats built (2026-10-05): a 4xx-with-reason is logged as an `agent_run_misuse`
 by tool + status + the reason's template; hit in 2+ separate runs, it is an `agent_run_finding`
 with `kind: "repeat"` + `runs`, framed for verify as "is the guidance failing them?". Every row now
 carries `run` (the run directory), so re-running the emitter logs nothing twice. Design and the
-dismissal rule (closed until the count doubles): `docs/ai-assist/WEEKLY_JUDGE.md` → *Bugs*.*
+dismissal rule (closed until the count doubles): `docs/ai-assist/WEEKLY_JUDGE.md` → *The list*.*
 - `agent_run_finding` added to the closed event taxonomy (`python/cecelia/effectiveness/log.py`).
   Payload `{key, tool, error, file, line, desc}`; row `commit` = the SHA the run checked out, `branch`
   = null.
@@ -169,7 +169,7 @@ dismissal rule (closed until the count doubles): `docs/ai-assist/WEEKLY_JUDGE.md
 - `key` = sha1(tool + error text with uuids, paths, numbers and timestamps stripped), so the same
   error does not open a new bug every night.
 - Judge side: **built** (`scripts/judge/agent_found.py` → `file_logged`; design in
-  `docs/ai-assist/WEEKLY_JUDGE.md` → *Bugs*). One issue per `key` counting the runs that hit it, its
+  `docs/ai-assist/WEEKLY_JUDGE.md` → *The list*). One issue per `key` counting the runs that hit it, its
   message kept in the local log; verified by an agent per run; one closed as declined stays closed.
 - **Checkpoint:** a back-filled run's set_gate errors (fixed in #1405) become one issue, which
   verify closes at a SHA after the fix. (A dry run files nothing, so it shows none.)

@@ -75,6 +75,8 @@ export const previewApi = {
     region: object
     zarrPath?: string
     taskDir?: string
+    /** one model of a comparison: the form's model is the `reference` the others are matched to */
+    compare?: { id: string; reference: boolean }
   }) => svcPost('/api/preview/run', body, PREVIEW_RUN_TIMEOUT_MS),
 }
 
