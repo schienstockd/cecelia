@@ -188,8 +188,8 @@ export finish_label_updates!, discard_dead_label_updates!, last_measure_settings
 export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, draw_label
 export rasterise_brush, paint_label, erase_label, split_label, interpolate_shape
 # finding what needs correcting — the triage worklist (old R had no equivalent)
-export TrackIssue, find_track_issues, track_issues_for, issue_to_dict
-export TRACK_GAP_MAX_FRAMES, TRACK_GAP_STEPS, TRACK_JUMP_FACTOR, TRACK_JUMP_QUANTILE
+export TrackIssue, find_track_issues, track_issues_for, issue_to_dict, add_cell_volumes!
+export TRACK_GAP_MAX_FRAMES, TRACK_GAP_STEPS, TRACK_TOUCH_MAX_FRAMES, TRACK_JUMP_FACTOR, TRACK_JUMP_QUANTILE
 export track_step_scale, analyze_cell_pairs, find_duplicate_tracks, track_pair_drift
 export track_path_dicts
 # ── Track diagnostics (celltrackR QC battery) ─────────────────────────────────

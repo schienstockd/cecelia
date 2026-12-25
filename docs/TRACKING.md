@@ -740,7 +740,7 @@ timeline panel's persisted state, which is keyed by the CANVAS: the Track canvas
 page-level segmentation select, so changing that select rebound the canvas and put queued edits out of
 reach. Two panels on one tracked label set now share one queue, which is what the engine already assumed.
 
-**Editing is the same vocabulary as before.** Select lanes → **Join** / **Split** / **Remove**, or
+**Editing is the same vocabulary as before.** Select lanes → **Join** / **Split** / **Swap** / **Remove**, or
 **Fix** to queue the op the detector already picked. Split takes its frame from the bar you clicked —
 the worklist made you read the frame out of a sentence and type it into a box. Everything lands in one
 queue and one `tracking.correct_measures` run (`lib/trackOpsRun.ts`), so a hand-authored edit and a
@@ -815,6 +815,16 @@ panel on the **Track page's canvas** (`GatingPlots`, `popType="track"`) — besi
 changes — hosted through the generic `InteractivePanel` from the `trackCorrection` registry entry. That
 entry carries no surface flag on purpose: it MUTATES, and the Analysis board is read-only.
 
+**Touching cells are flagged, never repaired automatically** (kind `touch`). Two cells segmented as one
+for a few frames leave track A ending as neighbour K's object takes on its volume, and a new track C
+starting as that object shrinks again. The flag proposes joining A and C; hovering it says which frames
+the shared object covers, where K's size and shape are wrong. **Which cell is which afterwards is a
+guess:** on 14 T cell movies, where colour could tell, the cells had changed places in about half the
+cases (39 of 76). If they did, first **Swap** K and C at the frame C starts (select K, then shift-click
+C's first frame), then join A and C as proposed. The join is the same either way. Some flags are one cell
+cut into pieces, so look before applying. Limits: `TRACK_TOUCH_*` in `track_correction.jl`; *touch frames* in *Flagging*, 0 turns it off.
+Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
+
 **A track correction is an `obs` rewrite and nothing else.** It moves cells between `track_id`s and
 maintains the lineage columns; it never touches `X`/`var`, so the cell table needs no re-measure.
 That is why it is cheap, and why it is a separate task from segmentation correction (which rewrites
@@ -827,6 +837,7 @@ the label store and *does* force a re-measure).
 | `track.remove` | untrack every cell of a track |
 | `track.join` | fold track B into track A; **B ceases to exist** |
 | `track.split` | cells at/after a timepoint become a new track |
+| `track.swap` | two tracks trade their cells at/after a timepoint; both ids stay |
 
 Ops are pure functions over a label-keyed frame (`app/src/tracking/track_correction.jl`) and are
 applied **in order**, each seeing the previous result — so the op list is a replay script, which is
@@ -843,7 +854,8 @@ Three rules that are not obvious:
   every `dt` — and so every speed — degenerate. Both are wrong, so the op fails and names the
   timepoints.
 - **`cell_id` is renumbered and lineage is reconciled** after every batch. A joined track keeps A's
-  parent/root/generation; a split fragment becomes a root. `track_state` is per-cell and is left
+  parent/root/generation; a split fragment becomes a root. Daughters follow the cells that divided: to A after a
+  join, to the new fragment after a split, to the other track after a swap. Those of a removed track become roots. `track_state` is per-cell and is left
   alone. Old R maintained none of this — it only ever wrote `track_id`.
 
 **Invalidation.** The task drops stale `live.cell.*` / `live.track.*` obs columns itself (the same

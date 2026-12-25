@@ -21,6 +21,7 @@ These change results when old work is re-run or re-opened:
 
 ### Added
 
+- **Touching cells on the track timeline**: tracks broken where two cells merged are flagged, with a suggested join. New **Swap** edit for cells that changed places.
 - **Compare Cellpose models before a run**: tick models under Compare in preview to see their outlines side by side in the viewer, same region and settings.
 - **Cellpose-DINO models**: pick one in the Cellpose form and install it from there. The small one needs about a quarter of the GPU memory.
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
@@ -40,6 +41,7 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Correcting tracks that divide**: with Track branching on, daughters now follow the cell that divided when you join, split or remove it. They kept naming the old track.
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.

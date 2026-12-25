@@ -101,6 +101,10 @@ function parse_track_ops(value)::Vector{Dict{String,Any}}
             ts = get(d, "trackIds", nothing)
             (ts isa AbstractVector && length(ts) == 2) ||
                 throw(ParamValidationError("'trackOps'[$i] (track.join) needs exactly 2 `trackIds`"))
+        elseif kind == "track.swap"
+            ts = get(d, "trackIds", nothing)
+            (ts isa AbstractVector && length(ts) == 2 && haskey(d, "atT")) ||
+                throw(ParamValidationError("'trackOps'[$i] (track.swap) needs exactly 2 `trackIds` and `atT`"))
         else  # track.split
             (haskey(d, "trackId") && haskey(d, "atT")) ||
                 throw(ParamValidationError("'trackOps'[$i] (track.split) needs `trackId` and `atT`"))

@@ -30,7 +30,7 @@ import { submitTrackOps } from '../../lib/trackOpsRun'
 import { showTracksInViewer } from '../../utils/viewer/showTracksInViewer'
 import { showTracksDeps } from '../../utils/viewerAppDeps'
 import { armViewerSelectMode, readTrackSelection } from '../../utils/viewer/trackSelectionFromViewer'
-import { selectedTracks as resolvedTracks } from '../../lib/trackCorrection'
+import { selectedTracks as resolvedTracks, withOp } from '../../lib/trackCorrection'
 import { KEY_HINT, type TrackSchemeAction } from '../../utils/trackSchemeKeymap'
 import { buildFocusViewState } from '../../utils/viewer/focusOnCell'
 import { fetchPickLabels } from '../../utils/viewer/pickSelection'
@@ -73,7 +73,7 @@ const mode = computed<CockpitMode>({
 })
 
 const MODES: ChipOption[] = [
-  { value: 'tracks', label: 'Tracks', tip: 'Join, split, remove, points' },
+  { value: 'tracks', label: 'Tracks', tip: 'Join, split, swap, remove, points' },
   { value: 'review', label: 'Review', tip: 'Step through the picked cells one at a time' },
 ]
 
@@ -340,10 +340,8 @@ function writeSelectedTracks(ids: string[]): void {
   if (!trackKey.value) return
   cockpit.setSelectedTracks(trackKey.value, ids)
   if (!ids.length && viewerStore.trackHighlight) viewerStore.setTrackHighlight(null)
-  // Split cursor only makes sense on a lone selection; any other cardinality invalidates it.
-  if (ids.length !== 1 && trackScope.value.splitFrame !== null) {
-    cockpit.setSplitFrame(trackKey.value, null)
-  }
+  // the armed frame belongs to the timeline click that made the old selection
+  if (trackScope.value.splitFrame !== null) cockpit.setSplitFrame(trackKey.value, null)
 }
 
 /** Clear the whole selection for the current mode. Review calls `/api/viewer/pick-clear`
@@ -390,7 +388,7 @@ const detSummary = computed(() => {
 
 function queueTrackOp(op: TrackOp | null): void {
   if (!op || !trackKey.value) return
-  trackQueueStore.set(trackKey.value, [...trackQueueStore.get(trackKey.value), op])
+  trackQueueStore.set(trackKey.value, withOp(trackQueueStore.get(trackKey.value), op))
 }
 
 async function showInViewer(): Promise<void> {

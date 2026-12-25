@@ -153,7 +153,7 @@ function firstFixable(g: GuideDef) {
     <section class="gd-group">
       <h3 class="gd-group-head cc-eyebrow cc-fs-2xs">Walkthroughs on the way</h3>
       <ul class="gd-soon cc-muted cc-fs-xs">
-        <li>Correction cockpit — join/split/remove tracks, edit labels <ComingSoonBadge /></li>
+        <li>Correction cockpit — join/split/swap/remove tracks, edit labels <ComingSoonBadge /></li>
         <li>Track scheme timeline — Draw, Show, and the keybindings <ComingSoonBadge /></li>
       </ul>
     </section>
