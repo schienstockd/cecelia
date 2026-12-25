@@ -63,10 +63,11 @@ function overlay_label_edits(vol, label_zp::AbstractString, value_name::Abstract
 end
 
 # The mask as shown, one block of one level-0 plane inside the image, always (x, y) UInt32.
-function _shown_labels(s, st::LabelEditState, t::Int, z::Int, x::AbstractUnitRange{Int},
+function _shown_labels(s, st::Union{LabelEditState,Nothing}, t::Int, z::Int, x::AbstractUnitRange{Int},
                        y::AbstractUnitRange{Int})::Matrix{UInt32}
     vol, _, _, _ = read_slab(s.arr, s.caxes, t, 0; z, x, y)
-    apply_label_edits!(Matrix{UInt32}(vol), get(st.runs, (t, z), LabelEditRun[]); x0 = first(x), y0 = first(y))
+    runs = st === nothing ? LabelEditRun[] : get(st.runs, (t, z), LabelEditRun[])
+    apply_label_edits!(Matrix{UInt32}(vol), runs; x0 = first(x), y0 = first(y))
 end
 
 # A mask store opened once for a whole action, with its level-0 dims and chunk size in pixels.
@@ -96,7 +97,7 @@ function _mask_max_id(s)::Int
 end
 
 """Where cells `ids` are at timepoint `t`, as shown: plane → row runs with `before` = the id."""
-function _find_cells(s, st::LabelEditState, t::Int, ids)::Dict{Int,Vector{LabelEditRun}}
+function _find_cells(s, st::Union{LabelEditState,Nothing}, t::Int, ids)::Dict{Int,Vector{LabelEditRun}}
     want = Set(UInt32.(ids))
     blocks = _mask_blocks(s)
     found = Vector{Vector{LabelEditRun}}(undef, length(blocks))
@@ -157,6 +158,35 @@ function api_label_edits_get(req::HTTP.Request)
 end
 
 """
+    GET /api/labels/edits/cell?projectUid=…&imageUid=…&valueName=…&t=…&id=… (or &z=…&x=…&y=…)
+
+Where one cell is at a timepoint, as shown: `{cell, planes: [{z, runs: [[x, y, length], …]}, …]}`, in
+level-0 pixels. By id, or the cell under a pixel (`cell` 0 and no planes: background).
+"""
+function api_label_edits_cell(req::HTTP.Request)
+    q = HTTP.queryparams(HTTP.URI(req.target))
+    vn = get(q, "valueName", "")
+    img, zp, err = _label_edit_target(get(q, "projectUid", ""), get(q, "imageUid", ""), vn)
+    err === nothing || return err
+    num(k) = tryparse(Int, get(q, k, ""))
+    s = _open_mask(zp)
+    st, ours = label_edits_for(zp, vn)
+    st = ours ? st : nothing
+    t = s.nt == 1 ? 0 : something(num("t"), 0)
+    0 <= t < s.nt || return 422, JSON3.write((; error = "Timepoint $t is outside this mask"))
+    id = num("id")
+    if id === nothing
+        x, y, z = num("x"), num("y"), s.nz == 1 ? 0 : something(num("z"), 0)
+        (x !== nothing && y !== nothing && 0 <= x < s.nx && 0 <= y < s.ny && 0 <= z < s.nz) ||
+            return 422, JSON3.write((; error = "That pixel is outside this mask"))
+        id = Int(only(_shown_labels(s, st, t, z, x:x, y:y)))
+    end
+    found = id > 0 ? _find_cells(s, st, t, [id]) : Dict{Int,Vector{LabelEditRun}}()
+    200, JSON3.write((; cell = id, planes = [(; z, runs = [(r.x, r.y, r.len) for r in found[z]])
+                                             for z in sort!(collect(keys(found)))]))
+end
+
+"""
     POST /api/labels/edits
     { projectUid, imageUid, valueName, action, seq, … }
 
@@ -166,6 +196,7 @@ answers 409 with the current state, so two windows can't edit over each other. A
 - `draw` `{t, z, points: [[x, y], …], selected?, keepNeighbours?}` — a closed outline in level-0 pixels
 - `merge` `{t, ids, into}` / `delete` `{t, ids}` — every plane of those cells at `t`
 - `undo` / `redo`
+- `open` `{t, z}` — before the first edit: starts the log, which reads the whole mask once
 - `discard` — set aside edits drawn on a mask since replaced (`foreign`)
 
 → the GET state plus `{outcome, cell}`; 422 with `error` when there is nothing to do.
@@ -195,7 +226,12 @@ function api_label_edits_post(body_bytes::Vector{UInt8})
             if mask_task_running(img, vn) && _take_back!(img._dir, zp, vn, _wstr(body, "action"))
                 return 409, JSON3.write((; busy..., state = _label_edit_status(img, vn, zp)))
             end
-            200, JSON3.write(merge(_label_edit_status(img, vn, zp), res))
+            now = _label_edit_status(img, vn, zp)
+            # every other window showing this mask draws it again
+            now.seq == (st0 === nothing ? 0 : st0.seq) || broadcast_ws(Dict{String,Any}("type" => "labels:edited",
+                "projectUid" => _wstr(body, "projectUid"), "imageUid" => _wstr(body, "imageUid"),
+                (String(k) => v for (k, v) in pairs(now))...))
+            200, JSON3.write(merge(now, res))
         catch e
             e isa ArgumentError || rethrow()
             422, JSON3.write((; error = e.msg))
@@ -235,15 +271,21 @@ function _label_edit!(dir, zp, vn, st, ours, body)
         e === nothing && refuse("Nothing to $action")
         return (; outcome = action, cell = e.cell)
     end
-    action in ("draw", "merge", "delete") || refuse("Unknown action '$action'")
+    action in ("open", "draw", "merge", "delete") || refuse("Unknown action '$action'")
 
     s = _open_mask(zp)
     t = s.nt == 1 ? 0 : _to_int(get(body, "t", 0))
     0 <= t < s.nt || refuse("Timepoint $t is outside this mask")
     cell, planes, outcome = nothing, nothing, action
     if !ours                       # no log yet, or an empty one from a mask since replaced
-        _start_log!(dir, zp, vn; seq = st === nothing ? 0 : st.seq, by)
+        # counted from the clock: a mask deleted and made again must not reuse a number a browser has cached
+        _start_log!(dir, zp, vn; seq = st === nothing ? floor(Int, time()) : st.seq, by)
         st, _ = label_edits_for(zp, vn)
+    end
+    if action == "open"
+        # a stroke worked out and thrown away: the first real one doesn't wait for the code to compile
+        _draw_edit(s, st, t, merge(body, Dict{String,Any}("points" => [[0, 0], [1, 0], [1, 1], [0, 1]], "selected" => 0)))
+        return (; outcome = "open", cell = 0)
     end
     if action == "draw"
         cell, planes, outcome = _draw_edit(s, st, t, body)

@@ -389,6 +389,10 @@ function api_viewer_meta(req::HTTP.Request)
         catch
             Dict{String, String}()
         end
+        # Hand edits are drawn over the stored mask, so their log's position is part of what a mask read answers
+        label_edit_seqs = Dict{String, Int}(v => st.seq for v in label_names
+            for (st, ours) in (try label_edits_for(img_labels_path(init_object(pu, iu), v), v) catch; (nothing, false) end,)
+            if ours)
         # Which VERSIONS this image has, and which one these numbers describe. The viewer window is a
         # pop-out with no project open, so it can look up neither — and without the second field a
         # version picker cannot show what it is already on. `resolve_image_version(.., nothing)` picks
@@ -428,6 +432,8 @@ function api_viewer_meta(req::HTTP.Request)
                             # Per-store fingerprints (`store_rev`) — the viewer reloads on a task
                             # done only when the store it shows changed, not on every task.
                             storeRevs  = (; image = store_rev(zp), labels = label_revs),
+                            # the edit log's position per hand-edited mask: part of the mask's URL
+                            labelEditSeqs = label_edit_seqs,
                             # the segmentations with a CELL TABLE — what populations, tracks and track
                             # clusters draw from, mask or not (`_overlay_segmentations`, the movie's list)
                             cellTableNames = try _overlay_segmentations(init_object(pu, iu)) catch; String[] end,
