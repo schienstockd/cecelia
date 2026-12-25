@@ -41,9 +41,9 @@ export const FIND_FOLLOW: Poster = {
           { widths: [1, 1], blocks: [{ kind: 'card', name: 'f3', title: '20 s', shot: 'p2-frame3' }, { kind: 'card', name: 'f4', title: '30 s', shot: 'p2-frame4' }] },
         ] },
         { kind: 'card', name: 'trust', title: 'Can I trust the tracks?', shot: 'p2-check',
-          text: 'Track page, **+ Track…**: **Track diagnostics**.\n**All going one way?** Drift, or a real pull.\n**Two tracks, same path?** Counted twice.\n**Fast cells, short tracks?** They may leave early.\n**Steep line?** They get far. **Flat?** They stay put.' },
+          text: 'Track page, **+ Track…**: **Track diagnostics**.\n**All going one way?** Drift, or a real pull.\n**Two tracks, same path?** Counted twice.\n**Fast cells, short tracks?** They may leave early, or break.\n**Steep line?** They get far. **Flat?** They stay put.' },
         four('tracks', [
-          fix('broken', 'One cell, many tracks', 'Raise the **Allowed gap**, or the **Max speed**.', BROKEN),
+          fix('broken', 'One cell, many tracks', 'Raise the **Distance threshold** and **Theta dist**. Fast cells need shorter frame intervals.', BROKEN),
           fix('jumps', 'Jumps to the neighbour', 'Use a lower **Max speed**.', JUMPED),
           fix('tiny', 'Lots of tiny tracks', 'Raise the **Minimum duration**.', TINY),
           fix('drift', 'Everything drifts together', '**Drift correction**, segment, track again.', DRIFTED)]),

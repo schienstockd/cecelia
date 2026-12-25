@@ -463,7 +463,21 @@ end
     # the composite states its measures in the same words as the step on its own
     for ps in ((), ("dims" => "2D", "windowMinutes" => 5.0))
         t = txt(both, pops, ps...)
-        @test startswith(t, "OTI cells were tracked with btrack") && endswith(t, "). " * txt(tm, ps...))
+        @test startswith(t, "OTI cells were tracked with btrack") && endswith(t, ". " * txt(tm, ps...))
+    end
+end
+
+@testset "Methods report — tracking states divisions only when they were on, in both tasks" begin
+    # docs/validation/runs/2026-12-25-methods-audit-bayesian-tracking.md
+    txt(fn, ps...) = Cecelia._mr_methods_text(fn, Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done",
+        "at" => "2026-12-25T12:00:00", "params" => Dict{String,Any}("popsToTrack" => ["T/qc"], "maxSpeed" => 80, ps...))])
+    one, both = "tracking.bayesian_tracking", "tracking.bayesian_track_measures"
+    for on in (false, true)
+        t = txt(one, "trackBranching" => on)
+        @test occursin("could be recorded as a division", t) == on
+        @test occursin("can be lost below the maximum speed. In 2D images only joining bridges", t)
+        # the composite says the same about the linking, then its measures
+        @test startswith(txt(both, "trackBranching" => on), t * " ")
     end
 end
 

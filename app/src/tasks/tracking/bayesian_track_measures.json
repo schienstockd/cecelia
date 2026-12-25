@@ -5,6 +5,8 @@
   "citations": [],
   "methodsText": [
     "{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, matches fading over gaps of {maxGapMin} with at most 5 missed frames bridged, track ends joined if within {distThresh} and {timeThreshMin}, tracks of at least {minDurationMin}). ",
+    {"showIf": {"trackBranching": true}, "text": "Two later starts within those limits could be recorded as a division, whatever their distance or direction. "},
+    "Each population's centroids were linked with a constant-velocity motion model, so a cell far from its predicted position can be lost below the maximum speed. In 2D images only joining bridges a moving cell's missed frames. ",
     "Motility measures were computed for each track",
     {"showIf": {"dims": ["auto"]}, "text": " in 3D, or in the XY plane for images with no Z extent, with no track of 4 or more positions, or whose Z motion an automatic check judged to be localisation jitter (decided per image; unclear images stay in 3D, and cells that move at random in 3D can be misjudged)"},
     {"showIf": {"dims": ["2D", "2d"]}, "text": " in the XY plane"},

@@ -762,7 +762,7 @@ export function speedRadiusAdvisory(
   const floor = Math.max(minDistance, 0)
   const radius = (s: number) => Math.max((speed * s) / 60, floor)
   const raised = secs.some(s => (speed * s) / 60 < floor) ? ' (raised to the minimum)' : ''
-  const tip = 'The search radius per frame: speed × frame interval, never below the minimum.'
+  const tip = 'The search radius per frame: speed × frame interval. Tracks can break well inside it.'
   if (secs.length === 1) {
     return { severity: 'ok', tip,
              message: `≈ ${speedLabel(radius(secs[0]))} µm/frame at ${intervalLabel(secs[0])}/frame${raised}` }
