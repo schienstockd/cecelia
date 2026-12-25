@@ -2,8 +2,41 @@
   "task": "clusterRegions",
   "fun_name": "clustRegions.cluster",
   "label": "Cluster regions",
-  "citations": ["10.1016/j.celrep.2020.107523", "10.2307/1934352", { "doi": "10.1038/s41598-019-41695-z", "showIf": { "clusterMethod": "leiden" } }, { "doi": "10.1186/s13059-017-1382-0", "showIf": { "clusterMethod": "leiden" } }, { "doi": "10.1186/s13059-017-1382-0", "showIf": { "clusterMethod": "kmeans", "createUmap": true } }],
-  "methodsText": ["Regions were clustered", {"showIf": {"clusterMethod": "leiden"}, "text": " by Leiden (resolution {resolution})"}, {"showIf": {"clusterMethod": "kmeans"}, "text": " by k-means ({numClusters} regions)"}, " on the local composition of {basisPops} cells", {"showIf": {"pooling": "frame"}, "text": ", per frame"}, {"showIf": {"pooling": "track"}, "text": ", pooled over each whole track"}, {"showIf": {"pooling": "movie"}, "text": ", pooled over the whole movie"}, {"showIf": {"pooling": ["frame", "movie"], "cellRegion": "blended"}, "text": "; on a window graph, each cell's composition was interpolated between the windows around it and its region voted from its 15 nearest windows by composition (inverse-distance weighted)"}, {"showIf": {"pooling": ["frame", "movie"], "cellRegion": "nearest"}, "text": "; on a window graph, each cell took the region of its nearest window"}, ". Local diversity was the effective number of these cell types among each cell's neighbours (Hill number of order 1)."],
+  "citations": [
+    { "doi": "10.1016/j.cell.2018.07.010", "showIf": { "pooling": ["frame", "track"] } },
+    { "doi": "10.1016/j.celrep.2020.107523", "showIf": { "pooling": ["frame", "movie"] } },
+    "10.2307/1934352",
+    { "doi": "10.1038/s41598-019-41695-z", "showIf": { "clusterMethod": "leiden" } },
+    { "doi": "10.1186/s13059-017-1382-0", "showIf": { "clusterMethod": "leiden" } },
+    { "doi": "10.21105/joss.00861", "showIf": { "clusterMethod": "leiden" } },
+    { "doi": "10.1186/s13059-017-1382-0", "showIf": { "clusterMethod": "kmeans", "createUmap": true } },
+    { "doi": "10.21105/joss.00861", "showIf": { "clusterMethod": "kmeans", "createUmap": true } }
+  ],
+  "methodsText": [
+    "{basisPops} cells were pooled from the images that had them and grouped into regions by their neighbourhood: the share of each of these populations",
+    { "showIf": { "includeOther": true }, "text": ", and of all other cells," },
+    { "showIf": { "includeOther": false }, "text": ", with all other cells ignored," },
+    { "showIf": { "pooling": "frame" }, "text": " among the cells linked to each in the neighbour graph." },
+    { "showIf": { "pooling": "track" }, "text": " among the cells linked to each in the neighbour graph, added up over the frames in which its track was in these populations. Each track entered once, and cells not on a track got no region." },
+    { "showIf": { "pooling": "movie" }, "text": " in each window of the neighbour graph, counted over the whole movie, together with the window's cell number." },
+    { "showIf": { "clusterMethod": "leiden" }, "text": " The distinct neighbourhoods, each entered once however often it occurred, were clustered by the Leiden algorithm (modularity, resolution {resolution}) on a nearest-neighbour graph from scanpy (Euclidean distance, n_neighbors = 15, UMAP edge weights)." },
+    { "showIf": { "clusterMethod": "kmeans" }, "text": " The neighbourhoods were clustered by k-means into {numClusters} regions." },
+    { "showIf": { "pooling": "frame", "cellRegion": ["blended", "nearest"] }, "text": " On a window graph, the windows of each frame were clustered instead, by these shares and their cell number. Each" },
+    { "showIf": { "pooling": "movie", "cellRegion": ["blended", "nearest"] }, "text": " Each" },
+    { "showIf": { "pooling": ["frame", "movie"], "cellRegion": "blended" }, "text": " cell's shares were then interpolated between the windows around it, and its region voted from the 15 windows most like it in shares and cell number (inverse-distance weighted)." },
+    { "showIf": { "pooling": ["frame", "movie"], "cellRegion": "nearest" }, "text": " cell took the region of its nearest window." },
+    { "showIf": { "pooling": "frame", "includeOther": true }, "text": " Cells without neighbours entered" },
+    { "showIf": { "pooling": "frame", "includeOther": false }, "text": " Cells without neighbours in these populations entered" },
+    { "showIf": { "pooling": "frame" }, "text": " with every share at 0, which can place them in the region of evenly mixed neighbourhoods." },
+    { "showIf": { "pooling": "track", "includeOther": true }, "text": " Tracks without neighbours entered" },
+    { "showIf": { "pooling": "track", "includeOther": false }, "text": " Tracks without neighbours in these populations entered" },
+    { "showIf": { "pooling": "track" }, "text": " with every share at 0, which can place them in the region of evenly mixed neighbourhoods." },
+    { "showIf": { "clusterMethod": "leiden", "createUmap": true }, "text": " A UMAP of the same graph was computed for display." },
+    { "showIf": { "clusterMethod": "kmeans", "createUmap": true }, "text": " A UMAP of the neighbourhoods was computed for display." },
+    " Local diversity was the effective number of these populations in each cell's neighbourhood (Hill number of order 1)",
+    { "showIf": { "includeOther": true }, "text": ", other cells left out" },
+    "."
+  ],
   "purpose": "Group cells into regions by the mix of cell types around them",
   "useWhen": [
     "Finding tissue niches from neighbourhood composition",
@@ -118,7 +151,7 @@
       "label": "Calculate UMAP",
       "type": "bool",
       "default": true,
-      "tip": "Also compute a UMAP of the composition vectors (obsm['X_umap.<suffix>']) for plotting"
+      "tip": "Also compute a UMAP of the neighbourhoods (obsm['X_umap.<suffix>']) for plotting"
     }
   ]
 }

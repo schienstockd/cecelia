@@ -128,6 +128,51 @@ end
     @test track_aggregate_base("live.track.speed", Set(mot); cell_cols=sel) === nothing
 end
 
+# What Cluster tracks reads for a population that holds one cell of each track, and the six values a cell
+# measure becomes (the Methods sentence; docs/validation/runs/2026-12-25-methods-audit-clust-tracks.md).
+# The planted measure is i + ½ on a track's i-th cell, so every aggregate has a closed form in n.
+@testset "a track is described by all its cells, whichever of them the population holds" begin
+    fx = fixture_for(:cells, :movie, :tracked)
+    if fx === nothing
+        @test_skip "tracked movie fixture (missing)"
+    else
+        td = mktempdir(); pdir = joinpath(td, basename(fx.project)); cp(fx.project, pdir)
+        old = get(Cecelia.cecelia_conf()["dirs"], "projects", nothing)
+        try
+            Cecelia.cecelia_conf()["dirs"]["projects"] = td
+            img = init_object(basename(fx.project), fx.uid); vn = fx.value_name
+            cells = label_props(img; value_name = vn) |> select_cols(["track_id"]) |> as_df
+            seen = Dict{Int,Int}(); v = fill(NaN, nrow(cells)); st = fill(NaN, nrow(cells))
+            for (r, t) in enumerate(cells.track_id)
+                (t isa Real && isfinite(t) && t > 0) || continue
+                k = seen[Int(t)] = get(seen, Int(t), 0) + 1
+                v[r] = k + 0.5
+                k == 1 && (st[r] = 2.0)                       # a state on the first cell, none after it
+            end
+            label_props(img_label_props_path(img, vn)) |> add_obs(DataFrame("label" => cells.label, "v" => v, "st" => st)) |> save!
+            m = load_pop_tree(img; value_name = vn, pop_type = "flow")
+            add_pop!(m, "first"; gate = RectangleGate("v", "v", 1.0, 2.0, 1.0, 2.0))
+            save_pop_tree!(m, img)
+            @test nrow(pop_df(img, "flow", ["$vn/first"])) == length(seen)     # one cell of each track
+            d = pop_df_multi([img], [img.uid], ["$vn/first/_tracked"]; granularity = :track,
+                             cell_measures = ["v", "st"], pop_cols = String[])
+            @test nrow(d) == length(seen) && maximum(values(seen)) > 2
+            for r in eachrow(d)
+                n = seen[Int(r.track_id)]
+                @test r.num_cells == n
+                @test r["v.mean"] ≈ r["v.median"] ≈ (n + 1) / 2 + 0.5
+                @test r["v.sum"] ≈ n * (n + 1) / 2 + n / 2
+                @test r["v.qUp"] ≈ 1.5 + 0.95 * (n - 1) && r["v.qLow"] ≈ 1.5 + 0.05 * (n - 1)
+                @test n == 1 ? isnan(r["v.sd"]) : r["v.sd"] ≈ sqrt(n * (n + 1) / 12)
+                @test r["st.2"] ≈ 1 / n                     # of all its cells, those without a state too
+            end
+        finally
+            old === nothing ? delete!(Cecelia.cecelia_conf()["dirs"], "projects") :
+                              (Cecelia.cecelia_conf()["dirs"]["projects"] = old)
+        end
+    end
+end
+
 # ── pop_df pop_type="track": gate DIRECTLY on per-track properties (3b) ────────
 # "Add tracked cells" (TRACK_SUBPOP_GATING_PLAN P4) stores the population's tracked cells as an ordinary
 # flow FILTER child, `track_id > 0` — the frontend's `IS_TRACKED` (utils/trackedChild.ts). It must hold
