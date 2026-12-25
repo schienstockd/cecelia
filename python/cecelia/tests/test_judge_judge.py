@@ -1,4 +1,4 @@
-"""Tests for `scripts/judge/judge.py` — the tool-less judge call and its token counts.
+"""Tests for `scripts/judge/judge.py` — token counts and models of a `claude -p` result.
 
 Design: docs/ai-assist/WEEKLY_JUDGE.md. `subprocess.run` is patched; nothing spawns `claude`.
 Run with `pixi run test-py`.
@@ -34,42 +34,9 @@ class TokensTest(unittest.TestCase):
     def setUp(self):
         self.j = _load_judge()
 
-    def test_the_call_returns_the_cli_token_counts(self):
-        done = subprocess.CompletedProcess([], 0, json.dumps(_RESULT), "")
-        with mock.patch.object(self.j.subprocess, "run", return_value=done), \
-                mock.patch.object(self.j, "resolve_claude_bin", return_value="/bin/claude"):
-            answer, cost, used = self.j.call_judge("p", {})
-        self.assertEqual((answer, cost), ({"items": []}, 0.49))
-        self.assertEqual(used, {"input": 16, "cache_write": 40564, "cache_read": 321990, "output": 5072,
-                                "models": ["claude-sonnet-5-5"]})
-
-    def _call(self, returncode, out):
-        done = subprocess.CompletedProcess([], returncode, json.dumps(out), "")
-        with mock.patch.object(self.j.subprocess, "run", return_value=done), \
-                mock.patch.object(self.j, "resolve_claude_bin", return_value="/bin/claude"):
-            return self.j.call_judge("p", {})
-
-    def test_a_usage_limit_raises_rate_limited_with_the_reset_time(self):
-        out = {"is_error": True, "api_error_status": 429, "subtype": "success", "total_cost_usd": 0,
-               "result": "You've hit your session limit · resets 1:40am (Australia/Sydney)"}
-        with self.assertRaisesRegex(self.j.RateLimited, "resets 1:40am"):
-            self._call(1, out)
-        self.assertFalse(issubclass(self.j.RateLimited, self.j.JudgeError))   # the steps' except can't swallow it
-        with self.assertRaises(self.j.RateLimited):   # no status, the CLI's wording only
-            self._call(1, {"is_error": True, "result": "Claude usage limit reached"})
-
-    def test_another_error_is_a_judge_error_naming_the_cli_message(self):
-        with self.assertRaisesRegex(self.j.JudgeError, r"exit 1\): Overloaded$"):
-            self._call(1, {"is_error": True, "api_error_status": 529, "result": "Overloaded"})
-
-    def test_a_timeout_says_so_without_the_command_line(self):
-        # TimeoutExpired's own text is the argv, schema and all: the reason fell off the record's cell
-        boom = subprocess.TimeoutExpired(["/bin/claude", "-p", "--json-schema", "{" * 400], 240)
-        with mock.patch.object(self.j.subprocess, "run", side_effect=boom), \
-                mock.patch.object(self.j, "resolve_claude_bin", return_value="/bin/claude"), \
-                self.assertRaises(self.j.JudgeError) as caught:
-            self.j.call_judge("p", {}, timeout=240)
-        self.assertEqual(str(caught.exception), "judge call timed out after 240s")
+    def test_usage_is_the_cli_token_counts_and_models(self):
+        self.assertEqual(self.j.usage(_RESULT), {"input": 16, "cache_write": 40564, "cache_read": 321990, "output": 5072,
+                                                 "models": ["claude-sonnet-5-5"]})
 
     def test_no_usage_is_zeros(self):
         self.assertEqual(self.j.tokens({}), {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0})

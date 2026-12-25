@@ -74,13 +74,19 @@ def _spec_field(spec: dict, field: str):
     return out
 
 
+def ref_file(ref: str) -> str:
+    """The repo path a ref reads: `path#field` or `path:name`."""
+    return ref.split("#", 1)[0] if "#" in ref else ref.rpartition(":")[0]
+
+
 def input_hash(root: Path, ref: str) -> str | None:
     """The hash of one input as it is now under `root`; None when it no longer resolves."""
+    rel = ref_file(ref)
+    path = root / rel
+    if not rel or not path.is_file():
+        return None
     if "#" in ref:
-        rel, field = ref.split("#", 1)
-        path = root / rel
-        if not path.is_file():
-            return None
+        field = ref.split("#", 1)[1]
         text = path.read_text(encoding="utf-8")
         if path.suffix == ".toml":
             value = tomllib.loads(text)
@@ -89,10 +95,7 @@ def input_hash(root: Path, ref: str) -> str | None:
         else:
             value = _spec_field(json.loads(text), field)
         return None if value is None else _digest(json.dumps(value, sort_keys=True, ensure_ascii=False))
-    rel, _, name = ref.rpartition(":")
-    path = root / rel
-    if not rel or not path.is_file():
-        return None
+    name = ref.rpartition(":")[2]
     lines = path.read_text(encoding="utf-8").splitlines()
     if path.suffix == ".py":
         span = mc.py_spans(path).get(name)

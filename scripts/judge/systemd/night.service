@@ -4,7 +4,7 @@ Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/todo/NIGHT_SC
 
 [Service]
 Type=oneshot
-# The judge's own worktree, like the other units (see weekly-judge.service): the timer runs main's code,
+# The judge's own worktree, like the other units (see nightly-fix.service): the timer runs main's code,
 # not a dev checkout's.
 Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
 # The terminal's tools by path: a login shell alone doesn't find them, because a stock ~/.bashrc returns
@@ -14,7 +14,7 @@ Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
 Environment=PATH=%h/.pixi/bin:%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # A login shell (`bash -l`) for the rest (juliaup via ~/.profile): when Claude Code's background
 # daemon isn't running yet, `claude --bg` starts it from here, and every released session inherits its
-# environment. The weekly pass and the fix window are their own units, started with --no-block.
+# environment. The fix window is its own unit, started with --no-block.
 ExecStart=/bin/bash -lc 'cd "$${REPO}" && pixi run night'
 # Only this script's own processes end with the unit. A daemon `claude --bg` starts stays: with the
 # default (control-group) a oneshot's leftover processes are killed when ExecStart returns.

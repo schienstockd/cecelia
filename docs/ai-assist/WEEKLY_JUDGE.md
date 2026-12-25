@@ -9,9 +9,9 @@ How a defect gets from "someone saw it" to fixed. In five sentences:
 4. The night fixes from the top of the list, and merging the fix closes the issue.
 5. Wrong results never drop off the list.
 
-Design, with the numbers behind it: [`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md). Once a week a
-pass also tallies which CLAUDE.md rules keep breaking (*The weekly pass*). It holds no bugs. The records it kept until
-December 2026 stay in `~/.cecelia-effectiveness/judge-runs/` as history.
+Design, with the numbers behind it: [`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md). Until December
+2026 a weekly pass kept the list; its records stay in `~/.cecelia-effectiveness/judge-runs/` as history. It ended with
+the list's move to GitHub (*What runs, and when*).
 
 ## The list
 
@@ -119,9 +119,8 @@ its cost at that whole budget. What a cap doesn't reach waits.
 `effectiveness/night.py`). The fix gets one reserved turn a night: at the first usage-limit reset after
 20:00 (`turn_start`: worked out from the last reset any session met; 00:45 when none is known) it starts
 `nightly-fix.service`, and until that is done, or 5 h have passed (`turn_ends`), no parked session starts; those
-running carry on. While any session's 5-hour limit holds, nothing starts. Before and after the turn it runs the parked sessions, at most 4 at once; a weekly pass that is
-due goes right after the turn, if it can start by 02:00. All three share one 5-hour usage window, and when they started on their
-own clocks the fix window found it spent ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md)
+running carry on. While any session's 5-hour limit holds, nothing starts. Before and after the turn it runs the parked
+sessions, at most 4 at once. Both share one 5-hour usage window, and when they started on their own clocks the fix window found it spent ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md)
 D8, [`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)).
 Every tick, day or night and under a usage limit too, also does the open fix PRs' GitHub side, which
 spends no usage (`auto_fix.py --upkeep`): it re-runs their held CI jobs (`rerun_held`) and sets the
@@ -129,25 +128,37 @@ green ones to merge on their own as a session would have (`arm_green`, below). O
 2026-12-18 parked sessions started until 01:45 and again from 05:00, the limit held in between, no fix
 session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix window used to re-run. `cron_pass.sh --fix` then runs, in order:
 
-1. **Intake and verify** (`judge-verify --write`, `verify-*.log`): file what only this machine knows (above), verify up
+1. **The request ledger** (`requests --nightly`, `requests-*.log`, below): plain code.
+2. **Intake and verify** (`judge-verify --write`, `verify-*.log`): file what only this machine knows (above), verify up
    to $5 of what nobody has checked and put each answer on its issue, then hold the cap. While 20 or more verified fix
    sessions wait (`--unless-queued`), only issues labelled wrong results are verified: the turn is for fixing. An answer
    GitHub refuses is verified again another night.
-2. **Red dependency PRs** (`judge-deps`, below).
-3. **`--auto`** on the list. It first re-checks the PRs earlier runs left at `ci-infra`, goes on
+3. **Red dependency PRs** (`judge-deps`, below).
+4. **Checked rejections** (`judge-rejections --nightly`, `rejections-*.log`), until late January 2027: below.
+5. **`--auto`** on the list. It first re-checks the PRs earlier runs left at `ci-infra`, goes on
    from the PRs the usage limit stopped at (`limit`, below), and
    opens no new session while `OPEN_PR_CAP` (12) fix PRs wait to merge: past that the fixer only outruns
    the merging, and the waiting PRs drift into conflicts.
-4. **Coherence gaps** (`judge-gaps`, below), only in the first window after a new weekly record: three a week.
-5. **The tidy.**
+6. **The coherence counts** (`judge-coherence --monthly`, `coherence-*.log`, below), once a calendar month: plain code.
+7. **The tidy.**
 
 None starts a session (or a verify agent) after the 06:00 cut-off, so the morning keeps most of its
 usage window. The scheduler starts the window only while the cron lock is free and no hand-started
 `--auto` run is alive (it waits for one, rather than the night skipping). Costs
 are each call's share: a resumed `claude -p` reports its session's running total, which earlier runs
 added up once per phase (`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
-The morning after a night that left its work undone, the recital console says so first (`night_warning`): no fix
-session with fixes queued, no pass that was due, or no trace of the scheduler at all.
+The morning after a night that left its work undone, the recital console says so first (`judge_staleness.night_warning`): no fix
+session with fixes queued, or no trace of the scheduler at all. A console left open re-checks when a file lands or the
+hour changes; the append-only `--stream` view (`--follow`) appends a line when the warning changes.
+
+**Checked rejections.** For four weeks from 24 December 2026, when every finding had to be answered at its commit,
+the first window after each week ends draws 15 random fanout and result findings tagged `false_positive` or
+`dropped_no_action` since then and not drawn before, on branches that merged. Verify checks them (at most $15 a night) without being
+told what the author said. One that is a live wrong result was rejected wrongly: it is counted and filed. Findings
+tagged *the maintainer kept it* are listed instead. `pixi run judge-rejections` prints the count and that list;
+`-- --disown <slug>` counts and files one the maintainer never kept. Two or more wrong ones, and a sweep that files only
+wrong results comes back ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md), kill criterion).
+The script and its step go when the four weeks are over.
 
 **Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every bug verify called
 `fix`, the most important first (wrong results, then by impact, then the oldest), and every `decide` one you
@@ -189,7 +200,7 @@ impact tag (`merges_itself`): those wait for you, their PR body says why. A `ci-
 (`recheck_infra`) is set the same way. Every tick sets any green, mergeable fix PR whose bugs are all
 `fixed` with `merges` on their `auto_fix.jsonl` rows and isn't set yet (`arm_green`): one that went
 green after its session, or whose `gh pr merge` failed. Never one whose auto-merge was ever turned off
-(`gh pr merge --disable-auto`): that stays off. Deps and gaps PRs never merge on their own. After the agent, nothing of the worktree's
+(`gh pr merge --disable-auto`): that stays off. Deps PRs never merge on their own. After the agent, nothing of the worktree's
 runs outside the sandbox: recital and the commit-msg hook run from your checkout, and git with the
 hooks path pointed there. The script stops, worktree left, if the agent changed the worktree's
 `.git` pointer, `.githooks`, `.claude` or `.mcp.json` (ignored files included), if the diff touches
@@ -241,31 +252,28 @@ PR, through the same pipeline as `--auto` (`auto_fix.run_job`: fence, recital ro
 
 Logged to `cron/deps-*.log`, under the window's deadline; `Environment=JUDGE_DEPS_FIX=0` skips it.
 
-**Coherence gaps.** After `--auto`, in the first window after a new weekly record (its date is kept in
-`gaps-record`), the window runs `judge-gaps` (`scripts/judge/gaps_fix.py`):
-the gaps `docs/architecture/gaps.md` lists — where the code breaks its declared rules (two ends of a
-boundary that don't match, a Julia call up the layer order, the viewer engine reaching into an app store,
-an import loop). `test_architecture_gaps.py` already stops the list from growing; this makes it shrink.
+**The request ledger.** `cecelia.effectiveness.request_ledger`: the asks in the local request store whose PRs have
+merged become one `requests/<date>` PR a calendar month, appending to the month files in `docs/requests/`, which you
+read and cut before merging. While one is open no second one opens; after it merges, the next run marks the records you
+kept `published` and the ones you cut `withheld`. Once a week, open ledger PR or not, it also recovers the merged PRs
+whose create the guard didn't record, from the last 14 days of transcripts: Claude Code keeps those for 30 days. Plain
+code, no model; `JUDGE_REQUESTS=0` in the unit skips it. By hand: `pixi run requests`. Design:
+[`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).
 
-- The easiest few a week (`WEEKLY` = 3, or `--limit N`): broken ends first, then in `gaps.md` order.
-  `route-uncalled` is never taken: deleting a route, or keeping it for a consumer to come, is yours.
-- One session and PR per gap, off main, through the same pipeline as `--auto` (`auto_fix.run_job`). The
-  agent closes the gap, regenerates the views, lowers the ceiling (`pixi run arch-gaps-baseline`) and
-  runs the tests, so the PR shows the gap gone and the baseline one lower.
-- A false alarm comes back `not_real` with what the extractor misread; a gap that needs a design choice
-  comes back `left` with the choice. Both stay in `gaps.md` for you. Each gap is tried once
-  (`~/.cecelia-effectiveness/gaps_fix.jsonl`, keyed by kind + subject).
-- `JUDGE_GAPS_FIX=0` in the unit skips it.
+**Coherence counts** (`coherence.py`). Whole-repo numbers, each from a deterministic tool: copied blocks (`jscpd`),
+frontend import cycles without type-only or `import()` edges (`madge`), Python dead code without unused imports
+(`vulture`), Julia routes nothing outside the tests names, and identifiers `docs/inventory/*.md` cites that no source
+file has. Tools come through `npx -y` / `uvx` at pinned versions, so nothing is installed into the repo; a missing or
+failing tool leaves its count empty with the reason, and the others still count (~90 s, no tokens). The numbers are kept
+in `~/.cecelia-effectiveness/coherence.json`. A count up by at least 3 **and** 10% on last month's is a line in the
+recital console for a week; nothing else is reported, and nothing joins a queue. A jump means a shape is spreading, and
+the fix is a ratchet test that bans it (the image-path ratchet in `app/test/suite/ratchets.jl` is the worked example).
+What stops the known gaps in `docs/architecture/gaps.md` from growing is their own ratchet,
+`test_architecture_gaps.py`. Baseline and design:
+[`../todo/CONSISTENCY_COHERENCE_AUDIT.md`](../todo/CONSISTENCY_COHERENCE_AUDIT.md). By hand: `pixi run judge-coherence`;
+`JUDGE_COHERENCE=0` skips it.
 
-**The request ledger.** First, before the pass, `cron_pass.sh` runs `pixi run requests`
-(`cecelia.effectiveness.request_ledger`): the asks in the local request store whose PRs have merged
-become one `requests/<date>` PR appending to the month files in `docs/requests/`, which you read and cut before
-merging. Plain code, no model, so it runs whether or not the pass succeeds, once, not per attempt. While
-last week's ledger PR is open it does nothing; after it merges, the next run marks the records you kept
-`published` and the ones you cut `withheld`. `JUDGE_REQUESTS=0` in the unit skips it; log
-`cron/requests-*.log`. Design: [`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).
-
-**The tidy.** Last, after a pass and after the nightly fix window, `cron_pass.sh` runs
+**The tidy.** Last, `cron_pass.sh` runs
 `pixi run park-finish` (stops the parked sessions released at 20:00 whose PR merged:
 [`../todo/PARK_RELEASE_PLAN.md`](../todo/PARK_RELEASE_PLAN.md)) and then
 `pixi run prune-worktrees --remove`, which takes the merged, clean, unused worktrees, the fix agent's
@@ -277,12 +285,12 @@ included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/ti
 the last answer back). PgUp/PgDn or the mouse wheel scroll a card taller than the screen. An answer is on its issue at
 once.
 
-0. **Fixture cuts.** Every cut a pass staged for an open `test-data/NEEDS.toml` request (*The weekly pass*), read live
+0. **Fixture cuts.** Every cut staged for an open `test-data/NEEDS.toml` request (*Fixture requests*), read live
    from the staging dir: what the request is for, the
    tests waiting on it, and the source project and image to open in Cecelia and look at. `[y] accept`
    runs `fixture-accept` into this checkout's `test-data/` (confirming any property no file shows,
    such as `structure`: the card says so) and commits nothing, since it is lab data going public;
-   `[d] discard` drops it, and the next pass cuts the next candidate. A cut of an image that is a
+   `[d] discard` drops it. A cut of an image that is a
    fixture already meets its request with that fixture. These act on files, so
    `[z]` doesn't undo them. A refused accept says why and leaves the cut for the next run.
 1. **Questions** (`decide`). `[o] follow recommendation`, `[a] answer` in your own words (a session follows yours
@@ -304,41 +312,16 @@ once.
 
    The title counts what the nights still have in hand (`review.queued_for_auto`): what `--auto` will take, what waits
    for verify, and what waits on a PR's CI. `--all` shows those as cards.
-3. **Rules.** The last pass's rule proposals, one per screen: the section, what to do (`tighten` or
-   `ratchet`), and the findings that broke it. The plan post-mortem's `M` proposals come after them,
-   with their cases in place of findings; `[e]` briefs a session to edit `PLAN_REVIEW.md` or the plan
-   conventions. `[e] edit the rule` starts a session briefed on them,
-   in its own worktree (`rule-<id>-<date>`); it first says what the findings share, and stops if a
-   rule can't fix it. `[r] reject` drops the proposal. Either answer resets the count.
+## Fixture requests
 
-## The weekly pass
-
-`pixi run judge-weekly` (`scripts/judge/weekly.py`), run every Tuesday night by the night scheduler
-(`night.timer`, `pixi run night`) after the nightly fix's turn; a pass not done by the 06:00 cut-off
-or that couldn't start by 02:00 runs after a later night's turn ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)).
-It pins `origin/main` to a SHA, resets its worktree (`~/.cecelia-effectiveness/judge-worktree`) to it, and works
-through these; none is about a bug on the list.
-
-It replaced the CLAUDE.md compliance eval (retired 2026-10-04,
-[`../archive/CLAUDE_MD_EVAL_PLAN.md`](../archive/CLAUDE_MD_EVAL_PLAN.md)), which replayed canned
-single-shot tasks: every prompt passed 3/3 while real sessions kept breaking the same rules. The autonomous runs
-([`../todo/AGENT_OVERNIGHT_PLAN.md`](../todo/AGENT_OVERNIGHT_PLAN.md)) test whether an agent can use the framework.
-
-**Agent causes per guide** (`run_reviews.py`): the sections of agent run records a person marked `bad` with cause
-`agent`, with a guide whose notes span 2+ runs flagged as a possible guide gap. Whether two notes
-describe the same gap is the owner's read.
-
-**Fixture requests** (`fixture_requests.py`). Read the open requests in `test-data/NEEDS.toml`
-(data a test needs and no committed fixture has; `docs/DEV.md` → *Ask for properties, not a
-path*) and match them against the images in a projects dir: `--fixture-projects-dir`, else
-`CECELIA_FIXTURE_SOURCE_PROJECTS`, else `[dirs] projects` in the Cecelia config the judge
-worktree's `.env` names (`CECELIA_DEV_DIR` → `custom.toml`); none → nothing is matched and the
-record says so. An image's properties are read off its `ccid.json` and cell table, in the
-`test-data/fixtures.toml` vocabulary; `structure` can't be, and is left to confirm by eye. **The
-record carries only each request's id, candidate count and whether a cut is ready** — it is
-published — under *Fixture requests*. The candidates (project, image, cells) go to
-`~/.cecelia-effectiveness/fixture-candidates.json`; `pixi run judge-fixtures` prints them.
-**Then it cuts one per request — into a staging dir, never the repo** (the repo is public; a cut
+`pixi run judge-fixtures` (`fixture_requests.py`), when you have time to look at a cut. It reads the open requests in
+`test-data/NEEDS.toml` (data a test needs and no committed fixture has; `docs/DEV.md` → *Ask for properties, not a
+path*) and matches them against the images in a projects dir: `--projects-dir`, else
+`CECELIA_FIXTURE_SOURCE_PROJECTS`, else `[dirs] projects` in this checkout's Cecelia config (`CECELIA_DEV_DIR` →
+`custom.toml`); none → it says so. An image's properties are read off its `ccid.json` and cell table, in the
+`test-data/fixtures.toml` vocabulary; `structure` can't be, and is left to confirm by eye. The candidates (project,
+image, cells) are printed and written to `~/.cecelia-effectiveness/fixture-candidates.json`, never published.
+**`--cut` cuts one per request — into a staging dir, never the repo** (the repo is public; a cut
 is lab data). For every open real-data request not already staged, it tries the candidates
 smallest first, past the listed five, with `scripts/fixture_cut.py` into
 `~/.cecelia-effectiveness/fixture-cuts/<id>/`, and keeps the first that cuts cleanly: every file
@@ -351,105 +334,36 @@ sidecars, a `ccid.json` without the image's name or paths. A request that names 
 planes, one level, a chunk per frame and channel, NGFF axes/scale/units kept; `FX<uid>/0/<uid>/`
 for the image) and the table keeps the cells inside it; any other request gets the table alone,
 so a multiplex panel keeps its channels. All candidates failing marks it `failed` (reasons in
-`<id>/failed.json`, local), and the next pass tries again. `pixi run judge-review` asks about every
-ready cut first (*The maintainer's queue*); `pixi run judge-fixtures` shows them with the accept command; `pixi run fixture-accept -- <id> [--confirm structure]` copies it into
+`<id>/failed.json`, local), and the next `--cut` tries again. `pixi run judge-review` asks about every
+ready cut first (*The maintainer's queue*); `pixi run judge-fixtures` lists them with the accept command; `pixi run fixture-accept -- <id> [--confirm structure]` copies it into
 `test-data/projects/`, appends its `fixtures.toml` entry and marks the request `met: <uid>` (a
 property no file shows must be `--confirm`ed; an image registered already meets the request with
 that fixture, its entry gaining the confirmed properties); `--discard` drops it. Committing it is the owner's
 call. `pixi run fixture-cut` still cuts one by hand, straight into `test-data/`.
 
-**Rules** (`rules.py`). Every fanout + convention finding from the last 30 days is mapped to the
-one CLAUDE.md `##` section it breaks, by tool-less judge calls of 150 findings each (the judge
-answers with a section's number; one call over the whole window outgrew the timeout). Git sorts
-each finding into `agent_made` (the reviewed diff wrote it) or `legacy` (the code was there
-before). A rule broken
-in **3 or more different sessions** gets a proposal:
-- `tighten`: agents keep missing the rule. Reword it, or turn it into a mechanical check.
-- `ratchet`: older code keeps the shape alive. Add a test that bans it.
+## What runs, and when
 
-Only findings that shipped count. One tagged `fixed_pre_commit` was caught by the reviewer before
-its commit — the mechanical check working, not the rule failing — so it shows in the table's
-*Caught* column and toward no proposal. A `false_positive` still counts.
-Each branch that flagged a finding answers for its own copy, so a fix on one
-branch doesn't catch what another shipped. A fix committed from a branch that
-never flagged it (the session switched branch) counts as caught too.
+A scheduled task stays only if it fixes something itself or says something new
+([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md) D10). What is left:
 
-A finding counts only if it came after the section's last edit and after your last answer to a
-proposal for that rule in `judge-review`. So a rule you tightened, or a proposal you rejected,
-comes back only if sessions keep breaking it.
+| When | What |
+|---|---|
+| every 15 min | the night scheduler's tick, and the open fix PRs' upkeep |
+| every night, in the fix's turn | intake and verify, red dependency PRs, `--auto`, the tidy |
+| weekly, in that window | recovering missed PRs for the request ledger; until late January 2027, checked rejections |
+| monthly, in that window | a request-ledger PR; the coherence counts |
+| Monday 00:30 | the charts (`weekly-chart.timer`; no usage) |
 
-The count is sessions, not findings: one session's fanout can raise ten findings about a single
-pattern. A finding logged before its section last changed (`git log -L` over the section) doesn't
-count: once a section is tightened, its proposal doesn't recur from the old findings.
+What went in December 2026, with the weekly pass that ran it:
 
-**Plan post-mortem** (`plan_postmortem.py`). What later edits to parked plans say about the plan
-review (`PLAN_REVIEW.md`). Each merged change on main in the last 90 days that modified an existing
-`docs/todo/*_PLAN.md` (a merge diffs against its first parent, so a PR is one change; creating a plan
-isn't an edit) is judged once, by one tool-less call, if a plan review ran on that plan before it.
-The call sorts what the diff shows into cases:
-- `vindicated`: a finding tagged `false_positive` / `shipped_with_finding` / `dropped_no_action` or
-  left untagged, which this edit fixed after all. The judge may only name a slug the brief listed.
-- `miss`: the edit corrects an error (`wrong claim`, `already exists`, `design flaw`) that was in the
-  plan when it was reviewed and that no finding flagged. A design revised by choice is not a miss.
-
-`noise` is counted without a call: a `false_positive` plan finding no edit has vindicated, one per
-slug. A finding's tag is read per branch (`per_branch_resolutions_by_slug`):
-two worktrees flagging one plan line share a slug, and one's later fix can't hide the other's tag. Cases
-are kept on the record (`plan_postmortem.cases`, with the SHAs judged) and add up across passes.
-One kind on one marker in **2 or more plans** (noise: and 3 findings) gets an `M` proposal:
-`plan_miss` / `plan_noise` edit the reviewer prompt in `PLAN_REVIEW.md`, `plan_dismissed` the
-authors' conventions in `docs/todo/README.md`. As in the rules step, a case counts only after the
-target doc's last edit and your last answer to a proposal for it. The record lists every case, so a
-proposal shows its grounds. A failed call stops the step; the changes not judged wait for the next
-pass. Standalone: `pixi run judge-plans`.
-
-**Coherence counts** (`coherence.py`). Whole-repo numbers at the pinned SHA, each from a
-deterministic tool: copied blocks (`jscpd`), frontend import cycles without type-only or `import()`
-edges (`madge`), Python dead code without unused imports (`vulture`), Julia routes nothing outside
-the tests names, and identifiers `docs/inventory/*.md` cites that no source file has. Tools come
-through `npx -y` / `uvx` at pinned versions, so nothing is installed into the repo; a missing or
-failing tool leaves its count empty with the reason, and the others still count (~90 s, no tokens).
-The record shows each count beside the last pass's, and lists a check that rose on each of the last
-two passes as *rising*. **Counts only, never a queue item**: a rising check means a shape is
-spreading, and the fix is a ratchet test that bans it (the image-path ratchet in
-`app/test/suite/ratchets.jl` is the worked example). Baseline and design:
-[`../todo/CONSISTENCY_COHERENCE_AUDIT.md`](../todo/CONSISTENCY_COHERENCE_AUDIT.md). Standalone:
-`python scripts/judge/coherence.py [ROOT]`.
-
-**Record and PR.** The pass writes `~/.cecelia-effectiveness/judge-runs/<date>.json` and, beside it, its rendered
-`<date>.md`. It opens a PR only when there are proposals: it carries `EFFECTIVENESS.md` (`pixi run audit-rollup`) to
-main and lists them, and closes the last one. Merge it whenever, and answer its proposals in `judge-review`. The commit
-and PR name the models the judge calls ran on (`run.spend.tokens.<step>.models`). Last, the charts are drawn and pushed
-(*The chart*); `weekly-chart.timer` (Monday 00:30) does that too. A chart failure never fails the pass.
-
-A crash at any stage writes a failure record. So does a **usage limit** (HTTP 429, `RateLimited`, read by
-`claude_cli.rate_limit`, the one reader the autonomous runs share): every call after it would fail too, and a record
-with nothing judged would read like a quiet week.
-
-**Waiting out the limit.** A pass stopped by the usage limit exits 75 (`EX_TEMPFAIL`) and writes
-`~/.cecelia-effectiveness/judge-ratelimit.json` (`reset`, `message`, `retry`, `stage`). The reset is
-read from the CLI's message ("resets 1:40am (Australia/Sydney)") as the next time that clock reads
-1:40 in that zone, or an hour from now when it can't be read. `cron_pass.sh` sleeps until 5 min
-after the reset and reruns the whole pass, at most 3 attempts. weekly.py decides whether a retry
-follows (`retry`: attempts left in `JUDGE_RETRY_LEFT`, and the reset at most 8h off; `cron_pass.sh`
-also makes none that would start after the 06:00 cut-off, and the night scheduler runs the pass a
-later night). The failure record is written either way; the retry's pass record replaces it. A retry pins the same commit: the timer
-runs `--ref HEAD` in the judge worktree, and a pass stopped by the limit never commits there. The
-wrapper **keeps the cron lock through the wait**, so nothing else that needs it starts: it would hit the
-same limit. The unit's `TimeoutStartSec=12h` covers the waits. Any other failed judge call
-doesn't stop the pass; the record's `run.failed` names the step, and the record says that
-step didn't run instead of reporting a quiet week. The recital console warns when the newest record
-is more than 9 days old or failed (`judge_staleness.py`).
-The morning after a night that left its work undone it says so first (`night_warning`): no pass record, no
-fix session with bugs queued, or no trace of the scheduler at all.
-A console left open re-checks when a record lands or the day changes, so a later good pass clears it.
-The append-only `--stream` view (`--follow`) re-checks on each event and appends a line when the
-warning changes: the new warning, or `Weekly judge: earlier warning cleared`.
-
-**Spend.** The record's *Tokens* row has what each step used: output, uncached input, and cache read
-and write, taken from each call's `usage`. Its *Spend* row is the CLI's dollar figure, which is list
-price, not what a seat is charged. The caps are in dollars, because `--max-budget-usd` is the
-CLI's only limit: rule mapping $2.
+- **The rule tally** and its proposals. Its last findings became write-time rules (`REUSE_RULES`,
+  [`../todo/MAINTAINABILITY_ENFORCEMENT_PLAN.md`](../todo/MAINTAINABILITY_ENFORCEMENT_PLAN.md) says which, and which can't
+  be one). `pixi run judge-rules` lists the helpers agents keep writing again, when you want to add more.
+- **The plan post-mortem**: it grew the plan reviewer's prompt and nobody read the cases.
+- **Closing coherence gaps**, three a week: the ratchet that stops new ones stays.
+- **The agent causes per guide** as a report: `pixi run judge-run-reviews` prints them.
+- **The effectiveness rollup's trip to main**: `pixi run audit-rollup` writes `EFFECTIVENESS.md`; commit it when you want
+  it current.
 
 ## The chart
 
@@ -463,10 +377,9 @@ prompts), its share over the last 4 whole weeks (the Dev process row against the
 merged each of the last 26 weeks stacked by who started them (a typed ask in the request store; a
 judge-review brief: a `fix-…` branch with a session record or a brief among its prompts; the judge's
 auto-fix: a `fix-…` branch with no record, its sessions run headless; else no recorded ask; light grey
-before the store began), and real bugs per 10 reviewed PRs over the weeks the judge has had 14 days on.
-The counts go to `effort-by-week-area.csv` beside the SVG, one row per week and area, unknowns blank; a rerun replaces
-rows by week and area, and an area-rules change (the `rules` column) recomputes them all. Real bugs
-stop with the last pass that listed any (23 December 2026). `effectiveness.svg` is the weekly chart. What they show
+before the store began). The counts go to `effort-by-week-area.csv` beside the SVG, one row per week and area, unknowns blank; a rerun replaces
+rows by week and area, and an area-rules change (the `rules` column) recomputes them all. Its real-bug column
+stops with the last pass that listed any (23 December 2026) and isn't drawn. `effectiveness.svg` is the weekly chart. What they show
 and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` builds them in three steps:
 
 - **Aggregate.** Per ISO week: changes reviewed, sessions, each reviewer's median wait and, once
@@ -498,30 +411,30 @@ and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` build
   ref, and a push of a bare SHA to it: nothing else runs on the owner's credentials. The push is
   skipped when both SVGs are byte-identical to the last ones pushed and the branch still holds that
   commit (`~/.cecelia-effectiveness/chart/pushed.json`); a deleted branch is pushed again. A failed
-  push writes nothing, so the next pass tries again.
+  push writes nothing, so the next run tries again.
 
 `raw.githubusercontent.com` serves the SVG as `image/svg+xml` with a 5-minute cache, so a push
 shows in `AGENT_RECORD.md` within minutes. If the branch is deleted, the images break until the
-next pass (or `pixi run effectiveness-chart -- --push`) recreates it.
+next Monday (or `pixi run effectiveness-chart -- --push`) recreates it.
 
 ## Commands
 
 | | |
 |---|---|
 | `pixi run agent-found` | File a wrong result or a defect someone hit (`--where path:line --body-file F`; `--dry-run` prints it) |
-| `pixi run judge-review` | Your queue: the questions, the work the nights won't take (`[f] fix now` opens a briefed session), then the rule proposals; `--all` also shows what the nights have in hand |
+| `pixi run judge-review` | Your queue: the questions, the work the nights won't take (`[f] fix now` opens a briefed session), after any staged fixture cut; `--all` also shows what the nights have in hand |
 | `pixi run judge-review --auto` | Work the `fix` issues and the `decide` ones you answered, unattended, one PR per session (`--limit N`, `--dry-run`, `--detach` to run in the background, `--resume-stopped` for worktrees a run fixed but stopped before recital) |
+| `pixi run judge-rejections` | Rejected findings checked so far, and those the maintainer is said to have kept; `-- --disown <slug>` for one they didn't. Until late January 2027 |
 | `pixi run judge-verify -- --only N,M` | Verify those issues; prints, never writes. `--write` is the nightly step: file, verify, answer on the issues |
 | `pixi run judge-deps` | Work the red Dependabot / `update-deps` PRs unattended, one PR each (`--limit N`, `--dry-run`) |
-| `pixi run judge-gaps` | Close the easiest few coherence gaps from `docs/architecture/gaps.md` unattended, one PR each (`--limit N`, `--dry-run`) |
-| `pixi run judge-weekly` | The weekly pass. `-- --no-pr` writes the record only, `-- --dry-run` prints it |
-| `pixi run judge-rules` | The rule table + proposals, printed |
-| `pixi run judge-plans` | The plan post-mortem: cases + `M` proposals, printed (makes judge calls for unjudged plan edits) |
+| `pixi run judge-rules` | Helpers the recital said were written again, by sessions (`--days N`, `--sessions N`); no model call |
+| `pixi run judge-coherence` | The whole-repo coherence counts, printed |
+| `pixi run judge-fixtures` | Open fixture requests and the images that match; `-- --cut` stages a cut of each |
+| `pixi run requests` | A request-ledger PR now; `-- --dry-run` prints its entries |
 | `pixi run judge-run-reviews` | The run reviews the next intake would log and the agent causes per guide, printed; logs nothing |
-| `pixi run judge-record D` | Re-render a stored record |
 | `pixi run effectiveness-chart` | Render the public charts to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
 
-On the usage limit, `judge-verify` / `judge-rules` print one line with when it lifts
+On the usage limit, `judge-verify` prints one line with when it lifts
 (`judge-verify: usage limit — lifts 2026-10-07T01:40+11:00: …`) and exit 75, not a traceback.
 
 Timer install, adjust and uninstall steps: [`scripts/judge/systemd/README.md`](../../scripts/judge/systemd/README.md).

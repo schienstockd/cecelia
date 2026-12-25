@@ -4,7 +4,8 @@
 (`scripts/judge/coherence.py`, `docs/ai-assist/WEEKLY_JUDGE.md` → *Coherence counts*), 4 cleanups —
 each its own PR; 3 Run 2 parked. The weekly step flags a rising check on the record rather than
 filing a review-screen proposal (§6 said proposal): rule proposals are keyed to a `CLAUDE.md` section
-and its findings, which a count has neither. Run 1 itself: (`origin/main` 96a2a2fc). Trimmed Run 1 of the archived brief
+and its findings, which a count has neither. Since 24 December 2026 the counts are monthly and only a jump is reported
+([`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) S7): §6 and decision 2 are what was proposed then. Run 1 itself: (`origin/main` 96a2a2fc). Trimmed Run 1 of the archived brief
 [`../archive/CONSISTENCY_COHERENCE_AUDIT_PROMPT.md`](../archive/CONSISTENCY_COHERENCE_AUDIT_PROMPT.md):
 steps 3–4 only (mechanical sweeps + baseline). Steps 1–2 (guard map, invariants) were already done
 elsewhere — see the brief's banner. Run 2 (judgement, lineage) is parked. Nothing built, no repo
@@ -132,7 +133,7 @@ surface can be parked at review.
 1. **Ratchet §4.1 (image paths through the accessors)?** Recommend yes: one capped-baseline testset,
    then convert the 23 files over time. Cheapest alternative: an `app/CLAUDE.md` line, which the
    drift assessment says loses to the cost gradient.
-2. **Add the weekly counts step to `judge-weekly`?** Recommend yes, counts only, with the FP filters.
+2. **Add the weekly counts step to `judge-weekly`?** (Added; monthly since 24 December 2026, `pixi run judge-coherence`.) Recommend yes, counts only, with the FP filters.
    Cheapest alternative: rerun this doc by hand each quarter.
 3. **Run 2 (judgement + lineage)?** Recommend park. The 0.81 % duplication and 2 static cycles don't
    justify it. Re-open on a `DRIFT_PREVENTION_ASSESSMENT.md` trigger.

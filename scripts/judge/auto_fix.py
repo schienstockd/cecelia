@@ -424,8 +424,8 @@ MAX_WAIT = _dt.timedelta(hours=6)
 #: otherwise wait an hour, resume, hit the limit and wait again for days.
 MAX_LIMIT_WAITS = 2
 _sleep = time.sleep   # tests replace it
-#: The run's `until` (epoch seconds), set by each runner (`run`, `resume_run`, `deps_fix.run`,
-#: `gaps_fix.run`): no limit wait may end past it.
+#: The run's `until` (epoch seconds), set by each runner (`run`, `resume_run`, `deps_fix.run`):
+#: no limit wait may end past it.
 _deadline: float | None = None
 
 
@@ -529,7 +529,7 @@ def unattended(tracker: auto_run.Tracker | None = None, *, name: str = "auto",
                now: _dt.datetime | None = None) -> None:
     """Make this process outlive its terminal: SIGHUP ignored (the agents it starts inherit that), and
     stdout/stderr that move to `<name>-<ts>-terminal-lost.log` when the terminal goes (`FallbackOut`),
-    which `tracker` learns. Not needed under `--detach` or the weekly pass, harmless there; `judge-deps`
+    which `tracker` learns. Not needed under `--detach` or a systemd unit, harmless there; `judge-deps`
     calls it too. Also `PYTHONDONTWRITEBYTECODE` for everything it starts: recital's reviewers run in the
     worktree with this process's env, and their commit hook's `__pycache__` under `.claude/` stops the
     fix at the guard (`agent_env` covers the sessions; this, the rest)."""
@@ -1127,7 +1127,7 @@ def upkeep(cwd: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = default_sh,
 def open_pr(branch: str, title: str, body: str, tree: pathlib.Path, sh: _t.Callable) -> subprocess.CompletedProcess:
     """`gh pr create` for `branch`, tried again after a transient GitHub failure (`issues.transient`). Not
     repeatable as is (a 502 can come back after GitHub opened it), so before each retry `branch`'s PR is
-    looked up, and its URL taken if it's there, as `weekly._create_pr` does."""
+    looked up, and its URL taken if it's there."""
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md", delete=False) as fh:
         fh.write(body)
     try:
@@ -2047,7 +2047,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
     """Every bundle from `review.auto_items` (up to `limit` sessions). Returns the sessions run. One works
     at a time; off a terminal, `CI_OVERLAP` are in hand, the next working while one waits on CI (`_Slot`).
     Past `until` (epoch seconds) it starts no new session; the ones in hand finish, so a caller with a
-    hard stop (the weekly unit's timeout) passes one that leaves a session's length and a CI round.
+    hard stop (the nightly unit's timeout) passes one that leaves a session's length and a CI round.
     `tracker` (not on a dry run) gets the run's progress for the consoles (`auto_run`); this writes its
     start and its normal ends, the caller the ones that raise."""
     global _deadline

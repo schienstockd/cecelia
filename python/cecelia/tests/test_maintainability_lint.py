@@ -278,6 +278,13 @@ REUSE_CASES = {
                  '    <SelectionTable selection-mode="none" :rows="rows" />'),
     "subtree_prefix": ("frontend/src/utils/x.ts", "  g.flat.filter(x => x.path.startsWith(p.path + '/'))",
                        "  g.flat.filter(x => x.path.startsWith(p.path))"),
+    "object_dir": ("app/src/tasks/x.jl", '    d = joinpath(proj_dir, "1", image_uid)', "    d = obj_meta_dir(proj_dir, image_uid)"),
+    "icon_button": ("frontend/src/components/X.vue",
+                    '  <button class="cc-btn cc-btn-ghost" @click="cancel"><i class="pi pi-times" /></button>',
+                    '  <button class="cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" @click="cancel"><i class="pi pi-times" /></button>'),
+    "path_containment": ("app/src/x.jl", "    ok = startswith(f, normpath(dir) * Base.Filesystem.path_separator)", "    ok = path_inside(dir, f)"),
+    "text_query": ("frontend/src/utils/x.ts", "  return query.toLowerCase().split(/\\s+/).filter(Boolean).every(w => hay.includes(w))",
+                   "  return matchesQuery([a.name], query)"),
     "image_lookup": ("frontend/src/components/X.vue",
                      "  project.sets.flatMap(s => s.images).find(i => i.uid === uid)?.name",
                      "  project.imageByUid(uid)?.name"),
@@ -298,6 +305,14 @@ class ReuseRulesTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self._checks(path, [bad]), [f"reuse:{name}"])
                 self.assertEqual(self._checks(path, [good]), [])
+
+    def test_every_way_an_object_dir_was_built_by_hand(self):
+        for line in ("p = dirname(dirname(img._dir))", "u = basename(img_project_dir(img))",
+                     "f = state_file(joinpath(dirname(img._dir), uid))", 'd = joinpath(projects_dir(), uid, "0", x)'):
+            with self.subTest(line):
+                self.assertEqual(self._checks("api/src/x.jl", [line]), ["reuse:object_dir"])
+        self.assertEqual(self._checks("app/src/model/image.jl", ["p = dirname(dirname(img._dir))"]), [])
+        self.assertEqual(self._checks("api/src/x.jl", ['z = joinpath(zarr_path, "0", "0")', "r = dirname(dirname(@__DIR__))"]), [])
 
     def test_only_added_lines(self):
         path, bad, _ = REUSE_CASES["image_lookup"]

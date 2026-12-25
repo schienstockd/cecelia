@@ -9,29 +9,25 @@ are generated. Nothing rewrites this page.
 ## Week by week, by area
 
 Every week, for each area of the code: its share of the prompts typed in the sessions behind its PRs
-and of the PRs from the maintainer's asks, the PRs merged (by who started them) and the real bugs the
-judge found in them. Before 9 November 2026 who started a PR and the prompts weren't recorded; bugs
-are counted from when the pre-commit reviews began.
+and of the PRs from the maintainer's asks, and the PRs merged (by who started them). Before 9 November
+2026 who started a PR and the prompts weren't recorded.
 
-<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/week-by-area.svg" alt="Where the maintainer's prompts went, one row per area of the code, sorted by share of prompts: the area's share of each recorded week's prompts as a shaded table of the last eight weeks (faint where under five prompts), its share over the last four whole weeks (dev process against the maintainer's ceiling where set, marked when over), the PRs merged each of the last 26 weeks stacked by who started them (the maintainer's ask, a judge brief the maintainer launched, the judge's unattended auto-fix, no recorded ask, or before the request store began), and real bugs per 10 reviewed PRs in the weeks the judge has settled. The counts are in effort-by-week-area.csv and effectiveness.json on the judge-assets branch." width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/week-by-area.svg" alt="Where the maintainer's prompts went, one row per area of the code, sorted by share of prompts: the area's share of each recorded week's prompts as a shaded table of the last eight weeks (faint where under five prompts), its share over the last four whole weeks (dev process against the maintainer's ceiling where set, marked when over), the PRs merged each of the last 26 weeks stacked by who started them (the maintainer's ask, a judge brief the maintainer launched, the judge's unattended auto-fix, no recorded ask, or before the request store began). The counts are in effort-by-week-area.csv and effectiveness.json on the judge-assets branch." width="100%"></p>
 
 ## Where the findings go
 
-<p align="center"><img src="../../frontend/public/readme-findings.svg" alt="Where a reviewer finding goes. Every finding is answered in its commit. A wrong result in a file the change doesn't touch can be filed: it becomes a GitHub issue, on the same list as the wrong results and defects agents hit while working. An agent traces each issue, a fix PR follows, and the issue closes. Fan-out confirmed and convention should-reuse and wrong-home findings that were not fixed count toward the weekly rule count: a rule broken in 3 or more sessions becomes a proposal in a rules PR, and the maintainer edits the rule or the reviewer prompt, or rejects it, in judge-review. Plan-review wrong claim, already exists and design flaw findings not fixed in the commit go to the plan post-mortem, which looks at later edits to the plan; a pattern across 2 or more plans becomes a proposal in the same PR. Everything else ends at the commit, with the potential duplicates, display notes, plan scope, answered and unverified notes and mechanical checks, which are only listed." width="100%"></p>
+<p align="center"><img src="../../frontend/public/readme-findings.svg" alt="Where a reviewer finding goes. Every finding is answered in its commit. A wrong result in a file the change doesn't touch can be filed: it becomes a GitHub issue, on the same list as the wrong results and defects agents hit while working. An agent traces each issue, a fix PR follows, and the issue closes. Every other finding ends at its commit; potential duplicate and display notes, a plan review's advisories and the mechanical checks are listed only." width="100%"></p>
 
-The line into the issues is vermillion, lines into the rule count blue, the line into the plan
-post-mortem reddish purple. *Not fixed* includes *false positive*: that's the agent's own call, and
-nothing re-reads it. The issues agents hit include errors from their unattended runs, and runs the
+A finding answered *wrong* or *minor* ends there too: that is the agent's own call, and only a weekly
+sample is checked again, until late January 2027.
+The issues agents hit include errors from their unattended runs, and runs the
 maintainer reviewed as bad. Until 24 December 2026 a weekly bug check also re-read every finding that
 wasn't fixed.
 
 The terms: *confirmed* and *plausible* are the fan-out reviewer's sure and
 unsure calls. The result review's *reproduced* finding ran something that shows the wrong result;
 *inferred* was read from the code only. All four have to be answered before commit. The issue of a
-reproduced one can only be closed by its fix or the maintainer, not by an agent. The plan post-mortem
-counts a *vindicated* finding (tagged through, then fixed by a later edit after all), a *miss* (a
-later edit corrects an error the review didn't flag) and *noise* (a false positive no edit has
-proved wrong).
+reproduced one can only be closed by its fix or the maintainer, not by an agent.
 
 Week by week:
 
@@ -78,9 +74,9 @@ closed list), the footer saying what each was:
 - **f. Tokens per week**: each reviewer's, from the `_run` rows (#1807 on; errored runs count: they
   spent the tokens); the `judge-review --auto` fix sessions', one keyless `auto_fix.jsonl` row per
   session with all its calls summed (fix, recap, recital rounds, CI rounds, resumes after a usage
-  limit), in the week it ended; and the judge's: verify's each night, and the weekly pass's stages. Cache reads included. Until a whole week of reviewer rows exists this slot says when logging
+  limit), in the week it ended; and the judge's: verify's each night (and the weekly pass's stages, until December 2026). Cache reads included. Until a whole week of reviewer rows exists this slot says when logging
   began; weeks before it get a `*`, the week it began is drawn as outlines. The footer says when the
-  fix sessions began logging; weeks before that lack their share. The `judge-gaps` and `judge-deps`
+  fix sessions began logging; weeks before that lack their share. The `judge-deps`
   sessions log none.
 - **The week still running isn't drawn**: a week
   appears once it ends on Sunday (the Monday timer redraws it then). It's in `effectiveness.json`.
@@ -117,8 +113,8 @@ branch, session id or uid leaves the machine. Every label in the image is fixed 
 
 `pixi run effectiveness-chart` (`scripts/judge/chart.py`) renders the weekly SVG, the effort timeline by area (`week-by-area.svg`,
 `scripts/judge/week_chart.py`) and the numbers behind them (`effectiveness.json`)
-from the local log and the judge's issues. The weekly judge runs it after
-each pass and force-pushes them, as the only commit, to the orphan
+from the local log and the judge's issues. A timer runs it every Monday
+and force-pushes them, as the only commit, to the orphan
 [`judge-assets`](https://github.com/schienstockd/cecelia/tree/judge-assets) branch. This page
 embeds the SVGs from there, so `main` gets no weekly commits. Operator notes:
 [`WEEKLY_JUDGE.md`](WEEKLY_JUDGE.md) → *The chart*.

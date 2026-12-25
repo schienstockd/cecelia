@@ -457,7 +457,7 @@ codrive-run        = "python scripts/agent_eval/codrive_run.py"
 # `request-block -- --session <id | transcript.jsonl> [--all-prs]`. Prints locally; publishes nothing.
 request-block      = "python -m cecelia.effectiveness.request_block"
 # The request ledger PR (docs/todo/REQUEST_LEDGER_PLAN.md P1b): pending asks with a merged PR →
-# docs/requests/YYYY-MM.md, one `requests/<date>` PR at a time, before the weekly pass (cron_pass.sh).
+# docs/requests/YYYY-MM.md, one `requests/<date>` PR at a time; the nightly window runs `--nightly` (cron_pass.sh): one a month.
 # `requests -- --dry-run` prints the entries and writes nothing; `--backfill` imports past transcripts.
 requests           = "python -m cecelia.effectiveness.request_ledger"
 # Park and release (docs/todo/PARK_RELEASE_PLAN.md): `! pixi run park ["<message>"]` in a cleared
@@ -470,7 +470,7 @@ park-finish        = "python -m cecelia.effectiveness.park finish"
 # By hand: resume released sessions the usage limit stopped, once it lifts (the night scheduler does it).
 park-resume        = "python -m cecelia.effectiveness.park resume"
 # The night scheduler's tick (night.timer, every 15 min; docs/todo/NIGHT_SCHEDULER_PLAN.md): parked
-# sessions (≤4 at once) around the nightly fix's reserved turn, then a due weekly pass; 20:00 to 06:00.
+# sessions (≤4 at once) around the nightly fix's reserved turn; 20:00 to 06:00.
 night              = "python -m cecelia.effectiveness.night"
 parked             = "python -m cecelia.effectiveness.park list"
 # Link scripts/judge/systemd units from the judge worktree into ~/.config/systemd/user, retire links to
@@ -482,30 +482,30 @@ install-timers     = "python -m cecelia.effectiveness.timers"
 # "<text>"` answers one that stopped on a question.
 ask                = "python -m cecelia.effectiveness.ask"
 
-# The weekly judge (docs/ai-assist/WEEKLY_JUDGE.md): pin origin/main, tally which CLAUDE.md rules
-# keep breaking, count, write the run record (a PR only for proposals). Real API spend, capped. The
-# Tuesday timer runs it; `-- --no-pr` skips the PR, `-- --dry-run` prints the record.
-judge-weekly = "python scripts/judge/weekly.py"
-# On their own: verify open issues (`-- --only N,M` prints the answers, up to `--cap`; the nightly window
-# runs `--write`), and the rule tally (one judge call, printed).
+# The judge (docs/ai-assist/WEEKLY_JUDGE.md). Verify open issues (`-- --only N,M` prints the answers, up to
+# `--cap`: real API spend; the nightly window runs `--write`).
 judge-verify = "python scripts/judge/verify.py"
+# Helpers the recital said were rewritten instead of reused, `-- --days N` back: candidates for REUSE_RULES. No model.
 judge-rules  = "python scripts/judge/rules.py"
-judge-plans  = "python scripts/judge/plan_postmortem.py"
+# Whole-repo coherence counts (copied blocks, import cycles, dead code), printed; the nightly window runs
+# `--monthly`, which keeps them and warns in the recital console when one jumps.
+judge-coherence = "python scripts/judge/coherence.py"
+# Until late January 2027: which findings authors rejected wrongly (docs/todo/JUDGE_BACKLOG_PLAN.md, S6). Printed;
+# `-- --disown <slug>` is the maintainer's "I never kept that one"; the nightly window runs `--nightly`.
+judge-rejections = "python scripts/judge/rejections.py"
 # The agent run reviews the intake would log (guide / platform causes) and its agent causes per guide,
 # printed; reads the run harness's projects dir (`--projects-dir D`), logs nothing.
 judge-run-reviews = "python scripts/judge/run_reviews.py"
 # Open fixture requests (test-data/NEEDS.toml) matched against a projects dir (`--projects-dir`,
 # CECELIA_FIXTURE_SOURCE_PROJECTS, or [dirs] projects in custom.toml): prints candidates and staged cuts
-# (`--cut` stages them, as the weekly pass does); names stay local.
+# (`--cut` stages them); names stay local.
 judge-fixtures = "python scripts/judge/fixture_requests.py"
 # Cut a candidate into test-data/projects/FX<uid> under the 1 MB cap (`-- --image D --need ID`). Commits nothing.
 fixture-cut = "python scripts/fixture_cut.py"
-# Move a cut the weekly judge staged into test-data, register it, mark the request met (`-- ID [--confirm P]`).
+# Move a cut staged by `judge-fixtures -- --cut` into test-data, register it, mark the request met (`-- ID [--confirm P]`).
 fixture-accept = "python scripts/fixture_accept.py"
-# Re-render a stored run record's markdown (`judge-record D`). Spawns nothing.
-judge-record = "python scripts/judge/record.py"
 # The owner's queue: the open issues that need an answer (`decide`), one key each (open / wont_fix), put on
-# the issue at once, then the rule proposals. `-- --auto --detach` works the `fix` ones in
+# the issue at once, after the staged fixture cuts. `-- --auto --detach` works the `fix` ones in
 # the background (log in ~/.cecelia-effectiveness/cron/); `recital-console` shows the run's progress.
 judge-review = "python scripts/judge/review.py"
 # File a wrong result, or a defect someone hit, that you didn't fix as an `agent-found` issue, locked, under the
@@ -516,12 +516,9 @@ agent-found = "python scripts/judge/agent_found.py"
 # broke CI and opens a PR with the bump plus the fix; never a merge. `-- --dry-run` prints the briefs.
 # The nightly window runs it before `judge-review --auto` (scripts/judge/deps_fix.py).
 judge-deps = "python scripts/judge/deps_fix.py"
-# Close the easiest few coherence gaps (docs/architecture/gaps.md), unattended, one PR each, never merged.
-# The nightly window runs it last, weekly (scripts/judge/gaps_fix.py).
-judge-gaps = "python scripts/judge/gaps_fix.py"
 # The README's effectiveness chart (docs/ai-assist/AGENT_RECORD.md): render it from the log and the
 # issues into ~/.cecelia-effectiveness/chart/. `-- --dry-run` also prints the push it would
-# make; `-- --push` publishes it to the orphan `judge-assets` branch. The weekly pass does the push.
+# make; `-- --push` publishes it to the orphan `judge-assets` branch. weekly-chart.timer does, on Mondays.
 effectiveness-chart = "python scripts/judge/chart.py"
 
 # Architecture diagrams (docs/architecture/): regenerate every generated view from the code — Julia
