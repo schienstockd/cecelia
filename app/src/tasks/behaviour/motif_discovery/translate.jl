@@ -23,8 +23,8 @@ Base.@kwdef struct MotifDiscoveryParams
     resolutionLocked::Bool = false
 end
 
-# The one window every image shares, in detections, with its log line — or `(nothing, error)`. The images
-# are pooled into one matrix profile, so a window in minutes needs one frame interval (within 1%); one
+# The one window every image shares, in detections, with its log line — or `(nothing, error)`. The images'
+# windows are ranked and grouped together, so a window in minutes needs one frame interval (within 1%); one
 # saved in frames ran over any mix and still does.
 function _motif_window(task, params::AbstractDict, intervals::AbstractVector{<:Real})
     lo, hi = extrema(intervals)
