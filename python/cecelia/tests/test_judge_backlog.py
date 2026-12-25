@@ -7,7 +7,9 @@ Run with `pixi run test-py`.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import io
 import json
 import pathlib
 import unittest
@@ -203,6 +205,77 @@ class VerdictTest(_Backlog):
             self.assertIn(SHA[:8], self.github.comments[n][-1])
             self.assertEqual({"guard", "declined"} & self.github.labels(n), {label} - {None})
         self.assertIn("a caller passes None", self.github.comments[3][-1])
+
+    def test_a_real_one_nobody_would_hit_closes_unless_a_run_hit_it(self):   # ISSUE_FILING_PLAN D7
+        rare = verdict(wrong_result=True, ordinary=False, who_hits="undo twice, then redo twice")
+        n, met, mine = self.issue(), self.issue(labels=("agent-found", "hit")), self.issue(labels=("bug",))
+        self.assertEqual([self.settle(i, rare) for i in (n, met, mine)], ["closed", "kept", "asked"])
+        self.assertEqual((self.state(n), "declined" in self.github.labels(n)), (("closed", "not_planned"), True))
+        self.assertIn("undo twice, then redo twice", self.github.comments[n][-1])
+        last = self.issue()
+        reproduced = {**next(b for b in self.load()["bugs"] if b["number"] == last), "owner_only": True}
+        self.assertEqual(bl.settle_verdict(self.gh, {**reproduced, "verify": rare}), "asked")
+
+    def test_verifys_comment_is_short_and_leaves_the_evidence_in_the_state(self):
+        n = self.issue()
+        self.settle(n, verdict(wrong_result=True, effect="word " * 50, who_hits="step " * 50, evidence="a.py:1 the slice"))
+        said = self.github.comments[n][-1]
+        self.assertLessEqual(len(said.split()), 75)   # 60, the first line, the labels
+        self.assertNotIn("the slice", said)
+        self.assertIn("the slice", bl.read_state()["issues"][str(n)]["verify"]["evidence"])
+
+    def test_a_repeat_joins_the_older_issue_with_its_places(self):   # ISSUE_FILING_PLAN D3
+        older, n = self.issue("Older"), self.issue("Newer")
+        self.github.rows[n]["body"] = "**Where:** `a/b.py:9`\n\nWrong result: y\n\n- Also: `c.py:1`: too\n\n---\nfooter"
+        self.settle(older, verdict(wrong_result=True))
+        self.assertEqual(self.settle(n, verdict(wrong_result=True, same_as=older)), "merged")
+        self.assertEqual(self.state(n), ("closed", "not_planned"))
+        self.assertIn(f"issue {older}", self.github.comments[n][-1])
+        for line in ("- Also: `a/b.py:9`: Newer", "- Also: `c.py:1`: too"):
+            self.assertIn(line, self.github.rows[older]["body"])
+        self.assertNotIn("verify", next(b for b in self.load()["bugs"] if b["number"] == older))   # verified again
+
+    def test_a_merged_repeat_leaves_its_evidence_label_and_its_log_key_with_the_older_issue(self):
+        older, n = self.issue("Older"), self.issue("Newer", labels=("agent-found", "hit"))
+        b = next(b for b in self.load()["bugs"] if b["number"] == n)
+        v = {**verdict(same_as=older), "date": "2026-12-28"}
+        self.assertEqual(bl.settle_verdict(self.gh, {**b, "verify": v, "log_key": "rep-1", "runs": 3}), "merged")
+        self.assertEqual(self.github.labels(older), {"agent-found", "wrong-result", "hit"})
+        self.assertIn("duplicate", self.github.labels(n))
+        filed = [r["payload"] for r in bl.read_events() if r["event"] == bl._agent_found.FILED_EVENT]
+        self.assertEqual([(p["key"], p["number"], p["runs"]) for p in filed], [("rep-1", older, 3)])
+
+    def test_evidence_of_a_place_added_later_is_not_cut_off_by_a_long_first_one(self):
+        n = self.issue()
+        rows = [{"event": "issue_evidence", "payload": {"number": n, "text": t}} for t in ("x" * 8000, "second place")]
+        self.assertIn("second place", self.load(rows)["bugs"][0]["desc"])
+
+    def test_one_declined_as_not_ordinary_comes_back_only_when_a_run_hits_it(self):
+        for wrong in (True, False):
+            with self.subTest(wrong_result=wrong):
+                self.setUp()
+                n = self.issue()
+                self.settle(n, verdict(wrong_result=wrong, ordinary=False))
+                for text, done in (("Wrong result: x\nWho hits it: every 2D export", "noted"), ("Hit: run 4", "reopened")):
+                    self.assertEqual(bl._agent_found.file_issue(self.gh, title=self.github.rows[n]["title"], text=text,
+                                                                where="a/b.py:3"), (n, done))
+
+    def test_a_repeat_stays_when_the_older_issue_cannot_take_it(self):
+        for why in ("closed", "being fixed", "held"):
+            with self.subTest(why), contextlib.redirect_stderr(io.StringIO()):
+                self.setUp()
+                older = self.issue("Older", created="2026-12-20T00:00:00Z")
+                n = self.issue("Newer")
+                if why == "closed":
+                    self.github.rows[older]["state"] = "closed"
+                elif why == "being fixed":
+                    self.github.add("Fix", f"Fixes #{older}", labels=(), pr=True)
+                else:
+                    self.gh = fake_gh(self.github, held_before="2026-12-24T00:00:00Z")
+                before = self.github.rows[older]["body"]
+                self.assertEqual(self.settle(n, verdict(wrong_result=True, same_as=older)), "kept")
+                self.assertEqual((self.state(n)[0], self.github.rows[older]["body"]), ("open", before))
+                self.assertIn(f"Same cause as issue {older}.", self.github.comments[n][-1])
 
     def test_a_real_wrong_result_or_a_hit_stays_open_and_is_not_verified_again(self):
         for labels, v in ((("wrong-result",), verdict(wrong_result=True)), (("hit",), verdict())):

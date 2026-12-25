@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""Agent-found issues: a wrong result or a defect someone hit, left unfixed, gets an issue the judge works.
+"""Agent-found issues: a wrong result ordinary use hits, or a defect a real run hit, gets an issue the judge works.
 
-One admission rule (docs/todo/JUDGE_BACKLOG_PLAN.md D3): the text says which of the two it is, on a line of
-its own, or it isn't filed.
+The rule (docs/todo/ISSUE_FILING_PLAN.md D1-D4, D6; `refusal`): the text says which of the two it is, on a line
+of its own, in at most `MAX_WORDS` words with the title, or it isn't filed.
 
 - `Wrong result: <what comes out, what is right>`: a wrong value, plot, exported text or run record that
-  someone would use, whether or not anyone has met it yet.
+  someone would use. A second line says `Who hits it: <the setting, data and steps>`: ordinary ones. A supported
+  setting that isn't the default counts when its result is silently wrong; unlikely steps, an input nobody has or
+  a documented limit don't.
 - `Hit: <the run, log, screenshot or report>`: any other defect, met while using or running something. A
-  case built to check the code is not a hit.
+  case built to check the code is not a hit. A defect in our own tools (`OWN_TOOLS`) needs this one.
+
+One issue per cause: the command lists the open issues that look like it (`near`) and files nothing until the
+filer adds the place to one of them (`--add-to N`) or says it is a new cause (`--new-cause`). The evidence, below a
+line `---` in the body file, goes to the local log under the issue's number (`EVIDENCE_EVENT`), where verify and the
+fix session read it. A script that files gives a title, the place, one sentence and the full finding (`found`); what
+it can't say, verify answers.
 
 An agent that finds such a defect outside its change files it with `pixi run agent-found` instead of
 leaving it in a PR description. What only the local log knows is filed the same way (`file_logged`, each
@@ -16,7 +24,8 @@ the owner's `gh`, labelled `agent-found` and with its evidence, signed and locke
 ones: each is verified once, then fixed, and the fix PR closes it (D7).
 
 A filing that matches an issue already there opens no second one (`file_issue`): it is a note on a declined
-one, which stays closed unless the filing shows a wrong result (D5), and it reopens a fixed one (D7).
+one, which stays closed unless the filing shows a wrong result, or, for one ordinary use doesn't hit, a run that
+did (D5), and it reopens a fixed one (D7).
 
 Trust (docs/todo/JUDGE_WORKFLOW_PLAN.md → D7, D8, D14): only an issue the owner authored is read. Every one is
 locked when it's filed, so only the owner and collaborators can comment, and comments are never read. The
@@ -24,13 +33,15 @@ body can still be edited by a collaborator: collaborators are trusted, as they a
 
 Usage:
     pixi run agent-found -- --where path/to/file.py:123 --body-file /tmp/x.md   # title = its first line
-    pixi run agent-found -- --title "…" --where path/to/file.py:123 --body-file /tmp/x.md
+    pixi run agent-found -- --add-to 3333 --where path/to/other.py:9 --body-file /tmp/x.md   # one more place of its cause
+    pixi run agent-found -- --new-cause --where path/to/file.py:123 --body-file /tmp/x.md
     pixi run agent-found -- --dry-run …                            # print the issue, file nothing
 """
 from __future__ import annotations
 
 import argparse
 import importlib.util as _importlib_util
+import os
 import pathlib
 import re
 import sys
@@ -38,6 +49,7 @@ import typing as _t
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
+from cecelia.effectiveness import auto_run  # noqa: E402
 from cecelia.effectiveness.log import append_event  # noqa: E402
 from cecelia.effectiveness.public_text import defuse, leaks, show_tags  # noqa: E402
 
@@ -65,6 +77,18 @@ _EVIDENCE = re.compile(r"^(?:[-*] )?(?:\*\*)?(Wrong result|Hit):(?:\*\*)?[ \t]*\
 WRONG_RESULT, HIT = "Wrong result", "Hit"
 #: The label each evidence line gives its issue.
 EVIDENCE_LABELS = {WRONG_RESULT.lower(): _issues.WRONG_RESULT_LABEL, HIT.lower(): _issues.HIT_LABEL}
+WHO = "Who hits it"
+_WHO = re.compile(rf"^(?:[-*] )?(?:\*\*)?{WHO}:(?:\*\*)?[ \t]*\S", re.M | re.I)
+#: The most words of an issue, title included, and of each place added to it.
+MAX_WORDS, SITE_WORDS = 60, 20
+#: A place added to an issue: one more site of its cause.
+ALSO = re.compile(r"^- Also: `([^`:\s]+):(\d+)`: (.+)$", re.M)
+#: Our own tooling: what goes wrong there is filed only when it broke a real night, commit or score.
+OWN_TOOLS = re.compile(r"^(?:scripts|\.claude|\.githooks|\.github|docs/ai-assist|python/cecelia/effectiveness)/")
+#: The full finding behind an issue, which stays in the local log: `{number, text}`.
+EVIDENCE_EVENT = "issue_evidence"
+#: What of one the log keeps.
+EVIDENCE_MAX = 8000
 NO_EVIDENCE = (f"not filed: the text has no `{WRONG_RESULT}: …` line (a wrong value, plot, exported text or run record "
                f"that someone would use) and no `{HIT}: …` line (the run, log or report where it was met; a case "
                "built to check the code doesn't count). A defect that is neither isn't filed: fix it, or call it "
@@ -99,29 +123,104 @@ def evidence(text: str) -> list[str]:
     return [label for word, label in EVIDENCE_LABELS.items() if word in said]
 
 
+def clip(text: str, n: int) -> str:
+    """`text` on one line, its first `n` words."""
+    words = text.split()
+    return " ".join(words[:n]) + (" …" if len(words) > n else "")
+
+
+def refusal(title: str, text: str, where: str | None) -> str | None:
+    """Why this isn't an issue (D1, D4, D6), or None."""
+    why = evidence(text)
+    if not why:
+        return NO_EVIDENCE
+    if _issues.HIT_LABEL not in why:
+        if OWN_TOOLS.match(where or ""):
+            return (f"not filed: `{where}` is our own tooling, where only what broke a real night, commit or score is filed: "
+                    f"say which on a `{HIT}: …` line, or fix it")
+        if not _WHO.search(text):
+            return (f"not filed: a `{WRONG_RESULT}` needs a `{WHO}: <the setting, data and steps>` line, ordinary ones. If "
+                    "only unlikely steps, an input nobody has or a documented limit gives it, it isn't an issue")
+    n = len(title.split()) + len(ALSO.sub("", text).split())
+    if n > MAX_WORDS:
+        return (f"not filed: {n} words with the title, at most {MAX_WORDS}. Keep what goes wrong, who hits it and the fix; "
+                "put the evidence below a line `---`: it goes to the local log")
+    return None
+
+
+def near(issues: _t.Iterable[dict], title: str, where: str | None) -> list[dict]:
+    """The open issues that may have the same cause: on the same file, or whose title shares half its words."""
+    backlog = _load_sibling("backlog")
+    file, words = (where or "").rpartition(":")[0], _words(title)
+    out = []
+    for i in issues:
+        labels = set(label_names(i))
+        if i["state"] != "open" or "pull_request" in i or backlog.is_test_gap(i["title"], labels) \
+                or not labels & {*backlog.AGENT_LABELS, backlog.OWN_LABEL}:
+            continue
+        text, other = i.get("body") or "", _words(i["title"])
+        if file and file in {m[1] for rx in (WHERE, ALSO) for m in rx.finditer(text)} \
+                or _alike(words, other):
+            out.append(i)
+    return out
+
+
+def keep_evidence(n: int, found: str, log_path: pathlib.Path | None = None) -> None:
+    if found.strip():
+        if log_path is None and _issues._testing() and not os.environ.get("CECELIA_EFFECTIVENESS_LOG"):
+            raise RuntimeError("a test must name its own log: this would write to the real one")
+        append_event(EVIDENCE_EVENT, {"number": n, "text": found.strip()[:EVIDENCE_MAX]}, log_path=log_path)
+
+
 def _words(title: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]{3,}", title.lower())} - _PLAIN
 
 
+def _alike(a: set[str], b: set[str]) -> bool:
+    """Two titles share half their words."""
+    return bool(a) and 2 * len(a & b) >= max(len(a), len(b))
+
+
 def match(have: _t.Iterable[dict], title: str, where: str | None) -> dict | None:
     """The issue in `have` (GitHub's rows) `title` was filed as already: the one with the same title (an
-    open one first), else a closed-as-not-planned one about the same file whose title shares half its words."""
-    have = sorted(have, key=lambda i: (i["state"] != "open", -i["number"]))
+    open one first), else an open one that lists this place (`ALSO`), else a closed-as-not-planned one about the
+    same file, whose title shares half its words. Never one closed into another."""
+    have = sorted((i for i in have if i["state"] == "open" or _issues.DUPLICATE_LABEL not in label_names(i)), key=lambda i: (i["state"] != "open", -i["number"]))
     same = next((i for i in have if " ".join(i["title"].split()) == title), None)
     file, words = (where or "").rpartition(":")[0], _words(title)
     if same or not file or not words:
         return same
+    if added := next((i for i in have if i["state"] == "open" and any(
+            m[1] == file and _alike(words, _words(m[3])) for m in ALSO.finditer(i.get("body") or ""))), None):
+        return added
     return next((i for i in have if i["state"] == "closed" and i.get("state_reason") == "not_planned"
                  and (m := WHERE.search(i.get("body") or "")) and m[1] == file
-                 and 2 * len(words & _words(i["title"])) >= max(len(words), len(_words(i["title"])))), None)
+                 and _alike(words, _words(i["title"]))), None)
 
 
 def file_issue(gh: "_issues.Gh", *, title: str, text: str, where: str | None = None,
-               uids: _t.Collection[str] = (), new: bool = False, labels: _t.Sequence[str] = ()) -> tuple[int | None, str]:
+               uids: _t.Collection[str] = (), new: bool = False, labels: _t.Sequence[str] = (), found: str = "",
+               log_path: pathlib.Path | None = None) -> tuple[int | None, str]:
     """File one agent-found issue, locked; (number, what was done). `filed` a new one; or, for one that
     `match`es: `open` already; `noted` on a declined one that stays closed; `reopened`, one of the same title
-    that was fixed and is seen again, or was declined and now shows a wrong result. `new` files whatever matches; `labels`: more of them.
-    None in a dry run. Refuses a text with no evidence line (D3), and a body the public-text backstop flags."""
+    that was fixed and is seen again, or was declined and has a new claim (`_new_claim`). `new` files whatever matches; `labels`: more of them.
+    `found`: the full finding, for the local log. None in a dry run. Refuses a text with no evidence line, and a body
+    the public-text backstop flags; the rest of the rule is the command's (`refusal`), so a script's isn't lost."""
+    n, done = _file(gh, title=title, text=text, where=where, uids=uids, new=new, labels=labels)
+    if n is not None:
+        keep_evidence(n, found, log_path)
+    return n, done
+
+
+def _new_claim(had: dict, why: _t.Sequence[str]) -> bool:
+    """A declined issue `had` comes back (D5): a filing shows a wrong result, or, when it was declined because
+    ordinary use doesn't hit it (`GUARD_LABEL` too), a real run hit it."""
+    unusual = {_issues.DECLINED_LABEL, _issues.GUARD_LABEL} <= set(label_names(had))
+    return (_issues.HIT_LABEL if unusual else _issues.WRONG_RESULT_LABEL) in why
+
+
+def _file(gh: "_issues.Gh", *, title: str, text: str, where: str | None, uids: _t.Collection[str], new: bool,
+          labels: _t.Sequence[str]) -> tuple[int | None, str]:
     if where and not _WHERE_ARG.match(where):
         raise AgentFoundError(f"--where {where!r}: give a repo-relative path:line, e.g. app/src/qc.jl:694")
     title = " ".join(title.split())
@@ -134,14 +233,16 @@ def file_issue(gh: "_issues.Gh", *, title: str, text: str, where: str | None = N
     hits = leaks(title + "\n" + text_out, uids)
     if hits:
         raise AgentFoundError("not filed, the body still carries: " + "; ".join(hits))
-    had = None if new else match(gh.issues(gh.login(), label=LABEL), title, where)
+    had = None if new else match(
+        # and the weekly judge's own that are still open: a place can have been added to one
+        [*gh.issues(gh.login(), label=LABEL), *gh.issues(gh.login(), label=_issues.LEGACY_LABEL, state="open")], title, where)
     if had and had["state"] != "open" and gh.held(had["number"]):   # nothing may be written there yet
         text_out = body(f"{text.strip()}\n\nSeen before as issue {had['number']}.", where, uids)
         had = None
     declined = had is not None and had.get("state_reason") == "not_planned"
     if had and had["state"] == "open":
         return had["number"], "open"
-    if declined and _issues.WRONG_RESULT_LABEL not in why:
+    if declined and not _new_claim(had, why):
         gh("issue", "comment", str(had["number"]), "--body-file", "-", input="Filed again:\n\n" + text_out)
         return had["number"], "noted"
     if had and " ".join(had["title"].split()) == title:
@@ -160,6 +261,47 @@ def file_issue(gh: "_issues.Gh", *, title: str, text: str, where: str | None = N
     n = int(out.strip().rstrip("/").rsplit("/", 1)[-1])
     gh("issue", "lock", str(n))
     return n, "filed"
+
+
+def _being_fixed(n: int) -> bool:
+    """The unattended run is on issue `n` now."""
+    run = auto_run.read()
+    return bool(run.get("started") and not run.get("finished") and auto_run.alive(run)
+                and re.search(rf"#{n}\b", run.get("current") or ""))
+
+
+def add_sites(gh: "_issues.Gh", n: int, sites: _t.Sequence[tuple[str, str]], *, found: str = "", labels: _t.Sequence[str] = (),
+              uids: _t.Collection[str] = (), path: pathlib.Path | None = None, log_path: pathlib.Path | None = None) -> None:
+    """Add places (`path:line`, what goes wrong there) to open issue `n`'s text, and have it verified again (D3).
+    `labels`: what they add to its evidence. Not to one being fixed, whose PR would close it without them, nor to the maintainer's own."""
+    backlog = _load_sibling("backlog")
+    b = next((b for b in backlog.load(gh, path=path)["bugs"] if b["number"] == n), None)
+    if b is None or b["own"]:
+        raise AgentFoundError(f"issue {n} is not an open issue an agent filed: `--new-cause` files a new one")
+    if b["pr"] or b["in_hand"] or _being_fixed(n):
+        raise AgentFoundError(f"issue {n} is being fixed, and its PR would close it without this place: file it with `--new-cause`")
+    for where, said in sites:
+        if not _WHERE_ARG.match(where):
+            raise AgentFoundError(f"--where {where!r}: give a repo-relative path:line, e.g. app/src/qc.jl:694")
+        if len(said.split()) > SITE_WORDS:
+            raise AgentFoundError(f"an added place gets at most {SITE_WORDS} words, this has {len(said.split())}: {said[:80]}")
+    old = next(i for i in gh.issues(gh.login(), state="open") if i["number"] == n)["body"].replace("\r\n", "\n")
+    listed = {f"{m[1]}:{m[2]}" for rx in (WHERE, ALSO) for m in rx.finditer(old)}
+    more = [f"- Also: `{where}`: {show_tags(defuse(' '.join(said.split()), uids))}" for where, said in sites if where not in listed]
+    add = [x for x in labels if x not in b["labels"]]
+    if more:
+        text, rule, foot = old.partition("\n---\n")
+        new = "\n".join([text.rstrip(), *([] if ALSO.search(text) else [""]), *more]) + ("\n" + rule + foot if rule else "\n")
+        if hits := leaks("\n".join(more), uids):
+            raise AgentFoundError("not added, the text still carries: " + "; ".join(hits))
+        gh("issue", "edit", str(n), "--body-file", "-", input=new)
+    if more or add:
+        gh.label(n, add=add, remove=[_issues.DECIDE_LABEL] if _issues.DECIDE_LABEL in b["labels"] else [])
+    if gh.dry:
+        return
+    if more or add:
+        backlog.remember(n, path, verify=None, answered=None, labelled=None)
+    keep_evidence(n, found, log_path)
 
 
 # ── what only the local log knows ──────────────────────────────────────────────────────────────
@@ -185,9 +327,10 @@ def _run_issue(row: dict) -> dict:
 def _test_edited_issue(row: dict) -> dict:
     p, at = row["payload"], (row.get("commit") or "?")[:8]
     return {"title": f"A reproduced finding's test was changed after {at}: {p.get('file')} [{p['slug']}]",
-            "text": f"{HIT}: `{p.get('file')}` holds the repro of `{p['slug']}`, and the commit after `{at}` on "
-                    f"`{row.get('branch') or '?'}` changed it. Its reason: {p.get('reason') or 'none given'}\n\n"
-                    f"Is the wrong result it showed really gone, or was it never one?\n\nLog key: `{p['slug']}`.",
+            "text": f"{HIT}: the commit after `{at}` on `{row.get('branch') or '?'}` changed the repro of `{p['slug']}`. "
+                    f"Its reason: {clip(p.get('reason') or 'none given', 20)}\n\n"
+                    f"Is the wrong result it showed gone, or was it never one?\n\nLog key: `{p['slug']}`.",
+            "found": f"The reason given for changing the repro: {p.get('reason') or 'none given'}",
             "where": f"{p['file']}:1" if p.get("file") else None}
 
 
@@ -272,7 +415,7 @@ def file_logged(gh: "_issues.Gh", events: _t.Sequence[dict], *, uids: _t.Collect
                 # filed on a night that failed before its row was written: the title names the key
                 n = next((i for i, x in issues.items() if x["state"] == "open" and x.get("title") == new["title"]), None)
                 if n is None:
-                    n = file_issue(gh, uids=uids, new=True, **new)[0]
+                    n = file_issue(gh, uids=uids, new=True, log_path=log_path, **new)[0]
                 else:
                     gh("issue", "lock", str(n))
             else:
@@ -292,6 +435,12 @@ def file_logged(gh: "_issues.Gh", events: _t.Sequence[dict], *, uids: _t.Collect
     return out
 
 
+def split_evidence(text: str) -> tuple[str, str]:
+    """A body file's text, and the evidence below its first line `---`."""
+    head, _, found = f"\n{text}".partition("\n---\n")
+    return head.strip(), found.strip()
+
+
 def split_title(text: str) -> tuple[str, str]:
     """A body file's first non-empty line as the title (a leading `# ` dropped), and the rest."""
     lines = text.strip().splitlines()
@@ -303,9 +452,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--title", help="one line: what is wrong, where (default: the body file's first line)")
     ap.add_argument("--where", help="repo-relative path:line of the defect")
     src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--body", help="the issue text, with a `Wrong result: …` or `Hit: …` line")
-    src.add_argument("--body-file", type=pathlib.Path, help="read the issue text from this file")
-    ap.add_argument("--new", action="store_true", help="file it even if it looks like an issue already there")
+    src.add_argument("--body", help="the issue text, with a `Wrong result: …` and `Who hits it: …`, or a `Hit: …` line")
+    src.add_argument("--body-file", type=pathlib.Path, help="read the issue text from this file; below a line `---`, evidence for the log")
+    how = ap.add_mutually_exclusive_group()
+    how.add_argument("--add-to", type=int, metavar="N", help="one more place of open issue N's cause: the title says what goes wrong there")
+    how.add_argument("--new-cause", action="store_true", help="none of the open issues it looks like has its cause")
     ap.add_argument("--dry-run", action="store_true", help="print the issue; file nothing")
     args = ap.parse_args(argv)
     text = args.body if args.body is not None else args.body_file.read_text(encoding="utf-8")
@@ -314,9 +465,29 @@ def main(argv: list[str] | None = None) -> int:
         if args.body is not None:
             ap.error("--title is needed with --body")
         title, text = split_title(text)
-    gh = _issues.unattended(dry=args.dry_run)
+    title = " ".join(title.split())
+    text, found = split_evidence(text)
+    gh, uids = _issues.unattended(dry=args.dry_run), _issues.known_uids()
     try:
-        n, done = file_issue(gh, title=title, text=text, where=args.where, uids=_issues.known_uids(), new=args.new)
+        if args.add_to and not gh.held(args.add_to):
+            add_sites(gh, args.add_to, [(args.where or "", title)], found="\n\n".join(x for x in (text, found) if x),
+                      labels=evidence(text), uids=uids)
+            print(f"{'would add' if args.dry_run else 'added'}: {_issues.issue_url(gh.repo, args.add_to)}")
+            return 0
+        if why := refusal(title, text, args.where):
+            raise AgentFoundError(why)
+        if args.add_to:   # nothing may be written there yet
+            text += f"\n\nSame cause as issue {args.add_to}."
+        elif not args.new_cause:
+            like = near(gh.issues(gh.login(), state="open"), title, args.where)
+            if like and not any(" ".join(i["title"].split()) == title for i in like):
+                print("agent-found: not filed yet. Open already, on this file or with a like title:", file=sys.stderr)
+                for i in like:
+                    print(f"  #{i['number']}  {i['title']}", file=sys.stderr)
+                print("The same cause as one of them: `--add-to N`. None of them: `--new-cause`.", file=sys.stderr)
+                return 1
+        n, done = file_issue(gh, title=title, text=text, where=args.where, uids=uids, new=bool(args.new_cause or args.add_to),
+                             found=found)
     except (AgentFoundError, _issues.GhError) as e:
         print(f"agent-found: {e}", file=sys.stderr)
         return 1
@@ -324,7 +495,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[{', '.join([LABEL, *evidence(text)])}] {title}\n\n{body(text, args.where)}")
         return 0
     said = {"filed": "filed", "open": "already open", "reopened": "seen before, reopened",
-            "noted": "declined before: noted there, still closed (`--new` if it is another defect)"}[done]
+            "noted": "declined before: noted there, still closed (`--new-cause` if it is another defect)"}[done]
     print(f"{said}: {_issues.issue_url(gh.repo, n)}")
     return 0
 

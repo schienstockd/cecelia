@@ -7,7 +7,7 @@ How a defect gets from "someone saw it" to fixed. In five sentences:
 2. A commit may only file a wrong result in a file it didn't touch.
 3. GitHub issues are the only list: wrong results, or something really hit, with evidence. Each is verified once.
 4. The night fixes from the top of the list, and merging the fix closes the issue.
-5. Wrong results never drop off the list.
+5. A wrong result that ordinary use hits never drops off the list.
 
 Design, with the numbers behind it: [`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md). Until December
 2026 a weekly pass kept the list; its records stay in `~/.cecelia-effectiveness/judge-runs/` as history. It ended with
@@ -18,8 +18,7 @@ the list's move to GitHub (*What runs, and when*).
 The open issues on GitHub, read each time (`scripts/judge/backlog.py`). On it:
 
 - every issue labelled `agent-found` that the maintainer's account opened. An agent files one with
-  `pixi run agent-found`, which refuses a text with neither a `Wrong result: …` nor a `Hit: …` line and gives the
-  issue the label `wrong-result` or `hit` (`agent_found.py`);
+  `pixi run agent-found` (*What gets filed*, below);
 - the issues the weekly judge filed until December 2026 (`judge-bug`);
 - one of the maintainer's own, once it has the label `bug`.
 
@@ -31,10 +30,26 @@ spans, home paths as `~` and project or image uids as `<uid>`; one that still ho
 **What stays on this machine.** `~/.cecelia-effectiveness/backlog.json` keeps verify's whole answer, the maintainer's
 answers and when a fix session started, per issue. Losing it costs verifying again, and answering again.
 
+**What gets filed** ([`ISSUE_FILING_PLAN.md`](../todo/ISSUE_FILING_PLAN.md) D1–D4, D6; `agent_found.refusal`):
+
+- a **wrong result** that ordinary settings, data and steps give (`Wrong result: …` and `Who hits it: …`, label
+  `wrong-result`), or a defect a real run **hit** (`Hit: …`, label `hit`). For our own tools only the second. A small
+  defect that changes no result is fixed where it is found, or dropped; a missing test is never filed;
+- in at most 60 words, title included. The evidence, below a line `---`, goes to the local log under the issue's
+  number (`issue_evidence`), and verify and the fix session read it there;
+- **once per cause**. When an open issue is on the same file or has a like title, the command lists it and files
+  nothing until the filer adds the place to it (`--add-to N`: a line `- Also: …` in its text, and it is verified again)
+  or says it is another cause (`--new-cause`). No place is added to an issue that is being fixed: its PR would close it.
+
+A script that files (a fix session's finds, a late recital finding, an agent run's error, a wrongly rejected finding)
+is never refused for its wording or length: it gives a title, the place and one sentence, puts the rest in the log, and
+verify answers what it left open.
+
 **An issue's way through:**
 
-- **Verified once**, before a fix is tried (*Verify*, below). Not a defect, fixed already, can't happen today, or
-  neither a wrong result nor hit: closed with the reason. A question only the maintainer can answer: labelled `decide`.
+- **Verified once**, before a fix is tried (*Verify*, below). Not a defect, fixed already, can't happen today, not
+  hit by ordinary use, or neither a wrong result nor hit: closed with the reason. The same cause as an older open issue
+  on its file: closed into that one. A question only the maintainer can answer: labelled `decide`.
 - **Fixed** by a PR that says `Fixes #N`, so merging it closes the issue. There is no re-check. An issue with such a PR
   open isn't worked by anyone else.
 - **A failed attempt** is a comment on the issue; after two, or one that left it with a reason, it is the maintainer's.
@@ -49,15 +64,16 @@ answers and when a fix session started, per issue. Losing it costs verifying aga
   ([`ISSUE_FILING_PLAN.md`](../todo/ISSUE_FILING_PLAN.md) I4 ends it).
 - **Filed again.** A filing that matches an issue opens no second one (`agent_found.file_issue`): on an open one
   nothing changes, a fixed one reopens, and a declined one gets a note and stays closed unless the filing shows a
-  wrong result.
+  wrong result; one declined because ordinary use doesn't hit it, unless a real run did. One closed into another
+  (label `duplicate`) is looked up there.
 
 The maintainer's own issues are never closed by the judge: an answer that would close one asks instead.
 
 **What only this machine knows** is filed by the nightly window (`backlog.intake`, no Claude call):
 
 - an **agent run's error** (`agent_run_finding`, key `run-…`);
-- a **repeated agent error** (`kind: "repeat"`, key `rep-…`): the exception to "a 4xx with a reason
-  is the agent's own input". One alone is logged as `agent_run_misuse`, which nothing here reads.
+- a **repeated agent error** (`kind: "repeat"`, key `rep-…`): the exception to "a call refused with a
+  reason is the agent's own input" (a 4xx, or a tool that names the valid options). One alone is logged as `agent_run_misuse`, which nothing here reads.
   Once the same mistake has been hit in **2 separate runs**, each run that hits it again logs a
   finding with the count (`runs`). Verify judges the guidance, not the input: does the tool's
   description, its MCP guidance or the message steer an agent to a call that passes?
@@ -78,7 +94,7 @@ one closed because it can't happen today (label `guard`) reopens when a run hits
 its count has **doubled**: the message still fires on every run that makes the mistake, even after a fix, so any
 single new hit would reopen it every week.
 
-"The same mistake" = tool + HTTP status + the reason's template: its first clause (up to
+"The same mistake" = tool + HTTP status (`refused` when a tool said it) + the reason's template: its first clause (up to
 ` — `, `; ` or `. `), normalised, cut to its leading plain words (at most 3). Values (quoted
 names, ids, numbers, dotted column names) end the run of words. A hint a fix appends later
 doesn't change the key. With fewer than two leading words (a value comes first), the whole
@@ -105,8 +121,11 @@ file go to the same agent, up to 8, and so do one run's errors. It answers with 
 It also says whether the defect is a **wrong result**, which sets or removes that label, and its `impact`, by what the
 defect costs: `result` (a scientific result is wrong), `user` (a crash, a wrong display, a broken workflow),
 `convention` (a broken convention or a copied canonical helper), `perf` or `hygiene`. A live one that is neither a
-wrong result nor hit closes as `declined`. A `fix` or `decide` becomes a comment with the effect, the recommendation
-and the evidence. A wrong result in a file the result review never runs on is printed in the log, so
+wrong result nor hit closes as `declined`. So does one that ordinary use wouldn't hit (label `guard` too; `ordinary`, with what it would
+take), unless a real run hit it. When it has the cause of an older open issue on the same file (`same_as`), its places
+are added there and it closes; if that one is closed by then, being fixed or held, it stays open and names it. A `fix`
+or `decide` becomes a comment of at most 60 words; the evidence and the rest stay in `backlog.json`, and
+`judge-review` shows them. A wrong result in a file the result review never runs on is printed in the log, so
 `RESULT_REVIEW.md`'s path list can be widened.
 
 `pixi run judge-verify -- --only 3135,3327` prints the answers for those issues and writes nothing. The pinned model is
@@ -174,7 +193,7 @@ holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<k
 to act on the findings and tag them, and runs recital again while that changed the diff. The first
 round's brief makes the advisory same-shape notes (`**plausible**` fanout, `**inferred**` result) part
 of the fix (`ADVISORIES_BRIEF`); from round 2 the agent may change the diff only for a bug in its own
-lines, and files a wrong result in a file it doesn't change (the script opens the issue and puts its
+lines, and files a wrong result that ordinary use hits, in a file it doesn't change (not our own tools) (the script opens the issue and puts its
 number in the tag, `file_tags`) or drops a lesser one with the reason (`NARROW_BRIEF`), so the rounds settle. Up to
 `RECITAL_ROUNDS`, or once the session's agent has spent `BUNDLE_USD`, then it goes back to you; an agent that reverts its whole fix on a finding leaves
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
@@ -421,7 +440,7 @@ next Monday (or `pixi run effectiveness-chart -- --push`) recreates it.
 
 | | |
 |---|---|
-| `pixi run agent-found` | File a wrong result or a defect someone hit (`--where path:line --body-file F`; `--dry-run` prints it) |
+| `pixi run agent-found` | File a wrong result ordinary use hits, or a defect a real run hit (`--where path:line --body-file F`; `--add-to N` / `--new-cause`; `--dry-run` prints it) |
 | `pixi run judge-review` | Your queue: the questions, the work the nights won't take (`[f] fix now` opens a briefed session), after any staged fixture cut; `--all` also shows what the nights have in hand |
 | `pixi run judge-review --auto` | Work the `fix` issues and the `decide` ones you answered, unattended, one PR per session (`--limit N`, `--dry-run`, `--detach` to run in the background, `--resume-stopped` for worktrees a run fixed but stopped before recital) |
 | `pixi run judge-rejections` | Rejected findings checked so far, and those the maintainer is said to have kept; `-- --disown <slug>` for one they didn't. Until late January 2027 |
