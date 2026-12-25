@@ -589,6 +589,37 @@ end
     end
 end
 
+@testset "Methods report — contacts and proximity state what each setting ran" begin
+    # docs/validation/runs/2026-12-26-methods-audit-cell-contacts.md, …-proximity-profile.md
+    txt(fn, base, ps...) = Cecelia._mr_methods_text("spatialAnalysis.$fn",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "spatialAnalysis.$fn", "status" => "done",
+                             "at" => "2026-12-26T12:00:00", "params" => Dict{String,Any}(base..., ps...))])
+    cc(ps...) = txt("cellContacts", ["popsA" => ["B/CD8"], "popsB" => ["B/DC", "B/B cells"]], ps...)
+    @test startswith(cc("maxContactDist" => 12.5), "For CD8 cells, the distance to the nearest cell of each target " *
+        "population (DC and B cells) was measured between cell centroids, and a cell within 12.5 µm counted as in contact.")
+    @test occursin("of any target population (DC and B cells)", cc("combineTargets" => true))
+    @test occursin("matched to itself, at distance 0. In time-lapse images, only cells of the same frame", cc())
+
+    pp(ps...) = txt("proximityProfile", ["structurePops" => ["B/GC"], "pops" => ["B/T"]], ps...)
+    s = pp()
+    @test startswith(s, "Cells were placed in 15 µm wide distance bands (3, then an open one) by the distance from " *
+                        "their centroid to that of the nearest GC cell; GC cells themselves were left out. For each " *
+                        "population (T), its share of the cells in a band was compared")
+    @test occursin("Shares are of all cells in the segmentations that hold counted cells. Peak", s)
+    @test occursin("frames without a GC cell were left out.", s) && !occursin("edge", s) && !occursin("ensit", s)
+    @test occursin("Shares are of the reference cells (Leuko) and every counted cell. Peak", pp("referencePops" => ["B/Leuko"]))
+    # an edge run: each side states its own limit, and nothing about a structure picked before the switch
+    e(ps...) = pp("distanceSource" => "regionEdge", "edgeName" => "follicle", ps...)
+    @test occursin("to the region edge follicle (negative inside): 3 inside, then an open one, and 3 outside, then an open one.", e())
+    @test occursin("up to 60 µm inside and 3 outside, then an open one.", e("maxInside" => 60.0, "maxOutside" => 0.0))
+    @test occursin("then an open one, and up to 200 µm outside.", e("maxOutside" => 200))
+    @test !occursin("GC", e()) && occursin("read from the shares", e()) && occursin("padding from drift correction included", e())
+    t = e("densityArea" => "tissue", "tissueEdge" => "tissue")
+    @test occursin("inside the tissue outline tissue)", t) && !occursin("padding", t)
+    # a hidden density setting left over from an edge run says nothing on a structure run
+    @test pp("densityArea" => "tissue") == s
+end
+
 @testset "Methods report — chain-run scope lists every node with its status" begin
     proj = create_project!(name = "methods-chain-$(rand(1000:9999))")
     s = add_set!(proj; name = "s")

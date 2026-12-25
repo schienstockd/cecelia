@@ -1,7 +1,8 @@
 # ── Approach toward a target population (docs/TRACKING.md → per-cell / per-track measures) ─────────
 #
 # Directed motion toward a STRUCTURE, from columns the contacts tasks already write: each cell's
-# `<pt>.cell.min_distance#<target>` (µm to the nearest surface of the target population, per timepoint).
+# `<pt>.cell.min_distance#<target>` (µm to the nearest target cell, per timepoint: surface to surface from
+# contactsMeshes, centroid to centroid from cellContacts).
 # The target is whatever population the contacts task was pointed at — cells, a segmented vessel, the
 # TBM — so this is generic; the question lives in the population, not in a direction the user draws.
 #
@@ -73,7 +74,7 @@ end
 
 `(d_first − d_last) / path_length` over the track's first and last FINITE distances — the McCutcheon
 index (McCutcheon 1946, Physiol. Rev. 26:319–336, doi:10.1152/physrev.1946.26.3.319) with "toward the
-nearest surface of the target" as the direction. In `[−1, 1]`: 1 = every µm travelled closed the gap,
+nearest target cell" (its surface or centre, whichever the distance is to) as the direction. In `[−1, 1]`: 1 = every µm travelled closed the gap,
 0 = no net approach, negative = moved away. `NaN` with fewer than two finite distances or no path.
 
 Bounded because a cell cannot reduce its distance to a fixed surface by more than it moves; a target

@@ -574,7 +574,7 @@ a second segmentation run).
 - `obs` = lineage carried over per track (`track_root`, `track_parent`, `track_state`,
   `track_generation`); `obs._index` = `track_id`. Plus `<pt>.track.approachIndex#<target>` per contacts
   target present at measure time: (first − last distance to the target) ÷ path length, the McCutcheon
-  index toward the nearest target surface, in [−1, 1]. The nearest target can change between frames, so
+  index toward the nearest target cell (surface, or centre after *Cell contacts (points)*), in [−1, 1]. The nearest target can change between frames, so
   this is approach to the population, not to one partner. It is in obs, not X/var, so deleting the
   contacts run (`_contacts_delete!`) can drop it with its per-cell sibling.
 - Created via Python `anndata` (`tracking_utils.write_track_props`, called by the

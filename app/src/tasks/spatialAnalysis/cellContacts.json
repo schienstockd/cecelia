@@ -3,7 +3,13 @@
   "fun_name": "spatialAnalysis.cellContacts",
   "label": "Cell contacts (points)",
   "citations": [],
-  "purpose": "Find each cell's nearest target cell and whether they touch",
+  "methodsText": [
+    "For {popsA} cells, the distance to the nearest cell of ",
+    { "showIf": { "combineTargets": false }, "text": "each target population" },
+    { "showIf": { "combineTargets": true }, "text": "any target population" },
+    " ({popsB}) was measured between cell centroids, and a cell within {maxContactDist} counted as in contact. A cell also in the target population was matched to itself, at distance 0. In time-lapse images, only cells of the same frame were compared."
+  ],
+  "purpose": "Find each cell's nearest target cell and whether it is within contact distance",
   "useWhen": [
     "Quick contact check by centre-to-centre distance",
     "Target population spread over several segmentations"
@@ -33,7 +39,7 @@
       "multiple": true,
       "acrossSegmentations": true,
       "default": [],
-      "tip": "One distance per target; one population across segmentations counts as one"
+      "tip": "One distance per target; a cell also in Population A finds itself, at 0 µm"
     },
     {
       "key": "maxContactDist",

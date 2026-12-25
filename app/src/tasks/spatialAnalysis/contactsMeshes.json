@@ -37,7 +37,7 @@
       "multiple": true,
       "acrossSegmentations": false,
       "default": [],
-      "tip": "The target populations within segmentation B, one distance each"
+      "tip": "Targets in segmentation B, one distance each; a cell also in A finds itself, at 0 µm"
     },
     {
       "key": "maxContactDist",

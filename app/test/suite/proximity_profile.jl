@@ -52,6 +52,16 @@ end
     # ONE reference cell is still a defined profile: log2((1.5/1.5) / (1.5/1.5)) = 0
     one = Cecelia.proximity_records(["A"], Dict("A" => Dict(c(1) => 1)), Dict(c(1) => 1), bands)
     @test only(x for x in one if x["band"] == "0–10 µm")["log2Enrichment"] == 0.0
+    # a cell in no band (0: no distance, or past an edge run's maximum) is in neither share: 1 of 2 is 1/2,
+    # not 1 of the 3 reference cells
+    out = Cecelia.proximity_records(["A"], Dict("A" => Dict(c(1) => 1, c(3) => 0)),
+                                    Dict(c(1) => 1, c(2) => 2, c(3) => 0), bands)
+    @test all(x -> x["imageFraction"] ≈ 1 / 2, out)
+    # 0.5 on every count: 1 cell of 1000 elsewhere, none among the 100 of the near band, and the band reads
+    # (0.5/100.5) / (1.5/1000.5), enriched. The Methods text says so; a defect, #3441 — change both together
+    near = Dict(c(i) => (i <= 100 ? 1 : 2) for i in 1:1000)
+    rare = first(Cecelia.proximity_records(["R"], Dict("R" => Dict(c(1000) => 2)), near, bands))
+    @test rare["n"] == 0 && rare["log2Enrichment"] ≈ log2((0.5 / 100.5) / (1.5 / 1000.5)) > 0
     # nothing counted → shares and enrichment are absent, never 0
     empty = Cecelia.proximity_records(["A"], Dict("A" => Dict{Tuple{String,Int},Int}()),
                                       Dict{Tuple{String,Int},Int}(), bands)
@@ -67,6 +77,9 @@ end
     @test codes(Cecelia.proximity_findings(0, ok)) == Set(["proximity.no_structure"])
     @test "proximity.empty_pop" in codes(Cecelia.proximity_findings(50, vcat(ok, [rec("gc", "0–15 µm", 0, 100)])))
     @test "proximity.thin_band" in codes(Cecelia.proximity_findings(50, [rec("T", "0–15 µm", 3, 5)]))
+    # an edge run's advice names the maximum distances: cells past them are in no band either
+    emp = only(Cecelia.proximity_findings(0, [rec("T", "0 to 15 µm", 0, 100)]; edge = true))
+    @test emp["code"] == "proximity.empty_pop" && occursin("maximum distances", emp["long"])
     # the floor itself is enough (fewer than PROXIMITY_MIN_BAND_CELLS = 20 is thin)
     @test isempty(Cecelia.proximity_findings(50, [rec("T", "0–15 µm", 3, 20)]))
     @test "proximity.thin_band" in codes(Cecelia.proximity_findings(50, [rec("T", "0–15 µm", 3, 19)]))
@@ -144,6 +157,14 @@ end
         qc = Cecelia.read_qc(img, "spatialAnalysis.proximityProfile", "gc")
         @test qc !== nothing && any(f -> f["code"] == "proximity.empty_pop", qc["findings"])
         @test qc["metrics"]["nStructureCells"] == res["nStructureCells"]
+
+        # a structure of ONE cell, so in one frame: every other frame's cells are left out, and so is it
+        Cecelia._run_task(ProximityProfile(), img, merge(params, Dict{String,Any}("structurePops" => ["B/one"],
+                          "pops" => ["B/hi"], "proximitySuffix" => "one")); on_log = _ -> nothing)
+        lone = only(r for r in Cecelia._collect_proximity_stats(img) if r.suffix == "one")
+        allT = cloud("root")[3]; t_one = only(cloud("one")[3])
+        @test lone.nReference == count(==(t_one), allT) - 1 < length(allT) - 1
+        rm(img_proximity_path(img, "one"))
 
         # listed + deletable through the analysis-run registry
         kind = only(k for k in Cecelia.RUN_KINDS if k.kind == "proximity")
