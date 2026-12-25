@@ -393,7 +393,7 @@ def per_branch_resolutions_by_slug(events: _t.Iterable[dict],
                                    resolved_event_names: _t.Collection[str] = RESOLVED_EVENTS
                                    ) -> dict[str, dict | None]:
     """slug → the resolution row that answers for it (None while unresolved): the per-branch policy
-    the weekly judge, its charts and the rollup share.
+    the judge, its charts and the rollup share.
 
     Slugs carry no branch, so two worktrees flagging the same `file:line` share one. Each branch that
     flagged a slug answers for its own copy with its newest resolution on that branch, so one's fix

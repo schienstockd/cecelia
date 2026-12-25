@@ -5,7 +5,7 @@
 # $CECELIA_AGENT_NIGHT_ROOT (default /tmp/cecelia-agent-night — outside ~, which the sandbox
 # write-denies) are pruned after 7 days.
 #
-# Shares the weekly judge's lock, so it never overlaps the Tuesday pass (a busy lock = skip, exit 0).
+# Shares the judge's lock, so it never overlaps the nightly fix window (a busy lock = skip, exit 0).
 # Called by systemd/agent-eval-night.service; fails loudly so `systemctl --user status` shows red.
 #
 # The usage limit: a run it stops exits 75 (`EX_TEMPFAIL`) with its record written and marked
@@ -24,7 +24,7 @@ EXTRA_ARGS="${CECELIA_AGENT_NIGHT_ARGS:-}"      # e.g. --scripted-ceiling to tes
 EX_TEMPFAIL=75
 
 LOG_DIR="${CECELIA_EVAL_CRON_LOG_DIR:-$HOME/.cecelia-effectiveness/cron}"
-# beside the effectiveness log, like judge-runs/ (python/cecelia/effectiveness/judge_staleness.py)
+# beside the effectiveness log, like the judge's files (python/cecelia/effectiveness/state.py)
 EFF_DIR="$(dirname "${CECELIA_EFFECTIVENESS_LOG:-$HOME/.cecelia-effectiveness/events.jsonl}")"
 STORE="${CECELIA_AGENT_NIGHT_STORE:-$EFF_DIR/agent-runs}"
 mkdir -p "$LOG_DIR" "$STORE" "$RUN_ROOT"
@@ -33,7 +33,7 @@ LOG_FILE="$LOG_DIR/agent-night-$TS.log"
 
 exec 200>"$LOG_DIR/.lock"
 if ! flock -n 200; then
-    echo "$(date -Is) the cron lock is held (a judge pass is running); skipping tonight" | tee -a "$LOG_FILE" >&2
+    echo "$(date -Is) the cron lock is held (the judge is running); skipping tonight" | tee -a "$LOG_FILE" >&2
     exit 0
 fi
 

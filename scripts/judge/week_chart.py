@@ -1,6 +1,5 @@
 """Effort by area, week by week — the public picture (`docs/ai-assist/AGENT_RECORD.md`) of where the
-maintainer's prompts went, the PRs merged in each area of the code, who started each one, and the real
-bugs the judge found in them. Published as `week-by-area.svg` (the name the one-week chart had, so its
+maintainer's prompts went, the PRs merged in each area of the code, and who started each one. Published as `week-by-area.svg` (the name the one-week chart had, so its
 links still work), with the counts in `effort-by-week-area.csv`.
 
 - **Week**: Monday to Sunday (UTC) of a PR's merge. The week still running is marked `*` and drawn faint.
@@ -14,7 +13,8 @@ links still work), with the counts in `effort-by-week-area.csv`.
 - **Prompts**: everything typed in the sessions behind an area's PRs (asks and approvals), each ask
   counted once, in the week and area of its first PR.
 - **Real bugs**: each on the first PR from its branch merged after it was logged; unknown before the
-  recital began, and *pending* until the judge has had `SETTLE_DAYS` after the week to verify.
+  recital began, and *pending* until the judge has had `SETTLE_DAYS` after the week to verify. In the CSV only: the
+  weekly pass that verified them ended on 23 December 2026, so the count stops there and isn't drawn.
 - **Ceiling**: the maintainer's cap on Dev process's share of prompts over the last `RECENT_WEEKS` whole
   recorded weeks, from `docs/ai-assist/effort-ceiling.toml`; the row is marked when over it.
 
@@ -350,27 +350,21 @@ def describe(data: dict) -> str:
 
 def summary(data: dict) -> list[dict]:
     """Per area, in drawing order (largest share of prompts over the whole recorded weeks first): its
-    share and prompts per recorded week, its PRs per week, and real bugs per 10 reviewed PRs over the
-    weeks whose bugs are settled (None under 5 such PRs)."""
+    share and prompts per recorded week, and its PRs per week."""
     rows = {(r["week"], r["area"]): r for r in data["rows"]}
     recorded = [f for f in data["weeks"] if f["origin_recorded"]][-SHARE_WEEKS:]
     whole = [f["week"] for f in recorded if f["whole"]]
     total = sum(rows[(w, a)]["prompts"] or 0 for w in whole for a in data["areas"]) or 1
     recent = recent_weeks(data)
     recent_total = sum(rows[(w, a)]["prompts"] or 0 for w in recent for a in data["areas"])
-    settled = [f["week"] for f in data["weeks"] if f["bugs"] == "settled"]
     sh = shares(data)
     idx = {f["week"]: j for j, f in enumerate(data["weeks"])}
     out = []
     for a in data["areas"]:
-        reviewed = sum(rows[(w, a)]["prs_reviewed"] for w in settled)
-        bugs = sum(rows[(w, a)]["real_bugs"] or 0 for w in settled)
         out.append({"area": a, "share": 100 * sum(rows[(w, a)]["prompts"] or 0 for w in whole) / total,
                     "cells": [{"week": f["week"], "whole": f["whole"], "prompts": rows[(f["week"], a)]["prompts"],
                                "share": sh[a][idx[f["week"]]]["prompts"]} for f in recorded],
                     "prs": [rows[(f["week"], a)] for f in data["weeks"][-PR_WEEKS:]],
-                    "bugs": bugs, "reviewed": reviewed,
-                    "per10": 10 * bugs / reviewed if reviewed >= 5 else None,
                     "recent": (100 * sum(rows[(w, a)]["prompts"] or 0 for w in recent) / recent_total
                                if recent_total else None),
                     "ceiling": data.get("ceiling") if a == CEILING_AREA else None})
@@ -388,8 +382,7 @@ def _mix(hex_a: str, hex_b: str, t: float) -> str:
 def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
     """One row per area, read like a table: its share of the prompts each recorded week (a heatmap,
     the number in the cell), its share over the last whole weeks (with the Dev process ceiling), the PRs
-    merged each week stacked by who started them,
-    and real bugs per 10 PRs. Weeks before the request store aren't drawn as shares (unknown, not 0).
+    merged each week stacked by who started them. Weeks before the request store aren't drawn as shares (unknown, not 0).
     Same data, same bytes."""
     pal = palette or load_hex()
     colour = {o: pal[_ORIGIN_SWATCH[o]] for o in ORIGINS}
@@ -403,9 +396,7 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
     int_x = heat_x + n_cells * cell_w + 8
     int_w = 92
     pr_x = int_x + int_w + gap
-    bug_w = 96
-    pr_w = W - 20 - bug_w - gap - pr_x
-    bug_x = pr_x + pr_w + gap
+    pr_w = W - 20 - pr_x
     slot = pr_w / max(n_prs, 1)
     peak_share = max([c["share"] or 0 for r in rows for c in r["cells"]] + [1])
     peak_prs = max([p["prs"] for r in rows for p in r["prs"]] + [1])
@@ -428,8 +419,6 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
     out.append(f'<text x="{int_x + int_w / 2:.0f}" y="{hy}" font-size="13" font-weight="600" '
                f'text-anchor="middle">Last {RECENT_WEEKS} weeks</text>')
     out.append(f'<text x="{pr_x}" y="{hy}" font-size="13" font-weight="600">PRs merged per week</text>')
-    out.append(f'<text x="{bug_x + bug_w}" y="{hy}" font-size="13" font-weight="600" text-anchor="end">'
-               'Bugs per 10 PRs</text>')
     cells0 = rows[0]["cells"] if rows else []
     for j, c in enumerate(cells0):
         d = _dt.date.fromisoformat(c["week"])
@@ -493,17 +482,11 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
                                f'height="{max(h - 0.6, 0.6):.1f}" fill="{fill}"{op}/>')
                     yy -= h
             out.append("</g>")
-        bug = "–" if r["per10"] is None else f'{r["per10"]:.1f}'
-        out.append(f'<text x="{bug_x + bug_w}" y="{y0 + 19}" font-size="12" text-anchor="end">{bug}'
-                   f'<tspan fill="{_style.DIM}" font-size="10" dx="4">({r["bugs"]} of {r["reviewed"]})</tspan></text>')
-    settled = [f["week"] for f in data["weeks"] if f["bugs"] == "settled"]
-    span = f"{_day(settled[0])} to {_day(settled[-1])}" if settled else "no settled week yet"
     out += [f'<text x="20" y="{H - 44}" font-size="11" fill="{_style.DIM}">Prompts: messages typed in the sessions '
             f'behind an area\'s PRs, approvals included, recorded since the request store began. Faint number: '
             f'under {MIN_PROMPTS} prompts. * week still running.</text>',
             f'<text x="20" y="{H - 29}" font-size="11" fill="{_style.DIM}">PRs: one scale for every row, the last '
-            f'{PR_WEEKS} weeks. Bugs: real bugs per 10 reviewed PRs, in the weeks the judge has settled '
-            f'({span}).</text>',
+            f'{PR_WEEKS} weeks.</text>',
             f'<text x="20" y="{H - 14}" font-size="11" fill="{_style.DIM}">Last {RECENT_WEEKS} weeks: whole '
             'weeks only; ▲ over the ceiling. Area: the files each PR changed, weighted by lines, and its title.</text>',
             "</svg>"]

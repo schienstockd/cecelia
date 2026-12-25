@@ -127,7 +127,7 @@ def classify(f: Facts) -> tuple[str, str]:
 
 # ── GitHub branches ─────────────────────────────────────────────────────────────────────────
 
-#: Never listed or deleted: the integration branch, and the weekly judge's orphan chart branch
+#: Never listed or deleted: the integration branch, and the orphan chart branch
 #: (docs/ai-assist/AGENT_RECORD.md embeds its SVGs; it has no PR and is never in main).
 KEEP_REMOTE = ("main", "judge-assets")
 #: A branch with no PR this young is one an agent is about to open a PR for.

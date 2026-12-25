@@ -14,7 +14,7 @@
 #                      `bad` also names its `cause` (`docs/todo/GUIDE_RUNS_PLAN.md` Decision 2): `guide`
 #                      (the guide didn't say it), `platform` (the agent couldn't see it) or `agent`. A
 #                      `bad` stored before causes existed has none — read as "not set", never
-#                      rewritten. The weekly judge reads `guide`/`platform` ones. `by` is `author_stamp()`, so
+#                      rewritten. The nightly intake reads `guide`/`platform` ones. `by` is `author_stamp()`, so
 #                      `via: "claude"` marks a proposal from a chat session; the score counts
 #                      only `via: "app"` (a person). A proposal never replaces a person's verdict.
 #   claim            — a stated claim: its scope, rounds and last check (`api/src/routes/claim.jl`,

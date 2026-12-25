@@ -1,7 +1,7 @@
 """The `claude` CLI — finding it, reading a usage-limit refusal from its result, and reading the
 token counts it reports — for every `claude -p` caller in the AI-assist tooling.
 
-Callers: `recital` (the reviewers), the weekly judge (`scripts/judge/judge.py`, `verify.py`) and
+Callers: `recital` (the reviewers), the judge (`scripts/judge/judge.py`, `verify.py`) and
 the autonomous runs (`scripts/agent_eval/run_overnight.py`, `run_app.py`, `run_record.py`). Julia's
 counterpart is `agent_bin_path()` in `app/src/ai/agent_runner.jl`.
 """

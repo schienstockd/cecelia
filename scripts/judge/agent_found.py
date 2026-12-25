@@ -268,7 +268,13 @@ def file_logged(gh: "_issues.Gh", events: _t.Sequence[dict], *, uids: _t.Collect
             continue
         try:
             if what == "file":   # `new`: the key decides, so a title close to a declined one's mustn't
-                n = file_issue(gh, uids=uids, new=True, **(_test_edited_issue if edited else _run_issue)(row))[0]
+                new = (_test_edited_issue if edited else _run_issue)(row)
+                # filed on a night that failed before its row was written: the title names the key
+                n = next((i for i, x in issues.items() if x["state"] == "open" and x.get("title") == new["title"]), None)
+                if n is None:
+                    n = file_issue(gh, uids=uids, new=True, **new)[0]
+                else:
+                    gh("issue", "lock", str(n))
             else:
                 n = have["number"]
             if what == "reopen":

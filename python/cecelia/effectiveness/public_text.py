@@ -50,7 +50,7 @@ DEFAULT_AGENT_APP_PROJECTS = "~/cecelia-feijoa/projects"
 
 
 def agent_app_projects() -> pathlib.Path:
-    """The projects dir agent runs and the weekly judge read: `CECELIA_AGENT_APP_PROJECTS`, else
+    """The projects dir agent runs and the judge read: `CECELIA_AGENT_APP_PROJECTS`, else
     `DEFAULT_AGENT_APP_PROJECTS`."""
     return pathlib.Path(os.environ.get("CECELIA_AGENT_APP_PROJECTS") or DEFAULT_AGENT_APP_PROJECTS).expanduser()
 
@@ -89,7 +89,7 @@ def no_local_paths(text: str) -> str:
     """Home paths (`/home/<user>/…`, `/Users/…`, `C:\\Users\\…`) and `~/` paths → `PATH_PLACEHOLDER`,
     and nothing else (`defuse` also rewrites `@name`, `#N` and uids, which a committed file keeps): a
     committed file or a PR body names repo-relative paths only. Used by the effectiveness rollup and
-    the weekly judge's PR body."""
+    the judge."""
     return TILDE_PATH.sub(PATH_PLACEHOLDER, HOME.sub("~", text))
 
 
