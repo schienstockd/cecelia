@@ -493,6 +493,9 @@ class FenceTest(_AutoFixture):
         self.session(result, meter=meter)
         self.session(code=1, meter=meter)   # a call that died without a result reported nothing
         self.assertEqual(meter, {"input": 5, "cache_write": 20, "cache_read": 200, "output": 6})
+        # one call can report twice: a background command that finishes after the answer wakes it
+        self.session(result, result, meter=meter)
+        self.assertEqual(meter, {"input": 9, "cache_write": 40, "cache_read": 400, "output": 12})
 
     def test_a_session_cut_off_by_the_usage_limit_waits_and_resumes_itself(self):
         limit = "You've hit your session limit · resets 2:20pm (Australia/Sydney)"
