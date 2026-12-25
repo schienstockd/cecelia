@@ -279,7 +279,7 @@ end
         "/api/viewer/captures",   # bidir share-in list; POST /api/viewer/capture at the same singular path
         "/api/viewer/capture",    # bidir share-in read one; POST at same path writes (below)
         "/api/labels/ids",        # bidir follow-up: enumerate cell/track ids for mark_cells / mark_tracks
-        "/api/labels/edits",      # hand edits waiting on a mask (the viewer's Edit mode)
+        "/api/labels/edits/cell", "/api/labels/edits",      # hand edits waiting on a mask (the viewer's Edit mode)
         "/api/viewer/plots",      # bidir PR #8 — live plot registry (list_open_plots MCP); POSTs at register/deregister below
         "/api/diagnostics", "/api/diagnostics/packages",
         "/api/fs/list", "/api/gating/channels",
@@ -526,7 +526,7 @@ end
 
     # Anti-vacuity: a loop over nothing passes trivially.
     @test checked >= 130
-    @test length(GET_ROUTES) == 140 && length(POST_ROUTES) == 221
+    @test length(GET_ROUTES) == 141 && length(POST_ROUTES) == 221
 
     # A path nobody registered must still 404, else "dispatched" means nothing.
     @test !dispatched("GET",  "/api/definitely-not-a-route")

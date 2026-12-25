@@ -22,6 +22,13 @@ import zoneinfo
 MEASURED_MODEL = "opus"
 
 
+#: For a `claude -p` run read from its one `--output-format json` result. A command it left in the
+#: background wakes it when that finishes, and `-p` then prints only the result after that: the text
+#: answer before it is lost, and so are its token counts (a `--json-schema` answer is kept). A run that
+#: needs background commands reads the whole stream instead (`agent_sandbox.parse_stream_json`).
+LAST_MESSAGE_ENV = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+
+
 def resolve_claude_bin() -> str | None:
     """Path to `claude` on PATH, or None.
 

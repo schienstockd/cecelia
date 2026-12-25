@@ -67,16 +67,19 @@ export function formModels(params: Record<string, unknown> | null): string[] {
   return [...new Set(basePasses(params).map(e => String(e.model ?? '')).filter(Boolean))]
 }
 
-/** Models the task can be previewed with next to the form's. Only those that run in the same
- *  environment (`backend`): the preview worker lives in one, and switching restarts it. Empty when the
- *  task has no model picker or the form no model yet. */
+/** The environments one preview worker covers: the DINO env also runs the other cellpose 4 models
+ *  (`preview_py_env` in `segment/cellpose.jl`). */
+const workerOf = (backend: string | undefined) => backend === 'dino' ? 'v4' : backend
+
+/** Models the task can be previewed with next to the form's: installed, and run by the same preview
+ *  worker, because switching restarts it. Empty when the task has no model picker or the form no
+ *  model yet. */
 export function compareOptions(def: TaskDef | null | undefined, params: Record<string, unknown> | null): CompareOption[] {
   const inForm = formModels(params)
   const opts = modelParam(def)?.options ?? []
   if (!inForm.length) return []
-  const backendOf = (v: string) => opts.find(o => o.value === v)?.backend
-  const backend = backendOf(inForm[0])
-  return opts.filter(o => o.value !== '' && o.backend === backend
+  const worker = workerOf(opts.find(o => o.value === inForm[0])?.backend)
+  return opts.filter(o => o.value !== '' && o.installed !== false && workerOf(o.backend) === worker
       && !(inForm.length === 1 && o.value === inForm[0]))
     .map(({ value, label }) => ({ value, label }))
 }

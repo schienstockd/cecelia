@@ -208,6 +208,11 @@ function reap_run_log_for_project!(proj)::Int
         trustworthy || return 0
         n = sum(Cecelia.reap_run_log!(img, live) for img in Cecelia.images(proj); init = 0)
         n > 0 && @info "Reaped interrupted runs" project = proj.uid count = n
+        # an *Update measures* its run did not live to finish: finish it if it was decided, else drop it
+        for img in Cecelia.images(proj)
+            finish_label_updates!(img)
+            discard_dead_label_updates!(img)
+        end
         n
     catch e
         @warn "Could not reap interrupted runs" exception = e

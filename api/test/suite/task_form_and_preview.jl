@@ -282,7 +282,9 @@ end
     mdl(m...) = Dict("models" => Dict(string(i) => Dict("model" => x, "cellChannels" => ["CH1"])
                                       for (i, x) in enumerate(m)))
     @test _preview_env_for(seg, mdl("cyto3")) == (:cellpose_v3, nothing)
-    @test _preview_env_for(seg, mdl("cpsam_v2")) == (nothing, nothing)
+    # the dino env, once installed, previews every cellpose 4 model
+    @test _preview_env_for(seg, mdl("cpsam_v2")) == (Cecelia._cellpose_env_installed(:dino) ? :cellpose_dino : nothing, nothing)
+    @test _preview_env_for(seg, mdl("cpsam_v2", "cpdino")) == (:cellpose_dino, nothing)
     @test _preview_env_for("", nothing) == (:any, nothing)
     env, bad = _preview_env_for(seg, mdl("cyto3", "cpsam_v2"))
     @test bad[1] == 400 && JSON3.read(bad[2]).code == "params-not-previewable"

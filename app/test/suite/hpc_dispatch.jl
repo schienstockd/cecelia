@@ -83,6 +83,11 @@ end
         jl = joinpath(dir, splitext(f)[1] * ".jl")
         @test isfile(jl)
         src = read(jl, String)
+        # a step shared with another task makes the call for it (`measure_label_files`, measure_step.jl)
+        for s in filter(endswith("_step.jl"), readdir(dir))
+            step = read(joinpath(dir, s), String)
+            any(m -> occursin(m[1] * "(", src), eachmatch(r"^function (\w+)"m, step)) && (src *= step)
+        end
         calls = 0
         for m in eachmatch(r"run_py\(", src)
             # the call's text: from `run_py(` to its matching paren

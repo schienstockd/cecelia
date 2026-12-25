@@ -944,6 +944,12 @@ describe('refreshMetaInPlace', () => {
     expect(prev.labelFiles).toEqual({ cells: ['halo'] })
   })
 
+  it('a mask\'s edit position never moves back: the older reply names a picture the browser still holds', () => {
+    const prev = meta({ labelEditSeqs: { a: 5, b: 1 } })
+    refreshMetaInPlace(prev, meta({ labelEditSeqs: { a: 4, b: 2, c: 3 } }))
+    expect(prev.labelEditSeqs).toEqual({ a: 5, b: 2, c: 3 })
+  })
+
   it('an unchanged list is no reload', () => {
     const prev = meta({ cellTableNames: ['cells', 'specks'] })
     expect(refreshMetaInPlace(prev, meta({ cellTableNames: ['cells', 'specks'] }))).toBe(false)

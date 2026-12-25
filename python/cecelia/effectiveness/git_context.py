@@ -265,6 +265,19 @@ def merged_pr_heads(branch: str, cwd: str | None = None, state: str = "merged", 
     return prs
 
 
+def pr_url_state(url: str) -> str | None:
+    """A PR's state by its URL (OPEN / MERGED / CLOSED), or None when `gh` can't say."""
+    gh = shutil.which("gh")
+    if gh is None:
+        return None
+    try:
+        result = subprocess.run([gh, "pr", "view", url, "--json", "state", "--jq", ".state"],
+                                capture_output=True, text=True, timeout=10.0, check=False, encoding="utf-8")
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return result.stdout.strip() or None if result.returncode == 0 else None
+
+
 def origin_slug(cwd: str | None = None) -> str | None:
     """`owner/name` of the `origin` remote when it is on GitHub, else None (no `gh` call spent)."""
     url = git_output("remote", "get-url", "origin", cwd=cwd) or ""

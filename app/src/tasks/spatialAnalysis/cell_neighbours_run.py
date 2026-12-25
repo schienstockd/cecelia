@@ -2,7 +2,8 @@
 spatialAnalysis.cellNeighbours (image-scope) — Python runner.
 
 Builds THE spatial neighbour graph for one image, pooled across the selected segmentations, and writes
-it to `spatialGraph/{suffix}.h5ad`: squidpy's obsp `spatial_connectivities` / `spatial_distances`, obsm
+it to `spatialGraph/{suffix}.h5ad`: squidpy's obsp `spatial_connectivities` (and `spatial_distances`, only
+when the graph is not built per timepoint), obsm
 `spatial` (physical µm coordinates), and obs holding each node's IDENTITY (`valueName`, `label`) — and
 NO population codes. Downstream analyses (`neighbourStats`, `clustRegions`) load this graph and attach
 their own labelling, so the neighbourhood definition and its parameters exist in exactly one place

@@ -32,8 +32,11 @@ const PACKED_STORE_EXT = ".tar"
 # bundle — a cancelled cellpose run on a long movie would silently add gigabytes of unusable loose
 # files to the export (and the import would restore them). Same root cause as the extension-dispatch
 # bug in `open_as_zarr`: a store identified by its name stops being recognised the moment it's staged.
+#
+# The two of an *Update measures* (label_update.jl): an unfinished swap is finished before the export
+# starts, so all either can hold is a run that never got to its swap.
 const _SKIP_DIR_SUFFIXES = (".bak.ome.zarr", ".rechunk_tmp", ".export_tmp", ".import_tmp",
-                            STORE_TMP_SUFFIXES...)
+                            LABEL_UPDATE_WORK_SUFFIX, LABEL_UPDATE_READY_SUFFIX, STORE_TMP_SUFFIXES...)
 # Files never bundled: the lockfile, and the Claude pairing record (`settings/push_target.json`,
 # api/src/push_api.jl), which holds this machine's socket token — a credential, not project content.
 # The importer pairs again on its own machine.
@@ -207,6 +210,8 @@ function export_project(proj_uid::AbstractString;
 
     start_job!(task_id)
     try
+        # its folder isn't bundled, so a half-done swap would go out without its mask
+        foreach(finish_label_updates!, images(load_project(uid)))
         stores = Tuple{String,String,String}[]
         _mirror_tree!(proj_dir, tmp, "", stores)
         on_log("Exporting '$proj_name' ($uid): $(length(stores)) zarr store(s) to pack")

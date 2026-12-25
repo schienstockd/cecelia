@@ -262,12 +262,23 @@ def _stop_gracefully(proc, timeout: float = 20.0) -> bool:
         return False          # it accepted the request but did not exit; caller escalates
 
 
+def _opt_in_envs() -> list:
+    """The opt-in pixi envs this install has (`cellpose-dino`, `cellpose-v3`). Left on the old packages
+    after an update, a preview there would no longer match the run in the default env."""
+    root = os.path.join(ROOT, ".pixi", "envs")
+    python = "python.exe" if os.name == "nt" else os.path.join("bin", "python")
+    return sorted(e for e in (os.listdir(root) if os.path.isdir(root) else [])
+                  if e != "default" and os.path.isfile(os.path.join(root, e, python)))
+
+
 def _reprovision_env() -> None:
     """Re-provision Pixi + Julia deps after either an apply or a revert — pixi.lock and Manifest may
     have moved in either direction. Both paths call this."""
     pixi = _find_pixi()
     print("Updating environment...")
     subprocess.run([pixi, "install"], cwd=ROOT, check=False)
+    for env in _opt_in_envs():   # a plain install moves only the default env
+        subprocess.run([pixi, "install", "-e", env], cwd=ROOT, check=False)
     subprocess.run([_find_julia(), "--project=api", "-e", "using Pkg; Pkg.instantiate()"],
                    cwd=ROOT, check=False)
 

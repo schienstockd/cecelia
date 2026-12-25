@@ -153,6 +153,13 @@ end
     @test cp("cyto2") == Set([v1])
     @test cp("cyto3") == Set([v1, v3])
     @test cp("cyto2", "cyto3") == Set([v1, v3])
+    # a DINO model cites the Cellpose 4 paper and, as its licence asks, DINOv3
+    seg = _task_from_fun_name("segment.cellpose")
+    for (m, backend) in ((m, b) for (m, _, b) in Cecelia.BUILTIN_CELLPOSE_MODELS)
+        got = Cecelia.task_citations(seg, Dict{String,Any}("models" => Dict{String,Any}("0" => Dict{String,Any}("model" => m))))
+        @test ("10.48550/arXiv.2508.10104" in got) == (backend === :dino)
+        backend === :dino && @test v4 in got
+    end
     seg = _task_from_fun_name("segment.cellpose")
     @test Cecelia.task_citations(seg, Dict{String,Any}()) == [v4]                      # the default model
     @test Cecelia.task_citations(seg, Dict{String,Any}("models" => Dict("0" => Dict("cellDiameter" => 8)))) == [v4]

@@ -29,7 +29,7 @@ import { findParamByKey, isImageVersionField } from './paramValues'
 import { DEFAULT_VALUE_NAME } from '../utils/imageDelete'
 import { spanAnchorRate, secondsLabel, type RateImage } from '../utils/frameDuration'
 import { imageAxes } from '../utils/taskGating'
-import { getSystemEnvs } from '../utils/systemEnvs'
+import { getSystemEnvs, type SystemEnvInfo } from '../utils/systemEnvs'
 import { getJson, postJson } from '../utils/api'
 
 /** What the renderer shows: a one-line readout, a severity, and the full reasoning on hover. */
@@ -161,6 +161,7 @@ export interface AdvisorParam {
   /** `optionsFrom` on a `select` — surfaced so a key-registered advisor (`model` is used by BOTH
    *  `segment.cellpose` and `segment.coastal`) can self-gate to the source that actually applies. */
   optionsFrom?: string
+  options?: { value: string; backend?: string }[]
   /** Server-set: a Julia validator is registered for this task + key (see `taskBackendAdvisor`). */
   backendAdvisory?: boolean
   /** Server-set beside `backendAdvisory`: sibling keys the verdict reads, so a change re-asks. */
@@ -581,6 +582,19 @@ export function cellposeModelAdvisory(
   }
 
   return null   // v3 model + env installed = the happy path, no advisory
+}
+
+/** A Cellpose-DINO model without its environment: offer the install. Every platform, and only when one
+ *  is picked. `env` is the server's row for `cellpose-dino`. */
+export function cellposeDinoAdvisory(backend: string | undefined, env: SystemEnvInfo | undefined): ParamAdvisory | null {
+  if (backend !== 'dino' || env?.installed) return null
+  const base = { severity: 'fail' as const, message: 'Cellpose-DINO is not installed' }
+  if (!env?.supported) return { ...base, tip: 'Not available on this platform. Pick another model.' }
+  return {
+    ...base,
+    tip: "Installs Meta's DINOv3 under the DINOv3 License: publications that use it must acknowledge DINOv3.",
+    action: { kind: 'install-env', env: 'cellpose-dino', label: `Install Cellpose-DINO (~${env.approxSizeMb ?? 600} MB)` },
+  }
 }
 
 // ── registry ───────────────────────────────────────────────────────────────────────────────────
@@ -1117,8 +1131,9 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
   },
 
   // Cellpose model dropdown. `model` is the KEY on `segment.cellpose.json` (and also on
-  // `segment.coastal.json`), so the advisor self-gates on `optionsFrom === 'cellposeModels'`. Fires
-  // only on osx-arm64 — see `cellposeModelAdvisory` for the decision matrix.
+  // `segment.coastal.json`), so the advisor self-gates on `optionsFrom === 'cellposeModels'`. A DINO
+  // model without its env is said on every platform; the v3 advice fires only on osx-arm64 — see
+  // `cellposeModelAdvisory` for the decision matrix.
   model: {
     // env-installed state changes when the install job completes (`stores/ws.ts` invalidates the
     // cache) — the watch on `val` in `ParamRenderer` doesn't cover it, so re-run whenever the picker
@@ -1129,6 +1144,9 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
       const envs = await getSystemEnvs()
       if (!envs) return null
       const v3 = envs.envs['cellpose-v3']
+      const backend = param.options?.find(o => o.value === value)?.backend
+      // the v3 advice quotes Cellpose-SAM's speed, so a DINO model gets only its own
+      if (backend === 'dino') return cellposeDinoAdvisory(backend, envs.envs['cellpose-dino'])
       return cellposeModelAdvisory(value, envs.platform, !!v3?.installed)
     },
   },
