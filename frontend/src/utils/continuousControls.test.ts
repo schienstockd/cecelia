@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { BACKEND_CALL } from './api'
 import { openingTags, templateBlock, sinkOf, rangeControls, undeclaredControls, rearmedTimers,
-         driftingTextFields } from './continuousControls'
+         driftingTextFields, schedulerCallbacks } from './continuousControls'
 
 describe('openingTags', () => {
   it('does not end a tag on a `>` inside an attribute value', () => {
@@ -314,5 +314,70 @@ describe('no plot re-renders into the element it observes', () => {
       return !s || !/new ResizeObserver\(/.test(s.text)
     })
     expect(stale).toEqual([])
+  })
+})
+
+// ── A scheduled request hands on its signal ───────────────────────────────────
+//
+// `debouncedLatest` / `latestRun` give `work` a third argument, `signal`, that aborts once the run is
+// superseded or cancelled. A callback that drops it leaves a superseded request running to its end —
+// and the next request waits for it (`debouncedLatest` never runs two at once), so the newer selection
+// sits behind every request of the old one. Every scheduler callback takes the signal, or is listed
+// here with why it has no request to stop. Growing the list means bumping NO_SIGNAL_MAX in the same
+// change.
+const NO_SIGNAL_MAX = 12
+const NO_SIGNAL: Record<string, string> = {
+  'utils/resizePaint.ts#settle': 'a paint, no request',
+  'tasks/TaskRunner.vue#optionRefetch': "calls the host's onReloadDefs prop — the request is the host's",
+  'stores/taskPreview.ts#scheduler':
+    'starts a preview RUN that writes the scratch layer the viewer swaps to — a compute job, not a read to drop',
+  'modules/TasksView.vue#show': 'opens a project — a state change, not a read',
+  'modules/ViewerWindow.vue#pump': 'the prefetch walk aborts its own slab fetches (`schedulePump`, per-timepoint AbortControllers)',
+  'modules/ViewerWindow.vue#tilePump': 'tile fetches carry their own per-tile AbortControllers',
+  'modules/ViewerWindow.vue#zPump': 'a renderer re-point; aborts the in-flight slab fetches itself',
+  'modules/ViewerWindow.vue#levelPump': 'a renderer reallocate, no request of its own',
+  'modules/ViewerWindow.vue#publishRegionSink': 'publishes to the viewer store, no request',
+  'modules/ViewerWindow.vue#publishViewStateSink': 'publishes to the viewer store, no request',
+  'modules/ViewerWindow.vue#cacheClears': 'each run applies the clears merged so far — never superseded, so never aborted',
+  'composables/useVwShare.ts#recomputeLandscapeSched':
+    'reads the canvas (GPU readback); its one request is a fire-and-forget write',
+}
+
+describe('schedulerCallbacks', () => {
+  it('counts the callback parameters, through a type argument with braces and an async arrow', () => {
+    const src = `const a = debouncedLatest<{ x: number; y: Map<string, number> }>(
+      async ({ x, y }, isCurrent, signal) => {}, { wait: 1 })
+    const b = latestRun<void>((_a, isCurrent) => go(isCurrent))
+    const c = debouncedLatest<void>(async () => paint(), { wait: 5 })
+    const d = latestRun<string>(q => go(q))
+    const e = debouncedLatest<void>(work, { wait: 5 })`
+    expect(schedulerCallbacks(src)).toEqual([
+      { name: 'a', params: 3 }, { name: 'b', params: 2 }, { name: 'c', params: 0 },
+      { name: 'd', params: 1 }, { name: 'e', params: null }])
+  })
+})
+
+describe('a scheduled request hands on its signal', () => {
+  const ALL_SRC = import.meta.glob('/src/**/*.{vue,ts}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+  const sites = Object.entries(ALL_SRC)
+    .map(([path, text]) => ({ path: path.replace('/src/', ''), text }))
+    // the scheduler itself, and the scanner whose doc carries the pattern
+    .filter(s => !s.path.endsWith('.test.ts') && s.path !== 'utils/debouncedLatest.ts' && s.path !== 'utils/continuousControls.ts')
+    .flatMap(s => schedulerCallbacks(s.text).map(c => ({ key: `${s.path}#${c.name}`, params: c.params })))
+
+  it('the scan finds the schedulers', () => { expect(sites.length).toBeGreaterThan(30) })
+
+  it('every scheduler callback takes the signal, or is listed with why it has no request to stop', () => {
+    const dropped = sites.filter(c => (c.params ?? 0) < 3 && !(c.key in NO_SIGNAL)).map(c => c.key)
+    expect(dropped).toEqual([])
+  })
+
+  it('the list stays honest — every entry is still a scheduler that drops the signal', () => {
+    const stale = Object.keys(NO_SIGNAL).filter(k => !sites.some(c => c.key === k && (c.params ?? 0) < 3))
+    expect(stale).toEqual([])
+  })
+
+  it('the list has not grown — bump NO_SIGNAL_MAX with justification', () => {
+    expect(Object.keys(NO_SIGNAL).length).toBeLessThanOrEqual(NO_SIGNAL_MAX)
   })
 })

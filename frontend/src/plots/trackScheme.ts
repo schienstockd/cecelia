@@ -249,6 +249,8 @@ export interface SchemeMarker {
   key: string
   /** the other tracks the same candidate names — a gap marks both ends, and both know it */
   partners: string[]
+  /** what to check and do, shown on hover */
+  advice?: string
 }
 
 /**
@@ -297,6 +299,7 @@ export function issueMarkers(
         severity: issue.severity,
         key: keyOf(issue),
         partners: ids.filter(o => o !== id),
+        advice: issue.advice,
       })
     }
   }

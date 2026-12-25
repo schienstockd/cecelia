@@ -3,7 +3,7 @@
  * the cell and its drawn populations under it, in a box beside the pointer. Moved out of
  * `ViewerWindow.vue` (docs/todo/VIEWER_SPLIT_PLAN.md S5); the window hands in its view state as getters.
  */
-import { ref, computed, watch, type Ref } from 'vue'
+import { ref, computed, watch, onScopeDispose, type Ref } from 'vue'
 import { useSettingsStore } from '../stores/settings'
 import { ApiError, postJson } from '../utils/api'
 import { debouncedLatest } from '../utils/debouncedLatest'
@@ -69,7 +69,7 @@ export function useVwReadout(d: VwReadoutDeps) {
   const samePeek = (a: PeekKey, b: PeekKey) =>
     a.x === b.x && a.y === b.y && a.t === b.t && a.z === b.z && a.labels === b.labels && a.vn === b.vn && a.rev === b.rev
   const peekRequest = debouncedLatest<{ key: PeekKey; lx: number; ly: number; level: number }>(
-    async ({ key, lx, ly, level }, isCurrent) => {
+    async ({ key, lx, ly, level }, isCurrent, signal) => {
       const m = d.meta.value
       if (!m) return
       // quiet: fires on hover; a refused read shows no readout, and onError logs a backend with no reply
@@ -78,7 +78,7 @@ export function useVwReadout(d: VwReadoutDeps) {
         j = await postJson('/api/viewer/peek', {
           projectUid: d.projectUid, imageUid: d.imageUid, valueName: key.vn, t: key.t, z: key.z, x: key.x, y: key.y,
           ...(key.labels ? { labels: key.labels, lx, ly, level, imageNX: m.nX, imageNY: m.nY } : {}),
-        }, { quiet: true })
+        }, { quiet: true, signal })
       } catch (e) {
         if (e instanceof ApiError && e.status > 0) return
         throw e
@@ -88,6 +88,7 @@ export function useVwReadout(d: VwReadoutDeps) {
     },
     { wait: 150, onError: err => d.vlog('warn', 'Readout: ' + (err instanceof Error ? err.message : String(err))) },
   )
+  onScopeDispose(() => peekRequest.cancel())          // the window closing stops a peek in flight
   watch(hoverPoint, p => {
     if (!p) { peekRequest.cancel(); return }
     if (peeked.value && samePeek(peeked.value.key, p.key)) return

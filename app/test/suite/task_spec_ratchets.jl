@@ -489,6 +489,7 @@ end
         fname ∈ ALLOWED && continue
         spec = try JSON3.read(read(joinpath(root, fname), String)) catch; continue end
         spec isa AbstractDict || continue
+        get(spec, "hidden", false) === true && continue      # no form offers it
         base = splitext(fname)[1]
         src  = join([isfile(joinpath(root, base * e)) ? read(joinpath(root, base * e), String) : ""
                      for e in (".jl", "_run.py")], "\n")

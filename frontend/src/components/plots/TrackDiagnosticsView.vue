@@ -52,6 +52,7 @@ import { useDataRefresh } from '../../composables/useDataRefresh'
 import { usePlotResize } from '../../composables/usePlotResize'
 import { useViewerStore } from '../../stores/viewer'
 import { getJson } from '../../utils/api'
+import { debouncedLatest } from '../../utils/debouncedLatest'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf } from '../../plots/export'
 import { fitCellTitles } from '../../plots/plot'
@@ -127,22 +128,34 @@ const cohort = computed(() => ({
   poolGroups: props.poolGroups, series: props.series, popType: popType.value,
 }))
 
-async function load() {
+// LAST REQUEST WINS (`debouncedLatest`, as in TrackPathsView): a newer cohort aborts the older request
+// (`signal`), and an older reply never lands over the newer one (`isCurrent()`).
+const runLoad = debouncedLatest<void>(async (_a, isCurrent, signal) => {
   if (!props.projectUid || !imageUid.value) { data.value = null; return }
-  loading.value = true; error.value = ''
+  error.value = ''
   try {
     const p = cohortParams(cohort.value)
     p.set('projectUid', props.projectUid)
     if (valueName.value) p.set('valueName', valueName.value)
-    data.value = await getJson<DiagnosticsResponse>(`/api/tracking/diagnostics?${p}`)
+    const d = await getJson<DiagnosticsResponse>(`/api/tracking/diagnostics?${p}`, { signal })
+    if (!isCurrent()) return
+    data.value = d
   } catch (e) {
+    if (!isCurrent()) return
     error.value = e instanceof Error ? e.message : String(e)
     data.value = null
-  } finally {
-    loading.value = false
-    await nextTick(); plotBox.redraw()
   }
-}
+  await nextTick(); plotBox.redraw()
+}, {
+  wait: 60,
+  onState: st => (loading.value = st !== 'idle'),
+  onError: e => (error.value = e instanceof Error ? e.message : String(e)),
+})
+// closing the panel stops its request — and a load reached after that (the mount's
+// await on the track list resumes once that read is cancelled) schedules nothing
+let closed = false
+function load() { if (!closed) runLoad.schedule() }
+onBeforeUnmount(() => { closed = true; runLoad.cancel() })
 
 onMounted(async () => { await reloadValueNames(); await load() })
 // tracking, correction and re-measuring all change what this judges — the ONE refresh chokepoint
@@ -183,6 +196,7 @@ const slots = computed(() => {
 async function render() {
   if (!host.value) return
   if (!Plot) Plot = await import('@observablehq/plot')
+  if (!host.value) return                        // closed while the library loaded
   // emptied and refilled in ONE step at the end (`replaceChildren`) — see TrackPathsView for the
   // interleaved-render ghost this prevents
   const m = mode.value

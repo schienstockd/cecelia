@@ -181,9 +181,10 @@ const cohort = computed(() => ({
  * different request (`ids=80` then `ids=80,277`) — so without this the older, smaller response can
  * land last and the plot draws ONE track while two are selected. `debouncedLatest` is the canonical
  * scheduler for a request (docs/UI.md → Continuous controls), placed at the SINK so every caller is
- * protected; `isCurrent()` after the await is the part a plain debounce misses.
+ * protected; `isCurrent()` after the await is the part a plain debounce misses, and `signal` stops the
+ * superseded request so the newer selection does not wait for it.
  */
-const runLoad = debouncedLatest<void>(async (_arg, isCurrent) => {
+const runLoad = debouncedLatest<void>(async (_arg, isCurrent, signal) => {
   if (!props.projectUid || !imageUid.value) { data.value = null; return }
   error.value = ''
   try {
@@ -195,7 +196,7 @@ const runLoad = debouncedLatest<void>(async (_arg, isCurrent) => {
     // a named selection ignores the cap; otherwise the top-N by length
     if (pinned.value.length) p.set('ids', pinned.value.join(','))
     else p.set('limit', String(limit.value))
-    const d = await getJson<PathsResponse>(`/api/tracking/paths?${p}`)
+    const d = await getJson<PathsResponse>(`/api/tracking/paths?${p}`, { signal })
     if (!isCurrent()) return                       // a newer selection is already on its way
     data.value = d
     // the server falls a column this cohort lacks back to uncoloured — follow it rather than keeping
@@ -214,7 +215,11 @@ const runLoad = debouncedLatest<void>(async (_arg, isCurrent) => {
   onError: e => (error.value = e instanceof Error ? e.message : String(e)),
 })
 
-function load() { runLoad.schedule() }
+// closing the panel stops its request — and a load reached after that (the mount's
+// await on the track list resumes once that read is cancelled) schedules nothing
+let closed = false
+function load() { if (!closed) runLoad.schedule() }
+onBeforeUnmount(() => { closed = true; runLoad.cancel() })
 
 onMounted(async () => { await loadColumns(); await load() })
 // a tracking or correction run rewrites exactly what this draws — the ONE refresh chokepoint, so the
@@ -281,6 +286,7 @@ const claudeTrackIds = computed<Set<string>>(() => {
 async function render() {
   if (!host.value) return
   if (!Plot) Plot = await import('@observablehq/plot')
+  if (!host.value) return                        // closed while the library loaded
   // the host is emptied and refilled in ONE step at the end (`replaceChildren`). Removing the old node
   // up front and appending the new one after an `await` lets two renders interleave — the resize
   // observer fires while a data-driven render is mid-import — and leaves TWO figures in the box, which

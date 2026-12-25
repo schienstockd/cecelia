@@ -174,11 +174,12 @@ tree was **1.76 GB at 4 workers and 3.1 GB at 8**. The old code was OOM-killed p
 outliers). Add a `docs/inventory/` entry for `scan_bboxes` if it becomes a shared helper.
 
 ### P4 (trigger-gated): incremental re-measure
-`segmentCorrectMeasures` re-measures the whole image after hand edits. With bboxes and ownership, it
-could re-measure only the edited labels' blocks, which narrows the frame-scoped re-measure already
-tracked in `docs/TODO.md` → *Frame-scoped `segment.measureLabels` for the correction composite*
-down to the edited objects. Build it with that item, not separately. (By timepoint it is built for the
-viewer's edits: `splice_timepoints`.)
+*Trigger: Update measures on a still tile scan is too slow to correct by hand.* `segment.update_measures`
+measures only the edited timepoints again where it can (`CORRECTION_DIRECT_PLAN.md` → D6); a still is always
+measured whole. With bboxes and ownership it could measure only the blocks of the cells it touched (the edited
+ones and those whose halo changed). `splice_timepoints` has to change for that: it takes every row of an edited
+timepoint from the new table, and would have to replace rows by measured cell. A few untouched cells are measured
+too, as its check that the old rows still hold.
 
 ## Found while building (not fixed here)
 

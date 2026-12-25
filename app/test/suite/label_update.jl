@@ -11,6 +11,8 @@ function _update_case(dir; vn = "A", img = CciaImage(; uid = "upd", name = "u", 
                                 write(joinpath(root, ".zattrs"), attrs))
     mask = joinpath(img._dir, "labels", "$vn.zarr")
     chunk(mask, "old mask", "{}")
+    halo = joinpath(img._dir, "labels", "$(vn)_halo.zarr")
+    chunk(halo, "old halo", "{}")
     table = joinpath(mkpath(joinpath(img._dir, "labelProps")), "$vn.h5ad")
     write(table, "old table")
     start_label_edits!(img._dir, vn, mask; max_id = 3)
@@ -20,18 +22,19 @@ function _update_case(dir; vn = "A", img = CciaImage(; uid = "upd", name = "u", 
     work = Cecelia.label_update_dir(img._dir, vn)
     chunk(joinpath(work, "mask", "$vn.zarr"), "new mask",
           JSON3.write(Dict("cecelia" => Dict("labelEdits" => Dict("log" => st.id, "seq" => st.seq)))))
+    chunk(joinpath(work, "mask", "$(vn)_halo.zarr"), "new halo", "{}")
     write(joinpath(mkpath(joinpath(work, "labelProps")), "$vn.h5ad"), "new table")
-    manifest = Dict{String,Any}("mask" => "$vn.zarr", "table" => "$vn.h5ad", "log" => st.id, "upTo" => st.seq,
+    manifest = Dict{String,Any}("masks" => ["$vn.zarr", "$(vn)_halo.zarr"], "table" => "$vn.h5ad", "log" => st.id, "upTo" => st.seq,
         "taskId" => "t1", "by" => "me", "journal" => Cecelia.label_edit_journal(st.edits),
         "qc" => [(; fun = "segment.update_measures", findings = [], metrics = Dict("nEdits" => 1))],
         "afParams" => Dict("valueName" => vn))
-    now() = (read(joinpath(mask, "0", "0.0"), String), read(table, String),
+    now() = (read(joinpath(mask, "0", "0.0"), String), read(joinpath(halo, "0", "0.0"), String), read(table, String),
              pending_label_edits(img._dir, vn, mask), length(load_label_corrections(img._dir, vn)["entries"]))
     (; img, vn, mask, table, work, manifest, now,
        commit = (; kw...) -> Cecelia.commit_label_update!(img, vn; manifest, own = "t1", unchanged = () -> true, kw...))
 end
-const _UPDATE_BEFORE = ("old mask", "old table", 1, 0)
-const _UPDATE_AFTER  = ("new mask", "new table", 0, 1)
+const _UPDATE_BEFORE = ("old mask", "old halo", "old table", 1, 0)
+const _UPDATE_AFTER  = ("new mask", "new halo", "new table", 0, 1)
 
 @testset "update measures — a swap cut short anywhere is finished later, once" begin
     steps = String[]
@@ -41,11 +44,11 @@ const _UPDATE_AFTER  = ("new mask", "new table", 0, 1)
         @test c.commit(; on_step = s -> push!(steps, s)) === nothing
         @test c.now() == _UPDATE_AFTER
     end
-    @test steps == ["decided", "old mask out", "mask in", "table in", "edits marked", "journal", "qc", "done"]
-    for stop in steps
+    @test steps == ["decided", "old mask out", "mask in", "old mask out", "mask in", "table in", "edits marked", "journal", "qc", "done"]
+    for stop in eachindex(steps)
         mktempdir() do dir
-            c = _update_case(dir)
-            @test_throws ErrorException c.commit(; on_step = s -> s == stop && error("killed"))
+            c, n = _update_case(dir), Ref(0)
+            @test_throws ErrorException c.commit(; on_step = _ -> (n[] += 1) == stop && error("killed"))
             finish_label_updates!(c.img)
             @test c.now() == _UPDATE_AFTER
             @test read_qc(c.img, "segment.update_measures", "A")["metrics"]["nEdits"] == 1
@@ -168,6 +171,28 @@ end
 # A small measured and tracked segmentation `A` (12 cells of 10 × 10 px over 2 frames), its tasks run as the
 # scheduler runs and records them. Not measured with the default settings: a re-measure with the defaults
 # would move every intensity.
+# What the old cockpit's `segment.correct` left behind: cells removed from the stored mask, nothing measured.
+# The task is retired; a project can still hold such a mask, so `run!` below does it in its place.
+const _OLD_LABEL_REMOVE_PY = raw"""
+import numpy as np
+import cecelia.utils.script_utils as script_utils
+import cecelia.utils.zarr_utils as zarr_utils
+p = script_utils.script_params()
+for level in zarr_utils.open_zarr(p['mask'], mode='r+')[0]:
+    for op in p['ops']:
+        frame = level[op['t']]
+        frame[np.isin(frame, op['ids'])] = 0
+        level[op['t']] = frame
+"""
+
+function _old_label_correct!(img, p; on_log)
+    script = joinpath(mktempdir(), "old_label_remove.py"); write(script, _OLD_LABEL_REMOVE_PY)
+    ops = JSON3.read(p["labelOps"], Vector{Dict{String,Any}})
+    @assert all(o -> o["op"] == "label.remove", ops)
+    Cecelia.run_py(script, (; mask = joinpath(img._dir, "labels", p["valueName"] * ".zarr"), ops), mktempdir(); on_log) || return nothing
+    Dict{String,Any}("valueName" => p["valueName"])
+end
+
 function _update_project(dir)
     img, paths = _label_import_project(dir)
     commit_state!(img) do raw
@@ -183,7 +208,9 @@ function _update_project(dir)
         pv = run_provenance(fn, now, p)
         Cecelia.open_run_log!(now, fn, string(get(p, "valueName", "")), p; task_id = tid, inputs = pv.inputs, replaces = pv.replaces)
         log = String[]
-        res = Cecelia._run_task(task, now, merge(p, Dict{String,Any}("_task_id" => tid)); on_log = l -> push!(log, l))
+        on_log = l -> push!(log, l)
+        res = task isa Cecelia.RetiredLabelCorrection ? _old_label_correct!(now, p; on_log) :
+              Cecelia._run_task(task, now, merge(p, Dict{String,Any}("_task_id" => tid)); on_log)
         close_run_log!(now, tid, res === nothing ? "failed" : "done"; unchanged = Cecelia.run_unchanged(res))
         res, log
     end
@@ -257,6 +284,88 @@ end
     end
 end
 
+const _SIBLINGS_PY = """
+import shutil
+import numpy as np
+from cecelia.utils import script_utils, zarr_utils
+from cecelia.utils.segmentation_utils import halo_labels
+
+p = script_utils.script_params()
+base = zarr_utils.open_zarr(p['mask'])[0][0][:]
+want = np.stack([halo_labels(frame, 3) for frame in base])
+if p['grow']:                       # a halo as a segmentation writes it, and a nucleus in every cell
+    core = np.stack([np.where(halo_labels((frame == 0).astype(np.uint32), 3, True) > 0, 0, frame) for frame in base])
+    for path, full in ((p['halo'], want), (p['nuc'], core)):
+        shutil.copytree(p['mask'], path)
+        for k, level in enumerate(zarr_utils.open_zarr(path, mode='r+')[0]):
+            level[:] = full[..., ::2 ** k, ::2 ** k]
+else:
+    halo = zarr_utils.open_zarr(p['halo'])[0][0][:]
+    nuc = zarr_utils.open_zarr(p['nuc'])[0][0][:]
+    assert np.array_equal(halo, want), f'{(halo != want).sum()} halo pixels differ from growing it again'
+    assert np.isin(nuc[nuc > 0], base).all(), 'a nucleus of a cell that is gone'
+"""
+
+@testset "update measures — a halo and a nucleus mask follow" begin
+    mktempdir() do dir
+        c = _update_project(dir)
+        img, before = c.img, c.table()
+        beside(s) = joinpath(img._dir, "labels", "A_$s.zarr")
+        script = joinpath(dir, "siblings.py"); write(script, _SIBLINGS_PY)
+        siblings(grow) = (log = String[]; Cecelia.run_py(script, (; mask = c.mask, halo = beside("halo"), nuc = beside("nuc"), grow),
+            joinpath(dir, "siblings_run"); on_log = l -> push!(log, l)) || error(join(log, "\n")))
+        siblings(true)
+        commit_state!(raw -> raw["labels"] = Dict{String,Any}("A" => ["A.zarr", "A_nuc.zarr", "A_halo.zarr"]), c.load())
+        c.measure!()
+
+        # frame 0: the first cell goes, its neighbour is drawn into the room it leaves
+        a, b = c.at(before, 0, 6.5), c.at(before, 0, 18.5)
+        c.edit!("delete", 0, [LabelEditRun(2, y, 10, a, 0) for y in 2:11])
+        c.edit!("draw", b, [LabelEditRun(8, y, 6, 0, b) for y in 4:9])
+        _, log = c.update!()
+        @test any(contains("measuring $(count(==(0), before.centroid_t) - 1) objects"), log)      # only frame 0's
+        siblings(false)
+        got = c.table()
+        @test a ∉ got.label && any(startswith("halo_"), names(got)) && any(startswith("nuc_"), names(got))
+        c.measure!()                                       # the same as measuring everything from scratch
+        full = c.table()
+        @test got.label == full.label
+        @test all(n -> isapprox(got[!, n], full[!, n]; nans = true, rtol = 1e-5), names(full))
+        @test isempty(read_qc(img, "segment.update_measures", "A")["findings"])
+    end
+end
+
+@testset "update measures — how the halo was made (last_halo_settings)" begin
+    mktempdir() do dir
+        img = CciaImage(; uid = "s", name = "s", dir = mkpath(joinpath(dir, "1", "s")))
+        write(state_file(img), JSON3.write(Dict("uid" => "s", "name" => "s", "labels" => Dict("A" => ["A.zarr", "A_halo.zarr"]),
+            "meta" => Dict("SizeZ" => 5, "PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5, "PhysicalSizeZ" => 2.0))))
+        img = Cecelia._load_image(img._dir)
+        ran(fn, p, status = "done") = (d = Dict{String,Any}(p); Cecelia.append_run_log!(img, fn, get(d, "valueName", ""), status, d))
+        seg(vn, um; whole = false) = ("valueName" => "default", "outputValueName" => vn, "haloSize" => um, "haloWholeCell" => whole)
+        @test Cecelia.last_halo_settings(img, "A") === nothing
+        ran("segment.cellposeMeasure", seg("A", 4; whole = true))
+        @test Cecelia.last_halo_settings(img, "A") == (; um = 4.0, wholeCell = true, umPerPx = 0.5)
+        ran("segment.cellpose", seg("B", 9)); ran("segment.cellpose", seg("A", 9), "failed")       # another mask; one never made
+        ran("segment.measureLabels", ["outputValueName" => "A"]); ran("segment.update_measures", ["valueName" => "A"])
+        @test Cecelia.last_halo_settings(img, "A").um == 4.0
+        ran("segment.coastal", seg("A", 2.5))
+        @test Cecelia.last_halo_settings(img, "A") == (; um = 2.5, wholeCell = false, umPerPx = 0.5)
+        ran("segment.branching", ["valueName" => "B", "outputValueName" => "A"])                  # branch labels, no mask
+        @test Cecelia.last_halo_settings(img, "A").um == 2.5
+        # a mask that is gone, its name taken over by a renamed set
+        path = Cecelia.run_log_path(img)
+        ran("segment.cellpose", seg("A", 9))
+        es = JSON3.read(read(path, String), Vector{Dict{String,Any}}); es[end]["outputGone"] = true
+        write(path, JSON3.write(es))
+        @test Cecelia.last_halo_settings(img, "A").um == 2.5
+        ran("segment.ridges", ["valueName" => "default", "outputValueName" => "A", "haloSize" => 0.5])
+        @test Cecelia.last_halo_settings(img, "A") == (; um = 0.5, wholeCell = false, umPerPx = 0.5)
+        ran("segment.importLabels", ["outputValueName" => "A"])                                   # says nothing of a halo
+        @test Cecelia.last_halo_settings(img, "A") === nothing
+    end
+end
+
 @testset "update measures — may the old rows stay (table_measured_as_is)" begin
     mktempdir() do dir
         img = CciaImage(; uid = "s", name = "s", dir = mkpath(joinpath(dir, "1", "s")))
@@ -272,6 +381,7 @@ end
         @test !ok()                                                                  # nothing on record
         measured(); @test ok()
         ran("tracking.bayesian_tracking", Dict{String,Any}("valueName" => "A"))      # adds columns only
+        ran("segment.branching", Dict{String,Any}("valueName" => "B", "outputValueName" => "A"))   # branch labels of the same name
         ran("segment.cellpose", Dict{String,Any}("valueName" => "reg", "outputValueName" => "B"))
         ran("segment.update_measures", Dict{String,Any}("valueName" => "A", "intensityValueName" => "flowRegistered"), "failed")
         @test ok() && mask()

@@ -7,8 +7,8 @@ import { mountInto } from '../../test/browser/mount'
 
 const RAIL_PX = 220
 const base = {
-  valueName: 'a_rather_long_segmentation_name', keepNeighbours: true, blocked: '',
-  state: { valueName: 'x', seq: 3, pending: 2, undo: 'draw', redo: null, foreign: 0, blocked: null },
+  valueName: 'a_rather_long_segmentation_name', keepNeighbours: true, brush: 100, blocked: '',
+  state: { valueName: 'x', seq: 3, pending: 2, undo: 'draw', redo: null, foreign: 0, alsoMasks: [], blocked: null },
   selected: [12, 40], cell: null, stack: true, note: null,
   images: ['default', 'a_smoothed_version_with_a_long_name'], image: 'default', updating: false, saving: false,
 }
@@ -21,7 +21,7 @@ function mount(over: object = {}, on: object = {}) {
 
 describe('VwEditPanel', () => {
   it.each([undefined, null])('fits a narrow rail (settings on record: %s)', measured => {
-    const { host } = mount({ state: { ...base.state, measured } })
+    const { host } = mount({ state: { ...base.state, measured, alsoMasks: ['halo'] } })
     const edge = host.firstElementChild!.getBoundingClientRect().right
     const past = [...host.querySelectorAll('button, span, label, select, input')].filter(e => e.getBoundingClientRect().right > edge + 0.5)
     expect(past.map(e => e.outerHTML.slice(0, 80))).toEqual([])
@@ -41,11 +41,30 @@ describe('VwEditPanel', () => {
     mount({ state: { ...base.state, measured: null, tableIntensity: 'median' } }, on).button('Update measures')!.click()
     expect(asked).toEqual([undefined, { intensityValueName: 'default', intensityMeasure: 'median', gaussianFilter: 0, extendedMeasures: false }])
   })
+  it('says that nucleus and halo outlines follow later, for a mask that has them', () => {
+    const text = (alsoMasks: string[]) => mount({ state: { ...base.state, alsoMasks } }).host.textContent
+    expect(text(['nuc'])).toContain('halo outlines follow')
+    expect(text([])).not.toContain('halo outlines follow')
+  })
   it('Update measures is there only with something to update, and not while it runs', () => {
     expect(mount({ state: { ...base.state, pending: 0 } }).button('Update measures')).toBeUndefined()
     const running = mount({ updating: true })
     expect(running.button('Update measures')).toBeUndefined()
     expect(running.host.textContent).toContain('Updating the measures')
+  })
+  it('Fill planes between shows only for a cell that skips a plane', () => {
+    const cell = (...zs: number[]) => ({ selected: [12], cell: { cell: 12, planes: zs.map(z => ({ z, runs: [] })) } })
+    let filled = 0
+    mount(cell(3, 6), { onFill: () => { filled++ } }).button('Fill planes between')!.click()
+    expect(filled).toBe(1)
+    for (const c of [cell(3, 4, 5), cell(3), { selected: [12, 40] }]) expect(mount(c).button('Fill planes between')).toBeUndefined()
+  })
+  it('the brush size is there with a brush only', () => {
+    const sizes: number[] = []
+    const range = mount({ brush: 8 }, { 'onUpdate:brush': (v: number) => { sizes.push(v) } }).host.querySelector<HTMLInputElement>('input[type=range]')!
+    range.value = '12'; range.dispatchEvent(new Event('input'))
+    expect(sizes).toEqual([12])
+    expect(mount({ brush: null }).host.querySelector('input[type=range]')).toBeNull()
   })
   it('Undo and Redo follow the log', () => {
     const host = mountInto({ render: () => h(VwEditBar, { pending: 2, saving: false, canUndo: true, canRedo: false }) })

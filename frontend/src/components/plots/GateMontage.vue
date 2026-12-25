@@ -15,7 +15,7 @@
 -->
 <script setup lang="ts">
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
-import { ref, computed, watch, useTemplateRef } from 'vue'
+import { ref, computed, watch, onBeforeUnmount, useTemplateRef } from 'vue'
 import { useBoxSize } from '../../composables/usePlotResize'
 import { isImageYAxis } from '../../utils/gatingAxes'
 import type { GateSpec, TransformSpec } from '../../stores/gating'
@@ -36,6 +36,7 @@ import type { Frame, FrameCell } from '../../plots/frame'
 import { PAPER, PAPER_INK } from '../../plots/fixedColours'
 import { popDisplayLabels } from '../../utils/popName'
 import { getBuffer, getJson } from '../../utils/api'
+import { debouncedLatest } from '../../utils/debouncedLatest'
 import { liveGateColour } from '../../utils/childGateSig'
 import { visibleGates } from '../../utils/hiddenGates'
 
@@ -117,16 +118,17 @@ const loading = ref(false)
 // board idle (utils/plotReady): a board export / headless render waits on this load, not a guess
 useDelayedLoading(loading)
 const err = ref('')
-let loadTok = 0
 
 // per-run fetch memo → mirror tiles (a,b)/(b,a) and repeated highlight/stat lookups hit the network once.
-async function loadPanels() {
+// LAST REQUEST WINS (`debouncedLatest`): one pass is several requests per tile, so a newer pass (an
+// edited gate, a new highlight) aborts the older one's requests (`signal`) instead of queueing behind
+// them, and only the current pass writes (`isCurrent()`).
+async function loadPanels(isCurrent: () => boolean, signal: AbortSignal) {
   const defs = props.defs.filter(isScatter)
   if (!props.imageUid || !defs.length) {
     panelData.value = {}; corrByGroup.value = {}; valueRamp.value = null; err.value = ''; return
   }
-  const tok = ++loadTok
-  loading.value = true; err.value = ''
+  err.value = ''
   const id = montageId.value
   // ONE colour-by for the grid (null = colour by density). Fetched whatever the render mode is: the
   // mode only decides whether the dots USE the values (PlotLayers), and refetching every tile on a
@@ -151,7 +153,7 @@ async function loadPanels() {
         usedX?: string; usedY?: string; gates?: SrvGate[]
         zExtent?: [number, number] | null; zTicks?: Tick[]; usedZ?: string
         xSpec?: TransformSpec; ySpec?: TransformSpec; zSpec?: TransformSpec }>(
-        `/api/gating/plotmeta?${plotQ(id, pop, o.a, o.b, o.ta, o.tb, props.axisFromZero, true, colour)}`)
+        `/api/gating/plotmeta?${plotQ(id, pop, o.a, o.b, o.ta, o.tb, props.axisFromZero, true, colour)}`, { signal })
       return { extents: { xMin: m.xExtent[0], xMax: m.xExtent[1], yMin: m.yExtent[0], yMax: m.yExtent[1] },
                xTicks: m.xTicks, yTicks: m.yTicks,
                effA: effSpec(m.usedX, o.ta, m.xSpec), effB: effSpec(m.usedY, o.tb, m.ySpec),
@@ -170,7 +172,7 @@ async function loadPanels() {
     const key = `${pop}|${o.groupKey}`
     if (!ptsCache.has(key)) ptsCache.set(key, (async () => {
       const buf = new Float32Array(await getBuffer(
-        `/api/gating/plotdata?${plotQ(id, pop, o.a, o.b, effA, effB, props.axisFromZero, false, effZ)}&withLabels=1`))
+        `/api/gating/plotdata?${plotQ(id, pop, o.a, o.b, effA, effB, props.axisFromZero, false, effZ)}&withLabels=1`, { signal }))
       // colour-by → QUADS [x,y,z,label]; else TRIPLES [x,y,label]. Same aligned-by-position invariant
       // splitXYZ established. `labels` feeds the highlight overlay in each tile.
       return effZ ? splitXYZL(buf) : (() => { const { points, labels } = splitXYL(buf)
@@ -181,7 +183,7 @@ async function loadPanels() {
   const labelFor = async (c: PanelChild): Promise<string> => {
     if (!statCache.has(c.path)) statCache.set(c.path, (async () => {
       try {
-        const s = await getJson<{ pctParent?: number }>(`/api/gating/stats?${idQ(id)}&pop=${encodeURIComponent(c.path)}`)
+        const s = await getJson<{ pctParent?: number }>(`/api/gating/stats?${idQ(id)}&pop=${encodeURIComponent(c.path)}`, { signal })
         return typeof s.pctParent === 'number' ? s.pctParent : undefined   // ALREADY a percentage (backend)
       } catch { return undefined }
     })())
@@ -232,14 +234,17 @@ async function loadPanels() {
       }
       return [d.key, data] as const
     }))
-    if (tok === loadTok) {
+    if (isCurrent()) {
       panelData.value = Object.fromEntries(entries); corrByGroup.value = corrMap
       valueRamp.value = ramp; emit('coerced', anyCoerced)
     }
   } catch (e) {
-    if (tok === loadTok) { err.value = e instanceof Error ? e.message : String(e); panelData.value = {}; corrByGroup.value = {}; valueRamp.value = null }
-  } finally { if (tok === loadTok) loading.value = false }
+    if (isCurrent()) { err.value = e instanceof Error ? e.message : String(e); panelData.value = {}; corrByGroup.value = {}; valueRamp.value = null }
+  }
 }
+const panelsRun = debouncedLatest<void>((_a, isCurrent, signal) => loadPanels(isCurrent, signal),
+  { wait: 0, onState: st => { loading.value = st !== 'idle' } })
+onBeforeUnmount(() => panelsRun.cancel())
 
 // One reactive signal covering everything that changes a tile's DATA (axes, transforms, parent, gate
 // specs, highlights, forced membership refresh). Tile keys alone miss transform/gate edits, so hash the
@@ -250,7 +255,7 @@ const sig = computed(() => JSON.stringify({
     ({ k: d.key, p: d.parentPath, x: d.xChan, y: d.yChan, xt: d.xt, yt: d.yt, c: d.children.map(c => [c.path, c.gate]) })),
   hl: props.highlight, rk: props.reloadKey, fz: props.axisFromZero, cb: props.colourBy,
 }))
-watch(sig, loadPanels, { immediate: true })
+watch(sig, () => panelsRun.schedule(), { immediate: true })
 // outline colours baked in at load go stale on a recolour (it doesn't move `sig`, and reloading every
 // tile for a colour would be heavy) — repaint from the defs' live child colours instead
 const liveGates = computed(() => Object.fromEntries(props.defs.filter(d => panelData.value[d.key]).map(d => {

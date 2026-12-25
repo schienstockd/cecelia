@@ -2,11 +2,12 @@
 // outlines are fetched once (plotmeta) and a colour change does not refetch them, so the colour that came
 // with the fetch went stale: the old colour stayed until a new plot was made. utils/childGateSig.test.ts
 // pins the lookup; this pins that the tile actually paints with it.
-import { describe, expect, it, vi } from 'vitest'
-import { h, ref } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h, reactive, ref } from 'vue'
 import GateMontage from './GateMontage.vue'
 import type { PanelDef } from '../../plots/montage'
-import { frames, mountInto } from '../../test/browser/mount'
+import { frames, mountInto, unmountAll } from '../../test/browser/mount'
+import { slowServer, until } from '../../test/browser/slowServer'
 
 const RED = '#ff0000', BLUE = '#0000ff'
 const outline = { path: '/nuc', colour: RED, kind: 'rectangle', x_min: 20, x_max: 80, y_min: 20, y_max: 80 }
@@ -87,5 +88,35 @@ describe('GateMontage hidden gates', () => {
     expect(paints(host, RED)).toBe(true)
     expect(fetched.mock.calls.length).toBe(calls)
     vi.unstubAllGlobals()
+  })
+})
+
+// One load is several requests per tile. A newer load (a gate edited, a highlight added) aborts the
+// older one's requests instead of queueing behind them; closing the montage stops them too.
+describe('GateMontage load', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const mount = (reloadKey: { n: number }) => mountInto({
+    render: () => h('div', { style: 'width:300px;height:300px' }, [
+      h(GateMontage, { projectUid: 'p', imageUid: 'i', valueName: 'v', popType: 'flow', reloadKey: reloadKey.n,
+        defs: [def(RED)], colLabel: (c: string) => c, cols: 1 })]),
+  })
+
+  it('a newer load aborts the older one', async () => {
+    const reqs = slowServer(['/api/gating/plotmeta'])
+    const key = reactive({ n: 0 })
+    mount(key)
+    await until(() => reqs.length === 1)
+    key.n++
+    await until(() => reqs.length === 2)
+    expect(reqs[0]!.signal?.aborted).toBe(true)
+    expect(reqs[1]!.signal?.aborted).toBe(false)
+  })
+
+  it('closing the montage stops its requests', async () => {
+    const reqs = slowServer(['/api/gating/plotmeta'])
+    mount(reactive({ n: 0 }))
+    await until(() => reqs.length === 1)
+    unmountAll()
+    expect(reqs[0]!.signal?.aborted).toBe(true)
   })
 })

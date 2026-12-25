@@ -285,6 +285,13 @@ class TestRunnerRateLimit(unittest.TestCase):
         self.assertIn("Segmentation recall / F1", md)
         self.assertEqual(code, 0)
 
+    def test_an_answer_given_before_a_closing_note_is_still_the_declared_one(self):
+        answer = 'RESULT {"valueName": "agent1"}'
+        rec, _, scored, _ = self._run(_trace(("text", answer), ("text", "The background run finished.")))
+        self.assertEqual(rec["declared"], {"valueName": "agent1"})
+        self.assertEqual(scored.call_args.args[1], {"valueName": "agent1"})
+        self.assertEqual(rec["finalMessage"], answer)      # what compare.py reads the answer from
+
     def test_a_deferred_run_is_recorded_not_scored(self):
         """Decision 4: an arm of a paired comparison finishes unscored, with no headline, until the
         last arm's verdict is in; a later call to `score_outputs` scores it."""

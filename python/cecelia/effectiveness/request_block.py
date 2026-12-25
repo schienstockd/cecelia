@@ -1,6 +1,6 @@
 """The request ledger's capture: what the maintainer typed, copied from the session's transcript by
 code, never paraphrased, into a LOCAL store (docs/todo/REQUEST_LEDGER_PLAN.md, decisions 1–5). Nothing
-here publishes; a later monthly ledger PR the maintainer reads does.
+here publishes: `request_ledger` does, once the maintainer has read a local draft.
 
 The window is the human-typed prompts since the session's last `gh pr create` that succeeded (a
 non-error tool result holding `github.com/…/pull/<digits>`, in the main transcript or a subagent's),
@@ -47,9 +47,9 @@ NO_HUMAN = "No human request"
 #: A record's status: waiting for a ledger PR, in a merged ledger, or cut by the maintainer.
 PENDING, PUBLISHED, CUT = "pending", "published", "withheld"
 
-GH_PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
+GH_PR_CREATE = re.compile(r"\bgh\s+(?:(?:-R\s*|--repo[=\s]\s*)\S+\s+)?pr\s+(?:(?:-R\s*|--repo[=\s]\s*)\S+\s+)?create\b")
 #: The same in a transcript's JSON, where a line continued with a backslash reads `\\\n`.
-_RAW_PR_CREATE = re.compile(r"\bgh(?:\s|\\\\\\n)+pr(?:\s|\\\\\\n)+create\b")
+_RAW_PR_CREATE = re.compile(r"\bgh(?:\s|\\\\\\n)[^\"]{0,200}?\bpr(?:\s|\\\\\\n)[^\"]{0,200}?\bcreate\b")
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)\b")
 _PR_REPO = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+\b")
 _HEAD_FLAG = re.compile(r"""(?:--head[=\s]|-H\s)\s*['"]?([^\s'";&|)]+)""")

@@ -192,17 +192,16 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "Check the behaviour is really this uniform, or the model may have too many states."),
     "hmm.not_converged" => (
         short = "Model stopped before converging ({iterations} iterations)",
-        long  = "States may change on a re-run — try fewer states or measures, or check the measurements."),
+        long  = "A re-run gives the same states — try fewer states or measures, or check the measurements."),
     "hmm.no_transitions" => (
         short = "No state transitions found",
         long  = "Tracks may be too short or the model produced one state — check HMM states and track lengths."),
 
     # motif discovery (behaviour.motif_discovery) — advisory only in v1 (MOTIF_DISCOVERY_PLAN
-    # Decision 8). One info-level receipt per run recording the Leiden resolution + summary stats,
-    # so a cross-group comparison can be audited against the resolution it was clustered at.
+    # Decision 8). One info-level receipt per run recording the Leiden resolution (fixed) + summary stats.
     "motif.resolution_choice" => (
         short = "Ran at resolution {resolution} → {numClasses} class(es)",
-        long  = "Median confidence {medianConfidence}, boundary fraction {boundaryFraction} — lock the resolution before comparing across attribute groups."),
+        long  = "Target classes and Lock resolution don't change this — compare motif classes only within one run."),
 
     # tracking (bayesian_tracking `_tracking_qc!`)
     "tracking.no_tracks" => (
@@ -241,11 +240,6 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "correction.short_tracks" => (
         short = "{count} track(s) below {min} timepoints",
         long  = "Splitting left tracks shorter than tracking's own minimum — join them or remove them."),
-
-    # manual label correction (label_correction_qc_findings)
-    "correction.labels_large_share_edited" => (
-        short = "{pct}% of labels hand-corrected",
-        long  = "This much correction points at the segmentation parameters — revisit those and re-segment instead."),
 
     # downstream staleness after a correction (correction_staleness.jl / P3 Decision 5). ONE finding
     # per report; the affected artefact list rides in `detail.artefacts` so the cockpit can render it
@@ -460,7 +454,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "The region fills the whole image, so no distance could be measured."),
     "regionEdge.scattered" => (
         short = "Region is scattered, not one area",
-        long  = "Most of its cells sit in small pieces; raise the radius, or use Cell contacts instead."),
+        long  = "Most of its cells, in some frame, sit in pieces of under 10 cells; raise the radius, or use Cell contacts instead."),
 
     # proximity profile from a region edge (spatialAnalysis.proximityProfile `proximity_edge_findings`)
     "proximity.no_edge_distance" => (
@@ -488,7 +482,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     # per cell for interaction stats. Re-judged on the graph's consumers (clustRegions, neighbourStats).
     "spatial.sparse_graph" => (
         short = "Very sparse neighbour graph",
-        long  = "Cells average {value} neighbours — raise the radius above the cell spacing, or use a kNN graph."),
+        long  = "Cells average {value} neighbours — raise the radius above the cell spacing, or k on a kNN graph."),
 
     # the stratified null (stratified_null.jl `_stratified_null_findings`): many shuffled cells sit in
     # strata holding one label only, so the shuffle barely moves anything. Share in the detail.

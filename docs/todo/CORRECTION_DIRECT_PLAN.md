@@ -140,13 +140,25 @@ on the plane on screen; entering Edit from 3D switches to 2D.
   it does nothing to it. The shape overlaps the selected cell on this plane → it replaces that outline.
   The cell is not on this plane, but the shape overlaps it on the nearest plane where it is → the shape is
   added to that cell. Otherwise → a new cell, which becomes the selected one. The panel says which one
-  happened. The half is a starting value; the 20-cell check after S3 tries it on
+  happened. The half is a starting value; the 20-cell check (below the slices) tries it on
   touching cells.
 - **Neighbours are safe by default.** Draw, Paint and Fill never take a neighbour's pixels unless *Keep
   neighbours intact* is switched off.
+- **Paint and Erase.** A round brush, sized in image pixels. Paint goes onto the one selected cell, wherever
+  the stroke is, else it makes a new one, which the next stroke goes on with. Erase takes from the selected
+  cells only, or from any cell when none is selected. A plain click is a dab, not a pick; `Shift`+click
+  still adds a cell or takes it out. A cell erased whole leaves Erase on that cell until `Esc`, another pick
+  or another timepoint, so the next stroke doesn't take from its neighbours.
+- **Split** cuts the selected cell, or the one most under the line. The line goes on past the ends of the
+  drag, since the cell may be wider on another plane; any other bend of the cell that this longer line meets
+  stays with the part it is joined to; a piece joined to neither goes by the side it lies on. The larger
+  part keeps the id, and with it the track and clusters. Both parts stay selected.
 - **Ghost outline.** When the selected cell is not on this plane, its outline from the nearest plane is
   drawn dashed, to trace against.
-- **Fill planes between** interpolates the shape (signed distance maps, Raya & Udupa 1990).
+- **Fill planes between** interpolates the shape (signed distance maps, Raya & Udupa 1990), with the two
+  outlines where they are when they share half of the smaller one. Below that the cell is taken to have moved:
+  they are laid where they share most, and it moves in between too. The button shows for a cell that skips a plane. A plane where other cells cover the whole shape is
+  left out, and the note says so.
 - **Existing code to build on:** `utils/drawGeometry.ts` has the freehand stroke handling.
 - **On the image:** the tools at the middle left, and one hint line at the top (the corners belong to the
   other overlays). **In the strip above it:** *Saved*, Undo / Redo. **In the panel:** the selected cell's
@@ -182,27 +194,27 @@ the text here holds.
   re-running the same segmentation can bring back the original mask, checksum and all. For any other store (a re-segmentation) a log
   with nothing pending is restarted; pending edits are not applied, and the panel offers to remove them.
 - **D5. New ids go above every id used by the segmentation**, at any timepoint and in any pending edit, as the
-  existing split does (`correct_run.py`): ids are not reused between timepoints.
+  cockpit's split did: ids are not reused between timepoints.
 - **D6. Update measures is one task that swaps its results in last.** In a working folder it writes the
   corrected mask, measures it and carries the other columns over; then it swaps mask and table in
   together. Stopped before the swap, nothing has changed and every edit is still pending. It does not
-  reuse the `segment.correct_measures` composite, which swaps the mask in step 2 of 5: a run killed after
-  that leaves a new mask with the old table, or a table without its tracks. It reuses the parts.
+  reuse the cockpit's composite, which swapped the mask in step 2 of 5: a run killed after
+  that left a new mask with the old table, or a table without its tracks. It reuses the parts.
   - **Same settings.** It measures with the settings and image version of the run that last measured this
     table, itself included: it records both in its own run entry. Not on record → the button asks for them
     (`uns['intensity_measure']` in the table already tells mean from median). Never a plain *Measure*
     first, which drops tracks and clusters, and never defaults, which would change every cell's columns.
   - **Only the edited timepoints are measured**, when the run log shows no run on the mask or the image
     since the last measure, and that measure used the same settings (`table_measured_as_is`), and the unedited cells there come out as before; else all
-    of them. A full re-measure of 180 timepoints took over 3 minutes, too slow for correcting by hand. It is the
-    core of `docs/TODO.md` → *Frame-scoped `segment.measureLabels`* and `MEASURE_TILING_PLAN.md` P4;
-    the cockpit's composite doesn't use it and goes in S7.
+    of them. A full re-measure of 180 timepoints took over 3 minutes, too slow for correcting by hand. `MEASURE_TILING_PLAN.md`
+    P4 would go further.
   - **A table of another mask stops it.** After a re-segmentation without a measure the ids name other cells;
     carrying tracks over by id would put them on the wrong ones. So would a mask the cockpit rewrote in a run
     killed before it measured. The user then has to *Measure labels*, which drops tracks and clusters: they no
-    longer match the mask. The cockpit case goes with S7. With every cell of the table edited there is nothing
+    longer match the mask. The cockpit no longer does this, but a
+    project may still hold such a mask. With every cell of the table edited there is nothing
     to compare, so the run log has to vouch for the mask, or it stops too.
-  - **Everything the table had.** `obs` columns, the run records in `carry_over_sidecars.jl`, and the AF
+  - **Everything the table had.** `obs` columns, the run records (`run_sidecars.jl`), and the AF
     columns with the settings lookup of `af_cells_reapply!`, computed on the working table. Its run record
     and QC are written with the swap, not before it, and a failed AF step stops the update.
   - **The swap keeps four promises;** S3 picks the mechanism and proves each with a kill test:
@@ -218,13 +230,16 @@ the text here holds.
        skips both folder names and finishes the swap first (`project_io.jl`); the cleanup looks for other
        names (`store_sweep.py`).
   - The log is not a task param, so a rerun or a chain can't apply the same edits twice (the open problem
-    of #3369 for the cockpit's op lists).
+    of #3369, which track corrections still have).
 - **D7. Tracks: nothing automatic in P2.** A cell that keeps its id keeps its track and cluster columns
-  (the composite's carry-over). A merged-away or deleted cell leaves its track. A new cell has no track
+  (D6). A merged-away or deleted cell leaves its track. A new cell has no track
   until tracking is re-run or P3 links it. Decision 7's automatic links belong to P3.
-- **D8. Segmentations with a nucleus or halo mask wait for S6.** `carry_label_rewrite` assumes a
-  correction only renames pixels; a redrawn outline moves them, and the halo store does not record its
-  size. Until then Edit says why it is off for them. In the maintainer's projects: 1 of 90 stores.
+- **D8. Nucleus and halo masks follow on *Update measures* (S6), not on every edit.** The halo is grown again
+  round what changed; its size is the logged one unless the halo in the store shows another; with no run on record it is read off
+  the halo. Where the up to 16 timepoints looked at are all crowded the store can't settle it: a size read off it
+  is too small, and a logged one that no longer holds isn't noticed. A nucleus stays
+  with the cell that holds it (`docs/SEGMENTATION.md` → *Update measures*). Until the update the viewer draws
+  both as they were, and the panel says so. In the maintainer's projects: 1 of 90 segmentations has one.
 
 #### Slices
 
@@ -236,18 +251,41 @@ measures are a dead end.
 | S1 (built) | Edit log + the server geometry for Draw, Merge, Delete, undo / redo; reads apply the log | Replaying a log from the original mask equals the viewer's mask, at every level; undoing everything gives back the original; neighbours unchanged; two windows can't interleave an edit; a re-segmented mask gets no edits |
 | S2, built | Edit panel: Select, Draw, Merge, Delete, undo / redo, ghost outline, keys in the shortcuts table; the route saying where a cell is, plane by plane | Browser tests of each tool; a refetch after an edit never returns the old mask; a second window shows the edit; matches the mock side by side |
 | S3, built | **Update measures**, badge off | The rewritten mask equals what was on screen; untouched cells keep every column and value, on a table measured with non-default settings, tracks, clusters and AF columns, also on a second press; the four promises of D6 |
-| S4 | Paint, Erase, Split. Split is written once, on the server and for all planes; the cockpit's one-plane split in `correct_run.py` goes in S7 | As S1 and S2, for these tools |
-| S5 | Fill planes between | Filled planes lie between their neighbours; an existing plane is never changed |
-| S6 | Nucleus and halo masks follow a drawn edit | A redrawn cell's halo equals one grown from the new outline |
-| S7 | Delete the label side of the cockpit: `labelOpsQueue.ts`, `labelOpsRun.ts`, `correctionSelections.ts` where unused, the Labels mode, and the label correction tasks (`segment.correct`, `segment.correct_measures`, its carry-over steps); their specs stay, hidden and not runnable, so old runs can still be read | Every label action it had works in Edit; a table the cockpit measured last still updates with its own settings |
+| S4, built | Paint, Erase, Split. Split is written once, on the server and for all planes | As S1 and S2, for these tools |
+| S5, built | Fill planes between | Filled planes lie between their neighbours, but for the shapes listed under *Fill planes between, checked*; an existing plane is never changed |
+| S6, built | Nucleus and halo masks follow a drawn edit | A redrawn cell's halo equals one grown from the new outline |
+| S7, built | The label side of the cockpit deleted: its Labels mode, queue and tasks. The specs of `segment.correct`, `segment.correct_measures` and the carry-over steps stay, hidden, and refuse to run (`retired_correction.jl`), so old runs can still be read | Every label action it had works in Edit; a table the cockpit measured last still updates with its own settings |
 
-Until S7, the cockpit's label Apply is refused while Edit has pending edits, and an edit is refused while
-a task is writing that mask, checked again once the edit is saved (it is taken back if one has started),
-so the two never rewrite the same mask.
+An edit is refused while a task is writing that mask, checked again once the edit is saved (it is taken back
+if one has started), so the two never rewrite the same mask.
 
-**Check after S3, before S4:** the maintainer corrects about 20 cells on a real movie, some of them touching
-a neighbour, and counts the outlines that went to the wrong cell (the "half" rule of Draw). If drawing is
-slow or awkward there, fix that before adding tools.
+**Check on a real movie (not done yet):** the maintainer corrects about 20 cells, some of them touching a neighbour, and counts the outlines that went to the wrong cell (the "half" rule of Draw). A few filled gaps are looked at too, on a bent or branched cell and next to a small end plane. If drawing is
+slow or awkward there, that is fixed before anything else. It was planned before S4 and moved to when
+all the slices are in; P2 isn't done before it.
+
+#### Fill planes between, checked (2026-12-25)
+
+4,474 gaps of 1 to 3 planes in the 3D masks of the maintainer's projects (up to 60 cells at each of up to three
+timepoints): the planes were hidden, filled again and compared with what had been there (shared / joined area,
+averaged over the gap's planes). The rules differ only where the outlines share little, so by how much of the
+smaller one is shared:
+
+| Shared | Gaps | Left in place | Laid on each other |
+|---|---|---|---|
+| nothing | 285 | 0.01 | 0.05 |
+| under a quarter | 95 | 0.33 | 0.44 |
+| a quarter to half | 230 | 0.53 | 0.56 |
+| half to three quarters | 766 | 0.64 | 0.65 |
+| more | 3,098 | 0.74 | 0.74 |
+
+So below half, moving is better (more often too: 280 gaps gained over 0.01, 75 lost); above, it makes no
+difference worth moving a cell for. Laying by the centre or by the thickest part gave the same within 0.02.
+Outlines that share nothing are mostly not one cell's shape in between, whatever the rule.
+
+Known shapes it gets wrong, to be redrawn by hand (there may be more): a body that stays put under branches
+larger than itself is taken for one that moved, so the filled plane can miss pixels both outlines have; a long
+cell shifted along itself by just under half its length is filled too short, about half its area; and a long
+cell that turns between the planes is filled as the part around the crossing only, a third to a half of its area.
 
 #### What other tools do (looked at 2026-12-24)
 
@@ -309,8 +347,8 @@ a separate cockpit mode:
 
 ### P6 — Retire the old surface. **~0.5 day.**
 
-- Delete `CorrectionCockpit.vue` three-mode picker, chip strip, ✕-clear, WIP badge (its Labels mode
-  goes earlier, in P2 S7).
+- Delete `CorrectionCockpit.vue` mode picker, chip strip, ✕-clear, WIP badge (its Labels mode
+  went in P2 S7).
 - Rename `settings.correctionCockpitOpen` to `settings.correctionPanelOpen` — the
   panel remains as the *worklist + recompute* home. Delete `settings.correctionCockpitMode`.
 - Update `docs/UI.md`, `docs/inventory/FRONTEND.md`, `docs/todo/README.md`.
@@ -336,9 +374,8 @@ picker). The additions were estimated for the old P2 and have not been redone.
 - Current code:
   - `frontend/src/components/correction/CorrectionCockpit.vue` (to be shrunk)
   - `frontend/src/composables/useVwEditMode.ts` — the viewer's Edit mode, where P2 lands
-  - `frontend/src/lib/labelCorrection.ts`, `lib/trackCorrection.ts` — the cockpit's queue-side code
-  - `app/src/tasks/segment/correct_run.py`, `measure_labels_run.py`, `carry_over_run.py` — the rewrite,
-    re-measure and carry-over whose parts *Update measures* reuses (P2, D6)
+  - `frontend/src/lib/trackCorrection.ts` — the cockpit's queue-side code
+  - `app/src/tasks/segment/update_measures_run.py`, `measure_labels_run.py` — the rewrite and re-measure (P2, D6)
   - `python/cecelia/utils/label_sibling_utils.py` — nucleus / halo carry-over (P2 S6)
   - `api/src/viewer_api.jl` — `try_serve_slab` (labels branch), `pick-cell`, `pick-rect`, `peek`: the
     reads that apply the edit log

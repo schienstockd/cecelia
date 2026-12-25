@@ -3,7 +3,16 @@
   "fun_name": "tracking.bayesian_track_measures",
   "label": "Bayesian track + measures",
   "citations": [],
-  "methodsText": ["{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, matches fading over gaps of {maxGapMin} with at most 5 missed frames bridged, track ends joined if within {distThresh} and {timeThreshMin}, tracks of at least {minDurationMin}), and speed, displacement, straightness and shape measures were computed for each track."],
+  "methodsText": [
+    "{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, matches fading over gaps of {maxGapMin} with at most 5 missed frames bridged, track ends joined if within {distThresh} and {timeThreshMin}, tracks of at least {minDurationMin}). ",
+    "Motility measures were computed for each track",
+    {"showIf": {"dims": ["auto"]}, "text": " in 3D, or in the XY plane for images with no Z extent, with no track of 4 or more positions, or whose Z motion an automatic check judged to be localisation jitter (decided per image; unclear images stay in 3D, and cells that move at random in 3D can be misjudged)"},
+    {"showIf": {"dims": ["2D", "2d"]}, "text": " in the XY plane"},
+    {"showIf": {"dims": ["3D", "3d"]}, "text": " in 3D (in the XY plane for images without Z)"},
+    ", among them speed (path length over duration, µm/min, with straight lines across missing frames), displacement (first to last position, µm), straightness (displacement over path length), mean turning angle between consecutive steps (leaving out steps across a missing frame and steps without movement) and asphericity of the track's positions. Speed and turning angle were also computed for each step",
+    {"showIf": {"windowMinutes": {"above": 0}}, "text": ". Speed, displacement and straightness were also computed over the {windowMinutes} ending at each position (rounded down to whole frames; no value where that is under one frame or the track does not cover it)"},
+    "."
+  ],
   "purpose": "Run Bayesian tracking, then Track measures",
   "useWhen": [
     "The usual way to track: tracks arrive with speed, angle and displacement",

@@ -18,7 +18,8 @@ task rebuild its own basis-restricted graph in-process, which is the divergence 
 
 squidpy is a bundled dependency (THIRD_PARTY.md); the graph modes wrap its `spatial_neighbors`. The
 composition formula (per-cell normalised frequency of each population among its graph neighbours) is the
-CytoMAP / legacy-cecelia "i-niche" feature. The contact log-odds + label-permutation null are cited on
+CODEX "i-niche" feature (Goltsev et al. 2018, DOI 10.1016/j.cell.2018.07.010), as in legacy cecelia; over
+fixed windows it is CytoMAP's. The contact log-odds + label-permutation null are cited on
 `pairwise_contact_logodds`. One population's own spacing among the graph's nodes (nearest-neighbour
 ratio, pair-ratio curve) lives in `spatial_pattern_utils`, which shares `permutation_groups`.
 """
@@ -97,8 +98,9 @@ def build_block_diagonal_graph(coords, times, method="delaunay", radius=30.0, n_
     (a cell at t=0 must not neighbour a spatially-close cell at t=50). Builds one graph per unique
     `times` value and assembles them block-diagonally, returning a csr `spatial_connectivities` matrix
     (n×n) in the SAME row order as `coords`/`times` (callers keep codes/obs aligned — no reordering).
-    A frame with too few cells for the method yields an empty (isolated) block, which
-    `neighbourhood_composition` renders as a zero row. Behaviour regions — SPATIAL_REGIONS_PLAN Phase 8."""
+    A frame of fewer than 3 cells, or one the method refuses (kNN with k cells or fewer; 3D Delaunay
+    with fewer than 4, or all in one plane; 2D Delaunay with all on one line), yields an empty (isolated) block, which
+    `neighbourhood_composition` renders as a zero row (#3388). Behaviour regions — SPATIAL_REGIONS_PLAN Phase 8."""
     import anndata as ad
     import pandas as pd
 
@@ -136,7 +138,8 @@ def build_pooled_image_graph(segs, phys_uid, method="delaunay", radius=30.0, n_n
     centroids through LabelPropsView (the sanctioned reader), scales to physical units, and builds the
     graph via `build_spatial_graph`.
 
-    Returns (adata, obs_df): adata carries obsp connectivities/distances + obsm['spatial'] (µm), and
+    Returns (adata, obs_df): adata carries obsp connectivities + obsm['spatial'] (µm), plus the obsp
+    distances only when the graph was NOT built frame by frame, and
     obs_df has `valueName` + `label` per row in adata's row order. NO population codes — a labelling is
     attached later by `pop_codes_for`. Returns (None, None) if no cells were found.
 
@@ -196,7 +199,8 @@ def build_pooled_image_graph(segs, phys_uid, method="delaunay", radius=30.0, n_n
 # 2020, Cell Rep, doi:10.1016/j.celrep.2020.107523): the image "tiled into overlapping squares". A window
 # is a square (cube in 3D) of side S; windows sit on a grid of step S/2, so neighbours overlap by half.
 # The grid's cells — TILES, S/2 wide — are what a cell is assigned to: a cell's own window is the one
-# centred on its tile (= the nearest window centre). Every cell lies in exactly two windows per axis.
+# centred on its tile (= the nearest window centre). Every cell lies in two windows per axis,
+# or one in the outer half tile of the grid, whose second window would be centred outside it.
 
 def window_grid(coords, axes, window_size):
     """The grid for `coords` (n, d) µm with axis names `axes` (e.g. ['z', 'y', 'x']): a dict for the graph
@@ -255,7 +259,8 @@ def window_counts(coords, pop_codes, n_pops, grid, groups=None, include_other=Fa
     (n_groups × n_windows, n_cols) with row `g * n_windows + w`. `groups` (length n, ints 0..G-1)
     separates frames for per-frame windows; None counts over the whole movie (G = 1). A cell lies in
     two windows per axis — those centred on its tile and on the tile next to it on the side of the
-    tile's centre it sits on — so it is counted in 2^d windows. UNASSIGNED cells count in the trailing
+    tile's centre it sits on — so it is counted in 2^d windows, fewer in the grid's outer half tile, where
+    that next tile does not exist. UNASSIGNED cells count in the trailing
     "other" column with `include_other`, else not at all (as in `neighbourhood_counts`)."""
     import itertools
     c = np.asarray(coords, dtype=float)[:, grid["gridAxisIdx"]]
@@ -741,7 +746,8 @@ def pairwise_contact_logodds(conn, pop_codes, n_pops, pseudocount=0.5,
 
 def neighbourhood_composition(conn, pop_codes, n_pops, include_other=False):
     """Per-cell neighbourhood composition vector: row i = the normalised frequency of each population
-    (code 0..n_pops-1) among cell i's graph neighbours (CytoMAP / cecelia "i-niche" feature).
+    (code 0..n_pops-1) among cell i's graph neighbours (the CODEX "i-niche", Goltsev et al. 2018,
+    DOI 10.1016/j.cell.2018.07.010).
 
     `conn` is the (n_cells, n_cells) sparse connectivity matrix; `pop_codes` is a length-n_cells int
     array (each cell's population index, or UNASSIGNED). Returns a dense float32 matrix; a cell with no

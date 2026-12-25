@@ -64,15 +64,11 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
 
     h5ad_filename = "$(p.outputValueName).h5ad"
     # The table is new: cell clusterings / regions / HMM runs on the old one are gone with it — drop
-    # their sidecar entries. Always, even inside the correction composite: its snapshot phase keeps a
-    # copy of these records and the restore puts back the ones whose columns it brings back
-    # (`_carryover_restore_sidecars!`).
+    # their sidecar entries and those runs' QC.
     new_props = joinpath(task_dir, "labelProps", h5ad_filename)
     prune_stale_clustfeatures!(new_props; on_log = on_log)
     prune_stale_hmmfit!(new_props; on_log = on_log)
-    # …and those runs' QC. Not inside the composite that snapshotted them: QC has no copy, so its
-    # restore prunes once it knows which columns came back (carry_over.jl)
-    _carryover_from_this_run(task_dir, params) || prune_stale_cell_run_qc!(img, p.outputValueName; on_log = on_log)
+    prune_stale_cell_run_qc!(img, p.outputValueName; on_log = on_log)
 
     # QC (advisory; img.label_props in-memory isn't refreshed here yet, so by path)
     try

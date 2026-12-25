@@ -184,50 +184,6 @@ end
     end
 end
 
-# The correction composite re-measures the segmentation it corrected — two imported label sets that
-# differ (B: 10×10 squares, ids 1–12; T: 6×6 nuclei, ids 35–80), a merge on T, and the cell tables
-# read back. The cockpit submits `{valueName, labelOps}` only (`frontend/src/utils/labelOpsRun.ts`), so
-# `measureLabels` learns the segmentation from what `segment.correct` hands down the composite.
-@testset "correct + re-measure composite re-measures the CORRECTED segmentation" begin
-    mktempdir() do dir
-        img, paths = _label_import_project(dir)
-        imp = Cecelia._task_from_fun_name("segment.importLabelsMeasure")
-        for (vn, src) in (("B", paths.basePath), ("T", paths.nucPath))
-            @test Cecelia._run_task(imp, img, Dict{String,Any}("labelsPath" => src, "outputValueName" => vn);
-                                    on_log = _ -> nothing) !== nothing
-        end
-        tbl(vn) = label_props(joinpath(img._dir, "labelProps", "$vn.h5ad")) |> select_cols(["area"]) |> as_df
-        b_before = read(joinpath(img._dir, "labelProps", "B.h5ad"))
-        @test Set(tbl("T").label) == Set([35:40; 75:80])
-
-        logs = String[]
-        res = Cecelia._run_task(Cecelia._task_from_fun_name("segment.correct_measures"), img,
-            Dict{String,Any}("valueName" => "T", "labelOps" => JSON3.write(
-                [Dict("op" => "label.merge", "t" => 0, "ids" => [35, 36], "into" => 35)]));
-            on_log = l -> push!(logs, l))
-        # fails if: the composite does not forward `outputValueName` from `segment.correct` (or correct
-        # stops returning it) — measureLabels then falls back to `default`, which has no labels
-        @test res !== nothing || error(join(logs, "\n"))
-        t = tbl("T")
-        @test Set(t.label) == Set([35; 37:40; 75:80])            # T re-measured: 36 merged away
-        @test only(t.area[t.label .== 35]) == 72                 # 2 × 36 px
-        @test read(joinpath(img._dir, "labelProps", "B.h5ad")) == b_before   # B untouched
-        @test !haskey(read_ccid_raw(state_file(img))["label_props"], "default")
-        @test get(res, "unchanged", false) !== true              # pixels changed: a real overwrite
-
-        # a correction whose every op is a no-op (36 is already merged away) rewrites nothing: the run
-        # says so, and the scheduler logs it `unchanged` with no `replaces` (`run_unchanged`)
-        t_before = read(joinpath(img._dir, "labelProps", "T.h5ad"))
-        res2 = Cecelia._run_task(Cecelia._task_from_fun_name("segment.correct_measures"), img,
-            Dict{String,Any}("valueName" => "T", "labelOps" => JSON3.write(
-                [Dict("op" => "label.remove", "t" => 0, "ids" => [36])]));
-            on_log = l -> push!(logs, l))
-        @test res2 !== nothing || error(join(logs, "\n"))
-        @test Cecelia.run_unchanged(res2)
-        @test read(joinpath(img._dir, "labelProps", "T.h5ad")) == t_before
-    end
-end
-
 # Crop cuts the version it is asked for. The picker preselects the ACTIVE version for an image-version
 # field (`preferredValueName`, frontend/src/tasks/paramValues.test.ts); this pins the other half — the
 # task reads that version's store, not `default` — on two versions of different length.

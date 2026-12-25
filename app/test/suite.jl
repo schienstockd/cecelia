@@ -135,6 +135,7 @@ include(joinpath(@__DIR__, "suite", "proximity_profile.jl"))
 include(joinpath(@__DIR__, "suite", "region_edge.jl"))
 include(joinpath(@__DIR__, "suite", "region_edge_axis.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_edge_stale_ns.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_region_edge_text.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_waves.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_edge_profile_stale_ns.jl"))
 include(joinpath(@__DIR__, "suite", "edge_profile.jl"))
@@ -391,6 +392,8 @@ include(joinpath(@__DIR__, "suite", "gating_stamp_large_map.jl"))   # RESULT-REV
 # defined earlier in suite.jl are still in scope for the extracted fragments (Julia
 # includes are lexical).
 include(joinpath(@__DIR__, "suite", "summary_motion.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_dims_text.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_dims_short_tracks.jl"))
 include(joinpath(@__DIR__, "suite", "spatial_graph_knn.jl"))   # RESULT-REVIEW result-be985135: directed kNN edges
 
 # ── Branch value_names are NOT label_props value_names ────────────────────────────────────────
@@ -428,6 +431,9 @@ include(joinpath(@__DIR__, "suite", "pop_positions.jl"))   # the population posi
 # loads inside this file's aggregating testset scope, so any helpers defined earlier in
 # suite.jl are still in scope for the extracted fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "tracking_hmm.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_hmm_still_cell.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_hmm_sd_floor.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_hmm_skipped_division.jl"))
 include(joinpath(@__DIR__, "suite", "track_classes.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_pop_share_missing.jl"))
 
@@ -587,8 +593,7 @@ include(joinpath(@__DIR__, "suite", "hpc_dispatch.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_job.jl"))
 include(joinpath(@__DIR__, "suite", "clipped_cells_measure.jl"))   # after label_import.jl: its fixture project
 include(joinpath(@__DIR__, "suite", "label_update.jl"))   # drawn edits into mask + table: the swap, and end to end
-# After label_import.jl too: re-measure prunes run records; the correction composite keeps them.
-include(joinpath(@__DIR__, "suite", "correct_carryover_sidecars.jl"))
+include(joinpath(@__DIR__, "suite", "remeasure_prunes_runs.jl"))   # after label_import.jl too
 include(joinpath(@__DIR__, "suite", "agent_keeps_default.jl"))
 include(joinpath(@__DIR__, "suite", "label_props_active_fallback.jl"))
 include(joinpath(@__DIR__, "suite", "ai_label_props_pin.jl"))
@@ -661,6 +666,11 @@ include(joinpath(@__DIR__, "suite", "runner_http.jl"))
 # scope, so any helpers defined earlier in suite.jl are still in scope for the correction
 # fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "correction.jl"))
+include(joinpath(@__DIR__, "suite", "track_swap_then_join_daughters.jl"))
+include(joinpath(@__DIR__, "suite", "track_swap_earlier_daughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_swap_granddaughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_join_mother_into_daughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_join_grandmother_kept.jl"))
 include(joinpath(@__DIR__, "suite", "label_edits.jl"))   # edits drawn in the viewer: log, overlay, Draw rule
 include(joinpath(@__DIR__, "suite", "label_edits_replaced_mask.jl"))   # no log pairs two masks
 include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
@@ -734,6 +744,9 @@ include(joinpath(@__DIR__, "suite", "result_review_afcells_order_dna.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_update_replaced_mask.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_update_not_stale.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_update_stopped_tick.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_label_split_snake.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_label_fill_branch.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_label_fill_moved.jl"))
 # ── Boundary types + ratchet testsets ───────────────────────────────
 # Four sections pinning type / convention boundaries across the code base: label_props
 # boundary types (add_obs type refusals), typed params ratchet (every _run_task reads
