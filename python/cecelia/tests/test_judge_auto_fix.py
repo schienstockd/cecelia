@@ -1075,7 +1075,7 @@ class WorkTest(_AutoFixture):
         shutil.rmtree(tree)
 
     def test_a_job_nothing_re_checks_goes_back_as_an_ordinary_pr_stop(self):
-        # judge-deps and judge-gaps share the CI loop, but no later run looks at their PRs again
+        # judge-deps shares the CI loop, but no later run looks at its PRs again
         self.views, self.blob = [self.RED], True
         real = self.af.bug_job
         with mock.patch.object(self.af, "bug_job", lambda *a, **kw: real(*a, **kw)._replace(rechecks=False)):

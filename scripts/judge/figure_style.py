@@ -1,5 +1,5 @@
 """The look every public figure shares (README, `docs/ai-assist/AGENT_RECORD.md`): the hand-drawn
-ones in `frontend/public/readme-*.svg` and the two the weekly judge draws (`chart.py`,
+ones in `frontend/public/readme-*.svg` and the two drawn every week (`chart.py`,
 `week_chart.py`), and the two helpers every drawn one shares: `esc` for text and
 `ticks` for a count axis.
 

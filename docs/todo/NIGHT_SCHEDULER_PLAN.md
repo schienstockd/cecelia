@@ -6,9 +6,11 @@ Depends on: branch `fix-pipeline-split` (PR #3119: the weekly pass finds, the ni
 Both merged. 2026-12-19: D9 (the fix first from 00:45) and the per-tick fix-PR upkeep, branch
 `judge/rerun-every-tick`. 2026-12-24: D2, D3, D6 and D9 replaced by one reserved fix turn
 ([`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) D8, S2), and P2 and the kill criterion closed with them. P2 also counted fix PRs the tick re-ran or set to merge (`night` journal).
+**The weekly pass is gone** (S7 of the same plan, 24 December 2026): D6 and every step about it below are history, `weekly-judge.service` is
+retired, and the tick runs only the fix's turn and parked work.
 **Siblings:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md) (park, release, limit resume — this
-plan changes *when* they run, not what they do); `docs/ai-assist/WEEKLY_JUDGE.md` (the weekly pass and
-the nightly fix window). **Schematics:** `~/Downloads/TMP/night_usage_collisions.png` (what happened),
+plan changes *when* they run, not what they do); `docs/ai-assist/WEEKLY_JUDGE.md` (the nightly
+fix window). **Schematics:** `~/Downloads/TMP/night_usage_collisions.png` (what happened),
 `~/Downloads/TMP/night_scheduler_plan.png` (the agreed design).
 
 ## Goal
@@ -48,8 +50,7 @@ reads its whole context again (cost not measured).
 
 **Since 2026-12-24 the fix has one reserved turn a night, from the first limit reset after 20:00** (00:45 when
 none is known), reserved for 5 h (`JUDGE_BACKLOG_PLAN.md` D8 says how they count). It replaces D2's order, D3, D6's *first the next
-night* and D9: parked work runs before and after the turn, and a weekly pass that is due runs right after
-the turn, holding parked work while it does. D1, D4, D5, D7 and D8 stand.
+night* and D9: parked work runs before and after the turn. D1, D4, D5, D7 and D8 stand.
 
 1. **D1 — At most 4 parked sessions run at once**; the rest queue (oldest parked first). Same work per
    window, fewer limit stops and cold resumes.
@@ -103,7 +104,7 @@ turn (merged, needs the maintainer, or out of resumes), or its window is open.
 upkeep (above, outside the lock), then, under `parked/.lock` (the lock `release` / `resume` / `finish`
 take today), stops again any leftover copy of a parked session (`park.stop_copies`), then:
 
-*Step 3 now holds on any session's 5-hour refusal too. Steps 4 to 6 are the 2026-12-18 order. The order now: limit holds → the fix's turn → a due weekly pass →
+*Step 3 now holds on any session's 5-hour refusal too. Steps 4 to 6 are the 2026-12-18 order. The order now: limit holds → the fix's turn →
 parked work (`night.py`).*
 
 1. **Day** (06:00 ≤ now < 20:00) → resume only sessions the limit stopped whose current run started by
@@ -199,7 +200,7 @@ sessions' steps are otherwise as they were.
   00:30 timer would share the cron lock with the fix: skipped when the fix holds it, or making the
   fix wait when parked work still runs at 00:30, the race this plan removes. Before it is enabled
   the tick gets a step for it, and a slot to decide with the maintainer against the whole order:
-  the weekly pass shares the lock too, and before the fix's turn a run takes the fix's window.
+  before the fix's turn a run takes the fix's window.
 
 ## Kill criterion (closed 2026-12-24, no verdict)
 

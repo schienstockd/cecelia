@@ -7,6 +7,8 @@ temp test-data root. Nothing spawns `claude` or `gh`. Run with `pixi run test-py
 from __future__ import annotations
 
 import importlib.util
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -71,25 +73,6 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(m["calibrated-still"], [])          # CONTMESH is 1.0 µm/px in x
         self.assertEqual(m["confocal"], [])                  # no image says confocal
 
-    def test_the_published_summary_carries_no_names(self):
-        m = self.fr.match(self.requests, self.images)
-        s = self.fr.summary(self.requests, m, configured=True)
-        text = json.dumps(s)
-        for name in ("KDIeEm", "KDIeEx", "CtMsh1", "testpr", "CONTMESH", str(PROJECTS)):
-            self.assertNotIn(name, text)
-        by = {r["id"]: r for r in s["requests"]}
-        self.assertEqual(by["movie"]["candidates"], 2)
-        self.assertEqual(by["still-structure"]["confirm"], ["structure"])
-
-    def test_no_source_is_reported_not_guessed(self):
-        with tempfile.TemporaryDirectory() as cfg, mock.patch.dict(os.environ, {}, clear=False), \
-                mock.patch.object(self.fr, "config_dir", lambda root=None: cfg):    # a config with no custom.toml
-            os.environ.pop(self.fr.ENV, None)
-            s = self.fr.run(None, write=False)
-        self.assertFalse(s["configured"])
-        self.assertTrue(all(r["candidates"] == 0 for r in s["requests"]))
-        self.assertIn("multiplex-structure-still", {r["id"] for r in s["requests"]})
-
     def test_the_dev_configs_projects_dir_is_the_fallback(self):
         with tempfile.TemporaryDirectory() as cfg, mock.patch.dict(os.environ, {}, clear=False), \
                 mock.patch.object(self.fr, "config_dir", lambda root=None: cfg):
@@ -103,35 +86,33 @@ class MatchTest(unittest.TestCase):
             (pathlib.Path(cfg) / "custom.toml").write_text("[dirs]\n", encoding="utf-8")
             self.assertIsNone(self.fr.source_dir())
 
-    def test_the_candidate_list_is_written_locally(self):
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(self.fr, "state_dir", lambda: pathlib.Path(tmp)):
-            self.fr.run(PROJECTS, write=True)
-            local = json.loads((pathlib.Path(tmp) / "fixture-candidates.json").read_text(encoding="utf-8"))
+    def main(self, *argv: str) -> tuple[str, pathlib.Path]:
+        """`pixi run judge-fixtures` with these arguments: what it prints, and its state folder."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        state, out = pathlib.Path(tmp.name), io.StringIO()
+        with mock.patch.object(self.fr, "state_dir", lambda: state), contextlib.redirect_stdout(out), \
+                mock.patch.object(self.fr, "config_dir", lambda root=None: tmp.name), mock.patch.dict(os.environ):
+            os.environ.pop(self.fr.ENV, None)
+            self.assertEqual(self.fr.main(list(argv)), 0)
+        return out.getvalue(), state
+
+    def test_no_source_is_reported_not_guessed(self):
+        said, state = self.main()
+        self.assertIn("No source projects", said)
+        self.assertIn("multiplex-structure-still", said)
+        self.assertEqual(list(state.iterdir()), [])
+
+    def test_the_candidate_list_is_written_locally_and_a_cut_only_when_asked(self):
+        _, state = self.main("--projects-dir", str(PROJECTS))
+        local = json.loads((state / "fixture-candidates.json").read_text(encoding="utf-8"))
         self.assertEqual(local["source"], str(PROJECTS))
         self.assertIn("multiplex-structure-still", local["matches"])
-
-
-class RecordTest(unittest.TestCase):
-    def test_the_record_lists_requests_and_counts(self):
-        rec = _load("record")
-        fixtures = {"configured": True, "requests": [
-            {"id": "a", "candidates": 2, "confirm": ["structure"], "synthetic": False},
-            {"id": "b", "candidates": 0, "confirm": [], "synthetic": True}]}
-        record = rec.build("2026-11-18", ts="2026-11-18T00:00:00Z", sha="0" * 40, bugs=[], rules=[],
-                           proposals=[], spend={"total_usd": 0}, fixture_requests=fixtures)
-        self.assertEqual(rec.validate(record), [])
-        md = rec._render_fixture_requests(record)
-        self.assertIn("- `a` — 2 candidate image(s) · confirm by eye: structure", md)
-        self.assertIn("- `b` — synthetic — an agent builds it", md)
-        unconfigured = dict(record, fixture_requests=dict(fixtures, configured=False))
-        self.assertTrue(any("No source projects configured" in line for line in rec._render_fixture_requests(unconfigured)))
-        staged = dict(fixtures, cuts_ready=1, requests=[dict(fixtures["requests"][0], cut="ready"),
-                                                       dict(fixtures["requests"][1], cut="failed")])
-        md = rec._render_fixture_requests(dict(record, fixture_requests=staged))
-        self.assertIn("- `a` — 2 candidate image(s) · confirm by eye: structure · cut ready", md)
-        self.assertTrue(any(line.startswith("**1 cut(s) ready for review**") for line in md))
-        self.assertTrue(any("failed to cut" in line for line in md))
+        with mock.patch.object(self.fr, "stage_cuts") as cut:
+            self.main("--projects-dir", str(PROJECTS))
+            self.assertFalse(cut.called)
+            self.main("--projects-dir", str(PROJECTS), "--cut")
+            self.assertTrue(cut.called)
 
 
 REQUESTS = {
@@ -227,17 +208,6 @@ class StageTest(_StageFixture):
             self.assertEqual(self.fr.stage_cuts(reqs, {"r": [im]}, root=self.root), {"r": "failed"})
         failed = json.loads((self.root / "r" / "failed.json").read_text(encoding="utf-8"))
         self.assertIn("no marker-names", failed["errors"][0]["error"])
-
-    def test_the_summary_says_a_cut_is_ready_and_names_nothing(self):
-        cuts = self.fr.stage_cuts(REQUESTS, self.matches, root=self.root)
-        s = self.fr.summary(REQUESTS, self.matches, configured=True, cuts=cuts)
-        self.assertEqual(s["cuts_ready"], 1)
-        self.assertEqual({r["id"]: r.get("cut") for r in s["requests"]},
-                         {"movie-structure": "ready", "synthetic-movie": None, "unmatched": None})
-        text = json.dumps(s)
-        # MAINT-EXEMPT: names the source images only to assert the published summary leaves them out
-        for name in ("KDIeEm", "KDIeEx", "testpr", "FXKD", str(self.root), str(PROJECTS)):
-            self.assertNotIn(name, text)
 
     def test_the_listing_points_at_the_staged_cut_and_its_accept_command(self):
         self.fr.stage_cuts(REQUESTS, self.matches, root=self.root)

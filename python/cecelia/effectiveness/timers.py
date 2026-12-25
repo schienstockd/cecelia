@@ -1,13 +1,13 @@
 """`pixi run install-timers` — install the judge's systemd user units as links into its worktree.
 
 The units under `scripts/judge/systemd/` run code from the judge's own worktree
-(`state.judge_worktree()`), which `cron_pass.sh` resets to `origin/main` before each pass. A
+(`state.judge_worktree()`), which `cron_pass.sh` resets to `origin/main` before each run. A
 copy in `~/.config/systemd/user` stays as it was the day it was copied, so every PR that changed a
 schedule needed a hand copy afterwards. A link into the worktree follows main instead: the reset
 changes the file, and `cron_pass.sh` reloads systemd after it.
 
 Each `*.service` / `*.timer` in the worktree's `scripts/judge/systemd/` is linked by name, replacing a
-copy or an old link (a drop-in folder such as `weekly-judge.service.d/` is left alone). A link into
+copy or an old link (a drop-in folder such as `nightly-fix.service.d/` is left alone). A link into
 that folder whose unit main removed is retired: `stop`, `disable`, unlink (only links into it, never
 another broken link). Then `systemctl --user daemon-reload` and `enable --now` every timer.
 `--links-only` (the sync after each reset, `cron_pass.sh`) stops after the reload: a timer the

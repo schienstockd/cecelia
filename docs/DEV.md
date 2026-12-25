@@ -172,11 +172,11 @@ chat.
 
 Each `gh pr create` from a Claude Code session records the ask behind it (the prompts you typed,
 scrubbed) in a local store, `~/.cecelia-effectiveness/requests/` (beside the effectiveness log; it
-outlives worktrees). Nothing there is public. Before each weekly judge pass, `pixi run requests` turns
+outlives worktrees). Nothing there is public. Once a month the nightly fix window (`pixi run requests -- --nightly`) turns
 the asks whose PRs have merged into one `requests/<date>` PR to `docs/requests/`: read it, cut or
 rewrite what shouldn't be public, and merge. `pixi run requests -- --dry-run` prints what it would
-offer and writes nothing; `JUDGE_REQUESTS=0` in the judge unit skips a week (nothing is lost: the
-records wait). Each run also replays the last 14 days of transcripts and adds a `recovered` record
+offer and writes nothing; `JUDGE_REQUESTS=0` in the nightly unit skips it (nothing is lost: the
+records wait). Once a week the window also replays the last 14 days of transcripts and adds a `recovered` record
 for a merged PR whose create the guard missed (a `cd $W && gh pr create`, say); the log names them.
 Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
 
@@ -799,7 +799,7 @@ tested on that movie) and in the viewer overlay test (`if sizes[3] != 1.0` — n
   `test-data/NEEDS.toml` (properties, why, the waiting tests, a size budget), pass `need = "<id>"`, and
   let the test skip with its warning. If a synthesised fixture with a known answer would do
   (`synthetic = true` — distances, band edges, a unit conversion), build it yourself like `CONTMESH`;
-  only real-data behaviour waits for the maintainer — the weekly judge matches the request against
+  only real-data behaviour waits for the maintainer — `pixi run judge-fixtures -- --cut` matches the request against
   their projects and stages a cut under the cap outside the repo (`pixi run judge-review` asks about it),
   and `pixi run fixture-accept -- <id>` takes it into `test-data/projects/FX<uid>` once they have looked
   at it. A PR reservation that says "not run on <X> data"

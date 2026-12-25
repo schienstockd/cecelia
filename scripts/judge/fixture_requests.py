@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Weekly judge — which of your images could meet an open fixture request (`test-data/NEEDS.toml`).
+"""Which of your images could meet an open fixture request (`test-data/NEEDS.toml`).
 
 A test that needs data no committed fixture has files a request instead of using a stand-in
 (`docs/DEV.md` → *Ask for properties, not a path*). This step reads the open requests, looks at the
@@ -7,12 +7,10 @@ images in a projects dir, and lists the ones whose properties match — the same
 `test-data/fixtures.toml`, derived from each image's `ccid.json` and cell table. Properties nothing on
 disk can show (`structure`) are left for you to confirm by eye; every image here is `real`.
 
-**Names stay local.** The pass's record is published (in PRs), so it carries only each
-request's id, candidate count and whether a cut is ready. The candidates themselves — project, image,
-cell count — are written to `<state dir>/fixture-candidates.json` and printed by
+**Names stay local.** **Names stay local.** The candidates — project, image, cell count — are written to `<state dir>/fixture-candidates.json` and printed by
 `pixi run judge-fixtures`.
 
-**Cuts are staged, never committed.** For each open real-data request with a candidate, the pass cuts
+**Cuts are staged, never committed.** For each open real-data request with a candidate, `--cut` cuts
 the first candidate that cuts cleanly (`scripts/fixture_cut.py`) into `<state dir>/fixture-cuts/<id>/`
 — outside the repo — and leaves it there until you look at it. `pixi run fixture-accept -- <id>` moves
 it into `test-data/`, registers it and marks the request met; committing it is yours, because the repo
@@ -20,9 +18,10 @@ is public and the cut is lab data. A request that is already staged is not cut a
 property no file shows (`structure`) is still cut, and accepting it asks you to confirm that property.
 
 The projects dir: `--projects-dir`, else `CECELIA_FIXTURE_SOURCE_PROJECTS`, else `[dirs] projects` in
-this checkout's Cecelia config (`custom.toml` in the dir `.env` → `CECELIA_DEV_DIR` names — the judge's
-worktree has the same `.env`). None of those → the step reports the open requests and that no source
-is configured; it never guesses a dir.
+this checkout's Cecelia config (`custom.toml` in the dir `.env` → `CECELIA_DEV_DIR` names). None of those → it prints the
+open requests and that no source is configured; it never guesses a dir.
+
+It runs only when you ask.
 
 Usage:
     pixi run judge-fixtures [--projects-dir D] [--cut]   # print candidates and staged cuts; --cut stages
@@ -102,7 +101,7 @@ def image_properties(img_dir: pathlib.Path) -> dict | None:
     props = {"cells", "real"}
     try:
         view = LabelPropsView(str(table))
-    except Exception:     # an unreadable table is not a candidate, and must not stop the pass
+    except Exception:     # an unreadable table is not a candidate, and must not stop the scan
         return None
     try:
         obs = set(view.adata.obs.columns)
@@ -164,18 +163,6 @@ def match(requests: dict[str, dict], images: _t.Sequence[dict],
     return out
 
 
-def summary(requests: dict[str, dict], matches: dict[str, list[dict]], *, configured: bool,
-            cuts: dict[str, str] | None = None) -> dict:
-    """What the published record may carry: ids, counts, the properties to confirm and whether a cut is
-    staged (`ready` / `failed`). No names, no paths."""
-    cuts = cuts or {}
-    return {"configured": configured, "cuts_ready": sum(1 for v in cuts.values() if v == "ready"),
-            "requests": [{"id": rid, "candidates": len(matches.get(rid, [])),   # the listed few, at most
-                          "confirm": sorted(set(r["properties"]) & UNCHECKED), "synthetic": bool(r.get("synthetic")),
-                          **({"cut": cuts[rid]} if rid in cuts else {})}
-                         for rid, r in sorted(requests.items())]}
-
-
 def candidates_path() -> pathlib.Path:
     return state_dir() / "fixture-candidates.json"
 
@@ -209,7 +196,7 @@ def stage_cuts(requests: dict[str, dict], matches: dict[str, list[dict]],
     candidates in `match` order until one cuts cleanly (under the cap, every checkable property kept;
     the stores cropped only when the request names one). A request already staged keeps its cut; a
     leftover from a broken cut is cleared first. Returns `id → "ready" | "failed"` for every request
-    with a candidate or a staged cut; a failure's reasons go to `<id>/failed.json`, never the record."""
+    with a candidate or a staged cut; a failure's reasons go to `<id>/failed.json`."""
     root = root or cuts_dir()
     fc = None
     out: dict[str, str] = {}
@@ -232,7 +219,7 @@ def stage_cuts(requests: dict[str, dict], matches: dict[str, list[dict]],
             shutil.rmtree(d, ignore_errors=True)
             try:
                 c = fc.cut(pathlib.Path(im["dir"]), rid, test_data=d, stores=stores)
-            except (Exception, SystemExit) as e:      # one bad image must not stop the pass
+            except (Exception, SystemExit) as e:      # one bad image must not stop the rest
                 errors.append({"image": im["dir"], "error": f"{type(e).__name__}: {e}"})
                 continue
             if lost := sorted(want - set(c["properties"])):     # the crop cut away what was asked for
@@ -249,22 +236,6 @@ def stage_cuts(requests: dict[str, dict], matches: dict[str, list[dict]],
             write_json_atomic(str(d / "failed.json"), {"errors": errors}, indent=2)
             out[rid] = "failed"
     return out
-
-
-def run(projects: pathlib.Path | None, *, write: bool = True, test_data: pathlib.Path = _REPO / "test-data",
-        cut: bool | None = None) -> dict:
-    """The pass's step: match, write the local candidate list, stage cuts (`cut`, default = `write`),
-    return the record-safe summary."""
-    requests = open_requests(test_data)
-    src = source_dir(projects)
-    every = match(requests, scan(src), limit=None) if src else {}
-    matches = {rid: hits[:MAX_CANDIDATES] for rid, hits in every.items()}
-    cuts = {}
-    if write and src:
-        write_json_atomic(str(candidates_path()), {"source": str(src), "matches": matches}, indent=2)
-    if (write if cut is None else cut) and src:
-        cuts = stage_cuts(requests, every)     # past the listed few: the smallest may not cut cleanly
-    return summary(requests, matches, configured=src is not None, cuts=cuts)
 
 
 def render(requests: dict[str, dict], matches: dict[str, list[dict]], root: pathlib.Path | None = None) -> str:
@@ -296,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--projects-dir", type=pathlib.Path,
                     help=f"default: ${ENV}, else [dirs] projects in the Cecelia config")
-    ap.add_argument("--cut", action="store_true", help="stage a cut for each request with a candidate, as the pass does")
+    ap.add_argument("--cut", action="store_true", help="stage a cut for each request with a candidate")
     args = ap.parse_args(argv)
     src = source_dir(args.projects_dir)
     requests = open_requests()

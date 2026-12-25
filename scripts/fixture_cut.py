@@ -17,7 +17,7 @@ NGFF axes, scale and units — and the cell table keeps the cells whose centroid
 to the box's origin. `--no-stores` cuts the table alone.
 
 Nothing is committed: read what it wrote, register it in `test-data/fixtures.toml` (the printed
-entry), mark the request `met: <uid>`, and commit it yourself — it is lab data. The weekly judge runs
+entry), mark the request `met: <uid>`, and commit it yourself — it is lab data. `pixi run judge-fixtures -- --cut` runs
 this cut itself into a local staging dir (`fixture_requests.stage_cuts`); `pixi run fixture-accept`
 then does the registering and marking for you.
 """

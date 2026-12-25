@@ -39,7 +39,7 @@ from .agents import AgentRow, PrCache, agent_rows, session_badge
 from .claude_sessions import live_sessions
 from .git_context import recent_prs
 from . import auto_run, park
-from .judge_staleness import JudgeWarning, judge_store
+from .judge_staleness import JudgeWarning
 from .log import OUTCOME_DISPLAY_ORDER, OUTCOME_VOCABULARY, default_log_path, is_errored_run, read_events
 from .recital import ADVISORY_MARKERS, TAGGABLE_ADVISORY
 
@@ -63,7 +63,7 @@ from .palette import (
 )
 
 #: What a followed stream appends when an earlier judge warning no longer holds.
-JUDGE_CLEARED_LINE = "Weekly judge: earlier warning cleared"
+JUDGE_CLEARED_LINE = "Judge: earlier warning cleared"
 
 _RESET = "\033[0m"
 _BOLD = "\033[1m"
@@ -199,6 +199,7 @@ _MECHANISM_STYLE: dict[str, tuple[str, str]] = {
     "maintainability_lint": ("mlnt", _GREY),
     "changelog_check": ("chlg", _GREY),
     "licence_check": ("licn", _GREY),
+    "methods_audit_check": ("maud", _GREY),
     "citation_currency": ("cite", _GREY),  # retired check — old log rows still render
     "ratchet_hit": ("ratc", _YELLOW),
     "agent_run": ("agnt", _RED),  # platform errors an unattended agent run hit (run_findings.py)
@@ -1016,7 +1017,7 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
     Layout (mirrors `task_console.jl::render()`):
       - Title line: name · log path · current local time
       - Header counters: total runs · total findings by marker · total resolved by outcome
-      - `judge_warning`, when given: the weekly judge has stopped or failed (`judge_staleness`)
+      - `judge_warning`, when given: last night did no work, or a coherence count jumped (`judge_staleness`)
       - `── by mechanism ──` block: one row per mechanism that flagged or skipped something
         (wrapping when it outgrows the width), then one shared row for those that only ran
       - `── recent findings ──` pane: newest N findings with capped descriptions, scrolled by
@@ -1187,6 +1188,7 @@ _MECHANICAL_RUN_COUNT: dict[str, tuple[str, str]] = {
     "maintainability_lint_run": ("files_checked", "checked"),
     "changelog_check_run": ("defaults_changed", "default(s) changed"),
     "licence_check_run": ("packages_checked", "package(s) checked"),
+    "methods_audit_check_run": ("audits_checked", "audit(s) checked"),
     "test_value_run": ("findings", "finding(s)"),
     "citation_currency_run": ("staged_files_checked", "staged"),
 }
@@ -1426,10 +1428,10 @@ def _run_stream_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
     """Append-only formatted event stream. What `... | tee out.log` produces.
 
     A followed stream can run for days, so the judge warning is re-checked on every event and a
-    change is appended as a new line — a new failure, or `judge warning cleared` once a later pass
-    supersedes it. The stream can't take back a printed line; it can only say what changed.
+    change is appended as a new line — a new one, or `judge warning cleared` once it no longer
+    holds. The stream can't take back a printed line; it can only say what changed.
     """
-    judge = JudgeWarning(judge_store(log_path))
+    judge = JudgeWarning((log_path or default_log_path()).parent)
     judge_warning = judge.get()
     if judge_warning:
         print(_col(_YELLOW, judge_warning, use_colour=use_colour), file=out, flush=True)
@@ -1485,8 +1487,8 @@ def _run_dashboard_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
     state = DashboardState(advisory_slugs=advisory_slugs)
     for event in seed_events:
         state.add(event)
-    # re-read when a run record lands: a console left open for days must drop a superseded failure
-    judge = JudgeWarning(judge_store(log_path))
+    # re-read when a night or coherence file lands: a console left open for days must drop an old line
+    judge = JudgeWarning((log_path or default_log_path()).parent)
     judge_warning = judge.get()
     # A one-shot frame waits for the PR list; a live one fetches it in the background (~3 s).
     pr_cache = PrCache() if follow else None

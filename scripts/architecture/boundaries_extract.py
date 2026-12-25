@@ -8,7 +8,7 @@ Each touchpoint is extracted from the code, with the file at each end:
                                `get_param(…, "k")`).
   2. HTTP /api routes        — routes the Julia server declares, grouped by area, with the callers on
                                each side (Vue, MCP, Python library/runners, preview worker). Route and
-                               caller regexes are the weekly judge's (`scripts/judge/coherence.py`).
+                               caller regexes are the coherence counts' (`scripts/judge/coherence.py`).
   3. WebSocket messages      — browser → Julia types (the `WsMsgType` table in api/src/sockets.jl and
                                the frontend's `send({ type: … })`) and Julia → browser types (literal
                                `type` fields in api/src + app/src against the frontend's `on('…')`,
