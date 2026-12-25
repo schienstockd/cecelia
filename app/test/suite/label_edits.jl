@@ -115,3 +115,75 @@ end
         @test !label_edits_match(st(), store) && pending_label_edits(dir, "A", store) == 0
     end
 end
+
+@testset "label edits: a brush covers the pixels whose centre it passes over" begin
+    pix(r) = Set((r.x0 + i[1] - 1, r.y0 + i[2] - 1) for i in findall(r.mask))
+    # 4 across, on a pixel corner: centres within 2, so a 4 × 4 block without its corners (√4.5 > 2)
+    @test pix(rasterise_brush([(5.0, 5.0)], 4, 20, 20)) ==
+          setdiff(Set((x, y) for x in 3:6, y in 3:6), [(3, 3), (3, 6), (6, 3), (6, 6)])
+    # dragged along a row: every pixel between, by the distance to the path written out for each
+    path = [(4.5, 6.5), (12.5, 6.5), (12.5, 14.5)]
+    near(x, y) = (cx = x + 0.5; cy = y + 0.5;
+        min(hypot(cx - clamp(cx, 4.5, 12.5), cy - 6.5), hypot(cx - 12.5, cy - clamp(cy, 6.5, 14.5))) <= 2.5)
+    @test pix(rasterise_brush(path, 5, 20, 20)) == Set((x, y) for x in 0:19, y in 0:19 if near(x, y))
+    # the thinnest brush leaves no gap on a slanted drag, and always marks the pixel it is on
+    thin = pix(rasterise_brush([(2.2, 3.1), (15.9, 9.7)], 1, 20, 20))
+    @test all((floor(Int, 2.2 + 13.7u), floor(Int, 3.1 + 6.6u)) in thin for u in 0:0.01:1)
+    # a drag shorter than a pixel reaches its far end: centre 6.5 is 0.2 from it, 1.0 from its start
+    @test (6, 5) in pix(rasterise_brush([(5.5, 5.5), (6.3, 5.5)], 1.5, 20, 20))
+    # cut to the image; outside it, no points and a bad number draw nothing
+    @test pix(rasterise_brush([(0.0, 0.0)], 4, 20, 20)) == Set([(0, 0), (1, 0), (0, 1)])
+    @test rasterise_brush([(-9.0, 5.0)], 4, 20, 20) === nothing
+    @test rasterise_brush([(25.0, 5.0)], 4, 20, 20) === nothing
+    @test rasterise_brush(Tuple{Float64,Float64}[], 4, 20, 20) === nothing
+    @test rasterise_brush([(NaN, 1.0)], 4, 20, 20) === nothing
+end
+
+@testset "label edits: Paint adds to a cell, Erase takes from the cells it may" begin
+    grid(rows...) = permutedims(UInt32.(reduce(vcat, permutedims.(collect.(rows)))))
+    before = grid((5, 5, 0, 0, 7, 7), (5, 5, 0, 0, 7, 7))
+    top = falses(6, 2); top[2:5, 1] .= true
+    @test paint_label(before, top, 5) == grid((5, 5, 5, 5, 7, 7), (5, 5, 0, 0, 7, 7))
+    @test paint_label(before, top, 5; keep_neighbours = false) == grid((5, 5, 5, 5, 5, 7), (5, 5, 0, 0, 7, 7))
+    @test erase_label(before, top, [5]) == grid((5, 0, 0, 0, 7, 7), (5, 5, 0, 0, 7, 7))
+    @test erase_label(before, top, Int[]) == grid((5, 0, 0, 0, 0, 7), (5, 5, 0, 0, 7, 7))
+    # nothing would change: said, not logged
+    on5 = falses(6, 2); on5[1:2, 1] .= true
+    @test_throws ArgumentError paint_label(before, on5, 5)
+    @test_throws ArgumentError paint_label(before, on5, 9)          # all of it under cell 5
+    @test_throws ArgumentError erase_label(before, on5, [7])
+    @test_throws ArgumentError erase_label(before, .!(before .> 0), Int[])
+end
+
+@testset "label edits: Split cuts one cell along a line, on every plane" begin
+    # 10 × 4 on plane 1, wider (14 × 4) on plane 2, a loose piece on plane 4
+    cell = falses(16, 6, 4)
+    cell[3:12, 2:5, 1] .= true; cell[1:14, 2:5, 2] .= true; cell[6:11, 3:4, 4] .= true
+    # straight down at x = 9 (0-based edge): what lies right of it is the smaller part, on every plane
+    want = falses(size(cell)); want[10:16, :, :] .= true; want .&= cell
+    @test split_label(cell, (9.0, 0.0), (9.0, 6.0), 1) == want
+    @test split_label(cell, (9.0, 6.0), (9.0, 0.0), 1) == want      # dragged the other way
+    @test split_label(cell, (9.0, 2.0), (9.0, 4.0), 1) == want      # stopping inside the cell
+    # beside the cell, or over a plane it is not on: no cut
+    @test split_label(cell, (14.0, 0.0), (14.0, 6.0), 1) === nothing
+    @test split_label(cell, (9.0, 0.0), (9.0, 6.0), 3) === nothing
+    # a U cut across its left arm: the line, made longer, meets the right arm too, which stays on
+    u = falses(11, 8, 1); u[1:3, :, 1] .= true; u[9:11, :, 1] .= true; u[:, 6:8, 1] .= true
+    tip = falses(size(u)); tip[1:3, 1:3, 1] .= true
+    @test split_label(u, (-1.0, 3.0), (4.0, 3.0), 1) == tip
+    # …and across the right arm, the left one stays
+    @test split_label(u, (8.0, 3.0), (12.0, 3.0), 1) == reverse(tip; dims = 1)
+    # smaller is counted in voxels: 10 in one piece against 9 in three
+    loose = falses(8, 1, 5); loose[1:5, 1, 1:2] .= true; loose[6:8, 1, [1, 3, 5]] .= true
+    @test split_label(loose, (5.0, -1.0), (5.0, 2.0), 1) == (loose .& (axes(loose, 1) .> 5))
+end
+
+@testset "label edits: every tool is journalled with the cells it changed" begin
+    run(b, a) = LabelEditRun(0, 0, 3, UInt32(b), UInt32(a))
+    j = Cecelia.label_edit_journal([
+        Cecelia.LabelEdit(1, "paint", 2, 8, [1 => [run(0, 8), run(5, 8)]]), Cecelia.LabelEdit(2, "erase", 2, 0, [1 => [run(8, 0), run(5, 0)]]),
+        Cecelia.LabelEdit(3, "split", 2, 9, [0 => [run(5, 9)], 1 => [run(5, 9)]])])
+    @test [(e["op"], e["t"], e["ids"], e["nPixels"]) for e in j] ==
+          [("label.paint", 2, [5, 8], 6), ("label.erase", 2, [5, 8], 6), ("label.split", 2, [5, 9], 6)]
+    @test Set(e["op"] for e in j) ⊆ Set(first.(last(Cecelia._MR_CORRECTIONS["segment.update_measures"])))
+end

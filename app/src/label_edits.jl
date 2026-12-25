@@ -32,7 +32,7 @@ struct LabelEdit
     seq::Int
     kind::String
     t::Int
-    cell::Int                                        # the cell it left behind; 0 for a delete
+    cell::Int                                        # the cell it made or changed (a split: the new one); 0 for a delete or an erase
     planes::Vector{Pair{Int,Vector{LabelEditRun}}}
 end
 
@@ -53,7 +53,7 @@ struct LabelEditState
     applied::Bool
 end
 
-const LABEL_EDIT_KINDS = ("draw", "merge", "delete")
+const LABEL_EDIT_KINDS = ("draw", "paint", "erase", "split", "merge", "delete")
 
 _parse_edit(e) = LabelEdit(Int(e["seq"]), String(e["kind"]), Int(e["t"]), Int(e["cell"]),
     [Int(p["z"]) => [LabelEditRun(Int(r[1]), Int(r[2]), Int(r[3]), UInt32(r[4]), UInt32(r[5]))
@@ -304,11 +304,128 @@ function draw_label(before::AbstractMatrix{UInt32}, shape::AbstractMatrix{Bool},
     cell = UInt32(outcome == "new" ? new_id : selected)
     after = Matrix{UInt32}(before)
     outcome == "replaced" && (after[here] .= 0)
+    _cover!(after, before, shape, cell, keep_neighbours)
+    after == before && throw(ArgumentError("That outline is already there"))
+    (; outcome, cell = Int(cell), after)
+end
+
+# Give `cell` the pixels of `shape`; `ArgumentError` when it is nowhere in the window afterwards.
+function _cover!(after, before, shape, cell::UInt32, keep_neighbours::Bool)
     for i in eachindex(shape)
         shape[i] || continue
         (keep_neighbours && before[i] != 0 && before[i] != cell) || (after[i] = cell)
     end
     any(==(cell), after) || throw(ArgumentError("Other cells already cover that shape"))
-    after == before && throw(ArgumentError("That outline is already there"))
-    (; outcome, cell = Int(cell), after)
+    after
+end
+
+# Squared distance from (`x`, `y`) to the segment `a`–`b`.
+function _seg_dist2(x::Real, y::Real, a, b)::Float64
+    dx, dy = b[1] - a[1], b[2] - a[2]
+    l2 = dx^2 + dy^2
+    u = l2 > 0 ? clamp(((x - a[1]) * dx + (y - a[2]) * dy) / l2, 0.0, 1.0) : 0.0
+    (x - a[1] - u * dx)^2 + (y - a[2] - u * dy)^2
+end
+
+"""
+    rasterise_brush(points, diameter, nx, ny) -> Union{Nothing, (; x0, y0, mask)}
+
+The pixels a round brush covers on its way through `points`, cut to an `nx` × `ny` image; a pixel is in
+when its centre is. A brush thinner than a pixel's diagonal still covers the pixel it is on.
+"""
+function rasterise_brush(points::AbstractVector{<:Tuple{Real,Real}}, diameter::Real, nx::Int, ny::Int)
+    (isempty(points) || !isfinite(diameter)) && return nothing
+    all(p -> isfinite(p[1]) && isfinite(p[2]), points) || return nothing
+    r = max(diameter / 2, sqrt(0.5))
+    # first and last pixel whose centre is within `r` of the span lo … hi
+    px(lo, hi, n) = (ceil(Int, clamp(lo - r - 0.5, 0, n)), floor(Int, clamp(hi + r - 0.5, -1, n - 1)))
+    x0, x1 = px(minimum(first, points), maximum(first, points), nx)
+    y0, y1 = px(minimum(last, points), maximum(last, points), ny)
+    (x1 < x0 || y1 < y0) && return nothing
+    mask = falses(x1 - x0 + 1, y1 - y0 + 1)
+    for k in 1:max(length(points) - 1, 1)
+        a, b = points[k], points[min(k + 1, length(points))]
+        xa, xb = px(min(a[1], b[1]), max(a[1], b[1]), nx)
+        ya, yb = px(min(a[2], b[2]), max(a[2], b[2]), ny)
+        for y in ya:yb, x in xa:xb
+            _seg_dist2(x + 0.5, y + 0.5, a, b) <= r^2 && (mask[x - x0 + 1, y - y0 + 1] = true)
+        end
+    end
+    any(mask) ? (; x0, y0, mask) : nothing
+end
+
+"""Give cell `cell` the pixels of a brush stroke. → the window after it; `ArgumentError`, worded for the
+user, when nothing would change."""
+function paint_label(before::AbstractMatrix{UInt32}, shape::AbstractMatrix{Bool}, cell::Integer;
+                     keep_neighbours::Bool = true)::Matrix{UInt32}
+    after = _cover!(Matrix{UInt32}(before), before, shape, UInt32(cell), keep_neighbours)
+    after == before && throw(ArgumentError("Nothing to add there"))
+    after
+end
+
+"""Take the pixels of a brush stroke from cells `ids`, or from every cell when `ids` is empty. → the
+window after it; `ArgumentError`, worded for the user, when nothing would change."""
+function erase_label(before::AbstractMatrix{UInt32}, shape::AbstractMatrix{Bool}, ids)::Matrix{UInt32}
+    after = Matrix{UInt32}(before)
+    for i in eachindex(shape)
+        shape[i] && (isempty(ids) || before[i] in ids) && (after[i] = 0)
+    end
+    after == before && throw(ArgumentError(isempty(ids) ? "No cell to erase there" :
+                                           "The selected cell isn't there"))
+    after
+end
+
+"""
+    split_label(cell, a, b, z) -> Union{Nothing, BitArray{3}}
+
+Cut a cell, on every plane, along the line a user dragged from `a` to `b` on plane `z` (1-based). `cell`
+is the cell in a window (x, y, plane), `a` and `b` are in that window's pixels. → the voxels of the
+smaller part, or `nothing` when the drag does not go through the cell.
+
+The line goes on past the ends of the drag, since the cell is wider on other planes. A bend of the cell
+that this longer line also meets stays with the part it is joined to: it was not cut.
+"""
+function split_label(cell::AbstractArray{Bool,3}, a::Tuple{Real,Real}, b::Tuple{Real,Real}, z::Int)
+    dx, dy = b[1] - a[1], b[2] - a[2]
+    side(I) = dx * (I[2] - 0.5 - a[2]) - dy * (I[1] - 0.5 - a[1]) > 0
+    steps = [CartesianIndex(1, 0, 0), CartesianIndex(0, 1, 0), CartesianIndex(0, 0, 1)]
+    steps = [steps; .-steps]
+    comp = zeros(Int, size(cell))              # connected pieces, never across the line
+    sides, sizes, cut = Bool[], Int[], Bool[]  # per piece; `cut`: the drag itself runs along it
+    joins = Tuple{Int,Int}[]                   # pieces that touch across the line
+    stack = CartesianIndex{3}[]
+    for start in CartesianIndices(cell)
+        (cell[start] && comp[start] == 0) || continue
+        push!(sides, side(start)); push!(sizes, 0); push!(cut, false)
+        c = length(sides)
+        comp[start] = c; push!(stack, start)
+        while !isempty(stack)
+            I = pop!(stack)
+            sizes[c] += 1
+            I[3] == z && _seg_dist2(I[1] - 0.5, I[2] - 0.5, a, b) <= 1 && (cut[c] = true)
+            for d in steps
+                J = I + d
+                (checkbounds(Bool, cell, J) && cell[J]) || continue
+                if side(J) != sides[c]
+                    comp[J] > 0 && push!(joins, (c, comp[J]))
+                elseif comp[J] == 0
+                    comp[J] = c; push!(stack, J)
+                end
+            end
+        end
+    end
+    any(cut .& sides) && any(cut .& .!sides) || return nothing
+    near = [Int[] for _ in sides]
+    for (c, d) in joins; push!(near[c], d); push!(near[d], c); end
+    # outward from the pieces the drag cut: what is joined to one goes with it, a loose piece by its side
+    part, seen, queue = copy(sides), copy(cut), findall(cut)
+    while !isempty(queue)
+        c = popfirst!(queue)
+        for d in near[c]
+            seen[d] && continue
+            seen[d] = true; part[d] = part[c]; push!(queue, d)
+        end
+    end
+    small = sum(sizes[part]) < sum(sizes[.!part])
+    BitArray(c > 0 && part[c] == small for c in comp)
 end

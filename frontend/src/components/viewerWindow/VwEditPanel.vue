@@ -8,10 +8,12 @@ import { ref } from 'vue'
 import CcToggle from '../CcToggle.vue'
 import ConfirmButton from '../ConfirmButton.vue'
 import VwMeasureSettings from './VwMeasureSettings.vue'
-import { planesText, type EditCell, type LabelEditState, type MeasureSettings } from '../../utils/viewer/labelEdit'
+import { BRUSH, planesText, type EditCell, type LabelEditState, type MeasureSettings } from '../../utils/viewer/labelEdit'
 
 defineProps<{
   valueName: string; keepNeighbours: boolean
+  /** the brush's width in pixels, null for a tool without one */
+  brush: number | null
   state: LabelEditState | null; blocked: string
   selected: number[]; cell: EditCell | null; stack: boolean
   note: { text: string; bad?: boolean } | null
@@ -21,7 +23,7 @@ defineProps<{
 }>()
 /** Asked for only when the server has no record (`state.measured` is null). */
 const asked = ref<MeasureSettings>()
-defineEmits<{ 'update:keepNeighbours': [boolean]; merge: []; remove: []; clear: []; discard: []; update: [MeasureSettings?] }>()
+defineEmits<{ 'update:keepNeighbours': [boolean]; 'update:brush': [number]; merge: []; remove: []; clear: []; discard: []; update: [MeasureSettings?] }>()
 </script>
 
 <template>
@@ -44,6 +46,14 @@ defineEmits<{ 'update:keepNeighbours': [boolean]; merge: []; remove: []; clear: 
         <span class="cc-muted cc-fs-xs" v-tooltip.bottom="'Drawing never takes pixels from another cell'">Keep neighbours intact</span>
         <CcToggle class="vw-edit-end" :model-value="keepNeighbours" aria-label="Keep neighbours intact"
                   @update:model-value="(v: boolean) => $emit('update:keepNeighbours', v)" />
+      </div>
+
+      <div v-if="brush !== null" class="cc-row cc-row-tight">
+        <span class="cc-muted cc-fs-xs">Brush</span>
+        <input type="range" class="vw-edit-grow" :min="BRUSH.min" :max="BRUSH.max" :step="1" :value="brush" aria-label="Brush size"
+               v-tooltip.bottom="'Brush width in image pixels ([ and ])'"
+               @input="$emit('update:brush', Number(($event.target as HTMLInputElement).value))">
+        <span class="cc-readout cc-fs-2xs">{{ brush }} px</span>
       </div>
 
       <div class="cc-card cc-card-2 vw-edit-box">
@@ -82,6 +92,7 @@ defineEmits<{ 'update:keepNeighbours': [boolean]; merge: []; remove: []; clear: 
 .vw-edit { display: flex; flex-direction: column; gap: 0.5rem; }
 .vw-edit-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .vw-edit-end { margin-left: auto; }
+.vw-edit-grow { flex: 1; min-width: 0; }
 .vw-edit-box { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.5rem; }
 .vw-edit-box > .cc-btn { align-self: flex-start; }
 .vw-edit-line { margin: 0; }
