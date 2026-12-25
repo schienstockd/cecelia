@@ -26,10 +26,10 @@ export const useStaleOutputsStore = defineStore('staleOutputs', () => {
   let answered: Record<string, number> = {}
   const projectStore = useProjectStore()
 
-  const sink = debouncedLatest<string>(async (uid, isCurrent) => {
+  const sink = debouncedLatest<string>(async (uid, isCurrent, signal) => {
     if (!uid) return
     const sent = ++clock
-    const lin = await getJson<Lineage>('/api/analysis/lineage', { query: { projectUid: uid, checks: '1' } })
+    const lin = await getJson<Lineage>('/api/analysis/lineage', { query: { projectUid: uid, checks: '1' }, signal })
     if (!isCurrent() || projectMeta.current?.uid !== uid) return
     byImage.value = staleByImage(lin)
     const next: Record<string, ImageChecks> = {}

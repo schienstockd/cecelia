@@ -294,6 +294,7 @@ useDataRefresh(() => allUids.value, refresh)
 async function render() {
   if (!host.value) return
   if (!Plot) Plot = await import('@observablehq/plot')
+  if (!host.value) return                        // closed while the library loaded
   node?.remove(); node = null
   if (!rows.value.length) return
   // Only the training rows get a tip. Two `tip: true` marks stacked on one x means both pointers

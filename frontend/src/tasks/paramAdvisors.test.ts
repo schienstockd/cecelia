@@ -446,6 +446,22 @@ describe('taskBackendAdvisor — a shared key or type, asked about the form\'s t
     expect(body.paramKey).toBe('channels')
   })
 
+  it('a superseded value stops its request: the scheduler\'s signal reaches the fetch', async () => {
+    // the form re-asks per value change (ParamRenderer's `advisoryRun`); the older ask is aborted
+    let seen: AbortSignal | null | undefined
+    globalThis.fetch = vi.fn((_url: string, init?: RequestInit) => {
+      seen = init?.signal
+      return new Promise<Response>((_res, rej) => init?.signal?.addEventListener('abort',
+        () => rej(new DOMException('aborted', 'AbortError')), { once: true }))
+    }) as unknown as typeof fetch
+    const ctl = new AbortController()
+    const out = taskBackendAdvisor.advise(['SHG'], CTX, { key: 'channels', type: 'channelSelection' }, ctl.signal)
+    await Promise.resolve()
+    ctl.abort()
+    expect(seen?.aborted).toBe(true)
+    expect(await out).toBeNull()                     // an advisory is never load-bearing: nothing shown
+  })
+
   it('re-asks when a sibling the server named changes, and only then', () => {
     const p = { key: 'pooling', type: 'select', backendAdvisory: true, advisoryReloadOn: ['graphSuffix'] }
     const at = (values: Record<string, unknown>) => taskBackendAdvisor.reloadOn!({ ...CTX, values }, p)
