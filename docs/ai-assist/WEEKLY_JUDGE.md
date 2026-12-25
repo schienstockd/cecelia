@@ -122,7 +122,7 @@ It also says whether the defect is a **wrong result**, which sets or removes tha
 defect costs: `result` (a scientific result is wrong), `user` (a crash, a wrong display, a broken workflow),
 `convention` (a broken convention or a copied canonical helper), `perf` or `hygiene`. A live one that is neither a
 wrong result nor hit closes as `declined`. So does one that ordinary use wouldn't hit (label `guard` too; `ordinary`, with what it would
-take), unless a real run hit it. When it has the cause of an older open issue on the same file (`same_as`), its places
+take), unless a real run hit it. When it has the cause of an older open issue on the same file or area (`same_as`), its places
 are added there and it closes; if that one is closed by then, being fixed or held, it stays open and names it. A `fix`
 or `decide` becomes a comment of at most 60 words; the evidence and the rest stay in `backlog.json`, and
 `judge-review` shows them. A wrong result in a file the result review never runs on is printed in the log, so

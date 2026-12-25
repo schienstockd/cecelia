@@ -1,6 +1,6 @@
 # Fewer, shorter issues — file what ordinary use hits, one issue per cause
 
-**Status:** approved by the maintainer (2026-12-24). I1 and I2 built (branch `judge/i1-filing`); I3 and I4 left. As built: *The list* in
+**Status:** approved by the maintainer (2026-12-24). I1, I2 (branch `judge/i1-filing`) and I3 (`judge/i3-areas`) built; I4 left. As built: *The list* in
 [`WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md). Comes after S5 of [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) and before its clean-up of the open issues.
 **Changes there:** D3 (what may be filed), D4 (what verify closes), sentence 5, and what S6 reports.
 **Picks up:** pooling by root cause, proposed in [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) Part 4 and not built.
@@ -98,7 +98,11 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
   a second PR for result-changing fixes (it opens one per session today), one line per area in `judge-review`. The specific rules (AF, drift)
   come first in the table, since `cleanupImages/` matches *Images & import*. Before it merges, compare the table's areas
   with the audit's own groups for the 75 kept issues, and read every mismatch. An issue with no file gets `area: other`. The table
-  outlives the weekly chart if S7 removes that.
+  outlives the weekly chart if S7 removes that. *As built:* a session still opens one PR. Issues whose PR would wait
+  for the maintainer (`backlog.merges_alone`) get a session of their own instead. So a cause they share with others is
+  looked for twice, and two PRs on one file can conflict. Before filing, the script lists the open issues on the same file
+  or with a like title; verify compares with the whole area. Against the audit's groups: AF, drift, smoothing and tissue
+  agree; two methods-text issues (#3260, #2980) and a few about agent tools go by their file to another area.
 - **I4 — Clean-up.** Replaces S5's. Of the 126 still open: close 51, relabel and shorten 75, merge those with one cause
   (about 60 left). The 11 open issues older than #2975 get the same rubric, and so does anything filed since. Nothing closes until the maintainer has approved the list.
   Then S5's cap of 25 issues that aren't wrong results goes on.

@@ -87,7 +87,7 @@ class VerifyTest(unittest.TestCase):
         got, _ = self.v.verify([_bug("a", near={7: "Older"}), _bug("b")], date="d", sha="s", agent=agent)
         self.assertEqual([b["verify"].get("same_as") for b in got], [7, None])
         self.assertIs(got[0]["verify"]["ordinary"], False)
-        self.assertEqual(self.prompt.count("Open on this file already: issue 7, Older"), 1)
+        self.assertEqual(self.prompt.count("Open on this file or area already: issue 7, Older"), 1)
 
     def test_only_the_owner_dismisses_a_reproduced_result(self):
         def agent(prompt):
@@ -265,6 +265,15 @@ class NightlyTest(_Fixture):
         self.nightly(agent=lambda p: (prompts.append(p), self.agent(p))[1])
         (prompt,) = prompts
         self.assertEqual(re.findall(r"already: (.*)", prompt), ["issue 1, Wrong"])
+
+    def test_each_issue_is_shown_the_older_ones_in_its_area_but_other_is_none(self):
+        for n, file in ((self.wrong, "app/src/tasks/cleanupImages/af_correct.jl"), (self.hit, "python/cecelia/utils/correction_utils.py"),
+                        (self.github.add("Odd", "Hit: x", labels=("agent-found", "hit")), "odd1.txt"),
+                        (self.github.add("Odder", "Hit: x", labels=("agent-found", "hit")), "odd2.txt")):
+            self.github.rows[n]["body"] = f"**Where:** `{file}:3`\n\nHit: x"
+        prompts = []
+        self.nightly(agent=lambda p: (prompts.append(p), self.agent(p))[1])
+        self.assertEqual(re.findall(r"already: (.*)", "\n".join(prompts)), ["issue 1, Wrong"])
 
     def test_what_it_spent_is_logged_for_the_chart(self):
         self.nightly()
