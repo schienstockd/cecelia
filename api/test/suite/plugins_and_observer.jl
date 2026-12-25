@@ -107,6 +107,10 @@ end
         @test st == 200
         spec = only(JSON3.read(body).hpcrename)
         @test String(spec.resource_pool) == "hpc"
+        @test spec.notLoaded == true   # a form with no loaded code says so
+        all_specs = JSON3.read(api_task_definitions(HTTP.Request("GET", "/api/tasks/definitions"))[2])
+        unloaded = [String(s.fun_name) for specs in values(all_specs) for s in specs if haskey(s, :notLoaded)]
+        @test unloaded == ["hpcrename.oldPool"]   # never a built-in
     finally
         rm(dir; recursive = true, force = true)
     end
