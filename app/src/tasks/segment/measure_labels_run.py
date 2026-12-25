@@ -14,6 +14,7 @@ Parameter contract (JSON written by Julia):
   intensityMeasure  - 'mean' or 'median'
   gaussianFilter    - Gaussian sigma for intensity pre-smooth (0 = off)
   extendedMeasures  - bool: trimesh 3D shape descriptors (3D images only)
+  timepoints        - 0-based timepoints to measure, or null for all; none holding a cell writes no file
   blockSize         - XY block edge (px) objects are assigned to and measured from
   nThreads          - worker budget (processes), sized by the Julia handler
 """
@@ -104,7 +105,7 @@ def run(params: dict):
     out_path = mu.measure_from_zarr(label_zarrs, im_dat, log, label_passes=label_passes,
                                     n_workers=n_workers, label_axes=label_axes)
 
-    if out_path is None:
+    if out_path is None and params.get('timepoints') is None:   # some timepoints may hold no cell
         log.log('[ERROR] Measurement returned no output')
         raise SystemExit(1)
 

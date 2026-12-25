@@ -44,9 +44,33 @@
             cat([(v = read_slab(zp, t, 0; z = 0:nz-1, level)[1];
                   overlay_label_edits(v, zp, "A", level, t; z = 0:nz-1)) for t in 0:nt-1]...; dims = 4)
         end
+        # where a cell is, by id or by the pixel under the pointer → id and its pixels, plane by plane
+        function where_is(q)
+            st, b = api_label_edits_cell(HTTP.Request("GET",
+                "/api/labels/edits/cell?projectUid=$pu&imageUid=$iu&valueName=A&$q"))
+            st == 200 || return st
+            r = JSON3.read(b)
+            r.cell, [p.z => Set((x, r[2]) for r in p.runs for x in r[1]:r[1]+r[3]-1) for p in r.planes]
+        end
+        pixels(vol, id, t) = [z => Set((i[1] - 1, i[2] - 1) for i in findall(==(id), vol[:, :, z+1, t+1]))
+                              for z in 0:nz-1 if id in vol[:, :, z+1, t+1]]
         box(x0, y0, x1, y1) = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]     # pixels x0 … x1 - 1
         want = copy(base)
         @test shown() == base
+        @test where_is("t=0&id=1") == (1, pixels(base, 1, 0))
+        @test where_is("t=0&z=0&x=12&y=6") == (2, pixels(base, 2, 0))
+        @test where_is("t=0&z=0&x=0&y=0") == (0, [])
+        @test where_is("t=0&z=0&x=$nx&y=0") == 422
+        @test !isfile(label_edits_path(root, "A"))            # looking starts no log
+
+        # entering Edit starts the log and changes nothing
+        st, r = act("open"; t = 0, z = 0)
+        @test (st, r.outcome, r.pending) == (200, "open", 0)
+        @test r.seq > 1_700_000_000      # counted from the clock, so a deleted mask's numbers never come back
+        @test shown() == base
+        n_lines = countlines(label_edits_path(root, "A"))
+        act("open"; t = 0, z = 0)
+        @test countlines(label_edits_path(root, "A")) == n_lines
 
         # redraw cell 1 on plane 0, over part of its neighbour: the neighbour stays whole
         st, r = act("draw"; t = 0, z = 0, selected = 1, points = box(6, 4, 14, 10))
@@ -68,6 +92,8 @@
         st, r = act("delete"; t = 0, ids = [4])
         want[:, :, :, 1] = replace(want[:, :, :, 1], UInt32(4) => UInt32(0))
         @test shown() == want
+        @test where_is("t=0&id=2") == (2, pixels(want, 2, 0))     # the merged cell, on all its planes
+        @test where_is("t=0&id=1") == (1, [])
         @test shown(1) == want[1:2:end, 1:2:end, :, :]            # the zoomed-out view agrees
 
         # what is clicked is what is shown: (7, 5) belonged to cell 1 before the merge
@@ -80,6 +106,18 @@
         @test Cecelia.load_label_edits(root, "A").edits[1].t == 0
         # the store itself was never written
         @test read_slab(joinpath(root, "labels", "A.zarr"), 0, 0)[1] == base[:, :, :, 1]
+
+        # every window is told, with the position the mask's URL needs
+        heard = Channel{String}(10)
+        lock(() -> (_ws_clients["edit-test"] = heard), _ws_clients_lock)
+        try
+            act("undo"); act("redo")
+            msgs = [JSON3.read(take!(heard)) for _ in 1:Base.n_avail(heard)]
+            @test [(m.type, m.valueName, m.seq) for m in msgs if m.type == "labels:edited"] ==
+                  [("labels:edited", "A", seq[] - 1), ("labels:edited", "A", seq[])]
+        finally
+            lock(() -> delete!(_ws_clients, "edit-test"), _ws_clients_lock)
+        end
 
         # a second window that has not seen the last edit is refused, and told where things are
         st, b = _post(api_label_edits_post, Dict("projectUid" => pu, "imageUid" => iu, "valueName" => "A",
@@ -131,6 +169,30 @@
         @test (st, r.pending, r.foreign) == (200, 0, 0)
         @test count(startswith("discarded_A_"), readdir(joinpath(root, "corrections"))) == 1
         @test act("draw"; t = 0, z = 1, points = box(30, 20, 33, 22))[2].cell == 10
+
+        # *Update measures* swapped the edited mask in but was killed with the old one moved out: asking for the
+        # state finishes it, and the mask is what it was with the edits drawn on
+        drawn, on_disk = shown(), copy(base2)
+        st = load_label_edits(root, "A"); live = joinpath(root, "labels", "A.zarr")
+        ready = Cecelia.label_update_dir(root, "A"; ready = true)
+        mkpath(joinpath(ready, "mask")); mkpath(joinpath(ready, "old"))
+        mv(live, joinpath(ready, "old", "A.zarr"))
+        write_mask("A", drawn)
+        attrs = joinpath(live, ".zattrs")
+        write(attrs, JSON3.write(merge(JSON3.read(read(attrs, String), Dict{String,Any}),
+            Dict("cecelia" => Dict("labelEdits" => Dict("log" => st.id, "seq" => st.seq))))))
+        mv(live, joinpath(ready, "mask", "A.zarr"))
+        write(joinpath(ready, "manifest.json"), JSON3.write(Dict("valueName" => "A", "mask" => "A.zarr",
+            "table" => "A.h5ad", "log" => st.id, "upTo" => last(st.edits).seq, "taskId" => "t9", "by" => "",
+            "journal" => Cecelia.label_edit_journal(st.edits), "qc" => [])))
+        s = q()
+        @test (s.pending, s.foreign, s.undo, s.updating) == (0, 0, nothing, false)
+        @test haskey(s, :measured) && s.measured === nothing          # no run on record measured it
+        @test drawn != on_disk && shown() == drawn
+        @test read_slab(live, 0, 0; z = 1)[1] == drawn[:, :, 2, 1]   # in the store itself, not laid over it
+        seq[] = s.seq
+        st, r = act("delete"; t = 0, ids = [10])                      # and Edit goes on, on the same log
+        @test (st, r.pending) == (200, 1) && !any(==(10), shown())
 
         # a mask with no time axis shows its edits at every timepoint of the image over it
         p = joinpath(root, "labels", "S.zarr"); mkpath(p)

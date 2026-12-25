@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- Layout spec for the viewer's Edit mode. The rules (what Draw does to an overlapped cell, the keys) are in
+     ../CORRECTION_DIRECT_PLAN.md, P2; this page simplifies them. -->
+<html lang="en"><head><meta charset="utf-8"><title>Edit mode mock-up</title><style>
+:root{--bg:#121212;--s1:#1a1918;--s2:#23211f;--tx:#ece8e3;--dim:#938d86;--bd:#312e2b;--bdh:#4a4642;--fill:#7659cf;--pri:#FCC172;--onpri:#1a1410;--amber:#f59e0b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+button{font:inherit;color:var(--tx);background:var(--s2);border:1px solid var(--bd);border-radius:4px;padding:4px 9px;cursor:pointer}button:hover:not(:disabled){border-color:var(--bdh)}button:disabled{opacity:.4;cursor:default}button:focus-visible{outline:2px solid #a78bfa}
+button.on{background:var(--fill);border-color:var(--fill);color:#fff}button.pri{background:var(--pri);border-color:var(--pri);color:var(--onpri)}
+.top{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--bd);background:var(--s1)}.grow{flex:1}.dim{color:var(--dim)}
+.main{flex:1;display:flex;min-height:0}.stage{flex:1;display:flex;align-items:center;justify-content:center;background:#000;position:relative;min-width:0;overflow:hidden}canvas{display:block;touch-action:none}
+.tools{position:absolute;left:10px;top:10px;display:flex;flex-direction:column;gap:3px;background:rgba(0,0,0,.78);padding:5px;border-radius:6px}.tools button{display:flex;justify-content:space-between;gap:14px;width:104px;background:transparent;border-color:transparent}.tools button.on{background:var(--fill)}.tools kbd{font:11px ui-monospace,monospace;color:var(--dim)}.tools .on kbd{color:#fff}
+.hint{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.78);padding:5px 11px;border-radius:4px;white-space:nowrap}
+.side{width:264px;border-left:1px solid var(--bd);background:var(--s1);padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto}.sec{border:1px solid var(--bd);border-radius:5px;padding:9px;display:flex;flex-direction:column;gap:7px}.sec b{font-weight:600}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+input[type=range]{accent-color:#a78bfa;flex:1;min-width:0}label.row{cursor:pointer}.stale{border-color:var(--amber)}
+</style></head><body>
+<div class="top"><b>synthetic movie</b><button class="on">✎ Edit ▾</button><button class="on">2D</button><button disabled title="Edit in 2D">3D</button><span class="grow"></span><span id="saved" class="dim"></span><button id="undo" title="Ctrl+Z">↶ Undo</button><button id="redo" title="Shift+Ctrl+Z">↷ Redo</button></div>
+<div class="main"><div class="stage"><canvas id="c"></canvas>
+<div class="tools" role="toolbar" aria-label="Edit tools"><button data-t="select">Select<kbd>V</kbd></button><button data-t="draw">Draw<kbd>D</kbd></button><button data-t="paint">Paint<kbd>B</kbd></button><button data-t="erase">Erase<kbd>E</kbd></button><button data-t="split">Split<kbd>S</kbd></button></div>
+<div class="hint" id="hint"></div></div>
+<div class="side"><div class="sec"><div class="row"><b>Labels</b><span class="grow"></span><span>Tcells</span></div><label class="row"><input type="checkbox" id="keep" checked> Keep neighbours intact</label><div class="row" id="brushrow"><span>Brush</span><input id="brush" type="range" min="1" max="12" value="4" aria-label="Brush size"><span id="bv"></span></div></div>
+<div class="sec" id="sel"></div>
+<div class="sec"><div class="row"><span>Plane</span><input id="z" type="range" min="0" aria-label="Plane"><span id="zv"></span></div><span class="dim">↑ ↓ plane · wheel zoom · right-drag pan</span><div class="row"><span>Time</span><input type="range" disabled value="50" aria-label="Time"><span id="tv"></span></div></div>
+<div class="sec" id="meas"></div></div></div>
+<script>
+/* Synthetic cells (discs over 7 planes); no real image. Cell 4 is missing on plane 6, for Fill planes between. */
+const D={N:200,z:[3,4,5,6,7,8,9],nz:11,t:97,nt:180,start:3},N=D.N,$=i=>document.getElementById(i),cv=$('c'),x=cv.getContext('2d');let S=3;
+const rnd=(s=>()=>(s=(s*16807)%2147483647)/2147483647)(7),PX=[],LAB=[];
+const CELLS=[...Array(26)].map((_,i)=>({id:i+1,x:16+rnd()*168,y:16+rnd()*168,r:8+rnd()*6,e:.75+rnd()*.5,a:rnd()*3,c:rnd()*6,h:1.3+rnd()*1.7,col:i%3}));
+Object.assign(CELLS[3],{x:100,y:100,r:12,c:3,h:3});
+for(let k=0;k<D.z.length;k++){const p=new Uint8Array(N*N*3),l=new Uint16Array(N*N);for(let i=0;i<p.length;i++)p[i]=8+rnd()*22;
+ for(const c of CELLS){const f=1-((k-c.c)/c.h)**2;if(f<=0)continue;const r=c.r*Math.sqrt(Math.max(f,.4));
+  for(let Y=Math.max(0,c.y-18|0);Y<Math.min(N,c.y+18);Y++)for(let X=Math.max(0,c.x-18|0);X<Math.min(N,c.x+18);X++){const u=(X-c.x)*Math.cos(c.a)+(Y-c.y)*Math.sin(c.a),v=(Y-c.y)*Math.cos(c.a)-(X-c.x)*Math.sin(c.a),q=Math.hypot(u*c.e,v/c.e)/r,i=Y*N+X;
+   p[3*i+c.col]=Math.min(255,p[3*i+c.col]+170*Math.exp(-(q**4)));if(q<1&&!l[i]&&!(c.id==4&&k==3))l[i]=c.id}}
+ PX.push(p);LAB.push(l)}
+let L=LAB,z=D.start,tool='draw',sel=new Set(),un=[],re=[],path=null,cur=null,next=Math.max(...L.map(a=>a.reduce((m,v)=>v>m?v:m,0)))+1,edited=new Set(),timer=0,state='';
+const off=document.createElement('canvas');off.width=off.height=N;$('z').max=D.z.length-1;let V={k:1,x:0,y:0},pan=null,alt=false;
+const HINT={select:'Click a cell. Shift+click for more.',draw:()=>sel.size==1?(area([...sel][0])?'Draw around the cell to replace its outline, or anywhere else to add one':'Draw to add this cell to this plane'):'Draw around a cell to add it',paint:()=>sel.size==1?'Paint onto the selected cell. Alt erases.':'Paint a new cell',erase:()=>sel.size?'Erase from the selected cell':'Erase from any cell',split:()=>sel.size==1?'Drag a line across the cell':'Select one cell, then drag a line across it'};
+function snap(){return{L:L.map(a=>a.slice()),sel:[...sel],ed:[...edited],next}}
+function put(s){L=s.L;sel=new Set(s.sel);edited=new Set(s.ed);next=s.next}
+function commit(before,ids){if(before.L.every((a,k)=>a.every((v,i)=>v===L[k][i])))return ui();un.push(before);re=[];ids.forEach(i=>edited.add(i));dirty()}
+function dirty(){state='Saving…';clearTimeout(timer);timer=setTimeout(()=>{state='Saved';ui()},500);ui()}
+function draw(){cv.width=cv.height=N*S;const im=new ImageData(N,N),p=PX[z];for(let i=0;i<N*N;i++){im.data[4*i]=p[3*i];im.data[4*i+1]=p[3*i+1];im.data[4*i+2]=p[3*i+2];im.data[4*i+3]=255}
+ off.getContext('2d').putImageData(im,0,0);x.setTransform(V.k,0,0,V.k,-V.x*S*V.k,-V.y*S*V.k);x.imageSmoothingEnabled=false;x.drawImage(off,0,0,N*S,N*S);const l=L[z];
+ for(const pass of[0,1]){x.beginPath();for(let i=0;i<N*N;i++){const v=l[i];if(!v||sel.has(v)!=pass)continue;const X=i%N,Y=i/N|0;if(!X||l[i-1]!==v){x.moveTo(X*S,Y*S);x.lineTo(X*S,Y*S+S)}if(X==N-1||l[i+1]!==v){x.moveTo(X*S+S,Y*S);x.lineTo(X*S+S,Y*S+S)}if(!Y||l[i-N]!==v){x.moveTo(X*S,Y*S);x.lineTo(X*S+S,Y*S)}if(Y==N-1||l[i+N]!==v){x.moveTo(X*S,Y*S+S);x.lineTo(X*S+S,Y*S+S)}}
+  x.strokeStyle=pass?'#fff':'rgba(255,255,255,.42)';x.lineWidth=(pass?2.5:1)/V.k;x.stroke()}
+ ghost();
+ if(path&&(tool=='draw'||tool=='split')){x.beginPath();const q=tool=='split'?[path[0],path[path.length-1]]:path;q.forEach((a,j)=>j?x.lineTo(a[0]*S,a[1]*S):x.moveTo(a[0]*S,a[1]*S));x.strokeStyle='#FCC172';x.lineWidth=2/V.k;x.stroke()}
+ if(cur&&(tool=='paint'||tool=='erase')){x.beginPath();x.arc(cur[0]*S,cur[1]*S,$('brush').value*S,0,7);x.strokeStyle=erasing()?'#f54a49':'#FCC172';x.lineWidth=1.5/V.k;x.stroke()}}
+const erasing=()=>tool=='erase'||tool=='paint'&&alt;
+function ghost(){if(sel.size!=1)return;const id=[...sel][0];if(area(id))return;const k=[z-1,z+1].find(k=>L[k]&&L[k].includes(id));if(k==null)return;const l=L[k];x.beginPath();for(let i=0;i<N*N;i++)if(l[i]===id){const X=i%N,Y=i/N|0;if(l[i-1]!==id){x.moveTo(X*S,Y*S);x.lineTo(X*S,Y*S+S)}if(l[i+1]!==id){x.moveTo(X*S+S,Y*S);x.lineTo(X*S+S,Y*S+S)}if(l[i-N]!==id){x.moveTo(X*S,Y*S);x.lineTo(X*S+S,Y*S)}if(l[i+N]!==id){x.moveTo(X*S,Y*S+S);x.lineTo(X*S+S,Y*S+S)}}x.setLineDash([4/V.k,4/V.k]);x.strokeStyle='#fff';x.lineWidth=1.5/V.k;x.stroke();x.setLineDash([])}
+function planes(id){return L.map((a,k)=>a.includes(id)?k:-1).filter(k=>k>=0)}
+function gaps(id){const p=planes(id),o=[];for(let j=1;j<p.length;j++)for(let k=p[j-1]+1;k<p[j];k++)o.push([k,p[j-1],p[j]]);return o}
+/* signed distance of each outline about its own centre, blended by plane (Raya & Udupa 1990, shape-based interpolation) */
+function sd(l,id){let mx=0,my=0,n=0;const e=[];for(let i=0;i<N*N;i++)if(l[i]===id){mx+=i%N;my+=i/N|0;n++;if(l[i-1]!==id||l[i+1]!==id||l[i-N]!==id||l[i+N]!==id)e.push([i%N,i/N|0])}mx/=n;my/=n;return{mx,my,f:(X,Y)=>{let m=1e9;for(const q of e){const d=(q[0]-X)**2+(q[1]-Y)**2;if(d<m)m=d}const a=Math.round(X),b=Math.round(Y),ins=a>=0&&b>=0&&a<N&&b<N&&l[b*N+a]===id;return(ins?1:-1)*(Math.sqrt(m)+.5)}}}
+function between(){const id=[...sel][0],g=gaps(id);if(!g.length)return;const s=snap();for(const[k,a,c]of g){const A=sd(s.L[a],id),B=sd(s.L[c],id),w=(k-a)/(c-a),cx=A.mx*(1-w)+B.mx*w,cy=A.my*(1-w)+B.my*w;for(let Y=Math.max(0,cy-40|0);Y<Math.min(N,cy+40);Y++)for(let X=Math.max(0,cx-40|0);X<Math.min(N,cx+40);X++){const i=Y*N+X;if((1-w)*A.f(X-cx+A.mx,Y-cy+A.my)+w*B.f(X-cx+B.mx,Y-cy+B.my)>0&&(!L[k][i]||!$('keep').checked))L[k][i]=id}}commit(s,[id])}
+function area(id){let n=0;for(const v of L[z])if(v===id)n++;return n}
+function ui(){document.querySelectorAll('.tools button').forEach(e=>{const on=e.dataset.t==tool;e.classList.toggle('on',on);e.setAttribute('aria-pressed',on)});const h=HINT[tool];$('hint').textContent=typeof h=='string'?h:h();$('undo').disabled=!un.length;$('redo').disabled=!re.length;$('saved').textContent=state;
+ $('brushrow').style.display=tool=='paint'||tool=='erase'?'':'none';$('bv').textContent=$('brush').value+' px';$('z').value=z;$('zv').textContent=`${D.z[z]} / ${D.nz}`;$('tv').textContent=`${D.t} / ${D.nt}`;
+ const ids=[...sel];$('sel').innerHTML=!ids.length?'<b>No cell selected</b>':ids.length==1?`<div class="row"><b>Cell ${ids[0]}</b><span class="grow"></span><span class="dim">${(area(ids[0])*.2472).toFixed(0)} µm² here</span></div><span class="dim">Planes ${planes(ids[0]).map(k=>D.z[k]).join(", ")||"none"}</span>${gaps(ids[0]).length?`<button id="btw">Fill planes between</button>`:""}<div class="row"><button id="del">Delete cell</button><button id="clr">Deselect</button></div>`:`<b>${ids.length} cells selected</b><div class="row"><button id="mrg">Merge</button><button id="del">Delete</button><button id="clr">Deselect</button></div>`;
+ if($('del'))$('del').onclick=del;if($('btw'))$('btw').onclick=between;if($('mrg'))$('mrg').onclick=merge;if($('clr'))$('clr').onclick=()=>{sel.clear();ui()};
+ $('meas').className='sec'+(edited.size?' stale':'');$('meas').innerHTML=edited.size?`<b>Measures are out of date</b><span class="dim">${edited.size} cell${edited.size>1?'s':''} edited</span><button class="pri" id="upd">Update measures</button>`:'<b>Measures are up to date</b>';if($('upd'))$('upd').onclick=()=>{edited.clear();un=[];re=[];ui()};draw()}
+function del(){const s=snap(),ids=[...sel];L.forEach(a=>a.forEach((v,i)=>{if(sel.has(v))a[i]=0}));sel.clear();commit(s,ids)}
+function merge(){if(sel.size<2)return;const s=snap(),ids=[...sel],to=Math.min(...ids);L.forEach(a=>a.forEach((v,i)=>{if(sel.has(v))a[i]=to}));sel=new Set([to]);commit(s,[to])}
+function fill(pts){const c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d');g.beginPath();pts.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.closePath();g.fill();const d=g.getImageData(0,0,N,N).data,o=[];for(let i=0;i<N*N;i++)if(d[4*i+3]>127)o.push(i);return o}
+function dab(p){const r=+$('brush').value,l=L[z];for(let Y=Math.max(0,p[1]-r|0);Y<=Math.min(N-1,p[1]+r);Y++)for(let X=Math.max(0,p[0]-r|0);X<=Math.min(N-1,p[0]+r);X++)if(Math.hypot(X+.5-p[0],Y+.5-p[1])<=r){const i=Y*N+X;if(erasing()){if(l[i]&&(!sel.size||sel.has(l[i]))){touched.add(l[i]);l[i]=0}}else if(!l[i]||!$('keep').checked){l[i]=pid;touched.add(pid)}}}
+let before,pid,touched;const at=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*N/V.k+V.x,(e.clientY-r.top)/r.height*N/V.k+V.y]};
+const idAt=p=>L[z][Math.min(N-1,p[1]|0)*N+Math.min(N-1,p[0]|0)];
+const clampV=()=>{V.k=Math.min(8,Math.max(1,V.k));const m=N-N/V.k;V.x=Math.min(m,Math.max(0,V.x));V.y=Math.min(m,Math.max(0,V.y))};
+cv.oncontextmenu=e=>e.preventDefault();cv.addEventListener('wheel',e=>{e.preventDefault();if(path)return;const p=at(e);V.k*=e.deltaY<0?1.25:.8;clampV();const q=at(e);V.x+=p[0]-q[0];V.y+=p[1]-q[1];clampV();draw()},{passive:false});
+cv.onpointerdown=e=>{alt=e.altKey;if(e.button){try{cv.setPointerCapture(e.pointerId)}catch(_){}pan=[e.clientX,e.clientY];return}const p=at(e);if(tool=='select'){const v=idAt(p);if(!e.shiftKey)sel.clear();if(v)sel.has(v)?sel.delete(v):sel.add(v);return ui()}
+ if(tool=='split'&&sel.size!=1){const v=idAt(p);sel.clear();if(v)sel.add(v);return ui()}
+ try{cv.setPointerCapture(e.pointerId)}catch(_){}before=snap();path=[p];touched=new Set();if(tool=='paint'||tool=='erase'){pid=sel.size==1?[...sel][0]:next;if(tool=='paint'&&!alt&&sel.size!=1){next++;sel=new Set([pid])}dab(p)}draw()};
+cv.onpointermove=e=>{if(pan){const w=cv.getBoundingClientRect().width;V.x-=(e.clientX-pan[0])/w*N/V.k;V.y-=(e.clientY-pan[1])/w*N/V.k;pan=[e.clientX,e.clientY];clampV();return draw()}cur=at(e);if(path){const a=path[path.length-1];path.push(cur);if(tool=='paint'||tool=='erase'){const n=Math.ceil(Math.hypot(cur[0]-a[0],cur[1]-a[1]));for(let k=1;k<=n;k++)dab([a[0]+(cur[0]-a[0])*k/n,a[1]+(cur[1]-a[1])*k/n])}}draw()};
+cv.onpointerleave=()=>{cur=null;draw()};
+cv.onpointerup=()=>{if(pan){pan=null;return}if(!path)return;const p=path;path=null;if(tool=='paint'||tool=='erase')return commit(before,touched);
+ if(tool=='draw'){const px=fill(p);if(px.length<8)return ui();const l=L[z],s1=sel.size==1?[...sel][0]:0,rep=s1&&(!area(s1)||px.some(i=>l[i]===s1)),id=rep?s1:next++;if(rep)l.forEach((v,i)=>{if(v===id)l[i]=0});for(const i of px)if(!l[i]||!$('keep').checked)l[i]=id;sel=new Set([id]);return commit(before,[id])}
+ const[a,c]=[p[0],p[p.length-1]],id=[...sel][0];if(Math.hypot(c[0]-a[0],c[1]-a[1])<3)return ui();const nid=next;let n1=0,n0=0;L.forEach(l=>l.forEach((v,i)=>{if(v===id){const s=(c[0]-a[0])*((i/N|0)+.5-a[1])-(c[1]-a[1])*(i%N+.5-a[0]);if(s>0){l[i]=nid;n1++}else n0++}}));if(!n1||!n0){put(before);return ui()}next++;sel=new Set([id,nid]);commit(before,[id,nid])};
+const undo=()=>{if(un.length){re.push(snap());put(un.pop());dirty()}},redo=()=>{if(re.length){un.push(snap());put(re.pop());dirty()}};$('undo').onclick=undo;$('redo').onclick=redo;
+document.querySelectorAll('.tools button').forEach(e=>e.onclick=()=>{tool=e.dataset.t;ui()});$('z').oninput=e=>{z=+e.target.value;ui()};$('brush').oninput=ui;
+onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=='z'){e.preventDefault();return e.shiftKey?redo():undo()}if(e.ctrlKey||e.metaKey)return;if(e.key=='Alt'){e.preventDefault();alt=true;return draw()}if(e.key=='ArrowUp'||e.key=='ArrowDown'){e.preventDefault();if(path)return;z=Math.max(0,Math.min(L.length-1,z+(e.key=='ArrowUp'?1:-1)));return ui()}if(e.key=='f')return sel.size==1&&between();if(e.key=='Escape'&&path){const b0=before;path=null;put(b0);return ui()}const t={v:'select',d:'draw',b:'paint',e:'erase',s:'split'}[e.key.toLowerCase()];if(t){tool=t;ui()}else if(e.key=='m')merge();else if(e.key=='Delete'&&sel.size)del();else if(e.key=='Escape'){path=null;sel.clear();ui()}};
+onkeyup=e=>{if(e.key=='Alt'){alt=false;draw()}};onblur=()=>{alt=false};
+const fit=()=>{const r=cv.parentElement.getBoundingClientRect();S=Math.max(2,Math.floor(Math.min(r.width,r.height)/N*4)/4);draw()};onresize=fit;fit();ui();
+</script></body></html>

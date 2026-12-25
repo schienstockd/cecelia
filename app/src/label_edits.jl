@@ -3,6 +3,7 @@
 # The engine behind the viewer's Edit mode (docs/todo/CORRECTION_DIRECT_PLAN.md, P2). An edit never
 # touches the labels store: it is appended to `corrections/edits_{vn}.jsonl`, and every read of the mask
 # lays the log over the stored pixels (`apply_label_edits!`). Undo is the same log read one entry shorter.
+# *Update measures* (label_update.jl) writes a new store with the edits in it and logs them as `applied`.
 #
 # Why not write the store per stroke: a store is only ever replaced whole, and the server's chunk cache
 # recognises it by its level directory, which an in-place chunk write leaves unchanged.
@@ -36,8 +37,9 @@ struct LabelEdit
 end
 
 """
-What an edit log says now. `edits` are in force, oldest first; `undone` can be redone, last one first.
-`runs` is `edits` by `(t, z)`, in order — what a mask read needs.
+What an edit log says now. `edits` are in force and not in the store yet, oldest first; `undone` can be
+redone, last one first. `runs` is `edits` by `(t, z)`, in order — what a mask read needs. `applied`: edits
+of this log were written into the store, so the store's own mark says whether they belong together.
 """
 struct LabelEditState
     id::String
@@ -48,6 +50,7 @@ struct LabelEditState
     edits::Vector{LabelEdit}
     undone::Vector{LabelEdit}
     runs::Dict{Tuple{Int,Int},Vector{LabelEditRun}}
+    applied::Bool
 end
 
 const LABEL_EDIT_KINDS = ("draw", "merge", "delete")
@@ -61,18 +64,19 @@ _parse_edit(e) = LabelEdit(Int(e["seq"]), String(e["kind"]), Int(e["t"]), Int(e[
 
 Replay a log's lines. A `log` line starts over (the mask was replaced), an edit line adds an edit and
 drops what could be redone, `undo` / `redo` move the edit they name (`of`) — naming it keeps the two
-stacks right when a torn line was skipped on read. `nothing` when there is no `log` line.
+stacks right when a torn line was skipped on read. An `applied` line retires every edit up to `upTo`: they
+are in the store now and can't be undone here. `nothing` when there is no `log` line.
 """
 function fold_label_edits(lines)::Union{LabelEditState,Nothing}
     head = nothing
     edits, undone = LabelEdit[], LabelEdit[]
-    seq, top = 0, 0
+    seq, top, applied = 0, 0, false
     for l in lines
         kind = String(get(l, "kind", ""))
         if kind == "log"
             head = l
             empty!(edits); empty!(undone)
-            seq, top = Int(get(l, "seq", 0)), Int(l["maxId"])
+            seq, top, applied = Int(get(l, "seq", 0)), Int(l["maxId"]), false
             continue
         end
         head === nothing && continue
@@ -85,6 +89,9 @@ function fold_label_edits(lines)::Union{LabelEditState,Nothing}
             push!(undone, pop!(edits))
         elseif kind == "redo" && !isempty(undone) && last(undone).seq == Int(l["of"])
             push!(edits, pop!(undone))
+        elseif kind == "applied"
+            filter!(e -> e.seq > Int(l["upTo"]), edits); empty!(undone)
+            applied = true
         end
     end
     head === nothing && return nothing
@@ -93,7 +100,7 @@ function fold_label_edits(lines)::Union{LabelEditState,Nothing}
         append!(get!(() -> LabelEditRun[], runs, (e.t, z)), rs)
     end
     LabelEditState(String(head["id"]), String(head["storeRev"]), String(head["checksum"]), seq, top + 1,
-                   edits, undone, runs)
+                   edits, undone, runs, applied)
 end
 
 """
@@ -117,9 +124,18 @@ function label_store_checksum(store::AbstractString)::String
     files_content_hash(sort!([replace(relpath(f, root), '\\' => '/') => f for f in chunk_files(root)]))
 end
 
-"""Was this log drawn on the mask at `store`? Its fingerprint, or its pixels when the fingerprint moved."""
-label_edits_match(st::LabelEditState, store::AbstractString) =
-    st.store_rev == store_rev(store) || st.checksum == label_store_checksum(store)
+"""
+    label_edits_match(st, store) -> Bool
+
+Do this log's edits belong on the mask at `store`? Yes when an update wrote earlier ones into it and marked it
+with this log (`write_label_edits_mark`, zarr_utils.py). Before the first update the log knows the mask by its
+fingerprint, or by its pixels when the fingerprint moved.
+"""
+function label_edits_match(st::LabelEditState, store::AbstractString)::Bool
+    mark = get(something(cecelia_attrs(series_base(store)), (;)), :labelEdits, nothing)
+    mark isa AbstractDict && string(get(mark, :log, "")) == st.id && return true
+    !st.applied && (st.store_rev == store_rev(store) || st.checksum == label_store_checksum(store))
+end
 
 """
     pending_label_edits(task_dir, value_name, store) -> Int
@@ -168,6 +184,12 @@ function step_label_edits!(task_dir::AbstractString, value_name::AbstractString,
               "at" => string(now()), "by" => by)])
     last(stack)
 end
+
+"""Log that every edit up to number `up_to` is in the store now."""
+mark_label_edits_applied!(task_dir::AbstractString, value_name::AbstractString, st::LabelEditState,
+                          up_to::Integer; by::AbstractString = "") =
+    append_jsonl!(label_edits_path(task_dir, value_name),
+        [Dict("kind" => "applied", "seq" => st.seq + 1, "upTo" => up_to, "at" => string(now()), "by" => by)])
 
 # ── Pixels ────────────────────────────────────────────────────────────────────
 

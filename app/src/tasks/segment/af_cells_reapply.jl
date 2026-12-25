@@ -15,6 +15,20 @@ af_cells_had_columns(h5ad_path::AbstractString) =
     isfile(h5ad_path) && (try any(startswith("af_"), col_names(label_props(h5ad_path))) catch; false end)
 
 """
+    af_cells_last_params(img, value_name) -> Dict
+
+The settings of the last correction run on `value_name` (the defaults when the record has none), resolved as
+a re-run would: what an older record lacks is filled, and what no longer validates throws.
+"""
+function af_cells_last_params(img::CciaImage, value_name::AbstractString)::Dict{String,Any}
+    params = something(run_log_params_for_output(img._dir, "segment.afCells", value_name), Dict{String,Any}())
+    params["valueName"] = String(value_name)
+    p = resolve_run_params(AfCells(), params, img)
+    validate_params(AfCells(), p)
+    p
+end
+
+"""
     af_cells_reapply!(img, value_name; by, on_log, on_progress, on_process) -> Union{Dict,Nothing}
 
 Re-run the correction on a freshly measured `value_name`, with the settings of the last run that wrote
@@ -28,12 +42,8 @@ function af_cells_reapply!(img::CciaImage, value_name::AbstractString; by::Abstr
                            on_log::Function      = line -> println(line),
                            on_progress::Function = (n, t) -> nothing,
                            on_process::Function  = _ -> nothing)
-    params = something(run_log_params_for_output(img._dir, "segment.afCells", value_name),
-                       Dict{String,Any}())
-    params["valueName"] = String(value_name)
-    # a record from an older spec: fill what it lacks and refuse what no longer validates, as a re-run would
     params = try
-        p = resolve_run_params(AfCells(), params, img); validate_params(AfCells(), p); p
+        af_cells_last_params(img, value_name)
     catch e
         on_log("[WARN] afCells: the table was rebuilt, but its last correction's settings no longer apply " *
                "($(sprint(showerror, e))) — run Correct autofluorescence again")

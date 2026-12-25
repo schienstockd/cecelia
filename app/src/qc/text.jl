@@ -443,6 +443,9 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "afcells.little_removed" => (
         short = "Markers on one dye still move together",
         long  = "The grouping may not match the dyes — check the acquisition record or set the channel order."),
+    "update.other_cells_changed" => (
+        short = "Cells you did not edit were measured differently",
+        long  = "The image or the measure settings changed since the last measure — check them in the task log."),
 
     "contact.no_cells" => (
         short = "No A cells",

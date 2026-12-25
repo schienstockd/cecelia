@@ -174,6 +174,7 @@ function _execute_job!(job::TaskJob)
           _with_run_target(rec, job.task, representative_image(job.target),
                            line -> Base.invokelatest(job.on_log, line),
                            (stage, id) -> Base.invokelatest(job.on_hpc, stage, id)) do
+            foreach(finish_label_updates!, log_targets)   # a swap a kill cut short, before this reads the table
             Base.invokelatest(_run_task, job.task, job_target,
                       _scheduler_params(job.params, job.id, rec.by, rec.caller);
                       on_log      = line -> Base.invokelatest(job.on_log, line),

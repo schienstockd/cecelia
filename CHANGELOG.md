@@ -24,6 +24,7 @@ These change results when old work is re-run or re-opened:
 - **Compare Cellpose models before a run**: tick models under Compare in preview to see their outlines side by side in the viewer, same region and settings.
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
 - **Touching cells on the track timeline**: tracks broken where two cells merged are flagged, with a suggested join. New **Swap** edit for cells that changed places.
+- **Correct a segmentation in the viewer**: Edit → draw, merge or delete cells, with undo. *Update measures* re-measures and keeps tracks and clusters. No nucleus or halo masks yet.
 
 ### Changed
 
