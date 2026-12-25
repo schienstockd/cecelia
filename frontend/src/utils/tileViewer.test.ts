@@ -3,7 +3,7 @@ import {
   tileKeyStr, tileL0Span, tileFetchRect, viewportTiles, visibleTileCoords, tilesInHalo,
   tileCacheCapacity, tileEvictions, viewportCentreTile, levelMeta, tileGridDims, tileMapCells,
   tileSlotShape, tileMaskSourceId, tileImageSourceId, channelSwapDrawn, previewBadgeText, sameMaskLayer, retryWhenMaskMoved, channelRuns, splitChannelSlab,
-  planeNeedsTiling, tilePrefetchDepth, tilePlaybackTimepoints,
+  planeNeedsTiling, tilePrefetchDepth, tilePlaybackTimepoints, tileDrawList,
 } from './tileViewer'
 import type { ViewerLevel, ViewerMeta } from './volumeViewer'
 
@@ -492,5 +492,22 @@ describe('tilePlaybackTimepoints', () => {
   })
   it('never repeats the playhead on a short movie', () => {
     expect(tilePlaybackTimepoints(1, 3, 4, true)).toEqual([2, 0])
+  })
+})
+
+describe('tileDrawList', () => {
+  const at = (slot: number, level: number, tx: number, ty: number, t = 0, z = 0) =>
+    ({ key: tileKeyStr({ t, z, level, tx, ty }), t, z, level, tx, ty, slot, lastUsed: slot })
+  it('draws only the plane on screen, coarse tiles first', () => {
+    const list = tileDrawList([at(1, 0, 0, 0), at(2, 4, 0, 0), at(3, 1, 0, 0), at(4, 0, 0, 0, 1), at(5, 0, 0, 0, 0, 1)], META, 0, 0)
+    expect(list.map(d => d.slot)).toEqual([2, 3, 1])
+  })
+  it('places a tile in µm from the image centre, an edge tile cut at the image edge', () => {
+    // the last tile across at level 0: 20329 = 19 * 1024 + 873 pixels, 0.3 µm each
+    const [d] = tileDrawList([at(1, 0, 19, 0)], META, 0, 0)
+    expect([d.sampledX, d.sampledY]).toEqual([873, 1024])
+    expect(d.worldX + d.worldW).toBeCloseTo(20329 * 0.3 / 2, 6)
+    expect(d.worldW).toBeCloseTo(873 * 0.3, 6)
+    expect(d.worldY).toBeCloseTo(-16898 * 0.3 / 2, 6)
   })
 })

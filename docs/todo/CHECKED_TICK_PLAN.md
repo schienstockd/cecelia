@@ -1,6 +1,7 @@
 # "I've checked this": a user's tick on a result
 
-**Status:** P0 (#3283) and P1 + P2 (#3287) built, P3 (#3288) open for the maintainer to decide. The maintainer
+**Status:** built: P0 (#3283), P1 + P2 (#3287), P3 (#3288). The Track page waits for
+[`RUN_RECORD_PLAN.md`](RUN_RECORD_PLAN.md) P4. The maintainer
 picked the layout from mock-ups (*Layout*); the smaller choices marked *(proposed)* are the author's.
 
 ## Goal

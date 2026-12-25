@@ -1,7 +1,8 @@
 # Judge redesign — answer findings at commit, keep one list, fix from the top
 
 **Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350),
-S3 (#3351) and S4 built; S5–S7 below not built.
+S3 (#3351), S4 (#3353) and S5 built, S5 all but its clean-up of the open issues, and S6
+(`judge-rejections`: first sample on 31 December); S7 below not built.
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
 **Changes:** [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D2 and D9 (S2).
@@ -122,6 +123,34 @@ makes wrong.
   of the log keys the sweep took in (open, declined, or dismissed at how many runs: written once to the log).
   Move the console, charts and `judge-review` to issues. Old records stay on disk as history. Then go through the open issues once: close the test gaps, the ones already
   fixed on main and the ones D3 refuses, each labelled so it can be found again.
+  - *As built:* `scripts/judge/backlog.py` reads the open issues; what must stay off GitHub (verify's whole answer, the
+    maintainer's, when a session started) is in `backlog.json` beside the log. Losing it costs verifying again, and the
+    maintainer answering again.
+  - 172 of the record's bugs that could be wrong results had no issue. Most were answered already, a duplicate, fixed
+    on main or minor; 14 were filed (#3354–#3367).
+  - The cap is in the code but off (`OTHERS_CAP`) until the clean-up has labelled the older issues: before that it
+    would close wrong results nobody labelled. The clean-up's PR turns it on.
+  - *Held until the clean-up* (24 December, asked for with [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md)): nothing
+    unattended writes to an issue opened before S5 merged (`issues.held_before`), but for a merged fix PR closing its own.
+    So D5's note and D7's reopening wait too: a filing that matches a closed old issue opens a new one that names it,
+    and a failed attempt is only in the local log. S6's filings go through `issues.unattended()` as well. The
+    clean-up's PR removes the hold with the cap's switch.
+  - *Only a PR's own `Fixes #N` closes an issue.* On 24 December the old mirror closed two bugs still open, because a
+    commit's pasted review named their keys. No step matches keys or numbers in commits any more, and verify takes no
+    mention as evidence of a fix. GitHub's own closing words are a second way in: they are taken out of the recital body
+    and of what an unattended session writes (`public_text.quiet_closing`), not out of an interactive session's own text.
+  - The nights skip missing tests (`tv-…`) and leave their issues as they are until the clean-up: that night they were 7
+    of the 12 bugs worked.
+  - A question for the maintainer stays a label (`decide`). One of the maintainer's own issues joins with the label
+    `bug`, and is never closed by an answer of verify's: it asks instead.
+  - The findings-flow chart is gone: it was drawn from the bug records. The weekly chart's panel c counts the open
+    issues instead.
+  - A stranded commit is an issue labelled `decide`, not a bug record; it closes itself once landed or deleted. No
+    agent verifies or fixes it.
+  - *Departs from D8:* up to $5 of issues labelled wrong results are verified each night whatever waits; only the others
+    wait while 20 verified fix sessions do. On 24 December 54 waited, so a new wrong result would have waited for
+    weeks, behind lesser fixes.
+  - D4's *just before a fix* is the step before the fixes in the same turn, not one call per fix.
 - **S6 — Check the rejections.** Weekly for four weeks from S1's merge, verify 15 random fanout and result
   findings tagged `false_positive` or `dropped_no_action` (test-value and plan findings aren't code bugs).
   Ones tagged *the maintainer kept it* are listed for the maintainer to confirm, not sampled; one they
@@ -161,8 +190,7 @@ refusals in the transcripts (`quotaLimits.resetsAt`):
   than half a turn was left in it, the 5 hours count from its reset (`night.turn_ends`).
 - The fix window spent its first 29 minutes and $18.23 on verifying 76 bugs. 66 fix sessions then
   waited; it ran one, and hit the limit about 10 minutes into it. The most fix sessions one night
-  has run since December began is 19 (5 Dec, counted by PR), hence *fewer than 20*. A new issue waits unverified until then; S5 verifies each one just
-  before its fix.
+  has run since December began is 19 (5 Dec, counted by PR), hence *fewer than 20*. A new issue waits unverified until then, unless it is a wrong result (S5).
 
 Not known until it has run: how many sessions a whole turn buys. The nearest case is 21 Dec, started at 02:15,
 just after a limit lifted, with no parked session running: 5 sessions started, one after the other, in the
@@ -184,8 +212,8 @@ poster (#3277), `pixi.toml` task descriptions, the systemd README.
 
 ## Kill criterion
 
-S6's four weeks, reviewed by 31 January 2027. **Two or more live `result` bugs among the 60** mean authors reject
-wrongly: a sweep that files only `result` bugs comes back. Fewer than 60 checked by then is itself a result:
+S6's four weeks, reviewed by 31 January 2027. **Two or more live wrong results (D3; verify's `wrong_result`) among the 60**
+mean authors reject wrongly: a sweep that files only wrong results comes back. Fewer than 60 checked by then is itself a result:
 extend, don't conclude.
 
 Also reported then: open issues against 23 December, wrong results among them, recital rounds per branch

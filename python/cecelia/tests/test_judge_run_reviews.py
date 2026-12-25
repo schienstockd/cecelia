@@ -9,15 +9,12 @@ Run with `pixi run test-py`.
 from __future__ import annotations
 
 import importlib.util
-import os
 import pathlib
 import tempfile
 import unittest
-from unittest import mock
 
 from cecelia.effectiveness import read_events
-from cecelia.tests.test_judge_agent_found import BodyGitHub
-from cecelia.tests.test_judge_issues import REPO
+from cecelia.tests.test_judge_issues import FakeGitHub, fake_gh, load_judge
 from cecelia.tests.test_judge_record import _Fixture
 from cecelia.tests.test_judge_weekly import _WeeklyFixture
 
@@ -96,68 +93,53 @@ class ScanTest(unittest.TestCase):
         self.assertEqual((causes[None]["runs"], causes[None]["gap"]), (1, False))
 
 
-class ToTheQueueTest(_Fixture):
-    """The logged rows → their issues → the bugs → the record and `judge-review`'s work list."""
+class ToTheListTest(_Fixture):
+    """The night's intake logs each review and files it: an issue, then a bug on the list."""
 
     def setUp(self):
         super().setUp()
-        self.r, self.b, self.v, self.rv = _load("run_reviews"), _load("bugs"), _load("verify"), _load("review")
-        af, log = _load("agent_found"), self.tmp / "events.jsonl"
-        record = self.build("2026-10-05")
-        record["run"]["swept"] = ["fanout"]
-        self.rec.write(record)
-        gh = af._issues.Gh(REPO, BodyGitHub(), sleep=lambda s: None)
-        rows, _ = af.collect(gh, [], pass_ts=PASS_TS, log_path=log, projects=PROJECTS)
-        self.taken = self.b.carry(list(read_events(log)), date="2026-10-12", sha="a" * 40, previous=None, taken=rows,
-                                  merged_prs=lambda since: [])
+        self.b, self.github = load_judge("backlog"), FakeGitHub()
+        self.gh, self.log = fake_gh(self.github), self.tmp / "events.jsonl"
+        self.events = self.intake()
+        self.bugs = self.b.load(self.gh, events=self.events)["bugs"]
 
-    def bugs(self):
-        return [dict(b) for b in self.taken]
+    def intake(self):
+        return self.b.intake(self.gh, sha="a" * 40, events=list(read_events(self.log)), log_path=self.log,
+                             projects=PROJECTS, merged_prs=lambda since: [])
 
     def test_each_is_an_open_bug_from_its_issue(self):
-        bugs = self.bugs()
-        self.assertEqual(len(bugs), 2)
-        for b in bugs:
-            self.assertEqual((b["status"], b["kind"], b["marker"], b.get("review")), ("open", "agent_found", "run review", True))
-        self.assertEqual({self.rec.bug_location(b) for b in bugs},
+        self.assertEqual(len(self.bugs), 2)
+        self.assertEqual({(b["marker"], b["review"], b["hit"]) for b in self.bugs}, {("run review", True, True)})
+        self.assertEqual({load_judge("record").bug_location(b) for b in self.bugs},
                          {"run review · guide · d01", "run review · platform · m01"})
 
+    def test_a_second_night_files_nothing_new(self):
+        self.intake()
+        self.assertEqual(len(self.github.rows), 2)
+
+    def test_the_reviewers_words_stay_off_github(self):
+        text = "".join(r["title"] + r["body"] for r in self.github.rows.values())
+        self.assertNotIn("the guide never asks", text)
+        self.assertIn("the guide never asks", " ".join(b["desc"] for b in self.bugs))
+
     def test_they_go_to_one_verify_agent_per_run_with_the_review_brief(self):
-        groups = self.v.groups(self.v.eligible(self.bugs()))
+        v = load_judge("verify")
+        groups = v.groups(self.bugs)
         self.assertEqual(len(groups), 1)   # both from run A
-        prompt = self.v.prompt_for(groups[0])
+        prompt = v.prompt_for(groups[0])
         self.assertIn("A BUG marked `run review`", prompt)
         self.assertIn("cause guide, run 20261006T015831, guide intravital", prompt)
 
-    def test_they_show_in_the_record_and_on_the_judge_review_work_list(self):
-        record = self.build("2026-10-12", bugs=self.bugs())
-        record["agent_causes"] = self.r.agent_causes(self.r.scan(PROJECTS))
-        self.assertEqual(self.rec.validate(record), [])
-        self.assertEqual(len(self.rv.work_items(record)), 2)
-        self.assertEqual(len(self.rv.pending(record, [])), 2)
-        card = "\n".join(self.rv.describe(record, self.rv.work_items(record)[0], use_colour=False))
-        self.assertIn("run review", card)
-        md = self.rec.render_markdown(record)
-        self.assertIn("**Run review** (cause `guide`", md)
-        self.assertIn("## Agent causes per guide", md)
-        self.assertIn("### `intravital` — 2 run(s) · possible guide gap", md)
-
-
-def _intake(case):
-    """The pass's own intake, on a fake GitHub."""
-    gh = case.w._issues.Gh(REPO, BodyGitHub(), sleep=lambda s: None)
-    return lambda events, ts, write, projects: case.w._agent_found.collect(gh, events, pass_ts=ts, projects=projects)
-
 
 class WeeklyPassTest(_WeeklyFixture):
-    def test_a_pass_logs_new_reviews_and_lists_agent_causes(self):
-        with mock.patch.dict(os.environ, {"CECELIA_AGENT_APP_PROJECTS": str(PROJECTS)}):
-            intake = _intake(self)
-            record = self.run_pass(agent_found=intake)
-            self.assertEqual(sum(r["event"] == "agent_run_finding" for r in read_events()), 2)
-            self.run_pass(date="2026-10-12", agent_found=intake)   # a second pass logs nothing new
-            self.assertEqual(sum(r["event"] == "agent_run_finding" for r in read_events()), 2)
+    def test_a_pass_lists_agent_causes_and_logs_nothing(self):
+        record = self.run_pass(projects=PROJECTS)
         self.assertEqual([c["guide"] for c in record["agent_causes"]], ["intravital", None])
+        self.assertEqual(self.rec.validate(record), [])
+        md = self.rec.render_markdown(record)
+        self.assertIn("## Agent causes per guide", md)
+        self.assertIn("### `intravital` — 2 run(s) · possible guide gap", md)
+        self.assertEqual(list(read_events()), [])
 
 
 if __name__ == "__main__":
