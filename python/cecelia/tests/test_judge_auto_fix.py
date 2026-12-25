@@ -140,8 +140,10 @@ class _AutoFixture(_Fixture):
                 return subprocess.CompletedProcess(argv, 0, json.dumps(view), "")
             if argv[:2] == ["git", "commit"] and argv[2] == "-F":
                 self.messages.append(pathlib.Path(argv[3]).read_text(encoding="utf-8"))
-            if argv[:3] in (["gh", "pr", "create"], ["gh", "pr", "edit"]):
+            if argv[:3] == ["gh", "pr", "create"]:
                 self.bodies.append(pathlib.Path(argv[argv.index("--body-file") + 1]).read_text(encoding="utf-8"))
+            if argv[:2] == ["gh", "api"] and "PATCH" in argv:
+                self.bodies.append(pathlib.Path(argv[-1].removeprefix("body=@")).read_text(encoding="utf-8"))
             out = {"recital": RECITAL, "create": "https://github.com/o/r/pull/9\n"}.get(argv[2] if len(argv) > 2 else "", "")
             return subprocess.CompletedProcess(argv, 1 if argv[1] in fail else 0, out, "boom" if argv[1] in fail else "")
         self.git_c = set()
@@ -1056,12 +1058,12 @@ class WorkTest(_AutoFixture):
                 self.views = [self.RED, GREEN]
                 self.work(_answer(), {"tags": []}, {"outcome": "fixed", "title": "fix(test): seed", "summary": "A seed.", **new},
                           {"tags": []})
-                edit = [c for c in self.calls if c[:3] == ["gh", "pr", "edit"]]
+                edit = [c for c in self.calls if c[:2] == ["gh", "api"] and "PATCH" in c]
                 self.assertEqual(len(edit), edits)
                 if edits:
-                    self.assertEqual(edit[0][3], "https://github.com/o/r/pull/9")
+                    self.assertEqual(edit[0][2], "repos/{owner}/{repo}/pulls/9")
                     self.assertIn("**fixed** — Seeded too.", self.bodies[-1])
-                    self.assertNotIn("--title", edit[0])   # the repair's title is its commit's, not the PR's
+                    self.assertNotIn("title=", " ".join(edit[0]))   # the repair's title is its commit's, not the PR's
 
     def test_a_fix_undone_later_goes_back_to_the_owner_instead_of_closing_its_issue(self):
         left = {"new_reasons": [{"key": "fanout-b1", "outcome": "left", "reason": "It was wrong."}]}

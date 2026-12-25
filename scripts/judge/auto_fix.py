@@ -1802,11 +1802,13 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         if FOUND_KEY not in answer:
             old = (sh(["gh", "pr", "view", opened_pr, "--json", "body", "--jq", ".body"], tree).stdout or "").splitlines()
             body = "\n".join([*(ln for ln in old if ln.startswith(FOUND_ROW)), body])
-        title = ["--title", answer["title"].strip()] if answer["title"] != was["title"] else []
+        title = ["-f", f"title={answer['title'].strip()}"] if answer["title"] != was["title"] else []
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md", delete=False) as fh:
             fh.write(body)
         try:
-            done = sh(["gh", "pr", "edit", opened_pr, *title, "--body-file", fh.name], tree)
+            # not `gh pr edit`: it asks for the PR's classic projects, which GitHub retired, and fails
+            done = sh(["gh", "api", f"repos/{{owner}}/{{repo}}/pulls/{opened_pr.rsplit('/', 1)[-1]}", "-X", "PATCH",
+                       *title, "-F", f"body=@{fh.name}"], tree)
         finally:
             os.unlink(fh.name)
         if done.returncode != 0:
