@@ -172,7 +172,7 @@ The independent review of the prototype found these generator bugs, which P1 mus
      because a transcript check cannot catch a broad `grep -r ~` that reads the set without naming
      it.
    - **Per-comparison paths go in the per-run copy**, `run_overnight.sandbox_settings(root)`, never
-     in the module constant `SANDBOX_SETTINGS`, which the weekly judge's verify agents share. Only
+     in the module constant `SANDBOX_SETTINGS`, which the judge's verify agents share. Only
      the fixed vault path goes in the constant.
    - **`Read(…)` rules go through `permission_path`** (`agent_sandbox.py`): a bare absolute path
      outside `~` never matches, and run roots and dev dirs usually sit in `/tmp`.

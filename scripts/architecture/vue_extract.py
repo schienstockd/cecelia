@@ -216,7 +216,7 @@ uses instead. Box also shows how many files import the store.
                 L.append(f"  {nid(sname(s))} --> {nid(sname(t))}")
     L.append("```\n")
     # Loops over static imports only: a lazy `import()` is the sanctioned way to break an init-order
-    # loop (the weekly judge's madge count drops those edges too).
+    # loop (the monthly madge count drops those edges too).
     store_loops = gaps.cycles(set(stores), lambda s: static_edges.get(s, ()))
     STORE_GAPS = [{"kind": "store-cycle", "subject": " ↔ ".join(sname(x) for x in c),
                          "where": ["frontend/src/" + x for x in c]} for c in store_loops]

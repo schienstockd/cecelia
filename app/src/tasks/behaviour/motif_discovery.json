@@ -2,7 +2,7 @@
   "task": "motifDiscovery",
   "fun_name": "behaviour.motif_discovery",
   "label": "Motif discovery",
-  "citations": ["10.21105/joss.01504"],
+  "citations": ["10.21105/joss.01504", "10.1186/s13059-017-1382-0", "10.1038/s41598-019-41695-z"],
   "methodsText": ["Recurring movement motifs of {windowMin} were found in {pops} tracks with STUMPY."],
   "purpose": "Find short movement patterns shared across tracks",
   "useWhen": ["Recurring patterns shorter than a whole track"],

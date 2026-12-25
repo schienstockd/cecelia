@@ -124,9 +124,9 @@ Re-open item 1 (the write-time gate cost comparison) when *any* of the following
 
 Re-open the full inventory when:
 
-- The weekly judge ([`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md)) keeps proposing
-  `tighten` for a rule — agents breaking it across sessions, the behavioural signal, not a line
-  count. (This was the compliance eval's job until it was retired on 2026-10-04.) The earlier "500-line trigger" was a placeholder
+- Agents keep breaking a rule across sessions: the behavioural signal, not a line
+  count. Nothing watches for this by itself since 2026-12-24 (the compliance eval did until 2026-10-04, then the weekly
+  judge). `pixi run judge-rules` shows one part when asked: the helpers rebuilt by hand, by number of sessions. The earlier "500-line trigger" was a placeholder
   invented at scoping time; a rule stops working when agents stop following it, and that is
   what should trigger the audit.
 

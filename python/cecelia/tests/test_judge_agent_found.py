@@ -255,6 +255,21 @@ class FileLoggedTest(_Fixture):
         self.assertEqual(self.night(), [])
         self.assertEqual(self.night(), ["run-0123456789"])
 
+    def test_one_github_filed_before_the_call_failed_is_not_filed_twice(self):
+        self.error()
+        real, down = self.github, []
+
+        def landed(args, input):
+            out = real(args, input)
+            if args[:2] == ["issue", "create"] and not down:
+                down.append(1)
+                raise af._issues.GhError("gh issue create failed: timed out")
+            return out
+        self.github = landed
+        self.assertEqual(self.night(), [])
+        self.assertEqual(self.night(), ["run-0123456789"])
+        self.assertEqual(list(real.rows), [1])
+
 
 class TitleTest(unittest.TestCase):
     def test_the_body_files_first_line_is_the_title(self):

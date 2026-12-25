@@ -153,6 +153,14 @@ function _run_task(task::SegmentCorrect, img::CciaImage, params::Dict{String,Any
     ispath(labels_path) ||
         (on_log("[ERROR] Labels store not found: $labels_path"); return nothing)
 
+    # Edits drawn in the viewer sit in a log over this very mask; rewriting it under them would drop them.
+    n_drawn = pending_label_edits(task_dir, p.valueName, labels_path)
+    n_drawn == 0 || begin
+        on_log("[ERROR] '$(p.valueName)' has $n_drawn edit(s) drawn in the viewer that are not in the mask " *
+               "yet. Undo them in the viewer's Edit mode first.")
+        return nothing
+    end
+
     # The labels store has no OME-XML of its own; the Python runner reads dims from the intensity
     # image (same rule measure_labels_run.py follows). Resolve the active image path here so the
     # runner is thin — it just uses what Julia hands it.

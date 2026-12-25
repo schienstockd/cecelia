@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Weekly judge — a person's causes on agent run records (docs/todo/GUIDE_RUNS_PLAN.md P2).
+"""A person's causes on agent run records (docs/todo/GUIDE_RUNS_PLAN.md P2).
 
 A run record is a Blackboard entry with meta `agentRun`, written into the project the run was copied
 from (`scripts/agent_eval/run_record.py`). Its reviewer marks sections `bad` with a cause
@@ -10,14 +10,14 @@ from (`scripts/agent_eval/run_record.py`). Its reviewer marks sections `bad` wit
   `agent_run_finding` with `kind: "review"`, keyed by project + entry + section, so the nightly
   intake files it (`agent_found.file_logged`) and verify checks whether the fix is in. A person set the cause, so whether
   the finding is real is not the question.
-- `agent` (the guide and tools were enough) stays on the record. They are listed per guide in the
-  pass's record; a guide whose `agent` notes span 2+ runs is flagged for the owner to compare. The
+- `agent` (the guide and tools were enough) stays on the record. They are listed per guide by
+  `pixi run judge-run-reviews`; a guide whose `agent` notes span 2+ runs is flagged for the owner to compare. The
   matching itself is a person's read: the judge has no step that compares notes.
 
 A `bad` with no cause (marked before causes existed) is not set, and is skipped.
 
 The projects dir: `--projects-dir`, else `CECELIA_AGENT_APP_PROJECTS`, else `~/cecelia-feijoa/projects`
-(the dev config's). Not the running app's (`guide_run.app_status`): the weekly pass runs whether or
+(the dev config's). Not the running app's (`guide_run.app_status`): the nightly intake runs whether or
 not the app is up. A missing dir reads as no records.
 
 Usage:
@@ -126,10 +126,10 @@ def log_new(verdicts: _t.Iterable[dict], events: _t.Iterable[dict], *, pass_ts: 
         payload = finding(v)
         commit = full_sha(v["commit"], cwd=str(_REPO))
         if write:
-            rows.append(append_event(EVENT, payload, session="weekly-judge", commit=commit, branch=None,
+            rows.append(append_event(EVENT, payload, session="judge", commit=commit, branch=None,
                                      ts=ts, log_path=log_path))
         else:
-            rows.append({"event": EVENT, "ts": ts, "session": "weekly-judge", "commit": commit,
+            rows.append({"event": EVENT, "ts": ts, "session": "judge", "commit": commit,
                          "branch": None, "payload": payload})
     return rows
 

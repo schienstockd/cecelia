@@ -6,10 +6,13 @@
 does not run the brief's audit. It answers the brief's question 4 ("is a cheaper version enough?") with
 the cheaper version, and leaves out the chart, the area labels and the tag backfill.
 
+**Changed since:** `judge-gaps` was removed on 24 December 2026 ([`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) S7), so
+P2 below needs another runner, or a person, to pick the items. Decide that before building it. Decision 5, the Goal's
+"have the weekly judge work on what matters" and the kill criterion's third condition rest on the same removed job.
+
 **Related:** [`FEATURE_MATURITY_PLAN.md`](FEATURE_MATURITY_PLAN.md) (the registry this builds on),
 [`HARDENING_AUDIT_PLAN.md`](HARDENING_AUDIT_PLAN.md) (its step 3, "matrix + ranked gaps", is the same
-idea with 0–4 scores; see *Open questions*), [`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md)
-→ *Coherence gaps* (`judge-gaps`), [`../architecture/README.md`](../architecture/README.md) (the gap
+idea with 0–4 scores; see *Open questions*), [`../architecture/README.md`](../architecture/README.md) (the gap
 ratchet this copies).
 
 ## Goal

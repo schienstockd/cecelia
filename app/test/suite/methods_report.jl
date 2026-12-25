@@ -79,7 +79,8 @@ end
     @test length(refs) == length(cited) + 1                       # + Cecelia, cited once beside the version
     @test startswith(refs[1], "1. Schienstock D et al. (2025) Cecelia") && occursin("Cecelia 0.2.12 [1].", md)
     @test all(d -> any(l -> endswith(l, "doi:$d"), refs), cited)
-    @test occursin("Stringer C et al. (2020) Cellpose", md)
+    # the run used cpsam_v2: the Cellpose4 paper, not the one for cyto2/cyto3
+    @test occursin("Pachitariu M et al. (2026) Cellpose4", md) && !occursin("Stringer C et al. (2020) Cellpose", md)
     @test !occursin("Cite:", md)
     # an input version set the same on every image is a changed setting, like any other
     seg = only(row for row in r["table"] if row["task"] == "segment.cellposeMeasure" && row["usage"] == "")

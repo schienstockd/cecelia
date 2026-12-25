@@ -253,7 +253,7 @@ task writes into `seg.h5ad`). Regenerate with
 A projects dir of its own (not under `projects/`, so nothing that lists test projects sees it) with
 one project, `RvwPrj`, holding only `blackboard/`: three agent run records (meta `agentRun`, two
 naming the guide `intravital`, one naming none) and one ordinary note. Their `sectionOutcomes` cover
-every case the weekly judge's run-review reader (`scripts/judge/run_reviews.py`) sorts: a person's
+every case the judge's run-review reader (`scripts/judge/run_reviews.py`) sorts: a person's
 `bad` with cause `guide`, `platform` and `agent`; a Claude proposal; a `bad` from before causes
 existed (no cause); a `good`; and a `bad` on a note's `sNN` section. JSON + Markdown only, a few KB.
 Read by `python/cecelia/tests/test_judge_run_reviews.py`.

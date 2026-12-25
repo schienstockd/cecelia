@@ -1,8 +1,8 @@
-"""Is the weekly judge still running? The warning the recital console shows when it isn't.
+"""What the recital console says about the judge's own work: last night did none, or the repo's coherence slipped.
 
-The weekly pass writes one run record per pass to `judge-runs/` beside the effectiveness log
-(`scripts/judge/record.py`). A stopped timer or a pass that keeps failing is otherwise silent, so
-the console says so. It warns, never blocks. Design: docs/ai-assist/WEEKLY_JUDGE.md.
+Both read a file another process wrote beside the effectiveness log: the night scheduler's summary (`night.summarise`)
+and the month's coherence counts (`scripts/judge/coherence.py --monthly`). They warn, never block. Design:
+docs/ai-assist/WEEKLY_JUDGE.md.
 """
 from __future__ import annotations
 
@@ -10,49 +10,8 @@ import datetime as _dt
 import json
 import pathlib
 
-from .log import default_log_path
-
-#: The pass runs weekly; two days' slack covers a late timer or a rerun the next morning.
-CADENCE_DAYS = 7
-SLACK_DAYS = 2
-
-
-def judge_store(log_path: pathlib.Path | None = None) -> pathlib.Path:
-    """Where run records live: `judge-runs/` beside the effectiveness log. The one definition."""
-    return (log_path or default_log_path()).parent / "judge-runs"
-
-
-def judge_record_warning(store: pathlib.Path | None = None, *, today: _dt.date | None = None,
-                        cadence_days: int = CADENCE_DAYS) -> str | None:
-    """One line to show, or None when the newest record is recent and passed.
-
-    No store at all is silent: the judge was never set up here, which is not a regression.
-    """
-    store = store or judge_store()
-    dated = []
-    for path in store.glob("*.json") if store.is_dir() else []:
-        try:
-            dated.append((_dt.date.fromisoformat(path.stem), path))
-        except ValueError:
-            continue
-    if not dated:
-        return None
-    newest, path = max(dated)
-    today = today or _dt.datetime.now(_dt.timezone.utc).date()
-    age = (today - newest).days
-    try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        record = {}
-    if age > cadence_days + SLACK_DAYS:
-        return f"Weekly judge: no run record for {age} days (newest {newest}); is the timer running?"
-    if record.get("kind") == "failure":
-        return f"Weekly judge: the {newest} pass failed; see {path}"
-    # a pass with a failed step still records, but that step didn't run
-    steps = sorted((record.get("run") or {}).get("failed") or {})
-    if steps:
-        return f"Weekly judge: the {newest} pass ran, but its {' and '.join(steps)} judge failed; see {path}"
-    return None
+#: How long a month's coherence jump stays on the console: once read, it is work or it isn't.
+COHERENCE_DAYS = 7
 
 
 #: By these local hours the night's file, then its summary (a fix run can go on past 06:00), must be there.
@@ -76,8 +35,6 @@ def night_warning(folder: pathlib.Path, now: _dt.datetime) -> str | None:
         return ("Last night: no summary written; see journalctl --user -u night.service"
                 if now.hour >= SUMMARY_BY else None)
     said = []
-    if not s.get("pass_recorded"):
-        said.append(f"the weekly pass left no record ({s.get('pass_runs') or 0} runs)")
     if not s.get("fix_sessions") and s.get("queued") != 0:
         queued = "an unknown number" if s.get("queued") is None else s["queued"]
         said.append(f"no fix session ran, {queued} queued" + (f" ({s['why']})" if s.get("why") else ""))
@@ -88,29 +45,40 @@ def night_warning(folder: pathlib.Path, now: _dt.datetime) -> str | None:
     return "Last night: " + "; ".join(said)
 
 
-class JudgeWarning:
-    """The warning for a long-running console, last night's line first (`night_warning`): recomputed when a
-    run record or a night file is written or the hour changes, so a later good pass clears an old failure without a restart. Checking costs a
-    directory listing; the records are only re-read when that changes."""
+def coherence_warning(path: pathlib.Path, today: _dt.date) -> str | None:
+    """One line when this month's counts jumped (`coherence.jumps`), for `COHERENCE_DAYS` after they were taken."""
+    try:
+        month = json.loads(path.read_text(encoding="utf-8"))
+        age = (today - _dt.date.fromisoformat(month["date"])).days
+        rose = [f"{name} {was} to {now}" for name, (was, now) in sorted(month["rose"].items())]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return f"Coherence, up on last month: {', '.join(rose)}" if rose and 0 <= age < COHERENCE_DAYS else None
 
-    def __init__(self, store: pathlib.Path, *, today=None, now=None):
-        self._store, self._today = store, today or (lambda: _dt.datetime.now(_dt.timezone.utc).date())
-        self._night, self._now = store.parent / "night", now or _dt.datetime.now   # the machine's clock
+
+class JudgeWarning:
+    """The warnings for a long-running console, last night's first: recomputed when one of the files is written
+    or the hour changes, so a console left open for days drops an old line without a restart."""
+
+    def __init__(self, folder: pathlib.Path, *, now=None):
+        """`folder`: the one the effectiveness log is in."""
+        self._night, self._coherence = folder / "night", folder / "coherence.json"
+        self._now = now or _dt.datetime.now   # the machine's clock
         self._key: tuple | None = None
         self._text: str | None = None
 
-    def _signature(self) -> tuple:
+    def _signature(self, now: _dt.datetime) -> tuple:
         try:
-            files = tuple(sorted((str(p), p.stat().st_mtime_ns) for d in (self._store, self._night)
-                                 for p in d.glob("*.json")))
+            files = tuple(sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size)
+                                 for p in (*self._night.glob("*.json"), self._coherence) if p.exists()))
         except OSError:
             files = ()
-        now = self._now()
-        return self._today(), now.date(), now.hour, files
+        return now.date(), now.hour, files
 
     def get(self) -> str | None:
-        key = self._signature()
+        now = self._now()
+        key = self._signature(now)
         if key != self._key:
-            lines = (night_warning(self._night, self._now()), judge_record_warning(self._store, today=key[0]))
+            lines = (night_warning(self._night, now), coherence_warning(self._coherence, now.date()))
             self._key, self._text = key, " · ".join(x for x in lines if x) or None
         return self._text

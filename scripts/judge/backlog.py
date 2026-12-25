@@ -234,8 +234,8 @@ def stamp(now: _dt.datetime | None = None) -> str:
 def load(gh: "_issues.Gh | None" = None, *, events: _t.Iterable[dict] | None = None,
          path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None,
          now: _dt.datetime | None = None) -> dict:
-    """The list now: `{date, bugs, tried, proposals}`, `bugs` in the order they are worked. `tried`: each
-    key's last `--auto` outcome that still counts. `proposals`: the newest weekly record's rule proposals.
+    """The list now: `{date, bugs, tried}`, `bugs` in the order they are worked. `tried`: each key's last `--auto`
+    outcome that still counts.
     A bug's `pr`: an open PR that will close it; `in_hand`: that, or a fix session started lately, so nobody
     else should start one. A PR `--auto` stopped at (`left`) is not in hand: it waits for the maintainer."""
     gh = gh or _issues.Gh(_issues.repo_slug())
@@ -276,10 +276,7 @@ def load(gh: "_issues.Gh | None" = None, *, events: _t.Iterable[dict] | None = N
         b["in_hand"] = ((bool(b["pr"]) and last.get("outcome") != "left")
                         or _recent(b.get("fix_session"), now) and last.get("outcome") not in ("left", "failed"))
         bugs.append(b)
-    records = _record.pass_records()
-    weekly = records[-1] if records else {}
-    return {"date": now.date().isoformat(), "bugs": sorted(bugs, key=rank), "tried": tried,
-            "proposals": weekly.get("proposals", []), "weekly": weekly.get("date")}
+    return {"date": now.date().isoformat(), "bugs": sorted(bugs, key=rank), "tried": tried}
 
 
 # ── what the judge says on an issue ────────────────────────────────────────────────────────────
