@@ -30,6 +30,10 @@ These change results when old work is re-run or re-opened:
 - **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
 - **Methods report, Cluster cells**: the sentence now states the pooling, scaling, transform, neighbour graph, UMAP and left-out cells; results are unchanged.
 
+### Removed
+
+- **Correcting labels in the correction cockpit**: use Edit in the viewer. A saved chain with *Correct labels* stops with that message; old runs still show.
+
 ### Fixed
 
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.

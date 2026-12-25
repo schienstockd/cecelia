@@ -5,7 +5,7 @@
 // image version. Everything else the viewer needed — the set (for per-set prefs) and the display name
 // (for the window title) — used to travel in the URL too; that grew to five keys, and the server
 // already knows all of it. Both moved to `/api/viewer/meta` (2026-08-28); the pop-out's query is now
-// `project + image` plus optional `valueName`.
+// `project + image` plus optional `valueName` and `edit`.
 //
 import { openPopoutWindow, getOpenPopoutWindow, POPOUT_WINDOW_NAMES } from '../lib/popout'
 
@@ -15,6 +15,8 @@ export interface ViewerWindowTarget {
   /** Which image version. Absent lets the server resolve the default, which is what the image table
    *  has: it shows images, not versions. */
   valueName?: string
+  /** Open it in Edit mode (cell outlines). */
+  edit?: boolean
 }
 
 /** The query string for `/viewer-window`, without the leading `?`. Pure, so the key list is pinned by
@@ -22,6 +24,7 @@ export interface ViewerWindowTarget {
 export function viewerWindowQuery(t: ViewerWindowTarget): string {
   const q = new URLSearchParams({ project: t.projectUid, image: t.imageUid })
   t.valueName && q.set('valueName', t.valueName)
+  t.edit && q.set('edit', String(Date.now()))   // a fresh value: asking again after leaving Edit works too
   return q.toString()
 }
 

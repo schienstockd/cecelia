@@ -43,8 +43,7 @@ Some of these were imported or predate the log, so no design recovers them. The 
 ## Decisions
 
 1. **Each start of a run gets its own `startId`** *(proposed)*, minted in `open_run_log!` and never reused. Not called
-   `runId`: that is a chain run on HTTP and WebSocket. A composite already mints an id per run
-   (`COMPOSITE_RUN_ID_KEY`, stamped on its carry-over files); a logged one takes its `startId` for that instead.
+   `runId`: that is a chain run on HTTP and WebSocket.
    `taskId` stays as the scheduler's handle and still joins a set-scope run's entries across images.
 2. **One small record per image, `{1/uid}/outputs.json`** *(proposed)*: result → the run that made it.
    Not in the result files: that would touch every Python writer, and a label set's table is rewritten by

@@ -250,6 +250,8 @@ export interface TaskDef {
                           // is the Delete modal's versions scope. Filtered in `useTaskDefs` (the
                           // module-page path) and NOWHERE else on purpose: the chain whiteboard and
                           // the label store read the same route and must still see it.
+  retired?: boolean       // refuses to run; its spec stays so old runs and saved chains still have a name and
+                          // params. Always `hidden` too, and not offered in the chain palette (`offeredTaskDefs`).
   previewable?: boolean   // can the task preview run this task's compute over the visible region?
                           // DECLARED in Julia (`task_previewable`, tasks/task.jl) and stamped onto the
                           // spec by the definitions route — never inferred from the params here, which

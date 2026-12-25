@@ -115,19 +115,12 @@ same `colName` that fits nothing. A re-measure, re-track, track correction or tr
 drops the state columns, so each one prunes every key whose state column the table no longer
 carries (`prune_stale_hmmfit!`). A record never outlives its column. The HMM run delete, track-set delete, re-track and track correction also drop the gone runs' QC
 (`prune_stale_hmm_qc!`: each `{vn}.{colName}` record whose columns are gone, and the legacy bare-`vn`
-record with the last HMM column). So does a standalone re-measure; inside the correction composite
-(its run id matches the snapshot's stamp, `_carryover_from_this_run`) the re-measure leaves the QC —
-QC has no snapshot to restore from — and the composite's restore prunes it once it knows which columns
-came back. Cluster QC follows the same rule on the same paths (`prune_stale_cluster_qc!`, beside
+record with the last HMM column). So does a re-measure. Cluster QC follows the same rule on the same paths (`prune_stale_cluster_qc!`, beside
 `prune_stale_clustfeatures!`; a track-measures rebuild, a re-track and a track-set delete prune the
-per-track table's `clustTracks.cluster` QC). The re-measure and the restore prune every cell-table family's QC the same way — aggregates, contacts, lens scores and motifs too (`prune_stale_cell_run_qc!`). Both go through `prune_stale_run_qc!`
+per-track table's `clustTracks.cluster` QC). A re-measure prunes every cell-table family's QC the same way — aggregates, contacts, lens scores and motifs too (`prune_stale_cell_run_qc!`). Both go through `prune_stale_run_qc!`
 (`app/src/qc/run_qc_prune.jl`), which keeps a record another segmentation's live run files under the
 same name — value names hold dots, so `B.x.json` is B's run `x` or segmentation `B.x`'s legacy
-record. The aggregate, contact and cluster run deletes use it too. A re-measure prunes even inside
-`segment.correct_measures`: that composite's snapshot phase keeps a copy of the `hmmfit` and
-`clustfeatures` sidecars, and its restore puts back the records whose columns it brought back
-(`app/src/tasks/segment/carry_over_sidecars.jl`) — only within the same composite run: the copies are
-stamped with its run id, so an aborted run's leftovers are never restored. Why and how it's used:
+record. The aggregate, contact and cluster run deletes use it too. Why and how it's used:
 `docs/todo/HMM_FIT_QUALITY_PLAN.md`.
 
 All three per-run manifests — `clustfeatures`, `motiffeatures`, `hmmfit` — go through

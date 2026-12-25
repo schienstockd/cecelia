@@ -68,7 +68,7 @@ import InlineNote from '../components/InlineNote.vue'
 import { isLiveStatus } from '../lib/taskStatus'
 import { moduleRouteFor } from '../utils/moduleRoute'
 import { NAV_GROUPS, navItemFor } from '../lib/navGroups'
-import { groupTaskDefs, sortTaskDefs, type TaskGroup } from '../utils/taskGroups'
+import { groupTaskDefs, offeredTaskDefs, sortTaskDefs, type TaskGroup } from '../utils/taskGroups'
 import { fetchVersions } from '../utils/versions'
 import { parseAuthorStamp, authorSummary, profileLabel } from '../utils/authorStamp'
 import { NEUTRAL } from '../plots/fixedColours'
@@ -1074,7 +1074,7 @@ const paletteCategories = computed(() => {
   // One heading per PAGE, named and ordered as the sidebar names and orders it (two categories can
   // share a page: import + export both run on Manage images).
   const byPage = new Map<string, { order: number; defs: TaskDef[] }>()
-  for (const def of allTaskDefs.value) {
+  for (const def of offeredTaskDefs(allTaskDefs.value)) {
     const { label, order } = taskPageLabel(def.category || def.fun_name.split('.')[0])
     const entry = byPage.get(label) ?? { order, defs: [] }
     entry.defs.push(def)

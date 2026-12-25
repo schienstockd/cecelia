@@ -248,9 +248,7 @@ export const GUIDE_MATURITY = {
         failsIf: 'an edited mask changes the measures or tracks of cells nobody edited' },
     ],
     next: [
-      byTest('A test that correct + re-measure forwards the corrected output name', 'app/test/suite/segmentation_selection.jl',
-        'correct + re-measure composite re-measures the CORRECTED segmentation', true),
-      todo('The op loop on ZTYX labels, not just the detector'),
+      todo('Twenty cells corrected on a real movie, counting the outlines that went to the wrong cell'),
     ],
     covers: ['segment.correct', 'segment.correct_measures', 'segment.update_measures', 'tracking.correct', 'tracking.correct_measures'],
   },
