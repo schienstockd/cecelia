@@ -22,7 +22,7 @@ These change results when old work is re-run or re-opened:
 ### Added
 
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
-- **Correct a segmentation in the viewer**: Edit → draw, paint, split, merge or delete cells, with undo. *Update measures* keeps tracks and clusters. No nucleus or halo masks yet.
+- **Correct a segmentation in the viewer**: Edit → draw, paint, split, merge or delete cells. *Update measures* keeps tracks and clusters. No nucleus or halo masks yet.
 
 ### Changed
 

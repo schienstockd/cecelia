@@ -53,7 +53,7 @@ struct LabelEditState
     applied::Bool
 end
 
-const LABEL_EDIT_KINDS = ("draw", "paint", "erase", "split", "merge", "delete")
+const LABEL_EDIT_KINDS = ("draw", "paint", "erase", "split", "fill", "merge", "delete")
 
 _parse_edit(e) = LabelEdit(Int(e["seq"]), String(e["kind"]), Int(e["t"]), Int(e["cell"]),
     [Int(p["z"]) => [LabelEditRun(Int(r[1]), Int(r[2]), Int(r[3]), UInt32(r[4]), UInt32(r[5]))
@@ -428,4 +428,72 @@ function split_label(cell::AbstractArray{Bool,3}, a::Tuple{Real,Real}, b::Tuple{
     end
     small = sum(sizes[part]) < sum(sizes[.!part])
     BitArray(c > 0 && part[c] == small for c in comp)
+end
+
+# How far each pixel is inside (positive) or outside (negative) a shape's outline, in pixels. Exact: the
+# nearest pixel of the other kind down each column, then across the columns.
+function _signed_distance(mask::AbstractMatrix{Bool})::Matrix{Float64}
+    nx, ny = size(mask)
+    far = nx + ny
+    function dist2(target)
+        g = fill(far, nx, ny)
+        for x in 1:nx
+            for y in 1:ny; g[x, y] = target[x, y] ? 0 : y > 1 ? min(g[x, y-1] + 1, far) : far; end
+            for y in ny-1:-1:1; g[x, y] = min(g[x, y], g[x, y+1] + 1); end
+        end
+        [minimum(g[i, y]^2 + (x - i)^2 for i in 1:nx) for x in 1:nx, y in 1:ny]
+    end
+    # half a pixel: the outline runs between the two kinds of pixel
+    ifelse.(mask, sqrt.(dist2(.!mask)) .- 0.5, 0.5 .- sqrt.(dist2(mask)))
+end
+
+"""
+    interpolate_shape(a, b, w) -> (; x0, y0, mask)
+
+The shape a fraction `w` of the way from `a` to `b` (each `(; x0, y0, mask)`, in image pixels): their signed
+distance maps are averaged, and what comes out positive is inside (shape-based interpolation: Raya & Udupa,
+IEEE Trans Med Imaging 9(1):32-42, 1990, doi:10.1109/42.52980).
+
+Two that share half of the smaller one (Draw's rule for the same cell) are averaged where they are, and what both
+have is in the result. Two that share less are a cell that lies elsewhere on the next plane: `b` is first laid on
+`a` where they share most (`_best_shift`) and the result put that fraction of the way back, so the cell moves
+across instead of vanishing in the middle. A body that stays put under branches larger than itself is taken for
+one that moved. Checked on real masks: `docs/todo/CORRECTION_DIRECT_PLAN.md` → *Fill planes between, checked*.
+"""
+function interpolate_shape(a, b, w::Real)
+    s = 2 * _shared_pixels(a, b) >= min(count(a.mask), count(b.mask)) ? (0, 0) : _best_shift(a, b)
+    ka = round.(Int, w .* s)                  # whole pixels, so what they share stays shared
+    kb = ka .- s
+    lo = min.((a.x0, a.y0) .+ ka, (b.x0, b.y0) .+ kb) .- 1
+    hi = max.((a.x0, a.y0) .+ ka .+ size(a.mask), (b.x0, b.y0) .+ kb .+ size(b.mask))
+    function inside_by(s, k)
+        m = falses((hi .- lo .+ 1)...)
+        m[(s.x0 + k[1] - lo[1]) .+ axes(s.mask, 1), (s.y0 + k[2] - lo[2]) .+ axes(s.mask, 2)] = s.mask
+        _signed_distance(m)
+    end
+    mask = (1 - w) .* inside_by(a, ka) .+ w .* inside_by(b, kb) .> 0
+    ix, iy = extrema(i -> i[1], findall(mask)), extrema(i -> i[2], findall(mask))
+    (; x0 = lo[1] + ix[1] - 1, y0 = lo[2] + iy[1] - 1, mask = mask[ix[1]:ix[2], iy[1]:iy[2]])
+end
+
+function _shared_pixels(a, b)
+    xs, ys = ntuple(d -> intersect(((s.x0, s.y0)[d] .+ (0:size(s.mask, d)-1) for s in (a, b))...), 2)
+    count(view(a.mask, xs .- a.x0 .+ 1, ys .- a.y0 .+ 1) .& view(b.mask, xs .- b.x0 .+ 1, ys .- b.y0 .+ 1))
+end
+
+# How far to move `a` for it to share most pixels with `b`; the shortest such move. The pixels shared at every
+# move are counted row by row: two runs share 1, 2, … up to the shorter one, then down again, which is four
+# steps in the second difference.
+function _best_shift(a, b)
+    rows(s) = [(Int(r.x), Int(r.len), Int(r.y)) for r in label_edit_runs(zeros(UInt32, size(s.mask)), UInt32.(s.mask))]
+    (na, ma), (nb, mb) = size(a.mask), size(b.mask)
+    n = zeros(Int, na + nb + 1, ma + mb - 1)               # move by (i - na, j - ma), window to window
+    for (xa, la, ya) in rows(a), (xb, lb, yb) in rows(b)
+        i, j = xb - xa - la + 1 + na, yb - ya + ma
+        n[i, j] += 1; n[i+la, j] -= 1; n[i+lb, j] -= 1; n[i+la+lb, j] += 1
+    end
+    cumsum!(n, n; dims = 1); cumsum!(n, n; dims = 1)
+    top = maximum(n)
+    moves = [(b.x0 - a.x0 + I[1] - na, b.y0 - a.y0 + I[2] - ma) for I in CartesianIndices(n) if n[I] == top]
+    argmin(m -> m[1]^2 + m[2]^2, moves)
 end

@@ -8,7 +8,7 @@ import { ref } from 'vue'
 import CcToggle from '../CcToggle.vue'
 import ConfirmButton from '../ConfirmButton.vue'
 import VwMeasureSettings from './VwMeasureSettings.vue'
-import { BRUSH, planesText, type EditCell, type LabelEditState, type MeasureSettings } from '../../utils/viewer/labelEdit'
+import { BRUSH, hasGap, planesText, type EditCell, type LabelEditState, type MeasureSettings } from '../../utils/viewer/labelEdit'
 
 defineProps<{
   valueName: string; keepNeighbours: boolean
@@ -23,7 +23,7 @@ defineProps<{
 }>()
 /** Asked for only when the server has no record (`state.measured` is null). */
 const asked = ref<MeasureSettings>()
-defineEmits<{ 'update:keepNeighbours': [boolean]; 'update:brush': [number]; merge: []; remove: []; clear: []; discard: []; update: [MeasureSettings?] }>()
+defineEmits<{ 'update:keepNeighbours': [boolean]; 'update:brush': [number]; fill: []; merge: []; remove: []; clear: []; discard: []; update: [MeasureSettings?] }>()
 </script>
 
 <template>
@@ -62,6 +62,8 @@ defineEmits<{ 'update:keepNeighbours': [boolean]; 'update:brush': [number]; merg
             <b>{{ selected.length === 1 ? `Cell ${selected[0]}` : `${selected.length} cells` }}</b>
             <span v-if="stack && cell" class="cc-muted cc-fs-2xs vw-edit-end">{{ planesText(cell) }}</span>
           </div>
+          <button v-if="cell && hasGap(cell)" class="cc-btn cc-btn-ghost" v-tooltip.bottom="'In shapes between those above and below (F)'"
+                  @click="$emit('fill')">Fill planes between</button>
           <div class="cc-row cc-row-tight">
             <button v-if="selected.length > 1" class="cc-btn cc-btn-ghost" v-tooltip.bottom="'Into the first cell selected (M)'"
                     @click="$emit('merge')">Merge</button>

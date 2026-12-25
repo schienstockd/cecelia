@@ -205,6 +205,7 @@ answers 409 with the current state, so two windows can't edit over each other. A
 - `erase` `{t, z, points, size, ids?}` — the same brush, on those cells only, or on any
 - `split` `{t, z, points: [a, b], selected?}` — along a line, on every plane at `t`: the selected cell, or the
   one most under the line. The smaller part gets a new id, `cell`; `from` is the cell cut
+- `fill` `{t, selected, keepNeighbours?}` — the planes missing between those the cell is on
 - `merge` `{t, ids, into}` / `delete` `{t, ids}` — every plane of those cells at `t`
 - `undo` / `redo`
 - `open` `{t, z}` — before the first edit: starts the log, which reads the whole mask once
@@ -307,6 +308,8 @@ function _label_edit!(dir, zp, vn, st, ours, body)
     elseif action == "split"
         cell, planes, from = _split_edit(s, st, t, body)
         more = (; from)
+    elseif action == "fill"
+        cell, planes, outcome = _fill_edit(s, st, t, body)
     else
         ids = _edit_ids(body)
         into = action == "merge" ? _to_int(get(body, "into", 0)) : 0
@@ -362,6 +365,39 @@ function _brush_edit(s, st, t::Int, body, action)
     end
     cell, [z => label_edit_runs(before, after; x0 = shape.x0, y0 = shape.y0)],
         action == "paint" && cell == st.next_id ? "new" : action
+end
+
+# Fill planes between: the cell's shape on every plane missing between two it is on. Those stay as they are.
+function _fill_edit(s, st, t::Int, body)
+    refuse(msg) = throw(ArgumentError(msg))
+    cell = _edit_selected(body)
+    cell > 0 || refuse("Select a cell first")
+    found = _find_cells(s, st, t, [cell])
+    isempty(found) && refuse("Cell $cell is not at this timepoint")
+    zs = sort!(collect(keys(found)))
+    any(diff(zs) .> 1) || refuse("No plane is missing between those the cell is on")
+    keep_neighbours = get(body, "keepNeighbours", true) !== false
+    planes, covered = Pair{Int,Vector{LabelEditRun}}[], false
+    for (za, zb) in zip(zs, zs[2:end]), z in za+1:zb-1
+        shape = interpolate_shape(_runs_shape(found[za]), _runs_shape(found[zb]), (z - za) / (zb - za))
+        before = _shown_labels(s, st, t, z, range(shape.x0; length = size(shape.mask, 1)),
+                               range(shape.y0; length = size(shape.mask, 2)))
+        # a plane where other cells are all over the shape is left out
+        after = [shape.mask[i] && (before[i] == 0 || !keep_neighbours) ? UInt32(cell) : before[i] for i in CartesianIndices(before)]
+        after == before ? (covered = true) :
+            push!(planes, z => label_edit_runs(before, after; x0 = shape.x0, y0 = shape.y0))
+    end
+    isempty(planes) && refuse("Other cells are in the way on the planes between")
+    cell, planes, covered ? "fill_part" : "fill"
+end
+
+# A cell on one plane as a mask in its own window.
+function _runs_shape(runs)
+    x0, x1 = minimum(r -> r.x, runs), maximum(r -> r.x + r.len - 1, runs)
+    y0, y1 = extrema(r -> r.y, runs)
+    mask = falses(x1 - x0 + 1, y1 - y0 + 1)
+    for r in runs; mask[(r.x - x0 + 1):(r.x - x0 + r.len), r.y - y0 + 1] .= true; end
+    (; x0, y0, mask)
 end
 
 # The Split tool: which cell the line cuts, and the part that becomes a new cell, on every plane.

@@ -172,6 +172,10 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   // merged into the first cell picked
   const merge = () => { if (ready.value)
     void send('merge', ids => ids.length > 1 ? { ids, into: ids[0] } : null) }
+  const fill = () => { if (ready.value) {
+    const keepNeighbours = d.keepNeighbours.value
+    void send('fill', ids => ids.length === 1 ? { selected: ids[0], keepNeighbours } : null)
+  } }
   const remove = () => { if (ready.value) void send('delete', ids => ids.length ? { ids } : null) }
   const discard = () => void send('discard')
   function setTool(v: EditTool) { dropPress(); d.tool.value = v }
@@ -186,7 +190,7 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     else if (c.do === 'brush') d.brush.value = stepBrush(d.brush.value, c.by)
     else if (c.do === 'escape') { if (!dropPress()) clear() }
     else if (c.do === 'delete') remove()
-    else ({ undo, redo, merge })[c.do]()
+    else ({ undo, redo, fill, merge })[c.do]()
     return true
   }
 
@@ -275,6 +279,6 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
 
   return {
     state, selected, cell, note, stroke, strokes, brushAt, hover, alt, waiting, blocked, ready, ghost, onPlane, gone, canUndo, canRedo,
-    setTool, undo, redo, merge, remove, discard, clear, onKey, down, move, up, shiftClick, onEdited, refresh,
+    setTool, undo, redo, fill, merge, remove, discard, clear, onKey, down, move, up, shiftClick, onEdited, refresh,
   }
 }

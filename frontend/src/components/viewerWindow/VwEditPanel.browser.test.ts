@@ -47,6 +47,13 @@ describe('VwEditPanel', () => {
     expect(running.button('Update measures')).toBeUndefined()
     expect(running.host.textContent).toContain('Updating the measures')
   })
+  it('Fill planes between shows only for a cell that skips a plane', () => {
+    const cell = (...zs: number[]) => ({ selected: [12], cell: { cell: 12, planes: zs.map(z => ({ z, runs: [] })) } })
+    let filled = 0
+    mount(cell(3, 6), { onFill: () => { filled++ } }).button('Fill planes between')!.click()
+    expect(filled).toBe(1)
+    for (const c of [cell(3, 4, 5), cell(3), { selected: [12, 40] }]) expect(mount(c).button('Fill planes between')).toBeUndefined()
+  })
   it('the brush size is there with a brush only', () => {
     const sizes: number[] = []
     const range = mount({ brush: 8 }, { 'onUpdate:brush': (v: number) => { sizes.push(v) } }).host.querySelector<HTMLInputElement>('input[type=range]')!

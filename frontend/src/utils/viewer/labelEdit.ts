@@ -61,6 +61,7 @@ export const stepBrush = (size: number, by: 1 | -1): number => clampBrush(size +
 export const EDIT_SHORTCUTS: { keys: string; what: string }[] = [
   ...EDIT_TOOLS.map(t => ({ keys: t.key, what: `${t.name}: ${t.tip.toLowerCase()}` })),
   { keys: '[ / ]', what: 'Smaller / larger brush' },
+  { keys: 'F', what: 'Fill the planes missing between those the cell is on' },
   { keys: 'M', what: 'Merge the selected cells' },
   { keys: 'Delete', what: 'Delete the selected cells' },
   { keys: 'Ctrl + Z', what: 'Undo, with Shift: redo' },
@@ -71,7 +72,7 @@ export const EDIT_SHORTCUTS: { keys: string; what: string }[] = [
 export type EditCommand =
   | { do: 'tool'; tool: EditTool }
   | { do: 'brush'; by: 1 | -1 }
-  | { do: 'undo' | 'redo' | 'merge' | 'delete' | 'escape' }
+  | { do: 'undo' | 'redo' | 'fill' | 'merge' | 'delete' | 'escape' }
 
 /** What a key press means while Edit is on, or null when it isn't Edit's. */
 export function editCommand(
@@ -82,6 +83,7 @@ export function editCommand(
   if (e.altKey) return null
   if (k === 'escape') return { do: 'escape' }
   if (k === 'delete' || k === 'backspace') return { do: 'delete' }
+  if (k === 'f') return { do: 'fill' }
   if (k === 'm') return { do: 'merge' }
   if (k === '[' || k === ']') return { do: 'brush', by: k === ']' ? 1 : -1 }
   const tool = EDIT_TOOLS.find(t => t.key.toLowerCase() === k)
@@ -132,6 +134,12 @@ export function runsOutline(runs: CellRun[]): string {
   return d.join('')
 }
 
+/** Does the cell skip a plane between two it is on? */
+export const hasGap = (cell: EditCell): boolean => {
+  const zs = cell.planes.map(p => p.z)
+  return zs.length > 0 && Math.max(...zs) - Math.min(...zs) + 1 > new Set(zs).size
+}
+
 /** "Planes 6, 8" (counted from 0, as the z slider reads). */
 export const planesText = (cell: EditCell): string =>
   `${cell.planes.length === 1 ? 'Plane' : 'Planes'} ${cell.planes.map(p => p.z).join(', ')}`
@@ -155,6 +163,8 @@ export function outcomeText(outcome: string, cell: number): string {
     case 'paint': return `Painted onto cell ${cell}`
     case 'erase': return 'Erased'
     case 'split': return `Split off cell ${cell}`
+    case 'fill': return `Filled the missing planes of cell ${cell}`
+    case 'fill_part': return `Filled cell ${cell}, except where other cells are in the way`
     case 'merge': return `Merged into cell ${cell}`
     case 'delete': return 'Deleted'
     case 'undo': return 'Undone'

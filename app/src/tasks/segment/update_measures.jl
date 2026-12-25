@@ -151,6 +151,7 @@ label_edit_journal(edits::AbstractVector{LabelEdit})::Vector{Dict{String,Any}} =
                          "nPixels" => sum(r -> r.len, runs; init = 0))
     e.kind == "merge" ? merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "into" => e.cell)) :
     e.kind == "delete" ? merge!(d, Dict{String,Any}("ids" => ids)) :
+    e.kind == "fill" ? merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "id" => e.cell)) :
     e.kind == "split" ? merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "id" => only(ids))) :
     e.kind == "erase" ? merge!(d, Dict{String,Any}("ids" => ids, "z" => first(first(e.planes)))) :
     merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "id" => e.cell, "z" => first(first(e.planes))))

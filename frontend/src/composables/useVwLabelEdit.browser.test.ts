@@ -186,6 +186,16 @@ describe('Edit', () => {
     expect(srv.sent).toHaveLength(5)
   })
 
+  it('F fills for the one selected cell, with the neighbour setting', async () => {
+    const { e } = await setup('select')
+    e.onKey(key('f')); await settle(e); expect(srv.sent).toHaveLength(0)
+    click(e, 7); await vi.waitFor(() => expect(e.selected.value).toEqual([7]))
+    srv.reply = () => done('fill', 7)
+    e.onKey(key('f')); await settle(e)
+    expect(srv.sent).toMatchObject([{ action: 'fill', selected: 7, keepNeighbours: true }])
+    expect([e.selected.value, e.note.value?.bad]).toEqual([[7], undefined])
+  })
+
   it('[ and ] size the brush, within its limits, and the circle shows it only with a brush', async () => {
     const { e, brush } = await setup('erase')
     e.move(at(20, 25)); expect(e.brushAt.value).toEqual({ at: [20, 25], size: 8, erase: true })
