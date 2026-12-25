@@ -477,6 +477,33 @@ end
     @test findings_sat[1]["code"] == "denoise.channel_saturated"
 end
 
+@testset "cleanupImages.denoise — a clipped channel is dropped, an uncovered one refused by name" begin
+    mktempdir() do dir
+        # A per-channel bundle that covers GFP only; the refusals come before any pixel is read.
+        bundle = joinpath(dir, "supB"); mkpath(bundle)
+        write(joinpath(bundle, "GFP.pt"), "stub")
+        write(joinpath(bundle, "GFP.json"), """{"arch":{"inputFrames":5}}""")
+        write(joinpath(bundle, "manifest.json"),
+              """{"mode":"perChannel","perChannel":[{"name":"GFP","slug":"GFP","pt":"GFP.pt"}]}""")
+        img = CciaImage(; uid = "dnRef", name = "d", dir = mkpath(joinpath(dir, "1", "dnRef")))
+        mkpath(joinpath(dir, "0", "dnRef", "im.ome.zarr"))
+        chs = [Dict("index" => 0, "saturated" => true, "clippedSignalFrac" => 0.5),
+               Dict("index" => 1, "saturated" => false), Dict("index" => 2, "saturated" => false)]
+        write(state_file(img), JSON3.write(Dict{String,Any}(
+            "uID" => "dnRef", "meta" => Dict("SizeT" => 9, "saturation" => Dict("channels" => chs)),
+            "imChannelNames" => Dict("default" => ["SHG", "GFP", "TOM"], "_active" => "default"),
+            "filepath" => Dict("default" => "im.ome.zarr", "_active" => "default"))))
+        logs = String[]
+        run(channels) = (empty!(logs); Cecelia._run_task(Cecelia.Denoise(), img,
+            Dict{String,Any}("model" => bundle, "channels" => channels); on_log = l -> push!(logs, l)))
+        @test run(["SHG", "TOM"]) === nothing
+        @test any(l -> occursin("Dropping saturated channels [0]; denoising [2]", l), logs)
+        @test any(l -> occursin("supB' does not cover channel 'TOM'", l) && occursin("contains: GFP", l), logs)
+        @test run(["SHG"]) === nothing
+        @test any(l -> occursin("Every selected channel ([0]) is at the sensor ceiling", l), logs)
+    end
+end
+
 @testset "cleanupImages.denoise spec dynamic Model options" begin
     spec = Cecelia._task_spec(Cecelia._task_from_fun_name("cleanupImages.denoise"))
     @test !isnothing(spec)

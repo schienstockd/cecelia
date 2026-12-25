@@ -194,7 +194,7 @@ Measured 2026-09-05 on RTX 2000 Ada Laptop 8 GB (~5 GB free after other processe
   the honest input contract. The archive prompt's registration companion (`drift-3d-followup-prompt`)
   is where motion is solved.
 - **Cross-channel bleed / SHG dominance** — untested. Recommend running on immunolabel channels only
-  (SHG is static structure, uninformative for a temporal denoiser).
+  (SHG is usually bright, not photon-limited; being static is no obstacle, since other frames repeat the signal).
 - **A model transferring across microscopes** — the manifest records `imaging` per source image (see
   Phase A schema) but there is no UI-level "does this fit?" check. That is the MODEL_VAULT_PLAN
   problem, not this plan's.
