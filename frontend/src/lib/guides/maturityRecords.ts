@@ -255,6 +255,12 @@ export const GUIDE_MATURITY = {
   'cluster-cells': {
     tier: 'beta',
     testedOn: 'Intravital movies, few markers; a real measured fixture',
+    evidence: [
+      { path: 'python/cecelia/tests/test_clustering_methods_text.py', test: 'test_leiden_is_weighted_modularity_on_that_graph',
+        failsIf: 'Leiden runs on another graph, weights, objective or seed than the Methods sentence states' },
+      { path: 'python/cecelia/tests/test_clustering_methods_text.py', test: 'test_percentile_rescale_and_clip',
+        failsIf: 'a measure is rescaled over another range, or not clipped' },
+    ],
     next: [
       todo('One PROVENANCE.md line: what was checked by hand, on which data'),
       todo('A synthetic table with 3 planted clusters and two segmentations'),
