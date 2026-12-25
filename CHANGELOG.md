@@ -32,7 +32,7 @@ These change results when old work is re-run or re-opened:
 - **Methods reports cite the right Cellpose paper**: each run cites the paper for the model it used. Export again to update an older report.
 - **Methods text for Track measures** defines each measure and says 2D or 3D.
 - **Methods report, Cluster cells**: the sentence now states the pooling, scaling, transform, neighbour graph, UMAP and left-out cells; results are unchanged.
-- **Methods report, Cluster tracks and Cluster regions**: the sentences now state what describes a track or a neighbourhood, the scaling, the graph and cells without neighbours. Region runs on a cell graph cite CODEX (Goltsev et al. 2018); results are unchanged.
+- **Methods report, Cluster tracks and Cluster regions**: the text states what was clustered; regions on a cell graph cite CODEX. Results are unchanged.
 - **Methods report, HMM**: the sentences now state the model, how it is fitted, the smoothing, cells without a state and how transitions are recorded; results are unchanged.
 
 ### Removed
