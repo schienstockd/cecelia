@@ -231,6 +231,7 @@ include(joinpath(@__DIR__, "suite", "channel_names_dotted.jl"))   # a dotted cha
 # Gating + statistics QC and the chain's end-of-run cohort QC (CECELIA_STRUCTURE_PLAN rank 8).
 include(joinpath(@__DIR__, "suite", "structure_qc.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_stats_floor.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_smooth_sparse_note.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_stats_ties.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_channel_fallback_case.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_channel_fallback_steal.jl"))
@@ -705,6 +706,10 @@ include(joinpath(@__DIR__, "suite", "result_review_sim_speed_default.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_repl.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_new_node.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_methods.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_tracking_gap_stated.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_whole_seg_sentence.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_drift_no_channel.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_model_entry_keys.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_aggregate_no_t_axis.jl"))
 include(joinpath(@__DIR__, "suite", "history_um_defaults.jl"))   # history readers vs image-scaled µm defaults
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_history.jl"))   # uses its project helper

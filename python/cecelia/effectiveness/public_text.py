@@ -1,5 +1,5 @@
 """Text bound for a public GitHub page, made safe: the one scrubber + backstop for prose written from
-local records. Used by the weekly judge's issue mirror (`scripts/judge/issues.py`) and the PR
+local records. Used by the judge's issues (`scripts/judge/issues.py`) and the PR
 `## Request` block (`request_block`).
 
 `defuse` rewrites what can be rewritten (`@name` and `#N` into code spans, home paths to `~`, uids
@@ -16,6 +16,9 @@ import typing as _t
 
 CODE_SPAN = re.compile(r"(```.*?```|`[^`\n]*`)", re.S)
 MENTION = re.compile(r"(?<![\w`])@[A-Za-z0-9][\w-]*(?:/[\w.-]+)?")
+#: What closes an issue on GitHub when the PR description, or a commit that reaches main, says it.
+CLOSES = re.compile(r"\b(fix(?:es|ed)?|close[sd]?|resolve[sd]?)(\s*:?\s+)"
+                    r"(?:(?:[\w.-]+/[\w.-]+)?#|GH-|https://github\.com/[\w.-]+/[\w.-]+/issues/)(\d+)\b", re.I)
 ISSUE_REF = re.compile(r"(?<![\w&`])(?:[\w.-]+/[\w.-]+)?#\d+\b|\bGH-\d+\b")
 HOME = re.compile(r"(?:/home/|/Users/|[A-Za-z]:\\Users\\)[^/\\\s`]+")
 IPV4 = re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])")
@@ -85,8 +88,8 @@ PATH_PLACEHOLDER = "<path>"
 def no_local_paths(text: str) -> str:
     """Home paths (`/home/<user>/…`, `/Users/…`, `C:\\Users\\…`) and `~/` paths → `PATH_PLACEHOLDER`,
     and nothing else (`defuse` also rewrites `@name`, `#N` and uids, which a committed file keeps): a
-    committed file or a PR body names repo-relative paths only. Used by the effectiveness rollup, the
-    weekly judge's PR body and its status comment."""
+    committed file or a PR body names repo-relative paths only. Used by the effectiveness rollup and
+    the weekly judge's PR body."""
     return TILDE_PATH.sub(PATH_PLACEHOLDER, HOME.sub("~", text))
 
 
@@ -131,6 +134,18 @@ def _is_uid_like(t: str) -> bool:
 
 def _uid_like(text: str) -> list[str]:
     return [t for t in _SIX.findall(text) if _is_uid_like(t)]
+
+
+def closes(body: str) -> set[int]:
+    """The issues a PR's description closes: not one named in code or in a quoted line."""
+    own = "\n".join(ln for ln in "".join(CODE_SPAN.split(body or "")[::2]).splitlines() if not ln.lstrip().startswith(">"))
+    return {int(m[3]) for m in CLOSES.finditer(own)}
+
+
+def quiet_closing(text: str) -> str:
+    """`text` with no `fixes #N` GitHub would act on: `fixes issue N`. For quoted prose (a review, a finding, an
+    agent's summary) that goes in a commit message or a PR description."""
+    return CLOSES.sub(r"\1\2issue \3", text or "")
 
 
 def defuse(text: str, uids: _t.Collection[str] = (), *, strict: bool = False, pr_max: int | None = None) -> str:

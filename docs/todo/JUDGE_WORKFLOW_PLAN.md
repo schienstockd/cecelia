@@ -2,12 +2,11 @@
 
 **Status:** decisions locked (2026-10-07, the maintainer); a concerns review folded in (2026-10-09: D14, D15
 and amendments to D2, D4, D9, D11). P1 merged (#1513), P1b merged (#1515). P2–P4 built and on: the
-2026-10-09 pass ran in the issue layout, which is now the default (`--no-issues` / `JUDGE_ISSUES=0`
-for the old record PR). P5 audited 2026-10-09; its fixes are in (see P5). Rule proposals are answered
+2026-10-09 pass ran in the issue layout. P5 audited 2026-10-09; its fixes are in (see P5). Rule proposals are answered
 in `judge-review` after the bugs (the maintainer, 2026-10-09: "I will probably forget otherwise"); the
 rules-only PR only carries `EFFECTIVENESS.md`.
 **Superseded 2026-12-23 by [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md): Part 4 (pooling by root cause,
-D16–D18, P6) won't be built, and that plan's S4–S5 replace the sweep and the issue mirror. Part 5 (fix bundles in
+D16–D18, P6) won't be built, its S4 removed the sweep and parking (D1, D2, D4), and its S5 replaced the issue mirror: the issues are the list now, and of D7–D14 only the trust rules hold. Part 5 (fix bundles in
 `judge-review`, D19, P7) built 2026-10-11.**
 Revises how [`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) handles volume and where bugs
 live. The brief behind the issues half:

@@ -40,7 +40,7 @@ from cecelia_mcp import figure_tools as ft
 from cecelia.cecelia_client import project_folder
 from cecelia.utils import loopback
 from cecelia_mcp.client import ApiError, DisallowedRoute, claude_headers, http_json
-from cecelia_mcp.gui_mode import gui_mode_enabled, write_refusals
+from cecelia_mcp.gui_mode import gui_mode_enabled, new_label_set, write_refusals
 from cecelia_mcp.no_gui import no_gui_enabled
 from cecelia_mcp.wsclient import api_url_to_ws, ssl_kwargs
 
@@ -82,7 +82,7 @@ GUI_ROUTES = frozenset({
 # scratch kernel can be given `<project>/scratch/<session>/` (scratch.py). Read-only.
 SCRATCH_ROUTES = frozenset({
     ("GET", "/api/projects"),
-    # promote_scratch (promote.py): where the machine's modules live, and loading the one it wrote there
+    # promote_scratch (promote.py) and reload_modules: where the machine's modules live, and loading new ones
     ("GET", "/api/tasks/custom-modules"),
     ("POST", "/api/tasks/custom-modules/reload"),   # WRITE-ish — includes newly dropped `.jl` files
 })
@@ -241,6 +241,22 @@ def nodes_that_run(template: dict) -> list[dict]:
     return [n for n in nodes if n.get("id") in run] if run else nodes
 
 
+def upstream_of(template: dict, node_id: str) -> set[str]:
+    """Ids of every node that finishes before `node_id` starts: its ancestors along the edges. A node on a
+    parallel branch is not one — nothing orders the two. Mirrors `_ancestors` (app/src/tasks/chain/execute.jl)."""
+    pred: dict = {}
+    for e in template.get("edges", []) or []:
+        pred.setdefault(e.get("to"), []).append(e.get("from"))
+    seen: set = set()
+    stack = list(pred.get(node_id, []))
+    while stack:
+        nid = stack.pop()
+        if nid not in seen:
+            seen.add(nid)
+            stack.extend(pred.get(nid, []))
+    return seen
+
+
 def output_name_violations(spec: dict, params: dict, prefix: str) -> list[str]:
     """Why `params` would write outside the prefix: a NAMED output (a `namespace` param, or the
     legacy `outputValueName`) without it, or a label set (`field: labels|label_props`) or a
@@ -321,20 +337,36 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
         except KeyError as e:
             raise LockViolation(str(e.args[0])) from None
 
+    def write_check(self, project_uid: str, fun_name: str, params: dict, image_uids: list[str]) -> dict:
+        """GUI mode: what the run would write (`/api/tasks/write-check`). `{}` in the other modes."""
+        if not gui_mode_enabled():
+            return {}
+        return self._request("POST", "/api/tasks/write-check",
+                             body={"projectUid": project_uid, "funName": fun_name, "params": params,
+                                   "imageUids": image_uids}) or {}
+
     def check_writes(self, project_uid: str, fun_name: str, params: dict, image_uids: list[str]) -> None:
         """GUI mode: refuse what `gui_mode.write_refusals` refuses (it changes the user's results, or replaces an output)."""
         if not gui_mode_enabled():
             return
-        check = self._request("POST", "/api/tasks/write-check",
-                              body={"projectUid": project_uid, "funName": fun_name, "params": params,
-                                    "imageUids": image_uids})
-        bad = write_refusals(fun_name, check or {})
+        bad = write_refusals(fun_name, self.write_check(project_uid, fun_name, params, image_uids))
         if bad:
             raise LockViolation("; ".join(bad))
 
     def forget_definitions(self) -> None:
         """Read the task specs again on next use: a module was just written or reloaded."""
         self._definitions = None
+
+    def reload_modules(self) -> dict:
+        """Load module files dropped in the modules folder since the last load (Settings → Custom modules →
+        Reload). Only what this call changed or what stops a module working; the full list is the app's."""
+        res = self._request("POST", "/api/tasks/custom-modules/reload", body={})
+        self.forget_definitions()
+        out = {k: res.get(k) or [] for k in ("dir", "loaded", "removed", "failed", "clashes")}
+        out["restartNeeded"] = bool(res.get("runnerRestartRequired"))
+        if res.get("runnerStale"):
+            out["stale"] = res["runnerStale"]
+        return out
 
     def definitions(self) -> dict:
         if self._definitions is None:
@@ -494,13 +526,23 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
         # resolves the sent name the same way — run under the STORED name so chain:run finds it too.
         chain_name = str(template.get("name") or chain_name)
         problems = []
+        checks: dict = {}   # node id → (fun, its write check), for the nodes that passed check_task
         for node in nodes_that_run(template):
             fn = node.get("fn") or node.get("fun") or ""
             try:
                 self.check_task(fn, node.get("params") or {})
-                self.check_writes(project_uid, fn, node.get("params") or {}, image_uids)
+                checks[node.get("id")] = (fn, self.write_check(project_uid, fn, node.get("params") or {},
+                                                               image_uids))
             except (LockViolation, ApiError) as e:
                 problems.append(f"node {node.get('id')}: {e}")
+        if gui_mode_enabled():
+            # each check sees the images as they are now; a set a step of THIS run creates is Claude's own
+            made = {nid: new_label_set(check) for nid, (_, check) in checks.items()}
+            for nid, (fn, check) in checks.items():
+                upstream = frozenset(filter(None, (made.get(a) for a in upstream_of(template, nid))))
+                bad = write_refusals(fn, check, upstream)
+                if bad:
+                    problems.append(f"node {nid}: {'; '.join(bad)}")
         if problems:
             raise LockViolation("chain refused — " + " | ".join(problems))
         started_at = time.time()

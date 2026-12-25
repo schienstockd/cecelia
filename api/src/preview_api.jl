@@ -380,7 +380,7 @@ function api_preview_stop(body_bytes::Vector{UInt8})
 end
 
 # ── POST /api/preview/run ─────────────────────────────────────────────────────
-# Body: `{ projectUid, imageUid, valueName, params, region, zarrPath, taskDir }`. Runs the task's
+# Body: `{ projectUid, imageUid, valueName, params, region, zarrPath, taskDir, compare? }`. Runs the task's
 # real compute over the visible region THE BROWSER VIEWER REPORTED IN THE BODY and writes the mask
 # to a scratch labels store the browser fetches via `/api/viewer/slab?labels=<vn>&preview=1`.
 #
@@ -507,7 +507,8 @@ function api_preview_run(body_bytes::Vector{UInt8})
             send(w, preview_request(open_zarr_path, task_dir, params, region;
                                     value_name = value_name,
                                     fun_name = _wstr(data, "funName"),
-                                    channel_names = chan_names))
+                                    channel_names = chan_names,
+                                    compare = (c = get(data, "compare", nothing); c isa AbstractDict ? c : nothing)))
         end
     catch e
         raw = sprint(showerror, e)
@@ -601,6 +602,8 @@ function api_preview_run(body_bytes::Vector{UInt8})
         valueName    = value_name,
         # the disk-backed layers (protocol 13): `{kind, name, valueName, path, shape, axes}`
         layers       = get(payload, "layers", Any[]),
+        # one model of a comparison: cell counts against the form's model, and outlines as SVG paths
+        compare      = get(reply, "compare", nothing),
         # nothing = no labels layer in this reply (e.g. flow-planes response, or an AF reply)
         previewLabels = preview_labels,
         # nothing = no AF corrected channels in this reply (labels/flow-plane responses)

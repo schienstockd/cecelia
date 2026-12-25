@@ -56,6 +56,7 @@ sed -n '1918,2137p' docs/UI.md       # then read only the section you need
 | [`docs/OBJECTMODEL.md`](docs/OBJECTMODEL.md) | Project/Set/Image hierarchy, disk layout, ccid.json shape, versioned fields, transactions, calibration. **41 KB — slice it** |
 | [`docs/SEGMENTATION.md`](docs/SEGMENTATION.md) | Segmentation pipeline: class hierarchy, base/nuc label types, tiling, output zarr, staged stores. **146 KB — slice it** |
 | [`docs/CLEANUP.md`](docs/CLEANUP.md) | Cleanup steps (AF correction, …): behaviour beyond each step's Methods sentence, as methods audits found it |
+| [`docs/CLUSTERING.md`](docs/CLUSTERING.md) | Clustering steps: what the shared Leiden engine and each step do beyond the Methods sentence |
 | [`docs/TRACKING.md`](docs/TRACKING.md) | Cell tracking (btrack): gated-population input, track lineage in H5AD obs, vendored config. **67 KB — slice it** |
 | [`docs/DATAMODEL.md`](docs/DATAMODEL.md) | AnnData conventions: `.h5ad` layout, feature names, `label_props`, mesh paths |
 | [`docs/POPULATION.md`](docs/POPULATION.md) | Population manager & gating: pop types, transforms, `gating/{value_name}.json`, `pop_df`, gate↔track. **102 KB — slice it** |
@@ -316,8 +317,8 @@ title (what is wrong, where); then a line `Wrong result: <what comes out, what i
 defect is fixed, or called minor in the PR description. (Keep
 the title in the file: pixi's task parser breaks on an apostrophe in a quoted argument.) The nightly fix window takes it in, verifies it, and a fix
 run or the maintainer picks it up; the issue closes with the bug. Then put its `#number` on the PR
-line. A recital finding you didn't fix needs only its slug there (its tag says why); a
-choice kept on purpose says why (by design, or the `docs/todo` plan that holds it). The Bash guard
+line. A recital finding you didn't fix: say why it is wrong or
+minor, its slug alone is not enough; a choice kept on purpose says why (by design, or the `docs/todo` plan that holds it). The Bash guard
 blocks a `gh pr create|edit` body with an unpointed "left as is / out of scope / pre-existing /
 not in this PR" line (`.claude/hooks/pr_leftovers.py`).
 
@@ -355,8 +356,8 @@ you did change is fixed here; if the fix needs the maintainer's decision, ask be
 keep it, tag `dropped_no_action: the maintainer kept it, <why>`.
 
 The reason is one line inside the tag (no `]`); the hook blocks a pair that needs one and has none,
-and logs it on the resolution row. The weekly bug sweep re-judges `false_positive` findings
-against the code with that reason in front of it, so a wrong one doesn't hide a real bug.
+and logs it on the resolution row. Nothing
+reads the finding again once it is answered, so check it in the code before you call it wrong or minor.
 
 **`plausible` fanout notes and `inferred` result notes need a tag too**: check each in the code, then
 answer it. The other advisories (`potential duplicate`, `display`, plan `scope` / `answered` /
@@ -381,7 +382,7 @@ blocks a message with no stamp, or one stamped for a different change.
 - **Maintainability lint** (mechanical) catches a task file pushed past 200 lines, incident history (dataset uids, dated authorship, phase codes, commit SHAs) in new comments, a `RESULT-REVIEW:` marker outside a file header or with an unparseable slug, a new test line reaching a fixture by path instead of `fixture_for`, and a hand-rolled shape with a canonical helper (`REUSE_RULES`: non-atomic write, own `git` subprocess, hand-built image path, `<table>`, …) — `docs/MAINTAINABILITY.md`. The reuse rules also run on every Edit/Write (`.claude/hooks/check_reuse_on_write.py`, exit 2 with the fix); a deliberate use carries `MAINT-EXEMPT: <reason>`.
 - **Changelog check** (mechanical) catches a changed task default with no `CHANGELOG.md` line on the branch: a default changes results on re-run, so it belongs under *Read this first* (`docs/RELEASING.md`).
 - **Licence check** (mechanical) catches a new dependency whose licence isn't GPL-3+ compatible: when the diff touches `pixi.lock`, `frontend/package-lock.json` or a `Manifest.toml`, every package that is new or relicensed and not plainly compatible is listed (`not GPL-3+ compatible`, or unknown — look it up). Advisory; an incompatible one is the maintainer's call.
-- **Test value** (mechanical, runs beside the reviewers) catches **tests that can't fail**: `**passes on base**` — the change edits code and adds tests, and none of them fails on the code before it (watch it fail); `**untested**` — on a result path, mutants of the changed lines survive the tests that name the function (one finding per function, ≤ 20 mutants a file); `**no browser test**` — a `fix/*` branch changes a `.vue` file, `style.css` or a layout util and adds no `*.browser.test.ts` (a bug seen on screen gets a browser test that fails without the fix — `docs/DEV.md` → Tests → GUI). Passes-on-base covers frontend vitest files too. All three need a `[tv-…: outcome]` tag: add a test whose expected value comes from a definition, never from the code's own output — or `false_positive: <refactor / why the mutant changes nothing a caller sees>`. The weekly judge mutates every `untested` function again on main, whatever the tag, and files the survivors that matter as `test-gap` issues. `docs/todo/TEST_VALUE_PLAN.md` → P4.
+- **Test value** (mechanical, runs beside the reviewers) catches **tests that can't fail**: `**passes on base**` — the change edits code and adds tests, and none of them fails on the code before it (watch it fail); `**untested**` — on a result path, mutants of the changed lines survive the tests that name the function (one finding per function, ≤ 20 mutants a file); `**no browser test**` — a `fix/*` branch changes a `.vue` file, `style.css` or a layout util and adds no `*.browser.test.ts` (a bug seen on screen gets a browser test that fails without the fix — `docs/DEV.md` → Tests → GUI). Passes-on-base covers frontend vitest files too. All three need a `[tv-…: outcome]` tag: add a test whose expected value comes from a definition, never from the code's own output — or `false_positive: <refactor / why the mutant changes nothing a caller sees>`. Nothing mutates it again after the merge. `docs/todo/TEST_VALUE_PLAN.md` → P4.
 
 _Below is the older manual protocol (fallback if `pixi run recital` is unavailable):_
 
@@ -436,7 +437,7 @@ Claude Code Bash guard (`.claude/settings.json` PreToolUse) blocks `git commit` 
 checkout until it's set, and blocks `--no-verify` / `-n` (commits into other repos pass).
 **An agent's commit (`CLAUDECODE=1`, set by Claude Code) is blocked unless recital actually ran
 for this change** — findings or not; never copy another commit's check trailer. A throwaway WIP commit uses `CECELIA_SKIP_RECITAL_CHECK=1`. It doesn't validate the
-outcome itself — a wrong `false_positive` still passes, until the weekly bug sweep checks it —
+outcome itself — a wrong `false_positive` still passes —
 but the disclosure step can't be silently skipped. That's what turns advisory into "advisory-with-teeth" for autonomous mode:
 findings in the log become gradeable later (did shipped-anyway correlate with real bugs?)
 rather than just noise in a text output the reader may not see.

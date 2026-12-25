@@ -31,6 +31,13 @@ class TopLevelCdTargets(unittest.TestCase):
         self.assertEqual(top_level_cd_targets("cd"), [])
         self.assertEqual(top_level_cd_targets("cd -"), [])
 
+    def test_heredoc_bodies_and_comments_are_text(self):
+        self.assertEqual(top_level_cd_targets("cat > f <<'EOF'\ncd /a\nEOF\ncd /b"), ["/b"])
+        self.assertEqual(top_level_cd_targets("ls  # it's a note\ncd /b"), ["/b"])
+
+    def test_a_cd_continued_on_the_next_line_counts(self):
+        self.assertEqual(top_level_cd_targets("cd \\\n  /b"), ["/b"])
+
     def test_unbalanced_quotes_raise(self):
         with self.assertRaises(ValueError):
             top_level_cd_targets("cd 'oops")

@@ -104,6 +104,27 @@ def api_error(ev: dict) -> str | None:
     return text or str(ev.get("error") or "API error")
 
 
+def server_error(ev: dict) -> str | None:
+    """The message when a stream-json event is a passing API failure (a server error, a dropped or stalled
+    response), else None: the terminal `result` that is an error, or the CLI's own error turn when no result
+    came. Not the usage limit, and not a 4xx: the same request would be refused again."""
+    if not isinstance(ev, dict):
+        return None
+    if ev.get("type") == "result":
+        text = str(ev.get("result") or "") if ev.get("is_error") else ""
+    else:
+        msg = ev.get("message") if ev.get("type") == "assistant" and isinstance(ev.get("message"), dict) else {}
+        text = api_error(ev) or (" ".join(c.get("text", "") for c in msg.get("content") or [] if isinstance(c, dict))
+                                 if msg.get("model") == "<synthetic>" else "")
+    text = text.strip()
+    status = ev.get("api_error_status") or ev.get("apiErrorStatus")
+    if status is None and (m := re.match(r"API Error:?\s*\(?(\d{3})\b", text)):
+        status = int(m[1])
+    if not text.startswith("API Error") or _LIMIT_TEXT.search(text) or (isinstance(status, int) and status < 500):
+        return None
+    return text
+
+
 def limit_resets_at(ev: dict) -> int | None:
     """The Unix time the limit lifts when a stream-json event says the seat was refused, else None: a
     `rate_limit_event` whose `rate_limit_info.status` is `rejected`, or a turn carrying `quotaLimits`

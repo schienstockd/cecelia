@@ -14,7 +14,9 @@ An audit entry (`docs/validation/runs/*-methods-audit-*.md`) carries one fenced 
   (so a docstring sitting above the NEXT definition counts as this one's: an edit there reads as a
   change here);
 - `path.json#field` — a task-spec field: a top-level key (`methodsText`, `purpose`, `citations`) or
-  `params.<attr>` — that attribute (`label`, `default`, …) of every param, nested ones included.
+  `params.<attr>` — that attribute (`label`, `default`, …) of every param, nested ones included;
+- `path.toml#a.b` — a TOML value by dotted key: `pixi.toml#pypi-dependencies.coastal` is the pinned
+  revision of a callee that lives in another repo, whose functions this script cannot span.
 
 A function's hash ignores blank and comment-only lines, so editing a whole-line comment does not make
 an audit stale; any other edit to it does (a trailing comment or a docstring too: a false stale, safe), and an edit elsewhere in the same file does not. A ref that no
@@ -29,6 +31,7 @@ import importlib.util
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
@@ -78,7 +81,13 @@ def input_hash(root: Path, ref: str) -> str | None:
         path = root / rel
         if not path.is_file():
             return None
-        value = _spec_field(json.loads(path.read_text(encoding="utf-8")), field)
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".toml":
+            value = tomllib.loads(text)
+            for key in field.split("."):
+                value = value.get(key) if isinstance(value, dict) else None
+        else:
+            value = _spec_field(json.loads(text), field)
         return None if value is None else _digest(json.dumps(value, sort_keys=True, ensure_ascii=False))
     rel, _, name = ref.rpartition(":")
     path = root / rel

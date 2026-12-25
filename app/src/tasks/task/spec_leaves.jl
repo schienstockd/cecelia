@@ -85,6 +85,10 @@ end
 # filled. docs/MODULES.md → *Fields any param may carry*.
 _absent_param_defaults(fn::AbstractString)::Dict{String,Any} = _spec_field_by_key(_fn_specs(fn), "absentDefault")
 
+# Does `fn` take a `oneOff` param — a correction's edit list, which names one image's labels or tracks by
+# id and so means nothing on another image or a second time? docs/MODULES.md → *Fields any param may carry*.
+_has_one_off(fn::AbstractString)::Bool = any(==(true), values(_spec_field_by_key(_fn_specs(fn), "oneOff")))
+
 # A task's specs in the order `_history_param_defaults` reads them: a composite's steps, then its own.
 function _fn_specs(fn::AbstractString)::Vector{Any}
     task = try _task_from_fun_name(String(fn)) catch; nothing end

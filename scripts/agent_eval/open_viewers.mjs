@@ -8,10 +8,10 @@
 //         --project <copy uid> --image <uid> [--image <uid> …]
 //
 // Prints ONE JSON line once every window has loaded or failed — {"main": true | why, "opened": [uid…],
-// "failed": {uid: why}} — then keeps the windows open until SIGTERM or stdin closes. Headed (WebGPU needs a display):
-// `viewerArgs`, the docshots recipe. Isolated instance only: `refuseSlotZero`.
+// "failed": {uid: why}} — then keeps the windows open until SIGTERM or stdin closes. Headed (WebGPU needs a display),
+// on a hidden one: `launchViewerBrowser`, the docshots recipe. Isolated instance only: `refuseSlotZero`.
 
-import { chromium, findChromium, viewerArgs } from '../lib/chromium.mjs'
+import { launchViewerBrowser } from '../lib/hidden_display.mjs'
 import { closeDialogs, openProject, openViewerWindow, refuseSlotZero, signIn } from '../lib/app_page.mjs'
 
 const VIEWPORT = { width: 1280, height: 800 }
@@ -39,7 +39,7 @@ async function openOne(ctx, base, project, image) {
 async function main() {
   const a = parseArgs(process.argv.slice(2))
   refuseSlotZero(a.base)
-  const browser = await chromium.launch({ executablePath: findChromium(), headless: false, args: viewerArgs(VIEWPORT) })
+  const browser = await launchViewerBrowser(VIEWPORT)
   const stop = async () => { await browser.close().catch(() => {}); process.exit(0) }
   process.on('SIGTERM', stop)
   process.stdin.on('end', stop)

@@ -36,9 +36,8 @@ Markers:
 | `unverified` | none (advisory) | the plan depends on code the reviewer could not reach, so its claims about it went unchecked |
 
 Slugs start `plan-`. A `design flaw` is reasoning, not a reproduction: tag it `false_positive` with
-the counter-argument when the reviewer is wrong. **The weekly bug sweep does not re-check plan
-findings** (it judges code, and `scripts/judge/rules.py` and `flow_chart.py` leave them out), so a
-`false_positive` reason here is read only by the maintainer, in the commit and the PR. Write it for them.
+the counter-argument when the reviewer is wrong. **No later step re-checks the
+finding** (`scripts/judge/rules.py` leaves plan findings out), so a `false_positive` reason here is read only by the maintainer, in the commit and the PR. Write it for them.
 
 **After the fact, the weekly judge holds the review to account** (`WEEKLY_JUDGE.md` → *Plan
 post-mortem*): when a merged change later edits a reviewed plan, it asks whether the edit fixed a
