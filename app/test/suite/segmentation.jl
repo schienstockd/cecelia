@@ -423,6 +423,12 @@ Cecelia.live_outputs(::_BadLiveTask, ::AbstractDict) = error("boom")
                 Dict("models" => Dict()), region; channel_names = ["SHG", "mem-TOM"])
             @test named["channelNames"] == ["SHG", "mem-TOM"]
 
+            # a model comparison travels as `{id, reference}`, and only when asked for
+            @test !haskey(direct, "compare")
+            cmp(c) = Cecelia.preview_request("/o.ome.zarr", "/m", Dict("models" => Dict()), region; compare = c)["compare"]
+            @test cmp(Dict("id" => "7", "reference" => true)) == Dict("id" => "7", "reference" => true)
+            @test cmp(Dict("id" => "7")) == Dict("id" => "7", "reference" => false)
+
             # and the image form fills them in from ccid, per the version being previewed
             img.im_channel_names["default"] = ["SHG", "nuc-GFP", "mem-TOM", "CD169-Kat"]
             from_img = Cecelia.preview_request(img, Dict("models" => Dict()), region)

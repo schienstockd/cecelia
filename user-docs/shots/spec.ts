@@ -69,7 +69,7 @@ export interface Shot {
   image?: string
   scope?: string
   route?: string
-  /** Shoot the image in the pop-out viewer (opens a headed browser window: WebGPU needs a display).
+  /** Shoot the image in the pop-out viewer (a headed browser on a hidden display: WebGPU needs one).
    *  `plane` = a z-plane with cells; outlines on unless `outlines: false`; `zoom` = wheel steps in at
    *  `at` (fractions of the canvas), so single cells read on the page; `channels` = the ones shown (by
    *  name), every other switched off; `gated` = the gated populations drawn; `mask` = the segmentation

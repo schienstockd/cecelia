@@ -100,19 +100,42 @@ end
     fn = "tracking.bayesian_tracking"
     entry(p) = [Dict{String,Any}("fun" => fn, "valueName" => "default", "status" => "done", "taskId" => "t1",
                                  "at" => "2026-11-01T10:00:00", "params" => merge(Dict{String,Any}("popsToTrack" => Any["T/qc"]), p))]
-    old = Dict{String,Any}("maxSearchRadius" => 10, "maxLost" => 1, "minTimepoints" => 4)
-    @test occursin("maximum speed 80 µm/min, gaps of up to 1 min (within 1–10 frames), tracks of at least 1 min (never under 3 timepoints)",
-                   Cecelia._mr_methods_text(fn, entry(Dict{String,Any}("maxSpeed" => 80, "maxGapMin" => 1, "minDurationMin" => 1))))
+    old = Dict{String,Any}("maxSearchRadius" => 10, "maxLost" => 1, "timeThresh" => 2, "minTimepoints" => 4)
+    @test occursin("maximum speed 80 µm/min, search radius never under 5 µm, matches fading over gaps of 1 min (within 1–10 frames) with at most 5 missed frames bridged, track ends joined if within 10 µm and 1.25 min (never under 1 frame), tracks of at least 1 min (never under 3 timepoints)",
+                   Cecelia._mr_methods_text(fn, entry(Dict{String,Any}("maxSpeed" => 80, "maxGapMin" => 1, "timeThreshMin" => 1.25, "minDurationMin" => 1))))
     # a log with neither spelling is from before: the old defaults ran
-    @test occursin("gaps of up to 3 frames, tracks of at least 5 timepoints", Cecelia._mr_methods_text(fn, entry(Dict{String,Any}())))
-    said = "maximum speed 10 µm/frame, gaps of up to 1 frame, tracks of at least 4 timepoints"
+    @test occursin("within 10 µm and 5 frames, tracks of at least 5 timepoints", Cecelia._mr_methods_text(fn, entry(Dict{String,Any}())))
+    said = "maximum speed 10 µm/frame, matches fading over gaps of 1 frame with at most 5 missed frames bridged, track ends joined if within 10 µm and 2 frames, tracks of at least 4 timepoints"
     @test occursin(said, Cecelia._mr_methods_text(fn, entry(old)))
     # re-run from the form: the log holds the filled minutes default too; the stored frames ran
     @test occursin(said, Cecelia._mr_methods_text(fn, entry(merge(old, Dict{String,Any}("maxGapMin" => 1.0, "maxSpeed" => 80.0)))))
     # images that disagree: both frame counts; frames on some and minutes on others: no sentence
-    @test occursin("gaps of up to 1 frame (2 images) or 3 frames (1 image)",
-                   Cecelia._mr_methods_text(fn, entry(old), Dict{String,Any}("maxLost" => [(1, 2), (3, 1)])))
-    @test Cecelia._mr_methods_text(fn, entry(old), Dict{String,Any}("maxLost" => [(1, 2), (nothing, 1)])) === nothing
+    @test occursin("within 10 µm and 1 frame (2 images) or 3 frames (1 image)",
+                   Cecelia._mr_methods_text(fn, entry(old), Dict{String,Any}("timeThresh" => [(1, 2), (3, 1)])))
+    @test Cecelia._mr_methods_text(fn, entry(old), Dict{String,Any}("timeThresh" => [(1, 2), (nothing, 1)])) === nothing
+end
+
+# An empty value among the images that disagree is said only where the spec says what it means.
+@testset "Methods text says an empty value only where its meaning is declared" begin
+    p = Dict{String,Any}("type" => "channelSelection"); q = merge(p, Dict{String,Any}("emptyText" => "the first channel"))
+    @test !Cecelia._mr_sayable([Any["GFP"], Any[]], p)
+    @test Cecelia._mr_spread_text([(5, 2), (nothing, 1)], nothing) == "5 (2 images) or not recorded (1 image)"
+    @test Cecelia._mr_spread_text([(Any["GFP"], 1), (nothing, 1)], q) == "GFP (1 image) or the first channel (1 image)"
+    @test !Cecelia._mr_sayable([Any["GFP"], nothing], p) && Cecelia._mr_sayable([5, nothing], nothing)
+    @test Cecelia._mr_sayable([Any["GFP"], Any["SHG"]], p) && Cecelia._mr_sayable([Any["GFP"], Any[]], q)
+end
+
+# No population picked = the whole segmentation was tracked: the sentence says so, settings and all.
+@testset "Methods text of a run with no population names the whole segmentation" begin
+    for fn in ("tracking.bayesian_tracking", "tracking.bayesian_track_measures"), pops in (Any[], nothing, "NONE")   # "NONE": the picker before it took a list
+        params = Dict{String,Any}("maxSpeed" => 80, "maxGapMin" => 1, "timeThreshMin" => 1.25, "minDurationMin" => 1)
+        pops === nothing || (params["popsToTrack"] = pops)
+        run = [Dict{String,Any}("fun" => fn, "valueName" => "popa", "status" => "done", "taskId" => "t1",
+                                "at" => "2026-12-01T10:00:00", "params" => params)]
+        @test startswith(something(Cecelia._mr_methods_text(fn, run), ""), "All segmented (popa) cells were tracked with btrack (maximum speed 80")
+        mixed = Dict{String,Any}("popsToTrack" => [(Any[], 2), (Any["T/qc"], 1)])
+        @test startswith(something(Cecelia._mr_methods_text(fn, run, mixed), ""), "All segmented (popa) (2 images) or qc (1 image) cells")
+    end
 end
 
 # Bayesian tracking's frames at each image's interval (`_at_interval`). Expected values from the
