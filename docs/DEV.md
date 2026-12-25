@@ -121,11 +121,13 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   Fixes #N
   ```
 
-  No test counts, function lists or review rounds: a squash merge keeps the commit messages, which have them. Nothing that is
-  only true until the merge, except the order to merge in.
+  No test counts, function lists or review rounds: the branch's commit messages have them. Nothing that is only true until
+  the merge, except the order to merge in.
+- **Merge with `--squash`: the title and description become main's commit** (the repository's squash setting). The branch's commit messages, with the
+  recital, stay on the PR's Commits tab, so a reservation that should outlive the PR goes in the description.
 - **One change per PR.** A fix that changes results gets its own PR. A small extra gets one `Also:` line. Steps of one change
   opened the same day are one PR.
-- **The title says what changed**, with no status words or finding ids: it becomes the line in main's history.
+- **The title says what changed**, with no status words or finding ids.
 - **If the change differs after the PR is opened, rewrite the body** before the merge:
   `gh api repos/schienstockd/cecelia/pulls/<N> -X PATCH -F body=@<path>`. (`gh pr edit` asks for the PR's classic projects, which
   GitHub retired, and fails.)
@@ -204,7 +206,7 @@ Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
 When a session is cleared to finish on its own, type `! pixi run park` in its window (no model turn),
 then close the window. From 20:00 the night scheduler (`night.timer`, `pixi run night`) resumes the parked
 sessions in the background, oldest first and at most 4 at once, with `claude --bg --resume`, telling it to work through the whole arc on its
-own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto`, fix CI and
+own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto --squash`, fix CI and
 conflicts, stop when merged or when it needs you.
 `! pixi run park "<message>"` tells one session something else; `pixi run release` releases now;
 `pixi run parked` lists them, and `pixi run parked -- --drop <name>` takes one out, or closes a

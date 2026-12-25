@@ -18,7 +18,7 @@ drew its own and compared the text with the changed files, and for about half wi
 - **Long.** Median 282 words; 26 of 200 are within 150. The night's fix PRs are longest (median 501): `auto_fix.py`
   `pr_body` prints a summary and then each bug's full reason, so 32 of 39 tell the story twice.
 - **What fills them:** test reports, function names, review rounds. Seventeen were rewritten without these; the longest
-  came to 131 words. A squash merge keeps the commit messages, not the description, so the detail has another home.
+  came to 131 words. The branch's commit messages hold that detail, on the PR's Commits tab.
 - **Four carry another PR's text:** #3122, #3124, #3152, #3153. A fifth, #3113, describes a design replaced during review.
 - **About one in six mixes separate changes** (11 of the 66 read), some hiding one that changes results (#3223, #3381).
 - **Some were cut too small:** #3123 and #3125 changed one function twice in a day; six test-only PRs could have been one.
@@ -55,7 +55,7 @@ drew its own and compared the text with the changed files, and for about half wi
 4. **D4 — One change per PR.** A fix that changes results gets its own PR. A small extra gets one `Also:` line. Steps of one change
    opened the same day are one PR. It is a rule for the author; no script can check it.
 5. **D5 — Night fixes: one sentence per bug, once.** The PR body drops the summary, which stays in the commit
-   message, and each sentence is cut at 40 words. A lesser defect the agent saw is fixed or left out, no longer named in the summary.
+   message on the PR, not on main, and each sentence is cut at 40 words. A lesser defect the agent saw is fixed or left out, no longer named in the summary.
    The lines saying why a PR waits for the maintainer stay. When a review round changes the fix, the agent
    gives the report again, for the commit message and the PR.
 6. **D6 — The text follows the change.** If the change differs after the PR is opened, its description is rewritten before the merge. The night's
@@ -100,7 +100,13 @@ The first 40 PRs opened by sessions after P1 merges, against the 200 above:
 - **Over 150 words: none.** Read ten for something the maintainer needed and didn't get. Two or more: raise the limit.
 - **Mixed changes:** count them, but 40 PRs can't show whether one in six has improved.
 
-## Not in this plan
+## Commit messages
 
-Commit messages have a median of about 1,500 words, mostly review evidence, and those do stay in main's history. The
-commit hook depends on parts of that text, so shortening it is a separate decision.
+Commits on main had a median of about 1,400 words, about 80% of it pasted review output, because a squash merge joined every
+branch commit's message. No script reads that text on main. Decided 2026-12-25: the repository's squash setting uses the PR title and description
+instead. The commit hook and the recital don't change, and older history stays as it is.
+
+- **What main loses:** the author's own longer text too (median about 250 words). An audit that greps main's messages, as
+  `HARDENING_RESULT_CORRECTNESS.md` did, has to read the PR's commits instead. The local effectiveness log keeps each finding,
+  not the reviewers' evidence.
+- **Squash merges only.** `gh pr merge --merge` still brings every branch commit to main (14 of the last 400), so PRs merge with `--squash`, and parked sessions are told to.

@@ -72,7 +72,7 @@ from cecelia.utils.atomic_io import write_json_atomic
 #: three permissions CLAUDE.md withholds (commit, PR, merge), and to leave the wait for green to
 #: GitHub (`--auto` waits for the required checks) instead of polling CI.
 DEFAULT_MESSAGE = ("go ahead and work through the whole arc autonomously, I'm away: "
-                   "commit, open the PR, merge it when green with `gh pr merge --auto`, "
+                   "commit, open the PR, merge it when green with `gh pr merge --auto --squash`, "
                    "fix CI failures and conflicts. no check-ins; stop when merged or when you need me.")
 
 #: What a session the usage limit stopped is told once it lifts: the release's instructions still stand.
