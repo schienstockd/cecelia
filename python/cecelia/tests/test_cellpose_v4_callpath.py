@@ -266,6 +266,18 @@ class TestNoSilentModelFallback(unittest.TestCase):
         self.assertIn('cpsam_v2', str(ctx.exception))
         self.assertEqual(self.loaded, [])
 
+    def test_a_dino_model_loads_only_where_dinov3_is(self):
+        import importlib.util
+        from unittest import mock
+        with mock.patch.object(importlib.util, 'find_spec', return_value=None):
+            with self.assertRaises(ValueError) as ctx:
+                self.seg._get_model('cpdino')
+        self.assertIn('cellpose-dino', str(ctx.exception))
+        self.assertEqual(self.loaded, [])
+        with mock.patch.object(importlib.util, 'find_spec', return_value=object()):
+            self.seg._get_model('cpdino')
+        self.assertEqual(self.loaded, ['cpdino'])
+
     def test_builtins_and_checkpoint_files_load(self):
         import tempfile
         with tempfile.NamedTemporaryFile(suffix='.pt') as f:
@@ -278,8 +290,10 @@ class TestNoSilentModelFallback(unittest.TestCase):
         import re
         from pathlib import Path
         src = (Path(__file__).resolve().parents[3] / 'app' / 'src' / 'config' / 'models.jl').read_text(encoding='utf-8')
-        v4 = set(re.findall(r'\("(\w+)",\s*"[^"]*",\s*:v4\)', src))
-        self.assertEqual(v4, set(self.cpu._CELLPOSE_V4_BUILTINS))
+        def named(backend):
+            return set(re.findall(r'\("([\w-]+)",\s*"[^"]*",\s*:' + backend + r'\)', src))
+        self.assertEqual(named('v4'), set(self.cpu._CELLPOSE_V4_BUILTINS))
+        self.assertEqual(named('dino'), set(self.cpu._CELLPOSE_DINO_BUILTINS))
 
 
 if __name__ == '__main__':

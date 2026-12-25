@@ -22,21 +22,25 @@ These change results when old work is re-run or re-opened:
 ### Added
 
 - **Compare Cellpose models before a run**: tick models under Compare in preview to see their outlines side by side in the viewer, same region and settings.
+- **Cellpose-DINO models**: pick one in the Cellpose form and install it from there. The small one needs about a quarter of the GPU memory.
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
 - **Touching cells on the track timeline**: tracks broken where two cells merged are flagged, with a suggested join. New **Swap** edit for cells that changed places.
-- **Correct a segmentation in the viewer**: Edit → draw, merge or delete cells, with undo. *Update measures* re-measures and keeps tracks and clusters. No nucleus or halo masks yet.
+- **Correct a segmentation in the viewer**: Edit → draw, paint, split, merge or delete cells. *Update measures* keeps tracks and clusters. No nucleus or halo masks yet.
 
 ### Changed
 
 - **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
 - **Methods reports cite the right Cellpose paper**: each run cites the paper for the model it used. Export again to update an older report.
 - **Methods report, Cluster cells**: the sentence now states the pooling, scaling, transform, neighbour graph, UMAP and left-out cells; results are unchanged.
+- **Methods report, HMM**: the sentences now state the model, how it is fitted, the smoothing, cells without a state and how transitions are recorded; results are unchanged.
 
 ### Fixed
 
 - **Correcting tracks that divide**: with Track branching on, daughters now follow the cell that divided when you join, split or remove it. They kept naming the old track.
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
+- **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
+- **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
 - **Methods describes tracking of a whole segmentation**: with no population picked, the report only said the step was run.
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
 

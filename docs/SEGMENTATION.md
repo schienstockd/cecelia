@@ -687,8 +687,8 @@ model on Mac and the model dropdown shows an inline **Install cellpose-v3 (~500 
 runs `pixi install -e cellpose-v3` as a jobs.jl-tracked background job and pre-warms the cyto2 +
 cyto3 weights so the first segmentation does not stall on cellpose's server.
 
-**Which env runs the task.** `BUILTIN_CELLPOSE_MODELS` (in `app/src/config.jl`) tags each entry
-with `backend :: :v3 | :v4`. `cellpose.jl::_run_task` reads the picked model's backend and passes
+**Which env runs the task.** `BUILTIN_CELLPOSE_MODELS` (in `app/src/config/models.jl`) tags each entry
+with `backend :: :v3 | :v4 | :dino`. `cellpose.jl::_run_task` reads the picked model's backend and passes
 `env = :cellpose_v3` to `run_py`, which resolves to `.pixi/envs/cellpose-v3/bin/python`. Mixed
 v3+v4 in one task is refused up front — one task = one env. Missing v3 env fails LOUDLY with a
 message pointing at the Install button (never a silent fallback to v4 that would return different
@@ -728,6 +728,32 @@ that is a visible, cancellable task already.
 
 Full plan: [`docs/todo/CELLPOSE_V3_OPTIN_PLAN.md`](todo/CELLPOSE_V3_OPTIN_PLAN.md). Partial
 reversal of [`docs/todo/CELLPOSE_V4_PLAN.md`](todo/CELLPOSE_V4_PLAN.md).
+
+### Cellpose-DINO models
+
+`cpdino-vitb` and `cpdino` (ViT-L) are cellpose 4 models on Meta's DINOv3 backbone instead of SAM's.
+Upstream's paper puts `cpdino` level with `cpsam_v2` and `cpdino-vitb` somewhat behind, at about half
+the time and a quarter of the GPU memory. The default stays `cpsam_v2`; to choose, compare them on your
+own image (docs/UI.md → *Comparing models in the preview*).
+
+**Opt-in env.** They import `dinov3`, which is not on PyPI and carries its own licence (DINOv3 License,
+`THIRD_PARTY.md`: publications that use it must acknowledge it). So it is never in the default env: the
+picker lists both models as *not installed*, and picking one offers the install (`cellposeDinoAdvisory`
+→ `/api/system/envs/install`), which also fetches the `cpdino-vitb` weights (344 MB). `cpdino`'s
+(1.2 GB) come on first use. The env is the default one plus `dinov3`, in the same pixi `solve-group`, so
+the other packages have identical versions. The in-app update re-installs it with the default env
+(`app.py` `_reprovision_env`); in a dev checkout run `pixi install -e cellpose-dino` after a pull that
+moves `pixi.lock`.
+
+**Which env runs what.** `cellpose_py_env` sends a run to `cellpose-dino` when any pass uses a DINO
+model; the env also runs `cpsam*` and custom checkpoints, so those may be mixed. Once installed it also
+previews every cellpose 4 model, so comparing one with `cpsam_v2` keeps one worker. Without `dinov3`,
+`_refuse_unknown_v4_model` raises, naming the env. On the cluster a DINO model is refused: only the
+default env is installed there. A custom checkpoint trained from a DINO model is not supported (the
+drop-in slot runs in the default env).
+
+**Check it for real:** `CECELIA_CELLPOSE_SMOKE=1 CECELIA_SMOKE_MODEL=cpdino-vitb pixi run -e cellpose-dino
+python -m unittest cecelia.tests.test_cellpose_smoke`.
 
 ### Custom cellpose checkpoints
 

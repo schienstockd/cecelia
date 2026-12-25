@@ -6,9 +6,10 @@
 # HiddenMarkovModels.jl handles forward-backward, transition re-estimation, and Viterbi.
 #
 # Per-cell semantics: a track's first cell has no speed and its first two have no angle (see
-# track_measures.jl — those land as NaN). Such cells are dropped before fitting and returned as
-# `missing` on join-back. A mid-track drop is treated as if its neighbours were contiguous — no
-# state boundary is introduced across the gap.
+# track_measures.jl — those land as NaN), nor do cells whose turn touches a missing frame or a
+# step of zero length have an angle. Such cells are dropped before fitting and returned as `missing` on join-back. A mid-track drop
+# is treated as if its neighbours were contiguous — the fit introduces no state boundary across the
+# gap, while `hmm_transitions` records no transition into or out of a cell without a state.
 #
 # Pure functions over a pooled per-cell DataFrame (built by `pop_df(imgs, uids, …)`); no I/O, no
 # HTTP — headless-testable. See docs/MODULES.md (behaviour tasks).
@@ -66,7 +67,8 @@ end
 
 # ── Preprocessing helpers ─────────────────────────────────────────────────────────
 
-# Centered running mean over a sequence of observation vectors (per measurement), window `k`.
+# Centered running mean over a sequence of observation vectors (per measurement), `k ÷ 2` samples either
+# side, so an even `k` spans `k + 1`.
 # Edge windows shrink to the available samples (no padding).
 function _running_mean_vecs(M::Vector{Vector{Float64}}, k::Int)
     k <= 1 && return M
@@ -123,8 +125,8 @@ function _normalise_scale!(obs::Vector{Vector{Float64}}, measures::AbstractVecto
 end
 
 # Windowed-mode smoothing of a decoded state sequence (per track), `iters` passes, centered
-# window `w` (odd-ish; uses the available window at edges). Ties broken by smallest state ID for
-# reproducibility.
+# window of `w ÷ 2` cells either side (an even `w` spans `w + 1`; shorter at the ends).
+# Ties broken by smallest state ID for reproducibility.
 function _mode_smooth(seq::Vector{Int}, w::Int, iters::Int)
     (w <= 1 || isempty(seq)) && return seq
     n = length(seq)
@@ -153,8 +155,8 @@ end
 
 # Deterministic HMM initialisation: order observations by the first measurement, split into K
 # contiguous quantile bins, seed each state's emission from its bin's mean/sd. Transition matrix
-# is diagonal-heavy (0.9 self), initial distribution uniform. Deterministic → reproducible fit;
-# a seed argument is accepted at the public API level but unused here.
+# is diagonal-heavy (0.9 self), initial distribution uniform. Deterministic → reproducible fit,
+# from this one start: another first measure can end in another local optimum (#3395).
 function _init_hmm(obs::Vector{Vector{Float64}}, K::Int)
     N = length(obs)
     D = length(first(obs))
@@ -369,7 +371,8 @@ Per-cell HMM transition labels. First the **hybrid** state is formed by pasting 
 (ordered by `time_col`), the lagged transition `"<prev>_<cur>"` is emitted per cell:
 
 - a cell with any `missing`/NaN state column has a `missing` hybrid → `missing` transition;
-- `include_start` keeps the first in-track transition (lag = start, labelled `"NA_<cur>"`);
+- `include_start` labels a cell with no state before it — a track's first, or the first after a cell
+  without one — `"NA_<cur>"`, only together with `include_self`;
 - `include_self` keeps self-transitions (`prev == cur`).
 """
 function hmm_transitions(df::DataFrame, state_cols::AbstractVector{<:AbstractString};
@@ -421,7 +424,7 @@ function hmm_transitions(df::DataFrame, state_cols::AbstractVector{<:AbstractStr
                 continue
             end
             if prev === missing
-                # track start: only with include_start, and only as a non-self "NA_cur"
+                # track start, or after a cell without a state
                 include_start && include_self && (trans[i] = "NA_" * cur)
             elseif include_self || prev != cur
                 trans[i] = prev * "_" * cur

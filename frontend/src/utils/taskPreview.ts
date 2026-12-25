@@ -192,7 +192,7 @@ const ERROR_SHORT: Record<string, string> = {
   'params-not-previewable': 'Params not usable',
   'timeout':                'Preview timed out',
   'no-preview-backend':     'Not previewable',
-  'env-missing':            'Cellpose 3 not installed',
+  'env-missing':            'Model not installed',
   'weights-downloading':    'Downloading model',
   'preview-port-foreign':   'Port held by another Cecelia',
 }

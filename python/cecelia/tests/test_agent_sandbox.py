@@ -102,6 +102,19 @@ class StreamTest(unittest.TestCase):
         self.assertEqual((sig.cost_usd, sig.turns, sig.final_message, sig.parse_errors), (0.42, 3, "done", 1))
         self.assertIsNone(sig.rate_limited)
 
+    def test_a_background_command_that_wakes_the_agent_keeps_the_answer_before_it(self):
+        # event order and numbers as Claude Code 2.1 printed them for a backgrounded `sleep 8`
+        text = lambda s, **kw: {"type": "assistant", "message": {"content": [{"type": "text", "text": s}]}, **kw}   # noqa: E731
+        lines = [text("from a subagent", parent_tool_use_id="toolu_1"),
+                 text('RESULT {"valueName": "x"}', parent_tool_use_id=None),
+                 {"type": "result", "num_turns": 2, "total_cost_usd": 0.00093, "result": 'RESULT {"valueName": "x"}'},
+                 {"type": "system", "subtype": "task_notification"},
+                 text("noted.", parent_tool_use_id=None),
+                 {"type": "result", "num_turns": 1, "total_cost_usd": 0.00108, "result": "noted."}]
+        sig = agent_sandbox.parse_stream_json("\n".join(json.dumps(x) for x in lines))
+        self.assertEqual(sig.texts, ['RESULT {"valueName": "x"}', "noted."])
+        self.assertEqual((sig.final_message, sig.turns, sig.cost_usd), ("noted.", 3, 0.00108))
+
     def test_a_run_the_usage_limit_stopped_says_so(self):
         msg = "You've hit your session limit · resets 1:40am (Australia/Sydney)"
         lines = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {}}]}},
