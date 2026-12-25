@@ -64,6 +64,8 @@ intravital pair, each citing its own sample.
 or cell clusters, the dots' `pointSize`, and a `camera` (level-0 px and zoom) and channel `lens`, the
 last two set through the route MCP `set_viewer_view` uses, after every control has been clicked (the
 lens's chip covers the side panel). A lens pinned by an earlier shot is cleared first.
+Viewer shots draw on a hidden display (Linux with GNOME Shell), so no window opens and the focus stays
+where it was; `CECELIA_SHOW_VIEWER=1` shows the window, to watch a shot.
 
 **Limits.** `test_repo_images_convention.py` fails an image in `user-docs/images/` over 350 kB, the folder
 over 2 MB, and an image committed anywhere else (review captures stay on your machine); `docShots.test.ts`

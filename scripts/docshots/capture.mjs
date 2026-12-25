@@ -39,7 +39,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chromium, findChromium, mainCommit, repo, screenVersion, viewerArgs } from '../lib/chromium.mjs'
+import { chromium, findChromium, mainCommit, repo, screenVersion } from '../lib/chromium.mjs'
+import { launchViewerBrowser } from '../lib/hidden_display.mjs'
 import { closeDialogs, land, openProject, openViewerWindow, refuseSlotZero, selectProfile, settle, signIn, vue } from '../lib/app_page.mjs'
 
 const dir = join(repo, 'user-docs', 'shots')
@@ -79,8 +80,8 @@ const loc = (page, anchor) => { const [s, n] = selector(anchor); return page.loc
 
 // ── the pop-out viewer ───────────────────────────────────────────────────────────────────────────
 // WebGPU draws only in a HEADED Chromium (`viewerArgs`, scripts/lib/chromium.mjs): a shot with `viewer`
-// therefore runs in its own headed browser, which opens a window on the workstation's screen.
-const VIEWER_ARGS = viewerArgs(VIEWPORT)
+// therefore runs in its own headed browser, on a hidden display (`launchViewerBrowser`,
+// scripts/lib/hidden_display.mjs). CECELIA_SHOW_VIEWER=1 shows the window, to watch a shot.
 
 /** A partial view for the viewer window showing this image, through the route MCP `set_viewer_view`
  *  uses (the window answers it); the reply is the view as it landed, with the lens. */
@@ -525,9 +526,9 @@ async function main() {
   const out = resolve(a.out)
   mkdirSync(out, { recursive: true })
   const browser = await chromium.launch({ executablePath: findChromium(), headless: true })
-  // only when a shot needs it: a headed browser opens a window on the screen
+  // only when a shot needs it: it starts a display of its own
   const headed = shots.some(([, s]) => s.viewer)
-    ? await chromium.launch({ executablePath: findChromium(), headless: false, args: VIEWER_ARGS }) : null
+    ? await launchViewerBrowser(VIEWPORT) : null
   let failed = 0
   // the fixture's numbers, beside the shots they were checked against: compose and the page generators read these
   for (const b of new Set(shots.map(([bk]) => bk))) {

@@ -1145,6 +1145,17 @@ def read_label_passes(path):
             for e in entries]
 
 
+def write_label_edits_mark(path, log_id, seq):
+    """Record that the hand edits of edit log ``log_id``, up to number ``seq``, are in this label store.
+
+    Julia reads it (``label_edits_match``, app/src/label_edits.jl) to tell the store its log goes on
+    from, from a mask made anew under the same name."""
+    g = zarr.open_group(series_base(path), mode='a')
+    ns = dict(g.attrs.get(CECELIA_ATTR, {}))
+    ns['labelEdits'] = {'log': str(log_id), 'seq': int(seq)}
+    g.attrs[CECELIA_ATTR] = ns
+
+
 def label_pass_lookup(entries):
     """``label_id -> group key`` for `write_label_passes` entries; None for an id no range covers.
 

@@ -516,6 +516,11 @@ export function showIfSatisfied(
         if (got.trim() === '' || !(Number(got) > Number(ops.above))) return false
         continue
       }
+      // `{ "model": { "notIn": ["cyto2", "cyto3"] } }`: any value but these
+      if (Array.isArray(ops.notIn)) {
+        if (ops.notIn.map(String).includes(got)) return false
+        continue
+      }
       const suffixes = (k: string) => {
         const v = ops[k]
         return v === undefined ? null : (Array.isArray(v) ? v : [v]).map(x => String(x).toLowerCase())

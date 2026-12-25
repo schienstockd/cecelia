@@ -281,9 +281,20 @@ function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bo
             for sp in _fn_specs(node.fn)   # an old default a node left out (`OLD_DEFAULT`), as this image ran it
                 params, _ = _fill_old_frames(sp, params; um_scale = _history_um_scale(proj, uid, scales))
             end
-            # a chain record holds no task id; its node params keep their stored keys (no renumbering yet)
+            # the order chips, as the run resolved them: a pass switched off there is no setting that ran.
+            # A renumbered pass is filled first, by its stored key, as the run filled it: its start goes
+            # by that key, and the new number would fill what the node left out from another pass's
+            if task !== nothing
+                stored = params
+                params = _apply_group_order(task, stored)
+                haskey(params, GROUP_KEYS_PARAM) && (params = _apply_group_order(task,
+                    _apply_group_entry_defaults(task, stored; um_scale = _history_um_scale(proj, uid, scales))))
+            end
+            note = get(params, GROUP_KEYS_PARAM, Dict{String,Any}())
+            params = filter(kv -> first(kv) != GROUP_KEYS_PARAM, params)
+            # a chain record holds no task id
             push!(rows, (; fn = node.fn, params, at, uid, legacy = false, taskId = "",
-                           group_keys = Dict{String,Vector{String}}()))
+                           group_keys = Dict{String,Vector{String}}(string(k) => string.(v) for (k, v) in note)))
         end
     end
     for uid in exemplars
@@ -314,7 +325,7 @@ function _history_latest(rows, leaves_of)
         why = startswith(r.fn, "importImages.") ? "imports an image — never replayed" :
               r.legacy ? "ran before params were recorded" :
               any(l -> l.type == "imagePicker", values(lv)) ? "per-image geometry (e.g. a crop box)" :
-              _has_one_off(r.fn) ? "hand edits to one image's cells or tracks — never replayed" : ""
+              _has_one_off(r.fn) || !isempty(task_corrected_key(r.fn)) ? "hand edits to one image's cells or tracks — never replayed" : ""
         isempty(why) || push!(skipped, (r, why))
         r.legacy && continue
         out, _ = _history_output(r.fn, r.params, lv)
