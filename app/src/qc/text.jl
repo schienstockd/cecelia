@@ -488,7 +488,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     # per cell for interaction stats. Re-judged on the graph's consumers (clustRegions, neighbourStats).
     "spatial.sparse_graph" => (
         short = "Very sparse neighbour graph",
-        long  = "Cells average {value} neighbours — raise the radius above the cell spacing, or use a kNN graph."),
+        long  = "Cells average {value} neighbours — raise the radius above the cell spacing, or k on a kNN graph."),
 
     # the stratified null (stratified_null.jl `_stratified_null_findings`): many shuffled cells sit in
     # strata holding one label only, so the shuffle barely moves anything. Share in the detail.

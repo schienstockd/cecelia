@@ -329,6 +329,14 @@ export const GUIDE_MATURITY = {
   'spatial-analysis': {
     tier: 'experimental',
     testedOn: 'A real measured fixture; synthetic',
+    evidence: [
+      { path: 'python/cecelia/tests/test_neighbour_graph_definition.py',
+        test: 'test_delaunay_links_no_longer_than_the_radius',
+        failsIf: 'the neighbour graph is not the Delaunay mesh cut at the radius' },
+      { path: 'python/cecelia/tests/test_neighbour_graph_definition.py',
+        test: 'test_knn_links_each_cell_to_its_own_k_nearest_however_far',
+        failsIf: 'a cell is linked to anything but its k nearest cells' },
+    ],
     next: [
       todo('Known-answer log-odds on a planted arrangement'),
       todo('Extend the contact-mesh fixture to 2+ frames'),

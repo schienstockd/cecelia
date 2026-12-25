@@ -539,6 +539,33 @@ end
           !occursin("PAGA", txt("usePaga" => true, "createUmap" => false))
 end
 
+@testset "Methods report — the neighbour graph states what each method and frame setting ran" begin
+    # docs/validation/runs/2026-12-25-methods-audit-cell-neighbours.md
+    txt(ps...) = Cecelia._mr_methods_text("spatialAnalysis.cellNeighbours",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "spatialAnalysis.cellNeighbours", "status" => "done",
+                             "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("pops" => ["B/CD4"], ps...))])
+    frames = " In time-lapse images, cells were linked only within a frame, and a frame with "
+    @test txt() == "A neighbour graph of CD4 cells was built for each image by Delaunay triangulation of the cell " *
+                   "centroids, with links longer than 30 µm removed." * frames * "fewer than 3 cells (4 in a z-stack) has no links."
+    @test endswith(txt("neighbourMethod" => "radius", "neighbourRadius" => 12.5),
+                   " by linking cells whose centroids are within 12.5 µm of each other." * frames * "fewer than 3 cells has no links.")
+    # what a small frame gets depends on k (#3388)
+    knn(k) = txt("neighbourMethod" => "knn", "nNeighbours" => k)
+    @test endswith(knn(6), "to its nearest 6 neighbours by centroid distance." * frames * "6 cells or fewer has no links.")
+    @test endswith(knn(1), "to its nearest 1 neighbour by centroid distance." * frames * "fewer than 3 cells has no links.")
+    # frames pooled: said, and nothing about links staying within a frame
+    p = txt("perTimepoint" => false)
+    @test endswith(p, "the cells of all frames were linked together, so a cell can neighbour itself in another frame.")
+    @test !occursin("only within a frame", p)
+    # windows build no graph and link no cells, whatever the hidden frame setting holds
+    for pt in (true, false)
+        w = txt("neighbourMethod" => "windows", "windowSize" => 40, "perTimepoint" => pt)
+        @test startswith(w, "For CD4 cells, each image was tiled into overlapping 40 µm windows, spaced half a window apart")
+        @test !occursin("graph", w) && !occursin("linked", w)
+    end
+end
+
 @testset "Methods report — chain-run scope lists every node with its status" begin
     proj = create_project!(name = "methods-chain-$(rand(1000:9999))")
     s = add_set!(proj; name = "s")
