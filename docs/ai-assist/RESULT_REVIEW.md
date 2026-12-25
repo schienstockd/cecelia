@@ -83,6 +83,8 @@ app/src/behaviour/*
 app/src/model/*
 app/src/label_props.jl
 app/src/label_correction.jl
+app/src/label_edits.jl
+app/src/label_update.jl
 app/src/segmentation.jl
 app/src/spatial.jl
 app/src/rois.jl
@@ -91,6 +93,7 @@ app/src/cell_cards.jl
 app/src/correction_staleness.jl
 python/cecelia/utils/*
 api/src/gating_api.jl
+api/src/label_edits_api.jl
 api/src/viewer_api.jl
 frontend/src/tasks/*
 frontend/src/utils/viewerPick.ts

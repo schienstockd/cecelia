@@ -137,7 +137,7 @@ fixes it while writing instead of rounds later in recital. ~45 ms per edit. Opt-
 **Why a write-time gate after all.** `DRIFT_PREVENTION_ASSESSMENT.md` → *What NOT to bring back*
 declines a *general-purpose* PreToolUse regex gate (narrow coverage, false positives get trained
 around), and `FANOUT_AUDIT_PLAN.md` decision 8 keeps fanout's out. The assessment's own reopen
-trigger is a repeated drift pattern a scoped regex catches cleanly; these are 10 such patterns, each
+trigger is a repeated drift pattern a scoped regex catches cleanly; the first 10 were such patterns, each
 re-found by the reviewer 4–16 times, each with a named helper. The gate is scoped to them, not general.
 
 **Its record and kill criterion.** Every match the hook sees is a `ratchet_hit` row (`ratchet_id`
@@ -164,6 +164,23 @@ Labelled by reading every hit line: *real* = the named helper does the job as wr
 | `subtree_prefix` — `startsWith(x + '/')` | 3 / 3 | 2 (1 a prefix strip) |
 | `image_lookup` — `sets.flatMap(…images).find(`, `sets.find(…activeSetUid` | 10 / 6 | 10 |
 | `sym_or_string_get` — `something(get(d, k, nothing), get(d, <k as the other key type>`, `api/` only (its helpers can't be called from `app/`) | 8 / 4 | 8 |
+
+**Added 2026-12-24** from what the weekly rules tally kept proposing (the discovery step, in 4 of its last 5 passes;
+the 127 findings behind its discovery and reuse proposals), before the tally stopped
+([`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md), S7):
+
+| Rule | Lines / files on main | Reviewer findings with the shape (whole log) |
+|---|---|---|
+| `object_dir` — `dirname(dirname(x._dir))`, `joinpath(proj_dir, "1", uid)`, `basename(img_project_dir(…))` outside `app/src/model/` | 0 / 0 (a CI ratchet bans most of them; this says it at the edit) | 6 |
+| `path_containment` — `startswith(…path_separator)` | 2 / 2, both real | 2 |
+| `text_query` — `.toLowerCase().split(/\s+/)` | 0 / 0 outside the helper | 4 |
+| `icon_button` — a `.cc-btn` holding only an `<i>` with no `-icon`, on one line | 0 / 0 | 3 |
+
+What the rest of those findings share is meaning, not a shape, so no regex can see it and the convention check keeps them:
+the same function under another name (`claude_md_blob_sha` was written twice), a second type or constant for one that
+exists (`LABEL_OPACITY`, `DeviceLimits`), a private copy of a cache, positioner or state machine, a scoped CSS class for an engaged button,
+muted text or a severity colour, and a plan or doc naming a new thing where one exists. `JSON3.read(read(path, String))` for
+`read_state_json` recurs (6 findings) but matches 133 lines, most of them task results and specs, not state files.
 
 Cut or narrowed on that measurement, because most hits were correct code:
 

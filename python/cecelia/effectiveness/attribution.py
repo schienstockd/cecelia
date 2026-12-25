@@ -38,14 +38,6 @@ def trailer_lines(stamp: dict) -> list[str]:
             if stamp.get(field)]
 
 
-def run_lines(models: list[str]) -> list[str]:
-    """Commit lines for work several `claude -p` calls did with no one session to name (the weekly
-    judge record): a co-author and a `Claude-Model` trailer per model id; none known → bare `Claude`."""
-    if not models:
-        return [coauthor_line({})]
-    return [*(coauthor_line({"model": m}) for m in models), *(f"Claude-Model: {m}" for m in models)]
-
-
 REPLY_PHRASE = "Claude Code ({name})"
 _CLAUDE_MD = "https://github.com/schienstockd/cecelia/blob/main/CLAUDE.md"
 

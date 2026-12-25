@@ -306,6 +306,9 @@ include(joinpath(@__DIR__, "suite", "api_src_ratchets_and_chainsave.jl"))
 # LOD), viewer meta labelDims (picker flags oversized masks); plus router responses written from
 # the pool task (handle_stream's write hop).
 include(joinpath(@__DIR__, "suite", "viewer_slab_and_meta.jl"))
+include(joinpath(@__DIR__, "suite", "label_edits_api.jl"))   # the Edit routes on a stored mask
+include(joinpath(@__DIR__, "suite", "label_edits_zless.jl"))   # edits on a mask with no z axis
+include(joinpath(@__DIR__, "suite", "label_edits_running_task.jl"))   # no edit on a mask being replaced
 
 # ── Movie-rail input translators + keyframe helpers testsets ─
 # Seven testsets covering the movie-rail input contract (viewer look/batch config → smoke

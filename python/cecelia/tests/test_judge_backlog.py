@@ -41,10 +41,9 @@ def legacy(n, *, desc=None, file="a.py", line=3, labels=("judge-bug", "fix"), ve
     return {**bl.bug_of(issue, {"verify": verify} if verify else {}), "pr": None, "in_hand": False, **over}
 
 
-def the_list(*bugs, tried=None, proposals=(), weekly="2026-10-05"):
+def the_list(*bugs, tried=None):
     """What `backlog.load` returns for `bugs`."""
-    return {"date": "2026-10-06", "bugs": sorted(bugs, key=bl.rank), "tried": dict(tried or {}),
-            "proposals": list(proposals), "weekly": weekly}
+    return {"date": "2026-10-06", "bugs": sorted(bugs, key=bl.rank), "tried": dict(tried or {})}
 
 
 class _Backlog(_Fixture):
@@ -279,8 +278,8 @@ class FirstStateTest(_Backlog):
     """The weekly judge's last record: its answers are kept, so nothing is verified twice."""
 
     def record(self, *bugs):
-        self.rec.write(self.build("2026-12-23", bugs=list(bugs)), force=True)
-        self.rec.write(self.build("2026-12-30"), force=True)   # a pass since, with no bugs in it
+        self.store("2026-12-23", bugs)
+        self.store("2026-12-30")   # a pass since, with no bugs in it
 
     def test_verifys_and_the_owners_answers_come_over(self):
         n = [self.issue(labels=("judge-bug",)) for _ in range(5)]
@@ -314,7 +313,7 @@ class IntakeTest(_Backlog):
 
     def test_the_weekly_judges_unapplied_wont_fix_closes_its_issue_once(self):
         n = self.issue(labels=("judge-bug",))
-        self.rec.write(self.build("2026-12-23", bugs=[_bug("B1", issue={"number": n}, verify=verdict("decide"))]))
+        self.store("2026-12-23", [_bug("B1", issue={"number": n}, verify=verdict("decide"))])
         (self.tmp / "review.jsonl").write_text(json.dumps(
             {"ts": "2026-12-23T12:00:00Z", "event": "bug_status", "record": "2026-12-23", "ref": "B1", "value": "wont_fix"}) + "\n",
             encoding="utf-8")

@@ -178,7 +178,7 @@ The ones that bend a decision are also flagged in *Open questions*.
    `wait`/`exitcode`). Cancel and wait need a small handle abstraction: a local process or a remote job.
 7. **The remote Python environment must be computed for the allocation.**
    - `_py_task_env` derives `CECELIA_USABLE_CPUS` and `CECELIA_TASK_WORKERS` from the local machine.
-   - `measure_labels.jl:70` sizes `nThreads` from local `pool_status()`.
+   - Measuring sized `nThreads` from local `pool_status()` (since built: `run_cpu_threads`, `measure_step.jl`).
    - On the cluster both must come from the job's `cpus` (`SLURM_CPUS_PER_TASK` / `NCPUS`).
 8. **The composite runs two `run_py` calls in one slot.**
    - The segmentation page runs `segment.cellposeMeasure` (`cellpose_measure.json`): segment, then

@@ -114,17 +114,23 @@ function _rename_roi_sets!(img::CciaImage, from::String, to::String, on_log)
     nothing
 end
 
-# Hand corrections (`corrections/`): the journals name the segmentation inside too. A file already under the
-# new name is a deleted segmentation's (`rename_value_name!` refuses a name in use); its edits are not this one's.
+# Hand corrections (`corrections/`): the journals name the segmentation inside too; the viewer's edit log
+# does not, and its fingerprint of the mask survives the move. Left behind, its edits would vanish from
+# the renamed mask. A file already under the new name is a deleted segmentation's (`rename_value_name!`
+# refuses a name in use); its edits are not this one's.
 function _rename_corrections!(img::CciaImage, from::String, to::String, on_log)
-    for path_of in (corrections_path, label_corrections_path, staleness_sidecar_path)
+    for path_of in (corrections_path, label_corrections_path, staleness_sidecar_path, label_edits_path)
         old, new = path_of(img._dir, from), path_of(img._dir, to)
         rm(new; force = true)
         isfile(old) || continue
-        doc = JSON3.read(read(old, String), Dict{String,Any})
-        doc["valueName"] = to
-        write_json_atomic(new, doc)
-        rm(old; force = true)
+        if path_of === label_edits_path
+            mv(old, new)
+        else
+            doc = JSON3.read(read(old, String), Dict{String,Any})
+            doc["valueName"] = to
+            write_json_atomic(new, doc)
+            rm(old; force = true)
+        end
         on_log("[INFO] Renamed: corrections/$(basename(old)) → $(basename(new))")
     end
     nothing
@@ -472,23 +478,30 @@ function _rename_would_break_cross_image_clustering(img::CciaImage, from::String
     false
 end
 
-# Guard: is a task currently running on this image whose `valueName == from`? Rename mid-run would
-# leave the running task holding a stale `img_*_path(img, from)` for a file that no longer exists.
-function _rename_active_task_on_vn(img::CciaImage, from::String)::Bool
-    for e in read_run_log(img)
-        e isa AbstractDict || continue
-        _rl_str(e, "status") == RUN_LOG_RUNNING || continue
-        _rl_str(e, "valueName") == from && return true
+"""
+    mask_task_running(img, value_name) -> Bool
+
+Is a running task writing the pixels of segmentation `value_name`? An edit drawn meanwhile would belong
+to the mask being replaced. Asks what the run writes: a segmentation's `valueName` is the image version
+it reads, its mask is `outputValueName`.
+"""
+mask_task_running(img::CciaImage, value_name::AbstractString)::Bool =
+    any(_running_entries(img)) do e
+        fn = _rl_str(e, "fun")
+        run_writes_pixels(fn, run_log_row(e).params, _history_leaves(fn)) == (value_name, "labels")
     end
-    false
-end
+
+# A running task on `value_name`, reading it or writing any of it (mask, measures, branches): renamed
+# under it, its paths no longer exist.
+_rename_active_task_on_vn(img::CciaImage, value_name::AbstractString)::Bool =
+    label_update_blocker(img, value_name) !== nothing
 
 """
     rename_value_name!(img, from, to; on_log) -> Dict{String,Any}
 
 Rename a segmentation's value_name (`labels[from]` → `labels[to]`) across every artifact keyed by it:
 `labels/{from}*.zarr`, `branchLabels/{from}*.zarr`, `labelProps/{from}{,__tracks,__branch}.h5ad` and
-`.clustfeatures.json` companions, `gating/{from}{,__tracks,__clust,__trackclust,__region,__branch}.json`
+`.clustfeatures.json` companions, `corrections/` journals and edit log, `gating/{from}{,__tracks,__clust,__trackclust,__region,__branch}.json`
 sidecars (loaded, `value_name` fields rewritten, saved under the new path), plus `ccid.json`'s
 `labels`/`label_props`/`branch_labels` keys, `label_props._active` when it named `from`, and
 `meta.funParamsByName[fun][from]`. Also rewrites every `runlog.json` entry with `valueName == from`, and
@@ -540,6 +553,7 @@ function rename_value_name!(img::CciaImage, from::AbstractString, to::AbstractSt
     _rename_would_break_cross_image_clustering(img, from_s) &&
         error("rename_value_name!: '$(from_s)' takes part in a clustering run that spans other images " *
               "— rename would leave the siblings out of sync; drop the clustering first")
+    finish_label_updates!(img)      # its folder and manifest name the old value_name
 
     # IO outside the lock — the label store can be many GB.
     on_log("[INFO] Renaming value_name '$(from_s)' → '$(to_s)' on image $(img.uid)")

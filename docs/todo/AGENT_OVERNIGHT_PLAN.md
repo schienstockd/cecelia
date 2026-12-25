@@ -35,8 +35,8 @@ test of whether an agent can use the framework.
   then `init_cecelia!()` + `create_project!` (`app/test/runtests.jl:22-28`, `scripts/kiwi_eval.jl`).
 - **Agent rig:** `python/cecelia/effectiveness/agent_sandbox.py` — bwrap sandbox settings (network
   off, `~/**` write-denied), the detached checkout, stream-json cost/turns; `CECELIA_OBSERVER_NO_PAIR=1`.
-  `scripts/judge/cron_pass.sh` + `systemd/weekly-judge.service` are the cron pattern (flock,
-  AC power, nice; since 2026-12-18 `night.timer` starts the service); the overnight run shares that lock.
+  `scripts/judge/cron_pass.sh` + `systemd/nightly-fix.service` are the cron pattern (flock,
+  AC power, nice; `night.timer` starts the service); the overnight run shares that lock.
 
 ## What does not exist
 
@@ -69,7 +69,7 @@ test of whether an agent can use the framework.
 7. **A human ceiling before any agent run.** We run the pipeline ourselves on the fixture with good
    parameters first. If we can't get a good score, the fixture is wrong, not the agent.
 8. **Cost discipline.** First runs are N=1, started by hand, spend reported. Nightly only once a run's
-   cost is measured. A hard per-run cap in the runner. Never overlaps the weekly judge or the nightly fix (shared
+   cost is measured. A hard per-run cap in the runner. Never overlaps the nightly fix (shared
    lock: busy = skip). The nightly fix holds that lock from its turn (the first limit
    reset after 20:00) to 06:00 at most, so P4's own 00:30 timer would skip most nights: before P4 is enabled, the night
    scheduler's tick ([`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md)) should start it instead.

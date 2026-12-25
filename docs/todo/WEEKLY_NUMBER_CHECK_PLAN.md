@@ -70,7 +70,7 @@ store, all 236 do: 181 to a typed prompt, 55 to a judge finding.
   session asks "did you recognise this?", and a recognised control is replaced. Real changes are limited to ones a task re-run shows, since gating and viewer code has no
   step to re-run. The session runs the step at the merge's parent and at the merge, on a copy of the
   image's project, never the original, and writes the entry. Note the minutes each check took.
-- **P2: a card in `judge-review`, prepared by the weekly pass. Only if P1 passes and one of its real
+- **P2: a card in `judge-review`, prepared by a weekly step in the nightly window. Only if P1 passes and one of its real
   checks found the merged value wrong** (the old value picked, or *neither*) **and the error was then
   confirmed in the code.** That is the bug Decision 6 asks new tooling to name. Without one, the
   check stays by hand.

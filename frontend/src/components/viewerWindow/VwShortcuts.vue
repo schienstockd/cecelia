@@ -1,9 +1,12 @@
+<!--
+  The viewer window's shortcuts reference: a row per gesture and a column per mode, since the same
+  gesture does different things in Pan and Select. The active mode's column is highlighted, so a user
+  reads the current effect first. Edit's keys only work in Edit, so they are listed below on their own.
+-->
 <script setup lang="ts">
-/** The viewer's mouse and keyboard reference: what each gesture does while panning and while selecting. */
-defineProps<{ select: boolean }>()
+import { EDIT_SHORTCUTS } from '../../utils/viewer/labelEdit'
 
-// The one list of what the canvas responds to. The same gesture differs by mode, hence a column each;
-// `—` = nothing in that mode.
+defineProps<{ select: boolean; edit: boolean }>()
 const SHORTCUTS: { keys: string; pan: string; select: string }[] = [
   { keys: 'Drag',          pan: '2D: pan · 3D: rotate',   select: 'Rectangle (2D)' },
   { keys: 'Shift + drag',  pan: 'Pan',                    select: 'Pan (escape hatch)' },
@@ -25,8 +28,7 @@ const SHORTCUTS: { keys: string; pan: string; select: string }[] = [
 
 <template>
   <div class="cc-eyebrow cc-fs-2xs">Shortcuts</div>
-  <!-- A column per mode, the active one highlighted: "what does drag do right now" in one glance. -->
-  <!-- MAINT-EXEMPT: a fixed key reference, no rows to select or sort -->
+  <!-- MAINT-EXEMPT: a static key reference, nothing to sort or select -->
   <table class="vw-keys">
     <thead>
       <tr class="cc-muted cc-fs-3xs">
@@ -41,6 +43,11 @@ const SHORTCUTS: { keys: string; pan: string; select: string }[] = [
         <td class="cc-muted cc-fs-2xs" :class="{ 'vw-keys-active': !select }">{{ s.pan }}</td>
         <td class="cc-muted cc-fs-2xs" :class="{ 'vw-keys-active': select }">{{ s.select }}</td>
       </tr>
+      <tr><td colspan="3" class="cc-eyebrow cc-fs-2xs vw-keys-edit">Edit</td></tr>
+      <tr v-for="s in EDIT_SHORTCUTS" :key="'edit ' + s.keys">
+        <td><kbd class="cc-fs-3xs vw-kbd">{{ s.keys }}</kbd></td>
+        <td colspan="2" class="cc-muted cc-fs-2xs" :class="{ 'vw-keys-active': edit }">{{ s.what }}</td>
+      </tr>
     </tbody>
   </table>
 </template>
@@ -53,4 +60,5 @@ const SHORTCUTS: { keys: string; pan: string; select: string }[] = [
 .vw-keys th.vw-keys-active { color: var(--cc-accent-strong); }
 .vw-kbd { flex: none; min-width: 6.5rem; padding: 0.1rem 0.3rem; border: 1px solid var(--cc-border);
   border-radius: var(--cc-radius-xs); background: var(--cc-surface-2); font-family: inherit; }
+.vw-keys .vw-keys-edit { padding-top: 0.5rem; }
 </style>

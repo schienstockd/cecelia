@@ -43,6 +43,20 @@ domain-specific expected value, or a decision an agent shouldn't make alone. Gre
 
 ## Next up
 
+### Plan review misses failures that only show when the thing runs
+
+The last weekly judge pass (23 December 2026) found five plans whose fault plan review had not named: four with a
+design flaw, two with a wrong claim (one had both). The reviewer's brief (`docs/ai-assist/PLAN_REVIEW.md`) should ask:
+
+- Does a background launch check that the process really started, and what state is its record left in if not?
+- What happens when a gate can neither start nor finish?
+- Is a colour or style rule checked against what the app draws, and does a rule called enforced have a test?
+- Does a converted stored value survive going back through its converter, with edge inputs?
+- Is a claim about runtime behaviour traced through the code, not read from a docstring?
+- Is a guard that rests on a systemd property tested on the real unit while it is idle?
+
+Add only the ones the brief lacks, and try the new brief on those plans before keeping it.
+
 ### Training run-sheet: a processed-set fixture, and the channel names
 
 `user-docs/shots/training.ts` captures from one segmented image (FtGoJO), so the run-sheet can't show
@@ -86,6 +100,10 @@ on any drift-corrected labels will trip it.
 
 
 ### Frame-scoped `segment.measureLabels` for the correction composite
+
+**Built for the viewer's edits** (`segment.update_measures`: `timepoints`, `splice_timepoints`,
+`docs/SEGMENTATION.md` → *Update measures*). What is left is this composite, which
+`docs/todo/CORRECTION_DIRECT_PLAN.md` S7 deletes: do it only if S7 is dropped.
 
 `segment.correct_measures` re-measures every label at every timepoint after any correction — the
 `measureLabels` step rebuilds the whole `labelProps/{vn}.h5ad` from scratch (`measure_labels_run.py`

@@ -1,7 +1,7 @@
 """Where a `judge-review --auto` run is, for the consoles: one state file the run rewrites as it goes.
 
 The run (`scripts/judge/auto_fix.py`, started by `pixi run judge-review --auto`, its `--detach`, or the
-weekly pass) writes `auto_run.json` beside the effectiveness log: its pid and that pid's start time,
+nightly fix window) writes `auto_run.json` beside the effectiveness log: its pid and that pid's start time,
 when it started, its deadline, the sessions it will run and has run, what it spent, the bug it is on,
 and its log. `status_line` turns that into the one line `pixi run recital-console` and `pixi run agents`
 show: running, finished (for `RECENT_HOURS`), or died — the pid gone with no finish written, which a
@@ -22,7 +22,7 @@ from cecelia.effectiveness.claude_sessions import proc_start
 from cecelia.effectiveness.state import state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
 
-#: The run's log file, when its output goes to one (`--detach`, the weekly pass): shown on a died line.
+#: The run's log file, when its output goes to one (`--detach`, the nightly window): shown on a died line.
 LOG_ENV = "CECELIA_JUDGE_AUTO_LOG"
 #: How long a finished run's line stays on the console.
 RECENT_HOURS = 12
@@ -36,7 +36,7 @@ def state_path() -> pathlib.Path:
 
 
 def log_dir() -> pathlib.Path:
-    """Where a run's log goes when it has no terminal: the weekly pass's log folder."""
+    """Where a run's log goes when it has no terminal: `cron_pass.sh`'s log folder."""
     raw = os.environ.get("CECELIA_EVAL_CRON_LOG_DIR")
     return pathlib.Path(raw).expanduser() if raw else state_dir() / "cron"
 

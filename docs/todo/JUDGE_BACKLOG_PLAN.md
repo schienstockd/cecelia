@@ -1,8 +1,8 @@
 # Judge redesign — answer findings at commit, keep one list, fix from the top
 
 **Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350),
-S3 (#3351), S4 (#3353) and S5 built, S5 all but its clean-up of the open issues, and S6
-(`judge-rejections`: first sample on 31 December); S7 below not built.
+S3 (#3351), S4 (#3353), S5, S6 and S7 built. Left: S5's clean-up of the open issues, and S6's four weekly
+samples (`judge-rejections`: the first on 31 December).
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
 **Changes:** [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D2 and D9 (S2).
@@ -175,6 +175,14 @@ makes wrong.
     30 days. A monthly PR is long (296 entries for November).
   - *The weekly pass:* nothing is left in it. Its service, its branch and overdue logic in `night.py`, the
     limit reruns and its console warnings go. The weekly chart goes too unless it still has something true to show.
+  - *As built:* four shapes joined `REUSE_RULES` (`object_dir`, `path_containment`, `text_query`, `icon_button`);
+    the ones a pattern can't catch are listed in [`MAINTAINABILITY_ENFORCEMENT_PLAN.md`](MAINTAINABILITY_ENFORCEMENT_PLAN.md).
+    `pixi run judge-rules` is the on-demand tally. A coherence jump shows in `recital-console` for 7 days. The
+    ledger step runs first in the fix window: plain code, one PR a calendar month, recovery every 7 days. The
+    weekly chart stays: every panel still counts something that is logged, and it costs nothing. The figure's column of
+    bugs the pass found per 10 PRs is gone from the images, and its numbers stay in the CSV to 23 December. The
+    last pass's plan lessons are a `docs/TODO.md` item. Nothing opens a PR for
+    `docs/ai-assist/EFFECTIVENESS.md` any more; `pixi run audit-rollup` writes it by hand.
 
 **What the night of 23–24 Dec showed (S2).** Read from the night journal, the `cron/` logs and the limit
 refusals in the transcripts (`quotaLimits.resetsAt`):
