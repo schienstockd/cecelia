@@ -13,7 +13,8 @@ fenced `methods-audit` block) and a claim table. `python scripts/methods_audit_s
 inputs and prints the audits a later change made stale (advisory, exit 0).
 So far: [`afCorrect`](2026-12-21-methods-audit-af-correct.md),
 [`driftCorrect`](2026-12-22-methods-audit-drift-correct.md),
-[`hmm_states`](2026-12-25-methods-audit-hmm-states.md), [`hmm_transitions`](2026-12-25-methods-audit-hmm-transitions.md),
+[`clustPops.cluster`](2026-12-24-methods-audit-clust-pops.md).
+Also [`hmm_states`](2026-12-25-methods-audit-hmm-states.md), [`hmm_transitions`](2026-12-25-methods-audit-hmm-transitions.md),
 [`hmm`](2026-12-25-methods-audit-hmm.md).
 
 ## Tool coverage: recipe agent runs (`docs/todo/RECIPE_AGENT_RUNS_PLAN.md` Decision 6)

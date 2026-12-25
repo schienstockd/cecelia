@@ -108,6 +108,14 @@ end
 """One param value as a reader would say it — see the section comment. `p` is its spec (or nothing)."""
 function _mr_value_text(v, p)::String
     t = p isa AbstractDict ? string(get(p, "type", "")) : ""
+    _hp_empty(v) && p isa AbstractDict && haskey(p, "emptyText") && return string(p["emptyText"])
+    # the picker's all-cells roots (`Tcells/`) name their label sets: "all" would claim every cell
+    if t == "popSelection" && !_hp_empty(v)
+        refs = [_split_pop_ref(string(r), "{valueName}") for r in _mr_list(v)]
+        sets = join(unique(first.(refs)), ", ")
+        all(r -> is_root(r[2]), refs) && return "all segmented ($sets)"
+        all(r -> is_root(r[2]) || r[2] == ROOT_TRACKED, refs) && return "all ($sets)"
+    end
     t == "popSelection" && return _mr_join(unique!(methods_pop_phrases(_mr_list(v))))
     t == "labelPropsColsSelection" && return _mr_join(String[methods_measure_phrase(x) for x in _mr_list(v)])
     t == "channelSelection" && return _mr_join(String[string(x) for x in _mr_list(v)])
@@ -132,7 +140,9 @@ const _MR_ONE_PLURAL = r"(?<![\d.])1 (frame|image|timepoint|region|state|neighbo
 # Where the images disagree: each value with its image count, or a pointer to the table when the
 # values are too long to read inline (a list of channels per image)
 function _mr_spread_text(spread::AbstractVector, p)::String
-    parts = [(_mr_value_text(v, p), n) for (v, n) in spread]
+    # `nothing` = that image's run logged no value; a param that says what empty means ran at it
+    unlogged(v) = v === nothing && !(p isa AbstractDict && haskey(p, "emptyText"))
+    parts = [(unlogged(v) ? "not recorded" : _mr_value_text(v, p), n) for (v, n) in spread]
     long = any(((v, _),) -> v isa AbstractVector && length(v) > 1, spread) ||
            any(((s, _),) -> occursin(",", s) || length(s) > 30, parts)
     long && return "set per image, see the table"
@@ -201,9 +211,12 @@ function _mr_values(fn::AbstractString, entries, idx::Dict{String,Any})
     flat = _hp_flat(run_params_as_ran(fn, row.params), _history_param_defaults(String(fn)), _history_leaves(String(fn));
                     row.group_keys, fn)
     keep, groups, first_ix, gslots = _mr_first_entries(keys(flat))
+    leaves = something(_history_leaves(String(fn)), Dict{String,_HistoryLeaf}())
     for (k, v) in flat
-        keep(k) && (vals[first(_mr_slot(k))] = v[1])
+        keep(k) && (vals[first(_mr_slot(k))] = _history_value(v[1], get(leaves, k, nothing)))
     end
+    # the label set the run read, for an `emptyText` that names it
+    _hp_empty(get(vals, "valueName", nothing)) && (vals["valueName"] = _rl_str(last(done), "valueName"))
     vals, groups, first_ix, gslots
 end
 
@@ -219,6 +232,13 @@ function _mr_ran_slot(k::AbstractString, p, vals::AbstractDict, disputed::Abstra
     (fk, q)
 end
 
+# Can every value of a slot be said? An empty one only where its spec says what empty means: a task may
+# fall back to a channel of its own, so "none" would be a guess. An image with no value is "not recorded",
+# but not for a picker: there the spread counts it together with an empty list (`_hp_key`).
+_mr_sayable(vals, p)::Bool = (p isa AbstractDict && haskey(p, "emptyText")) ||
+                          !any(v -> _hp_empty(v) && !(v === nothing && !_mr_is_picker(p)), vals)
+_mr_is_picker(p)::Bool = p isa AbstractDict && endswith(string(get(p, "type", "")), "Selection")
+
 # The frames a minutes setting is held to on every image (`minFrames`/`maxFrames`), said beside it: at a
 # long interval that bound, not the minutes, is what ran.
 function _mr_frame_bounds(p)::String
@@ -227,6 +247,17 @@ function _mr_frame_bounds(p)::String
     unit = get(p, "timeAs", "") == "points" ? "timepoints" : "frames"
     lo !== nothing && hi !== nothing ? " (within $(lo)–$(hi) $unit)" :
         lo !== nothing ? " (never under $lo $unit)" : hi !== nothing ? " (never over $hi $unit)" : ""
+end
+
+# A speed's search radius is held to the distance its `floorKey` param sets, said beside it: at a short
+# interval that floor, not the speed, is what ran. A radius stored per frame (`_mr_ran_slot`) has none.
+function _mr_speed_floor(p, idx::AbstractDict, vals::AbstractDict, disputed::AbstractDict)::String
+    k = p isa AbstractDict ? string(something(get(p, "floorKey", nothing), "")) : ""
+    isempty(k) && return ""
+    q = get(idx, k, nothing)
+    floor = haskey(disputed, k) ? (_mr_sayable(first.(disputed[k]), q) ? _mr_spread_text(disputed[k], q) : "") :
+            _hp_empty(get(vals, k, nothing)) ? "" : _mr_value_text(vals[k], q)
+    isempty(floor) ? "" : ", search radius never under $floor"
 end
 
 _mr_template(spec) = (t = spec isa AbstractDict ? get(spec, "methodsText", nothing) : nothing;
@@ -267,12 +298,14 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
             sk, p = _mr_ran_slot(k, get(idx, k, nothing), vals, disputed)
             # some images ran the setting in frames, others in minutes: no one unit says both
             sk != k && any(((v, _),) -> v === nothing, get(disputed, sk, ())) && return nothing
+            haskey(disputed, sk) && !_mr_sayable(first.(disputed[sk]), p) && return nothing
             hi = sk != k ? get(p, "maxFrames", nothing) : nothing
             ran(v) = hi !== nothing && v isa Real ? min(v, hi) : v
             filled = haskey(disputed, sk) ? _mr_spread_text([(ran(v), n) for (v, n) in disputed[sk]], p) :
-                     haskey(vals, sk) && !_hp_empty(vals[sk]) ? _mr_value_text(ran(vals[sk]), p) : nothing
+                     haskey(vals, sk) && (!_hp_empty(vals[sk]) || (p isa AbstractDict && haskey(p, "emptyText"))) ? _mr_value_text(ran(vals[sk]), p) : nothing
             filled === nothing && return nothing
-            filled *= _mr_frame_bounds(p)
+            filled = replace(filled, "{valueName}" => something(get(vals, "valueName", nothing), VERSIONED_DEFAULT_VAL))
+            filled *= _mr_frame_bounds(p) * _mr_speed_floor(p, idx, vals, disputed)
             text = replace(text, "{$k}" => filled)
         end
         print(out, text)

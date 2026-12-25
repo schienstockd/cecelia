@@ -135,7 +135,10 @@ crops yet: every shot is the full window.
   Chromium on Wayland loses the device the same way. What works is ANGLE on Vulkan:
   `--ozone-platform=x11 --use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan`
   (headed, X11 via Xwayland so `--window-position` can put it on a second screen). Headless with those
-  flags gets no adapter. So a viewer shot needs a display — fine on a workstation, not in CI.
+  flags gets no adapter. So a viewer shot needs a display — fine on a workstation, not in CI. Since 2026-12-23, on
+  Linux with GNOME Shell, that display is a hidden one (`scripts/lib/hidden_display.mjs`), so a capture no
+  longer takes the focus; Linux without it fails unless `CECELIA_SHOW_VIEWER=1` asks for a visible window,
+  and macOS/Windows still open one.
 - **Viewer shot recipe**: pause playback; set `input[aria-label="z plane"]` to a plane with cells (a
   drift-corrected store's edge planes are mostly empty — unwritten zero chunks — so the default plane 4
   rendered black); Reset view; Reset + Auto contrast only after `networkidle` (Auto on not-yet-loaded zeros

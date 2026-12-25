@@ -21,6 +21,9 @@ import {
   PREVIEW_DEBOUNCE_MS, WORKER_WARM_POLL_MS,
   type PreviewContext, type PreviewStatus, type PreviewBlocker, type PreviewPass,
   previewFailureLog, isWeightsJob } from '../utils/taskPreview'
+import {
+  compareProgress, comparedModels, formModels, paneFromReply, withModel,
+  type CompareOption, type ComparePane, type ModelCompare } from '../utils/modelCompare'
 import { useLogStore } from './log'
 import { useViewerStore, type PreviewImage } from './viewer'
 import { useTaskCompletionWatch } from '../composables/useTaskCompletionWatch'
@@ -63,6 +66,15 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
   /** true between toggle-on and the worker answering — its imports take ~18 s, so this is visible */
   const starting = ref(false)
 
+  // ── comparing models (docs/UI.md → *Comparing models in the preview*) ───────
+  // Session-only like `enabled`, for the same reason: each ticked model is another GPU run per change.
+  /** the other models ticked in the form, and the ones this task offers (set by the control) */
+  const comparePicks   = ref<string[]>([])
+  const compareOffered = ref<CompareOption[]>([])
+  /** the picker's names, for the viewer's headers (`modelLabels`) */
+  const compareLabels = ref<Record<string, string>>({})
+  const compareWith = computed(() => comparedModels(comparePicks.value, compareOffered.value))
+
   const log = useLogStore()
   const viewerStore = useViewerStore()
 
@@ -76,6 +88,7 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
   // import this store, so they don't fight this write; the main window is the sole author.
   viewerStore.setPreviewLabels(null)
   viewerStore.setPreviewImages(null)
+  viewerStore.setModelCompare(null)
   viewerStore.setPreviewBox(null)   // and the box those results were in
 
   /**
@@ -106,6 +119,7 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
     // Preview labels are cross-window state (bridged through localStorage; see stores/viewer.ts). Clear
     // via the store's setter so the viewer popup's Pinia also drops back to the real labels store.
     viewerStore.setPreviewLabels(null)
+    viewerStore.setModelCompare(null)
     // Same for AF preview: every corrected channel's slab URL flips back to the source image.
     viewerStore.setPreviewImages(null)
   }
@@ -154,6 +168,7 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
     starting.value = Boolean(status.value?.starting)
   }
 
+  let compareSeq = 0
   // ── the one scheduler ───────────────────────────────────────────────────────
   const scheduler = debouncedLatest<PreviewContext>(async (ctx, isCurrent) => {
     // Region and the browser-viewer's open image come from the viewer store (P7). If the viewer
@@ -162,12 +177,31 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
     const openImage = viewerStore.openImage
     const region = viewerStore.visibleRegion
     if (!region) return
-    const res = await previewApi.run({
+    // One request per model, the form's first: it is the ordinary preview, and what the worker matches
+    // the others against. One at a time — they share the worker and its GPU.
+    const others = compareWith.value
+    const compareId = others.length ? `${Date.now()}-${++compareSeq}` : null
+    const ask = (params: Record<string, unknown>, reference: boolean) => previewApi.run({
       projectUid: ctx.projectUid, imageUid: ctx.imageUid,
-      valueName: ctx.valueName, funName: ctx.funName, params: ctx.params ?? {},
+      valueName: ctx.valueName, funName: ctx.funName, params,
       region,
       zarrPath: openImage?.zarrPath, taskDir: openImage?.taskDir,
+      ...(compareId ? { compare: { id: compareId, reference } } : {}),
     })
+    const nameOf = (m: string) => compareLabels.value[m] ?? m
+    const running = (model: string): ComparePane => ({ model, state: 'running', label: model.split(' + ').map(nameOf).join(' + ') })
+    let compare: ModelCompare | null = compareId ? {
+      projectUid: ctx.projectUid, imageUid: ctx.imageUid,
+      region: { x0: region.xy.X[0], x1: region.xy.X[1], y0: region.xy.Y[0], y1: region.xy.Y[1], z: region.z, t: region.t },
+      panes: [formModels(ctx.params).join(' + '), ...others].map(running),
+    } : null
+    viewerStore.setModelCompare(compare)
+    const setPane = (i: number, pane: ComparePane) => {
+      if (!compare || !viewerStore.modelCompare) return   // closed while this model ran: stay closed
+      compare = { ...compare, panes: compare.panes.map((p, j) => (j === i ? { ...pane, label: p.label } : p)) }
+      viewerStore.setModelCompare(compare)
+    }
+    const res = await ask(ctx.params ?? {}, true)
     // Superseded while cellpose ran: the user has already moved on, so applying this would show a mask
     // for a region that is no longer on screen. The layer the backend just set is replaced by the next
     // run; only the READOUT would lie, so only the readout is guarded.
@@ -199,6 +233,27 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
         ? res.previewImages.map((p: Omit<PreviewImage, 'updateId'>) => ({ ...p, region })) : null)
     error.value = ''
     errorCode.value = ''
+    if (!compare) return
+    setPane(0, paneFromReply(compare.panes[0].model, res?.compare))
+    const wanted = () => isCurrent() && !!viewerStore.modelCompare   // superseded, or closed
+    for (const [i, model] of others.entries()) {
+      if (!wanted()) return
+      let pane: ComparePane
+      try {
+        const r = await ask(withModel(ctx.params ?? {}, model), false)
+        pane = r?.starting ? { model, state: 'failed', error: 'Preview restarted' } : paneFromReply(model, r?.compare)
+      } catch (e) {
+        // one model failing (weights still downloading, a checkpoint it can't load) leaves the others up
+        if (!wanted()) return
+        const err = { message: e instanceof Error ? e.message : String(e), code: (e as SvcError)?.code ?? '' }
+        const said = previewNotice(null, err)
+        const entry = previewFailureLog(err)
+        if (entry) log[entry.level](`${model}: ${entry.message}`, { detail: entry.detail, source: entry.source })
+        pane = { model, state: 'failed', error: said.short, errorDetail: said.detail, errorCode: err.code }
+      }
+      if (!wanted()) return
+      setPane(i + 1, pane)
+    }
   }, {
     wait: PREVIEW_DEBOUNCE_MS,
     onState: s => { runState.value = s },
@@ -322,10 +377,17 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
   // done at the viewer store's sink, and this saves a round trip through the backend just to reach a
   // peer store.
   watch(() => viewerStore.visibleRegion, () => { request() })
+  // a model ticked or unticked; by value, since the list is recomputed whenever the form changes
+  watch(() => compareWith.value.join('\n'), v => {
+    if (!v) viewerStore.setModelCompare(null)   // now, not when the model still running has finished
+    request()
+  })
+  watch(() => viewerStore.compareAction, a => { if (a?.kind === 'close') comparePicks.value = [] })
   // A preview refused with `weights-downloading` waits on the `model-weights:` job; when that job
   // ends, ask again — a `done` previews, a `failed` comes back as the same refusal with a fresh job.
   useTaskCompletionWatch({
-    enabled: () => errorCode.value === 'weights-downloading',
+    enabled: () => errorCode.value === 'weights-downloading'
+      || !!viewerStore.modelCompare?.panes.some(p => p.errorCode === 'weights-downloading'),
     frameTypes: ['task:status'],
     isTrigger: f => isWeightsJob(String(f.taskId ?? '')) && ['done', 'failed'].includes(String(f.status ?? '')),
     debounceMs: 0,
@@ -343,6 +405,8 @@ export const useTaskPreviewStore = defineStore('taskPreview', () => {
   return {
     enabled, pinned, runState, status, context, counts, passes, fallback2d, signal, tiling,
     error, errorCode, starting,
+    comparePicks, compareOffered, compareLabels, compareWith,
+    compareStatus: computed(() => compareProgress(viewerStore.modelCompare)),
     blocker, notice, summary, busy, baseOnly, tiled, composite, warnings, notPreviewed,
     setContext, request, start, stop, toggle, refreshStatus,
     /** show the current result now, skipping the debounce (the manual "preview now" action) */

@@ -5,6 +5,7 @@
 // judge parameters by, so both questions below have to be answered exactly: WHETHER to run, and WHAT
 // the user is told when we don't.
 import { channelsWithRole } from './channelRoles'
+import { basePasses, modelPasses } from './modelCompare'
 import { taskOutput } from './taskOutput'
 import type { TaskDef } from '../tasks/types'
 import { CELLPOSE_V3_ENV_NAME } from '../tasks/paramAdvisors'
@@ -159,14 +160,7 @@ export function hasAfCombination(params: Record<string, unknown> | null): boolea
  * would make the worker raise, so the UI must not send them.
  */
 export function hasPreviewableModel(params: Record<string, unknown> | null): boolean {
-  const models = (params as { models?: unknown } | null)?.models
-  if (!models || typeof models !== 'object') return false
-  const entries = Object.values(models as Record<string, unknown>)
-  if (entries.length === 0) return false
-  return entries.some(m => {
-    const matchAs = (m as { matchAs?: unknown } | null)?.matchAs
-    return matchAs === undefined || matchAs === null || matchAs === '' || matchAs === 'base'
-  })
+  return basePasses(params).length > 0
 }
 
 /** One short line, in the imperative where the user has something to do. Empty = say nothing. */
@@ -357,13 +351,7 @@ export const FALLBACK_2D_WARN = {
  * base mask is untouched and only the nucleus layer is missing.
  */
 export function baseOnlyWarning(params: Record<string, unknown> | null): { short: string; detail: string } {
-  const models = (params as { models?: unknown } | null)?.models
-  if (!models || typeof models !== 'object') return { short: '', detail: '' }
-  const others = Object.values(models as Record<string, unknown>).filter(m => {
-    const ma = (m as { matchAs?: unknown } | null)?.matchAs
-    return ma !== undefined && ma !== null && ma !== '' && ma !== 'base'
-  })
-  if (others.length === 0) return { short: '', detail: '' }
+  if (modelPasses(params).length === basePasses(params).length) return { short: '', detail: '' }
   const removeUnmatched = Boolean((params as { removeUnmatched?: unknown }).removeUnmatched)
   return {
     short: 'Base model only',
