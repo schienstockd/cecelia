@@ -164,6 +164,15 @@ end
     rm(proj.root; recursive = true)
 end
 
+@testset "Methods report — a removed population is told apart from a namesake still defined" begin
+    gone(refs, defined) = Cecelia._mr_missing_pops("clustRegions.cluster", Any[Dict{String,Any}("taskId" => "x",
+        "fun" => "clustRegions.cluster", "status" => "done", "at" => "2026-11-19T12:00:00",
+        "params" => Dict{String,Any}("basisPops" => refs))], Set(defined))
+    @test gone(["A/CD4", "B/CD4"], ["A/CD4"]) == ["CD4 (B)"]
+    @test gone(["A/CD4", "B/CD4"], ["A/slow"]) == ["CD4 (A)", "CD4 (B)"]
+    @test gone(["A/qc/OTI", "A/other/OTI"], ["A/other/OTI"]) == ["qc/OTI"]
+end
+
 @testset "Methods report — a population removed is checked on every run, not the newest" begin
     proj, s, imgs = _mr_project("RFtn9f_TKufLV", 2)
     row = Dict{String,Any}("step" => "Cluster regions", "task" => "clustRegions.cluster", "images" => "2/2",
@@ -189,12 +198,12 @@ end
     old = run(base)
     @test Cecelia.run_params_as_ran("clustRegions.cluster", base)["cellRegion"] == "nearest"
     txt = Cecelia._mr_methods_text("clustRegions.cluster", Any[old])
-    @test occursin("each cell took the region of its nearest window", txt)
+    @test occursin("Each cell took the region of its nearest window", txt)
     @test !occursin("interpolated", txt)
     # a run that logged the key keeps what it logged
     newp = merge(base, Dict{String,Any}("cellRegion" => "blended"))
     @test Cecelia.run_params_as_ran("clustRegions.cluster", newp)["cellRegion"] == "blended"
-    @test occursin("its region voted from its 15 nearest windows", Cecelia._mr_methods_text("clustRegions.cluster", Any[run(newp)]))
+    @test occursin("its region voted from the 15 windows most like it", Cecelia._mr_methods_text("clustRegions.cluster", Any[run(newp)]))
     # a run logged with no params at all stays unknown: nothing is filled
     @test isempty(Cecelia.run_params_as_ran("clustRegions.cluster", Dict{String,Any}()))
     @test Cecelia._absent_param_defaults("clustRegions.cluster") == Dict{String,Any}("cellRegion" => "nearest")
@@ -560,6 +569,69 @@ end
     @test occursin("starting from a PAGA layout of the clusters (edge threshold 0.1).", txt("usePaga" => true))
     @test !occursin("UMAP of", txt("usePaga" => true, "createUmap" => false)) &&
           !occursin("PAGA", txt("usePaga" => true, "createUmap" => false))
+end
+
+@testset "Methods report — track clustering states what each setting ran" begin
+    # docs/validation/runs/2026-12-25-methods-audit-clust-tracks.md
+    txt(ps...) = Cecelia._mr_methods_text("clustTracks.cluster",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "clustTracks.cluster", "status" => "done",
+                             "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("popsToCluster" => ["B/qc/_tracked"],
+                                                          "clusterMeasures" => ["live.track.speed", "area", "popfrac:/qc/fast_1"], ps...))])
+    d = txt()
+    @test startswith(d, "Tracks of qc cells with at least 5 timepoints were pooled")
+    # a population share reads as its name in the app, not as its stored token
+    @test occursin("clustered together on speed, area and fast_1 share.", d)
+    @test occursin("rescaled to 0–1 between percentiles 0 and 99.8 of all clustered tracks", d)
+    @test occursin("A UMAP of the same graph", d) && endswith(d, "starts at the low end of the first.")
+    @test !any(w -> occursin(w, d), ("(1 + ", "divided", "not rescaled", "PAGA"))
+    @test endswith(txt("reversePath" => true), "starts at the high end of the first.")
+    @test occursin("at least 1 timepoint were", txt("minTracklength" => 1))
+    @test occursin("ln(1 + x) was applied to every value.", txt("transformation" => "log"))
+    @test occursin("was applied to the values of area.", txt("transformation" => "reversedLog", "transformMeasures" => ["area"]))
+    c = txt("normaliseAxis" => "cells", "maxFraction" => 0.3)
+    @test occursin("divided by their sum, which left out any value above 0.3 of the sum in at least one track.", c) && !occursin("percentiles 0", c)
+    @test occursin("The values were not rescaled.", txt("normaliseAxis" => "NONE"))
+    # one share has one name in both slots, so the reader can tell which of two was transformed
+    two = txt("clusterMeasures" => ["popfrac:/qc/OTI", "popfrac:/other/OTI"], "transformation" => "log",
+              "transformMeasures" => ["popfrac:/qc/OTI"])
+    @test occursin("on qc/OTI share and other/OTI share.", two) && occursin("applied to the values of qc/OTI share.", two)
+    # the axes are computed with the UMAP off too
+    n = txt("createUmap" => false, "usePaga" => true)
+    @test !occursin("UMAP of", n) && !occursin("PAGA", n) && occursin("diffusion pseudotime", n)
+end
+
+@testset "Methods report — region clustering states what each setting ran" begin
+    # docs/validation/runs/2026-12-25-methods-audit-clust-regions.md
+    txt(ps...) = Cecelia._mr_methods_text("clustRegions.cluster",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "clustRegions.cluster", "status" => "done",
+                             "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("basisPops" => ["B/CD4", "B/CD8"], "cellRegion" => "blended", ps...))])
+    d = txt()
+    @test startswith(d, "CD4 and CD8 cells were pooled") && occursin(", and of all other cells, among the cells linked", d)
+    @test occursin("(modularity, resolution 1)", d) && occursin("A UMAP of the same graph", d) && !occursin("k-means", d)
+    @test occursin("On a window graph, the windows of each frame were clustered instead", d)
+    @test occursin("Cells without neighbours entered with every share at 0", d) && endswith(d, "other cells left out.")
+    # one population in two segmentations is two shares
+    @test startswith(txt("basisPops" => ["A/CD4", "B/CD4", "B/CD8"]), "CD4 (A), CD4 (B) and CD8 cells were pooled")
+    @test Cecelia._mr_spread_text([(["A/CD4"], 3), (["B/CD4"], 2)], Dict("type" => "popSelection")) ==
+          "CD4 (A) (3 images) or CD4 (B) (2 images)"
+    k = txt("pooling" => "track", "clusterMethod" => "kmeans", "includeOther" => false)
+    @test occursin("k-means into 5 regions", k) && occursin("A UMAP of the neighbourhoods", k)
+    @test occursin("Tracks without neighbours", k) && occursin("cells not on a track got no region", k)
+    @test !any(w -> occursin(w, k), ("Leiden", "of all other cells", "window"))   # none of it ran
+    # other cells don't count: neither in the denominator, nor as neighbours
+    @test occursin("each of these populations, with all other cells ignored, among", k)
+    @test occursin("Tracks without neighbours in these populations entered", k) && !occursin("ignored", d)
+    # a window holds its own cells, so "without neighbours" is a cell graph's case only
+    m = txt("pooling" => "movie", "createUmap" => false)
+    @test occursin("counted over the whole movie", m) && occursin("Each cell's shares were then interpolated", m)
+    @test !any(w -> occursin(w, m), ("On a window graph", "without neighbours", "linked", "UMAP of"))
+    # the paper follows the neighbourhood that ran: linked cells (CODEX) or windows (CytoMAP)
+    cites(ps...) = Cecelia.task_citations(Cecelia._task_from_fun_name("clustRegions.cluster"), Dict{String,Any}(ps...))
+    codex, cytomap = "10.1016/j.cell.2018.07.010", "10.1016/j.celrep.2020.107523"
+    @test codex in cites("pooling" => "track") && !(cytomap in cites("pooling" => "track"))
+    @test cytomap in cites("pooling" => "movie") && !(codex in cites("pooling" => "movie"))
 end
 
 @testset "Methods report — the neighbour graph states what each method and frame setting ran" begin

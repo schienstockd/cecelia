@@ -18,7 +18,8 @@ task rebuild its own basis-restricted graph in-process, which is the divergence 
 
 squidpy is a bundled dependency (THIRD_PARTY.md); the graph modes wrap its `spatial_neighbors`. The
 composition formula (per-cell normalised frequency of each population among its graph neighbours) is the
-CytoMAP / legacy-cecelia "i-niche" feature. The contact log-odds + label-permutation null are cited on
+CODEX "i-niche" feature (Goltsev et al. 2018, DOI 10.1016/j.cell.2018.07.010), as in legacy cecelia; over
+fixed windows it is CytoMAP's. The contact log-odds + label-permutation null are cited on
 `pairwise_contact_logodds`. One population's own spacing among the graph's nodes (nearest-neighbour
 ratio, pair-ratio curve) lives in `spatial_pattern_utils`, which shares `permutation_groups`.
 """
@@ -745,7 +746,8 @@ def pairwise_contact_logodds(conn, pop_codes, n_pops, pseudocount=0.5,
 
 def neighbourhood_composition(conn, pop_codes, n_pops, include_other=False):
     """Per-cell neighbourhood composition vector: row i = the normalised frequency of each population
-    (code 0..n_pops-1) among cell i's graph neighbours (CytoMAP / cecelia "i-niche" feature).
+    (code 0..n_pops-1) among cell i's graph neighbours (the CODEX "i-niche", Goltsev et al. 2018,
+    DOI 10.1016/j.cell.2018.07.010).
 
     `conn` is the (n_cells, n_cells) sparse connectivity matrix; `pop_codes` is a length-n_cells int
     array (each cell's population index, or UNASSIGNED). Returns a dense float32 matrix; a cell with no
