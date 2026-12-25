@@ -1,0 +1,166 @@
+# Track correction in the viewer
+
+Status: **approved** (2026-12-25), in progress. Replaces P3 of [`CORRECTION_DIRECT_PLAN.md`](CORRECTION_DIRECT_PLAN.md);
+removing the old panel stays its P6.
+Depends on: branch `feat/touching-cells-flag` (worktree `cecelia-track-cut-touch`, #3384) for `track.swap` and the
+`touch` flag; branch `feat/label-edit-fill` (worktree `cecelia-drawing-tool-plan`, stacked on #3382, #3385, #3411 and
+#3412) for the edit log, Edit mode and *Update measures*; branch `feat/retrack-confirm` (worktree
+`cecelia-retrack-confirm`) for `applied_track_edits`.
+Layout: [`track-direct/mock.html`](track-direct/mock.html).
+
+## Goal
+
+Fix a broken track on the image, in the same Edit mode, undo and *Update measures* as the drawing tools. Many broken
+tracks start as a wrong outline, and today outline and track are corrected in two places with a queue each.
+
+## Decisions
+
+Approved by the maintainer on 2026-12-25.
+
+1. **Link** is the main action: "this track goes on with that cell".
+2. Touching cells: splitting the outline is offered, not required, before the track is fixed.
+3. Outlines and tracks share one log and one undo order.
+4. Tracking again after an outline fix without losing hand edits is a plan of its own.
+5. Nothing is linked automatically.
+
+## What the user does
+
+Edit mode gets a second strip, **Tracks**. Its keys work only while it is the active strip.
+
+| Action | What happens |
+|---|---|
+| Select (`V`) | Click a cell: its track is selected and stays selected while stepping through time. The plane follows the cell |
+| Link (`L`, then click a cell at frame t) | The selected track goes on with that cell and the rest of that cell's track. What the selected track had from t on becomes its own track |
+| Give the end back | Offered after a Link that cut off an end, when the clicked track had cells before t (otherwise nothing of it is left to take the end). The two then have traded cells from t on |
+| Break (`B`) | The selected track ends before this frame; the rest becomes its own track |
+| Draw (`D`) | As in the Cells strip. With a track selected that has no cell in this frame, the new cell joins it |
+| Take out cell / Remove track | The cells stay, without a track |
+
+Selected track: past solid, future dashed, others dimmed. While linking, the new connection shows before the
+click. Previous / Next steps through the flags.
+
+**Nothing is linked automatically.** After an outline edit the app may propose a link; the user confirms. This
+replaces Decision 7 and the "auto-infer" rules in P3 of `CORRECTION_DIRECT_PLAN.md`: linking
+a new cell to the nearest track is a guess, and "two ids merged, link the tracks" fails whenever the two tracks share
+another frame.
+
+## Which break gets which repair
+
+Flags and rules: `TRACK_CUT_TOUCH_PLAN.md`.
+
+| Case | Flag | Cause | Outline fix | Track fix |
+|---|---|---|---|---|
+| 1 Missed for a few frames | `gap`, built | missing mask | draw the cell, optional | L from A onto B's first cell |
+| 2 Two cells touch, keep sides | `touch`, #3384 | two cells in one mask | split per shared frame, optional | L from A onto C's first cell |
+| 3 They touch and change places | `touch`, looks the same as 2 | same | same | L from A onto K at t, then L from K onto C at t. Same result as swap + join on 239 real flags |
+| 4 Track jumps to another cell | `jump`, built | wrong link | none | B at the jump |
+| 5 Cell cut in two for a frame | none; rule tested | one cell in two masks | merge into A's piece | L from A onto B one frame later |
+| 6 Same cut, A moves on to something else | none; needs measuring | same | merge into A's piece | as 5; A's wrong end becomes its own track |
+| 7 Two cells trade tracks | none; needs measuring | wrong link | none | L, then give the end back |
+| 8 Leaves the view | stay quiet | real end | none | none |
+| 9 One ends as another appears | must not be joined; looks like 5 | real | none | none |
+| 10 Division | stay quiet | real | none | keep mother and daughter links |
+
+In 5 and 6 the merge must keep A's piece. Today it keeps the first cell clicked, so a merge started from a flag sets
+`into` itself.
+
+## How an edit is stored
+
+One log with the outline edits, `corrections/edits_{vn}.jsonl`, and one undo order.
+
+- **A track line** holds the track ops (`TRACK_OP_KINDS`, one Link = up to two splits and a join) and the cells they
+  changed (label, track before, track after). One line is one undo step. The viewer draws from the second; *Update
+  measures* replays the first and stops if the two disagree.
+- **What was meant, by cell.** The line also names the action with cell labels: Link = from label, to label; Break =
+  the first label cut off. Tracking again gives new track ids but keeps the mask and its labels, so this is the part a
+  later plan (Decision 4) could replay. It does not survive a new segmentation.
+- **Reader first.** Today an unknown kind is skipped silently, and `label_edit_journal` / `label_update_qc` assume
+  pixels. Both learn the new kind before anything writes it.
+- **Stamp of the tracks.** The log knows its mask, not its tracks. Each track line carries a hash of the table's
+  labels and `track_id`s it was made on, checked on read and in the update. A run id would not do: deleting a track
+  set renumbers the others without a run. Waiting edits of other tracks are not applied; the panel offers to remove
+  them. That is a log line that retires the track part of the lines it names and keeps their outlines: the older-mask
+  way sets the whole log aside, which would lose outlines that are still right. Retiring drops lines it leaves empty
+  and clears what could be redone. The update stops while a stale track part is in force: skipping it would let
+  `applied` retire it as if it had been done.
+- **Cells that vanished.** An outline line names the cells it removed whole. Erase, and Draw, Paint or Fill without
+  *Keep neighbours intact*, can do that too, and today their lines don't say so. Without it such a cell keeps its
+  place in its track, and redrawing it into that track is refused.
+- **Draw into a track** is one line with both parts, so one undo takes back both.
+- **Applied edits count too.** A tracking run asks before it replaces applied hand edits (`applied_track_edits`, its
+  own PR off main). It counts per run, so the `applied` line names the *Update measures* run that applied the edits,
+  and its track lines are added there. *Update measures* itself keeps the tracks and must not clear that count
+  (`_clears_tracks`).
+- **Lost mothers.** Linking onto a daughter takes its mother away (`track.join` keeps the first track's lineage), and
+  an end cut off a daughter becomes a root. `track_link_mothers` names both for the link about to be made, so the
+  strip can say so before the click is saved.
+- **Overlap with daughters.** Linking a mother onto another cell at or after her division leaves her alive beside her
+  own daughters. The engine allows it; the strip says so.
+- **Refusals.** Tracking tasks, `tracking.correct` and deleting a track set don't start while edits wait, nor does
+  measuring again while a track edit waits, as it drops the tracks. It stays allowed when the table no longer matches
+  the mask, since *Update measures* then asks for exactly that; the track parts are stale afterwards and can be
+  retired; no track edit while one of them runs. The timeline's Apply is covered by this until the timeline becomes
+  read-only.
+
+## Update measures
+
+1. Outline edits, measuring and carrying over the other columns, as today.
+2. The tracks, replayed over the **track frame**: one row per cell (label, frame, track, lineage, source) of the table
+   before the edits. The whole log runs over it in the order it was made. A cell that an outline edit makes gets a row
+   without a track; one that it removes is taken out of its track, then its row goes. The result is written to the new
+   table by label.
+3. Track measures from that table, in the working folder, with the settings of the newest run
+   that had this step, composites included; with none on record the user is asked, as for cell measures. When the replay left
+   any track with other cells than before, whichever kind of edit did it, the columns derived from tracks (HMM states
+   and the like) are dropped with their records, as `tracking.correct` does. Otherwise they are carried over as today,
+   also when a redrawn cell has a new centre.
+4. The swap takes the per-track file `{vn}__tracks` too, with the four promises of D6 (`CORRECTION_DIRECT_PLAN.md`).
+
+Track ops can't simply run on the finished new table: link a track, then merge away the cells it was split at, and the
+split has an empty side and fails. The viewer replays the same frame, so what it shows is what is written.
+
+With track edits only, step 1 is skipped: the mask is neither copied nor measured again, and no measure settings are
+needed.
+
+- **Ownership.** The mask then gets no mark naming this log, and after an update the log is matched by that mark alone.
+  So the `applied` line records the mask's fingerprint and checksum, and `label_edits_match` accepts those of the latest
+  `applied` line.
+- **Its own task**, `tracking.update_tracks`, which the same button starts when only track edits wait. Run under
+  `segment.update_measures`, every reader of the run log would take the mask as rewritten and measured: the next update
+  would keep stale rows, the user's "I've checked this" tick would go, and tracks and branching would show as out of
+  date. It declares that it writes tracks and nothing else.
+- **Table and mask belong together.** The carry step checks that today, and this path skips it. So it is checked before
+  the first track line on a table is accepted, and again in the update. Otherwise, after a new segmentation that was not
+  measured, a clicked label names another cell of the old table and the link goes to the wrong cells.
+
+Outline and track edits are always applied together, because `applied` retires everything up to one number.
+
+## Flags while edits wait
+
+- Track edits are applied to the scan, so a fixed break leaves the list at once.
+- A cell drawn a moment ago has no centre in the table. The scan takes it from the pixels of its line: one missing
+  position would make the whole list of flags fail.
+- Outline edits have no measured size yet, so their flags are marked "fixed, waiting" until *Update measures*.
+- "This one is fine" is stored by cell labels, not track ids, since ids change with every edit. Its own PR, after #3384.
+
+A drawn or split-off cell has no track. The scan has no such flag yet; T4 adds it.
+
+## Slices
+
+| | Slice | Done when |
+|---|---|---|
+| T1a (built) | Link as existing ops, and what ops changed per cell (pure functions beside `track_correction.jl`) | Link twice equals swap + join, also when a cell divides after t or the linked track is itself a daughter |
+| T1b | Track lines in the log: reader, track frame, vanished cells, undo, track stamp, refusals | Replaying a log gives the tracks the viewer showed; undoing everything gives the original; outline and track edits in any order replay without an error; tracks that changed meanwhile get no edit made on the old ones; retiring, undo and redo in any order |
+| T2 | Tracks strip: Select, Link, Break, take out, remove, Draw into a track | Browser tests of each action; matches the mock; cases 1–7 can each be repaired by hand |
+| T3 | *Update measures* for tracks | Kill tests of the swap with the per-track file; result equals `tracking.correct_measures` for the same ops; a track-only update leaves the mask untouched and runs as its own task and is not taken for a measurement; a table of another mask stops it; the `applied` line names its run and the mask, and `applied_track_edits` counts it |
+| T4 | Flags open the right tool on the right cell and frame; "fixed, waiting"; "this one is fine"; a flag for a cell without a track | A flag that was fixed or dismissed does not return; the scan works with a cell just drawn into a track |
+| T5 | Delete the timeline's edit queue; the timeline stays as an overview | Every track action it had works in the viewer |
+
+T2 is released together with T3: edits that can't reach the measures are a dead end.
+
+## Non-goals
+
+- Tracking again locally, or hand edits that survive a re-track (Decision 4): its own plan.
+- Flags for 6 and 7: how often they occur naturally has to be measured first. In planted cuts btrack carried the old
+  track on to another object in 346 of 667 breaks (`docs/validation/runs/2026-12-24-cut-and-touching-cells.md`).
+- Automatic repair of cut cells: the tested rule restores 17%.

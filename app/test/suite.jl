@@ -661,6 +661,8 @@ include(joinpath(@__DIR__, "suite", "correction.jl"))
 include(joinpath(@__DIR__, "suite", "track_swap_then_join_daughters.jl"))
 include(joinpath(@__DIR__, "suite", "track_swap_earlier_daughter.jl"))
 include(joinpath(@__DIR__, "suite", "track_swap_granddaughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_link.jl"))   # the viewer's Link as ops, and what ops changed
+include(joinpath(@__DIR__, "suite", "track_link_mothers_sisters.jl"))
 include(joinpath(@__DIR__, "suite", "track_join_mother_into_daughter.jl"))
 include(joinpath(@__DIR__, "suite", "track_join_grandmother_kept.jl"))
 include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes

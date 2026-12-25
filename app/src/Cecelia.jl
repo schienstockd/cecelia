@@ -176,6 +176,7 @@ export track_classes, track_class_table, track_class_children, track_class_setti
 # `apply_track_ops!`/`renumber_cell_ids!` are the names anything correcting tracks must go through;
 # the per-op `_remove_points!`-style methods stay internal so there is one entry point, not six.
 export apply_track_ops!, apply_track_op!, renumber_cell_ids!, next_track_id, track_ids_present
+export track_link_ops, track_changes, track_link_mothers
 export TRACK_OP_KINDS, TRACK_LINEAGE_OBS, TRACK_CORRECTION_OBS, MIN_USEFUL_TRACK_LENGTH
 export corrections_dir, corrections_path, load_corrections, append_corrections!
 export track_correction_metrics, track_correction_qc_findings, TRACK_CORRECTION_WARN_FRAC
