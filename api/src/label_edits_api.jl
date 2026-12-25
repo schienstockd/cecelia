@@ -119,8 +119,6 @@ end
 # Why this segmentation can't be edited, or `nothing`.
 function _label_edit_block(img::CciaImage, vn::AbstractString)
     haskey(img.label_props, vn) || return "'$vn' has not been measured yet. Measure it first."
-    isempty(img_label_files(img, vn)) ||
-        return "'$vn' also has a nucleus or halo mask, which can't follow a drawn edit yet."
     nothing
 end
 
@@ -133,7 +131,7 @@ function _label_edit_status(img::CciaImage, vn::AbstractString, zp::AbstractStri
        undo = live && !isempty(st.edits) ? last(st.edits).kind : nothing,
        redo = live && !isempty(st.undone) ? last(st.undone).kind : nothing,
        foreign = st !== nothing && !ours && !isempty(st.edits) ? length(st.edits) : 0,
-       blocked = _label_edit_block(img, vn), updating = mask_task_running(img, vn))
+       alsoMasks = first.(img_label_files(img, vn)), blocked = _label_edit_block(img, vn), updating = mask_task_running(img, vn))
 end
 
 function _label_edit_target(pu::AbstractString, iu::AbstractString, vn::AbstractString)
@@ -148,8 +146,8 @@ end
 """
     GET /api/labels/edits?projectUid=…&imageUid=…&valueName=…
 
-The edit log's state for one mask: `{valueName, seq, logId, pending, undo, redo, foreign, blocked,
-updating, measured}`. `updating`: a task is writing this mask, so edits are refused. `measured`: the settings
+The edit log's state for one mask: `{valueName, seq, logId, pending, undo, redo, foreign, alsoMasks, blocked,
+updating, measured}`. `alsoMasks`: its `nuc` / `halo` masks, which follow on *Update measures*. `updating`: a task is writing this mask, so edits are refused. `measured`: the settings
 its table was last measured with, which *Update measures* uses again; `null` = not on record, and then
 `tableIntensity` says whether the table holds means or medians.
 """
@@ -232,7 +230,7 @@ function api_label_edits_post(body_bytes::Vector{UInt8})
         mask_task_running(img, vn) && return 422, JSON3.write(busy)
         isdir(zp) || return 404, JSON3.write((; error = "'$vn' was renamed or deleted"))
         try
-            res = _label_edit!(img._dir, zp, vn, st0, ours0, body)
+            res = _label_edit!(img, zp, vn, st0, ours0, body)
             # a task that started meanwhile counted no pending edits: take this one back. One that starts
             # from here on counts it (`segment.correct` refuses).
             if mask_task_running(img, vn) && _take_back!(img._dir, zp, vn, _wstr(body, "action"))
@@ -259,14 +257,18 @@ function _take_back!(dir, zp, vn, action)::Bool
     ours && step_label_edits!(dir, vn, st, :undo; by = active_profile_name()) !== nothing
 end
 
-# Start the log of the mask on disk now. Its highest id and its fingerprint must be of the same mask.
-function _start_log!(dir, zp, vn; seq::Int, by)
+# Start the log of the mask on disk now. Its highest id and its fingerprint must be of the same mask. The
+# ids of its nucleus mask count too: an imported one may hold ids of its own, and a new cell under one of
+# those would get its measures.
+function _start_log!(img, zp, vn; seq::Int, by)
     rev = store_rev(zp)
-    start_label_edits!(dir, vn, zp; rev, max_id = _mask_max_id(_open_mask(zp)), seq, by)
+    max_id = maximum(p -> _mask_max_id(_open_mask(p)), [zp; last.(img_label_files(img, vn))])
+    start_label_edits!(img._dir, vn, zp; rev, max_id, seq, by)
 end
 
 # Run one action under the lock; returns `(; outcome, cell)`. `ArgumentError` carries a message for the user.
-function _label_edit!(dir, zp, vn, st, ours, body)
+function _label_edit!(img, zp, vn, st, ours, body)
+    dir = img._dir
     refuse(msg) = throw(ArgumentError(msg))
     action = _wstr(body, "action")
     by = active_profile_name()
@@ -275,7 +277,7 @@ function _label_edit!(dir, zp, vn, st, ours, body)
         path = label_edits_path(dir, vn)
         # set aside, not deleted: hand work
         mv(path, joinpath(dirname(path), "discarded_$(vn)_$(st.id).jsonl"))
-        _start_log!(dir, zp, vn; seq = st.seq + 1, by)
+        _start_log!(img, zp, vn; seq = st.seq + 1, by)
         return (; outcome = "discarded", cell = 0)
     end
     if action in ("undo", "redo")
@@ -291,7 +293,7 @@ function _label_edit!(dir, zp, vn, st, ours, body)
     cell, planes, outcome, more = nothing, nothing, action, (;)
     if !ours                       # no log yet, or an empty one from a mask since replaced
         # counted from the clock: a mask deleted and made again must not reuse a number a browser has cached
-        _start_log!(dir, zp, vn; seq = st === nothing ? floor(Int, time()) : st.seq, by)
+        _start_log!(img, zp, vn; seq = st === nothing ? floor(Int, time()) : st.seq, by)
         st, _ = label_edits_for(zp, vn)
     end
     if action == "open"
