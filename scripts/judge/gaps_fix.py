@@ -66,7 +66,7 @@ def key_of(gap: dict) -> str:
 
 def gaps_path() -> pathlib.Path:
     """`gaps_fix.jsonl` beside `auto_fix.jsonl`: one row per gap tried."""
-    return _rv.auto_path().parent / "gaps_fix.jsonl"
+    return _rv._backlog.auto_path().parent / "gaps_fix.jsonl"
 
 
 def read_tried(path: pathlib.Path | None = None) -> set[str]:
@@ -108,6 +108,7 @@ def gaps_brief(gap: dict, meaning: str, close: str, tree: pathlib.Path, branch: 
         "*Testing*). Never edit `pixi.toml`, `.github/` or a `CLAUDE.md` (the commit is refused), and never "
         "raise the baseline.",
         "", _af.RATCHETS_BRIEF,
+        "", _af.FOUND_BRIEF,
         "", f"Report one entry, key `{key_of(gap)}`: `fixed` (the gap is closed, the views regenerated and the "
         "baseline lowered); `not_real` (a false alarm — say what the extractor misread; change nothing); or "
         "`left` (closing it needs a decision that isn't yours — a design choice, or deleting a feature; "
@@ -133,8 +134,9 @@ def gaps_job(gap: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main
                       **({"tree": str(tree), "stage": stage if stage in _af.STAGES else "staged"}
                          if stopped and tree else {})}, log_path)
 
-    def log_failed(why: str) -> None:
-        append_tried({**base, "outcome": "failed", "reason": why, "pr_url": ""}, log_path)
+    def log_failed(why: str, models: _t.Sequence[str] = ()) -> None:
+        append_tried({**base, "outcome": "failed", "reason": why, "pr_url": "",
+                      **({"models": list(models)} if models else {})}, log_path)
 
     def commit_message(answer: dict, tags: _t.Sequence[str], recital: str, stamp: dict) -> str:
         return "\n".join([answer["title"].strip()[:72], "", answer["summary"].strip(), "",
@@ -151,15 +153,15 @@ def gaps_job(gap: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main
                           "merged until you merge it.",
                           *(["", "**Changes what is drawn on screen:** look at it before you merge."]
                             if answer.get("visual") else []),
-                          "", f"- `{key}`: **{r.get('outcome', 'left')}** — {r.get('reason', '')}", "",
-                          _af.footer(stamp or {})]) + "\n"
+                          "", f"- `{key}`: **{r.get('outcome', 'left')}** — {r.get('reason', '')}",
+                          *_af.found_rows(answer), "", _af.footer(stamp or {})]) + "\n"
 
     def handback(trusted: bool) -> str:
         return (f"back to you: {gap['subject']} stays open · " + (f"the work is in {tree.name}" if trusted else
                 f"{tree.name} is left for you to inspect, not to work in"))
 
     return _af.Job(brief=brief, log=log, log_failed=log_failed, commit_message=commit_message, pr_body=pr_body,
-                   handback=handback, on_green=lambda answer, url: None, tool="judge-gaps")
+                   handback=handback, on_green=lambda answer, url: None, file_found=_af.file_found, tool="judge-gaps")
 
 
 def work_gap(gap: dict, *, main: pathlib.Path, out: _t.TextIO, session: _t.Callable, sh: _t.Callable,

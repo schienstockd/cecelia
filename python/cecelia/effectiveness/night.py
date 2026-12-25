@@ -69,7 +69,7 @@ RESETS_BACK = 2 * park.WINDOW
 #: How long the fix PRs' upkeep may take before the tick gives up on it (one GraphQL read, a few re-runs).
 UPKEEP_TIMEOUT = 300
 #: The weekly pass: the most runs a week, so a pass failing on something other than the limit stops
-#: being retried (its failure is on the status issue).
+#: being retried (the console says it failed).
 MAX_WEEKLY_RUNS = 3
 #: Starts of one unit a night, runs or not: one that never gets the lock must not take every tick.
 MAX_STARTS = 3

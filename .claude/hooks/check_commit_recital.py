@@ -610,7 +610,7 @@ def _assertions_kept(path: str) -> bool:
 def reviewer_test_gate(message: str) -> str | None:
     """Gate 4: the author may fix the code, never the result review's test. A commit that edits,
     renames or deletes a file carrying `RESULT-REVIEW: <slug>` needs `[<slug>: false_positive:
-    <reason>]` in its message, which sends the finding to the owner (`record.shipped_reproduced`) —
+    <reason>]` in its message, and the edit is filed for the owner (`agent_found.file_logged`) —
     unless the commit moves the repro into a file of its own (`_relocated_slugs`), or leaves every
     assertion line it had in place, adding only new ones (`_assertions_kept`)."""
     pairs = {(s, o) for s, o, _ in _parse_pairs(message)}
