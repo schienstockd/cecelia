@@ -56,7 +56,7 @@ class TestWidefieldCamera(_LifCase):
         self.s = self.settings(_xml(), series=1)          # Image002, two channels
         self.infos = list(_element('Image002').iter('WideFieldChannelInfo'))
 
-    def test_series_is_readlifs_index(self):
+    def test_series_without_tile_scan_is_one_per_image(self):
         self.assertEqual([self.settings(_xml(), i)['imageName'] for i in range(3)], ['Image001', 'Image002', 'Image007'])
 
     def test_system_technology_and_objective(self):
