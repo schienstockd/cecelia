@@ -27,7 +27,7 @@ function openCorrection(selectedUids: string[]) {
   <ModuleLayout module="tracking" :show-attrs="true" :show-filter="true" plots-label="Track gating">
     <template #actions="{ selectedUids }">
       <button class="cc-btn cc-btn-ghost cc-btn-dense" data-guide="tracking.correct"
-              v-tooltip.bottom="'Fix tracks by hand: join, split or remove them in the viewer'" @click="openCorrection(selectedUids)">
+              v-tooltip.bottom="'Fix tracks by hand: join, split, swap or remove them in the viewer'" @click="openCorrection(selectedUids)">
         <i class="pi pi-wrench" /> Correct tracks
       </button>
     </template>
