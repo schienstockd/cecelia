@@ -344,7 +344,7 @@ def launch(a, prep: dict, viewers: dict | None = None) -> dict:
                                           [im["imageUid"] for im in info["images"]])}
     if a.source_set:
         rec["cohortQc"]["reference"] = cohort_qc(a.api_url, a.source_project, a.source_set, run_images)
-    # its platform errors, for the weekly judge (P1b) — after record.json, which they read
+    # its platform errors, for the judge (P1b) — after record.json, which they read
     write_json_atomic(root / "record.json", json.loads(json.dumps(rec, default=str)), indent=2)
     try:
         rec["findings"] = len(run_findings.emit(root, a.api_url))

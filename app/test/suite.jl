@@ -470,6 +470,8 @@ include(joinpath(@__DIR__, "suite", "claim_checks.jl"))
 include(joinpath(@__DIR__, "suite", "claim_checks_coverage.jl"))
 include(joinpath(@__DIR__, "suite", "claim_checks_design.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_claim_same_source.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_custom_v3_checkpoint_cite.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_even_frames_cite.jl"))
 include(joinpath(@__DIR__, "suite", "cohort_categorical.jl"))
 include(joinpath(@__DIR__, "suite", "cohort_metric_versions.jl"))
 include(joinpath(@__DIR__, "suite", "cohort_run_setup.jl"))
@@ -661,6 +663,8 @@ include(joinpath(@__DIR__, "suite", "runner_http.jl"))
 # scope, so any helpers defined earlier in suite.jl are still in scope for the correction
 # fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "correction.jl"))
+include(joinpath(@__DIR__, "suite", "label_edits.jl"))   # edits drawn in the viewer: log, overlay, Draw rule
+include(joinpath(@__DIR__, "suite", "label_edits_replaced_mask.jl"))   # no log pairs two masks
 include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
 
 # ── Which segmentation / version a result came from ───────────────────────
@@ -715,6 +719,9 @@ include(joinpath(@__DIR__, "suite", "result_review_drift_no_channel.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_model_entry_keys.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_aggregate_no_t_axis.jl"))
 include(joinpath(@__DIR__, "suite", "history_um_defaults.jl"))   # history readers vs image-scaled µm defaults
+include(joinpath(@__DIR__, "suite", "history_order_chips.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_history_pass_starts.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_renamed_setting_cite.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_history.jl"))   # uses its project helper
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_nested.jl"))    # so does this
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_nested_override.jl"))

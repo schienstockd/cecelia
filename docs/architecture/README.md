@@ -55,13 +55,12 @@ the same two failures. `pixi run arch-diagrams` refreshes `gaps/julia.json` for 
 
 **On purpose, not a gap.** A route kept without a caller on purpose (a smoke test, a consumer to
 come) carries `# ARCH-EXEMPT: <reason>` on its line in `api/src/server.jl`; it is listed with its
-reason in `boundaries_reference.md` and counted by neither this test nor the weekly judge. Nothing
+reason in `boundaries_reference.md` and counted by neither this test nor the coherence counts. Nothing
 else can be exempted: any other false alarm is fixed by making the name visible to the extractor.
 
-**Closing them is scheduled, not hoped for.** Once a week, the night the judge pass ends, the nightly
-fix window runs `judge-gaps`: the easiest few gaps, one unattended session and PR each, never merged by itself. Gaps that need a
-decision (deleting a route nobody calls, a design choice) come back to the maintainer instead.
-[`docs/ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) → *Coherence gaps*.
+**Closing them is ordinary work.** The ratchets stop the list growing. Until December 2026 the nightly fix window also
+closed the easiest three a week; that stopped with the weekly pass
+([`docs/ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) → *What runs, and when*).
 
 ## For agents
 

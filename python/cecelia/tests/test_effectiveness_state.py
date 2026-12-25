@@ -1,5 +1,5 @@
 """Tests for `cecelia.effectiveness.state` — the state folder and the one-at-a-time lock that the
-weekly judge and guide runs share. Run with `pixi run test-py`."""
+judge and guide runs share. Run with `pixi run test-py`."""
 from __future__ import annotations
 
 import os

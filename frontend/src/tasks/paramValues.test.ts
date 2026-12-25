@@ -855,6 +855,13 @@ describe('showIfSatisfied — suffix operators', () => {
     expect(showIfSatisfied(cond, {})).toBe(false)
   })
 
+  it('notIn passes any value but the listed ones', () => {
+    const cond = { model: { notIn: ['cyto2', 'cyto3'] } }
+    expect(showIfSatisfied(cond, { model: 'cpsam_v2' })).toBe(true)
+    expect(showIfSatisfied(cond, { model: 'cyto3' })).toBe(false)
+    expect(showIfSatisfied(cond, {})).toBe(false)
+  })
+
   it('maxItems: 0 means nothing selected', () => {
     // ROI discovery runs HDBSCAN (and cites it) only when no group-by column is chosen
     const cond = { groupBy: { maxItems: 0 } }

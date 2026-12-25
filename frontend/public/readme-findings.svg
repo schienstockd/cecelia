@@ -1,16 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 570" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
   <!-- Where a pre-commit reviewer finding goes. Kept in sync with scripts/judge/agent_found.py
-       `intake`, scripts/judge/rules.py `tally`, scripts/judge/plan_postmortem.py and docs/ai-assist/WEEKLY_JUDGE.md. -->
+       and docs/ai-assist/WEEKLY_JUDGE.md. -->
   <defs>
-    <!-- a line is coloured by where it goes: vermillion into an issue, blue into the rule count, reddish purple into the plan post-mortem (the consoles' CVD-safe pair: never green against red) -->
+    <!-- vermillion: a finding on its way into an issue -->
     <marker id="arrowBug" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#D55E00"/>
-    </marker>
-    <marker id="arrowRule" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#0072B2"/>
-    </marker>
-    <marker id="arrowPlan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#CC79A7"/>
     </marker>
     <marker id="arrowDim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#6b6b66"/>
@@ -18,11 +12,12 @@
   </defs>
   <rect width="900" height="570" fill="#fafaf7"/>
 
-  <!-- gate: every finding is answered at its commit. A filed one becomes an issue (right, top); one not fixed or
-       filed still counts for its rule or its plan (right); the rest ends there -->
+  <!-- gate: every finding is answered at its commit. A filed one becomes an issue (right); the rest
+       ends there -->
   <rect x="250" y="76" rx="10" ry="10" width="90" height="404" fill="#ffffff" stroke="#6b6b66" stroke-width="1.5" stroke-dasharray="5 5"/>
-  <text x="350" y="88" font-size="12" font-weight="700" fill="#2a2a2a">filed</text>
-  <text x="350" y="152" font-size="12" font-weight="700" fill="#2a2a2a">not fixed</text>
+  <text x="350" y="268" font-size="12" font-weight="700" fill="#2a2a2a">filed</text>
+  <text x="350" y="292" font-size="11" fill="#6b6b66">a wrong result in a</text>
+  <text x="350" y="306" font-size="11" fill="#6b6b66">file it didn't touch</text>
   <path d="M295,484 L295,508" fill="none" stroke="#6b6b66" stroke-width="2" marker-end="url(#arrowDim)"/>
   <rect x="235" y="514" rx="9" ry="9" width="120" height="36" fill="#f0f0ee" stroke="#6b6b66" stroke-width="1.5"/>
   <text x="295" y="537" text-anchor="middle" font-size="14" fill="#2a2a2a">Ends at commit</text>
@@ -64,67 +59,37 @@
   <text x="116" y="550" text-anchor="middle" font-size="13" fill="#2a2a2a">Mechanical checks</text>
   <path d="M220,532 L229,532" fill="none" stroke="#6b6b66" stroke-width="2" marker-end="url(#arrowDim)"/>
 
-  <!-- weekly judge -->
-  <rect x="500" y="264" rx="10" ry="10" width="160" height="76" fill="#ffffff" stroke="#0072B2" stroke-width="3"/>
-  <g fill="#2a2a2a" text-anchor="middle">
-    <text x="580" y="296" font-size="18" font-weight="700">Rule count</text>
-    <text x="580" y="322" font-size="13" fill="#6b6b66">3+ sessions?</text>
-  </g>
-  <text x="672" y="307" font-size="14" fill="#6b6b66">weekly judge</text>
-  <!-- the other way into the issue list -->
-  <rect x="500" y="160" rx="9" ry="9" width="200" height="60" fill="#f0f0ee" stroke="#6b6b66" stroke-width="1.5"/>
-  <g fill="#2a2a2a" text-anchor="middle" font-size="13">
-    <text x="600" y="185">Wrong results and defects</text>
-    <text x="600" y="204">agents hit while working</text>
-  </g>
-  <!-- plan post-mortem: a weekly judge step too, but outside the brace (the proposal row sits between) -->
-  <rect x="500" y="452" rx="10" ry="10" width="160" height="88" fill="#ffffff" stroke="#CC79A7" stroke-width="3"/>
-  <g fill="#2a2a2a" text-anchor="middle">
-    <text x="580" y="476" font-size="16" font-weight="700">Plan post-mortem</text>
-    <text x="580" y="498" font-size="13" fill="#6b6b66">weekly judge:</text>
-    <text x="580" y="515" font-size="13" fill="#6b6b66">did later edits</text>
-    <text x="580" y="532" font-size="13" fill="#6b6b66">prove it wrong?</text>
-  </g>
-  <!-- what happens to its output: the GitHub chain on top, the proposal below the rule count -->
+  <!-- the one list, and what happens to an issue on it -->
   <g fill="#ffffff" stroke="#2a2a2a" stroke-width="1.5">
-    <rect x="500" y="72"  rx="9" ry="9" width="120" height="44"/>
-    <rect x="648" y="72"  rx="9" ry="9" width="120" height="44"/>
-    <rect x="796" y="72"  rx="9" ry="9" width="90"  height="44"/>
-    <rect x="500" y="370" rx="9" ry="9" width="120" height="44"/>
-    <rect x="648" y="370" rx="9" ry="9" width="200" height="44"/>
+    <rect x="500" y="252" rx="9" ry="9" width="120" height="44"/>
+    <rect x="648" y="252" rx="9" ry="9" width="120" height="44"/>
+    <rect x="796" y="252" rx="9" ry="9" width="90"  height="44"/>
   </g>
   <g fill="#2a2a2a" text-anchor="middle" font-size="15">
-    <text x="560" y="92">GitHub issue</text>
-    <text x="708" y="92">Verify</text>
-    <text x="841" y="92">Fix PR</text>
-    <text x="560" y="390">Proposal</text>
-    <text x="748" y="390">Doc edited, or rejected</text>
+    <text x="560" y="272">GitHub issue</text>
+    <text x="708" y="272">Verify</text>
+    <text x="841" y="272">Fix PR</text>
   </g>
   <g fill="#6b6b66" text-anchor="middle" font-size="11">
-    <text x="560" y="108">evidence, one list</text>
-    <text x="708" y="108">an agent traces it</text>
-    <text x="841" y="108">closes the issue</text>
-    <text x="560" y="406">in a rules PR</text>
-    <text x="748" y="406">Maintainer, in judge-review</text>
+    <text x="560" y="288">evidence, one list</text>
+    <text x="708" y="288">an agent traces it</text>
+    <text x="841" y="288">closes the issue</text>
+  </g>
+  <!-- the other way into the issue list -->
+  <rect x="460" y="340" rx="9" ry="9" width="200" height="60" fill="#f0f0ee" stroke="#6b6b66" stroke-width="1.5"/>
+  <g fill="#2a2a2a" text-anchor="middle" font-size="13">
+    <text x="560" y="365">Wrong results and defects</text>
+    <text x="560" y="384">agents hit while working</text>
   </g>
   <g stroke="#6b6b66" stroke-width="2" fill="none" marker-end="url(#arrowDim)">
-    <path d="M560,158 L560,122" />
-    <path d="M622,94 L642,94" />
-    <path d="M770,94 L790,94" />
-    <path d="M560,342 L560,364" />
-    <path d="M622,392 L642,392" />
-    <path d="M560,450 L560,420" />
+    <path d="M560,338 L560,302" />
+    <path d="M622,274 L642,274" />
+    <path d="M770,274 L790,274" />
   </g>
 
   <!-- every finding reaches the gate -->
   <g stroke="#2a2a2a" stroke-width="2.5" fill="none">
     <path d="M220,101 L248,101 M220,159 L248,159 M220,217 L248,217 M220,275 L248,275 M220,333 L248,333 M220,391 L248,391 M220,452 L248,452"/>
   </g>
-  <path d="M340,94 L494,94" fill="none" stroke="#D55E00" stroke-width="2.5" marker-end="url(#arrowBug)"/>
-  <g stroke="#0072B2" stroke-width="2.5" fill="none" marker-end="url(#arrowRule)">
-    <path d="M340,159 L380,159 C440,159 440,284 495,284" />
-    <path d="M340,217 L380,217 C440,217 440,302 495,302" />
-    <path d="M340,275 L370,275 C430,275 430,320 495,320" />
-  </g>
-  <path d="M340,452 L380,452 C440,452 440,496 495,496" fill="none" stroke="#CC79A7" stroke-width="2.5" marker-end="url(#arrowPlan)"/>
+  <path d="M340,274 L494,274" fill="none" stroke="#D55E00" stroke-width="2.5" marker-end="url(#arrowBug)"/>
 </svg>

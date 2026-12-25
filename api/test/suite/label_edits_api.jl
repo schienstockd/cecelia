@@ -1,0 +1,153 @@
+# The Edit routes (api/src/label_edits_api.jl) on a real two-level mask store: an edit is saved, every
+# read of the mask shows it, and a mask that was replaced gets none of it.
+
+@testset "API: /api/labels/edits — draw, merge, delete, undo on a stored mask" begin
+    conf = cecelia_conf(); dirs = get!(conf, "dirs", Dict{String,Any}())
+    had = haskey(dirs, "projects"); old = get(dirs, "projects", nothing)
+    tmp = mktempdir(); dirs["projects"] = tmp
+    try
+        pu, iu = "LBEDIT", "imgAAA"
+        root = joinpath(tmp, pu, "1", iu); mkpath(root)
+        nx, ny, nz, nt = 40, 30, 3, 2
+        # t 0: cell 1 on planes 0–1, cell 2 beside it on plane 0. t 1: cell 3
+        base = zeros(UInt32, nx, ny, nz, nt)
+        base[5:10, 5:10, 1:2, 1] .= 1
+        base[11:16, 5:10, 1, 1] .= 2
+        base[20:25, 20:25, 3, 2] .= 3
+        function write_mask(vn, vol)
+            p = joinpath(root, "labels", "$vn.zarr"); rm(p; force = true, recursive = true); mkpath(p)
+            axes = [Dict("name" => a) for a in ("t", "z", "y", "x")]
+            g = zgroup(Zarr.DirectoryStore(p); attrs = Dict("multiscales" => [Dict("axes" => axes,
+                "datasets" => [Dict("path" => "0"), Dict("path" => "1")])]))
+            for (l, v) in enumerate((vol, vol[1:2:end, 1:2:end, :, :]))
+                a = zcreate(UInt32, g, string(l - 1), size(v)...; chunks = (16, 16, 1, 1))
+                a[:, :, :, :] = v
+            end
+        end
+        write_mask("A", base)
+        write_json_atomic(joinpath(root, "ccid.json"), Dict(
+            "uid" => iu, "class" => "CciaImage", "name" => "still",
+            "labels" => Dict("A" => ["A.zarr"], "B" => ["A.zarr"], "H" => ["A.zarr", "H_halo.zarr"]),
+            "label_props" => Dict("A" => "A.h5ad", "H" => "H.h5ad")))
+        mkpath(joinpath(root, "labels", "H_halo.zarr"))
+
+        seq = Ref(0)
+        function act(action; vn = "A", kw...)
+            st, b = _post(api_label_edits_post, Dict{String,Any}("projectUid" => pu, "imageUid" => iu,
+                "valueName" => vn, "action" => action, "seq" => seq[], (string(k) => v for (k, v) in kw)...))
+            r = JSON3.read(b); st == 200 && (seq[] = r.seq)
+            st, r
+        end
+        # the whole mask as the viewer reads it, at one level
+        function shown(level = 0)
+            zp = joinpath(root, "labels", "A.zarr")
+            cat([(v = read_slab(zp, t, 0; z = 0:nz-1, level)[1];
+                  overlay_label_edits(v, zp, "A", level, t; z = 0:nz-1)) for t in 0:nt-1]...; dims = 4)
+        end
+        box(x0, y0, x1, y1) = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]     # pixels x0 … x1 - 1
+        want = copy(base)
+        @test shown() == base
+
+        # redraw cell 1 on plane 0, over part of its neighbour: the neighbour stays whole
+        st, r = act("draw"; t = 0, z = 0, selected = 1, points = box(6, 4, 14, 10))
+        @test (st, r.outcome, r.cell, r.pending, r.undo) == (200, "replaced", 1, 1, "draw")
+        want[5:10, 5:10, 1, 1] .= 0; want[7:10, 5:10, 1, 1] .= 1
+        @test shown() == want
+        # trace it on plane 2, where it was missing: the same cell
+        st, r = act("draw"; t = 0, z = 2, selected = 1, points = box(4, 4, 10, 10))
+        @test (r.outcome, r.cell) == ("added", 1)
+        want[5:10, 5:10, 3, 1] .= 1
+        # nothing selected: a new cell, above every id of every timepoint
+        st, r = act("draw"; t = 0, z = 1, points = box(30, 20, 33, 22))
+        @test (r.outcome, r.cell) == ("new", 4)
+        want[31:33, 21:22, 2, 1] .= 4
+        # merge and delete reach every plane of the timepoint, no other
+        st, r = act("merge"; t = 0, ids = [2, 1], into = 2)
+        @test (st, r.cell) == (200, 2)
+        want[:, :, :, 1] = replace(want[:, :, :, 1], UInt32(1) => UInt32(2))
+        st, r = act("delete"; t = 0, ids = [4])
+        want[:, :, :, 1] = replace(want[:, :, :, 1], UInt32(4) => UInt32(0))
+        @test shown() == want
+        @test shown(1) == want[1:2:end, 1:2:end, :, :]            # the zoomed-out view agrees
+
+        # what is clicked is what is shown: (7, 5) belonged to cell 1 before the merge
+        st, b = _post(api_viewer_pick_cell, Dict("projectUid" => pu, "imageUid" => iu, "valueName" => "A",
+                                                 "t" => 0, "z" => 0, "x" => 7, "y" => 5))
+        @test (st, JSON3.read(b).label) == (200, 2)
+        st, b = _post(api_viewer_pick_rect, Dict("projectUid" => pu, "imageUid" => iu, "valueName" => "A",
+            "t" => 0, "z" => 1, "x1" => 0, "y1" => 0, "x2" => nx - 1, "y2" => ny - 1))
+        @test JSON3.read(b).nLabels == 1
+        @test Cecelia.load_label_edits(root, "A").edits[1].t == 0
+        # the store itself was never written
+        @test read_slab(joinpath(root, "labels", "A.zarr"), 0, 0)[1] == base[:, :, :, 1]
+
+        # a second window that has not seen the last edit is refused, and told where things are
+        st, b = _post(api_label_edits_post, Dict("projectUid" => pu, "imageUid" => iu, "valueName" => "A",
+                                                 "action" => "undo", "seq" => seq[] - 1))
+        @test (st, JSON3.read(b).state.seq) == (409, seq[])
+        # refusals change nothing
+        for (action, kw) in (("draw", (; t = 0, z = 0, points = [[1, 1], [2, 2]])), ("draw", (; t = 9, z = 0, points = box(1, 1, 3, 3))),
+                             ("draw", (; t = 0, z = 0, points = "x")), ("merge", (; t = 0, ids = [2], into = 2)),
+                             ("delete", (; t = 1, ids = [2])), ("redo", (;)), ("paint", (;)))
+            @test act(action; kw...)[1] == 422
+        end
+        @test shown() == want
+
+        # a segmentation task is on this mask: an edit now would belong to the mask it is replacing
+        Cecelia.open_run_log!(Cecelia.init_object(pu, iu), "segment.correct", "A"; task_id = "run1")
+        st, r = act("undo")
+        @test st == 422 && occursin("Wait for it", r.error)
+        Cecelia.close_run_log!(Cecelia.init_object(pu, iu), "run1", "done")
+        # a task that started while an edit was being saved: the edit is taken back, an undo stays
+        zpA = joinpath(root, "labels", "A.zarr"); at_seq(a) = (seq[] = label_edits_for(zpA, "A")[1].seq; a)
+        @test act("delete"; t = 0, ids = [2])[1] == 200 && shown() != want
+        @test at_seq(_take_back!(root, zpA, "A", "delete")) && shown() == want
+        @test act("undo")[1] == 200 && !_take_back!(root, zpA, "A", "undo")
+        @test act("redo")[1] == 200 && shown() == want
+        # …and coordinates from another image version are refused
+        @test act("undo"; imageNX = nx + 8, imageNY = ny)[1] == 422
+
+        # undo all: the stored mask again; redo all: the edited one
+        for _ in 1:5; @test act("undo")[1] == 200; end
+        @test shown() == base && act("undo")[1] == 422
+        for _ in 1:5; @test act("redo")[1] == 200; end
+        @test shown() == want
+
+        # the cockpit must not rewrite a mask with drawn edits on it
+        log = String[]
+        img = Cecelia.init_object(pu, iu)
+        @test Cecelia._run_task(Cecelia.SegmentCorrect(), img, Dict{String,Any}("valueName" => "A",
+            "labelOps" => [Dict("op" => "label.remove", "t" => 0, "ids" => [2])]); on_log = l -> push!(log, l)) === nothing
+        @test occursin("5 edit(s) drawn in the viewer", join(log, "\n"))
+
+        # re-segmented: none of the edits show, editing waits for the user, the drawn work is set aside
+        base2 = copy(base); base2[1, 1, 1, 1] = 9; write_mask("A", base2)
+        @test shown() == base2
+        q() = JSON3.read(api_label_edits_get(HTTP.Request("GET",
+            "/api/labels/edits?projectUid=$pu&imageUid=$iu&valueName=A"))[2])
+        @test (q().pending, q().foreign, q().undo) == (0, 5, nothing)
+        @test act("draw"; t = 0, z = 1, points = box(30, 20, 33, 22))[1] == 422
+        st, r = act("discard")
+        @test (st, r.pending, r.foreign) == (200, 0, 0)
+        @test count(startswith("discarded_A_"), readdir(joinpath(root, "corrections"))) == 1
+        @test act("draw"; t = 0, z = 1, points = box(30, 20, 33, 22))[2].cell == 10
+
+        # a mask with no time axis shows its edits at every timepoint of the image over it
+        p = joinpath(root, "labels", "S.zarr"); mkpath(p)
+        g = zgroup(Zarr.DirectoryStore(p); attrs = Dict("multiscales" => [Dict(
+            "axes" => [Dict("name" => a) for a in ("z", "y", "x")], "datasets" => [Dict("path" => "0")])]))
+        a = zcreate(UInt32, g, "0", 8, 8, 1; chunks = (8, 8, 1)); a[:, :, :] = ones(UInt32, 8, 8, 1)
+        Cecelia.start_label_edits!(root, "S", p; max_id = 1)
+        Cecelia.append_label_edit!(root, "S", Cecelia.load_label_edits(root, "S"); kind = "delete", t = 0, cell = 0,
+            planes = [0 => [Cecelia.LabelEditRun(0, y, 8, 1, 0) for y in 0:7]])
+        @test all(all(==(0), overlay_label_edits(read_slab(p, t, 0; z = 0)[1], p, "S", 0, t; z = 0)) for t in (0, 4))
+
+        # masks Edit can't handle say why
+        seq[] = 0
+        @test occursin("not been measured", act("undo"; vn = "B")[2].error)
+        @test occursin("halo", act("undo"; vn = "H")[2].error)
+        @test act("undo"; vn = "nope")[1] == 404
+    finally
+        had ? (dirs["projects"] = old) : delete!(dirs, "projects")
+    end
+end

@@ -1,4 +1,4 @@
-"""Tests for `cecelia.effectiveness.judge_staleness` — the recital console's stopped-judge warning.
+"""Tests for `cecelia.effectiveness.judge_staleness` — the recital console's warnings about the judge's work.
 
 Design: docs/ai-assist/WEEKLY_JUDGE.md. Run with `pixi run test-py`.
 """
@@ -8,58 +8,7 @@ import pathlib
 import tempfile
 import unittest
 
-from cecelia.effectiveness.judge_staleness import JudgeWarning, judge_record_warning, night_warning
-
-
-class JudgeStalenessTest(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.store = pathlib.Path(tmp.name) / "judge-runs"
-        self.store.mkdir()
-
-    def _record(self, date, kind="pass"):
-        (self.store / f"{date}.json").write_text(json.dumps({"kind": kind}), encoding="utf-8")
-
-    def test_fires_on_an_old_store(self):
-        self._record("2026-09-01")
-        msg = judge_record_warning(self.store, today=dt.date(2026, 9, 15))
-        self.assertIn("no run record for 14 days", msg)
-
-    def test_silent_on_a_fresh_store(self):
-        self._record("2026-09-01")
-        self._record("2026-09-08")
-        self.assertIsNone(judge_record_warning(self.store, today=dt.date(2026, 9, 17)))   # 9 = 7 + 2
-
-    def test_a_recent_failure_says_so(self):
-        self._record("2026-09-08", kind="failure")
-        self.assertIn("pass failed", judge_record_warning(self.store, today=dt.date(2026, 9, 9)))
-
-    def test_a_pass_with_a_failed_judge_says_so(self):
-        (self.store / "2026-09-08.json").write_text(json.dumps(
-            {"kind": "pass", "run": {"failed": {"sweep": "boom", "rules": "boom"}}}), encoding="utf-8")
-        msg = judge_record_warning(self.store, today=dt.date(2026, 9, 9))
-        self.assertIn("its rules and sweep judge failed", msg)
-
-    def test_a_long_running_console_drops_a_superseded_failure(self):
-        (self.store / "2026-09-08.json").write_text(json.dumps(
-            {"kind": "pass", "run": {"failed": {"rules": "boom"}}}), encoding="utf-8")
-        today = [dt.date(2026, 9, 9)]
-        judge = JudgeWarning(self.store, today=lambda: today[0])
-        self.assertIn("its rules judge failed", judge.get())
-        self._record("2026-09-15")   # the next pass is fine
-        today[0] = dt.date(2026, 9, 16)
-        self.assertIsNone(judge.get())
-        today[0] = dt.date(2026, 9, 30)   # and a stopped timer still surfaces, from the date alone
-        self.assertIn("no run record for 15 days", judge.get())
-
-    def test_no_store_is_silent(self):
-        self.assertIsNone(judge_record_warning(self.store.parent / "missing"))
-
-    def test_files_that_are_not_dated_records_are_ignored(self):
-        (self.store / "notes.json").write_text("{}", encoding="utf-8")
-        self.assertIsNone(judge_record_warning(self.store, today=dt.date(2026, 9, 9)))
-
+from cecelia.effectiveness.judge_staleness import COHERENCE_DAYS, JudgeWarning, coherence_warning, night_warning
 
 
 class NightWarningTest(unittest.TestCase):
@@ -74,8 +23,8 @@ class NightWarningTest(unittest.TestCase):
         (self.folder / "2026-12-21.json").write_text("{}", encoding="utf-8")   # the scheduler runs here
 
     def night(self, **summary) -> None:
-        good = {"pass_recorded": True, "pass_runs": 0, "fix_runs": 1, "fix_sessions": 5, "queued": 38,
-                "parked_waiting": 0, "why": "past the deadline"}
+        good = {"fix_runs": 1, "fix_sessions": 5, "queued": 38, "parked_waiting": 0,
+                "why": "past the deadline"}
         (self.folder / "2026-12-22.json").write_text(json.dumps({"summary": {**good, **summary}}), encoding="utf-8")
 
     def line(self, hour: int = 9) -> str | None:
@@ -88,9 +37,8 @@ class NightWarningTest(unittest.TestCase):
         self.assertIsNone(self.line())
 
     def test_a_night_that_did_nothing_says_what_and_why(self):
-        self.night(pass_recorded=False, fix_runs=0, fix_sessions=0, parked_waiting=16, why="usage limit until 05:12")
-        self.assertEqual(self.line(), "Last night: the weekly pass left no record (0 runs); no fix session ran, "
-                                      "38 queued (usage limit until 05:12); 16 parked waiting")
+        self.night(fix_runs=0, fix_sessions=0, parked_waiting=16, why="usage limit until 05:12")
+        self.assertEqual(self.line(), "Last night: no fix session ran, 38 queued (usage limit until 05:12); 16 parked waiting")
 
     def test_an_unreadable_queue_is_not_an_empty_one(self):
         self.night(fix_sessions=0, queued=None)
@@ -109,10 +57,33 @@ class NightWarningTest(unittest.TestCase):
         self.assertIsNone(night_warning(self.root / "nowhere", dt.datetime(2026, 12, 23, 12)))
 
     def test_an_open_console_picks_up_the_night_file(self):
-        judge = JudgeWarning(self.root / "judge-runs", now=lambda: dt.datetime(2026, 12, 23, 9))
+        judge = JudgeWarning(self.root, now=lambda: dt.datetime(2026, 12, 23, 9))
         self.assertIn("never ran", judge.get())
         self.night(fix_sessions=0)
         self.assertIn("no fix session ran", judge.get())
+        (self.root / "coherence.json").write_text('{"date": "2026-12-23", "rose": {"cycles": [6, 9]}}', encoding="utf-8")
+        self.assertIn(" · Coherence, up on last month: cycles 6 to 9", judge.get())
+
+
+class CoherenceWarningTest(unittest.TestCase):
+    TODAY = dt.date(2027, 1, 1)
+
+    def line(self, text: str | None, after: int = 0) -> str | None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "coherence.json"
+            if text is not None:
+                path.write_text(text, encoding="utf-8")
+            return coherence_warning(path, self.TODAY + dt.timedelta(days=after))
+
+    def test_a_jump_shows_for_a_week(self):
+        month = '{"date": "2027-01-01", "rose": {"cycles": [6, 9], "clones": [170, 190]}}'
+        self.assertEqual(self.line(month), "Coherence, up on last month: clones 170 to 190, cycles 6 to 9")
+        self.assertIsNotNone(self.line(month, COHERENCE_DAYS - 1))
+        self.assertIsNone(self.line(month, COHERENCE_DAYS))
+
+    def test_silent_with_no_jump_no_file_or_a_broken_one(self):
+        for text in (None, "{", "[]", "{}", '{"date": "2027-01-01", "rose": {}}', '{"date": "x", "rose": {"a": [1, 9]}}'):
+            self.assertIsNone(self.line(text), text)
 
 
 if __name__ == "__main__":

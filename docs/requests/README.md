@@ -7,7 +7,7 @@ ids and data names), each with its time.
 
 **Generated, not hand-written.** `pixi run requests` (`python/cecelia/effectiveness/request_ledger.py`)
 builds the entries from a local store that each `gh pr create` writes, and opens them as one
-`requests/<date>` pull request before the weekly judge pass. Don't edit these files by hand; the only
+`requests/<date>` pull request once a month, from the nightly fix window. Don't edit these files by hand; the only
 hand edits are the maintainer's, in that pull request.
 
 **Read before merging.** The maintainer reads every entry in the ledger PR and cuts or rewrites what
@@ -18,7 +18,7 @@ local record; keep it when rewriting an entry.
 An entry the scrubber can't clear reads *Request withheld*. Code paths quoted in an ask are as they
 were when it was asked; they aren't kept current.
 
-Only asks typed by a person are listed: PRs opened by the weekly judge's scripts or by bots are not,
+Only asks typed by a person are listed: PRs opened by the judge's scripts or by bots are not,
 and neither is a brief code wrote and opened a session on (judge-review's bug and rule briefs), nor
 a `!` shell command or a bare slash command.
 Design: [`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).

@@ -144,7 +144,8 @@ thumbnail for that node (see `docs/SCHEDULER.md` → *Live QC row*); no other wi
 
 **`citations` (required on every built-in task; `[]` when it runs no published method).** The published methods the task runs, as bare DOIs:
 `"citations": ["10.1038/s41592-020-01018-x"]`. A method only one setting runs takes a param-style
-condition: `{ "doi": "10.1038/s41598-019-41695-z", "showIf": { "clusterMethod": "leiden" } }`. A
+condition: `{ "doi": "10.1038/s41598-019-41695-z", "showIf": { "clusterMethod": "leiden" } }`; a
+`"<group>.<param>"` key (`"models.model"`) holds when any entry of that repeatable group does. A
 composite cites its steps' citations too. They fill the `cite` column of the Parameters CSV
 (`history_params_table`, read through `task_citations`, which drops anything that is not a bare DOI).
 Check every DOI against Crossref before adding it; a testset fails on a malformed one in a built-in spec, and on a built-in spec with no `citations` key. A composite whose steps carry the citations says `[]`.
@@ -1029,13 +1030,14 @@ param it is about. Keys are AND-ed; a list within one key is OR-ed:
 { "key": "sigma",       "label": "Sigma",  "type": "float", "showIf": { "method": ["gaussian", "bilateral"] } }
 ```
 
-Three operator forms read the value rather than matching it: `{ "csvPath": { "notEndsWith": ".xml" } }`
+Four operator forms read the value rather than matching it: `{ "csvPath": { "notEndsWith": ".xml" } }`
 (also `endsWith`) for a path's extension, and `{ "correctChannels": { "minItems": 2 } }` for a
 multi-select holding at least n entries (`maxItems` for at most n: `{ "groupBy": { "maxItems": 0 } }`
 is "nothing selected") — add `"equals": v` to count only entries equal to v, of a
 list or of a map's values (AF correction's "different cell types" is
 `{ "channelRoles": { "minItems": 1, "equals": "competing" } }`: it only means something when
-something competes), and `{ "sigma": { "above": 0 } }` for a number that is switched on. An operator neither side implements satisfies nothing.
+something competes), and `{ "sigma": { "above": 0 } }` for a number that is switched on, and
+`{ "model": { "notIn": ["cyto2", "cyto3"] } }` for any value but the listed ones. An operator neither side implements satisfies nothing.
 
 Comparison is on the **string** form: a spec is JSON and a control's value is whatever the widget
 emits, so `"1"` in a spec matches the number `1` a slider produced. Without that the same condition
