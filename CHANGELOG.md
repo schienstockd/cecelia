@@ -31,8 +31,13 @@ These change results when old work is re-run or re-opened:
 
 - **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
 - **Methods reports cite the right Cellpose paper**: each run cites the paper for the model it used. Export again to update an older report.
+- **Methods text for Track measures** defines each measure and says 2D or 3D.
 - **Methods report, Cluster cells**: the sentence now states the pooling, scaling, transform, neighbour graph, UMAP and left-out cells; results are unchanged.
 - **Methods report, HMM**: the sentences now state the model, how it is fitted, the smoothing, cells without a state and how transitions are recorded; results are unchanged.
+
+### Removed
+
+- **Correcting labels in the correction cockpit**: use Edit in the viewer. A saved chain with *Correct labels* stops with that message; old runs still show.
 
 ### Fixed
 

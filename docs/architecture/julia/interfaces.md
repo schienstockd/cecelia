@@ -18,30 +18,34 @@ names shows nothing). How to add a task end to end: [`docs/MODULES.md`](../../MO
 
 ## `CciaTask`
 
-Defined in `app/src/tasks/task.jl:9` · 61 subtypes · 0 required, 18 with a default, 2 subtype-specific
+Defined in `app/src/tasks/task.jl:9` · 59 subtypes · 0 required, 22 with a default, 2 subtype-specific
 
 **To add a subtype** — implement the required and expected functions; override an optional one only to change its default.
 
 | Function | Kind | Implemented by |
 |---|---|---|
-| `_run_task` | **expected** — has a default, but nearly every subtype overrides it | AfCells, AfCorrect, AggregatesMeshes, BayesianTracking, BinImage, Branching, CellContacts, CellNeighbours, … (59 of 61) |
-| `_apply_group_entry_defaults` | optional | CompositeTask (1 of 61) |
-| `_apply_spec_defaults` | optional | CompositeTask (1 of 61) |
-| `_clamp_to_spec` | optional | CompositeTask (1 of 61) |
-| `_spec_path` | optional | CompositeTask (1 of 61) |
-| `_task_spec` | optional | CompositeTask (1 of 61) |
-| `live_outputs` | optional | CellposeSegment, CoastalSegment, CompositeTask (3 of 61) |
-| `manual_check` | optional | ManualGate (1 of 61) |
-| `preview_params` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, RegionEdge, Ridges, Smooth, SplitTissues (8 of 61) |
-| `preview_py_env` | optional | CellposeSegment, CompositeTask (2 of 61) |
-| `task_output_effect` | optional | AfCorrect, BinImage, CompositeTask, CopyImage, CropImage, Denoise, DriftCorrect, DtypeConvert, … (17 of 61) |
-| `task_output_name` | optional | CompositeTask (1 of 61) |
-| `task_params_name` | optional | CompositeTask (1 of 61) |
-| `task_previewable` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, RegionEdge, Ridges, Smooth, SplitTissues (8 of 61) |
-| `task_requires_axes` | optional | CompositeTask (1 of 61) |
-| `task_requires_scale` | optional | CompositeTask (1 of 61) |
-| `task_writes_into_key` | optional | CompositeTask (1 of 61) |
-| `validate_params` | optional | CompositeTask, SegmentCorrect, TrackCorrect, TrainFlowModel (4 of 61) |
+| `_run_task` | **expected** — has a default, but nearly every subtype overrides it | AfCells, AfCorrect, AggregatesMeshes, BayesianTracking, BinImage, Branching, CellContacts, CellNeighbours, … (57 of 59) |
+| `_apply_group_entry_defaults` | optional | CompositeTask (1 of 59) |
+| `_apply_spec_defaults` | optional | CompositeTask (1 of 59) |
+| `_clamp_to_spec` | optional | CompositeTask (1 of 59) |
+| `_spec_path` | optional | CompositeTask (1 of 59) |
+| `_task_spec` | optional | CompositeTask (1 of 59) |
+| `live_outputs` | optional | CellposeSegment, CoastalSegment, CompositeTask (3 of 59) |
+| `manual_check` | optional | ManualGate (1 of 59) |
+| `preview_params` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, RegionEdge, Ridges, Smooth, SplitTissues (8 of 59) |
+| `preview_py_env` | optional | CellposeSegment, CompositeTask (2 of 59) |
+| `resolve_run_params` | optional | SegmentUpdateMeasures (1 of 59) |
+| `task_corrected_key` | optional | CompositeTask (1 of 59) |
+| `task_output_effect` | optional | AfCorrect, BinImage, CompositeTask, CopyImage, CropImage, Denoise, DriftCorrect, DtypeConvert, … (17 of 59) |
+| `task_output_name` | optional | CompositeTask (1 of 59) |
+| `task_params_name` | optional | CompositeTask (1 of 59) |
+| `task_previewable` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, RegionEdge, Ridges, Smooth, SplitTissues (8 of 59) |
+| `task_requires_axes` | optional | CompositeTask (1 of 59) |
+| `task_requires_scale` | optional | CompositeTask (1 of 59) |
+| `task_writes_into_key` | optional | CompositeTask (1 of 59) |
+| `task_written_columns` | optional | CellContacts, ContactsMeshes (2 of 59) |
+| `validate_params` | optional | CompositeTask, TrackCorrect, TrainFlowModel (3 of 59) |
+| `with_step_defaults` | optional | CompositeTask (1 of 59) |
 
 Subtype-specific (no default; only these subtypes have one, so not part of the contract): `_staleness_changed` (SegmentStalenessReport, TrackingStalenessReport); `_staleness_fun_name` (SegmentStalenessReport, TrackingStalenessReport)
 
@@ -60,15 +64,15 @@ Subtypes by where they are defined:
 | `tasks/gate` | ManualGate |
 | `tasks/importImages` | ImmunemapFetch, ImportOmezarr, MeasureSignal, MigrateLegacy, RemoveImage |
 | `tasks/opticalFlow` | TrainFlowModel, TrainSupportDenoise |
-| `tasks/segment` | AfCells, Branching, CellposeSegment, CoastalSegment, ImportLabels, MeasureLabels, Ridges, SegmentCorrect, SegmentCorrectCarryOverRestore, SegmentCorrectCarryOverSnapshot |
+| `tasks/segment` | AfCells, Branching, CellposeSegment, CoastalSegment, ImportLabels, MeasureLabels, Ridges, SegmentUpdateMeasures |
 | `tasks/spatialAnalysis` | AggregatesMeshes, CellContacts, CellNeighbours, ContactsMeshes, DetectAggregates, NeighbourStats, ProximityProfile, RegionEdge, RoiDiscovery, SpatialPattern |
 | `tasks/task` | CompositeTask |
 | `tasks/testTasks` | IncrementalPlotTask, TestImageTask, TestSetTask |
 | `tasks/tracking` | BayesianTracking, TrackCorrect, TrackMeasures |
 
-<details><summary>39 shared operations — take any `CciaTask`, no subtype overrides them</summary>
+<details><summary>48 shared operations — take any `CciaTask`, no subtype overrides them</summary>
 
-`_apply_group_order`, `_apply_param_requires`, `_apply_param_requires_by_axes`, `_composite_step_names`, `_composite_steps`, `_flatten_sections`, `_fun_name_from_task`, `_inject_dynamic_options!`, `_live_outputs_for`, `_needs_dynamic_options`, `_register_cohort_composite!`, `_repeatable_group_keys`, `_section_keys`, `_spec_output_value_name`, `_task_pool_name`, `_will_run_params`, `_with_run_target`, `effective_pool_name`, `hpc_dispatch_for`, `hpc_resources`, `hpc_task_class`, `legacy_um_params`, `output_registry`, `preview_env`, `preview_params_for_run`, `preview_steps_not_previewed`, `register_builtin_task!`, `register_task!`, `resolve_params_unscoped`, `resolve_run_params`, `run_task`, `run_tasks`, `task_applicability_reason`, `task_applies`, `task_citations`, `task_manual`, `task_missing_scale`, `task_runs_on_hpc`, `task_scope`
+`_apply_group_order`, `_apply_param_requires`, `_apply_param_requires_by_axes`, `_composite_step_names`, `_composite_steps`, `_custom_spec_key`, `_drop_overridden_frames`, `_flatten_sections`, `_fun_name_from_task`, `_inject_dynamic_options!`, `_live_outputs_for`, `_names_time_setting`, `_needs_dynamic_options`, `_register_cohort_composite!`, `_repeatable_group_keys`, `_section_keys`, `_settle_frames`, `_spec_output_value_name`, `_spec_param`, `_task_pool_name`, `_task_specs`, `_will_run_params`, `_with_run_target`, `complete_old_frames!`, `effective_pool_name`, `hpc_dispatch_for`, `hpc_resources`, `hpc_task_class`, `legacy_um_params`, `output_registry`, `preview_env`, `preview_params_for_run`, `preview_steps_not_previewed`, `register_builtin_task!`, `register_task!`, `resolve_params_unscoped`, `run_task`, `run_tasks`, `speed_param_distance`, `task_applicability_reason`, `task_applies`, `task_citations`, `task_makes_new_image`, `task_manual`, `task_missing_scale`, `task_runs_on_hpc`, `task_scope`, `time_param_frames`
 
 </details>
 
@@ -185,9 +189,9 @@ classDiagram
   Gate <|-- SliceGate
 ```
 
-<details><summary>14 shared operations — take any `Gate`, no subtype overrides them</summary>
+<details><summary>15 shared operations — take any `Gate`, no subtype overrides them</summary>
 
-`_disp_map`, `_gate_mask`, `_rule_values`, `anchor_rule`, `gate_channels`, `gate_shape_spec`, `inside`, `needs_anchor`, `project_gate`, `project_point`, `resolve_gate`, `resolve_with_flags`, `rule_flags`, `set_gate!`
+`_disp_map`, `_gate_mask`, `_rule_values`, `anchor_rule`, `gate_channels`, `gate_raw`, `gate_shape_spec`, `inside`, `needs_anchor`, `project_gate`, `project_point`, `resolve_gate`, `resolve_with_flags`, `rule_flags`, `set_gate!`
 
 </details>
 
@@ -515,7 +519,7 @@ classDiagram
 
 ## `PyDispatch`
 
-Defined in `app/src/py_runner.jl:195` · 1 subtypes · 16 required, 1 with a default
+Defined in `app/src/py_runner.jl:190` · 1 subtypes · 16 required, 1 with a default
 
 **To add a subtype** — implement the required and expected functions; override an optional one only to change its default.
 

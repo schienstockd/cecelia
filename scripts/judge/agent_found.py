@@ -39,7 +39,7 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.log import append_event  # noqa: E402
-from cecelia.effectiveness.public_text import defuse, leaks  # noqa: E402
+from cecelia.effectiveness.public_text import defuse, leaks, show_tags  # noqa: E402
 
 
 def _load_sibling(name: str):
@@ -90,7 +90,7 @@ class AgentFoundError(RuntimeError):
 
 def body(text: str, where: str | None, uids: _t.Collection[str] = ()) -> str:
     lines = [f"**Where:** `{where}`", ""] if where else []
-    return "\n".join([*lines, defuse(text.strip(), uids), "", "---", FOOTER]) + "\n"
+    return "\n".join([*lines, show_tags(defuse(text.strip(), uids)), "", "---", FOOTER]) + "\n"
 
 
 def evidence(text: str) -> list[str]:

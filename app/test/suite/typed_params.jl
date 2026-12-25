@@ -435,34 +435,6 @@ end
         @test isempty(p.intensityChannels)       # default: no per-branch intensities
     end
 
-    # SegmentCorrect — same JSON-string trackOps pattern as tracking.correct.
-    let p = Cecelia.parse_segment_correct_params(Dict{String,Any}(
-            "valueName" => "cells",
-            "labelOps" => Any[Dict{String,Any}(
-                "op" => "label.merge", "t" => 0, "ids" => Any[3, 5], "into" => 3)]))
-        @test p.valueName == "cells"
-        @test length(p.labelOps) == 1
-        @test p.labelOps[1]["op"] == "label.merge"
-        @test p.labelOps[1]["into"] == 3
-    end
-    let p = Cecelia.parse_segment_correct_params(Dict{String,Any}("labelOps" => nothing))
-        @test isempty(p.labelOps)
-    end
-    let p = Cecelia.parse_segment_correct_params(Dict{String,Any}(
-            "labelOps" => "[{\"op\":\"label.remove\",\"t\":0,\"ids\":[7]}]"))
-        @test length(p.labelOps) == 1
-        @test p.labelOps[1]["op"] == "label.remove"
-    end
-
-    # SegmentCorrectCarryOver — a single shared struct for both phases (they read only valueName).
-    let p = Cecelia.parse_segment_correct_carry_over_params(Dict{String,Any}(
-            "valueName" => "corrected"))
-        @test p.valueName == "corrected"
-    end
-    let p = Cecelia.parse_segment_correct_carry_over_params(Dict{String,Any}())
-        @test p.valueName == Cecelia.VERSIONED_DEFAULT_VAL
-    end
-
     # MeasureLabels
     let p = Cecelia.parse_measure_labels_params(Dict{String,Any}(
             "outputValueName" => "cells", "intensityValueName" => "corrected",

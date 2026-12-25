@@ -171,6 +171,28 @@ end
 # A small measured and tracked segmentation `A` (12 cells of 10 × 10 px over 2 frames), its tasks run as the
 # scheduler runs and records them. Not measured with the default settings: a re-measure with the defaults
 # would move every intensity.
+# What the old cockpit's `segment.correct` left behind: cells removed from the stored mask, nothing measured.
+# The task is retired; a project can still hold such a mask, so `run!` below does it in its place.
+const _OLD_LABEL_REMOVE_PY = raw"""
+import numpy as np
+import cecelia.utils.script_utils as script_utils
+import cecelia.utils.zarr_utils as zarr_utils
+p = script_utils.script_params()
+for level in zarr_utils.open_zarr(p['mask'], mode='r+')[0]:
+    for op in p['ops']:
+        frame = level[op['t']]
+        frame[np.isin(frame, op['ids'])] = 0
+        level[op['t']] = frame
+"""
+
+function _old_label_correct!(img, p; on_log)
+    script = joinpath(mktempdir(), "old_label_remove.py"); write(script, _OLD_LABEL_REMOVE_PY)
+    ops = JSON3.read(p["labelOps"], Vector{Dict{String,Any}})
+    @assert all(o -> o["op"] == "label.remove", ops)
+    Cecelia.run_py(script, (; mask = joinpath(img._dir, "labels", p["valueName"] * ".zarr"), ops), mktempdir(); on_log) || return nothing
+    Dict{String,Any}("valueName" => p["valueName"])
+end
+
 function _update_project(dir)
     img, paths = _label_import_project(dir)
     commit_state!(img) do raw
@@ -186,7 +208,9 @@ function _update_project(dir)
         pv = run_provenance(fn, now, p)
         Cecelia.open_run_log!(now, fn, string(get(p, "valueName", "")), p; task_id = tid, inputs = pv.inputs, replaces = pv.replaces)
         log = String[]
-        res = Cecelia._run_task(task, now, merge(p, Dict{String,Any}("_task_id" => tid)); on_log = l -> push!(log, l))
+        on_log = l -> push!(log, l)
+        res = task isa Cecelia.RetiredLabelCorrection ? _old_label_correct!(now, p; on_log) :
+              Cecelia._run_task(task, now, merge(p, Dict{String,Any}("_task_id" => tid)); on_log)
         close_run_log!(now, tid, res === nothing ? "failed" : "done"; unchanged = Cecelia.run_unchanged(res))
         res, log
     end

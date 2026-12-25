@@ -41,7 +41,6 @@ include(joinpath(@__DIR__, "qc", "text.jl"))
 include(joinpath(@__DIR__, "qc", "profile.jl"))   # depth / time findings from the import profile
 include(joinpath(@__DIR__, "qc", "segment.jl"))   # what every segmenter banks (`bank_segment_qc!`)
 include(joinpath(@__DIR__, "qc", "cohort_run_setup.jl"))   # cohort QC: same-named runs set up differently (filled by the plots)
-include(joinpath(@__DIR__, "qc", "label_correction.jl"))   # a manual label correction's findings
 include(joinpath(@__DIR__, "qc", "run_qc_prune.jl"))   # the QC of runs whose columns are gone (`prune_stale_run_qc!`)
 include(joinpath(@__DIR__, "qc", "clipped_cells.jl"))   # cells with clipped voxels, at measure time
 

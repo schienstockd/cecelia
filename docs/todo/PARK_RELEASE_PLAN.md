@@ -57,7 +57,7 @@ The test used a throwaway session (Haiku, two one-word turns).
    - It uses no tokens and needs no hook.
 2. **Default message (decided 2026-12-03, autonomy added 2026-12-04):** "go ahead and work through
    the whole arc autonomously, I'm away: commit, open the PR, merge it when green with
-   `gh pr merge --auto`, fix CI failures and conflicts. no check-ins; stop when merged or when you
+   `gh pr merge --auto --squash`, fix CI failures and conflicts. no check-ins; stop when merged or when you
    need me."
    - It replaces his long line. The session already knows the recital and PR steps from `CLAUDE.md`.
      What it needs from the message is leave to run the whole arc alone (nobody answers a check-in

@@ -33,6 +33,9 @@ function rank(title: string): number {
   return i === -1 ? GROUP_ORDER.length : i
 }
 
+/** The tasks a new chain step can be: every registered one except those that no longer run. */
+export const offeredTaskDefs = (defs: TaskDef[]): TaskDef[] => defs.filter(d => !d.retired)
+
 /**
  * Label order, except that a composite sits directly BEFORE the first of its own steps found in the
  * same group, so every "X + measure" lands just ahead of its plain "X" on every page. Plain alphabetical

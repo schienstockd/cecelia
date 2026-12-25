@@ -62,12 +62,7 @@ exactly the surviving ids. Measure reads it like any secondary store and writes
 - `haloWholeCell=true`: the whole grown object.
 - Growth is `skimage.segmentation.expand_labels`, so neighbours never overlap — they split the gap.
   XY-isotropic in pixels, the same as `labelExpansion`.
-- A label correction (`segment.correct`) rewrites the halo and nuc stores with the base, in the same
-  staged pass (`label_sibling_utils.carry_label_rewrite`). A halo pixel takes the corrected id of its
-  nearest pixel of the old cell — what re-growing it gives after a merge or split, with no halo size
-  needed; a removed cell's ring is dropped, its neighbours' rings are not re-grown into its space. A
-  nucleus goes whole to the split part holding most of it; a merge's nuclei both take the merged id.
-- An edit drawn in the viewer moves outlines, so there the halo is grown again round the cells it changed
+- An edit drawn in the viewer moves outlines, so the halo is grown again round the cells it changed
   (`follow_siblings`): see *Update measures*.
 
 The use case is a nuclear-stain-only segmentation: gate on the nucleus (DAPI, shape) and on
@@ -119,7 +114,7 @@ Shape = image shape without the C axis. dtype = uint32.
 The OME-ZARR metadata includes `axes` (lowercase, no C) and per-level `coordinateTransformations` with physical scale from OME-XML (Y/X scale doubled at each pyramid level).
 
 **Every label store has as many levels as its image** — segmentation, `segment.ridges`,
-`segment.branching`, `segment.correct` and the task-preview stores alike. Levels are built by
+`segment.branching`, `segment.update_measures` and the task-preview stores alike. Levels are built by
 `zarr_utils.write_label_pyramid` (strided, so ids stay ids). The viewer reads a mask at exactly the
 level it draws the image at; a store with fewer levels answers 409 there (`label_level` in
 `api/src/viewer_api.jl`), and the viewer skips it and flags the row. Reading full resolution and

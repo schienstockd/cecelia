@@ -1,19 +1,17 @@
 # Requests
 
-Each merged pull request, with what the maintainer asked Claude Code for in the session that built it,
-in their own words. One file per month (`YYYY-MM.md`) by merge date, one entry per ask: headed by its
-first PR (title, merge date), its other PRs under it, then the prompts as typed (scrubbed of paths,
-ids and data names), each with its time.
+What the maintainer asked Claude Code for, with the merged pull requests each ask had led to when it was published,
+in their own words. One file per month (`YYYY-MM.md`), grouped by the area of Cecelia the change was in.
+Each line is one ask: open it for its other PRs and the prompts as typed (scrubbed of paths, ids and data
+names), each with its time. Prompts that only moved the session on (`ok. build`) are left out.
 
 **Generated, not hand-written.** `pixi run requests` (`python/cecelia/effectiveness/request_ledger.py`)
-builds the entries from a local store that each `gh pr create` writes, and opens them as one
-`requests/<date>` pull request once a month, from the nightly fix window. Don't edit these files by hand; the only
-hand edits are the maintainer's, in that pull request.
+builds the entries once a month from a local store that each `gh pr create` writes. Don't edit these files by hand.
 
-**Read before merging.** The maintainer reads every entry in the ledger PR and cuts or rewrites what
-shouldn't be public (a project, lab or collaborator name, experiment details) before merging it. A cut
-entry is never offered again. Each entry ends with a `<!-- request: … -->` line that ties it to its
-local record; keep it when rewriting an entry.
+**Read before anything is public.** The maintainer reads every entry on their own machine and cuts or
+rewrites what shouldn't be public (a project, lab or collaborator name, experiment details); only then is
+the `requests/<date>` pull request opened. A cut entry is never offered again. Each entry ends with a
+`<!-- request: … -->` line that ties it to its local record.
 
 An entry the scrubber can't clear reads *Request withheld*. Code paths quoted in an ask are as they
 were when it was asked; they aren't kept current.

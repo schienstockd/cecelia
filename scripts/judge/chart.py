@@ -44,7 +44,8 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import read_events  # noqa: E402
-from cecelia.effectiveness.git_context import git_output, merged_prs_since  # noqa: E402
+from cecelia.effectiveness.areas import pr_files  # noqa: E402
+from cecelia.effectiveness.git_context import PR_SUBJECT, git_output, merged_prs_since  # noqa: E402
 from cecelia.effectiveness.request_block import records as _request_records  # noqa: E402
 from cecelia.effectiveness.log import (  # noqa: E402
     FINDING_EVENTS as _FINDING_EVENTS, OUTCOME_DISPLAY_ORDER, OUTCOME_VOCABULARY,
@@ -64,7 +65,6 @@ def _load_sibling(name: str):
 
 
 _record = _load_sibling("record")
-_bugs = _load_sibling("bugs")
 _style = _load_sibling("figure_style")
 _week = _load_sibling("week_chart")
 _backlog = _load_sibling("backlog")
@@ -161,8 +161,7 @@ def pr_dates(log: str) -> list[_dt.date]:
     out = []
     for line in log.splitlines():
         day, _, subject = line.partition(" ")
-        # a merge commit, or a squash merge's `(#123)` subject: the judge's own two patterns
-        if (_bugs._MERGE_PR.match(subject) or _bugs._PR_IN_SUBJECT.search(subject)) and _day(day):
+        if PR_SUBJECT.search(subject) and _day(day):
             out.append(_day(day))
     return sorted(out)
 
@@ -813,24 +812,6 @@ _HISTORY_FIELDS, _HISTORY_LIMIT = "number,title,headRefName,mergedAt,mergeCommit
 HISTORY_CSV = "effort-by-week-area.csv"
 #: The maintainer's ceiling on Dev process's share of prompts; the file ships unset.
 CEILING_PATH = _REPO / "docs" / "ai-assist" / _week.CEILING_NAME
-
-
-def pr_files(*, repo: pathlib.Path = _REPO, ref: str = "HEAD") -> dict[str, list[dict]]:
-    """Each first-parent commit's changed files with their line counts, by commit sha."""
-    log = git_output("log", ref, "--first-parent", "--numstat", "--format=@@%H", cwd=str(repo)) or ""
-    out: dict[str, list[dict]] = {}
-    cur: list[dict] | None = None
-    for line in log.splitlines():
-        if line.startswith("@@"):
-            cur = out.setdefault(line[2:], [])
-        elif line.strip() and cur is not None:
-            parts = line.split("\t", 2)
-            if len(parts) != 3:
-                continue
-            path = re.sub(r"\{[^{}]*=> ([^{}]*)\}", r"\1", parts[2]).replace("//", "/").split(" => ")[-1]
-            cur.append({"path": path, "additions": 0 if parts[0] == "-" else int(parts[0]),
-                        "deletions": 0 if parts[1] == "-" else int(parts[1])})
-    return out
 
 
 def real_bugs(records: _t.Sequence[dict]) -> list[dict]:

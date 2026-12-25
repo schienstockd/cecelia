@@ -27,7 +27,7 @@ is_halo_file(suffix::AbstractString) = suffix == HALO_LABEL_SUFFIX
 The stores a label correction rewrites beside the base: every derived label file of the segmentation
 (`img_label_files`) as `(; path, derived)`, `derived` for a halo (grown from the base, so each pixel
 follows its nearest base pixel) and not for a matched store (a nucleus, which goes whole to one cell).
-The correction runner's `siblings` param (`correct_run.py` → `label_sibling_utils`).
+They follow an edit in *Update measures* (`label_sibling_utils.follow_siblings`).
 """
 correction_sibling_stores(img::CciaImage, value_name::AbstractString) =
     @NamedTuple{path::String, derived::Bool}[(; path, derived = is_halo_file(suffix))

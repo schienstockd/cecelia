@@ -198,11 +198,10 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "Tracks may be too short or the model produced one state — check HMM states and track lengths."),
 
     # motif discovery (behaviour.motif_discovery) — advisory only in v1 (MOTIF_DISCOVERY_PLAN
-    # Decision 8). One info-level receipt per run recording the Leiden resolution + summary stats,
-    # so a cross-group comparison can be audited against the resolution it was clustered at.
+    # Decision 8). One info-level receipt per run recording the Leiden resolution (fixed) + summary stats.
     "motif.resolution_choice" => (
         short = "Ran at resolution {resolution} → {numClasses} class(es)",
-        long  = "Median confidence {medianConfidence}, boundary fraction {boundaryFraction} — lock the resolution before comparing across attribute groups."),
+        long  = "Target classes and Lock resolution don't change this — compare motif classes only within one run."),
 
     # tracking (bayesian_tracking `_tracking_qc!`)
     "tracking.no_tracks" => (
@@ -241,11 +240,6 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "correction.short_tracks" => (
         short = "{count} track(s) below {min} timepoints",
         long  = "Splitting left tracks shorter than tracking's own minimum — join them or remove them."),
-
-    # manual label correction (label_correction_qc_findings)
-    "correction.labels_large_share_edited" => (
-        short = "{pct}% of labels hand-corrected",
-        long  = "This much correction points at the segmentation parameters — revisit those and re-segment instead."),
 
     # downstream staleness after a correction (correction_staleness.jl / P3 Decision 5). ONE finding
     # per report; the affected artefact list rides in `detail.artefacts` so the cockpit can render it
