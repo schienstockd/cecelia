@@ -34,7 +34,7 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import request_block as _rb  # noqa: E402
-from cecelia.effectiveness.areas import _FALLBACK, _SKIP, AREAS, RULES, area_of, file_area  # noqa: E402,F401
+from cecelia.effectiveness.areas import _FALLBACK, _SKIP, AREAS, FINE, RULES, area_of, file_area  # noqa: E402,F401
 from cecelia.effectiveness.palette import load_hex  # noqa: E402
 
 import importlib.util as _importlib_util  # noqa: E402
@@ -98,7 +98,7 @@ CSV_FIELDS = ("week", "area", "whole", "origin_recorded", "bugs", "prompts", "as
 def rules_hash() -> str:
     """Short hash of the area rules: a row computed under other rules says so, and the run recomputes."""
     import hashlib
-    text = repr((RULES, _SKIP.pattern, _FALLBACK))
+    text = repr((FINE, RULES, _SKIP.pattern, _FALLBACK))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:10]
 
 

@@ -122,7 +122,7 @@ It also says whether the defect is a **wrong result**, which sets or removes tha
 defect costs: `result` (a scientific result is wrong), `user` (a crash, a wrong display, a broken workflow),
 `convention` (a broken convention or a copied canonical helper), `perf` or `hygiene`. A live one that is neither a
 wrong result nor hit closes as `declined`. So does one that ordinary use wouldn't hit (label `guard` too; `ordinary`, with what it would
-take), unless a real run hit it. When it has the cause of an older open issue on the same file (`same_as`), its places
+take), unless a real run hit it. When it has the cause of an older open issue on the same file or area (`same_as`), its places
 are added there and it closes; if that one is closed by then, being fixed or held, it stays open and names it. A `fix`
 or `decide` becomes a comment of at most 60 words; the evidence and the rest stay in `backlog.json`, and
 `judge-review` shows them. A wrong result in a file the result review never runs on is printed in the log, so
@@ -178,6 +178,12 @@ tagged *the maintainer kept it* are listed instead. `pixi run judge-rejections` 
 `-- --disown <slug>` counts and files one the maintainer never kept. Two or more wrong ones, and a sweep that files only
 wrong results comes back ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md), kill criterion).
 The script and its step go when the four weeks are over.
+
+**Areas.** Every issue has one `area:` label, set when it is filed from its file (`cecelia.effectiveness.areas`, the table the weekly chart
+uses too, with finer rows for AF correction, drift, smoothing, tissue detection, behaviour states and the methods text).
+A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 8 issues of one area and looks
+for a cause they share first; in `other`, only those on one file. Issues whose fix changes a result go in a session of
+their own, so their PR, which waits for you, holds up no other fix.
 
 **Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every bug verify called
 `fix`, the most important first (wrong results, then by impact, then the oldest), and every `decide` one you
@@ -324,12 +330,13 @@ once.
    you exit it. `[w] won't fix` closes the issue. A bug you started a session for isn't offered again for 7 days, or
    while its PR is open.
 
-   Bugs that share a file come as one card, up to 8 (`verify.groups`). `[f]` starts one session on all of them, in one
+   Bugs of one area come as one card, up to 8 (`review.bundles`; *Areas*, below). `[f]` starts one session on all of them, in one
    worktree (`fix-bundle-<first key>`): it fixes the real ones, one `Fixes #N` line each, and ends by saying which it
    left and why. `[s] one by one` splits the bundle for this session. The bugs an `--auto` session called `not_real`
    come as one card too: `[w]` closes them all.
 
-   The title counts what the nights still have in hand (`review.queued_for_auto`): what `--auto` will take, what waits
+   Once you leave the queue it prints one line per area with open issues; `--areas` prints only that. The title counts
+   what the nights still have in hand (`review.queued_for_auto`): what `--auto` will take, what waits
    for verify, and what waits on a PR's CI. `--all` shows those as cards.
 ## Fixture requests
 
@@ -388,7 +395,7 @@ What went in December 2026, with the weekly pass that ran it:
 
 [`AGENT_RECORD.md`](AGENT_RECORD.md) embeds two SVGs from the orphan `judge-assets` branch (the
 README links there). `week-by-area.svg`
-(`week_chart.py`): one row per area, sorted by its share of prompts. Each merged PR lands in one area by the files it
+(`week_chart.py`): one row per area, sorted by its share of prompts. Each merged PR lands in one area (`cecelia.effectiveness.areas`) by the files it
 changed (weighted by lines, its title one more vote; hub files such as `Cecelia.jl` and the test suites don't vote).
 Per row: the area's share of each recorded week's prompts (a heatmap of the last 8 weeks, faint under 5
 prompts), its share over the last 4 whole weeks (the Dev process row against the maintainer's ceiling in

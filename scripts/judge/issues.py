@@ -23,7 +23,7 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(_REPO / "python"))
-from cecelia.effectiveness import public_text as _public_text  # noqa: E402
+from cecelia.effectiveness import areas as _areas, public_text as _public_text  # noqa: E402
 from cecelia.effectiveness.git_context import git_output, origin_slug  # noqa: E402
 from cecelia.effectiveness.public_text import leaks  # noqa: E402
 
@@ -49,7 +49,7 @@ DECIDE_LABEL, DECLINED_LABEL, GUARD_LABEL = "decide", "declined", "guard"
 DUPLICATE_LABEL = "duplicate"
 #: Colours of the labels set here, each created on first use (`gh label create --force` is idempotent).
 LABELS = {AGENT_FOUND_LABEL: "f9d0c4", WRONG_RESULT_LABEL: "b60205", HIT_LABEL: "e99695",
-          DECIDE_LABEL: "fbca04", DECLINED_LABEL: "cfd3d7", GUARD_LABEL: "c5def5", DUPLICATE_LABEL: "cfd3d7"}
+          DECIDE_LABEL: "fbca04", DECLINED_LABEL: "cfd3d7", GUARD_LABEL: "c5def5", DUPLICATE_LABEL: "cfd3d7", **dict.fromkeys(_areas.LABELS, "bfdadc")}
 #: The gap before every write after the first (create, lock, label, comment, close …), as GitHub asks
 #: of mutating calls: a create is two or three writes, so spacing only the creates ran ~2 a second.
 WRITE_GAP_S = 1.0

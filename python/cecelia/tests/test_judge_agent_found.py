@@ -46,6 +46,7 @@ class FileIssueTest(_Fixture):
         r = self.github.rows[n]
         self.assertEqual((done, r["title"], r["locked"]), ("filed", "Box plot ignores Y max", True))
         self.assertEqual(self.github.labels(n), {"agent-found", "wrong-result"})
+        self.assertIn({"name": "area: Plots & board"}, r["labels"])
         self.assertTrue(r["body"].startswith("**Where:** `frontend/src/plots/box.ts:42`"))
         self.assertIn(af.FOOTER, r["body"])
 
