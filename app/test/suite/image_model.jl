@@ -1353,7 +1353,6 @@ end
                             Dict{String,Any}("outputValueName" => src_vn))
 
     append_corrections!(img._dir, src_vn, [Dict("op" => "track.split")]; run_id = "e1")
-    append_label_corrections!(img._dir, src_vn, [Dict("op" => "label.delete")]; run_id = "e2")
 
     dst_vn = "default"
 
