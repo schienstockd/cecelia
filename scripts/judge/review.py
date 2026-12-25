@@ -331,7 +331,7 @@ def _staged_line(tree: pathlib.Path, bugs: _t.Sequence[dict]) -> str:
     row = _backlog.read_auto().get(bugs[0]["key"]) or {}
     return (f"An unattended `judge-review --auto` session already worked this in `{tree}` and "
             f"{_STAGED.get(row.get('stage'), _STAGED['staged'])}."
-            + (f" Its PR: {row['pr_url']} (`gh pr view` shows its checks)." if row.get("pr_url") else "")
+            + (f" Its PR: {row['pr_url']} (`gh pr checks` shows its checks)." if row.get("pr_url") else "")
             + f" What it said: {row.get('reason', '')} Work in "
             "that worktree, not a new one: read its work first, keep what is right, and finish or correct the rest.")
 
