@@ -738,6 +738,8 @@ include(joinpath(@__DIR__, "suite", "result_review_update_replaced_mask.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_update_not_stale.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_update_stopped_tick.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_label_split_snake.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_label_fill_branch.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_label_fill_moved.jl"))
 # ── Boundary types + ratchet testsets ───────────────────────────────
 # Four sections pinning type / convention boundaries across the code base: label_props
 # boundary types (add_obs type refusals), typed params ratchet (every _run_task reads

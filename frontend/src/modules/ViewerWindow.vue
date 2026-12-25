@@ -5276,7 +5276,7 @@ onUnmounted(() => {
                      :selected="edit.selected.value" :cell="edit.cell.value" :stack="(meta?.nZ ?? 1) > 1"
                      :images="meta?.valueNames ?? []" :image="meta?.valueName ?? ''"
                      :updating="edit.updating.value" :saving="edit.waiting.value > 0"
-                     :note="edit.note.value" @merge="edit.merge" @remove="edit.remove"
+                     :note="edit.note.value" @fill="edit.fill" @merge="edit.merge" @remove="edit.remove"
                      @clear="edit.clear" @discard="edit.discard" @update="edit.update" />
         <template v-else>
         <!-- Annotations sits with the viewport controls above rather than beside the layer sections

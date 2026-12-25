@@ -182,8 +182,67 @@ end
     run(b, a) = LabelEditRun(0, 0, 3, UInt32(b), UInt32(a))
     j = Cecelia.label_edit_journal([
         Cecelia.LabelEdit(1, "paint", 2, 8, [1 => [run(0, 8), run(5, 8)]]), Cecelia.LabelEdit(2, "erase", 2, 0, [1 => [run(8, 0), run(5, 0)]]),
-        Cecelia.LabelEdit(3, "split", 2, 9, [0 => [run(5, 9)], 1 => [run(5, 9)]])])
+        Cecelia.LabelEdit(3, "split", 2, 9, [0 => [run(5, 9)], 1 => [run(5, 9)]]),
+        Cecelia.LabelEdit(4, "fill", 2, 8, [3 => [run(0, 8)], 4 => [run(0, 8)]])])
     @test [(e["op"], e["t"], e["ids"], e["nPixels"]) for e in j] ==
-          [("label.paint", 2, [5, 8], 6), ("label.erase", 2, [5, 8], 6), ("label.split", 2, [5, 9], 6)]
+          [("label.paint", 2, [5, 8], 6), ("label.erase", 2, [5, 8], 6), ("label.split", 2, [5, 9], 6), ("label.fill", 2, [8], 6)]
     @test Set(e["op"] for e in j) ⊆ Set(first.(last(Cecelia._MR_CORRECTIONS["segment.update_measures"])))
+end
+
+@testset "label edits: a filled plane lies between its neighbours" begin
+    pix(s) = Set((s.x0 + i[1] - 1, s.y0 + i[2] - 1) for i in findall(s.mask))
+    disc(cx, cy, r) = (n = ceil(Int, r) + 1; (; x0 = cx - n, y0 = cy - n, mask = [hypot(x, y) <= r for x in -n:n, y in -n:n]))
+    # the same shape twice: itself, whatever the fraction; moved along: itself, moved that fraction of the way
+    l = falses(6, 5); l[1:2, :] .= true; l[:, 1:2] .= true
+    a = (; x0 = 10, y0 = 20, mask = l)
+    for w in (0.25, 0.5, 0.8); @test pix(interpolate_shape(a, a, w)) == pix(a); end
+    moved = interpolate_shape(a, (; x0 = 22, y0 = 28, mask = l), 0.25)
+    @test pix(moved) == Set((x + 3, y + 2) for (x, y) in pix(a))
+    # round to round is round: the radius goes from one to the other in step with the planes
+    small, big = disc(50, 50, 5), disc(50, 50, 17)
+    for w in (0.25, 0.5, 0.75)
+        s = interpolate_shape(small, big, w)
+        @test isapprox(sqrt(count(s.mask) / π), 5 + 12w; atol = 0.6)
+        @test pix(small) ⊆ pix(s) ⊆ pix(big)
+        @test pix(interpolate_shape(big, small, 1 - w)) == pix(s)
+    end
+    # mirrored outlines fill to the mirrored shape: no side of the image is treated differently
+    mirror(s) = (; x0 = -(s.x0 + size(s.mask, 1) - 1), y0 = -(s.y0 + size(s.mask, 2) - 1), mask = reverse(s.mask))
+    p, q = (; x0 = 10, y0 = 10, mask = trues(8, 8)), (; x0 = 8, y0 = 7, mask = trues(14, 13))
+    for w in (0.25, 0.5, 0.75); @test pix(interpolate_shape(mirror(p), mirror(q), w)) == pix(mirror(interpolate_shape(p, q, w))); end
+    # what only one outline has doesn't move the rest: the disc both share is on every plane between
+    body = disc(40, 40, 8)
+    arm = (; x0 = 31, y0 = 31, mask = [(x, y) in pix(body) || (40 <= x <= 78 && 36 <= y <= 44) for x in 31:78, y in 31:49])
+    for w in (0.25, 0.5, 0.75); @test pix(body) ⊆ pix(interpolate_shape(body, arm, w)) ⊆ pix(arm); end
+    # two pieces to one between them: never an empty plane
+    two = (; x0 = 22, y0 = 37, mask = [hypot(x - 25, y - 40) <= 3 || hypot(x - 55, y - 40) <= 3 for x in 22:58, y in 37:43])
+    for w in (0.25, 0.5, 0.75); @test count(interpolate_shape(two, disc(40, 40, 3), w).mask) >= 29; end   # a radius-3 disc
+    # the move is the one sharing most pixels, by counting them for every move; the shortest of those
+    rng = MersenneTwister(1)
+    speckle() = (; x0 = rand(rng, 1:9), y0 = rand(rng, 1:9), mask = rand(rng, rand(rng, 3:14), rand(rng, 3:9)) .< 0.6)
+    for (p, q) in ((arm, two), (two, arm), (disc(5, 9, 4), arm), (a, body), ((speckle(), speckle()) for _ in 1:12)...)
+        shared(m) = length(pix(q) ∩ Set((x + m[1], y + m[2]) for (x, y) in pix(p)))
+        far = max(size(p.mask)..., size(q.mask)...) + maximum(abs, (p.x0 - q.x0, p.y0 - q.y0))
+        all_moves = [(x, y) for x in -far:far, y in -far:far]
+        top = maximum(shared, all_moves)
+        m = Cecelia._best_shift(p, q)
+        @test shared(m) == top && sum(abs2, m) == minimum(sum(abs2, n) for n in all_moves if shared(n) == top)
+    end
+    # a cell of one pixel still leads somewhere
+    @test (50, 50) in pix(interpolate_shape((; x0 = 50, y0 = 50, mask = trues(1, 1)), small, 0.5))
+    # the distance map, against the definition: half a pixel short of the nearest pixel of the other kind
+    m = falses(9, 7); m[3:7, 2:4] .= true; m[5, 5:6] .= true
+    I = CartesianIndices(m)
+    near(i) = minimum(hypot((i - j).I...) for j in I if m[j] != m[i]) - 0.5
+    @test Cecelia._signed_distance(m) ≈ [m[i] ? near(i) : -near(i) for i in I]
+end
+
+@testset "label edits: a filled plane stays when the thick end swaps" begin
+    pix(s) = Set((s.x0 + i[1] - 1, s.y0 + i[2] - 1) for i in findall(s.mask))
+    shape(f) = (; x0 = 20, y0 = 20, mask = [f(x, y) for x in 20:120, y in 20:60])
+    lobes(r1, r2) = shape((x, y) -> hypot(x - 50, y - 40) <= r1 || hypot(x - 70, y - 40) <= r2 || (50 <= x <= 70 && abs(y - 40) <= 4))
+    wedge(h1, h2) = shape((x, y) -> 40 <= x <= 80 && abs(y - 40) <= h1 + (h2 - h1) * (x - 40) / 40)
+    for (a, b) in ((lobes(8, 7), lobes(7, 8)), (wedge(7, 5), wedge(5, 7))), w in (0.25, 0.5, 0.75)
+        @test pix(a) ∩ pix(b) ⊆ pix(interpolate_shape(a, b, w)) ⊆ pix(a) ∪ pix(b)
+    end
 end

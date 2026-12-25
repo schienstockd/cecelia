@@ -8,7 +8,7 @@
     try
         pu, iu = "LBEDIT", "imgAAA"
         root = joinpath(tmp, pu, "1", iu); mkpath(root)
-        nx, ny, nz, nt = 40, 30, 3, 2
+        nx, ny, nz, nt = 40, 30, 5, 2
         # t 0: cell 1 on planes 0–1, cell 2 beside it on plane 0. t 1: cell 3
         base = zeros(UInt32, nx, ny, nz, nt)
         base[5:10, 5:10, 1:2, 1] .= 1
@@ -194,6 +194,33 @@
         @test shown() == want
         while length(Cecelia.load_label_edits(root, "A").edits) > had_edits; act("undo"); end
         want = copy(edited)
+        @test shown() == want
+
+        # Fill: painted on planes 0 and 2, the cell gets plane 1, half way across, and those two stay as they were
+        c = act("paint"; t = 0, z = 0, size = 6, points = [[24, 22]])[2].cell
+        @test act("fill"; t = 0, selected = c)[1] == 422                       # one plane: nothing between
+        act("paint"; t = 0, z = 2, selected = c, size = 6, points = [[30, 24]])
+        two = shown()
+        st, r = act("fill"; t = 0, selected = c)
+        @test (st, r.outcome, r.cell, r.undo) == (200, "fill", c, "fill")
+        now = shown()
+        shape(vol, z) = Set(Tuple(i) for i in findall(==(c), vol[:, :, z, 1]))
+        @test shape(now, 2) == Set((x + 3, y + 1) for (x, y) in shape(two, 1))
+        @test now[:, :, [1, 3], :] == two[:, :, [1, 3], :] && now[:, :, :, 2] == two[:, :, :, 2]
+        @test act("fill"; t = 0, selected = c)[1] == 422 && act("fill"; t = 0)[1] == 422
+        # a neighbour in the way keeps its pixels; one all over the shape: refused
+        act("undo"); act("paint"; t = 0, z = 1, size = 4, points = [[27, 23]]); beside = shown()
+        act("fill"; t = 0, selected = c)
+        @test shown()[beside .!= 0] == beside[beside .!= 0] && shape(shown(), 2) == setdiff(shape(now, 2),
+            Set(Tuple(i) for i in findall(!=(0), beside[:, :, 2, 1])))
+        act("undo"); act("paint"; t = 0, z = 1, size = 12, points = [[27, 23]])
+        @test act("fill"; t = 0, selected = c)[1] == 422
+        @test act("fill"; t = 0, selected = c, keepNeighbours = false)[1] == 200 && shape(shown(), 2) == shape(now, 2)
+        # two gaps, one of them covered: the other is filled, and the answer says it isn't all of it
+        act("undo"); act("paint"; t = 0, z = 4, selected = c, size = 6, points = [[30, 24]])
+        @test act("fill"; t = 0, selected = c)[2].outcome == "fill_part"
+        @test isempty(shape(shown(), 2)) && shape(shown(), 4) == shape(two, 3)
+        while length(Cecelia.load_label_edits(root, "A").edits) > had_edits; act("undo"); end
         @test shown() == want
 
         # a selected cell that is gone is left out of a merge or a delete; none left, or one to merge: refused
