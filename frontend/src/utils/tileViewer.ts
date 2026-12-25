@@ -19,6 +19,7 @@
 // through a `debouncedLatest` pump.
 
 import type { MaskStore } from './viewerLabels'
+import type { TileDraw, TileEntry } from '../lib/webgpu/tileRenderer'
 import { MAX_CHANNELS, type ViewerLevel, type ViewerMeta } from './volumeViewer'
 import { WEBGPU_DEFAULT_DIM3D } from './webgpuProbe'
 
@@ -452,4 +453,50 @@ export function tilePlaybackTimepoints(t: number, nT: number, depth: number, loo
     out.push(u)
   }
   return out
+}
+
+/** The tiles to draw for the (t, z) on screen, coarsest first — what `drawTiles` paints and what
+ *  `readViewerFrame` renders offscreen, from one list so a saved frame matches the screen. */
+export function tileDrawList(resident: readonly TileEntry[], m: ViewerMeta, t: number, z: number): TileDraw[] {
+  // Coarsest-first so finer tiles overpaint the coarse ones as they arrive — the whole point of
+  // keeping cross-level tiles resident across a zoom threshold. The tile shader is opaque, so
+  // "under" here is literal draw order: the coarse layer only shows where finer tiles have not yet
+  // landed, and vanishes seamlessly the moment they do.
+  //
+  // Filter to CURRENT-(t, z) entries: the atlas caches across timepoints (Phase F) AND across
+  // planes so the ranker can prefer near-(t,z) tiles on a scrub back,
+  // but painting a stale-t or stale-z tile would show wrong content. Without the z filter, changing
+  // z past a tile that had already been swapped once left two co-located instances at the same
+  // level in the draw list, and the second z-swap became visually a no-op because the underlying
+  // instanced draw order was undefined between them.
+  const entries = resident.filter(e => e.t === t && e.z === z)
+    .sort((a, b) => b.level - a.level)
+  const draws: TileDraw[] = []
+  const vx = m.voxelUm[0] || 1
+  const vy = m.voxelUm[1] || 1
+  const ex = m.nX * vx
+  const ey = m.nY * vy
+  for (const e of entries) {
+    const lvl = levelMeta(m, e.level)
+    if (!lvl) continue
+    const rect = tileFetchRect(e.tx, e.ty, lvl)
+    const w = rect.xTo - rect.x + 1
+    const h = rect.yTo - rect.y + 1
+    // Level → L0 pixel scale is 2^level (clean-2× pyramid, same assumption `pickTileLevel` makes).
+    const scale = 1 << Math.max(0, e.level)
+    const l0X = rect.x * scale
+    const l0Y = rect.y * scale
+    const l0W = w * scale
+    const l0H = h * scale
+    draws.push({
+      slot: e.slot,
+      worldX: l0X * vx - ex / 2,
+      worldY: l0Y * vy - ey / 2,
+      worldW: l0W * vx,
+      worldH: l0H * vy,
+      sampledX: w,
+      sampledY: h,
+    })
+  }
+  return draws
 }

@@ -48,6 +48,7 @@
       "type": "channelSelection",
       "multiple": false,
       "default": [],
+      "emptyText": "the first channel",
       "tip": "Drift is estimated on this channel and applied to every channel"
     },
     {

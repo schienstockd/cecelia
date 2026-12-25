@@ -162,7 +162,7 @@ class EmittedEventsTest(unittest.TestCase):
                 text = path.read_text(encoding="utf-8", errors="replace")
                 for m in [*self._LITERAL.finditer(text), *self._CONSTANT.finditer(text)]:
                     found.setdefault(m[1], str(path.relative_to(self._REPO)))
-        self.assertIn("agent_found_issue", found)   # the scan reaches the emitters at all
+        self.assertIn("issue_filed", found)   # the scan reaches the emitters at all
         missing = {e: where for e, where in found.items() if e not in EVENT_TYPES}
         self.assertEqual(missing, {}, "add these to EVENT_TYPES in python/cecelia/effectiveness/log.py")
 

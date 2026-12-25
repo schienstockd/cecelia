@@ -3,7 +3,7 @@
   "fun_name": "tracking.bayesian_track_measures",
   "label": "Bayesian track + measures",
   "citations": [],
-  "methodsText": ["{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, gaps of up to {maxGapMin}, tracks of at least {minDurationMin}), and speed, displacement, straightness and shape measures were computed for each track."],
+  "methodsText": ["{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, matches fading over gaps of {maxGapMin} with at most 5 missed frames bridged, track ends joined if within {distThresh} and {timeThreshMin}, tracks of at least {minDurationMin}), and speed, displacement, straightness and shape measures were computed for each track."],
   "purpose": "Run Bayesian tracking, then Track measures",
   "useWhen": [
     "The usual way to track: tracks arrive with speed, angle and displacement",

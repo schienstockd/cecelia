@@ -77,7 +77,7 @@ class CronPassTest(unittest.TestCase):
                "CECELIA_JUDGE_SYSTEMCTL": "fake-systemctl", "CECELIA_JUDGE_INSTALL_TIMERS": "fake-install --links-only",
                "NIGHT_CUTOFF": _hm(6 * 60),   # a night deadline 6 h off; their own tests move it
                "JUDGE_DEPS_FIX": "0", "JUDGE_GAPS_FIX": "0", "JUDGE_REQUESTS": "0", "JUDGE_TIDY": "0",
-               "JUDGE_VERIFY_TOPUP": "0", "JUDGE_CLOSE_LANDED": "0",
+               "JUDGE_VERIFY_TOPUP": "0", "JUDGE_REJECTIONS": "0",
                **env_extra}   # their own tests switch them on
         return subprocess.run(["bash", str(_SCRIPT), mode], env=env, capture_output=True, text=True,
                               encoding="utf-8", timeout=60, check=False)
@@ -208,15 +208,15 @@ class CronPassTest(unittest.TestCase):
 
     def test_the_nightly_fix_order_deps_then_fix_bugs_then_gaps_with_one_deadline(self):
         self.record("2026-12-15")
-        proc = self.run_wrapper("0,0,0,0,0", "--fix", JUDGE_VERIFY_TOPUP="1", JUDGE_DEPS_FIX="1", JUDGE_GAPS_FIX="1",
-                                JUDGE_CLOSE_LANDED="1")
+        proc = self.run_wrapper("0,0,0,0,0", "--fix", JUDGE_VERIFY_TOPUP="1", JUDGE_DEPS_FIX="1",
+                                JUDGE_REJECTIONS="1", JUDGE_GAPS_FIX="1")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         calls = self.lines("calls")
         self.assertEqual([" ".join(c.split()[1:3]) for c in calls],
-                         ["judge-verify --write", "judge-deps --until", "judge-review --auto", "judge-issues --landed",
+                         ["judge-verify --write", "judge-deps --until", "judge-rejections --nightly", "judge-review --auto",
                           "judge-gaps --until"], calls)
         self.assertEqual(len({c.split()[-1] for c in calls}), 1, calls)
-        for name in ("verify", "deps", "auto", "gaps"):
+        for name in ("verify", "deps", "rejections", "auto", "gaps"):
             self.assertTrue(list((self.tmp / "cron").glob(f"{name}-*.log")), name)
 
     def record(self, date: str, kind: str = "pass") -> None:
