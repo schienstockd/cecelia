@@ -1,6 +1,6 @@
 # Find leads: let Claude look for claims in a set
 
-**Status:** planning (2026-12-25), branch `docs/hypothesis-loop-archive`. Nothing built. Source brief:
+**Status:** P1 (the engine) built (2026-12-25); nothing calls it yet. P2 next. Source brief:
 [`../archive/HYPOTHESIS_LOOP_PROMPT.md`](../archive/HYPOTHESIS_LOOP_PROMPT.md), cut down (see *What was cut*).
 
 ## Goal
@@ -89,24 +89,36 @@ What it says about the design:
    argument for the unit or the average. `replicate_pairing` decides paired or not; a partly paired contrast uses the
    replicates that hold both groups, and the lead names the ones left out. An image with no replicate value is dropped and
    named (`_replicate_frame` would keep it as a replicate of its own).
+   Two populations that share cells are each read whole. A plot of both gives a shared cell to one of them only (the deeper,
+   or the first listed), so for such a pair P4 has to plot each population from its own cells.
 4. **The app keeps the ledger.** Every `compare` call is appended (`append_jsonl!`) with its spec, per-replicate values,
    effect, how many replicates agree and p, and gets an id. The count shown to the user is the ledger's length,
    checks and the second session included, summed over all runs on the set. A model reply cites ids; every number on a
    lead is rendered from the ledger, never taken from the reply.
 5. **The cut-offs are code**, applied to every candidate the model names:
-   - *agree* (paired): the same sign in every replicate (n ≤ 6), or all but one (n ≥ 7);
+   - *agree*: the same sign in every replicate (n ≤ 6), or all but one (n ≥ 7). Unpaired, a replicate has no difference
+     of its own, so the count is the most replicates one dividing line leaves on their own group's side, with n both
+     groups together: all = the groups do not overlap, all but one = one replicate sits among the others;
    - *one out*: leaving out any one replicate keeps the sign and at least half the effect;
    - *matched*: at least half the effect remains when cells are compared within thirds of each nuisance the table
-     holds (size, depth, time, track length). A nuisance that is the measure or built from it is skipped by a table in
-     code, and the lead says so. `split` will also have to skip the variable it splits on, and anything built from it;
-   - *other levels*: the same sign at each level of the design's other attributes that has two or more replicates.
+     holds (size, depth, time, track length). Paired: thirds within each replicate; unpaired: thirds of all cells, replicate
+     means compared within each. A third counts by its cells on each side, n₁n₂/(n₁+n₂), so one that lacks a group counts
+     for nothing. What is left is compared with the effect in the same cells, since only some may have a
+     track length; if those cells show less than half the effect, it could not run; fewer than three replicates with a shared third → could not run. A nuisance that is the measure or
+     built from it is skipped by a table in code, and the lead says so. If the table does not know the measure, a loss is
+     an open question, not a failure: the nuisance may be made of it.
+     `split` will also have to skip the variable it splits on, and anything built from it;
+   - *other levels*: the same sign at each level of the design's other attributes that has two or more replicates. Those are
+     its group and the parents above the innermost one; the innermost parent and the unit name the replicates themselves.
 
    Any of these fails → "did not hold up", with the check that failed. A check that cannot run (one panel only) leaves
    an open question on the lead.
 6. **Chance decides between a lead and a maybe.** *Agree* alone passes one time in four at n = 3 with no effect, and the
    other checks remove confounding, not noise. So a candidate that passes Decision 5 is a **lead** only if it also survives the
    number of comparisons made: Holm's correction at 0.05 over every distinct contrast compared on the set in **any** run (the first
-   sessions'; checks and repeats left out), so pressing the button again cannot turn a maybe into a lead (with a false-discovery rate it could: more strong
+   sessions'; checks left out, a repeat on
+   the same data counted once, a repeat whose p changed counted again, one that failed a check still counted), so pressing the button
+   again cannot turn a maybe into a lead (with a false-discovery rate it could: more strong
    findings loosen that cut-off, and never loosen this one). It runs on the t-test of the replicate values (`:pairedttest` or `:ttest`, which have no rank floor at 3 against
    3). Otherwise it is a **maybe**: shown under the leads as "could be chance", with the count. With three mice most
    findings will be maybes, which is the truth about three mice.
@@ -114,6 +126,10 @@ What it says about the design:
    a clustering that defines them uses the measure being compared, or when either is built from the other or both come from the
    same steps: fast against slow cells on speed, or gated on cell speed and compared on track speed. The same table in code
    as for *matched* says which measures belong together; a measure it does not know leaves an open question.
+   A gate both populations sit under (the same parent) does not count: it cuts both the same way. For `attr` one
+   population is cut alike in both groups, unless a gate that defines it differs between the
+   compared images (a combination's terms, a track class's populations and the clustering run included): then a measure
+   related to that gate is an open question, not a refusal, since a gate is drawn per image to catch the same cells.
 7. **A second session looks for what could fake each lead.** A fresh turn gets the statements and their numbers, not the
    first session's reasoning. For each lead it may name up to three other measures to match for, and what each would show.
    Code runs *matched* on them. A failure does not demote the lead, because with a free choice of measure one can
@@ -157,13 +173,17 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
 ## Phases (one PR each)
 
 - **P0** this plan and the archived brief.
-- **P1 engine.** `app/src/leads.jl`: contrasts, checks, chance rule. Tests on synthetic tables: a planted difference is a
-  lead for each contrast; with shuffled labels, many contrasts give no lead; a difference made only by size fails
-  *matched*; one odd mouse fails *one out*; the values equal the replicate plot's.
-- **P2 turns.** Routes, ledger, the MCP tool, the two turns, the entry text. Tested with a stub agent. No button yet.
+- **P1 engine: built** (2026-12-25). `app/src/leads.jl` (pure), `leads/measures.jl` (which measures belong together),
+  `leads/read.jl` (reads a set): contrasts, checks, chance rule. Tests on synthetic tables: a planted difference is a
+  lead for each contrast; with shuffled labels, no more leads than Holm's 5 % per set allows; a difference made only by size fails
+  *matched*; one odd mouse fails *one out*; the values equal the replicate plot's
+  for populations that share no cells.
+- **P2 turns.** Routes, ledger (rows of two kinds: comparisons, which `lead_verdicts` counts, and the second session's
+  *matched* checks, which it must not be given), the MCP tool, the two turns, the entry text. Tested with a stub agent. No button yet.
 - **The test below, on the built path.** It decides whether P3's button is shown by default.
 - **P3 interface.** Button, popover (blocked, ready, running, done), leads and maybes with Claim and Drop.
-- **P4 handoff.** Plot, claim box, `source`, the same-mice finding.
+- **P4 handoff.** Plot, claim box, `source`, the same-mice finding. The plot reader has to learn to keep a shared cell in
+  both populations (`_targets_frame` reads them together, one row per cell); until then a pair that shares cells gets no plot.
 - **P5 later.** `split`, with its own shuffled and planted test; a claim from it creates the two populations on the
   user's click. Poster 8 with real screens; the guide.
 

@@ -99,6 +99,10 @@ export cohort_qc_summary_lines, cohort_has_outliers
 export cohort_has_answer, cohort_reply, cohort_check!, chain_cohort_qc!, cohort_state, stamp_cohort_check!
 export gating_qc!, gating_qc_findings, gating_value_names, gating_qc_summary_lines
 export ClaimScope, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_min_p_paired, claim_min_p_unpaired, claim_unit_attrs
+export LeadContrast, LeadTable, LeadComparison, LeadCheck, LeadValue, LeadVerdict, LeadRefused, LeadStatus, LeadVerdictKind,
+       lead_contrast, lead_contrast_from, lead_contrast_dict, lead_contrast_key, lead_table, lead_compare, lead_match,
+       lead_holds, lead_open_questions, lead_check_dict, lead_comparison_dict, lead_verdicts,
+       lead_measure_family, lead_measures_related
 export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_output_name, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates
 export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, set_user_check!, checkable_runs, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env
@@ -391,6 +395,7 @@ include("qc_gating.jl")   # after qc_cohort.jl — gating QC reuses its outlier 
 include("experiment_design.jl")   # after CciaSet/CciaProject — one design per set (EXPERIMENT_DESIGN_PLAN)
 include("data_source.jl")   # after CciaSet/CciaProject — where a set's images came from (DATA_SOURCE_PLAN)
 include("claim_checks.jl")   # after qc_cohort.jl — claim recital S0/S1 over a set
+include("leads.jl")          # after experiment_design.jl + claim_checks.jl — Find leads, the engine (FIND_LEADS_PLAN)
 include("acq_sampling.jl")   # pixel size / z-step / pinhole against the optics (acq_check.jl reads it)
 include("acq_check.jl")      # test-acquisition check over a set (reads meta only)
 include("model/lab_log.jl")

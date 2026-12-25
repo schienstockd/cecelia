@@ -191,7 +191,8 @@ function _pop_df_cache_key(img::CciaImage, pop_type, value_name, pops, pop_cols,
         is_branch && (s *= "/" * file_stamp(img_branch_props_path(img, vn)))
         push!(stamps, s)
     end
-    parts = (img._dir, pop_type, value_name, join(sort(String.(collect(pops))), "&"),
+    # populations in the order asked: at equal depth a cell two of them share goes to the first listed
+    parts = (img._dir, pop_type, value_name, join(String.(collect(pops)), "&"),
              pop_cols === nothing ? "" : join(sort(String.(collect(pop_cols))), "&"),
              include_x, include_obs, unique_labels, drop_na, raw_channel_names, granularity,
              join(sort(String.(collect(cell_measures))), "&"),
