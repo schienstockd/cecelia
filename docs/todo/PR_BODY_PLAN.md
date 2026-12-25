@@ -1,6 +1,6 @@
 # Shorter PR descriptions that match their change
 
-**Status:** approved by the maintainer (2026-12-25); P1 built, P2 and P3 next.
+**Status:** approved by the maintainer (2026-12-25); P1 (#3416) and P2 (#3417) built, P3 done.
 Depends on: branch `judge/i3-areas` (worktree `cecelia-judge-i1-filing`) for P2. It also edits P1's files, in other
 lines (messages in the hook, *Found, not fixed* in `CLAUDE.md`); whichever merges second takes both.
 **Sibling:** [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) did the same for issues.
@@ -59,7 +59,7 @@ drew its own and compared the text with the changed files, and for about half wi
    The lines saying why a PR waits for the maintainer stay. When a review round changes the fix, the agent
    gives the report again, for the commit message and the PR.
 6. **D6 — The text follows the change.** If the change differs after the PR is opened, its description is rewritten before the merge. The night's
-   fix does so with `gh pr edit` after any follow-up commit whose session says the sentences changed; the repair sessions'
+   fix does so through `gh api` (`gh pr edit` fails on this repo) after any follow-up commit whose session says the sentences changed; the repair sessions'
    answer gets a field for them.
 7. **D7 — Stacked PRs** merge parent first; a child gets no auto-merge while its parent is open. #3087 merged before its
    parent and put #3081's feature on main under its own title.

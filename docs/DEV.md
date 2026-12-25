@@ -126,7 +126,9 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
 - **One change per PR.** A fix that changes results gets its own PR. A small extra gets one `Also:` line. Steps of one change
   opened the same day are one PR.
 - **The title says what changed**, with no status words or finding ids: it becomes the line in main's history.
-- **If the change differs after the PR is opened, rewrite the body** before the merge.
+- **If the change differs after the PR is opened, rewrite the body** before the merge:
+  `gh api repos/schienstockd/cecelia/pulls/<N> -X PATCH -F body=@<path>`. (`gh pr edit` asks for the PR's classic projects, which
+  GitHub retired, and fails.)
 - **Stacked PRs merge parent first.** Don't arm auto-merge on a child while its parent is open: it would land the parent's
   change under the child's title.
 - **Write the body to a file named after the branch, in its own Bash call; open the PR in the next one, with literal paths**
