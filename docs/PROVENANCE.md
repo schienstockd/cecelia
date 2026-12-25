@@ -143,8 +143,9 @@ the field hasn't answered.
 
 The asks themselves are public: [`docs/requests/`](requests/README.md) holds the maintainer's
 prompts, as typed, beside the merged PRs that answered them, from December 2026 (the earlier big
-asks are the briefs in [`docs/archive/`](archive/README.md)). Each week's entries are read before
-they merge, and cut only for names and unpublished experiment details.
+asks are the briefs in [`docs/archive/`](archive/README.md)). Entries are read before they are
+published, and cut only for names and unpublished experiment details. Prompts that only move a session on
+(`ok. build`) are left out.
 
 ## When this document changes
 
@@ -155,3 +156,4 @@ future reader can see whether the position has drifted from the one first writte
   earlier README paragraph that asserted validated correctness without the specific per-subsystem
   detail.
 - **2026-12-10** — the request ledger (`docs/requests/`) linked here and from the README.
+- **2026-12-25** — the ledger is read before its PR opens, not in it; prompts that only move a session on are left out.

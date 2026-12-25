@@ -276,6 +276,11 @@ class ScrubTest(unittest.TestCase):
                        f"open /home/someone/data/{UID} on 10.1.2.3, ask @someone, like #12")]
         self.assertEqual(texts(rb.block(p, {UID})), ["open <path> on <host>, ask `@someone`, like `#12`"])
 
+    def test_an_address_that_ends_a_sentence_is_rewritten(self):
+        p = [rb.Prompt("2026-11-20T01:00:00.000Z", "log in to 10.1.2.3. then version 5.1.0.95.1 and 0.2.15")]
+        self.assertEqual(texts(rb.block(p)), ["log in to <host>. then version 5.1.0.95.1 and 0.2.15"])
+        self.assertEqual(public_text.leaks("log in to 10.1.2.3.", strict=True), ["address 10.1.2.3"])
+
     def test_session_ids_tilde_paths_and_bare_pr_numbers_are_rewritten(self):
         p = [rb.Prompt("2026-11-20T01:00:00.000Z", "check session 5f0c2a7e-1b3d-4e8f-9a6b-0c1d2e3f4a5b. "
                        "the files are in ~/Downloads/some-folder. 2625 ci is red and 1906 has merge conflicts")]

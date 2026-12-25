@@ -1,17 +1,17 @@
 """The request ledger's publishing half (docs/todo/REQUEST_LEDGER_PLAN.md, decisions 6–8): turn the
 local store's `pending` records (`request_block.capture`) into entries in the month files
-(`YYYY-MM.md`) under `docs/requests/`, through one ledger PR the maintainer reads and cuts before
-merging. Plain code, no model.
+(`YYYY-MM.md`) under `docs/requests/`. The repo is public, so a PR publishes its text the moment it
+opens: the maintainer reads and cuts a **local draft** first, and only `--publish` opens the PR. Plain
+code, no model. The text itself (draft, month page, noise, what to check) is `request_page`.
 
-Each run:
+`generate`, the draft:
 
-1. **After a merge.** Every ledger PR this store offered (`offered.json` beside the store) that has
-   since merged: the records it offered whose key is in a ledger file on origin/main become
-   `published`, the ones whose entry the maintainer cut become `withheld`, and any other record of a
-   cut ask is withheld too, so a cut entry never comes back. A ledger PR closed unmerged is
-   forgotten: its records stay `pending`. Entries on origin/main with no key, or a key no record
-   has, are warned about, never guessed at.
-2. **One ledger PR at a time.** If a `requests/*` PR is still open, the run stops there.
+1. **After a merge** (`settle`). Every ledger PR this store offered (`offered_path`) that has since merged:
+   the records it offered whose key is in a ledger file on origin/main become `published`, those whose
+   entry was cut in the PR become `withheld`, and any other record of a cut ask is withheld too, so a cut
+   entry never comes back. A ledger PR closed unmerged is forgotten: its records stay `pending`. Entries on
+   origin/main with no key, or a key no record has, are warned about, never guessed at.
+2. **One at a time.** With a draft waiting, or a `requests/*` PR open, the run stops there.
 3. **Recover** (`recover_missed`). A PR create the guard couldn't resolve (a `cd` into a shell variable, say) leaves no
    record. Every create of the last `RECOVER_DAYS` in this repo's transcripts (`backfill_records`)
    whose merged PR no record of that window resolves to is written as a `recovered` record.
@@ -22,18 +22,26 @@ Each run:
    scrubbed and checked again today (never raw `prompts`, never `approvals`). A prompt code wrote (a judge brief, a `!` command:
    `request_block.is_generated`) is dropped and the block rebuilt from the rest; an ask with no
    prompt left has no entry. In order of merge date.
-5. **The PR.** A detached worktree off origin/main (never the checkout `cron_pass.sh` resets), the
-   entries appended to their month's file, one commit, a push to `requests/<date>`, `gh pr create`. The
-   offer is written down before the PR is asked for, so a create that failed on our side and worked on
-   GitHub's is still settled by step 1.
+5. **The draft** (`draft_path`), and beside it what each entry was, to tell a cut from an edit.
 
-The nightly window runs `--nightly` (`nightly`): a ledger PR once a calendar month, tried again each night until
-one opens; and step 3 on its own once a week, open ledger PR or not, because Claude Code keeps transcripts for 30
-days and a PR left open for a month would lose what the guard missed.
+`publish`, after the read: the draft as the maintainer left it is parsed and checked again
+(`public_text.leaks`), then written from a detached worktree off origin/main (never the checkout
+`cron_pass.sh` resets): one commit, a push to `requests/<date>`, `gh pr create`. The offer is written down
+before the PR is asked for, so a create that failed on our side and worked on GitHub's is still settled by
+step 1. Entries missing from the draft are `withheld`.
 
-    pixi run requests                    # a ledger PR now
+`reformat` drafts what is already on origin/main the same way; publishing that draft rewrites the month
+files in today's layout.
+
+The nightly window runs `--nightly` (`nightly`): a draft once a calendar month, tried again each night until
+one is written; and step 3 on its own once a week, draft waiting or not, because Claude Code keeps transcripts for 30
+days and a draft left unread for a month would lose what the guard missed.
+
+    pixi run requests                    # a draft now
+    pixi run requests -- --publish       # the read draft, as a PR
+    pixi run requests -- --reformat      # a draft of the published months, for the layout
     pixi run requests -- --nightly       # the nightly window's (cron_pass.sh)
-    pixi run requests -- --dry-run       # print the entries; reads gh, writes nothing
+    pixi run requests -- --dry-run       # print the draft; reads gh, writes nothing
     pixi run requests -- --backfill      # one-off: records from transcripts since 2026-11-03
 """
 from __future__ import annotations
@@ -52,10 +60,12 @@ import typing as _t
 
 from cecelia.effectiveness import public_text
 from cecelia.effectiveness import request_block as rb
+from cecelia.effectiveness import request_page as page
+from cecelia.effectiveness.areas import area_of, pr_files
 from cecelia.effectiveness.agent_sandbox import make_detached_worktree, remove_worktree
 from cecelia.effectiveness.claude_sessions import claude_home
 from cecelia.effectiveness.git_context import git_output, main_checkout, merged_pr_heads, origin_slug
-from cecelia.utils.atomic_io import write_json_atomic
+from cecelia.utils.atomic_io import write_atomic, write_json_atomic
 
 REQUESTS_PREFIX = "requests/"
 LEDGER_DIR = "docs/requests"
@@ -66,10 +76,8 @@ RECOVER_DAYS = 14
 RECOVER_EVERY = _dt.timedelta(days=7)
 #: A PR's `createdAt` is GitHub's clock; the record's capture time is this machine's.
 CLOCK_SLACK = _dt.timedelta(minutes=2)
-KEY = re.compile(r"<!--\s*request:\s*(\S+?)\s*-->")
-ENTRY_HEADING = "### "
-PR_BODY = ("Read and cut before merging: every entry quotes a maintainer's prompt. Delete an entry, or "
-           "rewrite its text, to keep it out; keep its `<!-- request: … -->` line when rewriting.\n\n"
+PR_BODY = ("Each entry quotes what the maintainer asked for. The maintainer read them and cut what shouldn't be public "
+           "before this pull request was opened.\n\n"
            "Generated by `pixi run requests` (docs/todo/REQUEST_LEDGER_PLAN.md).\n")
 
 Run = _t.Callable[..., subprocess.CompletedProcess]
@@ -89,6 +97,49 @@ def offered_path(store: pathlib.Path) -> pathlib.Path:
 def recovered_path(store: pathlib.Path) -> pathlib.Path:
     """When the nightly window last ran the recovery step, beside the store."""
     return store.parent / "requests-recovered.json"
+
+
+def drafted_path(store: pathlib.Path) -> pathlib.Path:
+    """When the nightly window last wrote a draft, beside the store."""
+    return store.parent / "requests-drafted.json"
+
+
+def draft_path(store: pathlib.Path, kind: str = "draft") -> pathlib.Path:
+    """The draft waiting for the maintainer's read (`kind` `reformat`: of the published months); its
+    entries as generated are in the `.json` of the same name."""
+    return store.parent / f"requests-{kind}.md"
+
+
+def terms_path(store: pathlib.Path) -> pathlib.Path:
+    """The maintainer's private words (project, lab, machine and people's names), one a line. Local only:
+    the list itself names what must not be public."""
+    return store.parent / "requests-private-terms.txt"
+
+
+def private_terms(store: pathlib.Path) -> list[str]:
+    try:
+        lines = terms_path(store).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+#: The system's word list: a person's name is in it only with a capital.
+WORD_LIST = pathlib.Path("/usr/share/dict/words")
+
+
+def word_list(path: pathlib.Path | None = None) -> frozenset[str]:
+    """Empty where the system has none: the draft then says names weren't looked for."""
+    try:
+        return frozenset((path or WORD_LIST).read_text(encoding="utf-8").split())
+    except OSError:
+        return frozenset()
+
+
+def waiting_line(store: pathlib.Path | None = None) -> str | None:
+    """The consoles' line while a draft waits to be read, or None."""
+    found = [p for k in ("reformat", "draft") if (p := draft_path(store or rb.store_dir(), k)).exists()]
+    return f"request ledger to read: {found[0]} · then pixi run requests -- --publish" if found else None
 
 
 def key(record: dict) -> str:
@@ -138,15 +189,13 @@ class Entry:
     def month(self) -> str:
         return self.merged.astimezone().strftime("%Y-%m")
 
-    def text(self) -> str:
+    def item(self) -> page.Item:
         """Headed by the PR, not the ask's time: the ledger reads as what was built, each with what
         was asked for it."""
         body = self.block.split("\n", 1)[1].strip() if self.block.startswith(rb.HEADING) else self.block.strip()
         lead, *more = [f"#{p['number']} {p.get('title', '').strip()} (merged {_day(p.get('mergedAt', ''))})"
                        for p in self.prs]
-        also = "".join(f"- also {line}\n" for line in more)
-        return (f"{ENTRY_HEADING}{lead}\n\n" + (f"{also}\n" if also else "") + f"{body}\n"
-                + f"\n<!-- request: {self.key} -->\n")
+        return page.Item(self.key, lead, more, body)
 
 
 def _day(ts: str) -> str:
@@ -201,7 +250,8 @@ def typed_block(record: dict, pr_max: int | None, uids: _t.Callable[[], _t.Colle
 
 def entries(records: list[dict], find: _t.Callable[[dict], dict | None], repo: str,
             uids: _t.Collection[str] | None = None) -> list[Entry]:
-    """The entries to offer, by their first PR's merge. Only `pending` records of `repo` with a typed ask whose PR has merged; one entry per ask."""
+    """The entries to offer, by their first PR's merge. Only `pending` records of `repo` with a typed ask whose PR has merged; one entry per ask.
+    An ask already published or cut is over, though a later PR of its session writes a new record of it."""
     loaded: list[_t.Collection[str]] = [] if uids is None else [uids]
 
     def local_uids() -> _t.Collection[str]:
@@ -209,9 +259,10 @@ def entries(records: list[dict], find: _t.Callable[[dict], dict | None], repo: s
             loaded.append(public_text.local_uids())
         return loaded[0]
 
+    over = {key(r) for r in records if r.get("status") != rb.PENDING}
     asks: dict[str, list[tuple[dict, dict]]] = {}
     for r in records:
-        if r.get("status") != rb.PENDING or r.get("repo") != repo or not r.get("ask"):
+        if r.get("status") != rb.PENDING or r.get("repo") != repo or not r.get("ask") or key(r) in over:
             continue
         pr = find(r)
         if pr:
@@ -231,55 +282,37 @@ def entries(records: list[dict], find: _t.Callable[[dict], dict | None], repo: s
 def month_header(month: str) -> str:
     when = _dt.datetime.strptime(month, "%Y-%m")
     return (f"# Requests, {when:%B %Y}\n\n"
-            "Each merged PR, with what the maintainer asked for in the session that built it, quoted. "
+            "Each merged PR, by the area of Cecelia it changed. Open one to read what the maintainer asked for in the session that built it, quoted. "
             "Generated by `pixi run requests` from a local store; the maintainer reads every "
-            "entry before its ledger PR merges and cuts what shouldn't be public. See [README.md](README.md).\n")
-
-
-def write_entries(root: pathlib.Path, offer: list[Entry]) -> list[pathlib.Path]:
-    """Append each entry to its month's file under `root/LEDGER_DIR` (created with its header)."""
-    written = []
-    for e in offer:
-        path = root / LEDGER_DIR / f"{e.month}.md"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        text = path.read_text(encoding="utf-8") if path.exists() else month_header(e.month)
-        path.write_text(text.rstrip("\n") + "\n\n" + e.text(), encoding="utf-8")
-        if path not in written:
-            written.append(path)
-    return written
+            "entry before it is published and cuts what shouldn't be public. See [README.md](README.md).\n")
 
 
 # ── after a merge ───────────────────────────────────────────────────────────────────────────────
 
-def ledger_texts(run: Run, repo_dir: str, ref: str = "origin/main") -> list[str]:
-    """Every ledger file's text at `ref`."""
+def ledger_pages(run: Run, repo_dir: str, ref: str = "origin/main") -> dict[str, str]:
+    """Every month file's text at `ref`, by month."""
     names = run(["git", "ls-tree", "--name-only", f"{ref}:{LEDGER_DIR}"], cwd=repo_dir, check=False)
-    out = []
+    out = {}
     for name in (names.stdout or "").split() if names.returncode == 0 else []:
         if re.fullmatch(r"\d{4}-\d{2}\.md", name):
             show = run(["git", "show", f"{ref}:{LEDGER_DIR}/{name}"], cwd=repo_dir, check=False)
             if show.returncode == 0:
-                out.append(show.stdout)
+                out[name.removesuffix(".md")] = show.stdout
     return out
 
 
-def merged_keys(texts: list[str], known: set[str]) -> tuple[dict[str, str], list[str]]:
+def merged_keys(texts: _t.Iterable[str], known: set[str]) -> tuple[dict[str, str], list[str]]:
     """(each key in the ledger files → its entry's text; warnings for an entry with no key or a key
     no record has)."""
     keys: dict[str, str] = {}
     warnings: list[str] = []
     for text in texts:
-        for section in re.split(rf"(?m)^(?={re.escape(ENTRY_HEADING)})", text):
-            if not section.startswith(ENTRY_HEADING):
-                continue
-            found = KEY.findall(section)
-            heading = section.splitlines()[0][len(ENTRY_HEADING):]
-            if not found:
-                warnings.append(f"entry {heading!r} has no request key")
-            for k in found:
-                keys[k] = section
-                if k not in known:
-                    warnings.append(f"entry {heading!r} has a key no record has: {k}")
+        found = page.published(text)
+        keys.update(found)
+        lost = page.count(text) - len(found)
+        if lost:
+            warnings.append(f"{lost} entries in {text.splitlines()[0]!r} have no request key")
+        warnings += [f"an entry has a key no record has: {k}" for k in found if k not in known]
     return keys, warnings
 
 
@@ -320,7 +353,7 @@ def settle(records: list[dict], offered: dict, heads: Heads, run: Run, repo_dir:
     if not resolved:
         return still
     known = {key(r) for r in records}
-    keys, warnings = merged_keys(ledger_texts(run, repo_dir, ref), known)
+    keys, warnings = merged_keys(ledger_pages(run, repo_dir, ref).values(), known)
     for w in warnings:
         log(f"warning: {w}")
     by_path = {r["_path"]: r for r in records}
@@ -359,100 +392,261 @@ def open_ledger_prs(heads: Heads, cwd: str | None) -> list[dict] | None:
     return heads("", cwd=cwd, state="open", prefix=REQUESTS_PREFIX)
 
 
+def _context(store: pathlib.Path | None, repo_dir: str | None, repo: str | None,
+             out: _t.TextIO) -> tuple[pathlib.Path, str, str, _t.Callable[[str], None]]:
+    repo_dir = repo_dir or git_output("rev-parse", "--show-toplevel") or os.getcwd()
+    return (store or rb.store_dir(), repo_dir, repo or origin_slug(repo_dir) or "",
+            lambda m: print(f"requests: {m}", file=out, flush=True))
+
+
+def _clear(records: list[dict], store: pathlib.Path, repo_dir: str, heads: Heads, run: Run,
+           log: _t.Callable[[str], None]) -> int | None:
+    """Fetch and settle; None when no ledger PR is in the way, else the exit code to stop with."""
+    if run(["git", "fetch", "--quiet", "origin", "main"], cwd=repo_dir, check=False).returncode:
+        log("git fetch failed; using the local origin/main (a ledger merged since waits to settle)")
+    offered = _load_offered(offered_path(store))
+    if offered:
+        still = settle(records, offered, heads, run, repo_dir, log)
+        if still != offered:
+            write_json_atomic(offered_path(store), still)
+        if still:   # an offer still open, whatever its branch: a second PR would offer its asks again
+            log(f"{', '.join(sorted(still))} is still open (or not settled); new entries wait for it")
+            return 0
+    open_prs = open_ledger_prs(heads, repo_dir)
+    if open_prs is None:
+        log("couldn't list open ledger PRs (gh); nothing done")
+        return 1
+    if open_prs:
+        log(f"ledger PR #{open_prs[0].get('number')} ({open_prs[0].get('headRefName')}) is still open; "
+            "new entries wait for it to merge")
+        return 0
+    return None
+
+
+def _draft(items: list[tuple[page.Item, str, list[str]]], *, kind: str, title: str, store: pathlib.Path,
+           repo_dir: str) -> tuple[str, dict]:
+    """(the draft's text, its sidecar) for each (item, month, records), noise taken out."""
+    files = pr_files(repo=repo_dir, ref="origin/main", by_number=True)
+    areas, dropped, trimmed, sidecar = {}, [], [], {}
+    for item, month, paths in items:
+        body, gone = page.trim(item.body)
+        item = dataclasses.replace(item, body=body)
+        trimmed.append(item)
+        dropped += [f"#{item.number} {g}" for g in gone]
+        title_only = re.sub(r"^#\d+ | \(merged [^()]*\)$", "", item.lead)
+        areas[item.key] = area_of(files.get(str(item.number), []), title_only)
+        sidecar[item.key] = {"area": areas[item.key], "month": month, "records": paths, "text": item.plain()}
+    text = page.draft(trimmed, areas, dropped, title=title, terms=private_terms(store),
+                      terms_file=str(terms_path(store)), words=word_list())
+    return text, {"kind": kind, "items": sidecar}
+
+
+def _save_draft(text: str, sidecar: dict, store: pathlib.Path, log: _t.Callable[[str], None]) -> None:
+    path = draft_path(store, sidecar["kind"])
+    write_json_atomic(path.with_suffix(".json"), sidecar)   # first: a draft with no sidecar can't be published
+    with write_atomic(path) as f:
+        f.write(text)
+    log(f"{len(sidecar['items'])} entries to read: {path}")
+
+
 def generate(*, dry_run: bool = False, store: pathlib.Path | None = None, repo_dir: str | None = None,
              repo: str | None = None, heads: Heads = merged_pr_heads, run: Run = default_run,
              today: _dt.date | None = None, out: _t.TextIO = sys.stdout,
              home: pathlib.Path | None = None) -> int:
-    log = lambda m: print(f"requests: {m}", file=out, flush=True)   # noqa: E731
-    store = store or rb.store_dir()
-    repo_dir = repo_dir or git_output("rev-parse", "--show-toplevel") or os.getcwd()
-    repo = repo or origin_slug(repo_dir) or ""
+    """Write the local draft of every pending ask with a merged PR."""
+    store, repo_dir, repo, log = _context(store, repo_dir, repo, out)
     if not repo:
         log("no GitHub origin; nothing to do")
         return 1
     records = rb.records(store)
-    offered_file = offered_path(store)
-    offered = _load_offered(offered_file)
     if not dry_run:
-        fetched = run(["git", "fetch", "--quiet", "origin", "main"], cwd=repo_dir, check=False).returncode == 0
-        if not fetched:
-            log("git fetch failed; using the local origin/main (a ledger merged since waits to settle)")
-        if offered:
-            still = settle(records, offered, heads, run, repo_dir, log)
-            if still != offered:
-                write_json_atomic(offered_file, still)
-            offered = still
-        if offered:   # an offer still open, whatever its branch: a second PR would offer its asks again
-            log(f"{', '.join(sorted(offered))} is still open (or not settled); new entries wait for it")
+        if draft_path(store).exists():   # never rebuilt: it may hold the maintainer's cuts
+            log(f"a draft is waiting to be read: {draft_path(store)}")
             return 0
-        open_prs = open_ledger_prs(heads, repo_dir)
-        if open_prs is None:
-            log("couldn't list open ledger PRs (gh); nothing done")
-            return 1
-        if open_prs:
-            log(f"ledger PR #{open_prs[0].get('number')} ({open_prs[0].get('headRefName')}) is still open; "
-                "new entries wait for it to merge")
-            return 0
+        stop = _clear(records, store, repo_dir, heads, run, log)
+        if stop is not None:
+            return stop
     find = PrFinder(heads, run, repo_dir)
     records += recover_missed(records, find, repo, repo_dir, store, log, today=today, dry_run=dry_run, home=home)
     offer = entries(records, find, repo)
     if not offer:
         log("no pending ask with a merged PR")
         return 0
+    text, sidecar = _draft([(e.item(), e.month, e.records) for e in offer], kind="draft", store=store, repo_dir=repo_dir,
+                           title=f"Request ledger to read, {today or _dt.date.today()}")
     if dry_run:
-        for month in sorted({e.month for e in offer}):
-            print(f"==> {LEDGER_DIR}/{month}.md", file=out)
-            for e in (e for e in offer if e.month == month):
-                print("\n" + e.text(), file=out)
+        print(text, file=out)
         log(f"{len(offer)} entries; dry run: nothing written")
-        return 0
-    branch = ledger_branch(today or _dt.date.today())
-    tree = make_detached_worktree(pathlib.Path(repo_dir), pathlib.Path(tempfile.gettempdir()), "requests",
-                                  ref="origin/main")
-    try:
-        write_entries(tree, offer)
-        run(["git", "add", LEDGER_DIR], cwd=tree)
-        title = f"Requests ledger, {branch.removeprefix(REQUESTS_PREFIX)}"
-        run(["git", "commit", "--quiet", "-F", "-"], cwd=tree,
-            input=f"{title}\n\n{len(offer)} asks from the local request store. Generated by `pixi run requests`.\n")
-        run(["git", "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}"], cwd=tree)
-        # before the create: one that times out here may still have opened the PR, and a merged PR nobody
-        # wrote down has its asks offered twice. `settle` forgets the offer when no PR came of it.
-        offered[branch] = {"keys": [e.key for e in offer], "records": [p for e in offer for p in e.records],
-                           "texts": {e.key: e.text() for e in offer}}
-        write_json_atomic(offered_file, offered)
-        url = run(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", title,
-                   "--body-file", "-"], cwd=tree, input=PR_BODY).stdout.strip()
-    finally:
-        remove_worktree(pathlib.Path(repo_dir), tree)
-    log(f"opened {url}: {len(offer)} entries")
+    else:
+        _save_draft(text, sidecar, store, log)
     return 0
+
+
+def reformat(*, store: pathlib.Path | None = None, repo_dir: str | None = None, repo: str | None = None,
+             heads: Heads = merged_pr_heads, run: Run = default_run, uids: _t.Collection[str] | None = None,
+             out: _t.TextIO = sys.stdout) -> int:
+    """Draft every entry already on origin/main in the plain layout: its published text, scrubbed again,
+    never rebuilt from the raw prompts, so nothing new can come in with the layout."""
+    store, repo_dir, repo, log = _context(store, repo_dir, repo, out)
+    if draft_path(store, "reformat").exists():
+        log(f"a draft is waiting to be read: {draft_path(store, 'reformat')}")
+        return 0
+    records = rb.records(store)
+    stop = _clear(records, store, repo_dir, heads, run, log)
+    if stop is not None:
+        return stop
+    uids = public_text.local_uids() if uids is None else uids
+    items = []
+    for month, text in sorted(ledger_pages(run, repo_dir).items()):
+        if page.is_plain(text):
+            items += [(dataclasses.replace(i, body=public_text.defuse(i.body, uids, strict=True, pr_max=i.number + 200)),
+                       month, []) for i in page.parse_plain(text)]
+    if not items:
+        log("every month file is in today's layout")
+        return 0
+    text, sidecar = _draft(items, kind="reformat", store=store, repo_dir=repo_dir,
+                           title="Request ledger: the published months, to read again")
+    _save_draft(text, sidecar, store, log)
+    return 0
+
+
+def _read_draft(path: pathlib.Path, uids: _t.Collection[str]) -> tuple[dict, list[page.Item]]:
+    """(sidecar, the entries as the maintainer left them); `page.DraftError` when one can't be published."""
+    sidecar = _load_offered(path.with_suffix(".json"))
+    items = page.parse_plain(path.read_text(encoding="utf-8"))
+    for i in items:
+        if i.key not in sidecar.get("items", {}):
+            raise page.DraftError(f"entry {i.lead!r} has a key this draft was not made with")
+        found = public_text.leaks(i.body, uids, strict=True, pr_max=i.number + 200)
+        if found and rb.WITHHELD not in i.body:
+            raise page.DraftError(f"entry {i.lead!r} has text that must not be public: {', '.join(found)}")
+    order = {k: n for n, k in enumerate(sidecar["items"])}   # merge order: the draft's own order shows what was marked
+    return sidecar, sorted(items, key=lambda i: order[i.key])
+
+
+def _write_months(tree: pathlib.Path, sidecar: dict, items: list[page.Item], repo: str) -> None:
+    """The entries into their month files under `tree`. A reformat replaces the files it was drafted from."""
+    made = sidecar["items"]
+    root = tree / LEDGER_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    for month in sorted({v["month"] for v in made.values()}):
+        path = root / f"{month}.md"
+        now = path.read_text(encoding="utf-8") if path.exists() else ""
+        if sidecar["kind"] == "reformat":
+            if set(page.published(now)) != {k for k, v in made.items() if v["month"] == month}:
+                raise page.DraftError(f"{month}.md changed since this draft was made: delete the draft and make it again")
+            now = ""
+        here = [i for i in items if made[i.key]["month"] == month]
+        text = page.add_entries(now, month_header(month), here, {i.key: made[i.key]["area"] for i in here}, repo)
+        with write_atomic(path) as f:
+            f.write(text)
+
+
+def publish(*, store: pathlib.Path | None = None, repo_dir: str | None = None, repo: str | None = None,
+            heads: Heads = merged_pr_heads, run: Run = default_run, today: _dt.date | None = None,
+            uids: _t.Collection[str] | None = None, out: _t.TextIO = sys.stdout) -> int:
+    """Open the PR with the draft as the maintainer left it: the reformat's first when both wait."""
+    store, repo_dir, repo, log = _context(store, repo_dir, repo, out)
+    path = next((p for k in ("reformat", "draft") if (p := draft_path(store, k)).exists()), None)
+    if path is None:
+        log("no draft to publish; `pixi run requests` makes one")
+        return 1
+    records = rb.records(store)
+    stop = _clear(records, store, repo_dir, heads, run, log)
+    if stop is not None:
+        return stop or 1
+    try:
+        sidecar, items = _read_draft(path, public_text.local_uids() if uids is None else uids)
+        # a create that failed here but opened its PR, since merged: `_clear` has settled those asks
+        over = _published_already(sidecar, records, run, repo_dir)
+        items = [i for i in items if i.key not in over]
+        made = sidecar["items"] = {k: v for k, v in sidecar["items"].items() if k not in over}
+        if over:
+            log(f"{len(over)} entries of this draft were published or cut already")
+        if not made:
+            _retire(path)
+            return 0
+        kept = {i.key for i in items}
+        branch = ledger_branch(today or _dt.date.today())
+        tree = make_detached_worktree(pathlib.Path(repo_dir), pathlib.Path(tempfile.gettempdir()), "requests",
+                                      ref="origin/main")
+        try:
+            _write_months(tree, sidecar, items, repo)
+            url = _open_pr(tree, branch, sidecar, items, repo, store, run) if items else ""
+        finally:
+            remove_worktree(pathlib.Path(repo_dir), tree)
+    except page.DraftError as e:
+        log(f"nothing published: {e}")
+        return 1
+    for r in records:   # cut in the draft: never offered again
+        if key(r) in made and key(r) not in kept:
+            _set_status(r, rb.CUT)
+    _retire(path)
+    rewritten = sum(1 for i in items if not _same(i.plain(), made[i.key]["text"]))
+    log(f"opened {url or 'no PR (every entry was cut)'}: {len(items) - rewritten} kept, {rewritten} rewritten, "
+        f"{len(made) - len(items)} cut of {len(made)}")
+    return 0
+
+
+def _published_already(sidecar: dict, records: list[dict], run: Run, repo_dir: str) -> set[str]:
+    """The draft's keys whose text is out, or cut, since it was made. A reformat's entries were always
+    published: they are done once no month file has the old layout."""
+    if sidecar["kind"] == "reformat":
+        return set() if any(map(page.is_plain, ledger_pages(run, repo_dir).values())) else set(sidecar["items"])
+    return {key(r) for r in records if r.get("status") != rb.PENDING} & set(sidecar["items"])
+
+
+def _retire(path: pathlib.Path) -> None:
+    """The draft and its sidecar, kept as the last one published."""
+    for p in (path, path.with_suffix(".json")):
+        os.replace(p, p.with_name(p.name.replace("requests-", "requests-last-", 1)))
+
+
+def _open_pr(tree: pathlib.Path, branch: str, sidecar: dict, items: list[page.Item], repo: str,
+             store: pathlib.Path, run: Run) -> str:
+    made = sidecar["items"]
+    day = branch.removeprefix(REQUESTS_PREFIX)
+    title = f"Requests ledger, {day}" + (": the months so far, folded and by area" if sidecar["kind"] == "reformat" else "")
+    run(["git", "add", LEDGER_DIR], cwd=tree)
+    run(["git", "commit", "--quiet", "-F", "-"], cwd=tree,
+        input=f"{title}\n\n{len(items)} asks from the local request store. Generated by `pixi run requests`.\n")
+    # `+`: a publish whose `gh pr create` failed leaves its branch behind; no ledger PR is open here (`_clear`)
+    run(["git", "push", "--quiet", "origin", f"+HEAD:refs/heads/{branch}"], cwd=tree)
+    # before the create: one that times out here may still have opened the PR, and a merged PR nobody
+    # wrote down has its asks offered twice. `settle` forgets the offer when no PR came of it.
+    write_json_atomic(offered_path(store), {branch: {
+        "keys": [i.key for i in items], "records": [p for i in items for p in made[i.key]["records"]],
+        "texts": {i.key: i.folded(repo) for i in items}}})
+    return run(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", title,
+                "--body-file", "-"], cwd=tree, input=PR_BODY).stdout.strip()
 
 
 def nightly(*, store: pathlib.Path | None = None, repo_dir: str | None = None, repo: str | None = None,
             heads: Heads = merged_pr_heads, run: Run = default_run, today: _dt.date | None = None,
             out: _t.TextIO = sys.stdout, home: pathlib.Path | None = None) -> int:
-    """The nightly window's: the recovery step once a week, then a ledger PR when this month has had none."""
-    log = lambda m: print(f"requests: {m}", file=out, flush=True)   # noqa: E731
-    store = store or rb.store_dir()
-    repo_dir = repo_dir or git_output("rev-parse", "--show-toplevel") or os.getcwd()
-    repo = repo or origin_slug(repo_dir) or ""
+    """The nightly window's: the recovery step once a week, then a draft when this month has had none."""
+    store, repo_dir, repo, log = _context(store, repo_dir, repo, out)
     today = today or _dt.date.today()
-    try:
-        last = _dt.date.fromisoformat(_load_offered(recovered_path(store)).get("date", ""))
-    except (TypeError, ValueError):
-        last = _dt.date.min
-    if repo and today - last >= RECOVER_EVERY:
+    if repo and today - _marked(recovered_path(store)) >= RECOVER_EVERY:
         recover_missed(rb.records(store), PrFinder(heads, run, repo_dir), repo, repo_dir, store, log, today=today, home=home)
         write_json_atomic(recovered_path(store), {"date": today.isoformat()})
-    this_month = heads("", cwd=repo_dir, state="all", prefix=f"{REQUESTS_PREFIX}{today:%Y-%m}")
-    if this_month is None:
-        log("couldn't list this month's ledger PRs (gh); tomorrow night")
-        return 1
-    if this_month:
-        log(f"this month's ledger PR is #{this_month[0].get('number')}")
+    last = _marked(drafted_path(store))
+    if (last.year, last.month) == (today.year, today.month):
+        log(f"this month's draft was made on {last}" + (" and waits to be read" if draft_path(store).exists() else ""))
         return 0
-    return generate(store=store, repo_dir=repo_dir, repo=repo, heads=heads, run=run, today=today, out=out, home=home)
+    waited = draft_path(store).exists()   # last month's, still unread: this month's comes once it is published
+    rc = generate(store=store, repo_dir=repo_dir, repo=repo, heads=heads, run=run, today=today, out=out, home=home)
+    if rc == 0 and not waited and draft_path(store).exists():
+        write_json_atomic(drafted_path(store), {"date": today.isoformat()})
+    return rc
+
+
+def _marked(path: pathlib.Path) -> _dt.date:
+    """The day written in a `{"date": …}` file, or the first day there is."""
+    try:
+        return _dt.date.fromisoformat(_load_offered(path).get("date", ""))
+    except (TypeError, ValueError):
+        return _dt.date.min
 
 
 # ── backfill ────────────────────────────────────────────────────────────────────────────────────
@@ -601,17 +795,23 @@ def recover_missed(records: list[dict], find: _t.Callable[[dict], dict | None], 
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="requests", description="Publish the request ledger: pending asks "
-                                 "with a merged PR, as one ledger PR the maintainer reads and cuts.")
-    ap.add_argument("--dry-run", action="store_true", help="print the entries; no git or gh writes, store untouched")
+    ap = argparse.ArgumentParser(prog="requests", description="The request ledger: a local draft of the "
+                                 "pending asks with a merged PR, and the PR that publishes it once read.")
+    ap.add_argument("--dry-run", action="store_true", help="print the draft; no git or gh writes, store untouched")
+    ap.add_argument("--publish", action="store_true", help="open the public PR with the draft you read")
+    ap.add_argument("--reformat", action="store_true", help="draft the published months again, for today's layout")
     ap.add_argument("--backfill", action="store_true",
                     help=f"one-off: write pending records from this repo's transcripts since {BACKFILL_SINCE}")
     ap.add_argument("--nightly", action="store_true",
-                    help="the nightly window's: recover missed PRs once a week, and one ledger PR a calendar month")
+                    help="the nightly window's: recover missed PRs once a week, and one draft a calendar month")
     ap.add_argument("--until", type=int, help="ignored (cron_pass.sh passes every unattended step a deadline)")
     a = ap.parse_args(argv)
     if a.backfill:
         return backfill(dry_run=a.dry_run)
+    if a.publish:
+        return publish()
+    if a.reformat:
+        return reformat()
     if a.nightly:
         return nightly()
     return generate(dry_run=a.dry_run)
