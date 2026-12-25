@@ -15,6 +15,8 @@ export interface LabelEditState {
   /** edits waiting that were drawn on a mask since replaced */
   foreign: number
   /** why this segmentation can't be edited, or null */
+  /** Its other masks (`nuc`, `halo`): they follow the edits on *Update measures*, not before. */
+  alsoMasks: string[]
   blocked: string | null
   /** a task is writing this mask: edits wait */
   updating?: boolean

@@ -234,9 +234,12 @@ the text here holds.
 - **D7. Tracks: nothing automatic in P2.** A cell that keeps its id keeps its track and cluster columns
   (the composite's carry-over). A merged-away or deleted cell leaves its track. A new cell has no track
   until tracking is re-run or P3 links it. Decision 7's automatic links belong to P3.
-- **D8. Segmentations with a nucleus or halo mask wait for S6.** `carry_label_rewrite` assumes a
-  correction only renames pixels; a redrawn outline moves them, and the halo store does not record its
-  size. Until then Edit says why it is off for them. In the maintainer's projects: 1 of 90 stores.
+- **D8. Nucleus and halo masks follow on *Update measures* (S6), not on every edit.** The halo is grown again
+  round what changed; its size is the logged one unless the halo in the store shows another; with no run on record it is read off
+  the halo. Where the up to 16 timepoints looked at are all crowded the store can't settle it: a size read off it
+  is too small, and a logged one that no longer holds isn't noticed. A nucleus stays
+  with the cell that holds it (`docs/SEGMENTATION.md` → *Update measures*). Until the update the viewer draws
+  both as they were, and the panel says so. In the maintainer's projects: 1 of 90 segmentations has one.
 
 #### Slices
 
@@ -250,7 +253,7 @@ measures are a dead end.
 | S3, built | **Update measures**, badge off | The rewritten mask equals what was on screen; untouched cells keep every column and value, on a table measured with non-default settings, tracks, clusters and AF columns, also on a second press; the four promises of D6 |
 | S4, built | Paint, Erase, Split. Split is written once, on the server and for all planes; the cockpit's one-plane split in `correct_run.py` goes in S7 | As S1 and S2, for these tools |
 | S5, built | Fill planes between | Filled planes lie between their neighbours, but for the shapes listed under *Fill planes between, checked*; an existing plane is never changed |
-| S6 | Nucleus and halo masks follow a drawn edit | A redrawn cell's halo equals one grown from the new outline |
+| S6, built | Nucleus and halo masks follow a drawn edit | A redrawn cell's halo equals one grown from the new outline |
 | S7 | Delete the label side of the cockpit: `labelOpsQueue.ts`, `labelOpsRun.ts`, `correctionSelections.ts` where unused, the Labels mode, and the label correction tasks (`segment.correct`, `segment.correct_measures`, its carry-over steps); their specs stay, hidden and not runnable, so old runs can still be read | Every label action it had works in Edit; a table the cockpit measured last still updates with its own settings |
 
 Until S7, the cockpit's label Apply is refused while Edit has pending edits, and an edit is refused while

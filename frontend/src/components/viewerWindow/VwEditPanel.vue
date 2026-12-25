@@ -78,6 +78,7 @@ defineEmits<{ 'update:keepNeighbours': [boolean]; 'update:brush': [number]; fill
         <i class="pi pi-spin pi-spinner" /> Updating the measures. You can edit again when it's done.</p>
       <div v-else-if="state?.pending" class="cc-card cc-card-2 vw-edit-box">
         <span class="cc-muted cc-fs-xs">{{ state.pending }} edit{{ state.pending === 1 ? '' : 's' }} not in the measures yet</span>
+        <span v-if="state.alsoMasks.length" class="cc-muted cc-fs-xs">Nucleus and halo outlines follow with the update</span>
         <VwMeasureSettings v-if="state.measured === null" :images="images" :image="image" :stack="stack"
                            :intensity="state.tableIntensity ?? 'mean'"
                            @change="(v: MeasureSettings) => asked = v" />

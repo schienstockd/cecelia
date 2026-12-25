@@ -14,7 +14,7 @@ export const srv = {
 export const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } })
 export const state = (over: object = {}) =>
-  ({ valueName: 'Tcells', seq: srv.seq, logId: 'a', pending: 0, undo: null, redo: null, foreign: 0, blocked: null, ...over })
+  ({ valueName: 'Tcells', seq: srv.seq, logId: 'a', pending: 0, undo: null, redo: null, foreign: 0, alsoMasks: [], blocked: null, ...over })
 export const done = (outcome: string, cell: number) => { srv.seq++; return json(state({ outcome, cell, pending: 1, undo: 'draw' })) }
 
 let scope: EffectScope

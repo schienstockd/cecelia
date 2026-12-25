@@ -8,7 +8,7 @@ import { mountInto } from '../../test/browser/mount'
 const RAIL_PX = 220
 const base = {
   valueName: 'a_rather_long_segmentation_name', keepNeighbours: true, brush: 100, blocked: '',
-  state: { valueName: 'x', seq: 3, pending: 2, undo: 'draw', redo: null, foreign: 0, blocked: null },
+  state: { valueName: 'x', seq: 3, pending: 2, undo: 'draw', redo: null, foreign: 0, alsoMasks: [], blocked: null },
   selected: [12, 40], cell: null, stack: true, note: null,
   images: ['default', 'a_smoothed_version_with_a_long_name'], image: 'default', updating: false, saving: false,
 }
@@ -21,7 +21,7 @@ function mount(over: object = {}, on: object = {}) {
 
 describe('VwEditPanel', () => {
   it.each([undefined, null])('fits a narrow rail (settings on record: %s)', measured => {
-    const { host } = mount({ state: { ...base.state, measured } })
+    const { host } = mount({ state: { ...base.state, measured, alsoMasks: ['halo'] } })
     const edge = host.firstElementChild!.getBoundingClientRect().right
     const past = [...host.querySelectorAll('button, span, label, select, input')].filter(e => e.getBoundingClientRect().right > edge + 0.5)
     expect(past.map(e => e.outerHTML.slice(0, 80))).toEqual([])
@@ -40,6 +40,11 @@ describe('VwEditPanel', () => {
     known.button('Update measures')!.click()
     mount({ state: { ...base.state, measured: null, tableIntensity: 'median' } }, on).button('Update measures')!.click()
     expect(asked).toEqual([undefined, { intensityValueName: 'default', intensityMeasure: 'median', gaussianFilter: 0, extendedMeasures: false }])
+  })
+  it('says that nucleus and halo outlines follow later, for a mask that has them', () => {
+    const text = (alsoMasks: string[]) => mount({ state: { ...base.state, alsoMasks } }).host.textContent
+    expect(text(['nuc'])).toContain('halo outlines follow')
+    expect(text([])).not.toContain('halo outlines follow')
   })
   it('Update measures is there only with something to update, and not while it runs', () => {
     expect(mount({ state: { ...base.state, pending: 0 } }).button('Update measures')).toBeUndefined()
