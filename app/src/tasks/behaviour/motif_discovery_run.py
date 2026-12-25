@@ -3,7 +3,8 @@ behaviour.motif_discovery (set-scope) — Python runner. P2 (DTW cluster-time me
 
 Reads a pooled per-cell frame from the Julia side (columns as JSON arrays: uID, valueName,
 label, track_id, t, speed, angle, hmm_state), runs multivariate matrix profile per track via
-STUMPY `stumpy.mstump`, keeps the top-K positions by lowest matrix-profile distance across
+STUMPY `stumpy.mstump` (a self-join: a window is matched only against its own track, on
+z-normalised measures), keeps the top-K positions by lowest matrix-profile distance across
 the set, extracts each position's (window x 3) time-series window, computes pairwise
 subsequence DTW between windows via `dtaidistance.dtw_ndim` (K×K distance matrix), clusters
 those windows with a DTW-precomputed k-NN graph + Leiden (scanpy), and assigns each cell
@@ -20,8 +21,9 @@ Citations
 - STUMPY:  Law, S. M. (2019). "STUMPY: A Powerful and Scalable Python Library for Time Series
   Data Mining." Journal of Open Source Software, 4(39), 1504.
   https://doi.org/10.21105/joss.01504 - https://github.com/TDAmeritrade/stumpy
-- Matrix profile / STOMP: Yeh, C.-C. M. et al. (2016). "Matrix Profile I".
-  https://www.cs.ucr.edu/~eamonn/MatrixProfile.html
+- Multi-dimensional matrix profile (mSTAMP, what `mstump` computes): Yeh, C.-C. M. et al. (2017).
+  "Matrix Profile VI". https://doi.org/10.1109/ICDM.2017.66
+- DTW: Sakoe, H. & Chiba, S. (1978). https://doi.org/10.1109/TASSP.1978.1163055
 - Berman, G. J. et al. (2014). "Mapping the stereotyped behaviour of freely moving fruit
   flies." J. R. Soc. Interface 11(99): 20140672.
   https://doi.org/10.1098/rsif.2014.0672  -- closest published analogue for unsupervised
@@ -285,7 +287,7 @@ def run(params):
     codes = _leiden_cluster(dtw_matrix, resolution=resolution,
                             random_state=random_state, log=log.log)
     n_classes_found = int(len(np.unique(codes)))
-    log.log(f">> Leiden produced {n_classes_found} class(es) (target hint: {num_classes})")
+    log.log(f">> Leiden produced {n_classes_found} class(es)")
 
     dists, medoid_by_class = _medoid_distances(dtw_matrix, codes)
     class_names = [f"Motif {i + 1}" for i in range(n_classes_found)]

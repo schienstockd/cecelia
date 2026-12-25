@@ -6,12 +6,14 @@ cells. Its SHAPE is drawn from their centroids alone, never from pixels, so it w
 image (a split tissue, a crop mid-section, a timecourse) and on any channel panel:
 
 1. the centroids are rasterised on a grid of `step` µm (`close_um / GRID_PER_RADIUS`, at least 1 µm);
-2. closed with a disk (2D) or ball (3D) of radius `close_um` — a gap narrower than about twice the
-   radius between cells is inside the region, a wider one is not (the erosion is one step smaller, so
-   no cell is left behind as a lone pixel). The closing runs as if the image went on past the frame
+2. closed with a disk (2D) or ball (3D) of radius `close_um` — empty space is inside the region unless
+   an empty disk of that radius fits in it, so two solid blocks of cells join across almost twice the
+   radius, and lone cells only when much closer (the erosion is one step smaller, so no cell is left
+   behind as a lone pixel). The closing runs as if the image went on past the frame
    (empty there), so a region running off the frame is not eaten back from that side, and a region
    within `FRAME_SNAP_UM` of the frame is extended to it — it runs off the image there;
-3. holes are filled when `fill_holes` (default): in a tissue a hole is a tear, not a boundary.
+3. holes are filled when `fill_holes` (default): in a tissue a hole is a tear, not a boundary. Only a hole
+   closed on every side: one that reaches the frame stays open, in 3D the first and last plane included.
 
 Then, per cell: `inside` (the cell's grid point is in the shape), `dist` (µm to the boundary, from
 whichever side) and `piece` (which connected piece of the shape that boundary belongs to: the one the
@@ -20,7 +22,9 @@ region, so a cell next to where the tissue leaves the field of view reads the di
 edge that IS visible. Near the frame that is an upper bound — the true edge may lie outside the image.
 
 The grid distance is centre-to-centre; half a step is taken off and floored at 0, so a cell on the
-boundary reads ~0 rather than one step. Accuracy is about ±`step`/2 (5 µm grid at the default 75 µm).
+boundary reads ~0 rather than one step. The boundary sits one to two steps outside the outermost cell
+centroids (5 to 10 µm on the 5 µm grid of the default 75 µm radius), so distances from inside read that
+much longer, and from outside that much shorter, than the distance to those centroids.
 
 `edge_contours` turns a 2D shape into the boundary polylines the viewer draws, cut wherever they run
 along the frame.

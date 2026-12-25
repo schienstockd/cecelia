@@ -15,6 +15,8 @@ export interface LabelEditState {
   /** edits waiting that were drawn on a mask since replaced */
   foreign: number
   /** why this segmentation can't be edited, or null */
+  /** Its other masks (`nuc`, `halo`): they follow the edits on *Update measures*, not before. */
+  alsoMasks: string[]
   blocked: string | null
   /** a task is writing this mask: edits wait */
   updating?: boolean
@@ -37,15 +39,31 @@ export type CellRun = [number, number, number]
 /** GET `/api/labels/edits/cell`: a cell at one timepoint, plane by plane. `cell: 0` is background. */
 export interface EditCell { cell: number; planes: { z: number; runs: CellRun[] }[] }
 
-export type EditTool = 'select' | 'draw'
+export type EditTool = 'select' | 'draw' | 'paint' | 'erase' | 'split'
 export const EDIT_TOOLS: { value: EditTool; name: string; key: string; tip: string }[] = [
   { value: 'select', name: 'Select', key: 'V', tip: 'Click a cell, Shift+click adds another' },
   { value: 'draw', name: 'Draw', key: 'D', tip: 'Drag around a cell on this plane' },
+  { value: 'paint', name: 'Paint', key: 'B', tip: 'Brush onto the selected cell, Alt erases' },
+  { value: 'erase', name: 'Erase', key: 'E', tip: 'Brush away the selected cells, or any cell with none selected' },
+  { value: 'split', name: 'Split', key: 'S', tip: 'Drag a line across a cell to cut it on every plane' },
 ]
+
+/** A drag on the image, in level-0 pixels, from the press until the server has answered it. */
+export interface EditStroke { id: number; tool: Exclude<EditTool, 'select'>; size: number; pts: [number, number][] }
+
+export const isBrush = (tool: EditTool): tool is 'paint' | 'erase' => tool === 'paint' || tool === 'erase'
+/** Brush width in level-0 pixels. */
+export const BRUSH = { min: 1, max: 100, start: 8 }
+export const clampBrush = (n: number): number =>
+  Number.isFinite(n) ? Math.min(BRUSH.max, Math.max(BRUSH.min, Math.round(n))) : BRUSH.start
+/** The next size up (1) or down (-1), in steps of about a tenth. */
+export const stepBrush = (size: number, by: 1 | -1): number => clampBrush(size + by * Math.max(1, Math.round(size / 10)))
 
 /** Edit's rows in the viewer's shortcuts popover. */
 export const EDIT_SHORTCUTS: { keys: string; what: string }[] = [
   ...EDIT_TOOLS.map(t => ({ keys: t.key, what: `${t.name}: ${t.tip.toLowerCase()}` })),
+  { keys: '[ / ]', what: 'Smaller / larger brush' },
+  { keys: 'F', what: 'Fill the planes missing between those the cell is on' },
   { keys: 'M', what: 'Merge the selected cells' },
   { keys: 'Delete', what: 'Delete the selected cells' },
   { keys: 'Ctrl + Z', what: 'Undo, with Shift: redo' },
@@ -55,7 +73,8 @@ export const EDIT_SHORTCUTS: { keys: string; what: string }[] = [
 
 export type EditCommand =
   | { do: 'tool'; tool: EditTool }
-  | { do: 'undo' | 'redo' | 'merge' | 'delete' | 'escape' }
+  | { do: 'brush'; by: 1 | -1 }
+  | { do: 'undo' | 'redo' | 'fill' | 'merge' | 'delete' | 'escape' }
 
 /** What a key press means while Edit is on, or null when it isn't Edit's. */
 export function editCommand(
@@ -66,7 +85,9 @@ export function editCommand(
   if (e.altKey) return null
   if (k === 'escape') return { do: 'escape' }
   if (k === 'delete' || k === 'backspace') return { do: 'delete' }
+  if (k === 'f') return { do: 'fill' }
   if (k === 'm') return { do: 'merge' }
+  if (k === '[' || k === ']') return { do: 'brush', by: k === ']' ? 1 : -1 }
   const tool = EDIT_TOOLS.find(t => t.key.toLowerCase() === k)
   return tool ? { do: 'tool', tool: tool.value } : null
 }
@@ -115,13 +136,22 @@ export function runsOutline(runs: CellRun[]): string {
   return d.join('')
 }
 
+/** Does the cell skip a plane between two it is on? */
+export const hasGap = (cell: EditCell): boolean => {
+  const zs = cell.planes.map(p => p.z)
+  return zs.length > 0 && Math.max(...zs) - Math.min(...zs) + 1 > new Set(zs).size
+}
+
 /** "Planes 6, 8" (counted from 0, as the z slider reads). */
 export const planesText = (cell: EditCell): string =>
   `${cell.planes.length === 1 ? 'Plane' : 'Planes'} ${cell.planes.map(p => p.z).join(', ')}`
 
 /** The one line on the image: what a drag does now. */
-export function editHint(tool: EditTool, selected: number, onPlane: boolean): string {
+export function editHint(tool: EditTool, selected: number, onPlane: boolean, gone = false): string {
   if (tool === 'select') return selected ? 'Shift+click adds a cell' : 'Click a cell'
+  if (tool === 'paint') return selected === 1 ? 'Paint onto the selected cell, Alt erases' : 'Paint a new cell'
+  if (tool === 'erase') return gone ? 'Select a cell, or press Esc to erase from any' : !selected ? 'Erase from any cell' : `Erase from the selected cell${selected === 1 ? '' : 's'}`
+  if (tool === 'split') return gone ? 'Click a cell to split' : selected === 1 ? 'Drag a line across the selected cell' : 'Drag a line across a cell'
   if (selected === 1) return onPlane ? 'Drag around the cell to redraw it, or elsewhere to add one' : 'Drag over the dashed outline to add it here'
   return 'Drag around a cell to add it'
 }
@@ -132,6 +162,11 @@ export function outcomeText(outcome: string, cell: number): string {
     case 'replaced': return `Redrew cell ${cell}`
     case 'added': return `Added cell ${cell} to this plane`
     case 'new': return `New cell ${cell}`
+    case 'paint': return `Painted onto cell ${cell}`
+    case 'erase': return 'Erased'
+    case 'split': return `Split off cell ${cell}`
+    case 'fill': return `Filled the missing planes of cell ${cell}`
+    case 'fill_part': return `Filled cell ${cell}, except where other cells are in the way`
     case 'merge': return `Merged into cell ${cell}`
     case 'delete': return 'Deleted'
     case 'undo': return 'Undone'

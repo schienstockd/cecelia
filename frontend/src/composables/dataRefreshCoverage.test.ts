@@ -42,7 +42,8 @@ const MUST_REFRESH = [
 // deliberate act rather than a shrug.
 // Meta-ratchet: growing EXEMPT requires bumping EXEMPT_MAX in the same PR, so a reviewer sees
 // "weaken the check" attempts.
-const EXEMPT_MAX = 10
+// 11: utils/chainQcCounts.ts — the Chain page's QC fetch, moved out of ChainModule (exempt) so it could be tested
+const EXEMPT_MAX = 11
 const EXEMPT: Record<string, string> = {
   'components/canvas/SummaryPanel.vue':
     'receives `reloadToken` from its host (useSummaryData owns the refresh) — a second watcher would double-fetch',
@@ -58,6 +59,8 @@ const EXEMPT: Record<string, string> = {
   'tasks/paramAdvisors.ts':
     'form-time advisors — fetch image/VN metadata to render an inline "before you run" line, and reload themselves via `reloadOn(ctx)` when the form context changes; not driven by task completion',
   'modules/ChainModule.vue': 'whiteboard wiring, not a plot surface',
+  'utils/chainQcCounts.ts':
+    "a fetch helper holding no state; ChainModule re-runs it on every finished task of the run (`doneCount`)",
   'utils/hmmFrequency.ts':
     'a fetch helper holding no state; its callers (ClusterHmmStatesPanel / ClusterHmmTransitionsPanel, in MUST_REFRESH) own the refresh',
   'composables/useTrackValueNames.ts':

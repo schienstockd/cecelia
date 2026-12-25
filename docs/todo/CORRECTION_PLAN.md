@@ -1,10 +1,11 @@
 # Manual correction — segmentation and tracks
 
-**Status:** **P1 + P2 + P3 + P4a built**. P4's cockpit raster brush is **retired 2026-09-10** —
+**Status:** **P1 + P3 + P4a built; the label side (P2, Review's Remove and Split, `label.split`) was built and
+then removed** by `CORRECTION_DIRECT_PLAN.md` P2 S7: cells are corrected in the viewer's Edit. P4's cockpit raster brush is **retired 2026-09-10** —
 the queue-and-apply UX was the wrong shape; direct manipulation replaces it. See
 [`CORRECTION_DIRECT_PLAN.md`](CORRECTION_DIRECT_PLAN.md) for the successor (napari-paint parity
 on the viewer + vizsla-parity track ops, immediate autosave, user-triggered recompute).
-Everything below about the ops, invalidation contract, and old-R ground truth still stands.
+Everything below about the track ops, the invalidation contract, and old-R ground truth still stands.
 Written to be picked up cold by another session. **Revised 2026-08-17**
 after auditing the plan's assumptions against both codebases — Decisions 2b/3b/4b/4c/4d/6b are new
 and four open questions are answered; the old-R ground truth below was verified line by line and
@@ -16,8 +17,8 @@ plugins — that plan was dropped from `docs/todo/` (#588) to land with its own 
 
 > **The SURFACE has moved on.** P4's worklist shipped in #590 and did not survive contact — see
 > [`TRACK_SCHEME_PLAN.md`](TRACK_SCHEME_PLAN.md) for the timeline-first successor and an honest record
-> of why. Everything here about the OPS, the invalidation contract, the old-R ground truth and the
-> segmentation half (P2) still stands; the phases describing the correction UI (P4a–P4e) are history.
+> of why. Everything here about the track OPS, the invalidation contract and the old-R ground truth
+> still stands; the phases describing the correction UI (P4a–P4e) are history.
 
 ## Goal
 
@@ -363,7 +364,8 @@ Both from `app/src/label_props.jl:657-692`:
   whose default cannot be submitted does not fit the framework.
   **Not built:** an authoring surface for an op the DETECTOR did not suggest — see P4d below. The
   `text` widget in the spec is a stopgap, not the authoring path.
-- **P2 — `segment.correct`. ✅ MOSTLY BUILT** (`feat/correction-cockpit-labels`). Design pivoted
+- **P2 — `segment.correct`. Built, then retired** by `CORRECTION_DIRECT_PLAN.md` P2 S7: the tasks
+  no longer run; their specs and the journal (`label_correction.jl`) stay to read old runs. What was built (`feat/correction-cockpit-labels`): Design pivoted
   from napari-native paint tools to the browser correction cockpit — napari is being dropped
   (memory: `project_napari_being_dropped`), so Decision 2's "napari is the editing surface" is
   dead, and pieces 1/2 of the old three-item plan (`editable` load mode + bridge command) are
@@ -405,12 +407,12 @@ Both from `app/src/label_props.jl:657-692`:
      invalidation-surface territory, not carry-over's.
 
   Also **built** (Phase 3): a Review mode over the picked labels — pager (prev/next), sort
-  (id asc/desc), fly-to-viewer on focus change, inline Remove verb. Source is the
+  (id asc/desc), fly-to-viewer on focus change, inline Remove verb (removed with P2). Source is the
   `/Pick selection` pop the viewer's pick-cell writes into, so the same click that populates
   Labels mode also populates the review list. Coordinates come from `/api/viewer/overlays` fetched
   once per (image, valueName). Extraction: `frontend/src/utils/reviewPager.ts` (pure — sort +
   wrap-safe next/prev + counter). See Phase 4 for Split — the raster brush is deferred.
-- **P3 — invalidation surface. ✅ BUILT.** Decision 5, for both correction composites.
+- **P3 — invalidation surface. ✅ BUILT.** Decision 5, for track corrections and *Update measures*.
   Enumeration helper `stale_artefacts_for(img, value_name; changed=:labels|:tracks)` in
   `app/src/correction_staleness.jl` disk-scans the four derived classes: `{vn}__tracks.h5ad`,
   cluster runs (`clusters.*` obs cols keyed by the `.clustfeatures.json` sidecar), gating pops
@@ -494,7 +496,7 @@ Both from `app/src/label_props.jl:657-692`:
   (`thresholds` in the response); the panel seeds its inputs from those and sends only what the user
   moved, so the measured numbers stay on the Julia constants where they were measured.
 
-- **Phase 4 (cockpit) — `label.split` op. ✅ BUILT.** Third label op kind alongside `label.merge`
+- **Phase 4 (cockpit) — `label.split` op. Built, then removed with P2.** Third label op kind alongside `label.merge`
   and `label.remove` (`app/src/label_correction.jl:LABEL_OP_KINDS`). Op shape
   `{op, t, id, xs, ys}` — a polyline in image-pixel L0 coords that the runner
   (`correct_run.py:_apply_split_inplace`) rasterises with vendored Bresenham, subtracts from the

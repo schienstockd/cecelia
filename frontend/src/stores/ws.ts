@@ -171,10 +171,10 @@ export const useWsStore = defineStore('ws', () => {
    * because the clients share no runtime. It deliberately does NOT copy the console's retire-on-miss rule:
    * `startOutcomePoll` recovers the REAL outcome of a row that vanished, rather than guessing "ended".
    */
-  async function adoptInFlight() {
+  async function adoptInFlight(signal?: AbortSignal) {
     const projectUid = useProjectMetaStore().current?.uid ?? ''
     if (!projectUid) return                      // nothing to resolve image names against yet
-    const rows = await fetchInFlightTasks()
+    const rows = await fetchInFlightTasks(signal)
     if (!rows.length) return
     const project = useProjectStore()
     const imageNames: Record<string, string> = {}
@@ -197,7 +197,7 @@ export const useWsStore = defineStore('ws', () => {
   // A task started from ANOTHER socket (Claude in the user's session, a second tab) arrives as frames for
   // an id with no row — pull the snapshot so it gets one (`adoptsForeignTask`). Debounced: a set task's
   // burst of frames, or several started at once, is one fetch.
-  const adoptSoon = debouncedLatest<void>(() => adoptInFlight(), { wait: 300 })
+  const adoptSoon = debouncedLatest<void>((_a, _isCurrent, signal) => adoptInFlight(signal), { wait: 300 })
 
   // A reload races: the socket usually opens BEFORE the project finishes loading, and until it has, a
   // snapshot row can't be resolved to an image name (so `adoptInFlight` declines). Retry when a project

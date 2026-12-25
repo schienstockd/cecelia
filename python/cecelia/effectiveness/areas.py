@@ -1,13 +1,16 @@
 """Which area of Cecelia a file, a PR or an issue belongs to. One table (`RULES`), for the judge's weekly chart
-(`scripts/judge/week_chart.py`) and the `area:` label of an issue, whose bugs one fix session takes together
-(docs/todo/ISSUE_FILING_PLAN.md D5). An issue's area can be finer (`FINE`); each finer one names the row it belongs to,
-so the two can't disagree.
+(`scripts/judge/week_chart.py`), the request ledger's headings (`request_page`) and the `area:` label of an issue,
+whose bugs one fix session takes together (docs/todo/ISSUE_FILING_PLAN.md D5). An issue's area can be finer (`FINE`);
+each finer one names the row it belongs to, so the two can't disagree.
 """
 from __future__ import annotations
 
 import collections
+import pathlib
 import re
 import typing as _t
+
+from cecelia.effectiveness.git_context import PR_SUBJECT, git_output
 
 #: The areas, in the order a tie is broken. A path (lowercased) takes the first area whose pattern it
 #: matches; the order matters (`plot` in a gating file is still gating).
@@ -106,3 +109,25 @@ def label(area: str) -> str:
 
 #: Every area by its label.
 LABELS = {label(a): a for a in [*(a for a, _, _ in (*_FINE_RX, *_ROW_RX)), OTHER]}
+
+
+def pr_files(*, repo: str | pathlib.Path, ref: str = "HEAD", by_number: bool = False) -> dict[str, list[dict]]:
+    """Each first-parent commit's changed files with their line counts, by commit sha; `by_number`: by
+    the PR number its subject names (`git_context.PR_SUBJECT`), the rest left out."""
+    log = git_output("log", ref, "--first-parent", "--numstat", "--format=@@%H %s", cwd=str(repo),
+                     timeout=120.0) or ""   # the whole history: 10 s on a busy machine
+    out: dict[str, list[dict]] = {}
+    cur: list[dict] | None = None
+    for line in log.splitlines():
+        if line.startswith("@@"):
+            sha, _, subject = line[2:].partition(" ")
+            number = PR_SUBJECT.search(subject)
+            cur = None if by_number and not number else out.setdefault((number[1] or number[2]) if by_number else sha, [])
+        elif line.strip() and cur is not None:
+            parts = line.split("\t", 2)
+            if len(parts) != 3:
+                continue
+            path = re.sub(r"\{[^{}]*=> ([^{}]*)\}", r"\1", parts[2]).replace("//", "/").split(" => ")[-1]
+            cur.append({"path": path, "additions": 0 if parts[0] == "-" else int(parts[0]),
+                        "deletions": 0 if parts[1] == "-" else int(parts[1])})
+    return out

@@ -1,5 +1,6 @@
 # Reference lines for the DOIs task specs cite (`"citations"`), for the Methods report's reference list.
-# Generated from Crossref (api.crossref.org/works/<doi>) — regenerate an entry from there, never by hand.
+# Generated from Crossref (api.crossref.org/works/<doi>) — regenerate an entry from there, never by hand
+# (an arXiv DOI is DataCite's: api.datacite.org/dois/<doi>).
 # A DOI a spec cites must have an entry: the `references cover every cited DOI` testset fails otherwise.
 
 "10.1002/cyto.a.20022" = "Meijering E et al. (2004) Design and validation of a tool for neurite tracing and analysis in fluorescence microscopy images. Cytometry Part A."
@@ -10,6 +11,7 @@
 "10.1016/j.cell.2018.07.010" = "Goltsev Y et al. (2018) Deep Profiling of Mouse Splenic Architecture with CODEX Multiplexed Imaging. Cell."
 "10.1016/j.celrep.2020.107523" = "Stoltzfus CR et al. (2020) CytoMAP: A Spatial Analysis Toolbox Reveals Features of Myeloid Cell Organization in Lymphoid Tissues. Cell Reports."
 "10.1016/j.immuno.2021.100003" = "Wortel IM et al. (2021) CelltrackR: An R package for fast and flexible analysis of immune cell migration data. ImmunoInformatics."
+"10.1038/nmeth.3971" = "Haghverdi L et al. (2016) Diffusion pseudotime robustly reconstructs lineage branching. Nature Methods."
 "10.1038/s41467-025-57193-y" = "Schienstock D et al. (2025) Cecelia: a multifunctional image analysis toolbox for decoding spatial cellular interactions and behaviour. Nature Communications."
 "10.1038/s41592-019-0686-2" = "Virtanen P et al. (2020) SciPy 1.0: fundamental algorithms for scientific computing in Python. Nature Methods."
 "10.1038/s41592-020-01018-x" = "Stringer C et al. (2020) Cellpose: a generalist algorithm for cellular segmentation. Nature Methods."
@@ -21,8 +23,12 @@
 "10.1038/s41598-019-41695-z" = "Traag VA et al. (2019) From Louvain to Leiden: guaranteeing well-connected communities. Scientific Reports."
 "10.1038/s44318-025-00629-4" = "Pizzagalli DU et al. (2025) Systematic analysis of immune cell motility leveraging the open intravital microscopy database Immunemap. The EMBO Journal."
 "10.1083/jcb.201004104" = "Linkert M et al. (2010) Metadata matters: access to image data in the real world. Journal of Cell Biology."
+"10.1093/bioinformatics/btv325" = "Haghverdi L et al. (2015) Diffusion maps for high-dimensional single-cell analysis of differentiation data. Bioinformatics."
 "10.1093/biomet/35.3-4.246" = "Anscombe FJ (1948) The transformation of Poisson, binomial and negative-binomial data. Biometrika."
+"10.1109/5.18626" = "Rabiner LR (1989) A tutorial on hidden Markov models and selected applications in speech recognition. Proceedings of the IEEE."
 "10.1109/ICCV.1998.710815" = "Tomasi C, Manduchi R (1998) Bilateral filtering for gray and color images. Sixth International Conference on Computer Vision."
+"10.1109/ICDM.2017.66" = "Yeh CM et al. (2017) Matrix Profile VI: Meaningful Multidimensional Motif Discovery. 2017 IEEE International Conference on Data Mining (ICDM)."
+"10.1109/TASSP.1978.1163055" = "Sakoe H, Chiba S (1978) Dynamic programming algorithm optimization for spoken word recognition. IEEE Transactions on Acoustics, Speech, and Signal Processing."
 "10.1109/TIP.2011.2121085" = "Makitalo M, Foi A (2011) A Closed-Form Approximation of the Exact Unbiased Inverse of the Anscombe Variance-Stabilizing Transformation. IEEE Transactions on Image Processing."
 "10.1109/TSMC.1979.4310076" = "Otsu N (1979) A Threshold Selection Method from Gray-Level Histograms. IEEE Transactions on Systems, Man, and Cybernetics."
 "10.1177/25.7.70454" = "Zack GW et al. (1977) Automatic measurement of sister chromatid exchange frequency. Journal of Histochemistry & Cytochemistry."
@@ -36,6 +42,7 @@
 "10.2307/1934352" = "Hill MO (1973) Diversity and Evenness: A Unifying Notation and Its Consequences. Ecology."
 "10.3389/fcomp.2021.734559" = "Ulicna K et al. (2021) Automated Deep Lineage Tree Analysis Using a Bayesian Single Cell Tracking Approach. Frontiers in Computer Science."
 "10.3389/fninf.2013.00045" = "Lowekamp BC et al. (2013) The Design of SimpleITK. Frontiers in Neuroinformatics."
+"10.48550/arXiv.2508.10104" = "Siméoni O et al. (2025) DINOv3. arXiv."
 "10.7554/eLife.35800" = "Warren SC et al. (2018) Removing physiological motion from intravital and clinical functional imaging data. eLife."
 "10.7717/peerj.4312" = "Nunez-Iglesias J et al. (2018) A new Python library to analyse skeleton images confirms malaria parasite remodelling of the red blood cell membrane skeleton. PeerJ."
 "10.7717/peerj.453" = "van der Walt S et al. (2014) scikit-image: image processing in Python. PeerJ."

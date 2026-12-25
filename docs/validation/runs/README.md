@@ -5,6 +5,10 @@ verdict. Agent-run entries are `scripts/agent_eval/run_record.py`'s render text,
 pictures, and lab project and image identifiers withheld until the plan's open question on lab uids
 is answered.
 
+## Known-answer checks
+
+- [Cut and touching cells](2026-12-24-cut-and-touching-cells.md): a rule that rejoins a cut cell's track, and the timeline's touching-cells flag, on T cell movies.
+
 ## Methods audits (`docs/todo/METHODS_CODE_AUDIT_PLAN.md`)
 
 `<date>-methods-audit-<task>.md`: does a step's Methods text match its code. An audit runs nothing,
@@ -12,8 +16,16 @@ so it keeps the commit and the verdict and replaces command/data/numbers with it
 fenced `methods-audit` block) and a claim table. `python scripts/methods_audit_stale.py` re-hashes the
 inputs and prints the audits a later change made stale (advisory, exit 0).
 So far: [`afCorrect`](2026-12-21-methods-audit-af-correct.md),
+[`denoise`](2026-12-22-methods-audit-denoise.md),
 [`driftCorrect`](2026-12-22-methods-audit-drift-correct.md),
-[`clustPops.cluster`](2026-12-24-methods-audit-clust-pops.md).
+[`smooth`](2026-12-22-methods-audit-smooth.md),
+[`track_measures`](2026-12-24-methods-audit-track-measures.md),
+[`clustPops.cluster`](2026-12-24-methods-audit-clust-pops.md),
+[`clustTracks.cluster`](2026-12-25-methods-audit-clust-tracks.md),
+[`clustRegions.cluster`](2026-12-25-methods-audit-clust-regions.md).
+Also [`hmm_states`](2026-12-25-methods-audit-hmm-states.md), [`hmm_transitions`](2026-12-25-methods-audit-hmm-transitions.md),
+[`hmm`](2026-12-25-methods-audit-hmm.md),
+[`motif_discovery`](2026-12-25-methods-audit-motif-discovery.md).
 
 ## Tool coverage: recipe agent runs (`docs/todo/RECIPE_AGENT_RUNS_PLAN.md` Decision 6)
 

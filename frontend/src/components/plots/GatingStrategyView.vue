@@ -119,18 +119,18 @@ async function counted<T>(p: Promise<T>): Promise<T> {
 }
 // latest-wins: an image / popType / segmentation switch whose earlier reply lands last must not
 // overwrite the current image's channels or tree
-const channelsLoader = latestRun<void>((_a, isCurrent) => loadChannelsInner(isCurrent))
-const treeLoader = latestRun<void>((_a, isCurrent) => loadTreeInner(isCurrent))
+const channelsLoader = latestRun<void>((_a, isCurrent, signal) => loadChannelsInner(isCurrent, signal))
+const treeLoader = latestRun<void>((_a, isCurrent, signal) => loadTreeInner(isCurrent, signal))
 onBeforeUnmount(() => { channelsLoader.cancel(); treeLoader.cancel() })
 async function loadChannels() { return counted(channelsLoader.run()) }
 async function loadTree() { return counted(treeLoader.run()) }
-async function loadChannelsInner(isCurrent: () => boolean) {
+async function loadChannelsInner(isCurrent: () => boolean, signal: AbortSignal) {
   if (!props.projectUid || !imageUid.value) { valueNames.value = []; return }
   try {
     type Ls = string[] | undefined
     const d = await getJson<{ valueNames: Ls; channels: Ls; channelNames: Ls; columns: Ls; obsColumns: Ls; cellMeasures: Ls
                               trackAggregates: Ls; spatialColumns: Ls; temporalColumns: Ls }>(
-      `/api/gating/channels?projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=${popType.value}`)
+      `/api/gating/channels?projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=${popType.value}`, { signal })
     if (!isCurrent()) return
     valueNames.value = d.valueNames ?? []
     channels.value = d.channels ?? []
@@ -148,10 +148,10 @@ async function loadChannelsInner(isCurrent: () => boolean) {
     cellMeasures.value = []; trackAggregates.value = []
   }
 }
-async function loadTreeInner(isCurrent: () => boolean) {
+async function loadTreeInner(isCurrent: () => boolean, signal: AbortSignal) {
   if (!props.projectUid || !imageUid.value) { tree.value = null; return }
   try {
-    const d = await getJson<{ tree: PopTree }>(`/api/gating/pop-tree?${idQ()}`)
+    const d = await getJson<{ tree: PopTree }>(`/api/gating/pop-tree?${idQ()}`, { signal })
     if (isCurrent()) tree.value = d.tree ?? null
   } catch { if (isCurrent()) tree.value = null }
 }

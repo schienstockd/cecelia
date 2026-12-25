@@ -93,46 +93,8 @@ Two candidate fixes:
   flip. Costs a schema bump + a migration for legacy stores (fall back to `_active` when
   missing).
 
-Surfaced 2026-09-09 during Correction Brush QA — the `segment.correct_measures` composite hit
-this the moment it re-measured `flowTom` on `fXgbTl` (which has both a raw and a denoised copy of
-the intensity image). The brush's no-op short-circuit hides it for now, but the first real edit
-on any drift-corrected labels will trip it.
-
-
-### Frame-scoped `segment.measureLabels` for the correction composite
-
-**Built for the viewer's edits** (`segment.update_measures`: `timepoints`, `splice_timepoints`,
-`docs/SEGMENTATION.md` → *Update measures*). What is left is this composite, which
-`docs/todo/CORRECTION_DIRECT_PLAN.md` S7 deletes: do it only if S7 is dropped.
-
-`segment.correct_measures` re-measures every label at every timepoint after any correction — the
-`measureLabels` step rebuilds the whole `labelProps/{vn}.h5ad` from scratch (`measure_labels_run.py`
-constructs a fresh AnnData; see `carry_over.jl` header). A brush op that edits one label at one
-frame currently triggers a 26k-row × 31-t re-measure, so the observed cost scales with the whole
-segmentation instead of the correction.
-
-The no-op case is already short-circuited (`segment.correct` returns `skipDownstream: true` when
-`nPixelsRewritten == 0`; the composite honours it — see `task.jl` per-image + set-scope executors).
-The remaining wedge is real edits.
-
-Shape:
-- `segment.correct` writes the touched-t set into its result (already known — every op carries a `t`).
-- `segment.measureLabels` grows a `tSubset` param that, when set, measures only those frames and
-  MERGES rows into the existing h5ad instead of rebuilding it (`write_h5ad_atomic` still, but from
-  a merged AnnData).
-- `segment.correct_carryover_restore` currently filters *columns* to carry across a full re-measure;
-  it needs a *rows-in-subset* variant, or becomes a no-op when the re-measure was row-scoped (the
-  rows outside `tSubset` are already the pre-correction rows in situ).
-
-Trade-off: the `carry_over` machinery is currently the composite's insurance against a schema
-drift between the pre- and post-correction h5ads. With a row-scoped re-measure the schema is
-identical by construction, so the snapshot/restore steps can collapse — but only for that path.
-Keep the full-composite path for a hypothetical bulk correction (a Review pass that edits N%
-of labels), and gate the frame-scoped path on a size heuristic (`|tSubset| < nT`).
-
-The maintainer, 2026-09-09 asked why we re-measure everything for a single-op edit — we don't have to.
-Blocks nothing today (the no-op skip covers the case that hit), but the first real brush edit on
-a large image will feel it.
+Surfaced 2026-09-09 on a set with both a raw and a denoised copy of its image. *Update measures* does
+not hit it: it re-measures with the settings of the table's own last run (`last_measure_settings`).
 
 
 ### WebGPU per-image layer props — animation snapshot source (P9 blocker)

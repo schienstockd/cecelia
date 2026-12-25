@@ -57,8 +57,15 @@ end
     # Whether the env is present depends on the machine running the tests; assert both branches
     # of the gate.
     names = [m.name for m in list_cellpose_models(td)]
-    @test names[1:2] == ["cpsam_v2", "cpsam"]
-    if Cecelia._cellpose_v3_env_installed()
+    @test names[1:4] == ["cpsam_v2", "cpsam", "cpdino-vitb", "cpdino"]
+    # The DINO rows are listed with or without their env; without it the label says so.
+    for m in list_cellpose_models(td)
+        m.backend === :dino || continue
+        @test m.installed == Cecelia._cellpose_env_installed(:dino)
+        @test occursin("not installed", m.label) != m.installed
+    end
+    @test Cecelia._cellpose_env_installed(:v4)
+    if Cecelia._cellpose_env_installed(:v3)
         @test any(m.name == "cyto3" for m in list_cellpose_models(td))
         @test any(m.name == "cyto2" for m in list_cellpose_models(td))
     else
@@ -475,6 +482,33 @@ end
     findings_sat = Cecelia._denoise_qc_findings(meta_sat)
     @test length(findings_sat) == 1
     @test findings_sat[1]["code"] == "denoise.channel_saturated"
+end
+
+@testset "cleanupImages.denoise — a clipped channel is dropped, an uncovered one refused by name" begin
+    mktempdir() do dir
+        # A per-channel bundle that covers GFP only; the refusals come before any pixel is read.
+        bundle = joinpath(dir, "supB"); mkpath(bundle)
+        write(joinpath(bundle, "GFP.pt"), "stub")
+        write(joinpath(bundle, "GFP.json"), """{"arch":{"inputFrames":5}}""")
+        write(joinpath(bundle, "manifest.json"),
+              """{"mode":"perChannel","perChannel":[{"name":"GFP","slug":"GFP","pt":"GFP.pt"}]}""")
+        img = CciaImage(; uid = "dnRef", name = "d", dir = mkpath(joinpath(dir, "1", "dnRef")))
+        mkpath(joinpath(dir, "0", "dnRef", "im.ome.zarr"))
+        chs = [Dict("index" => 0, "saturated" => true, "clippedSignalFrac" => 0.5),
+               Dict("index" => 1, "saturated" => false), Dict("index" => 2, "saturated" => false)]
+        write(state_file(img), JSON3.write(Dict{String,Any}(
+            "uID" => "dnRef", "meta" => Dict("SizeT" => 9, "saturation" => Dict("channels" => chs)),
+            "imChannelNames" => Dict("default" => ["SHG", "GFP", "TOM"], "_active" => "default"),
+            "filepath" => Dict("default" => "im.ome.zarr", "_active" => "default"))))
+        logs = String[]
+        run(channels) = (empty!(logs); Cecelia._run_task(Cecelia.Denoise(), img,
+            Dict{String,Any}("model" => bundle, "channels" => channels); on_log = l -> push!(logs, l)))
+        @test run(["SHG", "TOM"]) === nothing
+        @test any(l -> occursin("Dropping saturated channels [0]; denoising [2]", l), logs)
+        @test any(l -> occursin("supB' does not cover channel 'TOM'", l) && occursin("contains: GFP", l), logs)
+        @test run(["SHG"]) === nothing
+        @test any(l -> occursin("Every selected channel ([0]) is at the sensor ceiling", l), logs)
+    end
 end
 
 @testset "cleanupImages.denoise spec dynamic Model options" begin

@@ -1,6 +1,6 @@
 # Park and release — hold a cleared session until evening, release them all with one command
 
-**Status:** release and limit resume are now run by the night scheduler's tick, not their own timers ([`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md), 2026-12-18). P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy. The 2026-12-04 and 12-05 timer runs failed before releasing anything (no `pixi` on the unit's PATH, fixed); the first release ran 2026-12-06 and hit the usage limit. P2 (limit resume) built 2026-12-07; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
+**Status:** reviewed 2026-12-24 (*Review at three weeks*): kept, with fixes. Release and limit resume are now run by the night scheduler's tick, not their own timers ([`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md), 2026-12-18). P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy. The 2026-12-04 and 12-05 timer runs failed before releasing anything (no `pixi` on the unit's PATH, fixed); the first release ran 2026-12-06 and hit the usage limit. P2 (limit resume) built 2026-12-07; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
 [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md) (banner
 point 4). **Sibling:** [`REQUEST_LEDGER_PLAN.md`](REQUEST_LEDGER_PLAN.md) records what was asked; this
 plan changes how the asks are run. **Schematic:** `~/Downloads/TMP/park_release_workflow_mock.png`.
@@ -57,7 +57,7 @@ The test used a throwaway session (Haiku, two one-word turns).
    - It uses no tokens and needs no hook.
 2. **Default message (decided 2026-12-03, autonomy added 2026-12-04):** "go ahead and work through
    the whole arc autonomously, I'm away: commit, open the PR, merge it when green with
-   `gh pr merge --auto`, fix CI failures and conflicts. no check-ins; stop when merged or when you
+   `gh pr merge --auto --squash`, fix CI failures and conflicts. no check-ins; stop when merged or when you
    need me."
    - It replaces his long line. The session already knows the recital and PR steps from `CLAUDE.md`.
      What it needs from the message is leave to run the whole arc alone (nobody answers a check-in
@@ -115,7 +115,7 @@ The test used a throwaway session (Haiku, two one-word turns).
 8. **The night ends with a tidy (added 2026-12-03, his ask).** `cron_pass.sh` runs
    `pixi run park-finish` and then `pixi run prune-worktrees --remove` after the nightly fix window and
    after a weekly pass's fixers, and the 20:00 unit runs `prune-worktrees --remove` after releasing.
-   - `park-finish` stops each released background session whose PR merged (`park.merged`, decision 3)
+   - `park-finish` stops each released background session whose PR merged (`park.merged`, decision 3), or that is done with none of its PRs open (`park.settled`), unless it asks something (`park.asks_you`)
      and is idle, and marks its record `finished`. A stopped session keeps its conversation. Records are
      never deleted: their `releases` are the ledger's marker (decision 6) for any later rescan.
    - A live session keeps its worktree *in use*, so without the stop nothing a released session
@@ -194,6 +194,37 @@ The test used a throwaway session (Haiku, two one-word turns).
   fire-and-forget asks still open windows. Gate lifted by the maintainer (2026-12-04): designed in
   [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) as `pixi run ask`.
 
+## Review at three weeks (2026-12-24)
+
+Counted from the 147 parked records, the transcripts and Claude Code's job files, 4–24 Dec.
+
+- **What was and wasn't measured.** 117 sessions were released and 113 ended on their own; the usage limit held the
+  other 4. Sessions with an approval typed between 14:00 and 20:00 fell from 6–8 a day to 0–4: a text match, wider than
+  the *release prompts per evening* below, so it doesn't show whether ≤1 is met. Not measured: idle afternoon windows, and how
+  many merged without the maintainer by morning.
+- **The kill criterion's second clause was met as written, and parking is kept.** 6 of 215 sends started a copy of the
+  session. The maintainer was told on 2026-12-24, with the advice to fix it rather than drop parking, and went ahead with the
+  fix; the clause is restated below. In the one case read closely, both worked on the same PR and nothing was lost.
+  All 6 were resumes. Reproduced with throwaway sessions the same day: Claude Code starts a copy when the session "is
+  already running", and a stopped run's process outlives its place on the list by up to about a second. 2 of 13 resumes
+  sent straight after a stop copied; 0 of 13 did once the process had ended or 3 s had passed. `_stop` now waits for
+  the process too, up to `STOP_WAIT` in one call; 12 of 12 live stop-and-resumes with it kept their session (1–2 s each).
+  A process that outlives that isn't checked again at the next pass: a copy it causes is stopped like any other.
+  `_resume` stops a copy and tries again at the next pass, at most `MAX_COPIES` times in a row. While a stopped
+  run or a copy is still listed, the session is neither resumed nor closed, and every scheduler tick stops a leftover copy again.
+- **29 ended sessions were never marked finished:** `merged` needs their checkout, which was gone, or the record named
+  the judge worktree. `settled` reads the PRs from the job file instead; on those records it closes 27, and the other 2
+  opened no PR and are listed.
+- **The recital's rules changed under parked work** (#3289): each worktree runs its own hook, so a session parked before a
+  rule change could commit under the old one. Hence `RULES`, sent rather than stored. Parked runs had left 70 `plausible`
+  or `inferred` notes unanswered on 31 of 91 branches.
+- **A session that stopped to ask could look done.** The console's `asks` sees only a live session whose reply ends in a
+  question mark. Hence `NEEDS YOU:` and the *needs you* line, for a stop on a statement or a session no longer live.
+- **Cancelled macOS jobs held parked PRs overnight** (#3341, #3345, #3346): the tick re-ran those of `fix-*` PRs only. It
+  now covers every PR set to auto-merge.
+- **Open: the queue.** 1–3 new sessions started a night on 21–23 Dec, and the oldest had waited three days. The fix's
+  reserved turn takes up to 5 h more.
+
 ## How we know it works
 
 Measured from the transcripts and the ledger's approval counts, over the first 3 weeks against the
@@ -205,8 +236,12 @@ Measured from the transcripts and the ledger's approval counts, over the first 3
 - **Released sessions that merged without him by morning:** reported as-is. There is no baseline yet,
   so this one has no target.
 
-**Kill criterion:** after 3 weeks he still types releases by hand on most evenings, or a release copied
-or lost a session's work once. If so, drop it and keep the record.
+**Kill criterion** (restated 2026-12-24, next look by 31 January 2027): he still types releases by hand on most
+evenings, or a release loses a session's work, or a copy goes on working after `_resume` should have stopped it. If so,
+drop it and keep the record. A record's `copied` lists each copy and when a tick saw it gone. The new
+entries per resume sent, against 6 copies in 215 sends before, say whether the wait works.
+Count the release prompts typed per evening from the transcripts by 20 January: Claude Code deletes them after 30
+days. Until 2026-12-24 the clause was "a release copied or lost a session's work once".
 
 ## Later (not planned here)
 

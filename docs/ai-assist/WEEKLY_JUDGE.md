@@ -142,7 +142,7 @@ running carry on. While any session's 5-hour limit holds, nothing starts. Before
 sessions, at most 4 at once. Both share one 5-hour usage window, and when they started on their own clocks the fix window found it spent ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md)
 D8, [`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)).
 Every tick, day or night and under a usage limit too, also does the open fix PRs' GitHub side, which
-spends no usage (`auto_fix.py --upkeep`): it re-runs their held CI jobs (`rerun_held`) and sets the
+spends no usage (`auto_fix.py --upkeep`): it re-runs their held CI jobs (`rerun_held`; those of any other PR set to auto-merge too, such as a parked session's) and sets the
 green ones to merge on their own as a session would have (`arm_green`, below). On the night of
 2026-12-18 parked sessions started until 01:45 and again from 05:00, the limit held in between, no fix
 session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix window used to re-run. `cron_pass.sh --fix` then runs, in order:
@@ -210,7 +210,7 @@ jobs don't gate a fix PR (`NON_GATING_RE`): it neither waits for nor counts them
 arm64 pool often takes no job at all (11 of the 20 fix PRs of 2026-12-16..17 were red from macOS
 alone). `main` and `verify-macos` still run them on every merge, and the PR shows their state. `main`'s
 ruleset still requires them to merge, so every night-scheduler tick (and each `--auto` run, at its start and
-its end) re-runs the cancelled jobs and the red macOS ones of every open fix PR none of whose gating checks
+its end) re-runs the cancelled jobs and the red macOS ones of every open fix PR (a tick: of any PR set to auto-merge) none of whose gating checks
 failed (`rerun_held`, up to `RERUN_ATTEMPTS`, 4 runs, counted by GitHub). A job no
 runner took (cancelled, no runner: `never_ran`) or whose
 log is GitHub's `BlobNotFound` storage error never ran its tests: no agent and no round, its jobs are
@@ -278,9 +278,9 @@ PR, through the same pipeline as `--auto` (`auto_fix.run_job`: fence, recital ro
 Logged to `cron/deps-*.log`, under the window's deadline; `Environment=JUDGE_DEPS_FIX=0` skips it.
 
 **The request ledger.** `cecelia.effectiveness.request_ledger`: the asks in the local request store whose PRs have
-merged become one `requests/<date>` PR a calendar month, appending to the month files in `docs/requests/`, which you
-read and cut before merging. While one is open no second one opens; after it merges, the next run marks the records you
-kept `published` and the ones you cut `withheld`. Once a week, open ledger PR or not, it also recovers the merged PRs
+merged become one draft a calendar month, on this machine, which you read and cut; `pixi run requests -- --publish` then
+opens the `requests/<date>` PR to `docs/requests/`. While a draft waits or that PR is open no second one is made; what you
+cut is marked `withheld`, and after the merge the next run marks the rest `published`. Once a week, either way, it also recovers the merged PRs
 whose create the guard didn't record, from the last 14 days of transcripts: Claude Code keeps those for 30 days. Plain
 code, no model; `JUDGE_REQUESTS=0` in the unit skips it. By hand: `pixi run requests`. Design:
 [`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).
@@ -299,7 +299,7 @@ What stops the known gaps in `docs/architecture/gaps.md` from growing is their o
 `JUDGE_COHERENCE=0` skips it.
 
 **The tidy.** Last, `cron_pass.sh` runs
-`pixi run park-finish` (stops the parked sessions released at 20:00 whose PR merged:
+`pixi run park-finish` (stops the parked sessions released at 20:00 whose PR merged, or that are done with none open:
 [`../todo/PARK_RELEASE_PLAN.md`](../todo/PARK_RELEASE_PLAN.md)) and then
 `pixi run prune-worktrees --remove`, which takes the merged, clean, unused worktrees, the fix agent's
 included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/tidy-*.log`.
@@ -377,7 +377,7 @@ A scheduled task stays only if it fixes something itself or says something new
 | every 15 min | the night scheduler's tick, and the open fix PRs' upkeep |
 | every night, in the fix's turn | intake and verify, red dependency PRs, `--auto`, the tidy |
 | weekly, in that window | recovering missed PRs for the request ledger; until late January 2027, checked rejections |
-| monthly, in that window | a request-ledger PR; the coherence counts |
+| monthly, in that window | a local request-ledger draft; the coherence counts |
 | Monday 00:30 | the charts (`weekly-chart.timer`; no usage) |
 
 What went in December 2026, with the weekly pass that ran it:
@@ -456,7 +456,7 @@ next Monday (or `pixi run effectiveness-chart -- --push`) recreates it.
 | `pixi run judge-rules` | Helpers the recital said were written again, by sessions (`--days N`, `--sessions N`); no model call |
 | `pixi run judge-coherence` | The whole-repo coherence counts, printed |
 | `pixi run judge-fixtures` | Open fixture requests and the images that match; `-- --cut` stages a cut of each |
-| `pixi run requests` | A request-ledger PR now; `-- --dry-run` prints its entries |
+| `pixi run requests` | A local request-ledger draft now; `-- --publish` opens the PR with it once read; `-- --dry-run` prints it |
 | `pixi run judge-run-reviews` | The run reviews the next intake would log and the agent causes per guide, printed; logs nothing |
 | `pixi run effectiveness-chart` | Render the public charts to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
 

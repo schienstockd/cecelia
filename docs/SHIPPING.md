@@ -480,7 +480,9 @@ recorded Julia. Symlinks need Developer Mode there, so the shim is
 `julia` PATH offered, so the shim only comes into play once PATH's `julia` changes after install. When
 it does, Ctrl-C in a terminal task ends with cmd's "Terminate batch job (Y/N)?".
 
-### cellpose lives in TWO features
+### cellpose lives in TWO features, plus one add-on
+`[feature.cellpose-dino]` (opt-in `cellpose-dino` env, every platform) is the default env plus Meta's
+`dinov3`, for the `cpdino*` models. See `docs/SEGMENTATION.md` → *Cellpose-DINO models*.
 `[feature.cellpose-v4]` (default env) carries `cellpose >= 4.2` (Cellpose-SAM, `cpsam_v2`).
 `[feature.cellpose-v3]` (opt-in `cellpose-v3` env, `platforms = ["osx-arm64"]`) carries
 `cellpose >= 3.1, < 4` for the `cyto2` / `cyto3` CNNs — Mac users get the fast path since v4 runs

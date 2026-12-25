@@ -6,7 +6,8 @@ parked sessions took every window and the fix started on a spent one. So the fix
 turn a night, on a fresh window (docs/todo/NIGHT_SCHEDULER_PLAN.md; the turn: JUDGE_BACKLOG_PLAN.md D8):
 
 - **Every tick**, day or night, limit or not: the fix PRs' GitHub upkeep (`upkeep`: re-run their held
-  CI jobs, set green ones to merge on their own). It only calls `gh`, so it spends no usage.
+  CI jobs, set green ones to merge on their own). It only calls `gh`, so it spends no usage. And a copy of a
+  parked session still listed after its stop is stopped again (`park.stop_copies`).
 
 - **Night** (20:00 to the 06:00 cut-off, D4):
   1. the first tick tidies (`park.finish`, then `prune-worktrees --remove`);
@@ -288,6 +289,7 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
     if agents is None:
         print("night: can't read `claude agents --json`; nothing started", file=out)
         return "no-agents"
+    park.stop_copies(parked_folder, run=run)   # before every return below: a copy works beside its session
     records = park.load(parked_folder)
     after_turn = False
 

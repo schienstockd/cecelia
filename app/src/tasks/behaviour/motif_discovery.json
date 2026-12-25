@@ -2,13 +2,18 @@
   "task": "motifDiscovery",
   "fun_name": "behaviour.motif_discovery",
   "label": "Motif discovery",
-  "citations": ["10.21105/joss.01504", "10.1186/s13059-017-1382-0", "10.1038/s41598-019-41695-z"],
-  "methodsText": ["Recurring movement motifs of {windowMin} were found in {pops} tracks with STUMPY."],
-  "purpose": "Find short movement patterns shared across tracks",
+  "citations": ["10.21105/joss.01504", "10.1109/ICDM.2017.66", "10.1109/TASSP.1978.1163055", "10.1186/s13059-017-1382-0", "10.1038/s41598-019-41695-z"],
+  "methodsText": [
+    "Movement patterns of {windowMin} that recur within a track were searched for in {pops} tracks with STUMPY, comparing z-normalised speed, turning angle and HMM state, so the shape of a change counts and its size does not.",
+    " Pooled over all images, up to {topK} windows closest to another window of their own track were kept, however weak the match, and grouped into motif classes by Leiden clustering (resolution 0.5) on dynamic time warping distances.",
+    " These distances use the unscaled measures, so turning angle in degrees outweighs speed and HMM state.",
+    " A pattern that occurs once per track is not found, and recurrence was not tested against chance."
+  ],
+  "purpose": "Find short movement patterns that repeat within a track, grouped across tracks",
   "useWhen": ["Recurring patterns shorter than a whole track"],
   "notWhen": [
     { "text": "No HMM states or track measures yet: run them first", "check": "!trackMeasured" },
-    "Tracks shorter than the window are skipped",
+    "Patterns each track shows once; tracks under 13 frames for an 8-frame window",
     "Populations from different segmentations can't share one run"
   ],
   "category": "Behaviour",
@@ -52,7 +57,7 @@
       "default": 1.75,
       "framesKey": "windowSize",
       "framesDefault": 8,
-      "tip": "Length of a motif; every image needs the same frame interval"
+      "tip": "Length of a motif, at least 3 frames; every image needs the same frame interval"
     },
     {
       "key": "topK",
@@ -62,7 +67,7 @@
       "max": 1000,
       "step": 10,
       "default": 100,
-      "tip": "How many best matrix-profile positions to feed into the k-NN + Leiden clustering step"
+      "tip": "How many closest-matching windows to keep and group; weak matches fill the count"
     },
     {
       "key": "numClasses",
@@ -72,14 +77,14 @@
       "max": 12,
       "step": 1,
       "default": 3,
-      "tip": "Approximate number of motif classes to aim for (hint only, not enforced)"
+      "tip": "No effect yet: the grouping decides the number of classes"
     },
     {
       "key": "resolutionLocked",
       "label": "Lock resolution",
       "type": "bool",
       "default": false,
-      "tip": "Freeze Leiden resolution for cross-image comparison (advisory in v1)"
+      "tip": "Only records the time; the resolution is always 0.5"
     }
   ]
 }

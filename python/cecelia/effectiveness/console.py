@@ -685,6 +685,8 @@ class DashboardState:
         self.findings_expanded = False
         #: `judge-review --auto`'s (kind, line) from `auto_run.status_line`; None = no run to show.
         self.auto_run: tuple[str, str] | None = None
+        #: The request ledger draft waiting to be read (`request_ledger.waiting_line`), same shape.
+        self.ledger: tuple[str, str] | None = None
         #: Agents-pane rows; None = no pane (no sessions, or liveness can't be checked here).
         self.agents: list[AgentRow] | None = None
         self.agents_note: str | None = None
@@ -695,6 +697,8 @@ class DashboardState:
         #: Released sessions the CLI stopped (usage limit, API error) and nothing has resumed yet
         #: (`park.stalled`), as "name: why".
         self.stalled: list[str] = []
+        #: Released sessions that ended on something for the maintainer (`park.waiting_on_you`), as "name: what".
+        self.needs_you: list[str] = []
         #: `pixi run agents` only (in `recital-console` the arrows drive the findings pane, whose
         #: rows carry the session badge instead): → shows each session's recap and recital findings with outcomes;
         #: PgUp/PgDn scroll it (`agents_offset`, step `agents_page`).
@@ -718,12 +722,14 @@ def refresh_agents(state: "DashboardState", log_path: pathlib.Path,
     """Re-read live sessions and their branches' recital state into `state.agents`; `prs` is the
     newest-first PR list the PR/CI columns join against."""
     state.auto_run = auto_run_line()
+    state.ledger = ledger_line()
     records = park.load()
     state.parked = [r.get("name") or r["session"][:8] for r in records if park.waiting(r)]
     state.not_started = [f"{r.get('name') or r['session'][:8]}: {why}" for r, why in park.failed_starts(records)]
     sessions = live_sessions()
     busy = {s.session_id for s in sessions or () if s.status == "busy"}
     state.stalled = [f"{r.get('name') or r['session'][:8]}: {why}" for r, why in park.stalled(records, busy)]
+    state.needs_you = [f"{r.get('name') or r['session'][:8]}: {why}" for r, why in park.waiting_on_you(records, busy)]
     if sessions is None:
         state.agents, state.agents_note = [], "can't list sessions on this OS (needs /proc)"
     elif not sessions:
@@ -740,8 +746,15 @@ def auto_run_line() -> tuple[str, str] | None:
         return None
 
 
-#: Running in blue, died in the warning yellow, finished dim.
-_AUTO_RUN_COLOUR = {"running": _BLUE, "died": _YELLOW, "finished": _DIM}
+def ledger_line() -> tuple[str, str] | None:
+    """The line for a request ledger draft that waits to be read, or None."""
+    from . import request_ledger   # here: it pulls in git and gh helpers the console has no use for
+    line = request_ledger.waiting_line()
+    return ("waiting", line) if line else None
+
+
+#: Running in blue, died or waiting for the maintainer in the warning yellow, finished dim.
+_AUTO_RUN_COLOUR = {"running": _BLUE, "died": _YELLOW, "waiting": _YELLOW, "finished": _DIM}
 
 
 def _auto_run_row(line: tuple[str, str], width: int, *, use_colour: bool) -> str:
@@ -905,6 +918,8 @@ def agents_block(state: "DashboardState", width: int, *, use_colour: bool,
         rows.append(_col(_DIM, f"  {state.agents_note}", use_colour=use_colour))
     if state.parked:
         rows.append(_clip(_col(_DIM, f"  {len(state.parked)} parked for 20:00", use_colour=use_colour), width))
+    for line in state.needs_you:
+        rows.append(_clip(_col(_YELLOW, f"  needs you {line}", use_colour=use_colour), width))
     for line in state.not_started:
         rows.append(_clip(_col(_YELLOW, f"  not started {line}", use_colour=use_colour), width))
     for line in state.stalled:
@@ -1036,8 +1051,8 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
     path_str = "" if agents_only else _col(_DIM, str(log_path), use_colour=use_colour) + "   "
     time_str = _col(_GREY, now, use_colour=use_colour)
     chrome: list[str] = [_clip(f"{title}  {path_str}{time_str}", width)]
-    if agents_only and state.auto_run:
-        chrome.append(_auto_run_row(state.auto_run, width, use_colour=use_colour))
+    if agents_only:
+        chrome += [_auto_run_row(x, width, use_colour=use_colour) for x in (state.auto_run, state.ledger) if x]
     if agents_only:
         pane, state.agents_offset, state.agents_page = scroll_window(
             agents_block(state, width, use_colour=use_colour, keys=True), height - len(chrome) - 1,
@@ -1075,8 +1090,7 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
                   [_col(_DIM, "no events yet", use_colour=use_colour)])
     if judge_warning:
         chrome.append(_clip(_col(_YELLOW, judge_warning, use_colour=use_colour), width))
-    if state.auto_run:
-        chrome.append(_auto_run_row(state.auto_run, width, use_colour=use_colour))
+    chrome += [_auto_run_row(x, width, use_colour=use_colour) for x in (state.auto_run, state.ledger) if x]
     chrome.append("")
     chrome.extend(agents_block(state, width, use_colour=use_colour))
 
@@ -1430,8 +1444,7 @@ def _run_stream_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
     judge_warning = judge.get()
     if judge_warning:
         print(_col(_YELLOW, judge_warning, use_colour=use_colour), file=out, flush=True)
-    line = auto_run_line()
-    if line:
+    for line in filter(None, (auto_run_line(), ledger_line())):
         print(_auto_run_row(line, width, use_colour=use_colour), file=out, flush=True)
     for event in seed_events:
         line = format_event(event, use_colour=use_colour, width=width)

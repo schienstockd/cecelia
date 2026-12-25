@@ -107,7 +107,7 @@ def answer_bugs(gh: "_issues.Gh", bugs: _t.Sequence[dict], value: str, note: str
                            label=None if b["own"] else _issues.DECLINED_LABEL)
             b["status"] = "closed"
         else:
-            said = f"The maintainer's answer: {_backlog.defuse(note, uids)}" if note else \
+            said = f"The maintainer's answer: {_backlog.show_tags(_backlog.defuse(note, uids))}" if note else \
                 "The maintainer's answer: go with the recommendation."
             gh("issue", "comment", str(n), "--body-file", "-",
                input=_issues.safe(said, "The maintainer answered; the answer is in the local list.", uids) + "\n")

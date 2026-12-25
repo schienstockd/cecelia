@@ -110,6 +110,7 @@ async function fetchRows(isCurrent: () => boolean, signal?: AbortSignal) {
 async function render() {
   if (!host.value) return
   if (!Plot) Plot = await import('@observablehq/plot')
+  if (!host.value) return                        // closed while the library loaded
   node?.remove(); node = null
   legendNode?.remove(); legendNode = null
   titleNode?.remove(); titleNode = null

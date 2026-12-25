@@ -57,6 +57,7 @@ sed -n '1918,2137p' docs/UI.md       # then read only the section you need
 | [`docs/SEGMENTATION.md`](docs/SEGMENTATION.md) | Segmentation pipeline: class hierarchy, base/nuc label types, tiling, output zarr, staged stores. **146 KB — slice it** |
 | [`docs/CLEANUP.md`](docs/CLEANUP.md) | Cleanup steps (AF correction, …): behaviour beyond each step's Methods sentence, as methods audits found it |
 | [`docs/CLUSTERING.md`](docs/CLUSTERING.md) | Clustering steps: what the shared Leiden engine and each step do beyond the Methods sentence |
+| [`docs/SPATIAL.md`](docs/SPATIAL.md) | Spatial steps (neighbour graph, …): behaviour beyond each step's Methods sentence, as methods audits found it |
 | [`docs/TRACKING.md`](docs/TRACKING.md) | Cell tracking (btrack): gated-population input, track lineage in H5AD obs, vendored config. **67 KB — slice it** |
 | [`docs/DATAMODEL.md`](docs/DATAMODEL.md) | AnnData conventions: `.h5ad` layout, feature names, `label_props`, mesh paths |
 | [`docs/POPULATION.md`](docs/POPULATION.md) | Population manager & gating: pop types, transforms, `gating/{value_name}.json`, `pop_df`, gate↔track. **102 KB — slice it** |
@@ -299,7 +300,8 @@ gap in the PR.** A reservation like "not run on <X> data" names the request id. 
 ## Git & commits
 
 **Branch + PR for everything; never commit or push to `main`** (releases are tagged off `main` after
-merge). Full conventions — branch naming, commit style, how PRs are opened, release tagging — in
+merge). **One change per PR, described in at most 150 words**, written to a file in its own step before `gh pr create`
+(the Bash guard refuses the rest). Full conventions — branch naming, commit style, how PRs are opened, release tagging — in
 [`docs/DEV.md`](docs/DEV.md).
 
 **Agents: remind the maintainer about worktree cleanup.** When `pixi run bootstrap-worktree` prints its

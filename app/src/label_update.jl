@@ -36,7 +36,7 @@ end
 
 Swap the finished working folder in. Returns why not, worded for the task log, with everything as it was;
 `nothing` = done. `unchanged()` says whether the mask, table and edits are still the ones the work began
-from. `manifest`: `taskId`, `by`, `mask` / `table` (file names), `log` / `upTo` (the edits written),
+from. `manifest`: `taskId`, `by`, `masks` / `table` (file names), `log` / `upTo` (the edits written),
 `journal` (entries), `qc` (`[{fun, findings, metrics}]`), `afParams` (or `nothing`).
 """
 function commit_label_update!(img::CciaImage, value_name::AbstractString; manifest::AbstractDict,
@@ -94,11 +94,12 @@ function _finish_label_update!(img::CciaImage, folder::AbstractString, on_step::
     m  = JSON3.read(read(joinpath(folder, _LABEL_UPDATE_MANIFEST), String), Dict{String,Any})
     vn = String(m["valueName"]); task_id = String(m["taskId"]); by = String(m["by"])
 
-    # The mask: old one out, new one in. A folder can't be renamed over another, so a kill between the two
-    # leaves no mask; the new one is then still in `mask/`.
-    new = joinpath(folder, "mask", String(m["mask"]))
-    if isdir(new)
-        live, old = joinpath(img_labels_dir(img), String(m["mask"])), joinpath(folder, "old", String(m["mask"]))
+    # Each mask: old one out, new one in. A folder can't be renamed over another, so a kill between the two
+    # leaves that mask missing; the new one is then still in `mask/`.
+    for mask in String.(m["masks"])
+        new = joinpath(folder, "mask", mask)
+        isdir(new) || continue
+        live, old = joinpath(img_labels_dir(img), mask), joinpath(folder, "old", mask)
         if isdir(live)
             mkpath(dirname(old))
             _rename_dir(live, old)
@@ -209,6 +210,30 @@ function _measured_table(e, value_name::AbstractString)
 end
 
 """
+    last_halo_settings(img, value_name) -> (; um, wholeCell, umPerPx) | nothing
+
+How the halo beside the mask of `value_name` was grown, from the last finished run on record that made it.
+`nothing` when none is, or it made no halo. A run stopped after its mask was written isn't seen, and `umPerPx`
+is today's: the store has the last word (`label_sibling_utils.halo_settings`).
+"""
+function last_halo_settings(img::CciaImage, value_name::AbstractString)
+    # not `_run_maker`: it takes a `segment.branching` run for the maker of the mask of the same name
+    for e in Iterators.reverse(read_run_log_history(img))
+        (e isa AbstractDict && run_entry_status(e) == "done" && run_entry_can_be_maker(e)) || continue
+        fn = _rl_str(e, "fun")
+        leaves = _history_leaves(fn)
+        leaves === nothing && continue
+        params = run_params_as_ran(fn, run_log_row(e).params)
+        run_writes_pixels(fn, params, leaves) == (String(value_name), "labels") || continue
+        isempty(task_corrected_key(_task_from_fun_name(fn))) || continue         # it edited the mask
+        um = Float64(something(get(params, "haloSize", nothing), 0.0))
+        um > 0 || return nothing
+        return (; um, wholeCell = get(params, "haloWholeCell", false) === true, umPerPx = last(first(img_physical_sizes(img))))   # z, y, x
+    end
+    nothing
+end
+
+"""
     table_measured_as_is(img, value_name, settings) -> (; mask, values)
 
 What the run log can vouch for in the cell table of `value_name`. `mask`: no run has written its mask since the
@@ -233,7 +258,7 @@ function table_measured_as_is(img::CciaImage, value_name::AbstractString, settin
         w = run_writes_pixels(fn, params, leaves)
         w === nothing || push!(later, w)
         name, ns, into = try _run_output_identity(fn, params, leaves) catch; ("", "", false) end
-        into || isempty(name) || push!(later, (name, ns))
+        into || isempty(name) || ns == "labels" || push!(later, (name, ns))   # a mask is `w`: branch labels aren't one
     end
     (; mask = false, values = false)
 end

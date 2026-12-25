@@ -103,7 +103,14 @@ export const UNGUIDED: UnguidedFeature[] = [
     next: [todo('Record a hand-check on real data')],
   }) },
   { id: 'denoise', title: 'Denoise with a trained model', group: 'Data', maturity: covering(['cleanupImages.denoise'], {
-    tier: 'experimental', testedOn: '—',
+    tier: 'experimental', testedOn: 'Synthetic; one intravital movie',
+    evidence: [
+      // methods audit (docs/validation/runs/2026-12-22-methods-audit-denoise.md): claims of the methodsText
+      { path: 'python/cecelia/tests/test_denoise_runner.py', test: 'test_a_pixel_is_predicted_without_its_own_value',
+        failsIf: 'the network can copy a pixel’s own noisy value' },
+      { path: 'python/cecelia/tests/test_denoise_runner.py', test: 'test_each_z_plane_is_denoised_over_time_on_its_own',
+        failsIf: 'the network is given the wrong plane, channel or frames' },
+    ],
     next: [todo('An output-quality check on a known-noise input')],
     needs: 'Paired low- and high-SNR acquisitions',
     datasetAsk: 'paired-snr',
@@ -281,6 +288,10 @@ export const UNGUIDED: UnguidedFeature[] = [
         failsIf: 'a cell where the tissue leaves the image reads distance 0' },
       { path: 'python/cecelia/tests/test_region_edge_utils.py', test: 'test_tear_is_filled_unless_asked_not_to',
         failsIf: 'a tear inside the tissue counts as an edge' },
+      { path: 'python/cecelia/tests/test_region_edge_definition.py', test: 'test_inside_is_where_no_empty_circle_of_the_radius_reaches',
+        failsIf: 'the outline takes in or leaves out space against the definition of the closing radius' },
+      { path: 'python/cecelia/tests/test_region_edge_definition.py', test: 'test_each_frame_has_its_own_outline',
+        failsIf: 'a frame reads its distances from another frame’s region' },
     ],
     next: [todo('Look at the boundary line and distances on a 3D stack and a timecourse')],
   }) },

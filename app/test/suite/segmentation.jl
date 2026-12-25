@@ -88,6 +88,7 @@ Cecelia.live_outputs(::_BadLiveTask, ::AbstractDict) = error("boom")
                 @test Cecelia.cellpose_model_backend(v3name) === :v3
             end
             @test Cecelia.cellpose_model_backend("cpsam_v2") === :v4
+            @test Cecelia.cellpose_model_backend("cpdino") === :dino
             @test Cecelia.cellpose_model_backend("unknown-custom.pt") === :v4
 
             # the hook the preview calls produces the same thing, and leaves other params alone
@@ -603,8 +604,13 @@ Cecelia.live_outputs(::_BadLiveTask, ::AbstractDict) = error("boom")
         @test Cecelia.cellpose_py_env(bag("cpsam_v2")) === nothing
         @test Cecelia.cellpose_py_env(bag("/models/custom.pt")) === nothing   # custom → v4
         @test Cecelia.cellpose_py_env(nothing) === nothing
-        err = try Cecelia.cellpose_py_env(bag("cyto3", "cpsam_v2")); nothing catch e; e end
-        @test err isa ErrorException && occursin("Cannot mix", err.msg)
+        # the dino env is the default one plus `dinov3`, so it takes a mixed cellpose 4 bag
+        @test Cecelia.cellpose_py_env(bag("cpdino")) === :cellpose_dino
+        @test Cecelia.cellpose_py_env(bag("cpsam_v2", "cpdino-vitb")) === :cellpose_dino
+        for other in ("cpsam_v2", "cpdino")
+            err = try Cecelia.cellpose_py_env(bag("cyto3", other)); nothing catch e; e end
+            @test err isa ErrorException && occursin("Cannot mix", err.msg)
+        end
 
         # what the Segment page runs: a composite, whose cellpose step owns the env
         cpm = Cecelia._task_from_fun_name("segment.cellposeMeasure")
@@ -612,7 +618,10 @@ Cecelia.live_outputs(::_BadLiveTask, ::AbstractDict) = error("boom")
             "model" => "cyto3", "matchAs" => "base", "cellChannels" => ["CH1"])))
         @test Cecelia.preview_env(cpm, params) === :cellpose_v3
         params["models"]["0"]["model"] = "cpsam_v2"
-        @test Cecelia.preview_env(cpm, params) === nothing
+        # …and the dino env, once installed, previews every cellpose 4 model
+        @test Cecelia.preview_env(cpm, params) === (Cecelia._cellpose_env_installed(:dino) ? :cellpose_dino : nothing)
+        params["models"]["0"]["model"] = "cpdino"
+        @test Cecelia.preview_env(cpm, params) === :cellpose_dino
         # a task whose compute runs in either env keeps whatever worker is up
         @test Cecelia.preview_env(Cecelia._task_from_fun_name("segment.ridges"), Dict{String,Any}()) === :any
 
@@ -620,6 +629,7 @@ Cecelia.live_outputs(::_BadLiveTask, ::AbstractDict) = error("boom")
         src = read(joinpath(_SUITE_APP_SRC, "tasks", "segment", "cellpose.jl"), String)
         run_body = src[findfirst("function _run_task(task::CellposeSegment", src)[1]:end]
         @test occursin("cellpose_py_env(models_converted)", run_body)
+        @test occursin("(\$(pixi_env_name(py_env)) env)", run_body)   # the log names the env that ran
 
         # the worker is launched in the env it was asked for, and says which in its ping
         @test Cecelia.pixi_env_name(nothing) == "default"
