@@ -39,7 +39,7 @@ agents on our own microscopy data. Notes as I go."
   after recording; never rename one of those 11.
 - D3. **[v2] Changed:** hero clip = the gate clip (was clip 1, now dropped by D5). README = a poster still of
   it linking to the site, outside the generated `docshots` block (a GIF would break the image caps, see D4).
-- D4. **Settled by the Posters page (2026-12-22):** site clips and their stills live in `user-docs/movies/`, listed in its
+- D4. **Settled by the Posters page (2026-12-22):** site clips and their stills live in `user-docs/movies/` ([`TUTORIAL_MOVIES_PLAN.md`](TUTORIAL_MOVIES_PLAN.md) Decision 5), listed in its
   `index.ts`, and `scripts/docshots/site.mjs` copies them; the limits below hold. Clips on the main page need adding to that
   script. What follows, and the copying in §6, is the earlier proposal. Where the clip files live. The pre-push hook checks every branch push: it refuses a video outside
   `IMAGE_DIRS` and any file over 2 MiB, unless a person clears the path for that push with
@@ -335,6 +335,7 @@ Named testers are asked directly, not through posts. The site's #test section (#
    (`docs/ai-assist/OBSERVER-SETUP.md:8-40`). Needs a Claude account with Claude Code access.
 3. Data: their own images through a recipe (`frontend/src/lib/guides/recipes.ts`); every step works without AI.
 
+(2026-12-22: now planned in [`TUTORIAL_MOVIES_PLAN.md`](TUTORIAL_MOVIES_PLAN.md).)
 A shareable example project is a separate problem: a crop of `2dR91B` around one follicle (`cropImage`),
 segmented and clustered, exported as a `.ccbundle` on a release. About 100–300 MB (unverified); check
 HuBMAP's terms for derived data first (unverified). No analytics: the release download count, repo Traffic
