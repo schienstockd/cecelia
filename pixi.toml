@@ -447,8 +447,8 @@ codrive-run        = "python scripts/agent_eval/codrive_run.py"
 # `request-block -- --session <id | transcript.jsonl> [--all-prs]`. Prints locally; publishes nothing.
 request-block      = "python -m cecelia.effectiveness.request_block"
 # The request ledger PR (docs/todo/REQUEST_LEDGER_PLAN.md P1b): pending asks with a merged PR →
-# docs/requests/YYYY-MM.md, one `requests/<date>` PR at a time; the nightly window runs `--nightly` (cron_pass.sh): one a month.
-# `requests -- --dry-run` prints the entries and writes nothing; `--backfill` imports past transcripts.
+# a local draft to read; `requests -- --publish` opens the public PR with what is left. Nightly (cron_pass.sh): one draft a month.
+# `requests -- --dry-run` prints the draft and writes nothing; `--backfill` imports past transcripts.
 requests           = "python -m cecelia.effectiveness.request_ledger"
 # Park and release (docs/todo/PARK_RELEASE_PLAN.md): `! pixi run park ["<message>"]` in a cleared
 # session's window parks it (close the window after); the night scheduler (`pixi run night`, below) or

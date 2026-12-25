@@ -21,7 +21,7 @@ CLOSES = re.compile(r"\b(fix(?:es|ed)?|close[sd]?|resolve[sd]?)(\s*:?\s+)"
                     r"(?:(?:[\w.-]+/[\w.-]+)?#|GH-|https://github\.com/[\w.-]+/[\w.-]+/issues/)(\d+)\b", re.I)
 ISSUE_REF = re.compile(r"(?<![\w&`])(?:[\w.-]+/[\w.-]+)?#\d+\b|\bGH-\d+\b")
 HOME = re.compile(r"(?:/home/|/Users/|[A-Za-z]:\\Users\\)[^/\\\s`]+")
-IPV4 = re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])")
+IPV4 = re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\w|\.\w)")   # a sentence's full stop isn't part of it
 SESSION_ID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 TILDE_PATH = re.compile(r"(?<![\w/])~[/\\](?:[^\s`'\")\]]*[^\s`'\")\].,;:!?])?")   # a sentence's full stop stays
 #: An absolute path of two or more segments outside home (`/mnt/staging/<lab>/…`, `/media/<user>/…`):
@@ -134,6 +134,14 @@ def _is_uid_like(t: str) -> bool:
 
 def _uid_like(text: str) -> list[str]:
     return [t for t in _SIX.findall(text) if _is_uid_like(t)]
+
+
+def show_tags(text: str) -> str:
+    """`text` with every `<` outside code escaped: GitHub drops a tag it doesn't know, so a placeholder
+    (`<path>`, `<uid>`) or a quoted `<name>` would vanish from the page."""
+    parts = CODE_SPAN.split(text)
+    parts[::2] = [p.replace("<", "&lt;") for p in parts[::2]]
+    return "".join(parts)
 
 
 def closes(body: str) -> set[int]:

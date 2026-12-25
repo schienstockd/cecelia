@@ -184,7 +184,8 @@ and design decision and supplied the immunology and intravital-microscopy judgme
 that the code does what it should; they can't check that a segmentation caught the cells that
 matter. Early on, Claude proposed dropping temporal smoothing from segmentation on a metric
 with no ground truth. On real intravital images, smoothing turned out to be what captured the cells, so the
-decision was made on the images and not the number. Each merged PR, with the maintainer's ask in their own words, is kept
+decision was made on the images and not the number. What the maintainer asked for, in their own words, is
+kept beside the merged PRs that came of it
 in [`docs/requests/`](docs/requests/README.md).
 
 **Claude checks its own drift.** Before each commit, `pixi run recital` has fresh reviewer agents

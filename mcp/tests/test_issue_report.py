@@ -74,6 +74,11 @@ class IssueUrlTest(unittest.TestCase):
         self.assertTrue(what.startswith("**Kind:** bug"))
         self.assertIn("full text is in draft abc", what)
 
+    def test_a_redacted_path_still_shows_on_the_page(self):   # GitHub drops an unknown tag
+        r = self._report(observed="wrote to /data/lab/movie.zarr, see `/data/lab/x.log`")
+        what = _form(issue_report.issue_url(r, []))["what-happened"]
+        self.assertIn("wrote to &lt;path>, see `<path>`", what)
+
     def test_a_short_report_keeps_its_patch(self):
         url = issue_report.issue_url(self._report(patch="-a\n+b"), [])
         self.assertIn("+b", _form(url)["what-happened"])

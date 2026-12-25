@@ -1,6 +1,6 @@
 """The request ledger's capture: what the maintainer typed, copied from the session's transcript by
 code, never paraphrased, into a LOCAL store (docs/todo/REQUEST_LEDGER_PLAN.md, decisions 1–5). Nothing
-here publishes; a later monthly ledger PR the maintainer reads does.
+here publishes: `request_ledger` does, once the maintainer has read a local draft.
 
 The window is the human-typed prompts since the session's last `gh pr create` that succeeded (a
 non-error tool result holding `github.com/…/pull/<digits>`, in the main transcript or a subagent's),

@@ -173,9 +173,12 @@ chat.
 Each `gh pr create` from a Claude Code session records the ask behind it (the prompts you typed,
 scrubbed) in a local store, `~/.cecelia-effectiveness/requests/` (beside the effectiveness log; it
 outlives worktrees). Nothing there is public. Once a month the nightly fix window (`pixi run requests -- --nightly`) turns
-the asks whose PRs have merged into one `requests/<date>` PR to `docs/requests/`: read it, cut or
-rewrite what shouldn't be public, and merge. `pixi run requests -- --dry-run` prints what it would
-offer and writes nothing; `JUDGE_REQUESTS=0` in the nightly unit skips it (nothing is lost: the
+the asks whose PRs have merged into a **draft on this machine**, `~/.cecelia-effectiveness/requests-draft.md`; the
+consoles say when one waits. Read it (what to check comes first), cut or rewrite what shouldn't be public, then
+`pixi run requests -- --publish` opens the `requests/<date>` PR to `docs/requests/` with what is left. The repo is
+public, so opening that PR is publishing. Put names that must not go out in `requests-private-terms.txt` beside
+the draft, one a line: entries with one are listed first. `pixi run requests -- --dry-run` prints the draft
+and writes nothing; `JUDGE_REQUESTS=0` in the nightly unit skips it (nothing is lost: the
 records wait). Once a week the window also replays the last 14 days of transcripts and adds a `recovered` record
 for a merged PR whose create the guard missed (a `cd $W && gh pr create`, say); the log names them.
 Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).

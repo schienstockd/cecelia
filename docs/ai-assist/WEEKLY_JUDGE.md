@@ -253,9 +253,9 @@ PR, through the same pipeline as `--auto` (`auto_fix.run_job`: fence, recital ro
 Logged to `cron/deps-*.log`, under the window's deadline; `Environment=JUDGE_DEPS_FIX=0` skips it.
 
 **The request ledger.** `cecelia.effectiveness.request_ledger`: the asks in the local request store whose PRs have
-merged become one `requests/<date>` PR a calendar month, appending to the month files in `docs/requests/`, which you
-read and cut before merging. While one is open no second one opens; after it merges, the next run marks the records you
-kept `published` and the ones you cut `withheld`. Once a week, open ledger PR or not, it also recovers the merged PRs
+merged become one draft a calendar month, on this machine, which you read and cut; `pixi run requests -- --publish` then
+opens the `requests/<date>` PR to `docs/requests/`. While a draft waits or that PR is open no second one is made; what you
+cut is marked `withheld`, and after the merge the next run marks the rest `published`. Once a week, either way, it also recovers the merged PRs
 whose create the guard didn't record, from the last 14 days of transcripts: Claude Code keeps those for 30 days. Plain
 code, no model; `JUDGE_REQUESTS=0` in the unit skips it. By hand: `pixi run requests`. Design:
 [`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).
@@ -351,7 +351,7 @@ A scheduled task stays only if it fixes something itself or says something new
 | every 15 min | the night scheduler's tick, and the open fix PRs' upkeep |
 | every night, in the fix's turn | intake and verify, red dependency PRs, `--auto`, the tidy |
 | weekly, in that window | recovering missed PRs for the request ledger; until late January 2027, checked rejections |
-| monthly, in that window | a request-ledger PR; the coherence counts |
+| monthly, in that window | a local request-ledger draft; the coherence counts |
 | Monday 00:30 | the charts (`weekly-chart.timer`; no usage) |
 
 What went in December 2026, with the weekly pass that ran it:
@@ -430,7 +430,7 @@ next Monday (or `pixi run effectiveness-chart -- --push`) recreates it.
 | `pixi run judge-rules` | Helpers the recital said were written again, by sessions (`--days N`, `--sessions N`); no model call |
 | `pixi run judge-coherence` | The whole-repo coherence counts, printed |
 | `pixi run judge-fixtures` | Open fixture requests and the images that match; `-- --cut` stages a cut of each |
-| `pixi run requests` | A request-ledger PR now; `-- --dry-run` prints its entries |
+| `pixi run requests` | A local request-ledger draft now; `-- --publish` opens the PR with it once read; `-- --dry-run` prints it |
 | `pixi run judge-run-reviews` | The run reviews the next intake would log and the agent causes per guide, printed; logs nothing |
 | `pixi run effectiveness-chart` | Render the public charts to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
 
