@@ -2,10 +2,12 @@
 #
 # The region is a set of cells: the whole tissue (the segmentation's "all" root), a region cluster, a
 # gate, aggregated cells. Its shape is drawn from those cells' centroids alone — never from pixels, so
-# it works on any segmented image — closed with a radius (gaps narrower than ~2× the radius are inside),
-# holes filled for the tissue (a tear is not boundary) but kept for a population (a region nested in its
-# ring is not part of it), and the image frame never counts as boundary. The geometry is
-# `python/cecelia/utils/region_edge_utils.py`; the runner is `region_edge_run.py`.
+# it works on any segmented image — closed with a radius (empty space is inside unless a circle of that
+# radius fits in it), holes filled for the tissue (a tear is not boundary) but kept for a population (a
+# region nested in its ring is not part of it), and the image frame itself never counts as boundary (the
+# outline's own edge does where it stops short of the frame). The geometry is
+# `python/cecelia/utils/region_edge_utils.py`; the runner is `region_edge_run.py`; what it does beyond the
+# Methods sentence is docs/SPATIAL.md → *Distance to region edge*.
 #
 # Writes, for every cell of the region's segmentation: `<popType>.cell.edge_dist#<name>` (µm to the
 # boundary, from either side; NaN where the shape has no boundary in view), `<popType>.cell.edge_piece#<name>`
@@ -41,7 +43,7 @@ _fill_holes_choice(v) = v isa Bool ? (v ? "on" : "off") : string(something(v, "a
 """
     region_edge_fill_holes(choice, whole) -> Bool
 
-Whether holes in the shape are filled. `auto`: for the tissue (`whole`, every cell) a hole is a tear and
+Whether holes in the shape are filled (those closed on every side: `region_mask`). `auto`: for the tissue (`whole`, every cell) a hole is a tear and
 is filled; for a population it is left open — another region nested inside this one (a crypt core in its
 ring) is not part of it.
 """
@@ -62,8 +64,9 @@ const REGION_EDGE_COL_RE = r"^(.+)\.cell\.(edge_dist|inside|edge_piece)#(.+)$"
 """
     region_edge_stale_cols(obs, edge_name) -> Vector{String}
 
-Every column an earlier run named `edge_name` left, in ANY namespace. A re-run drops them all first, so
-one name is one run: a re-run onto the tissue leaves no old `inside`, and a re-run on another population
+Every column an earlier run named `edge_name` left on this cell table, in ANY namespace. A re-run drops
+them all first, so one name is one run per segmentation (another segmentation's columns of that name stay,
+beside an outline that is now this run's — #3435): a re-run onto the tissue leaves no old `inside`, and a re-run on another population
 type leaves no old distances for a reader to pick up instead.
 """
 region_edge_stale_cols(obs::AbstractVector{<:AbstractString}, edge_name::AbstractString) =

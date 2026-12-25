@@ -3,7 +3,15 @@
   "fun_name": "spatialAnalysis.regionEdge",
   "label": "Distance to region edge",
   "citations": [],
-  "methodsText": ["Each cell's distance to the edge of a region outlined from {regionPops} cells (closing radius {closeRadius}) was measured; the image border was not counted as an edge."],
+  "methodsText": [
+    "Each cell's distance to the edge of a region was measured, from inside or outside it. The region was outlined from the centroids of {regionPops} cells, separately for each frame of a time-lapse and in 3D for a z-stack. Empty space between the cells counted as inside unless a circle (a sphere in a z-stack) of radius {closeRadius} fits in it",
+    { "showIf": { "fillHoles": "auto" }, "text": "; larger holes were filled only if the region was the whole segmentation, and in a z-stack only if closed on every side" },
+    { "showIf": { "fillHoles": ["on", true] }, "text": "; larger holes were filled too, in a z-stack only if closed on every side" },
+    { "showIf": { "fillHoles": ["off", false] }, "text": "; larger holes counted as outside" },
+    ". The image border was not counted as an edge where the outline came within about 20 µm",
+    { "showIf": { "closeRadius": { "above": 300 } }, "text": " or one fifteenth of the closing radius, whichever is more," },
+    " of it. Where it did not, for example because cells were sparse or drift correction had padded the image, the outline has an edge there."
+  ],
   "purpose": "Each cell's distance to a region's edge, and whether it is inside",
   "useWhen": [
     "Distance of cells from the tissue edge: pick the all-cells root",
@@ -48,7 +56,7 @@
       "max": 1000,
       "step": 5,
       "default": 75,
-      "tip": "Gaps between cells up to about twice this count as inside"
+      "tip": "Empty space counts as inside unless a circle of this radius fits in it"
     },
     {
       "key": "fillHoles",
@@ -60,7 +68,7 @@
         { "value": "on",   "label": "On" },
         { "value": "off",  "label": "Off" }
       ],
-      "tip": "Auto: filled for the tissue (tears), kept for a region"
+      "tip": "Auto: filled for the tissue, kept for a region; a tear right through a stack stays open"
     }
   ]
 }

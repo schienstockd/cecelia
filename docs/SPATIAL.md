@@ -42,3 +42,40 @@ The method is the task's `methodsText` (`cellNeighbours.json`). Below it:
 
 Pinned by `python/cecelia/tests/test_neighbour_graph_definition.py` (each method against its definition, small
 frames), `test_spatial_knn_edges.py`, `test_window_grid_depth.py` and `test_spatial_utils.py`.
+
+## Distance to region edge (`spatialAnalysis.regionEdge`)
+
+The method is the task's `methodsText` (`regionEdge.json`); the geometry is in
+`python/cecelia/utils/region_edge_utils.py`. Below it:
+
+- **Which cells are measured.** Every cell of the region's segmentation, not of others. The distance is the
+  same positive number from inside and outside; `inside` tells them apart. A region of the whole segmentation
+  has no `inside` column, as every cell is inside. Plots along an edge show inside as negative.
+- **Closing radius.** Two solid blocks of cells join when they are less than about twice the radius apart. Lone
+  cells need to be much closer: cells on a square grid join up to about 1.4 times the radius, a single pair
+  only when closer still.
+- **Grid.** The outline is drawn on a grid of a fifteenth of the closing radius, at least 1 µm. It sits one to
+  two grid steps outside the outermost centroids, which is 5 to 10 µm at the default 75 µm radius and up to
+  130 µm at 1000 µm. From inside distances read that much longer, from outside that much shorter.
+- **Image border.** The outline is extended to a border it comes within 20 µm of, or within one grid step if
+  that is larger. In a stack this includes the first and last plane, so tissue that starts deeper than that has
+  its top surface as an edge. Two cases count the border as an edge although the tissue goes on: cells further
+  apart than about 15 µm, more often the sparser they are (#3432), and the padding around a drift-corrected
+  frame (#3433).
+- **Next to the border** the distance is an upper limit: a nearer edge can lie outside the image.
+- **Holes.** Only a hole closed on every side is filled. A tear that reaches the image border stays open, and so
+  does one that runs through a whole stack (#3434).
+- **No distance.** A frame without region cells gives no distance, and all its cells count as outside. A frame
+  the region fills gives no distance, and all its cells count as inside. QC warns only when no cell in the whole
+  image has one.
+- **Z spacing.** Distances are in µm, each axis by its own pixel size. A stack with no Z spacing runs at 1 µm
+  per plane. An image with one plane is measured in 2D.
+- **Unreadable image file.** The borders on the far sides are then unknown, and edges there count. The log says so.
+- **Piece numbers** count the separate parts of the region in one frame. Part 1 in one frame need not be part 1
+  in the next.
+- **QC, scattered region**, looks at the worst frame. One frame with fewer than 10 region cells is enough.
+- **One name, one outline.** The outline is saved per image and name. Running the same name on a second
+  segmentation replaces it, but the first segmentation keeps its distances to the old outline (#3435).
+
+Pinned by `python/cecelia/tests/test_region_edge_definition.py` (planted regions), `test_region_edge_utils.py`,
+`test_region_edge_frame_gap.py`, `test_region_edge_frame_snap.py` and `app/test/suite/region_edge.jl`.
