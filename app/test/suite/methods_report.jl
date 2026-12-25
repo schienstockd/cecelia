@@ -403,6 +403,20 @@ end
     @test txt("triangle", Dict{String,Any}("0" => combos["0"])) == tri
 end
 
+@testset "Methods report — denoising names the model and what a reader must know of the intensities" begin
+    # docs/validation/runs/2026-12-22-methods-audit-denoise.md
+    d = Cecelia._mr_methods_text("cleanupImages.denoise",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "cleanupImages.denoise", "status" => "done",
+                             "at" => "2026-12-22T12:00:00",
+                             "params" => Dict{String,Any}("model" => "supp.T", "channels" => ["GFP", "TOM"]))])
+    @test occursin("(model supp.T; selected channels GFP and TOM)", d)
+    @test occursin("not calibrated and are not comparable between images or between Z-planes", d)
+    # the slot is the pick, not what ran: the sentence says a flagged one was left out
+    @test occursin("A selected channel that import had flagged as heavily clipped was not denoised", d)
+    # the sentence and the flag the measure form reads say the same thing
+    @test Cecelia._task_spec(Cecelia.Denoise())["intensityCalibrated"] === false
+end
+
 @testset "Methods report — drift correction states what each setting ran" begin
     # docs/validation/runs/2026-12-22-methods-audit-drift-correct.md
     txt(ps...) = Cecelia._mr_methods_text("cleanupImages.driftCorrect",
@@ -455,6 +469,42 @@ end
     @test occursin("optical flow; in dim images", txt("channels" => ["CD4"], "temporalStat" => "farneback"))
 end
 
+@testset "Methods report — HMM states and transitions state what each setting ran" begin
+    # docs/validation/runs/2026-12-25-methods-audit-hmm{,-states,-transitions}.md
+    txt(fn, ps...) = Cecelia._mr_methods_text(fn,
+        Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done", "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("pops" => ["T/qc/_tracked"], ps...))])
+    s = txt("behaviour.hmm_states")
+    @test startswith(s, "Behaviour states were fitted with a 2-state hidden Markov model on speed and angle of qc cells, ")
+    @test occursin("ranked by the first of these measures", s) && endswith(s, "do not carry over between runs.")
+    # filters are off at 0 and at 1
+    @test !occursin("window", s) && !occursin("window", txt("behaviour.hmm_states", "noiseFilterMeasurements" => 1, "postFiltering" => 1, "postIterations" => 3))
+    @test occursin("a centred window of 5 cells (an even number", txt("behaviour.hmm_states", "noiseFilterMeasurements" => 5))
+    # divided only when a measure AND a statistic are picked
+    n = "normaliseMeasurements" => ["live.cell.speed"]
+    @test occursin("each value of speed was divided by the max over", txt("behaviour.hmm_states", n, "normaliseTo" => "max"))
+    @test !occursin("divided", s) && !occursin("divided", txt("behaviour.hmm_states", n)) &&
+          !occursin("divided", txt("behaviour.hmm_states", "normaliseTo" => "max"))
+    @test occursin("each value of angle was divided by its standard deviation", txt("behaviour.hmm_states", "scaleMeasurements" => ["live.cell.angle"]))
+    p = txt("behaviour.hmm_states", "postFiltering" => 3)
+    @test occursin("window of 3 cells along the track (an even number counts one more). State numbers", p)
+    @test occursin("counts one more), 2 times over. State", txt("behaviour.hmm_states", "postFiltering" => 3, "postIterations" => 2))
+
+    st = "hmmStates" => ["live.cell.hmm.state.movement"]
+    t = txt("behaviour.hmm_transitions", st)
+    @test startswith(t, "Transitions in HMM states (movement) were recorded from each cell to the next along the tracks of qc cells, including those that kept the state. None")
+    @test occursin("(movement) and HMM states (shape), combined into one state per cell, were",
+                   txt("behaviour.hmm_transitions", "hmmStates" => ["live.cell.hmm.state.movement", "live.cell.hmm.state.shape"]))
+    off = txt("behaviour.hmm_transitions", st, "includeSelfTransitions" => false, "includeStart" => true)
+    @test occursin(", only where the state changed. None", off)
+    # Include start does nothing without self transitions, so it is not claimed
+    @test !occursin("as a start", off) && !occursin("as a start", t)
+    @test occursin("recorded as a start.", txt("behaviour.hmm_transitions", st, "includeStart" => true))
+    # the composite says what its two steps say
+    c = txt("behaviour.hmm", "noiseFilterMeasurements" => 5)
+    @test startswith(c, txt("behaviour.hmm_states", "noiseFilterMeasurements" => 5)) && endswith(c, last(split(t, "kept the state")))
+end
+
 @testset "Methods report — cell clustering states what each setting ran" begin
     # docs/validation/runs/2026-12-24-methods-audit-clust-pops.md
     txt(ps...) = Cecelia._mr_methods_text("clustPops.cluster",
@@ -487,6 +537,33 @@ end
     @test occursin("starting from a PAGA layout of the clusters (edge threshold 0.1).", txt("usePaga" => true))
     @test !occursin("UMAP of", txt("usePaga" => true, "createUmap" => false)) &&
           !occursin("PAGA", txt("usePaga" => true, "createUmap" => false))
+end
+
+@testset "Methods report — the neighbour graph states what each method and frame setting ran" begin
+    # docs/validation/runs/2026-12-25-methods-audit-cell-neighbours.md
+    txt(ps...) = Cecelia._mr_methods_text("spatialAnalysis.cellNeighbours",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "spatialAnalysis.cellNeighbours", "status" => "done",
+                             "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("pops" => ["B/CD4"], ps...))])
+    frames = " In time-lapse images, cells were linked only within a frame, and a frame with "
+    @test txt() == "A neighbour graph of CD4 cells was built for each image by Delaunay triangulation of the cell " *
+                   "centroids, with links longer than 30 µm removed." * frames * "fewer than 3 cells (4 in a z-stack) has no links."
+    @test endswith(txt("neighbourMethod" => "radius", "neighbourRadius" => 12.5),
+                   " by linking cells whose centroids are within 12.5 µm of each other." * frames * "fewer than 3 cells has no links.")
+    # what a small frame gets depends on k (#3388)
+    knn(k) = txt("neighbourMethod" => "knn", "nNeighbours" => k)
+    @test endswith(knn(6), "to its nearest 6 neighbours by centroid distance." * frames * "6 cells or fewer has no links.")
+    @test endswith(knn(1), "to its nearest 1 neighbour by centroid distance." * frames * "fewer than 3 cells has no links.")
+    # frames pooled: said, and nothing about links staying within a frame
+    p = txt("perTimepoint" => false)
+    @test endswith(p, "the cells of all frames were linked together, so a cell can neighbour itself in another frame.")
+    @test !occursin("only within a frame", p)
+    # windows build no graph and link no cells, whatever the hidden frame setting holds
+    for pt in (true, false)
+        w = txt("neighbourMethod" => "windows", "windowSize" => 40, "perTimepoint" => pt)
+        @test startswith(w, "For CD4 cells, each image was tiled into overlapping 40 µm windows, spaced half a window apart")
+        @test !occursin("graph", w) && !occursin("linked", w)
+    end
 end
 
 @testset "Methods report — chain-run scope lists every node with its status" begin

@@ -637,7 +637,7 @@ See `docs/SHIPPING.md`.)
 | `/var` | Channel metadata (var names = intensity column names in `X`) |
 | `/X` | float32 n_cells × n_channels intensity matrix |
 | `/obsm` | Named arrays: `spatial` (centroids), `X_umap`, `temporal` |
-| `/obsp` | Sparse: `spatial_connectivities`, `spatial_distances` |
+| `/obsp` | Neighbour-graph files (`spatialGraph/`) only. Sparse: `spatial_connectivities`; `spatial_distances` only when the graph was not built per timepoint |
 | `/uns` | Metadata: `intensity_measure`, `spatial_cols` |
 
 Julia reads via HDF5.jl. Writes go through a **Python subprocess** (`python_bin_path()` running an

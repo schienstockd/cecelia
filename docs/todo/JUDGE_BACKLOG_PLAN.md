@@ -153,6 +153,9 @@ makes wrong.
   - D4's *just before a fix* is the step before the fixes in the same turn, not one call per fix.
 - **S6 — Check the rejections.** Weekly for four weeks from S1's merge, verify 15 random fanout and result
   findings tagged `false_positive` or `dropped_no_action` (test-value and plan findings aren't code bugs).
+  Ones tagged *left out of this commit, waits for the maintainer* (what `park.RULES` tells a parked session to
+  write) are open decisions: listed, neither sampled nor counted as rejections, unless
+  the code they name reached `main`: then an ordinary rejection.
   Ones tagged *the maintainer kept it* are listed for the maintainer to confirm, not sampled; one they
   disown counts as a wrong rejection and is filed. Build it with S1's merge in mind: it must run in the first
   week.

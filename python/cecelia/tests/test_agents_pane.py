@@ -456,12 +456,14 @@ class PrCiTest(unittest.TestCase):
             lines = [li for li in console.agents_block(state, width, use_colour=False) if "claude daemon" in li]
             self.assertEqual(lines, ["  restart it: claude daemon stop --any --keep-workers"])
 
-    def test_a_stalled_released_session_gets_its_own_line(self):
+    def test_a_stalled_released_session_and_one_that_needs_him_get_their_own_lines(self):
         state = console.DashboardState()
         state.agents = [AgentRow("b", "busy", "w", "x")]
+        state.needs_you = ["cecelia-5d: keep NaN tracks?"]
         state.stalled = ["cecelia-47: API error, resumed 5 times after an API error this run: left for you"]
-        self.assertIn("  stalled cecelia-47: API error, resumed 5 times after an API error this run: left for you",
-                      console.agents_block(state, 120, use_colour=False))
+        lines = console.agents_block(state, 120, use_colour=False)
+        self.assertIn("  stalled cecelia-47: API error, resumed 5 times after an API error this run: left for you", lines)
+        self.assertIn("  needs you cecelia-5d: keep NaN tracks?", lines)
 
     def test_idle_waiting_on_running_ci_sorts_after_idle_and_done_but_before_shell(self):
         rows = [AgentRow("a", "idle", "w", "x", pr=1, pr_state="OPEN", ci="running"),

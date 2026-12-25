@@ -103,7 +103,14 @@ export const UNGUIDED: UnguidedFeature[] = [
     next: [todo('Record a hand-check on real data')],
   }) },
   { id: 'denoise', title: 'Denoise with a trained model', group: 'Data', maturity: covering(['cleanupImages.denoise'], {
-    tier: 'experimental', testedOn: '—',
+    tier: 'experimental', testedOn: 'Synthetic; one intravital movie',
+    evidence: [
+      // methods audit (docs/validation/runs/2026-12-22-methods-audit-denoise.md): claims of the methodsText
+      { path: 'python/cecelia/tests/test_denoise_runner.py', test: 'test_a_pixel_is_predicted_without_its_own_value',
+        failsIf: 'the network can copy a pixel’s own noisy value' },
+      { path: 'python/cecelia/tests/test_denoise_runner.py', test: 'test_each_z_plane_is_denoised_over_time_on_its_own',
+        failsIf: 'the network is given the wrong plane, channel or frames' },
+    ],
     next: [todo('An output-quality check on a known-noise input')],
     needs: 'Paired low- and high-SNR acquisitions',
     datasetAsk: 'paired-snr',

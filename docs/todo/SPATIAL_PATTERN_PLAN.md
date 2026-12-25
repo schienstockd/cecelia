@@ -99,7 +99,8 @@ curve as `r`, `pairRatio`, `envLo`, `envHi`. The observer's `spatial_summary` ca
 ### Decision 6 — each target population is tested on its own
 
 `pops` is a multi-select; each population is scored separately against the whole graph. A cell in
-two selected populations counts in both. No pairing between targets, since that is `neighbourStats`.
+two selected populations counts in both. No pairing between targets, since that is `neighbourStats`
+(pairing by distance: Decision 10, parked).
 
 ### Decision 7 — QC
 
@@ -130,6 +131,43 @@ Compare groups of per-image g(r) curves with the studentised permutation test (H
 `studpermu.test` used in the R analysis. Implemented ourselves (no Python package ships it), with
 golden values from spatstat on a fixed input. Exact enumeration when the number of distinct
 relabellings is ≤ the permutation count, since small groups make random permutations repeat.
+
+### Decision 10 — A vs B by distance: designed, parked (2026-12-24)
+
+An all-pairs A–B ratio per distance band would add to `neighbourStats` (contact) and `proximityProfile`
+(B by distance to the *nearest* A cell). Proposed by the MuSpAn audit
+([`EXTERNAL_AUDITS.md`](../ai-assist/EXTERNAL_AUDITS.md)) and not built, because on our data it mostly
+measured compartments. Five PhenoCycler sections of one project, 376 population pairs, 32 with a pooled
+90–210 µm effect over 25% that contact did not show. Share of that log2 effect kept when labels are
+shuffled only within tiles:
+
+| | Pairs | Median kept, 1000 µm tiles | Median kept, 500 µm tiles | Keep half or more at 500 µm |
+|---|---|---|---|---|
+| Opposite direction at contact | 17 | 7% | 6% | 1 |
+| Flat at contact | 15 | 15% | 7% | 0 |
+| Control: B planted 90–210 µm from 150 random A cells (60% of B), two sections | 2 | 64%, 104% | 60%, 86% | 2 |
+
+**What this can't settle.** With 1,000 A cells the all-pairs ratio missed the planted signal altogether,
+and the smaller population of every pair above has more than 1,000 cells. So a real pairing between two
+common populations could be hidden here; the ratio would not be the tool to find it.
+
+**Until then:** *Interaction matrix* for contact, and *Proximity profile* for distance when A is sparse at the
+distance asked about. It has no local null, so it reads compartments too. When A is common, nearly
+every cell is near some A, and neither tool answers the question.
+
+**Reopen when** a question names two populations and a distance *Proximity profile* can't answer, and a
+signal planted at that A count is recovered. Then:
+
+- **Bands, not a cumulative curve**, which carries contact into every larger distance.
+- **Exact expectation, no envelope.** Shuffling A and B jointly, ordered pairs per frame expect
+  `ordered_ref_pairs · (nA·nB − nAB) / (n(n−1))`, `nAB` = cells in both (matches 3,000 shuffles of two overlapping
+  populations). The reference count took 7.1 s to 300 µm on 170,377 cells, and a stratified null
+  repeats a weighted one for every pair.
+- **A local null by default**, since the plain one reads compartments. *Keep position along* takes one
+  per-cell column, so tiles are a piece to build (`permutation_groups` already takes the codes).
+- **Group plot through `IMAGE_METRIC_SOURCES`** with bands as the slice, as `proximityProfile` does. The run
+  signature must include the reference graph, the null and the bands.
+- **Its own maximum distance**: `rMax` defaults to 100 µm and also drives the single-population shuffles.
 
 ## Phases
 

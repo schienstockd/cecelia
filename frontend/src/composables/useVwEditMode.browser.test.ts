@@ -53,6 +53,15 @@ describe('Edit in the viewer window', () => {
     expect(a * x + c * y + ox).toBeCloseTo(60, 3)
     expect(b * x + d * y + oy).toBeCloseTo(45, 3)
   })
+  it('Alt turns the brush into an eraser until it is let go', async () => {
+    const { e } = await open()
+    e.setTool('paint'); e.move(at(80, 80))
+    expect(e.brushAt.value).toMatchObject({ erase: false })
+    e.onKey(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }))
+    expect(e.brushAt.value?.erase).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt' }))
+    expect(e.brushAt.value?.erase).toBe(false)
+  })
   it('says why a mask cannot be edited', async () => {
     const { e, w } = await open({ labelDims: { Tcells: { nX: 100, nY: 80, nZ: 5 } } })
     expect(e.blocked.value).toBe('')

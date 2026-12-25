@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 from cecelia.effectiveness import night, park
-from cecelia.tests.test_park import (BG, LIMIT_ROW, LIFTS, RELEASE_PROMPT, SERVER_ERROR_AT, SERVER_ERROR_ROW,
+from cecelia.tests.test_park import (BACKGROUNDED, BG, LIMIT_ROW, LIFTS, RELEASE_PROMPT, SERVER_ERROR_AT, SERVER_ERROR_ROW,
                                      SPEND_LIMIT_ROW, TASK_NOTIFICATION, CrashingClaude, FakeClaude, quiet_starts)
 
 SYD = dt.timezone(dt.timedelta(hours=11))
@@ -165,13 +165,29 @@ class NightTickTest(unittest.TestCase):
         self.park_one(1, released="2026-12-06T20:00:00+11:00", parked_at="2026-12-06T09:00:00+11:00")
         self.limit_stopped(1)
         self.park_one(2)
-        fake = FakeClaude([])
+        fake = FakeClaude([], resume_out=BACKGROUNDED)
         systemd = FakeSystemd(at(16, 20))
         word, out, _ = self.tick(at(16, 20), systemd=systemd, fake=CrashingClaude(fake, self.home, "ed431782"))
         self.assertEqual(self.resumed(fake), [sid(1)])
         self.assertEqual((word, systemd.starts), ("wait-parked", []))   # the fix waits for its turn
         self.assertIn("refuses new sessions", out)
         self.assertTrue(park.waiting(next(r for r in park.load(self.parked_dir) if r["session"] == sid(2))))
+
+    def test_a_session_whose_resumes_only_copy_is_not_pending(self):
+        self.park_one(1)
+        rec = park.load(self.parked_dir)[0]
+        park.save({**rec, "copies": park.MAX_COPIES}, self.parked_dir)
+        self.assertEqual(night.parked_state(park.load(self.parked_dir), [], at(16, 20), self.home).pending, 0)
+
+    def test_a_copy_left_running_is_stopped_on_any_tick(self):
+        left = {"at": "2026-12-06T20:00:00+11:00", "id": "8956ec70", "stopped": None}
+        self.limit_stopped(1)
+        for now in (LIFTS.astimezone(SYD) - dt.timedelta(minutes=30), at(16, 23), at(16, 12)):   # limit, night, day
+            with self.subTest(now=now):
+                rec = self.park_one(1, released="2026-12-06T20:00:00+11:00", parked_at="2026-12-06T09:00:00+11:00")
+                park.save({**rec, "copies": park.MAX_COPIES, "copied": [left]}, self.parked_dir)
+                _, _, fake = self.tick(now)
+                self.assertEqual(fake.argv(), [["stop", "8956ec70"]])
 
     def test_nothing_starts_while_a_usage_limit_holds(self):
         self.park_one(1, released="2026-12-06T20:00:00+11:00", parked_at="2026-12-06T09:00:00+11:00")
