@@ -100,7 +100,7 @@ branch, a log line, a comment. Pick the worst that applies."""
 _BRIEF = """You are verifying possible bugs in this repository, which is checked out at the commit to judge.
 Each BUG below is an open issue, most of them filed by an agent, or a finding that is `not an issue yet`. A BUG marked `agent run` is an error an autonomous agent hit calling a tool; when it
 has no file:line, find the code path that returns that error from the tool's name and the message.
-A BUG marked `repeated agent error` is a 4xx the API answered with a reason, hit by agents in several
+A BUG marked `repeated agent error` is a call the app refused with a reason, hit by agents in several
 separate runs: the input was wrong each time, so judge the guidance, not the input. Read what an agent
 sees before and after the call (the MCP tool's description, its guidance, the error message) and say
 `fix` when it doesn't steer an agent away from the mistake or straight to a passing call, `dismiss`

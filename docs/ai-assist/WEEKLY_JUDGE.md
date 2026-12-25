@@ -72,8 +72,8 @@ The maintainer's own issues are never closed by the judge: an answer that would 
 **What only this machine knows** is filed by the nightly window (`backlog.intake`, no Claude call):
 
 - an **agent run's error** (`agent_run_finding`, key `run-…`);
-- a **repeated agent error** (`kind: "repeat"`, key `rep-…`): the exception to "a 4xx with a reason
-  is the agent's own input". One alone is logged as `agent_run_misuse`, which nothing here reads.
+- a **repeated agent error** (`kind: "repeat"`, key `rep-…`): the exception to "a call refused with a
+  reason is the agent's own input" (a 4xx, or a tool that names the valid options). One alone is logged as `agent_run_misuse`, which nothing here reads.
   Once the same mistake has been hit in **2 separate runs**, each run that hits it again logs a
   finding with the count (`runs`). Verify judges the guidance, not the input: does the tool's
   description, its MCP guidance or the message steer an agent to a call that passes?
@@ -94,7 +94,7 @@ one closed because it can't happen today (label `guard`) reopens when a run hits
 its count has **doubled**: the message still fires on every run that makes the mistake, even after a fix, so any
 single new hit would reopen it every week.
 
-"The same mistake" = tool + HTTP status + the reason's template: its first clause (up to
+"The same mistake" = tool + HTTP status (`refused` when a tool said it) + the reason's template: its first clause (up to
 ` — `, `; ` or `. `), normalised, cut to its leading plain words (at most 3). Values (quoted
 names, ids, numbers, dotted column names) end the run of words. A hint a fix appends later
 doesn't change the key. With fewer than two leading words (a value comes first), the whole
