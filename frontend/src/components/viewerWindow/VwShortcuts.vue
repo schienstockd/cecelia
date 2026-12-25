@@ -27,6 +27,7 @@ const SHORTCUTS: { keys: string; pan: string; select: string }[] = [
 </script>
 
 <template>
+  <div class="cc-eyebrow cc-fs-2xs">Shortcuts</div>
   <!-- MAINT-EXEMPT: a static key reference, nothing to sort or select -->
   <table class="vw-keys">
     <thead>

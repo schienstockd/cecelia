@@ -17,13 +17,18 @@ import time
 import unittest
 from unittest import mock
 
+from cecelia.effectiveness import public_text
 from cecelia.effectiveness.console import _ANSI_RE
-from cecelia.tests.test_judge_record import _bug, _Fixture
+from cecelia.tests.test_judge_backlog import legacy, the_list
+from cecelia.tests.test_judge_issues import FakeGitHub, fake_gh, load_judge
+from cecelia.tests.test_judge_record import _Fixture
+from cecelia.tests.test_park import SERVER_ERROR_ROW
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 
 
 def _load(name):
+    """A fresh copy (it keeps what each session cost); its siblings are the shared ones."""
     spec = importlib.util.spec_from_file_location(name, _REPO / "scripts" / "judge" / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -53,12 +58,21 @@ class _AutoFixture(_Fixture):
         super().setUp()
         self.af = _load("auto_fix")
         self.rv = self.af._rv
-        self.log = self.tmp / "review.jsonl"
         self.auto = self.tmp / "auto_fix.jsonl"
         self.main = self.tmp / "ws" / "cecelia-feijoa"
         self.main.mkdir(parents=True)
-        self.record = self.build(bugs=[_bug("B1", verify=FIX, issue={"number": 7}), _bug("B2"),
-                                       _bug("B3", verify={"verdict": "decide", "date": "2026-10-05"}, file="b.py")])
+        self.record = the_list(*[legacy(1, verify=FIX), legacy(2),
+                                       legacy(3, verify={"verdict": "decide", "date": "2026-10-05"}, file="b.py")])
+        self.github = FakeGitHub()
+        for b in sorted(self.record["bugs"], key=lambda b: b["number"]):
+            self.github.add(b["title"], labels=b["labels"])
+        # never the real `gh`, nor the real projects dir (a comment strips the uids found there)
+        for guard in (mock.patch.object(self.af._issues, "_default_run", self.github),
+                      mock.patch.object(self.af._issues, "repo_slug", lambda *a: "o/r"),
+                      mock.patch.object(self.af, "open_fix_prs", lambda cwd: None),
+                      mock.patch.dict(os.environ, {"CECELIA_AGENT_APP_PROJECTS": str(self.tmp / "no-projects")})):
+            guard.start()
+            self.addCleanup(guard.stop)
         self.calls, self.messages, self.bodies = [], [], []
         self.views, self.conflicted, self.unstaged, self.changed = [GREEN], "", "", ""
         self.porcelain, self.head = " M a.py\n", "b" * 40
@@ -71,6 +85,17 @@ class _AutoFixture(_Fixture):
                                     lambda repo, dest: self.calls.append(["remove_worktree", str(dest)]))
         removed.start()
         self.addCleanup(removed.stop)
+
+    def last_tried(self):
+        """Each bug's last outcome, as the list carries it."""
+        return self.rv._backlog.read_auto(self.auto)
+
+    def taken(self):
+        """What a run would take of the list now."""
+        return [it["ref"] for it in self.rv.auto_items({**self.record, "tried": self.last_tried()})]
+
+    def held(self):
+        return self.rv.queued_for_auto({**self.record, "tried": self.last_tried()})
 
     def sh(self, fail=(), diff="", names="a.py\n"):
         def run(argv, cwd, input=None, **_):
@@ -139,7 +164,8 @@ class _AutoFixture(_Fixture):
         out = io.StringIO()
         bugs = [self.record["bugs"][0]]
         spent = self.af.work_one(self.record, bugs, main=self.main, out=out, session=self.session(*answers, touch=touch),
-                                 sh=self.sh(fail, diff, names), path=self.log, auto_log=self.auto)
+                                 sh=self.sh(fail, diff, names), auto_log=self.auto,
+                                 gh=fake_gh(self.github))
         return spent, out.getvalue()
 
 
@@ -159,132 +185,66 @@ class SessionTokensTest(_AutoFixture):
             return inner(prompt, cwd, schema, **kw)
         bugs = self.record["bugs"][:1]
         self.af.work_one(self.record, bugs, main=self.main, out=io.StringIO(), session=metered, sh=self.sh(),
-                         path=self.log, auto_log=self.auto)
+                         auto_log=self.auto)
         rows = [r for r in self.rv.read_events(self.auto) if "tokens" in r]
         self.assertEqual(len(rows), 1)
         n = len(self.prompts)
         self.assertGreater(n, 1)   # the fix and the recital's tags: two calls, one row
         self.assertEqual(rows[0]["tokens"], {k: v * n for k, v in calls.items()})
-        self.assertEqual(rows[0]["refs"], ["B1"])
+        self.assertEqual(rows[0]["refs"], ["#1"])
         self.assertNotIn("key", rows[0])   # never a bug's outcome
-        self.assertIn("fanout-b1", self.rv.read_auto(self.auto))
+        self.assertIn("fanout-b1", self.last_tried())
+
+
+def _tried(outcome, **over):
+    return {"fanout-b1": {"key": "fanout-b1", "outcome": outcome, **over}}
 
 
 class ItemsTest(_AutoFixture):
+    def refs(self, *bugs, **kw):
+        return [it["ref"] for it in self.rv.auto_items(the_list(*bugs, **kw) if bugs else {**self.record, **kw})]
+
     def test_only_the_bugs_verify_called_fix(self):
-        items = self.rv.auto_items(self.record, [])
-        self.assertEqual([it["ref"] for it in items], ["B1"])
+        self.assertEqual(self.refs(), ["#1"])
 
-    def test_a_decide_bug_the_owner_answered_open_is_taken_too(self):
-        # following a recommendation used to leave the bug for a manual [f]: --auto skipped `decide`
-        self.rv.append_review("bug_status", "2026-10-05", "B3", "open", path=self.log)
-        items = self.rv.auto_items(self.record, self.rv.read_reviews(self.log))
-        self.assertEqual(sorted(r for it in items for r in it.get("refs") or [it["ref"]]), ["B1", "B3"])
-        self.rv.append_review("bug_status", "2026-10-05", "B3", "wont_fix", path=self.log)
-        items = self.rv.auto_items(self.record, self.rv.read_reviews(self.log))
-        self.assertEqual([it["ref"] for it in items], ["B1"])
+    def test_a_question_the_owner_answered_is_taken_too_with_the_answer(self):
+        decide = {"verdict": "decide", "date": "2026-10-05"}
+        b = legacy(3, verify=decide, asked=False, answered=True, owner_answer="keep the copy, add a test")
+        self.assertEqual(self.refs(b), ["#3"])
+        with mock.patch.object(self.af, "work_one", return_value=0.0) as work:
+            self.af.run(the_list(b), out=io.StringIO(), auto_log=self.auto, main=self.main, sh=self.sh())
+        self.assertEqual(work.call_args.args[1][0]["owner_answer"], "keep the copy, add a test")
 
-    def test_the_session_gets_the_owners_answer_given_since_the_pass(self):
-        self.rv.append_review("bug_status", "2026-10-05", "B3", "open", path=self.log, note="keep the copy, add a test")
-        with mock.patch.object(self.af, "landed", return_value={}), \
-                mock.patch.object(self.af, "work_one", return_value=0.0) as work:
-            self.af.run(self.record, out=io.StringIO(), path=self.log, auto_log=self.auto, main=self.main,
-                        sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
-        b3 = next(b for call in work.call_args_list for b in call.args[1] if b["id"] == "B3")
-        self.assertEqual(b3.get("owner_answer"), "keep the copy, add a test")
+    def test_a_bug_in_hand_with_a_pr_or_given_up_on_is_skipped(self):
+        self.assertEqual(self.refs(legacy(1, verify=FIX, in_hand=True)), [])
+        self.assertEqual(self.refs(legacy(1, verify=FIX, pr=9)), [])
+        for row, taken in ((_tried("left"), []), (_tried("not_real"), []), (_tried("fixed"), []),
+                           (_tried("failed", attempt=1), ["#1"]), (_tried("failed", attempt=2), []),
+                           (_tried("expired"), ["#1"])):
+            with self.subTest(row=row):
+                self.assertEqual(self.refs(tried=row), taken)
 
-    def test_a_fix_session_whose_landed_fix_verify_found_wanting_is_offered_again(self):
-        self.rv.append_review("bug_work", "2026-10-05", "B1", "fix_session", path=self.log)
-        reviews = self.rv.read_reviews(self.log)
-        b1 = self.record["bugs"][0]
-        fixed = {**b1, "fix_landed": [{"commit": "e44eada5"}]}
-        later = "9999-12-31"   # verify answered after the session started
-        for b, offered in (({**fixed, "reverify": True}, []),   # waiting for verify
-                           ({**fixed, "verify": {**b1["verify"], "landed": ["e44eada5"], "date": later}}, ["B1"]),
-                           ({**fixed, "verify": {**b1["verify"], "landed": ["e44eada5"], "date": "2000-01-01"}}, [])):
-            record = {**self.record, "bugs": [b, *self.record["bugs"][1:]]}
-            self.assertEqual([it["ref"] for it in self.rv.auto_items(record, reviews)], offered, b.get("verify"))
-
-    def test_a_bug_the_owner_or_an_auto_session_already_took_is_skipped(self):
-        self.rv.append_review("bug_work", "2026-10-05", "B1", "fix_session", path=self.log)
-        self.assertEqual(self.rv.auto_items(self.record, self.rv.read_reviews(self.log)), [])
-        self.assertEqual(self.rv.auto_items(self.record, [], tried={"fanout-b1": {"outcome": "left"}}), [])
-        landed = {**self.record, "bugs": [{**self.record["bugs"][0], "fix_landed": [{"commit": "e44eada5"}],
-                                           "reverify": True}, *self.record["bugs"][1:]]}
-        self.assertEqual(self.rv.auto_items(landed, []), [])
-        # verify answered after the fix and found it still live: worked again
-        live = {**landed, "bugs": [{**landed["bugs"][0], "reverify": False,
-                                    "verify": {**landed["bugs"][0]["verify"], "landed": ["e44eada5"]}},
-                                   *landed["bugs"][1:]]}
-        self.assertEqual([it["ref"] for it in self.rv.auto_items(live, [])], ["B1"])
-        # a failed session logged nothing per bug: tried again
-        self.assertEqual(len(self.rv.auto_items(self.record, [], tried={})), 1)
+    def test_wrong_results_first_then_by_impact(self):
+        tag = lambda n, i, **kw: legacy(n, verify={**FIX, "impact": i}, file=f"{n}.py", **kw)   # noqa: E731
+        bugs = [tag(1, "convention"), tag(2, "user"), tag(3, "result"),
+                tag(4, "convention", labels=("agent-found", "wrong-result"))]
+        self.assertEqual(self.refs(*bugs)[2:], ["#2", "#1"])
+        self.assertEqual(set(self.refs(*bugs)[:2]), {"#3", "#4"})
 
 
-    def test_parked_bugs_get_no_session(self):
-        # nothing triggers a guard today: it waits for a commit to its file, not for an auto PR
-        guard = {"verdict": "guard", "date": "2026-10-05", "trigger": "a caller passing None"}
-        record = self.build(bugs=[_bug("B1", verify=FIX),
-                                  _bug("B2", status="parked", verify=guard, file="c.py", branch="feat/y")])
-        self.assertEqual([it["ref"] for it in self.rv.auto_items(record, [])], ["B1"])
-
-    def test_only_impacts_worth_a_session_are_taken_worst_first(self):
-        tag = lambda i: {**FIX, "impact": i}   # noqa: E731
-        record = self.build(bugs=[_bug("B1", verify=tag("convention"), file="a.py", branch="feat/a"),
-                                  _bug("B2", verify=tag("perf"), file="b.py", branch="feat/b"),
-                                  _bug("B3", verify=tag("hygiene"), file="c.py", branch="feat/c"),
-                                  _bug("B4", verify=FIX, file="d.py", branch="feat/d"),   # from before the tag
-                                  _bug("B5", verify=tag("result"), file="e.py", branch="feat/e"),
-                                  _bug("B6", verify=tag("user"), file="f.py", branch="feat/f")])
-        self.assertEqual([it["ref"] for it in self.rv.auto_items(record, [])], ["B5", "B6", "B1", "B4"])
-
-    def test_a_perf_decide_the_owner_kept_open_is_still_taken(self):
-        decide = {"verdict": "decide", "date": "2026-10-05", "effect": "slow", "impact": "perf", "question": "q?"}
-        record = self.build(bugs=[_bug("B1", verify=decide, owner_decision="open")])
-        self.assertEqual([it["ref"] for it in self.rv.auto_items(record, [])], ["B1"])
-
-
-
-class LandedTest(_AutoFixture):
-
-    def test_a_bug_whose_fix_landed_on_main_gets_no_session(self):
-        fix = {"commit": "e44eada5" + "0" * 32, "subject": "fix(viewer): swatch (fanout-b1)", "pr": 12}
-        out = io.StringIO()
-        with mock.patch.object(self.af, "landed", return_value={"fanout-b1": [fix]}), \
-                mock.patch.object(self.af, "work_one") as work:
-            ran = self.af.run(self.record, out=out, path=self.log, auto_log=self.auto, main=self.main,
-                              sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
-        self.assertEqual((ran, work.call_count), (0, 0))
-        self.assertIn("0 fix bug(s) in 0 session(s) · 1 already fixed on main", out.getvalue())
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
-        self.assertEqual((row["outcome"], row["reason"]), ("landed", "e44eada5 fix(viewer): swatch (fanout-b1) (#12)"))
-
-    def test_a_landed_fix_verify_found_wanting_gets_a_session(self):
-        fix = {"commit": "e44eada5" + "0" * 32, "subject": "fix(viewer): swatch (fanout-b1)", "pr": 12}
-        b1 = self.record["bugs"][0]
-        record = {**self.record, "bugs": [{**b1, "fix_landed": [fix],
-                                           "verify": {**b1["verify"], "landed": [fix["commit"]]}},
-                                          *self.record["bugs"][1:]]}
-        self.rv.append_auto({"record": record["date"], "ref": "B1", "key": "fanout-b1", "outcome": "landed",
-                             "reason": "an earlier run", "pr_url": ""}, self.auto)
-        with mock.patch.object(self.af, "landed", return_value={"fanout-b1": [fix]}), \
-                mock.patch.object(self.af, "work_one", return_value=0.0) as work:
-            self.af.run(record, out=io.StringIO(), path=self.log, auto_log=self.auto, main=self.main,
-                        sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
-        self.assertIn("B1", [b["id"] for call in work.call_args_list for b in call.args[1]])
-
+class RunTest(_AutoFixture):
     def test_each_session_opens_with_its_bug_card(self):
         out = io.StringIO()
-        with mock.patch.object(self.af, "landed", return_value={}), mock.patch.object(self.af, "work_one", return_value=0.0):
-            self.af.run(self.record, out=out, path=self.log, auto_log=self.auto, main=self.main,
+        with mock.patch.object(self.af, "work_one", return_value=0.0):
+            self.af.run(self.record, out=out, auto_log=self.auto, main=self.main,
                         sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
         text = out.getvalue()
-        self.assertIn("── B1 fanout-b1 ", text)
-        self.assertIn("desc B1", text)   # the card, as the `[f]` queue shows it
-        self.assertLess(text.index("desc B1"), text.index("── 1 session(s)"))
+        self.assertIn("── #1 fanout-b1 ", text)
+        self.assertIn("desc 1", text)   # the card, as the `[f]` queue shows it
+        self.assertLess(text.index("desc 1"), text.index("── 1 session(s)"))
 
     def test_open_fix_prs_past_the_cap_start_fewer_or_no_sessions(self):
-        record = self.build(bugs=[_bug("B1", verify=FIX), _bug("B4", verify=FIX, file="c.py", branch="feat/y")])
+        record = the_list(*[legacy(1, verify=FIX), legacy(4, verify=FIX, file="c.py")])
         cap = self.af.OPEN_PR_CAP
         for waiting, ran_n, said, end in ((cap - 1, 1, "running 1", f"{cap}-PR cap reached, {cap - 1} already waiting"),
                                           (cap, 0, "no new session until some merge",
@@ -293,11 +253,10 @@ class LandedTest(_AutoFixture):
                                           (None, 2, None, "done")):   # gh can't say: no cap
             with self.subTest(waiting=waiting):
                 out = io.StringIO()
-                with mock.patch.object(self.af, "landed", return_value={}), \
-                        mock.patch.object(self.af, "open_fix_prs", return_value=waiting), \
+                with mock.patch.object(self.af, "open_fix_prs", return_value=waiting), \
                         mock.patch.object(self.af, "work_one", return_value=0.0) as work:
                     tracker = mock.Mock()
-                    self.af.run(record, out=out, path=self.log, auto_log=self.auto, main=self.main, tracker=tracker,
+                    self.af.run(record, out=out, auto_log=self.auto, main=self.main, tracker=tracker,
                                 sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
                 self.assertEqual(work.call_count, ran_n)
                 tracker.finish.assert_called_once_with(end)   # what the night's summary gives as the reason
@@ -305,41 +264,39 @@ class LandedTest(_AutoFixture):
                     self.assertIn(said, out.getvalue())
 
     def test_with_no_limit_it_works_every_bundle_and_a_handed_back_one_costs_none(self):
-        record = self.build(bugs=[_bug("B1", verify=FIX), _bug("B4", verify=FIX, file="c.py", branch="feat/y"),
-                                  _bug("B5", verify=FIX, file="d.py", branch="feat/z")])
+        record = the_list(*[legacy(1, verify=FIX), legacy(4, verify=FIX, file="c.py"),
+                                  legacy(5, verify=FIX, file="d.py")])
         WorkTest.left_behind(self, "cecelia-fix-fanout-b1")
         self.changed = "a.py\n"
         out = io.StringIO()
         answers = [_answer("not_real") | {"bugs": [{"key": k, "outcome": "not_real", "reason": "no"}]}
                    for k in ("fanout-b4", "fanout-b5")]
-        with mock.patch.object(self.af, "landed", return_value={}):
-            ran = self.af.run(record, out=out, path=self.log, auto_log=self.auto, main=self.main,
-                              session=self.session(*answers), sh=self.sh())
+        ran = self.af.run(record, out=out, auto_log=self.auto, main=self.main,
+                          session=self.session(*answers), sh=self.sh())
         self.assertEqual(ran, 2)
         self.assertIn("running 3", out.getvalue())
         self.assertIn("── 2 session(s) · $3.00 · 1 handed back ─", out.getvalue())
 
     def test_past_the_deadline_it_starts_no_new_session_and_says_the_rest_wait(self):
-        record = self.build(bugs=[_bug("B4", verify=FIX, file="c.py", branch="feat/y"),
-                                  _bug("B5", verify=FIX, file="d.py", branch="feat/z")])
+        record = the_list(*[legacy(4, verify=FIX, file="c.py"),
+                                  legacy(5, verify=FIX, file="d.py")])
         self.changed = "a.py\n"
         out = io.StringIO()
-        ticks = iter([100.0, 200.0])   # before B4's session, then before B5's: past `until`
+        ticks = iter([100.0, 200.0])   # before #4's session, then before #5's: past `until`
         answer = _answer("not_real") | {"bugs": [{"key": "fanout-b4", "outcome": "not_real", "reason": "no"}]}
-        with mock.patch.object(self.af, "landed", return_value={}):
-            ran = self.af.run(record, out=out, path=self.log, auto_log=self.auto, main=self.main, until=150.0,
-                              clock=lambda: next(ticks), session=self.session(answer), sh=self.sh())
+        ran = self.af.run(record, out=out, auto_log=self.auto, main=self.main, until=150.0,
+                          clock=lambda: next(ticks), session=self.session(answer), sh=self.sh())
         self.assertEqual(ran, 1)
         self.assertIn("1 left: past the deadline, next pass", out.getvalue())
-        self.assertNotIn("── B5 ", out.getvalue())
+        self.assertNotIn("── #5 ", out.getvalue())
 
     def test_a_broken_bootstrap_stops_the_run_and_says_why(self):
         # what `pixi run bootstrap-worktree` printed under the unit's PATH (no juliaup): the reason
         # first, then pixi's whole task list, so a bare last-400-characters tail showed only tasks
         tasks = "".join(f"\t{t}\n" for t in ["judge-verify", "judge-weekly"] + [f"task-{i:02d}" for i in range(40)])
         said = "julia: command not found\n\nAvailable tasks:\n" + tasks
-        record = self.build(bugs=[_bug("B4", verify=FIX, file="c.py", branch="feat/y"),
-                                  _bug("B5", verify=FIX, file="d.py", branch="feat/z")])
+        record = the_list(*[legacy(4, verify=FIX, file="c.py"),
+                                  legacy(5, verify=FIX, file="d.py")])
         inner = self.sh()
 
         def sh(argv, cwd, **kw):
@@ -348,21 +305,14 @@ class LandedTest(_AutoFixture):
                 return subprocess.CompletedProcess(argv, 1, "", said)
             return inner(argv, cwd, **kw)
         out = io.StringIO()
-        with mock.patch.object(self.af, "landed", return_value={}):
-            ran = self.af.run(record, out=out, path=self.log, auto_log=self.auto, main=self.main,
-                              session=self.session(), sh=sh)
+        ran = self.af.run(record, out=out, auto_log=self.auto, main=self.main,
+                          session=self.session(), sh=sh)
         text = out.getvalue()
         self.assertEqual(ran, 0)
         self.assertEqual(sum(c[:3] == ["pixi", "run", "bootstrap-worktree"] for c in self.calls), 1)
-        self.assertNotIn("── B5 ", text)
+        self.assertNotIn("── #5 ", text)
         self.assertIn("bootstrap-worktree failed: julia: command not found", text)
         self.assertIn("stopping: worktree setup fails the same way for every session", text)
-
-    def test_a_landed_bug_leaves_its_bundle(self):
-        by_id = {"B1": {"key": "a"}, "B2": {"key": "b"}, "B3": {"key": "c"}}
-        items = [{"kind": "bundle", "ref": "B1", "refs": ["B1", "B2"]}, {"kind": "work", "ref": "B3"}]
-        self.assertEqual(self.af._without(items, by_id, {"a"}), [{"kind": "work", "ref": "B2"}, items[1]])
-        self.assertEqual(self.af._without(items, by_id, {"c"}), [items[0]])
 
 
 class OverlapTest(_AutoFixture):
@@ -370,9 +320,9 @@ class OverlapTest(_AutoFixture):
 
     def setUp(self):
         super().setUp()
-        self.record = self.build(bugs=[_bug("B4", verify=FIX, file="c.py", branch="feat/y"),
-                                       _bug("B5", verify=FIX, file="d.py", branch="feat/z"),
-                                       _bug("B6", verify=FIX, file="e.py", branch="feat/w")])
+        self.record = the_list(*[legacy(4, verify=FIX, file="c.py"),
+                                       legacy(5, verify=FIX, file="d.py"),
+                                       legacy(6, verify=FIX, file="e.py")])
         self.events: list[str] = []
         self.busy, self.most = 0, 0
         self.b5_started = threading.Event()
@@ -384,31 +334,30 @@ class OverlapTest(_AutoFixture):
             self.busy += 1
             self.most = max(self.most, self.busy)
             self.events.append(f"{key} fix")
-            if key == "B5":
+            if key == "#5":
                 self.b5_started.set()
             if key == raise_on:
                 self.busy -= 1
                 raise self.af.RateLimited("You've hit your limit")
             self.busy -= 1
             with self.af._SLOT.lent():
-                if key == "B4":
-                    self.events.append("B4 ci: " + ("B5 worked" if self.b5_started.wait(wait_s) else "nothing else"))
+                if key == "#4":
+                    self.events.append("#4 ci: " + ("#5 worked" if self.b5_started.wait(wait_s) else "nothing else"))
             self.events.append(f"{key} done")
             return 1.0
         return work_one
 
     def go(self, out=None, **kw):
         out = out or io.StringIO()
-        with mock.patch.object(self.af, "landed", return_value={}), \
-                mock.patch.object(self.af, "work_one", self.fake_work(**{k: kw.pop(k) for k in ("wait_s", "raise_on") if k in kw})):
-            ran = self.af.run(self.record, out=out, path=self.log, auto_log=self.auto, main=self.main,
+        with mock.patch.object(self.af, "work_one", self.fake_work(**{k: kw.pop(k) for k in ("wait_s", "raise_on") if k in kw})):
+            ran = self.af.run(self.record, out=out, auto_log=self.auto, main=self.main,
                               sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""), **kw)
         return ran, out.getvalue()
 
     def test_the_next_bundle_works_while_one_waits_on_ci_and_no_two_agents_overlap(self):
         ran, text = self.go()
         self.assertEqual(ran, 3)
-        self.assertIn("B4 ci: B5 worked", self.events)
+        self.assertIn("#4 ci: #5 worked", self.events)
         self.assertEqual(self.most, 1)   # the fixes (agent, recital, git) never ran side by side
         self.assertIn("── 3 session(s) · $3.00 ─", text)
 
@@ -416,19 +365,19 @@ class OverlapTest(_AutoFixture):
         out = io.StringIO()
         out.isatty = lambda: True
         self.go(out=out, wait_s=0.3)
-        self.assertIn("B4 ci: nothing else", self.events)
+        self.assertIn("#4 ci: nothing else", self.events)
 
     def test_a_usage_limit_starts_no_queued_bundle_and_goes_up(self):
         with self.assertRaises(self.af.RateLimited):
-            self.go(raise_on="B5")
-        self.assertNotIn("B6 fix", self.events)   # queued behind it: not started
-        self.assertIn("B4 done", self.events)     # in hand: finished
+            self.go(raise_on="#5")
+        self.assertNotIn("#6 fix", self.events)   # queued behind it: not started
+        self.assertIn("#4 done", self.events)     # in hand: finished
 
     def test_a_bundle_queued_behind_a_ci_wait_starts_not_past_the_deadline(self):
-        ticks = iter([100.0, 100.0, 200.0, 200.0, 200.0])   # B4 and B5 submitted; B5 gets the slot late
+        ticks = iter([100.0, 100.0, 200.0, 200.0, 200.0])   # #4 and #5 submitted; #5 gets the slot late
         ran, text = self.go(until=150.0, clock=lambda: next(ticks), wait_s=0.3)
         self.assertEqual(ran, 1)
-        self.assertNotIn("B5 fix", self.events)
+        self.assertNotIn("#5 fix", self.events)
         self.assertIn("past the deadline, next pass", text)
 
     def test_a_session_waiting_on_ci_holds_no_slot(self):
@@ -439,29 +388,32 @@ class OverlapTest(_AutoFixture):
             held.append(self.af._SLOT._lock.locked())
             return real(*a, **k)
         with mock.patch.object(self.af, "watch", watch), self.af._SLOT:
-            _, out = WorkTest.work(self, _answer(), {"tags": []})
+            out = io.StringIO()
+            self.af.work_one(self.record, self.record["bugs"][:1], main=self.main, out=out, auto_log=self.auto,
+                             session=self.session(*[_answer() | {"bugs": [{"key": "fanout-b4", "outcome": "fixed", "reason": "x"}]},
+                                                    {"tags": []}]), sh=self.sh())
+            out = out.getvalue()
             after = self.af._SLOT._lock.locked()
         self.assertIn("green and mergeable", out)
         self.assertEqual(held, [False])
         self.assertTrue(after)   # taken back after the wait
 
 
-class OnlyNewestTest(_AutoFixture):
-    def test_auto_refuses_an_older_record(self):
-        self.rec.write(self.record)
-        self.rec.write(self.build(date="2026-10-12", bugs=[_bug("B1", verify=FIX | {"date": "2026-10-12"})]))
-        err = io.StringIO()
-        with mock.patch("sys.stderr", err):
-            self.assertEqual(self.rv.main(["--auto", "--dry-run", "--date", "2026-10-05"]), 1)
-        self.assertIn("isn't the newest record (2026-10-12)", err.getvalue())
-
-    def test_the_newest_record_runs(self):
-        self.rec.write(self.record)
+class MainTest(_AutoFixture):
+    def test_auto_works_the_open_issues(self):
         seen = {}
-        fake = mock.Mock(run=lambda record, **kw: seen.update(date=record["date"], **kw))
-        with mock.patch.object(self.rv, "_load_sibling", return_value=fake):
+        fake = mock.Mock(run=lambda record, **kw: seen.update(record=record, **kw))
+        with mock.patch.object(self.rv, "_load_sibling", return_value=fake), \
+                mock.patch.object(self.rv._backlog, "load", return_value=self.record):
             self.assertEqual(self.rv.main(["--auto", "--dry-run"]), 0)
-        self.assertEqual((seen["date"], seen["dry_run"]), ("2026-10-05", True))
+        self.assertEqual((seen["record"], seen["dry_run"]), (self.record, True))
+
+    def test_no_github_no_run(self):
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err), \
+                mock.patch.object(self.rv._backlog, "load", side_effect=self.af._issues.GhError("HTTP 502")):
+            self.assertEqual(self.rv.main(["--auto"]), 1)
+        self.assertIn("HTTP 502", err.getvalue())
 
 
 class FenceTest(_AutoFixture):
@@ -527,9 +479,9 @@ class FenceTest(_AutoFixture):
                   "modelUsage": {"claude-opus-5-5": {}}}
         (answer, *_), _, _ = self.session(result)
         self.assertEqual(answer[self.af.MODELS_KEY], ["claude-opus-5-5"])
-        self.af._log(self.record, [{"id": "B1", "key": "fanout-b1"}],
+        self.af._log(self.record, [{"id": "#1", "key": "fanout-b1"}],
                      {"bugs": [{"key": "fanout-b1", "outcome": "fixed", "reason": "r"}], **answer}, "pr-url", self.auto)
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["models"], ["claude-opus-5-5"])
+        self.assertEqual(self.last_tried()["fanout-b1"]["models"], ["claude-opus-5-5"])
 
     def test_each_call_s_usage_is_added_to_the_meter(self):
         # a resumed call's `usage` is its own (total_cost_usd is the running total): summing counts each once
@@ -594,6 +546,39 @@ class FenceTest(_AutoFixture):
         with mock.patch.object(self.af, "resolve_claude_bin", return_value="claude"), \
                 mock.patch.object(self.af.subprocess, "Popen", Popen), mock.patch("sys.stdout", io.StringIO()):
             return self.af.default_session("fix it", self.tmp, {}, main=self.main), seen
+
+    #: A turn the API broke off, as the CLI wrote it to a session's transcript (`test_park.SERVER_ERROR_ROW`).
+    BROKE = {**SERVER_ERROR_ROW, "session_id": "s1"}
+    DONE = {"type": "result", "structured_output": {"tags": []}, "session_id": "s1", "total_cost_usd": 1.5}
+
+    def test_a_session_an_api_error_stopped_resumes_itself_after_a_while(self):
+        slept = []
+        with mock.patch.object(self.af, "_sleep", slept.append):
+            got, seen = self._limited_sessions([self.BROKE], [self.DONE])
+        self.assertEqual(got, ({"tags": []}, 1.5, "s1", None))
+        self.assertEqual(slept, [self.af.ERROR_BACKOFF])
+        self.assertEqual(seen[1][seen[1].index("--resume") + 1], "s1")
+
+    def test_an_api_error_that_keeps_coming_or_comes_near_the_deadline_fails_the_session(self):
+        got, seen = self._limited_sessions(*[[self.BROKE]] * (self.af.MAX_ERROR_RESUMES + 1))
+        self.assertIsNone(got[0])
+        self.assertIn("session failed", got[3])
+        self.assertEqual(len(seen), self.af.MAX_ERROR_RESUMES + 1)
+        with mock.patch.object(self.af, "_deadline", time.time() + self.af.ERROR_BACKOFF / 2):
+            _, seen = self._limited_sessions([self.BROKE])
+        self.assertEqual(len(seen), 1)
+
+    def test_a_failed_sessions_row_names_the_model_it_ran_on(self):
+        failed = {"type": "result", "is_error": True, "subtype": "error_max_turns", "result": "", "session_id": "s1",
+                  "modelUsage": {"claude-opus-5-5": {}}, "total_cost_usd": 0.1}
+        self._limited_sessions([failed])
+        self.assertEqual(self.af._failed_models["s1"], ["claude-opus-5-5"])
+
+        def session(prompt, cwd, schema, **kw):
+            return None, 0.1, "s1", "session failed (exit 0): x"
+        self.af.work_one(self.record, self.record["bugs"][:1], main=self.main, out=io.StringIO(), session=session,
+                         sh=self.sh(), auto_log=self.auto)
+        self.assertEqual(self.last_tried()["fanout-b1"]["models"], ["claude-opus-5-5"])
 
     @unittest.skipUnless(os.name == "posix", "a shebang stand-in for `claude`; Windows: `taskkill /T` walks the tree")
     def test_a_timed_out_session_takes_its_children_with_it(self):
@@ -821,24 +806,22 @@ class WorkTest(_AutoFixture):
         self.assertEqual(self.prompts[1][1], "sid-1")   # tagging resumes the fix session
         self.assertIn(RECITAL.strip(), self.prompts[1][0])
         msg = self.messages[0]
-        for part in ("fix(a): b", "fanout-b1", "Refs #7", "[fanout-x1: fixed_pre_commit]", "_Recital stamp:",
+        for part in ("fix(a): b", "fanout-b1", "Fixes #1", "[fanout-x1: fixed_pre_commit]", "_Recital stamp:",
                      "Co-Authored-By: Claude Sonnet 5.5 <", "Claude-Model: claude-sonnet-5-5",
                      "Claude-Session: sid-1"):
             self.assertIn(part, msg)   # the fix session's own model, never a pinned name
-        self.assertNotIn("Fixes #7", msg)
         create = next(c for c in self.calls if c[:3] == ["gh", "pr", "create"])
         self.assertNotIn("--draft", create)   # a normal PR; the body says to look first
         body = next(m for m in self.bodies)
         self.assertIn("Changes what is drawn on screen", body)
+        self.assertIn("- Fixes #1: **fixed** — because", body)   # merging it closes the issue
         self.assertIn("· claude-sonnet-5-5 · Claude Code 2.1.312", body)
         self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
         # git never runs the worktree's hooks or fsmonitor; the recital reads the diff we staged
         self.assertEqual(self.git_c, {"core.fsmonitor", "core.hooksPath"})
         self.assertEqual(self.recital_input, "")
-        rows = self.rv.read_reviews(self.log)
-        self.assertEqual([(r["ref"], r["value"], r["note"]) for r in rows],
-                         [("B1", "fix_session", "auto PR https://github.com/o/r/pull/9")])
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "fixed")
+        self.assertEqual(self.github.writes(), [])   # the PR says it
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")
         self.assertIn("→ PR https://github.com/o/r/pull/9 · changes what is drawn: look first", out)
 
     def test_not_real_commits_nothing_removes_the_worktree_and_shows_on_the_card(self):
@@ -847,9 +830,8 @@ class WorkTest(_AutoFixture):
         self.assertIn("nothing fixed: no PR", out)
         self.assertFalse(any(c[:2] in (["git", "commit"], ["git", "push"]) for c in self.calls))
         self.assertIn(["remove_worktree", str(self.main.parent / "cecelia-fix-fanout-b1")], self.calls)
-        self.assertEqual(self.rv.read_reviews(self.log), [])   # stays in the owner's queue
-        self.assertEqual(self.rv.auto_path(), self.auto)   # the card reads the default log
-        card = "\n".join(self.rv.describe(self.record, {"kind": "work", "ref": "B1"}, use_colour=False))
+        self.assertIn("not real. because", self.github.comments[1][-1])
+        card = "\n".join(self.rv.describe({**self.record, "tried": self.last_tried()}, {"kind": "work", "ref": "#1"}, use_colour=False))
         self.assertIn("not real: because", card)
 
     def test_recital_runs_again_while_acting_on_it_changes_the_diff(self):
@@ -880,7 +862,7 @@ class WorkTest(_AutoFixture):
         recitals = [c for c in self.calls if c[:3] == ["pixi", "run", "recital"]]
         self.assertEqual(len(recitals), 1)
         self.assertFalse(any(c[:2] == ["git", "commit"] for c in self.calls))
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual(row["outcome"], "left")
         self.assertEqual(row["reason"], "It undid its fix after recital round 1: "
                                         "[result-x: dropped_no_action: reverted, needs a decision]")
@@ -919,10 +901,10 @@ class WorkTest(_AutoFixture):
         out = io.StringIO()
         with self.assertRaises(self.af.RateLimited):
             self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out,
-                             session=self.limited(), sh=self.sh(), path=self.log, auto_log=self.auto)
+                             session=self.limited(), sh=self.sh(), auto_log=self.auto)
         self.assertIn(["remove_worktree", str(self.main.parent / "cecelia-fix-fanout-b1")], self.calls)
-        self.assertEqual(self.rv.read_auto(self.auto), {})   # no attempt counted
-        self.assertEqual(len(self.rv.auto_items(self.record, [], tried={})), 1)
+        self.assertEqual(self.last_tried(), {})   # no attempt counted
+        self.assertEqual(len(self.taken()), 1)
         self.assertIn("usage limit during the fix", out.getvalue())
 
     def test_a_usage_limit_after_the_fix_keeps_it_for_f(self):
@@ -936,8 +918,8 @@ class WorkTest(_AutoFixture):
             return session(prompt, cwd, schema, **kw)
         with self.assertRaises(self.af.RateLimited):
             self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out,
-                             session=touched, sh=self.sh(), path=self.log, auto_log=self.auto)
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+                             session=touched, sh=self.sh(), auto_log=self.auto)
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["outcome"], row["tree"]), ("left", str(tree)))
         self.assertIn("back in your judge-review queue", out.getvalue())
         self.assertFalse(any(c[:2] == ["git", "commit"] for c in self.calls))
@@ -965,7 +947,7 @@ class WorkTest(_AutoFixture):
                 self.calls.clear()
                 out = io.StringIO()
                 run = lambda: self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out,   # noqa: E731
-                                               session=self.session(_answer()), sh=self.sh(), path=self.log,
+                                               session=self.session(_answer()), sh=self.sh(),
                                                auto_log=self.auto)
                 if raises:
                     self.assertRaises(self.af.RateLimited, run)
@@ -974,7 +956,7 @@ class WorkTest(_AutoFixture):
                 self.assertFalse(any(c[:2] == ["git", "commit"] for c in self.calls))
                 self.assertEqual(len(self.prompts), 1)   # the agent never acted on it
                 self.assertIn("recital's reviewers errored" + (" on the usage limit" if raises else ""), out.getvalue())
-                self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["tree"], str(tree))
+                self.assertEqual(self.last_tried()["fanout-b1"]["tree"], str(tree))
                 shutil.rmtree(tree, ignore_errors=True)
 
     def test_a_recital_cut_off_by_the_limit_waits_and_runs_again(self):
@@ -991,11 +973,27 @@ class WorkTest(_AutoFixture):
         out = io.StringIO()
         with mock.patch.object(self.af, "wait_for_reset", return_value=True) as wait:
             self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out,
-                             session=self.session(_answer(), {"tags": []}), sh=sh, path=self.log, auto_log=self.auto)
+                             session=self.session(_answer(), {"tags": []}), sh=sh, auto_log=self.auto)
         self.assertEqual(wait.call_count, 1)
         self.assertEqual(len([c for c in self.calls if c[:3] == ["pixi", "run", "recital"]]), 2)
         self.assertTrue(any(c[:2] == ["git", "commit"] for c in self.calls))
         self.assertIn("→ PR https://github.com/o/r/pull/9", out.getvalue())
+
+    def test_a_recital_a_passing_api_error_cut_off_runs_again(self):
+        broken = ("_Fanout audit (evidence):_\n\n> **RECITAL SCRIPT ERROR** — claude exited 1; stdout:\n"
+                  "API Error: 529 Overloaded\n\n_Recital stamp: fix-fanout-b1@aaaaaaaaaaaa_\n")
+        bodies, inner, slept = iter([broken, RECITAL]), self.sh(), []
+
+        def sh(argv, cwd, **kw):
+            done = inner(argv, cwd, **kw)
+            if len(argv) > 1 and str(argv[1]).endswith("recital.py"):
+                done = subprocess.CompletedProcess(argv, 0, next(bodies), "")
+            return done
+        with mock.patch.object(self.af, "_sleep", slept.append):
+            self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=io.StringIO(),
+                             session=self.session(_answer(), {"tags": []}), sh=sh, auto_log=self.auto)
+        self.assertEqual(slept.count(self.af.ERROR_BACKOFF), 1)
+        self.assertTrue(any(c[:2] == ["git", "commit"] for c in self.calls))
 
     def test_a_recital_the_limit_keeps_cutting_off_stops_after_max_limit_waits(self):
         limited = ("_Fanout audit (evidence):_\n\n> **RECITAL SCRIPT ERROR** — claude exited 1; stdout:\n"
@@ -1013,7 +1011,7 @@ class WorkTest(_AutoFixture):
         with mock.patch.object(self.af, "wait_for_reset", return_value=True) as wait, \
                 self.assertRaises(self.af.RateLimited):
             self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=io.StringIO(),
-                             session=self.session(_answer(), {"tags": []}), sh=sh, path=self.log, auto_log=self.auto)
+                             session=self.session(_answer(), {"tags": []}), sh=sh, auto_log=self.auto)
         self.assertEqual(wait.call_count, self.af.MAX_LIMIT_WAITS)
         self.assertEqual(len(runs), self.af.MAX_LIMIT_WAITS + 1)
 
@@ -1031,7 +1029,6 @@ class WorkTest(_AutoFixture):
         self.assertTrue(self.messages[1].startswith("fix(test): seed the fixture\n"))   # the agent's subject
         self.assertIn("[fanout-x9: fixed_pre_commit]", self.messages[1])
         self.assertIn("green and mergeable: https://github.com/o/r/pull/9", out)
-        self.assertEqual([r["value"] for r in self.rv.read_reviews(self.log)], ["fix_session"])
 
     def test_the_log_excerpt_is_what_led_to_the_error(self):
         log = "\n".join([f"2026-10-13T22:44:{i:02d}.0Z line {i}" for i in range(300)]
@@ -1065,7 +1062,6 @@ class WorkTest(_AutoFixture):
         self.assertIn(["gh", "run", "rerun", "5", "--failed"], self.calls)
         self.assertIn("GitHub couldn't run py (no test ran): re-running them, no agent", out)
         self.assertIn("green and mergeable", out)
-        self.assertEqual([r["value"] for r in self.rv.read_reviews(self.log)], ["fix_session"])
 
     def test_a_job_github_keeps_losing_leaves_the_pr_for_a_later_re_check_not_the_owner(self):
         self.views, self.blob = [self.RED], True
@@ -1074,7 +1070,7 @@ class WorkTest(_AutoFixture):
         self.assertEqual(len(self.prompts), 2)
         self.assertEqual(sum(c[:3] == ["gh", "run", "rerun"] for c in self.calls), self.af.INFRA_RERUNS)
         self.assertIn(f"CI couldn't run on https://github.com/o/r/pull/9 after {self.af.INFRA_RERUNS} re-run(s)", out)
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["outcome"], row["stage"], row["pr_url"]), ("left", "ci-infra", "https://github.com/o/r/pull/9"))
         shutil.rmtree(tree)
 
@@ -1085,7 +1081,7 @@ class WorkTest(_AutoFixture):
         with mock.patch.object(self.af, "bug_job", lambda *a, **kw: real(*a, **kw)._replace(rechecks=False)):
             _, out = self.work(_answer(), {"tags": []}, touch="a.py")
         self.assertNotIn("the next run checks the PR again", out)
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["stage"], "pr")
+        self.assertEqual(self.last_tried()["fanout-b1"]["stage"], "pr")
         shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
     def test_a_real_failure_beside_a_lost_job_still_goes_to_the_agent(self):
@@ -1134,10 +1130,9 @@ class WorkTest(_AutoFixture):
         self.assertNotIn(["git", "commit", "--no-edit"], self.calls)
         self.assertIn(["git", "merge", "--abort"], self.calls)
         self.assertIn("it touched b.py", out)
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["stage"], row["pr_url"]), ("pr", "https://github.com/o/r/pull/9"))   # any stop after the PR
-        with mock.patch.object(self.rv, "auto_path", return_value=self.auto):
-            brief = self.rv.fix_brief(self.record, self.record["bugs"][0])
+        brief = self.rv.fix_brief(self.record, self.record["bugs"][0])
         self.assertIn("Its PR: https://github.com/o/r/pull/9", brief)
         self.assertTrue(row["reason"].startswith("Stopped at its PR https://github.com/o/r/pull/9: resolving"))
         shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
@@ -1154,8 +1149,8 @@ class WorkTest(_AutoFixture):
         out = io.StringIO()
         with self.assertRaises(self.af.RateLimited):
             self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out, session=touched,
-                             sh=self.sh(), path=self.log, auto_log=self.auto)
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+                             sh=self.sh(), auto_log=self.auto)
+        row = self.last_tried()["fanout-b1"]
         # stage `limit`, not `pr`: its fix is done, so the next run goes on from the PR (`resume_at_pr`)
         self.assertEqual((row["outcome"], row["stage"], row["tree"]), ("left", "limit", str(tree)))
         self.assertIn("usage limit while fixing CI", out.getvalue())
@@ -1185,9 +1180,9 @@ class WorkTest(_AutoFixture):
         with mock.patch.object(self.af, "wait_for_reset", return_value=False), \
                 self.assertRaises(self.af.RateLimited):
             self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out,
-                             session=self.session(_answer(), {"tags": []}, fixed), sh=sh, path=self.log,
+                             session=self.session(_answer(), {"tags": []}, fixed), sh=sh,
                              auto_log=self.auto)
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["stage"], row["pr_url"]), ("limit", "https://github.com/o/r/pull/9"))
         self.assertEqual(len(self.messages), 1)   # the CI fix is not committed: the next run's recital does it
         shutil.rmtree(tree, ignore_errors=True)
@@ -1200,8 +1195,8 @@ class WorkTest(_AutoFixture):
                 mock.patch.object(self.af, "wait_for_reset", return_value=False), \
                 self.assertRaises(self.af.RateLimited):
             self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out,
-                             session=self.session(_answer()), sh=self.sh(), path=self.log, auto_log=self.auto)
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["stage"], "staged")
+                             session=self.session(_answer()), sh=self.sh(), auto_log=self.auto)
+        self.assertEqual(self.last_tried()["fanout-b1"]["stage"], "staged")
         self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [])
         shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
@@ -1210,45 +1205,44 @@ class WorkTest(_AutoFixture):
         fixed = {"outcome": "fixed", "title": "fix: again", "summary": "Tried again."}
         _, out = self.work(_answer(), {"tags": []}, *[fixed, {"tags": []}] * self.af.CI_ROUNDS, touch="a.py")
         self.assertIn(f"CI still fails after {self.af.CI_ROUNDS} rounds of fixes: https://github.com/o/r/pull/9", out)
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["outcome"], row["stage"]), ("left", "pr"))
-        self.assertEqual(self.rv.read_reviews(self.log), [])   # not answered: back in the queue
         shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
     def test_a_failed_push_briefs_f_on_the_commit_not_a_staged_diff(self):
         tree = self.main.parent / "cecelia-fix-fanout-b1"
         self.work(_answer(), {"tags": []}, fail=("push",), touch="a.py")
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["stage"], "committed")
-        with mock.patch.object(self.rv, "auto_path", return_value=self.auto):
-            brief = self.rv.fix_brief(self.record, self.record["bugs"][0])
+        self.assertEqual(self.last_tried()["fanout-b1"]["stage"], "committed")
+        brief = self.rv.fix_brief(self.record, self.record["bugs"][0])
         self.assertIn("committed its work there but the push failed", brief)
         self.assertEqual(set(self.rv._STAGED), set(self.af.STAGES))   # every stage has its brief
         shutil.rmtree(tree)
 
     def test_a_blocked_commit_leaves_the_bug_for_the_owner(self):
         _, out = self.work(_answer(), {"tags": []}, fail=("commit",))
-        self.assertEqual(self.rv.read_reviews(self.log), [])
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "left")
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "left")
         self.assertFalse(any(c[:2] == ["git", "push"] for c in self.calls))
-        self.assertIn("back in your judge-review queue: B1 fanout-b1", out)
+        self.assertIn("back in your judge-review queue: #1 fanout-b1", out)
 
     def test_a_credential_in_the_diff_is_never_committed(self):
         token = "+x = 'ghp_" + "a" * 36 + "'\n"
         _, out = self.work(_answer(), {"tags": []}, diff=token)
         self.assertFalse(any(c[:2] in (["git", "commit"], ["git", "push"]) for c in self.calls))
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "left")
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "left")
         self.assertIn("looks like a credential", out)
 
     def test_a_failed_session_is_tried_again_up_to_the_cap(self):
         self.work(None)
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["outcome"], row["attempt"]), ("failed", 1))
         self.assertIn(["remove_worktree", str(self.main.parent / "cecelia-fix-fanout-b1")], self.calls)
-        self.assertEqual(self.rv.read_reviews(self.log), [])
-        self.assertEqual(len(self.rv.auto_items(self.record, [], tried=self.rv.read_auto(self.auto))), 1)
+        self.assertEqual(len(self.taken()), 1)
+        self.assertNotIn("maintainer's now", self.github.comments[1][-1])
         self.work(None)
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["attempt"], 2)
-        self.assertEqual(self.rv.auto_items(self.record, [], tried=self.rv.read_auto(self.auto)), [])
+        self.assertEqual(self.last_tried()["fanout-b1"]["attempt"], 2)
+        self.assertEqual(len(self.github.comments[1]), 2)   # each failed attempt is on its issue (D7)
+        self.assertIn("It is the maintainer's now", self.github.comments[1][-1])
+        self.assertEqual(self.taken(), [])
 
     def test_an_agent_that_writes_what_runs_outside_its_sandbox_stops_before_it_runs(self):
         for touch in (".githooks/commit-msg", ".claude/settings.local.json", ".git"):
@@ -1261,7 +1255,7 @@ class WorkTest(_AutoFixture):
                 self.assertEqual([c for c in self.calls if c[0] != "pixi" and c[1:3] != ["branch", "--list"]], [])
                 self.assertIn("run outside its sandbox", out)
                 self.assertIn("[f] there starts fresh", out)
-                row = self.rv.read_auto(self.auto)["fanout-b1"]
+                row = self.last_tried()["fanout-b1"]
                 self.assertEqual((row["outcome"], row.get("tree")), ("left", None))   # never worked in again
                 shutil.rmtree(tree)
 
@@ -1272,22 +1266,21 @@ class WorkTest(_AutoFixture):
         self.assertFalse(any(c[:3] == ["pixi", "run", "recital"] for c in self.calls))
         self.assertIn(".github/workflows/ci.yml", out)
         # back in the owner's queue, and [f] there picks the work up in the worktree
-        self.assertIn("back in your judge-review queue: B1 fanout-b1 · [f] there opens a session on the work in "
+        self.assertIn("back in your judge-review queue: #1 fanout-b1 · [f] there opens a session on the work in "
                       "cecelia-fix-fanout-b1", out)
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["outcome"], row["tree"]), ("left", str(tree)))
         self.assertTrue(row["reason"].startswith("Stopped before the PR: the diff touches .github/workflows/ci.yml"))
         bug = self.record["bugs"][0]
-        with mock.patch.object(self.rv, "auto_path", return_value=self.auto):
-            self.assertEqual(self.rv.auto_tree(bug), tree)
-            brief = self.rv.fix_brief(self.record, bug)
-            card = "\n".join(self.rv.describe(self.record, {"kind": "work", "ref": "B1"}, use_colour=False))
+        self.assertEqual(self.rv.auto_tree(bug), tree)
+        brief = self.rv.fix_brief(self.record, bug)
+        card = "\n".join(self.rv.describe({**self.record, "tried": self.last_tried()}, {"kind": "work", "ref": "#1"},
+                                          use_colour=False))
         self.assertIn(f"already worked this in `{tree}`", brief)
         self.assertNotIn("bootstrap-worktree", brief)
         self.assertIn("because. Its work is in `cecelia-fix-fanout-b1`: [f] picks it up there", " ".join(card.split()))
         shutil.rmtree(tree)
-        with mock.patch.object(self.rv, "auto_path", return_value=self.auto):
-            self.assertIsNone(self.rv.auto_tree(bug))   # pruned: [f] starts fresh again
+        self.assertIsNone(self.rv.auto_tree(bug))   # pruned: [f] starts fresh again
 
     def left_behind(self, name="cecelia-fix-fanout-b1", pointer=True):
         """A worktree an earlier run left with no record, its `.git` pointer this repo's."""
@@ -1305,9 +1298,9 @@ class WorkTest(_AutoFixture):
         spent, out = self.work(_answer())
         self.assertIsNone(spent)   # not a session
         self.assertEqual(self.prompts, [])
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["outcome"], row["tree"], row["stage"]), ("left", str(tree), "staged"))
-        self.assertIn("back in your judge-review queue: B1 fanout-b1 · [f] there opens a session on the work", out)
+        self.assertIn("back in your judge-review queue: #1 fanout-b1 · [f] there opens a session on the work", out)
 
     def test_one_whose_pointer_isnt_ours_or_that_touches_the_fence_is_not_worked_in(self):
         for pointer, changed in ((False, "a.py\n"), (True, ".githooks/commit-msg\n")):
@@ -1316,7 +1309,7 @@ class WorkTest(_AutoFixture):
                 tree = self.left_behind(pointer=pointer)
                 self.changed = changed
                 _, out = self.work(_answer())
-                self.assertIsNone(self.rv.read_auto(self.auto)["fanout-b1"].get("tree"))
+                self.assertIsNone(self.last_tried()["fanout-b1"].get("tree"))
                 self.assertIn("[f] there starts fresh", out)
                 shutil.rmtree(tree)
                 shutil.rmtree(self.main / ".git")
@@ -1343,7 +1336,7 @@ class WorkTest(_AutoFixture):
         self.assertEqual(self.prompts, [])
         self.assertNotIn(["git", "branch", "-D", "fix-fanout-b1"], self.calls)
         self.assertFalse(any(c[:3] == ["pixi", "run", "bootstrap-worktree"] for c in self.calls))
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual(row["outcome"], "left")
         self.assertIn("branch fix-fanout-b1", row["reason"])
         self.assertIn("2 commits of its own", out)
@@ -1455,33 +1448,33 @@ class ResumeTest(_AutoFixture):
         with mock.patch.object(self.af, "resume_problem", return_value=None), \
                 mock.patch.object(self.af, "surface_strays", return_value=([], [])):
             spent = self.af.resume_one(self.record, [self.record["bugs"][0]], tree, main=self.main, out=out,
-                                       session=self.session(*answers), sh=self.sh(), path=self.log,
+                                       session=self.session(*answers), sh=self.sh(),
                                        auto_log=self.auto)
         return tree, spent, out.getvalue()
 
     def test_a_resume_recaps_the_fix_then_ships_it_in_the_same_worktree(self):
-        recap = {**_answer(), "bugs": [{"key": "B1", "outcome": "fixed", "reason": "because"}]}   # by its id
+        recap = {**_answer(), "bugs": [{"key": "#1", "outcome": "fixed", "reason": "because"}]}   # by its id
         _, spent, out = self.resume(recap, {"tags": ["[fanout-x1: fixed_pre_commit]"]})
         self.assertIn("That brief was worked already", self.prompts[0][0])
         self.assertEqual(self.prompts[1][1], "sid-1")   # tagging goes on from the recap
         self.assertFalse(any(c[:3] == ["pixi", "run", "bootstrap-worktree"] for c in self.calls))
         self.assertIn("fanout-b1", self.messages[0])
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["outcome"], row.get("resumed")), ("fixed", True))
         self.assertIn("→ PR https://github.com/o/r/pull/9", out)
 
     def test_a_failed_recap_keeps_the_fix_for_f(self):
         tree, _, out = self.resume(None)
         self.assertFalse(any(c[0] == "remove_worktree" for c in self.calls))
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["outcome"], row["tree"], row.get("resumed")), ("left", str(tree), True))
         self.assertIn("the recap failed", row["reason"])
         self.assertIn("[f] there opens a session", out)
 
     def test_an_answer_keyed_by_bug_id_counts_for_that_bug(self):
-        self.work({**_answer(), "bugs": [{"key": "B1", "outcome": "fixed", "reason": "because"}]},
+        self.work({**_answer(), "bugs": [{"key": "#1", "outcome": "fixed", "reason": "because"}]},
                   {"tags": []})
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "fixed")
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")
 
 
 class ResumeAtPrTest(_AutoFixture):
@@ -1502,13 +1495,13 @@ class ResumeAtPrTest(_AutoFixture):
         self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [])   # no worktree
         tree.mkdir()
         self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [(bugs[:2], tree, self.PR)])
-        held = self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto(self.auto))
-        self.assertLessEqual({"B1", "B2"}, held)   # not on the owner's queue while the next run has it
+        held = self.held()
+        self.assertLessEqual({"#1", "#2"}, held)   # not on the owner's queue while the next run has it
         for b in bugs[:2]:
             self.rv.append_auto(self.row(b, ts="2026-12-21T01:00:00Z", resumed=True), self.auto)
         self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [])
-        held = self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto(self.auto))
-        self.assertFalse({"B1", "B2"} & held)   # tried once: the owner's now
+        held = self.held()
+        self.assertNotIn("#1", held)   # tried once: the owner's now
 
     def resume(self, session):
         tree = self.main.parent / "cecelia-fix-fanout-b1"
@@ -1517,7 +1510,7 @@ class ResumeAtPrTest(_AutoFixture):
         with mock.patch.object(self.af, "pr_resume_problem", return_value=None), \
                 mock.patch.object(self.af, "surface_strays", return_value=([], [])):
             spent = self.af.resume_at_pr(self.record, [self.record["bugs"][0]], tree, self.PR, main=self.main,
-                                         out=out, session=session, sh=self.sh(), path=self.log, auto_log=self.auto)
+                                         out=out, session=session, sh=self.sh(), auto_log=self.auto)
         return tree, spent, out.getvalue()
 
     def recap(self):
@@ -1532,7 +1525,7 @@ class ResumeAtPrTest(_AutoFixture):
         self.assertTrue(self.messages[0].startswith("fix(test): read the template block\n"))
         self.assertIn(f"Unattended follow-up on {self.PR}", self.messages[0])
         self.assertIn("[fanout-x1: fixed_pre_commit]", self.messages[0])
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["outcome"], row["pr_url"], row.get("resumed")), ("fixed", self.PR, True))
         self.assertIn(f"green and mergeable: {self.PR}", out)
         self.assertEqual(spent, 3.0)
@@ -1542,7 +1535,7 @@ class ResumeAtPrTest(_AutoFixture):
         _, _, out = self.resume(self.session(self.recap()))
         self.assertFalse(any(c[:2] in (["git", "commit"], ["git", "push"]) for c in self.calls))
         self.assertNotIn(["pixi", "run", "recital"], [c[:3] for c in self.calls])
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "fixed")
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")
         self.assertIn(f"on from its PR {self.PR}", out)
 
     def test_stopped_by_the_limit_again_it_is_the_owners(self):
@@ -1557,13 +1550,13 @@ class ResumeAtPrTest(_AutoFixture):
             return run(prompt, cwd, schema, **kw)
         with self.assertRaises(self.af.RateLimited):
             self.resume(session)
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["stage"], row.get("resumed")), ("pr", True))
         self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [])
 
     def test_a_failed_recap_keeps_it_at_its_pr_for_f(self):
         tree, _, out = self.resume(self.session(None))
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["stage"], row["pr_url"], row["tree"]), ("pr", self.PR, str(tree)))
         self.assertIn("[f] there opens a session", out)
 
@@ -1573,10 +1566,10 @@ class ResumeAtPrTest(_AutoFixture):
         out = io.StringIO()
         with mock.patch.object(self.af, "pr_resume_problem", return_value="its PR is merged"):
             spent = self.af.resume_at_pr(self.record, [self.record["bugs"][0]], tree, self.PR, main=self.main,
-                                         out=out, session=self.session(), sh=self.sh(), path=self.log,
+                                         out=out, session=self.session(), sh=self.sh(),
                                          auto_log=self.auto)
         self.assertIsNone(spent)
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["stage"], row.get("resumed")), ("pr", True))
         self.assertIn("not resumed at", out.getvalue())
 
@@ -1611,7 +1604,7 @@ class AutoMergeTest(_AutoFixture):
         self.assertIn(["gh", "pr", "merge", "https://github.com/o/r/pull/9", "--auto", "--squash"], self.calls)
         self.assertIn("auto-merge set", out)
         self.assertIn("GitHub merges it on its own", self.bodies[0])
-        self.assertTrue(self.rv.read_auto(self.auto)["fanout-b1"]["merges"])
+        self.assertTrue(self.last_tried()["fanout-b1"]["merges"])
 
     def test_a_result_impact_pr_waits_and_its_body_says_why(self):
         self.impact("result")
@@ -1619,7 +1612,7 @@ class AutoMergeTest(_AutoFixture):
         self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
         self.assertIn("Changes what an analysis reports", self.bodies[0])
         self.assertIn("Nothing here is merged until you merge it", self.bodies[0])
-        self.assertNotIn("merges", self.rv.read_auto(self.auto)["fanout-b1"])
+        self.assertNotIn("merges", self.last_tried()["fanout-b1"])
 
     def test_a_red_pr_that_stops_is_not_set_to_merge(self):
         self.impact("user")
@@ -1631,11 +1624,11 @@ class AutoMergeTest(_AutoFixture):
         for merges in (True, False):
             with self.subTest(merges=merges):
                 self.calls = []
-                self.rv.append_auto({"record": self.record["date"], "ref": "B1", "key": "fanout-b1", "outcome": "left",
+                self.rv.append_auto({"record": self.record["date"], "ref": "#1", "key": "fanout-b1", "outcome": "left",
                                      "reason": "r", "pr_url": RecheckInfraTest.PR, "stage": "ci-infra",
                                      **({"merges": True} if merges else {})}, self.auto)
                 self.views = [{**GREEN, "state": "OPEN"}]
-                said = self.af.recheck_infra(self.main, out=io.StringIO(), sh=self.sh(), auto_log=self.auto, path=self.log)
+                said = self.af.recheck_infra(self.main, out=io.StringIO(), sh=self.sh(), auto_log=self.auto)
                 armed = ["gh", "pr", "merge", RecheckInfraTest.PR, "--auto", "--squash"] in self.calls
                 self.assertEqual(armed, merges)
                 self.assertEqual(said, {RecheckInfraTest.PR: "green: fixed" + (" · auto-merge set" if merges else "")})
@@ -1646,14 +1639,14 @@ class RecheckInfraTest(_AutoFixture):
 
     def setUp(self):
         super().setUp()
-        self.rv.append_auto({"record": self.record["date"], "ref": "B1", "key": "fanout-b1", "outcome": "left",
+        self.rv.append_auto({"record": self.record["date"], "ref": "#1", "key": "fanout-b1", "outcome": "left",
                              "reason": "Stopped at its PR: CI couldn't run. The agent had fixed it: because",
                              "pr_url": self.PR, "tree": "/x/cecelia-fix-fanout-b1", "stage": "ci-infra"}, self.auto)
 
     def recheck(self, *views, blob=False):
         self.views, self.blob, out = list(views), blob, io.StringIO()
-        said = self.af.recheck_infra(self.main, out=out, sh=self.sh(), auto_log=self.auto, path=self.log)
-        return said, self.rv.read_auto(self.auto)["fanout-b1"]
+        said = self.af.recheck_infra(self.main, out=out, sh=self.sh(), auto_log=self.auto)
+        return said, self.last_tried()["fanout-b1"]
 
     def test_green_on_a_later_run_is_fixed_with_its_fix_session(self):
         said, row = self.recheck({**GREEN, "state": "OPEN"})
@@ -1661,21 +1654,19 @@ class RecheckInfraTest(_AutoFixture):
         self.assertEqual(row["outcome"], "fixed")
         self.assertNotIn("stage", row)
         self.assertNotIn("tree", row)
-        self.assertEqual([(r["ref"], r["value"]) for r in self.rv.read_reviews(self.log)], [("B1", "fix_session")])
-        reviews = self.rv.read_reviews(self.log)   # the fix session answers it: --auto holds it no longer
-        self.assertEqual(self.rv.queued_for_auto(self.record, reviews, tried=self.rv.read_auto(self.auto)), set())
+        self.assertNotIn("#1", self.held())
 
     def test_still_lost_is_re_run_until_its_rechecks_run_out_then_the_owners(self):
         red = {**WorkTest.RED, "state": "OPEN"}
         for n in range(1, self.af.INFRA_RECHECKS + 1):
             said, row = self.recheck(red, blob=True)
             self.assertEqual((row["stage"], row["rechecks"]), ("ci-infra", n))
-            self.assertIn("B1", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto(self.auto)))
+            self.assertIn("#1", self.held())
         self.assertEqual(sum(c[:3] == ["gh", "run", "rerun"] for c in self.calls), self.af.INFRA_RECHECKS)
         said, row = self.recheck(red, blob=True)
         self.assertEqual((row["outcome"], row["stage"]), ("left", "pr"))
         self.assertIn("GitHub's storage kept failing", row["reason"])
-        self.assertNotIn("B1", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto(self.auto)))
+        self.assertNotIn("#1", self.held())
 
     def test_a_real_failure_conflict_or_close_is_the_owners_and_a_run_still_going_waits(self):
         for view, what in (({**WorkTest.RED, "state": "OPEN"}, "CI fails for a reason of its own"),
@@ -1720,29 +1711,29 @@ class ExpireTest(_AutoFixture):
 
     def test_an_untouched_tree_is_removed_its_diff_kept_and_its_bug_back_in_the_queue(self):
         tree = self.stranded()
-        self.assertEqual(self.rv.auto_items(self.record, [], tried=self.rv.read_auto(self.auto)), [])   # left: skipped
+        self.assertEqual(self.taken(), [])   # left: skipped
         gone, out = self.expire()
         self.assertEqual(gone, [tree.name])
         self.assertIn(["remove_worktree", str(tree)], self.calls)
         patch = self.tmp / "expired" / f"{tree.name}-{datetime.date.fromtimestamp(self.NOW).isoformat()}.patch"
         self.assertIn("+a = 2", patch.read_text(encoding="utf-8"))
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual(row["outcome"], "expired")
         self.assertNotIn("tree", row)
         self.assertIn(str(patch), row["reason"])
         self.assertIn("back in the --auto queue", out)
-        self.assertEqual([it["ref"] for it in self.rv.auto_items(self.record, [], tried=self.rv.read_auto(self.auto))],
-                         ["B1"])
+        self.assertEqual(self.taken(),
+                         ["#1"])
 
     def test_a_recent_stop_keeps_the_tree(self):
         self.stranded(ts=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.NOW - 3 * 86400)))
         self.assertEqual(self.expire()[0], [])
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "left")
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "left")
 
     def test_a_recent_edit_keeps_the_tree(self):   # the owner opened it with [f] and worked there
         self.stranded(age_files=False)
         self.assertEqual(self.expire()[0], [])
-        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "left")
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "left")
 
     def test_a_tree_with_a_commit_or_a_process_in_it_stays(self):
         tree = self.stranded()
@@ -1761,11 +1752,11 @@ class ExpireTest(_AutoFixture):
         os.utime(tree / ".github" / "ci.yml", (then, then))
         gone, out = self.expire()
         self.assertEqual(gone, [tree.name])
-        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        row = self.last_tried()["fanout-b1"]
         self.assertEqual(row["outcome"], "left")
         self.assertNotIn("tree", row)
         self.assertIn(".github/ci.yml", row["reason"])
-        self.assertEqual(self.rv.auto_items(self.record, [], tried=self.rv.read_auto(self.auto)), [])
+        self.assertEqual(self.taken(), [])
 
     def test_the_last_recital_round_asks_for_no_more_reach(self):
         self.assertNotIn("last round", self.af.tags_brief("body", self.af.RECITAL_ROUNDS - 1))
@@ -1936,7 +1927,7 @@ class UpkeepTest(_AutoFixture):
                                {"__typename": "CheckRun", **c} for c in checks]}}}}]}})
 
     def row(self, n, *, outcome="fixed", merges=True, key=None):
-        self.rv.append_auto({"record": self.record["date"], "ref": "B1", "key": key or f"k{n}", "outcome": outcome,
+        self.rv.append_auto({"record": self.record["date"], "ref": "#1", "key": key or f"k{n}", "outcome": outcome,
                              "reason": "r", "pr_url": f"https://github.com/o/r/pull/{n}",
                              **({"merges": True} if merges else {})}, self.auto)
 
@@ -2005,6 +1996,27 @@ class RatchetsBriefTest(_AutoFixture):
         tasks = tomllib.loads((_REPO / "pixi.toml").read_text(encoding="utf-8"))["tasks"]
         self.assertIn("test/suite/ratchets.jl", tasks["test-ratchets"]["cmd"])
         self.assertTrue((_REPO / tasks["test-ratchets"]["cwd"] / "test" / "suite" / "ratchets.jl").is_file())
+
+
+af = load_judge("auto_fix")
+
+
+class ClosingTest(unittest.TestCase):
+    """Only the session's own `Fixes #N` closes an issue: GitHub reads the squash commit and the PR's text."""
+
+    def test_an_issue_the_agent_or_a_review_names_is_not_closed(self):
+        bugs = [{"key": "issue-7", "number": 7, "id": "#7"}, {"key": "issue-8", "number": 8, "id": "#8"}]
+        said = {"title": "fix: a, closes GH-9", "summary": "The old commit fixes #3260 too.",
+                "found": [{"title": "resolves https://github.com/o/r/issues/11"}], "bugs": [
+                    {"key": "issue-7", "outcome": "fixed", "reason": "done"},
+                    {"key": "issue-8", "outcome": "left", "reason": "closes #3331 first"}]}
+        answer, cost = af.quiet_reply((said, 1.5))
+        self.assertEqual((cost, answer["title"], answer["found"][0]["title"]), (1.5, "fix: a, closes issue 9", "resolves issue 11"))
+        recital = public_text.quiet_closing("- [plan-0aecb0df] #3260 (`issue-3260`) is open; it says Fixes #3260, resolved: o/r#3331")
+        self.assertIn("#3260 (`issue-3260`) is open", recital)   # a mention is left as it is
+        answer[af.FOUND_KEY] = [(12, "Another defect")]   # filed just now, not fixed
+        for text in (af.commit_message({}, bugs, answer, [], recital), af.pr_body({}, bugs, answer)):
+            self.assertEqual({int(m[3]) for m in public_text.CLOSES.finditer(text)}, {7}, text)
 
 
 if __name__ == "__main__":

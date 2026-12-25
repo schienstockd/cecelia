@@ -101,7 +101,9 @@ _is_probe_code_bug(e) = e isa MethodError || e isa UndefVarError
 # protocol-22 worker answers "no preview backend" for it.
 # 24: new backend `spatialAnalysis.regionEdge` (the region's shape, whole image); a protocol-23 worker
 # answers "no preview backend" for it.
-const PREVIEW_PROTOCOL = 24
+# 25: `compare` on a segmentation preview (several models, one region); a protocol-24 worker ignores it,
+# so each compared model would overwrite the form's mask and send no outlines.
+const PREVIEW_PROTOCOL = 25
 const PREVIEW_WORKER = joinpath(@__DIR__, "..", "..", "preview", "preview_worker.py")
 
 # `env` is the pixi env the worker runs in — `nothing` for the default (cellpose 4), `:cellpose_v3` for
@@ -318,7 +320,8 @@ function preview_request(im_path::AbstractString, task_dir::AbstractString,
                          params::AbstractDict, region::AbstractDict;
                          value_name::AbstractString = VERSIONED_DEFAULT_VAL,
                          fun_name::AbstractString = "",
-                         channel_names::AbstractVector{<:AbstractString} = String[])::Dict{String,Any}
+                         channel_names::AbstractVector{<:AbstractString} = String[],
+                         compare::Union{AbstractDict,Nothing} = nothing)::Dict{String,Any}
     req = Dict{String,Any}(
         "type"            => "preview",
         "imPath"          => String(im_path),
@@ -333,6 +336,9 @@ function preview_request(im_path::AbstractString, task_dir::AbstractString,
     # and inferring the task from the shape of its params is exactly the guess `task_previewable`
     # exists to replace.
     isempty(fun_name) || (req["funName"] = String(fun_name))
+    # one model of a comparison: `{id, reference}` (`preview_worker._labels_reply`)
+    compare === nothing || (req["compare"] = Dict{String,Any}(
+        "id" => string(get(compare, "id", "")), "reference" => get(compare, "reference", false) === true))
     req
 end
 

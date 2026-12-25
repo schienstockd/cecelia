@@ -2898,6 +2898,36 @@ Icons: pick from `lib/iconLegend.ts` (see *Icons* above) — use the `pi-*` name
 
 ---
 
+## Comparing models in the preview
+
+Tick other models under *Compare in preview* (`TaskPreviewControls.vue`, shown when the task's preview
+has a model picker with more than one choice) and the task preview runs each of them on the same region
+with the same settings. Pure logic: `utils/modelCompare.ts`; requests: `stores/taskPreview.ts`; the
+viewer's side: `composables/useVwCompare.ts` + `components/viewerWindow/VwCompare*.vue`.
+
+- **What runs.** One `/api/preview/run` per model, one at a time. The form's own params go first: that is
+  the ordinary preview, and the reference. Each other model replaces the model of every **base** pass
+  (`withModel`); a nucleus pass keeps its own. At most `COMPARE_MAX` (4) models. A model that fails
+  (weights still downloading, a checkpoint that does not load) fails in its own pane only.
+- **Which models are offered.** Those of the form model's `backend`, the pixi env that runs them: the
+  preview worker lives in one env, and switching would restart it for every model.
+- **What is matched.** The worker keeps the reference mask under the comparison's id and matches the
+  others to it (`python/cecelia/utils/label_compare.py`): the same cell is an overlap (IoU) above 0.5.
+  *Extra* = cells the form's model does not have; *missing* = its cells the other model lacks. This is a
+  difference between models, not an accuracy: nothing here is ground truth.
+- **What is drawn.** Outlines, not masks (the mask is hidden while comparing). *Side by side*: the
+  viewer's canvas is the first pane, and each other pane is a copy of its frame with that model's
+  outlines, so pan, zoom, contrast and channels are shared by construction. *Overlay*: one image, the
+  form's outlines plus each other model's extra cells in its own colour. Layout and *Highlight
+  differences*
+  persist per profile (`viewerCompareLayout`, `viewerCompareDiff`).
+- **When it shows.** 2D only, and outlines only on the plane and timepoint they were computed for
+  (`outlinesApply`). The comparison is session-only and crosses to the viewer window like the preview's
+  mask (`viewerStore.modelCompare`); *Use this model* and *Close compare* go back the same way
+  (`compareAction`), so the form stays the one owner of its params.
+
+---
+
 ## Viewer window controls
 
 The viewer's controls live in its own window (`modules/ViewerWindow.vue`); the main window has no
