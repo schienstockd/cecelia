@@ -274,7 +274,7 @@ class AggregateTest(_Fixture):
 
 def _issue(created, closed=None, *labels, **over):
     """An issue as GitHub's REST list gives it, the fields the chart reads."""
-    return {"labels": [{"name": x} for x in labels or ("agent-found",)], "created_at": f"{created}T12:00:00Z",
+    return {"title": "t", "labels": [{"name": x} for x in labels or ("agent-found",)], "created_at": f"{created}T12:00:00Z",
             "closed_at": closed and f"{closed}T12:00:00Z", **over}
 
 

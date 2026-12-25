@@ -17,9 +17,10 @@ import time
 import unittest
 from unittest import mock
 
+from cecelia.effectiveness import public_text
 from cecelia.effectiveness.console import _ANSI_RE
 from cecelia.tests.test_judge_backlog import legacy, the_list
-from cecelia.tests.test_judge_issues import FakeGitHub, fake_gh
+from cecelia.tests.test_judge_issues import FakeGitHub, fake_gh, load_judge
 from cecelia.tests.test_judge_record import _Fixture
 from cecelia.tests.test_park import SERVER_ERROR_ROW
 
@@ -1996,6 +1997,27 @@ class RatchetsBriefTest(_AutoFixture):
         tasks = tomllib.loads((_REPO / "pixi.toml").read_text(encoding="utf-8"))["tasks"]
         self.assertIn("test/suite/ratchets.jl", tasks["test-ratchets"]["cmd"])
         self.assertTrue((_REPO / tasks["test-ratchets"]["cwd"] / "test" / "suite" / "ratchets.jl").is_file())
+
+
+af = load_judge("auto_fix")
+
+
+class ClosingTest(unittest.TestCase):
+    """Only the session's own `Fixes #N` closes an issue: GitHub reads the squash commit and the PR's text."""
+
+    def test_an_issue_the_agent_or_a_review_names_is_not_closed(self):
+        bugs = [{"key": "issue-7", "number": 7, "id": "#7"}, {"key": "issue-8", "number": 8, "id": "#8"}]
+        said = {"title": "fix: a, closes GH-9", "summary": "The old commit fixes #3260 too.",
+                "found": [{"title": "resolves https://github.com/o/r/issues/11"}], "bugs": [
+                    {"key": "issue-7", "outcome": "fixed", "reason": "done"},
+                    {"key": "issue-8", "outcome": "left", "reason": "closes #3331 first"}]}
+        answer, cost = af.quiet_reply((said, 1.5))
+        self.assertEqual((cost, answer["title"], answer["found"][0]["title"]), (1.5, "fix: a, closes issue 9", "resolves issue 11"))
+        recital = public_text.quiet_closing("- [plan-0aecb0df] #3260 (`issue-3260`) is open; it says Fixes #3260, resolved: o/r#3331")
+        self.assertIn("#3260 (`issue-3260`) is open", recital)   # a mention is left as it is
+        answer[af.FOUND_KEY] = [(12, "Another defect")]   # filed just now, not fixed
+        for text in (af.commit_message({}, bugs, answer, [], recital), af.pr_body({}, bugs, answer)):
+            self.assertEqual({int(m[3]) for m in public_text.CLOSES.finditer(text)}, {7}, text)
 
 
 if __name__ == "__main__":

@@ -155,7 +155,7 @@ def near(issues: _t.Iterable[dict], title: str, where: str | None) -> list[dict]
     out = []
     for i in issues:
         labels = set(label_names(i))
-        if i["state"] != "open" or "pull_request" in i or backlog.SKIP_LABEL in labels \
+        if i["state"] != "open" or "pull_request" in i or backlog.is_test_gap(i["title"], labels) \
                 or not labels & {*backlog.AGENT_LABELS, backlog.OWN_LABEL}:
             continue
         text, other = i.get("body") or "", _words(i["title"])

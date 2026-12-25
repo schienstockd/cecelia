@@ -109,7 +109,7 @@ export const PARAM_FIGURES: Record<string, FigureBuilder> = {
 
   /**
    * Smoothing's temporal statistic. The note is NOT the old "not for photon-limited data": that read
-   * as measured-and-bad when what was measured is that the median smears moving cells and the gate
+   * as measured-and-bad when what was measured is that the median dims moving cells and the gate
    * does not (#554). What stays worth saying at the point of choosing is the trade the figure shows.
    */
   /**
@@ -140,7 +140,6 @@ export const PARAM_FIGURES: Record<string, FigureBuilder> = {
       frames: num(ctx.values?.temporalFrames, 3),
       sigma: num(ctx.values?.spatialSigma, 1),
       planes: planeCount(ctx),
-      channels: Math.max(1, (ctx.values?.channels as unknown[] | undefined)?.length ?? 1),
       farnebackMaxShiftPx: num(ctx.values?.farnebackMaxShiftPx, 8),
     })
     return {

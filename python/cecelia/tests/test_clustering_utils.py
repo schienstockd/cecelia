@@ -210,8 +210,9 @@ class TestFindPopulationsOnDistinctRows(unittest.TestCase):
 
         X = np.array([[1, 0], [0, 1], [1, 0], [.5, .5], [0, 1]], dtype=np.float32)
         adata = ad.AnnData(X)
-        with mock.patch.object(clustering_utils, "find_populations", side_effect=fake_find):
-            clustering_utils.find_populations_on_distinct_rows(adata)
+        with mock.patch.object(clustering_utils, "_MIN_GRAPH_ROWS", 3), \
+             mock.patch.object(clustering_utils, "_cluster_rows", side_effect=fake_find):
+            clustering_utils.find_populations_on_distinct_rows(adata, axis="NONE")
         c = adata.obs["clusters"].to_numpy()
         self.assertEqual(c[0], c[2]); self.assertEqual(c[1], c[4])
         self.assertEqual(len(set(c)), 3)
@@ -487,6 +488,174 @@ class TestCantComputeIsNotAValue(unittest.TestCase):
         self.assertTrue(np.isnan(df.loc[2, "clusters.mv"]))
         self.assertEqual(float(df.loc[3, "clusters.mv"]), 1.0)
         view.close()
+
+
+@unittest.skipIf(sys.platform == "darwin", "scanpy's neighbour graph segfaults on the macOS runner")
+class TestRepeatedRows(unittest.TestCase):
+    """Few-valued features repeat rows exactly, which splits Leiden's kNN graph into islands."""
+
+    def _most_clusters_per_row(self, X, clusters):
+        _, inverse = np.unique(X, axis=0, return_inverse=True)
+        return int(pd.Series(np.asarray(clusters)).groupby(np.asarray(inverse).ravel()).nunique().max())
+
+    def _state_shares(self, n=600):
+        """Share of time in 3 HMM states over tracks of 5-10 frames, most of them in one state."""
+        rng = np.random.default_rng(0)
+        mixes = np.array([[.97, .02, .01], [.02, .96, .02], [.4, .3, .3]])[rng.integers(0, 3, n)]
+        frames = rng.integers(5, 11, n)
+        return np.stack([rng.multinomial(k, p) / k for k, p in zip(frames, mixes)]).astype(np.float32)
+
+    def test_cells_with_the_same_flags_share_a_cluster(self):
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        X = np.random.default_rng(0).integers(0, 2, (20000, 3)).astype(np.float32)
+        a = ad.AnnData(X.copy())
+        cu.find_populations(a, resolution=1.0, create_umap=False, backend="cpu")
+        self.assertEqual(self._most_clusters_per_row(X, a.obs["clusters"]), 1)
+        self.assertEqual(a.obs["clusters"].nunique(), 8)      # and no two combinations are merged
+
+    def test_flags_get_a_umap_position_with_paga_on(self):
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        X = np.random.default_rng(0).integers(0, 2, (400, 3)).astype(np.float32)
+        a = ad.AnnData(X.copy())
+        cu.find_populations(a, create_umap=True, use_paga=True, backend="cpu")
+        self.assertTrue(np.isfinite(a.obsm["X_umap"]).all())
+
+    def test_paga_with_no_linked_clusters_still_gives_a_umap(self):
+        """One cluster, and two groups too far apart to share an edge: PAGA has nothing to lay out."""
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        rng = np.random.default_rng(0)
+        one = rng.normal(size=(300, 3))
+        apart = np.vstack([rng.normal(0, .1, (20, 3)), rng.normal(9, .1, (20, 3))])
+        for X, n in ((one, 1), (apart, 2)):
+            a = ad.AnnData(X.astype(np.float32))
+            cu.find_populations(a, resolution=.05, create_umap=True, use_paga=True, backend="cpu")
+            self.assertEqual(a.obs["clusters"].nunique(), n)
+            self.assertTrue(np.isfinite(a.obsm["X_umap"]).all())
+
+    def test_one_flag_gives_two_clusters(self):
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        X = np.repeat([[0.], [1.]], 6000, axis=0).astype(np.float32)
+        a = ad.AnnData(X.copy())
+        cu.find_populations(a, create_umap=True, backend="cpu")
+        self.assertEqual(a.obs["clusters"].nunique(), 2)
+        self.assertEqual(self._most_clusters_per_row(X, a.obs["clusters"]), 1)
+        self.assertEqual(a.obsm["X_umap"].shape, (12000, 2))
+
+    def test_short_track_state_shares_get_a_path(self):
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        X = self._state_shares()
+        X[:4, 0] = np.nan                                  # left out, on top of the repeats
+        a = ad.AnnData(X.copy()); a.var_names = ["s1", "s2", "s3"]
+        cu.find_populations(a, resolution=.5, create_umap=False, backend="cpu")
+        meta = cu.behaviour_axes(a, features=X)
+        self.assertIsNotNone(meta)
+        path = a.obs["path"].to_numpy()
+        self.assertTrue(np.isnan(path[:4]).all())
+        self.assertTrue(np.isfinite(path[4:]).all())       # one connected graph: the root reaches all
+        self.assertEqual(self._most_clusters_per_row(X[4:], a.obs["clusters"].iloc[4:]), 1)
+        self.assertEqual(self._most_clusters_per_row(X[4:], path[4:]), 1)
+        dc1 = a.obsm["X_diffmap_axes"][4:, 0]
+        top = meta["axes"][0]["top"][0]
+        self.assertAlmostEqual(
+            pd.Series(dc1).corr(pd.Series(X[4:, a.var_names.get_loc(top["feature"])]), method="spearman"),
+            top["rho"], places=2)
+        self.assertAlmostEqual(float(path[4:][np.argmin(dc1)]), 0.0, places=6)
+
+    def test_percentiles_are_those_of_all_the_points(self):
+        """99 % of the cells are 0 or 1, so the 98th percentile is 1 and the few 10s clip to it; over
+        the distinct rows it would sit near 10 and squash 0 and 1 together."""
+        from unittest import mock
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        x = np.r_[np.zeros(500), np.ones(490), np.full(10, 10.)]
+        a = ad.AnnData(np.column_stack([x, np.arange(1000) % 5]).astype(np.float32))
+        seen = {}
+
+        def fake(sub, **_kw):
+            seen["X"] = np.asarray(sub.X).copy()
+            sub.obs["clusters"] = pd.Categorical(["0"] * sub.n_obs)
+
+        with mock.patch.object(cu, "_cluster_rows", side_effect=fake):
+            cu.find_populations(a, percentile=98, create_umap=False, backend="cpu")
+        self.assertEqual(sorted(set(seen["X"][:, 0].tolist())), [0.0, 1.0])
+        self.assertEqual(len(seen["X"]), 10)               # 2 values x 5
+
+    def test_collapse_starts_at_the_neighbour_count(self):
+        """14 copies still link out of their row; 15 do not."""
+        from unittest import mock
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        rows = np.random.default_rng(0).normal(size=(20, 2)).astype(np.float32)
+        for copies, clustered in ((14, 280), (15, 20)):
+            seen = {}
+
+            def fake(sub, **_kw):
+                seen["n"] = sub.n_obs
+                sub.obs["clusters"] = pd.Categorical(["0"] * sub.n_obs)
+
+            with mock.patch.object(cu, "_cluster_rows", side_effect=fake):
+                cu.find_populations(ad.AnnData(np.repeat(rows, copies, axis=0)), axis="NONE",
+                                    create_umap=False, backend="cpu")
+            self.assertEqual(seen["n"], clustered)
+
+    def test_low_resolution_merges_repeated_rows(self):
+        """The rows stay linked, so a low resolution can merge states (split islands could not)."""
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        rows = np.array([[0, 0], [0, .1], [1, 1], [1, .9]], dtype=np.float32)
+
+        def n_clusters(resolution):
+            a = ad.AnnData(np.repeat(rows, 500, axis=0))
+            cu.find_populations(a, resolution=resolution, axis="NONE", create_umap=False, backend="cpu")
+            return a.obs["clusters"].nunique()
+
+        self.assertEqual(n_clusters(1.0), 4)
+        self.assertLess(n_clusters(.05), 4)
+
+    def test_copy_weights_give_the_modularity_of_all_the_points(self):
+        """Contracting the copies leaves modularity as it is on the graph of every point."""
+        from cecelia.utils.clustering_utils import _copy_weights
+
+        def modularity(A, c):
+            k = A.sum(axis=1)
+            return ((A - np.outer(k, k) / k.sum()) * (c[:, None] == c[None])).sum() / k.sum()
+
+        # rows held by 3, 3 and 1 points: copies fully linked, and copy i of a row to copy i of the next
+        conn = np.array([[0, .5, 0], [.5, 0, .25], [0, .25, 0]])
+        node = np.array([0, 0, 0, 1, 1, 1, 2])
+        copy = np.array([0, 1, 2, 0, 1, 2, 0])
+        full = np.where(node[:, None] == node[None], 1. - np.eye(7),
+                        conn[np.ix_(node, node)] * (copy[:, None] == copy[None]))
+        small = _copy_weights(conn, [3, 3, 1]).toarray()
+        for c in ([0, 1, 2], [0, 0, 1], [0, 1, 1]):
+            c = np.array(c)
+            self.assertAlmostEqual(modularity(small, c), modularity(full, c[node]))
+
+    def test_three_points_are_too_few_for_a_umap_not_a_crash(self):
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        from cecelia.utils.spatial_utils import cluster_composition
+        X = np.array([[0, 1], [1, 0], [.5, .5]], dtype=np.float32)
+        a = ad.AnnData(X.copy())
+        cu.find_populations(a, create_umap=True, backend="cpu")
+        self.assertEqual(a.obs["clusters"].nunique(), 3)
+        self.assertTrue(np.isnan(a.obsm["X_umap"]).all())
+        k = cluster_composition(X, ["a", "b"], method="kmeans", num_clusters=2)
+        self.assertEqual(k.obsm["X_umap"].shape, (3, 2))
+        self.assertTrue(np.isnan(k.obsm["X_umap"]).all())
+
+    def test_kmeans_regions_umap_puts_identical_rows_together(self):
+        from cecelia.utils.spatial_utils import cluster_composition
+        rows = np.random.default_rng(0).dirichlet([1, 1, 1], 20)
+        a = cluster_composition(np.repeat(rows, 30, axis=0), ["a", "b", "c"], method="kmeans", num_clusters=3)
+        um = np.asarray(a.obsm["X_umap"]).reshape(20, 30, 2)
+        np.testing.assert_array_equal(um, np.repeat(um[:, :1], 30, axis=1))
+        self.assertEqual(len(np.unique(um[:, 0], axis=0)), 20)
 
 
 if __name__ == '__main__':
