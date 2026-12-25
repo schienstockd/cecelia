@@ -444,6 +444,29 @@ end
           !occursin("across planes", r)
 end
 
+@testset "Methods report — track measures state what each setting ran" begin
+    # docs/validation/runs/2026-12-24-methods-audit-track-measures.md
+    txt(fn, ps...) = Cecelia._mr_methods_text(fn,
+        Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done", "at" => "2026-12-22T12:00:00",
+                             "params" => Dict{String,Any}(ps...))])
+    tm, both = "tracking.track_measures", "tracking.bayesian_track_measures"
+    pops = "popsToTrack" => ["/qc/OTI"]
+    d = txt(tm)
+    @test startswith(d, "Motility measures were computed for each track in 3D, or in the XY plane for images") &&
+          occursin("cells that move at random in 3D can be misjudged), among them speed (path length over duration, µm/min", d)
+    @test !occursin("ending at each position", d) && endswith(d, "computed for each step.")
+    # the form sends "2D"; the task lower-cases it, so a caller may send either
+    @test all(v -> occursin("each track in the XY plane, among them", txt(tm, "dims" => v)), ("2D", "2d"))
+    @test all(v -> occursin("each track in 3D (in the XY plane for images without Z), among", txt(tm, "dims" => v)), ("3D", "3d"))
+    @test occursin("over the 5 min ending at each position (rounded down to whole frames;", txt(tm, "windowMinutes" => 5.0))
+    @test all(v -> !occursin("ending at each position", txt(tm, "windowMinutes" => v)), (0, 0.0))
+    # the composite states its measures in the same words as the step on its own
+    for ps in ((), ("dims" => "2D", "windowMinutes" => 5.0))
+        t = txt(both, pops, ps...)
+        @test startswith(t, "OTI cells were tracked with btrack") && endswith(t, "). " * txt(tm, ps...))
+    end
+end
+
 @testset "Methods report — smoothing states what each setting ran" begin
     # docs/validation/runs/2026-12-22-methods-audit-smooth.md
     txt(ps...) = Cecelia._mr_methods_text("cleanupImages.smooth",

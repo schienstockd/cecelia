@@ -277,7 +277,7 @@ def _trim_module_params(raw: dict) -> dict:
                 **_um_note(spec),
                 "params": [_trim_param(p) for p in spec.get("params", [])],
             }
-            for spec in specs
+            for spec in specs if not spec.get("retired")        # kept to read old runs; it refuses to run
         ]
     return out
 

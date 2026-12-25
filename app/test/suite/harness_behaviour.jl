@@ -157,7 +157,7 @@ end
         @test motif_enrichment("bursts-recurring", 2) >= 2
         # The matrix profile is a self-join within each track (motif_discovery_run.py `_per_track_mp`):
         # a window is a candidate only if it recurs IN ITS OWN TRACK, so a pattern every track shows once
-        # — "short movement patterns shared across tracks", the task's stated purpose — is never one.
+        # is never one.
         # Here every burst has an identical copy in its twin track, and no motif cell is in a burst (#3052).
         @test_broken motif_enrichment("bursts-shared", 1) >= 2
     finally

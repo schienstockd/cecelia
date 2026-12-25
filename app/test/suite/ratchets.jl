@@ -103,6 +103,7 @@ end
         joinpath("tasks", "testTasks", "image_task.jl"),
         joinpath("tasks", "testTasks", "incremental_plot_task.jl"),
         joinpath("tasks", "testTasks", "set_task.jl"),
+        joinpath("tasks", "segment", "retired_correction.jl"),   # refuses to run: reads no params
     ])
 
     # Migration baseline — tasks currently on raw `Dict` access, awaiting their family-arc PR. This
@@ -409,10 +410,10 @@ end
         # a manual chain step: the user's gates are the result, and they are checked by gating QC
         # (`gating.flow`/`gating.track`, app/src/qc_gating.jl) at the end of the chain
         "gate.manual_gate"                   => "user gates are the result; gating QC checks them",
-        # composite plumbing around segment.correct → measureLabels: obs carried across the re-measure;
-        # the composite's QC is banked by segment.correct and segment.measureLabels
-        "segment.correct_carryover_snapshot" => "composite plumbing, no output of its own",
-        "segment.correct_carryover_restore"  => "composite plumbing, no output of its own",
+        # the old correction cockpit's label tasks (retired_correction.jl): kept to read old runs
+        "segment.correct"                    => "retired, refuses to run",
+        "segment.correct_carryover_snapshot" => "retired, refuses to run",
+        "segment.correct_carryover_restore"  => "retired, refuses to run",
         # in-tree fixtures for the scheduler tests only — never shown to a user
         "testTasks.image_task"               => "test fixture",
         "testTasks.set_task"                 => "test fixture",

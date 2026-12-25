@@ -344,7 +344,7 @@ end
     run_unchanged(result) -> Bool
 
 Did the run leave its output exactly as it was? A task says so by returning `"unchanged" => true` (a
-`segment.correct` whose ops rewrote no pixel); a composite hands back its last step's result. The
+`segment.update_measures` with nothing to write); a composite hands back its last step's result. The
 scheduler passes it to `close_run_log!`, which stamps `unchanged` and drops `replaces` (see the header).
 """
 run_unchanged(result)::Bool =

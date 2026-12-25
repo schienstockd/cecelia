@@ -32,6 +32,7 @@ end
                        startswith(string(first(methods(S)).file), src))
     reg_types = [typeof(t) for t in values(reg) if !(t isa Cecelia.CompositeTask)]
     @test length(reg_types) == length(unique(reg_types)) == 61
+    filter!(T -> !(T <: Cecelia.RetiredLabelCorrection), reg_types)  # one parametric type, a name each
     @test Set(reg_types) == pkg_types                         # none forgotten, none extra
     for (fn, t) in reg
         @test isfile(Cecelia._spec_path(t))

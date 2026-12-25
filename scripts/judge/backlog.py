@@ -37,7 +37,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
 from cecelia.effectiveness.log import read_events  # noqa: E402
-from cecelia.effectiveness.public_text import closes, defuse  # noqa: E402
+from cecelia.effectiveness.public_text import closes, defuse, show_tags  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 
@@ -288,7 +288,7 @@ def close(gh: "_issues.Gh", n: int, *, done: bool, why: str, label: str | None =
 
 
 def _say(b: dict, lead: str, text: str, uids: _t.Collection[str]) -> str:
-    return _issues.safe(f"{lead} {defuse(text, uids)}".strip(), lead, uids)
+    return _issues.safe(f"{lead} {show_tags(defuse(text, uids))}".strip(), lead, uids)
 
 
 def settle_verdict(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), path: pathlib.Path | None = None) -> str:
@@ -319,7 +319,7 @@ def settle_verdict(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), pat
     gh.label(n, add=[result] if v.get("wrong_result") and not b["wrong_result"] else [],
              remove=[result] if b["wrong_result"] and not v.get("wrong_result") else [])
     ask = v["verdict"] == "decide"
-    text = "\n\n".join(f"**{k}:** {defuse(v[f], uids)}" for k, f in (
+    text = "\n\n".join(f"**{k}:** {show_tags(defuse(v[f], uids))}" for k, f in (
         ("Effect", "effect"), ("Question", "question"), ("Recommendation", "recommendation"),
         ("Evidence", "evidence")) if v.get(f))
     lead = f"{seen} real." + (" It needs the maintainer's answer (`pixi run judge-review`)." if ask else "")

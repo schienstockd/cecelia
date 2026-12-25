@@ -10,7 +10,7 @@
 // hands us a `KeyboardEvent` and calls whichever action name we return.
 
 export type TrackSchemeAction =
-  | 'join' | 'split' | 'remove'   // the op buttons
+  | 'join' | 'split' | 'swap' | 'remove'   // the op buttons
   | 'add'                         // P3: attach the picked untracked cell to the selected track
   | 'undo' | 'apply'              // queue-level
   | 'clearSel'                    // Escape
@@ -68,6 +68,7 @@ export function keyToAction(e: KeyboardEvent): TrackSchemeAction | null {
   switch (k) {
     case 'l': return 'join'
     case 'b': return 'split'
+    case 's': return 'swap'
     case 'r': return 'remove'
     case 'a': return 'add'
     case 'backspace': return 'undo'
@@ -79,6 +80,6 @@ export function keyToAction(e: KeyboardEvent): TrackSchemeAction | null {
 
 /** The letter each action is bound to, for tooltip hints — `Join (l)`, `Split (b)`, … */
 export const KEY_HINT: Record<TrackSchemeAction, string> = {
-  join: 'l', split: 'b', remove: 'r', add: 'a',
+  join: 'l', split: 'b', swap: 's', remove: 'r', add: 'a',
   undo: '⌫', apply: '⏎', clearSel: 'Esc',
 }

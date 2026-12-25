@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlencode
 
+from cecelia.effectiveness.public_text import show_tags
 from cecelia.utils.atomic_io import write_atomic
 
 REPO_URL = "https://github.com/schienstockd/cecelia"
@@ -127,7 +128,7 @@ def issue_url(r: dict, names: list[str]) -> str:
     patch first, then the settings, then shortens the log; only then is the description itself cut,
     ending with a pointer to the full local draft."""
     red = lambda s: redact(s, names)   # noqa: E731
-    what = red(_what_happened(r)) + f"\n\n---\nDrafted by a Claude session (report {r['id']})."
+    what = show_tags(red(_what_happened(r))) + f"\n\n---\nDrafted by a Claude session (report {r['id']})."
     params = red(json.dumps(r["params"], indent=1)) if r.get("params") is not None else ""
     log = red(r.get("log") or "")
     patch = red(r.get("patch") or "")

@@ -110,10 +110,32 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   say `gh` was absent and that the agent should hand over the `pull/new/<branch>` link for the maintainer to
   open and paste a body into — that stopped being true, and the stale instruction had agents doing
   the manual dance for no reason.)
-- **Always write a complete PR body** — for *every* branch, not just large ones. The commit message
-  and the PR body serve different readers (reviewers skim the PR on GitHub), so a body is always
-  worth giving — short for small branches, but never omitted. Pass it as a file
-  (`gh pr create --body-file <path>`) rather than inline, so markdown and newlines survive the shell.
+- **Keep the PR body short: aim for 120 words, at most 150** (the Bash guard refuses more; the footer, `Fixes #N` lines and
+  code blocks don't count). Say what changes for the user, then only the lines that apply:
+
+  ```
+  Results: <what changes in a value, a saved population or a default>   (required when one does)
+  Look at: <what to check in the app, or in the diff>
+  Not checked: <what wasn't run or seen>
+  Left: #N, or <what> is minor because <why>
+  Fixes #N
+  ```
+
+  No test counts, function lists or review rounds: the branch's commit messages have them. Nothing that is only true until
+  the merge, except the order to merge in.
+- **Merge with `--squash`: the title and description become main's commit** (the repository's squash setting). The branch's commit messages, with the
+  recital, stay on the PR's Commits tab, so a reservation that should outlive the PR goes in the description.
+- **One change per PR.** A fix that changes results gets its own PR. A small extra gets one `Also:` line. Steps of one change
+  opened the same day are one PR.
+- **The title says what changed**, with no status words or finding ids.
+- **If the change differs after the PR is opened, rewrite the body** before the merge:
+  `gh api repos/schienstockd/cecelia/pulls/<N> -X PATCH -F body=@<path>`. (`gh pr edit` asks for the PR's classic projects, which
+  GitHub retired, and fails.)
+- **Stacked PRs merge parent first.** Don't arm auto-merge on a child while its parent is open: it would land the parent's
+  change under the child's title.
+- **Write the body to a file named after the branch, in its own Bash call; open the PR in the next one, with literal paths**
+  (`gh pr create --body-file <path>`). The guard runs before the command, so it refuses a body it can't read as it will be sent: a path
+  with a variable, stdin, `--fill`, or a file the same command may still write. Comments and issues are read the same way. Why: [`todo/PR_BODY_PLAN.md`](todo/PR_BODY_PLAN.md).
 - End PR bodies (when an agent drafts one) with the footer **naming the model id and Claude Code
   version writing it**:
 
@@ -124,12 +146,11 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   The Bash guard blocks `gh pr create|edit` into a cecelia checkout whose `--body-file` / `--body`
   lacks the exact line for the calling agent, and prints that line, so copy it from there. The same
   goes for `gh api …/pulls[/N]` setting `body` (`-f`, `-F body=@file`, `--input`). Comment and review
-  endpoints aren't PR bodies: they carry the public-reply line below. A body piped on stdin
-  (`--body-file -`, `body=@-`) isn't checked.
+  endpoints aren't PR bodies: they carry the public-reply line below.
 
 ```bash
 git push -u origin feat/<short-slug>
-gh pr create --base main --title "<type>(<scope>): <summary>" --body-file <path>
+gh pr create --base main --title "<what changed>" --body-file <path>
 # relay the PR URL it prints
 ```
 
@@ -153,7 +174,7 @@ enforces it. A `gh issue comment`, `gh pr comment`, `gh pr review`, `gh issue cr
 `gh api …/comments|reviews|issues` whose body lacks `Claude Code (<model>)` for the calling agent is
 blocked, **on any repo**, and the block prints the line with the model filled in
 (`attribution.reply_line`; for a user-report issue, the footer in [`USER_REPORTS.md`](USER_REPORTS.md)).
-Drop the `— as was the fix` clause when there is none. Bodies piped on stdin aren't checked.
+Drop the `— as was the fix` clause when there is none.
 
 Same rule, and the same reason, as the commit trailer above: this doc pinned one model there for
 months and kept pinning it after that model was superseded, so what shipped recorded when the rule
@@ -173,9 +194,12 @@ chat.
 Each `gh pr create` from a Claude Code session records the ask behind it (the prompts you typed,
 scrubbed) in a local store, `~/.cecelia-effectiveness/requests/` (beside the effectiveness log; it
 outlives worktrees). Nothing there is public. Once a month the nightly fix window (`pixi run requests -- --nightly`) turns
-the asks whose PRs have merged into one `requests/<date>` PR to `docs/requests/`: read it, cut or
-rewrite what shouldn't be public, and merge. `pixi run requests -- --dry-run` prints what it would
-offer and writes nothing; `JUDGE_REQUESTS=0` in the nightly unit skips it (nothing is lost: the
+the asks whose PRs have merged into a **draft on this machine**, `~/.cecelia-effectiveness/requests-draft.md`; the
+consoles say when one waits. Read it (what to check comes first), cut or rewrite what shouldn't be public, then
+`pixi run requests -- --publish` opens the `requests/<date>` PR to `docs/requests/` with what is left. The repo is
+public, so opening that PR is publishing. Put names that must not go out in `requests-private-terms.txt` beside
+the draft, one a line: entries with one are listed first. `pixi run requests -- --dry-run` prints the draft
+and writes nothing; `JUDGE_REQUESTS=0` in the nightly unit skips it (nothing is lost: the
 records wait). Once a week the window also replays the last 14 days of transcripts and adds a `recovered` record
 for a merged PR whose create the guard missed (a `cd $W && gh pr create`, say); the log names them.
 Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
@@ -185,7 +209,7 @@ Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
 When a session is cleared to finish on its own, type `! pixi run park` in its window (no model turn),
 then close the window. From 20:00 the night scheduler (`night.timer`, `pixi run night`) resumes the parked
 sessions in the background, oldest first and at most 4 at once, with `claude --bg --resume`, telling it to work through the whole arc on its
-own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto`, fix CI and
+own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto --squash`, fix CI and
 conflicts, stop when merged or when it needs you.
 `! pixi run park "<message>"` tells one session something else; `pixi run release` releases now;
 `pixi run parked` lists them, and `pixi run parked -- --drop <name>` takes one out, or closes a

@@ -19,7 +19,7 @@ Two halves, both run from `check_commit_recital.py` (which owns the PreToolUse +
 wiring, so no second hook registration is needed):
 - **PreToolUse**, on a `git commit` into a cecelia checkout: `record` writes the caller's stamp
   to `<git-dir>/cecelia-claude-author.json` (per worktree). On `gh pr create|edit` with a body, or
-  `gh api` on a PR's own endpoint: `pr_body_problem` blocks until the body ends with
+  `gh api` on a PR's own endpoint: `unreadable` blocks a body that can't be read as it will be sent (a reply's too), and `pr_body_problem` until it ends with
   `footer(stamp)`, naming the exact line. On `gh pr create`, `record_request` also records the
   ask behind it in the request ledger's local store (nothing is required or published).
 - **`commit-msg`**: `stamp_commit_msg` adds `Claude-Model` / `Claude-Code` / `Claude-Session`
@@ -162,8 +162,10 @@ def stamp_commit_msg(message_path: str, env: dict | None = None) -> None:
 #: a PR title "a; b" or a quoted multi-line `--body` stays in its segment. A stray unpaired quote
 #: ends the segment there (it then reads as if cut short, never as running on).
 SEGMENT_REST = r"""(?:\$'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|'[^']*'|\\[^\n]|[^;&|\n"'\\])*"""
+#: `-R owner/name`, which `gh` takes before or after `pr` / `issue`.
+_REPO = r"(?:(?:-R\s*|--repo[=\s]\s*)\S+\s+)?"
 #: `gh pr create|edit …` or `gh api …`, up to the next shell separator.
-GH_PR_SEGMENT = re.compile(r"\bgh\s+(?:pr\s+(?:create|edit)|api)\b" + SEGMENT_REST)
+GH_PR_SEGMENT = re.compile(rf"\bgh\s+{_REPO}(?:pr\s+{_REPO}(?:create|edit)|api)\b" + SEGMENT_REST)
 #: A PR's own endpoint (`repos/o/r/pulls`, `…/pulls/12`): not its comments or reviews, whose
 #: attribution line is the public-reply one (docs/DEV.md → *Agent-authored public replies*).
 _PULLS_ENDPOINT = re.compile(r"(?:^|/)pulls(?:/\d+)?/?$")
@@ -178,6 +180,32 @@ def _read(where: str, path: str) -> str | None:
         return pathlib.Path(where, os.path.expanduser(path)).read_text(encoding="utf-8")
     except OSError:
         return None
+
+
+#: Short `gh` flags that take a value, which may be glued on (`-Fbody.md`).
+_SHORT_VALUE = re.compile(r"-[FbfRHtX](?=.)")
+
+
+def _words(segment: str) -> list[str] | None:
+    """`segment`'s words, with a flag and its glued value apart (`--body-file=x`, `-Fx`); None when unparseable."""
+    try:
+        raw = shlex.split(segment)
+    except ValueError:
+        return None
+    out: list[str] = []
+    for w in raw:
+        if w.startswith("--") and "=" in w:
+            out += w.split("=", 1)
+        elif _SHORT_VALUE.match(w):
+            out += [w[:2], w[2:].removeprefix("=")]
+        else:
+            out.append(w)
+    return out
+
+
+def _flag(words: list[str], *names: str) -> str | None:
+    """The value of the first of these flags in `_words`, None when none is there."""
+    return next((nxt for w, nxt in zip(words, [*words[1:], ""]) if w in names), None)
 
 
 def _api_body(words: list[str], where: str, endpoint_re: re.Pattern = _PULLS_ENDPOINT) -> str | None:
@@ -208,19 +236,78 @@ def _body(segment: str, where: str, endpoint_re: re.Pattern = _PULLS_ENDPOINT) -
     """The body a `gh <issue|pr> <verb>` segment sets with `--body` / `--body-file`, or a `gh api`
     segment on an `endpoint_re` endpoint; None when it sets none / can't be read (stdin `-`, an
     unparseable command, a missing file)."""
-    try:
-        words = shlex.split(segment)
-    except ValueError:
+    words = _words(segment)
+    if words is None:
         return None
     if words[1:2] == ["api"]:
         return _api_body(words, where, endpoint_re)
-    for i, w in enumerate(words):
-        flag, _, inline = w.partition("=")
-        value = inline if inline else (words[i + 1] if i + 1 < len(words) else None)
-        if flag in ("--body-file", "-F") and value and value != "-":
-            return _read(where, value)
-        if flag in ("--body", "-b") and value is not None:
-            return value
+    path = _flag(words, "--body-file", "-F")
+    if path is not None:
+        return None if path in ("", "-") else _read(where, path)
+    return _flag(words, "--body", "-b")
+
+
+def body_path(segment: str, endpoint_re: re.Pattern = _PULLS_ENDPOINT) -> str | None:
+    """The file a PR, issue or reply segment reads its body from, as typed; None when it reads none."""
+    words = _words(segment) or []
+    if words[1:2] != ["api"]:
+        return _flag(words, "--body-file", "-F")
+    if not any(endpoint_re.search(w.split("?", 1)[0]) for w in words[2:]):
+        return None
+    fields = [v for f, v in zip(words, words[1:]) if f in ("-F", "--field") and v.startswith("body=@")]
+    return _flag(words, "--input") or (fields[0][len("body=@"):] if fields else None)
+
+
+def repo_flag(segment: str) -> str | None:
+    """The `owner/name` a `gh` segment names with `-R` / `--repo`."""
+    return re.sub(r"^(?:https?://)?github\.com/", "", _flag(_words(segment) or [], "-R", "--repo") or "") or None
+
+
+#: What to do instead, on every refusal below.
+OWN_STEP = ("Write the body to a file in its own Bash call, then send it in the next one with literal paths: "
+            "`cd /path/to/worktree && gh pr create --title … --body-file /path/to/<branch>.md`.")
+#: A command's parts: `$'…'` and `'…'` (nothing expands in them), `"…"`, an escape, an expansion, or one character.
+_SHELL_PART = re.compile(r"""\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*"|\\.|\$[\w({]|.""", re.S)
+_EXPANSION = re.compile(r"(?<!\\)(?:\$[\w({]|`)")
+
+
+def _expands(segment: str) -> bool:
+    """The shell fills in part of `segment` (`$x`, `$(…)`, a backtick) before running it."""
+    return any(_EXPANSION.search(p) for p in _SHELL_PART.findall(segment) if not p.startswith(("'", "$'")))
+
+
+def unreadable(segment: str, where: str | None, endpoint_re: re.Pattern = _PULLS_ENDPOINT) -> str | None:
+    """None when this PR, issue or reply segment sets no body, or one the guards can read as it will be sent;
+    else why not. `where` None: its folder isn't a literal path."""
+    words = _words(segment)
+    if words is None:
+        return f"this `gh` command can't be read (an unpaired quote). {OWN_STEP}"
+    if words[1:2] == ["api"]:
+        if not any(endpoint_re.search(w.split("?", 1)[0]) for w in words[2:]):
+            return None
+        path = body_path(segment, endpoint_re)
+        text = next((v for f, v in zip(words, words[1:])
+                     if f in ("-f", "--raw-field", "-F", "--field") and v.startswith("body=")), None)
+        if path is None and text is None:
+            return None
+    else:
+        creates = GH_PR_CREATE.match(segment) is not None
+        if creates and any(w.startswith("--fill") for w in words):
+            return f"`--fill` pastes the commit messages into the PR description. {OWN_STEP}"
+        path, text = body_path(segment), _flag(words, "--body", "-b")
+        if path is None and text is None:
+            return f"this PR has no description. {OWN_STEP}" if creates and not {"--web", "-w"} & set(words) else None
+    if where is None:
+        return f"the folder this runs in isn't a literal path, so its body can't be checked. {OWN_STEP}"
+    if path is None:
+        return (f"the shell still fills in part of this command (`$…` or a backtick), so its body can't be checked. {OWN_STEP}"
+                if _expands(segment) else None)
+    if path == "-":
+        return f"a body on stdin can't be checked. {OWN_STEP}"
+    if "$" in path or "`" in path:
+        return f"the body's path (`{path}`) isn't literal, so it can't be checked. {OWN_STEP}"
+    if _read(where, path) is None:
+        return f"there is no body at `{path}` yet. {OWN_STEP}"
     return None
 
 
@@ -237,21 +324,12 @@ def pr_body_problem(segment: str, where: str, stamp: dict) -> str | None:
 
 #: Checked before `record_request` imports `request_block` (whose `GH_PR_CREATE` is the same
 #: pattern), so the package is loaded only on a create, not on every Bash call the hook sees.
-_GH_PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
+GH_PR_CREATE = re.compile(rf"\bgh\s+{_REPO}pr\s+{_REPO}create\b")
 
 
 def create_head(segment: str) -> str | None:
     """The branch a `gh pr create` segment names with `--head` / `-H` (`owner:branch` → `branch`)."""
-    try:
-        words = shlex.split(segment)
-    except ValueError:
-        return None
-    for i, w in enumerate(words):
-        flag, _, inline = w.partition("=")
-        if flag in ("--head", "-H"):
-            value = inline or (words[i + 1] if i + 1 < len(words) else "")
-            return value.split(":", 1)[-1] or None
-    return None
+    return (_flag(_words(segment) or [], "--head", "-H") or "").split(":", 1)[-1] or None
 
 
 def record_request(segment: str, where: str, event: dict) -> None:
@@ -263,13 +341,13 @@ def record_request(segment: str, where: str, event: dict) -> None:
     transcript has no human prompts). Never touches the PR body, never blocks; fails open."""
     try:
         transcript = event.get("transcript_path")
-        if not _GH_PR_CREATE.search(segment) or not transcript:
+        if not GH_PR_CREATE.search(segment) or not transcript:
             return
         from cecelia.effectiveness import request_block  # here: an import error fails open too
         from cecelia.effectiveness.git_context import origin_slug
         request_block.capture(pathlib.Path(os.path.expanduser(transcript)),
                               session=str(event.get("session_id") or pathlib.Path(transcript).stem),
-                              repo=origin_slug(where) or pathlib.Path(where).name,
+                              repo=origin_slug(str(_REPO_ROOT) if repo_flag(segment) else where) or pathlib.Path(where).name,
                               branch=create_head(segment) or git_output("branch", "--show-current", cwd=where) or "",
                               cwd=where)
     except Exception:  # noqa: BLE001 — fail open
@@ -279,11 +357,11 @@ def record_request(segment: str, where: str, event: dict) -> None:
 #: Public text under the owner's account other than a PR body: `gh issue|pr comment`,
 #: `gh pr review`, `gh issue create|edit`, or `gh api`.
 GH_REPLY_SEGMENT = re.compile(
-    r"\bgh\s+(?:(?:issue|pr)\s+comment|pr\s+review|issue\s+(?:create|edit)|api)\b" + SEGMENT_REST)
+    rf"\bgh\s+{_REPO}(?:(?:issue|pr)\s+{_REPO}comment|pr\s+{_REPO}review|issue\s+{_REPO}(?:create|edit)|api)\b" + SEGMENT_REST)
 #: Comment and review endpoints (`issues/5/comments`, `pulls/5/reviews`, `issues/comments/9`,
 #: `pulls/5/comments/9/replies`) and an issue's own (`issues`, `issues/5`): not a PR's body.
-_REPLY_ENDPOINT = re.compile(r"(?:^|/)(?:(?:comments|reviews|replies)(?:/\d+)?|issues(?:/\d+)?)/?$")
-_ISSUE_SEGMENT = re.compile(r"\bgh\s+issue\s+(?:create|edit)\b|(?:^|/)issues(?:/\d+)?/?(?:\s|$)")
+REPLY_ENDPOINT = re.compile(r"(?:^|/)(?:(?:comments|reviews|replies)(?:/\d+)?|issues(?:/\d+)?)/?$")
+_ISSUE_SEGMENT = re.compile(rf"\bgh\s+{_REPO}issue\s+{_REPO}(?:create|edit)\b|(?:^|/)issues(?:/\d+)?/?(?:\s|$)")
 
 
 def reply_problem(segment: str, where: str, stamp: dict) -> str | None:
@@ -291,7 +369,7 @@ def reply_problem(segment: str, where: str, stamp: dict) -> str | None:
     else what to add. Any repo: the rule covers every public surface under the owner's account."""
     if not stamp.get("model"):
         return None  # unknown model: nothing to require
-    body = _body(segment, where, _REPLY_ENDPOINT)
+    body = _body(segment, where, REPLY_ENDPOINT)
     if body is None or reply_phrase(stamp) in " ".join(body.split()):
         return None
     lead = ("this goes out under the owner's GitHub account but doesn't say Claude wrote it, with "
