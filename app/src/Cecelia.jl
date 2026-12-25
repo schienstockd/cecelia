@@ -190,6 +190,7 @@ export LabelEdit, LabelEditRun, LabelEditState, label_edits_path, load_label_edi
 export label_store_checksum, label_edits_match, pending_label_edits, start_label_edits!, append_label_edit!, step_label_edits!
 export finish_label_updates!, discard_dead_label_updates!, last_measure_settings, table_measured_as_is, table_intensity_measure
 export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, draw_label
+export rasterise_brush, paint_label, erase_label, split_label, interpolate_shape
 export label_correction_metrics, label_correction_qc_findings, LABEL_CORRECTION_WARN_FRAC
 # finding what needs correcting — the triage worklist (old R had no equivalent)
 export TrackIssue, find_track_issues, track_issues_for, issue_to_dict, add_cell_volumes!

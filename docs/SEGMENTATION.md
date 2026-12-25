@@ -67,6 +67,8 @@ exactly the surviving ids. Measure reads it like any secondary store and writes
   nearest pixel of the old cell — what re-growing it gives after a merge or split, with no halo size
   needed; a removed cell's ring is dropped, its neighbours' rings are not re-grown into its space. A
   nucleus goes whole to the split part holding most of it; a merge's nuclei both take the merged id.
+- An edit drawn in the viewer moves outlines, so there the halo is grown again round the cells it changed
+  (`follow_siblings`): see *Update measures*.
 
 The use case is a nuclear-stain-only segmentation: gate on the nucleus (DAPI, shape) and on
 `halo_<marker>` for membrane markers. With a real membrane channel, segment it as `base` + `nuc`
@@ -1930,6 +1932,13 @@ and table in together (`app/src/label_update.jl`).
   180 timepoints and 47k cells. It needs a run log with nothing on the mask or image since the last measure
   (`table_measured_as_is`), and the unedited cells at those timepoints to come out as before. Otherwise
   (settings changed, a table from before the µm fix, no cell to compare) everything is measured again.
+- **Nucleus and halo masks follow** (`label_sibling_utils.follow_siblings`), and are swapped in with the mask.
+  The halo ends up as one grown from the new outlines; neighbours whose ring gave or got room are measured
+  again too. Its size is the one the last run on record used (`last_halo_settings`) unless the store
+  shows another: a halo that reaches further, or stops short with room left (`halo_settings`). Crowded cells
+  hide the size, so with no run on record a cell drawn into free space can get too thin a halo there. A
+  nucleus stays with its cell while it lies in it more than in any other, else goes to the cell holding at
+  least half of it, else is removed. The viewer draws both as they were until the update.
 - **A table of another mask stops it.** An unedited cell that is gone, new or elsewhere means the ids name other
   cells now, so tracks can't be carried over by id: *Measure labels* first. The edits stay.
 - **Killed or refused, nothing is lost.** Before the swap the edits still wait; inside it, the next task,

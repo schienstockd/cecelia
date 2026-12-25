@@ -66,7 +66,9 @@ const _MR_CORRECTIONS = Dict(
 _MR_CORRECTIONS["segment.correct_measures"]  = _MR_CORRECTIONS["segment.correct"]
 # drawn in the viewer: its ops come from the correction journal (`_mr_entries`)
 _MR_CORRECTIONS["segment.update_measures"] = ("labelOps", "Segmentation errors were corrected by hand",
-    ["label.draw" => "drawn outline", "label.merge" => "merge", "label.remove" => "removal"])
+    ["label.draw" => "drawn outline", "label.paint" => "brush stroke", "label.erase" => "erased area",
+     "label.split" => "split", "label.fill" => "fill of missing planes", "label.merge" => "merge",
+     "label.remove" => "removal"])
 _MR_CORRECTIONS["tracking.correct_measures"] = _MR_CORRECTIONS["tracking.correct"]
 
 _mr_count(n, word) = "$n $(word)$(n == 1 ? "" : "s")"

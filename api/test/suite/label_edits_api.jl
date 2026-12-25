@@ -8,7 +8,7 @@
     try
         pu, iu = "LBEDIT", "imgAAA"
         root = joinpath(tmp, pu, "1", iu); mkpath(root)
-        nx, ny, nz, nt = 40, 30, 3, 2
+        nx, ny, nz, nt = 40, 30, 5, 2
         # t 0: cell 1 on planes 0–1, cell 2 beside it on plane 0. t 1: cell 3
         base = zeros(UInt32, nx, ny, nz, nt)
         base[5:10, 5:10, 1:2, 1] .= 1
@@ -27,9 +27,10 @@
         write_mask("A", base)
         write_json_atomic(joinpath(root, "ccid.json"), Dict(
             "uid" => iu, "class" => "CciaImage", "name" => "still",
-            "labels" => Dict("A" => ["A.zarr"], "B" => ["A.zarr"], "H" => ["A.zarr", "H_halo.zarr"]),
+            "labels" => Dict("A" => ["A.zarr"], "B" => ["A.zarr"], "H" => ["A.zarr", "A_halo.zarr"]),
             "label_props" => Dict("A" => "A.h5ad", "H" => "H.h5ad")))
-        mkpath(joinpath(root, "labels", "H_halo.zarr"))
+        nuc = zero(base); nuc[1, 1, 1, 2] = 500           # an imported nucleus, under an id of its own
+        write_mask("A_halo", nuc)
 
         seq = Ref(0)
         function act(action; vn = "A", kw...)
@@ -126,7 +127,7 @@
         # refusals change nothing
         for (action, kw) in (("draw", (; t = 0, z = 0, points = [[1, 1], [2, 2]])), ("draw", (; t = 9, z = 0, points = box(1, 1, 3, 3))),
                              ("draw", (; t = 0, z = 0, points = "x")), ("merge", (; t = 0, ids = [2], into = 2)),
-                             ("delete", (; t = 1, ids = [2])), ("redo", (;)), ("paint", (;)))
+                             ("delete", (; t = 1, ids = [2])), ("redo", (;)), ("smudge", (;)))
             @test act(action; kw...)[1] == 422
         end
         @test shown() == want
@@ -149,6 +150,90 @@
         for _ in 1:5; @test act("undo")[1] == 200; end
         @test shown() == base && act("undo")[1] == 422
         for _ in 1:5; @test act("redo")[1] == 200; end
+        @test shown() == want
+
+        # Paint, Erase and Split on the mask as edited so far; undone again below
+        had_edits, edited = length(Cecelia.load_label_edits(root, "A").edits), copy(want)
+        # cell 2 is x 6–15, y 4–9 on plane 0: a brush 2 across paints it a loose piece at y 11–12
+        st, r = act("paint"; t = 0, z = 0, selected = 2, size = 2, points = [[20, 12], [22, 12]])
+        @test (st, r.outcome, r.cell) == (200, "paint", 2)
+        # within 1 of the path: the two rows beside it (0.5 away), and no centre past its ends (0.71 → in)
+        want[20:23, 12:13, 1, 1] .= 2
+        @test shown() == want && shown(1) == want[1:2:end, 1:2:end, :, :]
+        st, r = act("paint"; t = 0, z = 1, size = 2, points = [[31, 26]])
+        @test (r.outcome, r.cell) == ("new", 5)
+        want[31:32, 26:27, 2, 1] .= 5
+        # up beside cell 2 and over its corner at (10, 9): cell 2 keeps it, unless the protection is off
+        act("paint"; t = 0, z = 1, selected = 5, size = 2, points = [[10, 9]])
+        for i in CartesianIndices((10:11, 9:10)); want[i, 2, 1] == 0 && (want[i, 2, 1] = 5); end
+        @test shown() == want && 2 in want[10:11, 9:10, 2, 1]
+        act("paint"; t = 0, z = 1, selected = 5, size = 2, points = [[10, 9]], keepNeighbours = false)
+        want[10:11, 9:10, 2, 1] .= 5
+        @test shown() == want
+        st, r = act("erase"; t = 0, z = 1, size = 2, ids = [2], points = [[31, 26]])
+        @test st == 422
+        st, r = act("erase"; t = 0, z = 1, size = 2, ids = [5], points = [[31, 26]])
+        @test (st, r.outcome, r.cell) == (200, "erase", 0)
+        want[31:32, 26:27, 2, 1] .= 0
+        @test shown() == want
+        # cell 2 on planes 0–2, cut at x = 8 by a line on plane 0, with nothing selected
+        st, r = act("split"; t = 0, z = 0, points = [[8, 2], [8, 11]])
+        @test (st, r.cell, r.from) == (200, 6, 2)
+        cut = falses(size(want)); cut[1:8, :, :, 1] .= true
+        inside = want .== 2
+        small = count(cut .& inside) < count(.!cut .& inside) ? cut .& inside : .!cut .& inside
+        want[small] .= 6
+        @test shown() == want && shown(1) == want[1:2:end, 1:2:end, :, :]
+        @test count(==(6), want) > 0 && want[:, :, :, 2] == base[:, :, :, 2]
+        @test act("split"; t = 0, z = 0, selected = 6, points = [[14, 2], [14, 11]])[1] == 422
+        for (action, kw) in (("paint", (; t = 0, z = 0, size = 0, points = [[3, 3]])), ("paint", (; t = 0, z = 0, points = [[3, 3]])),
+                             ("paint", (; t = 0, z = 0, size = 2, selected = 3, points = [[3, 3]])),
+                             ("erase", (; t = 0, z = 0, size = 2, points = [[1, 28]])),
+                             ("split", (; t = 0, z = 0, points = [[1, 28], [4, 28]])), ("split", (; t = 0, z = 0, points = [[8, 2]])))
+            @test act(action; kw...)[1] == 422
+        end
+        @test shown() == want
+        while length(Cecelia.load_label_edits(root, "A").edits) > had_edits; act("undo"); end
+        want = copy(edited)
+        @test shown() == want
+
+        # Fill: painted on planes 0 and 2, the cell gets plane 1, half way across, and those two stay as they were
+        c = act("paint"; t = 0, z = 0, size = 6, points = [[24, 22]])[2].cell
+        @test act("fill"; t = 0, selected = c)[1] == 422                       # one plane: nothing between
+        act("paint"; t = 0, z = 2, selected = c, size = 6, points = [[30, 24]])
+        two = shown()
+        st, r = act("fill"; t = 0, selected = c)
+        @test (st, r.outcome, r.cell, r.undo) == (200, "fill", c, "fill")
+        now = shown()
+        shape(vol, z) = Set(Tuple(i) for i in findall(==(c), vol[:, :, z, 1]))
+        @test shape(now, 2) == Set((x + 3, y + 1) for (x, y) in shape(two, 1))
+        @test now[:, :, [1, 3], :] == two[:, :, [1, 3], :] && now[:, :, :, 2] == two[:, :, :, 2]
+        @test act("fill"; t = 0, selected = c)[1] == 422 && act("fill"; t = 0)[1] == 422
+        # a neighbour in the way keeps its pixels; one all over the shape: refused
+        act("undo"); act("paint"; t = 0, z = 1, size = 4, points = [[27, 23]]); beside = shown()
+        act("fill"; t = 0, selected = c)
+        @test shown()[beside .!= 0] == beside[beside .!= 0] && shape(shown(), 2) == setdiff(shape(now, 2),
+            Set(Tuple(i) for i in findall(!=(0), beside[:, :, 2, 1])))
+        act("undo"); act("paint"; t = 0, z = 1, size = 12, points = [[27, 23]])
+        @test act("fill"; t = 0, selected = c)[1] == 422
+        @test act("fill"; t = 0, selected = c, keepNeighbours = false)[1] == 200 && shape(shown(), 2) == shape(now, 2)
+        # two gaps, one of them covered: the other is filled, and the answer says it isn't all of it
+        act("undo"); act("paint"; t = 0, z = 4, selected = c, size = 6, points = [[30, 24]])
+        @test act("fill"; t = 0, selected = c)[2].outcome == "fill_part"
+        @test isempty(shape(shown(), 2)) && shape(shown(), 4) == shape(two, 3)
+        while length(Cecelia.load_label_edits(root, "A").edits) > had_edits; act("undo"); end
+        @test shown() == want
+
+        # a selected cell that is gone is left out of a merge or a delete; none left, or one to merge: refused
+        act("paint"; t = 0, z = 1, size = 2, points = [[31, 26]]); a = act("paint"; t = 0, z = 1, size = 2, points = [[36, 26]])[2].cell
+        st, r = act("merge"; t = 0, ids = [99, a - 1, a], into = 99)
+        want[[31, 32, 36, 37], 26:27, 2, 1] .= a - 1
+        @test (st, r.cell) == (200, a - 1) && shown() == want
+        @test act("merge"; t = 0, ids = [99, a - 1], into = 99)[1] == 422
+        @test act("delete"; t = 0, ids = [99, 98])[1] == 422
+        @test act("delete"; t = 0, ids = [99, a - 1])[1] == 200
+        for _ in 1:4; act("undo"); end
+        want = copy(edited)
         @test shown() == want
 
         # the cockpit must not rewrite a mask with drawn edits on it
@@ -182,7 +267,7 @@
         write(attrs, JSON3.write(merge(JSON3.read(read(attrs, String), Dict{String,Any}),
             Dict("cecelia" => Dict("labelEdits" => Dict("log" => st.id, "seq" => st.seq))))))
         mv(live, joinpath(ready, "mask", "A.zarr"))
-        write(joinpath(ready, "manifest.json"), JSON3.write(Dict("valueName" => "A", "mask" => "A.zarr",
+        write(joinpath(ready, "manifest.json"), JSON3.write(Dict("valueName" => "A", "masks" => ["A.zarr"],
             "table" => "A.h5ad", "log" => st.id, "upTo" => last(st.edits).seq, "taskId" => "t9", "by" => "",
             "journal" => Cecelia.label_edit_journal(st.edits), "qc" => [])))
         s = q()
@@ -207,7 +292,10 @@
         # masks Edit can't handle say why
         seq[] = 0
         @test occursin("not been measured", act("undo"; vn = "B")[2].error)
-        @test occursin("halo", act("undo"; vn = "H")[2].error)
+        # one with a halo or nucleus mask is edited like any other, and a new cell takes no id of theirs
+        st, r = act("open"; vn = "H", t = 0, z = 0)
+        @test (st, r.alsoMasks, r.blocked) == (200, ["halo"], nothing)
+        @test act("paint"; vn = "H", t = 0, z = 0, size = 3, points = [[30, 4]])[2].cell == 501
         @test act("undo"; vn = "nope")[1] == 404
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")

@@ -7,6 +7,7 @@ import { useWsStore } from '../stores/ws'
 import { screenToImagePx, screenToL0, l0RectToScreen } from '../utils/viewerPick'
 import { labelDimsMismatch, newerEditSeqs, type OrbitCamera, type ViewerMeta } from '../utils/volumeViewer'
 import { editHint, type LabelEditState } from '../utils/viewer/labelEdit'
+import { useWindowListener } from './useKeepAlive'
 import { useVwLabelEdit, type VwLabelEditDeps } from './useVwLabelEdit'
 import { useVwMeasureUpdate } from './useVwMeasureUpdate'
 
@@ -48,7 +49,8 @@ export function useVwEditMode(d: VwEditModeDeps) {
 
   const edit = useVwLabelEdit({
     projectUid: d.projectUid, imageUid: d.imageUid, on: d.on, t: d.t, z: d.z, shown: d.shown,
-    tool: toRef(settings, 'viewerEditTool'), keepNeighbours: toRef(settings, 'viewerEditKeepNeighbours'),
+    tool: toRef(settings, 'viewerEditTool'), brush: toRef(settings, 'viewerEditBrush'),
+    keepNeighbours: toRef(settings, 'viewerEditKeepNeighbours'),
     valueName: () => d.labelName.value,
     notHere: () => d.zWindowActive.value ? 'Switch off ± planes to edit'
       : d.otherMask() ? 'Close the preview mask to edit'
@@ -82,7 +84,7 @@ export function useVwEditMode(d: VwEditModeDeps) {
     return [(i.x - o.x) / m.nX, (i.y - o.y) / m.nX, (j.x - o.x) / m.nY, (j.y - o.y) / m.nY, o.x, o.y]
   })
   const hint = computed(() =>
-    edit.ready.value ? editHint(settings.viewerEditTool, edit.selected.value.length, edit.onPlane.value) : '')
+    edit.ready.value ? editHint(settings.viewerEditTool, edit.selected.value.length, edit.onPlane.value, edit.gone.value) : '')
 
   /** A mask was edited, here or in another window: its new log position refetches the mask. */
   function onLabelsEdited(msg: unknown) {
@@ -91,6 +93,10 @@ export function useVwEditMode(d: VwEditModeDeps) {
     if (d.on.value) edit.onEdited(e)
     setSeq(e.valueName, e.seq)
   }
+  // back to painting when Alt is let go, here or in another window
+  const altUp = (e: Event) => { if (!(e instanceof KeyboardEvent) || e.key === 'Alt') edit.alt.value = false }
+  useWindowListener('keyup', altUp)
+  useWindowListener('blur', altUp)
   onMounted(() => ws.on('labels:edited', onLabelsEdited))
   onUnmounted(() => ws.off('labels:edited', onLabelsEdited))
 

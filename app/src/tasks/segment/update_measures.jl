@@ -53,7 +53,6 @@ function _run_task(::SegmentUpdateMeasures, img::CciaImage, params::Dict{String,
         return Dict{String,Any}("valueName" => vn, "unchanged" => true)
     end
     label_edits_match(st, store) || return stop("The edits on '$vn' were drawn on a mask replaced since")
-    isempty(img_label_files(img, vn)) || return stop("'$vn' also has a nucleus or halo mask, which can't follow the edits yet")
     isfile(table) || return stop("'$vn' has not been measured yet")
     isempty(p.measure.intensityValueName) &&
         return stop("No record of how '$vn' was measured. Pick the image and settings in the viewer's Edit panel")
@@ -61,13 +60,15 @@ function _run_task(::SegmentUpdateMeasures, img::CciaImage, params::Dict{String,
     busy === nothing || return stop("$busy is running on '$vn'. Update once it has finished")
 
     seqs = [e.seq for e in st.edits]
-    was = (store_rev(store), file_stamp(table), seqs)
+    siblings = correction_sibling_stores(img, vn)       # its nucleus / halo masks, which follow the edits
+    revs() = [store_rev(p) for p in [store; [s.path for s in siblings]]]
+    was = (revs(), file_stamp(table), seqs)
     unchanged() = (s = load_label_edits(img._dir, vn);
-                   (store_rev(store), file_stamp(table), s === nothing ? Int[] : [e.seq for e in s.edits]) == was)
+                   (revs(), file_stamp(table), s === nothing ? Int[] : [e.seq for e in s.edits]) == was)
     work = label_update_dir(img._dir, vn)
     discard!(work)                                      # left by a run that was killed
     try
-        manifest = _build_label_update(img, raw, vn, st, store, table, work, p.measure;
+        manifest = _build_label_update(img, raw, vn, st, store, siblings, table, work, p.measure;
             on_log, on_progress, on_process)
         manifest === nothing && return nothing
         merge!(manifest, Dict{String,Any}("taskId" => isempty(own) ? "update-" * gen_uid(8) : own, "by" => by))
@@ -86,9 +87,9 @@ function _run_task(::SegmentUpdateMeasures, img::CciaImage, params::Dict{String,
     end
 end
 
-# Make the corrected mask and its table in `work`; returns the manifest of the swap, or `nothing` when a step
+# Make the corrected masks and their table in `work`; returns the manifest of the swap, or `nothing` when a step
 # failed.
-function _build_label_update(img, raw, vn, st, store, table, work, measure; on_log, on_progress, on_process)
+function _build_label_update(img, raw, vn, st, store, siblings, table, work, measure; on_log, on_progress, on_process)
     mask_dir, new_table = joinpath(work, "mask"), joinpath(work, "labelProps", basename(table))
     run_dir = task_run_dir(img._dir)
     ids = Set{Int}()
@@ -96,14 +97,21 @@ function _build_label_update(img, raw, vn, st, store, table, work, measure; on_l
         push!(ids, Int(r.before), Int(r.after))
     end
     delete!(ids, 0)
+    masks  = [basename(p) for p in [store; [s.path for s in siblings]]]
+    result = joinpath(run_dir, "update_measures.json")
 
     on_log(">> writing $(length(st.edits)) edit(s) into a copy of the mask")
     run_py("tasks/segment/update_measures_run.py",
         (; phase = "apply", store, copy = joinpath(mask_dir, basename(store)), logId = st.id,
            seq = last(st.edits).seq, axes = [string(a) for a in (:T, :Z, :Y, :X) if a in img_axes(img)],
            planes = [(; t, z, runs = [(r.x, r.y, r.len, r.before, r.after) for r in runs])
-                     for ((t, z), runs) in st.runs]),
+                     for ((t, z), runs) in st.runs],
+           siblings = [(; store = s.path, copy = joinpath(mask_dir, basename(s.path)), s.derived) for s in siblings],
+           halo = last_halo_settings(img, vn), resultFile = result),
         run_dir; on_log, on_progress, on_process) || return nothing
+
+    # beside the cells edited, those whose halo gave or got room
+    touched = sort!(collect(union(ids, Int.(JSON3.read(read(result, String)).alsoTouched))))
 
     # Only the edited timepoints are measured; all of them when the old rows can't stand beside new ones
     # (the mask, the image or the settings changed since, an older table in other units).
@@ -115,11 +123,10 @@ function _build_label_update(img, raw, vn, st, store, table, work, measure; on_l
     r = nothing
     for ts in unique!(Any[timepoints, nothing])
         out_dir = ts === nothing ? work : joinpath(work, "part")
-        measure_label_files(img, raw, measure; label_dir = mask_dir, label_files = [basename(store)], out_dir,
+        measure_label_files(img, raw, measure; label_dir = mask_dir, label_files = masks, out_dir,
                             timepoints = ts, on_log, on_progress, on_process) || return nothing
-        result = joinpath(run_dir, "update_measures.json")
         run_py("tasks/segment/update_measures_run.py",
-            (; phase = "carry", oldTable = table, newTable = new_table, touched = sort!(collect(ids)),
+            (; phase = "carry", oldTable = table, newTable = new_table, touched,
                sameMask = known.mask, partTable = ts === nothing ? nothing : joinpath(out_dir, "labelProps", basename(table)),
                timepoints = ts, resultFile = result), run_dir; on_log, on_progress, on_process) || return nothing
         r = JSON3.read(read(result, String), Dict{String,Any})
@@ -138,12 +145,12 @@ function _build_label_update(img, raw, vn, st, store, table, work, measure; on_l
         summary === nothing && return nothing
         isempty(summary) || push!(qc, merge((; fun = "segment.afCells"), af_cells_qc(summary)))
     end
-    Dict{String,Any}("mask" => basename(store), "table" => basename(table), "log" => st.id,
+    Dict{String,Any}("masks" => masks, "table" => basename(table), "log" => st.id,
                      "upTo" => last(st.edits).seq, "journal" => label_edit_journal(st.edits), "qc" => qc,
                      "afParams" => af)
 end
 
-"""The correction journal's entries for `edits` (`append_label_corrections!`), one per action."""
+"""The correction journal's entries for `edits` (`append_label_corrections!`), one per action. `ids`: every cell it changed."""
 label_edit_journal(edits::AbstractVector{LabelEdit})::Vector{Dict{String,Any}} = map(edits) do e
     runs = [r for (_, rs) in e.planes for r in rs]
     ids  = sort!(collect(Set(Int(r.before) for r in runs if r.before != 0)))
@@ -151,7 +158,10 @@ label_edit_journal(edits::AbstractVector{LabelEdit})::Vector{Dict{String,Any}} =
                          "nPixels" => sum(r -> r.len, runs; init = 0))
     e.kind == "merge" ? merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "into" => e.cell)) :
     e.kind == "delete" ? merge!(d, Dict{String,Any}("ids" => ids)) :
-    merge!(d, Dict{String,Any}("ids" => [e.cell], "z" => first(first(e.planes))))
+    e.kind == "fill" ? merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "id" => e.cell)) :
+    e.kind == "split" ? merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "id" => only(ids))) :
+    e.kind == "erase" ? merge!(d, Dict{String,Any}("ids" => ids, "z" => first(first(e.planes)))) :
+    merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "id" => e.cell, "z" => first(first(e.planes))))
 end
 
 """QC of an update: how much was edited, and whether cells nobody edited were measured the same again
