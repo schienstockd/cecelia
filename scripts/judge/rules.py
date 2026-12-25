@@ -46,9 +46,10 @@ from cecelia.effectiveness.rollup import _REDTEAM_SLUGS  # noqa: E402
 
 
 def _load_sibling(name: str):
-    spec = _importlib_util.spec_from_file_location(f"_judge_{name}", pathlib.Path(__file__).parent / f"{name}.py")
-    mod = _importlib_util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    if (mod := sys.modules.get(f"_judge_{name}")) is None:   # one copy, so its exceptions are one class
+        spec = _importlib_util.spec_from_file_location(f"_judge_{name}", pathlib.Path(__file__).parent / f"{name}.py")
+        mod = sys.modules[spec.name] = _importlib_util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
     return mod
 
 

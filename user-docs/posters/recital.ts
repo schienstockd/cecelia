@@ -4,10 +4,10 @@
 // Dated by hand (`asOf`, `foot`), to redo together, at each release (docs/RELEASING.md):
 // - FRAME: `pixi run recital-console -- --no-follow --tail 400`, 71 columns wide. Whole lines only: the list of running
 //   agents and the session line under each finding are left out (they name sessions).
-// - The numbers and bars: `flow` in effectiveness.json (scripts/judge/flow_chart.py). The maintainer's part: the
+// - The numbers. Before the commit: the effectiveness log. The issues and the bars: GitHub's issues labelled
+//   `agent-found` or `judge-bug`, without `test-gap`, by state and reason closed. The maintainer's part: the
 //   judge-review log, each bug counted once, without the fix sessions the nightly run logs for itself.
-// - Tuesday's counts: the newest judge record, by `status`. The process:
-//   docs/ai-assist/WEEKLY_JUDGE.md for the right half, CLAUDE.md (Git & commits) for the reviewers and the commit hook.
+// - The process: docs/ai-assist/WEEKLY_JUDGE.md for the right half, CLAUDE.md (Git & commits) for the reviewers and the commit hook.
 
 import { HUE } from './drawings.ts'
 import { INK, type Poster } from './shell.ts'
@@ -43,7 +43,7 @@ export const RECITAL: Poster = {
   group: 'built',
   area: 'How every change is reviewed',
   title: 'How is a change to Cecelia *checked*?',
-  sub: 'Reviewers write to one log. The judge works through what is left.\nRead an arrow as a sentence: “Recital logs findings in the log.”',
+  sub: 'Reviewers write to one log. What is left becomes an issue, and the nights fix those.\nRead an arrow as a sentence: “Recital logs findings in the log.”',
   question: 'Claude writes the code. Who checks it, and what happens to what they find?',
   top: 318,
   bottom: 142,
@@ -80,7 +80,7 @@ export const RECITAL: Poster = {
           term: FRAME,
           numbers: [
             { label: 'Before the commit', value: '1,586', of: 'of 1,815', text: 'findings that needed an\nanswer were fixed: 87%' },
-            { label: 'Left over, and real', value: '456', of: 'of 616', text: 'bugs that verify confirmed\nare fixed by now: 74%' },
+            { label: 'Filed as an issue', value: '190', of: 'of 332', text: 'are closed as fixed by\nnow: 57%' },
             { label: 'The maintainer’s part', value: '96', of: 'decided', text: 'bugs in judge review, and\n140 sent to a fix session' },
           ] }] },
         { widths: [760, 440], fit: true, gap: 32, blocks: [
@@ -92,12 +92,11 @@ export const RECITAL: Poster = {
             ['12 Dec', '**Nightly fix:** recital finds two more problems in the fix, both fixed. PR #2913 merges.'],
             ['15 Dec', '**Judge:** gone.'],
           ] },
-          { kind: 'card', name: 'charts', kicker: 'Show', colour: 'yellow', title: 'Public charts', text: 'The 616 real bugs:',
+          { kind: 'card', name: 'charts', kicker: 'Show', colour: 'yellow', title: 'Public charts', text: 'The 332 issues:',
             bars: [
-              { label: 'fixed', n: 456, colour: INK.blue },
-              { label: 'issue open', n: 92, colour: INK.wrong },
-              { label: 'not filed', n: 59, colour: INK.yellow },
-              { label: 'won’t fix', n: 9, colour: HUE.line },
+              { label: 'fixed', n: 190, colour: INK.blue },
+              { label: 'open', n: 129, colour: INK.wrong },
+              { label: 'declined', n: 13, colour: HUE.line },
             ],
             lines: ['Redrawn weekly. The **README** links to them.'] },
         ] },
@@ -105,22 +104,20 @@ export const RECITAL: Poster = {
       { kind: 'group', name: 'judging', gap: 60, rows: [
         { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'rules', kicker: 'Weekly', colour: 'yellow', title: 'Rule count',
           text: 'A CLAUDE.md rule broken in 3 or more sessions gets a proposal: new words or a test.' }] },
-        { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'judge', kicker: 'Tuesday night', colour: 'pink', title: 'Weekly judge',
-          text: 'Takes in the issues agents filed and what their runs hit. Checks which fixes landed, and finds commits a merge missed.' }] },
-        { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'verify', kicker: 'Trace it', colour: 'pink', title: 'Verify',
-          text: 'A read-only agent traces each open bug and says what to do: **fix**, **decide**, already fixed or not a bug.' }] },
-        { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'issue', kicker: 'Show', colour: 'plain', title: 'GitHub issue',
-          text: 'One per bug to fix or decide. Closes the night its fix lands. Reopens if the bug is still there.',
-          term: '#3037 fix image.jl\n#3038 decide immunemap.jl' }] },
+        { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'issue', kicker: 'The one list', colour: 'plain', title: 'GitHub issues',
+          text: 'Only a **wrong result**, or something a person or an agent really **hit**, with the evidence. Merging the fix closes it. Seen again, it reopens.',
+          term: '{red wrong-result} #3362\n{amber hit} #3331' }] },
+        { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'verify', kicker: 'Trace it, once', colour: 'pink', title: 'Verify',
+          text: 'Before a fix is tried, a read-only agent traces the issue: **fix** it, ask the maintainer to **decide**, or close it with the reason.' }] },
         { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'unmeasured', aside: true, title: 'Not measured',
           text: 'Bugs that recital missed and nobody has noticed since.' }] },
       ] },
       { kind: 'group', name: 'night-side', gap: 60, rows: [
         { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'night', kicker: '20:00 to 06:00', colour: 'plain', title: 'Night scheduler',
-          text: 'Every 15 minutes it starts what is next: parked sessions, 4 at once. The fixes get one turn a night, on a fresh usage limit; then Tuesday’s judge.' }] },
+          text: 'Every 15 minutes it starts what is next: parked sessions, 4 at once. The fixes get one turn a night, on a fresh usage limit; then Tuesday’s rule count.' }] },
         { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'review', kicker: 'The maintainer', colour: 'step', title: 'Judge review',
           text: 'One bug per screen, one key to answer. Bugs the nightly fix gave up on come here too.',
-          term: '{dim ── B92 · decide ──}\nDrop the old lens scores,\nor flag them stale?\n{amber [o]} follow recommendation\n{amber [a]} answer {amber [w]} won’t fix',
+          term: '{dim ── question ──}\nDrop the old lens scores,\nor flag them stale?\n{amber [o]} follow recommendation\n{amber [a]} answer {amber [w]} won’t fix',
           lines: ['**The maintainer also** answers rule proposals, and merges a nightly fix that changes a result or the screen.'] }] },
         { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'fix', kicker: 'Every night', colour: 'claude', title: 'Nightly fix',
           text: 'One sandboxed session per bug or group of bugs. Its fix goes through recital and the hook like any other change.',
@@ -135,11 +132,10 @@ export const RECITAL: Poster = {
     { from: 'hook', side: 'r', at: 0.2, to: 'log', toSide: 'l', toAt: '=', label: 'logs|answers|in', colour: 'plain' },
     { from: 'hook', side: 'b', at: 0.2, to: 'pr', toSide: 't', toAt: '=', label: 'lets the commit into', colour: 'plain' },
     { from: 'log', side: 'r', at: 0.1, to: 'rules', toSide: 'l', toAt: '=', label: 'sends|broken|rules to', colour: 'pink' },
-    { from: 'log', side: 'r', at: 0.42, to: 'judge', toSide: 'l', toAt: '=', label: 'sends|errors|hit to', colour: 'pink' },
+    { from: 'log', side: 'r', at: 0.42, to: 'issue', toSide: 'l', toAt: '=', label: 'sends|errors|hit to', colour: 'pink' },
     { from: 'log', side: 'b', at: 0.8, to: 'charts', toSide: 't', toAt: '=', label: 'is drawn in', colour: 'plain' },
-    { from: 'judge', side: 'b', at: 0.2, to: 'verify', toSide: 't', toAt: '=', label: 'sends open bugs to', colour: 'pink' },
-    { from: 'verify', side: 'b', at: 0.2, to: 'issue', toSide: 't', toAt: '=', label: 'is mirrored to', colour: 'plain' },
-    { from: 'night', side: 'l', at: 0.8, to: 'judge', toSide: 'r', toAt: 0.2, label: 'starts', colour: 'plain' },
+    { from: 'issue', side: 'b', at: 0.2, to: 'verify', toSide: 't', toAt: '=', label: 'go one by one to', colour: 'pink' },
+    { from: 'night', side: 'l', at: 0.3, to: 'rules', toSide: 'r', toAt: 0.5, label: 'starts', colour: 'plain' },
     { from: 'verify', side: 'r', at: 0.12, to: 'review', toSide: 'l', toAt: 0.78, label: 'asks', colour: 'pink' },
     { from: 'verify', side: 'r', at: 0.82, to: 'fix', toSide: 'l', toAt: 0.3, label: 'briefs', colour: 'pink' },
     { from: 'review', side: 'b', at: 0.2, to: 'fix', toSide: 't', toAt: '=', label: 'sends the answer to', colour: 'step' },
@@ -147,6 +143,6 @@ export const RECITAL: Poster = {
     { from: 'night', side: 't', to: 'session', toSide: 't', via: 276, label: 'resumes the parked ones', colour: 'plain' },
     { from: 'fix', side: 'b', to: 'pr', toSide: 'b', via: 2176, label: 'opens a', colour: 'claude', dash: true },
   ],
-  asOf: '23 Dec 2026',
-  foot: 'Log: a real frame, 23 Dec 2026, 11:02, shortened, without the names of sessions. Counts: 27 Sep to 20 Dec 2026, the maintainer’s to 21 Dec. Other samples: real, shortened.',
+  asOf: '24 Dec 2026',
+  foot: 'Log: a real frame, 23 Dec 2026, 11:02, shortened, without the names of sessions. Findings: 27 Sep to 20 Dec 2026, the maintainer’s to 21 Dec, issues to 24 Dec. Other samples: real, shortened.',
 }

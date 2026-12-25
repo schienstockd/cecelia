@@ -47,12 +47,13 @@ export function findChromium() {
 
 /** Launch args for a HEADED Chromium the pop-out viewer can draw in. WebGPU works only headed, with
  *  ANGLE on Vulkan (X11 through Xwayland); headless gets no adapter or loses the device
- *  (GUIDE_SCREENSHOTS_PLAN, T3 and *Viewer shot recipe*). The window goes on a second monitor when
+ *  (GUIDE_SCREENSHOTS_PLAN, T3 and *Viewer shot recipe*). Launch it with `launchViewerBrowser`
+ *  (hidden_display.mjs), which keeps it off the screen; a visible window goes on a second monitor when
  *  there is one. */
-export function viewerArgs({ width, height }) {
+export function viewerArgs({ width, height }, { hidden = false } = {}) {
   return ['--enable-unsafe-webgpu', '--ozone-platform=x11', '--use-angle=vulkan',
     '--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan', `--window-size=${width},${height}`,
-    ...secondScreen()]
+    ...(hidden ? [] : secondScreen())]
 }
 
 /** Put the headed window on a non-primary monitor (`xrandr --listmonitors`), out of the way of whoever
