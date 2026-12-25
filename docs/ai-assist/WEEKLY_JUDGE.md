@@ -179,7 +179,7 @@ tagged *the maintainer kept it* are listed instead. `pixi run judge-rejections` 
 wrong results comes back ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md), kill criterion).
 The script and its step go when the four weeks are over.
 
-**Areas.** Every issue has one `area:` label, set when it is filed from its file (`areas.py`, the table the weekly chart
+**Areas.** Every issue has one `area:` label, set when it is filed from its file (`cecelia.effectiveness.areas`, the table the weekly chart
 uses too, with finer rows for AF correction, drift, smoothing, tissue detection, behaviour states and the methods text).
 A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 8 issues of one area and looks
 for a cause they share first; in `other`, only those on one file. Issues whose fix changes a result go in a session of
@@ -395,7 +395,7 @@ What went in December 2026, with the weekly pass that ran it:
 
 [`AGENT_RECORD.md`](AGENT_RECORD.md) embeds two SVGs from the orphan `judge-assets` branch (the
 README links there). `week-by-area.svg`
-(`week_chart.py`): one row per area, sorted by its share of prompts. Each merged PR lands in one area (`areas.py`) by the files it
+(`week_chart.py`): one row per area, sorted by its share of prompts. Each merged PR lands in one area (`cecelia.effectiveness.areas`) by the files it
 changed (weighted by lines, its title one more vote; hub files such as `Cecelia.jl` and the test suites don't vote).
 Per row: the area's share of each recorded week's prompts (a heatmap of the last 8 weeks, faint under 5
 prompts), its share over the last 4 whole weeks (the Dev process row against the maintainer's ceiling in
