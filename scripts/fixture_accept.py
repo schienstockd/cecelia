@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Accept a cut the weekly judge staged for a fixture request: move it into `test-data/`.
+"""Accept a cut staged for a fixture request: move it into `test-data/`.
 
     pixi run fixture-accept -- <request id> [--confirm structure ...]
     pixi run fixture-accept -- <request id> --discard
 
-The judge cuts a candidate for each open request into `<state dir>/fixture-cuts/<id>/` (outside the
-repo; `pixi run judge-fixtures` lists them). Look at it first — it is lab data and the repo is public.
+`pixi run judge-fixtures -- --cut` cuts a candidate for each open request into `<state dir>/fixture-cuts/<id>/` (outside the
+repo; without `--cut` it lists them). Look at it first — it is lab data and the repo is public.
 Accepting it:
 
 - copies `projects/FX<uid>/` into `test-data/projects/`,

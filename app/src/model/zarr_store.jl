@@ -171,6 +171,11 @@ function _store_meta_paths(path::AbstractString)
                                        joinpath("0", ".zarray"), joinpath("0", "zarr.json"))]])
 end
 
+"""The chunk files of the array at `array_dir`, in either format: every file that isn't its metadata."""
+chunk_files(array_dir::AbstractString)::Vector{String} =
+    [joinpath(dir, n) for (dir, _, names) in walkdir(array_dir) for n in names
+     if !(startswith(n, ".") || n == "zarr.json")]
+
 """
     store_written_at(path) -> Float64
 

@@ -94,3 +94,14 @@ const stray = sweep.unmatchedReports(rows, reports ?? [])
 if (stray.length) console.log(`\nReports naming no feature in the table (renamed or exempt): ${stray.map(n => `#${n}`).join(' ')}`)
 console.log(`\n_${checks.length} hand check(s) in ${dirs.join(', ')} · ` +
   `${reports ? `${reports.length} report(s)` : 'reports not read (gh unavailable)'} · Cecelia ${current}_`)
+
+// The steps whose Methods text was audited against code that has changed since. Same bargain as `gh`:
+// when Python can't run the script, the section is left out.
+for (const python of ['python3', 'python']) {
+  try {
+    const stale = execFileSync(python, [join(ROOT, 'scripts/methods_audit_stale.py')],
+                               { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    console.log(`\n### Stale methods audits\n\n${stale.trim()}`)
+    break
+  } catch { /* not on PATH, or too old for the script: try the next name */ }
+}

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Weekly judge — coherence counts: whole-repo numbers that drift one PR at a time.
+"""Coherence counts, once a month: whole-repo numbers that drift one PR at a time.
 
 Recital reviews a diff, and a ratchet bans one shape. Neither sees the repo drift as a whole: copied
 blocks pile up, an import cycle closes across three files, a route loses its last caller, an inventory
-row outlives the code it names. This step counts each with a deterministic tool, so the record shows
-the trend. Design and baseline: `docs/todo/CONSISTENCY_COHERENCE_AUDIT.md`.
+row outlives the code it names. This step counts each with a deterministic tool. Design and baseline: `docs/todo/CONSISTENCY_COHERENCE_AUDIT.md`.
 
 | Check | Counts | How |
 |---|---|---|
@@ -14,17 +13,24 @@ the trend. Design and baseline: `docs/todo/CONSISTENCY_COHERENCE_AUDIT.md`.
 | `routes_uncalled` | Julia `/api` routes no frontend, MCP or Python string names | scan |
 | `inventory_stale` | identifiers `docs/inventory/*.md` cites that no source file contains | scan |
 
-**Counts, never a queue.** Nothing here adds an owner item. A count that rose on each of the last two
-passes is listed as *rising*: a shape is spreading, and the fix is a ratchet test that bans it (the
-image-path ratchet in `app/test/suite/ratchets.jl` is the worked example). A tool that is missing or
-fails leaves its count `None` with the reason, and the rest still count.
+**Counts, never a queue.** Nothing here adds an owner item. The nightly window runs `--monthly`, which counts
+in the first window of a calendar month and keeps the numbers in `coherence.json` beside the effectiveness
+log. Only a count up by at least `JUMP` and `JUMP_SHARE` on last month's is reported, as a line in the recital
+console (`judge_staleness.coherence_warning`): a shape is spreading, and the fix is a ratchet test that bans it
+(the image-path ratchet in `app/test/suite/ratchets.jl` is the worked example). A tool that is missing or
+fails leaves its count `None` with the reason and last month's number to compare with next time; the rest
+still count.
 
 Usage:
-    python scripts/judge/coherence.py [ROOT]   # print the counts for a checkout (default: this one)
+    pixi run judge-coherence                  # print the counts for this checkout (`-- --root D`: another)
+    pixi run judge-coherence -- --monthly     # the nightly window's: once a month, kept, compared
 """
 
 from __future__ import annotations
 
+import argparse
+import datetime as _dt
+import importlib.util as _importlib_util
 import json
 import pathlib
 import re
@@ -37,17 +43,29 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.proc_tree import run_tree  # noqa: E402
+from cecelia.effectiveness.state import state_dir  # noqa: E402
+from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 
 #: Pinned so a tool release can't move the counts on its own.
 JSCPD = "jscpd@4.0.5"
 MADGE = "madge@8.0.0"
 VULTURE = "vulture==2.14"
 
+def _load_sibling(name: str):
+    if (mod := sys.modules.get(f"_judge_{name}")) is None:   # one copy, so its exceptions are one class
+        spec = _importlib_util.spec_from_file_location(f"_judge_{name}", pathlib.Path(__file__).parent / f"{name}.py")
+        mod = sys.modules[spec.name] = _importlib_util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    return mod
+
+
 CHECKS = ("clones", "cycles", "py_dead", "routes_uncalled", "inventory_stale")
 CLONE_DIRS = ("app/src", "api/src", "python/cecelia", "frontend/src")
 #: Names inventory rows cite that belong to a dependency, not to us.
 THIRD_PARTY = frozenset({"createLogger", "body_path"})
 TIMEOUT_S = 600
+#: A rise worth a line: at least this many, and at least this share of last month's count.
+JUMP, JUMP_SHARE = 3, 0.10
 
 Run = _t.Callable[..., subprocess.CompletedProcess]
 
@@ -196,28 +214,57 @@ def run(root: pathlib.Path = _REPO, *, tool_run: Run = _run_tree) -> dict:
     for name in CHECKS:
         try:
             counts[name] = fns[name]()
-        except Exception as e:   # one broken tool must not cost the other counts or the pass
+        except Exception as e:   # one broken tool must not cost the other counts
             counts[name], errors[name] = None, f"{type(e).__name__}: {e}"[:300]
     return {"counts": counts, **({"errors": errors} if errors else {})}
 
 
-def trend(current: dict, earlier: _t.Sequence[dict]) -> dict:
-    """`current` (from `run`) with the last pass's counts beside it, and the checks rising on each of the
-    last two passes. `earlier`: the earlier pass records, oldest first."""
-    past = [r["coherence"]["counts"] for r in earlier if (r.get("coherence") or {}).get("counts")]
-    last = past[-1] if past else {}
-    before = past[-2] if len(past) > 1 else {}
+def jumps(new: dict, old: dict) -> dict[str, list[int]]:
+    """The counts that rose by at least `JUMP` and `JUMP_SHARE`: name → [last month's, this month's]."""
+    return {k: [old[k], new[k]] for k in CHECKS if new.get(k) is not None and old.get(k) is not None
+            and new[k] - old[k] >= max(JUMP, JUMP_SHARE * old[k])}
 
-    def rose(new: dict, old: dict, k: str) -> bool:
-        return new.get(k) is not None and old.get(k) is not None and new[k] > old[k]
-    rising = [k for k in CHECKS if rose(current["counts"], last, k) and rose(last, before, k)]
-    return {**current, **({"previous": last} if last else {}), **({"rising": rising} if rising else {})}
+
+def state_path() -> pathlib.Path:
+    return state_dir() / "coherence.json"
+
+
+def last_month() -> dict:
+    """The last counts taken, `{"date", "counts"}`: the state file, else the weekly pass's last record (it
+    counted until December 2026); `{}` when neither has any."""
+    try:
+        state = json.loads(state_path().read_text(encoding="utf-8"))
+        if isinstance(state, dict) and isinstance(state.get("counts"), dict) and state.get("date"):
+            return state
+    except (OSError, ValueError):
+        pass
+    kept = [r for r in _load_sibling("record").pass_records() if (r.get("coherence") or {}).get("counts")]
+    return {"date": kept[-1]["date"], "counts": kept[-1]["coherence"]["counts"]} if kept else {}
+
+
+def monthly(root: pathlib.Path = _REPO, *, today: _dt.date | None = None, tool_run: Run = _run_tree) -> str:
+    """Count once a calendar month and keep it; one line saying what it did."""
+    today = today or _dt.date.today()
+    last = last_month()
+    if str(last.get("date", ""))[:7] == f"{today:%Y-%m}":
+        return f"coherence: counted this month already ({last['date']})"
+    old = last.get("counts") or {}
+    got = run(root, tool_run=tool_run)
+    rose = jumps(got["counts"], old)
+    # a tool that failed keeps last month's number, so next month still has one to compare with
+    counts = {k: old.get(k) if v is None else v for k, v in got["counts"].items()}
+    write_json_atomic(state_path(), {"date": today.isoformat(), "counts": counts, "rose": rose,
+                                     **({"errors": got["errors"]} if got.get("errors") else {})})
+    return f"coherence: {json.dumps(got)}; up on last month: {json.dumps(rose) if rose else 'nothing'}"
 
 
 def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    root = pathlib.Path(argv[0]).resolve() if argv else _REPO
-    print(json.dumps(run(root), indent=2))
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--root", type=pathlib.Path, default=_REPO, help="the checkout to count (default: this one)")
+    ap.add_argument("--monthly", action="store_true", help="the nightly window's: once a calendar month, kept and compared")
+    ap.add_argument("--until", type=int, help="ignored (cron_pass.sh passes every unattended step a deadline)")
+    a = ap.parse_args(argv)
+    print(monthly(a.root.resolve()) if a.monthly else json.dumps(run(a.root.resolve()), indent=2))
     return 0
 
 

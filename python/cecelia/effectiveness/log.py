@@ -139,6 +139,10 @@ EVENT_TYPES = frozenset({
     #: `packages_checked`, `warnings_emitted`, `findings` (path / name / kind / version / licence /
     #: verdict), `duration_s`. See `python/cecelia/effectiveness/licence_check.py`.
     "licence_check_run",
+    #: Methods audit check — mechanical recital step: names the methods audits whose hashed input the
+    #: staged diff changes. Payload: `audits_checked`, `warnings_emitted`, `findings` (task / path /
+    #: refs), `duration_s`. See `python/cecelia/effectiveness/methods_audit_check.py`.
+    "methods_audit_check_run",
     #: Retired 2026-09-30 (replaced by `inventory_coverage_run`); no emitter. Kept so the rows
     #: already in the log stay valid members of the closed taxonomy.
     "citation_currency_run",
@@ -389,7 +393,7 @@ def per_branch_resolutions_by_slug(events: _t.Iterable[dict],
                                    resolved_event_names: _t.Collection[str] = RESOLVED_EVENTS
                                    ) -> dict[str, dict | None]:
     """slug → the resolution row that answers for it (None while unresolved): the per-branch policy
-    the weekly judge, its charts and the rollup share.
+    the judge, its charts and the rollup share.
 
     Slugs carry no branch, so two worktrees flagging the same `file:line` share one. Each branch that
     flagged a slug answers for its own copy with its newest resolution on that branch, so one's fix

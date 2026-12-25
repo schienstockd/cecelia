@@ -1,5 +1,9 @@
 # Request ledger — what the maintainer asked for, recorded with the PR that did it
 
+**Since 24 December 2026** ([`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) S7) the nightly fix window runs it (`requests --nightly`), a ledger PR once a
+calendar month with every waiting entry, and the recovery of missed PRs once a week whether or not one is open. *Weekly*,
+and the ~60-entry cap below are how it ran before.
+
 Status: **built** (P1a #2715, P1b #2716; recovery of missed creates and P2 links 2026-12-10). The
 guard captures to the local store, and `pixi run requests` publishes it through a weekly ledger PR the
 maintainer reads (before the judge pass, `cron_pass.sh`); the first one was #2826, closed unmerged
@@ -152,12 +156,9 @@ publish gate.
 
    Only the generator writes the file, so parallel PRs never conflict on it. That conflict is why
    `docs/TODO.md` dropped its hand-kept "Fixed" log.
-8. **Run by the weekly judge, before the pass.** `cron_pass.sh` runs `pixi run requests` first, on
-   the same run (`weekly-judge.service`, which the night scheduler's `night.timer` starts on Tuesday
-   night after the nightly fix's turn, or a later night when it is overdue), lock and
-   machine as the local store. The post-pass steps run
-   only when the pass succeeds, after any usage-limit waits. Plain code needs neither, so it does not wait on them, and a
-   failed pass doesn't skip it. `JUDGE_REQUESTS=0` in the unit skips it, and it logs to
+8. **Run by the nightly fix window, first** (since 2026-12-24; before that, by the weekly judge). `cron_pass.sh --fix`
+   runs `pixi run requests -- --nightly` on the machine that has the local store: one ledger PR a calendar month, and missed
+   PRs recovered every 7 days whether or not one is open. It is plain code, so no usage limit holds it. `JUDGE_REQUESTS=0` in the unit skips it, and it logs to
    `cron/requests-*.log`.
 9. **Linked where a reader looks.** From `docs/PROVENANCE.md` and the README's *How this software
    was built*, beside `docs/archive/`.

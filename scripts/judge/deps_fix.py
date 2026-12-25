@@ -23,7 +23,7 @@ or bumps again gets a fresh try. The bot PR's body is third-party release notes,
 only its version table, never the notes. Design: docs/ai-assist/WEEKLY_JUDGE.md → *Red dependency PRs*.
 
     pixi run judge-deps --dry-run      # the red PRs and the briefs it would send
-    pixi run judge-deps [--limit 1]    # work them (the weekly pass runs this before --auto)
+    pixi run judge-deps [--limit 1]    # work them (the nightly fix window runs this before --auto)
 """
 from __future__ import annotations
 
@@ -165,7 +165,7 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
 
     def commit_message(answer: dict, tags: _t.Sequence[str], recital: str, stamp: dict) -> str:
         return "\n".join([answer["title"].strip()[:72], "", answer["summary"].strip(), "",
-                          f"Unattended fix for #{n} ({bot}), from the weekly judge pass (`judge-deps`). "
+                          f"Unattended fix for #{n} ({bot}), from the nightly fix window (`judge-deps`). "
                           "This branch carries the bump too.", *([""] + list(tags) if tags else []), "",
                           recital.strip(), "", *_af.attribution_trailers(stamp or {})]) + "\n"
 
@@ -174,8 +174,8 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
         closes = (f"Dependabot closes its own PR once these versions are on main." if bot == "Dependabot"
                   else f"#{n} is closed by hand after merging: the next run rebuilds `{UPDATE_DEPS_BRANCH}` from main.")
         return "\n".join([answer["summary"].strip(), "",
-                          f"Carries #{n}'s bump plus the fix that makes CI pass, worked unattended by the weekly "
-                          f"judge pass (`pixi run judge-deps`). Nothing here is merged until you merge it. {closes}",
+                          f"Carries #{n}'s bump plus the fix that makes CI pass, worked unattended in the nightly "
+                          f"fix window (`pixi run judge-deps`). Nothing here is merged until you merge it. {closes}",
                           *(["", "**Changes what is drawn on screen:** look at it before you merge."]
                             if answer.get("visual") else []),
                           "", f"- `{key}`: **{r.get('outcome', 'left')}** — {r.get('reason', '')}",
@@ -188,7 +188,7 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
     def on_green(answer: dict, url: str) -> None:
         sh(["gh", "pr", "comment", str(n), "--body",
             f"CI was red here; {url} carries this bump plus the fix and is green. Opened unattended by "
-            f"Claude Code (the weekly judge's `judge-deps`), not by a person."], main)
+            f"Claude Code (the nightly fix window's `judge-deps`), not by a person."], main)
 
     return _af.Job(brief=brief, log=log, log_failed=log_failed, commit_message=commit_message, pr_body=pr_body,
                    handback=handback, on_green=on_green, file_found=_af.file_found, tool="judge-deps")

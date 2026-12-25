@@ -184,6 +184,8 @@ gate G8 of 0.3.0).
    - **New surfaces:** every `Added` bullet in this section names its tier in brackets at the end —
      `… (#N) (Experimental)`. New work starts Experimental unless its PR carried the evidence for
      more. The bullet budget includes the tag.
+   - **Stale methods audits:** the section after the table names each step whose Methods text was checked against
+     code that has changed since. Re-read that text against the code before the release, or file it.
 5. Bump the version to this tag in the four files that carry it — the suite fails on divergence:
    - `CITATION.cff` (`version:` + `date-released:`) — the human-facing citation
    - `app/Project.toml` (`version =`) — read at runtime via `cecelia_version()`
