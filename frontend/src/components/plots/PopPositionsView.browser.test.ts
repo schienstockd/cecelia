@@ -219,3 +219,40 @@ describe('PopPositionsView population names with a comma', () => {
     expect(host.querySelector('.ppv-plot')).not.toBeNull()
   })
 })
+
+// Changing the images mid-load: the old pass is two requests per image, one image after another. A
+// superseded pass stops its request in flight, so the new selection draws without waiting for every
+// image of the old one — and the server is not left working on a plot nobody will see.
+describe('PopPositionsView selection change mid-load', () => {
+  const ext = { xMin: 0, xMax: 10, yMin: 0, yMax: 10 }
+  const meta = { n: 1, unit: 'µm', extents: ext, frames: [0, 0],
+                 xTicks: [{ pos: 0, label: '0' }], yTicks: [{ pos: 0, label: '0' }] }
+
+  it('the old pass is aborted and the new image draws at once', async () => {
+    const stalled: AbortSignal[] = []
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      const u = new URL(String(url), location.origin)
+      if (u.pathname !== '/api/plots/pop-positions')
+        return Promise.resolve(new Response('[]', { headers: { 'Content-Type': 'application/json' } }))
+      // the old images' reads never answer on their own — a slow server — and stop when aborted
+      if (u.searchParams.get('imageUid')!.startsWith('old')) {
+        stalled.push(init!.signal!)
+        return new Promise<Response>((_res, rej) => init?.signal?.addEventListener('abort',
+          () => rej(new DOMException('aborted', 'AbortError')), { once: true }))
+      }
+      return Promise.resolve(u.searchParams.has('meta')
+        ? new Response(JSON.stringify(meta), { headers: { 'Content-Type': 'application/json' } })
+        : new Response(new Float32Array([5, 5, 0, -1]).buffer))
+    }))
+    const sel = reactive({ imageUids: ['old1', 'old2', 'old3'] })
+    const host = mountInto({ render: () => h('div', { style: 'width:460px;height:420px;display:flex;flex-direction:column' },
+      [h(PopPositionsView, { projectUid: 'p', imageUids: sel.imageUids, setUid: null, state: {} })]) })
+    for (let i = 0; i < 40 && !stalled.length; i++) await new Promise(r => setTimeout(r, 25))
+    expect(stalled.length).toBe(1)                     // the first old image's meta, in flight
+    sel.imageUids = ['new1']
+    await settle(host)
+    expect(stalled[0]!.aborted).toBe(true)
+    expect(stalled.length).toBe(1)                     // old2 / old3 were never asked
+    expect(host.querySelectorAll('.ppv-plot').length).toBe(1)
+  })
+})

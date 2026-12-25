@@ -128,8 +128,8 @@ function setShownFiles(vn: string, shown: string[]) {
 const colourCols = ref<ColourByColumns>(NO_COLOUR_BY)
 // `columnsTick`: a column was just written (the lens's Find similar) — refetch so it can be picked
 // latest-wins: an image / version switch whose earlier reply lands last must not offer its columns
-const colourColsLoader = latestRun<[string, string, string]>(async ([p, i, v], isCurrent) => {
-  const cols = await fetchColourByColumns(p, i, v)
+const colourColsLoader = latestRun<[string, string, string]>(async ([p, i, v], isCurrent, signal) => {
+  const cols = await fetchColourByColumns(p, i, v, signal)
   if (isCurrent()) colourCols.value = cols
 })
 onBeforeUnmount(() => colourColsLoader.cancel())

@@ -256,8 +256,8 @@ const obsCols = ref<ColourByColumns>(NO_COLOUR_BY)
 // cell columns and markers, searchable — a 60-marker panel is past a native select
 const colourGroups = computed(() => colourByGroups(obsCols.value))
 // latest-wins: an image or segmentation switch whose earlier reply lands last must not offer its columns
-const obsLoader = latestRun<{ projectUid: string; uid: string; seg: string }>(async (a, isCurrent) => {
-  const cols = await fetchColourByColumns(a.projectUid, a.uid, a.seg)
+const obsLoader = latestRun<{ projectUid: string; uid: string; seg: string }>(async (a, isCurrent, signal) => {
+  const cols = await fetchColourByColumns(a.projectUid, a.uid, a.seg, signal)
   if (isCurrent()) obsCols.value = cols
 })
 function loadObs() {
@@ -297,7 +297,7 @@ interface PopTree { populations?: PopNode[] }
 const popPaths = ref<{ path: string; label: string; uid: string }[]>([])
 // latest-wins: a stale tree landing after a switch would also prune the saved popsFilter (watch below)
 type PopTreeQuery = { projectUid: string; uid: string; seg: string; pt: string }
-const popPathsLoader = latestRun<PopTreeQuery>((q, isCurrent) => readPopPaths(q, isCurrent))
+const popPathsLoader = latestRun<PopTreeQuery>((q, isCurrent, signal) => readPopPaths(q, isCurrent, signal))
 onBeforeUnmount(() => { popPathsLoader.cancel(); obsLoader.cancel() })
 function loadPopPaths() {
   const uid = props.selectedUids[0]
@@ -307,10 +307,10 @@ function loadPopPaths() {
   if (!uid || !projectUid || !seg || !pt) { popPathsLoader.cancel(); popPaths.value = []; return }
   void popPathsLoader.run({ projectUid, uid, seg, pt })
 }
-async function readPopPaths({ projectUid, uid, seg, pt }: PopTreeQuery, isCurrent: () => boolean) {
+async function readPopPaths({ projectUid, uid, seg, pt }: PopTreeQuery, isCurrent: () => boolean, signal: AbortSignal) {
   try {
     const res = await tryApi(getJson<{ tree?: PopTree }>('/api/gating/pop-tree',
-      { query: { projectUid, imageUid: uid, valueName: seg, popType: pt } }))
+      { query: { projectUid, imageUid: uid, valueName: seg, popType: pt }, signal }))
     if (!isCurrent()) return
     if (!res.ok) { popPaths.value = []; return }
     const j = res.data ?? {}
