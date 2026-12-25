@@ -302,7 +302,7 @@ end
 
 # Steps 2–3: identity (task + output name, else what it reads) → per-image latest done run. Returns
 # `(latest, held, skipped)`: `latest` replays; `held` ran fine but must not replay (an import, per-image
-# geometry) — kept so the parameter table can still report it; `skipped` = `[(row, why)]` in time
+# geometry, hand edits) — kept so the parameter table can still report it; `skipped` = `[(row, why)]` in time
 # order, every run that is not in `latest` (held ones included), for the dialog's "Left out" list.
 function _history_latest(rows, leaves_of)
     latest = Dict{Tuple{String,String},Dict{String,Any}}()
@@ -313,7 +313,8 @@ function _history_latest(rows, leaves_of)
         lv === nothing && (push!(skipped, (r, "this task no longer exists")); continue)
         why = startswith(r.fn, "importImages.") ? "imports an image — never replayed" :
               r.legacy ? "ran before params were recorded" :
-              any(l -> l.type == "imagePicker", values(lv)) ? "per-image geometry (e.g. a crop box)" : ""
+              any(l -> l.type == "imagePicker", values(lv)) ? "per-image geometry (e.g. a crop box)" :
+              _has_one_off(r.fn) ? "hand edits to one image's cells or tracks — never replayed" : ""
         isempty(why) || push!(skipped, (r, why))
         r.legacy && continue
         out, _ = _history_output(r.fn, r.params, lv)

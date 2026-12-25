@@ -41,6 +41,11 @@ import { pickLayerSelections, pickOutlineLabels } from '../utils/viewer/pickSele
 import { isStepMode, stepRgbFor } from '../utils/viewer/trackClass'
 import { popTypeSwitches, type OverlayReport, type planOverlays } from '../utils/viewer/viewerRequest'
 import { awaitIdle } from '../utils/awaitIdle'
+import VwShortcuts from '../components/viewerWindow/VwShortcuts.vue'
+import VwCompareBar from '../components/viewerWindow/VwCompareBar.vue'
+import VwCompareMirrors from '../components/viewerWindow/VwCompareMirrors.vue'
+import VwCompareOutlines from '../components/viewerWindow/VwCompareOutlines.vue'
+import { COMPARE_COLOURS, useVwCompare } from '../composables/useVwCompare'
 import { visibleRegion as computeVisibleRegion, type VisibleRegion } from '../utils/viewer/visibleRegion'
 import { reconcilePopEyes, reconcileRibbonEyes, samePopEyes, setAllPopEyes, soloPopEyes, popEyeOn,
          eyeKey, flipPopEye,
@@ -1034,7 +1039,7 @@ const frame = usePlotResize(canvas, () => {
   // Tile mode owns the canvas when a whole-slide plane is active — see `useTiles`. Dispatched HERE
   // rather than upstream because every camera/pointer path funnels through this closure; a second
   // dispatch site would drift from this one.
-  if (useTiles.value) { drawTiles(); syncLensScale(); return }
+  if (useTiles.value) { drawTiles(); copyToMirrors(); syncLensScale(); return }
   const r = renderer.value
   if (!r) return
   r.resize()
@@ -1055,7 +1060,8 @@ const frame = usePlotResize(canvas, () => {
   // has to be complete.
   // P7: a task preview writes a labels-shaped scratch store for its output vn; render it even when the
   // user hasn't picked a labels layer (a first-time segmentation has no picker entry to select).
-  const showLabels = !!drawnMaskVn(maskName.value, maskHidden.value)
+  // comparing models: every pane draws its own outlines, so the mask of one would mislead in all
+  const showLabels = !!drawnMaskVn(maskName.value, maskOff.value)
   r.setLabelStyle(showLabels ? spec.labelOpacity : 0, spec.labelContour)
   r.setLabelTable(maskTable.value)
   // Pick highlight — the correction cockpit's "what am I editing right now" answer. Scoped to the
@@ -1075,6 +1081,7 @@ const frame = usePlotResize(canvas, () => {
   const recording = benchEnabled.value || openSection.value === 'debug'
   const drawT0 = recording ? performance.now() : 0
   r.draw()
+  copyToMirrors()
   if (recording) {
     const drawT1 = performance.now()
     const sample: BenchSample = { atMs: drawT1, drawMs: drawT1 - drawT0 }
@@ -1473,7 +1480,7 @@ function setPopEye(l: PopLayer, pop: OverlayPop, visible: boolean) {
  *  and Tracks row with its eye. */
 function overlayReport(): OverlayReport {
   return {
-    segmentation: maskName.value ? { valueName: maskName.value, visible: !maskHidden.value } : null, popTypes: popTypeSwitches(presentPopTypes.value, spec.popVisible),
+    segmentation: maskName.value ? { valueName: maskName.value, visible: !maskOff.value } : null, popTypes: popTypeSwitches(presentPopTypes.value, spec.popVisible),
     populations: listedPopLayers.value.flatMap(l => l.payload.pops.map(p => ({
       vn: l.vn, popType: l.popType, path: p.path, name: p.name, on: popDrawn(l, p.path) }))),
     tracks: trackRibbonRows.value.map(r => ({ vn: r.vn, popType: r.popType, path: r.path, name: r.name, on: r.drawn })),
@@ -2714,7 +2721,7 @@ function drawTiles() {
   tr.setCamera(cam.value.panX, cam.value.panY, cam.value.dist, cam.value.roll ?? 0)
   // The mask on screen and its style — the same settings the volume path's frame closure applies.
   tr.setLabelSource(tileMaskSource.value)
-  tr.setLabelStyle(tileMaskSource.value ? spec.labelOpacity : 0, spec.labelContour)
+  tr.setLabelStyle(tileMaskSource.value && !compare.value ? spec.labelOpacity : 0, spec.labelContour)
   tr.setLabelTable(maskTable.value)
   applyPickSet(tr)   // the same pick outline as the volume view
   // A canvas resize changes what fits in the viewport — new edge tiles come into view without any
@@ -2791,6 +2798,7 @@ function onDown(e: PointerEvent) {
   ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
 }
 function onMove(e: PointerEvent) {
+  trackComparePointer(e)
   trackLens(e)   // the lens follows the pointer through a pan too — the image slides under it
   if (boxDrawMove(e)) return
   if (rulerMove(e)) return
@@ -3184,28 +3192,6 @@ function onWheel(e: WheelEvent) {
   if (useTiles.value) scheduleTilePump()
 }
 
-/** What the canvas responds to. One list, rendered in the popover AND nowhere else — a shortcut that
- *  only exists in someone's memory is a shortcut nobody uses. */
-/** Per-mode table so the popover can be read as "in mode X, what does gesture Y do". The same
- *  gesture (Drag, Click) means different things depending on pan vs select mode AND 2D vs 3D, so a
- *  flat list of `keys → what` conflated four contexts. `—` = a no-op in that context. */
-const SHORTCUTS: { keys: string; pan: string; select: string }[] = [
-  { keys: 'Drag',          pan: '2D: pan · 3D: rotate',   select: 'Rectangle (2D)' },
-  { keys: 'Shift + drag',  pan: 'Pan',                    select: 'Pan (escape hatch)' },
-  { keys: 'Wheel',         pan: 'Zoom',                   select: 'Zoom' },
-  { keys: 'Shift + wheel', pan: 'Step z (2D, or 3D z-window)', select: 'Step z (2D, or 3D z-window)' },
-  { keys: 'Alt + wheel',   pan: 'Lens on: size the lens', select: 'Lens on: size the lens' },
-  { keys: 'Click',         pan: 'Lens on: pin / unpin it', select: 'Pick cell (replace)' },
-  { keys: 'Shift + click', pan: '—',                      select: 'Add cell to selection' },
-  { keys: 'Alt + click',   pan: '—',                      select: 'Toggle cell in selection' },
-  { keys: 'Space',         pan: 'Play / pause',           select: 'Play / pause' },
-  { keys: '← / →',         pan: 'Prev / next frame',      select: 'Prev / next frame' },
-  { keys: '↑ / ↓',         pan: 'Prev / next channel, or ROI with ROIs open', select: 'Prev / next channel, or ROI with ROIs open' },
-  { keys: 'A / R / F / U', pan: 'ROIs open: accept / reject / flag / undo', select: 'ROIs open: accept / reject / flag / undo' },
-  { keys: '1–9',           pan: 'ROIs open: set the label', select: 'ROIs open: set the label' },
-  { keys: 'Esc',           pan: 'Clear the ruler',        select: 'Clear the ruler' },
-  { keys: 'Mode icon',     pan: 'Switch to select',       select: 'Switch to pan' },
-]
 const keysOpen = ref(false)
 const keysBtn = ref<HTMLElement | null>(null)
 // Help ▾ opens the same popover; with the side panel folded its foot button is hidden (zero rect), so
@@ -3406,6 +3392,17 @@ async function gotoRoi(suffix: string, id: string) {
   await awaitIdle(() => !roiSection.value, { timeoutMs: 5000, settleMs: 0 })
   return roiSection.value ? roiSection.value.gotoId(suffix, id) : { error: 'the ROI list did not open' }
 }
+const {
+  compare, compareSide, compareMatrix, canvasLayers, mirrorLayers, setMirrors, copyToMirrors,
+  comparePointer, trackComparePointer, leaveCompare, fromMirror,
+} = useVwCompare({
+  imageUid, mode: () => mode.value, canvas: () => canvas.value, canvasSize: () => canvasSize.value,
+  meta: () => meta.value, cam: () => cam.value, zLoaded: () => zLoaded.value, zPlane: () => zPlane.value, t: () => t.value,
+})
+/** The mask is not drawn: its eye is off, or outlines stand in for it while models are compared. */
+const maskOff = computed(() => maskHidden.value || !!compare.value)
+// a pane added or the comparison closed: redraw, which fills the mirrors and brings the mask back
+watch([() => !!compare.value, compareSide, () => compare.value?.panes.length], () => frame.redraw(), { flush: 'post' })
 const roiSpot = ref<RoiSpot | null>(null)
 const roiSpotScreen = computed(() => {
   const r = roiSpot.value, m = meta.value, { w, h } = canvasSize.value
@@ -3508,7 +3505,7 @@ const { hoverAt, readout, readoutStyle, measureReadout, trackHover, onCanvasLeav
   valueName: () => valueName.value, slabLevel: () => slabLevel.value,
   // a scratch layer reads like a preview here: a drawn mask with no cell table behind it
   previewVn: () => previewVn.value || scratchVn.value, liveVn: () => liveVn.value, labelName: () => labelName.value,
-  maskHidden: () => maskHidden.value, popLayers: () => popLayers.value, popDrawn, vlog,
+  maskHidden: () => maskOff.value, popLayers: () => popLayers.value, popDrawn, vlog,
 })
 /** The overview thumbnail's `<canvas>` (template ref); `useVwOverview` paints it. */
 const overviewCanvas = ref<HTMLCanvasElement | null>(null)
@@ -4760,7 +4757,7 @@ const {
   popLayers: () => popLayers.value, popDrawn, trackPayloads: () => trackPayloads.value,
   trackclustPayloads: () => trackclustPayloads.value, trackSources: () => trackSources.value,
   // a scratch layer counts like a preview for the landscape: no cell table to count (`landscapeLabelsVn`)
-  maskName: () => maskName.value, maskHidden: () => maskHidden.value, previewVn: () => previewVn.value || scratchVn.value,
+  maskName: () => maskName.value, maskHidden: () => maskOff.value, previewVn: () => previewVn.value || scratchVn.value,
   maskIsScratch: () => maskStoreOf(maskName.value).store === 'scratch',
   liveVn: () => liveVn.value, cellTableNames, valueName: () => valueName.value, imageName: () => imageName.value,
   mode: () => mode.value, singlePlane: () => singlePlane.value, zLoaded: () => zLoaded.value,
@@ -4849,13 +4846,17 @@ onUnmounted(() => {
     <span class="vw-grow" />
     <button class="cc-btn cc-btn-ghost cc-btn-dense" @click="setInteractMode('view')">Back to View</button>
   </div>
-  <div class="vw">
+  <VwCompareBar v-if="compare" :compare="compare" :side="compareSide" :colours="COMPARE_COLOURS"
+                v-model:layout="settings.viewerCompareLayout" v-model:diff="settings.viewerCompareDiff"
+                @use="m => viewerStore.sendCompareAction('use', m)" @close="viewerStore.sendCompareAction('close')" />
+  <div class="vw" :class="{ 'vw-comparing': compareSide }" :style="compareSide ? { '--vw-panes': compare!.panes.length } : undefined">
     <div class="vw-canvas-wrap">
       <canvas
         ref="canvas" class="vw-canvas" :class="{ 'vw-canvas-select': selectModeActive || measureMode }"
         @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
-        @pointerleave="onCanvasLeave" @wheel="onWheel"
+        @pointerleave="onCanvasLeave(); leaveCompare()" @wheel="onWheel"
       />
+      <VwCompareOutlines v-if="compare" :layers="canvasLayers" :matrix="compareMatrix" :cursor="comparePointer" />
       <!-- Measure mode's ruler: the line, its two ends and its length at the middle. Anchored to the
            image (`rulerScreen`); the ends are hit-tested in `rulerDown`, so nothing here takes clicks. -->
       <div v-if="rulerScreen" class="vw-pbox-clip">
@@ -5166,7 +5167,7 @@ onUnmounted(() => {
           <i class="pi pi-chevron-down" />
         </button>
       </div>
-      <VwOnImageOverlay v-if="meta" :set-uid="setUid" :clear-top="overlayClearTop"
+      <VwOnImageOverlay v-if="meta && !compareSide" :set-uid="setUid" :clear-top="overlayClearTop"
                         :channel-names="meta.channels.map(ch => ch.name)"
                         :image-uid="imageUid ?? ''" :label-names="meta.labelNames ?? []" :track-names="cellTableNames()"
                         :branch-names="meta.branchNames ?? []"
@@ -5359,29 +5360,14 @@ onUnmounted(() => {
       </VwLookBox>
       </div>
     </div>
+    <VwCompareMirrors v-if="compareSide" :ref="setMirrors" :panes="compare!.panes.slice(1)" :layers="mirrorLayers"
+                      :matrix="compareMatrix" :cursor="comparePointer" @down="e => onDown(fromMirror(e))"
+                      @move="e => onMove(fromMirror(e))" @up="e => onUp(fromMirror(e))"
+                      @leave="onCanvasLeave(); leaveCompare()" @wheel="e => onWheel(fromMirror(e))" />
 
     <!-- teleported: their anchors are in How it looks and the header -->
       <TeleportPopover v-model="keysOpen" :anchor="keysAnchor" placement="bottom-end">
-        <div class="cc-eyebrow cc-fs-2xs">Shortcuts</div>
-        <!-- Table with a column per mode: same gesture does different things in pan vs select
-. The current row's active-mode column is highlighted so a user
-             can read "what does drag do RIGHT NOW" in one glance. -->
-        <table class="vw-keys">
-          <thead>
-            <tr class="cc-muted cc-fs-3xs">
-              <th></th>
-              <th :class="{ 'vw-keys-active': !selectModeActive }">Pan</th>
-              <th :class="{ 'vw-keys-active': selectModeActive }">Select</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="s in SHORTCUTS" :key="s.keys">
-              <td><kbd class="cc-fs-3xs vw-kbd">{{ s.keys }}</kbd></td>
-              <td class="cc-muted cc-fs-2xs" :class="{ 'vw-keys-active': !selectModeActive }">{{ s.pan }}</td>
-              <td class="cc-muted cc-fs-2xs" :class="{ 'vw-keys-active': selectModeActive }">{{ s.select }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <VwShortcuts :select="selectModeActive" />
       </TeleportPopover>
       <VwAdvanced
         v-model:open="advancedOpen" v-model:overview-shown="overviewShown" v-model:gizmo-shown="gizmoShown"
@@ -5422,13 +5408,6 @@ onUnmounted(() => {
    reads as a slider title, not another row of controls. */
 /* Resolved-value caption under a control in the Advanced popover: sits just under the chip, one
    line, "Using: X" — : an Auto option must show what was picked. */
-.vw-keys { border-collapse: collapse; margin-top: 4px; }
-.vw-keys th, .vw-keys td { padding: 3px 8px 3px 0; text-align: left; vertical-align: middle; white-space: nowrap; }
-.vw-keys th { font-weight: normal; }
-.vw-keys .vw-keys-active { color: var(--cc-text); font-weight: 500; }
-.vw-keys th.vw-keys-active { color: var(--cc-accent-strong); }
-.vw-kbd { flex: none; min-width: 6.5rem; padding: 0.1rem 0.3rem; border: 1px solid var(--cc-border);
-  border-radius: var(--cc-radius-xs); background: var(--cc-surface-2); font-family: inherit; }
 .vw-ramp { flex: 1; min-width: 2rem; height: 0.5rem; border-radius: var(--cc-radius-xs); }
 /* Minimum viewer size (napari keeps one too): below it the window scrolls rather than squeezing the
    canvas to a sliver under the Share toolbar. `.vw` scrolls because `#app` clips its overflow. */
@@ -5436,6 +5415,11 @@ onUnmounted(() => {
   position: relative; flex: 1; min-width: 320px; min-height: 320px;
   container-type: inline-size;   /* the corner column's bottom bound reads the image's width */
 }
+/* Models side by side: this pane is the first of `--vw-panes`. The floating boxes would cover the image
+   they compare, so they step aside; the playback bar centres on the row of panes. */
+.vw-comparing .vw-canvas-wrap { flex: 1 1 0; min-width: 0; z-index: 1; }
+.vw-comparing :is(.vw-corner-nav, .vw-corner-tr) { display: none; }
+.vw-comparing :deep(.vw-pbar) { left: calc(50% * var(--vw-panes)); max-width: none; }
 /* Bottom-left status chip: white-on-black so it stays legible against a bright tile composite. Same
    role as the centred `cc-empty-overlay` but out of the way of what the user is trying to look at.
    Error variant uses the canonical severity colour + icon (`lib/severity.ts` → `fail`), and re-enables

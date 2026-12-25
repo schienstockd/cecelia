@@ -162,7 +162,7 @@ Running from source with hot-reload (`pixi run dev`) is covered in [`docs/DEV.md
 | `pixi run agents` | One row per live Claude Code session: state, context, branch, PR + CI |
 | `pixi run recital` | Runs the pre-commit reviewers on the current diff |
 | `pixi run recital-console` | Live view of reviewer runs and findings |
-| `pixi run judge-review` | Walks through the weekly judge's open bugs, one Claude session each |
+| `pixi run judge-review` | Walks through the open issues that need the maintainer, one Claude session each |
 
 ---
 
@@ -191,9 +191,10 @@ in [`docs/requests/`](docs/requests/README.md).
 read the diff. They look for a fix that missed sibling call sites, code that duplicates a helper or
 breaks a convention, a change that makes a result silently wrong, and a design plan whose claims
 don't hold. A git hook blocks the commit until every finding is answered (fixed, wrong, minor, or a wrong result
-elsewhere filed as an issue), and each answer is logged. Once a week an unattended judge re-checks what wasn't fixed and files the real bugs. The
+elsewhere filed as an issue), and each answer is logged. Wrong results and defects agents hit
+elsewhere become issues, and each night unattended sessions fix some. The
 setup is recent and is still being measured ([`docs/ai-assist/`](docs/ai-assist/GOVERNANCE_INDEX.md)).
-How the agents' work is checked, with charts the judge redraws each week:
+How the agents' work is checked, with a chart redrawn each week:
 [`docs/ai-assist/AGENT_RECORD.md`](docs/ai-assist/AGENT_RECORD.md).
 
 **The architecture is checked, not just drawn.** [`docs/architecture/`](docs/architecture/README.md)

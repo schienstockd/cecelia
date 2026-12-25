@@ -45,16 +45,24 @@ export interface ParamDef {
   framesKey?: string
   // What the old key defaulted to (µm per frame for a speed): `OLD_DEFAULT` runs at it.
   framesDefault?: number
+  // A speed: the param that sets the smallest search radius it runs with, stated in Methods.
+  floorKey?: string
+  // What an empty value means in a Methods sentence ("all segmented"); without it the sentence is dropped.
+  emptyText?: string
   // A `unit` param's limits the TOOL enforces whatever the image (btrack: join distance ≥ 1 µm), which
   // scaling never crosses — slider, scaled default and the server check all hold them
   hardMin?: number
   hardMax?: number
   default?: unknown
+  // The value belongs to ONE run (a correction's edit list): never filled in from an earlier run, and
+  // emptied once run, because running it again applies it again. See `withoutOneOff` (paramValues.ts).
+  oneOff?: boolean
   // select / valueNameSelection
   // `help` is per-OPTION guidance — "when would I pick this one" — shown under the select once that
   // option is chosen. Distinct from `tip`, which describes the PARAM: a label like "Gated" says
   // nothing on its own and the answer differs per option, so one param-level tip cannot carry it.
-  options?: { label: string; value: string; help?: string }[]
+  // `backend`: the environment a model option runs in (served with `cellposeModels`).
+  options?: { label: string; value: string; help?: string; backend?: string }[]
   // A named RUNTIME option source, resolved server-side against a registry (`_OPTION_SOURCES` in
   // app/src/tasks/task.jl): "cellposeModels", "coastalModels", "flowModels". The server injects the
   // resolved values into `options` above; the string is kept because it also names the picker's

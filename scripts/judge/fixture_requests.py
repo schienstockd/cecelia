@@ -7,7 +7,7 @@ images in a projects dir, and lists the ones whose properties match — the same
 `test-data/fixtures.toml`, derived from each image's `ccid.json` and cell table. Properties nothing on
 disk can show (`structure`) are left for you to confirm by eye; every image here is `real`.
 
-**Names stay local.** The pass's record is published (the status issue, PRs), so it carries only each
+**Names stay local.** The pass's record is published (in PRs), so it carries only each
 request's id, candidate count and whether a cut is ready. The candidates themselves — project, image,
 cell count — are written to `<state dir>/fixture-candidates.json` and printed by
 `pixi run judge-fixtures`.

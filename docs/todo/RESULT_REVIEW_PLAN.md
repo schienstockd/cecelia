@@ -35,7 +35,7 @@ Lessons:
 ## Decisions
 
 1. **It is a recital reviewer**, beside the fanout audit and the convention check: the same spawn,
-   run row, finding rows, outcome tags and weekly sweep. There is no separate system.
+   run row, finding rows, and outcome tags. There is no separate system.
 2. **Per commit**, but only when the staged diff touches a result path (Decision 3), and skipped on
    a re-round when the staged diff is unchanged.
 3. **Result paths** live in one list in `RESULT_REVIEW.md`, seeded from `HARDENING_SURFACES.md`, plus
@@ -47,10 +47,10 @@ Lessons:
    - `**reproduced**`: needs an outcome tag. The author commits the failing test as its own file, then
      fixes the code in place.
    - `**inferred**`: advisory, but needs an outcome tag like fanout `plausible` (optional until
-     December 2026: `JUDGE_WORKFLOW_PLAN.md` → D6). The sweep still reads one not tagged fixed or filed.
+     December 2026: `JUDGE_WORKFLOW_PLAN.md` → D6). Nothing reads it again after the commit (JUDGE_BACKLOG_PLAN S4).
    - `**display**`: listed only.
 6. **The author may fix the code, never the reviewer's test.** Changing a reviewer test's expectation
-   needs `[<slug>: false_positive: <reason>]`, and the judge re-checks it.
+   needs `[<slug>: false_positive: <reason>]`, and goes to the owner as an issue.
 7. **Model: Opus**, unlike the other two reviewers. The backtest's most valuable finding came only
    from Opus, and the path gate keeps it off most commits. Revisit once the run rows (which log
    `models`) show the cost.
@@ -78,20 +78,20 @@ P1 as built:
   source from the start of the log.
 
 **P1b (follow-up):**
-- A `reproduced` finding tagged anything but fixed goes to the owner's `decide` queue, so a session
-  can't tag a failing repro away. One tagged `filed` is its issue's: every intake and pass marks
-  that bug `owner_only`, so verify can't close it either (`bugs.mark_reproduced`). Accepted gap: a night run that takes the
+- A `reproduced` finding tagged anything but fixed went to the owner's `decide` queue until 24 December 2026.
+  Since then nothing re-reads an answered finding ([`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) S4, S6). One tagged `filed` is its issue's: the list marks
+  that bug `owner_only`, so verify can't close it either (`bugs.reproduced_issues`). Accepted gap: a night run that takes the
   issue in and verifies it in the minutes between filing and the commit sees no tag yet.
-- Verify's `result` flag, and the record's list of real result bugs outside the path list: the
+- Verify's `wrong_result` flag, and the nightly log's list of live ones outside the path list: the
   path list's recall check.
 
 **P2: public face** (needs the maintainer's eyes on the renders before merge)
 - README recital paragraph and the `readme-findings.svg` diagram.
-- `chart.py` and `flow_chart.py`: a third reviewer.
+- `chart.py`: a third reviewer.
 
 **P3:**
 - Built: the Decision 6 guard. A committed repro carries `RESULT-REVIEW: <slug>`. The commit hook
   (gate 4) blocks a commit that edits, renames or deletes it unless the message tags the slug
-  `false_positive`. That commit logs `result_review_test_edited`, which the sweep sends to the owner
-  whatever branch the finding came from.
+  `false_positive`. That commit logs `result_review_test_edited`, which the nightly intake
+  files as an issue only the owner closes.
 - Open: golden-fixture parameters, so `pipeline_golden.jl` variants become the cheap repro path.

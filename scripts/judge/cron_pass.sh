@@ -20,10 +20,9 @@
 # resets the worktree under a running pass. Every reset then re-links the units (`install-timers
 # --links-only`): one added on main is linked, one removed is stopped and unlinked, none is enabled.
 #
-# (e) No fixes in the weekly pass: it finds and sorts (sweep, verify, impact tags, the issue mirror). Every
+# (e) No fixes in the weekly pass: it tallies and counts. Every
 # fix session (`judge-deps`, `judge-review --auto`, `judge-gaps`) runs in the nightly window (`--fix`),
-# so one place opens PRs and the pass never holds the lock through a night's fixing. Its record is
-# what the next night works.
+# so one place opens PRs and the pass never holds the lock through a night's fixing.
 #
 # (f) Before the pass, the request ledger: `pixi run requests` opens this week's `requests/<date>` PR
 # from the local request store (docs/todo/REQUEST_LEDGER_PLAN.md, decision 8). Plain code, no model,
@@ -36,15 +35,13 @@
 # fails the run. `JUDGE_TIDY=0` skips it.
 #
 # `--fix` is the nightly fix window (nightly-fix.service, started by the night scheduler at the fix's turn),
-# every fix session there is: sync; take in the
-# agent-found issues filed since (`judge-verify --write`, `verify-*.log`) and, only when fewer than
-# `VERIFY_BELOW` verified fix sessions wait, verify up to `VERIFY_USD` of what waits on the newest record.
-# The turn is for fixing (`JUDGE_VERIFY_TOPUP=0` skips it); the red dependency-bot PRs (`judge-deps`, `deps-*.log`: they block
-# every update behind them, usually 0-2; `JUDGE_DEPS_FIX=0` skips it); `judge-review --auto` on the newest
-# record (`auto-*.log`; it first re-checks the PRs earlier runs left open, and opens no new one while
-# `auto_fix.OPEN_PR_CAP` fix PRs wait to merge; `JUDGE_AUTO_FIX=0` skips it); closing the issues whose fix
-# a commit on main names (`judge-issues --landed --apply`, no Claude call: verify re-checks them and the
-# weekly mirror reopens a live one; `JUDGE_CLOSE_LANDED=0` skips it); the easiest coherence gaps
+# every fix session there is: sync; file what only the local log knows and verify the open issues nobody has
+# checked, up to `VERIFY_USD` (`judge-verify --write`, `verify-*.log`): wrong results always, the others
+# only when fewer than `VERIFY_BELOW` fix sessions wait, as the turn is for fixing
+# (`JUDGE_VERIFY_TOPUP=0` skips it); the red dependency-bot PRs (`judge-deps`, `deps-*.log`: they block
+# every update behind them, usually 0-2; `JUDGE_DEPS_FIX=0` skips it); `judge-review --auto` on the open
+# issues (`auto-*.log`; it first re-checks the PRs earlier runs left open, and opens no new one while
+# `auto_fix.OPEN_PR_CAP` fix PRs wait to merge; `JUDGE_AUTO_FIX=0` skips it); the easiest coherence gaps
 # from docs/architecture/gaps.md (`judge-gaps`, `gaps-*.log`, last because a gap is never urgent, and
 # only in the first window after a new weekly record, kept in `gaps-record`: it stays a weekly 3;
 # `JUDGE_GAPS_FIX=0` skips it); the tidy. No session starts after the cut-off (NIGHT_CUTOFF, 06:00;
@@ -218,8 +215,6 @@ main() {
             run_unattended JUDGE_DEPS_FIX "$DEPS_LOG_FILE" judge-deps   # red bot PRs block every update behind them
             # the log the consoles' judge --auto line points at (`effectiveness/auto_run.py`)
             CECELIA_JUDGE_AUTO_LOG="$AUTO_LOG_FILE" run_unattended JUDGE_AUTO_FIX "$AUTO_LOG_FILE" judge-review --auto
-            # issues whose fix is on main close now, not at the next weekly pass (no Claude call)
-            run_unattended JUDGE_CLOSE_LANDED "$LOG_FILE" judge-issues --landed --apply
             # gaps once a week, as when the pass ran them: the first window after a new weekly record
             local record
             record=$(newest_record)
@@ -251,7 +246,7 @@ main() {
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 print("1" if d.get("retry") else "0", d.get("reset") or "")' "$LIMIT_FILE") || retry=0
         if [ "$retry" != 1 ] || [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
-            log "usage limit, lifts ${reset:-?}: no retry (attempt $attempt/$MAX_ATTEMPTS); the failure is on the status issue (or a FAILED PR)"
+            log "usage limit, lifts ${reset:-?}: no retry (attempt $attempt/$MAX_ATTEMPTS); the run record says so"
             return "$rc"
         fi
         reset_s=$(date -d "$reset" +%s 2>/dev/null) || reset_s=$(( $(date +%s) + 3600 ))   # unreadable: an hour

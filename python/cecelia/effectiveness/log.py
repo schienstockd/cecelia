@@ -66,8 +66,8 @@ EVENT_TYPES = frozenset({
     "result_review_finding_resolved",
     "result_review_advisory",
     #: A commit changed a committed result-review repro (a file carrying `RESULT-REVIEW: <slug>`) under
-    #: a `false_positive` tag (the commit hook's gate 4). Payload: `slug`, `file`, `reason`. The bug
-    #: sweep sends it to the owner, whichever branch the finding came from.
+    #: a `false_positive` tag (the commit hook's gate 4). Payload: `slug`, `file`, `reason`. The nightly
+    #: intake files it as an issue only the owner closes (`agent_found.file_logged`).
     "result_review_test_edited",
     #: Plan review — the fourth recital reviewer, for parked plans (`docs/ai-assist/PLAN_REVIEW.md`).
     #: `_run` carries `escape_valve` (`no_plan` / `unchanged_diff`) when it didn't spawn, else
@@ -82,8 +82,8 @@ EVENT_TYPES = frozenset({
     #: result lines (`untested`), and a `fix/*` rendering change with no browser test (`no browser
     #: test`). `_run` payload: `on_base` ({"py"|"jl"|"fe": failed}, `unjudged`), `mutated` (per file:
     #: results, survived, note), `no_browser_test`, `findings`, `duration_s`, `errors`. `_finding` = one
-    #: bullet (outcome tag required). The weekly judge sweeps the `untested` ones
-    #: (`scripts/judge/bugs.py`: mutated again at main); the others are read only by the P4 review.
+    #: bullet (outcome tag required). Answered at the commit; read afterwards
+    #: only by the P4 review.
     "test_value_run",
     "test_value_finding",
     "test_value_finding_resolved",
@@ -104,12 +104,12 @@ EVENT_TYPES = frozenset({
     #: `python/cecelia/effectiveness/inventory_coverage.py`.
     "inventory_coverage_run",
     #: A platform error an unattended agent run hit — a tool error or a backend error in the run's
-    #: window (`scripts/agent_eval/run_findings.py`). The weekly judge sweeps them as bugs, one per
-    #: `key`. Payload: `key` ("run-" + 10 hex), `tool`, `error`, `desc`, `run` (the run's directory
+    #: window (`scripts/agent_eval/run_findings.py`). The nightly intake files them as issues, one per
+    #: `key` (`agent_found.file_logged`). Payload: `key` ("run-" + 10 hex), `tool`, `error`, `desc`, `run` (the run's directory
     #: name), and `file` / `line` only when a backend stacktrace names repo code. Row `commit` = the
     #: SHA the run's app was on, `branch` null. A `kind: "repeat"` row (key "rep-" + 10 hex, plus
     #: `runs` and `template`) is a 4xx-with-reason hit in 2+ separate runs. A `kind: "review"` row
-    #: (key "rev-" + 10 hex, `scripts/judge/run_reviews.py`, logged by the weekly pass) is a person's
+    #: (key "rev-" + 10 hex, `scripts/judge/run_reviews.py`, logged by the intake) is a person's
     #: `bad` verdict with cause `guide` / `platform` on a run record's section: `cause`, `note`,
     #: `guide`, `project`, `entry`, `section`, `run`; `tool` / `file` / `line` null.
     "agent_run_finding",
@@ -118,9 +118,12 @@ EVENT_TYPES = frozenset({
     #: above. The judge never reads it. Payload: `key`, `tool`, `status`, `template`, `error`, `run`.
     "agent_run_misuse",
     #: An issue an agent filed for a defect it saw and didn't fix (`scripts/judge/agent_found.py`),
-    #: logged once by the weekly pass that takes it in; the bug sweep reads it like a finding.
-    #: Payload: `key` ("issue-<n>"), `number`, `title`, `file`, `line`, `desc`.
+    #: logged by the intake that made it a bug, until 2026-12-24 (old rows stay readable).
+    #: Payload: `key` ("issue-<n>"), `number`, `title`, `file`, `line`, `desc`, `origin`, `owner_only`.
     "agent_found_issue",
+    #: A row of this log that became an issue, or was seen again (`agent_found.file_logged`). Payload:
+    #: `key`, `row_ts` (the row's), `number`, `runs`, `reopened`.
+    "issue_filed",
     #: Maintainability lint — mechanical fourth recital step: warns when the staged diff pushes a
     #: task file past 200 lines or adds incident history to a source comment. Payload:
     #: `files_checked`, `warnings_emitted`, `findings` (check / path / line / detail),
@@ -358,9 +361,9 @@ def latest_resolutions_by_slug(events: _t.Iterable[dict],
     return latest
 
 
-#: A finding resolved this way needs nothing more: it never shipped, or its issue carries it (`filed`), and
-#: sweeping it too would list it twice. Not `false_positive`: an agent wrongly calling a real finding
-#: false is the one way past the reviewer, so the bug sweep and the judge treat it as live.
+#: A finding resolved this way needs nothing more: it never shipped, or its issue carries it (`filed`).
+#: Not `false_positive`: an agent wrongly calling a real finding false is the one way past the reviewer,
+#: so the rules step and the charts count it as live.
 HANDLED_OUTCOMES = frozenset({"fixed_pre_commit", "filed"})
 
 
@@ -386,7 +389,7 @@ def per_branch_resolutions_by_slug(events: _t.Iterable[dict],
                                    resolved_event_names: _t.Collection[str] = RESOLVED_EVENTS
                                    ) -> dict[str, dict | None]:
     """slug → the resolution row that answers for it (None while unresolved): the per-branch policy
-    the bug sweep, the weekly judge, its chart and the rollup share.
+    the weekly judge, its charts and the rollup share.
 
     Slugs carry no branch, so two worktrees flagging the same `file:line` share one. Each branch that
     flagged a slug answers for its own copy with its newest resolution on that branch, so one's fix
