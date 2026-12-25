@@ -31,8 +31,9 @@ Parameter contract (JSON written by Julia):
   spatialSigma     - xy Gaussian sigma in px, only used for spatialMethod=gaussian
   bilateralColor   - Anscombe-space color tolerance, only used for spatialMethod=bilateral_vst
   bilateralReach   - Spatial sigma in px, only used for spatialMethod=bilateral_vst
-  temporalFrames   - full centred window, forced odd by coastal (1 disables)
-  temporalStat     - "median" | "mean"
+  temporalFrames   - full centred window; an even value runs as one less (1 or 2 disables)
+  temporalStat     - "median" | "mean" | "gated" | "farneback"
+  farnebackMaxShiftPx - px above which a pixel is averaged unwarped, only for temporalStat=farneback
   restoreGain      - bool, rescale so an integer store keeps usable precision
   qcOutPath        - where to persist stats for the Julia QC step
 
@@ -183,7 +184,7 @@ def run(params):
         # input. It happens for one reason — `spatialSigma=0` on photon-limited data, where the
         # temporal difference is a majority of exact zeros and its MAD is exactly 0. Measured on
         # `zolIMa/fXgbTl` at sigma 0: amplitude kept 1.00, background noise kept 1.00, all four
-        # channels. Refused rather than run, because the alternative is minutes a channel spent
+        # channels. Refused rather than run, because the alternative is minutes spent
         # writing a copy of the input that LOOKS like a successful smoothing run — and the AF task
         # downstream would then be handed the same untouched counts it could not threshold before.
         # Not repaired by raising sigma here: the value the user set is the one they will read back

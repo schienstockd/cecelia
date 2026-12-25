@@ -86,7 +86,7 @@ class FlowTest(unittest.TestCase):
             {"key": "fanout-00000001", "status": "open", "sources": ["fanout-00000001", "fanout-00000002"]},
             {"key": "conv-00000002", "kind": "duplicate", "status": "open"},
             {"key": "fanout-00000005", "status": "gone"},
-            {"key": "repeat-x", "kind": "agent_run", "status": "open"}]}
+            {"key": "issue-1", "kind": "agent_found", "log_key": "rep-x", "status": "open"}]}
         d = self.f.aggregate(events, [record])
         into = d["into_check"]
         self.assertEqual(into, {"notes": 6, "rules_only": 1, "not_listed": 1, "since_pass": 1, "merged": 1,
@@ -128,6 +128,14 @@ class FlowTest(unittest.TestCase):
         ledger = self.f._ledger(into, sum(d["check"].values()))
         self.assertEqual(sum({"": 1, "+": 1, "−": -1}[sign] * n for sign, n, _ in ledger if sign != "="), ledger[-1][1])
 
+    def test_a_finding_logged_after_the_last_sweep_is_never_called_gone(self):
+        # passes stopped reading the log's findings: later ones carry bugs, and no `swept`
+        events = [_finding("fanout-00000001", ts="2026-10-01T00:00:00Z"), _finding("fanout-00000002", ts="2026-10-07T00:00:00Z")]
+        records = [{"run": {"ts": "2026-10-05T00:00:00Z", "swept": ["fanout"]}, "bugs": []},
+                   {"run": {"ts": "2026-10-12T00:00:00Z"}, "bugs": []}]
+        into = self.f.aggregate(events, records)["into_check"]
+        self.assertEqual((into["not_listed"], into["since_pass"], into["last_pass"]), (1, 1, "2026-10-05"))
+
     def test_a_test_gap_is_its_own_line_and_the_ledger_still_adds_up(self):
         tv = _row("test_value_finding", {"slug": "tv-00000001", "file": "m.py", "line": 3, "marker": "untested",
                                          "desc": "d"})
@@ -160,16 +168,15 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(d["recital"], {"fixed": 1, "not_fixed": 0, "plausible": 1})
         self.assertEqual(d["required"], 0)
 
-    def test_a_fix_tagged_on_another_branch_leaves_the_finding_unfixed_as_the_sweep_does(self):
+    def test_a_fix_tagged_on_another_branch_leaves_the_finding_unfixed(self):
         on = lambda row, branch: {**row, "branch": branch}   # noqa: E731
         note = _plausible(9, slug="fanout-0000000a")
         events = [on(_finding("fanout-00000001"), "feat-a"), on(_resolved("fanout-00000001", "fixed_pre_commit"), "feat-a"),
                   on(_finding("fanout-00000001"), "feat-b"), on(_resolved("fanout-00000001", "shipped_with_finding"), "feat-b"),
                   on(_finding("fanout-00000002"), "feat-a"), on(_resolved("fanout-00000002", "fixed_pre_commit"), "feat-c"),
                   on(note, "feat-a"), on(_resolved("fanout-0000000a", "fixed_pre_commit"), "feat-c")]
-        swept = {c["key"] for c in self.f._bugs.candidates(events, since="")}
-        self.assertEqual(swept, {"fanout-00000001", "fanout-00000002", "fanout-0000000a"})
-        record = {"run": {"ts": "2026-10-05T00:00:00Z"}, "bugs": [{"key": k, "status": "open"} for k in sorted(swept)]}
+        keys = ("fanout-00000001", "fanout-00000002", "fanout-0000000a")
+        record = {"run": {"ts": "2026-10-05T00:00:00Z"}, "bugs": [{"key": k, "status": "open"} for k in keys]}
         d = self.f.aggregate(events, [record])
         self.assertEqual(d["recital"], {"fixed": 0, "not_fixed": 2, "plausible": 1})
         into = d["into_check"]

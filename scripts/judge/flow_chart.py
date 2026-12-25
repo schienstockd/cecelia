@@ -47,7 +47,7 @@ _style = _load_sibling("figure_style")
 _verify = _load_sibling("verify")
 
 FLOW_NAME = "findings-flow.svg"
-#: Advisory notes the bug sweep reads when nobody fixed them (`bugs.swept`).
+#: Advisory notes that count as findings (`bugs.checks_code`).
 _NOTES = {("fanout_audit_advisory", "plausible"), ("result_review_advisory", "inferred")}
 
 
@@ -89,7 +89,7 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *, through:
     required: dict[str, dict] = {}
     slugless: list[dict] = []      # rows from before slugs, outcome inline — counted like `chart.aggregate`
     plausible: dict[str, dict] = {}
-    # by key, the first row no tag on its own branch fixed: a key with one is unfixed, as in `bugs.candidates`
+    # by key, the first row no tag on its own branch fixed: a key with one is unfixed, whatever another branch did
     req_open: dict[str, dict] = {}
     pl_open: dict[str, dict] = {}
     for e in events:
@@ -104,7 +104,7 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *, through:
             plausible.setdefault(_bugs._key(e), e)
             if _bugs.tag(resolved, e).get("outcome") not in HANDLED_OUTCOMES:
                 pl_open.setdefault(_bugs._key(e), e)
-    # the notes behind the Recital's not-fixed and unfixed-notes segments, by the sweep's key
+    # the notes behind the Recital's not-fixed and unfixed-notes segments, by key
     unfixed = {**req_open,
                **{_bugs._key(e): e for e in slugless if (e.get("payload") or {}).get("outcome") not in HANDLED_OUTCOMES},
                **pl_open}
@@ -122,8 +122,9 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *, through:
     check = {"settled": 0, "waiting": 0, "verify": 0}
     verify = {"not_a_bug": 0, "parked": 0, "unchecked": 0, "real": 0}
     real = {"fixed": 0, "open_issue": 0, "not_filed": 0, "wont_fix": 0}
-    into = _into_check(unfixed, latest.values(), max((r.get("run") or {}).get("ts") or "" for r in records)
-                       if records else "")
+    runs = [r.get("run") or {} for r in records]   # passes from before `swept` was kept all swept
+    swept = [r for r in runs if r.get("swept")] or runs
+    into = _into_check(unfixed, latest.values(), max((r.get("ts") or "" for r in swept), default=""))
     for b in latest.values():
         col, vcol = _bug_class(b)
         check[col] += 1
@@ -143,12 +144,13 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *, through:
 
 def _into_check(unfixed: dict[str, dict], bugs: _t.Iterable[dict], last_pass: str) -> dict[str, int]:
     """How the Recital's unfixed notes become the bug check's bugs, line by line: the step a reader
-    can't see from the two column totals. `unfixed`: those notes by the sweep's key; `bugs`: every
-    bug at its newest record; `last_pass`: the newest pass's `run.ts`. The lines add up:
+    can't see from the two column totals. `unfixed`: those notes by key; `bugs`: every
+    bug at its newest record; `last_pass`: the `run.ts` of the last pass that read the
+    log's findings (`run.swept`); one logged since is answered at its commit only. The lines add up:
     `notes - rules_only - not_listed - since_pass - merged + tagged_later + agent_run + agent_found + stranded + untested`
     is the bug check's total."""
     bugs = list(bugs)
-    eligible = {k for k, e in unfixed.items() if _bugs.swept(e)}
+    eligible = {k for k, e in unfixed.items() if _bugs.checks_code(e)}
     reached: set[str] = set()
     from_notes = tagged_later = 0
     for b in bugs:
@@ -165,8 +167,8 @@ def _into_check(unfixed: dict[str, dict], bugs: _t.Iterable[dict], last_pass: st
     return {"notes": len(unfixed), "rules_only": len(unfixed) - len(eligible),
             "not_listed": len(unseen) - since, "since_pass": since, "merged": len(reached) - from_notes,
             "tagged_later": tagged_later, "last_pass": last_pass[:10] or None,
-            "agent_run": sum(b.get("kind") == "agent_run" for b in bugs),
-            "agent_found": sum(b.get("kind") == "agent_found" for b in bugs),
+            "agent_run": sum(b.get("kind") == "agent_run" or bool(b.get("log_key")) for b in bugs),
+            "agent_found": sum(b.get("kind") == "agent_found" and not b.get("log_key") for b in bugs),
             "stranded": sum(b.get("kind") == "stranded" for b in bugs),
             "untested": sum(b.get("kind") == "untested" for b in bugs)}
 
@@ -194,7 +196,7 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
             (chk["verify"], flow_on, "to a verify agent")], (2, 2)),
         ("Verify agent", f"{n_verify} bugs", [
             (ver["not_a_bug"], _style.NEUTRAL, "not a bug"),
-            (ver["parked"], _style.NEUTRAL_LIGHT, "parked: not live yet"),
+            (ver["parked"], _style.NEUTRAL_LIGHT, "can't happen today"),
             (ver["unchecked"], _style.NEUTRAL_LIGHT, "not checked yet"),
             (ver["real"], flow_on, "real")], (3, 3)),
         ("Real bugs", f"{n_real} bugs", [
@@ -276,8 +278,8 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
 def _ledger(into: dict, bugs: int) -> list[tuple[str, int, str]]:
     """`_into_check` as lines to print, down to `bugs` (the bug check's total): (sign, count, label),
     a line with nothing on it left out."""
-    since = (f"logged since the last pass ({_fmt_day(into['last_pass'])}): judged at the next"
-             if into["last_pass"] else "logged before the first pass: judged at it")
+    since = (f"logged since {_fmt_day(into['last_pass'])}, when the last sweep ran: answered at their commit only"
+             if into["last_pass"] else "logged before the first pass")
     lines = [("", into["notes"], "not fixed or filed, plausible / inferred notes included"),
              ("−", into["rules_only"], "wrong home: these feed only the rule count"),
              ("−", into["not_listed"], "already gone when the judge first read them: not listed"),

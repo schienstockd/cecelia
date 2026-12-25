@@ -1,5 +1,5 @@
-"""Tests for agent-found issues: `scripts/judge/agent_found.py`, its intake into the sweep, the
-mirror following them (`issues.py`), the fix run filing its own (`auto_fix.py`) and the PR-description
+"""Tests for agent-found issues: `scripts/judge/agent_found.py`, what the local log
+knows filed as one, their intake as bugs, the mirror following them (`issues.py`), the fix run filing its own (`auto_fix.py`) and the PR-description
 guard (`.claude/hooks/pr_leftovers.py`).
 
 Design: docs/todo/JUDGE_WORKFLOW_PLAN.md → D7 *Agent-found issues*. No test runs `gh`: every `Gh`
@@ -15,8 +15,8 @@ import pathlib
 import tempfile
 import unittest
 
-from cecelia.tests.test_judge_bugs import _Repo
 from cecelia.tests.test_judge_issues import REPO, FakeGitHub, _IssuesFixture, _fix
+from cecelia.tests.test_judge_record import _bug, _Fixture
 
 _ROOT = pathlib.Path(__file__).resolve().parents[3]
 
@@ -44,6 +44,7 @@ class BodyGitHub(FakeGitHub):
             for r in rows:
                 i = self.issues[r["number"]]
                 r["body"] = i["body"]
+                r["closed_at"] = i.get("closed_at")
                 r["state_reason"] = {"completed": "completed", "not planned": "not_planned"}.get(i["reason"])
             return json.dumps(rows)
         return out
@@ -94,6 +95,189 @@ class FileIssueTest(unittest.TestCase):
             github = BodyGitHub()
             n, _ = af.file_issue(_gh(github), title="t", text=text)
             self.assertEqual(github.issues[n]["labels"], {"agent-found", *labels})
+
+
+class FileLoggedTest(_Fixture):
+    """The rows only the local log holds become issues, without the text that can name lab data."""
+
+    def setUp(self):
+        super().setUp()
+        self.github = BodyGitHub()
+        self.projects = self.tmp / "projects"
+        self.projects.mkdir()
+        self.log = self.tmp / "events.jsonl"
+        self.log.write_text("", encoding="utf-8")
+        self.write_record()
+
+    def write_record(self, bugs=()):
+        """The last pass that swept: `run.swept`, as the records before the intake filed these rows hold it."""
+        record = self.build("2026-12-15", bugs=list(bugs))
+        record["run"].update(ts="2026-12-15T00:00:00Z", swept=["fanout"])
+        self.rec.write(record, force=True)
+        self.record = record
+
+    def error(self, key="run-0123456789", day=16, **over):
+        self.log_row("agent_run_finding", day, key=key, tool="get_plot", error="HTTP 500: no image LabMouse7", run="r1",
+                     desc="agent run r1: `get_plot` failed: HTTP 500: no image LabMouse7", file="api/src/x.jl", line=12, **over)
+
+    def repeat(self, runs, day):
+        self.log_row("agent_run_finding", day, key="rep-0123456789", kind="repeat", tool="set_gate", error="HTTP 400: bad gate",
+                     template="bad gate", runs=runs, desc=f"{runs} runs", run=f"r{runs}", file=None, line=None)
+
+    def log_row(self, event, day, **payload):
+        append_event(event, payload, session="s", commit="abcdef0123", branch="b", ts=f"2026-12-{day}T00:00:00Z",
+                     log_path=self.log)
+
+    def close(self, n, reason, day):
+        self.github.issues[n].update(state="closed", reason=reason, closed_at=f"2026-12-{day}T12:00:00Z")
+
+    def night(self):
+        self.record, ids = af.nightly_intake(self.record, "2026-12-18", gh=_gh(self.github), log_path=self.log,
+                                             projects=self.projects)
+        self.assertEqual(self.rec.validate(self.record), [])
+        return ids
+
+    def test_an_agent_runs_error_is_filed_once_and_its_message_stays_local(self):
+        self.error()
+        self.assertEqual(self.night(), ["B1"])
+        (i,) = self.github.issues.values()
+        self.assertEqual(i["labels"], {"agent-found", "hit"})
+        self.assertIn("HTTP 500", i["title"])
+        self.assertNotIn("LabMouse7", i["title"] + i["body"])
+        (b,) = self.record["bugs"]
+        self.assertIn("LabMouse7", b["desc"])   # verify reads the local text
+        self.assertEqual((b["key"], b["file"], b["line"], b["log_key"]), ("issue-1", "api/src/x.jl", 12, "run-0123456789"))
+        self.error(day=17)   # a second run hits it: the same open issue
+        self.assertEqual(self.night(), [])
+        self.assertEqual(len(self.github.issues), 1)
+
+    def test_what_the_last_sweep_took_in_or_answered_is_not_filed(self):
+        self.write_record([_bug("B1", key="run-aaaaaaaaaa", status="wont_fix"), _bug("B2", key="run-bbbbbbbbbb")])
+        self.error(day=14)
+        self.error(key="run-aaaaaaaaaa")
+        self.error(key="run-bbbbbbbbbb")   # still open: carried under its own key
+        self.night()
+        self.assertEqual(self.github.issues, {})
+
+    def test_one_the_last_sweep_left_waiting_is_filed_when_hit_again(self):   # no pass carries those any more
+        self.write_record([_bug("B1", key="run-aaaaaaaaaa", status="unjudged"), _bug("B2", key="run-bbbbbbbbbb", status="parked")])
+        self.error(key="run-aaaaaaaaaa")
+        self.error(key="run-bbbbbbbbbb")
+        self.night()
+        self.assertEqual(len(self.github.issues), 2)
+
+    def test_with_no_pass_that_swept_nothing_is_filed(self):   # a store that starts now has no old rows to end
+        for f in (self.tmp / "judge-runs").glob("*.json"):
+            f.unlink()
+        self.error()
+        self.night()
+        self.assertEqual(self.github.issues, {})
+
+    def test_a_dry_run_files_and_logs_nothing(self):
+        self.error()
+        before = self.log.read_text(encoding="utf-8")
+        rows, _ = af.collect(_gh(self.github), af.read_events(self.log), pass_ts="2026-12-18T00:00:00Z", write=False,
+                             log_path=self.log, projects=self.projects)
+        self.assertEqual((rows, self.github.issues, self.log.read_text(encoding="utf-8")), ([], {}, before))
+
+    def test_a_reviewers_note_stays_local(self):
+        self.log_row("agent_run_finding", 16, key="rev-1", kind="review", tool=None, error=None, cause="guide",
+                     note="LabMouse7 is wrong", guide="tracking", project="pRoj1x", section="d01",
+                     desc="marked bad: LabMouse7 is wrong", file=None, line=None)
+        self.night()
+        (i,) = self.github.issues.values()
+        self.assertIn("the guide didn't say it", i["title"])
+        self.assertNotIn("LabMouse7", i["title"] + i["body"])
+        self.assertNotIn("pRoj1x", i["title"] + i["body"])
+        (b,) = self.record["bugs"]
+        self.assertEqual((b["marker"], b["review"], b["note"]), ("run review", True, "LabMouse7 is wrong"))
+
+    def test_each_edit_of_a_repro_test_is_its_own_issue_for_the_owner(self):
+        for day in (16, 17):
+            self.log_row("result_review_test_edited", day, slug="result-00000001", file="a/test_x.py", reason=f"reason {day}")
+            self.night()
+            self.close(len(self.github.issues), "not planned", day)
+        self.assertEqual(len(self.github.issues), 2)
+        self.assertEqual([b.get("owner_only") for b in self.record["bugs"]], [True, True])
+
+    def test_a_repeated_error_is_one_issue_as_its_count_grows_and_keeps_its_own_rules(self):
+        self.repeat(2, 16)
+        self.night()
+        self.repeat(3, 17)
+        self.night()
+        self.assertEqual(len(self.github.issues), 1)
+        (b,) = self.record["bugs"]
+        self.assertEqual((b["marker"], b["repeat"], b["runs"]), ("repeated agent error", True, 3))
+        verify = _load(_ROOT / "scripts" / "judge" / "verify.py", "verify_t")
+        self.assertIn("(repeated agent error, ", verify.prompt_for([b]))
+
+    def test_a_declined_repeat_reopens_only_once_its_count_doubles(self):
+        self.repeat(3, 16)
+        self.night()
+        self.close(1, "not planned", 16)
+        self.repeat(5, 17)
+        self.night()
+        self.assertEqual((self.github.issues[1]["state"], self.record["bugs"][0]["status"]), ("closed", "wont_fix"))
+        self.repeat(6, 18)
+        self.assertEqual(self.night(), ["B2"])
+        self.assertEqual((self.github.issues[1]["state"], len(self.github.issues)), ("open", 1))
+        (b,) = self.record["bugs"]   # its ended bug is replaced, not kept beside it
+        self.assertEqual((b["key"], b["status"], b["runs"]), ("issue-1", "open", 6))
+
+    def test_a_declined_error_that_is_no_repeat_stays_closed(self):
+        self.error()
+        self.night()
+        self.close(1, "not planned", 16)
+        self.error(day=18)
+        self.night()
+        self.assertEqual(self.github.issues[1]["state"], "closed")
+
+    def test_one_verify_said_cannot_happen_reopens_when_a_run_hits_it(self):
+        self.error()
+        self.night()
+        self.record["bugs"][0].update(status="dismissed", verify={"verdict": "guard", "trigger": "x"})
+        self.rec.write(self.record, force=True)
+        self.close(1, "not planned", 16)
+        self.error(day=17)
+        self.assertEqual(self.night(), ["B2"])
+        self.assertEqual(self.github.issues[1]["state"], "open")
+
+    def test_a_fixed_one_reopens_on_a_sighting_after_its_close_only(self):
+        self.error(day=16)
+        self.night()
+        self.close(1, "completed", 18)
+        self.error(day=17)   # met before the fix landed
+        self.night()
+        self.assertEqual(self.github.issues[1]["state"], "closed")
+        self.record["bugs"][0].update(status="gone")
+        self.record["queue"] = [{"kind": "bug", "ref": "B1"}]
+        self.error(day=19)
+        self.night()
+        self.assertEqual(self.github.issues[1]["state"], "open")
+        self.assertEqual([(b["id"], b["status"]) for b in self.record["bugs"]], [("B2", "open")])
+        self.assertEqual(self.record["queue"], [])   # nothing queued for the bug that was replaced
+
+    def test_a_repeat_the_sweep_dismissed_is_filed_once_its_count_doubles(self):
+        self.write_record([_bug("B1", key="rep-0123456789", status="dismissed", runs=2, repeat=True)])
+        self.repeat(3, 16)
+        self.night()
+        self.assertEqual(self.github.issues, {})
+        self.repeat(4, 17)
+        self.night()
+        self.assertEqual(len(self.github.issues), 1)
+
+    def test_one_that_cannot_be_filed_is_tried_again_the_next_night(self):
+        self.error()
+        real, down = self.github, []
+
+        def flaky(args, input):
+            if args[:2] == ["issue", "create"] and not down:
+                down.append(1)
+                raise af._issues.GhError("gh issue create exited 1: HTTP 422")
+            return real(args, input)
+        self.github = flaky
+        self.assertEqual(self.night(), [])
+        self.assertEqual(self.night(), ["B1"])
 
 
 class TitleTest(unittest.TestCase):
@@ -164,28 +348,17 @@ class IntakeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             log = pathlib.Path(tmp) / "events.jsonl"
             log.write_text("", encoding="utf-8")
-            record, _ = af.nightly_intake({"bugs": []}, "2026-12-18", gh=_gh(self.github), log_path=log)
+            record, _ = af.nightly_intake({"bugs": []}, "2026-12-18", gh=_gh(self.github), log_path=log,
+                                          projects=pathlib.Path(tmp))
             self.assertNotIn("owner_only", record["bugs"][0])
             for event, p in (("result_review_finding", {"slug": "result-00000001", "marker": "reproduced", "file": "a.jl",
                                                         "line": 1, "desc": "wrong"}),
                              ("result_review_finding_resolved", {"slug": "result-00000001", "outcome": "filed",
                                                                  "reason": f"#{self.n}"})):
                 append_event(event, p, session="s", branch="b", commit="c", log_path=log)
-            record, _ = af.nightly_intake(record, "2026-12-19", gh=_gh(self.github), log_path=log)
+            record, _ = af.nightly_intake(record, "2026-12-19", gh=_gh(self.github), log_path=log,
+                                          projects=pathlib.Path(tmp))
             self.assertTrue(record["bugs"][0]["owner_only"])
-
-class SweepTest(_Repo):
-    def test_an_agent_found_issue_goes_straight_to_verify_with_its_issue_mapped(self):
-        row = {"event": "agent_found_issue", "ts": "2026-10-05T00:00:00Z", "branch": None, "commit": None,
-               "payload": {"key": "issue-7", "number": 7, "file": "a.py", "line": 3, "desc": "t\n\nwhat"}}
-
-        def no_judge(prompt):
-            raise AssertionError("an agent-found issue never goes to the excerpt judge")
-        bugs, _ = self.sweep([row], judge=no_judge)
-        (b,) = bugs
-        self.assertEqual((b["key"], b["kind"], b["status"]), ("issue-7", "agent_found", "open"))
-        self.assertEqual(b["issue"]["number"], 7)
-        self.assertEqual(self.b.AGENT_FOUND_EVENT, af.EVENT)
 
 
 class MirrorTest(_IssuesFixture):
@@ -277,10 +450,13 @@ class PrLeftoversTest(unittest.TestCase):
         self.assertEqual(len(leftovers.unpointed(body)), 2)
         self.assertIn("agent-found", leftovers.problem(body))
 
-    def test_an_issue_slug_or_reason_points_it(self):
-        body = ("- Left as is: filed as #2990.\n- Out of scope (fanout-1a2b3c4d, the judge sweeps it).\n"
+    def test_an_issue_or_a_reason_points_it(self):
+        body = ("- Left as is: filed as #2990.\n- Out of scope (minor: a label only).\n"
                 "- The label is left as is by design.\n- Not in this PR: docs/todo/RULE_GATING_PLAN.md P5.\n")
         self.assertEqual(leftovers.unpointed(body), [])
+
+    def test_a_bare_finding_slug_points_nowhere(self):   # nothing re-reads a finding once its commit is in
+        self.assertEqual(len(leftovers.unpointed("- Out of scope (fanout-1a2b3c4d).\n")), 1)
 
     def test_a_minor_one_is_answered_by_saying_so(self):   # agent-found refuses it, so there is no number to give
         self.assertEqual(leftovers.unpointed("- The sibling label is left as is: minor, a tooltip only.\n"), [])

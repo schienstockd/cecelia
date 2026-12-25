@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Weekly judge — the pass: pin, sweep the bugs, verify them, tally the rules, record, publish.
+"""Weekly judge — the pass: pin, carry the bugs, verify them, tally the rules, record, publish.
 
 Design: docs/ai-assist/WEEKLY_JUDGE.md.
 
 Python does everything deterministic: the lock, pinning `origin/main`, the persistent worktree, the
-record and the PR. `claude -p` is used three ways, each capped: the bug sweep's one tool-less call
-(`bugs.py`), read-only verify agents in a sandbox (`verify.py`), and the finding→rule mapping
-(`rules.py`). The owner's answers since the last pass (`pixi run judge-review`) are folded into the
-previous record first, so a `wont_fix` bug is not carried. Then the agent run records' reviews
-(`run_reviews.py`): each new `guide` / `platform` cause a person set is logged as an
-`agent_run_finding`, so the sweep opens it; `agent` causes are listed per guide in the record.
+record and the PR. `claude -p` is used two ways, each capped: read-only verify agents in a sandbox
+(`verify.py`), and the finding→rule mapping (`rules.py`). The owner's answers since the last pass
+(`pixi run judge-review`) are folded into the previous record first, so a `wont_fix` bug is not
+carried. Bugs come from issues, filed by agents or from the local log (`agent_found.collect`), and from
+the stranded-commit check (`bugs.py`); `agent` causes on run records are listed per guide in the record.
 
 A crash at any stage still writes a failure record, so a missing week is visible rather than silent.
 So does a usage limit (`judge.RateLimited`): no later call could run, and a record where nothing
@@ -19,7 +18,7 @@ was judged would read like a quiet week. That one exits `EX_TEMPFAIL` and leaves
 and the record and PR say which step didn't run (`run.failed`).
 
 Usage:
-    pixi run judge-weekly                  # pin origin/main, sweep, verify, record, issues + status comment
+    pixi run judge-weekly                  # pin origin/main, carry, verify, record, issues + status comment
     pixi run judge-weekly -- --no-pr       # write the record and mirror the issues; no rules PR
     pixi run judge-weekly -- --dry-run     # print the record; write nothing
     pixi run judge-weekly -- --no-issues   # the old layout: the record in a PR, no issues
@@ -51,7 +50,6 @@ from cecelia.effectiveness.attribution import footer, run_lines  # noqa: E402
 from cecelia.effectiveness import read_events  # noqa: E402
 from cecelia.effectiveness import public_text as _public_text  # noqa: E402
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
-from cecelia.effectiveness.judge_staleness import backlog_warning  # noqa: E402
 from cecelia.effectiveness.state import judge_worktree, state_dir, try_lock  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 
@@ -249,28 +247,21 @@ def _pr_body(record: dict) -> str:
                 f"`{record['run']['error']}`.\n\nRecord: `{rel}`. The previous run's PR stays open."
                 f"\n\n{_footer(record)}\n")
     bugs = record["bugs"]
-    n = {k: sum(b["status"] == k for b in bugs) for k in ("open", "gone", "parked")}
+    n = {k: sum(b["status"] == k for b in bugs) for k in ("open", "gone")}
     new = sum(_record.newly_open(b, date) for b in bugs)
     # a `reverify` bug verify didn't reach still holds its verdict from before the fix: not checked
     verified = sum(b["status"] == "open" and bool(b.get("verify")) and not b.get("reverify") for b in bugs)
     decide = len(record["queue"])
     landed, confirmed = _record.landed_counts(bugs)
     # fixed: what is gone, and a `dismissed` bug with a landed fix or that verify found fixed (a repeated error)
-    due = sum(b["status"] == "parked" and bool(b.get("recheck")) for b in bugs)
     fixed = n["gone"] + sum(b["status"] == "dismissed" and (bool(b.get("fix_landed")) or _record.verified_fixed(b))
                             for b in bugs)
     lines = [f"Weekly judge, {date}. Record: [`{rel}`]({rel}). Point a session at it to work the bugs.", "",
              f"**Bugs: {n['open']} open** ({verified} verified, {new} new)"
-             + (f", {n['parked']} parked (can't happen yet" + (f"; {due} due a re-check" if due else "") + ")"
-                if n["parked"] else "")
              + f", {fixed} fixed since the last pass"
              + (f", {landed - confirmed} more with a fix landed, awaiting re-check" if landed > confirmed else "")
-             + f", {_record.backlog_line(record)}"
              + (f", {decide} for you to decide (`pixi run judge-review`)" if decide else "") + "."]
     failed = record["run"].get("failed") or {}
-    if failed.get("sweep"):
-        lines += ["", f"**The bug sweep's judge failed** (`{_record.one_line(failed['sweep'])}`): nothing was "
-                      "re-checked, so open bugs stay open and new findings wait for the next pass."]
     agents = (record["run"]["spend"].get("verify") or {}).get("failed")
     if agents:
         lines += ["", f"**Verify:** {agents} bug(s) unverified, their agent failed (the cron log has why)."]
@@ -375,7 +366,7 @@ def _now() -> str:
 
 
 def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, date: str | None = None,
-           live: bool = True, persist: bool = True, bug_judge: _t.Callable | None = None,
+           live: bool = True, persist: bool = True,
            merged_prs: _t.Callable | None = None, verifier: _t.Callable | None = None,
            assign: _t.Callable | None = None, state: dict | None = None,
            projects: pathlib.Path | None = None, fixture_projects: pathlib.Path | None = None,
@@ -390,8 +381,8 @@ def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, da
     `fixture_requests.ENV` variable, else the Cecelia config's projects dir; none → the step only lists
     the open requests). `coherence`: counts the checkout (default `coherence.run` on a live pass; a
     pass that isn't live counts nothing unless given one). `plan_judge`: the plan post-mortem's judge
-    call (default `plan_postmortem.default_judge`). `agent_found(events, pass_ts, write)`: the open
-    agent-found issues as new event rows, and the closed ones (default `agent_found.intake` with the
+    call (default `plan_postmortem.default_judge`). `agent_found(events, pass_ts, write, projects)`: the open
+    agent-found issues as new event rows, and the closed ones (default `agent_found.collect` with the
     owner's `gh` on a live pass; none otherwise). With `persist`, it also stages a cut per matched request outside the repo
     (`fixture_requests.stage_cuts`). `state` is
     updated as it goes (`stage`, `sha`), so a crash can say where it stopped.
@@ -400,14 +391,12 @@ def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, da
     ts = _now()
     date = date or ts[:10]
     state["stage"] = "pin"
-    rerun = None   # an untested bug's function is mutated again in the pinned worktree
     wt = None
     if live:
         sha = state["sha"] = pin(ref)
         state["stage"] = "worktree"
         wt = worktree or default_worktree()
         prepare_worktree(wt, sha)
-        rerun = lambda file, lo, hi: _bugs.default_rerun(file, lo, hi, root=wt, env=clean_env())   # noqa: E731
     else:
         sha = state["sha"] = git_output("rev-parse", "--verify", f"{ref}^{{commit}}", cwd=str(_REPO))
         if not sha:
@@ -427,10 +416,8 @@ def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, da
         history.append(applied)
     previous = history[-1] if history else None
     events = list(read_events())
-    # a person's causes on run records: new `guide` / `platform` ones join the log the sweep reads
     state["stage"] = "run reviews"
     reviewed = _run_reviews.scan(projects)
-    events += _run_reviews.log_new(reviewed, events, pass_ts=ts, write=persist)
     # open fixture requests against the source projects: counts on the record, names and staged cuts local
     state["stage"] = "fixture requests"
     fixtures = _fixture_requests.run(fixture_projects, write=persist)
@@ -439,20 +426,18 @@ def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, da
     count = coherence or (_coherence.run if live else None)
     counts = _coherence.trend(count(wt or _REPO), history) if count else None
     failed: dict = {}   # step → why its judge didn't run; a usage limit raises instead
-    # issues agents filed for what they saw and didn't fix: each joins the sweep as a bug
+    # what agents filed and what only the local log knows: each open issue is a bug
     state["stage"] = "agent-found issues"
     intake = agent_found or (_default_intake if live else None)
     closed: dict[int, str] = {}
+    taken: list[dict] = []
     if intake:
         try:
-            rows, closed = intake(events, ts, persist)
-            events += rows
+            taken, closed = intake(events, ts, persist, projects)
         except Exception as e:   # noqa: BLE001 — GitHub down or a bad issue: they wait for the next pass
             failed["agent_found"] = f"{type(e).__name__}: {e}"[:300]
     state["stage"] = "bugs"
-    sweep_tokens: dict = {}
-    bugs, sweep_usd = _bugs.sweep(events, date=date, sha=sha, previous=previous, judge=bug_judge,
-                                  merged_prs=merged_prs, meter=sweep_tokens, failures=failed, rerun=rerun)
+    bugs = _bugs.carry(events, date=date, sha=sha, previous=previous, taken=taken, merged_prs=merged_prs)
     bugs = _agent_found.settle(bugs, closed)
     state["stage"] = "verify"
     bugs, verified = _verify.verify(bugs, date=date, sha=sha, agent=verifier)
@@ -468,28 +453,28 @@ def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, da
         events, date=date, sha=sha, history=history, judge=plan_judge, meter=plan_tokens, failures=failed,
         answered=_review.rule_answers(history, reviews))
     proposals = [*proposals, *plan_props]
-    steps = {"sweep": sweep_tokens, "verify": verified.get("tokens") or {}, "rules": rules_tokens,
+    steps = {"verify": verified.get("tokens") or {}, "rules": rules_tokens,
              **({"plan_postmortem": plan_tokens} if plan_tokens else {})}
     total: dict = {}
     for t in steps.values():
         _judge.add_tokens(total, t)
-    spend = {"sweep_usd": round(sweep_usd, 4), "verify_usd": verified["usd"], "rules_usd": round(rules_usd, 4),
+    spend = {"verify_usd": verified["usd"], "rules_usd": round(rules_usd, 4),
              **({"plan_postmortem_usd": round(plan_usd, 4)} if plan_usd else {}),
-             "total_usd": round(sweep_usd + verified["usd"] + rules_usd + plan_usd, 4), "verify": verified,
+             "total_usd": round(verified["usd"] + rules_usd + plan_usd, 4), "verify": verified,
              "tokens": {**steps, "total": total},
              "finding_bins": bins}
     record = _record.build(date, ts=ts, sha=sha, bugs=bugs, rules=rows, proposals=proposals, spend=spend,
                            agent_causes=_run_reviews.agent_causes(reviewed), fixture_requests=fixtures,
                            coherence=counts, plan_postmortem=plan_pm)
     record["run"].update(rules_window_days=_rules.WINDOW_DAYS, min_sessions=_rules.MIN_SESSIONS,
-                         swept=list(_bugs.SOURCES),
-                         backlog_last=_record.backlog(previous["bugs"]) if previous else None,
                          **({"failed": failed} if failed else {}))
     return record
 
 
-def _default_intake(events: list[dict], pass_ts: str, write: bool) -> tuple[list[dict], dict[int, str]]:
-    return _agent_found.intake(_issues.Gh(_issues.repo_slug()), events, pass_ts=pass_ts, write=write)
+def _default_intake(events: list[dict], pass_ts: str, write: bool,
+                    projects: pathlib.Path | None) -> tuple[list[dict], dict[int, str]]:
+    return _agent_found.collect(_issues.Gh(_issues.repo_slug()), events, pass_ts=pass_ts, write=write,
+                                projects=projects)
 
 
 def newer_record(record: dict) -> str | None:
@@ -497,6 +482,16 @@ def newer_record(record: dict) -> str | None:
     None. Such a record acts on nothing a newer one owns: not the issues, not the open run PRs."""
     newest = max((r["date"] for r in _record.pass_records()), default=record["date"])
     return newest if newest > record["date"] else None
+
+
+def issues_line(report: dict) -> str:
+    """The cron log's word on the issue mirror. A back-dated pass's report carries `error` too, but
+    it was superseded, not broken: said apart, as its status comment does."""
+    if report.get("superseded_by"):
+        return _issues.superseded_line(report)
+    if "error" in report:
+        return "failed: " + report["error"]
+    return "; ".join(_issues.report_lines(report))
 
 
 def mirror_issues(record: dict, gh: "_issues.Gh | None" = None) -> dict:
@@ -535,9 +530,7 @@ def post_status(record: dict, report: dict | None, *, pr: str | None = None,
     comment is kept on the record too (`run.status_comment`), so the recital console says so."""
     try:
         gh = gh or _issues.Gh(_issues.repo_slug())
-        paths = sorted(_record.store_root().glob("*.json"))
-        warning = backlog_warning(paths) if record.get("kind") != "failure" else None
-        n = _issues.post_status(gh, _issues.status_text(record, report, repo=gh.repo, pr=pr, warning=warning))
+        n = _issues.post_status(gh, _issues.status_text(record, report, repo=gh.repo, pr=pr))
         return f"status comment on {_issues.issue_url(gh.repo, n)}" if n else "status comment (dry run)"
     except Exception as e:  # noqa: BLE001 — the record stands; the cron log has why
         record["run"]["status_comment"] = {"error": f"{type(e).__name__}: {e}"}
@@ -618,8 +611,7 @@ def main(argv: list[str] | None = None) -> int:
         if issues_on(args):
             state["stage"] = "issues"
             report = mirror_issues(record)
-            print("  issues: " + ("failed: " + report["error"] if "error" in report else
-                                  "; ".join(_issues.report_lines(report))), file=sys.stderr)
+            print("  issues: " + issues_line(report), file=sys.stderr)
             pr = None
             if not args.no_pr:
                 state["stage"] = "publish"

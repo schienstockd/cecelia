@@ -231,6 +231,7 @@ include(joinpath(@__DIR__, "suite", "channel_names_dotted.jl"))   # a dotted cha
 # Gating + statistics QC and the chain's end-of-run cohort QC (CECELIA_STRUCTURE_PLAN rank 8).
 include(joinpath(@__DIR__, "suite", "structure_qc.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_stats_floor.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_smooth_sparse_note.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_stats_ties.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_channel_fallback_case.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_channel_fallback_steal.jl"))

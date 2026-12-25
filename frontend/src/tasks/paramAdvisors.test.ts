@@ -395,6 +395,20 @@ describe('spatialSigmaAdvisory', () => {
     expect(`${a.message} ${a.tip}`).not.toMatch(/\bAF\b|autofluor|background subtraction/i)
   })
 
+  it('says nothing at 0 when the window runs no temporal step', () => {
+    for (const frames of [1, 2]) for (const stat of ['median', 'gated'])
+      expect(spatialSigmaAdvisory(0, stat, frames)).toBeNull()
+    expect(spatialSigmaAdvisory(0, 'gated', 3)!.severity).toBe('fail')
+  })
+
+  it('says nothing at 0 on still images, whose temporal settings the run drops', async () => {
+    const values = { temporalStat: 'gated', temporalFrames: 3 }
+    const adv = paramAdvisor({ key: 'spatialSigma', type: 'float' })!
+    const p = { key: 'spatialSigma', type: 'float' }
+    expect(await adv.advise(0, { values, images: [{ uid: 'a', sizeT: 1 }] }, p)).toBeNull()
+    expect((await adv.advise(0, { values, images: [{ uid: 'a', sizeT: 1 }, { uid: 'b', sizeT: 9 }] }, p))!.severity).toBe('fail')
+  })
+
   it('fails at 0 for gated, which is the case that produces a copy of the input', () => {
     expect(spatialSigmaAdvisory(0, 'gated')!.severity).toBe('fail')
   })

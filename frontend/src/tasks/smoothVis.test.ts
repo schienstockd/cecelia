@@ -86,7 +86,7 @@ describe('median vs gated', () => {
 })
 
 describe('smoothVisColumns', () => {
-  const vis = smoothVisColumns({ frames: 5, sigma: 1, planes: 600, channels: 2, farnebackMaxShiftPx: 8 })
+  const vis = smoothVisColumns({ frames: 5, sigma: 1, planes: 600, farnebackMaxShiftPx: 8 })
 
   it('shows the input BESIDE the three methods, not stranded above them', () => {
     // Spanning it over the triple was true — one sequence, shared — but it read as a fourth thing
@@ -174,7 +174,7 @@ describe('farneback (flow-warped) column', () => {
 })
 
 describe('the verdict under the figure', () => {
-  const base = { sigma: 1, planes: 600, channels: 2, farnebackMaxShiftPx: 8 }
+  const base = { sigma: 1, planes: 600, farnebackMaxShiftPx: 8 }
 
   it('says the median is enough at the DEFAULT window, where the three agree', () => {
     // The case a user must not misread: near-identical grids are the answer, not a broken figure.
@@ -184,7 +184,7 @@ describe('the verdict under the figure', () => {
   it('names a motion-compensated method at the windows where the median smears', () => {
     for (const frames of [5, 9]) {
       const note = smoothFigure({ ...base, frames }).note
-      expect(note).toMatch(/(Gated|Flow-warp) keeps what the median smears/)
+      expect(note).toMatch(/(Gated|Flow-warp) keeps what the median dims/)
     }
   })
 
@@ -323,19 +323,19 @@ describe('spatial method figure', () => {
 
 describe('gatedCost', () => {
   it('is the size of YOUR movie, not the one it was measured on', () => {
-    // 180t x 19z x 1ch at 0.12 s/plane is #554's ~7 min — the rate is the constant, the size is not.
-    expect(gatedCost(180 * 19, 1)).toBe('~7 min')
-    expect(gatedCost(31 * 32, 4)).toBe('~8 min')
+    // 180t x 19z at 0.12 s/plane is #554's ~7 min — the rate is the constant, the size is not.
+    expect(gatedCost(180 * 19)).toBe('~7 min')
+    expect(gatedCost(31 * 32)).toBe('~2 min')
   })
 
   it('falls back to the RATE, not to a shrug, when no image is selected yet', () => {
     // The ordinary state of opening the figure to decide before ticking anything. "minutes" was the
     // shape of an answer without being one.
-    expect(gatedCost(null, 2)).toBe('0.12 s / plane')
-    expect(gatedCost(0, 2)).toBe('0.12 s / plane')
+    expect(gatedCost(null)).toBe('0.12 s / plane')
+    expect(gatedCost(0)).toBe('0.12 s / plane')
   })
 
   it('does not print "~0 min" for a small stack', () => {
-    expect(gatedCost(10, 1)).toBe('~1 s')
+    expect(gatedCost(10)).toBe('~1 s')
   })
 })
