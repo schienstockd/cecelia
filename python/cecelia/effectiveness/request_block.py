@@ -47,9 +47,9 @@ NO_HUMAN = "No human request"
 #: A record's status: waiting for a ledger PR, in a merged ledger, or cut by the maintainer.
 PENDING, PUBLISHED, CUT = "pending", "published", "withheld"
 
-GH_PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
+GH_PR_CREATE = re.compile(r"\bgh\s+(?:(?:-R\s*|--repo[=\s]\s*)\S+\s+)?pr\s+(?:(?:-R\s*|--repo[=\s]\s*)\S+\s+)?create\b")
 #: The same in a transcript's JSON, where a line continued with a backslash reads `\\\n`.
-_RAW_PR_CREATE = re.compile(r"\bgh(?:\s|\\\\\\n)+pr(?:\s|\\\\\\n)+create\b")
+_RAW_PR_CREATE = re.compile(r"\bgh(?:\s|\\\\\\n)[^\"]{0,200}?\bpr(?:\s|\\\\\\n)[^\"]{0,200}?\bcreate\b")
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)\b")
 _PR_REPO = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+\b")
 _HEAD_FLAG = re.compile(r"""(?:--head[=\s]|-H\s)\s*['"]?([^\s'";&|)]+)""")

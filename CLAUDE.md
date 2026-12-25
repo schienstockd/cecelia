@@ -299,7 +299,8 @@ gap in the PR.** A reservation like "not run on <X> data" names the request id. 
 ## Git & commits
 
 **Branch + PR for everything; never commit or push to `main`** (releases are tagged off `main` after
-merge). Full conventions — branch naming, commit style, how PRs are opened, release tagging — in
+merge). **One change per PR, described in at most 150 words**, written to a file in its own step before `gh pr create`
+(the Bash guard refuses the rest). Full conventions — branch naming, commit style, how PRs are opened, release tagging — in
 [`docs/DEV.md`](docs/DEV.md).
 
 **Agents: remind the maintainer about worktree cleanup.** When `pixi run bootstrap-worktree` prints its

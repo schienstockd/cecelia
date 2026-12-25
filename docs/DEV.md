@@ -110,10 +110,28 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   say `gh` was absent and that the agent should hand over the `pull/new/<branch>` link for the maintainer to
   open and paste a body into — that stopped being true, and the stale instruction had agents doing
   the manual dance for no reason.)
-- **Always write a complete PR body** — for *every* branch, not just large ones. The commit message
-  and the PR body serve different readers (reviewers skim the PR on GitHub), so a body is always
-  worth giving — short for small branches, but never omitted. Pass it as a file
-  (`gh pr create --body-file <path>`) rather than inline, so markdown and newlines survive the shell.
+- **Keep the PR body short: aim for 120 words, at most 150** (the Bash guard refuses more; the footer, `Fixes #N` lines and
+  code blocks don't count). Say what changes for the user, then only the lines that apply:
+
+  ```
+  Results: <what changes in a value, a saved population or a default>   (required when one does)
+  Look at: <what to check in the app, or in the diff>
+  Not checked: <what wasn't run or seen>
+  Left: #N, or <what> is minor because <why>
+  Fixes #N
+  ```
+
+  No test counts, function lists or review rounds: a squash merge keeps the commit messages, which have them. Nothing that is
+  only true until the merge, except the order to merge in.
+- **One change per PR.** A fix that changes results gets its own PR. A small extra gets one `Also:` line. Steps of one change
+  opened the same day are one PR.
+- **The title says what changed**, with no status words or finding ids: it becomes the line in main's history.
+- **If the change differs after the PR is opened, rewrite the body** before the merge.
+- **Stacked PRs merge parent first.** Don't arm auto-merge on a child while its parent is open: it would land the parent's
+  change under the child's title.
+- **Write the body to a file named after the branch, in its own Bash call; open the PR in the next one, with literal paths**
+  (`gh pr create --body-file <path>`). The guard runs before the command, so it refuses a body it can't read as it will be sent: a path
+  with a variable, stdin, `--fill`, or a file the same command may still write. Comments and issues are read the same way. Why: [`todo/PR_BODY_PLAN.md`](todo/PR_BODY_PLAN.md).
 - End PR bodies (when an agent drafts one) with the footer **naming the model id and Claude Code
   version writing it**:
 
@@ -124,12 +142,11 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   The Bash guard blocks `gh pr create|edit` into a cecelia checkout whose `--body-file` / `--body`
   lacks the exact line for the calling agent, and prints that line, so copy it from there. The same
   goes for `gh api …/pulls[/N]` setting `body` (`-f`, `-F body=@file`, `--input`). Comment and review
-  endpoints aren't PR bodies: they carry the public-reply line below. A body piped on stdin
-  (`--body-file -`, `body=@-`) isn't checked.
+  endpoints aren't PR bodies: they carry the public-reply line below.
 
 ```bash
 git push -u origin feat/<short-slug>
-gh pr create --base main --title "<type>(<scope>): <summary>" --body-file <path>
+gh pr create --base main --title "<what changed>" --body-file <path>
 # relay the PR URL it prints
 ```
 
@@ -153,7 +170,7 @@ enforces it. A `gh issue comment`, `gh pr comment`, `gh pr review`, `gh issue cr
 `gh api …/comments|reviews|issues` whose body lacks `Claude Code (<model>)` for the calling agent is
 blocked, **on any repo**, and the block prints the line with the model filled in
 (`attribution.reply_line`; for a user-report issue, the footer in [`USER_REPORTS.md`](USER_REPORTS.md)).
-Drop the `— as was the fix` clause when there is none. Bodies piped on stdin aren't checked.
+Drop the `— as was the fix` clause when there is none.
 
 Same rule, and the same reason, as the commit trailer above: this doc pinned one model there for
 months and kept pinning it after that model was superseded, so what shipped recorded when the rule

@@ -1,6 +1,6 @@
 # Shorter PR descriptions that match their change
 
-**Status:** approved by the maintainer (2026-12-25); P1–P3 being built.
+**Status:** approved by the maintainer (2026-12-25); P1 built, P2 and P3 next.
 Depends on: branch `judge/i3-areas` (worktree `cecelia-judge-i1-filing`) for P2. It also edits P1's files, in other
 lines (messages in the hook, *Found, not fixed* in `CLAUDE.md`); whichever merges second takes both.
 **Sibling:** [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) did the same for issues.
@@ -38,11 +38,14 @@ drew its own and compared the text with the changed files, and for about half wi
 ## Decisions (2026-12-25)
 
 1. **D1 — The guard refuses what it can't read.** For a `gh pr create|edit` (or `gh api …/pulls`) that sets a body, the
-   folder and the body file must be literal paths and the file must exist. Before it in the same command only `cd` and
-   `git add|commit|push|fetch|status` may run, with no redirect or `$(…)`, since anything else could write the file.
-   Stdin, an inline body the shell still expands (`$…` or a backtick outside single quotes) and `--fill` (which pastes the commit messages) are refused. Each refusal says what to do: write the file in its own step, then open the PR. So it never judges a
+   folder and the body file must be literal paths and the file must exist. Before it in the same command only `cd`, `git add|commit|push|fetch|status`
+   and steps that only read or print (`git log`, `tail`, `grep`) may run, with no redirect, `--output` or `$(…)`, and none may name the file, since anything else could write the file.
+   Stdin, an inline body the shell still expands (`$…` or a backtick outside single quotes) and `--fill` (which pastes the commit messages) are refused. Each refusal says what to do: write the file in its own step, then open the PR. So it doesn't judge a
    file the command is about to replace. `gh -R schienstockd/cecelia pr …` counts as this repo from any folder, in the
    request ledger too.
+   Comments, reviews and issues are read the same way: their attribution check had the same hole.
+   It catches slips, not every spelling: grouped short flags (`-cb"$(…)"`) or a script run inside a quoted `$(…)` that doesn't
+   name the file still pass unread. No recorded command does either.
    *Not a wrapper script:* the ledger finds PRs by `gh pr create` in transcripts, so a wrapper would need a second path there.
 2. **D2 — What a description says.** What changes for the user; then only the lines that apply: `Results:` (required when a value,
    a saved population or a default changes), `Look at:`, `Not checked:`, `Left:` (`#N`, or why it is minor), `Fixes #N`. No test counts,
@@ -75,6 +78,9 @@ read them there.
   command's shape is judged. The expected answer is written down first for each shape, and a pass counts only when the guard returns
   the stand-in it read. A literal path in its own step, alone or after `cd` and `git push`, must pass. The first, blocked
   attempts of #3122, #3124 and #3153 must be refused for writing the file.
+  *Replayed 2026-12-25:* 134 refused and 23 passed, all as expected (118 wrote the file in the same command). Of 540 recorded
+  commands that mention PRs, no search or document was refused. Of 556 recorded issue and
+  comment commands 494 passed; the rest wrote or named their file in a way the guard can't read. Wrapped forms (`timeout`, `if …; then`, `for`) have unit tests.
 - **P2 — Night fixes** (D5, D6), on `judge/i3-areas`, which changes the same functions: `auto_fix.py`, `deps_fix.py`.
   The `judge-deps` brief asks that its sentence names the bump and the fix. A review round on a follow-up refreshes the sentences too.
 - **P3 — Correct the five wrong descriptions** (#3113, #3122, #3124, #3152, #3153). Other merged PRs stay as they are.
