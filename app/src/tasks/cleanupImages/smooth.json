@@ -2,7 +2,7 @@
   "task": "smooth",
   "fun_name": "cleanupImages.smooth",
   "label": "Smoothing",
-  "citations": [{ "doi": "10.1109/ICCV.1998.710815", "showIf": {"spatialMethod": "bilateral_vst"} }, { "doi": "10.1093/biomet/35.3-4.246", "showIf": {"spatialMethod": "bilateral_vst"} }, { "doi": "10.1109/TIP.2011.2121085", "showIf": {"spatialMethod": "bilateral_vst"} }, { "doi": "10.1007/3-540-45103-X_50", "showIf": {"temporalStat": "farneback"} }],
+  "citations": [{ "doi": "10.1109/ICCV.1998.710815", "showIf": {"spatialMethod": "bilateral_vst"} }, { "doi": "10.1093/biomet/35.3-4.246", "showIf": {"spatialMethod": "bilateral_vst"} }, { "doi": "10.1109/TIP.2011.2121085", "showIf": {"spatialMethod": "bilateral_vst"} }, { "doi": "10.1007/3-540-45103-X_50", "showIf": {"temporalStat": "farneback", "temporalFrames": {"above": 2}} }],
   "purpose": "Average neighbouring pixels in space and time, with no trained model",
   "methodsText": [
     "Smoothing was run on ",

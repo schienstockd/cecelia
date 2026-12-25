@@ -1,4 +1,4 @@
-"""Tests for `scripts/judge/review.py` — the owner's queue of open issues, and the log of rule answers.
+"""Tests for `scripts/judge/review.py` — the owner's queue of open issues.
 
 Design: docs/ai-assist/WEEKLY_JUDGE.md. Keypresses are scripted; GitHub is `FakeGitHub`, the logs are temp files.
 
@@ -35,7 +35,7 @@ class _ReviewFixture(_Fixture):
     def setUp(self):
         super().setUp()
         self.rv = _load_review()
-        self.log, self.state = self.tmp / "review.jsonl", self.tmp / "backlog.json"
+        self.state = self.tmp / "backlog.json"
         slug = mock.patch.object(self.rv._issues, "repo_slug", lambda *a: "owner/repo")
         never = mock.patch.object(self.rv._issues, "_default_run", side_effect=AssertionError("the real gh was called"))
         # never the real projects dir: an answer strips the uids found there from what it posts
@@ -52,9 +52,9 @@ class _ReviewFixture(_Fixture):
             assert self.github.add(b["title"], labels=b["labels"]) == b["number"]
         self.gh = fake_gh(self.github)
 
-    def left(self, reviews=()):
+    def left(self):
         """What the queue still holds, before bundling."""
-        return [(i["kind"], i["ref"]) for i in self.rv.pending(self.record, reviews)]
+        return [(i["kind"], i["ref"]) for i in self.rv.pending(self.record)]
 
     def closed(self):
         return {n: r["state_reason"] for n, r in self.github.rows.items() if r["state"] == "closed"}
@@ -78,25 +78,9 @@ class _ReviewFixture(_Fixture):
         self.launched = []
         launch = kw.pop("launch", lambda prompt, cwd: self.launched.append(prompt))
         kw.setdefault("show_all", True)   # the cards' mechanics; `AutoHeldTest` covers what the nights hold back
-        n = self.rv.run_queue(self.record, read=self.keys(*presses), out=out, path=self.log, use_colour=False,
+        n = self.rv.run_queue(self.record, read=self.keys(*presses), out=out, use_colour=False,
                               width=80, launch=launch, gh=self.gh, state_file=self.state, **kw)
         return n, out.getvalue()
-
-
-class EventLogTest(_ReviewFixture):
-    def test_round_trip_and_a_torn_line_is_skipped(self):
-        self.rv.append_review("rule_status", "2026-10-05", "P1", "rejected", path=self.log)
-        with self.log.open("a", encoding="utf-8") as fh:
-            fh.write('{"half a line\n')
-            fh.write(json.dumps({"schema_version": 9, "event": "rule_status"}) + "\n")
-            # an answer to the weekly judge's bugs, from before the issues took over
-            fh.write(json.dumps({"schema_version": 1, "event": "bug_status", "record": "2026-10-05", "ref": "B1",
-                                 "value": "wont_fix"}) + "\n")
-        self.assertEqual([(r["ref"], r["value"]) for r in self.rv.read_reviews(self.log)], [("P1", "rejected")])
-
-    def test_an_unknown_event_is_refused(self):
-        with self.assertRaises(ValueError):
-            self.rv.append_review("proposal_decision", "2026-10-05", "P1", "accept", path=self.log)
 
 
 class BriefTest(_ReviewFixture):
@@ -132,7 +116,7 @@ class QueueTest(_ReviewFixture):
 
     def test_keys_come_from_press_and_only_the_typed_answer_from_read(self):
         lines = self.keys("my answer")
-        n = self.rv.run_queue(self.record, press=self.keys("w", "a", "q"), read=lines, out=io.StringIO(), path=self.log,
+        n = self.rv.run_queue(self.record, press=self.keys("w", "a", "q"), read=lines, out=io.StringIO(),
                               use_colour=False, width=80, launch=lambda prompt, cwd: None, gh=self.gh, show_all=True,
                               state_file=self.state)
         self.assertEqual((n, self.closed(), self.kept(2)["owner_answer"]), (2, {1: "not_planned"}, "my answer"))
@@ -183,7 +167,7 @@ class QueueTest(_ReviewFixture):
         self.assertIn("0 answered this session · 3 left", out)
         self.queue("w", "w", "w")
         _, out = self.queue()
-        self.assertIn("nothing to review: every question, rule proposal and fixture cut is answered", out)
+        self.assertIn("nothing to review: every question and fixture cut is answered", out)
 
 
 class WorkTest(_ReviewFixture):
@@ -224,73 +208,6 @@ class WorkTest(_ReviewFixture):
         self.list(listed(1, labels=("bug",), verify=FIX))
         self.queue("w")
         self.assertEqual((self.closed(), self.github.labels(1)), ({1: "not_planned"}, {"bug"}))
-
-
-class RuleTest(_ReviewFixture):
-    RULE = "CLAUDE.md → *Testing*"
-
-    def setUp(self):
-        super().setUp()
-        self.list(proposals=[
-            {"id": "P1", "kind": "tighten", "rule": self.RULE, "sources": ["fanout-x", "fanout-gone"],
-             "summary": f"{self.RULE}: agents broke it in 3 sessions (4 findings)"}])
-        events = [{"event": "fanout_audit_finding", "payload": {"slug": "fanout-x", "file": "a.py", "desc": "no test"}},
-                  {"event": "fanout_audit_run", "payload": {"slug": "fanout-x"}}]
-        real = self.rv.read_events   # the review log still reads; only the effectiveness log is scripted
-        patch = mock.patch.object(self.rv, "read_events", lambda path=None: real(path) if path else iter(events))
-        patch.start()
-        self.addCleanup(patch.stop)
-        self.rv._FINDINGS.clear()
-
-    def test_a_proposal_comes_after_the_bugs_with_its_findings(self):
-        self.assertEqual(self.left(), [("rule", "P1")])
-        _, out = self.queue("q")
-        self.assertIn("1 rule proposal(s)", out)
-        self.assertIn("tighten  CLAUDE.md → *Testing*", out)
-        self.assertIn("• a.py: no test", out)
-
-    def test_a_card_shows_the_first_findings_and_the_brief_all_of_them(self):
-        p = self.record["proposals"][0]
-        many = [{"slug": f"s{i}", "file": f"f{i}.py", "desc": "d"} for i in range(self.rv._CARD_FINDINGS + 2)]
-        card = "\n".join(self.rv.describe_rule(self.record, p, many, use_colour=False))
-        self.assertIn("Agents broke it in 3 sessions (4 findings).", card)
-        self.assertNotIn("f9.py", card)
-        self.assertIn("… 2 more; the session gets them all", card)
-        self.assertIn("f9.py", self.rv.rule_brief(self.record, p, many))
-
-    def test_edit_the_rule_briefs_a_session_and_reject_drops_it(self):
-        n, out = self.queue("e")
-        self.assertEqual(n, 1)
-        self.assertIn("✓ P1 → rule session ended", out)
-        brief = self.launched[0]
-        self.assertIn("Rule: `CLAUDE.md` → section *Testing*. Proposal (tighten)", brief)
-        self.assertTrue(request_block.is_generated(brief))
-        self.assertIn("- `fanout-x` a.py: no test", brief)
-        self.assertIn("- `fanout-gone` (not in the log any more)", brief)
-        self.assertIn("pixi run bootstrap-worktree rule-p1-2026-10-05", brief)
-        self.assertEqual(self.rv.pending(self.record, self.rv.read_reviews(self.log)), [])
-        self.log.unlink()
-        self.queue("r")
-        self.assertEqual([(r["event"], r["value"]) for r in self.rv.read_reviews(self.log)],
-                         [("rule_status", "rejected")])
-        self.assertEqual(self.launched, [])
-
-    def test_answers_are_compared_as_instants_not_strings(self):
-        # 09:00 Sydney on the 13th is 22:00 UTC on the 12th: before 23:00Z, though it sorts after as a string
-        old, later = ({"date": d, "proposals": self.record["proposals"]} for d in ("2026-10-05", "2026-10-12"))
-        rows = [{"schema_version": 1, "event": "rule_status", "record": d, "ref": "P1", "value": "rejected", "ts": ts}
-                for d, ts in (("2026-10-05", "2026-10-13T09:00:00+11:00"), ("2026-10-12", "2026-10-12T23:00:00Z"))]
-        self.assertEqual(self.rv.rule_answers([old, later], rows), {self.RULE: "2026-10-12T23:00:00Z"})
-
-    def test_the_latest_answer_per_rule_reaches_the_next_pass_and_an_undo_does_not(self):
-        old, later = ({"date": d, "proposals": self.record["proposals"]} for d in ("2026-10-05", "2026-10-12"))
-        self.rv.append_review("rule_status", "2026-10-05", "P1", "rejected", path=self.log)
-        row = self.rv.append_review("rule_status", "2026-10-12", "P1", "accepted", path=self.log)
-        answers = self.rv.rule_answers([old, later], self.rv.read_reviews(self.log))
-        self.assertEqual(answers, {self.RULE: row["ts"]})
-        self.rv.append_review("rule_status", "2026-10-12", "P1", None, corrects=row["id"], path=self.log)
-        self.rv.append_review("rule_status", "2026-10-05", "P1", None, corrects="x", path=self.log)
-        self.assertEqual(self.rv.rule_answers([old, later], self.rv.read_reviews(self.log)), {})
 
 
 class CutTest(_ReviewFixture):
@@ -339,7 +256,6 @@ class CutTest(_ReviewFixture):
         self.assertTrue((self.test_data / "projects" / "FXAb12Cd" / "1" / "Ab12Cd" / "ccid.json").is_file())
         self.assertIn('status = "met: Ab12Cd"', (self.test_data / "NEEDS.toml").read_text(encoding="utf-8"))
         self.assertFalse((self.cuts / "still").exists())
-        self.assertEqual(self.log.read_text(encoding="utf-8") if self.log.exists() else "", "")   # files, not the log
 
     def test_accepting_a_cut_to_check_by_eye_confirms_it(self):
         _, out = self.cut_queue("n", "q")
@@ -393,7 +309,7 @@ class BundleTest(_ReviewFixture):
 
     def items(self, apart=()):
         return [(i["kind"], i["ref"], i.get("refs")) for i in
-                self.rv.bundles(self.record, self.rv.pending(self.record, []), apart)]
+                self.rv.bundles(self.record, self.rv.pending(self.record), apart)]
 
     def test_a_shared_file_bundles_and_the_rest_stay_single(self):
         self.assertEqual(self.items(), [("bundle", "#1", ["#1", "#2"]), ("work", "#3", None), ("work", "#4", None)])
@@ -448,7 +364,7 @@ class SettleTest(_ReviewFixture):
             f"issue-{n}": {"outcome": o, "reason": f"#{n} said {o}."} for n, o in ((1, "not_real"), (2, "left"), (3, "not_real"))})
 
     def test_the_not_real_ones_share_a_card(self):
-        items = self.rv.settle(self.record, self.rv.pending(self.record, []))
+        items = self.rv.settle(self.record, self.rv.pending(self.record))
         self.assertEqual([(i["kind"], i["ref"], i.get("refs")) for i in items],
                          [("agreed", "#1", ["#1", "#3"]), ("work", "#2", None)])
 

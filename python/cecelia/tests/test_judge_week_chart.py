@@ -247,18 +247,6 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("% of 1 prompts", svg)   # one prompt is under MIN_PROMPTS: no filled cell
         self.assertEqual(wk.summary(data)[0]["area"], "Populations & clusters")   # largest share first
 
-    def test_bugs_per_ten_prs_count_only_settled_weeks_and_need_five_reviewed(self):
-        prs = [_pr(i, f"b{i}", "2026-11-03T00:00:00Z", GATE) for i in range(6)]
-        prs.append(_pr(9, "late", "2026-12-01T00:00:00Z", GATE))
-        bugs = [{"branch": "b0", "logged": ""}, {"branch": "b1", "logged": ""}, {"branch": "late", "logged": ""}]
-        data = _hist(prs, bugs=bugs, reviewed={f"b{i}" for i in range(6)} | {"late"},
-                     last_pass="2026-12-08T13:00:00Z")
-        [pop] = [r for r in wk.summary(data) if r["area"] == "Populations & clusters"]
-        self.assertEqual((pop["bugs"], pop["reviewed"]), (2, 6))
-        self.assertAlmostEqual(pop["per10"], 10 * 2 / 6)
-        [view] = [r for r in wk.summary(data) if r["area"] == "Viewer"]
-        self.assertIsNone(view["per10"])
-
     def test_an_empty_history_renders(self):
         ET.fromstring(wk.render_svg(_hist([])))
 

@@ -107,7 +107,7 @@ def _mechanism_section(
 
     P2 of FINDINGS_EMISSION_PLAN.md — renders per-finding rows with PR links. Each `_finding`
     row (keyed by slug) is joined to its `_finding_resolved` row (via `resolved_event`, written by
-    the P3 hook) by the weekly judge's per-branch policy (`log.per_branch_resolutions_by_slug`), so
+    the P3 hook) by the judge's per-branch policy (`log.per_branch_resolutions_by_slug`), so
     the outcome counts agree with the judge's. Findings without a resolution render as `[unresolved]`.
     """
     run_events = (run_event,) if isinstance(run_event, str) else run_event
@@ -122,7 +122,7 @@ def _mechanism_section(
     if not runs and not findings:
         return ""
 
-    # per branch, as the weekly judge counts: a slug two branches flagged shows the copy one shipped,
+    # per branch, as the judge's charts count: a slug two branches flagged shows the copy one shipped,
     # not whichever branch tagged it last (slugs carry no branch)
     resolutions_by_slug = {s: r for s, r in per_branch_resolutions_by_slug(
         events, finding_events, resolved_events).items() if r is not None}

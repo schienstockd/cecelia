@@ -33,7 +33,8 @@
 "tasks"            = ["app/src/tasks/"]
 "runner"           = ["app/src/runner/", "app/src/lifeline.jl"]
 "python bridge"    = ["app/src/py_runner.jl"]
-"cell data"        = ["app/src/label_props.jl", "app/src/label_correction.jl", "app/src/segmentation.jl"]
+"cell data"        = ["app/src/label_props.jl", "app/src/label_correction.jl", "app/src/label_edits.jl",
+                      "app/src/segmentation.jl"]
 "gating"           = ["app/src/gating/", "app/src/qc_gating.jl"]
 "tracking+spatial" = ["app/src/tracking/", "app/src/behaviour/", "app/src/spatial.jl",
                       "app/src/spatial_graph_lines.jl", "app/src/region_edge_lines.jl", "app/src/skeleton_lines.jl", "app/src/anisotropy.jl",

@@ -67,16 +67,19 @@ class FakeGh:
 
     def __init__(self, prs: list[dict], open_prs: list[dict] | None = None):
         self.prs, self.open, self.calls, self.created = prs, open_prs or [], [], []
+        self.create_fails = False
 
     def heads(self, branch: str, cwd=None, state: str = "merged", prefix: str | None = None):
         self.calls.append(("heads", branch, state, prefix))
         if prefix is not None:
-            return [p for p in self.open if p["headRefName"].startswith(prefix)]
+            return [p for p in (self.prs + self.open if state == "all" else self.open) if p["headRefName"].startswith(prefix)]
         return [p for p in self.prs if p["headRefName"] == branch and (state == "all" or p["state"] == state.upper())]
 
     def run(self, cmd, *, cwd=None, input=None, check=True):
         self.calls.append(tuple(cmd[:3]))
         if cmd[0] == "gh" and cmd[1:3] == ["pr", "create"]:
+            if self.create_fails:
+                raise RuntimeError("gh pr create exited 1: HTTP 502")
             self.created.append({"head": cmd[cmd.index("--head") + 1], "body": input})
             return subprocess.CompletedProcess(cmd, 0, "https://github.com/example-org/example-repo/pull/900\n", "")
         if cmd[0] == "gh" and cmd[1:3] == ["pr", "view"]:
@@ -169,7 +172,7 @@ class EntriesTest(LedgerBase):
         mixed = self.record("s2", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/b")
         self._with_prompts(mixed, brief, "the fix also needs the legend renamed")
         gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-20T01:31:00Z")])
-        offer, waiting = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
+        offer = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
         self.assertEqual([e.key for e in offer], ["s2/2026-11-20T01:00:00.000Z"])
         self.assertIn("> the fix also needs the legend renamed", offer[0].text())
         self.assertNotIn("judge record", offer[0].text())
@@ -178,7 +181,7 @@ class EntriesTest(LedgerBase):
         path = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a", f"{rb.HEADING}\n\n{rb.WITHHELD}\n")
         self._with_prompts(path, "the data is in Zq4Rt8 on the other box")
         gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
-        [entry], _ = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
+        [entry] = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
         self.assertIn("> the data is in <uid> on the other box", entry.text())
         self.assertNotIn(rb.WITHHELD, entry.text())
 
@@ -187,7 +190,7 @@ class EntriesTest(LedgerBase):
                            f"{rb.HEADING}\n\n> check /mnt/staging/Lab/someone\n")
         self._with_prompts(path, "check /mnt/staging/Lab/someone")
         gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
-        [entry], _ = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
+        [entry] = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
         self.assertIn("> check <path>", entry.text())
 
     def test_records_with_no_ask_another_repo_or_no_merged_pr_are_skipped(self):
@@ -202,16 +205,14 @@ class EntriesTest(LedgerBase):
         self.assertNotIn("<!-- request:", out)
         self.assertIn("no pending ask with a merged PR", out)
 
-    def test_at_most_the_limit_oldest_first(self):
+    def test_a_month_of_asks_is_offered_whole(self):
         for i in range(65):
             self.record(f"s{i:02d}", f"2026-11-{10 + i // 10:02d}T0{i % 10}:00:00.000Z", "20261101T000000Z", f"feat/{i}")
         gh = FakeGh([pr(100 + i, f"feat/{i}", "2026-11-02T00:00:00Z") for i in range(65)])
         rc, out = self.generate(gh, dry_run=True)
         keys = [line for line in out.splitlines() if line.startswith("<!-- request:")]
-        self.assertEqual(len(keys), 60)
+        self.assertEqual((len(keys), len(set(keys))), (65, 65))
         self.assertEqual(keys[0], "<!-- request: s00/2026-11-10T00:00:00.000Z -->")
-        self.assertEqual(keys[-1], "<!-- request: s59/2026-11-15T09:00:00.000Z -->")
-        self.assertIn("60 entries (5 more wait)", out)
 
     def test_a_backfilled_record_with_no_branch_matches_by_pr_number(self):
         path = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "")
@@ -274,6 +275,22 @@ class RunTest(LedgerBase):
         self.assertEqual(len(git("worktree", "list", cwd=self.repo).splitlines()), 1)   # its worktree is gone
         offered = json.loads(rl.offered_path(self.store).read_text(encoding="utf-8"))
         self.assertEqual(offered["requests/2026-12-01"]["keys"], ["s1/2026-11-20T01:00:00.000Z"])
+
+
+    def test_a_create_that_failed_here_but_opened_the_pr_is_settled_not_offered_twice(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        prs = [pr(11, "feat/a", "2026-11-20T01:31:00Z")]
+        gh = FakeGh(prs)
+        gh.create_fails = True
+        with self.assertRaises(RuntimeError):
+            self.generate(gh)
+        opened = FakeGh([*prs, pr(900, "requests/2026-12-01", "2026-12-01T00:00:00Z", None, "OPEN")])
+        _, out = self.generate(opened, today=datetime.date(2026, 12, 2))
+        self.assertIn("requests/2026-12-01 is still open", out)
+        self.assertEqual(opened.created, [])
+        never = FakeGh(prs)   # GitHub has no such PR: the next night offers them again
+        self.assertEqual(self.generate(never, today=datetime.date(2026, 12, 2))[0], 0)
+        self.assertEqual([c["head"] for c in never.created], ["requests/2026-12-02"])
 
 
 class SettleTest(LedgerBase):
@@ -476,6 +493,54 @@ class RecoverTest(LedgerBase):
         self.record(t.stem, "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a", status=rb.CUT)
         rc, out = self.generate(self.gh(), dry_run=True)
         self.assertNotIn("recovered", out)
+
+
+class NightlyTest(LedgerBase):
+    """The nightly window's run: a ledger PR a calendar month, and the recovery step on its own week."""
+
+    transcript = BackfillTest.transcript
+
+    def nightly(self, gh: FakeGh, day: str) -> tuple[int, str]:
+        out = io.StringIO()
+        rc = rl.nightly(store=self.store, repo_dir=str(self.repo), repo=REPO, heads=gh.heads, run=gh.run, out=out,
+                        today=datetime.date.fromisoformat(day), home=self.dir / "claude")
+        return rc, out.getvalue()
+
+    def merged(self) -> list[dict]:
+        return [pr(41, "feat/a", "2026-11-20T01:31:00Z"), pr(42, "feat/b", "2026-11-20T02:31:00Z")]
+
+    def test_one_ledger_pr_a_month_and_the_next_month_another(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        gh = FakeGh(self.merged())
+        self.assertEqual(self.nightly(gh, "2026-12-01")[0], 0)
+        self.assertEqual([c["head"] for c in gh.created], ["requests/2026-12-01"])
+        gh.prs.append(pr(900, "requests/2026-12-01", "2026-12-01T00:00:00Z", None, "CLOSED"))
+        self.assertIn("this month's ledger PR is #900", self.nightly(gh, "2026-12-02")[1])
+        self.assertEqual(len(gh.created), 1)
+        self.nightly(gh, "2027-01-01")
+        self.assertEqual([c["head"] for c in gh.created], ["requests/2026-12-01", "requests/2027-01-01"])
+
+    def test_a_missed_pr_is_recovered_while_a_ledger_pr_is_open_and_once_a_week(self):
+        t = self.transcript(self.dir / "claude")
+        self.record(t.stem, "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")   # the guard saw #41 only
+        still_open = [pr(900, "requests/2026-11-19", "2026-11-19T00:00:00Z", None, "OPEN")]
+        gh = FakeGh(self.merged(), still_open)
+        with unittest.mock.patch.object(rl, "recover", wraps=rl.recover) as recover:
+            rc, out = self.nightly(gh, "2026-11-26")
+            self.assertEqual((rc, recover.call_count, gh.created), (0, 1, []), out)
+            self.assertIn("recovered 1 merged PR(s) the guard didn't record: #42", out)
+            self.nightly(gh, "2026-12-02")   # day 6
+            self.assertEqual(recover.call_count, 1)
+            self.nightly(gh, "2026-12-03")
+            self.assertEqual(recover.call_count, 2)
+        self.assertEqual([r["pr"] for r in rb.records(self.store) if r.get("source") == "recovered"], [42])
+
+    def test_when_github_cant_be_asked_it_says_so_and_opens_nothing(self):
+        gh = FakeGh(self.merged())
+        with unittest.mock.patch.object(gh, "heads", return_value=None):
+            rc, out = self.nightly(gh, "2026-12-01")
+        self.assertEqual((rc, gh.created), (1, []))
+        self.assertIn("couldn't list", out)
 
 
 if __name__ == "__main__":

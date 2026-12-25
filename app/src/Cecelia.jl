@@ -55,7 +55,7 @@ export plan_versioned_target, versioned_filepath_write!
 export LATEST_ACTIVE_KEY, LATEST_DEFAULT_VAL
 export json_native
 export project_storage_summary, reclaim_inactive!, remove_image_version!, reclaimable_versions, image_storage
-export rename_value_name!, rename_pop_refs!, follow_pop_paths!
+export rename_value_name!, mask_task_running, rename_pop_refs!, follow_pop_paths!
 export inner_versions_of, prune_inner_versions!
 export reset_image_analysis!, analysis_bytes_of, ANALYSIS_KEEP
 
@@ -184,6 +184,10 @@ export track_correction_metrics, track_correction_qc_findings, TRACK_CORRECTION_
 # rewrite-table builder, the journal, and QC banking.
 export LABEL_OP_KINDS, validate_label_op, build_rewrite
 export label_corrections_path, load_label_corrections, append_label_corrections!
+# edits drawn in the viewer's Edit mode, kept in a log (docs/todo/CORRECTION_DIRECT_PLAN.md, P2)
+export LabelEdit, LabelEditRun, LabelEditState, label_edits_path, load_label_edits, fold_label_edits
+export label_store_checksum, label_edits_match, pending_label_edits, start_label_edits!, append_label_edit!, step_label_edits!
+export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, draw_label
 export label_correction_metrics, label_correction_qc_findings, LABEL_CORRECTION_WARN_FRAC
 # finding what needs correcting — the triage worklist (old R had no equivalent)
 export TrackIssue, find_track_issues, track_issues_for, issue_to_dict, add_cell_volumes!
@@ -409,6 +413,7 @@ include("segmentation.jl")
 # manual label correction — the pure ops engine, its journal, and its QC. Peer to
 # `tracking/track_correction.jl`; docs/todo/CORRECTION_PLAN.md, P2.
 include("label_correction.jl")
+include("label_edits.jl")
 # Enumerate downstream artefacts made stale by a label/track correction (P3 / Decision 5). Uses
 # `img_*` accessors (image.jl) + `gating_path` (gating/population_manager.jl); comes after both.
 include("correction_staleness.jl")

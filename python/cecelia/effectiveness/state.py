@@ -1,7 +1,7 @@
 """Where the AI-assist tooling keeps its state, and the one-at-a-time lock its long jobs take.
 
 `state_dir()` is the folder beside the effectiveness log (`~/.cecelia-effectiveness/`, or wherever
-`CECELIA_EFFECTIVENESS_LOG` points, so tests get a temp dir). The weekly judge keeps its records,
+`CECELIA_EFFECTIVENESS_LOG` points, so tests get a temp dir). The judge keeps its state files,
 worktree and lock there; guide runs keep their traces, log and lock there; generated scenario sets keep
 their answer keys under `scenario_vault_dir()`, and agent fixtures theirs under `fixture_key_dir(kind)`.
 
@@ -25,7 +25,7 @@ def state_dir() -> pathlib.Path:
 
 
 def judge_worktree() -> pathlib.Path:
-    """The judge's own worktree: the weekly pass pins it, `cron_pass.sh` resets it to main, and the
+    """The judge's own worktree: `cron_pass.sh` resets it to main, and the
     systemd units run from it (`pixi run install-timers` links them into it)."""
     return state_dir() / "judge-worktree"
 

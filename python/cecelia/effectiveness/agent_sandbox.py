@@ -1,6 +1,6 @@
 """A contained `claude -p` agent: its sandbox settings, its throwaway checkout, its output stream.
 
-Callers: the weekly judge's verify agents (`scripts/judge/verify.py`) and the autonomous runs
+Callers: the judge's verify agents (`scripts/judge/verify.py`) and the autonomous runs
 (`scripts/agent_eval/run_overnight.py`). Both run the agent with `--dangerously-skip-permissions`,
 so `SANDBOX_SETTINGS` is the agent's only fence.
 """

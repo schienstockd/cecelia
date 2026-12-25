@@ -6,7 +6,8 @@ and amendments to D2, D4, D9, D11). P1 merged (#1513), P1b merged (#1515). P2–
 in `judge-review` after the bugs (the maintainer, 2026-10-09: "I will probably forget otherwise"); the
 rules-only PR only carries `EFFECTIVENESS.md`.
 **Superseded 2026-12-23 by [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md): Part 4 (pooling by root cause,
-D16–D18, P6) won't be built, its S4 removed the sweep and parking (D1, D2, D4), and its S5 replaced the issue mirror: the issues are the list now, and of D7–D14 only the trust rules hold. Part 5 (fix bundles in
+D16–D18, P6) won't be built, its S4 removed the sweep and parking (D1, D2, D4), and its S5 replaced the issue mirror: the issues are the list now, and of D7–D14 only the trust rules hold. Its S7 ended the
+weekly pass and the rules-only PR: nothing carries `EFFECTIVENESS.md` to main any more, `pixi run audit-rollup` writes it by hand. Part 5 (fix bundles in
 `judge-review`, D19, P7) built 2026-10-11.**
 Revises how [`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) handles volume and where bugs
 live. The brief behind the issues half:

@@ -1,11 +1,13 @@
-"""Tests for `scripts/judge/coherence.py` — the weekly judge's whole-repo coherence counts.
+"""Tests for `scripts/judge/coherence.py` — the monthly whole-repo coherence counts.
 
 The scans run over a temp tree; the external tools (jscpd, madge, vulture) get a fake runner, so
 nothing spawns npx or uvx. Run with `pixi run test-py`.
 """
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
+import json
 import os
 import pathlib
 import subprocess
@@ -110,23 +112,45 @@ class ToolsTest(_Tree):
             self.fail(f"the tool's child {pid} outlived the timeout")
 
 
-class TrendTest(unittest.TestCase):
+class MonthlyTest(_Tree):
     def setUp(self):
-        self.c = _load()
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": str(self.root / "state" / "events.jsonl")})
+        env.start()
+        self.addCleanup(env.stop)
 
-    def rec(self, **counts):
-        return {"coherence": {"counts": counts}}
+    def month(self, day: str, errors: dict | None = None, **counts) -> dict | None:
+        """The month's run on `day` with these counts; the state it left, or None when it counted nothing."""
+        got = {"counts": {**dict.fromkeys(self.c.CHECKS, 0), **counts}, **({"errors": errors} if errors else {})}
+        with mock.patch.object(self.c, "run", return_value=got) as run:
+            self.c.monthly(self.root, today=dt.date.fromisoformat(day))
+        return json.loads(self.c.state_path().read_text(encoding="utf-8")) if run.called else None
 
-    def test_rising_needs_two_rises_in_a_row(self):
-        got = self.c.trend({"counts": {"clones": 12, "cycles": 3}},
-                           [self.rec(clones=10, cycles=3), self.rec(clones=11, cycles=2)])
-        self.assertEqual(got["previous"], {"clones": 11, "cycles": 2})
-        self.assertEqual(got["rising"], ["clones"])   # cycles rose once, after a fall
+    def test_a_jump_is_three_and_a_tenth(self):
+        self.assertEqual(self.c.jumps({"clones": 187, "cycles": 9, "py_dead": 3}, {"clones": 170, "cycles": 6, "py_dead": 1}),
+                         {"clones": [170, 187], "cycles": [6, 9]})
+        self.assertEqual(self.c.jumps({"clones": 186, "cycles": None, "py_dead": 5}, {"clones": 170, "cycles": 6}), {})
 
-    def test_a_first_pass_has_no_previous_and_a_missing_count_never_rises(self):
-        self.assertNotIn("previous", self.c.trend({"counts": {"clones": 5}}, [{}]))
-        got = self.c.trend({"counts": {"clones": None}}, [self.rec(clones=1), self.rec(clones=2)])
-        self.assertNotIn("rising", got)
+    def test_it_counts_once_a_calendar_month_and_compares_with_the_last(self):
+        self.assertEqual(self.month("2027-01-31", cycles=6)["rose"], {})   # nothing to compare with
+        self.assertIsNone(self.month("2027-01-31", cycles=9))
+        state = self.month("2027-02-01", cycles=9)
+        self.assertEqual((state["date"], state["rose"]), ("2027-02-01", {"cycles": [6, 9]}))
+
+    def test_a_tool_that_failed_keeps_the_last_number_to_compare_with(self):
+        self.month("2027-01-01", clones=170)
+        state = self.month("2027-02-01", clones=None, errors={"clones": "no npx"})
+        self.assertEqual((state["counts"]["clones"], state["rose"], state["errors"]), (170, {}, {"clones": "no npx"}))
+        self.assertEqual(self.month("2027-03-01", clones=190)["rose"], {"clones": [170, 190]})
+
+    def test_the_first_month_compares_with_the_weekly_passs_last_record(self):
+        store = self.root / "state" / "judge-runs"
+        store.mkdir(parents=True)
+        for date, cycles in (("2026-12-16", 1), ("2026-12-23", 6)):
+            (store / f"{date}.json").write_text(json.dumps({"schema_version": 1, "kind": "pass", "date": date, "bugs": [],
+                "coherence": {"counts": {"cycles": cycles}}}), encoding="utf-8")
+        self.assertIsNone(self.month("2026-12-30", cycles=20))   # December has been counted
+        self.assertEqual(self.month("2027-01-01", cycles=9)["rose"], {"cycles": [6, 9]})
 
 
 if __name__ == "__main__":

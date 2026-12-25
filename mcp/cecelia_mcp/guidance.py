@@ -425,7 +425,7 @@ reviews sections with you, `set_blackboard_section_outcome(project_uid, entry_id
 verdict, note, cause?)` proposes a verdict for one; it shows as your proposal, and a section the user \
 already marked stays theirs (409). A `bad` on a run record needs a `cause`: `guide` (the guide \
 didn't say it), `platform` (the agent couldn't see what it needed) or `agent` (the guide and tools \
-were enough) — ask the user which when it isn't clear; `guide` and `platform` reach the weekly judge.
+were enough) — ask the user which when it isn't clear; `guide` and `platform` reach the judge.
 
 Reach for `search_blackboard(project_uid, query, status?, limit?)` when you're about to propose \
 something and want to check "has this come up before in this project". Substring, case-insensitive, \

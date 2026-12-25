@@ -1,7 +1,7 @@
 """Tests for `cecelia.effectiveness.claude_cli` — reading a usage-limit refusal from a `claude -p`
 result, when it lifts, and the one-line exit a command-line tool gives on it.
 
-Shared by the weekly judge (`scripts/judge/`) and the autonomous runs (`scripts/agent_eval/`).
+Shared by the judge (`scripts/judge/`) and the autonomous runs (`scripts/agent_eval/`).
 Nothing spawns `claude`. Run with `pixi run test-py`.
 """
 from __future__ import annotations
