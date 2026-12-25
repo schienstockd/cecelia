@@ -41,12 +41,12 @@ def _open(im_path):
     return levels, dim_utils
 
 
-def _px_um_x(im_path):
-    scale = zarr_utils.read_scale_um(im_path)
-    axes = [str(a).upper() for a in (zarr_utils.read_axes(im_path) or [])]
-    if not scale or 'X' not in axes or not float(scale[axes.index('X')]) > 0:
+def _px_um_x(dim_utils):
+    # the metadata, not the store's scale: an uncalibrated store is stamped 1.0 µm
+    px_um = dim_utils.im_physical_size_um('x', default=None)
+    if not px_um:
         raise ValueError('pixel size not set — set it in the image metadata so areas and gaps mean µm')
-    return float(scale[axes.index('X')])
+    return px_um
 
 
 def detect(params, log):
@@ -54,7 +54,7 @@ def detect(params, log):
     levels, dim_utils = _open(im_path)
     chs = params.get('channelIndices') or None
     det = tissue_split_utils.detect_tissues(
-        levels, dim_utils, _px_um_x(im_path), tissue_split_utils.SplitParams.from_dict(params),
+        levels, dim_utils, _px_um_x(dim_utils), tissue_split_utils.SplitParams.from_dict(params),
         channels=[int(c) for c in chs] if chs else None)
     log.log(f'>> detection level {det.level} ({det.px_um:.1f} µm/px): {len(det.tissues)} tissue(s)')
     labels_path = params['planPath'] + '.labels.npy'

@@ -82,6 +82,15 @@ class WorkTest(_GapsFixture):
         row = json.loads(self.tried.read_text(encoding="utf-8").splitlines()[-1])
         self.assertEqual((row["key"], row["outcome"]), (key, "fixed"))
 
+    def test_a_defect_it_met_is_filed_and_a_failed_one_names_its_model(self):
+        found = {"title": "Export drops the last row", "what": "Off by one.", "kind": "Wrong result", "evidence": "3 rows, not 4"}
+        n = len(self.github.rows)
+        self.run_gaps({**self.answer(WS), "found": [found]}, {"tags": []}, limit=1)
+        self.assertEqual(self.github.rows[n + 1]["title"], "Export drops the last row")
+        self.assertIn(f"#{n + 1} Export drops the last row", self.bodies[0])
+        self.gf.gaps_job(WS, "", self.main, sh=self.sh(), main=self.main, log_path=self.tried).log_failed("x", ["m-1"])
+        self.assertEqual(json.loads(self.tried.read_text(encoding="utf-8").splitlines()[-1])["models"], ["m-1"])
+
     def test_a_gap_is_tried_once(self):
         self.run_gaps(self.answer(WS, "left"), limit=1)
         ran, _ = self.run_gaps(self.answer(UPWARD, "left"), limit=1)   # the next one, not WS again

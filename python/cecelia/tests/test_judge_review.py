@@ -1,16 +1,14 @@
-"""Tests for `scripts/judge/review.py` — the owner's bug queue and its event log.
+"""Tests for `scripts/judge/review.py` — the owner's queue of open issues, and the log of rule answers.
 
-Design: docs/ai-assist/WEEKLY_JUDGE.md. Keypresses are scripted; the log is a temp file.
+Design: docs/ai-assist/WEEKLY_JUDGE.md. Keypresses are scripted; GitHub is `FakeGitHub`, the logs are temp files.
 
 Run with `pixi run test-py`.
 """
 from __future__ import annotations
 
-import importlib.util
 import io
 import json
 import os
-import pathlib
 import sys
 import threading
 import time
@@ -18,27 +16,51 @@ import unittest
 from unittest import mock
 
 from cecelia.effectiveness import console, request_block
-from cecelia.tests.test_judge_record import _bug, _Fixture
+from cecelia.tests.test_judge_backlog import listed, the_list
+from cecelia.tests.test_judge_issues import FakeGitHub, fake_gh, load_judge
+from cecelia.tests.test_judge_record import _Fixture
 
-_REPO = pathlib.Path(__file__).resolve().parents[3]
-_REVIEW_PATH = _REPO / "scripts" / "judge" / "review.py"
+
+
+FIX = {"verdict": "fix", "date": "2026-10-05", "effect": "drops the tail", "evidence": "b.py:9"}
+DECIDE = {"verdict": "decide", "date": "2026-10-05", "question": "Is this intended?", "recommendation": "guard it",
+          "evidence": "a.py:3"}
 
 
 def _load_review():
-    spec = importlib.util.spec_from_file_location("review", _REVIEW_PATH)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_judge("review")
 
 
 class _ReviewFixture(_Fixture):
     def setUp(self):
         super().setUp()
         self.rv = _load_review()
-        self.log = self.tmp / "review.jsonl"
-        decide = {"verdict": "decide", "date": "2026-10-05", "question": "Is this intended?",
-                  "recommendation": "guard it", "evidence": "a.py:3"}
-        self.record = self.build(bugs=[_bug("B1", verify=decide), _bug("B2", verify=decide), _bug("B3")])
+        self.log, self.state = self.tmp / "review.jsonl", self.tmp / "backlog.json"
+        slug = mock.patch.object(self.rv._issues, "repo_slug", lambda *a: "owner/repo")
+        never = mock.patch.object(self.rv._issues, "_default_run", side_effect=AssertionError("the real gh was called"))
+        # never the real projects dir: an answer strips the uids found there from what it posts
+        env = mock.patch.dict(os.environ, {"CECELIA_AGENT_APP_PROJECTS": str(self.tmp / "no-projects")})
+        for p in (slug, never, env):
+            p.start()
+            self.addCleanup(p.stop)
+        self.list(listed(1, verify=DECIDE), listed(2, verify=DECIDE), listed(3))
+
+    def list(self, *bugs, **kw):
+        """The queue's list, and a GitHub holding its issues."""
+        self.record, self.github = the_list(*bugs, **kw), FakeGitHub()
+        for b in sorted(bugs, key=lambda b: b["number"]):
+            assert self.github.add(b["title"], labels=b["labels"]) == b["number"]
+        self.gh = fake_gh(self.github)
+
+    def left(self, reviews=()):
+        """What the queue still holds, before bundling."""
+        return [(i["kind"], i["ref"]) for i in self.rv.pending(self.record, reviews)]
+
+    def closed(self):
+        return {n: r["state_reason"] for n, r in self.github.rows.items() if r["state"] == "closed"}
+
+    def kept(self, n):
+        return self.rv._backlog.read_state(self.state)["issues"].get(str(n), {})
 
     def keys(self, *presses):
         """Scripted keypresses; running out is end of input, which the queue treats as quit."""
@@ -55,211 +77,141 @@ class _ReviewFixture(_Fixture):
         out = io.StringIO()
         self.launched = []
         launch = kw.pop("launch", lambda prompt, cwd: self.launched.append(prompt))
-        kw.setdefault("show_all", True)   # the cards' mechanics; `AutoHeldTest` covers what --auto holds back
+        kw.setdefault("show_all", True)   # the cards' mechanics; `AutoHeldTest` covers what the nights hold back
         n = self.rv.run_queue(self.record, read=self.keys(*presses), out=out, path=self.log, use_colour=False,
-                              width=80, launch=launch, **kw)
+                              width=80, launch=launch, gh=self.gh, state_file=self.state, **kw)
         return n, out.getvalue()
 
 
 class EventLogTest(_ReviewFixture):
     def test_round_trip_and_a_torn_line_is_skipped(self):
-        self.rv.append_review("bug_status", "2026-10-05", "B1", "wont_fix", path=self.log)
+        self.rv.append_review("rule_status", "2026-10-05", "P1", "rejected", path=self.log)
         with self.log.open("a", encoding="utf-8") as fh:
             fh.write('{"half a line\n')
-            fh.write(json.dumps({"schema_version": 9, "event": "bug_status"}) + "\n")
-        self.assertEqual([(r["ref"], r["value"]) for r in self.rv.read_reviews(self.log)], [("B1", "wont_fix")])
+            fh.write(json.dumps({"schema_version": 9, "event": "rule_status"}) + "\n")
+            # an answer to the weekly judge's bugs, from before the issues took over
+            fh.write(json.dumps({"schema_version": 1, "event": "bug_status", "record": "2026-10-05", "ref": "B1",
+                                 "value": "wont_fix"}) + "\n")
+        self.assertEqual([(r["ref"], r["value"]) for r in self.rv.read_reviews(self.log)], [("P1", "rejected")])
 
     def test_an_unknown_event_is_refused(self):
         with self.assertRaises(ValueError):
             self.rv.append_review("proposal_decision", "2026-10-05", "P1", "accept", path=self.log)
 
-    def test_apply_folds_bug_answers_into_a_copy(self):
-        self.rv.append_review("bug_status", "2026-10-05", "B2", "wont_fix", path=self.log)
-        applied = self.rv.apply_reviews(self.record, self.rv.read_reviews(self.log))
-        self.assertEqual([b["status"] for b in applied["bugs"]], ["open", "wont_fix", "open"])
-        self.assertEqual(self.record["bugs"][1]["status"], "open")
 
+class BriefTest(_ReviewFixture):
+    def test_the_card_links_the_issue(self):
+        card = "\n".join(self.rv.describe(self.record, {"kind": "work", "ref": "#3"}, use_colour=False))
+        self.assertIn("https://github.com/owner/repo/issues/3 · desc 3", card)
 
-class IssueTest(_ReviewFixture):
-    """`judge-review` on the issue mirror (plan P3): a bug's issue comes from the record alone."""
+    def test_the_brief_carries_the_issue_and_a_pr_that_closes_it(self):
+        brief = self.rv.fix_brief(self.record, self.record["bugs"][2])
+        self.assertIn("Finding: desc 3", brief)
+        self.assertIn("don't read the issue", brief)
+        self.assertIn("Say `Fixes #3` in the PR's description", brief)
 
-    def setUp(self):
-        super().setUp()
-        self.rv._REPO_SLUG[:] = ["owner/repo"]
-        never = mock.patch.object(self.rv._issues, "_default_run", side_effect=AssertionError("gh was called"))
-        never.start()
-        self.addCleanup(never.stop)
-
-    def card(self, **issue_fields):
-        self.record["bugs"][2].update(issue_fields)
-        return "\n".join(self.rv.describe(self.record, {"kind": "work", "ref": "B3"}, use_colour=False))
-
-    def test_a_filed_bug_shows_its_link_from_the_mapping(self):
-        self.assertIn("https://github.com/owner/repo/issues/7", self.card(issue={"number": 7, "state": "open"}))
-
-    def test_an_issue_the_mirror_couldnt_find_is_flagged_missing_never_read(self):
-        self.record["run"]["issues"] = {"missing": ["fanout-b3"]}
-        self.assertIn("issue missing: #7 isn't a judge issue you opened", self.card(issue={"number": 7}))
-
-    def test_a_pending_issue_says_so_and_none_says_nothing(self):
-        self.assertIn("issue pending", self.card(issue={"status": "pending"}))
-        self.assertFalse(any(ln.strip().startswith(("issue", "http")) for ln in self.card(issue={}).splitlines()))
-
-    def test_the_fix_brief_refs_the_issue_and_never_closes_it(self):
-        bug = {**self.record["bugs"][2], "issue": {"number": 7}}
-        brief = self.rv.fix_brief(self.record, bug)
-        self.assertIn("Say `Refs #7` in the commit message, never `fixes` or `closes`", brief)
-        self.assertIn("Don't read it", brief)
-        self.assertIn("name `fanout-b3` in the commit message", brief)   # landed-fix detection still needs it
-
-    def test_a_shipped_reproduced_brief_carries_the_authors_tag_and_reason(self):
-        # verify's `fix` on it no longer becomes a `decide` whose question held the reason
-        bug = {**self.record["bugs"][2], "key": "result-1", "marker": "reproduced", "outcome": "false_positive",
-               "reason": "the repro expects the wrong unit"}
-        self.assertIn("Its author reproduced the wrong result and shipped it as `false_positive`: the repro "
-                      "expects the wrong unit. A shipped reason is a claim", self.rv.fix_brief(self.record, bug))
-        # merged: the shipped repro was another member, and the lead's own fields say nothing about it
-        merged = {**self.record["bugs"][2], "owner_only": True}
-        self.assertIn("A finding behind it reproduced a wrong result its author shipped",
-                      self.rv.fix_brief(self.record, merged))
-        self.assertNotIn("`None`", self.rv.fix_brief(self.record, merged))
-
-    def test_a_duplicate_brief_asks_for_the_helper_not_a_failing_test(self):
-        bug = {**self.record["bugs"][2], "kind": "duplicate", "marker": "should reuse"}
-        brief = self.rv.fix_brief(self.record, bug)
-        self.assertIn("call the existing helper the finding names and delete the copy", brief)
-        self.assertIn("make sure the helper's tests cover what the copy did", brief)
-        self.assertNotIn("add a test that fails without the fix", brief)
-
-    def test_a_fix_session_is_folded_in_for_the_mirror(self):
-        row = self.rv.append_review("bug_work", "2026-10-05", "B3", "fix_session", path=self.log)
-        applied = self.rv.apply_reviews(self.record, self.rv.read_reviews(self.log))
-        self.assertEqual(applied["bugs"][2]["fix_session"], row["ts"])
+    def test_a_reproduced_findings_brief_says_who_closes_it(self):
+        self.assertIn("only I close it", self.rv.fix_brief(self.record, {**self.record["bugs"][2], "owner_only": True}))
 
 
 class QueueTest(_ReviewFixture):
-    def test_the_queue_is_the_decide_bugs_then_the_work_list(self):
-        self.assertEqual([(i["kind"], i["ref"]) for i in self.rv.pending(self.record, [])],
-                         [("decide", "B1"), ("decide", "B2"), ("work", "B3")])
+    def test_the_queue_is_the_questions_then_the_rest(self):
+        self.assertEqual(self.left(), [("decide", "#1"), ("decide", "#2"), ("work", "#3")])
 
     def test_one_key_per_answer_and_a_bad_key_asks_again(self):
-        n, out = self.queue("x", "w", "o")
+        n, out = self.queue("x", "w", "o", "q")
         self.assertEqual(n, 2)
         self.assertIn("press one of", out)
         self.assertIn("  Question\n    Is this intended?", out)
-        self.assertIn("  decide  a.py:3  feat/x · fanout-b1", out)
-        self.assertIn("✓ B1 → won't fix", out)
-        self.assertEqual([r["value"] for r in self.rv.read_reviews(self.log)], ["wont_fix", "open"])
+        self.assertIn("  decide  a.py:3  filed 2026-10-05", out)
+        self.assertIn("✓ #1 → won't fix", out)
+        self.assertEqual(self.closed(), {1: "not_planned"})
+        self.assertIn("declined", self.github.labels(1))
+        self.assertIn("go with the recommendation", self.github.comments[2][-1])
+        self.assertTrue(self.kept(2)["answered"])
 
     def test_keys_come_from_press_and_only_the_typed_answer_from_read(self):
         lines = self.keys("my answer")
-        out = io.StringIO()
-        n = self.rv.run_queue(self.record, press=self.keys("w", "a", "q"), read=lines, out=out, path=self.log,
-                              use_colour=False, width=80, launch=lambda prompt, cwd: None)
-        self.assertEqual(n, 2)
-        self.assertEqual([(r["ref"], r["value"], r.get("note")) for r in self.rv.read_reviews(self.log)],
-                         [("B1", "wont_fix", None), ("B2", "open", "my answer")])
+        n = self.rv.run_queue(self.record, press=self.keys("w", "a", "q"), read=lines, out=io.StringIO(), path=self.log,
+                              use_colour=False, width=80, launch=lambda prompt, cwd: None, gh=self.gh, show_all=True,
+                              state_file=self.state)
+        self.assertEqual((n, self.closed(), self.kept(2)["owner_answer"]), (2, {1: "not_planned"}, "my answer"))
 
-    def test_undo_writes_a_correction_and_asks_that_bug_again(self):
+    def test_undo_reopens_it_and_asks_that_bug_again(self):
         n, _ = self.queue("w", "z", "o", "q")
-        rows = self.rv.read_reviews(self.log)
-        self.assertEqual([(r["ref"], r["value"]) for r in rows], [("B1", "wont_fix"), ("B1", None), ("B1", "open")])
-        self.assertEqual(n, 1)
+        self.assertEqual((n, self.closed()), (1, {}))
+        self.assertNotIn("declined", self.github.labels(1))
+        self.assertTrue(self.kept(1)["answered"])
 
-    def test_an_answer_is_recorded_and_folded_into_the_record(self):
+    def test_an_answer_goes_on_the_issue_and_takes_the_question_off(self):
+        self.list(listed(1, verify=DECIDE, labels=("agent-found", "hit", "decide")))
         n, out = self.queue("a", "Only stop* is supported; document it.", "q")
         self.assertEqual(n, 1)
-        self.assertIn("✓ B1 → answer", out)
-        rows = self.rv.read_reviews(self.log)
-        self.assertEqual([(r["ref"], r["value"], r.get("note")) for r in rows],
-                         [("B1", "open", "Only stop* is supported; document it.")])
-        applied = self.rv.apply_reviews(self.record, rows)
-        self.assertEqual(applied["bugs"][0]["owner_answer"], "Only stop* is supported; document it.")
-        self.assertIn("**Owner's answer** (follow this, not the recommendation): Only stop*",
-                      self.rv._record.render_markdown(applied))
+        self.assertIn("✓ #1 → answer", out)
+        self.assertNotIn("decide", self.github.labels(1))
+        self.assertIn("Only stop* is supported; document it.", self.github.comments[1][-1])
+        self.assertEqual(self.kept(1)["owner_answer"], "Only stop* is supported; document it.")
+        self.assertEqual(self.left(), [("work", "#1")])
+
+    def test_an_answer_that_would_leak_a_path_stays_local(self):
+        self.queue("a", "it is in /home/someone/lab/x.py", "q")
+        self.assertNotIn("/home/someone", self.github.comments[1][-1])
+        self.assertIn("/home/someone", self.kept(1)["owner_answer"])
 
     def test_an_empty_answer_records_nothing_and_asks_again(self):
         _, out = self.queue("a", "", "q")
         self.assertIn("empty answer", out)
-        self.assertEqual(self.rv.read_reviews(self.log), [])
+        self.assertEqual((self.github.writes(), self.state.exists()), ([], False))
 
     def test_undoing_an_answer_drops_it(self):
-        self.queue("a", "my answer", "z", "o", "q")
-        applied = self.rv.apply_reviews(self.record, self.rv.read_reviews(self.log))
-        self.assertEqual((applied["bugs"][0]["status"], applied["bugs"][0].get("owner_answer")), ("open", None))
+        self.queue("a", "my answer", "z", "q")
+        self.assertEqual(self.kept(1), {})
+        self.assertIn("decide", self.github.labels(1))
+        self.assertEqual(self.left()[0], ("decide", "#1"))
 
-    def test_skip_and_quit_leave_bugs_pending_and_an_answered_record_says_so(self):
+    def test_an_answer_github_refuses_is_still_to_give(self):
+        def down(args, input):
+            raise self.rv._issues.GhError("gh issue exited 1: HTTP 422")
+        self.gh = fake_gh(down)
+        n, out = self.queue("w", "q")
+        self.assertEqual(n, 0)
+        self.assertIn("GitHub failed, still to answer", out)
+        self.assertEqual(self.left()[0], ("decide", "#1"))
+
+    def test_skip_and_quit_leave_bugs_pending_and_an_empty_list_says_so(self):
         _, out = self.queue("n", "q")
         self.assertIn("0 answered this session · 3 left", out)
         self.queue("w", "w", "w")
         _, out = self.queue()
-        self.assertIn("nothing to review: every open bug, rule proposal and fixture cut is answered", out)
-
-
-class SupersededTest(_ReviewFixture):
-    """An older record stays reviewable (`--date`), but every screen says a newer one supersedes it."""
-
-    def test_an_older_record_is_flagged_on_the_title(self):
-        _, out = self.queue("q", newest="2026-10-12")
-        self.assertIn("superseded by 2026-10-12: answers given there don't show here", out)
-        _, out = self.queue("q", newest="2026-10-05")    # the newest record itself: no warning
-        self.assertNotIn("superseded", out)
-
-    def test_a_step_that_failed_this_pass_is_on_the_title(self):
-        # no rule items in the queue otherwise reads like a quiet week
-        self.record["run"] = {**self.record.get("run", {}), "failed": {"rules": "judge call timed out after 240s"}}
-        _, out = self.queue("q")
-        self.assertIn("rules failed this pass (judge call timed out after 240s): no rule proposals", out)
-
-    def test_the_warning_stays_on_every_full_screen_card(self):
-        _, text = self.queue("o", "q", fullscreen=True, newest="2026-10-12")
-        frames = text.split(self.rv._CLEAR)[1:]
-        self.assertEqual(len(frames), 2)
-        self.assertTrue(all("superseded by 2026-10-12" in f for f in frames))
-
-    def test_main_on_an_older_date_names_the_newest_record(self):
-        self.rec.write(self.record)
-        self.rec.write(self.build(date="2026-10-12", bugs=[_bug("B1")]))
-        seen = {}
-        with mock.patch.object(self.rv, "run_queue", lambda record, **kw: seen.update(date=record["date"], **kw)):
-            self.assertEqual(self.rv.main(["--date", "2026-10-05"]), 0)
-            self.assertEqual((seen["date"], seen["newest"]), ("2026-10-05", "2026-10-12"))
-            self.assertEqual(self.rv.main([]), 0)
-            self.assertEqual((seen["date"], seen["newest"]), ("2026-10-12", "2026-10-12"))
+        self.assertIn("nothing to review: every question, rule proposal and fixture cut is answered", out)
 
 
 class WorkTest(_ReviewFixture):
     def setUp(self):
         super().setUp()
-        fix = {"verdict": "fix", "date": "2026-10-05", "effect": "drops the tail", "evidence": "b.py:9"}
-        # B2 shares neither file nor branch with B1, so each is its own card (BundleTest bundles)
-        self.record = self.build(bugs=[_bug("B1", verify=fix), _bug("B2", file="b.py", branch="feat/y"),
-                                       _bug("B3", status="gone")])
+        self.list(listed(1, verify=FIX), listed(2, file="b.py"), listed(3, file="c.py", in_hand=True))
 
-    def test_live_bugs_lead_the_work_list_and_closed_ones_are_not_on_it(self):
-        self.assertEqual([(i["kind"], i["ref"]) for i in self.rv.pending(self.record, [])],
-                         [("work", "B1"), ("work", "B2")])
+    def test_a_bug_somebody_has_in_hand_is_not_offered(self):
+        self.assertEqual(self.left(), [("work", "#1"), ("work", "#2")])
 
     def test_fix_now_briefs_a_session_and_is_not_offered_again(self):
         n, out = self.queue("f")
         self.assertEqual(n, 1)
-        self.assertIn("  Bug\n    desc B1", out)
+        self.assertIn("  Bug\n    desc 1", out)
         self.assertIn("  Verified\n    drops the tail", out)
-        self.assertIn("✓ B1 → fix session ended", out)
+        self.assertIn("✓ #1 → fix session ended", out)
         brief = self.launched[0]
-        self.assertIn("Work bug B1 (`fanout-b1`)", brief)
+        self.assertIn("Work bug #1 from the judge's list of open issues", brief)
         self.assertTrue(request_block.is_generated(brief))   # never quoted in the request ledger as typed
-        self.assertIn(str(self.tmp / "judge-runs" / "2026-10-05.json"), brief)
         self.assertIn("Verified (fix): drops the tail", brief)
-        self.assertIn("name `fanout-b1` in the commit message", brief)
-        self.assertIn(f"from `{self.rv.main_checkout()}`, run `pixi run bootstrap-worktree fix-fanout-b1`", brief)
-        self.assertEqual([(r["event"], r["value"]) for r in self.rv.read_reviews(self.log)], [("bug_work", "fix_session")])
-        self.assertEqual([i["ref"] for i in self.rv.pending(self.record, self.rv.read_reviews(self.log))], ["B2"])
+        self.assertIn(f"from `{self.rv.main_checkout()}`, run `pixi run bootstrap-worktree fix-issue-1`", brief)
+        self.assertTrue(self.kept(1)["fix_session"])
+        self.assertEqual(self.left(), [("work", "#2")])
 
     def test_a_session_that_cannot_start_records_nothing(self):
         _, out = self.queue("f", launch=lambda prompt, cwd: "claude CLI not on PATH")
         self.assertIn("claude CLI not on PATH", out)
-        self.assertEqual(self.rv.read_reviews(self.log), [])
+        self.assertFalse(self.state.exists())
 
     def test_the_session_gets_the_real_screen(self):
         seen = []
@@ -268,10 +220,10 @@ class WorkTest(_ReviewFixture):
         self.assertEqual(text.count(self.rv._LEAVE), 2)    # around the session, and on quitting
         self.assertEqual(text.count(self.rv._ENTER), 2)
 
-    def test_won_t_fix_on_a_work_item_closes_it(self):
+    def test_the_maintainers_own_issue_is_closed_without_the_judges_label(self):
+        self.list(listed(1, labels=("bug",), verify=FIX))
         self.queue("w")
-        self.assertEqual(self.rv.apply_reviews(self.record, self.rv.read_reviews(self.log))["bugs"][0]["status"],
-                         "wont_fix")
+        self.assertEqual((self.closed(), self.github.labels(1)), ({1: "not_planned"}, {"bug"}))
 
 
 class RuleTest(_ReviewFixture):
@@ -279,7 +231,7 @@ class RuleTest(_ReviewFixture):
 
     def setUp(self):
         super().setUp()
-        self.record = self.build(bugs=[_bug("B1", status="gone")], proposals=[
+        self.list(proposals=[
             {"id": "P1", "kind": "tighten", "rule": self.RULE, "sources": ["fanout-x", "fanout-gone"],
              "summary": f"{self.RULE}: agents broke it in 3 sessions (4 findings)"}])
         events = [{"event": "fanout_audit_finding", "payload": {"slug": "fanout-x", "file": "a.py", "desc": "no test"}},
@@ -291,7 +243,7 @@ class RuleTest(_ReviewFixture):
         self.rv._FINDINGS.clear()
 
     def test_a_proposal_comes_after_the_bugs_with_its_findings(self):
-        self.assertEqual([(i["kind"], i["ref"]) for i in self.rv.pending(self.record, [])], [("rule", "P1")])
+        self.assertEqual(self.left(), [("rule", "P1")])
         _, out = self.queue("q")
         self.assertIn("1 rule proposal(s)", out)
         self.assertIn("tighten  CLAUDE.md → *Testing*", out)
@@ -323,31 +275,22 @@ class RuleTest(_ReviewFixture):
                          [("rule_status", "rejected")])
         self.assertEqual(self.launched, [])
 
-    def test_an_answer_on_an_older_record_after_this_pass_clears_the_same_rule_here(self):
-        later = self.build(date="2026-10-12", proposals=[dict(self.record["proposals"][0], id="P2")])
-        self.assertEqual([i["ref"] for i in self.rv.pending(later, [], older=[self.record])], ["P2"])
-        row = {"schema_version": 1, "event": "rule_status", "record": "2026-10-05", "ref": "P1", "value": "rejected"}
-        before, after = dict(row, ts="2026-10-12T13:00:00Z"), dict(row, ts="2026-10-12T15:00:00Z")   # pass at 13:59
-        self.assertEqual([i["ref"] for i in self.rv.pending(later, [before], older=[self.record])], ["P2"])
-        self.assertEqual(self.rv.pending(later, [after], older=[self.record]), [])
-        self.assertEqual([i["ref"] for i in self.rv.pending(later, [after])], ["P2"])
-
     def test_answers_are_compared_as_instants_not_strings(self):
         # 09:00 Sydney on the 13th is 22:00 UTC on the 12th: before 23:00Z, though it sorts after as a string
-        later = self.build(date="2026-10-12", proposals=[dict(self.record["proposals"][0])])
+        old, later = ({"date": d, "proposals": self.record["proposals"]} for d in ("2026-10-05", "2026-10-12"))
         rows = [{"schema_version": 1, "event": "rule_status", "record": d, "ref": "P1", "value": "rejected", "ts": ts}
                 for d, ts in (("2026-10-05", "2026-10-13T09:00:00+11:00"), ("2026-10-12", "2026-10-12T23:00:00Z"))]
-        self.assertEqual(self.rv.rule_answers([self.record, later], rows), {self.RULE: "2026-10-12T23:00:00Z"})
+        self.assertEqual(self.rv.rule_answers([old, later], rows), {self.RULE: "2026-10-12T23:00:00Z"})
 
     def test_the_latest_answer_per_rule_reaches_the_next_pass_and_an_undo_does_not(self):
-        later = self.build(date="2026-10-12", proposals=[dict(self.record["proposals"][0])])
+        old, later = ({"date": d, "proposals": self.record["proposals"]} for d in ("2026-10-05", "2026-10-12"))
         self.rv.append_review("rule_status", "2026-10-05", "P1", "rejected", path=self.log)
         row = self.rv.append_review("rule_status", "2026-10-12", "P1", "accepted", path=self.log)
-        answers = self.rv.rule_answers([self.record, later], self.rv.read_reviews(self.log))
+        answers = self.rv.rule_answers([old, later], self.rv.read_reviews(self.log))
         self.assertEqual(answers, {self.RULE: row["ts"]})
         self.rv.append_review("rule_status", "2026-10-12", "P1", None, corrects=row["id"], path=self.log)
         self.rv.append_review("rule_status", "2026-10-05", "P1", None, corrects="x", path=self.log)
-        self.assertEqual(self.rv.rule_answers([self.record, later], self.rv.read_reviews(self.log)), {})
+        self.assertEqual(self.rv.rule_answers([old, later], self.rv.read_reviews(self.log)), {})
 
 
 class CutTest(_ReviewFixture):
@@ -384,7 +327,7 @@ class CutTest(_ReviewFixture):
         _, out = self.cut_queue("q")
         self.assertIn("2 fixture cut(s)", out)
         self.assertIn("still · cut", out)                        # the first card, ahead of the decide bugs
-        self.assertNotIn("B1 · decide", out)
+        self.assertNotIn("#1 · decide", out)
         self.assertIn("the still case", out)                     # what the request is for
         self.assertIn("srcProj", out)                            # where to look at it
         self.assertIn("a.jl → still", out)
@@ -432,9 +375,9 @@ class WorkspaceTest(unittest.TestCase):
 
 
 class DecideThenWorkTest(_ReviewFixture):
-    def test_a_decide_bug_kept_open_joins_the_work_list_in_the_same_session(self):
+    def test_an_answered_question_joins_the_work_list_in_the_same_session(self):
         _, out = self.queue("a", "Document it in SHIPPING.md.", "n", "f")
-        self.assertIn("── B1 + B3 · bundle", out)   # B1 joins B3 on its file and branch
+        self.assertIn("── #1 + #3 · bundle", out)   # #1 joins #3 on its file
         self.assertIn("  Your answer\n    Document it in SHIPPING.md.", out)
         self.assertIn("My answer, which decides the fix over the agent's recommendation: Document it in SHIPPING.md.",
                       self.launched[0])
@@ -442,132 +385,98 @@ class DecideThenWorkTest(_ReviewFixture):
 
 
 class BundleTest(_ReviewFixture):
-    """Work bugs on one branch or file come as one card and one fix session (`bundles`)."""
+    """Work bugs in one file come as one card and one fix session (`bundles`)."""
 
     def setUp(self):
         super().setUp()
-        fix = {"verdict": "fix", "date": "2026-10-05", "effect": "drops the tail", "evidence": "b.py:9"}
-        self.record = self.build(bugs=[
-            _bug("B1", verify=fix), _bug("B2", file="b.py", issue={"number": 7}),   # B2: same branch as B1
-            _bug("B3", file="c.py", branch="feat/y", verify=fix), _bug("B4", file="d.py", branch="feat/z")])
+        self.list(listed(1, verify=FIX), listed(2), listed(3, file="c.py", verify=FIX), listed(4, file="d.py"))
 
     def items(self, apart=()):
         return [(i["kind"], i["ref"], i.get("refs")) for i in
                 self.rv.bundles(self.record, self.rv.pending(self.record, []), apart)]
 
-    def test_a_shared_branch_or_file_bundles_and_the_rest_stay_single(self):
-        self.assertEqual(self.items(), [("bundle", "B1", ["B1", "B2"]), ("work", "B3", None), ("work", "B4", None)])
-        self.record["bugs"][3]["file"] = "c.py"   # B4 now shares B3's file
-        self.assertEqual(self.items()[1:], [("bundle", "B3", ["B3", "B4"])])
+    def test_a_shared_file_bundles_and_the_rest_stay_single(self):
+        self.assertEqual(self.items(), [("bundle", "#1", ["#1", "#2"]), ("work", "#3", None), ("work", "#4", None)])
+        self.record["bugs"][3]["file"] = "c.py"   # #4 now shares #3's file
+        self.assertEqual(self.items()[1:], [("bundle", "#3", ["#3", "#4"])])
 
     def test_a_split_bundle_comes_back_one_by_one(self):
-        self.assertTrue(all(kind == "work" for kind, _, _ in self.items(apart={"B1", "B2"})))
+        self.assertTrue(all(kind == "work" for kind, _, _ in self.items(apart={"#1", "#2"})))
         _, out = self.queue("s", "f")
-        self.assertIn("B1 + B2 → one by one", out)
-        self.assertIn("── B1 · work", out)
-        self.assertEqual([r["ref"] for r in self.rv.read_reviews(self.log)], ["B1"])
+        self.assertIn("#1 + #2 → one by one", out)
+        self.assertIn("── #1 · work", out)
+        self.assertEqual([n for n in (1, 2) if self.kept(n)], [1])
 
     def test_no_bundle_is_bigger_than_a_verify_group(self):
-        self.record = self.build(bugs=[_bug(f"B{i}") for i in range(self.rv._verify.GROUP_MAX + 2)])
-        self.assertEqual([len(i["refs"]) for i in self.rv.bundles(self.record, self.rv.pending(self.record, []))],
-                         [self.rv._verify.GROUP_MAX, 2])
+        most = self.rv._verify.GROUP_MAX
+        self.list(*(listed(n) for n in range(1, most + 3)))
+        self.assertEqual([len(refs) for _, _, refs in self.items()], [most, 2])
 
     def test_fix_now_briefs_one_session_on_every_bug_and_records_each(self):
         n, out = self.queue("f", "q")
-        self.assertIn("── B1 + B2 · bundle · 3 left", out)
-        self.assertIn("2 bugs on one branch or file", out)
-        self.assertIn("  Bug\n    desc B2", out)
-        self.assertNotIn("Evidence", out.split("── B1 + B2")[1].split("── B3")[0])   # the brief carries it
+        self.assertIn("── #1 + #2 · bundle · 3 left", out)
+        self.assertIn("  Bug\n    desc 2", out)
+        self.assertNotIn("Evidence", out.split("── #1 + #2")[1].split("── #3")[0])   # the brief carries it
         self.assertIn("4 to work in 3 session(s)", out)
-        self.assertEqual(n, 2)
-        self.assertEqual(len(self.launched), 1)
+        self.assertEqual((n, len(self.launched)), (2, 1))
         brief = self.launched[0]
         self.assertIn("Work these 2 bugs", brief)
         self.assertTrue(request_block.is_generated(brief))
-        self.assertIn("## B1 (`fanout-b1`)", brief)
-        self.assertIn("## B2 (`fanout-b2`)", brief)
+        self.assertIn("## #1\n", brief)
+        self.assertIn("## #2\n", brief)
         self.assertIn("Evidence: b.py:9", brief)
-        self.assertIn("pixi run bootstrap-worktree fix-bundle-fanout-b1", brief)
-        self.assertIn("name each fixed bug's key (`fanout-b1`, `fanout-b2`) in the commit that fixes it", brief)
-        self.assertIn("Say `Refs #N` for each one you fix, never `fixes` or `closes`", brief)
-        self.assertIn("The issues (#7)", brief)
-        self.assertEqual([(r["ref"], r["value"]) for r in self.rv.read_reviews(self.log)],
-                         [("B1", "fix_session"), ("B2", "fix_session")])
+        self.assertIn("pixi run bootstrap-worktree fix-bundle-issue-1", brief)
+        self.assertIn("one `Fixes #N` line in the PR's description for each bug it fixes, and none for the others", brief)
+        self.assertTrue(self.kept(1)["fix_session"] and self.kept(2)["fix_session"])
 
     def test_one_undo_takes_the_whole_bundle_back(self):
         self.queue("f", "z", "q")
-        rows = self.rv.read_reviews(self.log)
-        self.assertEqual([(r["ref"], r["value"]) for r in rows][2:], [("B1", None), ("B2", None)])
-        self.assertEqual(self.items()[0], ("bundle", "B1", ["B1", "B2"]))
+        self.assertEqual((self.kept(1), self.kept(2)), ({}, {}))
+        self.assertEqual(self.items()[0], ("bundle", "#1", ["#1", "#2"]))
 
     def test_skipping_a_bundle_skips_its_bugs(self):
         _, out = self.queue("n", "q")
-        self.assertIn("── B3 · work · 2 left", out)
+        self.assertIn("── #3 · work · 2 left", out)
 
 
 class SettleTest(_ReviewFixture):
-    """Work that needs no session isn't offered (`settle`): a bug a commit on main names is dropped, and
-    the ones an --auto session called `not_real` come as one `agreed` card."""
+    """What a session called `not_real` comes as one `agreed` card (`settle`)."""
 
     def setUp(self):
         super().setUp()
-        fix = {"verdict": "fix", "date": "2026-10-05", "effect": "drops the tail", "evidence": "b.py:9"}
-        # own file and branch each, so nothing bundles
-        self.record = self.build(bugs=[
-            _bug(f"B{i}", file=f"{i}.py", branch=f"feat/{i}", verify=fix) for i in range(1, 6)])
-        self.record["bugs"][0]["fix_landed"] = [{"commit": "c" * 40, "subject": "fix it", "pr": 9}]
-        self.record["bugs"][0]["reverify"] = True   # as the sweep marks a verified bug whose fix landed
-        for ref, outcome in (("B3", "not_real"), ("B4", "left"), ("B5", "not_real")):
-            self.rv.append_auto({"record": "2026-10-05", "ref": ref, "key": f"fanout-{ref.lower()}",
-                                 "outcome": outcome, "reason": f"{ref} said {outcome}.", "pr_url": ""})
+        self.list(*(listed(n, file=f"{n}.py", verify=FIX) for n in (1, 2, 3)), tried={
+            f"issue-{n}": {"outcome": o, "reason": f"#{n} said {o}."} for n, o in ((1, "not_real"), (2, "left"), (3, "not_real"))})
 
-    def queue(self, *presses, landed=frozenset(), **kw):
-        return super().queue(*presses, landed=lambda record, keys: set(landed) & set(keys), **kw)
-
-    def test_landed_bugs_are_dropped_and_not_real_ones_share_a_card(self):
-        items, gone = self.rv.settle(self.record, self.rv.pending(self.record, []), self.rv.read_auto(),
-                                     landed={"fanout-b2"})
-        self.assertEqual(gone, ["B1", "B2"])
+    def test_the_not_real_ones_share_a_card(self):
+        items = self.rv.settle(self.record, self.rv.pending(self.record, []))
         self.assertEqual([(i["kind"], i["ref"], i.get("refs")) for i in items],
-                         [("agreed", "B3", ["B3", "B5"]), ("work", "B4", None)])
+                         [("agreed", "#1", ["#1", "#3"]), ("work", "#2", None)])
 
-    def test_a_commit_verify_already_answered_for_hides_nothing(self):
-        c = {"commit": "d" * 40, "subject": "fix it"}
-        b2 = self.record["bugs"][1]
-        self.record["bugs"][1] = {**b2, "verify": {**b2["verify"], "landed": [c["commit"]]}}
-        _, gone = self.rv.settle(self.record, self.rv.pending(self.record, []), self.rv.read_auto(),
-                                 landed={"fanout-b2": [c], "fanout-b4": [c]})
-        self.assertEqual(gone, ["B1", "B4"])
-
-    def test_the_queue_says_what_it_hid_and_won_t_fix_closes_the_whole_card(self):
-        n, out = self.queue("w", "q", landed={"fanout-b2"})
-        self.assertIn("2 not shown: a commit on main names them (B1, B2)", out)
-        self.assertIn("3 to work", out)
-        self.assertIn("── B3 + B5 · agreed · 2 left", out)
+    def test_won_t_fix_closes_the_whole_card(self):
+        n, out = self.queue("w", "q")
+        self.assertIn("── #1 + #3 · agreed · 2 left", out)
         self.assertIn("2 bug(s) the auto-fix agent found nothing to fix in", out)
-        self.assertIn("not real: B5 said not_real.", out)
-        self.assertIn("✓ B3 + B5 → won't fix", out)
-        self.assertEqual(n, 2)
-        self.assertEqual([(r["ref"], r["value"]) for r in self.rv.read_reviews(self.log)],
-                         [("B3", "wont_fix"), ("B5", "wont_fix")])
-        self.assertIn("1 left", out.splitlines()[-2])   # B4; the hidden B1/B2 aren't counted
+        self.assertIn("not real: #3 said not_real.", out)
+        self.assertIn("✓ #1 + #3 → won't fix", out)
+        self.assertEqual((n, self.closed()), (2, {1: "not_planned", 3: "not_planned"}))
+        self.assertIn("1 left", out.splitlines()[-1])
 
     def test_one_undo_takes_the_card_back_and_a_split_shows_each(self):
-        _, out = self.queue("w", "z", "s", "f", "q", landed={"fanout-b2"})
-        self.assertEqual([(r["ref"], r["value"]) for r in self.rv.read_reviews(self.log)],
-                         [("B3", "wont_fix"), ("B5", "wont_fix"), ("B3", None), ("B5", None), ("B3", "fix_session")])
-        self.assertIn("B3 + B5 → one by one", out)
-        self.assertIn("── B3 · work", out)
+        _, out = self.queue("w", "z", "s", "f", "q")
+        self.assertEqual(self.closed(), {})
+        self.assertIn("#1 + #3 → one by one", out)
+        self.assertIn("── #1 · work", out)
+        self.assertEqual([n for n in (1, 2, 3) if self.kept(n)], [1])
 
 
 class FullscreenTest(_ReviewFixture):
     def test_one_card_per_screen_and_the_shell_gets_the_outcome(self):
         _, text = self.queue("o", "q", fullscreen=True)
         self.assertTrue(text.startswith(self.rv._ENTER))
-        self.assertEqual(text.count(self.rv._CLEAR), 2)              # B1, then B2 with B1's answer on top
-        self.assertIn("✓ B1 → follow recommendation", text.split(self.rv._CLEAR)[2])
+        self.assertEqual(text.count(self.rv._CLEAR), 2)              # #1, then #2 with #1's answer on top
+        self.assertIn("✓ #1 → follow recommendation", text.split(self.rv._CLEAR)[2])
         after = text.split(self.rv._LEAVE)[1]                        # back on the normal screen
-        self.assertIn("1 answered this session · 3 left", after)   # B2, and B1 + B3 to work
+        self.assertIn("1 answered this session · 3 left", after)   # #2, and #1 + #3 to work
 
     def card_rows(self, text: str, paint: int) -> list[str]:
         # a paint runs from `_CLEAR` to the `\033[J` that erases below it; each row starts with `\033[K`
@@ -578,14 +487,14 @@ class FullscreenTest(_ReviewFixture):
         with mock.patch.object(self.rv, "_terminal_size", return_value=(80, 12)):   # a 7-row card window
             _, text = self.queue(console.PGDN, console.PGDN, console.PGUP, "q", fullscreen=True)
         first, down, end, up = (self.card_rows(text, i) for i in (1, 2, 3, 4))
-        self.assertIn("── B1 · decide", first[2])
+        self.assertIn("── #1 · decide", first[2])
         self.assertIn("more line(s) · PgDn", first[-2])
         self.assertIn("more line(s) · PgUp", down[2])
-        self.assertNotIn("── B1 · decide", "\n".join(down))
+        self.assertNotIn("── #1 · decide", "\n".join(down))
         self.assertIn("a.py:3", end[-2])               # the evidence, last line of the card
         self.assertNotIn("PgDn", "\n".join(end))
         self.assertNotEqual(up, end)                   # PgUp from the clamped end moves at once
-        self.assertEqual(self.rv.read_reviews(self.log), [])   # scrolling answers nothing
+        self.assertEqual(self.github.writes(), [])   # scrolling answers nothing
 
     def test_the_wheel_scrolls_a_few_rows(self):
         with mock.patch.object(self.rv, "_terminal_size", return_value=(80, 12)):
@@ -593,7 +502,7 @@ class FullscreenTest(_ReviewFixture):
         first, down, up = (self.card_rows(text, i) for i in (1, 2, 3))
         self.assertIn(f"↑ {console.WHEEL_ROWS} more line(s) · PgUp", down[2])
         self.assertEqual(up[:len(first)], first)       # back at the top; the session summary follows
-        self.assertEqual(self.rv.read_reviews(self.log), [])   # scrolling answers nothing
+        self.assertEqual(self.github.writes(), [])   # scrolling answers nothing
 
     def test_a_resize_repaints_the_card_at_the_new_size(self):
         size = [(80, 40)]
@@ -693,61 +602,37 @@ class ReadKeyTest(unittest.TestCase):
 
 
 class AutoHeldTest(_ReviewFixture):
-    """Work `--auto` still has in hand isn't a card: the owner would only start what the nightly window
-    starts anyway. What it gave up on, and what it may never take, still is."""
+    """Work the nights still have in hand isn't a card: the owner would only start what they start anyway. What
+    `--auto` gave up on, and the owner's own issues before they're verified, still are."""
 
     def setUp(self):
         super().setUp()
-        fix = {"verdict": "fix", "date": "2026-10-05", "effect": "drops the tail", "evidence": "b.py:9",
-               "impact": "result"}
-        self.record = self.build(bugs=[
-            _bug("B1", file="1.py", branch="feat/1", verify=fix),                                 # --auto takes it
-            _bug("B2", file="2.py", branch="feat/2", verify=fix),                                 # --auto left it
-            _bug("B3", file="3.py", branch="feat/3"),                                             # never verified
-            _bug("B4", file="4.py", branch="feat/4", verify={**fix, "impact": "hygiene"}),        # digest only
-            _bug("B5", file="5.py", branch="feat/5", verify=fix)])                                # PR waits on CI
-        self.rv.append_auto({"record": "2026-10-05", "ref": "B2", "key": "fanout-b2", "outcome": "left",
-                             "reason": "Stopped at its PR: CI fails.", "pr_url": "u2", "stage": "pr"})
-        self.rv.append_auto({"record": "2026-10-05", "ref": "B5", "key": "fanout-b5", "outcome": "left",
-                             "reason": "CI couldn't run.", "pr_url": "u5", "stage": "ci-infra"})
+        at = lambda n, **kw: listed(n, file=f"{n}.py", **kw)   # noqa: E731
+        self.list(at(1, verify=FIX), at(2, verify=FIX), at(3), at(4, labels=("bug",)), at(5, verify=FIX, pr=9), tried={
+            "issue-2": {"outcome": "left", "reason": "Stopped at its PR: CI fails.", "stage": "pr"},
+            "issue-5": {"outcome": "left", "reason": "CI couldn't run.", "stage": "ci-infra"}})
 
-    def test_queue_size_counts_the_sessions_auto_would_find_on_the_newest_record(self):
-        with mock.patch.object(self.rv, "applied_pass_records", return_value=[{"bugs": []}, self.record]):
-            self.assertEqual(self.rv.queue_size(), len(self.rv.auto_items(self.record, [], [], self.rv.read_auto())))
-            self.assertGreater(self.rv.queue_size(), 0)
-        with mock.patch.object(self.rv, "applied_pass_records", return_value=[]):
-            self.assertEqual(self.rv.queue_size(), 0)
-
-    def test_queued_and_ci_waiting_bugs_are_held_the_rest_are_the_owners(self):
-        self.assertEqual(self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()), {"B1", "B5"})
+    def test_to_verify_to_fix_and_waiting_on_ci_are_held_the_rest_are_the_owners(self):
+        self.assertEqual(self.rv.queued_for_auto(self.record), {"#1", "#3", "#5"})
 
     def test_a_limit_stop_at_its_pr_is_held_until_its_one_resume(self):
-        row = {"record": "2026-10-05", "ref": "B2", "key": "fanout-b2", "outcome": "left",
-               "reason": "Stopped at its PR: usage limit.", "pr_url": "u2", "stage": "limit"}
-        self.rv.append_auto(row)
-        self.assertIn("B2", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()))
-        self.rv.append_auto({**row, "resumed": True})
-        self.assertNotIn("B2", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()))
-        # `--auto` runs on the newest record only, so it never resumes an older one's: the owner's card
-        self.rv.append_auto({**row, "record": "2026-09-28"})
-        self.assertNotIn("B2", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()))
-        self.rv.append_auto(row)   # this record's, but a newer record has landed since
-        tried = self.rv.read_auto()
-        self.assertIn("B2", self.rv.queued_for_auto(self.record, [], tried=tried, newest="2026-10-05"))
-        self.assertNotIn("B2", self.rv.queued_for_auto(self.record, [], tried=tried, newest="2026-10-12"))
+        self.record["tried"]["issue-2"] = row = {"outcome": "left", "reason": "usage limit", "stage": "limit"}
+        self.assertIn("#2", self.rv.queued_for_auto(self.record))
+        row["resumed"] = True
+        self.assertNotIn("#2", self.rv.queued_for_auto(self.record))
 
-    def test_the_queue_hides_them_and_says_so(self):
-        _, out = self.queue("q", show_all=False)
-        self.assertIn("2 not shown: queued for the nightly --auto fix, or its PR waits on a CI re-check", out)
-        self.assertIn("B2 · work", out)
-        self.assertNotIn("B1 · work", out)
-        self.assertNotIn("B5 · work", out)
+    def test_queue_size_counts_the_sessions_auto_would_find(self):
+        self.assertEqual(self.rv.queue_size(self.record), 1)
+        with mock.patch.object(self.rv._backlog, "load", return_value=the_list()):
+            self.assertEqual(self.rv.queue_size(), 0)
 
-    def test_all_shows_them(self):
-        _, out = self.queue("n", "n", "n", "n", "q", show_all=True)
-        self.assertNotIn("not shown: queued", out)
-        self.assertIn("B1 · work", out)
-        self.assertIn("B5 · work", out)
+    def test_the_queue_hides_them_and_says_so_and_all_shows_them(self):
+        _, out = self.queue("n", "q", show_all=False)
+        self.assertIn("3 not shown: waiting for the nights to verify or fix", out)
+        self.assertEqual([f"── #{n} · work" in out for n in range(1, 6)], [False, True, False, True, False])
+        _, out = self.queue(*"nnnnq", show_all=True)
+        self.assertNotIn("not shown", out)
+        self.assertTrue(all(f"── #{n} · work" in out for n in range(1, 6)))
 
 
 if __name__ == "__main__":

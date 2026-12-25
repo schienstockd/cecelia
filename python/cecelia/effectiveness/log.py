@@ -118,7 +118,7 @@ EVENT_TYPES = frozenset({
     #: above. The judge never reads it. Payload: `key`, `tool`, `status`, `template`, `error`, `run`.
     "agent_run_misuse",
     #: An issue an agent filed for a defect it saw and didn't fix (`scripts/judge/agent_found.py`),
-    #: logged once by the intake that makes it a bug (again if it was reopened).
+    #: logged by the intake that made it a bug, until 2026-12-24 (old rows stay readable).
     #: Payload: `key` ("issue-<n>"), `number`, `title`, `file`, `line`, `desc`, `origin`, `owner_only`.
     "agent_found_issue",
     #: A row of this log that became an issue, or was seen again (`agent_found.file_logged`). Payload:

@@ -62,7 +62,7 @@ end
     # prose, not a log: the template's words and units, not `key=value`
     @test occursin("maximum speed 10 µm/frame", md) && !occursin("maxSearchRadius", md)
     # this log predates the minutes settings: what ran is its stored frames, not the new defaults
-    @test !occursin("µm/min, gaps", md) && occursin(r"gaps of up to \d+ frames?, tracks of at least \d+ timepoints", md)
+    @test !occursin("µm/min, search", md) && occursin(r"within \d+ µm and \d+ frames?, tracks of at least \d+ timepoints", md)
     # the step Claude started names the recorded model, in its sentence and in the AI section
     # (the clustering's run-log env follows: the CPU it ran on and its seed)
     @test occursin("(started by Claude ($model); run on the CPU, random seed 0)", md)
@@ -429,6 +429,29 @@ end
           !occursin("across planes", r)
 end
 
+@testset "Methods report — track measures state what each setting ran" begin
+    # docs/validation/runs/2026-12-24-methods-audit-track-measures.md
+    txt(fn, ps...) = Cecelia._mr_methods_text(fn,
+        Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done", "at" => "2026-12-22T12:00:00",
+                             "params" => Dict{String,Any}(ps...))])
+    tm, both = "tracking.track_measures", "tracking.bayesian_track_measures"
+    pops = "popsToTrack" => ["/qc/OTI"]
+    d = txt(tm)
+    @test startswith(d, "Motility measures were computed for each track in 3D, or in the XY plane for images") &&
+          occursin("cells that move at random in 3D can be misjudged), among them speed (path length over duration, µm/min", d)
+    @test !occursin("ending at each position", d) && endswith(d, "computed for each step.")
+    # the form sends "2D"; the task lower-cases it, so a caller may send either
+    @test all(v -> occursin("each track in the XY plane, among them", txt(tm, "dims" => v)), ("2D", "2d"))
+    @test all(v -> occursin("each track in 3D (in the XY plane for images without Z), among", txt(tm, "dims" => v)), ("3D", "3d"))
+    @test occursin("over the 5 min ending at each position (rounded down to whole frames;", txt(tm, "windowMinutes" => 5.0))
+    @test all(v -> !occursin("ending at each position", txt(tm, "windowMinutes" => v)), (0, 0.0))
+    # the composite states its measures in the same words as the step on its own
+    for ps in ((), ("dims" => "2D", "windowMinutes" => 5.0))
+        t = txt(both, pops, ps...)
+        @test startswith(t, "OTI cells were tracked with btrack") && endswith(t, "). " * txt(tm, ps...))
+    end
+end
+
 @testset "Methods report — smoothing states what each setting ran" begin
     # docs/validation/runs/2026-12-22-methods-audit-smooth.md
     txt(ps...) = Cecelia._mr_methods_text("cleanupImages.smooth",
@@ -454,27 +477,38 @@ end
     @test occursin("optical flow; in dim images", txt("channels" => ["CD4"], "temporalStat" => "farneback"))
 end
 
-@testset "Methods report — track measures state what each setting ran" begin
-    # docs/validation/runs/2026-12-24-methods-audit-track-measures.md
-    txt(fn, ps...) = Cecelia._mr_methods_text(fn,
-        Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done", "at" => "2026-12-22T12:00:00",
-                             "params" => Dict{String,Any}(ps...))])
-    tm, both = "tracking.track_measures", "tracking.bayesian_track_measures"
-    pops = "popsToTrack" => ["/qc/OTI"]
-    d = txt(tm)
-    @test startswith(d, "Motility measures were computed for each track in 3D, or in the XY plane for images") &&
-          occursin("cells that move at random in 3D can be misjudged), among them speed (path length over duration, µm/min", d)
-    @test !occursin("ending at each position", d) && endswith(d, "computed for each step.")
-    # the form sends "2D"; the task lower-cases it, so a caller may send either
-    @test all(v -> occursin("each track in the XY plane, among them", txt(tm, "dims" => v)), ("2D", "2d"))
-    @test all(v -> occursin("each track in 3D (in the XY plane for images without Z), among", txt(tm, "dims" => v)), ("3D", "3d"))
-    @test occursin("over the 5 min ending at each position (rounded down to whole frames;", txt(tm, "windowMinutes" => 5.0))
-    @test all(v -> !occursin("ending at each position", txt(tm, "windowMinutes" => v)), (0, 0.0))
-    # the composite states its measures in the same words as the step on its own
-    for ps in ((), ("dims" => "2D", "windowMinutes" => 5.0))
-        t = txt(both, pops, ps...)
-        @test startswith(t, "OTI cells were tracked with btrack") && endswith(t, "). " * txt(tm, ps...))
-    end
+@testset "Methods report — cell clustering states what each setting ran" begin
+    # docs/validation/runs/2026-12-24-methods-audit-clust-pops.md
+    txt(ps...) = Cecelia._mr_methods_text("clustPops.cluster",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "clustPops.cluster", "status" => "done",
+                             "at" => "2026-12-24T12:00:00",
+                             "params" => Dict{String,Any}("popsToCluster" => ["B/qc"],
+                                                          "clusterMeasures" => ["CD4", "area"], ps...))])
+    d = txt()
+    @test occursin("from the images that had them, without batch correction", d)
+    @test occursin("between percentiles 0 and 99.8 of all clustered cells", d)
+    @test occursin("(modularity, resolution 1) was run", d) && endswith(d, "computed for display.")
+    @test occursin("identical values in 15 or more cells", d)
+    # nothing the default run did not do
+    @test !any(w -> occursin(w, d), ("(1 + ", "divided", "not rescaled", "PAGA"))
+    # the logged measures: named when picked, every one when not
+    @test occursin("ln(1 + x) was applied to every measure.", txt("transformation" => "log"))
+    r = txt("transformation" => "reversedLog", "logBase" => "10", "transformMeasures" => ["area"])
+    @test occursin("−log10(1 + max − x) shifted to start at 0, was applied to area.", r) && !occursin("every measure", r)
+    # the median step is stated: it changes the clusters when a median is negative
+    med = txt("normaliseToMedian" => true)
+    @test occursin("Each measure was divided by its median and rescaled to 0–1", med) && !occursin("median", d)
+    # each axis states its own scaling, not the percentiles or fraction the form still holds
+    c = txt("normaliseAxis" => "cells", "maxFraction" => 0.3, "normaliseToMedian" => true)
+    @test occursin("divided by their sum, which left out any measure above 0.3 of the sum in at least one cell.", c)
+    @test !occursin("percentiles", c) && !occursin("median", c)
+    @test occursin("divided by their sum. ", txt("normaliseAxis" => "cells"))
+    n = txt("normaliseAxis" => "NONE", "maxFraction" => 0.3)
+    @test occursin("The measures were not rescaled.", n) && !occursin("0.3", n)
+    # PAGA only starts a UMAP: with the UMAP off nothing of it ran
+    @test occursin("starting from a PAGA layout of the clusters (edge threshold 0.1).", txt("usePaga" => true))
+    @test !occursin("UMAP of", txt("usePaga" => true, "createUmap" => false)) &&
+          !occursin("PAGA", txt("usePaga" => true, "createUmap" => false))
 end
 
 @testset "Methods report — chain-run scope lists every node with its status" begin

@@ -29,9 +29,9 @@ pointed here. Before each of those steps, nothing the agent wrote may reach them
 bootstrap left it, and the diff may not touch `PROTECTED` (CI runs a pushed workflow with the repo's
 secrets; the rest is the fence and what the next session runs under) or hold a credential.
 
-A fixed bug gets the `fix_session` event a `fix now` gets (its note names the PR); a bug the agent
-called `not_real` or `left` is logged in `auto_fix.jsonl` with why, stays in the queue, shows the
-reason on its card, and isn't tried again. A session that fails is logged `failed` and its worktree
+The PR says `Fixes #N` for each bug it fixes, so merging it closes the issue. A bug the agent
+called `not_real` or `left` is logged in `auto_fix.jsonl` with why and noted on its issue (`note_attempts`),
+stays in the queue, shows the reason on its card, and isn't tried again. A session that fails is logged `failed` and its worktree
 removed, so the next run tries it again, up to `review.AUTO_ATTEMPTS` sessions; a guard, commit or
 push that stops leaves the worktree for the owner, and the bug `left`, so nothing is pushed twice.
 A worktree left like that and untouched for `STRANDED_DAYS` is removed at the start of a run, its
@@ -63,9 +63,10 @@ from cecelia.effectiveness import agent_sandbox, auto_run  # noqa: E402
 from cecelia.effectiveness.proc_tree import kill_tree, popen_tree, run_tree  # noqa: E402
 from cecelia.effectiveness.claude_cli import (  # noqa: E402
     RateLimited, failure_text, limit_in_text, limit_resets_at, models, rate_limit, read_result, reset_at, resolve_claude_bin,
-    synthetic_limit, with_reset)
+    server_error, synthetic_limit, with_reset)
 from cecelia.effectiveness.agents import ci_state  # noqa: E402
 from cecelia.effectiveness.git_context import branch_changed_files, is_changed_file, merged_pr_heads  # noqa: E402
+from cecelia.effectiveness.public_text import quiet_closing  # noqa: E402
 from cecelia.effectiveness.attribution import coauthor_line, footer, trailer_lines  # noqa: E402
 from cecelia.effectiveness.claude_sessions import live_sessions, session_stamp, sessions_in  # noqa: E402
 from cecelia.effectiveness.recital import SLUG_PATTERN, reviewer_errors, slugged_findings  # noqa: E402
@@ -245,11 +246,11 @@ RATCHETS_BRIEF = ("Before you finish, also run `pixi run test-ratchets` (the Jul
 def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch: str) -> str:
     """Phase 1: the bugs as a `fix now` brief has them, then confirm, fix and test in `tree`."""
     one = len(bugs) == 1
-    lines = [f"Work {'bug ' + bugs[0]['id'] if one else f'these {len(bugs)} bugs'} from {_rv._record_line(record)}. "
+    lines = [f"Work {'bug ' + bugs[0]['id'] if one else f'these {len(bugs)} bugs'} from {_rv.LIST}. "
              "You are running unattended: nobody will answer a question, so decide and carry on."
-             + ("" if one else " They share a reviewed branch or a file, so their fixes likely touch the same code.")]
+             + ("" if one else " They share a file, so their fixes likely touch the same code.")]
     for b in bugs:
-        lines += ["", f"## {b['id']} (`{b['key']}`)", *_rv._bug_lines(b)]
+        lines += ["", f"## `{b['key']}` ({b['id']})", *_rv._bug_lines(b)]
     lines += ["", f"You are in `{tree}`, a worktree on branch `{branch}` fresh off origin/main, with its own pixi "
               "env and frontend deps. Work only there. There is no network, and you can't commit: git writes "
               "and the PR are done for you once you finish.",
@@ -257,21 +258,25 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
               "`not_real` with why. Fix the real ones, including every sibling call site with the same shape "
               "(search the codebase for the shape before you fix: the review after you looks for the sites "
               "you missed); "
-              "add a test per fix that fails without it (for a duplicate, make sure the helper's tests cover "
-              "what the copy did; for a test gap, the test is the fix: see its bug), and run the matching tests. One you can't finish (it needs a decision this "
+              "add a test per fix that fails without it, and run the matching tests. One you can't finish (it needs a decision this "
               "brief doesn't settle, or a fix you can't test): undo your changes for it and report it `left` "
               "with why, rather than guess.", "", RATCHETS_BRIEF]
     lines += ["", "Report every key. Open each `reason` with one short sentence that says it all (for `left`: "
               "what stopped you); the detail follows. `title` is the commit's subject line; `summary` is its body: what was wrong "
-              "and what changed, naming each fixed bug's key. Set `visual` if the fix changes what is drawn on "
+              "and what changed. Set `visual` if the fix changes what is drawn on "
               "screen: the owner looks at those before they merge.",
-              "", "A defect you see outside these bugs and don't fix: list it in `found` if it is one of two "
-              "kinds. `Wrong result`: a wrong value, plot, exported text or run record that someone would use; "
-              "`evidence` says what comes out and what is right. `Hit`: you met it while using or running "
-              "something; `evidence` is that run, log or report (a case built to check the code isn't one). Give "
-              "`where` as path:line, a one-line `title`, and `what` goes wrong. Each becomes an issue the judge "
-              "verifies and a later run fixes. Anything lesser isn't filed: name it in `summary` or leave it."]
+              "", FOUND_BRIEF]
     return "\n".join(lines)
+
+
+#: What goes in `found` (`FIX_SCHEMA`): the admission rule of `agent_found.py`.
+FOUND_BRIEF = (
+    "A defect you see outside this and don't fix: list it in `found` if it is one of two kinds. "
+    "`Wrong result`: a wrong value, plot, exported text or run record that someone would use; "
+    "`evidence` says what comes out and what is right. `Hit`: you met it while using or running "
+    "something; `evidence` is that run, log or report (a case built to check the code isn't one). Give "
+    "`where` as path:line, a one-line `title`, and `what` goes wrong. Each becomes an issue the judge "
+    "verifies and a later run fixes. Anything lesser isn't filed: name it in `summary` or leave it.")
 
 
 #: Round 1: the advisory notes are part of the fix. The session that just fixed the shape has the
@@ -372,10 +377,10 @@ class Progress:
             frame += 1
 
 
-#: An outcome's word and colour, in the session's rows and on the run's landed lines.
+#: An outcome's word and colour, in the session's rows.
 #: Good is sky blue, bad vermillion (red against green is lost to red-green colour blindness).
 _OUTCOME = {"fixed": ("fixed", SKY_BLUE), "not_real": ("not real", GREY), "left": ("left", ORANGE),
-            "landed": ("landed", GREY), "failed": ("failed", VERMILLION)}
+            "failed": ("failed", VERMILLION)}
 _REASON_LINES = 2   # the card and auto_fix.jsonl keep the whole reason
 
 
@@ -407,6 +412,11 @@ def outcome_rows(rows: _t.Sequence[tuple[str, str, str]], *, use_colour: bool) -
 #: What a session cut off by the usage limit is resumed with once it lifts: Claude Code's own words.
 RESUME_PROMPT = ("Your usage limit has reset. Continue the task you were working on when the limit was "
                  "reached; do not repeat work that is already complete.")
+#: What a session cut off by a passing API error is resumed with.
+ERROR_PROMPT = ("An API error stopped your last turn. Continue the task where you left off; do not repeat work "
+                "that is already complete.")
+ERROR_BACKOFF = 300   # seconds
+MAX_ERROR_RESUMES = 2
 #: Longer than this to the reset (a weekly limit), and the run stops instead of waiting.
 MAX_WAIT = _dt.timedelta(hours=6)
 #: Limit waits in a row before a session (or a recital) stops with `RateLimited` anyway. A reset this
@@ -557,15 +567,22 @@ def default_session(prompt: str, cwd: pathlib.Path, schema: dict, *, resume: str
     cost, session id, failure); the answer is None when it failed. `meter`: each call's tokens are added
     into it (`judge.add_tokens`), a failed or cut-off call's too. Cut off by the usage limit, it waits
     for the reset and resumes the same session (`RESUME_PROMPT`); raises `RateLimited` when the reset
-    is more than `MAX_WAIT` away, or the limit cut it off again after `MAX_LIMIT_WAITS` waits."""
-    spent, waits = 0.0, 0
+    is more than `MAX_WAIT` away, or the limit cut it off again after `MAX_LIMIT_WAITS` waits. Cut off by a
+    passing API error (`server_error`), it resumes after `ERROR_BACKOFF`, at most `MAX_ERROR_RESUMES` times
+    and not past the run's `until`."""
+    spent, waits, errors = 0.0, 0, 0
     while True:
-        answer, total, sid, failed, limited = _one_session(prompt, cwd, schema, resume=resume, main=main, label=label,
+        answer, total, sid, failed, limited, broke = _one_session(prompt, cwd, schema, resume=resume, main=main, label=label,
                                                            out=out, budget_usd=budget_usd, timeout=timeout,
                                                            meter=meter)
         spent += _new_cost(sid or resume, total)
         if not limited:
-            return answer, spent, sid, failed
+            if not broke or not wait_out_error(errors, out):
+                return answer, spent, sid, failed
+            errors += 1
+            if sid or resume:
+                prompt, resume = ERROR_PROMPT, sid or resume
+            continue
         if waits >= MAX_LIMIT_WAITS or not wait_for_reset(limited, out=out):
             raise RateLimited(limited)
         waits += 1
@@ -573,10 +590,25 @@ def default_session(prompt: str, cwd: pathlib.Path, schema: dict, *, resume: str
             prompt, resume = RESUME_PROMPT, sid or resume
 
 
+def wait_out_error(waits: int, out: _t.TextIO | None) -> bool:
+    """Wait `ERROR_BACKOFF` after a passing API error; False when `waits` have been tried already, or the run's
+    `until` comes first."""
+    if waits >= MAX_ERROR_RESUMES or (_deadline is not None and time.time() + ERROR_BACKOFF > _deadline):
+        return False
+    with Progress(f"API error · resumes in {ERROR_BACKOFF // 60} min", out=out):
+        _sleep(ERROR_BACKOFF)
+    return True
+
+
 #: Session id → the cost the CLI last reported for it. A resumed `claude -p` reports the session's
 #: running total (`total_cost_usd`), not the call's; `_new_cost` turns it into the call's share, so the
 #: phases of one session, added up by the caller, count each dollar once.
 _session_totals: dict[str, float] = {}
+
+
+#: Session id → the model ids its last failed call ran on, for its `failed` rows; a finished one's are on its
+#: answer (`MODELS_KEY`).
+_failed_models: dict[str, list[str]] = {}
 
 
 def _new_cost(sid: str | None, total: float) -> float:
@@ -589,16 +621,18 @@ def _new_cost(sid: str | None, total: float) -> float:
 
 
 def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, timeout, meter=None):
-    """One `claude -p` run: `default_session`'s tuple plus the usage-limit message when it hit one."""
+    """One `claude -p` run: `default_session`'s tuple, plus the usage-limit message when it hit one, plus
+    the message of a passing API error that ended it (`server_error`)."""
     claude = resolve_claude_bin()
     if not claude:
-        return None, 0.0, None, "claude CLI not on PATH", None
+        return None, 0.0, None, "claude CLI not on PATH", None, None
     argv = [claude, "-p", "--permission-mode", "acceptEdits", "--settings", json.dumps(settings(main)),
             "--tools", TOOLS, "--strict-mcp-config", "--output-format", "stream-json", "--verbose",
             "--max-budget-usd", str(budget_usd), "--json-schema", json.dumps(schema)]
     if resume:
         argv += ["--resume", resume]
     result, sid, timed_out, cut_off, resets = {}, resume, threading.Event(), None, None
+    last: dict = {}
     try:
         with tempfile.TemporaryFile("w+", encoding="utf-8") as err, Progress(label, out=out, cwd=cwd) as progress:
             # its own session: a timeout kills the tools and MCP servers it started too, not `claude` alone
@@ -620,6 +654,7 @@ def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, t
                         result = ev if ev.get("type") == "result" else result
                         cut_off = synthetic_limit(ev) or cut_off
                         resets = limit_resets_at(ev) or resets
+                        last = ev if ev.get("type") == "assistant" else last
                 code = proc.wait()
             except BaseException:   # a Ctrl-C mid-stream: no session left behind
                 kill_tree(proc, KILL_GRACE_S)
@@ -631,26 +666,28 @@ def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, t
             err.seek(0)
             stderr = err.read()
     except OSError as e:
-        return None, 0.0, None, f"session failed: {e}", None
+        return None, 0.0, None, f"session failed: {e}", None, None
     # a result's `usage` is that call's alone, a resumed one's too (its `total_cost_usd` and `modelUsage`
     # are the session's running totals): summing the calls counts each token once
     _judge.add_tokens(meter, _judge.usage(result))
     if timed_out.is_set():
-        return None, 0.0, sid, f"session failed: timed out after {timeout:.0f}s", None
+        return None, 0.0, sid, f"session failed: timed out after {timeout:.0f}s", None, None
     cost = float(result.get("total_cost_usd") or 0.0)
     limited = rate_limit(result)
     if not limited and (code != 0 or not result):   # no result to say so: the CLI's own turn, or its stderr
         limited = cut_off or limit_in_text(stderr)
     if limited:   # with the stream's exact reset when a refusal carried one: no clock text to guess from
-        return None, cost, sid, None, with_reset(limited, resets)
+        return None, cost, sid, None, with_reset(limited, resets), None
     done = subprocess.CompletedProcess(argv, code, json.dumps(result) if result else "", stderr)
     res = read_result(done)
     answer = res.get("structured_output")
     if code != 0 or res.get("is_error") or not isinstance(answer, dict):
-        return None, cost, sid, f"session failed (exit {code}): {failure_text(done, res)}", None
+        if sid:
+            _failed_models[sid] = models(res)
+        return None, cost, sid, f"session failed (exit {code}): {failure_text(done, res)}", None, server_error(result or last)
     # the model ids the session ran on, for its `auto_fix.jsonl` rows (`_log`): it runs on the default
     ran_on = models(res)
-    return ({**answer, MODELS_KEY: ran_on} if ran_on else answer), cost, sid, None, None
+    return ({**answer, MODELS_KEY: ran_on} if ran_on else answer), cost, sid, None, None, None
 
 
 def default_sh(argv: _t.Sequence[str], cwd: pathlib.Path, *, input: str | None = None,
@@ -680,21 +717,25 @@ def _tail(proc: subprocess.CompletedProcess) -> str:
 def commit_message(record: dict, bugs: _t.Sequence[dict], answer: dict, tags: _t.Sequence[str], recital: str,
                    stamp: dict | None = None) -> str:
     fixed = [b for b in bugs if b["key"] in _fixed_keys(answer)]
-    refs = [f"Refs #{_rv._issue_of(b)}" for b in fixed if _rv._issue_of(b)]
+    refs = [f"Fixes #{b['number']}" for b in fixed]
     head = [answer["title"].strip(), "", answer["summary"].strip(), "",
-            "Unattended fix from the weekly judge record of " + record["date"] + " (`judge-review --auto`): "
-            + ", ".join(b["key"] for b in fixed) + "."]
-    return "\n".join([*head, *([""] + refs if refs else []), *([""] + list(tags) if tags else []),
+            "Unattended fix (`judge-review --auto`)."]
+    return "\n".join([*head, "", *refs, *([""] + list(tags) if tags else []),
                       "", recital.strip(), "", *attribution_trailers(stamp or {})]) + "\n"
+
+
+def found_rows(answer: dict) -> list[str]:
+    """A PR body's line per issue filed for the answer's `found`."""
+    return [f"- Found and left open: #{n} {t}" for n, t in answer.get(FOUND_KEY) or []]
 
 
 def pr_body(record: dict, bugs: _t.Sequence[dict], answer: dict, stamp: dict | None = None) -> str:
     said = {r["key"]: r for r in answer["bugs"]}
-    rows = [f"- `{b['key']}` ({b['id']}): **{said.get(b['key'], {}).get('outcome', 'left')}** — "
+    rows = [f"- {'Fixes ' if said.get(b['key'], {}).get('outcome') == 'fixed' else ''}{b['id']}: **{said.get(b['key'], {}).get('outcome', 'left')}** — "
             f"{said.get(b['key'], {}).get('reason', '')}" for b in bugs]
-    rows += [f"- Found, not fixed: #{n} {t}" for n, t in answer.get(FOUND_KEY) or []]
+    rows += found_rows(answer)
     merges = merges_itself(bugs, answer)
-    return "\n".join([answer["summary"].strip(), "", f"From the weekly judge record of {record['date']}, "
+    return "\n".join([answer["summary"].strip(), "", "From the judge's list of open issues, "
                       "worked unattended by `pixi run judge-review --auto`. "
                       + ("Once its checks pass, GitHub merges it on its own (`gh pr merge --disable-auto` stops that)."
                          if merges else "Nothing here is merged until you merge it."),
@@ -707,9 +748,10 @@ def pr_body(record: dict, bugs: _t.Sequence[dict], answer: dict, stamp: dict | N
 
 def merges_itself(bugs: _t.Sequence[dict], answer: dict) -> bool:
     """A bug PR GitHub merges on its own once `main`'s required checks pass (`arm_merge`). Not one that
-    changes what is drawn (`visual`: the owner looks first), nor one with a bug whose impact is `result`
-    (it changes what an analysis reports) or untagged (it may): the owner reads those first."""
-    return not answer.get("visual") and all(_record.impact(b) in _record.AUTO_MERGE_IMPACTS for b in bugs)
+    changes what is drawn (`visual`: the owner looks first), nor one with a bug that is a wrong result
+    (`backlog.wrong`), by its label or its impact, or whose impact is untagged: the owner reads those first."""
+    return not answer.get("visual") and all(_record.impact(b) in _record.AUTO_MERGE_IMPACTS and not _rv._backlog.wrong(b)
+                                            for b in bugs)
 
 
 def arm_merge(pr: str, cwd: pathlib.Path, sh: _t.Callable) -> str | None:
@@ -735,7 +777,7 @@ def file_tags(tags: _t.Mapping[str, str], recital: str, changed: set[str] | None
         return out
     found = {f.slug: f for f in slugged_findings(recital)}
     af = _rv._load_sibling("agent_found")
-    gh = gh or _issues.Gh(_issues.repo_slug())
+    gh = gh or _issues.unattended()
     for slug, why in asked.items():
         f = found.get(slug)
         if f is None or f.line == 0:
@@ -805,13 +847,14 @@ def _log_tokens(record: dict, bugs: _t.Sequence[dict], counts: dict, auto_log: p
 
 
 def _log_failed(record: dict, bugs: _t.Sequence[dict], why: str, auto_log: pathlib.Path | None,
-                mark: dict | None = None) -> None:
-    tried = _rv.read_auto(auto_log)
+                mark: dict | None = None, models: _t.Sequence[str] = ()) -> None:
+    tried = _rv._backlog.read_auto(auto_log)
     for b in bugs:
         last = tried.get(b["key"]) or {}
         attempt = last.get("attempt", 1) + 1 if last.get("outcome") == "failed" else 1
         _rv.append_auto({"record": record["date"], "ref": b["id"], "key": b["key"], "outcome": "failed",
-                         "reason": why, "attempt": attempt, "pr_url": "", **(mark or {})}, auto_log)
+                         "reason": why, "attempt": attempt, "pr_url": "",
+                         **({"models": list(models)} if models else {}), **(mark or {})}, auto_log)
 
 
 def guard(tree: pathlib.Path, before: dict[str, str], hooks: pathlib.Path,
@@ -1036,9 +1079,6 @@ def open_pr_states(cwd: pathlib.Path, sh: _t.Callable = default_sh) -> list[dict
     return prs
 
 
-_PR_NUMBER = re.compile(r"/pull/(\d+)")
-
-
 def arm_green(prs: _t.Sequence[dict], cwd: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = default_sh,
               auto_log: pathlib.Path | None = None) -> list[int]:
     """Set each green fix PR to merge on its own that a session would have (`arm_merge`), and that isn't
@@ -1047,8 +1087,8 @@ def arm_green(prs: _t.Sequence[dict], cwd: pathlib.Path, *, out: _t.TextIO, sh: 
     whose auto-merge was ever turned off (`gh pr merge --disable-auto`, as its body says): that is the
     owner's call. Returns the PR numbers set."""
     rows: dict[int, list[dict]] = {}
-    for row in _rv.read_auto(auto_log).values():
-        m = _PR_NUMBER.search(row.get("pr_url") or "")
+    for row in _rv._backlog.read_auto(auto_log).values():
+        m = _rv._backlog.PR_NUMBER.search(row.get("pr_url") or "")
         if m:
             rows.setdefault(int(m[1]), []).append(row)
     armed, colour = [], out.isatty()
@@ -1193,7 +1233,7 @@ class Job(_t.NamedTuple):
     summed, once when it ends however it ends."""
     brief: str
     log: _t.Callable[..., None]
-    log_failed: _t.Callable[[str], None]
+    log_failed: _t.Callable[..., None]   # (why, models=)
     commit_message: _t.Callable[[dict, _t.Sequence[str], str, dict], str]
     pr_body: _t.Callable[[dict, dict], str]
     handback: _t.Callable[[bool], str]
@@ -1219,28 +1259,45 @@ def sayer(out: _t.TextIO) -> _t.Callable[..., None]:
 
 
 def bug_job(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch: str, *,
-            path: pathlib.Path | None, auto_log: pathlib.Path | None, mark: dict | None = None) -> Job:
-    """A judge bundle as a `Job`: its outcomes go to `auto_fix.jsonl` (each row with `mark`), and back to
-    the `[f]` queue."""
+            auto_log: pathlib.Path | None, mark: dict | None = None, gh: "_t.Any | None" = None) -> Job:
+    """A judge bundle as a `Job`: its outcomes go to `auto_fix.jsonl` (each row with `mark`), back to the `[f]`
+    queue, and with `gh` a failed attempt goes on its issue too (`note_attempts`)."""
     def handback(trusted: bool) -> str:
         queued = ", ".join(b["id"] + " " + b["key"] for b in bugs)
         return (f"back in your judge-review queue: {queued} · "
                 + (f"[f] there opens a session on the work in {tree.name}" if trusted else
                    f"[f] there starts fresh; {tree.name} is left for you to inspect, not to work in"))
 
-    def on_green(answer: dict, pr: str) -> None:
-        for b in bugs:
-            if b["key"] in _fixed_keys(answer):
-                _rv.append_review("bug_work", record["date"], b["id"], "fix_session", note=f"auto PR {pr}", path=path)
+    def log(answer: dict, pr: str, **kw: _t.Any) -> None:
+        _log(record, bugs, answer, pr, auto_log, mark=mark, **kw)
+        note_attempts(bugs, auto_log, gh)
+
+    def log_failed(why: str, models: _t.Sequence[str] = ()) -> None:
+        _log_failed(record, bugs, why, auto_log, mark, models)
+        note_attempts(bugs, auto_log, gh)
     return Job(brief=fix_brief(record, bugs, tree, branch),
-               log=lambda answer, pr, **kw: _log(record, bugs, answer, pr, auto_log, mark=mark, **kw),
-               log_failed=lambda why: _log_failed(record, bugs, why, auto_log, mark),
+               log=log, log_failed=log_failed,
                commit_message=lambda answer, tags, recital, stamp: commit_message(record, bugs, answer, tags, recital, stamp),
                pr_body=lambda answer, stamp: pr_body(record, bugs, answer, stamp),
-               handback=handback, on_green=on_green, normalise=lambda answer: _keyed(answer, bugs), rechecks=True,
+               handback=handback, normalise=lambda answer: _keyed(answer, bugs), rechecks=True,
                merges=lambda answer: merges_itself(bugs, answer),
                log_tokens=lambda counts: _log_tokens(record, bugs, counts, auto_log, mark),
                file_found=file_found)
+
+
+def note_attempts(bugs: _t.Sequence[dict], auto_log: pathlib.Path | None, gh: "_t.Any | None") -> None:
+    """Say on each bug's issue that the attempt just logged didn't fix it (D7). Not when it will go on by itself (its
+    PR waits on CI or on the usage limit). A comment GitHub refuses is printed: the log has it."""
+    tried = _rv._backlog.read_auto(auto_log) if gh else {}
+    for b in bugs if gh else ():
+        row = tried.get(b["key"]) or {}
+        if row.get("outcome") not in ("failed", "left", "not_real") or row.get("stage") in ("ci-infra", "limit"):
+            continue
+        try:
+            _rv._backlog.note_attempt(gh, b, outcome=row["outcome"], theirs=_rv.given_up(row), uids=_issues.known_uids(),
+                                      reason=row.get("reason", "") + (f" {row['pr_url']}" if row.get("pr_url") else ""))
+        except _issues.GhError as e:
+            print(f"  {b['id']}: the attempt isn't noted on its issue: {str(e)[:200]}", file=sys.stderr)
 
 
 def file_found(answer: dict, gh: "_t.Any | None" = None) -> list[tuple[int, str]]:
@@ -1250,7 +1307,7 @@ def file_found(answer: dict, gh: "_t.Any | None" = None) -> list[tuple[int, str]
     if not found:
         return []
     af = _rv._load_sibling("agent_found")
-    gh = gh or _issues.Gh(_issues.repo_slug())
+    gh = gh or _issues.unattended()
     out = []
     for f in found:
         try:
@@ -1271,18 +1328,18 @@ def worktree_name(bugs: _t.Sequence[dict]) -> str:
 
 def work_one(record: dict, bugs: _t.Sequence[dict], *, main: pathlib.Path, out: _t.TextIO,
              session: _t.Callable = default_session, sh: _t.Callable = default_sh,
-             path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None) -> float | None:
+             auto_log: pathlib.Path | None = None, gh: "_t.Any | None" = None) -> float | None:
     """One bundle through to a PR. Returns what its sessions spent; None when it ran none (`adopt`,
     `orphan_branch`)."""
     name = worktree_name(bugs)
     branch = name
     tree = main.parent / f"cecelia-{name}"
     say = sayer(out)
-    if tree.exists() and adopt(record, bugs, tree, branch, main=main, say=say, sh=sh, auto_log=auto_log):
+    if (tree.exists() and adopt(record, bugs, tree, branch, main=main, say=say, sh=sh, auto_log=auto_log)
+            or not tree.exists() and orphan_branch(record, bugs, branch, main=main, say=say, sh=sh, auto_log=auto_log)):
+        note_attempts(bugs, auto_log, gh)
         return None
-    if not tree.exists() and orphan_branch(record, bugs, branch, main=main, say=say, sh=sh, auto_log=auto_log):
-        return None
-    return run_job(bug_job(record, bugs, tree, branch, path=path, auto_log=auto_log), tree, branch,
+    return run_job(bug_job(record, bugs, tree, branch, auto_log=auto_log, gh=gh), tree, branch,
                    main=main, out=out, say=say, session=session, sh=sh)
 
 
@@ -1357,8 +1414,8 @@ def resumable(record: dict, main: pathlib.Path, auto_log: pathlib.Path | None = 
     bug, as `work_one` named it)."""
     by_key = {b["key"]: b for b in record.get("bugs", [])}
     groups: dict[str, list[dict]] = {}
-    for key, row in _rv.read_auto(auto_log).items():
-        if row.get("record") == record["date"] and key in by_key:
+    for key, row in _rv._backlog.read_auto(auto_log).items():
+        if key in by_key:
             groups.setdefault(row["ts"], []).append(row)
     order = {b["key"]: i for i, b in enumerate(record.get("bugs", []))}
     out = []
@@ -1385,7 +1442,7 @@ def resume_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, bran
 
 def resume_one(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, *, main: pathlib.Path,
                out: _t.TextIO, session: _t.Callable = default_session, sh: _t.Callable = default_sh,
-               path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None) -> float | None:
+               auto_log: pathlib.Path | None = None, gh: "_t.Any | None" = None) -> float | None:
     """A `resumable` bundle on from its fix: its bytecode caches deleted, a recap session for the report
     the fix session never gave, then recital, commit and PR as `_work` does them. None, with the tree
     left as it is, when `resume_problem` finds one."""
@@ -1396,6 +1453,7 @@ def resume_one(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, *, mai
             _rv.append_auto({"record": record["date"], "ref": b["id"], "key": b["key"], "outcome": "left",
                              "reason": f"Not resumed: {why}; its work is in {tree.name}.", "pr_url": "",
                              "resumed": True}, auto_log)
+        note_attempts(bugs, auto_log, gh)
         say(f"not resumed: {why}", bad=True)
         say(f"back in your judge-review queue: {', '.join(b['id'] + ' ' + b['key'] for b in bugs)} · "
             f"{tree.name} is left for you to inspect")
@@ -1408,7 +1466,7 @@ def resume_one(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, *, mai
             d.rmdir()
     if cache:
         say(f"deleted {len(cache)} bytecode cache file(s) under .claude/")
-    job = bug_job(record, bugs, tree, branch, path=path, auto_log=auto_log, mark={"resumed": True})
+    job = bug_job(record, bugs, tree, branch, auto_log=auto_log, gh=gh, mark={"resumed": True})
     with tempfile.TemporaryDirectory(prefix="auto-fix-hooks-") as hooks_dir:
         return _work(job, tree, branch, trusted_hooks(pathlib.Path(hooks_dir)), main=main, say=say, out=out,
                      session=session, sh=sh, recap=resume_brief(record, bugs, tree, branch))
@@ -1421,8 +1479,8 @@ def resumable_at_pr(record: dict, main: pathlib.Path, auto_log: pathlib.Path | N
     by_key = {b["key"]: b for b in record.get("bugs", [])}
     order = {b["key"]: i for i, b in enumerate(record.get("bugs", []))}
     groups: dict[tuple[str, str], list[str]] = {}
-    for key, row in _rv.read_auto(auto_log).items():
-        if (row.get("record") == record["date"] and key in by_key and row.get("outcome") == "left"
+    for key, row in _rv._backlog.read_auto(auto_log).items():
+        if (key in by_key and row.get("outcome") == "left"
                 and row.get("stage") == "limit" and row.get("pr_url") and row.get("tree")
                 and not row.get("resumed")):
             groups.setdefault((row["pr_url"], row["tree"]), []).append(key)
@@ -1443,7 +1501,7 @@ def resume_pr_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, b
 
 def resume_at_pr(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, pr: str, *, main: pathlib.Path,
                  out: _t.TextIO, session: _t.Callable = default_session, sh: _t.Callable = default_sh,
-                 path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None) -> float | None:
+                 auto_log: pathlib.Path | None = None, gh: "_t.Any | None" = None) -> float | None:
     """A bundle the usage limit stopped at its open PR, on from there: a recap session for the report,
     then the uncommitted follow-up (if any) through recital, commit and push, and the PR's CI rounds,
     as `_work` does them. Once (`resumed`): stopped again, it is the owner's. None, with the tree left
@@ -1455,6 +1513,7 @@ def resume_at_pr(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, pr: 
             _rv.append_auto({"record": record["date"], "ref": b["id"], "key": b["key"], "outcome": "left",
                              "reason": f"Not resumed at its PR {pr}: {why}; its work is in {tree.name}.",
                              "pr_url": pr, "tree": str(tree), "stage": "pr", "resumed": True}, auto_log)
+        note_attempts(bugs, auto_log, gh)
         say(f"not resumed at {pr}: {why}", bad=True)
         say(f"back in your judge-review queue: {', '.join(b['id'] + ' ' + b['key'] for b in bugs)} · "
             f"[f] there opens a session on the work in {tree.name}")
@@ -1462,15 +1521,15 @@ def resume_at_pr(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, pr: 
     cache, _ = surface_strays(tree, sh)
     for f in cache:
         (tree / f).unlink()
-    job = bug_job(record, bugs, tree, branch, path=path, auto_log=auto_log, mark={"resumed": True})
+    job = bug_job(record, bugs, tree, branch, auto_log=auto_log, gh=gh, mark={"resumed": True})
     with tempfile.TemporaryDirectory(prefix="auto-fix-hooks-") as hooks_dir:
         return _work(job, tree, branch, trusted_hooks(pathlib.Path(hooks_dir)), main=main, say=say, out=out,
                      session=session, sh=sh, recap=resume_pr_brief(record, bugs, tree, branch, pr), pr=pr)
 
 
 def resume_limited(record: dict, main: pathlib.Path, *, out: _t.TextIO, until: float | None = None,
-                   clock: _t.Callable[[], float] = time.time, path: pathlib.Path | None = None,
-                   auto_log: pathlib.Path | None = None, **kw) -> float:
+                   clock: _t.Callable[[], float] = time.time, auto_log: pathlib.Path | None = None,
+                   gh: "_t.Any | None" = None, **kw) -> float:
     """Each `resumable_at_pr` bundle on from its PR (`resume_at_pr`), before the run's new sessions: its
     fix is done and its PR open, so it is the cheapest to finish. None starts past `until`. What they spent."""
     spent, colour = 0.0, out.isatty()
@@ -1479,7 +1538,7 @@ def resume_limited(record: dict, main: pathlib.Path, *, out: _t.TextIO, until: f
             break
         print("\n" + _hr(f"{' + '.join(b['id'] for b in bugs)} · on from {pr}", _width(), use_colour=colour),
               file=out, flush=True)
-        spent += resume_at_pr(record, bugs, tree, pr, main=main, out=out, path=path, auto_log=auto_log, **kw) or 0.0
+        spent += resume_at_pr(record, bugs, tree, pr, main=main, out=out, auto_log=auto_log, gh=gh, **kw) or 0.0
     return spent
 
 
@@ -1498,6 +1557,15 @@ def run_job(job: Job, tree: pathlib.Path, branch: str, *, main: pathlib.Path, ou
                      out=out, session=session, sh=sh)
 
 
+def quiet_reply(reply: tuple) -> tuple:
+    """A session's reply with no `fixes #N` in what the agent wrote: its title, summary, reasons and tags go into
+    commits and PRs, where only the lines this script writes (`commit_message`, `pr_body`) may close an issue."""
+    def quiet(x: _t.Any) -> _t.Any:
+        return (quiet_closing(x) if isinstance(x, str) else [quiet(y) for y in x] if isinstance(x, list) else
+                {k: quiet(y) for k, y in x.items()} if isinstance(x, dict) else x)
+    return (quiet(reply[0]), *reply[1:])
+
+
 def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str | None = None,
           pr: str | None = None) -> float:
     """`_work_metered`, its session's calls metered and the tokens logged (`Job.log_tokens`) once it ends:
@@ -1505,7 +1573,7 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
     meter: dict = {}
     try:
         return _work_metered(job, tree, branch, hooks, main=main, say=say, out=out, sh=sh, recap=recap, pr=pr,
-                             session=lambda *a, **kw: session(*a, meter=meter, **kw))
+                             session=lambda *a, **kw: quiet_reply(session(*a, meter=meter, **kw)))
     finally:
         if any(meter.values()):
             job.log_tokens(meter)
@@ -1544,7 +1612,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     if failed and recap:
         return keep(f"the recap failed: {failed}")
     if failed:
-        job.log_failed(f"{failed} (${spent:.2f})")
+        job.log_failed(f"{failed} (${spent:.2f})", models=_failed_models.get(sid or "", []))
         say(f"{failed}; worktree removed, tried again next run", bad=True)
         agent_sandbox.remove_worktree(main, tree)
         sh(["git", "branch", "-D", branch], main)
@@ -1607,7 +1675,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             if n > 1 and spent >= BUNDLE_USD:
                 return stop(f"its diff still changed after recital round {n - 1}, and the session has spent "
                             f"${spent:.2f} (cap ${BUNDLE_USD:.0f})")
-            waits = 0
+            waits = errors = 0
             while True:
                 with Progress("recital" + round_, out=out) as step:
                     rec = sh([sys.executable, str(_REPO / "scripts" / "recital.py"), "--stdin"], tree, input=diff)
@@ -1623,6 +1691,11 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                 limited = rate_limit({"is_error": True, "result": "\n".join(errored)})
                 if limited and waits < MAX_LIMIT_WAITS and wait_for_reset(limited, out=out):
                     waits += 1
+                    continue
+                said = [e[e.find("API Error"):] for e in errored]
+                if not limited and all(server_error({"type": "result", "is_error": True, "result": e}) for e in said) \
+                        and wait_out_error(errors, out):
+                    errors += 1
                     continue
                 stop(f"recital's reviewers errored{' on the usage limit' if limited else ''} (round {n})",
                      limited=bool(limited))
@@ -1798,23 +1871,6 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     return spent
 
 
-#: Keys a commit on origin/main names since the record's run: the judge-review queue's lookup too.
-landed = _rv.landed_since_pass
-
-
-def _without(items: list[dict], by_id: dict, keys: _t.Container[str]) -> list[dict]:
-    """`items` with the bugs of `keys` taken out of their bundles; a bundle left empty, dropped."""
-    out = []
-    for it in items:
-        refs = [r for r in it.get("refs") or [it["ref"]] if by_id[r]["key"] not in keys]
-        if refs == (it.get("refs") or [it["ref"]]):
-            out.append(it)
-        elif refs:
-            out.append({"kind": "bundle", "ref": refs[0], "refs": refs} if len(refs) > 1
-                       else {"kind": "work", "ref": refs[0]})
-    return out
-
-
 def _in_use(tree: pathlib.Path) -> bool:
     """A process works in `tree`, or a live Claude Code session worked there recently (an owner's `[f]`
     session starts at the workspace root, so its cwd alone wouldn't say): `prune-worktrees`' check.
@@ -1850,9 +1906,9 @@ def expire_stranded(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = def
     worktrees removed."""
     now = time.time() if now is None else now
     cutoff = now - days * 86400
-    log = auto_log or _rv.auto_path()
+    log = auto_log or _rv._backlog.auto_path()
     by_tree: dict[str, list[dict]] = {}
-    for row in _rv.read_auto(log).values():
+    for row in _rv._backlog.read_auto(log).values():
         if row.get("tree") and row.get("outcome") == "left" and row.get("stage", "staged") == "staged":
             by_tree.setdefault(row["tree"], []).append(row)
     plain = git(pathlib.Path(os.devnull))
@@ -1889,15 +1945,15 @@ def expire_stranded(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = def
 
 
 def recheck_infra(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = default_sh,
-                  auto_log: pathlib.Path | None = None, path: pathlib.Path | None = None) -> dict[str, str]:
+                  auto_log: pathlib.Path | None = None) -> dict[str, str]:
     """Look again at the PRs a session left open because CI couldn't run (stage `ci-infra`). Green and
-    mergeable: its bugs are `fixed`, with the `fix_session` a green PR gets. Still GitHub's storage error:
+    mergeable: its bugs are `fixed`. Still GitHub's storage error:
     its failed jobs are re-run, up to `INFRA_RECHECKS` runs, then it is an ordinary `pr` stop, back on the
     owner's queue. Red for a real reason, conflicting or closed: a `pr` stop now. Still running: next run.
-    A merged one is left to the landed check. Returns PR → what happened."""
-    log = auto_log or _rv.auto_path()
+    A merged one closed its issues. Returns PR → what happened."""
+    log = auto_log or _rv._backlog.auto_path()
     by_pr: dict[str, list[dict]] = {}
-    for row in _rv.read_auto(log).values():
+    for row in _rv._backlog.read_auto(log).values():
         if row.get("outcome") == "left" and row.get("stage") == "ci-infra" and row.get("pr_url"):
             by_pr.setdefault(row["pr_url"], []).append(row)
     said, colour = {}, out.isatty()
@@ -1920,8 +1976,6 @@ def recheck_infra(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = defau
         elif state.get("mergeable") == "CONFLICTING":
             mark(rows, "conflicts with main", stage="pr", reason=f"Its PR {pr} conflicts with main now.")
         elif verdict == "pass" and state.get("mergeable") == "MERGEABLE":
-            for r in rows:
-                _rv.append_review("bug_work", r["record"], r["ref"], "fix_session", note=f"auto PR {pr}", path=path)
             why = arm_merge(pr, main, sh) if rows[0].get("merges") else None
             mark(rows, "green: fixed" + (" · auto-merge set" if rows[0].get("merges") and not why else "")
                  + (f" · auto-merge not set: {why}" if why else ""), outcome="fixed", stage=None, tree=None,
@@ -1987,7 +2041,7 @@ class _Inline(contextlib.AbstractContextManager):
 
 
 def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _t.TextIO = sys.stdout,
-        path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None, older: _t.Sequence[dict] = (),
+        auto_log: pathlib.Path | None = None, gh: "_t.Any | None" = None,
         main: pathlib.Path | None = None, until: float | None = None, clock: _t.Callable[[], float] = time.time,
         tracker: "auto_run.Tracker | None" = None, **kw) -> int:
     """Every bundle from `review.auto_items` (up to `limit` sessions). Returns the sessions run. One works
@@ -2004,12 +2058,12 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
         tracker.start(record=record["date"], total=0, until=until, log=os.environ.get(auto_run.LOG_ENV))
     if not dry_run:   # first: an expired bug is back in the queue this run
         expire_stranded(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log)
-        recheck_infra(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log, path=path)
+        recheck_infra(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log)
         rerun_held(main, out=out, sh=kw.get("sh") or default_sh)
-        resume_limited(record, main, out=out, until=until, clock=clock, path=path, auto_log=auto_log, **kw)
-    reviews = _rv.read_reviews(path)
-    record = _rv.apply_reviews(record, reviews, older)   # the briefs carry the owner's answers since the pass
-    items = _rv.auto_items(record, reviews, older, _rv.read_auto(auto_log))
+        resume_limited(record, main, out=out, until=until, clock=clock, auto_log=auto_log, gh=gh, **kw)
+        now_tried = _rv._backlog.read_auto(auto_log)   # what those just changed
+        record = {**record, "tried": {k: now_tried[k] for k in record.get("tried", {}) if k in now_tried}}
+    items = _rv.auto_items(record)
     by_id = {b["id"]: b for b in record.get("bugs", [])}
     colour, width = out.isatty(), _width()
     if items and not dry_run:
@@ -2019,19 +2073,6 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
             if tracker:
                 tracker.finish("git fetch failed")
             return 0
-    keys = {by_id[r]["key"]: by_id[r] for it in items for r in it.get("refs") or [it["ref"]]}
-    # a commit verify already answered for (it found the bug still live) doesn't take it off the queue
-    done = {k: cs for k, cs in (landed(record, keys, main) if items else {}).items()
-            if _record.unchecked_landed({**keys[k], "fix_landed": []}, cs)}
-    rows = []
-    for k, commits in done.items():
-        c = commits[0]
-        why = f"{c['commit'][:8]} {c['subject']}" + (f" (#{c['pr']})" if c.get("pr") else "")
-        rows.append((k, "landed", why))
-        if not dry_run:
-            _rv.append_auto({"record": record["date"], "ref": keys[k]["id"], "key": k, "outcome": "landed",
-                             "reason": why, "pr_url": ""}, auto_log)
-    items = _without(items, by_id, done)
     limit = len(items) if limit is None else limit
     waiting = None if dry_run or not items else open_fix_prs(main)
     capped = waiting is not None and waiting + min(limit, len(items)) > OPEN_PR_CAP
@@ -2043,11 +2084,8 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
     n = sum(len(it.get("refs") or [it["ref"]]) for it in items)
     print(_col(_BOLD, "judge-review --auto", use_colour=colour)
           + _col(_DIM, f" · {record['date']} · {n} fix bug(s) in {len(items)} session(s)"
-                 + (f" · {len(done)} already fixed on main" if done else "")
                  + f" · running {min(limit, len(items))}" + (" · dry run" if dry_run else ""), use_colour=colour),
           file=out, flush=True)
-    for line in outcome_rows(rows, use_colour=colour):
-        print(line, file=out)
     if tracker:
         tracker.update(total=min(limit, len(items)))
     spent, ran, handed = 0.0, 0, 0
@@ -2083,7 +2121,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
             if tracker:
                 tracker.update(current=" · ".join(working))
             try:
-                cost = work_one(record, bugs, main=main, out=out, path=path, auto_log=auto_log, **kw)
+                cost = work_one(record, bugs, main=main, out=out, auto_log=auto_log, gh=gh, **kw)
             except BaseException:   # setup that fails for every bundle, a usage limit
                 halt.set()
                 raise
@@ -2143,7 +2181,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
 
 
 def resume_run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _t.TextIO = sys.stdout,
-               path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None,
+               auto_log: pathlib.Path | None = None, gh: "_t.Any | None" = None,
                main: pathlib.Path | None = None, until: float | None = None, clock: _t.Callable[[], float] = time.time,
                tracker: "auto_run.Tracker | None" = None, **kw) -> int:
     """`--auto --resume-stopped`: every `resumable` bundle (up to `limit`), the smallest change first, so
@@ -2189,7 +2227,7 @@ def resume_run(record: dict, *, limit: int | None = None, dry_run: bool = False,
             continue
         if tracker:
             tracker.update(current=" + ".join(ids))
-        cost = resume_one(record, bugs, tree, main=main, out=out, path=path, auto_log=auto_log, **kw)
+        cost = resume_one(record, bugs, tree, main=main, out=out, auto_log=auto_log, gh=gh, **kw)
         if cost is not None:
             spent += cost
             ran += 1
