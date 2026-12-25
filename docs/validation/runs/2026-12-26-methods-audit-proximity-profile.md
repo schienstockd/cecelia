@@ -116,7 +116,7 @@ in `methods_report.jl`.
 | 23 | A region name re-used on a second segmentation (#3435) | `region_edge_shape` |
 
 **Counts.** C1, 13 claims: 9 match, 4 drift. Unstated → text: 5. Stated elsewhere: 5. Filed: 2 (#3441, #3447); #3436
-confirmed. New tests: 5 assertions in P and the sentence test, each watched failing on changed code.
+confirmed. New tests: 4 assertions in P and the sentence test, each watched failing on changed code.
 
 Copies of row 7's claim in the MCP texts and `jl`'s comments were corrected after the commit reviews
 (`fanout-f9cc753e`, `fanout-c85eb35c`, `fanout-3e57ac52`).
