@@ -90,11 +90,21 @@ function _mr_entries(proj::CciaProject, uids)
         img isa CciaImage || continue
         for e in read_run_log_history(img)
             id = _rl_str(e, "taskId")
+            _rl_str(e, "fun") == "segment.update_measures" && (e = _mr_with_journal_ops(img, e, id))
             isempty(id) || push!(get!(Vector{Tuple{String,Any}}, out, id), (uid, e))
         end
     end
     out
 end
+# An *Update measures* entry with the edits it applied as `labelOps`: they are drawn before the run, so its
+# params don't hold them; the journal does, by run.
+function _mr_with_journal_ops(img::CciaImage, e, id::AbstractString)
+    ops = [j for j in load_label_corrections(img._dir, _rl_str(e, "valueName"))["entries"] if _rl_str(j, "runId") == id]
+    d = Dict{String,Any}(string(k) => v for (k, v) in e)
+    d["params"] = merge(run_log_row(e).params, Dict{String,Any}("labelOps" => ops))
+    d
+end
+
 # A row's run-log entries: its `taskIds` (one run per image, the newest), plus, for a hand correction,
 # every earlier done session on the same images and label set (`_mr_correction_sessions`)
 _mr_row_entries(row, ents) = [e for id in _mr_correction_sessions(row, ents) for (_, e) in get(ents, id, Tuple{String,Any}[])]
@@ -112,7 +122,7 @@ function _mr_missing_pops(fn::AbstractString, entries, defined::Set{String})::Ve
     idx = _mr_param_index(fn)
     is_pops(k) = (p = get(idx, first(_mr_slot(k)), nothing); p isa AbstractDict && get(p, "type", "") == "popSelection")
     defaults = Dict{String,Any}(k => p["default"] for (k, p) in idx if is_pops(k) && haskey(p, "default"))
-    out = String[]
+    out = String[]; picked = String[]
     # every done run, every group entry: one image clustered on a removed pop is enough to check
     for e in entries
         run_entry_status(e) == "done" || continue
@@ -129,11 +139,12 @@ function _mr_missing_pops(fn::AbstractString, entries, defined::Set{String})::Ve
                 (_whole_pop(r) || any(seg -> startswith(seg, "_"), split(r, '/'))) && continue
                 ls, path = _split_pop_ref(r, own)
                 is_root(path) && continue        # `Tcells/`: every cell, nothing to define
-                "$ls$path" in defined || push!(out, r)
+                push!(picked, "$ls$path")
+                "$ls$path" in defined || push!(out, "$ls$path")
             end
         end
     end
-    sort!(unique!(methods_pop_phrases(unique!(out))))          # named together, so two OTIs stay two
+    sort!(_mr_picked_names(out, picked))          # named as the step's sentence names them
 end
 
 """

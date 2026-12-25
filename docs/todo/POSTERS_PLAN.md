@@ -142,7 +142,8 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
   checked, dates it instead of a capture (Decision 10); its footer gives the frame's and the counts' own dates. It is redone by hand
   (the head of `recital.ts` says from what), at each release (`docs/RELEASING.md`).
 
-P3 can ship with whichever posters are done.
+P3 can ship with whichever posters are done. The page also gets a group of short movies above the posters
+(maintainer, 2026-12-22): [`TUTORIAL_MOVIES_PLAN.md`](TUTORIAL_MOVIES_PLAN.md) → Decision 4.
 
 ### What an agent gets in P2
 

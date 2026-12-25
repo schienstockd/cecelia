@@ -48,6 +48,7 @@ from .inventory_coverage import run_inventory_check
 from .test_value import TITLE as _TEST_VALUE_TITLE, run_test_value_check
 from .changelog_check import run_changelog_check
 from .licence_check import run_licence_check
+from .methods_audit_check import run_methods_audit_check
 from .maintainability_lint import run_maintainability_lint
 from .log import SLUG_PATTERN, append_event  # SLUG_PATTERN re-exported: the commit hook imports it here
 from cecelia.utils.atomic_io import write_json_atomic
@@ -270,7 +271,8 @@ def _unparsed_marker_count(output: str, findings: _t.Sequence[Finding],
     return bold - len(findings)
 
 
-from .claude_cli import MEASURED_MODEL, RateLimited, failure_text, read_result, resolve_claude_bin  # noqa: E402
+from .claude_cli import (  # noqa: E402
+    LAST_MESSAGE_ENV, MEASURED_MODEL, RateLimited, failure_text, read_result, resolve_claude_bin)
 from .claude_cli import models as _models  # noqa: E402
 from .claude_cli import tokens as _tokens  # noqa: E402
 from .git_context import current_branch as _current_branch  # noqa: E402
@@ -318,7 +320,7 @@ def _default_runner(prompt: str, timeout: float = 180.0, *, cwd: str | None = No
     # `mcp/cecelia_mcp/client.py`, inherited by MCP children) stops a throwaway turn re-pairing
     # the user's project. Siblings: `scripts/judge/verify.py`, `scripts/agent_eval/run_overnight.py`.
     # `env` replaces the whole environment (a sandboxed agent's `agent_env`, credentials stripped).
-    env = {**os.environ, "CECELIA_OBSERVER_NO_PAIR": "1"} if env is None else env
+    env = {**(env if env is not None else {**os.environ, "CECELIA_OBSERVER_NO_PAIR": "1"}), **LAST_MESSAGE_ENV}
     try:
         # `run_tree`: a timeout kills claude's MCP servers and the tools it started too, not claude alone
         result = run_tree(
@@ -989,6 +991,7 @@ def run_recital(
         lint_section = run_maintainability_lint(diff, pr=pr, commit=commit, branch=branch)
         changelog_section = run_changelog_check(diff, pr=pr, commit=commit, branch=branch)
         licence_section = run_licence_check(diff, pr=pr, commit=commit, branch=branch)
+        methods_audit_section = run_methods_audit_check(diff, pr=pr, commit=commit, branch=branch)
         fanout_section, convention_section, result_section, plan_section = [r.result() for r in reviews]
     if test_value is None:
         test_value_section = f"_{_TEST_VALUE_TITLE}: skipped — not run_"
@@ -1000,5 +1003,5 @@ def run_recital(
                                   f"\n\n_{_TEST_VALUE_TITLE}: {ERRORED_TAIL}_")
 
     return (f"{fanout_section}\n\n{convention_section}\n\n{result_section}\n\n{plan_section}\n\n{inventory_section}\n\n{lint_section}\n\n{changelog_section}"
-            f"\n\n{licence_section}"
+            f"\n\n{licence_section}\n\n{methods_audit_section}"
             f"\n\n{test_value_section}\n\n{recital_stamp(branch, commit)}")

@@ -57,6 +57,7 @@ sed -n '1918,2137p' docs/UI.md       # then read only the section you need
 | [`docs/SEGMENTATION.md`](docs/SEGMENTATION.md) | Segmentation pipeline: class hierarchy, base/nuc label types, tiling, output zarr, staged stores. **146 KB — slice it** |
 | [`docs/CLEANUP.md`](docs/CLEANUP.md) | Cleanup steps (AF correction, …): behaviour beyond each step's Methods sentence, as methods audits found it |
 | [`docs/CLUSTERING.md`](docs/CLUSTERING.md) | Clustering steps: what the shared Leiden engine and each step do beyond the Methods sentence |
+| [`docs/SPATIAL.md`](docs/SPATIAL.md) | Spatial steps (neighbour graph, …): behaviour beyond each step's Methods sentence, as methods audits found it |
 | [`docs/TRACKING.md`](docs/TRACKING.md) | Cell tracking (btrack): gated-population input, track lineage in H5AD obs, vendored config. **67 KB — slice it** |
 | [`docs/DATAMODEL.md`](docs/DATAMODEL.md) | AnnData conventions: `.h5ad` layout, feature names, `label_props`, mesh paths |
 | [`docs/POPULATION.md`](docs/POPULATION.md) | Population manager & gating: pop types, transforms, `gating/{value_name}.json`, `pop_df`, gate↔track. **102 KB — slice it** |
@@ -299,7 +300,8 @@ gap in the PR.** A reservation like "not run on <X> data" names the request id. 
 ## Git & commits
 
 **Branch + PR for everything; never commit or push to `main`** (releases are tagged off `main` after
-merge). Full conventions — branch naming, commit style, how PRs are opened, release tagging — in
+merge). **One change per PR, described in at most 150 words**, written to a file in its own step before `gh pr create`
+(the Bash guard refuses the rest). Full conventions — branch naming, commit style, how PRs are opened, release tagging — in
 [`docs/DEV.md`](docs/DEV.md).
 
 **Agents: remind the maintainer about worktree cleanup.** When `pixi run bootstrap-worktree` prints its
@@ -394,6 +396,7 @@ blocks a message with no stamp, or one stamped for a different change.
 - **Maintainability lint** (mechanical) catches a task file pushed past 200 lines, incident history (dataset uids, dated authorship, phase codes, commit SHAs) in new comments, a `RESULT-REVIEW:` marker outside a file header or with an unparseable slug, a new test line reaching a fixture by path instead of `fixture_for`, and a hand-rolled shape with a canonical helper (`REUSE_RULES`: non-atomic write, own `git` subprocess, hand-built image path, `<table>`, …) — `docs/MAINTAINABILITY.md`. The reuse rules also run on every Edit/Write (`.claude/hooks/check_reuse_on_write.py`, exit 2 with the fix); a deliberate use carries `MAINT-EXEMPT: <reason>`.
 - **Changelog check** (mechanical) catches a changed task default with no `CHANGELOG.md` line on the branch: a default changes results on re-run, so it belongs under *Read this first* (`docs/RELEASING.md`).
 - **Licence check** (mechanical) catches a new dependency whose licence isn't GPL-3+ compatible: when the diff touches `pixi.lock`, `frontend/package-lock.json` or a `Manifest.toml`, every package that is new or relicensed and not plainly compatible is listed (`not GPL-3+ compatible`, or unknown — look it up). Advisory; an incompatible one is the maintainer's call.
+- **Methods audit check** (mechanical) catches a step whose Methods text was checked against code the diff changes: `audit stale: <task>`. Re-read its text and tips against the new code in this PR, then re-hash the entry. Advisory.
 - **Test value** (mechanical, runs beside the reviewers) catches **tests that can't fail**: `**passes on base**` — the change edits code and adds tests, and none of them fails on the code before it (watch it fail); `**untested**` — on a result path, mutants of the changed lines survive the tests that name the function (one finding per function, ≤ 20 mutants a file); `**no browser test**` — a `fix/*` branch changes a `.vue` file, `style.css` or a layout util and adds no `*.browser.test.ts` (a bug seen on screen gets a browser test that fails without the fix — `docs/DEV.md` → Tests → GUI). Passes-on-base covers frontend vitest files too. All three need a `[tv-…: outcome]` tag: add a test whose expected value comes from a definition, never from the code's own output — or `false_positive: <refactor / why the mutant changes nothing a caller sees>`. Nothing mutates it again after the merge. `docs/todo/TEST_VALUE_PLAN.md` → P4.
 
 _Below is the older manual protocol (fallback if `pixi run recital` is unavailable):_
@@ -416,6 +419,8 @@ _Below is the older manual protocol (fallback if `pixi run recital` is unavailab
 - `_Licence check: run_` (or `_run — N new package(s), all GPL-3+ compatible_` /
   `_run — no new or relicensed package_` / `_skipped — no lockfile changed_`) — mechanical. See
   `python/cecelia/effectiveness/licence_check.py`.
+- `_Methods audit check: run_` (or `_run — N audit(s), none made stale_`) — mechanical. See
+  `python/cecelia/effectiveness/methods_audit_check.py`.
 - `_Test value: run_` (or `_run — nothing flagged_` / `_skipped — no added tests with a source change,
   no result path_`) — mechanical. See `python/cecelia/effectiveness/test_value.py`.
 

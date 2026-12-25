@@ -34,6 +34,7 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import request_block as _rb  # noqa: E402
+from cecelia.effectiveness.areas import _FALLBACK, _SKIP, AREAS, FINE, RULES, area_of, file_area  # noqa: E402,F401
 from cecelia.effectiveness.palette import load_hex  # noqa: E402
 
 import importlib.util as _importlib_util  # noqa: E402
@@ -48,19 +49,8 @@ def _load_sibling(name: str):
 
 
 _style = _load_sibling("figure_style")
-_areas = _load_sibling("areas")
-
-#: The table both use (`areas.py`): a rename there renames the row here.
-AREAS, file_area = _areas.AREAS, _areas.chart_area
 
 WEEK_NAME = "week-by-area.svg"
-
-#: Files most PRs touch whatever they are about: they say nothing about the area.
-_SKIP = re.compile(r"^changelog\.md$|^docs/inventory/|^docs/todo\.md$|^docs/todo/readme\.md$|^inventory\.md$"
-                   r"|^user-docs/readme\.md$|^readme\.md$|^app/src/cecelia\.jl$|^(app|api)/test/(suite|runtests)\.jl$"
-                   r"|^docs/(api|ui|architecture|objectmodel|future)\.md$|^docs/ui/primitives\.md$|package(-lock)?\.json$")
-#: Where a PR lands when no file or title says anything.
-_FALLBACK = "Tasks & app shell"
 
 ORIGINS = ("you", "brief", "auto", "none")
 _ORIGIN_LABEL = {"you": "maintainer's ask", "brief": "judge brief the maintainer launched",
@@ -69,26 +59,6 @@ _ORIGIN_LABEL = {"you": "maintainer's ask", "brief": "judge brief the maintainer
 _ORIGIN_SWATCH = {"you": "blue", "brief": "sky_blue", "auto": "reddish_purple", "none": "grey"}
 #: The branch names judge-review's briefs and the judge's auto-fix give their worktrees.
 _FIX_BRANCH = re.compile(r"^fix-")
-
-
-def area_of(files: _t.Iterable[dict], title: str = "") -> str:
-    """The area a PR sits in: each touched file votes its changed lines (+1) for its area, and the
-    title votes as much as all the files together, so it decides between two close areas."""
-    votes: collections.Counter = collections.Counter()
-    for f in files:
-        path = str(f.get("path", ""))
-        if _SKIP.search(path.lower()):
-            continue
-        a = file_area(path)
-        if a:
-            votes[a] += int(f.get("additions") or 0) + int(f.get("deletions") or 0) + 1
-    t = _areas.title_area(title)
-    if t:
-        votes[t] += max(sum(votes.values()), 1)
-    if not votes:
-        return "Release & install" if any(f.get("path") == "CHANGELOG.md" for f in files) else _FALLBACK
-    top = max(votes.values())
-    return next(a for a in AREAS if votes[a] == top)
 
 
 def _typed(r: dict) -> list[dict]:
@@ -128,7 +98,7 @@ CSV_FIELDS = ("week", "area", "whole", "origin_recorded", "bugs", "prompts", "as
 def rules_hash() -> str:
     """Short hash of the area rules: a row computed under other rules says so, and the run recomputes."""
     import hashlib
-    text = repr((_areas.FINE, _areas.RULES, _SKIP.pattern, _FALLBACK))
+    text = repr((FINE, RULES, _SKIP.pattern, _FALLBACK))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:10]
 
 

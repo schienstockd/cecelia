@@ -15,6 +15,7 @@ import { fetchProfileSettings, patchProfileSettings,
 import { profileStorage, adoptLiveProfileBag } from '../utils/profileStorage'
 import { useAppControlStore } from './appControl'
 import { POP_EYES_KEYS, type EyeLayer } from '../utils/viewer/popEyes'
+import { BRUSH, clampBrush, EDIT_TOOLS, type EditTool } from '../utils/viewer/labelEdit'
 import { isMaskColour, type MaskColour } from '../utils/maskPopTable'
 import { applyColourScheme, parseColourScheme, COLOUR_SCHEME_KEY, type ColourScheme } from '../utils/colourScheme'
 
@@ -33,7 +34,7 @@ const PROFILE_KEYS = [
   'gestureLines', 'bulkToggleClearsFirst',
   // Overlay preferences
   'viewerScaleBar', 'viewerTimestamp', 'viewerGrid', 'viewerGridDensity', 'viewerCursorReadout',
-  'viewerLandscape', 'viewerLandscapeLabels',
+  'viewerLandscape', 'viewerLandscapeLabels', 'viewerCompareLayout', 'viewerCompareDiff',
   'viewerScaleBarPx', 'viewerTimestampPx',
   'viewerPointSize', 'viewerPointBorder', 'viewerTailLength', 'viewerTailWidth',
   'viewerLabelOpacity', 'viewerLabelContour', 'viewerMaskColour', 'viewerDistinctColours', 'viewerPointZTol', 'viewerTrackZTol',
@@ -204,6 +205,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const viewerTimestamp = ref(localStorage.getItem('cc.viewerTimestamp') !== 'false')  // default true
   // Cursor readout (what is under the pointer — `utils/viewer/cursorReadout.ts`). Opt-in: default OFF,
   // and off it sends nothing.
+  // Edit mode's tool, brush width and whether drawing leaves other cells alone (`composables/useVwLabelEdit.ts`).
+  const viewerEditTool = ref<EditTool>(
+    EDIT_TOOLS.find(x => x.value === localStorage.getItem('cc.viewerEditTool'))?.value ?? 'draw')
+  const viewerEditBrush = ref(clampBrush(Number(localStorage.getItem('cc.viewerEditBrush') ?? BRUSH.start)))
+  const viewerEditKeepNeighbours = ref(localStorage.getItem('cc.viewerEditKeepNeighbours') !== 'false')  // default true
   const viewerCursorReadout = ref(localStorage.getItem('cc.viewerCursorReadout') === 'true')
   // Channel lens (a circle on the pointer that draws its own channel set — `utils/viewer/channelLens.ts`).
   // The pointer tool beside the readout: the two are exclusive (`pointerToolChips`). PER IMAGE, not a
@@ -229,6 +235,10 @@ export const useSettingsStore = defineStore('settings', () => {
   // Debug: print the k-means category on each tile so the user can eyeball "is this cluster
   // actually reading as `bright-textured`?" Same pattern as `viewerGrid` labels. Persisted so the
   // debug view survives a reload — the user turns it on to answer a specific question, then off.
+  /** Comparing models: a pane each, or every outline on one image; and whether differences stand out */
+  const viewerCompareLayout = ref<'side' | 'overlay'>(
+    localStorage.getItem('cc.viewerCompareLayout') === 'overlay' ? 'overlay' : 'side')
+  const viewerCompareDiff = ref(localStorage.getItem('cc.viewerCompareDiff') !== 'false')
   const viewerLandscapeLabels = ref(localStorage.getItem('cc.viewerLandscapeLabels') === 'true')
   // Overlay text size, in screen px. Two numbers rather than one because they annotate different
   // things — and a setting rather than a constant because "readable" depends on the window size and on
@@ -390,8 +400,8 @@ export const useSettingsStore = defineStore('settings', () => {
   // the lab log is a floating dockable panel too (open/closed state, toggled from the sidebar).
   // Off by default (opt-in). See components/LabLogPanel.vue, docs/ai-assist/LAB-LOG.md.
   const labLogPanelOpen = ref(localStorage.getItem('cc.labLogPanelOpen') === 'true')
-  // the correction cockpit is a floating dockable panel too: mode radio (tracks/labels/review),
-  // tool palette that reprograms the viewer click, always-visible selection + fixed queue footer.
+  // the correction cockpit is a floating dockable panel too: mode radio (tracks/review),
+  // always-visible selection + fixed queue footer.
   // Off by default (opt-in). See components/correction/CorrectionCockpit.vue.
   const correctionCockpitOpen = ref(localStorage.getItem('cc.correctionCockpitOpen') === 'true')
   // Kiwi (assist cockpit) — floating dockable panel for AI-assistant-adjacent controls
@@ -418,11 +428,8 @@ export const useSettingsStore = defineStore('settings', () => {
   // browser-wide copy would leak one person's choice to the next. `app/src/ai/claude_conversations.jl`.
   const purgeClaudeConversations = ref(false)
   // Which mode the cockpit is on. Persisted so the user's last mode is what they see on reopen.
-  const correctionCockpitMode = ref<'tracks' | 'labels' | 'review'>(
-    (['tracks', 'labels', 'review'] as const)
-      .includes((localStorage.getItem('cc.correctionCockpitMode') ?? '') as 'tracks' | 'labels' | 'review')
-      ? (localStorage.getItem('cc.correctionCockpitMode') as 'tracks' | 'labels' | 'review')
-      : 'tracks')
+  const correctionCockpitMode = ref<'tracks' | 'review'>(
+    localStorage.getItem('cc.correctionCockpitMode') === 'review' ? 'review' : 'tracks')
   // Cockpit's wanted valueName — empty = "use the resolver's fallback". Persisted so a user picking
   // a specific segmentation doesn't get bumped back to the default on remount.
   const correctionCockpitValueName = ref<string>(localStorage.getItem('cc.correctionCockpitValueName') ?? '')
@@ -950,6 +957,9 @@ export const useSettingsStore = defineStore('settings', () => {
   watch(importPyramidAdvisor,     v => persistPref('importPyramidAdvisor',     String(v)))
   watch(animationSyncViewer,      v => persistPref('animationSyncViewer',      String(v)))
   watch(viewerAutoSaveLayerProps, v => persistPref('viewerAutoSaveLayerProps', String(v)))
+  watch(viewerEditTool,           v => persistPref('viewerEditTool',           v))
+  watch(viewerEditBrush,          v => persistPref('viewerEditBrush',          String(v)))
+  watch(viewerEditKeepNeighbours, v => persistPref('viewerEditKeepNeighbours', String(v)))
   watch(viewerSteps,              v => persistPref('viewerSteps',              String(v)))
   watch(viewerCompress,           v => persistPref('viewerCompress',           String(v)))
   watch(viewerFps,                v => persistPref('viewerFps',                String(v)))
@@ -968,6 +978,8 @@ export const useSettingsStore = defineStore('settings', () => {
   watch(viewerGrid,               v => persistPref('viewerGrid',               String(v)))
   watch(viewerGridDensity,        v => persistPref('viewerGridDensity',        String(v)))
   watch(viewerLandscape,          v => persistPref('viewerLandscape',          String(v)))
+  watch(viewerCompareLayout,      v => persistPref('viewerCompareLayout',      v))
+  watch(viewerCompareDiff,        v => persistPref('viewerCompareDiff',        String(v)))
   watch(viewerLandscapeLabels,    v => persistPref('viewerLandscapeLabels',    String(v)))
   watch(viewerPointSize,          v => persistPref('viewerPointSize',          String(v)))
   watch(viewerPointBorder,        v => persistPref('viewerPointBorder',        String(v)))
@@ -1008,7 +1020,10 @@ export const useSettingsStore = defineStore('settings', () => {
   // + `_autosave`); no localStorage watcher.
   watch(kiwiReasoning,              v => persistPref('kiwiReasoning',              String(v)))
   watch(kiwiModel,                  v => persistPref('kiwiModel',                  v))
-  watch(correctionCockpitMode,      v => persistPref('correctionCockpitMode',      String(v)))
+  watch(correctionCockpitMode, v => {   // a profile saved before the cockpit's Labels mode went still says so
+    if (v !== 'tracks' && v !== 'review') correctionCockpitMode.value = 'tracks'
+    else persistPref('correctionCockpitMode', v)
+  })
   watch(correctionCockpitValueName, v => persistPref('correctionCockpitValueName', v))
   watch(labLogAutoContext,        v => persistPref('labLogAutoContext',        String(v)))
   watch(hiddenMcpAccounts, v => profileStorage.setItem('cc.hiddenMcpAccounts', JSON.stringify(v)), { deep: true })
@@ -1094,7 +1109,7 @@ export const useSettingsStore = defineStore('settings', () => {
     autoRefreshOnTask, viewerAutoUpdate, preferDevChannel, csvIncludeAttrs,
     importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, plotPickerPreviews, gestureLines, bulkToggleClearsFirst,
     viewerScaleBar, viewerTimestamp, viewerGrid, viewerGridDensity, viewerCursorReadout,
-    viewerLandscape, viewerLandscapeLabels,
+    viewerLandscape, viewerLandscapeLabels, viewerCompareLayout, viewerCompareDiff,
     viewerScaleBarPx, viewerTimestampPx,
     viewerPointSize, viewerPointBorder, viewerTailLength, viewerTailWidth,
     viewerLabelOpacity, viewerLabelContour, viewerMaskColour, viewerDistinctColours, viewerPointZTol, viewerTrackZTol, viewerGraphColour, viewerGraphWidth,
@@ -1210,7 +1225,7 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  return { viewProfile, colourScheme, taskListAutoFollow, tasksThisProjectOnly, tasksShowHistory, recordHandChecks, vaultOtherUsers, vaultOtherProjects, csvIncludeAttrs, plotPickerPreviews, gestureLines, bulkToggleClearsFirst, autoRefreshOnTask, pickZMode, pickZWindow, viewerAutoUpdate, preferDevChannel, importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, viewerSteps, viewerCompress, viewerFps, viewerLoop, viewerCacheFrames, viewerVolumeLevel, viewerVolumeProjection, viewerAutoContrastPercent, viewerPlaneLevel, viewerBricksMode, viewerBrickTier, viewerCacheMB, viewerScaleBar, viewerTimestamp, viewerGrid, viewerGridDensity, viewerCursorReadout, viewerLens, viewerLensRadiusUm, viewerLandscape, viewerLandscapeLabels, viewerScaleBarPx, viewerTimestampPx, viewerPointSize, viewerPointBorder, viewerTailLength, viewerTailWidth, viewerRoiSuffix, viewerRoiStatus, viewerRoiSpotlight, viewerRoiAutoNext, getRoiChecked, setRoiChecked, viewerLabelOpacity, viewerLabelContour, viewerMaskColour, viewerDistinctColours, viewerPointZTol, viewerTrackZTol, viewerGraphColour, viewerGraphWidth, viewerEdgeColour, viewerEdgeWidth, moviesPlaybackRate, moviesZoom, moviesAutoplay, moviesEndMode, moviesShowDetails, moviesChannelMode, sidebarCollapsed, rightPanelCollapsed, viewerWindowSideCollapsed, chainPaletteCollapsed, plotsMaximised, viewerSelectMode, labLogPanelOpen, correctionCockpitOpen, correctionCockpitMode, correctionCockpitValueName, kiwiOpen, kiwiReasoning, kiwiModel, purgeClaudeConversations, captureAttachToKiwi, captureSendToPaired, hiddenMcpAccounts, labLogAutoContext, labLogShowNames, showImageNames, guidesShowClaude, kiwiHidden, labLogUnseen, labLogUnseenKind, labLogUnseenLevel, tipsOnLaunch, tipsLastShown, tipsEverShown, profileHydrated, hydrateFromProfile, flushProfileSettings, getLabelVisibility, setLabelVisibility, getLabelFilesHidden, setLabelFilesHidden, getTrackVisibility, setTrackVisibility, getTrackPopHidden, setTrackPopHidden, getRunEyesOff, setRunEyesOff, getPopEyes, getImagePopEyes, setPopEyes, getBranchVisibility, setBranchVisibility, getGraphVisibility, setGraphVisibility, getGraphPopsOnly, setGraphPopsOnly, getEdgeVisibility, setEdgeVisibility, getImageVersion, setImageVersion, getColourBy, getColourByTrack, setColourBy, getShow3D, setShow3D, getShowGatedTracks, setShowGatedTracks, getDimUntracked, setDimUntracked, getHideUntracked, setHideUntracked, getPointSize, setPointSize, getPointBorder, setPointBorder, getPopVisible, setPopVisible, getTrackColorMode, setTrackColorMode, getTrackSourceColours, setTrackSourceColour, getColourOverrides, setColourOverride, clearColourOverrides, getMovieConfig, setMovieConfig, getCropZ, setCropZ, getCropT, setCropT, getBatchMovieConfig, setBatchMovieConfig, replaceBatchMovieConfig }
+  return { viewProfile, colourScheme, taskListAutoFollow, tasksThisProjectOnly, tasksShowHistory, recordHandChecks, vaultOtherUsers, vaultOtherProjects, csvIncludeAttrs, plotPickerPreviews, gestureLines, bulkToggleClearsFirst, autoRefreshOnTask, pickZMode, pickZWindow, viewerAutoUpdate, preferDevChannel, importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, viewerSteps, viewerCompress, viewerFps, viewerLoop, viewerCacheFrames, viewerVolumeLevel, viewerVolumeProjection, viewerAutoContrastPercent, viewerPlaneLevel, viewerBricksMode, viewerBrickTier, viewerCacheMB, viewerScaleBar, viewerTimestamp, viewerGrid, viewerGridDensity, viewerCursorReadout, viewerCompareLayout, viewerCompareDiff, viewerEditTool, viewerEditBrush, viewerEditKeepNeighbours, viewerLens, viewerLensRadiusUm, viewerLandscape, viewerLandscapeLabels, viewerScaleBarPx, viewerTimestampPx, viewerPointSize, viewerPointBorder, viewerTailLength, viewerTailWidth, viewerRoiSuffix, viewerRoiStatus, viewerRoiSpotlight, viewerRoiAutoNext, getRoiChecked, setRoiChecked, viewerLabelOpacity, viewerLabelContour, viewerMaskColour, viewerDistinctColours, viewerPointZTol, viewerTrackZTol, viewerGraphColour, viewerGraphWidth, viewerEdgeColour, viewerEdgeWidth, moviesPlaybackRate, moviesZoom, moviesAutoplay, moviesEndMode, moviesShowDetails, moviesChannelMode, sidebarCollapsed, rightPanelCollapsed, viewerWindowSideCollapsed, chainPaletteCollapsed, plotsMaximised, viewerSelectMode, labLogPanelOpen, correctionCockpitOpen, correctionCockpitMode, correctionCockpitValueName, kiwiOpen, kiwiReasoning, kiwiModel, purgeClaudeConversations, captureAttachToKiwi, captureSendToPaired, hiddenMcpAccounts, labLogAutoContext, labLogShowNames, showImageNames, guidesShowClaude, kiwiHidden, labLogUnseen, labLogUnseenKind, labLogUnseenLevel, tipsOnLaunch, tipsLastShown, tipsEverShown, profileHydrated, hydrateFromProfile, flushProfileSettings, getLabelVisibility, setLabelVisibility, getLabelFilesHidden, setLabelFilesHidden, getTrackVisibility, setTrackVisibility, getTrackPopHidden, setTrackPopHidden, getRunEyesOff, setRunEyesOff, getPopEyes, getImagePopEyes, setPopEyes, getBranchVisibility, setBranchVisibility, getGraphVisibility, setGraphVisibility, getGraphPopsOnly, setGraphPopsOnly, getEdgeVisibility, setEdgeVisibility, getImageVersion, setImageVersion, getColourBy, getColourByTrack, setColourBy, getShow3D, setShow3D, getShowGatedTracks, setShowGatedTracks, getDimUntracked, setDimUntracked, getHideUntracked, setHideUntracked, getPointSize, setPointSize, getPointBorder, setPointBorder, getPopVisible, setPopVisible, getTrackColorMode, setTrackColorMode, getTrackSourceColours, setTrackSourceColour, getColourOverrides, setColourOverride, clearColourOverrides, getMovieConfig, setMovieConfig, getCropZ, setCropZ, getCropT, setCropT, getBatchMovieConfig, setBatchMovieConfig, replaceBatchMovieConfig }
 })
 
 // Replace the live instance on hot-reload — see the note in `stores/customModules.ts`.

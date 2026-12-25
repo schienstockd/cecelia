@@ -495,6 +495,9 @@ class FenceTest(_AutoFixture):
         self.session(result, meter=meter)
         self.session(code=1, meter=meter)   # a call that died without a result reported nothing
         self.assertEqual(meter, {"input": 5, "cache_write": 20, "cache_read": 200, "output": 6})
+        # one call can report twice: a background command that finishes after the answer wakes it
+        self.session(result, result, meter=meter)
+        self.assertEqual(meter, {"input": 9, "cache_write": 40, "cache_read": 400, "output": 12})
 
     def test_a_session_cut_off_by_the_usage_limit_waits_and_resumes_itself(self):
         limit = "You've hit your session limit · resets 2:20pm (Australia/Sydney)"
@@ -2025,6 +2028,16 @@ class UpkeepTest(_AutoFixture):
         self.assertEqual(self.armed(), ["https://github.com/o/r/pull/1"])
         self.assertEqual([c for c in self.calls if c[:3] == ["gh", "run", "rerun"]], [["gh", "run", "rerun", "5", "--failed"]])
         self.assertIn("7 open fix PR(s) · 1 run(s) re-run · 1 set to auto-merge", out)
+
+    def test_a_held_job_on_another_pr_set_to_auto_merge_is_re_run_and_nothing_else_is_done_to_it(self):
+        # a parked session's PR: its run has ended, and only the cancelled macOS job keeps it out
+        self.node(1, _check("ubuntu-latest — py"), _check("macos-latest — py", "CANCELLED", job=7), branch="docs/x", armed=True)
+        self.node(2, _check("ubuntu-latest — py"), _check("macos-latest — py", "CANCELLED", job=7), branch="docs/y")
+        self.row(1)
+        code, out = self.upkeep()
+        self.assertEqual((code, self.armed()), (0, []))
+        self.assertEqual([c for c in self.calls if c[:3] == ["gh", "run", "rerun"]], [["gh", "run", "rerun", "5", "--failed"]])
+        self.assertIn("0 open fix PR(s) · 1 run(s) re-run · 0 set to auto-merge", out)
 
     def test_a_pr_with_no_row_is_left_alone(self):
         self.node(1, _check("ubuntu-latest — py"))   # opened by hand, or before `merges` rows existed

@@ -1,31 +1,14 @@
 <!--
-  Correction cockpit — one panel to drive all track and label corrections.
+  Correction cockpit — one panel for correcting tracks, and for stepping through picked cells.
 
-  Phase 1 landed the shell + Tracks mode (Show / Add / Join / Split / Remove) and cut the
-  timeline's action row so this is the sole authoring surface. Phase 2 added Labels mode:
-  Merge + Remove verbs against whatever the viewer has picked, submitted as one
-  `segment.correct_measures` task run. Phase 3 (this) adds Review — pager over a chosen label
-  set, prev/next, fly-to-viewer, inline Remove (Merge is a Labels-mode op that needs 2+ ids).
-  Phase 4 lands the Split op (server-side `label.split`) and — as follow-up — raster brush
-  tools (Draw / Erase / Fill / Pick).
+  Tracks mode is the only authoring surface for track edits (Show / Add / Join / Split / Remove): they queue
+  here and run as one `tracking.correct_measures`. `useCorrectionCockpitStore` holds the `(image, valueName)`-keyed
+  state it shares with TrackSchemeView (selected tracks, split frame, the computed ops): the timeline publishes
+  on selection changes, the cockpit reads.
 
-  Three modes today, two independent queues. Track ops and label ops don't compose — they
-  address different data and run through different composite tasks — so `useTrackOpsQueueStore`
-  and `useLabelOpsQueueStore` are peers, and everything on this panel that reads/writes the
-  queue switches by the mode. Review mode drives the label queue too (its Remove/Split verbs
-  are label ops).
-
-  How Tracks mode cooperates with TrackSchemeView. The `useCorrectionCockpitStore` holds the
-  shared `(image, valueName)`-keyed state (selected tracks, split-frame, det-selection, computed
-  Join/Split/Remove/Add ops); TSV publishes on selection changes, the cockpit reads.
-
-  How Labels mode cooperates with the viewer. The viewer's pick-cell path already writes a
-  transient pop `/Pick selection` into the gating map (`_set_pick_selection!` in gating_api.jl),
-  so the cockpit just watches that pop's membership. The `t` an op targets is the viewer's
-  CURRENT timepoint (Decision 6b: label edits are frame-local), read from
-  `viewerStore.viewState.dims.current_step[0]`. Picks made at a different t get queued at the
-  current t; the Julia validator refuses out-of-range t and the Python runner reports 0-pixel ops
-  when an id isn't present, so a mis-scoped pick is loud rather than silent.
+  Review pages over the cells picked in the viewer and flies to each. It changes nothing: cell outlines are
+  corrected in the viewer's Edit mode (`composables/useVwLabelEdit.ts`). The viewer writes its picks into the
+  transient pop `/Pick selection`; the cockpit watches that pop's membership.
 
   Scope: `openImageUid` (viewer's currently-focused image) + a valueName picked here or defaulted
   by `useTrackValueNames`. When either is missing the cockpit reads as "open an image", every
@@ -38,21 +21,16 @@ import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import { useProjectStore } from '../../stores/project'
 import { useSettingsStore } from '../../stores/settings'
 import { useTrackOpsQueueStore, trackOpsKey } from '../../stores/trackOpsQueue'
-import { useLabelOpsQueueStore, labelOpsKey } from '../../stores/labelOpsQueue'
 import { useCorrectionCockpitStore } from '../../stores/correctionCockpit'
 import { useViewerStore } from '../../stores/viewer'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { undoLast as undoTrack, opDescription as trackOpDescription,
          type TrackOp } from '../../lib/trackCorrection'
-import { undoLast as undoLabel, opDescription as labelOpDescription,
-         labelActions, buildRemoveOp, buildCentroidSplitOp,
-         type LabelOp, type LabelAction } from '../../lib/labelCorrection'
 import { submitTrackOps } from '../../lib/trackOpsRun'
-import { submitLabelOps } from '../../utils/labelOpsRun'
 import { showTracksInViewer } from '../../utils/viewer/showTracksInViewer'
 import { showTracksDeps } from '../../utils/viewerAppDeps'
 import { armViewerSelectMode, readTrackSelection } from '../../utils/viewer/trackSelectionFromViewer'
-import { selectedTracks as resolvedTracks } from '../../lib/trackCorrection'
+import { selectedTracks as resolvedTracks, withOp } from '../../lib/trackCorrection'
 import { KEY_HINT, type TrackSchemeAction } from '../../utils/trackSchemeKeymap'
 import { buildFocusViewState } from '../../utils/viewer/focusOnCell'
 import { fetchPickLabels } from '../../utils/viewer/pickSelection'
@@ -63,8 +41,8 @@ import {
   type ReviewLabel, type ReviewSort,
 } from '../../utils/reviewPager'
 import {
-  selectionKind, labelSelectionSummary, trackSelectionSummary,
-  labelChipOptions, trackChipOptions, parseLabelChipValues,
+  labelSelectionSummary, trackSelectionSummary,
+  labelChipOptions, trackChipOptions, parseLabelChipValues, type CockpitMode,
 } from '../../utils/correctionSelections'
 
 const emit = defineEmits<{ close: [] }>()
@@ -72,7 +50,6 @@ const emit = defineEmits<{ close: [] }>()
 const project = useProjectStore()
 const settings = useSettingsStore()
 const trackQueueStore = useTrackOpsQueueStore()
-const labelQueueStore = useLabelOpsQueueStore()
 const cockpit = useCorrectionCockpitStore()
 const viewerStore = useViewerStore()
 
@@ -81,7 +58,7 @@ const imageUid = computed(() => project.openImageUid ?? '')
 const setUid = computed(() => imageUid.value ? (project.setUidOfImage(imageUid.value) ?? null) : null)
 
 // Picker state — persisted; useTrackValueNames.resolved() picks the fallback (active segmentation
-// if tracked, else first tracked, else first-of-anything). Labels mode wants a broader picker
+// if tracked, else first tracked, else first-of-anything). Review wants a broader picker
 // (any labels set, not just tracked) — handled below in `valueNameOptions`.
 const wantedValueName = computed<string>({
   get: () => settings.correctionCockpitValueName,
@@ -90,22 +67,20 @@ const wantedValueName = computed<string>({
 const { valueNames, trackedNames, resolved } = useTrackValueNames(projectUid, imageUid, wantedValueName)
 const valueName = computed(() => resolved())
 
-const mode = computed<'tracks' | 'labels' | 'review'>({
+const mode = computed<CockpitMode>({
   get: () => settings.correctionCockpitMode,
   set: v => { settings.correctionCockpitMode = v },
 })
 
 const MODES: ChipOption[] = [
-  { value: 'tracks', label: 'Tracks', tip: 'Join, split, remove, points' },
-  { value: 'labels', label: 'Labels', tip: 'Merge, remove — click cells in the viewer to pick' },
-  { value: 'review', label: 'Review', tip: 'Step through picked labels one at a time' },
+  { value: 'tracks', label: 'Tracks', tip: 'Join, split, swap, remove, points' },
+  { value: 'review', label: 'Review', tip: 'Step through the picked cells one at a time' },
 ]
 
 const valueNameOptions = computed<ChipOption[]>(() => {
   // Tracks mode: tracked names first (the ones you can author against), others afterwards but
   // labelled "Not tracked" so a user doesn't wonder where their segmentation went.
-  // Labels mode: every label set is fair game — merge/remove edits the labels store itself, and a
-  // tracked one is still an ordinary labels store underneath.
+  // Review: every label set, tracked or not.
   const tracked = new Set(trackedNames.value)
   if (mode.value === 'tracks') {
     const trackedList = valueNames.value.filter(n => tracked.has(n))
@@ -118,21 +93,15 @@ const valueNameOptions = computed<ChipOption[]>(() => {
   return valueNames.value.map(n => ({ value: n, label: n }))
 })
 
-// ── Keys + pending queue — switch by mode ─────────────────────────────────────────
+// ── Keys + pending queue ─────────────────────────────────────────
 
 const trackKey = computed(() => trackOpsKey(projectUid.value, imageUid.value, valueName.value))
-const labelKey = computed(() => labelOpsKey(projectUid.value, imageUid.value, valueName.value))
 const trackScope = computed(() => cockpit.state(trackKey.value))
 
-// Labels + Review both drive the label queue — Review's Remove is a label op.
-const pending = computed<readonly (TrackOp | LabelOp)[]>(() =>
-  (mode.value === 'labels' || mode.value === 'review')
-    ? labelQueueStore.get(labelKey.value)
-    : trackQueueStore.get(trackKey.value)
-)
+const pending = computed<readonly TrackOp[]>(() => trackQueueStore.get(trackKey.value))
 const pendingCount = computed(() => pending.value.length)
 
-// ── Labels mode: viewer timepoint + picked labels ────────────────────────────────
+// ── Review: viewer timepoint + picked labels ────────────────────────────────
 
 /** Current viewer t (from viewState). null when the viewer hasn't published a state yet. */
 const currentT = computed<number | null>(() => {
@@ -165,7 +134,7 @@ async function reloadPicked(): Promise<void> {
 // / pick-clear / pick-set so a click in the viewer reaches the panel WITHIN the same window (a
 // bare `storage` event does not fire in the writing window). The cross-window channel is the
 // storage listener below.
-watch([mode, labelKey, () => viewerStore.pickSelectionTick],
+watch([mode, trackKey, () => viewerStore.pickSelectionTick],
       () => { void reloadPicked() }, { immediate: true })
 // Poll on localStorage tick so a pick from the popup viewer window refreshes here too.
 function onStorage(e: StorageEvent) {
@@ -174,13 +143,9 @@ function onStorage(e: StorageEvent) {
 if (typeof window !== 'undefined') window.addEventListener('storage', onStorage)
 onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage) })
 
-const labelActionsAtT = computed<LabelAction[]>(() =>
-  currentT.value === null ? labelActions(0, []) : labelActions(currentT.value, pickedLabels.value)
-)
-
 // ── Review mode: pager over the picked labels, fly-to on focus change ───────────
 //
-// Sources the label ids from the same `/Pick selection` pop Labels mode uses (`pickedLabels`), so
+// Sources the label ids from the viewer's `/Pick selection` pop (`pickedLabels`), so
 // what the user picks in the viewer IS the review scope — no separate pop picker needed for MVP.
 // Coordinates come from `/api/viewer/overlays` fetched once per (image, valueName); the payload is
 // small (see `viewerOverlays.ts` — largest measured is 2 MB). A shrinking pick set clamps the
@@ -209,9 +174,9 @@ async function reloadOverlays(): Promise<void> {
   overlaysErr.value = r.ok ? '' : r.error
 }
 // Fetch once when Review mode is opened (or the labels change). Cheap enough to not need a cache
-// across mode switches — a stale overlay after a correction Apply would show old coords, which is
+// across mode switches — a stale overlay after Update measures would show old coords, which is
 // worse than a re-fetch.
-watch([mode, labelKey], () => { if (mode.value === 'review') void reloadOverlays() },
+watch([mode, trackKey], () => { if (mode.value === 'review') void reloadOverlays() },
       { immediate: true })
 
 /** label id → first-t centroid, built from the overlays payload. */
@@ -247,7 +212,7 @@ const reviewList = computed<ReviewLabel[]>(() => {
   return sortLabels(list, reviewSort.value)
 })
 
-// Clamp the cursor whenever the list shrinks — a Remove that pops the current label off the end
+// Clamp the cursor whenever the list shrinks — a pick dropped off the end
 // would otherwise leave the pager pointing past `total`.
 watch(() => reviewList.value.length, n => { reviewIndex.value = clampIndex(reviewIndex.value, n) })
 
@@ -319,30 +284,10 @@ watch(() => viewerStore.viewState, (vs, prev) => {
 function reviewNext(): void { reviewIndex.value = nextIndex(reviewIndex.value, reviewList.value.length) }
 function reviewPrev(): void { reviewIndex.value = prevIndex(reviewIndex.value, reviewList.value.length) }
 
-/** Queue a Remove for the focused label — one-cell op, no `into` needed. */
-function reviewRemoveFocused(): void {
-  const f = reviewFocused.value
-  if (!f) return
-  const op = buildRemoveOp(f.t, [f.label])
-  if (op) queueLabelOp(op)
-}
-
-/** Queue a centroid-anchored Split — horizontal or vertical cut through the focused label. The
- *  runner clips the cut to the label's mask, so an overshoot is harmless. A cut that doesn't
- *  divide the label surfaces as a warn line + zero-pixel op (see `_apply_split_inplace`). */
-function reviewSplitFocused(axis: 'horizontal' | 'vertical'): void {
-  const f = reviewFocused.value
-  if (!f || !Number.isFinite(f.x) || !Number.isFinite(f.y)) return
-  const op = buildCentroidSplitOp(f.t, f.label, f.x, f.y, axis)
-  if (op) queueLabelOp(op)
-}
-
 // ── Summaries + chip strips ─────────────────────────────────────────────────────
 
-// Which selection this mode reads — labels (Labels + Review both page over `/Pick selection`),
-// tracks (Tracks). Was a bug pre-vis-PR: Review fell through to the tracks branch and reported
-// "N tracks selected" while the user was picking labels (screenshot 2026-09-08).
-const stripKind = computed(() => selectionKind(mode.value))
+// Which selection this mode reads: Review pages over the picked cells, Tracks over the selected tracks.
+const stripKind = computed(() => mode.value === 'review' ? 'labels' : 'tracks')
 
 const selectedSummary = computed(() =>
   stripKind.value === 'labels'
@@ -395,13 +340,11 @@ function writeSelectedTracks(ids: string[]): void {
   if (!trackKey.value) return
   cockpit.setSelectedTracks(trackKey.value, ids)
   if (!ids.length && viewerStore.trackHighlight) viewerStore.setTrackHighlight(null)
-  // Split cursor only makes sense on a lone selection; any other cardinality invalidates it.
-  if (ids.length !== 1 && trackScope.value.splitFrame !== null) {
-    cockpit.setSplitFrame(trackKey.value, null)
-  }
+  // the armed frame belongs to the timeline click that made the old selection
+  if (trackScope.value.splitFrame !== null) cockpit.setSplitFrame(trackKey.value, null)
 }
 
-/** Clear the whole selection for the current mode. Labels + Review call `/api/viewer/pick-clear`
+/** Clear the whole selection for the current mode. Review calls `/api/viewer/pick-clear`
  *  then reconcile; Tracks writes an empty list to the client store. Explicit-clear affordance
  *  was the "selections hang around for eternity" complaint (screenshot 2026-09-08). */
 async function clearSelection(): Promise<void> {
@@ -445,11 +388,7 @@ const detSummary = computed(() => {
 
 function queueTrackOp(op: TrackOp | null): void {
   if (!op || !trackKey.value) return
-  trackQueueStore.set(trackKey.value, [...trackQueueStore.get(trackKey.value), op])
-}
-function queueLabelOp(op: LabelOp | null): void {
-  if (!op || !labelKey.value) return
-  labelQueueStore.set(labelKey.value, [...labelQueueStore.get(labelKey.value), op])
+  trackQueueStore.set(trackKey.value, withOp(trackQueueStore.get(trackKey.value), op))
 }
 
 async function showInViewer(): Promise<void> {
@@ -487,33 +426,20 @@ async function readFromViewer(): Promise<void> {
   writeSelectedTracks(ids)
 }
 
-const isLabelMode = computed(() => mode.value === 'labels' || mode.value === 'review')
-
 function onUndo(): void {
   if (!pendingCount.value) return
-  if (isLabelMode.value) labelQueueStore.set(labelKey.value, undoLabel(labelQueueStore.get(labelKey.value)))
-  else                   trackQueueStore.set(trackKey.value, undoTrack(trackQueueStore.get(trackKey.value)))
+  trackQueueStore.set(trackKey.value, undoTrack(trackQueueStore.get(trackKey.value)))
 }
 function onClear(): void {
-  if (isLabelMode.value) labelQueueStore.clear(labelKey.value)
-  else                   trackQueueStore.clear(trackKey.value)
+  trackQueueStore.clear(trackKey.value)
 }
 function onApply(): void {
   if (!pendingCount.value) return
-  if (isLabelMode.value) {
-    const ok = submitLabelOps({
-      projectUid: projectUid.value, setUid: setUid.value, imageUid: imageUid.value,
-      valueName: valueName.value, ops: labelQueueStore.get(labelKey.value),
-      source: mode.value === 'review' ? 'review' : 'cockpit',
-    })
-    if (ok) labelQueueStore.clear(labelKey.value)
-  } else {
-    const ok = submitTrackOps({
-      projectUid: projectUid.value, setUid: setUid.value, imageUid: imageUid.value,
-      valueName: valueName.value, ops: trackQueueStore.get(trackKey.value), source: 'cockpit',
-    })
-    if (ok) trackQueueStore.clear(trackKey.value)
-  }
+  const ok = submitTrackOps({
+    projectUid: projectUid.value, setUid: setUid.value, imageUid: imageUid.value,
+    valueName: valueName.value, ops: trackQueueStore.get(trackKey.value), source: 'cockpit',
+  })
+  if (ok) trackQueueStore.clear(trackKey.value)
 }
 
 function shortId(uid: string): string { return uid.length > 8 ? uid.slice(0, 6) + '…' : uid }
@@ -569,20 +495,6 @@ const tracksTools = computed<ToolRow[]>(() => {
   }
   return rows
 })
-
-const labelsTools = computed<ToolRow[]>(() =>
-  labelActionsAtT.value.map(a => ({
-    key: a.key, label: a.label,
-    icon: a.key === 'remove' ? 'pi-trash' : undefined,   // Merge: no glyph, per CORRECTION_PLAN.md §440
-    blocked: a.blocked || '',
-    tooltip: a.blocked || (a.op ? labelOpDescription(a.op) : a.label),
-    danger: a.key === 'remove',
-    run: () => queueLabelOp(a.op),
-  }))
-)
-
-// ── Which key drives disable states for the mode ─────────────────────────────────
-const currentKey = computed(() => isLabelMode.value ? labelKey.value : trackKey.value)
 </script>
 
 <template>
@@ -597,7 +509,7 @@ const currentKey = computed(() => isLabelMode.value ? labelKey.value : trackKey.
     <div class="cockpit">
       <div class="cockpit-mode" data-guide="correction.modePicker">
         <ChipSelect variant="pill" :options="MODES" :model-value="mode"
-                    @update:model-value="v => mode = (v as 'tracks' | 'labels' | 'review')" />
+                    @update:model-value="v => mode = (v as CockpitMode)" />
       </div>
 
       <div class="cockpit-scope cc-row cc-fs-2xs cc-muted">
@@ -614,7 +526,7 @@ const currentKey = computed(() => isLabelMode.value ? labelKey.value : trackKey.
 
       <div class="cockpit-tools" data-guide="correction.tools">
         <template v-if="mode === 'tracks'">
-          <div v-if="!currentKey" class="cockpit-placeholder cc-fs-sm cc-muted">
+          <div v-if="!trackKey" class="cockpit-placeholder cc-fs-sm cc-muted">
             Pick a tracked segmentation to enable the verbs.
           </div>
           <div v-else class="cc-btn-group cockpit-toolbar">
@@ -630,28 +542,11 @@ const currentKey = computed(() => isLabelMode.value ? labelKey.value : trackKey.
           </div>
         </template>
 
-        <template v-else-if="mode === 'labels'">
-          <div v-if="!currentKey" class="cockpit-placeholder cc-fs-sm cc-muted">
-            Pick a labels set to enable the verbs.
-          </div>
-          <div v-else class="cc-btn-group cockpit-toolbar">
-            <button v-for="t in labelsTools" :key="t.key"
-                    class="cc-btn cc-btn-dense"
-                    :class="[t.blocked ? 'cc-btn-bare' : (t.danger ? 'cc-btn-danger-ghost' : 'cc-btn-primary')]"
-                    :disabled="!!t.blocked"
-                    v-tooltip.top="t.tooltip"
-                    @click="t.run()">
-              <i v-if="t.icon" :class="['pi', t.icon]" />
-              <span>{{ t.label }}</span>
-            </button>
-          </div>
-        </template>
-
         <template v-else>
-          <div v-if="currentKey && overlaysErr" class="cockpit-placeholder cc-muted-error cc-fs-sm">
+          <div v-if="trackKey && overlaysErr" class="cockpit-placeholder cc-muted-error cc-fs-sm">
             No centroids: {{ overlaysErr }}
           </div>
-          <div v-if="!currentKey" class="cockpit-placeholder cc-fs-sm cc-muted">
+          <div v-if="!trackKey" class="cockpit-placeholder cc-fs-sm cc-muted">
             Pick a labels set to enable Review.
           </div>
           <div v-else-if="!reviewList.length" class="cockpit-placeholder cc-fs-sm cc-muted">
@@ -660,12 +555,12 @@ const currentKey = computed(() => isLabelMode.value ? labelKey.value : trackKey.
           <div v-else class="cockpit-review">
             <div class="cc-btn-group cockpit-toolbar">
               <button class="cc-btn cc-btn-bare cc-btn-icon cc-btn-dense"
-                      v-tooltip.top="'Previous label'" @click="reviewPrev">
+                      v-tooltip.top="'Previous cell'" @click="reviewPrev">
                 <i class="pi pi-chevron-left" />
               </button>
               <span class="cockpit-review-counter cc-fs-xs">{{ reviewSummary }}</span>
               <button class="cc-btn cc-btn-bare cc-btn-icon cc-btn-dense"
-                      v-tooltip.top="'Next label'" @click="reviewNext">
+                      v-tooltip.top="'Next cell'" @click="reviewNext">
                 <i class="pi pi-chevron-right" />
               </button>
               <span class="cockpit-spring" />
@@ -688,29 +583,12 @@ const currentKey = computed(() => isLabelMode.value ? labelKey.value : trackKey.
             </div>
             <div class="cc-btn-group cockpit-review-verbs">
               <button class="cc-btn cc-btn-bare cc-btn-dense"
-                      v-tooltip.top="'Re-centre viewer on this label'"
+                      v-tooltip.top="'Re-centre viewer on this cell'"
                       :disabled="!reviewFocused || !Number.isFinite(reviewFocused?.x ?? NaN)"
                       @click="focusReviewLabel(reviewFocused)">
                 <i class="pi pi-map-marker" /><span>Show</span>
               </button>
-              <button class="cc-btn cc-btn-danger-ghost cc-btn-dense"
-                      v-tooltip.top="'Queue a Remove for the focused label'"
-                      :disabled="!reviewFocused"
-                      @click="reviewRemoveFocused">
-                <i class="pi pi-trash" /><span>Remove</span>
-              </button>
-              <button class="cc-btn cc-btn-bare cc-btn-dense"
-                      v-tooltip.top="'Split horizontally through the centroid — runner clips to the label'"
-                      :disabled="!reviewFocused || !Number.isFinite(reviewFocused?.x ?? NaN)"
-                      @click="reviewSplitFocused('horizontal')">
-                <span>Split ↔</span>
-              </button>
-              <button class="cc-btn cc-btn-bare cc-btn-dense"
-                      v-tooltip.top="'Split vertically through the centroid — runner clips to the label'"
-                      :disabled="!reviewFocused || !Number.isFinite(reviewFocused?.x ?? NaN)"
-                      @click="reviewSplitFocused('vertical')">
-                <span>Split ↕</span>
-              </button>
+              <span class="cc-fs-2xs cc-muted">Correct it in the viewer's Edit mode</span>
             </div>
           </div>
         </template>
@@ -720,7 +598,7 @@ const currentKey = computed(() => isLabelMode.value ? labelKey.value : trackKey.
 
       <div class="cockpit-selection cc-fs-2xs">
         <!-- Chip strip: the "what is picked" visualiser. One chip per picked track (Tracks) or
-             picked label (Labels + Review). Clicking a chip drops that id — same DE-select
+             picked cell (Review). Clicking a chip drops that id — same DE-select
              mechanic ChipSelect exposes everywhere else. Empty = no strip; the summary line
              below still names the state. Review's focused label gets the accent so the pager's
              cursor is visible in the strip too. -->
@@ -747,7 +625,7 @@ const currentKey = computed(() => isLabelMode.value ? labelKey.value : trackKey.
         <div v-if="detSummary" class="cc-muted">{{ detSummary }}</div>
       </div>
 
-      <div class="cockpit-queue cc-row">
+      <div v-if="mode === 'tracks'" class="cockpit-queue cc-row">
         <span class="cc-fs-2xs cc-muted">
           {{ pendingCount ? `${pendingCount} queued` : 'Nothing queued' }}
         </span>
@@ -793,7 +671,7 @@ const currentKey = computed(() => isLabelMode.value ? labelKey.value : trackKey.
 .cockpit-review-counter { min-width: 5.5rem; text-align: center; }
 .cockpit-review-card { padding: 4px 6px; border-left: 2px solid var(--cc-accent);
                        display: flex; flex-direction: column; gap: 2px; }
-.cockpit-review-verbs { gap: 0.3rem; flex-wrap: wrap; }
+.cockpit-review-verbs { gap: 0.3rem; flex-wrap: wrap; align-items: center; }
 .cockpit-chip-strip { padding: 2px 0; max-height: 5.5rem; overflow-y: auto; }
 .cockpit-selection-row { display: flex; align-items: center; gap: 0.3rem; }
 </style>

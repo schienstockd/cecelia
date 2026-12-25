@@ -58,7 +58,7 @@ export const TIPS: WhatNewCard[] = [
     guideId: 'behaviour-states',
     kind: 'tip',
     title: 'HMM behaviour states',
-    description: 'Track movement gets classified into hidden states (arrested, directed, meandering) via a Gaussian HMM. States land as a categorical measure on each track.',
+    description: 'Track movement gets classified into hidden states (arrested, directed, meandering) via a Gaussian HMM. States land as a categorical measure on each tracked cell, per timepoint.',
     steps: [
       'Segment + track cells first.',
       'Run Behaviour → HMM to fit states.',

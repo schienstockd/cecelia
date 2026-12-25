@@ -3,6 +3,12 @@
   "fun_name": "cleanupImages.denoise",
   "label": "Denoising (SUPPORT)",
   "citations": ["10.1038/s41592-023-02005-8"],
+  "methodsText": [
+    "Movies were denoised with SUPPORT, a self-supervised network trained on noisy movies without clean reference images (model {model}; selected channels {channels}).",
+    " Each Z-plane of a channel was denoised on its own over time. The network predicts a pixel from its surroundings and from the frames before and after it, without using the measured value itself, except near the start and end of the movie, where mirrored frames complete the time window.",
+    " A selected channel that import had flagged as heavily clipped was not denoised. Channels not denoised were copied unchanged.",
+    " Denoising dims weak signal more than bright signal, by an amount that depends on the rest of that plane's movie, so intensities in the denoised channels are not calibrated and are not comparable between images or between Z-planes."
+  ],
   "purpose": "Remove shot noise from photon-limited movies with a trained model",
   "useWhen": [
     "Photon-limited channels: sparse, low photon counts",
@@ -11,7 +17,7 @@
   ],
   "notWhen": [
     "Saturated or bright channels: no shot noise left to remove",
-    "Static structure channels: nothing for a temporal denoiser to use",
+    "Structure channels (SHG, THG): usually bright, and not tested",
     "Movies shorter than the model's temporal window"
   ],
   "category": "Cleanup",

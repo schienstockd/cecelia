@@ -11,7 +11,7 @@
 
 /** One op, in the vocabulary `tracking.correct` accepts verbatim. */
 export interface TrackOp {
-  op: 'points.remove' | 'points.add' | 'track.remove' | 'track.join' | 'track.split'
+  op: 'points.remove' | 'points.add' | 'track.remove' | 'track.join' | 'track.split' | 'track.swap'
   labels?: number[]
   trackIds?: number[]
   trackId?: number
@@ -20,7 +20,7 @@ export interface TrackOp {
 
 /** A candidate from the detector. `op` is submittable as-is — nothing translates it. */
 export interface TrackIssue {
-  kind: 'gap' | 'jump' | 'short' | 'duplicate'
+  kind: 'gap' | 'touch' | 'jump' | 'short' | 'duplicate'
   op: TrackOp
   trackIds: number[]
   atT: number
@@ -59,6 +59,7 @@ export function opLabel(op: TrackOp): string {
   switch (op.op) {
     case 'track.join':    return 'Join'
     case 'track.split':   return 'Split'
+    case 'track.swap':    return 'Swap'
     case 'track.remove':  return 'Remove'
     case 'points.remove': return 'Untrack'
     case 'points.add':    return 'Add'
@@ -73,6 +74,8 @@ export function opDescription(op: TrackOp): string {
       return `Join track ${op.trackIds?.[1] ?? '?'} into ${op.trackIds?.[0] ?? '?'}`
     case 'track.split':
       return `Split track ${op.trackId ?? '?'} at t=${op.atT ?? '?'}`
+    case 'track.swap':
+      return `Swap tracks ${op.trackIds?.[0] ?? '?'} and ${op.trackIds?.[1] ?? '?'} from t=${op.atT ?? '?'}`
     case 'track.remove':
       return `Remove track${(op.trackIds?.length ?? 0) > 1 ? 's' : ''} ${(op.trackIds ?? []).join(', ')}`
     case 'points.remove':
@@ -98,9 +101,10 @@ export function issueKey(i: TrackIssue): string {
   return parts.join('|')
 }
 
-/** Human label for the four detector signatures. Short — it sits in a table cell. */
+/** Human label for the detector signatures. Short — it sits in a table cell. */
 export const KIND_LABEL: Record<string, string> = {
   gap:       'Gap',
+  touch:     'Touching',
   jump:      'Jump',
   short:     'Too short',
   duplicate: 'Duplicate',
@@ -142,6 +146,13 @@ export function worklistSummary(r: IssuesResponse | null, pendingCount: number):
   const capped = shown < total ? ` (showing ${shown})` : ''
   const queued = pendingCount ? ` · ${pendingCount} queued` : ''
   return `${total} of ${r.nTracks ?? 0} tracks need review${capped}${queued}`
+}
+
+/** The queue with `op` added. The same op twice in a row is one click too many: a second Swap undoes the
+ *  first, and a second Join or Split fails the run. */
+export function withOp(queue: readonly TrackOp[], op: TrackOp): TrackOp[] {
+  const last = queue[queue.length - 1]
+  return last && JSON.stringify(last) === JSON.stringify(op) ? [...queue] : [...queue, op]
 }
 
 /**
@@ -247,6 +258,8 @@ export const buildJoinOp = (a: number, b: number): TrackOp =>
   ({ op: 'track.join', trackIds: [a, b] })
 export const buildSplitOp = (track: number, atT: number): TrackOp =>
   ({ op: 'track.split', trackId: track, atT })
+export const buildSwapOp = (a: number, b: number, atT: number): TrackOp =>
+  ({ op: 'track.swap', trackIds: [a, b], atT })
 export const buildUntrackOp = (labels: readonly number[]): TrackOp =>
   ({ op: 'points.remove', labels: [...labels] })
 
@@ -263,7 +276,7 @@ export function suggestedOps(picked: readonly string[], issues: readonly TrackIs
 }
 
 export interface ManualAction {
-  key: 'join' | 'split' | 'remove'
+  key: 'join' | 'split' | 'swap' | 'remove'
   label: string
   /** null when the action can be taken; otherwise WHY it cannot, for the disabled tooltip. */
   blocked: string | null
@@ -324,11 +337,25 @@ export function manualActions(
     split.op = buildSplitOp(sel[0].track, splitAt)
   }
 
+  // the engine's rule: both tracks have a cell at or after the frame, and not both start there
+  const swap: ManualAction = { key: 'swap', label: 'Swap', blocked: null, op: null }
+  if (sel.length !== 2) {
+    swap.blocked = 'Pick exactly two tracks — Shift-click a second lane'
+  } else if (splitAt === null || !Number.isFinite(splitAt)) {
+    swap.blocked = 'Set the frame to swap from'
+  } else if (splitAt > Math.min(sel[0].t1, sel[1].t1)) {
+    swap.blocked = `Frame must be ${Math.min(sel[0].t1, sel[1].t1)} or earlier, while both tracks exist`
+  } else if (splitAt <= Math.min(sel[0].t0, sel[1].t0)) {
+    swap.blocked = `Frame must be after ${Math.min(sel[0].t0, sel[1].t0)}, where the first track starts`
+  } else {
+    swap.op = buildSwapOp(sel[0].track, sel[1].track, splitAt)
+  }
+
   const remove: ManualAction = { key: 'remove', label: 'Remove', blocked: null, op: null }
   if (!sel.length) remove.blocked = 'Pick at least one track'
   else remove.op = buildRemoveOp(sel.map(r => r.track))
 
-  return [join, split, remove]
+  return [join, split, swap, remove]
 }
 
 // ── Detector thresholds (CORRECTION_PLAN.md → P4e) ────────────────────────────
@@ -341,6 +368,7 @@ export function manualActions(
 export interface TrackThresholds {
   gapFrames?: number
   gapSteps?: number
+  touchFrames?: number
   jumpFactor?: number
   jumpQuantile?: number
   minLen?: number
@@ -351,6 +379,8 @@ export const THRESHOLD_FIELDS: { key: keyof TrackThresholds; label: string; tip:
     tip: 'Flag a JOIN: how many frames may be missing between two tracks' },
   { key: 'gapSteps',     label: 'gap steps',   step: 0.5,
     tip: "Flag a JOIN: how far apart the ends may be, × this image's median step" },
+  { key: 'touchFrames',  label: 'touch frames', step: 1,
+    tip: 'Flag a JOIN: how long two touching cells may be one object; 0 turns it off' },
   { key: 'jumpFactor',   label: 'jump ×',      step: 0.5,
     tip: "Flag a SPLIT: a step this many × the track's OWN median step" },
   { key: 'jumpQuantile', label: 'jump top',    step: 0.005,

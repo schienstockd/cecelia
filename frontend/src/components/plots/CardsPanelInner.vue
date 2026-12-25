@@ -13,7 +13,7 @@
 -->
 <script setup lang="ts">
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
-import { computed, ref, useTemplateRef, watch, nextTick } from 'vue'
+import { computed, ref, useTemplateRef, watch, nextTick, onBeforeUnmount } from 'vue'
 import StripCell from './StripCell.vue'
 import PlotSpinner from './PlotSpinner.vue'
 import StatBox from './StatBox.vue'
@@ -26,7 +26,8 @@ import { useRoute } from 'vue-router'
 import { PAPER } from '../../plots/fixedColours'
 import { fitGridCols, type GridFit } from '../../plots/montage'
 import { useBoxSize } from '../../composables/usePlotResize'
-import { ApiError, getBuffer, postJson } from '../../utils/api'
+import { ApiError, getBuffer, isAbort, postJson } from '../../utils/api'
+import { debouncedLatest } from '../../utils/debouncedLatest'
 
 const props = defineProps<{
   projectUid: string; imageUids: string[]
@@ -132,11 +133,9 @@ function resetShuffle() { props.state.seeds = {} }
 // "Reload plots" to reach them. The server serves its cache only while nothing changed.
 const reloadTick = ref(0)
 
-// Monotonic request id — a reshuffle click while a render is in flight must not let the older
-// response land last and overwrite the newer cards.
-let fetchSeq = 0
-async function fetchCards() {
-  const seq = ++fetchSeq
+// LAST REQUEST WINS (`debouncedLatest`): a reshuffle click while a render is in flight aborts the older
+// render (`signal`) and its response can never land over the newer cards (`isCurrent()`).
+async function fetchCards(isCurrent: () => boolean, signal: AbortSignal) {
   err.value = ''
   const shownPops = props.shownPops ?? []
   const clear = () => { cards.value = []; pool.value = []; statScales.value = {} }
@@ -144,8 +143,7 @@ async function fetchCards() {
   if (needSuffix.value && !props.suffix) return clear()
   if (needShownPops.value && !shownPops.length) return clear()
   // Previous cards stay up under the spinner while the next set renders — a single-card reshuffle
-  // or a recolour shouldn't blank the whole sheet.
-  loading.value = true
+  // or a recolour shouldn't blank the whole sheet (`loading` follows the scheduler).
   try {
     const body = props.family.buildRequestBody({
       projectUid: props.projectUid,
@@ -160,8 +158,8 @@ async function fetchCards() {
       hmmCol:    props.hmmCol,
       seeds:     props.family.reshuffle ? seeds.value : undefined,
     })
-    const data = await postJson<CardsResponse>(props.family.endpoint, body, { quiet: [404] })
-    if (seq !== fetchSeq) return
+    const data = await postJson<CardsResponse>(props.family.endpoint, body, { quiet: [404], signal })
+    if (!isCurrent()) return
     pool.value  = data.pool ?? []
     cards.value = data.cards ?? []
     statScales.value = data.statScales ?? {}
@@ -171,7 +169,7 @@ async function fetchCards() {
         availableHmmCols:    data.availableHmmCols,    hmmCol:    data.hmmCol,
       })
   } catch (e) {
-    if (seq !== fetchSeq) return
+    if (isAbort(e) || !isCurrent()) return
     clear()
     if (e instanceof ApiError && e.status > 0) {
       // 404 with an `availableValueNames` / `availableHmmCols` payload is how the server tells
@@ -191,8 +189,11 @@ async function fetchCards() {
       return
     }
     err.value = e instanceof Error ? e.message : String(e)
-  } finally { if (seq === fetchSeq) loading.value = false }
+  }
 }
+const cardsRun = debouncedLatest<void>((_a, isCurrent, signal) => fetchCards(isCurrent, signal),
+  { wait: 0, onState: st => { loading.value = st !== 'idle' } })
+onBeforeUnmount(() => cardsRun.cancel())
 
 // Name + colour are in the key: the server bakes the pop colour into the trace, so a recolour on the
 // rail refetches (and re-renders just that card). Channel contrast lives in the viewer's saved
@@ -201,7 +202,7 @@ watch([rootUid, () => props.setUid, () => props.setUid ? [...props.imageUids].so
        () => props.suffix, () => props.valueName, () => props.hmmCol,
        () => JSON.stringify((props.shownPops ?? []).map(p => [p.path, p.clusterIds, p.name, p.colour])),
        () => JSON.stringify(seeds.value), () => props.reloadToken, reloadTick],
-      fetchCards, { immediate: true })
+      () => cardsRun.schedule(), { immediate: true })
 
 const cardSrc = (c: Card, i: number): string | undefined => {
   const aid = c.filmstrip?.[i]?.asset_id

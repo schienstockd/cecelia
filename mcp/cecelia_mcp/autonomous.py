@@ -375,6 +375,13 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
 
     def check_task(self, fun_name: str, params: dict) -> dict:
         spec = find_spec(self.definitions(), fun_name)
+        if spec is None or spec.get("notLoaded"):   # the cached specs may predate the module, or its load
+            self.forget_definitions()
+            spec = find_spec(self.definitions(), fun_name)
+        if spec is not None and spec.get("notLoaded"):
+            raise ApiError(400, f"{fun_name!r} is written but not loaded — load it with reload_modules, or ask "
+                                "the user to press Settings → Custom modules → Reload if you do not have that "
+                                "tool; a load error shows there")
         if spec is None:
             raise ApiError(400, f"unknown task {fun_name!r} — get_module_params lists them as "
                                 "`category.task`")

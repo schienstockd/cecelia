@@ -184,6 +184,8 @@ gate G8 of 0.3.0).
    - **New surfaces:** every `Added` bullet in this section names its tier in brackets at the end —
      `… (#N) (Experimental)`. New work starts Experimental unless its PR carried the evidence for
      more. The bullet budget includes the tag.
+   - **Stale methods audits:** the section after the table names each step whose Methods text was checked against
+     code that has changed since. Re-read that text against the code before the release, or file it.
 5. Bump the version to this tag in the four files that carry it — the suite fails on divergence:
    - `CITATION.cff` (`version:` + `date-released:`) — the human-facing citation
    - `app/Project.toml` (`version =`) — read at runtime via `cecelia_version()`
@@ -257,7 +259,7 @@ changes on a branch with no CHANGELOG line. Feature bullets can be discovered by
 written in a format the previous version cannot read cannot.
 
 **One line per bullet: what changed, and the PR number.** No measurements, no rationale, no "before,
-X did Y" — that is the PR body, one click away. A read-first bullet adds the action ("re-run",
+X did Y" — that is in the PR and its commit, one click away. A read-first bullet adds the action ("re-run",
 "re-crop") and nothing else. Don't take the previous section's length as the model: v0.2.11 ran to
 1,700 words, and v0.2.12 was first drafted at 1,400 by copying it, then cut to ~450. Source the
 bullets from PR *titles*, not bodies. `utils/changelogSection.test.ts` fails when a bullet in the

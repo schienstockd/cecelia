@@ -55,7 +55,7 @@ export plan_versioned_target, versioned_filepath_write!
 export LATEST_ACTIVE_KEY, LATEST_DEFAULT_VAL
 export json_native
 export project_storage_summary, reclaim_inactive!, remove_image_version!, reclaimable_versions, image_storage
-export rename_value_name!, rename_pop_refs!, follow_pop_paths!
+export rename_value_name!, mask_task_running, rename_pop_refs!, follow_pop_paths!
 export inner_versions_of, prune_inner_versions!
 export reset_image_analysis!, analysis_bytes_of, ANALYSIS_KEEP
 
@@ -179,15 +179,17 @@ export apply_track_ops!, apply_track_op!, renumber_cell_ids!, next_track_id, tra
 export TRACK_OP_KINDS, TRACK_LINEAGE_OBS, TRACK_CORRECTION_OBS, MIN_USEFUL_TRACK_LENGTH
 export corrections_dir, corrections_path, load_corrections, append_corrections!
 export track_correction_metrics, track_correction_qc_findings, TRACK_CORRECTION_WARN_FRAC
-# manual label correction (docs/todo/CORRECTION_PLAN.md, P2). Peers of the tracking exports above;
-# the array-mutating apply is Python-side (per Decision 2b), so Julia exposes op validation, the
-# rewrite-table builder, the journal, and QC banking.
-export LABEL_OP_KINDS, validate_label_op, build_rewrite
+# the journal of label corrections, peer of the tracking one above
 export label_corrections_path, load_label_corrections, append_label_corrections!
-export label_correction_metrics, label_correction_qc_findings, LABEL_CORRECTION_WARN_FRAC
+# edits drawn in the viewer's Edit mode, kept in a log (docs/todo/CORRECTION_DIRECT_PLAN.md, P2)
+export LabelEdit, LabelEditRun, LabelEditState, label_edits_path, load_label_edits, fold_label_edits
+export label_store_checksum, label_edits_match, pending_label_edits, start_label_edits!, append_label_edit!, step_label_edits!
+export finish_label_updates!, discard_dead_label_updates!, last_measure_settings, table_measured_as_is, table_intensity_measure
+export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, draw_label
+export rasterise_brush, paint_label, erase_label, split_label, interpolate_shape
 # finding what needs correcting — the triage worklist (old R had no equivalent)
-export TrackIssue, find_track_issues, track_issues_for, issue_to_dict
-export TRACK_GAP_MAX_FRAMES, TRACK_GAP_STEPS, TRACK_JUMP_FACTOR, TRACK_JUMP_QUANTILE
+export TrackIssue, find_track_issues, track_issues_for, issue_to_dict, add_cell_volumes!
+export TRACK_GAP_MAX_FRAMES, TRACK_GAP_STEPS, TRACK_TOUCH_MAX_FRAMES, TRACK_JUMP_FACTOR, TRACK_JUMP_QUANTILE
 export track_step_scale, analyze_cell_pairs, find_duplicate_tracks, track_pair_drift
 export track_path_dicts
 # ── Track diagnostics (celltrackR QC battery) ─────────────────────────────────
@@ -242,8 +244,7 @@ export CellposeSegment
 export CoastalSegment, coastal_models_for_python
 export TrainFlowModel, parse_temporal_scales, flow_model_target, flow_training_qc_findings
 export flow_model_filename
-export MeasureLabels, SegmentCorrect, parse_label_ops
-export SegmentCorrectCarryOverSnapshot, SegmentCorrectCarryOverRestore
+export MeasureLabels
 export SegmentStalenessReport, TrackingStalenessReport
 export stale_artefacts_for, staleness_sidecar_path, stale_outputs_for
 export Branching
@@ -406,9 +407,10 @@ include("tasks/channel_advisory.jl")
 # algorithm-agnostic segmentation label-store conventions shared by every segmentation task —
 # after task.jl (uses the `LiveOutput` trait type), before the segment/ tasks that call it
 include("segmentation.jl")
-# manual label correction — the pure ops engine, its journal, and its QC. Peer to
-# `tracking/track_correction.jl`; docs/todo/CORRECTION_PLAN.md, P2.
+# the journal of label corrections, peer to `tracking/track_correction.jl`'s
 include("label_correction.jl")
+include("label_edits.jl")
+include("label_update.jl")     # swapping an *Update measures* in: mask + table + log, finishable after a kill
 # Enumerate downstream artefacts made stale by a label/track correction (P3 / Decision 5). Uses
 # `img_*` accessors (image.jl) + `gating_path` (gating/population_manager.jl); comes after both.
 include("correction_staleness.jl")
@@ -445,6 +447,7 @@ include("tasks/exportImages/ome_tiff.jl")
 include("tasks/segment/cellpose.jl")
 include("tasks/opticalFlow/train.jl")
 include("tasks/segment/coastal.jl")
+include("tasks/segment/measure_step.jl")   # measuring a label set, wherever the table goes
 include("tasks/segment/measure_labels.jl")
 include("tasks/segment/af_cells.jl")      # per-cell AF correction → af_ intensity columns
 include("tasks/segment/af_cells_reapply.jl")   # a re-measure re-applies it
@@ -452,10 +455,9 @@ include("tasks/segment/branching.jl")
 include("tasks/segment/ridges.jl")
 include("tasks/gate/manual_gate.jl")
 include("tasks/segment/import_labels.jl")
-include("tasks/segment/correct.jl")     # manual label correction — pairs with `label_correction.jl`
-include("tasks/segment/carry_over_sidecars.jl")  # per-run sidecars the carry-over saves + restores
+include("tasks/segment/retired_correction.jl")  # the old cockpit's label tasks: readable, not runnable
+include("tasks/segment/update_measures.jl")  # drawn edits into the mask + table
 include("tasks/segment/stale_run_qc.jl")  # QC of the runs a rebuilt cell table lost (`prune_stale_cell_run_qc!`)
-include("tasks/segment/carry_over.jl")  # obs carry-over across measureLabels in the correction composite
 include("tasks/tracking/bayesian_tracking_steps.jl")
 include("tasks/tracking/bayesian_tracking.jl")
 include("tasks/tracking/track_measures.jl")

@@ -38,10 +38,12 @@ export function colourByColumns(j: { obsColumns?: string[]; trackColourColumns?:
 export const allColourBy = (c: ColourByColumns): string[] => [...c.trackClusters, ...c.cells, ...c.markers, ...c.afMarkers]
 
 /** [] on any failure — an empty picker hides itself */
-export async function fetchColourByColumns(projectUid: string, imageUid: string, valueName: string): Promise<ColourByColumns> {
+export async function fetchColourByColumns(projectUid: string, imageUid: string, valueName: string,
+                                           signal?: AbortSignal): Promise<ColourByColumns> {
   if (!projectUid || !imageUid || !valueName) return NO_COLOUR_BY
+  // an abort is rethrown by `tryApi`, not folded into NO_COLOUR_BY — the caller's scheduler owns it
   const r = await tryApi(getJson<Parameters<typeof colourByColumns>[0] | null>(
-    '/api/gating/channels', { query: { projectUid, imageUid, valueName } }))
+    '/api/gating/channels', { query: { projectUid, imageUid, valueName }, signal }))
   return r.ok && r.data ? colourByColumns(r.data) : NO_COLOUR_BY
 }
 

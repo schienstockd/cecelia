@@ -4,8 +4,8 @@ clustRegions.cluster (set-scope) — Python runner.
 Spatial region clustering by neighbourhood composition (docs/todo/SPATIAL_REGIONS_PLAN.md, Phase 3+4).
 For each image it LOADS the shared neighbour graph (`spatialGraph/{suffix}.h5ad`, built once by
 `spatialAnalysis.cellNeighbours`), attaches the basis labelling to its nodes, computes each cell's
-neighbourhood composition vector (fraction of neighbours in each basis population — the CytoMAP /
-cecelia "i-niche" feature), then clusters the pooled composition vectors across the whole set (Leiden or
+neighbourhood composition vector (fraction of neighbours in each basis population — the CODEX
+"i-niche"; on a window graph, CytoMAP's windows), then clusters the pooled composition vectors across the whole set (Leiden or
 k-means) so region IDs are comparable across images, and writes `regions.{suffix}` back per segmentation.
 
 Nothing here builds a graph: the same graph backs the interaction statistics, so a region's

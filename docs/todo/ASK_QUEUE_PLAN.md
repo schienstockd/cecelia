@@ -62,7 +62,7 @@ pasted in. The "get back to me" stop is wanted. Lane 2 batches the live back-and
 
 - `park.py` (`PARK_RELEASE_PLAN.md` P1, built):
   - records in `state_dir()/parked/`;
-  - the release line, `DEFAULT_MESSAGE`: run the whole arc alone, commit, PR, `gh pr merge --auto`,
+  - the release line, `DEFAULT_MESSAGE`: run the whole arc alone, commit, PR, `gh pr merge --auto --squash`,
     no check-ins, stop when merged or when you need me;
   - `release`: `claude --bg --resume`, 20:00 by timer; it skips a session that is open or busy, and
     stops an idle background run first (a bare `--resume` would copy it);

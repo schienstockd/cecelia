@@ -113,7 +113,7 @@ evidence (`check_claim`). It does not score the analysis, except where an answer
    `open_in_viewer` is answered only by the project's MAIN window (`frontend/src/stores/ws.ts`: a
    pop-out never answers `viewer:open`), so a main window on the copy is open too. Headed,
    not headless: headless Chromium gets no WebGPU device, so the tools would fail on the test setup.
-   Start from docshots' viewer recipe (`scripts/docshots/capture.mjs`, `VIEWER_ARGS`), not a new
+   Start from docshots' viewer recipe (`launchViewerBrowser`, `scripts/lib/hidden_display.mjs`), not a new
    launcher; `board_render.py` blocks `ws://`, which the viewer needs. That needs the
    copy to exist before `claude -p` starts. Both paths build it inside `run_app.py` (the compare arm
    too: `compare.setup` only imports the set), which built and launched in one call, so P0 splits
@@ -149,7 +149,7 @@ evidence (`check_claim`). It does not score the analysis, except where an answer
   brief asks for no `RESULT` line, and `score_scenario.py` scores only a comparison arm.
 - **`run_app.py` split:** `prepare` builds the copy, `launch` runs the agent. `--viewers` opens a
   main window on the copy and one headed pop-out viewer per copy image in between (`scripts/agent_eval/open_viewers.mjs`, on
-  `viewerArgs` in `scripts/lib/chromium.mjs`, the docshots recipe), closes them after, and records
+  `launchViewerBrowser` in `scripts/lib/hidden_display.mjs`, the docshots recipe), closes them after, and records
   what opened; a tool whose window did not open is listed as out of scope (Decision 7).
   `guide-run --dev-dir --viewers` and the compare app arm pass it on.
 - **Where the runs happen:** an isolated instance (own `CECELIA_DEV_DIR` whose `custom.toml` names

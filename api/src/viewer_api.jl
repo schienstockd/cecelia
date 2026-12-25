@@ -389,6 +389,10 @@ function api_viewer_meta(req::HTTP.Request)
         catch
             Dict{String, String}()
         end
+        # Hand edits are drawn over the stored mask, so their log's position is part of what a mask read answers
+        label_edit_seqs = Dict{String, Int}(v => st.seq for v in label_names
+            for (st, ours) in (try label_edits_for(img_labels_path(init_object(pu, iu), v), v) catch; (nothing, false) end,)
+            if ours)
         # Which VERSIONS this image has, and which one these numbers describe. The viewer window is a
         # pop-out with no project open, so it can look up neither — and without the second field a
         # version picker cannot show what it is already on. `resolve_image_version(.., nothing)` picks
@@ -428,6 +432,8 @@ function api_viewer_meta(req::HTTP.Request)
                             # Per-store fingerprints (`store_rev`) — the viewer reloads on a task
                             # done only when the store it shows changed, not on every task.
                             storeRevs  = (; image = store_rev(zp), labels = label_revs),
+                            # the edit log's position per hand-edited mask: part of the mask's URL
+                            labelEditSeqs = label_edit_seqs,
                             # the segmentations with a CELL TABLE — what populations, tracks and track
                             # clusters draw from, mask or not (`_overlay_segmentations`, the movie's list)
                             cellTableNames = try _overlay_segmentations(init_object(pu, iu)) catch; String[] end,
@@ -563,6 +569,7 @@ function try_serve_slab(stream::HTTP.Stream, target::AbstractString)::Bool
     preview_af     = get(q, "preview_af", "") == "1"
     lbl = get(q, "labels", "")
     file_zps = Pair{String,String}[]
+    edited = false            # a registered mask, which pending edits lie on (`overlay_label_edits`)
     if !isempty(lbl)
         if !isempty(scratch_sess)
             zps, serr = scratch_layer_store_path(
@@ -587,6 +594,7 @@ function try_serve_slab(stream::HTTP.Stream, target::AbstractString)::Bool
         else
             zp, lerr = label_store_path(get(q, "projectUid", ""), get(q, "imageUid", ""), lbl)
             lerr === nothing || return false
+            edited = true
             # `files=halo,nuc` packs those derived files into the mask as flag bits
             # (`compose_label_files!`). Durable stores only: a preview / live store has no siblings.
             file_zps = label_file_paths(get(q, "projectUid", ""), get(q, "imageUid", ""), lbl,
@@ -706,6 +714,7 @@ function try_serve_slab(stream::HTTP.Stream, target::AbstractString)::Bool
             vol, nx, ny, nz, nc = stride > 1 ?
                 read_slab_strided(zp, t, c, stride; z = z, x = xr, y = yr) :
                 read_slab(zp, t, c; z = z, x = xr, y = yr, level = level)
+            edited && (vol = overlay_label_edits(vol, zp, lbl, level, t; z = z, x = xr, y = yr))
             if !isempty(file_zps)
                 vol = UInt32.(vol)
                 for (suffix, fz) in file_zps
@@ -1494,6 +1503,7 @@ function api_viewer_pick_cell(body_bytes::Vector{UInt8})
     lvl_err === nothing || return 409, JSON3.write((; error = lvl_err))
     label = try
         vol, _, _, _ = read_slab(String(zp), tint, 0; z = zint, x = xint:xint, y = yint:yint, level = lvl)
+        vol = overlay_label_edits(vol, zp, vn, lvl, tint; z = zint, x = xint:xint, y = yint:yint)
         Int(first(vol))
     catch e
         return 500, JSON3.write((; error = "pick read failed: " * sprint(showerror, e)))
@@ -1567,6 +1577,7 @@ function _peek_label(pu::AbstractString, iu::AbstractString, body::AbstractDict,
     lvl_err === nothing || return (nothing, lvl_err)
     lx, ly = _to_int(get(body, "lx", 0)), _to_int(get(body, "ly", 0))
     vol, _, _, _ = read_slab(String(lzp), t, 0; z = z, x = lx:lx, y = ly:ly, level = lvl)
+    vol = overlay_label_edits(vol, lzp, lvn, lvl, t; z = z, x = lx:lx, y = ly:ly)
     (Int(first(vol)), nothing)
 end
 
@@ -1621,6 +1632,7 @@ function api_viewer_pick_rect(body_bytes::Vector{UInt8})
     end
     labels_uniq = try
         vol, _, _, _ = read_slab(String(zp), tint, 0; z = zsel, x = xlo:xhi, y = ylo:yhi, level = lvl)
+        vol = overlay_label_edits(vol, zp, vn, lvl, tint; z = zsel, x = xlo:xhi, y = ylo:yhi)
         # `vol` is `(x, y, z)` column-major, one voxel per pixel of the rect (z drops when `zsel` is
         # an Int; stays as a dim when `zsel` is a range). Flatten + unique + drop 0 (background).
         # Keep as Int for JSON.

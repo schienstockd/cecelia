@@ -825,6 +825,21 @@ class DefaultRunnerEnvTest(unittest.TestCase):
             recital._default_runner("prompt", timeout=5)
         self.assertEqual(run.call_args.kwargs["env"]["CECELIA_OBSERVER_NO_PAIR"], "1")
 
+    def test_a_reviewer_cannot_leave_a_command_in_the_background(self):
+        # its late finish would replace the findings with a closing note (issue #3376)
+        from cecelia.effectiveness import recital
+        done = mock.Mock(returncode=0, stdout='{"result": "ok"}', stderr="")
+        for given in (None, {"PATH": "/bin"}):      # inherited, and a sandboxed agent's own env
+            with self.subTest(env=given), \
+                 mock.patch.object(recital, "_resolve_claude_bin", return_value="/bin/claude"), \
+                 mock.patch.object(recital, "run_tree", return_value=done) as run:
+                recital._default_runner("prompt", timeout=5, env=given)
+                env = run.call_args.kwargs["env"]
+                self.assertEqual(env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"], "1")
+                if given is not None:
+                    self.assertEqual(env["PATH"], "/bin")
+                    self.assertNotIn("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", given)   # the caller's dict is untouched
+
 
 class DefaultRunnerTest(unittest.TestCase):
     """`_default_runner` passes the prompt on stdin and turns a spawn failure into

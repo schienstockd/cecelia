@@ -29,7 +29,7 @@ import { findParamByKey, isImageVersionField } from './paramValues'
 import { DEFAULT_VALUE_NAME } from '../utils/imageDelete'
 import { spanAnchorRate, secondsLabel, type RateImage } from '../utils/frameDuration'
 import { imageAxes } from '../utils/taskGating'
-import { getSystemEnvs } from '../utils/systemEnvs'
+import { getSystemEnvs, type SystemEnvInfo } from '../utils/systemEnvs'
 import { getJson, postJson } from '../utils/api'
 
 /** What the renderer shows: a one-line readout, a severity, and the full reasoning on hover. */
@@ -63,12 +63,12 @@ export interface ParamAdvisory {
  *
  * | | message / severity | flag |
  * |---|---|---|
- * | motion dims | "2D recommended" — a mild, actionable note | z is *reversing*: the axis is jitter (`fail`) |
+ * | motion dims | "2D recommended" — a mild, actionable note | z is *reversing*: the axis reads as jitter (`fail`) |
  * | grid spacing | "64×64 grid · 33 MB" — a fine, ordinary setting | image is uncalibrated, so µm are being read as px (`warn`) |
  *
  * Merging them loses information in a specific way: the advice's tone swallows the data's. That is
  * exactly what happened when the motion advisory was first generalised — "2D recommended" reads as
- * mild, and the severe fact underneath ("your z axis is noise") vanished from the UI.
+ * mild, and the severe fact underneath ("your z axis may be noise") vanished from the UI.
  *
  * Rule of thumb: if re-running the task with a different setting would NOT change it, it is a flag,
  * not a severity.
@@ -161,6 +161,7 @@ export interface AdvisorParam {
   /** `optionsFrom` on a `select` — surfaced so a key-registered advisor (`model` is used by BOTH
    *  `segment.cellpose` and `segment.coastal`) can self-gate to the source that actually applies. */
   optionsFrom?: string
+  options?: { value: string; backend?: string }[]
   /** Server-set: a Julia validator is registered for this task + key (see `taskBackendAdvisor`). */
   backendAdvisory?: boolean
   /** Server-set beside `backendAdvisory`: sibling keys the verdict reads, so a change re-asks. */
@@ -184,9 +185,10 @@ export interface ParamAdvisor {
   /**
    * Produce the advisory, or `null` when there is nothing useful to say (a missing input included —
    * silence beats a wrong number). Async so an advisor MAY fetch; one that doesn't simply returns.
-   * Never throws: an advisory is not load-bearing.
+   * Never throws: an advisory is not load-bearing. `signal` aborts once a newer value supersedes this
+   * one — hand it to any request (ParamRenderer's `advisoryRun` passes its scheduler's).
    */
-  advise: (value: unknown, ctx: AdvisorContext, param?: AdvisorParam) => Promise<ParamAdvisory | null>
+  advise: (value: unknown, ctx: AdvisorContext, param?: AdvisorParam, signal?: AbortSignal) => Promise<ParamAdvisory | null>
   /** Context values whose change should re-run `advise`, beyond the param value itself. */
   reloadOn?: (ctx: AdvisorContext, param?: AdvisorParam) => unknown[]
 }
@@ -344,33 +346,36 @@ export function motionDimsAdvisory(value: unknown, m: MotionDims | null): ParamA
                 + `${m.dims}D to be safe; review whether that is right for this acquisition.` }
   }
   const aZ = mt.autocorrZ
-  const straight = (typeof mt.persist2D === 'number' && typeof mt.persist3D === 'number')
-    ? ` Path straightness is ${f(mt.persist2D)} in-plane vs ${f(mt.persist3D)} once z is included.` : ''
+  const persistence = (typeof mt.persist2D === 'number' && typeof mt.persist3D === 'number')
+    ? ` Directional persistence (mean cosine of the turning angle) is ${f(mt.persist2D)} in-plane vs `
+      + `${f(mt.persist3D)} once z is included.` : ''
 
   // The Z-AXIS QUALITY flag — a separate signal from the recommendation. ok = real 3D motion,
-  // warn = borderline/uncertain, fail = z is clearly jitter (anti-persistent, i.e. reversing).
+  // warn = borderline/uncertain, fail = z reads as jitter (anti-persistent, i.e. reversing).
   const reversing = typeof aZ === 'number' && aZ <= 0
   const flagSev: Severity = m.dims === 3
     ? (m.confidence === 'high' ? 'ok' : 'warn')
     : (reversing ? 'fail' : 'warn')
   const flagTip = flagSev === 'ok' ? 'z carries real migration'
-    : flagSev === 'fail' ? 'z is clearly jitter — 2D strongly advised'
+    : flagSev === 'fail' ? 'z reads as jitter — check, if cells move at random'
     : 'borderline — only just decided'
   const flag: DataFlag = { severity: flagSev, tip: flagTip }
 
   if (m.dims === 3) {
     return { severity: m.confidence === 'high' ? 'ok' : 'warn', flag,
              message: `3D recommended${m.confidence === 'high' ? '' : ' — uncertain'}`,
-             tip: `z carries real migration (autocorrelation ${f(aZ)}).${straight}` }
+             tip: m.confidence === 'high'
+               ? `z carries real migration (autocorrelation ${f(aZ)}).${persistence}`
+               : `z is neither clearly migration nor clearly jitter (autocorrelation ${f(aZ)}), so it is kept.${persistence}` }
   }
   return {
     severity: 'warn',                     // the RECOMMENDATION is a mild note; severity of the DATA
     flag,                                 // is what `flag` carries — do not merge them
     message: `2D recommended${m.confidence === 'low' ? ' — uncertain' : ''}`,
     tip: reversing
-      ? `z reverses direction step to step (autocorrelation ${f(aZ)}), i.e. jitter rather than `
-        + `migration — 2D strongly advised.${straight}`
-      : `z did not clear the migration cutoff (autocorrelation ${f(aZ)}).${straight}`,
+      ? `z reverses direction step to step (autocorrelation ${f(aZ)}), which reads as jitter. `
+        + `Cells that move at random can look the same; for those, select 2D or 3D yourself.${persistence}`
+      : `z did not clear the migration cutoff (autocorrelation ${f(aZ)}).${persistence}`,
   }
 }
 
@@ -581,6 +586,19 @@ export function cellposeModelAdvisory(
   }
 
   return null   // v3 model + env installed = the happy path, no advisory
+}
+
+/** A Cellpose-DINO model without its environment: offer the install. Every platform, and only when one
+ *  is picked. `env` is the server's row for `cellpose-dino`. */
+export function cellposeDinoAdvisory(backend: string | undefined, env: SystemEnvInfo | undefined): ParamAdvisory | null {
+  if (backend !== 'dino' || env?.installed) return null
+  const base = { severity: 'fail' as const, message: 'Cellpose-DINO is not installed' }
+  if (!env?.supported) return { ...base, tip: 'Not available on this platform. Pick another model.' }
+  return {
+    ...base,
+    tip: "Installs Meta's DINOv3 under the DINOv3 License: publications that use it must acknowledge DINOv3.",
+    action: { kind: 'install-env', env: 'cellpose-dino', label: `Install Cellpose-DINO (~${env.approxSizeMb ?? 600} MB)` },
+  }
 }
 
 // ── registry ───────────────────────────────────────────────────────────────────────────────────
@@ -800,7 +818,7 @@ export function timeFramesAdvisory(value: unknown, param: AdvisorParam | undefin
 export function backendAdvisor(funName: string, paramKey: string): ParamAdvisor {
   return {
     reloadOn: imagesKey,
-    advise: (value, ctx) => validateOnBackend(funName, paramKey, value, ctx),
+    advise: (value, ctx, _param, signal) => validateOnBackend(funName, paramKey, value, ctx, signal),
   }
 }
 
@@ -820,12 +838,12 @@ export const taskBackendAdvisor: ParamAdvisor = {
   // the images, plus any sibling the server says the verdict reads (`advisoryReloadOn`)
   reloadOn: (ctx, param) => [...imagesKey(ctx),
                              ...(param?.advisoryReloadOn ?? []).map(k => ctx.values?.[k])],
-  advise: async (value, ctx, param) =>
-    ctx.funName && param?.key ? validateOnBackend(ctx.funName, param.key, value, ctx) : null,
+  advise: async (value, ctx, param, signal) =>
+    ctx.funName && param?.key ? validateOnBackend(ctx.funName, param.key, value, ctx, signal) : null,
 }
 
 async function validateOnBackend(funName: string, paramKey: string, value: unknown,
-                                 ctx: AdvisorContext): Promise<ParamAdvisory | null> {
+                                 ctx: AdvisorContext, signal?: AbortSignal): Promise<ParamAdvisory | null> {
   try {
     // quiet: re-asked on every value change, so a failing validator would flood the log rail
     const body = await postJson('/api/tasks/validate', {
@@ -833,7 +851,7 @@ async function validateOnBackend(funName: string, paramKey: string, value: unkno
       projectUid:    ctx.projectUid ?? '',
       imageUids:     (ctx.images ?? []).map(i => i.uid).filter(Boolean),
       siblingValues: ctx.values ?? {},
-    }, { quiet: true })
+    }, { quiet: true, signal })
     // The endpoint returns `null` (as JSON) when the validator had nothing useful to say. Fall
     // through to `null` on any other shape — an advisory is never load-bearing.
     if (!body || typeof body !== 'object') return null
@@ -870,7 +888,7 @@ export const popsCompatAdvisor: ParamAdvisor = {
     (ctx.images ?? []).map(i => `${i.uid}:${Object.keys(i.labels ?? {}).sort().join('/')}:${(i.channelNames ?? []).join('|')}`).join(','),
     JSON.stringify(ctx.values?.popsToCluster ?? []),
   ],
-  advise: async (value, ctx) => {
+  advise: async (value, ctx, _param, signal) => {
     const pops = Array.isArray(value) ? value as unknown[] : []
     if (!pops.length) return null
     const vns = _vnsFromPops(pops)
@@ -890,6 +908,7 @@ export const popsCompatAdvisor: ParamAdvisor = {
       try {
         const d = await getJson<{ channelNamesPerVn?: Record<string, string[]> }>('/api/gating/channels', {
           query: { projectUid: ctx.projectUid, imageUid: imgs[0].uid, valueNames: vns.join(','), popType: 'track' },
+          signal,
         }) ?? {}
         const perVn = d.channelNamesPerVn ?? {}
         const ref = perVn[vns[0]] ?? []
@@ -1117,8 +1136,9 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
   },
 
   // Cellpose model dropdown. `model` is the KEY on `segment.cellpose.json` (and also on
-  // `segment.coastal.json`), so the advisor self-gates on `optionsFrom === 'cellposeModels'`. Fires
-  // only on osx-arm64 — see `cellposeModelAdvisory` for the decision matrix.
+  // `segment.coastal.json`), so the advisor self-gates on `optionsFrom === 'cellposeModels'`. A DINO
+  // model without its env is said on every platform; the v3 advice fires only on osx-arm64 — see
+  // `cellposeModelAdvisory` for the decision matrix.
   model: {
     // env-installed state changes when the install job completes (`stores/ws.ts` invalidates the
     // cache) — the watch on `val` in `ParamRenderer` doesn't cover it, so re-run whenever the picker
@@ -1129,6 +1149,9 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
       const envs = await getSystemEnvs()
       if (!envs) return null
       const v3 = envs.envs['cellpose-v3']
+      const backend = param.options?.find(o => o.value === value)?.backend
+      // the v3 advice quotes Cellpose-SAM's speed, so a DINO model gets only its own
+      if (backend === 'dino') return cellposeDinoAdvisory(backend, envs.envs['cellpose-dino'])
       return cellposeModelAdvisory(value, envs.platform, !!v3?.installed)
     },
   },
@@ -1147,14 +1170,14 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
       const uid = ctx.images?.[0]?.uid
       return [uid, ctx.values?.valueName, uid ? ctx.dataVersion?.[uid] ?? 0 : 0]
     },
-    advise: async (value, ctx) => {
+    advise: async (value, ctx, _param, signal) => {
       const img = ctx.images?.[0]
       if (!img || !ctx.projectUid) return null
       const vn = (ctx.values?.valueName as string) ?? 'default'
       try {
         // quiet 400: the server's answer for a segmentation not made yet (no labelProps) — a normal state
         return motionDimsAdvisory(value, await getJson<MotionDims>('/api/tracking/motion-dims',
-          { query: { projectUid: ctx.projectUid, imageUid: img.uid, valueName: vn }, quiet: [400] }))
+          { query: { projectUid: ctx.projectUid, imageUid: img.uid, valueName: vn }, quiet: [400], signal }))
       } catch {
         return null      // an advisory is never load-bearing; silence beats an error banner
       }

@@ -49,7 +49,7 @@ function parse_cellpose_segment_params(d::AbstractDict)::CellposeSegmentParams
         version = parse_version_pin(d))
 end
 
-# Cellpose model options are enumerated at runtime — the four built-ins plus any file dropped
+# Cellpose model options are enumerated at runtime — the built-ins plus any file dropped
 # into `<install>/models/cellposeModels/` (bundled, populated by install.sh / `pixi run
 # models-fetch`) or `<config_dir>/models/cellposeModels/` (user drop-in slot, mirrors the
 # custom-modules convention). A newly-added checkpoint appears in the picker AND passes
@@ -136,8 +136,9 @@ end
     cellpose_py_env(models) -> Union{Symbol,Nothing}
 
 The pixi env a `models` bag has to run in: `:cellpose_v3` when its models are cellpose 3 built-ins,
-`nothing` (the default env, cellpose 4) otherwise. Raises when the bag mixes the two — one Python
-process imports one cellpose, so there is no env that could run both.
+`:cellpose_dino` when any is a DINO model, `nothing` (the default env, cellpose 4) otherwise. The dino
+env is the default one plus `dinov3`, so it also runs the other cellpose 4 models of the bag. Raises
+when the bag mixes cellpose 3 with anything else — one Python process imports one cellpose.
 
 **Shared by the run and the preview, and it has to be:** a v3 name must never reach cellpose 4, which
 answers an unknown name with a log line and `cpsam_v2`. Works on the frontend's bag or the translated
@@ -146,13 +147,19 @@ one — a custom name resolved to a path is v4 either way.
 function cellpose_py_env(models)::Union{Symbol,Nothing}
     models isa AbstractDict || return nothing
     backends = unique(cellpose_model_backend(String(get(m, "model", ""))) for (_, m) in models)
-    length(backends) > 1 &&
+    :v3 in backends && length(backends) > 1 &&
         error("Cannot mix cellpose v3 and v4 models in one segmentation: $(join(backends, ", ")).")
-    (!isempty(backends) && first(backends) === :v3) ? :cellpose_v3 : nothing
+    _CELLPOSE_ENVS[:v3 in backends ? :v3 : :dino in backends ? :dino : :v4]
 end
 
 # Which env the preview worker must run in for this task's params — see `preview_py_env` (spec.jl).
-preview_py_env(::CellposeSegment, params::AbstractDict) = cellpose_py_env(get(params, "models", nothing))
+# Once the dino env is installed it previews every cellpose 4 model: the package versions are the
+# default env's (one `solve-group` in pixi.toml), so the result is the run's, and comparing `cpsam_v2`
+# with a DINO model then never restarts the worker, which would lose the reference it matches against.
+function preview_py_env(::CellposeSegment, params::AbstractDict)
+    env = cellpose_py_env(get(params, "models", nothing))
+    env === nothing && _cellpose_env_installed(:dino) ? :cellpose_dino : env
+end
 
 # The preview sends the FRONTEND's params, so they need the same preparation the run does before
 # Python sees them (see `cellpose_models_for_python`). Without this the worker gets channel names where
@@ -211,7 +218,7 @@ function _run_task(task::CellposeSegment, img::CciaImage, params::Dict{String,An
     on_log("[INFO] Input:  $im_path")
     on_log("[INFO] Output: $(joinpath(task_dir, "labels", p.outputValueName)).zarr")
     on_log("[INFO] Models: $(length(models_converted))" *
-           (isnothing(py_env) ? "" : "  (cellpose v3 env)"))
+           (isnothing(py_env) ? "" : "  ($(pixi_env_name(py_env)) env)"))
 
     qc_out_path = joinpath(task_run_dir(task_dir), "segment_counts.json")
     # The zarr filenames the runner writes — the same derivation the live-preview declaration uses, so

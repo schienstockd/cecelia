@@ -113,6 +113,9 @@ end
     bad(tpl([node("", "importImages.remove")], ChainEdge[]))        # empty id
     bad(tpl([ok_node("n1"), ok_node("n1")], ChainEdge[]))           # duplicate id
     bad(tpl([node("n1", "importImages.nope")], ChainEdge[]))        # unknown fn
+    # …and it says what to do when the name is right but its module is not loaded yet
+    @test_throws "must be loaded first" validate_chain_template(
+        tpl([node("n1", "importImages.nope")], ChainEdge[]))
     # scope + barrier_policy — rejected at CONSTRUCTION now (enum types), not at validation.
     @test_throws ArgumentError node("n1", "importImages.remove"; scope="picnic")
     @test_throws ArgumentError node("n1", "importImages.remove"; barrier_policy="maybe")

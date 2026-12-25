@@ -235,16 +235,20 @@ watch(valueNameAutoPickSources(() => props.context, () => availableValueNames.va
 // The write goes to a WELL-KNOWN key (`version`) — the same one the P3 chain node uses — so a
 // module-page task launch and a chain-node run drive the same task reader through one convention.
 const availableVersions = ref<string[]>([])
-async function reloadVersions() {
-  if (props.param.type !== 'valueNameSelection') { availableVersions.value = []; return }
+// latest-wins: a late reply must not offer the previous selection's versions. A failure (no versions
+// endpoint) hides the strip silently.
+const versionsLoader = latestRun<Parameters<typeof fetchVersions>[0]>(async (q, isCurrent, signal) => {
+  const r = await fetchVersions(q, signal)
+  if (isCurrent()) availableVersions.value = r.versions
+}, () => { availableVersions.value = [] })
+function reloadVersions() {
+  const none = () => { versionsLoader.cancel(); availableVersions.value = [] }
+  if (props.param.type !== 'valueNameSelection') return none()
   const projectUid = props.context?.projectUid
   const imageUids = (props.context?.images ?? []).map(i => i.uid).filter(Boolean)
   const valueName = typeof val.value === 'string' ? val.value : ''
-  if (!projectUid || imageUids.length === 0 || !valueName) { availableVersions.value = []; return }
-  try {
-    const r = await fetchVersions({ projectUid, imageUids, valueName })
-    availableVersions.value = r.versions
-  } catch { availableVersions.value = [] }   // no versions endpoint → strip hides silently
+  if (!projectUid || imageUids.length === 0 || !valueName) return none()
+  void versionsLoader.run({ projectUid, imageUids, valueName })
 }
 // Re-fetch when the value_name selection, the image set, or the project changes — and on nothing else:
 // separate sources (`versionsReloadSources`), so an unrelated param write doesn't refetch.
@@ -354,10 +358,11 @@ function flattenPopTree(nodes: PopNode[] | undefined, parent: string, out: strin
   }
 }
 
-async function fetchPopPaths(img: CciaImage, projectUid: string, vn: string, popType: string): Promise<string[]> {
+async function fetchPopPaths(img: CciaImage, projectUid: string, vn: string, popType: string,
+                             signal?: AbortSignal): Promise<string[]> {
   try {
     const d = await getJson<{ tree?: { populations?: PopNode[] } }>('/api/gating/pop-tree',
-      { query: { projectUid, imageUid: img.uid, valueName: vn, popType } })
+      { query: { projectUid, imageUid: img.uid, valueName: vn, popType }, signal })
     const paths: string[] = []
     flattenPopTree(d?.tree?.populations, '', paths)
     return paths
@@ -366,7 +371,7 @@ async function fetchPopPaths(img: CciaImage, projectUid: string, vn: string, pop
 
 interface PopGroup { valueName: string; populations: { path: string; name: string; colour?: string; popType?: string; granularity?: string; category?: string }[] }
 
-async function readPops(isCurrent: () => boolean) {
+async function readPops(isCurrent: () => boolean, signal: AbortSignal) {
   if (props.param.type !== 'popSelection') return
   const img = props.context?.images?.[0]
   const projectUid = props.context?.projectUid
@@ -392,7 +397,7 @@ async function readPops(isCurrent: () => boolean) {
       } else {
         query.popType = popType; structured = false
       }
-      const groups = await getJson<PopGroup[]>('/api/plots/populations', { query }) ?? []
+      const groups = await getJson<PopGroup[]>('/api/plots/populations', { query, signal }) ?? []
       if (!isCurrent()) return
       if (structured) {
         // accepts / popScope: backend tags each pop (granularity/category) AND returns existence-checked
@@ -415,13 +420,13 @@ async function readPops(isCurrent: () => boolean) {
                                    Object.keys(img?.labels ?? {}))
   popOptions.value = [{ label: 'NONE (whole segmentation)', value: 'NONE' }]
   if (!img || !projectUid) return
-  const paths = await fetchPopPaths(img, projectUid, valueName, popType)
+  const paths = await fetchPopPaths(img, projectUid, valueName, popType, signal)
   if (!isCurrent()) return
   popOptions.value = [{ label: 'NONE (whole segmentation)', value: 'NONE' }, ...paths.map(p => ({ label: p, value: p }))]
 }
 // latest-wins: an image or segmentation switch whose earlier reply lands last must not list the
 // previous image's populations
-const popsLoader = latestRun<void>((_a, isCurrent) => readPops(isCurrent))
+const popsLoader = latestRun<void>((_a, isCurrent, signal) => readPops(isCurrent, signal))
 function loadPops() { void popsLoader.run() }
 // The image's populations + what upstream chain steps will make + the saved value(s) — so a chain
 // run on images not gated yet still shows (and keeps) the population it was built with.
@@ -584,11 +589,11 @@ const advisoryCtx = computed<AdvisorContext>(() => ({
 const advisoryRun = debouncedLatest<{
   advisor: ParamAdvisor | undefined; value: unknown; ctx: AdvisorContext; param: AdvisorParam
 }>(
-  async ({ advisor: a, value, ctx, param }, isCurrent) => {
+  async ({ advisor: a, value, ctx, param }, isCurrent, signal) => {
     if (!a) return
     advisoryLoading.value = true
     try {
-      const r = await a.advise(value, ctx, param)
+      const r = await a.advise(value, ctx, param, signal)
       if (isCurrent()) advisory.value = r
     } finally {
       if (isCurrent()) advisoryLoading.value = false
@@ -618,7 +623,7 @@ function loadAdvisory() {
 watch(() => advisoryReloadKey(props.param.key, val.value, advisor.value?.reloadOn?.(advisoryCtx.value, props.param),
                               advisoryCtx.value),
   () => { loadAdvisory() }, { immediate: true })
-onUnmounted(() => { advisoryRun.cancel(); popsLoader.cancel() })
+onUnmounted(() => { advisoryRun.cancel(); popsLoader.cancel(); versionsLoader.cancel() })
 
 // Advisory trailing action — today the one kind is `install-env`, which shells `pixi install -e
 // <env>` in a jobs.jl-tracked background job. When the env state changes — the job ends (ws.ts), or

@@ -1,0 +1,284 @@
+// The viewer's Edit mode: the tool, the selected cells, the stroke in flight and the requests
+// (docs/todo/CORRECTION_DIRECT_PLAN.md → P2). The server changes the pixels and keeps the log; an edit
+// answers with the log's new `seq`, which `onSeq` puts into the mask's URL, so the plane is refetched.
+//
+// The window keeps the view state and its pointer handlers; they call `down` / `move` / `up` here and
+// stop when one took the event — the `useVwBoxTools` pattern.
+import { computed, ref, shallowRef, watch, type Ref } from 'vue'
+import { ApiError, errorMessage, getJson, postJson } from '../utils/api'
+import { extendStroke, finishStroke, isClickNotDrag } from '../utils/drawGeometry'
+import {
+  editCommand, ghostPlane, isBrush, outcomeText, stepBrush, takesText,
+  type EditCell, type EditStroke, type EditTool, type LabelEditState,
+} from '../utils/viewer/labelEdit'
+
+export interface VwLabelEditDeps {
+  projectUid: string
+  imageUid: string
+  /** Edit mode is on */
+  on: Ref<boolean>
+  /** the segmentation on screen, '' for none */
+  valueName: () => string
+  /** why the mask on screen can't be edited (a preview, another image version), '' when it can */
+  notHere: () => string
+  t: Ref<number>
+  z: Ref<number>
+  /** the canvas shows `t` and `z` now, not the frame before them */
+  shown: () => boolean
+  tool: Ref<EditTool>
+  /** brush width, level-0 pixels */
+  brush: Ref<number>
+  keepNeighbours: Ref<boolean>
+  /** pointer → level-0 pixels (floats), and → the pixel the mask on screen shows there */
+  toL0: (e: PointerEvent) => [number, number] | null
+  shownPixel: (e: PointerEvent) => [number, number] | null
+  onSeq: (valueName: string, seq: number) => void
+}
+
+type Reply = LabelEditState & { outcome: string; cell: number; from?: number }
+
+export function useVwLabelEdit(d: VwLabelEditDeps) {
+  const state = ref<LabelEditState | null>(null)
+  /** The selected cells at this timepoint; ids are not shared between timepoints. Every action keeps the
+   *  selection it was made on: clearing starts a new one, so an edit still in the queue keeps its cells.
+   *  `gone`: the cells it had, when it is empty because they are no more, not because nothing was picked
+   *  (empty: a click that found out nothing). Erase and Split reach any cell only with nothing picked. */
+  interface Selection { ids: number[]; gone?: number[] }
+  const select = (on: Selection, ids: number[]) => { on.ids = ids; on.gone = undefined }
+  const lose = (on: Selection, gone: number[]) => { on.ids = []; on.gone = gone }
+  const current = ref<Selection>({ ids: [] })
+  const selected = computed(() => current.value.ids)
+  /** Where the one selected cell is (none for several, or while it loads). */
+  const cell = ref<EditCell | null>(null)
+  const note = ref<{ text: string; bad?: boolean } | null>(null)
+  /** The stroke being drawn, last, and those sent and not answered yet: each stays on screen until then. */
+  const strokes = shallowRef<EditStroke[]>([])
+  const stroke = computed(() => strokes.value[strokes.value.length - 1] ?? null)
+  const dropStroke = (id: number) => { strokes.value = strokes.value.filter(s => s.id !== id) }
+  let strokeId = 0
+  /** Where the pointer is, and whether Alt is held: the brush's circle. */
+  const hover = ref<[number, number] | null>(null)
+  const alt = ref(false)
+  /** edits sent and not answered yet */
+  const waiting = ref(0)
+  /** The press, and whether it has moved: an outline closed on its start is still a drag. */
+  let from: { x: number; y: number; moved: boolean; stroke: number } | null = null
+  /** Let go of the press; true when a stroke went with it. */
+  function dropPress(): boolean {
+    const id = from?.stroke
+    from = null
+    if (!id) return false
+    dropStroke(id)
+    return true
+  }
+
+  const blocked = computed(() =>
+    !d.valueName() ? 'Show a segmentation to edit it' : d.notHere() || state.value?.blocked || '')
+  const ready = computed(() => d.on.value && !!state.value && !blocked.value && !state.value.foreign && !state.value.updating)
+  const ghost = computed(() => d.on.value ? ghostPlane(cell.value, Math.round(d.z.value)) : null)
+  const brushAt = computed(() => ready.value && hover.value && isBrush(d.tool.value)
+    ? { at: hover.value, size: d.brush.value, erase: d.tool.value === 'erase' || alt.value } : null)
+  const gone = computed(() => !!current.value.gone)
+  const onPlane = computed(() => !!cell.value?.planes.some(p => p.z === Math.round(d.z.value)))
+
+  const at = () => ({ projectUid: d.projectUid, imageUid: d.imageUid, valueName: d.valueName() })
+  const fail = (e: unknown) => { note.value = { text: errorMessage(e), bad: true } }
+  function adopt(s: LabelEditState) {
+    if (s.valueName !== d.valueName()) return
+    state.value = { measured: state.value?.measured, tableIntensity: state.value?.tableIntensity, ...s }
+    d.onSeq(s.valueName, s.seq)
+  }
+
+  // ── Requests, one at a time: a pick decides what the next key acts on, an edit names the `seq` the one
+  // before it left ──────
+  let queue: Promise<void> = Promise.resolve()
+  function enqueue(run: () => Promise<void>): Promise<void> {
+    const vn = d.valueName()
+    queue = queue.then(async () => { if (d.valueName() === vn) await run() })
+    return queue
+  }
+  /** `body` gets the selected cells as the queue left them; null = nothing to do. */
+  function send(action: string, body: (ids: number[]) => Record<string, unknown> | null = () => ({})): Promise<void> {
+    const t = Math.round(d.t.value), on = current.value
+    waiting.value++
+    return enqueue(async () => {
+      const what = body(on.ids)
+      if (!what) return
+      try {
+        const r = await postJson<Reply>('/api/labels/edits',
+          { ...at(), action, t, seq: state.value?.seq ?? 0, ...what }, { quiet: [409, 422] })
+        adopt(r)
+        if (action === 'open') return
+        note.value = { text: outcomeText(r.outcome, r.cell) }
+        if (action === 'draw' || action === 'paint' || action === 'merge') select(on, [r.cell])
+        else if (action === 'split') select(on, [r.from ?? 0, r.cell].filter(i => i > 0))
+        // the part split off is no cell any more
+        else if (action === 'undo' && r.redo === 'split' && on.ids.length > 1) select(on, on.ids.filter(i => i !== r.cell))
+        else if (action === 'delete') lose(on, on.ids)
+        else if (action === 'discard') select(on, [])
+      } catch (e) {
+        const now = e instanceof ApiError && e.status === 409 ? (e.body as { state?: LabelEditState } | null)?.state : null
+        if (now) adopt(now)
+        fail(e)
+      }
+      if (on === current.value) await loadCell()
+    }).finally(() => { waiting.value-- })
+  }
+
+  let cellAsk = 0
+  /** Where the one selected cell is. After an edit or an undo it may be nowhere: then nothing is selected,
+   *  until an undo brings it, or the several deleted at once, back. */
+  async function loadCell(): Promise<void> {
+    const ask = ++cellAsk, on = current.value, ids = on.ids.length ? on.ids : on.gone ?? []
+    if (on.ids.length > 1 || !ids.length) { cell.value = null; return }
+    try {
+      const cells = await Promise.all(ids.map(id => getJson<EditCell>('/api/labels/edits/cell',
+        { query: { ...at(), t: Math.round(d.t.value), id }, cache: 'no-store' })))
+      if (ask !== cellAsk) return
+      const here = cells.filter(c => c.planes.length)
+      cell.value = here.length === 1 ? here[0] : null
+      if (here.length) select(on, here.map(c => c.cell)); else lose(on, ids)
+    } catch (e) { if (ask === cellAsk) fail(e) }
+  }
+
+  function pick(e: PointerEvent, add: boolean): Promise<void> {
+    const p = d.shownPixel(e)
+    if (!p) return Promise.resolve()
+    const t = Math.round(d.t.value), z = Math.round(d.z.value), on = current.value
+    return enqueue(async () => {
+      try {
+        const c = await getJson<EditCell>('/api/labels/edits/cell',
+          { query: { ...at(), t, z, x: p[0], y: p[1] }, cache: 'no-store' })
+        note.value = null
+        if (!add) select(on, c.cell ? [c.cell] : [])
+        else if (c.cell) select(on, on.ids.includes(c.cell) ? on.ids.filter(i => i !== c.cell) : [...on.ids, c.cell])
+        if (on !== current.value) return
+        if (add) await loadCell()
+        else { cellAsk++; cell.value = c.cell ? c : null }
+      } catch (err) {     // the next key must not act on the cell before this one
+        lose(on, []); fail(err)
+        if (on === current.value) { cellAsk++; cell.value = null }
+      }
+    })
+  }
+
+  function clear() { cellAsk++; current.value = { ids: [] }; cell.value = null }
+
+  // ── What the panel and the keys do ────────────────────────────────────────────
+  const canUndo = computed(() => ready.value && !!state.value?.undo)
+  const canRedo = computed(() => ready.value && !!state.value?.redo)
+  const undo = () => { if (canUndo.value || waiting.value) void send('undo') }
+  const redo = () => { if (canRedo.value || waiting.value) void send('redo') }
+  // merged into the first cell picked
+  const merge = () => { if (ready.value)
+    void send('merge', ids => ids.length > 1 ? { ids, into: ids[0] } : null) }
+  const fill = () => { if (ready.value) {
+    const keepNeighbours = d.keepNeighbours.value
+    void send('fill', ids => ids.length === 1 ? { selected: ids[0], keepNeighbours } : null)
+  } }
+  const remove = () => { if (ready.value) void send('delete', ids => ids.length ? { ids } : null) }
+  const discard = () => void send('discard')
+  function setTool(v: EditTool) { dropPress(); d.tool.value = v }
+
+  function onKey(e: KeyboardEvent): boolean {
+    if (!d.on.value || e.defaultPrevented || takesText(e.target as HTMLElement | null)) return false
+    // kept from the browser, which opens its menu bar on Alt
+    if (e.key === 'Alt' && d.tool.value === 'paint') { alt.value = true; return true }
+    const c = editCommand(e)
+    if (!c) return false
+    if (c.do === 'tool') setTool(c.tool)
+    else if (c.do === 'brush') d.brush.value = stepBrush(d.brush.value, c.by)
+    else if (c.do === 'escape') { if (!dropPress()) clear() }
+    else if (c.do === 'delete') remove()
+    else ({ undo, redo, fill, merge })[c.do]()
+    return true
+  }
+
+  // ── Pointer ───────────────────────────────────────────────────────────────────
+  // Shift+drag is left to the window: it pans, as in Select mode. So a Shift press only becomes a pick
+  // on release, and only when it did not travel.
+  function down(e: PointerEvent): boolean {
+    if (!d.on.value || e.button !== 0 || e.shiftKey) return false
+    if (!ready.value) return false
+    if (!d.shown()) return true     // the frame before is still on screen: a stroke would land elsewhere
+    const p = d.toL0(e), tool = d.tool.value === 'paint' && e.altKey ? 'erase' : d.tool.value
+    from = { x: e.clientX, y: e.clientY, moved: false, stroke: 0 }
+    if (tool !== 'select' && p) {
+      from.stroke = ++strokeId
+      strokes.value = [...strokes.value, { id: strokeId, tool, size: d.brush.value, pts: [p] }]
+    }
+    ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+    return true
+  }
+  function move(e: PointerEvent): boolean {
+    if (!d.on.value) return false
+    const p = d.toL0(e)
+    hover.value = p; alt.value = e.altKey
+    if (!from) return false
+    from.moved ||= !isClickNotDrag([from.x, from.y], [e.clientX, e.clientY])
+    const id = from.stroke
+    // half a pixel: the outline is cut to pixels on the server
+    if (id && p) strokes.value = strokes.value.map(s => s.id === id ? { ...s, ...extendStroke(s, p, 0.5) } : s)
+    return true
+  }
+  function up(e: PointerEvent): boolean {
+    if (!from) return false
+    const s = strokes.value.find(x => x.id === from?.stroke)
+    if (e.type === 'pointercancel') { dropPress(); return true }
+    // a click picks, but with a brush it is a dab
+    if (!(s && isBrush(s.tool)) && !from.moved && isClickNotDrag([from.x, from.y], [e.clientX, e.clientY])) { dropPress(); void pick(e, false); return true }
+    from = null
+    if (!s) return true
+    const { tool, size } = s, z = Math.round(d.z.value), keepNeighbours = d.keepNeighbours.value
+    const points = tool === 'split' ? [s.pts[0], s.pts[s.pts.length - 1]] : finishStroke(s, 0.25)
+    const one = (ids: number[]) => ids.length === 1 ? ids[0] : 0
+    const on = current.value
+    void send(tool, ids => {
+      // a stroke for a cell that is gone still names it, and the server says so
+      const lost = ids.length ? undefined : on.gone
+      if (lost && !lost.length) { note.value = { text: 'Select a cell first, or press Esc', bad: true }; return null }
+      if (tool === 'erase') return { z, points, size, ids: lost ?? ids }
+      if (tool === 'split') return { z, points, selected: lost?.[0] ?? one(ids) }
+      return { z, points, keepNeighbours, selected: one(ids), ...(tool === 'paint' && { size }) }
+    }).finally(() => dropStroke(s.id))
+    return true
+  }
+  /** A Shift+click the window saw (its pan did not move): add the cell, or take it out. */
+  const shiftClick = (e: PointerEvent) => { if (ready.value && d.shown()) void pick(e, true) }
+
+  /** Another window edited this mask (`labels:edited`): take its state, and look the cell up again. */
+  function onEdited(s: LabelEditState) {
+    if (s.valueName !== d.valueName() || waiting.value || s.seq <= (state.value?.seq ?? 0)) return
+    state.value = { measured: state.value?.measured, tableIntensity: state.value?.tableIntensity, ...s }
+    void loadCell()
+  }
+
+  /** Ask the server again, after the edits on their way: a task may have written the mask. */
+  const refresh = (): Promise<void> => !d.on.value || !d.valueName() ? Promise.resolve() : enqueue(async () => {
+    try {
+      adopt(await getJson<LabelEditState>('/api/labels/edits', { query: at(), cache: 'no-store' }))
+      await loadCell()
+    } catch (e) { fail(e) }
+  })
+
+  // ── Following the window ──────────────────────────────────────────────────────
+  const forget = () => { from = null; strokes.value = [] }
+  watch([d.t, d.z], forget)     // they were drawn on the plane left
+  watch(d.t, clear)
+  watch([d.on, d.valueName], async ([on, vn]) => {
+    clear(); forget(); note.value = null; state.value = null
+    if (!on || !vn) return
+    try {
+      const s = await getJson<LabelEditState>('/api/labels/edits', { query: at(), cache: 'no-store' })
+      if (!d.on.value || d.valueName() !== vn) return
+      adopt(s)
+      // reads the whole mask once (its highest id), so the first stroke doesn't wait for that
+      if (!s.blocked && !s.foreign && !d.notHere()) void send('open', () => ({ z: Math.round(d.z.value) }))
+    } catch (e) { fail(e) }
+  }, { immediate: true })
+
+  return {
+    state, selected, cell, note, stroke, strokes, brushAt, hover, alt, waiting, blocked, ready, ghost, onPlane, gone, canUndo, canRedo,
+    setTool, undo, redo, fill, merge, remove, discard, clear, onKey, down, move, up, shiftClick, onEdited, refresh,
+  }
+}

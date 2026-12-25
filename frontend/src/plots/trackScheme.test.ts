@@ -209,6 +209,11 @@ describe('issueMarkers', () => {
     expect(m[0].partners).toEqual(['2'])
   })
 
+  it('carries the advice, the only place the timeline says what to do', () => {
+    const m = issueMarkers([issue({ advice: 'Check, then join.' })], lanes, key)
+    expect(m.map(x => x.advice)).toEqual(['Check, then join.', 'Check, then join.'])
+  })
+
   it('skips a track that is not on screen', () => {
     const m = issueMarkers([issue({ trackIds: [1, 77] })], lanes, key)
     expect(m.map(x => x.track)).toEqual(['1'])

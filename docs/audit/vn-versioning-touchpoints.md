@@ -49,7 +49,7 @@ final path is a `default/<vn>/...` sibling and will target `default/<vn>/vN/...`
 | `app/src/tasks/cleanupImages/smooth_run.py:301` | staged_store + open_multiscales_for_writing | (outputValueName, image) |
 | `app/src/tasks/segment/ridges_run.py:193` | staged_store + open_multiscales_for_writing | (outputValueName, labels) |
 | `app/src/tasks/segment/branching_run.py:548` | staged_store + open_multiscales_for_writing | (outputValueName, branchLabels) |
-| `app/src/tasks/segment/correct_run.py:297` | staged_store + open_multiscales_for_writing | (valueName, labels) |
+| `segment.correct` (removed since) | staged_store + open_multiscales_for_writing | (valueName, labels) |
 | `python/cecelia/utils/segmentation_utils.py:362` (`_store_path` in `save_labels`, called from `cellpose_run.py`, `coastal_run.py`) | staged_store per mask-type (`base`/`nuc`) | (outputValueName, labels) |
 
 ## 2. Julia writers — ccid.json versioned-field mutations (path segment producers)
@@ -81,7 +81,7 @@ Labels registry (writes `raw["labels"][<vn>]` = filenames):
 | `app/src/segmentation.jl:84 register_label_files!` | commit_state! + labels write | (out_value_name, labels) |
 | `app/src/tasks/segment/coastal.jl:206`, `cellpose.jl:222`, `ridges.jl:133` | call `register_label_files!` | (outputValueName, labels) |
 | `app/src/tasks/segment/branching.jl:240` | commit_state! + `raw["branch_labels"][…]` | (outputValueName, branchLabels) |
-| `app/src/tasks/segment/measure_labels.jl:118` | commit_state! + `raw["label_props"][…]` | (valueName, cellH5AD) |
+| `app/src/tasks/segment/measure_labels.jl:87` | commit_state! + `raw["label_props"][…]` | (valueName, cellH5AD) |
 
 ## 3. Julia writers — `write_atomic` / `write_json_atomic` per-vn sidecars
 
@@ -89,7 +89,7 @@ Labels registry (writes `raw["labels"][<vn>]` = filenames):
 |---|---|---|
 | `app/src/gating/popmanager/persistence.jl:144` (`save_pop_tree!`) | write_json_atomic to `gating/{vn}[__suffix].json` | (m.value_name, gating) |
 | `app/src/tracking/track_correction.jl:383` | write_json_atomic to `corrections/{vn}.json` | (value_name, corrections) |
-| `app/src/label_correction.jl:236` | write_json_atomic to `corrections/labels_{vn}.json` | (value_name, corrections) |
+| `app/src/label_correction.jl` | write_json_atomic to `corrections/labels_{vn}.json` | (value_name, corrections) |
 | `app/src/correction_staleness.jl:199` | write_json_atomic to `corrections/{vn}.staleness.json` | (value_name, corrections) |
 | `app/src/qc.jl:133` (`write_qc`) | write_json_atomic to `qc/{fun}/{vn}.json` | (value_name, qc) — versioned per (run × vn) already, will need vN-scoping |
 | `app/src/tasks/clustPops/cluster.jl:96` | write_json_atomic to `{props}.clustfeatures.json` | (props' vn, clustfeatures) |
@@ -122,7 +122,7 @@ Labels registry (writes `raw["labels"][<vn>]` = filenames):
 
 | Helper | Source | Prod callsites (representative) |
 |---|---|---|
-| `label_props(img; value_name=…)` | `app/src/label_props.jl:63` | `anisotropy.jl:105,113,171`; `cell_cards.jl:78`; `tasks/behaviour/motif_discovery/run.jl:42,114`; `tasks/behaviour/motif_discovery/translate.jl:56`; `tasks/tracking/correct.jl:146`; `tasks/segment/measure_labels.jl:106`; `tasks/clustTracks/cluster.jl:96`; `tasks/spatialAnalysis/cellContacts.jl:35,96`; `tasks/spatialAnalysis/detectAggregates.jl:69` |
+| `label_props(img; value_name=…)` | `app/src/label_props.jl:63` | `anisotropy.jl:105,113,171`; `cell_cards.jl:78`; `tasks/behaviour/motif_discovery/run.jl:42,114`; `tasks/behaviour/motif_discovery/translate.jl:56`; `tasks/tracking/correct.jl:146`; `tasks/segment/measure_step.jl:70`; `tasks/clustTracks/cluster.jl:96`; `tasks/spatialAnalysis/cellContacts.jl:35,96`; `tasks/spatialAnalysis/detectAggregates.jl:69` |
 | `img_filepath` | `app/src/model/image.jl:89` | `qc.jl:581`; `preview.jl:189`; `tasks/importImages/omezarr/ccid_sync.jl:135`; `tasks/spatialAnalysis/{aggregatesMeshes,contactsMeshes}.jl`; `api/src/routes/metadata.jl:201`; `api/src/cell_cards_api.jl:98` |
 | `img_label_props_path` | `app/src/model/image.jl:110` | `spatial.jl:41`; `correction_staleness.jl:70`; `tasks/tracking/{track_measures,correct,bayesian_tracking}.jl`; `tasks/spatialAnalysis/{cellNeighbours,cellContacts,contactsMeshes,aggregatesMeshes}.jl`; `tasks/behaviour/motif_discovery/{run,translate}.jl`, `tasks/behaviour/hmm_transitions.jl`; `tasks/clustPops/cluster.jl:130`; `gating/popmanager/{allow_list,clustering_colour,pop_df}.jl`; `ai/{behaviour_clusters,spatial,lineage}.jl`; `api/src/gating_api.jl:447,553,608,621,971`, `api/src/tracking_api.jl:14,53,346,408` |
 | `img_track_props_path` | `image.jl:261` | `cell_cards.jl:53,75,201`; `correction_staleness.jl:53`; `tasks/tracking/track_measures.jl:414`; `tasks/behaviour/motif_discovery/run.jl`, `tasks/behaviour/hmm_transitions.jl`; `tasks/clustTracks/cluster.jl:95,148`; `gating/popmanager/{allow_list,clustering_colour}.jl`; `ai/{behaviour_clusters,lineage}.jl`; `api/src/gating_api.jl:115,122,447,524,553,608,971`; `api/src/cell_cards_api.jl:35,280` |
@@ -227,7 +227,7 @@ resolve through `resolve_value_name(vn) -> (vn, version)` after P1.
 | `app/src/gating/popmanager/persistence.jl:131-132` (`gating_path`) | `gating/{vn}[__suffix].json` |
 | `app/src/gating/popmanager/clustering_colour.jl:13` (`_clustfeatures_path`) | replaces `.h5ad` → `.clustfeatures.json` — inherits the labelProps vn assumption |
 | `app/src/tracking/track_correction.jl:343-345` (`corrections_path`) | `corrections/{vn}.json` |
-| `app/src/label_correction.jl:191` (`_label_corrections_path`) | `corrections/labels_{vn}.json` |
+| `app/src/label_correction.jl` (`_label_corrections_path`) | `corrections/labels_{vn}.json` |
 | `app/src/correction_staleness.jl:158` | `corrections/{vn}.staleness.json` |
 | `app/src/qc.jl:24` (`qc_path`) | `qc/{fun}/{vn}.json` |
 | `app/src/qc_cohort.jl:201` (`cohort_qc_path`) | `qc/{fun}/{vn}.json` at set scope |

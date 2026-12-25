@@ -258,8 +258,8 @@ def _um_note(spec: dict) -> dict:
 
 
 def _trim_module_params(raw: dict) -> dict:
-    """Reduce raw task definitions to `{category: [{fun_name, label, purpose?, useWhen?, notWhen?,
-    params: [{<kept fields>}]}]}`. The three discovery fields are dropped when discovery is off."""
+    """Reduce raw task definitions to `{category: [{fun_name, label, notLoaded?, purpose?, useWhen?,
+    notWhen?, params: [{<kept fields>}]}]}`. The three discovery fields are dropped when discovery is off."""
     on = discovery_enabled()
     out = {}
     for category, specs in (raw or {}).items():
@@ -272,12 +272,14 @@ def _trim_module_params(raw: dict) -> dict:
                 # a FIXED output version (driftCorrected, afCorrected …) — the name the next step
                 # reads; tasks that let the user name their output carry a `namespace` param instead
                 **({"writes": spec["outputValueName"]} if spec.get("outputValueName") else {}),
+                # a module whose form exists but whose code is not loaded: it cannot run yet
+                **({"notLoaded": True} if spec.get("notLoaded") else {}),
                 # what the task is for, when to use it and when not (TASK_DISCOVERY_PLAN Decision 1)
                 **(discovery_fields(spec) if on else {}),
                 **_um_note(spec),
                 "params": [_trim_param(p) for p in spec.get("params", [])],
             }
-            for spec in specs
+            for spec in specs if not spec.get("retired")        # kept to read old runs; it refuses to run
         ]
     return out
 

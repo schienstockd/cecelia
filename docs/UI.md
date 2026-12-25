@@ -410,7 +410,7 @@ napari command, a full chart rebuild — must be one of:
 
 | | Use | When |
 |---|---|---|
-| **Coalesced — a request** | `utils/debouncedLatest.ts` | Someone is waiting for the answer (a preview, a plot fetch, a live napari push). One run per burst, never two in flight, and the running call gets `isCurrent()` so a superseded reply can't land — false as soon as a newer request is QUEUED, not only once one has started, so work with several awaits in it can give up partway. The call also gets an `AbortSignal`, aborted once a newer request is due (its window elapsed) or on `cancel()` — pass it to `apiFetch`/`getJson`/`postJson` (`{ signal }`) so a superseded fetch stops instead of holding the queue until its reply; an abort never reaches `onError`. On `/api/plot_data` the server stops too, at its next image (`docs/API.md` → *A client that has gone*). Keep the wait SHORT (~80 ms) for something judged by watching — this is coalescing, not deferral. **For a scrub — a slider whose user wants to see intermediate positions during the drag — set `maxWait` (~200 ms) too**: trailing debounce alone never fires until the drag stops, so planes wouldn't go past. Same one-at-a-time and `isCurrent()` guarantees; only the START cadence changes. |
+| **Coalesced — a request** | `utils/debouncedLatest.ts` | Someone is waiting for the answer (a preview, a plot fetch, a live napari push). One run per burst, never two in flight, and the running call gets `isCurrent()` so a superseded reply can't land — false as soon as a newer request is QUEUED, not only once one has started, so work with several awaits in it can give up partway. The call also gets an `AbortSignal`, aborted once a newer request is due (its window elapsed) or on `cancel()` — pass it to `apiFetch`/`getJson`/`postJson` (`{ signal }`) so a superseded fetch stops instead of holding the queue until its reply; an abort never reaches `onError`. Every scheduler callback takes the signal or is listed with why it has no request to stop (`utils/continuousControls.test.ts` → *a scheduled request hands on its signal*). On `/api/plot_data` the server stops too, at its next image (`docs/API.md` → *A client that has gone*). Keep the wait SHORT (~80 ms) for something judged by watching — this is coalescing, not deferral. **For a scrub — a slider whose user wants to see intermediate positions during the drag — set `maxWait` (~200 ms) too**: trailing debounce alone never fires until the drag stops, so planes wouldn't go past. Same one-at-a-time and `isCurrent()` guarantees; only the START cadence changes. |
 | **Coalesced — a paint** | `utils/rafCoalesce.ts` | The effect is pure drawing (`PlotChart`, `useCanvasZoom`). The frame is the right unit: the last value before the browser paints is the only one worth drawing, and there is no result to keep. `peek()` exposes the pending value so steps within one frame compound instead of cancelling. |
 | **Coalesced — a write** | `utils/debouncedSave.ts` | Write-behind autosave (boards, canvases, animations). Nothing waits on it, but a RESTORE writes the same state a user edit does — `duringRestore()` suppresses the echo for a window derived from the debounce, so the two can't drift apart. |
 | **On release** | `@change` instead of `@input` | The effect is expensive and there is nothing to see mid-drag. `@input` still writes the value so the readout tracks the thumb; `@change` fires once, on release. See `PoolThrottle` and the napari-dots slider in `PopulationManager`. |
@@ -2898,6 +2898,36 @@ Icons: pick from `lib/iconLegend.ts` (see *Icons* above) — use the `pi-*` name
 
 ---
 
+## Comparing models in the preview
+
+Tick other models under *Compare in preview* (`TaskPreviewControls.vue`, shown when the task's preview
+has a model picker with more than one choice) and the task preview runs each of them on the same region
+with the same settings. Pure logic: `utils/modelCompare.ts`; requests: `stores/taskPreview.ts`; the
+viewer's side: `composables/useVwCompare.ts` + `components/viewerWindow/VwCompare*.vue`.
+
+- **What runs.** One `/api/preview/run` per model, one at a time. The form's own params go first: that is
+  the ordinary preview, and the reference. Each other model replaces the model of every **base** pass
+  (`withModel`); a nucleus pass keeps its own. At most `COMPARE_MAX` (4) models. A model that fails
+  (weights still downloading, a checkpoint that does not load) fails in its own pane only.
+- **Which models are offered.** Those of the form model's `backend`, the pixi env that runs them: the
+  preview worker lives in one env, and switching would restart it for every model.
+- **What is matched.** The worker keeps the reference mask under the comparison's id and matches the
+  others to it (`python/cecelia/utils/label_compare.py`): the same cell is an overlap (IoU) above 0.5.
+  *Extra* = cells the form's model does not have; *missing* = its cells the other model lacks. This is a
+  difference between models, not an accuracy: nothing here is ground truth.
+- **What is drawn.** Outlines, not masks (the mask is hidden while comparing). *Side by side*: the
+  viewer's canvas is the first pane, and each other pane is a copy of its frame with that model's
+  outlines, so pan, zoom, contrast and channels are shared by construction. *Overlay*: one image, the
+  form's outlines plus each other model's extra cells in its own colour. Layout and *Highlight
+  differences*
+  persist per profile (`viewerCompareLayout`, `viewerCompareDiff`).
+- **When it shows.** 2D only, and outlines only on the plane and timepoint they were computed for
+  (`outlinesApply`). The comparison is session-only and crosses to the viewer window like the preview's
+  mask (`viewerStore.modelCompare`); *Use this model* and *Close compare* go back the same way
+  (`compareAction`), so the form stays the one owner of its params.
+
+---
+
 ## Viewer window controls
 
 The viewer's controls live in its own window (`modules/ViewerWindow.vue`); the main window has no
@@ -2926,6 +2956,13 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
 - **Version** — the provenance chip in `VwHeader.vue` (a picker when the image has several).
 - **Share ▾** (`VwHeader.vue`) — Save image, Save as figure (one click, the frame on screen, `utils/viewFigure.ts`), Record movie… (`QuickMovie.vue` in a popover), Draw and
   note (AI on only).
+- **Edit** (interaction mode, one plane) — correct the shown mask: Select, Draw, Paint, Erase, Split, Fill planes between, Merge, Delete, undo / redo.
+  Each edit is saved to the mask's log and drawn at once; the mask store is not rewritten
+  (`api/src/label_edits_api.jl`). Edit's letter keys work only while it is on, and leaving the single plane
+  leaves Edit. *Update measures* writes the edits into the mask and its table
+  (`composables/useVwMeasureUpdate.ts`, task `segment.update_measures`, `docs/SEGMENTATION.md` → *Update
+  measures*); it asks for the measure settings only when the last measure is not on record. Layout:
+  `docs/todo/correction-draw/mock.html`.
 - **⚙ Advanced** — Remember (`viewerAutoSaveLayerProps`) and Re-read from disk.
 - **Auto-update on task results** — `composables/useViewerAutoUpdate.ts`, mounted once in `App.vue`
   (main window), so it runs whether or not the viewer is open.

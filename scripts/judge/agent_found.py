@@ -51,7 +51,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import auto_run  # noqa: E402
 from cecelia.effectiveness.log import append_event  # noqa: E402
-from cecelia.effectiveness.public_text import defuse, leaks  # noqa: E402
+from cecelia.effectiveness.public_text import defuse, leaks, show_tags  # noqa: E402
 
 
 def _load_sibling(name: str):
@@ -114,7 +114,7 @@ class AgentFoundError(RuntimeError):
 
 def body(text: str, where: str | None, uids: _t.Collection[str] = ()) -> str:
     lines = [f"**Where:** `{where}`", ""] if where else []
-    return "\n".join([*lines, defuse(text.strip(), uids), "", "---", FOOTER]) + "\n"
+    return "\n".join([*lines, show_tags(defuse(text.strip(), uids)), "", "---", FOOTER]) + "\n"
 
 
 def evidence(text: str) -> list[str]:
@@ -287,7 +287,7 @@ def add_sites(gh: "_issues.Gh", n: int, sites: _t.Sequence[tuple[str, str]], *, 
             raise AgentFoundError(f"an added place gets at most {SITE_WORDS} words, this has {len(said.split())}: {said[:80]}")
     old = next(i for i in gh.issues(gh.login(), state="open") if i["number"] == n)["body"].replace("\r\n", "\n")
     listed = {f"{m[1]}:{m[2]}" for rx in (WHERE, ALSO) for m in rx.finditer(old)}
-    more = [f"- Also: `{where}`: {defuse(' '.join(said.split()), uids)}" for where, said in sites if where not in listed]
+    more = [f"- Also: `{where}`: {show_tags(defuse(' '.join(said.split()), uids))}" for where, said in sites if where not in listed]
     add = [x for x in labels if x not in b["labels"]]
     if more:
         text, rule, foot = old.partition("\n---\n")

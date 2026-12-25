@@ -79,7 +79,8 @@ end
     @test length(refs) == length(cited) + 1                       # + Cecelia, cited once beside the version
     @test startswith(refs[1], "1. Schienstock D et al. (2025) Cecelia") && occursin("Cecelia 0.2.12 [1].", md)
     @test all(d -> any(l -> endswith(l, "doi:$d"), refs), cited)
-    @test occursin("Stringer C et al. (2020) Cellpose", md)
+    # the run used cpsam_v2: the Cellpose4 paper, not the one for cyto2/cyto3
+    @test occursin("Pachitariu M et al. (2026) Cellpose4", md) && !occursin("Stringer C et al. (2020) Cellpose", md)
     @test !occursin("Cite:", md)
     # an input version set the same on every image is a changed setting, like any other
     seg = only(row for row in r["table"] if row["task"] == "segment.cellposeMeasure" && row["usage"] == "")
@@ -163,6 +164,15 @@ end
     rm(proj.root; recursive = true)
 end
 
+@testset "Methods report — a removed population is told apart from a namesake still defined" begin
+    gone(refs, defined) = Cecelia._mr_missing_pops("clustRegions.cluster", Any[Dict{String,Any}("taskId" => "x",
+        "fun" => "clustRegions.cluster", "status" => "done", "at" => "2026-11-19T12:00:00",
+        "params" => Dict{String,Any}("basisPops" => refs))], Set(defined))
+    @test gone(["A/CD4", "B/CD4"], ["A/CD4"]) == ["CD4 (B)"]
+    @test gone(["A/CD4", "B/CD4"], ["A/slow"]) == ["CD4 (A)", "CD4 (B)"]
+    @test gone(["A/qc/OTI", "A/other/OTI"], ["A/other/OTI"]) == ["qc/OTI"]
+end
+
 @testset "Methods report — a population removed is checked on every run, not the newest" begin
     proj, s, imgs = _mr_project("RFtn9f_TKufLV", 2)
     row = Dict{String,Any}("step" => "Cluster regions", "task" => "clustRegions.cluster", "images" => "2/2",
@@ -188,12 +198,12 @@ end
     old = run(base)
     @test Cecelia.run_params_as_ran("clustRegions.cluster", base)["cellRegion"] == "nearest"
     txt = Cecelia._mr_methods_text("clustRegions.cluster", Any[old])
-    @test occursin("each cell took the region of its nearest window", txt)
+    @test occursin("Each cell took the region of its nearest window", txt)
     @test !occursin("interpolated", txt)
     # a run that logged the key keeps what it logged
     newp = merge(base, Dict{String,Any}("cellRegion" => "blended"))
     @test Cecelia.run_params_as_ran("clustRegions.cluster", newp)["cellRegion"] == "blended"
-    @test occursin("its region voted from its 15 nearest windows", Cecelia._mr_methods_text("clustRegions.cluster", Any[run(newp)]))
+    @test occursin("its region voted from the 15 windows most like it", Cecelia._mr_methods_text("clustRegions.cluster", Any[run(newp)]))
     # a run logged with no params at all stays unknown: nothing is filled
     @test isempty(Cecelia.run_params_as_ran("clustRegions.cluster", Dict{String,Any}()))
     @test Cecelia._absent_param_defaults("clustRegions.cluster") == Dict{String,Any}("cellRegion" => "nearest")
@@ -402,6 +412,20 @@ end
     @test txt("triangle", Dict{String,Any}("0" => combos["0"])) == tri
 end
 
+@testset "Methods report — denoising names the model and what a reader must know of the intensities" begin
+    # docs/validation/runs/2026-12-22-methods-audit-denoise.md
+    d = Cecelia._mr_methods_text("cleanupImages.denoise",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "cleanupImages.denoise", "status" => "done",
+                             "at" => "2026-12-22T12:00:00",
+                             "params" => Dict{String,Any}("model" => "supp.T", "channels" => ["GFP", "TOM"]))])
+    @test occursin("(model supp.T; selected channels GFP and TOM)", d)
+    @test occursin("not calibrated and are not comparable between images or between Z-planes", d)
+    # the slot is the pick, not what ran: the sentence says a flagged one was left out
+    @test occursin("A selected channel that import had flagged as heavily clipped was not denoised", d)
+    # the sentence and the flag the measure form reads say the same thing
+    @test Cecelia._task_spec(Cecelia.Denoise())["intensityCalibrated"] === false
+end
+
 @testset "Methods report — drift correction states what each setting ran" begin
     # docs/validation/runs/2026-12-22-methods-audit-drift-correct.md
     txt(ps...) = Cecelia._mr_methods_text("cleanupImages.driftCorrect",
@@ -429,6 +453,29 @@ end
           !occursin("across planes", r)
 end
 
+@testset "Methods report — track measures state what each setting ran" begin
+    # docs/validation/runs/2026-12-24-methods-audit-track-measures.md
+    txt(fn, ps...) = Cecelia._mr_methods_text(fn,
+        Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done", "at" => "2026-12-22T12:00:00",
+                             "params" => Dict{String,Any}(ps...))])
+    tm, both = "tracking.track_measures", "tracking.bayesian_track_measures"
+    pops = "popsToTrack" => ["/qc/OTI"]
+    d = txt(tm)
+    @test startswith(d, "Motility measures were computed for each track in 3D, or in the XY plane for images") &&
+          occursin("cells that move at random in 3D can be misjudged), among them speed (path length over duration, µm/min", d)
+    @test !occursin("ending at each position", d) && endswith(d, "computed for each step.")
+    # the form sends "2D"; the task lower-cases it, so a caller may send either
+    @test all(v -> occursin("each track in the XY plane, among them", txt(tm, "dims" => v)), ("2D", "2d"))
+    @test all(v -> occursin("each track in 3D (in the XY plane for images without Z), among", txt(tm, "dims" => v)), ("3D", "3d"))
+    @test occursin("over the 5 min ending at each position (rounded down to whole frames;", txt(tm, "windowMinutes" => 5.0))
+    @test all(v -> !occursin("ending at each position", txt(tm, "windowMinutes" => v)), (0, 0.0))
+    # the composite states its measures in the same words as the step on its own
+    for ps in ((), ("dims" => "2D", "windowMinutes" => 5.0))
+        t = txt(both, pops, ps...)
+        @test startswith(t, "OTI cells were tracked with btrack") && endswith(t, "). " * txt(tm, ps...))
+    end
+end
+
 @testset "Methods report — smoothing states what each setting ran" begin
     # docs/validation/runs/2026-12-22-methods-audit-smooth.md
     txt(ps...) = Cecelia._mr_methods_text("cleanupImages.smooth",
@@ -452,6 +499,42 @@ end
     @test occursin("which smears moving cells", txt("channels" => ["CD4"], "temporalStat" => "mean"))
     @test occursin("local agreement with the current one", txt("channels" => ["CD4"], "temporalStat" => "gated"))
     @test occursin("optical flow; in dim images", txt("channels" => ["CD4"], "temporalStat" => "farneback"))
+end
+
+@testset "Methods report — HMM states and transitions state what each setting ran" begin
+    # docs/validation/runs/2026-12-25-methods-audit-hmm{,-states,-transitions}.md
+    txt(fn, ps...) = Cecelia._mr_methods_text(fn,
+        Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done", "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("pops" => ["T/qc/_tracked"], ps...))])
+    s = txt("behaviour.hmm_states")
+    @test startswith(s, "Behaviour states were fitted with a 2-state hidden Markov model on speed and angle of qc cells, ")
+    @test occursin("ranked by the first of these measures", s) && endswith(s, "do not carry over between runs.")
+    # filters are off at 0 and at 1
+    @test !occursin("window", s) && !occursin("window", txt("behaviour.hmm_states", "noiseFilterMeasurements" => 1, "postFiltering" => 1, "postIterations" => 3))
+    @test occursin("a centred window of 5 cells (an even number", txt("behaviour.hmm_states", "noiseFilterMeasurements" => 5))
+    # divided only when a measure AND a statistic are picked
+    n = "normaliseMeasurements" => ["live.cell.speed"]
+    @test occursin("each value of speed was divided by the max over", txt("behaviour.hmm_states", n, "normaliseTo" => "max"))
+    @test !occursin("divided", s) && !occursin("divided", txt("behaviour.hmm_states", n)) &&
+          !occursin("divided", txt("behaviour.hmm_states", "normaliseTo" => "max"))
+    @test occursin("each value of angle was divided by its standard deviation", txt("behaviour.hmm_states", "scaleMeasurements" => ["live.cell.angle"]))
+    p = txt("behaviour.hmm_states", "postFiltering" => 3)
+    @test occursin("window of 3 cells along the track (an even number counts one more). State numbers", p)
+    @test occursin("counts one more), 2 times over. State", txt("behaviour.hmm_states", "postFiltering" => 3, "postIterations" => 2))
+
+    st = "hmmStates" => ["live.cell.hmm.state.movement"]
+    t = txt("behaviour.hmm_transitions", st)
+    @test startswith(t, "Transitions in HMM states (movement) were recorded from each cell to the next along the tracks of qc cells, including those that kept the state. None")
+    @test occursin("(movement) and HMM states (shape), combined into one state per cell, were",
+                   txt("behaviour.hmm_transitions", "hmmStates" => ["live.cell.hmm.state.movement", "live.cell.hmm.state.shape"]))
+    off = txt("behaviour.hmm_transitions", st, "includeSelfTransitions" => false, "includeStart" => true)
+    @test occursin(", only where the state changed. None", off)
+    # Include start does nothing without self transitions, so it is not claimed
+    @test !occursin("as a start", off) && !occursin("as a start", t)
+    @test occursin("recorded as a start.", txt("behaviour.hmm_transitions", st, "includeStart" => true))
+    # the composite says what its two steps say
+    c = txt("behaviour.hmm", "noiseFilterMeasurements" => 5)
+    @test startswith(c, txt("behaviour.hmm_states", "noiseFilterMeasurements" => 5)) && endswith(c, last(split(t, "kept the state")))
 end
 
 @testset "Methods report — cell clustering states what each setting ran" begin
@@ -486,6 +569,113 @@ end
     @test occursin("starting from a PAGA layout of the clusters (edge threshold 0.1).", txt("usePaga" => true))
     @test !occursin("UMAP of", txt("usePaga" => true, "createUmap" => false)) &&
           !occursin("PAGA", txt("usePaga" => true, "createUmap" => false))
+end
+
+@testset "Methods report — track clustering states what each setting ran" begin
+    # docs/validation/runs/2026-12-25-methods-audit-clust-tracks.md
+    txt(ps...) = Cecelia._mr_methods_text("clustTracks.cluster",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "clustTracks.cluster", "status" => "done",
+                             "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("popsToCluster" => ["B/qc/_tracked"],
+                                                          "clusterMeasures" => ["live.track.speed", "area", "popfrac:/qc/fast_1"], ps...))])
+    d = txt()
+    @test startswith(d, "Tracks of qc cells with at least 5 timepoints were pooled")
+    # a population share reads as its name in the app, not as its stored token
+    @test occursin("clustered together on speed, area and fast_1 share.", d)
+    @test occursin("rescaled to 0–1 between percentiles 0 and 99.8 of all clustered tracks", d)
+    @test occursin("A UMAP of the same graph", d) && endswith(d, "starts at the low end of the first.")
+    @test !any(w -> occursin(w, d), ("(1 + ", "divided", "not rescaled", "PAGA"))
+    @test endswith(txt("reversePath" => true), "starts at the high end of the first.")
+    @test occursin("at least 1 timepoint were", txt("minTracklength" => 1))
+    @test occursin("ln(1 + x) was applied to every value.", txt("transformation" => "log"))
+    @test occursin("was applied to the values of area.", txt("transformation" => "reversedLog", "transformMeasures" => ["area"]))
+    c = txt("normaliseAxis" => "cells", "maxFraction" => 0.3)
+    @test occursin("divided by their sum, which left out any value above 0.3 of the sum in at least one track.", c) && !occursin("percentiles 0", c)
+    @test occursin("The values were not rescaled.", txt("normaliseAxis" => "NONE"))
+    # one share has one name in both slots, so the reader can tell which of two was transformed
+    two = txt("clusterMeasures" => ["popfrac:/qc/OTI", "popfrac:/other/OTI"], "transformation" => "log",
+              "transformMeasures" => ["popfrac:/qc/OTI"])
+    @test occursin("on qc/OTI share and other/OTI share.", two) && occursin("applied to the values of qc/OTI share.", two)
+    # the axes are computed with the UMAP off too
+    n = txt("createUmap" => false, "usePaga" => true)
+    @test !occursin("UMAP of", n) && !occursin("PAGA", n) && occursin("diffusion pseudotime", n)
+end
+
+@testset "Methods report — region clustering states what each setting ran" begin
+    # docs/validation/runs/2026-12-25-methods-audit-clust-regions.md
+    txt(ps...) = Cecelia._mr_methods_text("clustRegions.cluster",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "clustRegions.cluster", "status" => "done",
+                             "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("basisPops" => ["B/CD4", "B/CD8"], "cellRegion" => "blended", ps...))])
+    d = txt()
+    @test startswith(d, "CD4 and CD8 cells were pooled") && occursin(", and of all other cells, among the cells linked", d)
+    @test occursin("(modularity, resolution 1)", d) && occursin("A UMAP of the same graph", d) && !occursin("k-means", d)
+    @test occursin("On a window graph, the windows of each frame were clustered instead", d)
+    @test occursin("Cells without neighbours entered with every share at 0", d) && endswith(d, "other cells left out.")
+    # one population in two segmentations is two shares
+    @test startswith(txt("basisPops" => ["A/CD4", "B/CD4", "B/CD8"]), "CD4 (A), CD4 (B) and CD8 cells were pooled")
+    @test Cecelia._mr_spread_text([(["A/CD4"], 3), (["B/CD4"], 2)], Dict("type" => "popSelection")) ==
+          "CD4 (A) (3 images) or CD4 (B) (2 images)"
+    k = txt("pooling" => "track", "clusterMethod" => "kmeans", "includeOther" => false)
+    @test occursin("k-means into 5 regions", k) && occursin("A UMAP of the neighbourhoods", k)
+    @test occursin("Tracks without neighbours", k) && occursin("cells not on a track got no region", k)
+    @test !any(w -> occursin(w, k), ("Leiden", "of all other cells", "window"))   # none of it ran
+    # other cells don't count: neither in the denominator, nor as neighbours
+    @test occursin("each of these populations, with all other cells ignored, among", k)
+    @test occursin("Tracks without neighbours in these populations entered", k) && !occursin("ignored", d)
+    # a window holds its own cells, so "without neighbours" is a cell graph's case only
+    m = txt("pooling" => "movie", "createUmap" => false)
+    @test occursin("counted over the whole movie", m) && occursin("Each cell's shares were then interpolated", m)
+    @test !any(w -> occursin(w, m), ("On a window graph", "without neighbours", "linked", "UMAP of"))
+    # the paper follows the neighbourhood that ran: linked cells (CODEX) or windows (CytoMAP)
+    cites(ps...) = Cecelia.task_citations(Cecelia._task_from_fun_name("clustRegions.cluster"), Dict{String,Any}(ps...))
+    codex, cytomap = "10.1016/j.cell.2018.07.010", "10.1016/j.celrep.2020.107523"
+    @test codex in cites("pooling" => "track") && !(cytomap in cites("pooling" => "track"))
+    @test cytomap in cites("pooling" => "movie") && !(codex in cites("pooling" => "movie"))
+end
+
+@testset "Methods report — the neighbour graph states what each method and frame setting ran" begin
+    # docs/validation/runs/2026-12-25-methods-audit-cell-neighbours.md
+    txt(ps...) = Cecelia._mr_methods_text("spatialAnalysis.cellNeighbours",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "spatialAnalysis.cellNeighbours", "status" => "done",
+                             "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("pops" => ["B/CD4"], ps...))])
+    frames = " In time-lapse images, cells were linked only within a frame, and a frame with "
+    @test txt() == "A neighbour graph of CD4 cells was built for each image by Delaunay triangulation of the cell " *
+                   "centroids, with links longer than 30 µm removed." * frames * "fewer than 3 cells (4 in a z-stack) has no links."
+    @test endswith(txt("neighbourMethod" => "radius", "neighbourRadius" => 12.5),
+                   " by linking cells whose centroids are within 12.5 µm of each other." * frames * "fewer than 3 cells has no links.")
+    # what a small frame gets depends on k (#3388)
+    knn(k) = txt("neighbourMethod" => "knn", "nNeighbours" => k)
+    @test endswith(knn(6), "to its nearest 6 neighbours by centroid distance." * frames * "6 cells or fewer has no links.")
+    @test endswith(knn(1), "to its nearest 1 neighbour by centroid distance." * frames * "fewer than 3 cells has no links.")
+    # frames pooled: said, and nothing about links staying within a frame
+    p = txt("perTimepoint" => false)
+    @test endswith(p, "the cells of all frames were linked together, so a cell can neighbour itself in another frame.")
+    @test !occursin("only within a frame", p)
+    # windows build no graph and link no cells, whatever the hidden frame setting holds
+    for pt in (true, false)
+        w = txt("neighbourMethod" => "windows", "windowSize" => 40, "perTimepoint" => pt)
+        @test startswith(w, "For CD4 cells, each image was tiled into overlapping 40 µm windows, spaced half a window apart")
+        @test !occursin("graph", w) && !occursin("linked", w)
+    end
+end
+
+@testset "Methods report — distance to a region edge states the outline, holes and border" begin
+    # docs/validation/runs/2026-12-25-methods-audit-region-edge.md
+    txt(ps...) = Cecelia._mr_methods_text("spatialAnalysis.regionEdge",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "spatialAnalysis.regionEdge", "status" => "done",
+                             "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("regionPops" => ["B/CD4"], ps...))])
+    d = txt()
+    @test occursin("from the centroids of CD4 cells, separately for each frame of a time-lapse and in 3D for a z-stack.", d)
+    @test occursin("of radius 75 µm fits in it; larger holes were filled only if the region was the whole segmentation, " *
+                   "and in a z-stack only if closed on every side. The image border", d)
+    @test occursin("of radius 40 µm fits in it; larger holes were filled too, in a z-stack only", txt("closeRadius" => 40, "fillHoles" => "on"))
+    @test occursin("fits in it; larger holes counted as outside. The image border", txt("fillHoles" => "off"))
+    @test occursin("of all segmented (B) cells,", txt("regionPops" => ["B/"]))
+    # the border is an edge where the outline stops short of it
+    @test endswith(d, "the outline has an edge there.")
 end
 
 @testset "Methods report — chain-run scope lists every node with its status" begin

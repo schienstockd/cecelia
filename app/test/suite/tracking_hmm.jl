@@ -128,6 +128,51 @@ end
     @test track_aggregate_base("live.track.speed", Set(mot); cell_cols=sel) === nothing
 end
 
+# What Cluster tracks reads for a population that holds one cell of each track, and the six values a cell
+# measure becomes (the Methods sentence; docs/validation/runs/2026-12-25-methods-audit-clust-tracks.md).
+# The planted measure is i + ½ on a track's i-th cell, so every aggregate has a closed form in n.
+@testset "a track is described by all its cells, whichever of them the population holds" begin
+    fx = fixture_for(:cells, :movie, :tracked)
+    if fx === nothing
+        @test_skip "tracked movie fixture (missing)"
+    else
+        td = mktempdir(); pdir = joinpath(td, basename(fx.project)); cp(fx.project, pdir)
+        old = get(Cecelia.cecelia_conf()["dirs"], "projects", nothing)
+        try
+            Cecelia.cecelia_conf()["dirs"]["projects"] = td
+            img = init_object(basename(fx.project), fx.uid); vn = fx.value_name
+            cells = label_props(img; value_name = vn) |> select_cols(["track_id"]) |> as_df
+            seen = Dict{Int,Int}(); v = fill(NaN, nrow(cells)); st = fill(NaN, nrow(cells))
+            for (r, t) in enumerate(cells.track_id)
+                (t isa Real && isfinite(t) && t > 0) || continue
+                k = seen[Int(t)] = get(seen, Int(t), 0) + 1
+                v[r] = k + 0.5
+                k == 1 && (st[r] = 2.0)                       # a state on the first cell, none after it
+            end
+            label_props(img_label_props_path(img, vn)) |> add_obs(DataFrame("label" => cells.label, "v" => v, "st" => st)) |> save!
+            m = load_pop_tree(img; value_name = vn, pop_type = "flow")
+            add_pop!(m, "first"; gate = RectangleGate("v", "v", 1.0, 2.0, 1.0, 2.0))
+            save_pop_tree!(m, img)
+            @test nrow(pop_df(img, "flow", ["$vn/first"])) == length(seen)     # one cell of each track
+            d = pop_df_multi([img], [img.uid], ["$vn/first/_tracked"]; granularity = :track,
+                             cell_measures = ["v", "st"], pop_cols = String[])
+            @test nrow(d) == length(seen) && maximum(values(seen)) > 2
+            for r in eachrow(d)
+                n = seen[Int(r.track_id)]
+                @test r.num_cells == n
+                @test r["v.mean"] ≈ r["v.median"] ≈ (n + 1) / 2 + 0.5
+                @test r["v.sum"] ≈ n * (n + 1) / 2 + n / 2
+                @test r["v.qUp"] ≈ 1.5 + 0.95 * (n - 1) && r["v.qLow"] ≈ 1.5 + 0.05 * (n - 1)
+                @test n == 1 ? isnan(r["v.sd"]) : r["v.sd"] ≈ sqrt(n * (n + 1) / 12)
+                @test r["st.2"] ≈ 1 / n                     # of all its cells, those without a state too
+            end
+        finally
+            old === nothing ? delete!(Cecelia.cecelia_conf()["dirs"], "projects") :
+                              (Cecelia.cecelia_conf()["dirs"]["projects"] = old)
+        end
+    end
+end
+
 # ── pop_df pop_type="track": gate DIRECTLY on per-track properties (3b) ────────
 # "Add tracked cells" (TRACK_SUBPOP_GATING_PLAN P4) stores the population's tracked cells as an ordinary
 # flow FILTER child, `track_id > 0` — the frontend's `IS_TRACKED` (utils/trackedChild.ts). It must hold
@@ -416,6 +461,84 @@ end
     hyb[!, "b"] = [1.0, 1.0, 2.0, 2.0]
     tr_h = collect(skipmissing(hmm_transitions(hyb, ["a", "b"]; time_col="t", include_self=true)))
     @test tr_h == ["1.1_1.1", "1.1_2.2", "2.2_2.2"]
+end
+
+# docs/validation/runs/2026-12-25-methods-audit-hmm-states.md, -hmm-transitions.md: each claim of the two `methodsText`s that no test
+# above holds, against its definition. The planted states themselves are in harness_behaviour.jl.
+@testset "HMM states and transitions do what the Methods sentence says" begin
+    S, A = "live.cell.speed", "live.cell.angle"
+    frame(sp, an, tid, t) = DataFrame("uID" => fill("X", length(t)), "value_name" => fill("A", length(t)),
+                                      "track_id" => tid, "t" => Float64.(t), S => sp, A => an)
+    fit(d, ms = [S, A]; k = 2, kw...) = hmm_fit_states(d, ms; num_states = k, time_col = "t", return_fit = true, kw...)
+
+    # one normal distribution per measure, independent: the log densities add up
+    g = Cecelia.DiagGaussEmission([1.0, 10.0], [2.0, 5.0])
+    lognormal(x, m, s) = -((x - m) / s)^2 / 2 - log(s * sqrt(2pi))
+    @test Cecelia.DensityInterface.logdensityof(g, [2.0, 3.0]) ≈ lognormal(2, 1, 2) + lognormal(3, 10, 5)
+    # Baum–Welch's M-step: mean and sd weighted by each cell's probability of the state
+    Cecelia.StatsAPI.fit!(g, [[0.0, 1.0], [4.0, 1.0], [100.0, 9.0]], [3.0, 1.0, 0.0])
+    @test g.mu ≈ [1.0, 1.0] && g.sd ≈ [sqrt(3), 1e-3]          # sd floored at 0.001, not 0
+
+    # the single start: equal groups of cells ranked by the FIRST measure
+    h = Cecelia._init_hmm([[5.0, 0.0], [1.0, 8.0], [3.0, 2.0], [2.0, 4.0], [6.0, 1.0], [4.0, 3.0]], 3)
+    @test [d.mu for d in h.dists] == [[1.5, 6.0], [3.5, 2.5], [5.5, 0.5]]
+
+    # each track is its own sequence: two tracks all slow, two all fast, so no switch is ever seen and the
+    # log-likelihood is the four starts (half the tracks begin in each state) plus the normal fits alone
+    jitter = [0.3sin(7i) for i in 1:48]
+    ft = repeat(1:4; inner = 12); fast = iseven.(ft)
+    f4 = frame(ifelse.(fast, 9.0, 1.0) .+ jitter, ifelse.(fast, 20.0, 90.0) .- 5 .* jitter, ft, repeat(1:12, 4))
+    normal_ll(x) = (m = sum(x) / length(x); v = sum(abs2, x .- m) / length(x); -length(x) / 2 * (log(2pi * v) + 1))
+    @test fit(f4).fit.logLik ≈ 4log(0.5) + sum(normal_ll(f4[fast .== g, m]) for g in (true, false), m in (S, A)) atol = 1e-4
+
+    # tracks of 24 cells, slow and fast by turns of 6
+    slow(t) = isodd((t - 1) ÷ 6 + 1)
+    tid = repeat(1:4; inner = 24); t = repeat(1:24, 4)
+    d = frame([(slow(b) ? 1.0 : 6.0) + 0.6sin(3b + a) for (a, b) in zip(tid, t)],
+              [(slow(b) ? 90.0 : 30.0) + 9cos(5b + a) for (a, b) in zip(tid, t)], tid, t)
+    base = fit(d)
+    @test isequal(base.states .== base.states[1], slow.(t))
+    @test isequal(fit(d).states, base.states)                  # one deterministic start: a re-run agrees
+    # dividing a measure by one number leaves the states and shifts the log-likelihood by n·log(divisor)
+    by_max = fit(d; normalise = Dict(S => "max"))
+    @test isequal(by_max.states, base.states)
+    @test by_max.fit.logLik ≈ base.fit.logLik + nrow(d) * log(maximum(d[!, S])) atol = 1e-3
+    by_sd = fit(d; scale_measures = [S, A])
+    @test isequal(by_sd.states, base.states)
+    @test by_sd.fit.logLik ≈ base.fit.logLik + nrow(d) * (log(Cecelia.std(d[!, S])) + log(Cecelia.std(d[!, A]))) atol = 1e-3
+
+    # a cell without a measure has no state, and the fit reads its neighbours as consecutive: the
+    # same states as with its row gone
+    hole = copy(d); hole[10, A] = NaN; hole[30, S] = NaN
+    keep = setdiff(1:nrow(d), (10, 30))
+    r = fit(hole)
+    @test findall(ismissing, r.states) == [10, 30]
+    cut = fit(d[keep, :])
+    @test isequal(r.states[keep], cut.states) && r.fit.logLik == cut.fit.logLik
+
+    # windows: `n ÷ 2` cells either side, so 4 spans 5; shorter at the ends; 1 is off
+    x = [[1.0], [2.0], [6.0], [3.0], [8.0], [4.0]]
+    @test only.(Cecelia._running_mean_vecs(x, 5)) ≈ [3.0, 3.0, 4.0, 4.6, 5.25, 5.0]
+    @test Cecelia._running_mean_vecs(x, 4) == Cecelia._running_mean_vecs(x, 5)
+    @test Cecelia._running_mean_vecs(x, 1) == x
+    @test Cecelia._mode_smooth([1, 1, 2, 1, 1, 2, 2, 2], 3, 1) == [1, 1, 1, 1, 1, 2, 2, 2]
+    @test Cecelia._mode_smooth([2, 1, 1, 2, 2, 1], 4, 1) == Cecelia._mode_smooth([2, 1, 1, 2, 2, 1], 5, 1)
+    @test Cecelia._mode_smooth([3, 3, 2, 1], 3, 1) == [3, 3, 1, 1]      # a tie takes the lowest number
+    # each pass smooths the last one's result
+    alt = [2, 1, 2, 1, 2, 1, 2]
+    @test Cecelia._mode_smooth(alt, 3, 2) == Cecelia._mode_smooth(Cecelia._mode_smooth(alt, 3, 1), 3, 1) !=
+          Cecelia._mode_smooth(alt, 3, 1)
+
+    # transitions. Track 1 has no row at frame 3 and no state at frame 6; track 2 starts in state 2
+    q = DataFrame("uID" => "X", "value_name" => "A", "track_id" => [1, 1, 1, 1, 1, 1, 2, 2],
+                  "t" => [1.0, 2, 4, 5, 6, 7, 1, 2], "state" => [1.0, 1, 2, 2, NaN, 1, 2, 2])
+    tr(; kw...) = coalesce.(hmm_transitions(q, ["state"]; time_col = "t", kw...), "-")
+    # the missing frame is one step (2 → 4); the cell without a state breaks the chain on both sides
+    @test tr() == ["-", "1_1", "1_2", "2_2", "-", "-", "-", "2_2"]
+    @test tr(include_self = false) == ["-", "-", "1_2", "-", "-", "-", "-", "-"]
+    # a start is a track's first state AND the first after a break, and needs self transitions
+    @test tr(include_start = true) == ["NA_1", "1_1", "1_2", "2_2", "-", "NA_1", "NA_2", "2_2"]
+    @test tr(include_start = true, include_self = false) == tr(include_self = false)
 end
 
 # Motif discovery finds the column an HMM run actually wrote (KDIeEm, real tracked cells): the HMM

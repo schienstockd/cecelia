@@ -61,7 +61,7 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
    more than 60 words, plus 20 for each added site. Evidence goes to the local log under the issue's number, where verify and the fixer read it.
    Verify's comment has the same limit.
 5. **D5 — Areas are the pools.** The script sets one `area:` label from the issue's file, using the table the weekly chart
-   already has (`RULES` in `scripts/judge/week_chart.py`, 11 areas), split finer where the open issues need it: AF
+   already has (`RULES` in `cecelia.effectiveness.areas`, 11 areas), split finer where the open issues need it: AF
    correction, drift, tissue detection. One table, so the two can't disagree. A file no rule matches gets `area: other`; today that
    includes `correction_utils.py` and `smooth_utils.py`, so those get rules first. A fix session takes one area, up to 8 issues,
    and looks for a shared cause first. Fixes that change results go in a PR of their own, so the others don't wait for the
