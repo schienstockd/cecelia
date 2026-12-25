@@ -48,6 +48,7 @@ from .inventory_coverage import run_inventory_check
 from .test_value import TITLE as _TEST_VALUE_TITLE, run_test_value_check
 from .changelog_check import run_changelog_check
 from .licence_check import run_licence_check
+from .methods_audit_check import run_methods_audit_check
 from .maintainability_lint import run_maintainability_lint
 from .log import SLUG_PATTERN, append_event  # SLUG_PATTERN re-exported: the commit hook imports it here
 from cecelia.utils.atomic_io import write_json_atomic
@@ -989,6 +990,7 @@ def run_recital(
         lint_section = run_maintainability_lint(diff, pr=pr, commit=commit, branch=branch)
         changelog_section = run_changelog_check(diff, pr=pr, commit=commit, branch=branch)
         licence_section = run_licence_check(diff, pr=pr, commit=commit, branch=branch)
+        methods_audit_section = run_methods_audit_check(diff, pr=pr, commit=commit, branch=branch)
         fanout_section, convention_section, result_section, plan_section = [r.result() for r in reviews]
     if test_value is None:
         test_value_section = f"_{_TEST_VALUE_TITLE}: skipped — not run_"
@@ -1000,5 +1002,5 @@ def run_recital(
                                   f"\n\n_{_TEST_VALUE_TITLE}: {ERRORED_TAIL}_")
 
     return (f"{fanout_section}\n\n{convention_section}\n\n{result_section}\n\n{plan_section}\n\n{inventory_section}\n\n{lint_section}\n\n{changelog_section}"
-            f"\n\n{licence_section}"
+            f"\n\n{licence_section}\n\n{methods_audit_section}"
             f"\n\n{test_value_section}\n\n{recital_stamp(branch, commit)}")

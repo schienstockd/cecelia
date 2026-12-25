@@ -141,6 +141,20 @@ def _legacy_placeholder_shift(want: str, have: str) -> bool:
     return want != have and (re.search(pat, want) is not None or re.search(pat, have) is not None)
 
 
+def is_categorical_obs(series: pd.Series) -> bool:
+    """Whether an obs column copied to another table needs `add_categorical_obs` there: a pandas
+    Categorical, or strings (HMM states, cluster ids written as ``"1"``). Pandas' nullable
+    `StringDtype` is an extension dtype, not ``object``, and can't be made a float array either."""
+    dtype = series.dtype
+    if isinstance(dtype, pd.CategoricalDtype):
+        return True
+    if dtype == object:
+        return True
+    if isinstance(dtype, pd.StringDtype):
+        return True
+    return False
+
+
 class LabelPropsView:
     """A chainable, read-only view over one label-props H5AD. Methods return ``self`` so
     calls compose: ``view.view_centroid_cols().filter_by_label(ids).as_df()``."""
@@ -164,6 +178,7 @@ class LabelPropsView:
         self._pending_obsm_drop = None  # staged obsm keys to delete; flushed by save()
         self._pending_cat = None     # staged categorical/string obs columns; flushed by save()
         self._pending_vars = None    # staged feature (X/var) columns; flushed by save()
+        self._pending_uns = None     # staged uns entries; flushed by save()
         self._pending_var_drop_prefix = None  # var-name prefix to clear first; flushed by save()
 
     # ── metadata ────────────────────────────────────────────────────────────────
@@ -385,6 +400,12 @@ class LabelPropsView:
         self._pending_obsm[key] = (np.asarray(labels).astype(np.int64), vals)
         return self
 
+    def add_uns(self, entries):
+        """Stage ``uns`` entries (run records kept beside the table) to write. Repeated calls accumulate.
+        Terminal verb is ``save()``."""
+        self._pending_uns = {**(self._pending_uns or {}), **entries}
+        return self
+
     def set_vars(self, data, drop_prefix=None):
         """Stage FEATURE (X/var) columns to write — derived per-cell measures that must sit beside
         the measured ones so every channel picker and the channel-name resolver see them (e.g.
@@ -434,7 +455,8 @@ class LabelPropsView:
         can be dropped and re-added in one chain)."""
         if (not self._pending_obs and not self._pending_drop and not self._pending_obsm
                 and not self._pending_cat and not self._pending_vars
-                and not self._pending_var_drop_prefix and not self._pending_obsm_drop):
+                and not self._pending_var_drop_prefix and not self._pending_obsm_drop
+                and not self._pending_uns):
             return self
         if self._pending_vars or self._pending_var_drop_prefix:
             self._apply_vars()
@@ -457,6 +479,8 @@ class LabelPropsView:
                 if r is not None:
                     full[r] = row
             self.adata.obsm[key] = full
+        for k, v in (self._pending_uns or {}).items():
+            self.adata.uns[k] = v
         # atomic: this rewrites the WHOLE cell table in place, and `task:cancel` kills this
         # process by design — a truncated .h5ad is not partially readable and the previous
         # content is gone. See atomic_io.py.
@@ -467,6 +491,7 @@ class LabelPropsView:
         self._pending_obsm_drop = None
         self._pending_cat = None
         self._pending_vars = None
+        self._pending_uns = None
         self._pending_var_drop_prefix = None
         return self
 

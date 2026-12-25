@@ -132,6 +132,10 @@ function api_images_delete_labels(body_bytes::Vector{UInt8})
     ccid     = state_file(task_dir)
     isdir(proj_dir) || return 404, JSON3.write((; error="Project not found"))
     isfile(ccid)    || return 404, JSON3.write((; error="Image not found"))
+    # an update cut short would otherwise put its mask and table back later
+    let img = init_object(project_uid, image_uid)
+        img isa CciaImage && finish_label_updates!(img)
+    end
 
     raw = read_ccid_raw(ccid)
 
@@ -148,6 +152,9 @@ function api_images_delete_labels(body_bytes::Vector{UInt8})
             discard!(p)                                     # no-op when missing
         end
     end
+
+    # Edits drawn on this mask and not applied yet are pixels of it, so they go with it.
+    lock(() -> rm(label_edits_path(task_dir, value_name); force = true), _LABEL_EDIT_ACTION_LOCK)
 
     # NOT swept: `gating/{vn}.json` (+ the `__tracks` variant). Gate polygons are hand-drawn user work,
     # not derived output — nothing can regenerate them, and re-running the segmentation under the same
@@ -218,7 +225,7 @@ function api_images_rename_labels(body_bytes::Vector{UInt8})
     img isa CciaImage || return 404, JSON3.write((; error="Image not found"))
 
     try
-        rename_value_name!(img, from, to)
+        lock(() -> rename_value_name!(img, from, to), _LABEL_EDIT_ACTION_LOCK)   # no edit lands at the old name
     catch e
         msg = sprint(showerror, e)
         # collision + "vn already exists" errors are 409s; everything else is a 400

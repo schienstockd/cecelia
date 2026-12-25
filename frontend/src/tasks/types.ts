@@ -61,7 +61,8 @@ export interface ParamDef {
   // `help` is per-OPTION guidance — "when would I pick this one" — shown under the select once that
   // option is chosen. Distinct from `tip`, which describes the PARAM: a label like "Gated" says
   // nothing on its own and the answer differs per option, so one param-level tip cannot carry it.
-  options?: { label: string; value: string; help?: string }[]
+  // `backend`: the environment a model option runs in (served with `cellposeModels`).
+  options?: { label: string; value: string; help?: string; backend?: string }[]
   // A named RUNTIME option source, resolved server-side against a registry (`_OPTION_SOURCES` in
   // app/src/tasks/task.jl): "cellposeModels", "coastalModels", "flowModels". The server injects the
   // resolved values into `options` above; the string is kept because it also names the picker's
@@ -113,7 +114,8 @@ export interface ParamDef {
   producesColumns?: string[]
   showIf?: Record<string, string | number | boolean | (string | number | boolean)[]
                         | { endsWith?: string | string[]; notEndsWith?: string | string[];
-                            minItems?: number; maxItems?: number; equals?: string; above?: number }>
+                            minItems?: number; maxItems?: number; equals?: string; above?: number;
+                            notIn?: (string | number | boolean)[] }>
   // Gate this param on the IMAGE, not the form — `showIf`'s image-side counterpart. Same shape as
   // `TaskDef.requires`: `axes` lists axis codes the image must carry (e.g. `["T"]`). A param that
   // fails renders nowhere AND is filtered out of the effective run server-side, so the handler's
