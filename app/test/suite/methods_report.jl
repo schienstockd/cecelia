@@ -589,6 +589,23 @@ end
     end
 end
 
+@testset "Methods report — distance to a region edge states the outline, holes and border" begin
+    # docs/validation/runs/2026-12-25-methods-audit-region-edge.md
+    txt(ps...) = Cecelia._mr_methods_text("spatialAnalysis.regionEdge",
+        Any[Dict{String,Any}("taskId" => "x", "fun" => "spatialAnalysis.regionEdge", "status" => "done",
+                             "at" => "2026-12-25T12:00:00",
+                             "params" => Dict{String,Any}("regionPops" => ["B/CD4"], ps...))])
+    d = txt()
+    @test occursin("from the centroids of CD4 cells, separately for each frame of a time-lapse and in 3D for a z-stack.", d)
+    @test occursin("of radius 75 µm fits in it; larger holes were filled only if the region was the whole segmentation, " *
+                   "and in a z-stack only if closed on every side. The image border", d)
+    @test occursin("of radius 40 µm fits in it; larger holes were filled too, in a z-stack only", txt("closeRadius" => 40, "fillHoles" => "on"))
+    @test occursin("fits in it; larger holes counted as outside. The image border", txt("fillHoles" => "off"))
+    @test occursin("of all segmented (B) cells,", txt("regionPops" => ["B/"]))
+    # the border is an edge where the outline stops short of it
+    @test endswith(d, "the outline has an edge there.")
+end
+
 @testset "Methods report — chain-run scope lists every node with its status" begin
     proj = create_project!(name = "methods-chain-$(rand(1000:9999))")
     s = add_set!(proj; name = "s")
