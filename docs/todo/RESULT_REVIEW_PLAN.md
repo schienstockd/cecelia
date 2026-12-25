@@ -78,16 +78,16 @@ P1 as built:
   source from the start of the log.
 
 **P1b (follow-up):**
-- A `reproduced` finding tagged anything but fixed goes to the owner's `decide` queue, so a session
-  can't tag a failing repro away. One tagged `filed` is its issue's: every intake and pass marks
-  that bug `owner_only`, so verify can't close it either (`bugs.mark_reproduced`). Accepted gap: a night run that takes the
+- A `reproduced` finding tagged anything but fixed went to the owner's `decide` queue until 24 December 2026.
+  Since then nothing re-reads an answered finding ([`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) S4, S6). One tagged `filed` is its issue's: the list marks
+  that bug `owner_only`, so verify can't close it either (`bugs.reproduced_issues`). Accepted gap: a night run that takes the
   issue in and verifies it in the minutes between filing and the commit sees no tag yet.
-- Verify's `result` flag, and the record's list of real result bugs outside the path list: the
+- Verify's `wrong_result` flag, and the nightly log's list of live ones outside the path list: the
   path list's recall check.
 
 **P2: public face** (needs the maintainer's eyes on the renders before merge)
 - README recital paragraph and the `readme-findings.svg` diagram.
-- `chart.py` and `flow_chart.py`: a third reviewer.
+- `chart.py`: a third reviewer.
 
 **P3:**
 - Built: the Decision 6 guard. A committed repro carries `RESULT-REVIEW: <slug>`. The commit hook

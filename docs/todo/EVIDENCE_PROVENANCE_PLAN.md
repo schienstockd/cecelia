@@ -2,6 +2,8 @@
 
 **Status:** parked (2026-10-30). Trigger to un-park: a Blackboard entry or capture misleads you or
 Claude after a re-segment / re-track / gate edit. No such case was on record when this was written.
+If [`RUN_RECORD_PLAN.md`](RUN_RECORD_PLAN.md) P1 is built first, the stamp in Decisions 2 and 3 is its
+`startId`, read from the record instead of resolved from the name.
 
 ## Goal
 
