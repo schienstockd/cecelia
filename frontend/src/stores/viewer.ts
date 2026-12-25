@@ -18,6 +18,7 @@ import { ref, watch, type Ref } from 'vue'
 import type { VisibleRegion } from '../utils/viewer/visibleRegion'
 import type { L0Rect } from '../utils/viewerPick'
 import type { ViewerViewState } from '../utils/viewer/viewState'
+import type { CompareAction, ModelCompare } from '../utils/modelCompare'
 import type { CropPick } from '../utils/viewer/cropPick'
 import { expiresAtFrom, msUntil, liveOrNull } from '../utils/viewer/markLifetime'
 import { freshSeed, nextUpdateStamp } from '../utils/updateStamp'
@@ -56,6 +57,8 @@ const K_VISIBLE_REGION   = 'cc.viewer.visibleRegion'
 const K_VIEW_STATE       = 'cc.viewer.viewState'
 const K_PENDING_VIEW     = 'cc.viewer.pendingViewState'
 const K_PREVIEW_LABELS   = 'cc.viewer.previewLabels'
+const K_MODEL_COMPARE    = 'cc.viewer.modelCompare'
+const K_COMPARE_ACTION   = 'cc.viewer.compareAction'
 const K_PREVIEW_IMAGES   = 'cc.viewer.previewImages'
 const K_LIVE_LABELS      = 'cc.viewer.liveLabels'
 const K_SCRATCH_LAYERS   = 'cc.viewer.scratchLayers'
@@ -352,6 +355,12 @@ export const useViewerStore = defineStore('viewer', () => {
   const pendingViewState = ref<PendingViewState | null>(freshSeed(_readJson<PendingViewState>(K_PENDING_VIEW)))
   const previewLabels    = ref<PreviewLabels | null>(_readJson<PreviewLabels>(K_PREVIEW_LABELS))
   const previewImages    = ref<PreviewImage[] | null>(_readJson<PreviewImage[]>(K_PREVIEW_IMAGES))
+  /** The task preview's model comparison (`utils/modelCompare.ts`): written by the preview store, drawn
+   *  by the viewer window. */
+  const modelCompare     = ref<ModelCompare | null>(_readJson<ModelCompare>(K_MODEL_COMPARE))
+  /** The viewer's answer to it (use this model / close), read by the window with the form. Not seeded:
+   *  a click from an earlier session must not change a form. */
+  const compareAction    = ref<CompareAction | null>(null)
   const liveLabels       = ref<LiveLabels | null>(_readJson<LiveLabels>(K_LIVE_LABELS))
   /** The agent's scratch layers, per image and kind (`utils/viewer/scratchLayers.ts`). Set by the
    *  `viewer:scratchLayer` frame in whichever window hears it, cleared only by the user (the ✦ chip in
@@ -475,6 +484,19 @@ export const useViewerStore = defineStore('viewer', () => {
     if (!stamped && !scratchLayers.value[imageUid]?.[kind]) return
     scratchLayers.value = withScratchLayer(scratchLayers.value, imageUid, kind, stamped)
     _writeJson(K_SCRATCH_LAYERS, Object.keys(scratchLayers.value).length ? scratchLayers.value : null)
+  }
+
+  /** The preview store publishes each step of a comparison; null = none. */
+  function setModelCompare(next: ModelCompare | null) {
+    if (!next && !modelCompare.value) return
+    modelCompare.value = next
+    _writeJson(K_MODEL_COMPARE, next)
+  }
+
+  /** The viewer window asks the form to use a model, or to stop comparing. */
+  function sendCompareAction(kind: CompareAction['kind'], model?: string) {
+    compareAction.value = { kind, model, updateId: (_updateIdSeq = nextUpdateStamp(_updateIdSeq)) }
+    _writeJson(K_COMPARE_ACTION, compareAction.value)
   }
 
   /** taskPreview calls this after an AF run: `next` non-null flips each corrected channel's slab
@@ -632,6 +654,10 @@ export const useViewerStore = defineStore('viewer', () => {
         pendingViewState.value = e.newValue ? JSON.parse(e.newValue) : null
       } else if (e.key === K_PREVIEW_LABELS) {
         previewLabels.value = e.newValue ? JSON.parse(e.newValue) : null
+      } else if (e.key === K_MODEL_COMPARE) {
+        modelCompare.value = e.newValue ? JSON.parse(e.newValue) : null
+      } else if (e.key === K_COMPARE_ACTION) {
+        compareAction.value = e.newValue ? JSON.parse(e.newValue) : null
       } else if (e.key === K_PREVIEW_IMAGES) {
         previewImages.value = e.newValue ? JSON.parse(e.newValue) : null
       } else if (e.key === K_LIVE_LABELS) {
@@ -653,6 +679,7 @@ export const useViewerStore = defineStore('viewer', () => {
   }
 
   return { openImage, visibleRegion, previewBox, setPreviewBox, cropPick, setCropPick, viewState, pendingViewState, previewLabels, previewImages, liveLabels, scratchLayers,
+           modelCompare, setModelCompare, compareAction, sendCompareAction,
            trackHighlight, labelsDimMismatch, pickHighlight, pickSelectionTick,
            uiMarks, freeformMarks, plotMarks, tileMarks,
            setOpenImage, setVisibleRegion, setViewState, setPendingViewState,
