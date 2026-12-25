@@ -1,7 +1,7 @@
 # Correction — direct manipulation (paint + vizsla, no queue)
 
-**Status:** P1 shipped 2026-09-10 (PR #895); **P2 (drawing) redesigned 2026-12-24 and parked**, next to
-build; P3–P6 planning.
+**Status:** P1 shipped 2026-09-10 (PR #895); **P2 (drawing) redesigned 2026-12-24 and in progress**
+(the slices table says which are built); P3–P6 planning.
 Supersedes `COCKPIT_INTERACTIVITY_PLAN.md`. Retires the queue-and-apply half of
 `CORRECTION_PLAN.md` §Phase 4. A companion `CORRECTION_BRUSH_PLAN.md` was drafted on
 2026-09-09 for a queue-and-apply brush pipeline but never committed to `main` — the queue
@@ -119,7 +119,7 @@ The shipped design uses a compact bitset in a storage buffer — 8 KiB total, on
 **Deferred to a later slice:** the alpha-ramp on `|currentT − focusT|` for live-scrubbing; the
 two-state pick vs focus was enough to unblock P2–P5.
 
-### P2 — Drawing. **Parked 2026-12-24; slices S1–S7.**
+### P2 — Drawing. **In progress; slices S1–S7.**
 
 #### What it does
 
@@ -158,7 +158,7 @@ the layout spec.
 
 - **D1. The server does the geometry.** The browser sends the gesture (outline, brush path, cut line) in
   full-resolution pixels; the server works out the changed pixels on the mask-plus-log, appends them and
-  answers with what changed. The viewer may be showing a coarser pyramid level, so its texture is not
+  answers with the log's new state and the cell. The viewer may be showing a coarser pyramid level, so its texture is not
   safe to edit. The browser draws the stroke itself while the pointer is down, then refetches the plane.
   Slabs are cached by the browser for an hour, so the log's last sequence number goes into the mask URL
   and the viewer's mask source id; `maskRev` alone moves only when a task finishes.
@@ -172,7 +172,7 @@ the layout spec.
   `pick-rect` and `peek` go through one reader, so what is clicked is what is seen. A coarser level takes
   the same pixels the pyramid does (every nth from 0, `write_multiscale_pyramid`).
 - **D4. The log knows its mask.** Its first line records the store it was drawn on: `store_rev`, and a
-  checksum of the mask taken when it is first edited (the same read finds the highest id, D5).
+  checksum of the mask taken when it is first edited (a second pass over it finds the highest id, D5).
   *Update measures* writes the log's id and the last applied sequence number into the new store's
   `cecelia` attribute (`CECELIA_ATTR`, `zarr_utils.py`) inside the staged write, so both land together.
   A log that was never applied is this store's if `store_rev` matches or, when that moved (a copied
@@ -221,16 +221,17 @@ measures are a dead end.
 
 | | Slice | Done when |
 |---|---|---|
-| S1 | Edit log + the server geometry for Draw, Merge, Delete, undo / redo; reads apply the log | Replaying a log from the original mask equals the viewer's mask, at every level; undoing everything gives back the original; neighbours unchanged; two windows can't interleave an edit; a re-segmented mask gets no edits; a refetch after an edit never returns the old mask |
-| S2 | Edit panel: Select, Draw, Merge, Delete, undo / redo, ghost outline, keys in the shortcuts table | Browser tests of each tool; matches the mock side by side |
+| S1 (built) | Edit log + the server geometry for Draw, Merge, Delete, undo / redo; reads apply the log | Replaying a log from the original mask equals the viewer's mask, at every level; undoing everything gives back the original; neighbours unchanged; two windows can't interleave an edit; a re-segmented mask gets no edits |
+| S2 | Edit panel: Select, Draw, Merge, Delete, undo / redo, ghost outline, keys in the shortcuts table; the route saying where a cell is, plane by plane | Browser tests of each tool; a refetch after an edit never returns the old mask; a second window shows the edit; matches the mock side by side |
 | S3 | **Update measures**, badge off | The rewritten mask equals what was on screen; untouched cells keep every column and value, on a table measured with non-default settings, tracks, clusters and AF columns, also on a second press; the four promises of D6 |
 | S4 | Paint, Erase, Split. Split is written once, on the server and for all planes; the cockpit's one-plane split in `correct_run.py` goes in S7 | As S1 and S2, for these tools |
 | S5 | Fill planes between | Filled planes lie between their neighbours; an existing plane is never changed |
 | S6 | Nucleus and halo masks follow a drawn edit | A redrawn cell's halo equals one grown from the new outline |
 | S7 | Delete the label side of the cockpit: `labelOpsQueue.ts`, `labelOpsRun.ts`, `correctionSelections.ts` where unused, the Labels mode | Every label action it had works in Edit |
 
-Until S7, the cockpit's label Apply is refused while Edit has pending edits, so the two never rewrite the
-same mask.
+Until S7, the cockpit's label Apply is refused while Edit has pending edits, and an edit is refused while
+a task is writing that mask, checked again once the edit is saved (it is taken back if one has started),
+so the two never rewrite the same mask.
 
 **Check after S3, before S4:** the maintainer corrects about 20 cells on a real movie. If drawing is
 slow or awkward there, fix that before adding tools.
