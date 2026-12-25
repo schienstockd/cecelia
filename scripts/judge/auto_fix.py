@@ -1685,10 +1685,13 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         """`trusted`: the worktree may be worked in. Not after the agent changed what runs outside its
         sandbox: a session or a commit there would run it, so `[f]` starts fresh. `stage`: how far the
         work got (`STAGES`), for the `[f]` brief. `limited`: the usage limit stopped it; at an open PR of
-        a job a later run picks up (`rechecks`), and not on a resume, stage `limit`: the next run goes on
+        a job a later run picks up (`rechecks`), and not on a resume or with a fix undone, stage `limit`: the next run goes on
         from there (`resume_at_pr`)."""
+        lost = refresh_pr() if opened_pr and trusted else ""   # its text may still say `Fixes #N` for a fix undone since
+        if lost:
+            why = f"{why}; {lost}"
         # once its PR is open, a stop is at the PR, whatever step it came from
-        if opened_pr and limited and trusted and job.rechecks and not recap:
+        if opened_pr and limited and trusted and job.rechecks and not recap and not lost:
             stage = "limit"
         elif opened_pr and stage != "ci-infra":
             stage = "pr"
@@ -1796,21 +1799,17 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         return None
 
     opened_pr: str | None = pr
+    posted = answer   # what the open PR's text says
     stamp = session_stamp(sid or "")
 
-    def refresh_pr(was: dict) -> float | None:
-        """After a follow-up commit: the open PR's text, when a session has said something new since `was`, and its
-        title when that is new too (a resumed answer's own title is the follow-up's). A resumed answer doesn't know what
-        the first session filed, so those lines are kept from the PR. The stop's return when the follow-up undid a
-        bug's fix: the first commit still says `Fixes #N`, and the squash merge would close its issue."""
-        nonlocal answer
-        if answer == was:
-            return None
+    def post_text(retitle: bool) -> None:
+        """The open PR's text, and its title with `retitle`, from `answer`. A resumed answer doesn't know what the
+        first session filed, so those lines are kept from the PR."""
         body = job.pr_body(answer, stamp)
         if FOUND_KEY not in answer:
             old = (sh(["gh", "pr", "view", opened_pr, "--json", "body", "--jq", ".body"], tree).stdout or "").splitlines()
             body = "\n".join([*(ln for ln in old if ln.startswith(FOUND_ROW)), body])
-        title = ["-f", f"title={answer['title'].strip()}"] if answer["title"] != was["title"] else []
+        title = ["-f", f"title={answer['title'].strip()}"] if retitle else []
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md", delete=False) as fh:
             fh.write(body)
         try:
@@ -1821,30 +1820,40 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             os.unlink(fh.name)
         if done.returncode != 0:
             say(f"{opened_pr} still has its old text: {_tail(done)}", bad=True)
+
+    def refresh_pr() -> str:
+        """The open PR's text, when a session has said something new since `posted` (a resumed answer's own title is
+        the follow-up's, so the PR's changes only with a new one). When that undid a bug's fix, why the PR isn't to
+        merge unread: it no longer does what it was opened for."""
+        nonlocal answer, posted
+        was = posted
+        if answer == was:
+            return ""
+        post_text(answer["title"] != was["title"])
         lost = _fixed_keys(was) - _fixed_keys(answer)
-        if not lost:
-            return None
-        warn = f"A follow-up undid this fix, but merging {opened_pr} still closes the issue: its first commit says so."
-        answer = {**answer, "bugs": [{**r, "reason": f"{warn} {r['reason']}"} if r["key"] in lost else r for r in answer["bugs"]]}
-        return stop(f"a follow-up undid the fix of {', '.join(sorted(lost))}, but merging {opened_pr} still closes the issue")
+        if lost:
+            warn = f"A follow-up undid this fix: read {opened_pr} before you merge it, with `--squash` (its first commit says `Fixes`)."
+            answer = {**answer, "bugs": [{**r, "reason": f"{warn} {r['reason']}"} if r["key"] in lost else r for r in answer["bugs"]]}
+        posted = answer
+        return f"a follow-up undid the fix of {', '.join(sorted(lost))}: read {opened_pr} before you merge it" if lost else ""
 
     if pr is not None:   # on from its open PR: what the limit cut off goes on it as a follow-up
+        if len(_fixed_keys(answer)) < len(answer["bugs"]):   # the cut-off session may have undone one: its text can't know
+            post_text(retitle=False)
         if (sh(git(hooks, "status", "--porcelain"), tree).stdout or "").strip():
-            was = answer
             stopped = ship(lambda tags, recital: followup_message(
                 answer.get("title") or "fix: follow-up", answer.get("summary") or "", pr, tags, recital, stamp,
                 tool=job.tool))
             if stopped is not None:
                 return stopped
-            stopped = refresh_pr(was)
-            if stopped is not None:
-                return stopped
+            if why := refresh_pr():
+                return stop(why)
         say(f"on from its PR {pr}")
     else:
         stopped = ship(lambda tags, recital: job.commit_message(answer, tags, recital, stamp))
         if stopped is not None:
             return stopped
-        answer = {**answer, FOUND_KEY: job.file_found(answer)}
+        answer = posted = {**answer, FOUND_KEY: job.file_found(answer)}
         opened = open_pr(branch, answer["title"].strip(), job.pr_body(answer, stamp), tree, sh)
         if opened.returncode != 0:
             return stop(f"gh pr create failed: {_tail(opened)}; branch {branch} is pushed", stage="pushed")
@@ -1856,7 +1865,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     # Done only once the PR is green and mergeable: red CI or a conflict goes back to the agent.
     rerun, infra, r = False, 0, 0
     while True:
-        r, was = r + 1, answer
+        r += 1
         head = (sh(git(hooks, "rev-parse", "HEAD"), tree).stdout or "").strip() or None
         with _SLOT.lent():   # the next bundle works while this one's CI runs
             verdict, red = watch(pr, tree, sh, out=out, head=head)
@@ -1949,9 +1958,8 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                                                                          tool=job.tool))
         if stopped is not None:
             return stopped
-        stopped = refresh_pr(was)
-        if stopped is not None:
-            return stopped
+        if why := refresh_pr():
+            return stop(why)
 
     job.log(answer, pr)
     job.on_green(answer, pr)

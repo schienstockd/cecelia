@@ -1077,11 +1077,16 @@ class WorkTest(_AutoFixture):
         self.views = [self.RED, GREEN]
         _, out = self.work(_answer(), {"tags": []}, {"outcome": "fixed", "title": "fix: ci", "summary": "s"}, {"tags": [], **left})
         self.assertIn("none of its bugs fixed", out)
+        self.assertIn("undid the fix of fanout-b1", out)
+        self.assertIn("A follow-up undid this fix", self.last_tried()["fanout-b1"]["reason"])
+        self.assertIn("**left** — It was wrong.", self.bodies[-1])   # the squash merge takes the PR's text
+        self.assertNotIn("Fixes #", self.bodies[-1])
+        self.assertEqual(sum(c[:2] == ["git", "commit"] for c in self.calls), 1)   # the repair isn't committed
         self.setUp()   # a conflict repair has no review round
         self.views, self.conflicted = [{**GREEN, "mergeable": "CONFLICTING"}, GREEN], "a.py\n"
         _, out = self.work(_answer(), {"tags": []}, {"outcome": "fixed", "title": "", "summary": "s", **left}, fail=("merge",))
         self.assertIn("undid the fix of fanout-b1", out)
-        self.assertIn("still closes the issue", self.last_tried()["fanout-b1"]["reason"])   # what the owner's queue shows
+        self.assertIn("A follow-up undid this fix", self.last_tried()["fanout-b1"]["reason"])   # what the owner's queue shows
         self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
 
     def test_a_fix_a_review_round_undid_no_longer_closes_its_issue(self):
@@ -1221,6 +1226,19 @@ class WorkTest(_AutoFixture):
         self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto),
                          [([self.record["bugs"][0]], tree, "https://github.com/o/r/pull/9")])
         shutil.rmtree(tree)
+
+    def test_a_limit_after_a_repair_undid_the_fix_hands_it_back(self):
+        self.views = [self.RED]
+        undid = {"outcome": "fixed", "title": "fix: ci", "summary": "s",
+                 "new_reasons": [{"key": "fanout-b1", "outcome": "left", "reason": "It was wrong."}]}
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        with self.assertRaises(self.af.RateLimited):
+            self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=io.StringIO(),
+                             session=self.limited(_answer(), {"tags": []}, undid), sh=self.sh(), auto_log=self.auto)
+        row = self.last_tried()["fanout-b1"]
+        self.assertEqual(row["stage"], "pr")   # not `limit`: the next run would go on and merge it unread
+        self.assertIn("A follow-up undid this fix", row["reason"])
+        shutil.rmtree(tree, ignore_errors=True)
 
     def test_a_recital_cut_off_by_a_weekly_limit_after_the_pr_leaves_it_for_the_next_run(self):
         # CI red, the CI fix staged, its recital cut off by a limit the run can't wait out
@@ -1596,6 +1614,20 @@ class ResumeAtPrTest(_AutoFixture):
         self.made = "- Fixes #1: **fixed** — old\n- Found and left open: #12 Another defect\n"
         self.resume(self.session(self.recap(), {"tags": [], "new_reasons": [{"key": "fanout-b1", "outcome": "fixed", "reason": "New."}]}))
         self.assertIn("- Found and left open: #12 Another defect\n- Fixes #1: **fixed** — New.\n", self.bodies[-1])
+
+    def test_a_resume_that_finds_a_fix_undone_corrects_the_prs_text(self):
+        recap = self.recap()
+        recap["bugs"] = [*recap["bugs"], {"key": "fanout-b2", "outcome": "left", "reason": "Reverted."}]
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        tree.mkdir(exist_ok=True)
+        self.porcelain = ""
+        b1 = self.record["bugs"][0]
+        with mock.patch.object(self.af, "pr_resume_problem", return_value=None), \
+                mock.patch.object(self.af, "surface_strays", return_value=([], [])):
+            self.af.resume_at_pr(self.record, [b1, {**b1, "id": "#2", "key": "fanout-b2"}], tree, self.PR, main=self.main,
+                                 out=io.StringIO(), session=self.session(recap), sh=self.sh(), auto_log=self.auto)
+        self.assertIn("- Fixes #1: ", self.bodies[-1])
+        self.assertIn("- #2: **left** — Reverted.", self.bodies[-1])   # merging leaves #2 open
 
     def test_with_nothing_uncommitted_it_goes_straight_to_the_prs_ci(self):
         self.porcelain = ""
