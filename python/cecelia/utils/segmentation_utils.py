@@ -1731,7 +1731,7 @@ class SegmentationUtils:
         at a time by predict_from_zarr. Returns ``(group, level0, chunks)``.
 
         Delegates to `zarr_utils.open_multiscales_for_writing` — the ONE streaming writer every
-        other task (drift/AF/smooth/bin/dtype/tProject/zProject/crop/resampleZ/segment.correct/
+        other task (drift/AF/smooth/bin/dtype/tProject/zProject/crop/resampleZ/
         segment.ridges/segment.branching) already uses. This used to be a hand-rolled twin that
         called `multiscales_metadata` directly, and it had already drifted: no `unit_for_axis`,
         so every cellpose/coastal label store shipped scale numbers with no physical unit stamped

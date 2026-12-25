@@ -232,7 +232,7 @@ function api_label_edits_post(body_bytes::Vector{UInt8})
         try
             res = _label_edit!(img, zp, vn, st0, ours0, body)
             # a task that started meanwhile counted no pending edits: take this one back. One that starts
-            # from here on counts it (`segment.correct` refuses).
+            # from here on reads it with the rest.
             if mask_task_running(img, vn) && _take_back!(img._dir, zp, vn, _wstr(body, "action"))
                 return 409, JSON3.write((; busy..., state = _label_edit_status(img, vn, zp)))
             end

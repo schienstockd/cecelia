@@ -236,13 +236,6 @@
         want = copy(edited)
         @test shown() == want
 
-        # the cockpit must not rewrite a mask with drawn edits on it
-        log = String[]
-        img = Cecelia.init_object(pu, iu)
-        @test Cecelia._run_task(Cecelia.SegmentCorrect(), img, Dict{String,Any}("valueName" => "A",
-            "labelOps" => [Dict("op" => "label.remove", "t" => 0, "ids" => [2])]); on_log = l -> push!(log, l)) === nothing
-        @test occursin("5 edit(s) drawn in the viewer", join(log, "\n"))
-
         # re-segmented: none of the edits show, editing waits for the user, the drawn work is set aside
         base2 = copy(base); base2[1, 1, 1, 1] = 9; write_mask("A", base2)
         @test shown() == base2

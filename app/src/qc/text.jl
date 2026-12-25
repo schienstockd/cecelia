@@ -242,11 +242,6 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "{count} track(s) below {min} timepoints",
         long  = "Splitting left tracks shorter than tracking's own minimum — join them or remove them."),
 
-    # manual label correction (label_correction_qc_findings)
-    "correction.labels_large_share_edited" => (
-        short = "{pct}% of labels hand-corrected",
-        long  = "This much correction points at the segmentation parameters — revisit those and re-segment instead."),
-
     # downstream staleness after a correction (correction_staleness.jl / P3 Decision 5). ONE finding
     # per report; the affected artefact list rides in `detail.artefacts` so the cockpit can render it
     # inline. The `long` names the classes rather than each file — a per-artefact wording would balloon

@@ -1,33 +1,11 @@
 """
-A segmentation's sibling label stores, carried onto corrected base ids.
+A segmentation's sibling label stores, carried onto the cells after an edit.
 
 A segmentation can register stores beside its base `<vn>.zarr` that carry the SAME cell ids
 (docs/SEGMENTATION.md → *Label type convention*, *Halo*): a matched nucleus store (`<vn>_nuc.zarr`)
-and a halo grown from the base (`<vn>_halo.zarr`). A label correction (merge / remove / split)
-rewrites the base ids, so every sibling has to follow or the viewer draws rings around deleted cells
-and Measure reads halo / nuc intensities under ids that no longer exist.
-
-`carry_label_rewrite` derives what happened to each id from the base frame before and after the
-correction, not from the op list, so any sequence of ops in one run is handled the same way:
-
-- an id that became ONE id (unchanged, merged into another, removed → 0) is relabelled in place;
-- an id that became SEVERAL (a split, maybe followed by an op on one of its parts) is divided:
-  - a DERIVED store (the halo) gives each pixel the corrected id of the nearest pixel of the old
-    cell. That is exactly what re-growing the halo from the corrected base gives
-    (`skimage.segmentation.expand_labels` assigns each pixel the id of its nearest labelled pixel,
-    and a correction never moves a labelled pixel, only renames it), so it needs no halo size;
-  - a MATCHED store (a nucleus) goes whole to the part holding most of it — the coverage rule
-    `match_nuclei_to_cells` matched it by, but without its `matchThreshold` gate (a split never
-    unmatches a nucleus) and with a tie going to the smaller id, so it is not called here.
-
-A DERIVED store's id that the old base does not hold is dropped: a halo is grown from the base, so
-such a ring is a leftover (an earlier correction that rewrote the base only) and would otherwise join
-whatever cell later takes the id. A matched store keeps such ids — an imported nucleus store with
-matching off holds its own.
-
-One difference from re-growing remains, on a REMOVE: the deleted cell's ring is dropped, but its
-neighbours' rings are not grown into the space it held (that needs the halo size, which the store
-does not record). A merge's two nuclei both take the merged id.
+and a halo grown from the base (`<vn>_halo.zarr`). An edit moves outlines, so both have to follow, or the
+viewer draws rings round deleted cells and Measure reads halo / nuc intensities under ids that are gone.
+`segment.update_measures` calls `follow_siblings` for each.
 """
 
 import numpy as np
@@ -35,21 +13,6 @@ from scipy import ndimage
 
 from cecelia.utils import zarr_utils
 from cecelia.utils.segmentation_utils import halo_labels
-
-
-def id_fates(old_base, new_base):
-    """`(single, split)` for one frame: `single` maps each old id that became exactly one id
-    (0 = removed) to it; `split` is the set of old ids now carrying several."""
-    m = old_base > 0
-    o = old_base[m].astype(np.uint64)
-    n = new_base[m].astype(np.uint64)
-    pairs = np.unique((o << np.uint64(32)) | n)
-    po = (pairs >> np.uint64(32)).astype(np.int64)
-    pn = (pairs & np.uint64(0xFFFFFFFF)).astype(np.int64)
-    ids, counts = np.unique(po, return_counts=True)
-    many = set(int(i) for i in ids[counts > 1])
-    single = {int(a): int(b) for a, b in zip(po, pn) if int(a) not in many}
-    return single, many
 
 
 def _bbox(mask):
@@ -64,48 +27,6 @@ def _majority(values):
     u, c = np.unique(values, return_counts=True)
     return int(u[np.argmax(c)])
 
-
-def carry_label_rewrite(old_base, new_base, sibling, derived):
-    """`sibling` (one frame, same shape as the base) with its ids carried from `old_base` to
-    `new_base`. `derived=True` for a store grown from the base (halo), False for a matched one
-    (nucleus). Returns a new array. An id the old base does not hold is dropped from a derived store
-    and left as it is in a matched one."""
-    if sibling.shape != old_base.shape or old_base.shape != new_base.shape:
-        raise ValueError(f'sibling {sibling.shape} and base {old_base.shape} / {new_base.shape} '
-                         'frames differ in shape')
-    single, split = id_fates(old_base, new_base)
-
-    ids, inv = np.unique(sibling, return_inverse=True)
-    mapped = ids.copy()
-    held = set(single) | split
-    for k, i in enumerate(ids.tolist()):
-        if i in single:
-            mapped[k] = single[i]
-        elif derived and i != 0 and i not in held:
-            mapped[k] = 0
-    out = mapped[inv].reshape(sibling.shape).astype(sibling.dtype, copy=False)
-
-    present = set(ids.tolist())
-    for i in sorted(split & present):
-        sib_i = sibling == i
-        cell_i = old_base == i
-        if derived:
-            box = _bbox(sib_i | cell_i)
-            # distance to the nearest pixel of the OLD cell; its corrected id is the pixel's id
-            _, near = ndimage.distance_transform_edt(~cell_i[box], return_indices=True)
-            corrected = new_base[box][tuple(near)]
-            sub = out[box]
-            sub[sib_i[box]] = corrected[sib_i[box]]
-            out[box] = sub
-        else:
-            to = _majority(new_base[sib_i & cell_i])
-            if to is None:
-                to = _majority(new_base[cell_i])
-            out[sib_i] = 0 if to is None else to
-    return out
-
-
-# ── A drawn edit (`segment.update_measures`): outlines move, so a store follows by where things are ──
 
 def halo_growth(base, halo):
     """How ``halo`` was grown from ``base`` (one frame), read off its pixels: ``(radius_px, whole_cell)``.
@@ -192,16 +113,20 @@ def halo_settings(base, halo, axes, times, logged=None):
     The store decides: a logged radius counts only while no halo reaches further and none stops short of it
     with room left (the pixel size was changed since, or another run made the mask). It is needed where the
     cells are too crowded to show their halo's size; with no run on record that size comes out too small.
-    Looks at up to 8 of the edited timepoints and up to 8 of all."""
+    Looks at up to 8 of the edited timepoints and up to 8 of all, or of those with cells where that shows none."""
     def some(ts):
         return {ts[i] for i in np.linspace(0, len(ts) - 1, 8).astype(int)}
 
     frame = [zarr_utils.label_frames(a, axes, False)[1] for a in (base, halo)]
-    looked = sorted(some(sorted(times)) | some(range(base.shape[axes.index('T')] if 'T' in axes else 1)))
+    every = range(base.shape[axes.index('T')] if 'T' in axes else 1)
+    looked = sorted(some(sorted(times)) | some(every))
+    if not any(frame[0](t).any() for t in looked):
+        held = [t for t in every if frame[0](t).any()]
+        if not held:
+            return logged or (0, False)                                 # no cell to judge it by
+        looked = sorted(some(held))
     read = [halo_growth(*(f(t) for f in frame)) for t in looked]
     radius, whole = max(r for r, _ in read), any(w for _, w in read)
-    if logged and not any((frame[0](t) > 0).any() for t in looked):
-        return logged                                                   # no cell there to judge it by
     if not logged or radius >= logged[0]:
         return radius, whole
     if radius and any(_stops_short(*(f(t) for f in frame), radius, logged[0]) for t in looked):

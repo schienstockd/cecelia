@@ -982,6 +982,8 @@ function setInteractMode(v: string) {
   if (!measureMode.value) ruler.value = null
   if ((v === 'select') !== selectModeActive.value) toggleSelectMode()
 }
+// opened to edit (the Segment page's Correct labels): once there is a mask to edit
+watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) setInteractMode('edit') })
 const MODES = [
   { value: 'plane', label: '2D', tip: 'One z plane — the only view that plays a whole timecourse' },
   { value: 'volume', label: '3D', tip: 'Max projection through the whole stack' },
@@ -3235,6 +3237,7 @@ const debugShown = ref(profileStorage.getItem('cc.vw.debug') === 'true')
  *  under the timestamp (left) or the overview / axes (right), whichever reaches lower. The widget's
  *  height is measured: the overview's follows the image aspect, the axes carry a readout row. */
 const navEl = ref<HTMLElement | null>(null)
+const onImageBox = ref<InstanceType<typeof VwOnImageOverlay> | null>(null)
 const navH = ref(0)
 let navRo: ResizeObserver | null = null
 watch(navEl, el => {
@@ -4866,7 +4869,7 @@ onUnmounted(() => {
       <VwEditOverlay v-if="editMode && mode === 'plane'" :matrix="edit.matrix.value" :strokes="edit.strokes.value"
                      :brush="edit.brushAt.value"
                      :ghost="edit.ghost.value?.runs ?? null" :tool="settings.viewerEditTool" :ready="edit.ready.value"
-                     @tool="edit.setTool" :hint="edit.hint.value" />
+                     @tool="edit.setTool" :hint="edit.hint.value" :beside="onImageBox?.root" />
       <div v-if="measureMode && !ruler && mode === 'plane'" class="cc-hud-chip vw-status-chip vw-pbox-hint">Drag to measure</div>
       <!-- Cursor readout (Annotations → Readout): beside the pointer, never over it -->
       <VwLensChip v-if="lensChip" :chip="lensChip" :at="lensAt" :radius-px="lensRadiusPx"
@@ -5165,7 +5168,7 @@ onUnmounted(() => {
           <i class="pi pi-chevron-down" />
         </button>
       </div>
-      <VwOnImageOverlay v-if="meta && !compareSide" :set-uid="setUid" :clear-top="overlayClearTop"
+      <VwOnImageOverlay v-if="meta && !compareSide" ref="onImageBox" :set-uid="setUid" :clear-top="overlayClearTop"
                         :channel-names="meta.channels.map(ch => ch.name)"
                         :image-uid="imageUid ?? ''" :label-names="meta.labelNames ?? []" :track-names="cellTableNames()"
                         :branch-names="meta.branchNames ?? []"

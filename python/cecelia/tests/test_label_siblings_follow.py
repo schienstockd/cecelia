@@ -71,6 +71,31 @@ class TestHaloFollows(unittest.TestCase):
         base[base == 4] = 0
         self.assertEqual(halo_growth(base, halo), (4, False))
 
+    def test_cells_only_between_the_timepoints_looked_at(self):
+        """Every other timepoint holds just a ring an old correction left behind, which shows no size."""
+        axes, base = ['T', 'Y', 'X'], np.zeros((60, 40, 40), np.uint32)
+        base[20:24, 15:25, 15:25] = 1
+        now = base.copy()
+        now[40, 15:25, 15:25] = 2
+        for whole in (False, True):
+            halo = np.stack([halo_labels(b, 4, whole) for b in base])
+            halo[(base == 0).all(axis=(1, 2)), 2:4, 2:20] = 7
+            for logged in (None, (4, whole), (8, not whole)):
+                with self.subTest(whole=whole, logged=logged):
+                    levels = [halo.copy()]
+                    follow_siblings(base, now, levels, axes, [40], halo_settings(base, halo, axes, [40], logged))
+                    got = levels[0][40].copy()
+                    got[got == 7] = 0
+                    np.testing.assert_array_equal(got, halo_labels(now[40], 4, whole))
+
+    def test_a_still_and_a_mask_with_no_cell(self):
+        still = np.zeros((40, 40), np.uint32)
+        still[15:25, 15:25] = 1
+        self.assertEqual(halo_settings(still, halo_labels(still, 4), ['Y', 'X'], [0]), (4, False))
+        blank = np.zeros_like(still)
+        self.assertEqual(halo_settings(blank, blank, ['Y', 'X'], [0], (4, True)), (4, True))
+        self.assertEqual(halo_settings(blank, blank, ['Y', 'X'], [0]), (0, False))
+
 
 class TestNucleusFollows(unittest.TestCase):
     def setUp(self):

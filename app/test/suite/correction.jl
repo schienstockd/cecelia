@@ -195,206 +195,27 @@ end
     @test doc["entries"][1]["op"] == "track.join"
 end
 
-# ── Manual label correction (docs/todo/CORRECTION_PLAN.md, P2) ────────────────
-#
-# The engine is pure — validation, the rewrite-table fold and the journal. Array mutation happens
-# Python-side (per Decision 2b), so these tests assert what Julia OWNS: op shape, per-t rewrite
-# building, chain collapsing, journal I/O, metrics + QC. Fixtures are Dict-only.
-
-@testset "label correction — op validation" begin
-    # merge: needs t, ids (>=2, all >=1) and `into` ∈ ids
-    @test Cecelia.validate_label_op(
-        Dict("op" => "label.merge", "t" => 0, "ids" => [3, 5], "into" => 3)) === nothing
-    @test_throws ArgumentError Cecelia.validate_label_op(Dict("op" => "label.merge", "t" => 0, "ids" => [3, 5], "into" => 9))
-    @test_throws ArgumentError Cecelia.validate_label_op(Dict("op" => "label.merge", "t" => 0, "ids" => [3],    "into" => 3))
-    @test_throws ArgumentError Cecelia.validate_label_op(Dict("op" => "label.merge", "t" => 0, "ids" => [3, 0], "into" => 3))
-    @test_throws ArgumentError Cecelia.validate_label_op(Dict("op" => "label.merge", "t" => -1, "ids" => [3, 5], "into" => 3))
-    # remove: needs t, non-empty ids all >=1
-    @test Cecelia.validate_label_op(Dict("op" => "label.remove", "t" => 4, "ids" => [7])) === nothing
-    @test_throws ArgumentError Cecelia.validate_label_op(Dict("op" => "label.remove", "t" => 0, "ids" => Int[]))
-    @test_throws ArgumentError Cecelia.validate_label_op(Dict("op" => "label.remove", "t" => 0, "ids" => [0]))
-    # split: needs t, a single positive `id`, and equal-length xs/ys polyline (>=2 vertices).
-    @test Cecelia.validate_label_op(
-        Dict("op" => "label.split", "t" => 0, "id" => 5, "xs" => [10, 30], "ys" => [20, 20])) === nothing
-    # 3-vertex polyline is legal — a two-click cut is the MVP shape, longer polylines land later.
-    @test Cecelia.validate_label_op(
-        Dict("op" => "label.split", "t" => 3, "id" => 5, "xs" => [1, 5, 9], "ys" => [1, 5, 9])) === nothing
-    @test_throws ArgumentError Cecelia.validate_label_op(
-        Dict("op" => "label.split", "t" => 0, "id" => 0, "xs" => [1, 2], "ys" => [3, 4]))       # id=background
-    @test_throws ArgumentError Cecelia.validate_label_op(
-        Dict("op" => "label.split", "t" => 0, "id" => 5, "xs" => [1], "ys" => [3]))             # 1 vertex
-    @test_throws ArgumentError Cecelia.validate_label_op(
-        Dict("op" => "label.split", "t" => 0, "id" => 5, "xs" => [1, 2], "ys" => [3]))          # length mismatch
-    @test_throws ArgumentError Cecelia.validate_label_op(
-        Dict("op" => "label.split", "t" => 0, "id" => 5, "xs" => [1, -2], "ys" => [3, 4]))      # negative coord
-
-    # unknown op
-    @test_throws ArgumentError Cecelia.validate_label_op(Dict("op" => "label.frobnicate", "t" => 0, "ids" => [1]))
-    @test Set(Cecelia.LABEL_OP_KINDS) == Set(["label.merge", "label.remove", "label.split"])
-end
-
-@testset "label correction — build_rewrite folds ops into per-frame maps" begin
-    # Two frames, independent. Frame 0: merge {2,3} into 2. Frame 1: remove {5}.
-    m = Cecelia.build_rewrite([
-        Dict("op" => "label.merge",  "t" => 0, "ids" => [2, 3], "into" => 2),
-        Dict("op" => "label.remove", "t" => 1, "ids" => [5]),
-    ])
-    @test Set(keys(m)) == Set([0, 1])
-    @test m[0] == Dict(3 => 2)
-    @test m[1] == Dict(5 => 0)
-
-    # Chain collapse within a frame: (2->3) then (3->4) ⇒ 2->4, 3->4 (one pass per pixel).
-    m = Cecelia.build_rewrite([
-        Dict("op" => "label.merge", "t" => 0, "ids" => [2, 3], "into" => 3),
-        Dict("op" => "label.merge", "t" => 0, "ids" => [3, 4], "into" => 4),
-    ])
-    @test m[0][2] == 4 && m[0][3] == 4
-
-    # A remove after a merge in the same frame should map both sources to 0.
-    m = Cecelia.build_rewrite([
-        Dict("op" => "label.merge",  "t" => 0, "ids" => [2, 3], "into" => 3),
-        Dict("op" => "label.remove", "t" => 0, "ids" => [3]),
-    ])
-    @test m[0][2] == 0 && m[0][3] == 0
-
-    # Ops on different frames don't leak into each other (Decision 6b).
-    m = Cecelia.build_rewrite([
-        Dict("op" => "label.remove", "t" => 0, "ids" => [7]),
-        Dict("op" => "label.remove", "t" => 1, "ids" => [7]),
-    ])
-    @test m[0][7] == 0 && m[1][7] == 0 && length(m) == 2
-
-    # Empty op list yields empty map, not an error.
-    @test isempty(Cecelia.build_rewrite(Dict{String,Any}[]))
-
-    # A `label.split` op is a NON-rewrite (creates new ids by CC) — build_rewrite skips it silently
-    # rather than erroring, because a mixed queue (Merge + Split) is legal and callers of this
-    # rewrite table only care about the rewrite half. The Python runner applies split directly.
-    m = Cecelia.build_rewrite([
-        Dict("op" => "label.merge", "t" => 0, "ids" => [2, 3], "into" => 2),
-        Dict("op" => "label.split", "t" => 0, "id" => 5, "xs" => [10, 30], "ys" => [20, 20]),
-    ])
-    @test m[0] == Dict(3 => 2)         # merge kept, split ignored
-
-    # A malformed op inside a batch throws — no partial rewrite.
-    @test_throws ArgumentError Cecelia.build_rewrite([
-        Dict("op" => "label.remove", "t" => 0, "ids" => [1]),
-        Dict("op" => "label.merge",  "t" => 0, "ids" => [2], "into" => 2),   # single-id merge
-    ])
-end
-
-@testset "label correction — QC metrics + findings" begin
-    ops = [
-        Dict("op" => "label.merge",  "t" => 0, "ids" => [1, 2, 3], "into" => 1),   # 2 labels removed
-        Dict("op" => "label.remove", "t" => 1, "ids" => [7]),                       # 1 label removed
-    ]
-    m = Cecelia.label_correction_metrics(ops, [12, 5]; n_labels_before = 10, n_labels_after = 7)
-    @test m["nOps"] == 2
-    @test m["nMerge"] == 1 && m["nRemove"] == 1
-    @test m["nFramesTouched"] == 2
-    @test m["nLabelsRemoved"] == 3
-    @test m["nPixelsRewritten"] == 17
-    @test m["fracLabelsEdited"] ≈ 3/10 atol=1e-4
-
-    # per_op_pixels omitted (e.g. dry-run) → 0
-    m2 = Cecelia.label_correction_metrics(ops, Int[]; n_labels_before = 10)
-    @test m2["nPixelsRewritten"] == 0
-
-    # ≥30% of labels edited fires the warn (mirrors track_correction's threshold)
-    @test any(f -> f["code"] == "correction.labels_large_share_edited",
-              Cecelia.label_correction_qc_findings(m))
-    # a small edit is silent — advisory only, and QC noise on every small correction is not useful
-    small = Cecelia.label_correction_metrics(
-        [Dict("op" => "label.remove", "t" => 0, "ids" => [1])], [3];
-        n_labels_before = 100)
-    @test isempty(Cecelia.label_correction_qc_findings(small))
-
-    # split contributes to `nSplit` + `nLabelsSplit` (separately from removals; the split label
-    # keeps its original id on the largest fragment, so it isn't "removed" from the id space).
-    split_ops = [
-        Dict("op" => "label.split", "t" => 0, "id" => 5, "xs" => [10, 30], "ys" => [20, 20]),
-        Dict("op" => "label.merge", "t" => 0, "ids" => [3, 4], "into" => 3),
-    ]
-    sm = Cecelia.label_correction_metrics(split_ops, [42, 17]; n_labels_before = 20)
-    @test sm["nSplit"] == 1 && sm["nMerge"] == 1 && sm["nRemove"] == 0
-    @test sm["nLabelsSplit"] == 1     # id 5
-    @test sm["nLabelsRemoved"] == 1   # merge sacrificed id 4
-    @test sm["fracLabelsEdited"] ≈ 2/20 atol=1e-4  # split + removed, deduped by union
-
-    # every finding's text resolves from the catalog (no unsubstituted {placeholder} reaches a user)
-    for f in Cecelia.label_correction_qc_findings(m)
-        @test !occursin("{", f["short"]) && !occursin("{", f["long"])
+# The old cockpit's label tasks no longer run, but a run log or saved chain still names them: each must
+# resolve, keep its spec, and refuse before it writes.
+@testset "label correction — the retired tasks are readable and refuse to run" begin
+    img = add_image!(add_set!(create_project!(name = "segcorrect-retired-$(rand(1000:9999))"); name = "s"); name = "img")
+    params = Dict{String,Any}("valueName" => "B", "labelOps" => "[]")
+    for fn in ("segment.correct", "segment.correct_carryover_snapshot", "segment.correct_carryover_restore",
+               "segment.correct_measures")
+        task = Cecelia._task_from_fun_name(fn)
+        spec = Cecelia._task_spec(task)
+        @test spec["fun_name"] == fn && spec["hidden"] === true && spec["retired"] === true
+        err = try; Cecelia.validate_params(task, params); nothing; catch e; e; end
+        @test err isa Cecelia.ParamValidationError
+        @test occursin("Edit mode", sprint(showerror, err))
+        logs = String[]
+        @test Cecelia._run_task(task, img, params; on_log = l -> push!(logs, l)) === nothing
+        @test any(l -> startswith(l, "[ERROR]") && occursin("Update measures", l), logs)
     end
-end
+    @test haskey(Cecelia.COHORT_METRICS, "segment.correct")      # an old run's QC still compares
 
-@testset "label correction — task wiring + param validation" begin
-    @test Cecelia._task_from_fun_name("segment.correct") isa Cecelia.SegmentCorrect
-    @test Cecelia._task_from_fun_name("segment.correct_measures") isa Cecelia.CompositeTask
-    @test isfile(Cecelia._spec_path(Cecelia.SegmentCorrect()))
-    @test haskey(Cecelia.COHORT_METRICS, "segment.correct")
-
-    # ops arrive as a Vector (REPL/API/chain) or a JSON string (the form). One parser.
-    ops = Cecelia.parse_label_ops([Dict("op" => "label.remove", "t" => 0, "ids" => [1])])
-    @test length(ops) == 1 && ops[1]["op"] == "label.remove"
-    @test Cecelia.parse_label_ops("[{\"op\":\"label.merge\",\"t\":0,\"ids\":[1,2],\"into\":1}]")[1]["op"] == "label.merge"
-
-    # EMPTY is legal — same rule as tracking.correct's spec-defaults check
-    for empty_val in (nothing, "", "[]", Any[])
-        @test isempty(Cecelia.parse_label_ops(empty_val))
-    end
-    # …and a run with no ops wrote nothing: it says `unchanged`, so the run log drops its in-place
-    # `replaces` and no reader of the label pixels is reported stale by it
-    let img = add_image!(add_set!(create_project!(name = "segcorrect-noop-$(rand(1000:9999))"); name = "s"); name = "img")
-        r = Cecelia._run_task(Cecelia.SegmentCorrect(), img,
-                              Dict{String,Any}("valueName" => "B", "labelOps" => "[]"); on_log = _ -> nothing)
-        @test r["nOps"] == 0 && Cecelia.run_unchanged(r)
-        # …and in `segment.correct_measures` the steps after it do not run: with no forwarded
-        # `outputValueName`, `measureLabels` re-measured the label set called `default`, not `B`
-        @test r["skipDownstream"] === true && r["outputValueName"] == "B"
-    end
-    # a no-op only when the runner's pixel counts were read: unread counts mean "maybe changed", so the
-    # composite still re-measures and the run keeps its `replaces`
-    @test Cecelia.label_correction_noop(true, Dict{String,Any}("nPixelsRewritten" => 0))
-    @test !Cecelia.label_correction_noop(true, Dict{String,Any}("nPixelsRewritten" => 5))
-    @test !Cecelia.label_correction_noop(false, Dict{String,Any}("nPixelsRewritten" => 0))
-
-    # every malformed shape is a ParamValidationError at submit time
-    for bad in ("not json", "{\"op\":\"label.remove\"}",
-                [Dict("op" => "nope", "t" => 0, "ids" => [1])],
-                [Dict("op" => "label.remove")],                                 # no t/ids
-                [Dict("op" => "label.remove", "t" => 0, "ids" => Int[])],       # empty ids
-                [Dict("op" => "label.merge", "t" => 0, "ids" => [1])],          # single-id merge
-                [Dict("op" => "label.merge", "t" => 0, "ids" => [1, 2], "into" => 9)])   # into ∉ ids
-        @test_throws Cecelia.ParamValidationError Cecelia.parse_label_ops(bad)
-    end
-
-    # composite is a 5-step chain: snapshot the obs, correct, re-measure, restore, THEN report which
-    # downstream artefacts predate the correction (P2 Decision 4b + P3 Decision 5, CORRECTION_PLAN.md).
-    spec = Cecelia._task_spec(Cecelia._task_from_fun_name("segment.correct_measures"))
-    @test spec["composite"] == [
-        "segment.correct_carryover_snapshot",
-        "segment.correct",
-        "segment.measureLabels",
-        "segment.correct_carryover_restore",
-        "segment.staleness_report",
-    ]
-
-    # tracking composite gets the same staleness tail (narrower scope — only track-derived artefacts).
     tspec = Cecelia._task_spec(Cecelia._task_from_fun_name("tracking.correct_measures"))
-    @test tspec["composite"] == [
-        "tracking.correct",
-        "tracking.track_measures",
-        "tracking.staleness_report",
-    ]
-end
-
-@testset "label correction — obs carry-over task wiring" begin
-    # both phases are typed CciaTasks (the composite executor threads the same params dict through
-    # every step, so a phase-toggled single task couldn't be invoked twice with different args).
-    @test Cecelia._task_from_fun_name("segment.correct_carryover_snapshot") isa Cecelia.SegmentCorrectCarryOverSnapshot
-    @test Cecelia._task_from_fun_name("segment.correct_carryover_restore")  isa Cecelia.SegmentCorrectCarryOverRestore
-    @test isfile(Cecelia._spec_path(Cecelia.SegmentCorrectCarryOverSnapshot()))
-    @test isfile(Cecelia._spec_path(Cecelia.SegmentCorrectCarryOverRestore()))
+    @test tspec["composite"] == ["tracking.correct", "tracking.track_measures", "tracking.staleness_report"]
 end
 
 @testset "correction staleness — task wiring" begin

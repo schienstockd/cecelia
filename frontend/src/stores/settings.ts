@@ -400,8 +400,8 @@ export const useSettingsStore = defineStore('settings', () => {
   // the lab log is a floating dockable panel too (open/closed state, toggled from the sidebar).
   // Off by default (opt-in). See components/LabLogPanel.vue, docs/ai-assist/LAB-LOG.md.
   const labLogPanelOpen = ref(localStorage.getItem('cc.labLogPanelOpen') === 'true')
-  // the correction cockpit is a floating dockable panel too: mode radio (tracks/labels/review),
-  // tool palette that reprograms the viewer click, always-visible selection + fixed queue footer.
+  // the correction cockpit is a floating dockable panel too: mode radio (tracks/review),
+  // always-visible selection + fixed queue footer.
   // Off by default (opt-in). See components/correction/CorrectionCockpit.vue.
   const correctionCockpitOpen = ref(localStorage.getItem('cc.correctionCockpitOpen') === 'true')
   // Kiwi (assist cockpit) — floating dockable panel for AI-assistant-adjacent controls
@@ -428,11 +428,8 @@ export const useSettingsStore = defineStore('settings', () => {
   // browser-wide copy would leak one person's choice to the next. `app/src/ai/claude_conversations.jl`.
   const purgeClaudeConversations = ref(false)
   // Which mode the cockpit is on. Persisted so the user's last mode is what they see on reopen.
-  const correctionCockpitMode = ref<'tracks' | 'labels' | 'review'>(
-    (['tracks', 'labels', 'review'] as const)
-      .includes((localStorage.getItem('cc.correctionCockpitMode') ?? '') as 'tracks' | 'labels' | 'review')
-      ? (localStorage.getItem('cc.correctionCockpitMode') as 'tracks' | 'labels' | 'review')
-      : 'tracks')
+  const correctionCockpitMode = ref<'tracks' | 'review'>(
+    localStorage.getItem('cc.correctionCockpitMode') === 'review' ? 'review' : 'tracks')
   // Cockpit's wanted valueName — empty = "use the resolver's fallback". Persisted so a user picking
   // a specific segmentation doesn't get bumped back to the default on remount.
   const correctionCockpitValueName = ref<string>(localStorage.getItem('cc.correctionCockpitValueName') ?? '')
@@ -1023,7 +1020,10 @@ export const useSettingsStore = defineStore('settings', () => {
   // + `_autosave`); no localStorage watcher.
   watch(kiwiReasoning,              v => persistPref('kiwiReasoning',              String(v)))
   watch(kiwiModel,                  v => persistPref('kiwiModel',                  v))
-  watch(correctionCockpitMode,      v => persistPref('correctionCockpitMode',      String(v)))
+  watch(correctionCockpitMode, v => {   // a profile saved before the cockpit's Labels mode went still says so
+    if (v !== 'tracks' && v !== 'review') correctionCockpitMode.value = 'tracks'
+    else persistPref('correctionCockpitMode', v)
+  })
   watch(correctionCockpitValueName, v => persistPref('correctionCockpitValueName', v))
   watch(labLogAutoContext,        v => persistPref('labLogAutoContext',        String(v)))
   watch(hiddenMcpAccounts, v => profileStorage.setItem('cc.hiddenMcpAccounts', JSON.stringify(v)), { deep: true })

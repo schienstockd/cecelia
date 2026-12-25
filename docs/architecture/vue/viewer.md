@@ -9,31 +9,31 @@ The viewer is `lib/webgpu`, `utils/viewer`, `components/viewerWindow`. Below: wh
 ```mermaid
 flowchart LR
   subgraph V["viewer"]
-    components_viewerWindow["components/viewerWindow<br/><small>14 files</small>"]
+    components_viewerWindow["components/viewerWindow<br/><small>25 files</small>"]
     lib_webgpu["lib/webgpu<br/><small>15 files</small>"]
-    utils_viewer["utils/viewer<br/><small>24 files</small>"]
+    utils_viewer["utils/viewer<br/><small>26 files</small>"]
   end
-  utils_viewer -->|21| utils__flat_["utils (flat)"]
-  components_viewerWindow -->|14| utils__flat_["utils (flat)"]
+  utils_viewer -->|22| utils__flat_["utils (flat)"]
+  components_viewerWindow -->|19| utils__flat_["utils (flat)"]
   lib_webgpu -->|14| utils__flat_["utils (flat)"]
-  components_viewerWindow -->|11| components__flat_["components (flat)"]
-  components_viewerWindow -->|6| composables["composables"]
+  components_viewerWindow -->|13| components__flat_["components (flat)"]
+  components_viewerWindow -->|7| composables["composables"]
+  components_viewerWindow -->|3| lib__flat_["lib (flat)"]
   components_viewerWindow -->|3| plots["plots"]
   components_viewerWindow -->|3| stores["stores"]
-  components_viewerWindow -->|2| lib__flat_["lib (flat)"]
   utils_viewer -->|2| stores["stores"]
   components_viewerWindow -->|1| components__other_["components (other)"]
   utils_viewer -->|1| lib__flat_["lib (flat)"]
   utils_viewer -->|1| plots["plots"]
-  modules["modules"] -.->|41| V
-  composables["composables"] -.->|8| V
-  stores["stores"] -.->|5| V
+  modules["modules"] -.->|45| V
+  composables["composables"] -.->|27| V
+  stores["stores"] -.->|9| V
   components__other_["components (other)"] -.->|4| V
   components_plots["components/plots"] -.->|3| V
+  utils__flat_["utils (flat)"] -.->|3| V
   components__flat_["components (flat)"] -.->|2| V
-  utils__flat_["utils (flat)"] -.->|2| V
+  components_canvas["components/canvas"] -.->|2| V
   app_root["app root"] -.->|1| V
-  components_canvas["components/canvas"] -.->|1| V
   plots["plots"] -.->|1| V
   tasks["tasks"] -.->|1| V
 ```

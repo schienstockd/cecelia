@@ -10,6 +10,8 @@
   "group": "Correct",
   "env": ["local"],
   "resource_pool": "io",
+  "hidden": true,
+  "retired": true,
   "composite": [
     "segment.correct_carryover_snapshot",
     "segment.correct",
