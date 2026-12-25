@@ -391,6 +391,8 @@ include(joinpath(@__DIR__, "suite", "gating_stamp_large_map.jl"))   # RESULT-REV
 # defined earlier in suite.jl are still in scope for the extracted fragments (Julia
 # includes are lexical).
 include(joinpath(@__DIR__, "suite", "summary_motion.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_dims_text.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_dims_short_tracks.jl"))
 include(joinpath(@__DIR__, "suite", "spatial_graph_knn.jl"))   # RESULT-REVIEW result-be985135: directed kNN edges
 
 # ── Branch value_names are NOT label_props value_names ────────────────────────────────────────

@@ -290,7 +290,7 @@ the composite
 | Layer | Path |
 |---|---|
 | Julia handler | `app/src/tasks/tracking/track_measures.jl` (`struct TrackMeasures`); `struct Track` in `app/src/tracking/track_types.jl`; the measures in `app/src/tracking/motility/` (`steps.jl`, `measures.jl`, `ensemble.jl`; *Track measure definitions*) |
-| Param spec | `app/src/tasks/tracking/track_measures.json` (`valueName`, `dims`, `forceRecompute`) |
+| Param spec | `app/src/tasks/tracking/track_measures.json` (`valueName`, `dims`, `windowMinutes`, `forceRecompute`) |
 | Composite spec | `app/src/tasks/tracking/bayesian_track_measures.json` |
 
 Registered as `tracking.track_measures` beside its struct (the composite in `task_registry.jl`) and
@@ -299,7 +299,7 @@ included in `Cecelia.jl`.
 ### Units
 
 Coordinates are scaled to **µm** (`pixel_res` from `PhysicalSizeX/Y/Z`) and time to **minutes**
-(`time_step = TimeIncrement / 60`, since OME `TimeIncrement` is in seconds) — both via
+(`time_step`: `TimeIncrement` in its recorded unit, seconds when none is recorded) — both via
 `img_physical_sizes` (`app/src/model/image.jl`), matching the old R `omeXMLTimelapseInfo` (which also
 reports minutes). So **`speed` is in µm/min** (T cells ~10; KDIeEm mean 14.5), `trackLength`/
 `displacement` in µm, `duration` in minutes. (Earlier the time step was left in seconds, giving
@@ -326,8 +326,9 @@ time_step)` (`track_measures.jl`, **cached by the h5ad mtime**) decides by testi
   float regionprops centroid, ~⅓ integer on thin stacks, so an "is-integer" test would be unreliable).
 - **directional persistence** (mean `cos` turning angle) in 3D vs in-plane — collapse if 3D drops far
   below in-plane.
-- z keeps 3D only if clearly migratory; collapses to 2D only if clearly jitter; **ambiguous / too few
-  steps → keeps 3D at low confidence** (never silently drops a dimension).
+- z keeps 3D at high confidence only if clearly migratory; collapses to 2D if it reads as jitter;
+  **ambiguous / too few steps → keeps 3D at low confidence**. The exception is an image with no track of
+  4 positions, which is measured in 2D without z being assessed (cut-offs below).
 - **before tracking** (the run form asks before `track_id` exists) the segmentation's axes answer:
   no `centroid_z` → **2D**; a z axis but no tracks → 3D at low confidence, "not judged yet"
   (`_motion_dims_from_axes`).
@@ -337,6 +338,26 @@ surfaced **before running** via the run-form `motionDimsSelection` widget (which
 `GET /api/tracking/motion-dims` for the selected image — same cached result) showing the recommendation
 + warning; the user can override (e.g. force 3D). When resolved to 2D the tracks are collapsed to the
 in-plane (xy) axes before any measure is computed. The result dict carries `dims`/`dimsAuto`/`dimsReason`.
+
+The `auto` cut-offs (`_detect_motion_dims`), on pairs of consecutive steps pooled over the image's
+tracks of 4 positions or more:
+- **2D** when Z never varies. Also when no track has 4 positions, although nothing was assessed (#3262).
+- **3D**, with a QC finding (`tracking.motion_dims_uncertain`), under 50 pairs.
+- **3D** when the Z autocorrelation is above 0.1 and at least half the mean of X and Y, and the 3D
+  persistence is at least 0.6 of the in-plane one.
+- **2D** when the Z autocorrelation is 0.1 or less and the 3D persistence is at most half the in-plane one.
+  Cells that move at random have no in-plane persistence to compare with, so real Z motion can be
+  dropped here at high confidence, which lowers their speeds by about a fifth (#3340).
+- **3D**, with the same QC finding, for anything else.
+
+`auto` decides per image, so one set can mix 2D and 3D numbers. The dimensions used are in QC as
+`motionDims`, which the cohort check compares across images. Four limits:
+- `3D` on a segmentation without Z measures in 2D but records `motionDims` 3 (#3258).
+- The approach measures keep the contacts task's own distance, 3D on a Z-stack, when the tracks are
+  measured in 2D (#3259).
+- Applying track corrections re-measures the segmentation with `auto` and no window, whatever it was
+  measured with before (#3342).
+- The diagnostics (*Track diagnostics*) always use every axis the segmentation has, whatever `dims` says.
 
 ### Track measure definitions
 
@@ -500,7 +521,7 @@ doi:10.1016/j.immuno.2021.100003.
 ```julia
 struct Track
     id::Int
-    t::Vector{Float64}       # physical time (frame index × time_step seconds)
+    t::Vector{Float64}       # physical time (frame index × time_step, minutes)
     coords::Matrix{Float64}  # n_steps × n_dims, physical space (px × pixel_res µm), columns x, y[, z]
 end
 ```
@@ -511,9 +532,11 @@ order and code that needs one axis (the motion-dims detector, the 2D collapse) l
 
 Coordinates are read **in pixels** from `obsm/spatial` and time **as frame index** from
 `obsm/temporal` (via the `LabelProps` chain — no raw HDF5), then converted to physical units at
-compute time using `img_physical_sizes(img)` (µm/px per axis + s/frame, read from `img.meta`,
-persisted at import from the OME-NGFF scale transform). If physical metadata is absent the
-conversion falls back to `1.0` (pixel/frame units) — measures stay correct, just unscaled.
+compute time using `img_physical_sizes(img)` (µm/px per axis + min/frame, read from `img.meta`,
+persisted at import from the OME-NGFF scale transform). An image with no pixel size or no frame
+interval is refused (`requires.scale`). A Z-stack with no Z spacing runs with 1 µm per plane, which
+distorts every 3D measure, and is flagged in the task log and QC (`docs/MODULES.md` → *`scale`*).
+Time is frame index × one interval for the whole movie, so uneven frame times aren't accounted for.
 
 ### Output — per-cell in cell `obs`, per-track in a companion table
 
@@ -571,7 +594,8 @@ track; the member cells' `track_id`s select rows from the track table — see `d
 
 `track_measures` is a deterministic function of the track coordinates, so it caches: the sentinel
 is `live.cell.speed` present in the cell `obs` **and** the `{value_name}__tracks.h5ad` file
-existing. A cached run is skipped; `forceRecompute=true` overrides. **The tracking task owns
+existing. A cached run is skipped; `forceRecompute=true` (the default) overrides. The sentinel doesn't
+look at the settings, so with `forceRecompute=false` a changed `dims` or `windowMinutes` is ignored (#3257). **The tracking task owns
 invalidation** — when btrack writes new `track_id`s it drops any stale `live.cell.*` /
 `live.track.*` obs columns (`tracking_utils.py._write_back` via the `drop_obs` chain verb, see
 `docs/DATAMODEL.md`); `track_measures` likewise drops any leftover broadcast

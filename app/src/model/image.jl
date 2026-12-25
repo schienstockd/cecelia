@@ -962,8 +962,8 @@ reports the interval in minutes (`TimeIncrement / 60`), so track speed comes out
 
 The values are persisted into `meta` at import time (the omezarr import reads them from the
 OME-XML via `ome_types`/`dim_utils`); this accessor is pure-Julia and does no Python/XML I/O.
-Any axis (or the time step) absent from `meta` falls back to `1.0` (pixel-space), so measures
-remain correct in pixel/frame units when physical metadata is unavailable.
+Any axis (or the time step) absent from `meta` falls back to `1.0`, which nothing downstream
+can tell from a recorded 1 µm: with no Z size alone, every 3D distance is distorted (`img_defaulted_scale`).
 """
 function img_physical_sizes(img::CciaImage)::Tuple{Vector{Float64}, Float64}
     m = img.meta
@@ -1047,8 +1047,7 @@ legitimately has none. A size whose unit the import only assumed (`PIXEL_UNIT_AS
 with ResolutionUnit NONE, its number labelled µm by Bio-Formats) is not calibrated — that number is
 pixels per pixel, the case this gate exists to stop; a calibration edit clears the mark.
 
-The companion to `img_physical_sizes`, which defaults a missing axis to `1.0` so that measures stay
-correct in pixel units. That default is deliberately indistinguishable from a genuine 1 µm/px, so any
+The companion to `img_physical_sizes`, which defaults a missing axis to `1.0`. That default is deliberately indistinguishable from a genuine 1 µm/px, so any
 consumer that *reports* µm (rather than just computing) needs this to tell "uncalibrated" from
 "calibrated at 1.0" — `pop_df(…; centroids = :physical)` uses it to warn instead of relabelling pixels
 as microns. (`api_images_meta_get` keeps the same distinction for the UI by reading `meta` raw.)

@@ -1000,7 +1000,7 @@ measure kind, not the `live.`/`flow.` prefix); `"allObs": true` offers EVERY obs
 regions and the rest too. For a task that can rank or weight by any measure (`spatialAnalysis.roiDiscovery` → *Rank by*); a model-fitting
 picker keeps the default, where an id-like obs column would be a feature nobody meant.
 
-**`motionDimsSelection`** — `auto | 2D | 3D` selector for whether track/behaviour measures are computed in-plane or in full 3D (used by `tracking.track_measures`). In `auto` it calls `GET /api/tracking/motion-dims` for the selected image + sibling `valueName` (server-side detector, cached by h5ad mtime) and shows the recommendation **+ a warning before Run** (e.g. "Auto → 2D — z is non-migratory jitter…"), with override to 2D/3D. Value sent: `"auto"`/`"2D"`/`"3D"`; the handler resolves `auto` via `detect_motion_dims`. See `docs/TRACKING.md` → *Motion dimensionality*.
+**`motionDimsSelection`** — `auto | 2D | 3D` selector for whether track/behaviour measures are computed in-plane or in full 3D (used by `tracking.track_measures`). In `auto` it calls `GET /api/tracking/motion-dims` for the selected image + sibling `valueName` (server-side detector, cached by h5ad mtime) and shows the recommendation **+ a warning before Run** (e.g. "Auto → 2D — z reads as jitter…"), with override to 2D/3D. Value sent: `"auto"`/`"2D"`/`"3D"`; the handler resolves `auto` via `detect_motion_dims`. See `docs/TRACKING.md` → *Motion dimensionality*.
 ```json
 { "key": "dims", "label": "Motion dimensions", "type": "motionDimsSelection", "default": "auto" }
 ```
@@ -1578,7 +1578,7 @@ values (strings, numbers, a sibling's value): the watch compares them as one JSO
 
   | | message / severity | flag |
   |---|---|---|
-  | motion dims | "2D recommended" — a mild, actionable note | z is *reversing*: the axis is jitter (`fail`) |
+  | motion dims | "2D recommended" — a mild, actionable note | z is *reversing*: the axis reads as jitter (`fail`) |
   | grid spacing | "64×64 grid · 33 MB" — an ordinary setting | image uncalibrated, so µm are read as px (`warn`) |
 
   **Rule of thumb: if re-running with a different setting would not change it, it is a flag, not a
