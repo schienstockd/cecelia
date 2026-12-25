@@ -97,26 +97,37 @@ _run_step_funs(fn::AbstractString)::Set{String} =
     (t = try _task_from_fun_name(String(fn)) catch; nothing end;
      Set{String}(vcat(String(fn), t === nothing ? String[] : _composite_step_names(t))))
 
+# The logged `inputs` of a run, minus a picker its composite sets itself (`_composite_sets`). A
+# correction logged while `measureLabels`' picker was on its form lists that one too, and never read it.
+function run_entry_inputs(e)::Vector{Any}
+    ins = _rl_get(e, "inputs", nothing)
+    ins isa AbstractVector || return Any[]
+    Any[d for d in ins if d isa AbstractDict && !_composite_sets(_rl_str(e, "fun"), _rl_str(d, "param"))]
+end
+
 # The newest `done` entry in `entries` that wrote (name, ns). For an `into` output, a run that SHARES A
 # STEP with `fun_name` and wrote or wrote into that name: a re-measure's maker is the segment + measure
 # composite that measured the label set (both run `segment.measureLabels`), a re-track's the tracking
-# composite — but never the segmentation that made the label set its tracks were written into.
+# composite — but never the segmentation that made the label set its tracks were written into. A label
+# correction (`task_corrected_key`) rewrites the pixels, so whichever run made the set is its maker too.
 function _run_maker(entries, fun_name::AbstractString, name::AbstractString, ns::AbstractString, into::Bool,
                     leaves_cache::Dict{String,Any})
     mine = into ? _run_step_funs(fun_name) : Set{String}()
+    corrects = into && !isempty(task_corrected_key(fun_name))
     steps_cache = Dict{String,Set{String}}()
     for e in Iterators.reverse(entries)
         run_entry_status(e) == "done" || continue
         # no params at all = logged before params were recorded: its output name is unknowable. (Not
         # `r.legacy`, which also reads a run whose only param was its `valueName` as legacy.)
         _rl_get(e, "params", nothing) isa AbstractDict || continue
-        run_entry_unchanged(e) && continue          # wrote nothing, so made nothing
+        run_entry_can_be_maker(e) || continue
         r = run_log_row(e)
-        into && isdisjoint(mine, get!(() -> _run_step_funs(r.fn), steps_cache, r.fn)) && continue
+        shares = !into || !isdisjoint(mine, get!(() -> _run_step_funs(r.fn), steps_cache, r.fn))
+        shares || corrects || continue
         lv = get!(() -> _history_leaves(r.fn), leaves_cache, r.fn)
         lv === nothing && continue
         (n2, ns2, into2) = try _run_output_identity(r.fn, r.params, lv) catch; ("", "", false) end
-        (n2 == name && ns2 == ns && (into || !into2)) && return e
+        (n2 == name && ns2 == ns && (!into2 || (into && shares))) && return e
     end
     nothing
 end
@@ -139,7 +150,8 @@ function run_replaces(fun_name::AbstractString, img::CciaImage, params::Abstract
     (ns == "" && !into && keep_previous_version()) && return nothing
     # existence: read off the image where the namespace allows it; else (and for a write-into) a run made it
     # a kept analysis's run is a project folder: it exists or not, whatever any image's log says
-    on_img = into ? nothing : ns == KEPT_ANALYSIS_NS ?
+    # (a correction rewrites a set that is there, whoever made it)
+    on_img = into && isempty(task_corrected_key(fun_name)) ? nothing : ns == KEPT_ANALYSIS_NS ?
         ispath(kept_analysis_dir(img_project_dir(img), fun_name, name)) : _run_has_output(img, name, ns)
     on_img === false && return nothing          # a new output: no log walk at all
     cache = Dict{String,Any}()
@@ -273,12 +285,13 @@ output, or one the staleness record cannot judge, still counts.
 function run_pop_reads(img::CciaImage; current::Bool = false)::Dict{Tuple{String,String},Vector{String}}
     out = Dict{Tuple{String,String},Vector{String}}()
     leaves = Dict{String,Any}()
-    gone = current ? stale_outputs_for(img).out_of_step : Set{String}()
+    # by run, not by task id: a restarted task keeps its id, and the restart's result may stand
+    gone = current ? stale_outputs_for(img).out_of_step_runs : Set{Tuple{String,String}}()
     # the whole history: this guards a gate edit against runs that depend on it, however old
     for e in read_run_log_history(img)
         r = run_log_row(e)
         r.status in ("done", RUN_LOG_RUNNING) || continue
-        _rl_str(e, "taskId") in gone && continue
+        _stale_run_key(e) in gone && continue
         lv = get!(() -> _history_leaves(r.fn), leaves, r.fn)
         lv === nothing && continue
         # every population picker: a track analysis on `B/qc/_tracked` reads the cell gate `/qc` too

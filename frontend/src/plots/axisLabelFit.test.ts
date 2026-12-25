@@ -66,9 +66,11 @@ describe('fitTickLabels', () => {
   })
 })
 
-// the builder end to end: a boxplot of long population paths with rotated labels
+// the builder end to end: a boxplot of long population names with rotated labels. The axis shows each
+// population's own name, so it is the NAME that is long here, not only its path
 const PlotStub = new Proxy({}, { get: (_t, k) => (...a: unknown[]) => ({ mark: k, a }) }) as never
-const path = (i: number) => `/live/qc/T cells/CD8+/CD44hi CD62Llo/effector memory subset ${i}`
+const name = (i: number) => `CD8+ CD44hi CD62Llo effector memory T cells in draining node ${i}`
+const path = (i: number) => `/live/qc/T cells/${name(i)}`
 const box: PlotDataResponse = {
   chartType: 'boxplot', measure: 'speed', granularity: 'cell',
   series: [1, 2, 3, 4, 5, 6, 7, 8].map(i => ({ pop: path(i), value_name: 'T', uID: 'img1',
@@ -86,19 +88,19 @@ describe('buildPlotOptions — long rotated category labels', () => {
     expect(opts.marginBottom).toBeGreaterThan(76)
     expect(opts.marginLeft).toBeGreaterThan(56)
   })
-  it('never lets the labels take more than the cap, and shortens them with the full path on hover', () => {
+  it('never lets the labels take more than the cap, and shortens them with the full name on hover', () => {
     const opts = build({ plotHeight: 200 })
     expect(opts.marginBottom).toBeLessThanOrEqual(80)
     const shown = opts.x.tickFormat(0)
     expect(shown).toContain('…')
-    expect(opts._tickTitles.x[shown]).toBe(path(1))
+    expect(opts._tickTitles.x[shown]).toBe(name(1))
   })
   it('flipped chart: series labels past the y cap are shortened too', () => {
     const opts = build({ rotate: true, rotateXLabel: false })
     const y = opts.y.tickFormat(0)
     expect(opts.marginLeft).toBeLessThanOrEqual(Y_LABEL_MARGIN_MAX)
     expect(y).toContain('…')
-    expect(opts._tickTitles.y[y]).toBe(path(1))
+    expect(opts._tickTitles.y[y]).toBe(name(1))
   })
 })
 
@@ -120,9 +122,9 @@ describe('facetHeaderMaxPx', () => {
 describe('buildPlotOptions — facet headers', () => {
   it('series facets: long headers are shortened to their panel, full name on hover', () => {
     const opts = build({ facetBy: 'series', rotateXLabel: false })
-    const shown = opts.fx.tickFormat(path(1))
+    const shown = opts.fx.tickFormat(name(1))
     expect(shown).toContain('…')
-    expect(opts._tickTitles.fx[shown]).toBe(path(1))
+    expect(opts._tickTitles.fx[shown]).toBe(name(1))
     expect(opts._tickTitles.x).toBeUndefined()
   })
   it('the shortened header fits one facet band of the built margins', () => {
@@ -130,7 +132,7 @@ describe('buildPlotOptions — facet headers', () => {
     const inner = 400 - opts.marginLeft - opts.marginRight
     const w = (s: string) => s.length * 11 * 0.55   // the builder's metric without a DOM
     // one band (8 facets, inner padding 0.1, 6 px gap), never under the 3-character floor
-    expect(w(opts.fx.tickFormat(path(1)))).toBeLessThanOrEqual(Math.max(11 * 3, inner / 7.9 - 6))
+    expect(w(opts.fx.tickFormat(name(1)))).toBeLessThanOrEqual(Math.max(11 * 3, inner / 7.9 - 6))
   })
   it('leaves headers alone when they fit', () => {
     const opts = build({ facetBy: 'series', rotateXLabel: false, plotWidth: 20000 })
@@ -150,10 +152,10 @@ describe('buildPlotOptions — facet headers', () => {
 
 describe('fitCellTitles — grid-facet cell titles (track plots)', () => {
   it('shortens a long title to one cell and keeps the full name for hover', () => {
-    const [a, b] = fitCellTitles([{ t: path(1), fx: 0 }, { t: 'short', fx: 1 }], 300, 2, 10)
+    const [a, b] = fitCellTitles([{ t: name(1), fx: 0 }, { t: 'short', fx: 1 }], 300, 2, 10)
     expect(a.t).toContain('…')
     expect(a.t.length * 10 * 0.55).toBeLessThanOrEqual(300 / 1.9 - 6 - 4)
-    expect(a.full).toBe(path(1))
+    expect(a.full).toBe(name(1))
     expect(b).toEqual({ t: 'short', fx: 1, full: 'short' })
   })
 })

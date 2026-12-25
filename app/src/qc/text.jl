@@ -107,6 +107,12 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "Channel {channel} clipped at the 8-bit file's ceiling",
         long  = "Judge detector clipping on the original acquisition file — this 8-bit file looks like a rescaled export, so its ceiling need not be the detector's."),
 
+    # cells with voxels at the import probe's ceiling, counted at measure time (qc/clipped_cells.jl);
+    # `{channel}` is the channel NAME here, `{count}` / `{n_all}` cells (cell-frames on a movie)
+    "measure.cells_clipped" => (
+        short = "{count} of {n_all} cells have clipped intensity in {channel}",
+        long  = "Their {channel} reads lower than it is — keep them out of {channel} comparisons, and lower the gain or exposure in the next acquisition."),
+
     # depth / time trends from the import profile (qc/profile.jl): the measurement, not a cause —
     # bleaching, drift and cells leaving read the same here. One finding per kind, channels listed.
     "import.signal_fades" => (
@@ -335,8 +341,8 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "Dynamic-range gain clipped {value} voxels",
         long  = "Turn 'Restore dynamic range' off and re-run — the bright end of every smoothed channel is flat."),
     "smooth.no_effect" => (
-        short = "Smoothing changed little",
-        long  = "This input was not photon-limited — the extra store is likely redundant."),
+        short = "Smoothing filled few empty pixels",
+        long  = "Either the input had few, so it was not photon-limited and smoothing mostly blurred it, or it is too sparse for these settings — compare it with the unsmoothed version."),
 
     # denoise (SUPPORT) — the input is what matters, since a shot-noise denoiser can't help what it
     # can't see. When ALL selected channels are saturated the task errors before writing anything;
@@ -390,7 +396,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "Their position was predicted from neighbours — check those timepoints before measuring on them."),
     "drift.rotation.capped" => (
         short = "{value} frame(s) rotated past the cap",
-        long  = "The rigid estimator hit the per-frame rotation cap and predicted those frames' rotation from neighbours — check whether the stage really rotated that much, or a moving object dominates the reference channel."),
+        long  = "They turned further from the first frame than Max rotation allows, so their shift and rotation came from neighbours — check whether the stage really rotated that much, or a moving object dominates the reference channel."),
 
     # flow-based per-pixel registration (cleanupImages.flowRegister). Fires when the dense-flow
     # aligner is chronically saturating its per-pixel clamp — either the sample is deforming more

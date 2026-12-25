@@ -188,6 +188,18 @@ class SitkRigidTest(unittest.TestCase):
             self.assertLess(abs(got_angles[2] - 0.5 * (got_angles[1] + got_angles[3])), 0.05,
                             'interpolated angle must be the linear midpoint of its neighbours')
 
+    def test_the_cap_is_on_rotation_from_the_first_frame(self):
+        """1° per frame under a 2.5° cap: no frame turns more than the cap against the one before,
+        but from frame 3 on each is past it against frame 0. Those are dropped, and with no kept
+        frame after them they hold frame 2's angle and shift."""
+        angles = [1.0 * t for t in range(6)]
+        arr, du, _, _ = _rigid_movie(angles, [(0.0, 1.0 * t) for t in range(6)])
+        positions, got, interp, _ = cu.sitk_estimate_rigid(arr, 0, du, n_t=6, max_angle_deg=2.5)
+        self.assertEqual(interp, [3, 4, 5])
+        np.testing.assert_allclose(np.abs(got), [0, 1, 2, 2, 2, 2], atol=0.3)
+        for t in interp:
+            np.testing.assert_array_equal(positions[t], positions[2])
+
     def test_handles_a_3d_movie_with_in_plane_rotation(self):
         """3D movies are supported via `Euler3DTransform` with X/Y rotations frozen (option B in
         DRIFT_RIGID_PLAN.md). The fit recovers the in-plane rotation and 3D translation; no
@@ -266,6 +278,17 @@ class RigidApplyTest(unittest.TestCase):
                 self.assertIsInstance(hi, int)
                 self.assertGreaterEqual(lo, 0)
                 self.assertLessEqual(hi, canvas_shape[du.dim_idx(ax)])
+
+    def test_every_frame_is_linearly_interpolated(self):
+        """Half a pixel of shift on a lone pixel of 100: linear interpolation splits it 50 / 50. The
+        canvas starts at the smallest offset of all frames, so the first frame, which did not move,
+        is the one that lands between pixels here."""
+        arr, du, _, _ = _rigid_movie([0.0, 0.0], [(0.0, 0.0), (0.0, 0.0)], shape_yx=(16, 16))
+        arr[:] = 0
+        arr[:, 0, 0, 8, 8] = 100
+        out = cu.rigid_correct_im(arr, du, np.array([[0.0, 0.0], [0.0, 0.5]]), np.zeros(2))
+        self.assertEqual(sorted(out[0][out[0] > 0].tolist()), [50, 50])
+        self.assertEqual(out[1][out[1] > 0].tolist(), [100])
 
     def test_round_trip_aligns_every_frame_onto_frame_zero(self):
         """The core contract for P3: after `rigid_correct_im`, feature masks agree across frames.

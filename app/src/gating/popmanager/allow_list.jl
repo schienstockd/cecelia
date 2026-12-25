@@ -73,6 +73,7 @@ Returns `[(value_name, populations=[(path, name, colour, pop_type, granularity, 
 """
 function population_accept_groups(imgs, value_names_for::Function, load_map::Function,
                                   accepts::AbstractVector; include_all_cells::Bool = true,
+                                  has_cells::Function = _v -> true,
                                   derived_ok::Function = (_v, _pt, _parent, _dpath) -> true)
     acc = _normalise_accepts(accepts)
     isempty(acc) && error("accepts is empty — a popSelection must declare at least one pop_type")
@@ -87,14 +88,14 @@ function population_accept_groups(imgs, value_names_for::Function, load_map::Fun
           kept = NamedTuple[]
           # The synthetic "all cells" root ("/") has no gating-map identity — uid is empty; a
           # capture that references it restores by (value_name, "/") alone.
-          want_all_cells && push!(kept, (path = "/", name = "all", colour = "#7c93b8",
+          # Only on a segmentation with a cell table: a skeleton-only one (`SHG`, listed for its
+          # branch pops) has no cells for "all" to mean.
+          (want_all_cells && has_cells(g.value_name)) && push!(kept, (path = "/", name = "all", colour = "#7c93b8",
                                          pop_type = "live", uid = "", run = "", run_at = "",
                                          granularity = "cell", category = "gated"))
           for p in g.populations
-              # branch is a THIRD granularity distinct from cell/track (BRANCHING_PLAN Decision 2);
-              # detect it explicitly before falling back to the cell/track binary.
-              gran = string(p.pop_type) == "branch" ? "branch" :
-                     is_track_pop(p.pop_type, p.path) ? "track" : "cell"
+              # branch is a THIRD granularity distinct from cell/track (BRANCHING_PLAN Decision 2)
+              gran = pop_granularity(p.pop_type, p.path)
               cat  = pop_category(p.pop_type, p.path)
               _accept_permits(acc, gran, cat) || continue
               push!(kept, (path = p.path, name = p.name, colour = p.colour,
@@ -335,7 +336,7 @@ function _fill_track_sources!(out::Dict{Int,Union{String,Nothing}}, labs::Vector
                               tids::Vector{Float64}, srcs::Union{Nothing,Vector{String}})
     @inbounds for i in eachindex(labs, tids)
         tid = tids[i]
-        (isfinite(tid) && tid > 0) || continue
+        is_track_id(tid) || continue
         s = srcs === nothing ? "" : srcs[i]
         out[Int(labs[i])] = isempty(s) ? nothing : s
     end

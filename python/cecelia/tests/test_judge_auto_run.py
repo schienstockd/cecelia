@@ -15,7 +15,7 @@ from unittest import mock
 from cecelia.effectiveness import auto_run
 from cecelia.effectiveness.console import DashboardState, render_dashboard, _ANSI_RE
 from cecelia.tests.test_judge_auto_fix import FIX, _answer, _AutoFixture
-from cecelia.tests.test_judge_record import _bug
+from cecelia.tests.test_judge_backlog import legacy, the_list
 
 NOW = _dt.datetime(2026, 11, 4, 9, 0, tzinfo=_dt.timezone.utc)
 
@@ -66,7 +66,7 @@ class StatusLineTest(_AutoFixture):
         self.tracker.start(record="2026-11-03", total=3, until=None, log=None)
         self.tracker.update(done=3, spent=4.5)
         self.tracker.finish("usage limit")
-        ended = auto_run._parse(auto_run.read()["finished"])
+        ended = auto_run.parse_time(auto_run.read()["finished"])
         kind, text = self.line(now=ended + _dt.timedelta(hours=1))
         self.assertEqual(kind, "finished")
         self.assertIn("(usage limit) · 3/3 sessions · $4.50", text)
@@ -83,8 +83,7 @@ class StatusLineTest(_AutoFixture):
 
 class RunTracksTest(_AutoFixture):
     def test_the_run_writes_its_progress_and_end(self):
-        record = self.build(bugs=[_bug("B4", verify=FIX, file="c.py", branch="feat/y"),
-                                  _bug("B5", verify=FIX, file="d.py", branch="feat/z")])
+        record = the_list(legacy(4, verify=FIX, file="c.py"), legacy(5, verify=FIX, file="d.py"))
         self.changed = "a.py\n"
         seen = []
         tracker = auto_run.Tracker()
@@ -92,20 +91,25 @@ class RunTracksTest(_AutoFixture):
         tracker.update = lambda **kw: (real(**kw), seen.append(dict(auto_run.read())))[0]
         answers = [_answer("not_real") | {"bugs": [{"key": k, "outcome": "not_real", "reason": "no"}]}
                    for k in ("fanout-b4", "fanout-b5")]
-        with mock.patch.object(self.af, "landed", return_value={}), \
-                mock.patch.dict(os.environ, {auto_run.LOG_ENV: "/x/auto.log"}):
-            self.af.run(record, out=io.StringIO(), path=self.log, auto_log=self.auto, main=self.main,
+        with mock.patch.dict(os.environ, {auto_run.LOG_ENV: "/x/auto.log"}):
+            self.af.run(record, out=io.StringIO(), auto_log=self.auto, main=self.main,
                         session=self.session(*answers), sh=self.sh(), tracker=tracker)
-        self.assertEqual([(s["current"], s["done"]) for s in seen[:2]], [("B4", 0), ("B4", 1)])
+        self.assertEqual([(s["current"], s["done"]) for s in seen[:3]], [(None, 0), ("#4", 0), ("#4", 1)])
         final = auto_run.read()
         self.assertEqual((final["total"], final["done"], final["spent"], final["end"], final["log"]),
                          (2, 2, 3.0, "done", "/x/auto.log"))
         self.assertIsNotNone(final["finished"])
 
+    def test_a_run_that_ends_before_its_first_session_says_how(self):
+        def sh(argv, *a, **k):
+            return subprocess.CompletedProcess(argv, 1 if argv[:2] == ["git", "fetch"] else 0, "", "no route")
+        self.af.run(the_list(legacy(4, verify=FIX)), out=io.StringIO(),
+                    auto_log=self.auto, main=self.main, sh=sh, tracker=auto_run.Tracker())
+        self.assertEqual((auto_run.read()["done"], auto_run.read()["end"]), (0, "git fetch failed"))
+
     def test_a_dry_run_writes_nothing(self):
-        with mock.patch.object(self.af, "landed", return_value={}):
-            self.af.run(self.record, out=io.StringIO(), dry_run=True, path=self.log, auto_log=self.auto,
-                        main=self.main, tracker=auto_run.Tracker())
+        self.af.run(self.record, out=io.StringIO(), dry_run=True, auto_log=self.auto,
+                    main=self.main, tracker=auto_run.Tracker())
         self.assertFalse(auto_run.state_path().exists())
 
 
@@ -164,6 +168,12 @@ class TerminalLostTest(_AutoFixture):
 
 
 class DetachTest(_AutoFixture):
+    def setUp(self):
+        super().setUp()
+        load = mock.patch.object(self.rv._backlog, "load", return_value=self.record)
+        load.start()
+        self.addCleanup(load.stop)
+
     def test_detach_restarts_itself_in_its_own_session_logging_to_a_file(self):
         seen = {}
 
@@ -190,7 +200,6 @@ class DetachTest(_AutoFixture):
 
     @unittest.skipUnless(os.name == "posix", "state.try_lock is POSIX only; the judge runs on Linux")
     def test_a_second_run_starts_nothing_while_one_holds_the_lock(self):
-        self.rec.write(self.record)
         fake = mock.Mock()
         held = auto_run.run_lock()
         self.addCleanup(held.close)
@@ -202,7 +211,6 @@ class DetachTest(_AutoFixture):
         self.assertIn("another run is going", err.getvalue())
 
     def test_a_crash_is_written_as_the_end(self):
-        self.rec.write(self.record)
 
         def boom(record, **kw):
             kw["tracker"].start(record=record["date"], total=1, until=None, log=None)

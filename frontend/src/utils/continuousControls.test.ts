@@ -234,7 +234,7 @@ describe('nobody hand-rolls a fourth debounce', () => {
 // the log rail. `usePlotResize` is the fix (rAF coalescing + skip a render the size did not ask for).
 // Meta-ratchet: growing RO_EXEMPT requires bumping RO_EXEMPT_MAX in the same PR, so a reviewer sees
 // "weaken the check" attempts.
-const RO_EXEMPT_MAX = 7
+const RO_EXEMPT_MAX = 8
 const RO_EXEMPT: Record<string, string> = {
   'components/canvas/CanvasPanel.vue':
     'writes its OWN height to keep a square plot square — but through rafCoalesce, NOT in the callback (pinned below)',
@@ -254,6 +254,8 @@ const RO_EXEMPT: Record<string, string> = {
   'modules/ViewerWindow.vue': 'schedules a debouncedLatest publish; callback writes no DOM',
   'components/SelectionTable.vue':
     'fit="fill" measures its parent to widen one column to the spare width — through rafCoalesce, NOT in the callback (pinned below)',
+  'components/canvas/CanvasTray.vue':
+    'measures its row to choose how many chips fit — filling it changes its height, so through rafCoalesce, NOT in the callback (pinned below)',
 }
 
 describe('no plot re-renders into the element it observes', () => {
@@ -295,6 +297,8 @@ describe('no plot re-renders into the element it observes', () => {
     'components/TeleportPopover.vue': 'reposition',
     // widens a column INSIDE the box it observes, to exactly that box's width
     'components/SelectionTable.vue': 'parentPx',
+    // chooses which chips go on the row it observes; the chips change the row's height
+    'components/canvas/CanvasTray.vue': 'width.value',
   }
   it.each(Object.entries(RO_SCHEDULED))(
     '%s schedules its write instead of writing in the callback', (path, inlineFn) => {

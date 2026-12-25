@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { boardFromCanvas, sendToBoardText, PLACED_KEY, panelHeading, panelsByUnit, parseWorkbenchUnits, planPlacement, redrawState, userCopy, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
+import { boardFromCanvas, sendToBoardText, PLACED_KEY, panelHeading, panelsByUnit, parseWorkbenchUnits, keptCaptures, keptCaptureId, keptFileKey, planPlacement, redrawState, userCopy, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
 
 const claude = { profile: 'default', via: 'claude', model: 'claude-opus-5-5' }
 const speed: WorkbenchUnit = { id: 'a1', kind: 'summary', ref: 'track_measures', createdBy: claude,
@@ -19,6 +19,43 @@ describe('parseWorkbenchUnits', () => {
   it('reads a missing or malformed reply as no units', () => {
     expect(parseWorkbenchUnits(null)).toEqual([])
     expect(parseWorkbenchUnits({ units: 'no' })).toEqual([])
+  })
+  it('keeps the capture when a unit has records for two threads, one a reason', () => {
+    const got = parseWorkbenchUnits({ units: [{ id: 'k', kind: 'interactive', ref: 'scratch' }],
+      kept: [{ unitId: 'k', entryId: 'OLD', captureId: 'cap-1' }, { unitId: 'k', entryId: 'NEW', reason: 'gone from scratch' }] })
+    expect(got[0]!.kept).toEqual({ captureId: 'cap-1' })
+  })
+  it('gives a unit its links in file order, dropping a record missing a field', () => {
+    const got = parseWorkbenchUnits({
+      units: [{ id: 'a', kind: 'interactive', ref: 'scratch' }, { id: 'b', kind: 'summary', ref: 'population_summary' }],
+      links: [{ unitId: 'a', entryId: 'E', section: 's01' }, { unitId: 'a', entryId: 'F', section: 's04' },
+              { unitId: 'b', entryId: 'E' }, { unitId: 'b', entryId: 'E', section: 's02' }],
+    })
+    expect(got.map(u => u.links)).toEqual([[{ entry: 'E', section: 's01' }, { entry: 'F', section: 's04' }],
+                                           [{ entry: 'E', section: 's02' }]])
+    expect(parseWorkbenchUnits({ units: [{ id: 'a', kind: 'interactive', ref: 'scratch' }] })[0]!.links).toBeUndefined()
+  })
+  it('gives a scratch unit its kept record: the capture its thread kept, or why it could not', () => {
+    const sc = (id: string): WorkbenchUnit => ({ id, kind: 'interactive', ref: 'scratch', state: { file: `s/${id}.png` } })
+    const got = parseWorkbenchUnits({
+      units: [sc('k'), sc('r'), sc('n'), runs],
+      kept: [{ unitId: 'k', entryId: 'E', captureId: 'cap-1' }, { unitId: 'r', entryId: 'E', reason: 'gone from scratch' },
+             { unitId: runs.id, captureId: 'cap-x' }, { unitId: 'n' }, null, 'junk'],
+    })
+    expect(got.map(u => u.kept)).toEqual([{ captureId: 'cap-1' }, { reason: 'gone from scratch' }, undefined, undefined])
+    expect([...keptCaptures(got)]).toEqual([['k', 'cap-1']])     // only a kept capture, only a scratch unit
+    // a duplicated panel has no unitId: it finds the copy by its file at the same content
+    const withSha = parseWorkbenchUnits({ units: [{ ...sc('k'), state: { file: 's/k.png', sha256: 'ab' } }],
+                                          kept: [{ unitId: 'k', captureId: 'cap-1' }] })
+    const m = keptCaptures(withSha)
+    expect(m.get(keptFileKey({ file: 's/k.png', sha256: 'ab' }))).toBe('cap-1')
+    expect(m.get(keptFileKey({ file: 's/k.png', sha256: 'cd' }))).toBeUndefined()   // redrawn: another file
+    expect(keptFileKey({ file: 's/k.png' })).toBe('')
+    // a unit finds its capture by its id, else by its file at the same content
+    expect(keptCaptureId(m, 'k', {})).toBe('cap-1')
+    expect(keptCaptureId(m, 'copy', { file: 's/k.png', sha256: 'ab' })).toBe('cap-1')
+    expect(keptCaptureId(m, undefined, { file: 's/k.png', sha256: 'cd' })).toBe('')
+    expect(parseWorkbenchUnits({ units: [sc('k')] })[0]!.kept).toBeUndefined()   // an older server sends no `kept`
   })
 })
 
@@ -163,7 +200,7 @@ describe('boardFromCanvas', () => {
   })
   it('nor the Rounds view state, the layout of this page', () => {
     const b = boardFromCanvas([at(0, 0, sum('a'))], onBoard, { scope: 'local', workbenchView: 'rounds',
-      roundsOpened: ['k'], roundsFolded: [], roundsHidden: ['h'] })
+      roundsOpen: { key: 'k', newest: 'k' }, threadOpen: { entryId: null, newest: 'k' }, roundsOpened: ['k'], roundsHidden: ['h'] })
     expect(b.shared).toEqual({ scope: 'local' })
   })
   it('rows whose counts share no small multiple get one column per plot', () => {

@@ -19,6 +19,7 @@ import type { CciaImage } from '../stores/project'
 import { imageAxes, type Axis } from '../utils/taskGating'
 import { asRoleMap } from '../utils/channelRoles'
 import { isUmParam, isUnitParam, clampLength, scaledDefault, hasUmParam } from './umRange'
+import { framesKeysOf, heldFrames } from './timeParams'
 
 /** A param's saved value: its own key, else the first former key (a renamed param) holding one. */
 export function savedValueFor(p: ParamDef, saved: ParamValues): unknown {
@@ -49,7 +50,14 @@ export function storedValueFor(p: ParamDef, saved: ParamValues): unknown {
  *  flat copies dropped, so the run cannot read a stale flat value over the edit. */
 export function withStoredValue(p: ParamDef | undefined, key: string, value: unknown,
                                 saved: ParamValues): ParamValues {
-  const out: ParamValues = { ...saved, [key]: value as ParamValues[string] }
+  // a value saved in frames before the setting was in minutes runs over the minutes one
+  // (`time_param_frames`), so an edit drops it — flat, or inside the section value — and the edit runs
+  const retired = framesKeysOf(p, p?.type === 'section' ? storedValueFor(p, saved) : saved[key], value)
+  const kept = p?.type === 'section' && retired.length && value && typeof value === 'object'
+    ? Object.fromEntries(Object.entries(value as ParamValues).filter(([k]) => !retired.includes(k)))
+    : value
+  const out: ParamValues = { ...saved, [key]: kept as ParamValues[string] }
+  for (const k of retired) delete out[k]
   if (p?.type === 'section') {
     for (const sp of p.params ?? []) for (const k of [sp.key, ...(sp.formerKeys ?? [])]) delete out[k]
   }
@@ -214,7 +222,27 @@ export function buildParamValues(def: TaskDef, saved: ParamValues, umScale = 1,
   for (const k of groupOrderKeysFor(def)) {
     if (saved[k] !== undefined) vals[k] = saved[k]
   }
+  // A value saved in frames before its setting was in minutes: kept flat, so the run gets it as stored
+  // (`time_param_frames`) and the advisory warns, until an edit of that setting drops it.
+  Object.assign(vals, heldFrames(def, saved))
   return vals
+}
+
+/**
+ * `saved` without its `oneOff` params (top level only). A correction's edit list names labels and tracks
+ * by id, so an earlier run's list would edit whatever holds those ids now.
+ */
+export function withoutOneOff(def: TaskDef, saved: ParamValues): ParamValues {
+  const out: ParamValues = { ...saved }
+  for (const p of def.params) if (p.oneOff) for (const k of [p.key, ...(p.formerKeys ?? [])]) delete out[k]
+  return out
+}
+
+/** The form after a run was submitted: its `oneOff` params back at their default, the rest untouched. */
+export function afterSubmit(def: TaskDef, vals: ParamValues): ParamValues {
+  const out = withoutOneOff(def, vals)
+  for (const p of def.params) if (p.oneOff) out[p.key] = (p.default ?? null) as ParamValues[string]
+  return out
 }
 
 /**
@@ -232,6 +260,8 @@ export function buildParamValues(def: TaskDef, saved: ParamValues, umScale = 1,
  *
  * A DRAFT wins over both: it is what the user typed and has not run yet. Reconciled through
  * `buildParamValues` rather than restored raw, because a draft outlives a spec change.
+ *
+ * `saved` is an earlier run's, so its `oneOff` params are left out; a draft's have not run yet and stay.
  */
 export function resolveInitialParams(
   def: TaskDef, draft: ParamValues | undefined, saved: ParamValues | null,
@@ -239,7 +269,7 @@ export function resolveInitialParams(
 ): ParamValues | null {
   if (draft) return buildParamValues(def, draft, umScale, defaulted)
   if (saved === null) return null
-  return buildParamValues(def, saved, umScale, defaulted)
+  return buildParamValues(def, withoutOneOff(def, saved), umScale, defaulted)
 }
 
 /** Does `p`'s default depend on the image — a `unit` param, or a group holding one? The Julia twin is
@@ -408,6 +438,8 @@ export function flattenParams(def: TaskDef, vals: ParamValues): ParamValues {
   for (const k of groupOrderKeysFor(def)) {
     if (vals[k] !== undefined) flat[k] = vals[k]
   }
+  // old frame values run over their minutes setting (`time_param_frames`), so they travel as stored
+  Object.assign(flat, heldFrames(def, vals))
   return flat
 }
 
@@ -477,6 +509,11 @@ export function showIfSatisfied(
           : items.filter(i => String(i) === String(ops.equals)).length
         if (ops.minItems !== undefined && n < Number(ops.minItems)) return false
         if (ops.maxItems !== undefined && n > Number(ops.maxItems)) return false
+        continue
+      }
+      // `{ "sigma": { "above": 0 } }`: a number setting that is switched on
+      if (ops.above !== undefined) {
+        if (got.trim() === '' || !(Number(got) > Number(ops.above))) return false
         continue
       }
       const suffixes = (k: string) => {

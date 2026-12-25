@@ -1,6 +1,10 @@
 # Workbench rounds: the agent's iteration loop as a timeline, threaded through the Blackboard
 
-**Status:** planning, parked (2026-12-21). Nothing built. Mocks: `~/Downloads/TMP/workbench_timeline_mocks.html`
+**Status:** **built** (2026-12-22): P1 Rounds view #3227, P2 threads #3233, P3 keep figures #3234, P4 backfill
+#3236. MERTK session `823e5068` backfilled on the lab box (22 sections, 42 units linked, the 3 refused figures
+added in s07 and s08; a second run: nothing new), and session `b1fbea10` too. Accordion and fold lines #3238. Open: live checks, and Decision 10's
+4-in-5 check, which waits for sessions started after P2 (on `NcLzEi` every add so far came from a
+session started before it and was linked by the backfill). Mocks: `~/Downloads/TMP/workbench_timeline_mocks.html`
 (local to the maintainer's machine; sections A and D are the design, B and C were weighed and set aside).
 **Builds on:** [`WORKBENCH_PLAN.md`](WORKBENCH_PLAN.md) (units, `add_to_canvas`, stickies),
 [`SCRATCH_VIEWS_PLAN.md`](SCRATCH_VIEWS_PLAN.md) (scratch units, the 30-day sweep),
@@ -42,9 +46,22 @@ One session (`823e5068`, 16–21 Dec) tuned the B-cell segmentation with the mai
    Workbench only; module pages keep their canvas (WORKBENCH Decision 13). The two views read the same units.
    The last view used is remembered per set in the canvas entry's `shared` (browser-written layout, as
    `tileCols` is). The Workbench Decision 2 (free layout) holds for the Canvas view.
-2. **A round is one add call** (one `at`). Newest round on top and open; the next one open; older rounds fold
-   to one line (mini thumbnails, the question, the figure count, the outcome) and open on click. P1 needs no
-   server change.
+2. **A round is one add call** (one `at`). Newest round on top. **One row is open at a time, and one thread**
+   (an accordion; the maintainer, 2026-12-22, after the build opened the newest two and kept every round he
+   opened): the newest until he opens another, and a newer add opens itself again. By default that is the
+   newest shown round of an open thread or a loose one: a parked or resolved thread never opens by itself
+   (Decision 5), and an add to one or a hide does not cancel his pick. It lapses when a newer round of an
+   open thread or a loose one arrives (reopening a thread that holds one counts as that add), or when
+   the open thread he picked in is parked or resolved: it folds to its conclusion. A pick made inside a
+   thread already parked or resolved holds. A row is a thread's
+   section with the rounds that answer it, a loose round, or a thread's stray round (it names a section
+   the entry no longer has). The others fold to one line (mini thumbnails, the question, the figure count,
+   the outcome) and open on click. Open, a section reads as the mock does: the question and the ask quoted
+   under it, the figures, then the verdict and its mark. A row is open only while its thread is.
+   Folding a row unmounts only its figures, and the verdict control drops its draft only when the
+   outcome itself changes, not on a reload, so a half-typed verdict survives a fold. The pick lives in the canvas `shared` bag, per set, with the newest
+   round it was made against; `CollapsibleSection`'s own `accordion` is not used, because it stores the
+   pick per profile and cannot let a newer add outrank it. P1 needs no server change.
 3. **A thread is a Blackboard entry; a round is one `### sNN · ` section of it.** `add_to_canvas` takes an
    optional `entry` (entryId) and `section` (`sNN`). The server checks the entry exists in this project and
    the section is in its live text (`_bb_section_ids`, `api/src/blackboard_run_review.jl`), so the section is
@@ -56,9 +73,9 @@ One session (`823e5068`, 16–21 Dec) tuned the B-cell segmentation with the mai
    way the frontend already does (`splitEntrySections`).
    **The agent's outcome is a proposal, the user's is the verdict.** The section-outcome route already stamps a
    Claude call as a proposal (`by.via == "claude"`) that never replaces a person's verdict
-   (`api/src/blackboard_run_review.jl`). The view keeps them apart: a proposal shows outlined with ✦
-   ("✦ proposes good"), the user's verdict filled; a fold line shows the user's verdict when there is one, else
-   the proposal, marked as such. Marking a round is one click on the proposal (accept) or the other two.
+   (`api/src/blackboard_run_review.jl`). The view keeps them apart: a proposal carries ✦ ("✦ good",
+   tip "Proposed by Claude, not yet marked"), the user's verdict does not; a fold line shows the user's
+   verdict when there is one, else the proposal, marked as such. Marking a round is one click on the proposal (accept) or the other two.
 5. **Grouping.** Rounds view groups by entry: open entries first (newest activity on top), then parked, then
    resolved. A resolved or parked entry folds to its title, status and the text of its last section (its
    conclusion). Rounds with no entry go in a "Loose" group by time. A section with no unit naming it shows

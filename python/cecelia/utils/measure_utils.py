@@ -83,6 +83,28 @@ _GAUSS_TRUNCATE = 4.0
 #: other obs column of a cell table was added later (clusters, regions, gates' pops, tracks).
 MEASURE_OBS_COLUMNS = ("pass",)
 
+#: Per-cell clipping: `clipped_voxels_<c>` = how many of the cell's voxels sit at channel `c`'s
+#: detector ceiling. Written to obs (a count about the measurement, not a feature: in X it would join
+#: every clustering and shape list), one column per channel the import probe found clipped
+#: (`clipCeilings`, from `meta.saturation`). Counted on the RAW values, before any Gaussian pre-smooth.
+CLIPPED_OBS_PREFIX = 'clipped_voxels_'
+
+
+def clipped_obs_column(c: int) -> str:
+    """The obs column holding channel `c`'s per-cell clipped-voxel count."""
+    return f'{CLIPPED_OBS_PREFIX}{int(c)}'
+
+
+def is_clipped_obs_column(col: str) -> bool:
+    """Whether `col` is a per-cell clipped-voxel count (`clipped_voxels_<c>`)."""
+    return col.startswith(CLIPPED_OBS_PREFIX) and col[len(CLIPPED_OBS_PREFIX):].isdigit()
+
+
+def is_measure_obs_column(col: str) -> bool:
+    """Whether measuring writes obs column `col` itself: a pass key or a clipped count."""
+    return col in MEASURE_OBS_COLUMNS or is_clipped_obs_column(col)
+
+
 def block_size_for(label_arr, target: int = DEFAULT_BLOCK_SIZE) -> int:
     """`target` rounded up to a whole number of `label_arr`'s XY chunks (the store's own tile)."""
     tile = zarr_utils.store_xy_tile(label_arr) or zarr_utils.DEFAULT_XY_TILE
@@ -217,6 +239,11 @@ class MeasureUtils:
         self.intensity_measure  = params.get('intensityMeasure', 'mean')
         self.gaussian_filter    = float(params.get('gaussianFilter', 0.0))
         self.extended_measures  = bool(params.get('extendedMeasures', False))
+        # {channel index: ceiling value} — only channels the import probe flagged as clipped, and only
+        # when the intensities come from the store it probed (the Julia handler decides; see
+        # `measure_clip_ceilings`). A voxel AT the ceiling counts as clipped (`saturation_stats`).
+        self.clip_ceilings      = {int(c): int(v) for c, v in
+                                   (params.get('clipCeilings') or {}).items()}
 
     # ── public entry point ────────────────────────────────────────────────────
 
@@ -440,9 +467,17 @@ class MeasureUtils:
         # The label→pixel grouping is the same for every channel, so build it once per label type.
         groups = {lt: np.unique(c.ravel(), return_inverse=True) for lt, c in crops.items()} \
             if self.intensity_measure == 'mean' else None
+        base_groups = (groups['base'] if groups is not None else
+                       np.unique(dense.ravel(), return_inverse=True)) if self.clip_ceilings else None
 
         for c in range(ctx['n_c']):
-            chan = self._read_channel(ctx['im_arr'], ctx['la_t'], ctx['la_c'], t_idx, c, sl, spatial)
+            ceiling = self.clip_ceilings.get(c)
+            chan, clipped = self._read_channel(ctx['im_arr'], ctx['la_t'], ctx['la_c'], t_idx, c,
+                                               sl, spatial, ceiling=ceiling)
+            if clipped is not None:
+                # whole cell (base labels); a count, so a cell with none reads 0, never missing
+                df[clipped_obs_column(c)] = df.index.map(
+                    _count_by_label(*base_groups, clipped)).fillna(0).astype(np.int64)
             for ltype, crop in crops.items():
                 prefix = '' if ltype == 'base' else f'{ltype}_'
                 col = f'{prefix}{self.intensity_measure}_intensity_{c}'
@@ -458,8 +493,11 @@ class MeasureUtils:
         return df
 
     def _read_channel(self, im_arr, la_t, la_c, t_idx: int, c: int, sl: list,
-                      spatial: list) -> np.ndarray:
-        """Channel `c` of timepoint `t_idx` over the crop `sl`, as float32, smoothed if asked.
+                      spatial: list, ceiling: int | None = None):
+        """Channel `c` of timepoint `t_idx` over the crop `sl` → `(chan, clipped)`: the values as
+        float32, smoothed if asked, and — when `ceiling` is given — a bool mask of the voxels whose
+        RAW value is at or above it (before the smoothing, which would spread a clipped voxel into
+        its neighbours and pull it below the ceiling); `None` otherwise.
 
         With a Gaussian, the read carries a halo of the kernel radius on Y and X and is trimmed
         after — the same values as smoothing the whole plane (Z is always read whole). An image axis
@@ -478,11 +516,13 @@ class MeasureUtils:
         by_ax = dict(zip(spatial, read_sl))
         full = tuple(t_idx if i == la_t else c if i == la_c else by_ax.get(ax, 0)
                      for i, ax in enumerate(self.dim_utils.im_dim_order))
-        chan = np.asarray(im_arr[full]).astype(np.float32)
+        raw = np.asarray(im_arr[full])
+        clipped = None if ceiling is None else (raw >= ceiling)[tuple(trim)]
+        chan = raw.astype(np.float32)
         if halo:
             chan = skfilt.gaussian(chan, sigma=self.gaussian_filter,
                                    preserve_range=True).astype(np.float32)[tuple(trim)]
-        return chan
+        return chan, clipped
 
     # ── morphology ────────────────────────────────────────────────────────────
 
@@ -674,6 +714,8 @@ class MeasureUtils:
         # A model-group key, not a quantity — categorical in `obs`, never a float in X, where it
         # would join every distance and clustering computation as if a pass number were a measurement.
         obs_src       = [c for c in MEASURE_OBS_COLUMNS if c in df.columns]
+        # Per-cell clipped-voxel counts: numeric obs (float64, the obs convention — `add_obs`).
+        clip_src      = [c for c in df.columns if is_clipped_obs_column(c)]
 
         # separate spatial/temporal into obsm; keep everything else in X
         obsm_spatial  = df[spatial_src].values.astype(np.float32) if spatial_src  else None
@@ -681,7 +723,7 @@ class MeasureUtils:
 
         feature_cols = [c for c in df.columns
                         if c not in spatial_src and c not in temporal_src
-                        and c not in obs_src]
+                        and c not in obs_src and c not in clip_src]
         X = df[feature_cols].values.astype(np.float32)
 
         # Strip the index name: AnnData stores an unnamed index at `obs/_index` (the readers'
@@ -693,6 +735,8 @@ class MeasureUtils:
             # pass recording, so "unknown" is the honest value and dropping the row would be a lie.
             obs[c] = pd.Categorical(df[c].astype('object')
                                         .where(df[c].notna(), 'unknown').astype(str).values)
+        for c in clip_src:
+            obs[c] = df[c].to_numpy(dtype=np.float64)
 
         adata = ad.AnnData(
             X   = X,
@@ -729,3 +773,11 @@ def _mean_by_label(uniq: np.ndarray, inv: np.ndarray, chan: np.ndarray) -> pd.Se
     cnts = np.bincount(inv, minlength=uniq.size)
     keep = uniq != 0
     return pd.Series(sums[keep] / cnts[keep], index=uniq[keep])
+
+
+def _count_by_label(uniq: np.ndarray, inv: np.ndarray, mask: np.ndarray) -> pd.Series:
+    """Per-label count of the `True` voxels of `mask`, from the same `np.unique` grouping as
+    `_mean_by_label` (`uniq` must hold the labels, `inv` the inverse)."""
+    counts = np.bincount(inv.ravel(), weights=mask.ravel(), minlength=uniq.size)
+    keep = uniq != 0
+    return pd.Series(counts[keep].astype(np.int64), index=uniq[keep])

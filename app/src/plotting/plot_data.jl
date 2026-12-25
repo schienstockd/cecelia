@@ -521,8 +521,8 @@ _plot_quantity_set(img::CciaImage, value_name, measure, granularity::Symbol) =
 # intensity columns), so a raw request (`mean_intensity_3`: a notebook, a saved panel) finds its column, and
 # on a multi-image plot each image reads the marker by name rather than by an index that may differ. A
 # channel an image lacks or holds twice throws, the same message a heatmap row gives.
-_named_measure(imgs, value_name, measure) =
-    measure === nothing ? nothing : only(_named_plot_cols(imgs, value_name, [String(measure)]))
+_named_measure(imgs, value_name, measure; pop_type = nothing) =
+    measure === nothing ? nothing : only(_named_plot_cols(imgs, value_name, [String(measure)]; pop_type))
 
 # POPULATION SUMMARY backbone: collapse a cell/track pop_df to ONE ROW PER (value_name, pop, uID),
 # whose value is the population's COUNT — or, when `normalize`, its FRACTION of that image's plotted
@@ -1851,8 +1851,8 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
     eff_vn = _cluster_pop_vn(img, pop_type, value_name, cluster_suffix, granularity)
     fit = _hmm_profile_fit([img], [eff_vn], chart_type, matrix_mode, category)
     measures = _hmm_profile_rows(measures, fit)
-    chart_type == "matrix" && (measures = _named_plot_cols([img], eff_vn, measures))
-    measure = _named_measure([img], eff_vn, measure)
+    chart_type == "matrix" && (measures = _named_plot_cols([img], eff_vn, measures; pop_type))
+    measure = _named_measure([img], eff_vn, measure; pop_type)
     cols = _cols_for(chart_type, measure, group_by, measures, category)
     sfx = _cluster_matrix_suffix(chart_type, category, matrix_mode)
     df = (sfx !== nothing && _is_cluster_pop_type(pop_type)) ?
@@ -1894,8 +1894,11 @@ _attach_shares_changed!(result::Dict{String,Any}, changed::Bool) =
 # an image lacks, or holds twice, throws (the API turns it into a message on the plot). The matrix
 # functions name their `measures` once up front (row keys = names), and every multi-image read checks
 # its own segmentation again (a co-clustered run reads several).
-function _named_plot_cols(imgs, value_name, cols)
+function _named_plot_cols(imgs, value_name, cols; pop_type = nothing)
     (cols === nothing || isempty(imgs)) && return cols
+    # A branch plot reads the SKELETON table (`{vn}__branch.h5ad`), whose value_name usually has no
+    # cell table to name channels against: its `mean_intensity_{i}` columns are requested raw.
+    (pop_type !== nothing && is_branch_grained(pop_type)) && return cols
     r = resolve_segment_channel_columns([(img, resolve_value_name(img, value_name)) for img in imgs], cols)
     isempty(r.problems) ||
         throw(ArgumentError("channels don't match across images — " * join(r.problems, "; ")))
@@ -1906,7 +1909,7 @@ end
 # (no names on the first image, a duplicated name, a name a real column carries) must not be renamed
 _pop_df_by_channel_name(imgs, uids, pop_type, pops; value_name, pop_cols, kwargs...) =
     pop_df(imgs, uids, pop_type, pops; value_name=value_name, raw_channel_names=true,
-           pop_cols=_named_plot_cols(imgs, value_name, pop_cols), kwargs...)
+           pop_cols=_named_plot_cols(imgs, value_name, pop_cols; pop_type), kwargs...)
 
 function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVector,
                            pop_type::PopTypeArg, pops, chart_type::AbstractString;
@@ -1933,8 +1936,8 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
              _cluster_pop_vn(first(imgs), pop_type, value_name, cluster_suffix, granularity)
     fit = _hmm_profile_fit(imgs, [eff_vn], chart_type, matrix_mode, category)
     measures = _hmm_profile_rows(measures, fit)
-    chart_type == "matrix" && (measures = _named_plot_cols(imgs, eff_vn, measures))
-    measure = _named_measure(imgs, eff_vn, measure)
+    chart_type == "matrix" && (measures = _named_plot_cols(imgs, eff_vn, measures; pop_type))
+    measure = _named_measure(imgs, eff_vn, measure; pop_type)
     cols = _cols_for(chart_type, measure, group_by, measures, category)
     sfx = _cluster_matrix_suffix(chart_type, category, matrix_mode)
     # per-cluster heatmap → pool across the run's co-clustered segmentations (clustering is set-scope,
@@ -2142,8 +2145,8 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
     chart_type == "elbow" && return hmm_fit_curve_data([img])
     fit = _hmm_profile_fit([img], unique(first.(targets)), chart_type, matrix_mode, category)
     measures = _hmm_profile_rows(measures, fit)
-    chart_type == "matrix" && !isempty(targets) && (measures = _named_plot_cols([img], first(targets)[1], measures))
-    isempty(targets) || (measure = _named_measure([img], first(targets)[1], measure))
+    chart_type == "matrix" && !isempty(targets) && (measures = _named_plot_cols([img], first(targets)[1], measures; pop_type))
+    isempty(targets) || (measure = _named_measure([img], first(targets)[1], measure; pop_type))
     pcols = _cols_for(chart_type, measure, group_by, measures, category)
     # expand_cluster_pops=false: each target IS a (segmentation, population) pair the user ticked in
     # the picker, so a bare cluster/region path must resolve under THAT segmentation only. With the
@@ -2201,8 +2204,8 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     end
     fit = _hmm_profile_fit(imgs, unique(first.(targets)), chart_type, matrix_mode, category)
     measures = _hmm_profile_rows(measures, fit)
-    chart_type == "matrix" && !isempty(targets) && (measures = _named_plot_cols(imgs, first(targets)[1], measures))
-    isempty(targets) || (measure = _named_measure(imgs, first(targets)[1], measure))
+    chart_type == "matrix" && !isempty(targets) && (measures = _named_plot_cols(imgs, first(targets)[1], measures; pop_type))
+    isempty(targets) || (measure = _named_measure(imgs, first(targets)[1], measure; pop_type))
     pcols = _cols_for(chart_type, measure, group_by, measures, category)
     # see the single-image form above — a picked (segmentation, population) pair is explicit
     df = _targets_frame(targets, (vn, pops) -> chart_type == "matrix" ?

@@ -8,6 +8,7 @@
 // `staleUnknown` (a maker from before inputs were recorded) is deliberately not shown: on projects
 // older than input recording nearly every output is "unknown", and a dot that is always on says nothing.
 import type { SourcedFinding } from './qc'
+import type { ImageChecks } from '../utils/checkedRuns'
 
 export interface StaleRun { fun: string; taskId?: string; at?: string }
 export interface StaleRead { name: string; ns?: string; version?: string }
@@ -27,7 +28,7 @@ export interface StaleOutput {
   because: StaleLink[]
   summary?: string
 }
-export interface LineageImage { uid: string; stale?: StaleOutput[]; staleUnknown?: unknown[] }
+export interface LineageImage { uid: string; stale?: StaleOutput[]; staleUnknown?: unknown[]; checks?: ImageChecks }
 export interface Lineage { images?: LineageImage[] }
 
 /** Lineage → uid → its stale outputs (images with none are left out). */

@@ -120,15 +120,20 @@
           "tip": "Follow each aggregate and isolated cell over frames"
         },
         {
-          "key": "linkFrames",
+          "key": "linkGapMin",
           "showIf": { "linkEvents": true },
-          "label": "Max gap (frames)",
-          "type": "int",
-          "min": 1,
-          "max": 20,
-          "step": 1,
-          "default": 3,
-          "tip": "Frames an event may vanish and still continue"
+          "label": "Max gap (min)",
+          "unit": "min",
+          "type": "float",
+          "timeAs": "interval",
+          "minFrames": 1,
+          "min": 0.25,
+          "max": 5,
+          "step": 0.25,
+          "default": 0.75,
+          "framesKey": "linkFrames",
+          "framesDefault": 3,
+          "tip": "How long an event may vanish and still continue"
         },
         {
           "key": "linkDistance",
@@ -154,15 +159,20 @@
           "tip": "Optional: was this population there before the event began?"
         },
         {
-          "key": "precededFrames",
+          "key": "lookBackMin",
           "showIf": { "linkEvents": true },
-          "label": "Look back (frames)",
-          "type": "int",
-          "min": 1,
-          "max": 100,
-          "step": 1,
-          "default": 12,
-          "tip": "Frames before the event to look in"
+          "label": "Look back (min)",
+          "unit": "min",
+          "type": "float",
+          "timeAs": "interval",
+          "minFrames": 1,
+          "min": 0.25,
+          "max": 25,
+          "step": 0.25,
+          "default": 3,
+          "framesKey": "precededFrames",
+          "framesDefault": 12,
+          "tip": "How long before the event to look in"
         },
         {
           "key": "precededDistance",

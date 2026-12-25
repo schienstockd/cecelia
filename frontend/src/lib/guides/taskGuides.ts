@@ -8,7 +8,7 @@
 //
 // Parameter bullets are checked against the task JSON specs, not invented: `driftEstimator`/
 // `driftMaxLag` (cleanupImages/drift_correct.json), `models`/`cellDiameter` (segment/cellpose.json),
-// `maxSearchRadius`/`minTimepoints` (tracking/bayesian_tracking.json) + `dims`
+// `maxSpeed`/`maxGapMin`/`minDurationMin` (tracking/bayesian_tracking.json) + `dims`
 // (tracking/track_measures.json, merged in by the composite).
 //
 // Both segment and track teach the COMPOSITE (`…cellposeMeasure`, `…bayesian_track_measures`) rather
@@ -250,14 +250,14 @@ export const trackCellsGuide = moduleTaskGuide({
   ],
   params: [
     'Segmentation — which label set to track; a gated population narrows it.',
-    'Max search radius (µm) — the furthest a cell may move per frame; the note under it shows the µm/min.',
-    'Allowed gaps and minimum timepoints — how forgiving linking is, and what counts as a real track.',
+    'Max speed (µm/min) — the fastest a cell moves; the note under it shows the µm per frame.',
+    'Allowed gap and minimum duration (min) — how forgiving linking is, and what counts as a real track.',
     'Motion dimensions — 2D or 3D for the measures; it detects and recommends one.',
   ],
   after: [
     ...viewerCheck('tracks', 'viewer.toggleTracks', [
       'Do the trails follow single cells, or jump between neighbours?',
-      'Jumping usually means the search radius is too generous.',
+      'Jumping usually means the max speed is too generous.',
     ]),
     {
       anchor: 'layout.plotsSection',

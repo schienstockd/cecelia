@@ -1168,11 +1168,12 @@ function addMenuPopsToKiwi() {
 .pm-ff-head { display: flex; gap: 5px; align-items: center; }
 .pm-ff-name { flex: 1; font-size: var(--cc-fs-xs); padding: 3px 6px; border-radius: var(--cc-radius-xs); }
 .pm-ff-row, .pm-ff-cond { display: flex; gap: 4px; align-items: center; }
-.pm-ff-cond select, .pm-ff-row select, .pm-ff-vals { font-size: var(--cc-fs-xs); padding: 2px 4px;
+.pm-ff-cond select, .pm-ff-row select, .pm-ff-vals { font-size: var(--cc-fs-xs);
   border-radius: var(--cc-radius-xs); }
+.pm-ff-cond select, .pm-ff-row select { padding: 2px 1.4rem 2px 4px; }
 .pm-ff-measure { flex: 1; min-width: 0; }
-.pm-ff-fun { width: 48px; }
-.pm-ff-vals { width: 64px; }
+.pm-ff-fun { width: 56px; }
+.pm-ff-vals { width: 64px; padding: 2px 4px; }
 .pm-ff-actions { display: flex; justify-content: space-between; align-items: center; }
 .pm-ff-cond-add { background: none; border: none; color: var(--cc-text-dim); font-size: var(--cc-fs-xs); cursor: pointer; padding: 2px; }
 .pm-ff-cond-add:hover { color: var(--cc-text); }

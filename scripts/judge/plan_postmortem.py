@@ -44,9 +44,10 @@ from cecelia.effectiveness.recital import MARKERS  # noqa: E402
 
 
 def _load_sibling(name: str):
-    spec = _importlib_util.spec_from_file_location(f"_judge_{name}", pathlib.Path(__file__).parent / f"{name}.py")
-    mod = _importlib_util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    if (mod := sys.modules.get(f"_judge_{name}")) is None:   # one copy, so its exceptions are one class
+        spec = _importlib_util.spec_from_file_location(f"_judge_{name}", pathlib.Path(__file__).parent / f"{name}.py")
+        mod = sys.modules[spec.name] = _importlib_util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
     return mod
 
 
@@ -158,7 +159,7 @@ def plan_findings(events: _t.Iterable[dict]) -> tuple[list[dict], dict[str, list
 
 def plan_resolutions(events: _t.Iterable[dict]) -> dict[str, dict | None]:
     """slug → the `plan_review_finding_resolved` row that answers for it (None while unresolved), by the
-    per-branch policy the bug sweep shares: a slug carries no branch, so two worktrees flagging the same
+    per-branch policy the rules step shares: a slug carries no branch, so two worktrees flagging the same
     plan line share one, and one's later fix must not hide (or stand in for) what the other tagged."""
     return per_branch_resolutions_by_slug(events, ("plan_review_finding",), ("plan_review_finding_resolved",))
 

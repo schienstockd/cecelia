@@ -39,7 +39,9 @@ agents on our own microscopy data. Notes as I go."
   after recording; never rename one of those 11.
 - D3. **[v2] Changed:** hero clip = the gate clip (was clip 1, now dropped by D5). README = a poster still of
   it linking to the site, outside the generated `docshots` block (a GIF would break the image caps, see D4).
-- D4. **Superseded (2026-12-22):** site videos and their stills go in `user-docs/movies/` ([`TUTORIAL_MOVIES_PLAN.md`](TUTORIAL_MOVIES_PLAN.md) Decision 5); read that folder wherever this plan says `user-docs/images/site/`. As written: Where the clip files live. The pre-push hook checks every branch push: it refuses a video outside
+- D4. **Settled by the Posters page (2026-12-22):** site clips and their stills live in `user-docs/movies/` ([`TUTORIAL_MOVIES_PLAN.md`](TUTORIAL_MOVIES_PLAN.md) Decision 5), listed in its
+  `index.ts`, and `scripts/docshots/site.mjs` copies them; the limits below hold. Clips on the main page need adding to that
+  script. What follows, and the copying in §6, is the earlier proposal. Where the clip files live. The pre-push hook checks every branch push: it refuses a video outside
   `IMAGE_DIRS` and any file over 2 MiB, unless a person clears the path for that push with
   `CECELIA_PUSH_ALLOW` (`scripts/pre_push_check.py:23-24`, `:76-91`). Videos are not in `IMAGE_EXTS`, so
   the CI image test and its 2 MB total skip them (`python/cecelia/effectiveness/repo_images.py:12`).

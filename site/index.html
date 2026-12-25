@@ -83,7 +83,9 @@ nav.main { display: flex; gap: 4px; margin-left: auto; }
 nav.main a { color: var(--dim); text-decoration: none; font-size: 15px; font-weight: 550; padding: 6px 11px; border-radius: 8px; }
 nav.main a:hover { color: var(--ink); background: var(--card); }
 .gh { display: inline-flex; align-items: center; gap: 7px; border: 1.5px solid var(--line-strong); color: var(--ink) !important; }
-@media (max-width: 860px) { nav.main a:not(.gh) { display: none; } }
+nav.main a { white-space: nowrap; }
+nav.main a[aria-current] { color: var(--ink); background: var(--card); }
+@media (max-width: 1020px) { nav.main a:not(.gh) { display: none; } }
 
 /* buttons */
 .btn {
@@ -360,6 +362,7 @@ h2::before { color: var(--faint); font-weight: 400; }
       <a href="#principles">Principles</a>
       <a href="#record">The record</a>
       <a href="#recipes">Recipes</a>
+      <a href="posters/">Posters</a>
       <a href="#built">How it was built</a>
       <a href="#install">Install</a>
       <a href="#test">Help test</a>
@@ -382,7 +385,7 @@ h2::before { color: var(--faint); font-weight: 400; }
       <p class="sub">Fixed tissue and live imaging: segment, gate, cluster and track, then compare
         conditions under a recorded design. Checks warn but never block.</p>
       <div class="ctas">
-        <a class="btn primary" href="#recipes">Pick a recipe for your data →</a>
+        <a class="btn primary" href="#recipes">Pick a recipe →</a>
         <a class="btn" href="#install">Install</a>
         <a class="btn" href="#test">Help test it</a>
       </div>
@@ -516,6 +519,17 @@ h2::before { color: var(--faint); font-weight: 400; }
       <div class="rlist" role="tablist" aria-label="Recipes" id="rlist"></div>
       <div class="rpanel" role="tabpanel" id="rpanel" tabindex="0"></div>
     </div>
+  </div>
+</section>
+
+<!-- ============ POSTERS ============ -->
+<section id="posters">
+  <div class="wrap">
+    <p class="eyebrow">Posters and short movies</p>
+    <h2 style="margin:8px 0 14px">See it done, then print the poster</h2>
+    <p class="lede" style="margin-bottom:24px">Short movies go from image to result. The posters help to choose the next step,
+      in A1 for the wall and A3 for the desk.</p>
+    <a class="btn" href="posters/">Posters and movies →</a>
   </div>
 </section>
 
@@ -672,6 +686,7 @@ run_task("proj-uid", "img-uid"; fun_name="cleanupImages.smooth", params=params)<
       <h4>Use it</h4>
       <ul>
         <li><a href="https://github.com/schienstockd/cecelia/blob/main/user-docs/README.md">User docs: all pages and recipes</a></li>
+        <li><a href="posters/">Posters and short movies</a></li>
         <li><a href="https://github.com/schienstockd/cecelia/blob/main/FAQ.md">FAQ, including why it is built the way it is</a></li>
         <li><a href="https://github.com/schienstockd/cecelia/issues">Report a problem or ask for a recipe</a></li>
       </ul>

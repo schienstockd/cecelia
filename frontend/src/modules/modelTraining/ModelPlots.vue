@@ -30,6 +30,7 @@ import { useProjectStore } from '../../stores/project'
 import { useProjectMetaStore } from '../../stores/projectMeta'
 import { useFloatingCanvas } from '../../composables/useFloatingCanvas'
 import FloatingCanvasHost from '../../components/canvas/FloatingCanvasHost.vue'
+import CanvasTray from '../../components/canvas/CanvasTray.vue'
 import { useViewState } from '../../composables/useViewState'
 import CanvasZoomControl from '../../components/canvas/CanvasZoomControl.vue'
 import InteractivePanel from '../../components/canvas/InteractivePanel.vue'
@@ -138,6 +139,7 @@ watch(ckey, () => { if (panels.value.length === 0) addKind('flowMetrics') }, { i
         </div>
         <CanvasZoomControl :zoom="zoom" @update:zoom="setZoom" @fit-width="fitWidth"
                            @fit-height="fitHeight" @reset="resetZoom" />
+        <CanvasTray />
         <span class="fp-hint cc-muted cc-fs-xs">drag plots by their title · resize from the corner</span>
       </div>
 

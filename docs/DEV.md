@@ -193,8 +193,9 @@ conflicts, stop when merged or when it needs you.
 - **Skipped:** a session whose window is still open (a resume would start a copy).
 - **Usage limit:** a released session the limit stops is resumed with "continue" within 15 min of the
   reset, before any new one starts (at most 3 times a day). Nothing new starts after 06:00: night work
-  the limit stopped waits for the next 20:00; work started by day is still resumed by day. Then
-  Tuesday's weekly pass and the nightly fix window run once the parked sessions are done
+  the limit stopped waits for the next 20:00; work started by day is still resumed by day.
+- **The fix's turn:** from the first limit reset after 20:00 (00:45 when none is known) no parked session
+  starts until the nightly fix is done or its 5 h are over (counted from the next reset when it started late in a window); one already running carries on
   ([`todo/NIGHT_SCHEDULER_PLAN.md`](todo/NIGHT_SCHEDULER_PLAN.md)).
 - **Morning:** released sessions are background rows in `pixi run agents`, with their PR and CI;
   `claude attach <id>` opens one that asks something, and `! pixi run park` parks it again.
@@ -417,9 +418,11 @@ Design: [`docs/todo/DEPS_UPDATES_PLAN.md`](todo/DEPS_UPDATES_PLAN.md).
 
 ### The website (`site/`)
 
-`.github/workflows/pages.yml` publishes `site/index.html` to <https://schienstockd.github.io/cecelia/>
-on a push to `main` that touches `site/`, the README screenshots or the logo. It is not a required
-check and has nothing to test; conventions in [`site/README.md`](../site/README.md).
+`.github/workflows/pages.yml` builds the site (`pixi run doc-site`: `site/index.html` and the Posters page) and
+publishes it to <https://schienstockd.github.io/cecelia/> on a push to `main` that touches it, and after
+each release. A pull request that touches it builds it without publishing. It is not a required check;
+the Posters page's parts are tested in `frontend/src/utils/postersPage.test.ts`. Conventions in
+[`site/README.md`](../site/README.md).
 
 ## Releases
 

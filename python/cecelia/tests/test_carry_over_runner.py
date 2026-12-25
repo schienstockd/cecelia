@@ -133,6 +133,18 @@ class CarryOverRunnerTest(unittest.TestCase):
         # measurement obs untouched (restore skips cols present in fresh)
         self.assertEqual(back.obs.loc['10', 'area'], 100.0)
 
+    def test_stale_clipped_count_is_not_carried(self):
+        """A clipped-voxel count is measuring's own column: a re-measure that did not write it (from an
+        image whose ceiling is unknown) must not get the old, pre-correction count back."""
+        _make_labelprops(self.lp_path, labels=[10, 20],
+                         obs_cols={'track_id': [1.0, 2.0], 'clipped_voxels_1': [5.0, 0.0]})
+        self._snapshot()
+        _make_labelprops(self.lp_path, labels=[10, 20])
+        self._restore()
+        back = ad.read_h5ad(self.lp_path)
+        self.assertIn('track_id', back.obs.columns)
+        self.assertNotIn('clipped_voxels_1', back.obs.columns)
+
     def test_removed_label_is_silently_skipped_on_restore(self):
         # Snapshot with 3 cells, then simulate a label.remove that drops id 20 from the h5ad.
         # Restore must not raise; the two surviving rows must carry their obs back.

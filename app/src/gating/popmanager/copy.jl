@@ -76,9 +76,9 @@ function plan_overlay_columns(ref::CciaImage, img::CciaImage; ref_value_name::Ab
     scale = ones(Float64, length(cs))
     skip(why) = (; cols = cs, scale, skip = why)
     ref_names, names = channel_names(ref; value_name = rvn), channel_names(img; value_name = vn)
-    if ref.uid != img.uid && any(c -> _split_channel_column(c) !== nothing, cs)
+    if ref.uid != img.uid && any(_is_channel_indexed, cs)
         nn(v) = v === nothing ? 0 : length(v)
-        past = any(c -> (sp = _split_channel_column(c); sp !== nothing && sp.idx + 1 > nn(ref_names)), cs)
+        past = any(c -> (sp = _split_channel_column(_as_intensity_column(c)); sp !== nothing && sp.idx + 1 > nn(ref_names)), cs)
         (past || nn(names) == 0) && return skip(
             "no channel names on $(past ? "the plot's image" : "this image") — name its channels to plot it by name")
     end

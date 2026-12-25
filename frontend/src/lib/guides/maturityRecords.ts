@@ -100,6 +100,13 @@ export const GUIDE_MATURITY = {
         failsIf: 'the estimated rotation or translation is off' },
       { path: 'python/cecelia/tests/test_drift_estimate.py', test: 'test_recovers_a_known_linear_drift',
         failsIf: 'a known linear drift is not recovered' },
+      // methods audit (docs/validation/runs/2026-12-22-methods-audit-drift-correct.md): claims of the methodsText
+      { path: 'python/cecelia/tests/test_drift_estimate.py', test: 'test_default_is_cross_correlation_and_phase_is_whitened',
+        failsIf: 'the default stops being plain cross-correlation, or Phase stops being phase correlation' },
+      { path: 'python/cecelia/tests/test_drift_trajectory_smoothing.py', test: 'test_is_a_quadratic_fit_over_4_sigma_plus_1_frames',
+        failsIf: 'the trajectory smoothing is another filter than the Methods text states' },
+      { path: 'python/cecelia/tests/test_drift_estimate_rigid.py', test: 'test_the_cap_is_on_rotation_from_the_first_frame',
+        failsIf: 'the rotation cap stops being measured from the first frame' },
     ],
     next: [
       REVIEW,
@@ -119,6 +126,12 @@ export const GUIDE_MATURITY = {
         failsIf: 'the estimator under-recovers the leak' },
       { path: 'python/cecelia/tests/test_correction_utils.py', test: 'test_the_leaked_amount_is_subtracted_not_scaled',
         failsIf: 'a co-positive voxel is zeroed instead of having the leak subtracted' },
+      // methods audit (docs/validation/runs/2026-12-21-methods-audit-af-correct.md): claims of the methodsText
+      { path: 'python/cecelia/tests/test_correction_utils.py',
+        test: 'test_the_split_depends_on_detector_gain_and_dims_a_dim_rim_most',
+        failsIf: 'the split stops depending on detector gain, and the Methods text still says it does' },
+      { path: 'python/cecelia/tests/test_correction_utils.py', test: 'test_the_reference_is_smoothed_at_the_stated_microns',
+        failsIf: 'the AF reference is smoothed at other sigmas than the Methods text states' },
     ],
     next: [
       REVIEW,
@@ -242,6 +255,12 @@ export const GUIDE_MATURITY = {
   'cluster-cells': {
     tier: 'beta',
     testedOn: 'Intravital movies, few markers; a real measured fixture',
+    evidence: [
+      { path: 'python/cecelia/tests/test_clustering_methods_text.py', test: 'test_leiden_is_weighted_modularity_on_that_graph',
+        failsIf: 'Leiden runs on another graph, weights, objective or seed than the Methods sentence states' },
+      { path: 'python/cecelia/tests/test_clustering_methods_text.py', test: 'test_percentile_rescale_and_clip',
+        failsIf: 'a measure is rescaled over another range, or not clipped' },
+    ],
     next: [
       todo('One PROVENANCE.md line: what was checked by hand, on which data'),
       todo('A synthetic table with 3 planted clusters and two segmentations'),

@@ -36,6 +36,8 @@ export const TRACK_FAMILY_POP_TYPES = names(i => i.trackFamily)
 /** A population family of TRACKS (`Tracked`, `Tracked (gated)`, `Track clusters`): its picker folds each
  *  `_tracked` into the population it tracks (`pickerRows`, plots/series.ts). */
 export const isTrackFamily = (popType?: string | null): boolean => !!popTypeInfo(popType)?.trackFamily
+/** Populations of skeleton paths (`branch`), read from the skeleton table — mirrors Julia `is_branch_grained`. */
+export const isBranchGrained = (popType?: string | null): boolean => popTypeInfo(popType)?.grain === 'branch'
 /** The hand-drawn types (gated cells, gated tracks): the trees the Gate / Track pages edit. */
 export const GATING_POP_TYPES = names(i => i.gating)
 /** The stored, cell-grained types — what the viewer draws as centroid point overlays. */

@@ -11,6 +11,9 @@ reads (`skeleton_segments`, `app/src/skeleton_lines.jl`).
 One 2D T-junction (a horizontal bar, row 10, cols 2–38, crossed by a vertical stub, col 20, rows
 2–10) at timepoints 0 and 2: three straight branches per frame, so each simplifies to its two
 endpoints. Asymmetric in x and y, so an axis swap in a reader FAILS.
+
+Carries one per-branch intensity column, `mean_intensity_0` (`intensityChannels=[0]`): channel 0 is
+the pixel's x + 1, so the vertical stub (x = 20) reads exactly 21 and the two halves of the bar differ.
 """
 import os
 
@@ -30,14 +33,16 @@ def main():
     im[10, 2:39] = True
     im[2:11, 20] = True
     thin = mod._skeletonise(im, pre=0, is_3d=False)
+    chan0 = np.tile(np.arange(1, im.shape[1] + 1, dtype=np.float32), (im.shape[0], 1))   # x + 1
     tables, lines, offset = [], [], 0
     for t in (0, 2):
-        df, arr, polylines = mod._summarise_paths(thin, t_index=t, path_tolerance=0.5)
+        df, arr, polylines = mod._summarise_paths(thin, t_index=t, path_tolerance=0.5,
+                                                  channel_frames={0: chan0})
         df, _, offset = mod._globalise_labels(df, arr, offset)
         tables.append(df)
         lines.extend(polylines)
     mod._write_branch_h5ad(pd.concat(tables, ignore_index=True), is_3d=False, has_time=True,
-                           out_path=OUT, polylines=lines)
+                           out_path=OUT, polylines=lines, intensity_measure="mean")
     print(f"wrote {OUT}")
 
 

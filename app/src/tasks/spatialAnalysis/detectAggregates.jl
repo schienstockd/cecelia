@@ -33,7 +33,7 @@ Base.@kwdef struct DetectAggregatesParams
     excludeDistance::Float64      = 5.0
     perTimepoint::Bool            = true
     linkEvents::Bool              = false      # link aggregates + isolated cells across frames
-    linkFrames::Int               = 3
+    linkFrames::Int               = 3          # these two from minutes, at the image's interval (`_link_frames`)
     linkDistance::Float64         = 5.0
     precededPops::Vector{String}  = String[]
     precededFrames::Int           = 12
@@ -51,11 +51,22 @@ function parse_detect_aggregates_params(d::AbstractDict)::DetectAggregatesParams
         excludeDistance  = Float64(get(d, "excludeDistance", 5.0)),
         perTimepoint     = Bool(get(d, "perTimepoint", true)),
         linkEvents       = Bool(get(d, "linkEvents", false)),
-        linkFrames       = Int(get(d, "linkFrames", 3)),
         linkDistance     = Float64(get(d, "linkDistance", 5.0)),
         precededPops     = _str_list(d, "precededPops"),
-        precededFrames   = Int(get(d, "precededFrames", 12)),
         precededDistance = Float64(get(d, "precededDistance", 8.0)))
+end
+
+# `p` with the link gap and look back as frames of `img`, each logged; `nothing` when they are in minutes
+# and the movie records no interval to convert them with (`img_physical_sizes` would assume 1 min).
+function _link_frames(task, p::DetectAggregatesParams, img::CciaImage, params::AbstractDict; on_log::Function)
+    in_minutes = any(k -> !haskey(params, string(_spec_param(task, k)["framesKey"])), ("linkGapMin", "lookBackMin"))
+    if in_minutes && !(:T in img_scale_axes(img))
+        on_log("[ERROR] detectAggregates: no frame interval recorded — set it on the image, or turn off Link across frames")
+        return nothing
+    end
+    (_, time_step) = img_physical_sizes(img)
+    frames(k) = (r = time_param_frames(task, k, params, time_step); on_log("[INFO] " * r.note); r.frames)
+    _with_frames(p; linkFrames = frames("linkGapMin"), precededFrames = frames("lookBackMin"))
 end
 
 # DBSCAN cluster ids for one coord block (rows = points, cols = spatial dims); 0 = noise, 1..k = cluster.
@@ -88,7 +99,7 @@ function _aggregate_qc_findings(n_cells::Integer, frac::Real)
     Dict{String,Any}[]
 end
 
-function _run_task(::DetectAggregates, img::CciaImage, params::Dict{String,Any};
+function _run_task(task::DetectAggregates, img::CciaImage, params::Dict{String,Any};
                    on_log::Function      = line -> println(line),
                    on_progress::Function = (n, t) -> nothing,
                    on_process::Function  = _ -> nothing)
@@ -109,6 +120,12 @@ function _run_task(::DetectAggregates, img::CciaImage, params::Dict{String,Any};
     # µm point cloud + frames — the contacts' assembly (`_centroid_matrix`); pooling drops the frames
     pts(df) = (m = _centroid_matrix(img, value_name, df); (m[1], p.perTimepoint ? m[3] : nothing))
     coords, frames = pts(cdf)
+    linked = frames !== nothing && p.linkEvents
+    if linked
+        lp = _link_frames(task, p, img, params; on_log)
+        lp === nothing && return nothing
+        p = lp
+    end
     ref(pops) = pts(pop_df_multi(img, pops; value_name = value_name, granularity = :cell,
                                  restrict_to = value_name, centroids = :physical))
     on_progress(2, 3)
@@ -129,7 +146,6 @@ function _run_task(::DetectAggregates, img::CciaImage, params::Dict{String,Any};
                     aggregate_col(pop_type, "is.aggregate", name) => Float64.(ids .> 0),
                     aggregate_col(pop_type, "aggregate.id", name) => Float64.(ids),
                     aggregate_col(pop_type, "is.isolated", name) => Float64.(isolated))
-    linked = frames !== nothing && p.linkEvents
     if linked
         ev = _aggregate_events(ids, isolated, coords, frames, p.linkFrames, p.linkDistance)
         out[!, aggregate_col(pop_type, "aggregate.event_id", name)] = Float64.(ev)

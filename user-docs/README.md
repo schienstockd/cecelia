@@ -26,6 +26,9 @@ flowchart LR
 3. **No recipe fits?** Click **Ask for a recipe** under the recipe list in Guides: tell us what you image and what
    you want to know.
 
+Rather watch or print something? [**Posters and short movies**](https://schienstockd.github.io/cecelia/posters/) (Help ▾ →
+Posters): short movies from image to result, and A1 and A3 posters that help you choose the next step.
+
 Everything below "Scaling up" can wait.
 
 ## How your data is organised
@@ -170,10 +173,10 @@ Blackboard is the bridge: a terminal session can't see Kiwi replies you didn't s
 | Marks cells and tracks on the viewer | – | ✓ | – (no viewer) |
 | Adds a chain, board, notebook or lab-log line for you to review | – | ✓ | ✓ |
 | Proposes a gate (marked ✦, undoable); moves or removes only its own | – | ✓ | ✓ |
-| Writes a custom module for a step Cecelia lacks (you reload and run it) | – | ✓ | ✓ |
+| Writes a custom module for a step Cecelia lacks (you approve loading and running it) | – | ✓ | ✓ |
 | Reads your LabArchives notebook, once linked | – | ✓ | – |
 | Brings in data: new project, set, images | – | – | ✓ |
-| Runs a task or chain | – | – | ✓ you approve each call |
+| Runs a task or chain | – | ✓ you approve each call; adds results, never changes yours | ✓ you approve each call |
 | Deletes images or projects, or edits cell data | – | – | – |
 
 **`pixi run chat`** is Cecelia without the GUI: Claude in your terminal is the front end, and it can

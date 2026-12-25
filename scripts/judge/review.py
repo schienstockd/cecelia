@@ -1,39 +1,37 @@
 #!/usr/bin/env python3
-"""Weekly judge — the owner's queue, in the terminal: decide the bugs, then work them.
+"""The maintainer's queue for the judge's issues, in the terminal: answer the questions, then work the rest.
 
-First the bugs a verify agent sent to the owner (`decide`): follow the agent's recommendation (the bug
-stays open), answer it in your own words (a session follows yours instead), or
-`wont_fix` to stop carrying it. Then the rest of the open work list: `fix now` starts an
-interactive Claude Code session where the owner starts sessions (the folder holding the checkouts),
-briefed on that bug and told to make its own worktree; the queue resumes when it exits. Work bugs that
-share a reviewed branch or a file come as one bundle (verify's grouping): `fix now` briefs one session
-on all of them, `one by one` splits it back into single cards. Every answer is an append-only event in `~/.cecelia-effectiveness/review.jsonl`; an undo is a
-correcting event, never an edit. The weekly pass applies the events at the start of the next pass.
+The list is GitHub's open issues (`backlog.py`). First the ones verify has a question about (`decide`): follow the
+agent's recommendation, answer it in your own words (a session follows yours instead), or `wont_fix`, which closes
+the issue. Then the rest of the work: `fix now` starts an interactive Claude Code session where the owner starts
+sessions (the folder holding the checkouts), briefed on that bug and told to make its own worktree; the queue
+resumes when it exits. Bugs in one file come as one bundle (verify's grouping): `fix now` briefs one session on all
+of them, `one by one` splits it back into single cards. Each answer is written to its issue at once; an undo takes
+it back.
 
-Before them, the fixture cuts the pass staged for `test-data/NEEDS.toml` (`fixture_requests.py`):
+Before them, the fixture cuts staged for `test-data/NEEDS.toml` (`fixture_requests.py`):
 `accept` moves one into this checkout's `test-data/` (`fixture_accept.py`; you commit it: it is lab
-data), `discard` drops it and the next pass cuts the next candidate. These act on files, not the log.
+data), `discard` drops it and the next pass cuts the next candidate.
 
-Last, the record's rule proposals: `edit the rule` starts a session briefed on the CLAUDE.md section
+Last, the weekly record's rule proposals: `edit the rule` starts a session briefed on the CLAUDE.md section
 and the findings that broke it; `reject` drops it. Either way the next pass counts only the findings
-made after the answer, so a rule is proposed again only if sessions keep breaking it.
+made after the answer, so a rule is proposed again only if sessions keep breaking it. Those answers are
+append-only events in `~/.cecelia-effectiveness/review.jsonl`; an undo is a correcting event, never an edit.
 
 `--auto` works the bugs verify called `fix` without the owner, one sandboxed session per bundle,
 each ending in a PR; never a merge (`auto_fix.py`).
 
 Usage:
-    pixi run judge-review                # the newest record
-    pixi run judge-review --date 2026-10-06   # an older record: the queue warns it's superseded
+    pixi run judge-review                       # the open issues
     pixi run judge-review --auto --dry-run      # the briefs it would send
     pixi run judge-review --auto [--limit 3]    # work every `fix` bug (or the first 3 sessions)
-    pixi run judge-review --auto --until EPOCH  # no new session after EPOCH (the weekly pass's deadline)
+    pixi run judge-review --auto --until EPOCH  # no new session after EPOCH (the night's deadline)
     pixi run judge-review --auto --detach       # in the background: closing the terminal doesn't stop it
 """
 from __future__ import annotations
 
 import argparse
 import datetime as _dt
-import functools
 import importlib.util as _importlib_util
 import json
 import os
@@ -59,34 +57,37 @@ from cecelia.effectiveness.palette import (  # noqa: E402
 
 
 def _load_sibling(name: str):
-    spec = _importlib_util.spec_from_file_location(f"_judge_{name}", pathlib.Path(__file__).parent / f"{name}.py")
-    mod = _importlib_util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    if (mod := sys.modules.get(f"_judge_{name}")) is None:   # one copy, so its exceptions are one class
+        spec = _importlib_util.spec_from_file_location(f"_judge_{name}", pathlib.Path(__file__).parent / f"{name}.py")
+        mod = sys.modules[spec.name] = _importlib_util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
     return mod
 
 
 _record = _load_sibling("record")
 _issues = _load_sibling("issues")
+_backlog = _load_sibling("backlog")
 _rules = _load_sibling("rules")
 _verify = _load_sibling("verify")
 _fixture_requests = _load_sibling("fixture_requests")
 
 REVIEW_SCHEMA_VERSION = 1
 
-#: queue item kind → {key the owner presses: (event, value)}. `decide` items are the record's queue;
-#: `work` items are the rest of its open bugs; a `bundle` is work items one session takes together.
-#: `s` (one by one) records nothing: it splits the bundle for this session.
+#: queue item kind → {key the owner presses: (what it does, value)}. `decide` items are the questions; `work`
+#: items the rest of the open bugs; a `bundle` is work items one session takes together. `answer` acts on the
+#: issues (`answer_bugs`), `session` starts a fix session, `rule_status` is an event in `review.jsonl`.
+#: `s` (one by one) does nothing: it splits the bundle for this session.
 ANSWERS: dict[str, dict[str, tuple[str, str] | None]] = {
-    "decide": {"w": ("bug_status", "wont_fix"), "o": ("bug_status", "open"), "a": ("bug_status", "open")},
-    "work": {"f": ("bug_work", "fix_session"), "w": ("bug_status", "wont_fix")},
-    "bundle": {"f": ("bug_work", "fix_session"), "s": None},
+    "decide": {"w": ("answer", "wont_fix"), "o": ("answer", "open"), "a": ("answer", "open")},
+    "work": {"f": ("session", "fix"), "w": ("answer", "wont_fix")},
+    "bundle": {"f": ("session", "fix"), "s": None},
     # the bugs an --auto session called `not_real` (`settle`): one won't-fix closes them all
-    "agreed": {"w": ("bug_status", "wont_fix"), "s": None},
+    "agreed": {"w": ("answer", "wont_fix"), "s": None},
     "rule": {"e": ("rule_status", "accepted"), "r": ("rule_status", "rejected")},
-    # a staged fixture cut: acts on files (`fixture_accept.py`), records nothing in the log
+    # a staged fixture cut: acts on files (`fixture_accept.py`)
     "cut": {"y": None, "d": None},
 }
-REVIEW_EVENTS = ("bug_status", "bug_work", "rule_status")
+REVIEW_EVENTS = ("rule_status",)
 _CONTROL = {"n": "skip", "z": "undo", "q": "quit"}
 
 
@@ -131,14 +132,6 @@ def read_reviews(path: pathlib.Path | None = None) -> list[dict]:
             if row.get("schema_version") == REVIEW_SCHEMA_VERSION and row.get("event") in REVIEW_EVENTS]
 
 
-def applied_pass_records(before: str | None = None) -> list[dict]:
-    """`record.pass_records` with the owner's answers folded in: the view every reader of the
-    history wants, late answers to an older record included (as the weekly pass applies them)."""
-    reviews = read_reviews()
-    records = _record.pass_records(before=before)
-    return [apply_reviews(r, reviews, older=records[:i]) for i, r in enumerate(records)]
-
-
 def current(reviews: _t.Iterable[dict]) -> dict[tuple[str, str, str], dict]:
     """The latest event per (record, event, ref): later events, undos included, win."""
     out: dict[tuple[str, str, str], dict] = {}
@@ -147,84 +140,39 @@ def current(reviews: _t.Iterable[dict]) -> dict[tuple[str, str, str], dict]:
     return out
 
 
-def bug_keys(b: dict) -> list[str]:
-    """Every key a bug stands for: a merged bug (`bugs._merge`) carries its members' in `sources`."""
-    return list(b.get("sources") or ([b["key"]] if b.get("key") else []))
+def answer_bugs(gh: "_issues.Gh", bugs: _t.Sequence[dict], value: str, note: str | None = None,
+                state: pathlib.Path | None = None) -> _t.Callable[[], None]:
+    """The owner's answer, on each issue and in the list this session holds: `wont_fix` closes it as declined;
+    `open` takes the question off, with `note` as the answer a session follows. Returns the undo."""
+    undo = [dict(b) for b in bugs]
+    uids = _issues.known_uids()
+    for b in bugs:
+        n = b["number"]
+        if value == "wont_fix":
+            _backlog.close(gh, n, done=False, why="Closed as won't fix by the maintainer.",
+                           label=None if b["own"] else _issues.DECLINED_LABEL)
+            b["status"] = "closed"
+        else:
+            said = f"The maintainer's answer: {_backlog.defuse(note, uids)}" if note else \
+                "The maintainer's answer: go with the recommendation."
+            gh("issue", "comment", str(n), "--body-file", "-",
+               input=_issues.safe(said, "The maintainer answered; the answer is in the local list.", uids) + "\n")
+            gh.label(n, remove=[_issues.DECIDE_LABEL] if _issues.DECIDE_LABEL in b["labels"] else [])
+            _backlog.remember(n, state, answered=True, owner_answer=note)
+            b.update(asked=False, answered=True, **({"owner_answer": note} if note else {}))
 
-
-def late_answers(record: dict, now: dict[tuple[str, str, str], dict],
-                 older: _t.Sequence[dict]) -> dict[tuple[str, str], dict]:
-    """(event, bug key) → the latest answer given to an `older` record after `record`'s pass started.
-    An answer to a merged bug counts for every key it stands for (`bug_keys`)."""
-    start = (record.get("run") or {}).get("ts") or ""
-    late: dict[tuple[str, str], dict] = {}
-    for r in older:
-        keys = {b["id"]: bug_keys(b) for b in r.get("bugs", [])}
-        for (date, event, ref), row in now.items():
-            if date == r["date"] and ref in keys and row.get("ts", "") > start and row.get("value") is not None:
-                for key in keys[ref]:
-                    if row["ts"] > late.get((event, key), {}).get("ts", ""):
-                        late[(event, key)] = row
-    return late
-
-
-def late_answer(late: dict[tuple[str, str], dict], event: str, b: dict | None) -> dict | None:
-    """The latest of `late_answers` for any key `b` stands for: an answer on the older record to a
-    bug this record's pass folded into another lead reaches that lead."""
-    rows = [late[(event, k)] for k in bug_keys(b or {}) if (event, k) in late]
-    return max(rows, key=lambda r: r.get("ts") or "") if rows else None
-
-
-def apply_reviews(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] = ()) -> dict:
-    """`record` with the owner's bug answers folded in. What the weekly pass does to the previous
-    record before it carries its bugs: a status answer sets `status` / `owner_decision` /
-    `owner_answer`, a fix session sets `fix_session` (its time; the issue mirror labels it).
-
-    `older`: earlier records whose answers came after `record`'s pass started. The owner was still
-    working the older record then, so those answers apply here too, matched by bug key (a merged bug's
-    `sources` included, either side); the latest answer per bug wins."""
-    now = current(reviews)
-    record = json.loads(json.dumps(record))   # deep copy; the caller's record is left alone
-    late = late_answers(record, now, older)
-
-    def answer(event: str, b: dict) -> dict | None:
-        rows = [r for r in (now.get((record["date"], event, b["id"])), late_answer(late, event, b))
-                if r and r.get("value") is not None]
-        return max(rows, key=lambda r: r.get("ts") or "") if rows else None
-
-    for b in record.get("bugs", []):
-        row = answer("bug_status", b)
-        if row and row.get("value") in _record.BUG_STATUSES:
-            b["status"] = row["value"]
-            b["owner_decision"] = row["value"]   # a `decide` bug kept open joins the work list
-            if row.get("note"):
-                b["owner_answer"] = row["note"]
-        work = answer("bug_work", b)
-        if work and work.get("value") == "fix_session":
-            b["fix_session"] = work["ts"]
-    return record
-
-
-_REPO_SLUG: list = []
-
-
-def repo_slug() -> str | None:
-    """This repo's `owner/name` for issue links, once; None when origin isn't GitHub."""
-    if not _REPO_SLUG:
-        try:
-            _REPO_SLUG.append(_issues.repo_slug())
-        except _issues.GhError:
-            _REPO_SLUG.append(None)
-    return _REPO_SLUG[0]
-
-
-#: Work-list order: what is known live first, then what the owner already decided, then the rest.
-_WORK_ORDER = {"fix": 0, "decide": 1}
-#: What an untested bug's fix is (TEST_VALUE_PLAN.md → the definition rule), in both fix briefs.
-UNTESTED_FIX = ("This is a test gap, not a defect: the code may well be right. The fix is a test that kills the "
-                "surviving mutants, its expected value taken from a definition (a paper, a spec, a hand-worked "
-                "case), never from this code's own output. Check it with `pixi run python scripts/mutate_changed.py "
-                "--at <file>:<lo>-<hi>` over the function's lines. Change the code only if that test shows it is wrong.")
+    def back() -> None:
+        for b, was in zip(bugs, undo):
+            n = b["number"]
+            if value == "wont_fix":
+                gh("issue", "reopen", str(n))
+                gh.label(n, remove=[] if b["own"] else [_issues.DECLINED_LABEL])
+            else:
+                gh.label(n, add=[_issues.DECIDE_LABEL])
+                _backlog.remember(n, state, answered=None, owner_answer=was.get("owner_answer"))
+            b.clear()
+            b.update(was)
+    return back
 
 
 def _fixture_accept():
@@ -286,56 +234,28 @@ def act_on_cut(rid: str, key: str, *, test_data: pathlib.Path | None = None,
     return None
 
 
-def work_items(record: dict) -> list[dict]:
-    """Every open bug, live ones first, except a decide item the owner hasn't answered yet and a
-    `guard` one: parked (`bugs.py`), though a record from before parking still has it `open`."""
-    queued = {item["ref"] for item in record.get("queue", [])}
-    bugs = [b for b in record.get("bugs", []) if b["status"] == "open"
-            and (b.get("verify") or {}).get("verdict") != "guard"
-            and (b["id"] not in queued or b.get("owner_decision") == "open")]
-    bugs.sort(key=lambda b: _WORK_ORDER.get((b.get("verify") or {}).get("verdict"), 3))
-    return [{"kind": "work", "ref": b["id"]} for b in bugs]
-
-
 def items_of(record: dict) -> list[dict]:
-    """The whole queue: the record's decide items, the work list, then its rule proposals."""
-    return ([{"kind": "decide", "ref": item["ref"]} for item in record.get("queue", [])] + work_items(record)
+    """The whole queue: the questions, the rest of the open bugs, then the weekly record's rule proposals."""
+    live = [b for b in record.get("bugs", []) if b["status"] == "open"]
+    return ([{"kind": "decide", "ref": b["id"]} for b in live if b["asked"]]
+            + [{"kind": "work", "ref": b["id"]} for b in live if not b["asked"]]
             + [{"kind": "rule", "ref": p["id"]} for p in record.get("proposals", [])])
 
 
-def pending(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] = ()) -> list[dict]:
-    """The queue's items with no live answer yet, in queue order. An answer given to an `older`
-    record after this one's pass started counts too (`apply_reviews`)."""
-    reviews = list(reviews)
+def pending(record: dict, reviews: _t.Iterable[dict]) -> list[dict]:
+    """The queue's items still to do: not a bug someone has in hand (`backlog.load`), nor a rule proposal
+    answered on this weekly record, or since it was written."""
     now = current(reviews)
-    late = late_answers(record, now, older)
-    bugs = {b["id"]: b for b in record.get("bugs", [])}
-    start = (record.get("run") or {}).get("ts") or ""
-    # a rule answered on an older record after this pass proposed it again: the answer covers this one too
-    late_rules = {rule for rule, ts in rule_answers(older, reviews).items() if start and _rules._utc(ts) > _rules._utc(start)}
-    rule_of = {p["id"]: p["rule"] for p in record.get("proposals", [])}
-
-    def live(event: str, ref: str) -> str | None:
-        row = now.get((record["date"], event, ref))
-        if row and row.get("value") is not None:
-            return row["value"]
-        return (late_answer(late, event, bugs.get(ref)) or {}).get("value")
-
-    def answered(item: dict) -> bool:
-        if item["kind"] == "rule":
-            return ((now.get((record["date"], "rule_status", item["ref"])) or {}).get("value") is not None
-                    or rule_of.get(item["ref"]) in late_rules)
-        if item["kind"] == "decide":
-            return live("bug_status", item["ref"]) is not None
-        # a work item is done once a fix session was started or it was answered won't-fix; a decide
-        # answer of `open` is what put it on the work list, so it doesn't count here
-        return live("bug_work", item["ref"]) is not None or live("bug_status", item["ref"]) == "wont_fix"
-    return [item for item in items_of(record) if not answered(item)]
+    by_id = {b["id"]: b for b in record.get("bugs", [])}
+    answered = {ref for (date, event, ref), row in now.items()
+                if event == "rule_status" and date == record.get("weekly") and row.get("value") is not None}
+    return [it for it in items_of(record) if not (it["ref"] in answered if it["kind"] == "rule" else
+                                                 it["kind"] == "work" and by_id[it["ref"]].get("in_hand"))]
 
 
 def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = ()) -> list[dict]:
-    """`items` with work items joined into one `bundle` per fix session: bugs that share a reviewed
-    branch or a file (`verify.groups`, at most its GROUP_MAX), whose fixes likely touch the same code.
+    """`items` with work items joined into one `bundle` per fix session: bugs that share a file
+    (`verify.groups`, at most its GROUP_MAX), whose fixes likely touch the same code.
     A bundle sits where its first bug was and keeps the work list's order inside; `apart` (bug ids the
     owner split) stay single."""
     by_id = {b["id"]: b for b in record.get("bugs", [])}
@@ -354,118 +274,65 @@ def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = 
     return out
 
 
-def settle(record: dict, items: _t.Sequence[dict], tried: _t.Mapping[str, dict],
-           landed: _t.Collection[str] = (), apart: _t.Collection[str] = ()) -> tuple[list[dict], list[str]]:
-    """`items` without the work that needs no session. A bug a commit on main names (the record's
-    `fix_landed`, or a key in `landed`: named since the pass) is dropped: the next pass re-checks it,
-    and `[f]` would only hear the agent say it's done. Every bug an `--auto` session called `not_real`
-    (`tried`) comes as one `agreed` card where the first one was, so one won't-fix answers them all;
-    `apart` (the owner split it) stay single. Returns the items and the dropped bug ids."""
-    by_id = {b["id"]: b for b in record.get("bugs", [])}
-
-    def work(it: dict) -> dict | None:
-        return by_id.get(it["ref"]) if it["kind"] == "work" else None
-    gone = [it["ref"] for it in items if (b := work(it)) and (b.get("fix_landed") or b["key"] in landed)]
-    agreed = [it["ref"] for it in items if (b := work(it)) and it["ref"] not in gone and it["ref"] not in apart
-              and (tried.get(b["key"]) or {}).get("outcome") == "not_real"]
-    out: list[dict] = []
-    for it in items:
-        if it["kind"] == "work" and it["ref"] in gone:
-            continue
-        if it["kind"] == "work" and it["ref"] in agreed:
-            if it["ref"] == agreed[0]:
-                out.append({"kind": "agreed", "ref": agreed[0], "refs": agreed})
-            continue
-        out.append(it)
-    return out, gone
+def settle(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = ()) -> list[dict]:
+    """`items` with every bug an `--auto` session called `not_real` as one `agreed` card where the first one was,
+    so one won't-fix answers them all; `apart` (the owner split it) stay single."""
+    tried = record.get("tried") or {}
+    keys = {b["id"]: b["key"] for b in record.get("bugs", [])}
+    agreed = [it["ref"] for it in items if it["kind"] == "work" and it["ref"] not in apart
+              and (tried.get(keys[it["ref"]]) or {}).get("outcome") == "not_real"]
+    return [{"kind": "agreed", "ref": agreed[0], "refs": agreed} if it["kind"] == "work" and it["ref"] == agreed[0] else it
+            for it in items if not (it["kind"] == "work" and it["ref"] in agreed[1:])] if agreed else list(items)
 
 
-def queued_for_auto(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] = (),
-                    tried: _t.Mapping[str, dict] = {}, newest: str | None = None) -> set[str]:
-    """Bug ids `--auto` still has in hand, so a card would only ask the owner to start what the nightly
-    window starts anyway: every bug `auto_items` takes, every bug whose PR waits on a CI re-check
-    (`auto_fix.recheck_infra`, stage `ci-infra`, any record's), and every bug the usage limit stopped at
-    its PR, which the next run goes on from (`auto_fix.resume_at_pr`, stage `limit`, not `resumed` yet):
-    only while `record` is the newest (`newest`: its date, when it isn't this one) and the stop is
-    this record's, since `--auto` runs on the newest record only; any other stays the owner's. One `--auto`
-    gave up on (`left`, `not_real`, out of attempts) or never may take (unverified, digest-only) isn't
-    here: that is the owner's card."""
-    reviews = list(reviews)
-    queued = {r for it in auto_items(record, reviews, older, tried) for r in it.get("refs") or [it["ref"]]}
-    waiting = {b["id"] for b in record.get("bugs", [])
-               if (row := tried.get(b["key"]) or {}).get("outcome") == "left"
-               and (row.get("stage") == "ci-infra"
-                    or (row.get("stage") == "limit" and not row.get("resumed")
-                        and row.get("record") == record["date"] == (newest or record["date"])))}
-    return queued | waiting
-
-
-def landed_since_pass(record: dict, keys: _t.Collection[str],
-                      main: pathlib.Path | None = None) -> dict[str, list[dict]]:
-    """Keys a commit on origin/main names since the record's pass, with those commits: fixed by hand
-    after the pass, or by a PR that merged after its `--auto` run stopped. Reads origin/main as `main`
-    (the main checkout) last fetched it; a caller that needs it current fetches first."""
-    if not keys:
-        return {}
-    bugs = _load_sibling("bugs")
-    return bugs.landed_fixes(keys, (record.get("run") or {}).get("sha"), "origin/main", main or main_checkout())
+def queued_for_auto(record: dict) -> set[str]:
+    """Bug ids the nights still have in hand, so a card would only ask the owner to start what the nightly window
+    does anyway: every bug `auto_items` takes, every one that waits for verify, every bug whose PR waits on a CI
+    re-check (`auto_fix.recheck_infra`, stage `ci-infra`), and every bug the usage limit stopped at its PR, which
+    the next run goes on from (`auto_fix.resume_at_pr`, stage `limit`, not `resumed` yet). One `--auto` gave up on
+    (`left`, `not_real`, out of attempts) isn't here: that is the owner's card."""
+    tried = record.get("tried") or {}
+    queued = {r for it in auto_items(record) for r in it.get("refs") or [it["ref"]]}
+    for b in record.get("bugs", []):
+        row = tried.get(b["key"]) or {}
+        if row.get("outcome") == "left" and (row.get("stage") == "ci-infra"
+                                             or row.get("stage") == "limit" and not row.get("resumed")):
+            queued.add(b["id"])
+        elif not b.get("verify") and not b["asked"] and not b["own"] and not b.get("stranded"):
+            queued.add(b["id"])
+    return queued
 
 
 def _origin(bug: dict) -> str:
-    """Where a bug came from: the reviewed branch, or the agent runs that hit it."""
+    """Where a bug came from: its issue, and the agent runs that hit it."""
+    n = f"issue #{bug['number']}"
     if bug.get("review"):
-        return (f"marked bad (cause {bug.get('cause')}) by the reviewer of agent run {bug.get('run') or '?'}, "
+        return (f"{n}: marked bad (cause {bug.get('cause')}) by the reviewer of agent run {bug.get('run') or '?'}, "
                 f"Blackboard entry `{bug.get('entry')}` in project `{bug.get('project')}`")
-    if bug.get("kind") == "agent_found":
-        return f"filed as issue #{(bug.get('issue') or {}).get('number')} by an agent that saw it and didn't fix it"
-    if bug.get("kind") == "agent_run":
-        return f"hit in {bug.get('runs') or 1} agent run(s), first at commit `{(bug.get('commit') or '?')[:8]}`"
-    return f"raised on branch `{bug.get('branch') or '?'}`"
+    if bug.get("log_key"):
+        return f"{n}: hit in {bug.get('runs') or 1} agent run(s)"
+    return n + (", the maintainer's own" if bug["own"] else "")
 
 
 def _bug_lines(bug: dict) -> list[str]:
-    """What a fix brief says about one bug: where, the finding, what verify found, the answer to follow."""
+    """What a fix brief says about one bug: where, the issue's text, what verify found, the answer to follow."""
     v = bug.get("verify") or {}
-    lines = [f"Where: {_record._bug_where(bug)}, {_origin(bug)}.", f"Finding: {bug['desc']}"]
-    lines += [f"Also raised: {a['desc']}" for a in bug.get("also", [])]
+    lines = [f"Where: `{_record.bug_location(bug)}`, {_origin(bug)}.", f"Finding: {bug['desc']}"]
     if v:
         lines.append(f"Verified ({v.get('verdict')}): {v.get('effect', '')}")
-    if _record.shipped_reproduced(bug):   # verify's `fix` keeps no override question to carry this
-        note = _record.shipped_note(bug)
-        lines.append(note[0].upper() + note[1:] + ". A shipped reason is a claim, not evidence.")
+    if bug.get("owner_only"):
+        lines.append("A review reproduced a wrong result here, so only I close it.")
     if bug.get("owner_answer"):
         lines.append(f"My answer, which decides the fix over the agent's recommendation: {bug['owner_answer']}")
     elif v.get("recommendation"):
         lines.append(f"Recommendation: {v['recommendation']}")
-    if v.get("trigger"):
-        lines.append(f"Live once: {v['trigger']}")
     if v.get("evidence"):
         lines.append(f"Evidence: {v['evidence']}")
-    if bug.get("kind") == "duplicate":
-        lines += ["", "This is a duplicate, not a defect: the fix is to call the existing helper the finding "
-                  "names and delete the copy, at every call site of the copy."]
-    if bug.get("kind") == "untested":
-        if bug.get("rerun"):
-            lines.append(f"Mutated again at {bug['rerun']['sha'][:8]}: {bug['rerun']['why']}: {bug['rerun']['survivors']}")
-        lines += ["", UNTESTED_FIX]
-    if bug.get("kind") == "stranded" and bug.get("local"):
-        lines += ["", "These commits were made on the local branch after its PR merged and never pushed: "
-                  + ", ".join(bug.get("commits", [])) + ". Push them in a new PR if they are still wanted; "
-                  "if they were abandoned, say so and I delete the branch (never one a worktree has checked out)."]
-    elif bug.get("kind") == "stranded":
-        lines += ["", "These commits were pushed to the PR's branch after it merged: "
-                  + ", ".join(bug.get("commits", [])) + ". Land them in a new PR if they are still wanted."]
-    lines += [f"Waiting on them: {w['key']} at {_record.bug_location(w)}: {w.get('desc') or ''}"
-              for w in bug.get("waiting", [])]
     return lines
 
 
-def _issue_of(bug: dict) -> int | None:
-    return (bug.get("issue") or {}).get("number")
-
-
-def _record_line(record: dict) -> str:
-    return f"the weekly judge record of {record['date']} (`{_record.store_root() / (record['date'] + '.json')}`)"
+#: How a fix brief names the list.
+LIST = "the judge's list of open issues"
 
 
 def _worktree_line(name: str) -> str:
@@ -476,7 +343,7 @@ def _worktree_line(name: str) -> str:
 
 def auto_tree(bug: dict, tried: _t.Mapping[str, dict] | None = None) -> pathlib.Path | None:
     """The worktree an `--auto` session stopped in with its work staged for this bug, while it exists."""
-    tree = ((read_auto() if tried is None else tried).get(bug["key"]) or {}).get("tree")
+    tree = ((_backlog.read_auto() if tried is None else tried).get(bug["key"]) or {}).get("tree")
     return pathlib.Path(tree) if tree and pathlib.Path(tree).is_dir() else None
 
 
@@ -493,7 +360,7 @@ _STAGED = {"staged": "was stopped before its commit; its changes are staged ther
 
 
 def _staged_line(tree: pathlib.Path, bugs: _t.Sequence[dict]) -> str:
-    row = read_auto().get(bugs[0]["key"]) or {}
+    row = _backlog.read_auto().get(bugs[0]["key"]) or {}
     return (f"An unattended `judge-review --auto` session already worked this in `{tree}` and "
             f"{_STAGED.get(row.get('stage'), _STAGED['staged'])}."
             + (f" Its PR: {row['pr_url']} (`gh pr view` shows its checks)." if row.get("pr_url") else "")
@@ -503,47 +370,34 @@ def _staged_line(tree: pathlib.Path, bugs: _t.Sequence[dict]) -> str:
 
 def fix_brief(record: dict, bug: dict) -> str:
     """The opening prompt of a fix session: the bug, what verify found, and how to work it."""
-    lines = [f"Work bug {bug['id']} (`{bug['key']}`) from {_record_line(record)}.", "", *_bug_lines(bug)]
-    issue = _issue_of(bug)
-    if issue:
-        lines.append(f"Tracked as issue #{issue}. Don't read it: this brief is the whole task, and the issue "
-                     f"is a mirror of the record. Say `Refs #{issue}` in the commit message, never `fixes` or "
-                     "`closes`: the judge closes it once it confirms the fix.")
+    lines = [f"Work bug {bug['id']} from {LIST}.", "", *_bug_lines(bug), "",
+             f"This brief is the whole task: don't read the issue. Say `Fixes #{bug['number']}` in the PR's description, "
+             "so merging it closes the issue."]
     tree = auto_tree(bug)
     where = _staged_line(tree, [bug]) if tree else _worktree_line("fix-" + bug["key"])
     lines += ["", "Confirm it on origin/main first. If it isn't real, say so and stop; I'll answer it won't-fix. "
               f"Otherwise {where} Fix it there, including every sibling call site "
-              "with the same shape, "
-              + ("make sure the helper's tests cover what the copy did, " if bug.get("kind") == "duplicate" else
-                 "add the test, " if bug.get("kind") == "untested" else
-                 "add a test that fails without the fix, ")
-              + "run the matching tests, `pixi run test-ratchets` and recital, "
-              f"and name `{bug['key']}` in the commit message. Ask before committing, as usual."]
+              "with the same shape, add a test that fails without the fix, "
+              "run the matching tests, `pixi run test-ratchets` and recital. Ask before committing, as usual."]
     return "\n".join(lines)
 
 
 def bundle_brief(record: dict, bugs: _t.Sequence[dict]) -> str:
     """The opening prompt of one fix session for a bundle: every bug's brief, then how to work them
-    together. Each key still goes in the commit that fixes it: landed-fix detection is per bug."""
-    lines = [f"Work these {len(bugs)} bugs from {_record_line(record)} in one session. They share a reviewed "
-             "branch or a file, so their fixes likely touch the same code."]
+    together."""
+    lines = [f"Work these {len(bugs)} bugs from {LIST} in one session. They share a file, so their fixes likely "
+             "touch the same code."]
     for b in bugs:
-        lines += ["", f"## {b['id']} (`{b['key']}`)", *_bug_lines(b)]
-        if _issue_of(b):
-            lines.append(f"Tracked as issue #{_issue_of(b)}.")
-    issues = [f"#{_issue_of(b)}" for b in bugs if _issue_of(b)]
-    keys = ", ".join(f"`{b['key']}`" for b in bugs)
+        lines += ["", f"## {b['id']}", *_bug_lines(b)]
     tree = next(filter(None, map(auto_tree, bugs)), None)
     where = _staged_line(tree, bugs) if tree else _worktree_line("fix-bundle-" + bugs[0]["key"])
     lines += ["", "Confirm each on origin/main first. One that isn't real: say so and leave it; I'll answer it "
               f"won't-fix. Then {where} Fix the real ones there, "
               "including every sibling call site with the same shape, add a test per fix that fails without it, "
-              f"run the matching tests, `pixi run test-ratchets` and recital, and name each fixed bug's key ({keys}) in the commit that "
-              "fixes it."
-              + (f" The issues ({', '.join(issues)}) mirror the record: don't read them. Say `Refs #N` for each "
-                 "one you fix, never `fixes` or `closes`: the judge closes it once it confirms the fix."
-                 if issues else "")
-              + " End by listing which keys you fixed and which you left, and why. Ask before committing, as usual."]
+              "run the matching tests, `pixi run test-ratchets` and recital. This brief is the whole task: don't read the "
+              "issues. Put one `Fixes #N` line in the PR's description for each bug it fixes, and none for the others: "
+              "merging it closes those issues. "
+              "End by listing which you fixed and which you left, and why. Ask before committing, as usual."]
     return "\n".join(lines)
 
 
@@ -551,49 +405,32 @@ def bundle_brief(record: dict, bugs: _t.Sequence[dict]) -> str:
 AUTO_ATTEMPTS = 2
 
 
-def auto_path() -> pathlib.Path:
-    """`auto_fix.jsonl` beside `review.jsonl`: what each `--auto` session said about each bug."""
-    return review_path().parent / "auto_fix.jsonl"
-
-
-def read_auto(path: pathlib.Path | None = None) -> dict[str, dict]:
-    """Bug key → the latest `--auto` outcome for it, over every record."""
-    return {row["key"]: row for row in read_events(path or auto_path()) if row.get("key")}
-
-
 def append_auto(row: dict, path: pathlib.Path | None = None) -> None:
-    _append_jsonl(path or auto_path(), {"ts": _now(), **row})
+    _append_jsonl(path or _backlog.auto_path(), {"ts": _now(), **row})
 
 
-def auto_items(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] = (),
-               tried: _t.Mapping[str, dict] = {}) -> list[dict]:
-    """The pending work `--auto` may take, bundled: every bug verify called `fix`, and every `decide` the
-    owner answered `open` (its brief carries his answer, else the recommendation), with no landed fix
-    (`fix_landed`), except one an auto session already called `not_real` or `left`, found `landed`
-    on main, or failed on `AUTO_ATTEMPTS` times (its card says why; the owner takes it from there).
-    Only bugs whose verified impact earns a session (`record.worth_fixing`: a wrong result, a user-facing
-    defect, a convention break), worst first; `perf` and `hygiene` go to the report's digest. `parked`
-    (`guard`) bugs aren't taken: nothing triggers them today, and the sweep unparks one when a commit
-    touches its file."""
-    reviews = list(reviews)
-    record = apply_reviews(record, reviews, older)   # an answer given since the pass counts
-    by_id = {b["id"]: b for b in record.get("bugs", [])}
+def given_up(row: dict) -> bool:
+    """An `--auto` outcome no further unattended session follows: `not_real`, `left`, `fixed` in a PR that was
+    closed unmerged (`backlog.load` drops a merged one), or failed `AUTO_ATTEMPTS` times."""
+    return (row.get("outcome") in ("not_real", "left", "fixed")
+            or row.get("outcome") == "failed" and row.get("attempt", 1) >= AUTO_ATTEMPTS)
 
-    def answered_work(b: dict) -> bool:
-        v = (b.get("verify") or {}).get("verdict")
-        return v == "fix" or (v == "decide" and b.get("owner_decision") == "open")
 
-    def eligible(ref: str, done: tuple[str, ...] = ("not_real", "left", "landed")) -> bool:
-        b = by_id[ref]
-        last = tried.get(b["key"]) or {}
-        return (not b.get("fix_landed")   # a commit naming it landed: the next pass re-checks it
-                and last.get("outcome") not in done
-                and not (last.get("outcome") == "failed" and last.get("attempt", 1) >= AUTO_ATTEMPTS))
-    work = [it for it in pending(record, reviews, older)
-            if it["kind"] == "work" and answered_work(by_id[it["ref"]]) and eligible(it["ref"])
-            and (_record.worth_fixing(by_id[it["ref"]]) or by_id[it["ref"]].get("owner_decision") == "open")]
-    work.sort(key=lambda it: _record.impact_rank(by_id[it["ref"]]))   # stable: queue order within a tier
+def auto_items(record: dict) -> list[dict]:
+    """The work `--auto` may take, bundled, the most important first (`backlog.rank`): every bug verify called `fix`,
+    and every `decide` the owner answered (its brief carries the answer, else the recommendation), that nobody has
+    in hand and no earlier unattended session gave up on (`given_up`: its card says why)."""
+    tried = record.get("tried") or {}
+    work = [{"kind": "work", "ref": b["id"]} for b in record.get("bugs", [])
+            if b["status"] == "open" and b.get("verify") and not b["asked"] and not b.get("in_hand") and not b.get("pr")
+            and (b["verify"]["verdict"] == "fix" or b["answered"]) and not given_up(tried.get(b["key"]) or {})]
     return bundles(record, work)
+
+
+def queue_size(record: dict | None = None) -> int:
+    """How many sessions `--auto` would find on the list now: what the night's summary reports beside the
+    sessions it ran (`night.summarise`), and what verify waits behind."""
+    return len(auto_items(_backlog.load() if record is None else record))
 
 
 def rule_answers(records: _t.Iterable[dict], reviews: _t.Iterable[dict]) -> dict[str, str]:
@@ -644,10 +481,11 @@ def source_findings(slugs: _t.Iterable[str], events: _t.Iterable[dict] | None = 
 
 def rule_brief(record: dict, p: dict, findings: _t.Sequence[dict]) -> str:
     """The opening prompt of a rule session: the section, why the judge proposes it, and its sources."""
-    worktree = f"rule-{p['id'].lower()}-{record['date']}"
+    weekly = record["weekly"]
+    worktree = f"rule-{p['id'].lower()}-{weekly}"
     file, _, heading = p["rule"].partition(" → ")
-    lines = [f"Work rule proposal {p['id']} from the weekly judge record of {record['date']} "
-             f"(`{_record.store_root() / (record['date'] + '.md')}`, section *Rules*).", "",
+    lines = [f"Work rule proposal {p['id']} from the weekly judge record of {weekly} "
+             f"(`{_record.store_root() / (weekly + '.md')}`, section *Rules*).", "",
              f"Rule: `{file}` → section {heading}. Proposal ({p['kind']}): {_why(p)}.",
              _RULE_HOW[p["kind"]], ""]
     if p.get("cases"):   # a plan post-mortem proposal carries its cases; there's no finding row to look up
@@ -801,15 +639,14 @@ def describe(record: dict, item: dict, *, width: int = _MAX_WIDTH, use_colour: b
     verdict = v.get("verdict") or b.get("status", "?")
     head = (f"  {_col(_VERDICT_COLOUR.get(verdict, YELLOW), verdict, use_colour=use_colour)}  "
             f"{_col(_BOLD, where, use_colour=use_colour)}  "
-            + _col(_DIM, f"{b.get('branch') or ('run ' + str(b.get('run') or '?') if b.get('review') else str(b.get('runs') or 1) + ' agent run(s)' if b.get('kind') == 'agent_run' else '?')}"
-                         f" · {b['key']}", use_colour=use_colour))
+            + _col(_DIM, "your own" if b["own"] else f"{b['runs']} agent run(s)" if b.get("log_key") and not b.get("review")
+                   else f"filed {b['first_seen']}", use_colour=use_colour))
     out = [head]
-    note = _issues.issue_note(record, b, repo_slug())
-    if note:
-        out.append("  " + _col(_DIM, note, use_colour=use_colour))
+    if b.get("number"):
+        out.append("  " + _col(_DIM, _issues.issue_url(_issues.repo_slug(), b["number"]) + f" · {b['title']}", use_colour=use_colour))
     decide = item["kind"] == "decide"
-    auto = read_auto().get(b["key"]) or {}
-    staged = auto_tree(b)
+    auto = (record.get("tried") or {}).get(b["key"]) or {}
+    staged = auto_tree(b, record.get("tried") or {})
     said = (auto.get("reason") or "—").rstrip()
     texts = {"Auto-fix": f"{auto['outcome'].replace('_', ' ')}: {said}"
                          + (("" if said.endswith((".", "!", "?")) else ".")
@@ -879,19 +716,14 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
               press: _t.Callable[[str], str] | None = None, out: _t.TextIO = sys.stdout,
               path: pathlib.Path | None = None, use_colour: bool = True, width: int | None = None,
               fullscreen: bool = False, launch: _t.Callable[[str, pathlib.Path], str | None] = default_launch,
-              cwd: pathlib.Path | None = None, older: _t.Sequence[dict] = (),
-              newest: str | None = None, test_data: pathlib.Path | None = None,
-              cuts: pathlib.Path | None = None,
-              landed: _t.Callable[[dict, _t.Collection[str]], _t.Collection[str]] = landed_since_pass,
-              show_all: bool = False) -> int:
-    """Walk the queue; returns how many answers were recorded this session (net of undos). `older`:
-    the records before this one, whose late answers count as answers here (`apply_reviews`).
-    `newest`: the newest pass record's date when it isn't this one; every screen then says this record
-    is superseded, since answers given on the newer one don't show here.
+              cwd: pathlib.Path | None = None, test_data: pathlib.Path | None = None,
+              cuts: pathlib.Path | None = None, gh: "_issues.Gh | None" = None,
+              state_file: pathlib.Path | None = None, show_all: bool = False) -> int:
+    """Walk the queue of `record` (`backlog.load`); returns how many answers were given this session (net of undos).
 
-    The queue is re-read after every answer, so a decide bug kept open joins the work list at once,
-    and a bundle (`bundles`) once its file or branch has another open bug. A bundle's `fix now` records
-    a fix session on each of its bugs, and one undo takes them all back.
+    The queue is worked out again after every answer, so a question answered `open` joins the work list at once,
+    and a bundle (`bundles`) once its file has another open bug. A bundle's `fix now` starts one session on all its
+    bugs, and one undo takes them all back.
     `fullscreen` (a terminal) repaints one card per screen, like `pixi run recital-console`; off, the
     cards scroll, which is what a pipe or a test reads. `launch` starts a fix session (`default_launch`)
     in `cwd`, by default the `workspace()` the owner starts sessions in. `press` reads the answer key
@@ -899,10 +731,10 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     `press` is None. Full screen, PgUp/PgDn and ↑/↓ (the wheel) scroll a card taller than the terminal, and every paint
     re-measures it, so a resize (`RESIZE` from `press`) re-wraps the card.
     The staged fixture cuts (`cut_items`, read from `cuts`, accepted into `test_data`) come first: each
-    is a quick look, and it unblocks the tests waiting on it.
-    Work that needs no session (`settle`) isn't offered: a bug a commit on main names (`landed` looks
-    once, at the start), and the `--auto` `not_real` ones come as one `agreed` card. Nor is work `--auto`
-    still has in hand (`queued_for_auto`), unless `show_all`: the title counts it.
+    is a quick look, and it unblocks the tests waiting on it. `path`: `review.jsonl`; `state_file`: the list's
+    local state.
+    The bugs `--auto` called `not_real` come as one `agreed` card (`settle`). Work the nights still have in hand
+    (`queued_for_auto`) isn't offered, unless `show_all`: the title counts it.
     """
     press = press or read
     fixed_width = width
@@ -910,57 +742,59 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     def size() -> tuple[int, int]:
         cols, rows = _terminal_size((_MAX_WIDTH, 40))
         return fixed_width or min(cols, _MAX_WIDTH), rows
-    base = record
+    rec = record
 
-    tried = read_auto()
-    on_main = landed(record, {b["key"] for b in record.get("bugs", []) if b["status"] == "open"})
-
-    def state() -> tuple[dict, list[dict], int]:
-        rec = apply_reviews(base, read_reviews(path), older)
-        left = [it for it in pending(rec, read_reviews(path), older) if (it["kind"], it["ref"]) not in skipped]
-        left, gone[:] = settle(rec, left, tried, on_main, apart)
+    def state() -> tuple[list[dict], int]:
+        left = [it for it in pending(rec, read_reviews(path)) if (it["kind"], it["ref"]) not in skipped]
         if not show_all:
-            held = queued_for_auto(base, read_reviews(path), older, tried, newest)
+            held = queued_for_auto(rec)
             queued[:] = [it["ref"] for it in left if it["kind"] == "work" and it["ref"] in held]
             left = [it for it in left if not (it["kind"] == "work" and it["ref"] in held)]
+        left = settle(rec, left, apart)
         staged = [it for it in cut_items(test_data, cuts) if ("cut", it["ref"]) not in skipped]
-        return rec, staged + bundles(rec, left, apart), len(items_of(rec))
+        return staged + bundles(rec, left, apart), len(items_of(rec))
 
     skipped: set[tuple[str, str]] = set()
     apart: set[str] = set()   # bundled or agreed bugs the owner asked to see one by one
-    gone: list[str] = []   # pending work a commit on main names: not offered (`settle`)
-    queued: list[str] = []   # pending work `--auto` still has in hand: not offered (`queued_for_auto`)
-    rec, items, total = state()
+    queued: list[str] = []   # pending work the nights still have in hand: not offered (`queued_for_auto`)
+    items, total = state()
     counts = {k: sum(it["kind"] == k for it in items) for k in ANSWERS}
     work = counts["work"] + sum(len(it["refs"]) for it in items if it["kind"] in ("bundle", "agreed"))
     sessions = f" in {counts['work'] + counts['bundle']} session(s)" if counts["bundle"] else ""
-    title = (_col(_BOLD, "Weekly judge review", use_colour=use_colour) + "  "
+    title = (_col(_BOLD, "Judge review", use_colour=use_colour) + "  "
              + _col(_DIM, f"{record['date']} · {counts['decide']} to decide · {work} to work{sessions}"
                     + (f" · {counts['rule']} rule proposal(s)" if counts["rule"] else "")
                     + (f" · {counts['cut']} fixture cut(s)" if counts["cut"] else ""), use_colour=use_colour))
-    if gone:
-        title += "\n" + _col(_DIM, f"  {len(gone)} not shown: a commit on main names them ({', '.join(gone)}); "
-                                   "the next pass re-checks them", use_colour=use_colour)
     if queued:
-        title += "\n" + _col(_DIM, f"  {len(queued)} not shown: queued for the nightly --auto fix, or its PR waits on "
-                                   "a CI re-check (`--all` shows them)", use_colour=use_colour)
-    if newest and newest != record["date"]:
-        title += "\n" + _col(YELLOW, f"  superseded by {newest}: answers given there don't show here",
-                             use_colour=use_colour)
-    # an empty step reads like a quiet week here: the record's `run.failed` says which didn't run
-    for step, why in ((record.get("run") or {}).get("failed") or {}).items():
-        title += "\n" + _col(YELLOW, f"  {step} failed this pass ({_record.one_line(why)})"
-                             + (": no rule proposals" if step == "rules" else ""), use_colour=use_colour)
+        title += "\n" + _col(_DIM, f"  {len(queued)} not shown: waiting for the nights to verify or fix "
+                                   "(`--all` shows them)", use_colour=use_colour)
     if not items:
         print(title, file=out)
-        print(_col(SKY_BLUE, "  nothing to review: every open bug, rule proposal and fixture cut is answered",
+        print(_col(SKY_BLUE, "  nothing to review: every question, rule proposal and fixture cut is answered",
                    use_colour=use_colour), file=out)
         return 0
-    done: list[tuple[list[dict], str, str]] = []   # (event rows, key, card ref) per answer this session, for undo
+    done: list[tuple[_t.Callable[[], None], int, str, str]] = []   # (undo, how many it answers, key, card ref)
     acted: list[str] = []   # fixture cuts accepted or discarded this session
     status = ""   # the last answer, shown under the title of the next card
     if fullscreen:
         out.write(_ENTER)
+
+    def answer(event: str, value: str, bugs: list[dict], item: dict, note: str | None) -> _t.Callable[[], None]:
+        """Do what the key says; returns its undo."""
+        if event == "rule_status":
+            row = append_review(event, rec["weekly"], item["ref"], value, path=path)
+            return lambda: append_review(event, row["record"], row["ref"], None, corrects=row["id"], path=path)
+        if event == "answer":
+            return answer_bugs(gh or _issues.Gh(_issues.repo_slug()), bugs, value, note, state_file)
+        for b in bugs:
+            b.update(in_hand=True, fix_session=_now())
+            _backlog.remember(b["number"], state_file, fix_session=b["fix_session"])
+
+        def back() -> None:
+            for b in bugs:
+                b.update(in_hand=False, fix_session=None)
+                _backlog.remember(b["number"], state_file, fix_session=None)
+        return back
 
     def show(card: _t.Callable[[int], list[str]], offset: int) -> tuple[int, int]:
         """Paint `card(width)` from `offset` rows in; returns the clamped offset and the page step."""
@@ -1012,11 +846,14 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                 if not done:
                     status = _col(YELLOW, "  nothing to undo in this session", use_colour=use_colour)
                 else:
-                    rows, prev_key, prev_ref = done.pop()
-                    for prev in rows:
-                        append_review(prev["event"], prev["record"], prev["ref"], None, corrects=prev["id"], path=path)
-                    status = _col(REDDISH_PURPLE, f"  ↺ undid {prev_ref} = {_LABELS[prev_key][0]}",
-                                  use_colour=use_colour)
+                    undo, _, prev_key, prev_ref = done[-1]
+                    try:
+                        undo()
+                        done.pop()
+                        status = _col(REDDISH_PURPLE, f"  ↺ undid {prev_ref} = {_LABELS[prev_key][0]}",
+                                      use_colour=use_colour)
+                    except _issues.GhError as e:
+                        status = _col(YELLOW, f"  GitHub failed, not undone: {str(e)[:200]}", use_colour=use_colour)
             elif key == "s" and kind in ("bundle", "agreed"):
                 apart.update(refs)
                 status = _col(GREY, f"  {label_ref} → one by one", use_colour=use_colour)
@@ -1040,11 +877,13 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                                 + _col(_DIM, " (a session follows it instead of the recommendation)",
                                        use_colour=use_colour)
                                 + f" {_col(_BOLD, '›', use_colour=use_colour)} ").strip()
+                bugs = [b for b in rec["bugs"] if b["id"] in refs]
+                failed = None
                 if key == "a" and not note:
                     status = _col(YELLOW, "  empty answer: nothing recorded", use_colour=use_colour)
-                elif key in ("f", "e"):
+                    continue
+                if key in ("f", "e"):
                     if key == "f":
-                        bugs = [next(b for b in rec["bugs"] if b["id"] == r) for r in refs]
                         brief = bundle_brief(rec, bugs) if kind == "bundle" else fix_brief(rec, bugs[0])
                     else:
                         p = next(p for p in rec["proposals"] if p["id"] == item["ref"])
@@ -1055,33 +894,31 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                     failed = launch(brief, cwd or workspace())
                     if fullscreen:
                         out.write(_ENTER)
-                    if failed:
-                        status = _col(YELLOW, f"  {failed}", use_colour=use_colour)
-                    else:
-                        done.append(([append_review(event, record["date"], r, value, path=path) for r in refs],
-                                     key, label_ref))
-                        status = _col(BLUE, f"  ✓ {label_ref} → {'fix' if key == 'f' else 'rule'} session ended",
-                                      use_colour=use_colour)
-                else:   # an `agreed` card answers each of its bugs; one undo takes them all back
-                    done.append(([append_review(event, record["date"], r, value, note=note, path=path)
-                                  for r in refs], key, label_ref))
+                if not failed:
+                    try:
+                        undo = answer(event, value, bugs, item, note)
+                    except _issues.GhError as e:
+                        failed = f"GitHub failed, still to answer: {str(e)[:200]}"
+                if failed:
+                    status = _col(YELLOW, f"  {failed}", use_colour=use_colour)
+                else:
+                    done.append((undo, len(refs), key, label_ref))
                     label, colour = _LABELS[key]
-                    status = _col(colour, f"  ✓ {label_ref} → {label}", use_colour=use_colour)
-            rec, items, total = state()
+                    status = _col(colour, f"  ✓ {label_ref} → " + (f"{'fix' if key == 'f' else 'rule'} session ended"
+                                                                  if key in ("f", "e") else label), use_colour=use_colour)
+            items, total = state()
     finally:
         if fullscreen:
             out.write(_LEAVE)
             out.flush()
-    left_n = (len(pending(apply_reviews(base, read_reviews(path), older), read_reviews(path), older)) - len(gone)
-              + len(cut_items(test_data, cuts)))
-    answered = sum(len(rows) for rows, _, _ in done) + len(acted)   # per bug: a bundle's fix now answers each
+    left_n = len(pending(rec, read_reviews(path))) + len(cut_items(test_data, cuts))
+    answered = sum(n for _, n, _, _ in done) + len(acted)   # per bug: a bundle's fix now answers each
     if fullscreen:   # the alternate screen is gone; leave the outcome in the shell
         print(title, file=out)
     elif status:
         print(status, file=out)
     print(_hr(f"{answered} answered this session · " + (f"{left_n} left" if left_n else "nothing left"), size()[0],
               use_colour=use_colour), file=out)
-    print(_col(_DIM, "  the next weekly pass applies these", use_colour=use_colour), file=out)
     return answered
 
 
@@ -1093,7 +930,6 @@ def _running() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--date", help="record to review (default: the newest pass record)")
     ap.add_argument("--auto", action="store_true", help="work the `fix` bugs unattended, one PR per session")
     ap.add_argument("--limit", type=int, default=None, help="--auto: at most this many sessions (default: all)")
     ap.add_argument("--dry-run", action="store_true", help="--auto: print the briefs, run nothing")
@@ -1103,8 +939,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="--auto: run in the background, free of this terminal; log in the cron folder, "
                          "progress on `pixi run recital-console`")
     ap.add_argument("--all", action="store_true",
-                    help="also show the work `--auto` still has in hand (queued for the nightly window, or a PR "
-                         "waiting on a CI re-check)")
+                    help="also show the work the nights still have in hand (to verify, to fix, or a PR waiting on CI)")
     ap.add_argument("--resume-stopped", action="store_true",
                     help="--auto: take up the worktrees an earlier run fixed but stopped before recital "
                          "(no new fix sessions)")
@@ -1116,30 +951,13 @@ def main(argv: list[str] | None = None) -> int:
         print("judge-review: --detach is for a real --auto run (not --dry-run)", file=sys.stderr)
         return 2
     try:
-        if args.date:
-            older = _record.pass_records(before=args.date)
-            record = apply_reviews(_record.load(_record.store_root() / f"{args.date}.json"), read_reviews(), older)
-        else:
-            records = applied_pass_records()
-            if not records:
-                print(f"judge-review: no run records in {_record.store_root()}", file=sys.stderr)
-                return 1
-            record, older = records[-1], records[:-1]
-    except _record.RecordError as e:
-        print(f"judge-review: {e}", file=sys.stderr)
+        record = _backlog.load()
+    except (_issues.GhError, _record.RecordError) as e:
+        print(f"judge-review: {str(e)[:300]}", file=sys.stderr)
         return 1
-    if record.get("kind") == "failure":
-        print(f"judge-review: {record['date']} is a failure record; nothing to review", file=sys.stderr)
-        return 1
-    newest = (_record.pass_records() or [{}])[-1].get("date")
     if args.auto:
-        if record["date"] != newest:
-            # a newer record carries these bugs with the answers given since: an older one would redo them
-            print(f"judge-review --auto: {record['date']} isn't the newest record ({newest}); --auto works "
-                  "only the newest", file=sys.stderr)
-            return 1
         auto_fix = _load_sibling("auto_fix")
-        work = auto_fix.resume_run if args.resume_stopped else functools.partial(auto_fix.run, older=older)
+        work = auto_fix.resume_run if args.resume_stopped else auto_fix.run
         if args.dry_run:
             work(record, limit=args.limit, dry_run=True, until=args.until)
             return 0
@@ -1156,7 +974,8 @@ def main(argv: list[str] | None = None) -> int:
             tracker = auto_run.Tracker()
             auto_fix.unattended(tracker)
             try:
-                work(record, limit=args.limit, until=args.until, tracker=tracker, out=sys.stdout)
+                work(record, limit=args.limit, until=args.until, tracker=tracker, out=sys.stdout,
+                     gh=_issues.unattended())
             except RateLimited as e:
                 tracker.finish("usage limit")
                 return limit_exit("judge-review --auto", e)
@@ -1169,7 +988,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     tty = sys.stdout.isatty()
     run_queue(record, press=read_key if tty and sys.stdin.isatty() else None, use_colour=tty, fullscreen=tty,
-              older=older, newest=newest, show_all=args.all)
+              show_all=args.all)
     return 0
 
 

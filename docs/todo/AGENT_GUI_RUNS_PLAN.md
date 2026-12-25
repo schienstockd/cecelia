@@ -148,7 +148,12 @@ refused.
   measures included (`tracking_utils.merge_track_lineage`). A write into a set Claude made runs:
   `run_write_check` reports `aiMade` when on every image the newest run that made the set had an AI
   author (`output_made_by_ai`, `run_provenance.jl`); a set with no logged maker counts as the user's.
-  Re-tracking Claude's own set is still refused by the replace rule below. Accepted, not checked: a
+  In a chain, a set an UPSTREAM step of the same run creates counts as Claude's too (since 2026-12-23):
+  the check reads the images before the run, where that set does not exist, so segment → track was
+  refused as writing into the user's set (`new_label_set`, `upstream_of`). A step on a parallel branch
+  does not count, nor does a maker that would replace an existing set. Accepted, not checked: two tracking
+  steps on that one new set in one chain both run, the second redoing the first (only Claude's own set).
+  Re-tracking a set Claude made BEFORE the run is still refused by the replace rule below. Accepted, not checked: a
   set Claude made that the user has since gated on or picked still counts as Claude's for a first write
   of another kind (tracking after Claude's measure) — the user's gates are their own files, and the
   newest maker is what decides;
@@ -204,9 +209,8 @@ still matches). A later step's default never fills a key an earlier step sets fo
 (`_step_default_counts`: `valueName` / `outputValueName`, forwarded — `segment.correct` → `measureLabels`
 — and `hmmStates`, threaded from the HMM states step); the history defaults table (`_history_param_defaults`:
 Methods, chain-from-history) applies the same rule, so `segment.ridgesMeasure`'s stamped `ridges` reads as
-its default. Known gap, not changed: a composite whose first naming step declares no output of its own —
-`segment.correct_measures`, where `segment.correct` rewrites `valueName` in place but declares neither a
-`namespace` nor `writesInto` — folds to `measureLabels`' spec default, so the scheduler's duplicate-run guard
-(`task_params_name`) and `_run_output_identity` name its output `default` whichever label set it corrected.
-Fixing that changes the identity the correction-staleness rules (`correction_staleness.jl`) key on, so it is
-its own change.
+its default. `segment.correct_measures` is named by the set it corrected (`task_corrected_key`: `segment.correct`
+rewrites `valueName` in place and hands it on), in `task_params_name` and `_run_output_identity` alike. A
+`valueName` left out is recorded as its first step's default, `default`, the set the run corrects; the
+duplicate-run guard sees the params as submitted, so there it stays unnamed (the form and the cockpit always
+name it). Such a run always `replaces` the set it corrects, so GUI mode still refuses one on an existing set.

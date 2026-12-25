@@ -31,6 +31,30 @@ class TrajectorySmoothingTest(unittest.TestCase):
         # negative sigma is also treated as off (guard against buggy JSON)
         np.testing.assert_array_equal(cu._smooth_positions(pos, sigma=-1), pos)
 
+    def test_is_a_quadratic_fit_over_4_sigma_plus_1_frames(self):
+        """What the Methods text states. Savitzky–Golay by its definition: each position is the value
+        at that frame of a least-squares parabola through the 4σ+1 frames around it."""
+        sigma, half = 6, 12
+        pos = np.random.default_rng(5).normal(0.0, 0.3, (80, 2))
+        smoothed = cu._smooth_positions(pos, sigma=sigma)
+        t = np.arange(-half, half + 1)
+        for frame in (half, 40, 80 - half - 1):
+            window = pos[frame - half:frame + half + 1]
+            expected = np.polyfit(t, window, 2)[-1]           # the parabola at t = 0
+            np.testing.assert_allclose(smoothed[frame], expected, atol=1e-9)
+
+    def test_fast_oscillation_is_smoothed_out_of_the_shifts(self):
+        """The Methods text says motion faster than the window stays in the movie: at the task default
+        an 8-frame oscillation is under a quarter of itself in the shifts, a 100-frame one is kept.
+        A fix of #3249 changes this, and the sentence with it."""
+        t = np.arange(300)
+        for period, low, high in ((8, 0.0, 0.25), (100, 0.95, 1.05)):
+            with self.subTest(period=period):
+                motion = np.sin(2 * np.pi * t / period)
+                pos = np.stack([motion, np.zeros(len(t))], axis=1)
+                kept = cu._smooth_positions(pos, sigma=cu.DRIFT_TASK_SMOOTH_SIGMA)[50:250, 0]
+                self.assertTrue(low <= kept.std() / motion[50:250].std() <= high)
+
     def test_collapses_noise_around_zero(self):
         """No real drift → smoothed cumulative range is much smaller than raw
         AND the number of rounded-integer transitions collapses. This is
@@ -65,7 +89,7 @@ class TrajectorySmoothingTest(unittest.TestCase):
         smoothed = cu._smooth_positions(pos, sigma=cu.DRIFT_TASK_SMOOTH_SIGMA)
         raw_peak = float(np.max(np.abs(pos[:, 0])))
         smt_peak = float(np.max(np.abs(smoothed[:, 0])))
-        # peak is preserved to within 5% — the smoother is transparent to real motion.
+        # peak is preserved to within 5% — the smoother is transparent to slow real motion.
         self.assertGreater(smt_peak, 0.95 * raw_peak,
                            f"smoothing over-attenuated the ramp: {smt_peak:.1f} vs raw {raw_peak:.1f}")
         # AND the smoothed trajectory reaches its target from BOTH sides — not
@@ -77,7 +101,7 @@ class TrajectorySmoothingTest(unittest.TestCase):
         pos = np.random.default_rng(3).standard_normal((40, 2))
         pos[0] = 0.0
         smoothed = cu._smooth_positions(pos, sigma=5.0)
-        # gaussian_filter1d with mode='nearest' does not preserve pos[0]==0
+        # the local fit does not preserve pos[0]==0
         # exactly, so we allow a small offset — but it must be < 1 px so
         # rounding still places frame 0 at the canvas origin the writer expects.
         np.testing.assert_array_less(np.abs(smoothed[0]), 1.0,

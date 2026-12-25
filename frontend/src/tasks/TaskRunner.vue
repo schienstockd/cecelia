@@ -23,7 +23,8 @@ import { hpcEligible, hpcDefaults, parseRunTargetChoice, hpcRunFields, runTarget
   hpcRunDestination, hpcRunEnvNote, hpcFieldsFor, hpcSteps, formatResource, hpcMemoryHint, type FrameSize,
   hpcShownStatus, type RunTargetChoice, type HpcResourcesForm } from '../utils/hpcRun'
 import type { TaskDef, ParamValues } from './types'
-import { buildParamValues, flattenParams, resolveInitialParams, rescaleUmDefaults, draftValues, type UmDefaulted, missingRequired, findParamByKey,
+import { framesKeysOf } from './timeParams'
+import { buildParamValues, flattenParams, resolveInitialParams, afterSubmit, withoutOneOff, rescaleUmDefaults, draftValues, type UmDefaulted, missingRequired, findParamByKey,
          pruneChannelSelections, sharedChannels, trimmedChannelsNote } from './paramValues'
 import { cachedPyramidRecommendation } from './pyramidPeek'
 import { useSettingsStore } from '../stores/settings'
@@ -60,6 +61,7 @@ import PoolThrottle from '../components/PoolThrottle.vue'
 import ChipSelect, { type ChipOption } from '../components/ChipSelect.vue'
 import TaskPreviewControls from '../components/TaskPreviewControls.vue'
 import { previewValueName } from '../utils/taskPreview'
+import { compareOptions, modelLabels, modelSource, withModel } from '../utils/modelCompare'
 import { liveGroups, queueAfterLabel, queueAfterTarget, queueAfterTemplate, type LiveGroup } from '../utils/queueAfter'
 import { taskParamsName, namesParamsRecord, taskReads } from '../utils/taskOutput'
 import { staleReadNote } from '../lib/staleOutputs'
@@ -544,7 +546,7 @@ function applyOffer() {
   const offer = handoff.take(def.fun_name)
   if (!offer) return
   const filled: UmDefaulted = new Map()
-  const next = resolveInitialParams(def, offer.values, null, umScaleShown.value, filled)
+  const next = resolveInitialParams(def, undefined, offer.values, umScaleShown.value, filled)
   if (next === null) return
   umDefaulted = filled
   paramValues.value = next
@@ -564,6 +566,8 @@ function onParamEdit(key: string, value: unknown) {
   handoffNote.value = ''          // the form has moved on; the note described where it started
   const before = paramValues.value[key]
   paramValues.value[key] = value
+  // an edit is what runs from now on, over a value still saved in frames (`withStoredValue`)
+  for (const k of framesKeysOf(findParamByKey(taskDef.value?.params, key), before, value)) delete paramValues.value[k]
   syncGroupOrders(key, before, value)
   saveDraft()
   if (optionTriggerKeys.value.has(key)) optionRefetch.schedule(null)
@@ -804,6 +808,19 @@ const canRun = computed(() =>
   !(sweepPlan.value && (sweepPlan.value.error || !sweepPlan.value.runs.length))
 )
 
+// After a submit: the form and its draft hold what was sent, less the `oneOff` params. The selected images'
+// drafts and the set's lose theirs too: edits typed on one selection and run on another would still wait
+// there, and the ids they name are out of date now.
+function settleDrafts(def: TaskDef) {
+  paramValues.value = afterSubmit(def, paramValues.value)
+  saveDraft()
+  for (const uid of [...props.selectedUids, setUid.value]) {
+    const key = taskDraftKey(projectUid.value, def.fun_name, uid)
+    const own = drafts.get(key)
+    if (own) drafts.set(key, withoutOneOff(def, own))
+  }
+}
+
 function run() {
   if (!canRun.value || !taskDef.value) return
 
@@ -827,8 +844,9 @@ function run() {
   // Writing the submitted values rather than leaving the previous draft: they are the same thing here
   // (the draft is what was just submitted), and being explicit means this stays correct if a future
   // caller transforms params on the way out. It converges with the server record — same values — and
-  // the next edit replaces it as before.
-  saveDraft()
+  // the next edit replaces it as before. Only `oneOff` params (a correction's edits) go back to empty:
+  // they are applied now, and a second Run would apply them again.
+  settleDrafts(def)
 
   // pinned NOW: a sequential sweep sends its later runs minutes from now, after the selection may have moved
   const at = pinSweepTarget({
@@ -935,11 +953,11 @@ function queueAfter(live: LiveGroup | null) {
   if (!live || !canRun.value || !taskDef.value) return
   const def = taskDef.value
   rememberTaskFn(props.module, def.task)
-  saveDraft()   // as `run()`: keep what was submitted
   const template = queueAfterTemplate(live, {
     funName: def.fun_name, label: def.label, scope: def.scope === 'set' ? 'set' : 'image',
     params: flattenParams(def, runValues.value) as Record<string, unknown>, pool: selectedPool.value,
   })
+  settleDrafts(def)   // as `run()`: keep what was submitted
   log.info(`Queued "${def.label}" after "${live.label}" on ${props.selectedUids.length} image(s)`,
            { source: props.module, detail: JSON.stringify(template, null, 2) })
   ws.send({ type: 'chain:run', projectUid: projectUid.value, imageUids: [...props.selectedUids], template })
@@ -1162,9 +1180,9 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
       <div class="cc-panel-heading">
         <h3 class="cc-eyebrow cc-fs-2xs">Parameters</h3>
         <div class="cc-panel-heading-actions">
-          <button class="cc-btn cc-btn-bare cc-fs-2xs"
+          <button class="cc-btn cc-btn-bare cc-fs-2xs copy-from"
                   v-tooltip.left="'Copy settings from a previous run on another image'"
-                  @click="copyOpen = true"><i class="pi pi-copy" /> Copy from…</button>
+                  @click="copyOpen = true"><i class="pi pi-copy" /> Copy…</button>
           <select v-if="showUmScale" class="cc-input-2xs um-scale" aria-label="µm slider scale"
                   :value="umScalePicked ?? ''"
                   v-tooltip.bottom="`µm sliders ${umScaleLabel(umScaleShown)} · ${umAutoReason(contextImages)}`"
@@ -1262,6 +1280,10 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
           :fun-name="taskDef?.fun_name ?? ''"
           :params="previewParams"
           :previewable="canPreview"
+          :models="compareOptions(taskDef, previewParams)"
+          :labels="modelLabels(taskDef)"
+          :model-source="modelSource(taskDef)"
+          @use-model="m => onParamEdit('models', withModel(paramValues, m).models)"
         />
 
         <!-- Pool: which queue this run joins, as a peer of Run (same height, end of the row), not a row
@@ -1330,7 +1352,10 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
   background: var(--cc-surface-2); color: var(--cc-text-dim);
 }
 .handoff-note span { flex: 1; }
-.um-scale { width: auto; }
+/* Heading, Copy…, µm scale and Reset share one row at the panel's default width */
+.copy-from { padding-inline: var(--cc-space-2xs); }
+.params-section .cc-panel-heading-actions { min-width: 0; }
+.um-scale { width: auto; min-width: 0; }
 .task-runner {
   /* + .cc-side-panel: fills the host panel, which owns the width — see the note by the `pane` setup */
   overflow: hidden;
@@ -1377,7 +1402,7 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
 .fn-select {
   width: 100%;
   border-radius: var(--cc-radius-sm);
-  padding: 0.35rem 0.5rem;
+  padding: 0.35rem 1.4rem 0.35rem 0.5rem;
   cursor: pointer;
 }
 .fn-select:focus { outline: 1px solid var(--cc-accent); }

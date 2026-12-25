@@ -20,10 +20,15 @@
 // docs/MODULES.md → *Param advisories*.
 
 import type { Severity } from '../lib/severity'
+import type { ParamDef, ParamValues } from './types'
+import { formUmScale, scaledDefault } from './umRange'
+import { framesReadback, heldFrame, oldFrameValue, runSeconds, storedFramesRun } from './timeParams'
+import type { CciaImage } from '../stores/project'
 import { axisUnit, pixelSizeUm } from '../utils/physicalSize'
-import { isImageVersionField } from './paramValues'
+import { findParamByKey, isImageVersionField } from './paramValues'
 import { DEFAULT_VALUE_NAME } from '../utils/imageDelete'
-import { spanAnchorRate, runFrameSeconds, secondsLabel, type RateImage } from '../utils/frameDuration'
+import { spanAnchorRate, secondsLabel, type RateImage } from '../utils/frameDuration'
+import { imageAxes } from '../utils/taskGating'
 import { getSystemEnvs } from '../utils/systemEnvs'
 import { getJson, postJson } from '../utils/api'
 
@@ -132,6 +137,9 @@ export interface AdvisorContext {
   funName?: string
   images?: AdvisorImage[]
   values?: Record<string, unknown>
+  /** The form's params and the µm factor it shows defaults at (`formUmScale`). */
+  params?: ParamDef[]
+  umScale?: number
   /** Per-image data revision (`project.dataVersion`, bumped when a task finishes on the image). Every
    *  advisor is re-asked when it moves (`advisoryReloadKey`): a task's result is merged into the same
    *  image object (`refreshImageMeta`), so the uid alone never changes. An advisor that reads it in
@@ -161,6 +169,13 @@ export interface AdvisorParam {
   namespace?: string
   /** `outputRegistry` on a label writer's `valueNameInput` — `branch_labels` for branching. */
   outputRegistry?: string
+  /** A time param's role and conversion (`unit: "min"`, docs/MODULES.md → Time params). */
+  unit?: string
+  timeAs?: 'interval' | 'missed' | 'points'
+  minFrames?: number
+  maxFrames?: number
+  framesKey?: string
+  framesDefault?: number
   /** `preferCalibrated` on an intensity-image picker (measureLabels) — judged against `intensitySources`. */
   preferCalibrated?: boolean
 }
@@ -601,7 +616,8 @@ export function cellposeModelAdvisory(
  * regime rather than an arithmetic certainty; `smooth_run.py` makes the actual call, refusing the run
  * when the estimate really does come back at zero rather than spending minutes producing a copy.
  */
-export function spatialSigmaAdvisory(value: unknown, stat: unknown): ParamAdvisory | null {
+export function spatialSigmaAdvisory(value: unknown, stat: unknown, frames?: unknown): ParamAdvisory | null {
+  if (Number(frames) < 3) return null   // a window of 1 or 2 runs no temporal step (smooth_run.py `half`)
   const sigma = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(sigma) || sigma > 0) return null
   return stat === 'gated'
@@ -610,12 +626,19 @@ export function spatialSigmaAdvisory(value: unknown, stat: unknown): ParamAdviso
         tip: 'The gate scales its weights by the noise it measures between frames. With no Gaussian '
            + 'to fill the counts first, photon-limited data measures zero noise, every weight '
            + 'collapses and each frame is returned as it was. The run stops rather than spending '
-           + 'minutes a channel copying the input.' }
+           + 'minutes copying the input.' }
     : { severity: 'warn',
         message: 'temporal smoothing alone keeps less signal than none',
-        tip: 'On photon-limited data a median over three mostly-zero frames is zero, so the temporal '
-           + 'term removes signal rather than noise — measured worse than not smoothing at all. The '
-           + 'Gaussian has to fill the counts before a statistic across frames means anything.' }
+        tip: 'On photon-limited data a median over three mostly-zero frames is zero, and an average '
+           + 'of them rounds to zero, so the temporal term removes signal rather than noise '
+           + '— measured worse than not smoothing at all. The Gaussian has to fill the counts before a statistic across frames means anything.' }
+}
+
+/** The temporal window that will run: 1 when every selected image is a still (the run drops the setting,
+ *  the form's hidden control keeps its default). */
+export function temporalWindow(ctx: AdvisorContext): unknown {
+  const imgs = ctx.images ?? []
+  return imgs.length && !imgs.some(i => imageAxes(i as CciaImage).has('T')) ? 1 : ctx.values?.temporalFrames
 }
 
 /**
@@ -688,52 +711,80 @@ const intervalLabel = (secs: number): string => {
   return secs >= 60 ? `${r(secs / 60)} min` : `${r(secs)} s`
 }
 
+/** A µm param's value in the bag, or the default a run fills in where a chain node leaves it out. */
+export function umValueOrDefault(key: string, ctx: Pick<AdvisorContext, 'images' | 'values' | 'params' | 'umScale'>): number {
+  const v = heldFrame(ctx.values as ParamValues | undefined, key)
+  if (typeof v === 'number') return v
+  const p = findParamByKey(ctx.params, key)
+  const d = p && scaledDefault(p, p.default, formUmScale(ctx))
+  return typeof d === 'number' ? d : 0
+}
+
 /** µm/min to the precision a speed is read at: whole numbers from 10 up, one decimal below. */
 const speedLabel = (v: number): string => `${v >= 10 ? Math.round(v) : Number(v.toFixed(1))}`
 
 /**
- * What a per-frame search radius allows as a SPEED, at the selected images' frame intervals.
- *
- * `maxSearchRadius` is µm per frame (btrack links frame to frame), so one number is a different speed
- * at every interval: 20 µm/frame is 40 µm/min at 30 s/frame and 10 µm/min at 2 min/frame. A radius
- * copied from a recipe without its interval is the mistake this makes visible. Only the conversion —
- * no "cells move X µm/min" threshold: the right speed is a property of the cells, not of the app.
- *
- * Interval rule is `runFrameSeconds` — the runner's, so an interval with no unit reads as seconds (as
- * the tracking measures will) and an image with no interval is skipped. None usable ⇒ `null`.
+ * What a speed setting (`unit: "um/min"`, tracking's `maxSpeed`) runs as: µm per frame at each
+ * interval the selected images run at (`runSeconds`, as `speed_param_distance` reads them), never
+ * below `minDistance` (`minSearchRadius`). A radius saved in µm per frame before the setting was a
+ * speed (`framesKey`) runs as stored, minimum or not, and says so.
  */
-export function searchRadiusSpeedAdvisory(
-  value: unknown, images: readonly AdvisorImage[] | undefined,
+export function speedRadiusAdvisory(
+  value: unknown, param: AdvisorParam | undefined, ctx: Pick<AdvisorContext, 'images' | 'values' | 'umScale'>,
+  minDistance: number,
 ): ParamAdvisory | null {
-  const radius = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(radius) || !(radius > 0)) return null
-  const all = (images ?? []).map(runFrameSeconds)
-  const known = all.filter((s): s is number => s != null)
-  if (!known.length) return null
-  const secs = [...new Set(known)].sort((a, b) => a - b)
-  const skipped = all.length - known.length
-  const per = `${speedLabel(radius)} µm/frame`
-  const speed = (s: number) => radius * 60 / s
-  const unknown = skipped ? ` ${skipped} selected image(s) record no frame interval and are not counted.` : ''
+  const old = oldFrameValue(param, ctx.values as ParamValues | undefined, formUmScale(ctx))
+  if (old !== undefined) {
+    return { severity: 'warn', message: `Runs as ${speedLabel(old)} µm/frame, saved before speed`,
+             tip: 'Set a speed to scale with the frame interval instead.' }
+  }
+  const speed = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(speed) || !(speed > 0)) return null
+  const secs = [...new Set((ctx.images ?? []).map(runSeconds))].sort((a, b) => a - b)
+  if (!secs.length) return null
+  const floor = Math.max(minDistance, 0)
+  const radius = (s: number) => Math.max((speed * s) / 60, floor)
+  const raised = secs.some(s => (speed * s) / 60 < floor) ? ' (raised to the minimum)' : ''
+  const tip = 'The search radius per frame: speed × frame interval, never below the minimum.'
   if (secs.length === 1) {
-    return {
-      severity: 'ok',
-      message: `${per} ≈ ${speedLabel(speed(secs[0]))} µm/min at ${intervalLabel(secs[0])}/frame`,
-      tip: 'The radius is per frame, so the speed it allows depends on the frame interval. Cells '
-         + 'faster than this break their tracks; a much larger radius links neighbours.' + unknown,
-    }
+    return { severity: 'ok', tip,
+             message: `≈ ${speedLabel(radius(secs[0]))} µm/frame at ${intervalLabel(secs[0])}/frame${raised}` }
   }
   const lo = secs[0], hi = secs[secs.length - 1]
+  return { severity: 'ok', tip,
+           message: `≈ ${speedLabel(radius(lo))}–${speedLabel(radius(hi))} µm/frame across `
+                  + `${intervalLabel(lo)}–${intervalLabel(hi)}/frame${raised}` }
+}
+
+/**
+ * A `min` param read back as the frames it runs with at the selected images' intervals — the
+ * conversion `time_param_frames` does per image at run time, so it is never hidden. A value still
+ * saved in frames from before the setting was in minutes (`framesKey`) runs as stored, and says so.
+ */
+export function timeFramesAdvisory(value: unknown, param: AdvisorParam | undefined,
+                                   ctx: Pick<AdvisorContext, 'images' | 'values' | 'umScale'>): ParamAdvisory | null {
+  if (!param || param.unit !== 'min') return null
+  const old = oldFrameValue(param, ctx.values as ParamValues | undefined, formUmScale(ctx))
+  if (old !== undefined) {
+    const run = storedFramesRun(param, old)
+    return { severity: 'warn', message: `Runs as ${run.frames} frames, saved before minutes${run.capped ? ' (capped)' : ''}`,
+             tip: 'Set a value to run in minutes instead.' }
+  }
+  const minutes = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(minutes)) return null
+  const rows = framesReadback(param, minutes, ctx.images)
+  if (!rows.length) return null
+  const bound = rows.some(r => r.capped) ? ' (capped)' : rows.some(r => r.floored) ? ' (raised to the minimum)' : ''
+  if (rows.length === 1) {
+    return { severity: 'ok', message: `≈ ${rows[0].frames} frames at ${intervalLabel(rows[0].secs)}/frame${bound}`,
+             tip: 'Each image runs this many whole frames at its own interval.' }
+  }
+  const fs = rows.map(r => r.frames)
   return {
     severity: 'ok',
-    // finest interval = fastest allowed speed, so the range reads slow → fast from the coarsest
-    message: `${per} ≈ ${speedLabel(speed(hi))}–${speedLabel(speed(lo))} µm/min across `
-           + `${intervalLabel(lo)}–${intervalLabel(hi)}/frame`,
-    tip: 'The radius is per frame, so the speed it allows depends on the frame interval.' + unknown,
-    // A property of the data, not of the setting — so a flag, not the severity (see `DataFlag`).
-    flag: { severity: 'warn',
-            tip: 'the selected images have different frame intervals, so one radius allows '
-               + 'different speeds' },
+    message: `≈ ${Math.min(...fs)}–${Math.max(...fs)} frames across `
+           + `${intervalLabel(rows[0].secs)}–${intervalLabel(rows[rows.length - 1].secs)}/frame${bound}`,
+    tip: 'Each image runs this many whole frames at its own interval.',
   }
 }
 
@@ -935,6 +986,14 @@ export function pyramidLevelsAdvisory(
   }
 }
 
+// Every `unit: "min"` param, whatever its key: the frames it runs with at each selected interval.
+const MINUTES_ADVISOR: ParamAdvisor = {
+  reloadOn: (ctx, param) => [(ctx.images ?? [])
+    .map(i => `${i.timeIncrement ?? ''}:${i.timeIncrementUnit ?? ''}`).join(','),
+    oldFrameValue(param, ctx.values as ParamValues | undefined, formUmScale(ctx)) ?? null],
+  advise: async (value, ctx, param) => timeFramesAdvisory(value, param, ctx),
+}
+
 export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
   // Peek the source file for a level-count recommendation. Registered under the KEY (only the
   // omezarr importer has a `pyramidLevels` param). Silently no-op when the setting is off.
@@ -991,12 +1050,14 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
       temporalSpanAdvisory(value, ctx.images, ctx.values?.temporalScaleMode),
   },
 
-  // Tracking's per-frame radius, read as µm/min at each selected image's interval. Registered under
-  // the KEY: `int` is the widget type and would match every integer in every task.
-  maxSearchRadius: {
-    reloadOn: ctx => [(ctx.images ?? [])
-      .map(i => `${i.uid}:${i.timeIncrement ?? ''}:${i.timeIncrementUnit ?? ''}`).join(',')],
-    advise: async (value, ctx) => searchRadiusSpeedAdvisory(value, ctx.images),
+  // Tracking's speed, read back as the per-frame search radius at each selected image's interval.
+  // Registered under the KEY: `float` is the widget type and would match every float in every task.
+  maxSpeed: {
+    reloadOn: (ctx, param) => [(ctx.images ?? [])
+      .map(i => `${i.uid}:${i.timeIncrement ?? ''}:${i.timeIncrementUnit ?? ''}`).join(','),
+      umValueOrDefault('minSearchRadius', ctx), oldFrameValue(param, ctx.values as ParamValues | undefined, formUmScale(ctx)) ?? null],
+    advise: async (value, ctx, param) =>
+      speedRadiusAdvisory(value, param, ctx, umValueOrDefault('minSearchRadius', ctx)),
   },
 
   // ASYNC, not pure: the frame extent belongs to the ACTIVE image version, and only its store knows
@@ -1050,9 +1111,9 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
   inputFrames: backendAdvisor('opticalFlow.trainSupportDenoise', 'inputFrames'),
 
   spatialSigma: {
-    // the verdict depends on the statistic beside it, so it has to re-run when that changes
-    reloadOn: ctx => [ctx.values?.temporalStat],
-    advise: async (value, ctx) => spatialSigmaAdvisory(value, ctx.values?.temporalStat),
+    // the verdict depends on the statistic and window beside it, so it has to re-run when they change
+    reloadOn: ctx => [ctx.values?.temporalStat, temporalWindow(ctx)],
+    advise: async (value, ctx) => spatialSigmaAdvisory(value, ctx.values?.temporalStat, temporalWindow(ctx)),
   },
 
   // Cellpose model dropdown. `model` is the KEY on `segment.cellpose.json` (and also on
@@ -1162,6 +1223,7 @@ export function advisoryReloadKey(paramKey: string, value: unknown, reloadOn: un
 
 export function paramAdvisor(param: AdvisorParam): ParamAdvisor | undefined {
   if (param.backendAdvisory) return taskBackendAdvisor
+  if (param.unit === 'min') return MINUTES_ADVISOR
   return (param.type ? PARAM_ADVISORS[param.type] : undefined)
     ?? (param.key ? PARAM_ADVISORS[param.key] : undefined)
 }

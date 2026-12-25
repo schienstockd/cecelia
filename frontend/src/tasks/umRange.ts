@@ -65,10 +65,20 @@ export function finestPixelUm(images: Pick<CciaImage, 'physicalSizeX' | 'physica
  *  because cells do not get bigger when the pixels do. */
 export function autoUmScale(pxUm: number | null | undefined): number {
   if (pxUm == null || !(pxUm > 0) || pxUm >= UM_REFERENCE_PX) return 1
-  const want = Math.log10(pxUm / UM_REFERENCE_PX)
+  return nearestFactor(pxUm / UM_REFERENCE_PX, UM_SCALES.filter(s => s <= 1))
+}
+
+/** The µm factor a form shows and runs its defaults at: the one it is told, else its images'. */
+export function formUmScale(ctx: { umScale?: number; images?: Parameters<typeof finestPixelUm>[0] } | undefined): number {
+  return ctx?.umScale ?? autoUmScale(finestPixelUm(ctx?.images)?.um)
+}
+
+/** The entry of `factors` nearest `ratio` on a log scale (1 when none is nearer) — the 1-2-5 snap a
+ *  span factor takes, for µm (`autoUmScale`) and minutes (`timeParams.autoTimeScale`). */
+export function nearestFactor(ratio: number, factors: readonly number[]): number {
+  const want = Math.log10(ratio)
   let best = 1
-  for (const s of UM_SCALES) {
-    if (s > 1) continue
+  for (const s of factors) {
     if (Math.abs(Math.log10(s) - want) < Math.abs(Math.log10(best) - want)) best = s
   }
   return best
@@ -92,7 +102,8 @@ export function umSliderRange(p: Pick<ParamDef, 'unit' | 'type' | 'min' | 'max' 
     max: p.max ?? 100,
     step: p.step ?? (p.type === 'int' ? 1 : 0.01),
   }
-  if (!isUmParam(p) || scale === 1 || !(scale > 0)) return base
+  // a duration's span scales too, by the interval factor its caller passes (`autoTimeScale`)
+  if (!(isUmParam(p) || p.unit === 'min') || scale === 1 || !(scale > 0)) return base
   const k = p.unit === 'um2' ? scale * scale : scale
   const step = scaledStep(p, k)
   let min = p.type === 'int' ? Math.floor(base.min * k) : onStep(base.min * k, step)

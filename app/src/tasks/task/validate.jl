@@ -241,6 +241,12 @@ function _validate_params_against_spec(params::Dict{String,Any}, spec_params::Ve
             continue
         end
 
+        # a value still saved in frames (`framesKey`) runs as stored, so it is checked like one
+        old = get(p, "framesKey", nothing)
+        if old !== nothing && !(get(params, string(old), nothing) in (nothing, OLD_DEFAULT))
+            _validate_leaf(string(old), params[string(old)], _old_frames_spec(p))
+        end
+
         # A param `showIf` has ruled out is NOT required — otherwise the two combine into a form that
         # cannot be submitted, with nothing on screen explaining why. Same rule as the frontend's
         # `missingRequired`, so the Run button and the server agree on which params are in play.
@@ -291,6 +297,12 @@ function _show_if_satisfied(p::AbstractDict, params::AbstractDict;
             n = isnothing(eq) ? length(items) : count(i -> string(i) == string(eq), items)
             haskey(want, "minItems") && n < Int(want["minItems"]) && return false
             haskey(want, "maxItems") && n > Int(want["maxItems"]) && return false
+            continue
+        end
+        # `{"sigma": {"above": 0}}`: a number setting that is switched on
+        if want isa AbstractDict && haskey(want, "above")
+            n = tryparse(Float64, got)
+            (isnothing(n) || !(n > Float64(want["above"]))) && return false
             continue
         end
         if want isa AbstractDict
@@ -479,11 +491,24 @@ The param key naming the label set a task rewrites IN PLACE (its spec's `"rewrit
 A bare `segment.correct` edits the label pixels of the set it reads and names no output, so the run log
 records a `replaces` of that set (`run_replaces`) and the staleness walk flags readers of its pixels.
 Not folded through a composite: `segment.correct_measures` writes into the set through its re-measure.
+For "which label set's pixels does this run rewrite", composite or not, ask `task_corrected_key`.
 """
 function task_rewrites_in_place_key(fun_name::AbstractString)::String
     t = try _task_from_fun_name(String(fun_name)) catch; nothing end
-    (t === nothing || t isa CompositeTask) && return ""
-    spec = _task_spec(t)
+    (t === nothing || t isa CompositeTask) ? "" : task_corrected_key(t)
+end
+
+"""
+    task_corrected_key(fun_name | task) -> String
+
+The param key naming the label set whose PIXELS a run rewrites in place (`"rewritesInPlace"`), or `""`. A
+composite answers for its first step that declares one, so `segment.correct_measures` says `valueName`.
+"""
+task_corrected_key(fun_name::AbstractString)::String =
+    (t = try _task_from_fun_name(String(fun_name)) catch; nothing end; isnothing(t) ? "" : task_corrected_key(t))
+
+function task_corrected_key(task::CciaTask)::String
+    spec = _task_spec(task)
     isnothing(spec) ? "" : string(something(get(spec, "rewritesInPlace", nothing), ""))
 end
 

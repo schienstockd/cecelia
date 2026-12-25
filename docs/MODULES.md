@@ -577,8 +577,8 @@ evaluator), so one template covers every setting of a select:
 
 ```json
 "methodsText": [
-  "Stage drift was corrected on {driftChannel}",
-  { "showIf": { "driftEstimator": "multiLag" }, "text": " by phase cross-correlation between frames up to {driftMaxLag} frames apart" },
+  "Drift between timepoints was estimated on {driftChannel}",
+  { "showIf": { "driftEstimator": "multiLag" }, "text": " by cross-correlation between frames up to {driftMaxLag} frames apart" },
   { "showIf": { "driftEstimator": "sitkRigid" }, "text": " by rigid registration in SimpleITK" },
   "."
 ]
@@ -586,8 +586,11 @@ evaluator), so one template covers every setting of a select:
 
 Values are filled from the run's params over the spec defaults and read as a reader says them
 (`app/src/ai/methods_text.jl`): a number takes the unit in its label's brackets (`"Radius (µm)"` → 50 µm),
-a select its option label, a channel/population/measure picker the names in words. Write the plural —
-"{maxLost} frames" — and a value of 1 reads "1 frame". Where the images disagree on a slot the report
+a select its option label, a channel/population/measure picker the names in words. A picker whose empty value means something (none
+picked = the whole segmentation) says it in `emptyText` (`{valueName}` there is the label set the run read); without one, an empty
+slot drops the sentence, also when only some of the images are empty. Write the plural —
+"{n} frames" — and a value of 1 reads "1 frame". A setting
+that was saved in frames (`framesKey`) is stated as those frames for the runs that hold them. Where the images disagree on a slot the report
 states the spread itself. A step whose template cannot be filled falls back to a plain sentence from its
 changed parameters. Write one for every task a Methods section would mention: the
 `every built-in methodsText names real params` testset checks each slot and `showIf` key is a param of
@@ -1026,13 +1029,13 @@ param it is about. Keys are AND-ed; a list within one key is OR-ed:
 { "key": "sigma",       "label": "Sigma",  "type": "float", "showIf": { "method": ["gaussian", "bilateral"] } }
 ```
 
-Two operator forms read the value rather than matching it: `{ "csvPath": { "notEndsWith": ".xml" } }`
+Three operator forms read the value rather than matching it: `{ "csvPath": { "notEndsWith": ".xml" } }`
 (also `endsWith`) for a path's extension, and `{ "correctChannels": { "minItems": 2 } }` for a
 multi-select holding at least n entries (`maxItems` for at most n: `{ "groupBy": { "maxItems": 0 } }`
 is "nothing selected") — add `"equals": v` to count only entries equal to v, of a
 list or of a map's values (AF correction's "different cell types" is
 `{ "channelRoles": { "minItems": 1, "equals": "competing" } }`: it only means something when
-something competes). An operator neither side implements satisfies nothing.
+something competes), and `{ "sigma": { "above": 0 } }` for a number that is switched on. An operator neither side implements satisfies nothing.
 
 Comparison is on the **string** form: a spec is JSON and a control's value is whatever the widget
 emits, so `"1"` in a spec matches the number `1` a slider produced. Without that the same condition
@@ -1064,6 +1067,13 @@ the new one is absent: the form (`savedValueFor` in `paramValues.ts`) and every 
 ```json
 { "key": "createUmap", "formerKeys": ["mergeUmap"], "label": "Calculate UMAP", "type": "bool", "default": true }
 ```
+
+**`oneOff` — a value that belongs to one run.** A correction's edit list (`labelOps`, `trackOps`) names
+labels and tracks by id, so an earlier run's list would edit whatever holds those ids now. Set
+`"oneOff": true` and the form never fills the param from an earlier run, another image's settings or a
+vault (`withoutOneOff` in `paramValues.ts`), and empties it once the run is sent (`afterSubmit`). Typed
+but not run, it survives navigation like any edit. The run log still records it, and chain from history
+leaves the task out (`_has_one_off`). Top-level params only.
 
 **`absentDefault` — what a run logged before the param existed ran with.** When a new param's
 `default` changes behaviour (the old behaviour is now one option, not the default), a past run's
@@ -1158,6 +1168,9 @@ Registered sources live in `_OPTION_SOURCES` (`app/src/tasks/task.jl`): `cellpos
 `coastalModels`, `flowModels`. Vault options are **appended** to any literal `options` the spec
 already declares — which is how coastal keeps `None` first and selectable, so a vault that is empty
 until you train something is a legible choice rather than a select that rejects its own default.
+
+`cellposeModels` options also carry `backend` (the pixi env the model runs in), which the preview's
+model comparison filters by; a source may add such fields and they reach the form unchanged.
 
 Resolved for every task before the dispatch hook, so no `_needs_dynamic_options` overload is needed.
 An unregistered name is warned about once and leaves the declared options alone, rather than emptying
@@ -1319,11 +1332,24 @@ Design and decisions: `docs/todo/TIME_PARAMS_PLAN.md`.
   `timeAs`, in the setting's own unit (detections for `"points"`).
 - **`framesKey`** — the key the setting was stored under while it was in frames (µm per frame for a
   speed). A saved value under it runs **as stored**, unconverted, so a chain node or history re-run
-  saved before the change gives the frame count it always did. Not `formerKeys`, which would copy a
+  saved before the change gives the frame count it always did. **`framesDefault`** is what that key
+  defaulted to. A chain without the `timeInMinutes` stamp is from before the change: the old keys it left
+  out are written down as `"old-default"` when it is read (`complete_old_frames!`, which also completes a
+  record holding old keys and none of the new ones, e.g. from an old script). A setting converted later needs its own stamp. They run at
+  `framesDefault` (a speed's scaled to the image, as the µm default was), so it never runs half in
+  frames. Overriding a setting in minutes drops its old key (`_drop_overridden_frames`). Not `formerKeys`, which would copy a
   frame count across as minutes.
+- **`floorKey`** (`"um/min"` only) — the param holding the smallest distance the speed runs as
+  (tracking's `minSearchRadius`). The Methods sentence states it beside the speed; the handler applies it.
 - **Run time** — the handler calls `time_param_frames(task, key, params, time_step)` →
   `(; frames, note)` or `speed_param_distance(…)` → `(; distance, note)` per image and logs `note`
   (minutes, frames, interval, and any floor or cap).
+- **In the form** (`frontend/src/tasks/timeParams.ts`) — the slider span scales by the coarsest
+  selected interval over 15 s/frame (`autoTimeScale`, 1-2-5); every `min` field gets an advisory with
+  the frames it runs as at each interval the selected images run at (`timeFramesAdvisory`; `runSeconds`
+  mirrors `img_physical_sizes`, so an image with none recorded reads back at 1 min/frame). A saved
+  `framesKey` value is never converted: the form keeps it (`heldFrames`), the run gets it as stored
+  and the advisory warns. An edit of that setting drops it (`framesKeysOf`), and so does a sweep over it.
 
 **`collapsed`** — a `section` starts closed. Use for Advanced; a section the user needs on first run
 should not be collapsed.
@@ -1631,9 +1657,9 @@ A composite task chains two or more existing tasks in sequence, reusing their Py
 }
 ```
 
-The `"composite"` array lists the `fun_name`s of constituent steps in execution order. No `"params"` block is needed — the GUI merges the param specs from each constituent task automatically (dedup by key, first step wins). A constituent param marked `"hideInComposite": true` is **omitted** from the merged form — use it for a value the composite derives internally rather than asking the user for. Example: `behaviour.hmm_transitions.hmmStates` is hidden in the `behaviour.hmm` composite because the states step's output column is threaded into it automatically (see *Runtime behaviour*).
+The `"composite"` array lists the `fun_name`s of constituent steps in execution order. No `"params"` block is needed — the GUI merges the param specs from each constituent task automatically (dedup by key, first step wins). A param marked `"hideInComposite": true` on any step after the first is **omitted** from the merged form — use it for a value the composite derives internally rather than asking the user for. Example: `behaviour.hmm_transitions.hmmStates` is hidden in the `behaviour.hmm` composite because the states step's output column is threaded into it automatically (see *Runtime behaviour*), and `segment.measureLabels.outputValueName` after `segment.correct`, which hands on the set it corrected.
 
-`hideInComposite` is **two** rules, and a param needs both or the task is unrunnable: the form omits it (above) *and* `validate_params` skips it when the step is validated as part of a composite (`in_composite = true`, `app/src/tasks/task.jl`). The wiring only happens inside `_run_task`, i.e. after validation, so a `required` hidden param would otherwise fail every composite run naming a field the form does not have. Standalone — a module page, a chain node, a REPL call — the requirement still applies, because then nothing supplies it.
+`hideInComposite` is **three** rules: the form omits it (above); a value saved under it is never read as something the run used (`_history_leaves` has no leaf for it; `_composite_sets`); *and*, or the task is unrunnable, `validate_params` skips it when the step is validated as part of a composite (`in_composite = true`, `app/src/tasks/task.jl`). The wiring only happens inside `_run_task`, i.e. after validation, so a `required` hidden param would otherwise fail every composite run naming a field the form does not have. Standalone — a module page, a chain node, a REPL call — the requirement still applies, because then nothing supplies it.
 
 ### `outputValueName` — canonical output registration
 
@@ -1916,7 +1942,9 @@ working untouched; there is no migration.
   `segment.correct`), declares `"rewritesInPlace": "<param key>"` instead — not `writesInto`: it banks
   nothing by name and is never a maker; the run log records a `replaces` of that set, so a reader of its
   pixels is reported stale (`task_rewrites_in_place_key`, `docs/SCHEDULER.md` → *What is stale
-  downstream*). Not folded through a composite.
+  downstream*). `task_corrected_key` folds it through a composite: `segment.correct_measures` is banked
+  under, and recorded as writing INTO, the set it corrected, whatever `outputValueName` says (its
+  correction step hands the set on). The definitions route serves such a composite with both keys.
   The track-set delete reads the rebuild's `dims` + `windowMinutes` from the run log's latest done
   measures run for the name — never from the by-name record, which dispatch writes whatever the
   outcome and which every params-era run also logged (one with no log entry means the log was lost) —

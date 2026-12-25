@@ -44,6 +44,7 @@ class _FakeDimUtils:
     def __init__(self, axes: str, shape):
         self._axes = axes
         self._shape = shape
+        self.im_dim_order = list(axes)      # what zarr_utils.read_timepoint routes on
     def dim_idx(self, name, ignore_channel=False, ignore_time=False):
         return self._axes.index(name)
     def is_timeseries(self):
@@ -364,6 +365,90 @@ class SkeletoniseDilationOrderTest(unittest.TestCase):
         arr = np.array([[0, 1], [2, 0]], dtype=np.uint32)
         out = mod._dilate_label_image(arr, post=0, is_3d=False)
         np.testing.assert_array_equal(out, arr)
+
+
+
+
+class PerBranchIntensityTest(unittest.TestCase):
+    """`intensityChannels`: each branch's mean per channel lands as `mean_intensity_{c}` in the
+    sidecar's X/var (the old R `saveProps`, BRANCHING_PLAN Decision 5's follow-up).
+
+    Golden reference: skan's own `Skeleton.path_means` over a VALUE skeleton (`skeleton * channel`),
+    which is the reduction `_path_channel_means` reimplements over an arbitrary channel."""
+
+    def _t_junction(self, mod):
+        im = np.zeros((21, 41), dtype=bool)
+        im[10, 2:39] = True
+        im[2:11, 20] = True
+        return mod._skeletonise(im, pre=0, is_3d=False)
+
+    def test_matches_skan_path_means(self):
+        import skan
+        mod = _load_runner()
+        thin = self._t_junction(mod)
+        chan = np.random.default_rng(0).uniform(1, 2, thin.shape).astype(np.float32)   # > 0: no pixel drops
+        got = mod._path_channel_means(skan.Skeleton(thin), chan)
+        want = skan.Skeleton(thin * chan).path_means()
+        self.assertEqual(len(got), 3)
+        np.testing.assert_allclose(got, want, rtol=1e-6)
+
+    def test_summarise_adds_one_column_per_channel_by_image_index(self):
+        mod = _load_runner()
+        thin = self._t_junction(mod)
+        ones = np.ones(thin.shape, dtype=np.float32)
+        cols = np.tile(np.arange(thin.shape[1], dtype=np.float32), (thin.shape[0], 1))   # value = x
+        df, _, _ = mod._summarise_paths(thin, None, channel_frames={3: ones, 7: cols})
+        self.assertIn("mean_intensity_3", df.columns)
+        self.assertIn("mean_intensity_7", df.columns)
+        np.testing.assert_allclose(df["mean_intensity_3"], 1.0)
+        # the vertical stub sits at x = 20, so its mean over x is exactly 20
+        vertical = df["image-coord-src-1"] == df["image-coord-dst-1"]
+        np.testing.assert_allclose(df.loc[vertical, "mean_intensity_7"], 20.0)
+        # without channels, no intensity column appears
+        df0, _, _ = mod._summarise_paths(thin, None)
+        self.assertFalse(any(c.startswith("mean_intensity_") for c in df0.columns))
+
+    def test_shape_mismatch_is_an_error_not_a_misindex(self):
+        import skan
+        mod = _load_runner()
+        thin = self._t_junction(mod)
+        with self.assertRaises(ValueError):
+            mod._path_channel_means(skan.Skeleton(thin), np.ones((5, 5), dtype=np.float32))
+
+    def test_intensity_frames_follow_the_skeleton_reductions(self):
+        mod = _load_runner()
+        # (T=3, C=2, Z=2, Y=4, X=4): channel 1 holds t + 10*z, so each reduction is checkable
+        im = np.zeros((3, 2, 2, 4, 4), dtype=np.float32)
+        for t in range(3):
+            for z in range(2):
+                im[t, 1, z] = t + 10 * z
+        du = _FakeDimUtils("TCZYX", im.shape)
+        # one timepoint, 3D skeleton: the channel at that t, Z kept
+        f = mod._intensity_frames(im, du, [1], 2, 3, False, "max")
+        self.assertEqual(f[1].shape, (2, 4, 4))
+        np.testing.assert_allclose(f[1][1], 12.0)
+        # Z-flattened skeleton (2D): the channel is Z-MIPed too
+        f = mod._intensity_frames(im, du, [1], 0, 2, False, "max")
+        np.testing.assert_allclose(f[1], 10.0)
+        # integrateTime: collapsed over T by the chosen mode, then to the skeleton's rank
+        np.testing.assert_allclose(mod._intensity_frames(im, du, [1], None, 2, True, "max")[1], 12.0)
+        np.testing.assert_allclose(mod._intensity_frames(im, du, [1], None, 2, True, "avg")[1], 11.0)
+
+    def test_sidecar_carries_the_columns_in_var(self):
+        mod = _load_runner()
+        import anndata as ad
+        thin = self._t_junction(mod)
+        df, arr, lines = mod._summarise_paths(thin, None,
+                                              channel_frames={0: np.full(thin.shape, 4.0, np.float32)})
+        df, _, _ = mod._globalise_labels(df, arr, 0)
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "x__branch.h5ad")
+            mod._write_branch_h5ad(df, is_3d=False, has_time=False, out_path=out, polylines=lines,
+                                   intensity_measure="mean")
+            a = ad.read_h5ad(out)
+            self.assertIn("mean_intensity_0", list(a.var_names))
+            np.testing.assert_allclose(a[:, "mean_intensity_0"].X.ravel(), 4.0)
+            self.assertEqual(a.uns["intensity_measure"], "mean")
 
 
 if __name__ == "__main__":

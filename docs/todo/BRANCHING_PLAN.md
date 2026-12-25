@@ -3,8 +3,10 @@
 **Status: SHIPPED** — `segment.branching` is built and registered (`app/src/tasks/segment/branching.{jl,json}`
 + `branching_run.py`, `task_registry.jl`). Kept as history for the rationale + locked decisions; the
 durable documentation was promoted to `docs/SEGMENTATION.md` → *Branching (skeleton analysis)* and
-`docs/POPULATION.md` → the `branch` pop type. Known UI gap: `docs/FUTURE.md` → *Branch populations in
-the UI*. Audited 2026-07-27 before implementation.
+`docs/POPULATION.md` → the `branch` pop type. Two follow-ups are BUILT too: per-branch channel
+intensities (Decision 6's deferred capability → `docs/SEGMENTATION.md` → *Per-branch channel
+intensities*) and branch pops reachable in the UI as one hierarchy (the gap recorded in
+`SPATIAL_ANISOTROPY_PLAN.md` → *Former limitation* → `docs/POPULATION.md` → the `branch` pop type). Audited 2026-07-27 before implementation.
 **Ports:** `old-R-shiny-version/inst/modules/sources/segment/createBranching.R` (+ its
 `py/create_branching.py` and `inst/app/modules/inputDefinitions/segment/createBranching.json`).
 
@@ -129,6 +131,10 @@ new machinery. Name the pops by branch-type semantics (`endpoint-to-junction`,
 `junction-to-junction`, `endpoint-to-endpoint`, `isolated-cycle`) rather than the old
 `xfun::numbers_to_words` integers — the skan codes are stable and documented.
 
+> **Since built:** the branch-type pops sit under ONE parent pop named after the skeleton (`/{vn}`,
+> every branch) rather than flat at the root — `_ensure_branch_type_pops!`
+> (`app/src/tasks/segment/branching.jl`).
+
 ### Decision 4 — Anisotropy via `skimage.feature.structure_tensor`, NOT vendored ILEE_CSK
 
 The old `calcExtended` path called `ILEE_CSK.analyze_actin_{2d,3d}_standard` and returned
@@ -215,10 +221,10 @@ in depth).
 versioned field on `CciaImage` + one napari-bridge dispatch site. Cheap, and it locks Decisions 1
 + 5 + 6 into a mutually consistent set (no more "resolve before Phase 2").
 
-**Deferred capability:** per-branch channel intensities. Doable later by teaching
-`branching_run.py` to accept `intensityChannels` and fold means into `{vn}__branch.h5ad` directly
-(the old `saveProps` behaviour, but inside the sidecar contract). Note it in `docs/FUTURE.md`
-when the plan ships.
+**Deferred capability — now BUILT:** per-branch channel intensities. `branching_run.py` takes
+`intensityChannels` and folds the means into `{vn}__branch.h5ad` directly (the old `saveProps`
+behaviour, but inside the sidecar contract) — `docs/SEGMENTATION.md` → *Per-branch channel
+intensities*.
 
 ### Decision 7 — `refPops` membership resolves in Julia, never in Python
 
@@ -261,7 +267,7 @@ app/test/runtests.jl                          EDIT pop-tree round-trip, accepts,
                                                    param validation, branch_labels round-trip
 docs/SEGMENTATION.md                          EDIT branching section
 docs/POPULATION.md                            EDIT branch pop type
-docs/FUTURE.md                                EDIT deferred per-branch intensities note
+docs/SEGMENTATION.md                          EDIT per-branch intensities (built later, same contract)
 INVENTORY.md                                  EDIT branch props + branch labels accessors
 ```
 

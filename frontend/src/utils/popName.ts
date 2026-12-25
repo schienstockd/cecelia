@@ -130,13 +130,34 @@ export const withOwnName = (label: string, own: string | undefined) => {
  * Labels for a list of pop ROWS shown together, possibly from several segmentations: each row's own
  * name, its parents climbed where names clash (`popDisplayLabels`), and its segmentation in front
  * only when the same label still appears for two segmentations. Index-aligned with `rows`.
+ *
+ * `plot`: the rows are a plot's populations (its key, its figure legend), named as `seriesPopLabels`
+ * names them on the axis.
  */
-export function popRowLabels(rows: readonly { vn?: string; path: string; name?: string }[]): string[] {
+export function popRowLabels(rows: readonly { vn?: string; path: string; name?: string }[],
+                             plot?: { tracks: boolean }): string[] {
   const climbed = popDisplayLabels(rows.map(r => r.path))
-  const base = rows.map(r => withOwnName(climbed.get(r.path) ?? r.path, r.name))
+  const label = plot ? seriesPopLabels(rows.map(r => r.path), plot.tracks) : (p: string) => climbed.get(p) ?? p
+  const base = rows.map(r => withOwnName(label(r.path), r.name) || r.vn || '')
   const vnsOf = new Map<string, Set<string>>()
   base.forEach((b, i) => vnsOf.set(b, (vnsOf.get(b) ?? new Set()).add(rows[i]!.vn ?? '')))
   return base.map((b, i) => (vnsOf.get(b)!.size > 1 && rows[i]!.vn ? `${rows[i]!.vn} ${b}` : b))
+}
+
+/**
+ * A plot's series labels by path: the population's own name, parents only where two clash
+ * (`popDisplayLabels`), so a figure says what its legend and the picker say. Paths come without their
+ * leading slash (a series id minus its segmentation). On a CELL plot a lone `_tracked` keeps the
+ * population it tracks in front, since the leaf alone names nothing.
+ */
+export function seriesPopLabels(paths: readonly string[], tracks = false): (path: string) => string {
+  const abs = (p: string) => (p.startsWith('/') ? p : `/${p}`)
+  const labels = popDisplayLabels(paths.filter(Boolean).map(abs), undefined, { tracks })
+  return p => {
+    const l = p ? labels.get(abs(p)) ?? p : ''
+    const owner = l === TRACKED_LEAF ? trackedOwner(abs(p)) : null
+    return owner ? `${segsOf(owner).pop()}/${l}` : l
+  }
 }
 
 // What the manager's "+" names a new cluster population: its run and kind, then the first free number

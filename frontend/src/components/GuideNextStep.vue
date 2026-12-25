@@ -24,6 +24,7 @@ import CcToggle from './CcToggle.vue'
 import SelectionTable, { type SelectionColumn } from './SelectionTable.vue'
 import { useGuideStore } from '../stores/guide'
 import { useProjectStore } from '../stores/project'
+import { useStaleOutputsStore } from '../stores/staleOutputs'
 import { useSettingsStore } from '../stores/settings'
 import { useObserverStore } from '../stores/observer'
 import { useSetRecipe } from '../composables/useSetRecipe'
@@ -43,6 +44,7 @@ const settings = useSettingsStore()
 const observer = useObserverStore()
 const router = useRouter()
 const { set, save, busy } = useSetRecipe()
+const staleStore = useStaleOutputsStore()
 
 // Dialog-local on purpose: the dialog is re-decided on every open from the set, and a choice that matters is saved on the set, not here.
 const picked = ref<string | null>(null)
@@ -55,7 +57,7 @@ const view = computed(() => guideStartView({
 
 const progress = computed(() => view.value.kind === 'recipe'
   ? recipeProgress(view.value.recipe,
-      set.value ? ranPagesOf(set.value.images) : new Set(), set.value ? partialPagesOf(set.value.images) : new Set())
+      set.value ? ranPagesOf(set.value.images) : new Set(), set.value ? partialPagesOf(set.value.images, staleStore.byImage) : new Set())
   : null)
 const required = computed(() => progress.value?.rows.filter(r => r.n !== null) ?? [])
 const optional = computed(() => progress.value?.rows.filter(r => r.n === null) ?? [])
@@ -191,7 +193,7 @@ async function choose(id: string) {
                 <!-- an optional step's why IS its condition ("only if…"), so it always shows -->
                 <span class="gn-why cc-muted cc-fs-xs">{{ r.step.why }}</span>
               </span>
-              <i v-if="r.ran" class="pi pi-check gn-done" aria-label="Has run on this set" />
+              <i v-if="r.ran && !r.partial" class="pi pi-check gn-done" aria-label="Has run on this set" />
               <button v-else class="cc-btn cc-btn-ghost cc-btn-dense cc-fs-xs" @click="startRow(r)">
                 {{ defOf(r) ? 'Start' : 'Open' }}
               </button>

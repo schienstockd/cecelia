@@ -15,7 +15,7 @@
 
 # Units a param label may end with — "Max search radius (µm)" → 10 µm. Anything else in brackets is
 # not a unit ("Number of regions (k-means)").
-const _MR_UNITS = ("µm", "µm²", "µm³", "°", "frames", "min", "s", "px", "%")
+const _MR_UNITS = ("µm", "µm²", "µm³", "µm/min", "µm/frame", "°", "frames", "timepoints", "min", "s", "px", "%")
 const _MR_TIGHT_UNITS = ("°", "%")
 
 function _mr_unit(p)::String
@@ -108,6 +108,14 @@ end
 """One param value as a reader would say it — see the section comment. `p` is its spec (or nothing)."""
 function _mr_value_text(v, p)::String
     t = p isa AbstractDict ? string(get(p, "type", "")) : ""
+    _hp_empty(v) && p isa AbstractDict && haskey(p, "emptyText") && return string(p["emptyText"])
+    # the picker's all-cells roots (`Tcells/`) name their label sets: "all" would claim every cell
+    if t == "popSelection" && !_hp_empty(v)
+        refs = [_split_pop_ref(string(r), "{valueName}") for r in _mr_list(v)]
+        sets = join(unique(first.(refs)), ", ")
+        all(r -> is_root(r[2]), refs) && return "all segmented ($sets)"
+        all(r -> is_root(r[2]) || r[2] == ROOT_TRACKED, refs) && return "all ($sets)"
+    end
     t == "popSelection" && return _mr_join(unique!(methods_pop_phrases(_mr_list(v))))
     t == "labelPropsColsSelection" && return _mr_join(String[methods_measure_phrase(x) for x in _mr_list(v)])
     t == "channelSelection" && return _mr_join(String[string(x) for x in _mr_list(v)])
@@ -127,12 +135,14 @@ function _mr_value_text(v, p)::String
 end
 
 # "gaps of up to 1 frames" → "1 frame": a template says the plural, a value of 1 takes the singular
-const _MR_ONE_PLURAL = r"(?<![\d.])1 (frame|image|timepoint|region|state|neighbour|cell)s\b"
+const _MR_ONE_PLURAL = r"(?<![\d.])1 (frame|image|timepoint|region|state|neighbour|cell|plane)s\b"
 
 # Where the images disagree: each value with its image count, or a pointer to the table when the
 # values are too long to read inline (a list of channels per image)
 function _mr_spread_text(spread::AbstractVector, p)::String
-    parts = [(_mr_value_text(v, p), n) for (v, n) in spread]
+    # `nothing` = that image's run logged no value; a param that says what empty means ran at it
+    unlogged(v) = v === nothing && !(p isa AbstractDict && haskey(p, "emptyText"))
+    parts = [(unlogged(v) ? "not recorded" : _mr_value_text(v, p), n) for (v, n) in spread]
     long = any(((v, _),) -> v isa AbstractVector && length(v) > 1, spread) ||
            any(((s, _),) -> occursin(",", s) || length(s) > 30, parts)
     long && return "set per image, see the table"
@@ -176,33 +186,78 @@ function _mr_slot(k::AbstractString)
 end
 
 # A repeatable group's first entry speaks for its slots — the template has one `{diameter}`. The
-# flat keys of later entries are left to the table: group → how many entries the run had.
+# flat keys of later entries are left to the table: group → how many entries the run had, and
+# group → the slot names under it (a template naming none of them says nothing about its entries).
 function _mr_first_entries(keys)
-    first_ix = Dict{String,Int}(); n = Dict{String,Set{Int}}()
+    first_ix = Dict{String,Int}(); n = Dict{String,Set{Int}}(); slots = Dict{String,Set{String}}()
     for k in keys
-        _, g, i = _mr_slot(string(k))
+        s, g, i = _mr_slot(string(k))
         isempty(g) && continue
         first_ix[g] = min(get(first_ix, g, typemax(Int)), i)
         push!(get!(Set{Int}, n, g), i)
+        push!(get!(Set{String}, slots, g), s)
     end
     keep(k) = (s = _mr_slot(string(k)); isempty(s[2]) || s[3] == first_ix[s[2]])
-    keep, Dict(g => length(v) for (g, v) in n), first_ix
+    keep, Dict(g => length(v) for (g, v) in n), first_ix, slots
 end
 
 # What the step ran with, by param key: the spec defaults under the latest done run's params; how
-# many entries each repeatable group had, and the index of its first
+# many entries each repeatable group had, the index of its first, and the slot names under each
 function _mr_values(fn::AbstractString, entries, idx::Dict{String,Any})
     vals = Dict{String,Any}(k => p["default"] for (k, p) in idx if p isa AbstractDict && haskey(p, "default"))
     done = sort([e for e in entries if run_entry_status(e) == "done"]; by = e -> _rl_str(e, "at"))
-    isempty(done) && return vals, Dict{String,Int}(), Dict{String,Int}()
+    isempty(done) && return vals, Dict{String,Int}(), Dict{String,Int}(), Dict{String,Set{String}}()
     row = run_log_row(last(done))
     flat = _hp_flat(run_params_as_ran(fn, row.params), _history_param_defaults(String(fn)), _history_leaves(String(fn));
-                    row.group_keys)
-    keep, groups, first_ix = _mr_first_entries(keys(flat))
+                    row.group_keys, fn)
+    keep, groups, first_ix, gslots = _mr_first_entries(keys(flat))
+    leaves = something(_history_leaves(String(fn)), Dict{String,_HistoryLeaf}())
     for (k, v) in flat
-        keep(k) && (vals[first(_mr_slot(k))] = v[1])
+        keep(k) && (vals[first(_mr_slot(k))] = _history_value(v[1], get(leaves, k, nothing)))
     end
-    vals, groups, first_ix
+    # the label set the run read, for an `emptyText` that names it
+    _hp_empty(get(vals, "valueName", nothing)) && (vals["valueName"] = _rl_str(last(done), "valueName"))
+    vals, groups, first_ix, gslots
+end
+
+# A slot whose setting was saved in frames before it was in minutes (`framesKey`) says what ran: the
+# stored number in its old unit (`time_param_frames` runs it over the minutes value). Returns the key to
+# read and the spec naming its unit; a setting with no stored frames is itself.
+function _mr_ran_slot(k::AbstractString, p, vals::AbstractDict, disputed::AbstractDict)
+    fk = p isa AbstractDict ? string(something(get(p, "framesKey", nothing), "")) : ""
+    (isempty(fk) || !(haskey(vals, fk) || haskey(disputed, fk))) && return (String(k), p)
+    unit = get(p, "unit", "") == "um/min" ? "µm/frame" : get(p, "timeAs", "") == "points" ? "timepoints" : "frames"
+    q = Dict{String,Any}("label" => "$fk ($unit)")
+    haskey(p, "maxFrames") && (q["maxFrames"] = p["maxFrames"])   # a stored value above it ran at it
+    (fk, q)
+end
+
+# Can every value of a slot be said? An empty one only where its spec says what empty means: a task may
+# fall back to a channel of its own, so "none" would be a guess. An image with no value is "not recorded",
+# but not for a picker: there the spread counts it together with an empty list (`_hp_key`).
+_mr_sayable(vals, p)::Bool = (p isa AbstractDict && haskey(p, "emptyText")) ||
+                          !any(v -> _hp_empty(v) && !(v === nothing && !_mr_is_picker(p)), vals)
+_mr_is_picker(p)::Bool = p isa AbstractDict && endswith(string(get(p, "type", "")), "Selection")
+
+# The frames a minutes setting is held to on every image (`minFrames`/`maxFrames`), said beside it: at a
+# long interval that bound, not the minutes, is what ran.
+function _mr_frame_bounds(p)::String
+    (p isa AbstractDict && get(p, "unit", "") == "min") || return ""
+    lo, hi = get(p, "minFrames", nothing), get(p, "maxFrames", nothing)
+    unit = get(p, "timeAs", "") == "points" ? "timepoints" : "frames"
+    lo !== nothing && hi !== nothing ? " (within $(lo)–$(hi) $unit)" :
+        lo !== nothing ? " (never under $lo $unit)" : hi !== nothing ? " (never over $hi $unit)" : ""
+end
+
+# A speed's search radius is held to the distance its `floorKey` param sets, said beside it: at a short
+# interval that floor, not the speed, is what ran. A radius stored per frame (`_mr_ran_slot`) has none.
+function _mr_speed_floor(p, idx::AbstractDict, vals::AbstractDict, disputed::AbstractDict)::String
+    k = p isa AbstractDict ? string(something(get(p, "floorKey", nothing), "")) : ""
+    isempty(k) && return ""
+    q = get(idx, k, nothing)
+    floor = haskey(disputed, k) ? (_mr_sayable(first.(disputed[k]), q) ? _mr_spread_text(disputed[k], q) : "") :
+            _hp_empty(get(vals, k, nothing)) ? "" : _mr_value_text(vals[k], q)
+    isempty(floor) ? "" : ", search radius never under $floor"
 end
 
 _mr_template(spec) = (t = spec isa AbstractDict ? get(spec, "methodsText", nothing) : nothing;
@@ -220,7 +275,7 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
     parts = _mr_template(spec)
     parts === nothing && return nothing
     idx = _mr_param_index(fn)
-    vals, groups, first_ix = _mr_values(fn, entries, idx)
+    vals, groups, first_ix, gslots = _mr_values(fn, entries, idx)
     # a group's slots are its first entry's: another entry's spread is that entry's, left to the table
     speaks(k) = ((_, g, i) = _mr_slot(string(k)); isempty(g) || i == get(first_ix, g, 0))
     disputed = Dict{String,Any}(first(_mr_slot(string(k))) => v for (k, v) in spread if speaks(k))
@@ -240,10 +295,17 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
         end
         for m in eachmatch(r"\{([A-Za-z0-9_]+)\}", text)
             k = String(m.captures[1])
-            p = get(idx, k, nothing)
-            filled = haskey(disputed, k) ? _mr_spread_text(disputed[k], p) :
-                     haskey(vals, k) && !_hp_empty(vals[k]) ? _mr_value_text(vals[k], p) : nothing
+            sk, p = _mr_ran_slot(k, get(idx, k, nothing), vals, disputed)
+            # some images ran the setting in frames, others in minutes: no one unit says both
+            sk != k && any(((v, _),) -> v === nothing, get(disputed, sk, ())) && return nothing
+            haskey(disputed, sk) && !_mr_sayable(first.(disputed[sk]), p) && return nothing
+            hi = sk != k ? get(p, "maxFrames", nothing) : nothing
+            ran(v) = hi !== nothing && v isa Real ? min(v, hi) : v
+            filled = haskey(disputed, sk) ? _mr_spread_text([(ran(v), n) for (v, n) in disputed[sk]], p) :
+                     haskey(vals, sk) && (!_hp_empty(vals[sk]) || (p isa AbstractDict && haskey(p, "emptyText"))) ? _mr_value_text(ran(vals[sk]), p) : nothing
             filled === nothing && return nothing
+            filled = replace(filled, "{valueName}" => something(get(vals, "valueName", nothing), VERSIONED_DEFAULT_VAL))
+            filled *= _mr_frame_bounds(p) * _mr_speed_floor(p, idx, vals, disputed)
             text = replace(text, "{$k}" => filled)
         end
         print(out, text)
@@ -252,10 +314,19 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
     isempty(s) && return nothing
     # the template speaks for a group's first entry; the others are named, not dropped. A later
     # entry some image has no value for = the images ran different entries (one ran a second model);
-    # an empty list is a value (no nucleus channels), only a missing key (`nothing`) is no entry
+    # an empty list is a value (no nucleus channels), only a missing key (`nothing`) is no entry.
+    # Only a group the template reads (a slot or a `showIf` key under it): a sentence that names none
+    # of a group's params states no entry of it, so "the first is stated" would be untrue
+    used = Set{String}()
+    for part in parts
+        text = part isa AbstractString ? part : part isa AbstractDict ? string(get(part, "text", "")) : ""
+        union!(used, (String(m.captures[1]) for m in eachmatch(r"\{([A-Za-z0-9_]+)\}", text)))
+        part isa AbstractDict && union!(used, (string(k) for k in keys(something(get(part, "showIf", nothing), Dict()))))
+    end
+    reads(g) = !isempty(intersect(get(gslots, g, Set{String}()), used))
     differs = Set(g for (k, vs) in spread for (_, g, i) in (_mr_slot(string(k)),)
                   if !isempty(g) && i != get(first_ix, g, 0) && any(((v, _),) -> v === nothing, vs))
-    for g in sort!(collect(union(differs, (g for (g, k) in groups if k > 1))))
+    for g in sort!(filter(reads, collect(union(differs, (g for (g, k) in groups if k > 1)))))
         p = get(idx, g, nothing)
         what = p isa AbstractDict ? string(get(p, "label", g)) : g
         s = rstrip(s, '.') * (g in differs ?

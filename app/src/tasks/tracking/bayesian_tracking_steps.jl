@@ -17,6 +17,19 @@ function _tracking_targets(refs::Vector{String}, vn::AbstractString)::Union{Vect
     "'$vn/' (all cells) overlaps every other pick — track it alone, or pick only populations"
 end
 
+# `p` with its per-frame settings filled from the minutes / µm-per-minute ones at `time_step` (min/frame),
+# each logged (docs/MODULES.md → *Time params*). The search radius is `maxSpeed` × interval, never
+# below `minSearchRadius` — segmentation jitter does not shrink with the interval — unless it was saved
+# as µm per frame before the speed existed, which runs as stored.
+function _at_interval(task, p, params::AbstractDict, time_step::Real; on_log::Function = _ -> nothing)
+    frames(key) = (r = time_param_frames(task, key, params, time_step); on_log("[INFO] " * r.note); r.frames)
+    speed = speed_param_distance(task, "maxSpeed", params, time_step)
+    radius = speed.stored ? speed.distance : max(speed.distance, p.minSearchRadius)
+    on_log("[INFO] " * speed.note * (radius > speed.distance ? " — raised to the minimum $(_trim_num(radius)) µm" : ""))
+    _with_frames(p; maxSearchRadius = radius, maxLost = frames("maxGapMin"),
+                 minTimepoints = frames("minDurationMin"), timeThresh = frames("timeThreshMin"))
+end
+
 # One btrack run over `label_ids` (`nothing` = the whole segmentation), written back under
 # `track_source`. `true` when the Python subprocess succeeded.
 function _btrack_run(p, task_dir::AbstractString, pixel_res, label_ids, track_source::AbstractString,

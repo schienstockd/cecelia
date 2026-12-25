@@ -49,12 +49,12 @@ Adding a new event later is fine. Renaming one is painful.
 |---|---|---|
 | `fanout_audit_run` | Every time the fanout reviewer subagent is spawned | `hunks_reviewed: int`, `duration_s: float`, `tokens: {input, cache_write, cache_read, output}`, `cost_usd: float`, `models: list[str]`, `escape_valve: null \| "docs_only" \| "no_modified_code" \| "no_fix_hunk" \| "unchanged_diff"`, `round: "delta"` on a repeat round (`FANOUT_AUDIT.md` → *Repeat rounds*) |
 | `fanout_audit_finding` | Per finding the reviewer returns | `verdict: "confirmed" \| "plausible" \| "latent"`, `file: str`, `line: int`, `symbol: str`, `outcome: <see below>` |
-| `fanout_audit_advisory` | Per `plausible` bullet — shown on the console. The hook never asks for a tag; the author MAY tag one `fixed_pre_commit` by its slug, which writes a `fanout_audit_finding_resolved` row and the bug sweep skips it | `file: str`, `line: int`, `desc: str`, `marker: "plausible"`, `slug: str` |
+| `fanout_audit_advisory` | Per `plausible` bullet — shown on the console. `tag_required`: the hook asks for its tag, which writes a `fanout_audit_finding_resolved` row; a row without that field predates the rule | `file: str`, `line: int`, `desc: str`, `marker: "plausible"`, `slug: str`, `tag_required: true` |
 | `convention_check_run` | Every time the convention-check reviewer subagent is spawned | `additions_reviewed: int`, `duration_s: float`, `tokens: {input, cache_write, cache_read, output}`, `cost_usd: float`, `models: list[str]`, `escape_valve: null \| "docs_only" \| "no_additions" \| "tests_only" \| "no_additions_worth_checking" \| "unchanged_diff"`, `round: "delta"` on a repeat round, `cited_doc_refs: list[str]` |
 | `convention_check_finding` | Per finding the convention-check reviewer returns | `verdict: "should_reuse" \| "potential_duplicate" \| "wrong_home"`, `file: str`, `line: int`, `added_symbol: str`, `canonical_symbol: str \| null`, `cited_doc_refs: list[str]`, `outcome: <see below>` |
-| `convention_check_advisory` | Per `potential duplicate` bullet — same as `fanout_audit_advisory` | `file: str`, `line: int`, `desc: str`, `marker: "potential duplicate"` |
+| `convention_check_advisory` | Per `potential duplicate` bullet — shown on the console; no slug, no tag | `file: str`, `line: int`, `desc: str`, `marker: "potential duplicate"` |
 | `result_review_run` | Every recital, including the ones it doesn't spawn on | `duration_s: float`, `escape_valve: null \| "no_result_paths" \| "unchanged_diff"`, and when it ran: `tokens`, `cost_usd`, `models: list[str]`, `paths: list[str]`, `repro_dir: str`, `round: "delta"` on a repeat round |
-| `result_review_finding` / `result_review_advisory` | One per `reproduced` bullet / per `inferred` or `display` bullet | `file`, `line`, `desc`, `marker`, `slug` (advisory: `inferred` only) |
+| `result_review_finding` / `result_review_advisory` | One per `reproduced` bullet / per `inferred` or `display` bullet | `file`, `line`, `desc`, `marker`, `slug` and, on an advisory, `tag_required` (advisory: `inferred` only) |
 | `ratchet_hit` | When a CLAUDE.md ratchet flags something during a review or edit | `ratchet_id: str` (kebab-case matching CLAUDE.md), `file: str`, `line: int`, `outcome: <see below>` |
 | `human_override` | When the user overrules a finding or ratchet | `target_event_ref: {ts, event}`, `reason: str` |
 | `retrospective_miss` | Post-hoc misses: a bug found later that infra should have caught | `discovered_via: "pr_comment" \| "later_commit" \| "incident" \| "refactor"`, `original_pr: str`, `should_have_fired: str`, `bug_class: str` |
@@ -69,9 +69,10 @@ Enforced at write time in `python/cecelia/effectiveness/log.py::EVENT_TYPES` —
 `outcome` on findings and ratchet hits is one of:
 
 - `fixed_pre_commit` — the finding survived to the reservations recital, the fix was applied before commit. Strongest signal that the infra caught something real.
-- `shipped_with_finding` — finding was raised, the user chose to ship anyway. Not a false positive — a judgment call.
+- `filed` — a wrong result in a file the branch doesn't change, now an issue (its number is the `reason`).
+- `shipped_with_finding` — finding was raised, the author shipped anyway. Refused on new commits (`RETIRED_OUTCOMES`); old rows keep it.
 - `false_positive` — finding was raised, the user or the implementing agent determined it was wrong. Overhead cost.
-- `dropped_no_action` — finding was raised but not resolved before session ended. Rare; workflow gap.
+- `dropped_no_action` — the finding is right but minor, and left; the reason says why. On older rows also: not resolved before the session ended.
 
 Enforced at write time — see `OUTCOME_VOCABULARY` in the same module.
 

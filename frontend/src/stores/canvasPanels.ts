@@ -3,6 +3,8 @@ import { ref, watch } from 'vue'
 import type { CanvasItem } from '../composables/useCanvasPanels'
 import { debouncedSave } from '../utils/debouncedSave'
 import { postJson } from '../utils/api'
+import { unminimisePanel } from '../utils/canvasTray'
+import { showCanvasView } from '../utils/workbenchRounds'
 
 // Persisted canvas state, keyed per canvas (e.g. `summary:behaviourAnalysis`, `gate:flow`). Lives in
 // a store rather than the component so the open plots SURVIVE navigating away from and back to a
@@ -121,15 +123,22 @@ export const useCanvasPanelsStore = defineStore('canvasPanels', () => {
   watch(entries, () => _autosave.schedule(), { deep: true })
   watch(geom, () => _autosave.schedule(), { deep: 1 })
 
+  // Show the canvas a panel is on (the Workbench may be in its Rounds view), by the panel's persist key.
+  function revealCanvas(persistKey: string) {
+    const e = entries.value[persistKey.slice(0, persistKey.lastIndexOf(':'))]
+    if (e) showCanvasView(e.shared)
+  }
+
   // Bring a minimised panel out of its canvas's tray, by its persist key (`${canvasKey}:${panelId}`) —
   // for callers that address a plot from outside its canvas (Kiwi marking a point on it).
   function showPanel(persistKey: string) {
     const cut = persistKey.lastIndexOf(':')
-    const p = entries.value[persistKey.slice(0, cut)]?.panels.find(q => String(q.id) === persistKey.slice(cut + 1))
-    if (p?.minimised) p.minimised = false
+    const k = persistKey.slice(0, cut), e = entries.value[k]
+    revealCanvas(persistKey)
+    if (e) unminimisePanel(e, Number(persistKey.slice(cut + 1)), id => geom.value[`${k}:${id}`])
   }
 
-  return { entries, geom, isModuleKey, ensure, getGeom, setGeom, delGeom, drop, copyEntry, clear, load, showPanel }
+  return { entries, geom, isModuleKey, ensure, getGeom, setGeom, delGeom, drop, copyEntry, clear, load, revealCanvas, showPanel }
 })
 
 // Replace the live instance on hot-reload — see the note in `stores/customModules.ts`.

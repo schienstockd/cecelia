@@ -42,5 +42,5 @@ pluto/.plutosecret
 /gui-capture/
 /docshots-out/
 
-# Local preview copies of the site images (the Pages workflow copies them in)
+# Local preview copies of the site images (`pixi run doc-site` copies them into its own output)
 site/assets/

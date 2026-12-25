@@ -43,16 +43,26 @@ export interface ParamDef {
   minFrames?: number
   maxFrames?: number
   framesKey?: string
+  // What the old key defaulted to (µm per frame for a speed): `OLD_DEFAULT` runs at it.
+  framesDefault?: number
+  // A speed: the param that sets the smallest search radius it runs with, stated in Methods.
+  floorKey?: string
+  // What an empty value means in a Methods sentence ("all segmented"); without it the sentence is dropped.
+  emptyText?: string
   // A `unit` param's limits the TOOL enforces whatever the image (btrack: join distance ≥ 1 µm), which
   // scaling never crosses — slider, scaled default and the server check all hold them
   hardMin?: number
   hardMax?: number
   default?: unknown
+  // The value belongs to ONE run (a correction's edit list): never filled in from an earlier run, and
+  // emptied once run, because running it again applies it again. See `withoutOneOff` (paramValues.ts).
+  oneOff?: boolean
   // select / valueNameSelection
   // `help` is per-OPTION guidance — "when would I pick this one" — shown under the select once that
   // option is chosen. Distinct from `tip`, which describes the PARAM: a label like "Gated" says
   // nothing on its own and the answer differs per option, so one param-level tip cannot carry it.
-  options?: { label: string; value: string; help?: string }[]
+  // `backend`: the environment a model option runs in (served with `cellposeModels`).
+  options?: { label: string; value: string; help?: string; backend?: string }[]
   // A named RUNTIME option source, resolved server-side against a registry (`_OPTION_SOURCES` in
   // app/src/tasks/task.jl): "cellposeModels", "coastalModels", "flowModels". The server injects the
   // resolved values into `options` above; the string is kept because it also names the picker's
@@ -104,7 +114,7 @@ export interface ParamDef {
   producesColumns?: string[]
   showIf?: Record<string, string | number | boolean | (string | number | boolean)[]
                         | { endsWith?: string | string[]; notEndsWith?: string | string[];
-                            minItems?: number; maxItems?: number; equals?: string }>
+                            minItems?: number; maxItems?: number; equals?: string; above?: number }>
   // Gate this param on the IMAGE, not the form — `showIf`'s image-side counterpart. Same shape as
   // `TaskDef.requires`: `axes` lists axis codes the image must carry (e.g. `["T"]`). A param that
   // fails renders nowhere AND is filtered out of the effective run server-side, so the handler's
@@ -222,6 +232,9 @@ export interface TaskDef {
   writesInto?: string     // a task with no output of its own that writes INTO an input names that
                           // input's param key (tracking → 'valueName'); its params are remembered
                           // under that input. `taskParamsName` in utils/taskOutput.ts.
+  rewritesInPlace?: string // the param naming the label set whose PIXELS the task rewrites (a label
+                          // correction). A correction + re-measure composite is served with `writesInto`
+                          // set to the same key (definitions route); a bare correction has this alone.
   outputNamespace?: string // the namespace a FIXED output lands in; supersedes outputField. Absent on
                            // every spec today — outputField still answers it for image versions/labels.
   qcPlot?: string         // plotDefinitions id of this task's default QC plot (e.g. "segmentation_qc"); if set,
@@ -297,4 +310,7 @@ export interface ChainTemplate {
   // Stamped on every chain saved since µm defaults scale with the image. Absent = an older chain, whose
   // omitted µm values the server fills at ×1 (`legacy_um_params`, chain/persistence.jl).
   umScaled?: boolean
+  // Absent in a file from before time settings were minutes; the server writes down its old frame
+  // settings when it hands the file out (`complete_template_frames!`).
+  timeInMinutes?: boolean
 }

@@ -129,6 +129,21 @@ def current_head_sha() -> str | None:
     return sha if _SHA_RE.match(sha) else None
 
 
+def branch_changed_files(cwd: str | None = None) -> set[str] | None:
+    """Every path this branch changes against `origin/main`, the staged change included (from the merge base,
+    so main's own later commits don't count); a rename counts both paths. None when git can't say."""
+    base = git_output("merge-base", "origin/main", "HEAD", cwd=cwd)
+    out = git_output("diff", "--cached", "--name-only", "--no-renames", "-z", base.strip(), cwd=cwd) if base else None
+    return None if out is None else {p for p in out.split("\0") if p}
+
+
+def is_changed_file(path: str, changed: set[str]) -> bool:
+    """Whether a reviewer's `path` is one of `changed`: a bare file name or a partial path matches the end of
+    a changed one, since reviewers don't always write the whole path."""
+    path = path.removeprefix("./")
+    return any(c == path or c.endswith("/" + path) for c in changed)
+
+
 def repo_root() -> Path:
     """`git rev-parse --show-toplevel`, or cwd as a last resort (not a repo, `git` missing)."""
     git = shutil.which("git")

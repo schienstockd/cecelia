@@ -4,7 +4,7 @@
 // figure geometry (figure.ts) that compose.mjs draws.
 import { describe, expect, it } from 'vitest'
 import { SHOT_SETS } from '../../../user-docs/shots/index.ts'
-import { checkShotSets, fillFacts, guideIds, imageFile, setImages, shotAnchors, shotPicked, shotThemes, type Shot, type ShotSet } from '../../../user-docs/shots/spec.ts'
+import { checkShotSets, fillFacts, guideIds, imageFile, isPoster, setImages, shotAnchors, shotPicked, shotThemes, type Shot, type ShotSet } from '../../../user-docs/shots/spec.ts'
 import { IN_APP_SHOTS } from '../../../user-docs/shots/in-app.ts'
 import { TIPS } from '../lib/tips'
 import { sketches } from 'feijoa'
@@ -81,6 +81,16 @@ describe('doc shots', () => {
       .toEqual(['shot "s1": {{p.i.depth}} is not a fact the fixture measures (name, planes, channels, timepoints, interval, citation, doi, <gate>.count / .pct, or <segmentation>.tracks)'])
     expect(fillFacts('{{p.i.planes}} z-planes, {{p.i.G.pct}}%', { 'p.i.planes': 26 }))
       .toEqual({ text: '26 z-planes, ?%', missing: ['{{p.i.G.pct}}'] })
+  })
+
+  // the fixture copies these pictures into the project; the board's slots are filled in order
+  it('a conversation\'s pictures are in the repository, and a board has a plot for every slot', () => {
+    const FIGURES = Object.keys(import.meta.glob('../../../user-docs/shots/figures/*.png')).map(p => p.split('/').pop()!)
+    const projects = SHOT_SETS.flatMap(s => Object.values(s.fixture?.projects ?? {}))
+    const shown = [...new Set(projects.flatMap(p => p.conversation?.rounds.map(r => r.figure) ?? []))]
+    expect(shown.length).toBeGreaterThan(0)
+    expect([...shown].sort()).toEqual([...FIGURES].sort())
+    for (const p of projects) if (p.board) expect(p.board.plots.length).toBe(p.board.slotAreas.length)
   })
 
   // a gate's facts are keyed by its name (and segmentation), not its parent: the same name under two
@@ -174,14 +184,15 @@ describe('doc shots: colour schemes', () => {
   // The check that fails a set whose images disagree on scheme: every shot has an image in each of
   // its set's schemes (compose.mjs refuses a capture in the wrong one).
   it('every shot of every set is composed in each of its schemes', () => {
-    const missing = SHOT_SETS.flatMap(setImages).filter(f => !IMAGES.includes(f))
+    // a poster's images live in their own folder: utils/posters.test.ts
+    const missing = SHOT_SETS.filter(s => !isPoster(s)).flatMap(setImages).filter(f => !IMAGES.includes(f))
     expect(missing).toEqual([])
   })
 
   // and the converse: an image no shot composes is a removed shot's, still in the repo (and in every
   // clone's history); compose.mjs only warns about it
   it('every image in user-docs/images is one a shot composes', () => {
-    const composed = new Set(SHOT_SETS.flatMap(setImages))
+    const composed = new Set(SHOT_SETS.filter(s => !isPoster(s)).flatMap(setImages))
     expect(IMAGES.filter(f => !composed.has(f))).toEqual([])
   })
 

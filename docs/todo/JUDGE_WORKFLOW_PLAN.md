@@ -2,11 +2,11 @@
 
 **Status:** decisions locked (2026-10-07, the maintainer); a concerns review folded in (2026-10-09: D14, D15
 and amendments to D2, D4, D9, D11). P1 merged (#1513), P1b merged (#1515). P2–P4 built and on: the
-2026-10-09 pass ran in the issue layout, which is now the default (`--no-issues` / `JUDGE_ISSUES=0`
-for the old record PR). P5 audited 2026-10-09; its fixes are in (see P5). Rule proposals are answered
+2026-10-09 pass ran in the issue layout. P5 audited 2026-10-09; its fixes are in (see P5). Rule proposals are answered
 in `judge-review` after the bugs (the maintainer, 2026-10-09: "I will probably forget otherwise"); the
 rules-only PR only carries `EFFECTIVENESS.md`.
-**Part 4 (pooling by root cause, D16–D18, P6) proposed 2026-10-11, not built. Part 5 (fix bundles in
+**Superseded 2026-12-23 by [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md): Part 4 (pooling by root cause,
+D16–D18, P6) won't be built, its S4 removed the sweep and parking (D1, D2, D4), and its S5 replaced the issue mirror: the issues are the list now, and of D7–D14 only the trust rules hold. Part 5 (fix bundles in
 `judge-review`, D19, P7) built 2026-10-11.**
 Revises how [`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) handles volume and where bugs
 live. The brief behind the issues half:
@@ -59,7 +59,7 @@ corrects one of that brief's premises (below). The concerns review:
 The sweep judges 40 items per call, and calls again until nothing is left or `SWEEP_USD` is spent.
 Default: **$4**. A call starts only while what's spent plus its whole $1.50 budget fits, so the cap
 holds: four calls, 160 items, against a measured inflow of about 100 a week. Order:
-1. bugs with a landed fix (shipped in #1490);
+1. bugs with a landed fix (shipped in #1490; since 2026-12-21 one verify hasn't answered for);
 2. carried `open` bugs;
 3. oldest first.
 
@@ -93,7 +93,8 @@ status, `parked`, keeps such a bug and its `trigger`, off the owner's list and u
   normal way, as a new finding from the commit that wires the caller. A rename fires the check once:
   the rename commit touches the old path.
 - **Re-verify cap (P1b):** at most `PARKED_RECHECK` parked bugs go back to verify per pass on the
-  proxy, oldest parking first; every one a landed fix names goes back uncapped. The rest stay parked,
+  proxy, oldest parking first; every one a landed fix names goes back uncapped (since 2026-12-21: a
+  landed commit verify hasn't answered for, `record.unchecked_landed`). The rest stay parked,
   with why "…changed; waiting for a re-check slot". Superseded in part: the cap was 3 on a whole-file
   proxy, and the slots drained slower than they filled (18 waiting), so the proxy is now the function
   the bug sits in (half of those 18 sat in untouched functions), the cap 10, and `judge-review --auto`
@@ -106,7 +107,10 @@ status, `parked`, keeps such a bug and its `trigger`, off the owner's list and u
 The usage-limit retry (#1465) covers the night the limit is hit. Running nightly would collide with
 the overnight agent runs, which share the lock, and gain little.
 
-### D6. Leave inflow alone (rejected for now)
+### D6. Leave inflow alone (reversed 23 December 2026)
+
+**Reversed:** `plausible` and `inferred` notes need a tag. Of 77 real result bugs, 54 had
+no tag at commit, and more bugs came in than were fixed (`JUDGE_BACKLOG_PLAN.md` → *Why*, D1).
 
 Asking the committing agent to tag every `plausible` finding would cut the inflow. But it adds
 friction to every commit to save about $0.02 per item. Judging is cheaper than tagging.
@@ -132,7 +136,8 @@ numbers and open/closed state.
 **What is not filed:** `unjudged`, `unmerged`, `parked` (guard), `dismissed` and `gone`-on-arrival
 bugs. That is about 5–8 issues a week, not 100.
 
-**Agent-found issues (2026-12-14), the one issue the judge reads.** An agent that sees a defect and
+**Agent-found issues (2026-12-14), the one issue the judge reads.** (Since 2026-12-24 only a wrong result or a
+defect someone hit: [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) D3.) An agent that sees a defect and
 doesn't fix it files it with `pixi run agent-found` (`scripts/judge/agent_found.py`): the owner's
 `gh`, label `agent-found`, a fixed footer, locked at once. Each pass's intake reads the **body** of
 open `agent-found` issues the owner authored (REST list, the D14 GET) and logs each once as a
@@ -142,8 +147,9 @@ close when the bug ends, reopen one it closed itself) but never rewrites its tit
 on GitHub by anyone but the judge: not planned ends the bug (`wont_fix`); completed sends it back to
 verify (`settle`), which confirms it (`gone`) or finds it live, and only then the mirror reopens
 the issue; until verify answers, the bug is sent back each pass, and after it the bug keeps
-verify's answer (a `guard` parks it like any bug). A fix says `Refs #n` like any judge bug (D9): the key in the commit sends it back to
-verify, which confirms it before the mirror closes the issue. Trust holds by the D8 argument plus
+verify's answer (a `guard` parks it like any bug). A fix says `Refs #n` like any judge bug (D9): the key in the commit closes the issue
+the night it lands on main and sends the bug back to verify, which reopens it if the bug is still live
+(since 2026-12-21; before, verify confirmed first). Trust holds by the D8 argument plus
 one assumption: an outsider can't author as the owner, locking keeps comments to collaborators
 (comments are still never read), and collaborators, who can still edit a body, are trusted, as they
 are with the code. Why: agents listed what they left
@@ -179,7 +185,7 @@ as the owner.
 | Bug state (JSON) | Issue |
 |---|---|
 | `open` (fix / decide) | open, labels `judge-bug` + `fix` or `decide` |
-| fix landed (a commit names the key) | stays open; label `fix-landed`; comment naming the commit and PR |
+| fix landed (a commit names the key), not yet re-checked by verify | closed as completed (nightly, `--landed`), comment naming the commits and PRs; reopened the night verify finds it still live. Stranded commits excepted: verify doesn't take them. Since 2026-12-21; before, it stayed open (label `fix-landed`) until verify confirmed |
 | judge confirms `gone` | closed as completed, with a comment saying which pass confirmed it |
 | `gone`, then live again | reopened, with a comment |
 | `wont_fix` (owner, in `judge-review`) | closed as not planned |
@@ -194,7 +200,8 @@ brief also says "don't read the issue; the brief is the whole task", as a second
 
 **Closing comes only from the judge.** Fix briefs say `Refs #N` and name the bug key, never
 `fixes #N`. If a merge keyword closes the issue anyway, the next pass reopens it, unless the judge
-confirms `gone` in that same pass. The state comes from the JSON. An `agent-found` issue closed
+confirms `gone` in that same pass or a commit naming the key landed and verify hasn't answered for it
+yet (the row above). The state comes from the JSON. An `agent-found` issue closed
 as completed by anyone but the judge sends its bug back to verify instead (`settle`), and the
 mirror reopens it if verify finds it still live; closed as not planned, the bug is `wont_fix`.
 
@@ -472,7 +479,7 @@ whole bundle. Tests: `BundleTest` in `test_judge_review.py` covers:
   Answers come only through `judge-review`.
 - **Filing every candidate:** 100+ a week, mostly gone or dismissed.
 - **A bot identity:** see D8.
-- **Age-out, nightly passes, tagging plausible findings:** see D3, D5, D6.
+- **Age-out, nightly passes, tagging plausible findings:** see D3, D5, D6 (tagging was adopted later, see D6).
 - **Verify records the files or symbols a trigger depends on** (concern 5): the triggers are prose
   about callers that don't exist yet, so there is nothing to record. The cap (D4) bounds the cost of
   the proxy instead.

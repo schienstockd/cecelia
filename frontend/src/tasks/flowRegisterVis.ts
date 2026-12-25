@@ -280,7 +280,7 @@ export function flowRegisterVisColumns(inp: FlowRegisterVisInput): VisColumns {
   ]
 
   // Live parameter rows — the values the sliders currently hold, per column. Same
-  // "params visible in the figure, not just in the note" shape driftVis's 'Per-frame cap'
+  // "params visible in the figure, not just in the note" shape driftVis's 'Limit' row
   // uses. All three knobs are GLOBAL (not per-column), so the value repeats — but the
   // user sees the numbers move as they change the form, which is the whole point.
   const searchPx = searchRadiusFor(inp.aggressiveness)

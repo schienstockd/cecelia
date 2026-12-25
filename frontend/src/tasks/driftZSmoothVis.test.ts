@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  driftZSmoothFigure, driftZSmoothVisColumns, gaussianSmoothZ, noiseScenario,
+  driftZSmoothFigure, driftZSmoothVerdict, driftZSmoothVisColumns, gaussianSmoothZ, noiseScenario,
   OUTLIER_Z, outlierScenario, shearScenario, W, ZP, Z_SMOOTH_VIS_COLUMNS,
 } from './driftZSmoothVis'
 
@@ -174,5 +174,13 @@ describe('driftZSmoothVisColumns', () => {
       const { note } = driftZSmoothFigure({ sigma })
       expect(note.length, `σ=${sigma}: "${note}"`).toBeLessThanOrEqual(80)
     }
+  })
+})
+
+describe('driftZSmoothVerdict', () => {
+  it('does not promise a fix at a σ whose neighbours weigh next to nothing', () => {
+    // gaussian weights at one plane: 0.4% each at σ = 0.3, 24% each at σ = 1
+    expect(driftZSmoothVerdict(0.3)).toContain('too weak')
+    expect(driftZSmoothVerdict(1)).toContain('pulled in')
   })
 })

@@ -501,10 +501,24 @@ Returns a `DataFrame` with a `pop` column (+ `value_name`, requested cols). Capa
   branches are the paths in a skeletonised segmentation (`segment.branching`, see
   `docs/SEGMENTATION.md`). `pop_df(img, "branch", pops)` reads the sidecar
   `labelProps/{vn}__branch.h5ad` (one row per skeleton path) via the same `_pop_df` core, and
-  membership resolves through filter pops in `gating/{vn}__branch.json` (typically an
-  auto-created `ensure_filter_pop!` per unique `branch-type`). `granularity` is ignored (a
-  branch has no cell/track duality). `popSelection accepts: ["branch"]` surfaces these under a
-  *"Branches · Gated"* header. The cache key folds the branch sidecar mtime.
+  membership resolves through filter pops in `gating/{vn}__branch.json` (typically the task's
+  auto-created hierarchy: a parent `/{vn}` holding one `branch-type` filter pop per code,
+  `_ensure_branch_type_pops!`). `granularity` is ignored (a branch has no cell/track duality).
+  `popSelection accepts: ["branch"]` surfaces these under a *"Branches · Gated"* header. The cache
+  key folds the branch sidecar mtime.
+
+  **Its value_names are the SKELETONS, not the measured segmentations.** A skeleton (`SHG`) usually
+  has no cell table, so everything that enumerates or resolves a value_name for a branch-grained pop
+  type (`is_branch_grained`) goes through `img_branch_value_names`: the picker's source list
+  (`pop_value_names(img, pop_types)` — label_props keys, plus the skeletons only when a branch type is
+  asked for; `/api/plots/populations`, whose all-cells `/` row is skipped on a skeleton with no cell
+  table), the routes' `_resolve_vn(img, requested, popType)` (a branch request is never redirected to
+  the active CELL segmentation), and `/api/gating/channels?popType=branch`, which answers from the
+  branch table (skan measures + the per-branch `mean_intensity_{i}` columns, `docs/SEGMENTATION.md` →
+  *Per-branch channel intensities*). The picker tags each pop's grain with `pop_granularity`
+  (`cell`/`track`/`branch`). A plot reads branch measures RAW (`_named_plot_cols` skips the
+  cell-table channel naming for a branch pop type); the Analysis board's *Cell properties* plot offers
+  **Branches**. No gating page draws gates on branches — they are plotted, not gated by hand.
 - **Completion join**: membership + label-props columns per value_name; `include_x`
   pulls the intensity matrix, `include_obs` pulls obs columns (read via `label_props`).
 - **Membership source by type**: `flow` → gate eval (recompute); `clust` → `.obs`
@@ -534,7 +548,8 @@ Returns a `DataFrame` with a `pop` column (+ `value_name`, requested cols). Capa
   the series picker shows ONE row named `P` that picks `P/_tracked` (`pickerRows`, `frontend/src/plots/series.ts`), greys
   a plain pop with no `_tracked` of its own, and names the root's `/_tracked` *All tracks*. Chips and
   legends follow (`popDisplayLabels(…, { tracks: true })` / `pop_display_labels(…; tracks = true)` →
-  `OTI`, `gBT`; summary-plot keys via `dimsOf(…, tracks)` in `plots/plot.ts`). Selections stay stored
+  `OTI`, `gBT`; summary-plot axes and legends via `seriesPopLabels` in `dimsOf`, `plots/plot.ts`, so a figure
+  says `gBT`, not `qc/non-OTI/gBT`; the CSV keeps the path). Selections stay stored
   as `…/_tracked` paths. On a cell-grain plot the fold applies too: the family switch reads
   *Tracked*, so a row named `P` there is P's tracked cells, not all of P. Phenotype offers that family
   on its cell plots (cell properties, proportion over time, population positions) beside Behaviour.

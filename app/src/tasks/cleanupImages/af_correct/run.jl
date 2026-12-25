@@ -70,8 +70,8 @@ function _run_task(task::AfCorrect, img::CciaImage, params::Dict{String,Any};
 
     on_log("[INFO] Input:  $im_path")
     on_log("[INFO] Output: $im_correction_path")
-    # log the RESOLVED sets, not just a count: names that match no channel are dropped here, and so is
-    # a target named inside its own competitor list — both silent otherwise
+    # log the RESOLVED sets, not just a count: a target named inside its own competitor list is dropped
+    # here, silently otherwise (a name that matches no channel already failed in `channel_indices`)
     for k in sort(collect(keys(af_combos)))
         refs = get(af_combos[k], "afChannels", Int[])
         on_log("[INFO] ch$k competes with $(get(af_combos[k], "competingChannels", Int[]))" *

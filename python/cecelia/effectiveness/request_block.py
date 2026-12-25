@@ -37,6 +37,7 @@ import typing as _t
 
 from cecelia.effectiveness import park, public_text
 from cecelia.effectiveness.claude_sessions import session_transcripts, typed_by_a_person
+from cecelia.effectiveness.shell_text import join_continued_lines
 from cecelia.effectiveness.state import state_dir
 from cecelia.utils.atomic_io import write_json_atomic
 
@@ -47,6 +48,8 @@ NO_HUMAN = "No human request"
 PENDING, PUBLISHED, CUT = "pending", "published", "withheld"
 
 GH_PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
+#: The same in a transcript's JSON, where a line continued with a backslash reads `\\\n`.
+_RAW_PR_CREATE = re.compile(r"\bgh(?:\s|\\\\\\n)+pr(?:\s|\\\\\\n)+create\b")
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)\b")
 _PR_REPO = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+\b")
 _HEAD_FLAG = re.compile(r"""(?:--head[=\s]|-H\s)\s*['"]?([^\s'";&|)]+)""")
@@ -59,8 +62,9 @@ _SLASH_ONLY = re.compile(r"\A\s*/[a-z][\w:-]*\s*\Z")
 #: A brief code wrote and opened an interactive session on (`claude "<brief>"`): judge-review's bug and
 #: rule-proposal briefs (`scripts/judge/review.py`). The session reads it as typed; it isn't the
 #: maintainer's ask. `test_judge_review` pins that every brief matches.
-GENERATED_BRIEF = re.compile(r"\A\s*Work (?:bug B\d+|these \d+ bugs|rule proposal)\b"
-                             r"[^\n]{0,200}?\bfrom the weekly judge record of \d{4}-\d{2}-\d{2}\b")
+GENERATED_BRIEF = re.compile(r"\A\s*Work (?:bug [B#]\d+|these \d+ bugs|rule proposal)\b"
+                             r"[^\n]{0,200}?\bfrom the (?:weekly judge record of \d{4}-\d{2}-\d{2}|"
+                             r"judge's list of open issues)\b")
 #: A pasted image (`[Image #2]`), or a screenshot `pixi run ask` names by path (`[Image: /…/clip.png]`).
 _IMAGE_REF = re.compile(r"\[Image(?: #\d+|: [^\]\n]+)\]")
 _USER_REPORT = re.compile(r"user[-_ ]?reports?\b", re.I)
@@ -139,7 +143,7 @@ def _entries(path: pathlib.Path, create_ids: _t.Iterable[str]) -> _t.Iterator[di
     lines naming `gh pr create`. A transcript runs to 100 MB; most lines are neither."""
     with open(path, encoding="utf-8", errors="replace") as f:
         for raw in f:
-            named = "gh pr create" in raw
+            named = "create" in raw and _RAW_PR_CREATE.search(raw) is not None
             if not named and not _USER_LINE.search(raw):
                 continue
             if not named and '"tool_result"' in raw and not any(i in raw for i in create_ids):
@@ -171,9 +175,11 @@ def _scan(path: pathlib.Path, *, sidechain: bool = False,
         content = (e.get("message") or {}).get("content")
         if e.get("type") == "assistant" and isinstance(content, list):
             for b in content:
-                if (isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Bash"
-                        and GH_PR_CREATE.search(str((b.get("input") or {}).get("command", "")))):
-                    head = _HEAD_FLAG.search(str(b["input"]["command"]))
+                if not (isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Bash"):
+                    continue
+                command = join_continued_lines(str((b.get("input") or {}).get("command", "")))
+                if GH_PR_CREATE.search(command):
+                    head = _HEAD_FLAG.search(command)
                     git_branch = str(e.get("gitBranch") or "")
                     calls[str(b.get("id"))] = Create(
                         str(b.get("id")), str(e.get("timestamp") or ""),

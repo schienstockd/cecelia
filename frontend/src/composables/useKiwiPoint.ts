@@ -95,6 +95,7 @@ export function useKiwiPoint() {
         revealPlots()          // the page folds its image table so the plot is the first thing in view
         // a mark ON the plot brings it out of the tray (pushPlotMark does too) — first, so the anchor
         // scrolled to below is the plot, not its chip. A plain point lands on the tray chip.
+        useCanvasPanelsStore().revealCanvas(tgt.plotId)
         if (tgt.u != null && tgt.v != null) useCanvasPanelsStore().showPanel(tgt.plotId)
         // the page may have to mount the panel first (a board fetches its layout); give it a second,
         // after which a missing anchor means the plot is gone from its page

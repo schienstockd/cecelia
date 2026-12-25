@@ -32,12 +32,46 @@ describe('summaryLegend', () => {
     const l = summaryLegend('A', facts({ statUnit: 'image', imageAgg: 'sum', series: [{ pop: 'Tcells/slow', n: 16 }] }))
     expect(l).toContain('Each point is the total of an image (n = slow 16 images).')
   })
+  // the T cell board: dots are images, so the response carries no per-point kind
+  it('names tracked populations as the plot does when the dots are images', () => {
+    const l = summaryLegend('A', facts({ pointKind: undefined, tracks: true, statUnit: 'image', series: [
+      { pop: 'Tcells/qc/OTI/_tracked', n: 4 }, { pop: 'Tcells/qc/non-OTI/gBT/_tracked', n: 4 }] }))
+    expect(l).toContain('Straightness of OTI and gBT.')
+    expect(l).toContain('(n = OTI 4 and gBT 4 images)')
+  })
+  it('stacked bars have no points and no n of 0', () => {
+    const l = summaryLegend('C', facts({ chart: 'stacked100', pointKind: undefined, measure: 'live.cell.hmm.state.movement_3',
+      series: [{ pop: 'Tcells/slow', n: 0 }, { pop: 'Tcells/directed', n: 0 }] }))
+    expect(l).toBe('**C — Track measures.** HMM states of slow and directed. ' +
+      'Each bar is one population, split into the share in each movement state. No statistical test.')
+  })
+  it('says what a stacked bar is split by', () => {
+    const by = (measure: string) => /split by (.*?)\./.exec(summaryLegend('C', facts({ chart: 'stacked', measure })))?.[1]
+    expect(['clusters.default', 'regions.win50', 'some_category'].map(by)).toEqual(['cluster', 'region', 'category'])
+  })
+  it('only a chart that draws points says "each point"', () => {
+    expect(summaryLegend('A', facts({ chart: 'violin' }))).toContain('Each value is a track (n =')
+    expect(summaryLegend('A', facts({ chart: 'strip' }))).toContain('Each point is a track (n =')
+  })
+  it('a blank title falls back to the plot type', () => {
+    expect(summaryLegend('A', facts({ title: ' ' })).startsWith('**A — Track measures.**')).toBe(true)
+    expect(viewLegend('B', { label: 'Viewer', title: ' ' })).toBe('**B — Viewer.**')
+  })
 })
 
 describe('viewLegend', () => {
   it('names the view and its label set', () => {
     expect(viewLegend('A', { label: 'Gating strategy', valueName: 'Tcells' }))
       .toBe('**A — Gating strategy.** Gating strategy of the Tcells segmentation.')
+  })
+  it('names tracked populations by the one they track, on a track view', () => {
+    const pops = ['Tcells/qc/OTI/_tracked', 'Tcells/qc/non-OTI/gBT/_tracked']
+    expect(viewLegend('B', { label: 'Tracks', pops, tracks: true })).toBe('**B — Tracks.** Tracks of OTI and gBT.')
+    expect(viewLegend('B', { label: 'Tracks', pops: pops.slice(0, 1), tracks: true })).toBe('**B — Tracks.** Tracks of OTI.')
+  })
+  it('names the whole tracked set as the axis does, and two segmentations apart', () => {
+    expect(viewLegend('B', { label: 'Tracks', pops: ['Tcells/_tracked'], tracks: true })).toContain('Tracks of All tracks.')
+    expect(viewLegend('B', { label: 'Cells', pops: ['A/qc', 'B/qc'] })).toContain('Cells of A qc and B qc.')
   })
   it('a view with nothing to name is just its label', () => {
     expect(viewLegend('C', { label: 'Viewer' })).toBe('**C — Viewer.**')

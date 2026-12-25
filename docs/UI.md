@@ -1382,7 +1382,7 @@ nothing for anyone who already had the console open.
 ### The header's Help menu and outward links
 
 One worded **Help ▾** (`components/HelpMenu.vue`) holds what used to be six header icons, in two groups:
-**Learn** (Guides, Feature maturity, the icon key, the colour key, What's new) and **Get help** (GitHub issues,
+**Learn** (Guides, Feature maturity, the icon key, the colour key, What's new, Posters on the site) and **Get help** (GitHub issues,
 the Zulip chat, Call for datasets). The links are `<a target="_blank">` items in the shared
 `.cc-actions-menu`. The rest of the header: the project crumb on the left, then, right-aligned, the **jump search** (`JumpSearch.vue`, Ctrl K:
 pages, guides, task functions, images; nothing found → an "Ask Kiwi" row), the viewer chip, the lab-log button, **Ask Kiwi** and the avatar
@@ -1393,7 +1393,7 @@ it drops. Layout spec: `docs/todo/GUI_LAYOUT_PLAN.md`.
 
 Every outward URL lives in **`lib/links.ts`** — `CECELIA_REPO_URL`, `CECELIA_ISSUES_URL` (the list, for
 a browse-first entry point), `CECELIA_NEW_ISSUE_URL` (the form, for a "report this" action),
-`CECELIA_RELEASES_URL`, `CECELIA_CHAT_URL`. There were three hardcoded `github.com/schienstockd/cecelia`
+`CECELIA_RELEASES_URL`, `CECELIA_POSTERS_URL`, `CECELIA_CHAT_URL`. There were three hardcoded `github.com/schienstockd/cecelia`
 literals across the frontend before it and the header was about to add two more; a repo rename is
 pending (`docs/SHIPPING.md` → *Repo swap*) and should be one edit, not a grep. `lib/links.ts` is string
 constants only — anything that *asks* GitHub something (the update check) stays in
@@ -1575,6 +1575,14 @@ panel body scrolls when the sections together exceed the height.
 | `filter-uids` | `string[]?` | When set, only these UIDs are shown. Managed by `ModuleLayout`. |
 
 Emits `selectionChange(uids: string[])`. `ModuleLayout` handles this internally.
+
+### On Cleanup and Segment, Status says what is left to check
+
+`RunCheckCell.vue` wraps the badge: a page that is done names the newest result not yet checked and how many
+are, and a click opens the list to tick them in, one line per output, each with who and when. Any other status
+(Active, Queued, Failed, …) keeps the badge below, with one line under it. A tick lapses when the output is
+written again, when something it was made from is replaced, or when a later run of it stops half-way. Rules:
+`app/src/run_checks.jl`; wording: `utils/checkedRuns.ts`; design: `docs/todo/CHECKED_TICK_PLAN.md`.
 
 ### The module status badge rolls up N runs, it does not pick one
 
@@ -2890,6 +2898,36 @@ Icons: pick from `lib/iconLegend.ts` (see *Icons* above) — use the `pi-*` name
 
 ---
 
+## Comparing models in the preview
+
+Tick other models under *Compare in preview* (`TaskPreviewControls.vue`, shown when the task's preview
+has a model picker with more than one choice) and the task preview runs each of them on the same region
+with the same settings. Pure logic: `utils/modelCompare.ts`; requests: `stores/taskPreview.ts`; the
+viewer's side: `composables/useVwCompare.ts` + `components/viewerWindow/VwCompare*.vue`.
+
+- **What runs.** One `/api/preview/run` per model, one at a time. The form's own params go first: that is
+  the ordinary preview, and the reference. Each other model replaces the model of every **base** pass
+  (`withModel`); a nucleus pass keeps its own. At most `COMPARE_MAX` (4) models. A model that fails
+  (weights still downloading, a checkpoint that does not load) fails in its own pane only.
+- **Which models are offered.** Those of the form model's `backend`, the pixi env that runs them: the
+  preview worker lives in one env, and switching would restart it for every model.
+- **What is matched.** The worker keeps the reference mask under the comparison's id and matches the
+  others to it (`python/cecelia/utils/label_compare.py`): the same cell is an overlap (IoU) above 0.5.
+  *Extra* = cells the form's model does not have; *missing* = its cells the other model lacks. This is a
+  difference between models, not an accuracy: nothing here is ground truth.
+- **What is drawn.** Outlines, not masks (the mask is hidden while comparing). *Side by side*: the
+  viewer's canvas is the first pane, and each other pane is a copy of its frame with that model's
+  outlines, so pan, zoom, contrast and channels are shared by construction. *Overlay*: one image, the
+  form's outlines plus each other model's extra cells in its own colour. Layout and *Highlight
+  differences*
+  persist per profile (`viewerCompareLayout`, `viewerCompareDiff`).
+- **When it shows.** 2D only, and outlines only on the plane and timepoint they were computed for
+  (`outlinesApply`). The comparison is session-only and crosses to the viewer window like the preview's
+  mask (`viewerStore.modelCompare`); *Use this model* and *Close compare* go back the same way
+  (`compareAction`), so the form stays the one owner of its params.
+
+---
+
 ## Viewer window controls
 
 The viewer's controls live in its own window (`modules/ViewerWindow.vue`); the main window has no
@@ -3531,8 +3569,16 @@ factored out of the gating page so every module canvas reuses them unchanged:
   page scroller's visible height at 1:1, `position: sticky` so it stays in view; toggling restores the
   untouched inline size and position. Transient. **Minimise** sets `minimised` on the panel item
   (persisted; Tile/Cascade skip it) and hides the panel in place — `visibility: hidden`, size kept, so
-  the plot and its exporter keep working; `FloatingCanvasHost` lists minimised panels as a tray above
-  the canvas (`CANVAS_TRAY_KEY`), a click restores. No collapse: minimise to the tray does that job.
+  the plot and its exporter keep working. **The tray** (`components/canvas/CanvasTray.vue`, placed
+  after `CanvasZoomControl` in each host's toolbar, so minimising never pushes the canvas down) lists
+  them on ONE row: yours, then Claude's after a ✦ (`createdBy`, or a title Claude started with ✦), each
+  most recently minimised first; when both groups have plots each keeps a chip on the row. Fixed-width
+  chips, titles cut in the middle (the end is what tells plots apart). What doesn't fit goes behind
+  "+N": a list that keeps its rows while open, and whose search covers every minimised plot. A chip
+  click restores — to its own spot, or the nearest clear one if a plot was put there since (an
+  overlap that was already there, a cascade, doesn't count). × closes through the panel's own remove;
+  a close from the tray can be undone for 10 s (`useFlash`). Rules: `utils/canvasTray.ts`.
+  No collapse: minimise to the tray does that job.
 - **`composables/useCanvasPanels.ts`** — the workspace logic: the panels array (`{id, arrange,
   state}` with host-owned per-panel `state`), `add`/`remove`/`arrangeGrid`/`arrangeCascade`, the
   active panel, and a per-canvas **`shared`** bag for canvas-level options. **Takes a `key`** (e.g.

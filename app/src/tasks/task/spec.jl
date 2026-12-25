@@ -160,7 +160,8 @@ naming a vault that does not exist should not empty the picker.
 #   * cellpose/coastal — value = full filename (with `.pt`), the runner accepts either.
 #   * denoise/flow     — value = stem, since the training task and picker both use stems.
 const _OPTION_SOURCES = Dict{String,Function}(
-    "cellposeModels" => () -> [(value = String(m.name), label = String(m.label))
+    # `backend`: which pixi env runs it. The model comparison offers only the form's own env.
+    "cellposeModels" => () -> [(value = String(m.name), label = String(m.label), backend = String(m.backend))
                                for m in list_cellpose_models()],
     "coastalModels"  => () -> [(value = String(m.name), label = String(m.label))
                                for m in list_coastal_models()],
@@ -238,7 +239,7 @@ function _apply_options_from!(spec::Dict{String,Any})::Dict{String,Any}
                     # wording and order is what keeps coastal's "None" first.
                     seen = Set{String}(string(get(o, "value", "")) for o in base)
                     p["options"] = vcat(base,
-                        [Dict{String,Any}("label" => o.label, "value" => o.value)
+                        [Dict{String,Any}(string(k) => v for (k, v) in pairs(o))
                          for o in _OPTION_SOURCES[src]() if string(o.value) ∉ seen])
                 else
                     @warn "Unknown optionsFrom source; leaving the declared options alone" source = src
@@ -361,6 +362,9 @@ the JSON is the PARAM spec, and a static capability doesn't belong in it. Stampe
 served spec by `/api/tasks/definitions` as `outputEffect`. Composites fold across their steps.
 """
 task_output_effect(::CciaTask)::Union{String, Nothing} = nothing
+
+# whether the task's output is an image of its own, not something on the image it ran on
+task_makes_new_image(task::CciaTask)::Bool = task_output_effect(task) == "new-image"
 
 """
     task_written_columns(task, img, params) -> Union{Vector{String}, Nothing}

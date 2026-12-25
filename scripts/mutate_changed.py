@@ -5,13 +5,13 @@ elsewhere) isn't changed. TEST_VALUE_PLAN.md → P4(b).
 
     python scripts/mutate_changed.py BASE [--out DIR] [--timeout 120] [--sample N] [--dry-run] [--keep]
     python scripts/mutate_changed.py --staged [--sample N] [--budget S] [--grace S] [--json FILE]   # recital's call
-    python scripts/mutate_changed.py --at FILE:LO-HI [...]   # these lines as they are now (the weekly judge)
+    python scripts/mutate_changed.py --at FILE:LO-HI [...]   # these lines as they are now
 
 Run in a checkout of the change itself (its HEAD is what gets mutated); BASE is the commit it is
 compared to (for a merged PR, `<merge>^1`). `--staged` takes the staged diff instead and mutates the
 files on disk; a file with unstaged edits on top is skipped (what is on disk is not what is committed).
-`--at` mutates the given lines of HEAD's files, no diff: the weekly judge's re-check of a function an
-`untested` finding named (`scripts/judge/bugs.py`). `--budget` starts no Julia mutant and no file after
+`--at` mutates the given lines of HEAD's files, no diff: a test-gap fix checks its
+function with it. `--budget` starts no Julia mutant and no file after
 that many seconds, and kills a file still running `--grace` seconds later, mutmut's workers and test
 runners included (its row: timed out); `--json` writes the rows. Result files are the `result-paths` globs of
 `docs/ai-assist/RESULT_REVIEW.md`, as recital reads them (`is_result_path`). Per file:
@@ -276,19 +276,35 @@ def run_julia(rel: str, lines: set[int], touched: set[str], outdir: Path, timeou
 
 # ---------------------------------------------------------------- Python
 
-def py_funcs(path: Path, lines: set[int]) -> dict[str, int]:
-    """mutmut keys (`x_f`, `xǁClsǁm`) of the functions and methods holding a changed line → the
-    line of their `def`."""
+def py_spans(path: Path) -> dict[str, tuple[str, int, int, int]]:
+    """Each top-level function (`f`), class method (`Cls.m`) and top-level assigned name (`NAME`) →
+    `(kind, first line, def line, last line)`: kind `def` or `const`, the first line counting
+    decorators. The one Python span parser — `py_funcs` here, `scripts/methods_audit_stale.py` too."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    keys = {}
+    out: dict[str, tuple[str, int, int, int]] = {}
     for node in tree.body:
         fns = [(node, None)] if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
         if isinstance(node, ast.ClassDef):
             fns = [(n, node.name) for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         for fn, cls in fns:
             start = min([fn.lineno] + [d.lineno for d in fn.decorator_list])
-            if any(start <= i <= fn.end_lineno for i in lines):
-                keys[f"xǁ{cls}ǁ{fn.name}" if cls else f"x_{fn.name}"] = fn.lineno
+            out[f"{cls}.{fn.name}" if cls else fn.name] = ("def", start, fn.lineno, fn.end_lineno)
+        targets = node.targets if isinstance(node, ast.Assign) else \
+            [node.target] if isinstance(node, ast.AnnAssign) else []
+        for t in targets:
+            if isinstance(t, ast.Name):
+                out[t.id] = ("const", node.lineno, node.lineno, node.end_lineno)
+    return out
+
+
+def py_funcs(path: Path, lines: set[int]) -> dict[str, int]:
+    """mutmut keys (`x_f`, `xǁClsǁm`) of the functions and methods holding a changed line → the
+    line of their `def`."""
+    keys = {}
+    for name, (kind, start, def_ln, end) in py_spans(path).items():
+        if kind == "def" and any(start <= i <= end for i in lines):
+            cls, _, fn = name.rpartition(".")
+            keys[f"xǁ{cls}ǁ{fn}" if cls else f"x_{fn}"] = def_ln
     return keys
 
 

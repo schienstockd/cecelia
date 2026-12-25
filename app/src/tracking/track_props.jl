@@ -123,7 +123,7 @@ function track_props(img::CciaImage; value_name::Union{AbstractString,Nothing}=n
     var_cols = _var_measure_set(img, vn)
     cell = label_props(img; value_name=vn) |> lp -> select_cols(lp, cols) |> as_df
     "track_id" in names(cell) || return DataFrame(track_id = Int[], num_cells = Int[], label = Int[])
-    keep = [r isa Number && !isnan(r) && Int(r) > 0 for r in cell[!, "track_id"]]
+    keep = is_track_id.(cell[!, "track_id"])
     cell = cell[keep, :]
     cell[!, :track_id] = Int.(cell[!, "track_id"])
 

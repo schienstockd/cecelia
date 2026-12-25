@@ -43,6 +43,8 @@ export interface RunLogEntry {
   // Someone looked at this run's result on this image and found it right (`set_hand_check!`, the
   // "Looks right" on a module page's result line). Only ever on a `done` entry; absent = not recorded.
   handChecked?: { by: string; at: string }
+  // The label set this run wrote was deleted and another now has its name (`_rename_run_log!`).
+  outputGone?: boolean
 }
 
 export type ProcMode = 'ever' | 'last'
@@ -135,7 +137,7 @@ export function handCheckRuns(runLog: RunLogEntry[] | null | undefined, fun: str
   const out: RunLogEntry[] = []
   for (let i = (runLog?.length ?? 0) - 1; i >= 0; i--) {
     const e = runLog![i]
-    if (e.fun !== fun || runStatus(e) !== 'done') continue
+    if (e.fun !== fun || runStatus(e) !== 'done' || e.outputGone) continue
     const key = e.outputValueName ?? e.valueName ?? ''
     if (seen.has(key)) continue
     seen.add(key)

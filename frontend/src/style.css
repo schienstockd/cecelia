@@ -938,6 +938,8 @@ input[type="password"]:focus, input[type="email"]:focus, textarea:focus {
    the size a plain input should already have rendered at. */
 .cc-input-xs  { font-size: var(--cc-fs-xs);  padding: 0.15rem 0.4rem; }
 .cc-input-2xs { font-size: var(--cc-fs-2xs); padding: 0.05rem 0.25rem; }
+/* …but a select's arrow is drawn in its right padding, which the steps above would take away */
+select:is(.cc-input-xs, .cc-input-2xs), .cc-select:is(.cc-input-xs, .cc-input-2xs) { padding-right: 1.4rem; }
 
 /* native select chevron → custom caret so dropdowns match across browsers. `.cc-select` = a button
    that opens a list (SearchSelect) and must look like the select it stands in for. */

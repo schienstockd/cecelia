@@ -100,7 +100,7 @@ export cohort_has_answer, cohort_reply, cohort_check!, chain_cohort_qc!, cohort_
 export gating_qc!, gating_qc_findings, gating_value_names, gating_qc_summary_lines
 export ClaimScope, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_min_p_paired, claim_min_p_unpaired, claim_unit_attrs
 export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_output_name, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates
-export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
+export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, set_user_check!, checkable_runs, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env
 export RequestCancelledError, with_request_cancel, request_cancelled, check_request_cancelled
 export RunUsage, with_run_usage, record_run_usage!, run_usage, merge_run_usage!, read_local_py_usage, run_usage_from_hpc
@@ -149,7 +149,7 @@ export is_reserved_pop_name, DERIVED_POP_PREFIX, derived_pop_paths, tracked_pop_
 export GATING_POP_TYPES, is_gating_pop_type, STORED_POP_TYPES, CLUSTER_POP_TYPES, TRACK_FAMILY_POP_TYPES
 export POP_TYPE_REGISTRY, POP_TYPE_PROBE_ORDER, PopTypeInfo, pop_type_info, pop_tree_type
 export SPATIAL_UNIT_PX, SPATIAL_UNIT_UM, is_spatial_axis, has_spatial_gate
-export flatten_pop_tree, plot_pop_types, plot_population_groups, live_where_tracked
+export flatten_pop_tree, plot_pop_types, plot_population_groups, live_where_tracked, pop_value_names, pop_granularity
 export is_track_pop, pop_category, population_scope_groups, population_accept_groups
 export AGGREGATED_POP_NAME, ensure_filter_pop!
 export pop_at, has_pop, pop_paths, direct_children, descendants, topo_order
@@ -162,7 +162,7 @@ export co_clustered_value_names, cluster_run_anchor, cluster_run_vns, cluster_ru
 export clustering_features_pooled, medoid_track, pick_card_example, track_bbox, card_stats, cell_cards_metadata, CELL_CARD_STATS_MEASURES
 export category_colours, category_sort_key, pop_label_overrides, pop_name_colours, POPULATION_PALETTE
 export recompute!, cells_in_pop, pop_membership, pop_stats, pop_df, resolve_pops, missing_gate_columns, pop_membership_cols
-export pop_plot_cols, computed_pop_tree, recompute_cached!, pop_membership_fetch, is_track_grained, gates_in_um, gate_axis_scale
+export pop_plot_cols, computed_pop_tree, recompute_cached!, pop_membership_fetch, is_track_grained, is_branch_grained, gates_in_um, gate_axis_scale
 export pop_df_multi, resolve_pop_type, read_pop_type, pop_namespace, pop_name_conflict, pops_value_name
 export region_membership, region_enrichment
 export plot_summary_data
@@ -296,7 +296,7 @@ export parse_chain_scope, parse_chain_barrier_policy
 export NODE_PENDING, NODE_QUEUED, NODE_RUNNING, NODE_DONE, NODE_FAILED, NODE_CANCELLED, NODE_SKIPPED, NODE_WAITING
 export parse_chain_node_status
 export load_chain_template, save_chain_template!, load_template_from_cache
-export validate_chain_template, ChainTemplateError, chain_template_from_raw, chain_root_ids
+export validate_chain_template, ChainTemplateError, chain_template_from_raw, chain_root_ids, complete_template_frames!
 export load_chain_run
 export run_chain
 export continue_chain_node!, continue_parked_on_disk!, chain_run_parked_here, task_manual, manual_check
@@ -412,6 +412,7 @@ include("label_correction.jl")
 # Enumerate downstream artefacts made stale by a label/track correction (P3 / Decision 5). Uses
 # `img_*` accessors (image.jl) + `gating_path` (gating/population_manager.jl); comes after both.
 include("correction_staleness.jl")
+include("run_checks.jl")   # which outputs a user can tick, and whether the tick stands
 include("tasks/testTasks/image_task.jl")
 include("tasks/testTasks/set_task.jl")
 include("tasks/testTasks/incremental_plot_task.jl")
@@ -574,7 +575,7 @@ export BoardsDoc, boards_doc_path, normalise_boards, read_boards_doc, write_boar
 export BoardSpecError, expand_board, board_pop_ref, append_board, plot_specs, plot_spec_index, spec_on_page, board_template_grid,
        BOARD_VIEWS, BOARD_VIEWS_UNSUPPORTED, board_spec_cluster_suffixes,
        board_slot_areas, board_display_name,
-       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path, canvas_pages, unit_page, WORKBENCH_PAGE
+       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path, update_workbench_units!, read_workbench_kept, read_workbench_links, workbench_unit_thread, link_workbench_units!, keep_workbench_figures!, workbench_kept_captures, canvas_pages, unit_page, WORKBENCH_PAGE
 export chains_summary, session_briefing
 export NOTEBOOK_API, repl_api_reference, repl_api_section, write_repl_doc
 export spatial_summary, contact_matrix

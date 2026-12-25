@@ -2245,6 +2245,10 @@ def set_blackboard_status(project_uid: str, entry_id: str, status: str) -> dict:
     revive a parked/resolved entry that has come back up → `"open"`. Don't blanket-close entries
     as noise — a real transition, not housekeeping.
 
+    Parking or resolving keeps the scratch figures you added to the Workbench naming this entry
+    (`add_to_canvas` with `entry`): each becomes a capture in the entry's attachments, so it outlives
+    the scratch sweep; the reply's `kept` counts the new ones.
+
     404 if the entry doesn't exist. Never deletes; delete stays user-driven."""
     return _client.set_blackboard_status(project_uid, entry_id, status)
 
@@ -2609,7 +2613,8 @@ def get_plot_image(project_uid: str, plot_id: str, max_side: int = 1600) -> list
 
     `max_side` caps the picture's long side in px (never upscales). Nothing changes.
     `{reason: "not_open"}` ⇒ no panel of that id is open: `list_open_plots` again, or
-    `open_analysis_board_plot` and ask the user to look. `{reason: "not_on_screen"}` ⇒ the panel's
+    `open_analysis_board_plot` and ask the user to look (a Workbench plot: they may be in its Rounds
+    view, so ask them to switch it to Canvas). `{reason: "not_on_screen"}` ⇒ the panel's
     page is open but hidden behind another: ask the user to switch to it. `{error}` ⇒ the panel has
     nothing drawn yet (still loading): say so, don't retry in a loop. For numbers, use the data
     tools (see `list_open_plots`); this is for what the plot LOOKS like — where groups sit, overlap, split.

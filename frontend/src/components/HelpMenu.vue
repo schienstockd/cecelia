@@ -13,7 +13,7 @@ import { openIconLegend } from '../lib/iconLegendOpen'
 import { openColorLegend } from '../lib/colorLegendOpen'
 import { openWhatsNew } from '../lib/whatsNew'
 import { openCallForDatasets } from '../lib/callForDatasetsOpen'
-import { CECELIA_ISSUES_URL, CECELIA_CHAT_URL } from '../lib/links'
+import { CECELIA_ISSUES_URL, CECELIA_CHAT_URL, CECELIA_POSTERS_URL } from '../lib/links'
 
 // `windowed`: a pop-out window (the viewer) has no app shell, so the guides and glossary dialogs —
 // mounted once in the main window's App.vue — are not here. It keeps the outward links, and the host
@@ -54,6 +54,10 @@ function pick(fn: () => void) { open.value = false; fn() }
         <i class="pi pi-gift" /> What’s new and tips
       </button>
       </template>
+      <a class="cc-actions-item" role="menuitem" :href="CECELIA_POSTERS_URL" target="_blank" rel="noopener"
+         @click="open = false">
+        <i class="pi pi-external-link" /> Posters
+      </a>
       <div class="cc-actions-head">Get help</div>
       <a class="cc-actions-item" role="menuitem" :href="CECELIA_ISSUES_URL" target="_blank" rel="noopener"
          @click="open = false">

@@ -1,10 +1,10 @@
 # The judge's and the night's systemd units
 
 `night.timer` ticks every 15 minutes (`pixi run night`, `python/cecelia/effectiveness/night.py`). From
-20:00 to the 06:00 cut-off it runs the parked Claude Code sessions (at most 4 at once), then Tuesday's
-weekly judge pass (`weekly-judge.service`), then the nightly fix window (`nightly-fix.service`), so
-the three no longer race for one usage window; from 00:45 the fix goes first (no parked session starts
-until it has run). By day it only resumes sessions started by day that the usage limit stopped. Every
+20:00 to the 06:00 cut-off it runs the parked Claude Code sessions (at most 4 at once), except in the
+nightly fix's turn (`nightly-fix.service`: from the first usage-limit reset after 20:00, or 00:45 when none
+is known, reserved for 5 h, `night.turn_ends`), when no parked session starts. A weekly judge pass that is due
+(`weekly-judge.service`) goes right after the turn. So the three no longer race for one usage window. By day it only resumes sessions started by day that the usage limit stopped. Every
 tick, day or night and under a usage limit too, it also re-runs the open fix PRs' held CI jobs and sets
 the green ones to merge (`auto_fix.py --upkeep`: only `gh`, no usage; its lines in the night journal). Design: [`docs/todo/NIGHT_SCHEDULER_PLAN.md`](../../../docs/todo/NIGHT_SCHEDULER_PLAN.md).
 What the pass does: [`docs/ai-assist/WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md).
@@ -56,17 +56,17 @@ journalctl --user -u weekly-judge.service -f
 ```
 
 The weekly pass and the fix window won't start on battery (`ConditionACPower=true`); the tick tries
-again 15 min later. A Tuesday pass not done by the cut-off goes first the next night, at most 3 runs a
-week.
+again 15 min later. A Tuesday pass not done by the cut-off goes after a later night's fix turn, at most 3 runs a
+week, and none starts after 02:00.
 
 `weekly-chart.timer` redraws the public charts Monday at 00:30, the night a week completes, so the
 chart isn't a week behind waiting for Tuesday's pass. It costs nothing, so it does fire on boot for a
 missed Monday (`Persistent=true`), and it skips while a judge pass holds the cron lock.
 
-`nightly-fix.service` runs every fix session there is, once a night, when the tick starts it after the
-parked sessions (`cron_pass.sh --fix`: sync, agent-found intake and the verify top-up, `judge-deps`,
-`judge-review --auto` on the newest record, `judge-gaps` once after each new weekly record; no session
-started after 06:00, and no usage-limit wait past that). The weekly pass opens no fix PR. The tick
+`nightly-fix.service` runs every fix session there is, once a night, when the tick starts it at its
+turn (`cron_pass.sh --fix`: sync, `judge-verify --write` on the open issues,
+`judge-deps`, `judge-review --auto` on the verified ones, `judge-gaps` once after each new weekly record; no
+session started after 06:00, and no usage-limit wait past that). The weekly pass opens no fix PR. The tick
 starts it only while the cron lock is free and no hand-started `--auto` is alive. `JUDGE_AUTO_FIX=0` in a `systemctl --user edit nightly-fix.service`
 drop-in pauses the fix bugs (`JUDGE_DEPS_FIX`, `JUDGE_GAPS_FIX`, `JUDGE_VERIFY_TOPUP` the rest).
 Both the nightly run and a weekly pass end with a tidy: `pixi run park-finish` stops the released
@@ -76,33 +76,19 @@ worktree and fast-forwards the main checkout's untouched `main` (`tidy-*.log`; `
 Parked sessions (park one with `! pixi run park` in its window and close the window) are released by
 the tick from 20:00, oldest first, at most 4 running at once; the first tick of a night tidies first
 (`park-finish`, `prune-worktrees --remove`). A session the usage limit stopped is resumed with
-"continue" once the limit lifts, before new ones; one the night released waits for the next 20:00
+"continue" once the limit lifts, before new ones but not in the fix's turn; one the night released waits for the next 20:00
 after the cut-off. A session that crashes on start stays parked for the next tick that starts parked work, and
 `pixi run agents` says why; if Claude's background service refuses new sessions, run the command it shows.
 `pixi run release` / `park-resume` still do it by hand, with no cap. Design:
 [`docs/todo/PARK_RELEASE_PLAN.md`](../../../docs/todo/PARK_RELEASE_PLAN.md).
 
-## Issues are the default
+## The usage limit
 
-The pass files bugs as GitHub issues, comments on a pinned *Judge status* issue, and opens a PR only
-for rule proposals ([`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) step 7). An
-`Environment=JUDGE_ISSUES=1` drop-in from before it was the default is harmless. To go back to a
-record PR each week, set the switch off in your local unit (not the repo's copy):
-
-```bash
-systemctl --user edit weekly-judge.service   # add the two lines below
-#   [Service]
-#   Environment=JUDGE_ISSUES=0
-```
-
-`pixi run judge-issues` prints what the mirror would do for the newest record (reads only);
-`-- --apply` does it now, without waiting for the next pass.
-
-**The usage limit.** A pass that hits it exits 75. `cron_pass.sh` sleeps until 5 min after the reset
+A pass that hits it exits 75. `cron_pass.sh` sleeps until 5 min after the reset
 the CLI names and reruns the pass (3 attempts at most, a reset at most 8h off), holding the cron lock,
-so that night's fix window waits behind it, but makes no retry that would start after the 06:00
+so nothing else that needs the lock starts, but makes no retry that would start after the 06:00
 cut-off. That is why `TimeoutStartSec` is 12h. The pass opens no fix
-PR: those are the nightly window's ([`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *Who does what*). Each wait is in the cron
+PR: those are the nightly window's ([`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *The night*). Each wait is in the cron
 log: `usage limit, lifts …: waiting …s, then attempt 2/3`. Details:
 [`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *Waiting out the limit*.
 

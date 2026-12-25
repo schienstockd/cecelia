@@ -20,9 +20,10 @@ by versioned fallback and may carry no list of its own.
 **Shared by the run and the task preview, and it has to be.** Exactly the shape of the cellpose bug
 (`cellpose_models_for_python`): the frontend sends names, Python wants indices, and the preview sends
 the frontend's params. Real saved params on a live project carry
-`competingChannels = ["CH4", "CD169-Kat"]` where `"CH4"` is not in that image's `imChannelNames` at all
-— a stale name that silently resolves to nothing. Keeping one translator means the preview drops it
-exactly where the run does, rather than the two disagreeing about which channels were used.
+`competingChannels = ["CH4", "CD169-Kat"]` where `"CH4"` is not in that image's `imChannelNames` at all.
+The form prunes a channel the image lacks before it sends (`pruneChannelSelections`, with an
+advisory); a caller that sends one anyway (a saved chain, the REPL) has it refused by name in
+`channel_indices` — in the preview exactly as in the run, because both go through this translator.
 
 **Within one combination a channel is a competitor OR an AF reference, never both** — a reference
 zeroes the target where it is bright, a competitor splits the voxel by brightness, and applying both to

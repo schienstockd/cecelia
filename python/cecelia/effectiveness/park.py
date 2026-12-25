@@ -59,7 +59,7 @@ import typing as _t
 
 from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, api_error, limit_resets_at, parse_reset,
                                               resolve_claude_bin, synthetic_limit)
-from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, job_state,
+from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, claude_home, job_state,
                                                    recent_cwds, session_file_meta, session_name, session_transcripts,
                                                    typed_by_a_person)
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads
@@ -82,6 +82,8 @@ CONTINUE_MESSAGE = ("the usage limit has reset: continue where you left off, sam
 MAX_LIMIT_RESUMES = 3
 #: After the reset, before resuming: the seat's clock and this machine's can disagree a little.
 RESET_GRACE = _dt.timedelta(minutes=2)
+#: The usage limit's window: it opens at the first request after the last one closed.
+WINDOW = _dt.timedelta(hours=5)
 #: What a session an API error stopped (a server error, a dropped stream) is told: it has no reset to
 #: wait for, so it goes on `ERROR_BACKOFF` after the error, at most `MAX_ERROR_RESUMES` times a run (the
 #: day cap counts them too). Per run, not "in a row": no transcript entry tells a resumed turn that got
@@ -445,6 +447,26 @@ def limit_stop(session: str, home: pathlib.Path | None = None) -> Stop | None:
                  else parse_reset(message, written) or written + RESET_FALLBACK)
         return Stop(message, lifts, True)
     return None
+
+
+def limit_resets(since: _dt.datetime, home: pathlib.Path | None = None) -> list[_dt.datetime]:
+    """When each 5-hour limit that refused any session of this machine lifts or lifted, from `since` on,
+    sorted: read from the refusals in the transcripts (a subagent's and a headless run's too). A weekly
+    limit's reset, or a refusal that carries none, says nothing about the window and is left out."""
+    out: set[_dt.datetime] = set()
+    for path in ((home or claude_home()) / "projects").rglob("*.jsonl"):
+        try:
+            if path.stat().st_mtime < (since - WINDOW).timestamp():
+                continue   # last written before a window that could lift after `since` opened
+            with path.open("rb") as fh:
+                rows = [json.loads(line) for line in fh if b'"<synthetic>"' in line and b'"five_hour"' in line]
+        except (OSError, ValueError):
+            continue
+        for row in rows:
+            epoch = limit_resets_at(row) if synthetic_limit(row) or api_error(row) else None
+            if epoch and row["quotaLimits"].get("rateLimitType") == "five_hour" and epoch >= since.timestamp():
+                out.add(_dt.datetime.fromtimestamp(epoch, _dt.timezone.utc))
+    return sorted(out)
 
 
 def out_of_resumes(rec: dict, stop: Stop, now: _dt.datetime) -> str | None:

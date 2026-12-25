@@ -27,13 +27,15 @@ const _FIELD_NS = Dict("labelPropsNames" => "labels", "statsSuffixes" => "stats"
 _field_ns(field) = (f = string(something(field, ""));
                     f in ("", "filepath", "filepaths") ? "" : get(_FIELD_NS, f, f))
 
-function _spec_leaf_params!(out::Dict{String,_HistoryLeaf}, spec)
+function _spec_leaf_params!(out::Dict{String,_HistoryLeaf}, spec; step::Bool = false)
     walk(ps) = for p in ps
         p isa AbstractDict || continue
         t = string(get(p, "type", ""))
         t in ("section", "group") && (walk(get(p, "params", [])); continue)
         k = string(get(p, "key", ""))
         isempty(k) && continue
+        # a param the composite sets itself (`_composite_sets`)
+        step && get(p, "hideInComposite", false) == true && continue
         ns_w = string(something(get(p, "namespace", nothing), ""))
         from = string(something(get(p, "optionsFrom", nothing), ""))
         ns   = !isempty(ns_w) ? ns_w : endswith(lowercase(from), "models") ? "models" : _field_ns(get(p, "field", nothing))
@@ -61,8 +63,19 @@ function _history_leaves(fn::String)::Union{Dict{String,_HistoryLeaf},Nothing}
     task = try _task_from_fun_name(fn) catch; nothing end
     task === nothing && return nothing
     out = Dict{String,_HistoryLeaf}()
-    task isa CompositeTask && foreach(sub -> _spec_leaf_params!(out, _task_spec(sub)), _composite_steps(task))
+    task isa CompositeTask && foreach(((i, sub),) -> _spec_leaf_params!(out, _task_spec(sub); step = i > 1),
+                                      enumerate(_composite_steps(task)))
     _spec_leaf_params!(out, _task_spec(task))
+end
+
+# Is `k` a param composite `fn` sets itself for a later step (`hideInComposite`), so whatever a run's
+# params hold under it was never used? An earlier step that shows the same key keeps it.
+function _composite_sets(fn::AbstractString, k::AbstractString)::Bool
+    task = try _task_from_fun_name(String(fn)) catch; nothing end
+    task isa CompositeTask || return false
+    hides(sub) = any(p -> p isa AbstractDict && get(p, "key", "") == k && get(p, "hideInComposite", false) == true,
+                     get(something(_task_spec(sub), Dict{String,Any}()), "params", []))
+    any(hides, Iterators.drop(_composite_steps(task), 1)) && !haskey(_history_leaves(String(fn)), k)
 end
 
 # Top-level params of task `fn` (a composite's steps too, by `_step_default_counts`, as
@@ -72,12 +85,15 @@ end
 # filled. docs/MODULES.md → *Fields any param may carry*.
 _absent_param_defaults(fn::AbstractString)::Dict{String,Any} = _spec_field_by_key(_fn_specs(fn), "absentDefault")
 
+# Does `fn` take a `oneOff` param — a correction's edit list, which names one image's labels or tracks by
+# id and so means nothing on another image or a second time? docs/MODULES.md → *Fields any param may carry*.
+_has_one_off(fn::AbstractString)::Bool = any(==(true), values(_spec_field_by_key(_fn_specs(fn), "oneOff")))
+
 # A task's specs in the order `_history_param_defaults` reads them: a composite's steps, then its own.
 function _fn_specs(fn::AbstractString)::Vector{Any}
     task = try _task_from_fun_name(String(fn)) catch; nothing end
     task === nothing && return Any[]
-    specs = task isa CompositeTask ? Any[_task_spec(s) for s in _composite_steps(task)] : Any[]
-    push!(specs, _task_spec(task))
+    _task_specs(task)
 end
 
 # `field` (`"absentDefault"`, `"default"`) of every top-level param that declares it, by key, across
@@ -104,25 +120,33 @@ function _spec_field_by_key(specs, field::AbstractString)::Dict{String,Any}
 end
 
 """
-    run_params_as_ran(fn, params) -> Dict
+    run_params_as_ran(fn, params; logged = true) -> Dict
 
 A run-log entry's params (`run_log_row(e).params`) with each `absentDefault` the run did not log
 filled in — what the run ran with, as opposed to what a new run would get. Run-log params are
 stamped with every spec default at run time, so a key missing from them means the run predates the
 param. Params that are empty (a run logged before params were recorded) are returned as they are:
 unknown. For any record stamped with spec defaults: run-log params, a chain run's `node_params`
-(`_record_node_params`). A banked `funParamsByName` blob goes through `_banked_as_ran`
+(`_record_node_params`: `logged = false`, a composite's leaves its steps' own defaults out). A banked `funParamsByName` blob goes through `_banked_as_ran`
 (run_params_lookup.jl), which asks the run log first because a partial caller may have banked it. Not
 for a chain template's own node params or a "Queue after" node's recorded params, which omit defaults.
 """
-function run_params_as_ran(fn::AbstractString, params::AbstractDict)::Dict{String,Any}
+function run_params_as_ran(fn::AbstractString, params::AbstractDict; logged::Bool = true)::Dict{String,Any}
     out = Dict{String,Any}(string(k) => v for (k, v) in params)
     isempty(out) && return out
     for (k, v) in _absent_param_defaults(fn)
         haskey(out, k) || (out[k] = deepcopy(v))
     end
+    # …and a run log (`logged`, stamped with every step's defaults) that names a time setting neither in
+    # frames nor in minutes is from before it was in minutes: it ran the old default
+    logged && merge!(out, _absent_frames(fn, out))
     out
 end
+
+# Old key => old default of each time setting `params` holds under neither spelling (`framesKey`).
+_absent_frames(fn::AbstractString, params::AbstractDict)::Dict{String,Any} = Dict{String,Any}(
+    string(p["framesKey"]) => p["framesDefault"] for sp in _fn_specs(fn) for p in _frames_params(sp)
+    if haskey(p, "framesDefault") && !_holds_time(params, p))
 
 """
     fun_params_to_bank(fn, params) -> Dict

@@ -43,6 +43,7 @@ include(joinpath(@__DIR__, "qc", "segment.jl"))   # what every segmenter banks (
 include(joinpath(@__DIR__, "qc", "cohort_run_setup.jl"))   # cohort QC: same-named runs set up differently (filled by the plots)
 include(joinpath(@__DIR__, "qc", "label_correction.jl"))   # a manual label correction's findings
 include(joinpath(@__DIR__, "qc", "run_qc_prune.jl"))   # the QC of runs whose columns are gone (`prune_stale_run_qc!`)
+include(joinpath(@__DIR__, "qc", "clipped_cells.jl"))   # cells with clipped voxels, at measure time
 
 """
     qc_text(key; subs...) -> (short, long)
@@ -235,8 +236,8 @@ const _Z_RATIO_MAX = 50
 # level — so detected clipping is now always reported (`info`), and this level only decides `warn`.
 #
 # The number a user can act on is not a voxel fraction at all: it is how many CELLS have clipped voxels,
-# which needs labels and so belongs at measure time. Deferred until segmentation is reliable on real
-# data — recorded as this threshold's successor in docs/FUTURE.md.
+# which needs labels and so belongs at measure time — `segment.measureLabels` counts them per channel
+# (`measure.cells_clipped`, qc/clipped_cells.jl), at this probe's ceiling.
 #
 # The metrics are banked regardless of this level, and that is the point of the split: trace-level
 # counts are still worth having because the cohort comparison is RELATIVE, so it surfaces an image
@@ -1052,14 +1053,13 @@ end
     track_count_metrics(track_ids) -> (n_tracks, mean_length, n_tracked_cells)
 
 From a per-cell `track_id` vector, count distinct tracks, mean cells-per-track, and total tracked
-cells. Untracked cells (`missing`/`nothing`/`NaN`/`≤ 0`) are ignored — matching the `track_id > 0`
-"tracked" convention used across gating/pop_df. Pure (no I/O) so it's unit-tested directly.
+cells. Untracked cells (`missing`/`nothing`/`NaN`/`≤ 0`) are ignored — `is_track_id`, the "tracked"
+convention used across gating/pop_df. Pure (no I/O) so it's unit-tested directly.
 """
 function track_count_metrics(track_ids)
     counts = Dict{Int,Int}()
     for t in track_ids
-        (ismissing(t) || t === nothing) && continue
-        (t isa Real && isnan(t)) && continue
+        is_track_id(t) || continue
         ti = t isa Integer ? Int(t) : Int(round(t))
         ti > 0 || continue
         counts[ti] = get(counts, ti, 0) + 1

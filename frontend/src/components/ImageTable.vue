@@ -9,12 +9,15 @@ import { openViewerWindow } from '../utils/viewerWindow'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useLogStore } from '../stores/log'
 import { useTaskStore, type TaskStatus, type TaskEntry } from '../stores/tasks'
-import { rollupTaskStatus, tasksByImage } from '../lib/taskStatus'
+import { rollupTaskStatus, TASK_STATUS, tasksByImage } from '../lib/taskStatus'
 import { useTaskDefsStore } from '../stores/taskDefs'
+import { runOutputLabel } from '../utils/taskOutput'
 import { metadataWarning } from '../lib/imageMetadataWarnings'
 import { qcSummary, qcState as qcStateOf, qcTooltipHtml } from '../lib/qc'
 import { staleFindings } from '../lib/staleOutputs'
 import { useStaleOutputsStore } from '../stores/staleOutputs'
+import RunCheckCell from './RunCheckCell.vue'
+import { hasChecks } from '../utils/checkedRuns'
 import { isExcluded, isIncluded, isImported, imageRating, IMAGE_RATINGS, type ImageRating, isBlocked, blockedReason, excludedReason, canSelectExcluded as canSelectExcludedOn } from '../utils/inclusion'
 import { timelapseDuration, sortImages } from '../utils/imageTable'
 import { axisUnit, shortUnit, shortTimeUnit, fmtNum } from '../utils/physicalSize'
@@ -446,14 +449,17 @@ function imageModuleStatusTip(img: CciaImage): string | Record<string, unknown> 
   const label = s ? statusConfig[s]?.label ?? '' : ''
   const ts = moduleTasks.value.get(img.uid) ?? []
   if (ts.length < 2) return label
-  const lines = ts.map(t => `${statusConfig[t.status]?.label ?? t.status} · ${t.label}`
-                          + (t.params?.outputValueName ? ` → ${t.params.outputValueName}` : ''))
+  const lines = ts.map(t => {
+    const out = runOutputLabel(taskDefs.byFn.get(t.funName), t.params)
+    return `${statusConfig[t.status]?.label ?? t.status} · ${t.label}${out ? ` → ${out}` : ''}`
+  })
   return { value: `${ts.length} runs\n${lines.join('\n')}`, class: 'task-tip' }
 }
 
 const statusConfig: Record<string, { label: string; cls: string }> = {
   pending:   { label: 'Pending',   cls: ''                     },
   queued:    { label: 'Queued',    cls: 'cc-label-chip-accent' },
+  waiting:   { label: TASK_STATUS.waiting.label, cls: 'cc-label-chip-amber'  },
   running:   { label: 'Active',    cls: 'cc-label-chip-blue'   },
   done:      { label: 'Done',      cls: 'cc-label-chip-green'  },
   failed:    { label: 'Failed',    cls: 'cc-label-chip-red'    },
@@ -520,7 +526,7 @@ const attrKeys = computed(() => {
 const DEFAULT_WIDTHS: Record<string, number> = {
   // holds the eye + star gutter as well as the name (the movies table's arrangement), so it carries
   // what used to be a separate 52px column
-  name: 210,   // drag-resizable; the gutter never shrinks, the name ellipsises
+  name: 240,   // drag-resizable; the gutter never shrinks, the name ellipsises
 }
 function defaultWidth(key: string): number {
   if (DEFAULT_WIDTHS[key]) return DEFAULT_WIDTHS[key]
@@ -542,9 +548,9 @@ const COLUMNS = computed<SelectionColumn[]>(() => [
   // put them in the name cell, where they simply refuse to shrink and the name gives way instead.
   { key: 'name', label: 'Name', sortable: true, sticky: true, width: defaultWidth('name') },
   // The thumbnail column — the table's mini map. Header toggles the whole set, each cell its own row.
-  { key: 'thumb', label: '', fixed: true, width: anyThumbShown.value ? 128 : 40 },
+  { key: 'thumb', label: '', fixed: true, width: anyThumbShown.value ? 128 : 48 },
   // the channel count, and where the per-channel names fold to (its header toggles them)
-  { key: 'ch', label: 'Ch', sortable: true, fixed: true, width: channelCount.value ? 72 : 48 },
+  { key: 'ch', label: 'Ch', sortable: true, fixed: true, width: channelCount.value ? 88 : 48 },
   ...channelIndices.value.map(idx => ({ key: `ch:${idx}`, label: String(idx), width: 90 })),
   ...attrKeys.value.map(k => ({ key: `attr:${k}`, label: k, sortable: true, width: 110 })),
   ...(anyZStack.value ? [{ key: 'z', label: 'Z', sortable: true, fixed: true, width: 48 }] : []),
@@ -556,7 +562,7 @@ const COLUMNS = computed<SelectionColumn[]>(() => [
   { key: 'scale', label: 'Scale', sortable: true, fixed: true, width: 104 },
   // X × Y (× Z) of the ACTIVE version in µm/mm; click → area + volume (TissueExtent.vue)
   { key: 'tissue', label: 'Tissue', fixed: true, width: 132 },
-  ...(props.module ? [{ key: 'status', label: 'Status', fixed: true, width: 90 }] : []),
+  ...(props.module ? [{ key: 'status', label: 'Status', fixed: true, width: hasChecks(props.module) ? 190 : 90 }] : []),
 ])
 const shownColumns = computed(() => arrangeColumns(COLUMNS.value, columnPrefs.value))
 
@@ -901,7 +907,7 @@ function thumbTip(img: CciaImage): TooltipBinding {
     </template>
 
     <template #head-ch>
-      <button v-if="channelCount" class="cc-btn cc-btn-bare cc-btn-icon" :class="{ 'cc-btn-on': channelNamesShown }"
+      <button v-if="channelCount" class="head-ch-btn cc-btn cc-btn-bare cc-btn-icon" :class="{ 'cc-btn-on': channelNamesShown }"
         @click.stop="toggleChannelNames"
         v-tooltip.bottom="channelNamesShown ? 'Hide the channel names' : 'Show the channel names'">
         <i class="pi pi-tag" />
@@ -940,6 +946,9 @@ function thumbTip(img: CciaImage): TooltipBinding {
     </template>
 
     <template #cell-status="{ row: img }">
+      <!-- where results can be checked, a page that is done says what is left to check instead -->
+      <RunCheckCell :image="img" :scope="module ?? ''"
+        :badge="!hasChecks(module) || !['done', null].includes(imageModuleStatus(img))">
       <span v-if="imageModuleStatus(img)"
         class="cc-label-chip status-badge"
         :class="statusConfig[imageModuleStatus(img)!]?.cls"
@@ -952,6 +961,7 @@ function thumbTip(img: CciaImage): TooltipBinding {
            lowercase text next to the real badges. A module with no task for this image has no status
            to report, so say so explicitly. -->
       <span v-else class="dim">—</span>
+      </RunCheckCell>
     </template>
   </SelectionTable>
   </div>
@@ -1050,6 +1060,9 @@ function thumbTip(img: CciaImage): TooltipBinding {
 .select-flagged-btn.active { color: var(--cc-warn); }
 .select-flagged-btn.active:hover { color: var(--cc-ink-amber); }
 .select-flagged-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* centred on the "Ch" text: on the baseline, the taller button pushes the word below the other headers */
+.head-ch-btn { vertical-align: middle; }
 
 /* Excluded: greyed but still visible — .cc-row-excluded (style.css), un-dimmed a touch on hover. */
 /* Blocked: stated in its own column rather than by dimming the row. An excluded row is dimmed
@@ -1180,12 +1193,12 @@ function thumbTip(img: CciaImage): TooltipBinding {
 .runlog-fun { font-weight: 600; color: var(--cc-text); font-family: var(--cc-mono); }
 .runlog-vn { color: var(--cc-accent); font-size: var(--cc-fs-2xs); }
 .runlog-at { margin-left: auto; color: var(--cc-text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* + .cc-uid (mono/tracking/dim/clip). This site's own half: the share of the uid row it takes. */
-.img-uid { flex: 1; min-width: 0; }
+/* + .cc-uid (mono/tracking/dim/clip). Its six letters keep their width; the tag beside it gives way. */
+.img-uid { flex: 1 0 auto; }
 
 /* last-successful-run tag: the shared `.cc-module-tag` (style.css) plus the one thing that is this
-   site's own — how much of the UID row it may take before the function label ellipsises. */
-.run-tag { max-width: 60%; }
+   site's own: it takes what the uid leaves of the row, then the function label ellipsises. */
+.run-tag { flex: 0 1 auto; min-width: 0; }
 
 .dim { color: var(--cc-text-dim); }
 

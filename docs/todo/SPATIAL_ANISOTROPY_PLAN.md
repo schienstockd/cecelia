@@ -57,23 +57,28 @@ endpoint-to-junction, 0.185 junction-to-junction), which a per-image scalar cann
 
 ### Deliberately NOT built
 
-- Any plot on a module page or the analysis board, and the routes/registry entries for one.
+- Any dedicated anisotropy plot (the quiver / structure-vs-motion figures) on a module page or the
+  analysis board, and the routes/registry entries for one. (Since then the board's generic *Cell
+  properties* plot offers **Branches**, so a per-branch measure — `anisotropy` included — plots by
+  branch type like any other; that is the generic plot, not an anisotropy figure.)
 - A generic QC-measure plot source (built, then reverted).
 - A `quiver_tracks` accessor — `pop_df` already returns exactly what a track overlay needs.
 - Field-vs-field angle correlation + `binariseTracks` (Decision 11).
 
-### Known limitation — the `branch` pop type has no working UI surface
+### Former limitation — the `branch` pop type had no working UI surface (CLOSED)
 
-Branch pops exist on disk and `pop_df(img, "branch", …)` reads them, but neither the gating page
-nor the plot picker can reach them: `/api/gating/channels` and `/api/plots/populations` both
-enumerate `label_props` value_names, and a branch value_name is a *segmentation* (`SHG`) that
-usually has no per-cell table. The maintainer also saw the four branch types listed **flat** rather than
-as subpopulations of one `SHG` pop.
+Branch pops existed on disk and `pop_df(img, "branch", …)` read them, but neither the gating page's
+routes nor the plot picker could reach them: `/api/gating/channels` and `/api/plots/populations` both
+enumerated `label_props` value_names, and a branch value_name is a *segmentation* (`SHG`) that
+usually has no per-cell table. The maintainer also saw the four branch types listed **flat** rather
+than as subpopulations of one `SHG` pop.
 
-Partial fixes for this were written and then reverted here, deliberately: repairing one link of a
-chain that is broken end-to-end just hides the breakage. `img_branch_value_names` (the piece those
-fixes needed) is kept, since `anisotropy_df` uses it. If branch pops should be reachable in the
-UI, that is its own change — see the trigger in `docs/FUTURE.md`.
+Partial fixes were written and reverted here, deliberately: repairing one link of a chain that is
+broken end-to-end just hides the breakage. The whole chain then landed in one change — value_name
+enumeration (`pop_value_names`), `_resolve_vn` by pop type, the branch reply of `/api/gating/channels`,
+the parent/child hierarchy, plot reads, and a *Branches* option on the board's Cell properties plot:
+`docs/POPULATION.md` → the `branch` pop type. The gating PAGE stays cell/track only on purpose:
+branches are plotted, not gated by hand.
 
 ---
 
@@ -363,7 +368,7 @@ observer is read-only summary-first by design.
    comes back empty. This also regenerates the branch labels zarr with the corrected axes (A8).
    The maintainer runs it from the GUI.
 2. **Decision 10** — `network_weights`, if wanted.
-3. **The branch pop-type UI gap**, if wanted — see *Known limitation* above.
+3. ~~**The branch pop-type UI gap**~~ — closed, see *Former limitation* above.
 
 ## Risks
 

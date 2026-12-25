@@ -3,7 +3,7 @@
   "fun_name": "tracking.bayesian_tracking",
   "label": "Bayesian tracking",
   "citations": ["10.3389/fcomp.2021.734559"],
-  "methodsText": ["{popsToTrack} cells were tracked with btrack (maximum search radius {maxSearchRadius}, gaps of up to {maxLost} frames, tracks of at least {minTimepoints} timepoints)."],
+  "methodsText": ["{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, matches fading over gaps of {maxGapMin} with at most 5 missed frames bridged, track ends joined if within {distThresh} and {timeThreshMin}, tracks of at least {minDurationMin})."],
   "purpose": "Link segmented cells across frames into tracks",
   "useWhen": [
     "Time-lapse with cells segmented on every frame",
@@ -40,28 +40,38 @@
       "multiple": true,
       "acrossSegmentations": true,
       "default": [],
+      "emptyText": "all segmented ({valueName})",
       "tip": "Each tracked on its own; none picked tracks the whole segmentation"
     },
     {
-      "key": "maxSearchRadius",
-      "label": "Max search radius (µm)",
-      "unit": "um",
+      "key": "maxSpeed",
+      "label": "Max speed (µm/min)",
+      "unit": "um/min",
       "type": "float",
       "min": 1,
-      "max": 200,
+      "max": 400,
       "step": 1,
-      "default": 20,
-      "tip": "Furthest a cell may move per frame, so scale it with the frame interval"
+      "default": 80,
+      "framesKey": "maxSearchRadius",
+      "framesDefault": 20,
+      "floorKey": "minSearchRadius",
+      "tip": "Fastest a cell moves; × the frame interval is the search radius"
     },
     {
-      "key": "maxLost",
-      "label": "Allowed gaps (linking)",
-      "type": "int",
-      "min": 1,
-      "max": 20,
-      "step": 1,
-      "default": 3,
-      "tip": "Frames a track may be unobserved while being built; joins use Time threshold"
+      "key": "maxGapMin",
+      "label": "Allowed gap (min)",
+      "unit": "min",
+      "type": "float",
+      "timeAs": "missed",
+      "minFrames": 1,
+      "maxFrames": 10,
+      "min": 0.25,
+      "max": 5,
+      "step": 0.25,
+      "default": 1,
+      "framesKey": "maxLost",
+      "framesDefault": 3,
+      "tip": "How long an unseen cell stays a good match; btrack itself stops at 5 missed frames"
     },
     {
       "key": "trackBranching",
@@ -71,14 +81,19 @@
       "tip": "Allow cell division / branching hypotheses"
     },
     {
-      "key": "minTimepoints",
-      "label": "Minimum timepoints",
-      "type": "int",
-      "min": 1,
-      "max": 20,
-      "step": 1,
-      "default": 5,
-      "tip": "Remove tracks shorter than this many timepoints"
+      "key": "minDurationMin",
+      "label": "Minimum duration (min)",
+      "unit": "min",
+      "type": "float",
+      "timeAs": "points",
+      "minFrames": 3,
+      "min": 0.25,
+      "max": 10,
+      "step": 0.25,
+      "default": 1,
+      "framesKey": "minTimepoints",
+      "framesDefault": 5,
+      "tip": "Remove tracks seen for less than this; never fewer than 3 detections"
     },
     {
       "key": "accuracy",
@@ -106,6 +121,17 @@
       "type": "section",
       "collapsed": true,
       "params": [
+        {
+          "key": "minSearchRadius",
+          "label": "Min search radius (µm)",
+          "unit": "um",
+          "type": "float",
+          "min": 0.5,
+          "max": 50,
+          "step": 0.5,
+          "default": 5,
+          "tip": "Smallest search radius, for segmentation jitter at short intervals"
+        },
         {
           "key": "noiseInital",
           "label": "Initial noise",
@@ -149,14 +175,19 @@
           "tip": "Furthest apart two track ends may be joined (1 µm or more)"
         },
         {
-          "key": "timeThresh",
-          "label": "Time threshold",
-          "type": "int",
-          "min": 1,
-          "max": 20,
-          "step": 1,
-          "default": 5,
-          "tip": "Frames apart two track ends may be joined — this is what gaps end up being"
+          "key": "timeThreshMin",
+          "label": "Time threshold (min)",
+          "unit": "min",
+          "type": "float",
+          "timeAs": "interval",
+          "minFrames": 1,
+          "min": 0.25,
+          "max": 5,
+          "step": 0.25,
+          "default": 1.25,
+          "framesKey": "timeThresh",
+          "framesDefault": 5,
+          "tip": "Longest gap two track ends may be joined across after linking"
         },
         {
           "key": "segmentationMissRate",

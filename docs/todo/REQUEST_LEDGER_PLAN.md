@@ -92,8 +92,8 @@ publish gate.
      through `defuse`. IP addresses become `<host>`.
    - `defuse`, `leaks` and `known_uids` live in `cecelia.effectiveness.public_text`, which
      `scripts/judge/issues.py` now imports. The guard checks uids against `local_uids`, the union of
-     `known_uids` over the dev projects dir and the agent-app dir. The judge's issue mirror still
-     checks the agent-app dir only. The dev dir is read by `configured_projects()`, which moves out of
+     `known_uids` over the dev projects dir and the agent-app dir. The judge's issues still
+     check the agent-app dir only. The dev dir is read by `configured_projects()`, which moves out of
      `scripts/judge/fixture_requests.py` into the package with it, rather than a second reader of
      `custom.toml` `[dirs] projects`. Uids of data only on the lab box are not in
      either and are caught only by pattern (strict `defuse` rewrites a uid-shaped token to `<uid>`),
@@ -154,7 +154,7 @@ publish gate.
    `docs/TODO.md` dropped its hand-kept "Fixed" log.
 8. **Run by the weekly judge, before the pass.** `cron_pass.sh` runs `pixi run requests` first, on
    the same run (`weekly-judge.service`, which the night scheduler's `night.timer` starts on Tuesday
-   night after the parked sessions, or first thing a later night when it is overdue), lock and
+   night after the nightly fix's turn, or a later night when it is overdue), lock and
    machine as the local store. The post-pass steps run
    only when the pass succeeds, after any usage-limit waits. Plain code needs neither, so it does not wait on them, and a
    failed pass doesn't skip it. `JUDGE_REQUESTS=0` in the unit skips it, and it logs to

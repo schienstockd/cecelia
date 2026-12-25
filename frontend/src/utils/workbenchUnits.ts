@@ -12,6 +12,7 @@
 // state}`. The slot's `state` is the panel state the module canvases already use (specId, chartType,
 // measure, sel, …), so the panel is built from it as zoom-to-source builds one from a capture.
 
+import type { InjectionKey, Ref } from 'vue'
 import { rowsOf } from './tileGrid'
 import { ROUNDS_KEYS } from './workbenchRounds'   // that file imports only a type from this one
 import type { SlotContent } from '../stores/analysisLayout'
@@ -31,7 +32,48 @@ export interface WorkbenchUnit {
    *  docs/todo/WORKBENCH_ROUNDS_PLAN.md → Decision 3). Absent on a loose add. */
   entry?: string
   section?: string
+  /** Its thread was parked or resolved: the figure was kept as a capture, or could not be and says why
+   *  (docs/todo/WORKBENCH_ROUNDS_PLAN.md → Decision 9). Absent until then, and on any non-scratch unit. */
+  kept?: KeptRecord
+  /** Threads it was put in after it was added, oldest first (a transcript backfill's `links`;
+   *  docs/todo/WORKBENCH_ROUNDS_PLAN.md → Decision 11). Its thread is `unitThread`. */
+  links?: ThreadRef[]
 }
+
+/** A Blackboard entry and one of its `### sNN · ` sections. */
+export interface ThreadRef { entry: string; section: string }
+
+/** One `kept` record of the units route: a capture id, or the reason the figure was not kept. */
+export interface KeptRecord { captureId?: string; reason?: string }
+
+/** A scratch panel's kept capture, by unit id: provided by the canvas, read by `ScratchFileView`, which
+ *  shows the kept copy once there is one (the scratch file goes with the 30-day sweep). */
+export const KEPT_CAPTURES_KEY: InjectionKey<Ref<ReadonlyMap<string, string>>> = Symbol('keptCaptures')
+
+/** The capture each kept unit's figure lives in, by unit id and by `keptFileKey` (a duplicated panel
+ *  drops its `unitId`, `userCopy`, but still shows the same file at the same content). */
+export function keptCaptures(units: readonly WorkbenchUnit[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const u of units) {
+    const c = u.kept?.captureId
+    if (!c) continue
+    out.set(u.id, c)
+    const k = keptFileKey(u.state ?? {})
+    if (k) out.set(k, c)
+  }
+  return out
+}
+
+/** The capture a unit's figure is kept in, from `keptCaptures`: by its unit id, else by its file at its
+ *  content; '' when it is not kept. */
+export const keptCaptureId = (kept: ReadonlyMap<string, string>, unitId: string | undefined,
+                              state: { file?: unknown; sha256?: unknown }): string =>
+  (unitId ? kept.get(unitId) : undefined) ?? kept.get(keptFileKey(state)) ?? ''
+
+/** A scratch figure's key in `keptCaptures`: its file at its `sha256`, or '' without both. */
+export const keptFileKey = (state: { file?: unknown; sha256?: unknown }): string =>
+  typeof state.file === 'string' && typeof state.sha256 === 'string' && state.file && state.sha256
+    ? `file:${state.file}#${state.sha256}` : ''
 
 /** Views the Workbench no longer has. `images` was the set's image table as a panel, beside the page's
  *  own image table that already lists and selects the same images. A saved panel of one is dropped on
@@ -45,10 +87,12 @@ export const PLACED_KEY = 'agentPlaced'
 export const WORKBENCH_BOOKKEEPING: ReadonlySet<string> = new Set([PLACED_KEY, ...ROUNDS_KEYS])
 
 /** Parse the route's reply, dropping anything that is not a unit (a newer server's kind included) and
- *  any unit of a retired view. */
+ *  any unit of a retired view; a scratch unit gets its `kept` record, any unit its `links`. */
 export function parseWorkbenchUnits(raw: unknown): WorkbenchUnit[] {
   const list = (raw as { units?: unknown } | null)?.units
   if (!Array.isArray(list)) return []
+  const kept = parseKept(raw)
+  const links = parseLinks(raw)
   return list.filter((u): u is WorkbenchUnit => !!u && typeof u === 'object'
     && typeof (u as WorkbenchUnit).id === 'string'
     && ((u as WorkbenchUnit).kind === 'summary' || (u as WorkbenchUnit).kind === 'interactive')
@@ -58,6 +102,35 @@ export function parseWorkbenchUnits(raw: unknown): WorkbenchUnit[] {
     .map(u => (u.inheritedPops === undefined || u.inheritedPops === true ? u : { ...u, inheritedPops: undefined }))
     .map(u => (typeof u.entry === 'string' && typeof u.section === 'string' ? u
       : { ...u, entry: undefined, section: undefined }))
+    .map(u => ({ ...u, kept: u.ref === 'scratch' ? kept.get(u.id) : undefined, links: links.get(u.id) }))
+}
+
+// The route's `links` list by unit id, in file order (oldest first); a record missing a field is dropped.
+function parseLinks(raw: unknown): Map<string, ThreadRef[]> {
+  const list = (raw as { links?: unknown } | null)?.links
+  const out = new Map<string, ThreadRef[]>()
+  if (!Array.isArray(list)) return out
+  for (const l of list as Record<string, unknown>[]) {
+    if (!l || typeof l.unitId !== 'string' || typeof l.entryId !== 'string' || typeof l.section !== 'string') continue
+    const have = out.get(l.unitId)
+    const ref = { entry: l.entryId, section: l.section }
+    if (have) have.push(ref); else out.set(l.unitId, [ref])
+  }
+  return out
+}
+
+// The route's `kept` list by unit id; a record that names neither a capture nor a reason is dropped.
+function parseKept(raw: unknown): Map<string, KeptRecord> {
+  const list = (raw as { kept?: unknown } | null)?.kept
+  const out = new Map<string, KeptRecord>()
+  if (!Array.isArray(list)) return out
+  for (const k of list as Record<string, unknown>[]) {
+    if (!k || typeof k.unitId !== 'string') continue
+    // one record per thread the unit was kept for: a capture from any of them wins over a reason
+    if (typeof k.captureId === 'string' && k.captureId) out.set(k.unitId, { captureId: k.captureId })
+    else if (typeof k.reason === 'string' && k.reason && !out.get(k.unitId)?.captureId) out.set(k.unitId, { reason: k.reason })
+  }
+  return out
 }
 
 /** The units this canvas has not placed yet, oldest first. */
