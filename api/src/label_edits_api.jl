@@ -200,12 +200,18 @@ One edit on a mask, saved to its log. `seq` is the number the client last saw; a
 answers 409 with the current state, so two windows can't edit over each other. Actions:
 
 - `draw` `{t, z, points: [[x, y], …], selected?, keepNeighbours?}` — a closed outline in level-0 pixels
+- `paint` `{t, z, points, size, selected?, keepNeighbours?}` — a round brush `size` pixels across along
+  `points`, onto the selected cell or a new one
+- `erase` `{t, z, points, size, ids?}` — the same brush, on those cells only, or on any
+- `split` `{t, z, points: [a, b], selected?}` — along a line, on every plane at `t`: the selected cell, or the
+  one most under the line. The smaller part gets a new id, `cell`; `from` is the cell cut
+- `fill` `{t, selected, keepNeighbours?}` — the planes missing between those the cell is on
 - `merge` `{t, ids, into}` / `delete` `{t, ids}` — every plane of those cells at `t`
 - `undo` / `redo`
 - `open` `{t, z}` — before the first edit: starts the log, which reads the whole mask once
 - `discard` — set aside edits drawn on a mask since replaced (`foreign`)
 
-→ the GET state plus `{outcome, cell}`; 422 with `error` when there is nothing to do.
+→ the GET state plus `{outcome, cell}`, after a split also `from`; 422 with `error` when there is nothing to do.
 """
 function api_label_edits_post(body_bytes::Vector{UInt8})
     raw = _parse_body(body_bytes)
@@ -248,7 +254,7 @@ end
 # Undo the edit just logged; false for an action that added none. An `undo` stays: a task that started
 # after it counted one edit fewer, and is right to go on.
 function _take_back!(dir, zp, vn, action)::Bool
-    action in ("draw", "merge", "delete", "redo") || return false
+    action == "redo" || action in Cecelia.LABEL_EDIT_KINDS || return false
     st, ours = label_edits_for(zp, vn)
     ours && step_label_edits!(dir, vn, st, :undo; by = active_profile_name()) !== nothing
 end
@@ -277,12 +283,12 @@ function _label_edit!(dir, zp, vn, st, ours, body)
         e === nothing && refuse("Nothing to $action")
         return (; outcome = action, cell = e.cell)
     end
-    action in ("open", "draw", "merge", "delete") || refuse("Unknown action '$action'")
+    action == "open" || action in Cecelia.LABEL_EDIT_KINDS || refuse("Unknown action '$action'")
 
     s = _open_mask(zp)
     t = s.nt == 1 ? 0 : _to_int(get(body, "t", 0))
     0 <= t < s.nt || refuse("Timepoint $t is outside this mask")
-    cell, planes, outcome = nothing, nothing, action
+    cell, planes, outcome, more = nothing, nothing, action, (;)
     if !ours                       # no log yet, or an empty one from a mask since replaced
         # counted from the clock: a mask deleted and made again must not reuse a number a browser has cached
         _start_log!(dir, zp, vn; seq = st === nothing ? floor(Int, time()) : st.seq, by)
@@ -290,44 +296,152 @@ function _label_edit!(dir, zp, vn, st, ours, body)
     end
     if action == "open"
         # a stroke worked out and thrown away: the first real one doesn't wait for the code to compile
-        _draw_edit(s, st, t, merge(body, Dict{String,Any}("points" => [[0, 0], [1, 0], [1, 1], [0, 1]], "selected" => 0)))
+        warm = merge(body, Dict{String,Any}("points" => [[0, 0], [1, 0], [1, 1], [0, 1]], "selected" => 0,
+                                            "size" => 1, "keepNeighbours" => false))
+        _draw_edit(s, st, t, warm); _brush_edit(s, st, t, warm, "paint")
         return (; outcome = "open", cell = 0)
     end
     if action == "draw"
         cell, planes, outcome = _draw_edit(s, st, t, body)
+    elseif action in ("paint", "erase")
+        cell, planes, outcome = _brush_edit(s, st, t, body, action)
+    elseif action == "split"
+        cell, planes, from = _split_edit(s, st, t, body)
+        more = (; from)
+    elseif action == "fill"
+        cell, planes, outcome = _fill_edit(s, st, t, body)
     else
-        ids = unique(Int[_to_int(i) for i in something(get(body, "ids", nothing), Any[]) if _to_int(i) > 0])
+        ids = _edit_ids(body)
         into = action == "merge" ? _to_int(get(body, "into", 0)) : 0
         action == "merge" && !(length(ids) >= 2 && into in ids) &&
             refuse("Select at least two cells to merge")
         isempty(ids) && refuse("Select a cell first")
+        asked = length(ids)
         found = _find_cells(s, st, t, ids)
         here = Set(Int(r.before) for rs in values(found) for r in rs)
-        for i in ids
-            i in here || refuse("Cell $i is not at this timepoint")
-        end
+        filter!(in(here), ids)       # one of several may be gone: undone, or erased whole
+        isempty(ids) && refuse(asked == 1 ? "That cell is not at this timepoint" : "Those cells are not at this timepoint")
+        action == "merge" && length(ids) < 2 && refuse("Only one of those cells is at this timepoint")
+        action == "merge" && !(into in ids) && (into = first(ids))
         planes = [z => [LabelEditRun(r.x, r.y, r.len, r.before, UInt32(into)) for r in found[z]
                         if r.before != into] for z in sort!(collect(keys(found)))]
         planes = filter(p -> !isempty(last(p)), planes)
         cell = into
     end
     append_label_edit!(dir, vn, st; kind = action, t, cell, planes, by)
-    (; outcome, cell)
+    (; outcome, cell, more...)
+end
+
+_edit_ids(body) = unique(Int[_to_int(i) for i in something(get(body, "ids", nothing), Any[]) if _to_int(i) > 0])
+_edit_selected(body) = max(_to_int(something(get(body, "selected", nothing), 0)), 0)
+
+# The plane a stroke is on, and its points.
+function _edit_stroke(s, body)
+    z = s.nz == 1 ? 0 : _to_int(get(body, "z", 0))
+    0 <= z < s.nz || throw(ArgumentError("Plane $z is outside this mask"))
+    raw = get(body, "points", nothing)
+    raw isa AbstractVector && all(p -> p isa AbstractVector && length(p) == 2 && all(v -> v isa Real, p), raw) ||
+        throw(ArgumentError("Outline is not a list of points"))
+    z, Tuple{Float64,Float64}[(Float64(p[1]), Float64(p[2])) for p in raw]
+end
+
+# Paint and Erase: the brush's pixels on this plane.
+function _brush_edit(s, st, t::Int, body, action)
+    refuse(msg) = throw(ArgumentError(msg))
+    z, pts = _edit_stroke(s, body)
+    size = get(body, "size", nothing)
+    size isa Real && 0 < size <= 1000 || refuse("Brush size is out of range")
+    shape = rasterise_brush(pts, size, s.nx, s.ny)
+    shape === nothing && refuse("That stroke is outside the image")
+    before = _shown_labels(s, st, t, z, range(shape.x0; length = Base.size(shape.mask, 1)),
+                           range(shape.y0; length = Base.size(shape.mask, 2)))
+    if action == "erase"
+        cell, after = 0, erase_label(before, shape.mask, _edit_ids(body))
+    else
+        sel = _edit_selected(body)
+        sel == 0 || !isempty(_find_cells(s, st, t, [sel])) || refuse("Cell $sel is not at this timepoint")
+        cell  = sel > 0 ? sel : st.next_id
+        after = paint_label(before, shape.mask, cell; keep_neighbours = get(body, "keepNeighbours", true) !== false)
+    end
+    cell, [z => label_edit_runs(before, after; x0 = shape.x0, y0 = shape.y0)],
+        action == "paint" && cell == st.next_id ? "new" : action
+end
+
+# Fill planes between: the cell's shape on every plane missing between two it is on. Those stay as they are.
+function _fill_edit(s, st, t::Int, body)
+    refuse(msg) = throw(ArgumentError(msg))
+    cell = _edit_selected(body)
+    cell > 0 || refuse("Select a cell first")
+    found = _find_cells(s, st, t, [cell])
+    isempty(found) && refuse("Cell $cell is not at this timepoint")
+    zs = sort!(collect(keys(found)))
+    any(diff(zs) .> 1) || refuse("No plane is missing between those the cell is on")
+    keep_neighbours = get(body, "keepNeighbours", true) !== false
+    planes, covered = Pair{Int,Vector{LabelEditRun}}[], false
+    for (za, zb) in zip(zs, zs[2:end]), z in za+1:zb-1
+        shape = interpolate_shape(_runs_shape(found[za]), _runs_shape(found[zb]), (z - za) / (zb - za))
+        before = _shown_labels(s, st, t, z, range(shape.x0; length = size(shape.mask, 1)),
+                               range(shape.y0; length = size(shape.mask, 2)))
+        # a plane where other cells are all over the shape is left out
+        after = [shape.mask[i] && (before[i] == 0 || !keep_neighbours) ? UInt32(cell) : before[i] for i in CartesianIndices(before)]
+        after == before ? (covered = true) :
+            push!(planes, z => label_edit_runs(before, after; x0 = shape.x0, y0 = shape.y0))
+    end
+    isempty(planes) && refuse("Other cells are in the way on the planes between")
+    cell, planes, covered ? "fill_part" : "fill"
+end
+
+# A cell on one plane as a mask in its own window.
+function _runs_shape(runs)
+    x0, x1 = minimum(r -> r.x, runs), maximum(r -> r.x + r.len - 1, runs)
+    y0, y1 = extrema(r -> r.y, runs)
+    mask = falses(x1 - x0 + 1, y1 - y0 + 1)
+    for r in runs; mask[(r.x - x0 + 1):(r.x - x0 + r.len), r.y - y0 + 1] .= true; end
+    (; x0, y0, mask)
+end
+
+# The Split tool: which cell the line cuts, and the part that becomes a new cell, on every plane.
+function _split_edit(s, st, t::Int, body)
+    refuse(msg) = throw(ArgumentError(msg))
+    z, pts = _edit_stroke(s, body)
+    (length(pts) == 2 && all(p -> all(isfinite, p), pts) && pts[1] != pts[2]) || refuse("Drag a line across a cell")
+    a, b = pts
+    cell = _edit_selected(body)
+    if cell == 0
+        line = rasterise_brush(pts, 1, s.nx, s.ny)
+        line === nothing && refuse("Drag a line across a cell")
+        under = _shown_labels(s, st, t, z, range(line.x0; length = size(line.mask, 1)),
+                              range(line.y0; length = size(line.mask, 2)))[line.mask]
+        ids = sort!(unique(filter(!=(0), under)))
+        isempty(ids) && refuse("Drag a line across a cell")
+        cell = Int(ids[argmax([count(==(i), under) for i in ids])])
+    end
+    found = _find_cells(s, st, t, [cell])
+    isempty(found) && refuse("Cell $cell is not at this timepoint")
+    zs, all_runs = sort!(collect(keys(found))), collect(Iterators.flatten(values(found)))
+    z0 = first(zs)
+    x0, x1 = minimum(r -> r.x, all_runs), maximum(r -> r.x + r.len - 1, all_runs)
+    y0, y1 = extrema(r -> r.y, all_runs)
+    vol = falses(x1 - x0 + 1, y1 - y0 + 1, last(zs) - z0 + 1)
+    for k in zs, r in found[k]
+        vol[(r.x - x0 + 1):(r.x - x0 + r.len), r.y - y0 + 1, k - z0 + 1] .= true
+    end
+    part = split_label(vol, a .- (x0, y0), b .- (x0, y0), z - z0 + 1)
+    part === nothing && refuse("Drag the line across cell $cell")
+    as(id, k) = UInt32(id) .* part[:, :, k - z0 + 1]
+    planes = [k => label_edit_runs(as(cell, k), as(st.next_id, k); x0, y0)
+              for k in zs if any(view(part, :, :, k - z0 + 1))]
+    st.next_id, planes, cell
 end
 
 # The Draw tool: which cell the outline belongs to, and the pixels it changes.
 function _draw_edit(s, st, t::Int, body)
     refuse(msg) = throw(ArgumentError(msg))
-    z = s.nz == 1 ? 0 : _to_int(get(body, "z", 0))
-    0 <= z < s.nz || refuse("Plane $z is outside this mask")
-    raw = get(body, "points", nothing)
-    pts = raw isa AbstractVector && all(p -> p isa AbstractVector && length(p) == 2 &&
-                                             all(v -> v isa Real, p), raw) ?
-          [(Float64(p[1]), Float64(p[2])) for p in raw] : refuse("Outline is not a list of points")
+    z, pts = _edit_stroke(s, body)
     shape = rasterise_outline(pts, s.nx, s.ny)
     shape === nothing && refuse("That outline is too small or outside the image")
 
-    sel = max(_to_int(something(get(body, "selected", nothing), 0)), 0)
+    sel = _edit_selected(body)
     found = sel > 0 ? _find_cells(s, st, t, [sel]) : Dict{Int,Vector{LabelEditRun}}()
     on = sort!(collect(keys(found)); by = k -> (abs(k - z), k))
     ref = isempty(on) ? LabelEditRun[] : found[first(on)]        # the cell here, or on its nearest plane

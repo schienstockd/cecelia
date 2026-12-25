@@ -428,6 +428,9 @@ include(joinpath(@__DIR__, "suite", "pop_positions.jl"))   # the population posi
 # loads inside this file's aggregating testset scope, so any helpers defined earlier in
 # suite.jl are still in scope for the extracted fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "tracking_hmm.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_hmm_still_cell.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_hmm_sd_floor.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_hmm_skipped_division.jl"))
 include(joinpath(@__DIR__, "suite", "track_classes.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_pop_share_missing.jl"))
 
@@ -740,6 +743,9 @@ include(joinpath(@__DIR__, "suite", "result_review_afcells_order_dna.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_update_replaced_mask.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_update_not_stale.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_update_stopped_tick.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_label_split_snake.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_label_fill_branch.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_label_fill_moved.jl"))
 # ── Boundary types + ratchet testsets ───────────────────────────────
 # Four sections pinning type / convention boundaries across the code base: label_props
 # boundary types (add_obs type refusals), typed params ratchet (every _run_task reads

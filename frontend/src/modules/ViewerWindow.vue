@@ -58,6 +58,7 @@ import { useVwPlayback } from '../composables/useVwPlayback'
 import { useVwChannels } from '../composables/useVwChannels'
 import { useVwBoxTools } from '../composables/useVwBoxTools'
 import { useVwEditMode } from '../composables/useVwEditMode'
+import { isBrush } from '../utils/viewer/labelEdit'
 import { useVwRendererConfig } from '../composables/useVwRendererConfig'
 import { useVwReadout } from '../composables/useVwReadout'
 import { useVwOverview } from '../composables/useVwOverview'
@@ -4847,7 +4848,7 @@ onUnmounted(() => {
       <canvas
         ref="canvas" class="vw-canvas" :class="{ 'vw-canvas-select': selectModeActive || measureMode || editMode }"
         @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
-        @pointerleave="onCanvasLeave(); leaveCompare()" @wheel="onWheel"
+        @pointerleave="onCanvasLeave(); edit.hover.value = null; leaveCompare()" @wheel="onWheel"
       />
       <VwCompareOutlines v-if="compare" :layers="canvasLayers" :matrix="compareMatrix" :cursor="comparePointer" />
       <!-- Measure mode's ruler: the line, its two ends and its length at the middle. Anchored to the
@@ -4862,7 +4863,8 @@ onUnmounted(() => {
               :style="{ left: (rulerScreen.a.x + rulerScreen.b.x) / 2 + 'px',
                         top: (rulerScreen.a.y + rulerScreen.b.y) / 2 + 'px' }">{{ rulerScreen.label }}</span>
       </div>
-      <VwEditOverlay v-if="editMode && mode === 'plane'" :matrix="edit.matrix.value" :stroke="edit.stroke.value?.pts ?? null"
+      <VwEditOverlay v-if="editMode && mode === 'plane'" :matrix="edit.matrix.value" :strokes="edit.strokes.value"
+                     :brush="edit.brushAt.value"
                      :ghost="edit.ghost.value?.runs ?? null" :tool="settings.viewerEditTool" :ready="edit.ready.value"
                      @tool="edit.setTool" :hint="edit.hint.value" />
       <div v-if="measureMode && !ruler && mode === 'plane'" class="cc-hud-chip vw-status-chip vw-pbox-hint">Drag to measure</div>
@@ -5268,11 +5270,13 @@ onUnmounted(() => {
         <div class="vw-side">
         <VwEditPanel v-if="editMode" :value-name="labelName"
                      v-model:keep-neighbours="settings.viewerEditKeepNeighbours"
+                     :brush="isBrush(settings.viewerEditTool) ? settings.viewerEditBrush : null"
+                     @update:brush="v => settings.viewerEditBrush = v"
                      :state="edit.state.value" :blocked="edit.blocked.value"
                      :selected="edit.selected.value" :cell="edit.cell.value" :stack="(meta?.nZ ?? 1) > 1"
                      :images="meta?.valueNames ?? []" :image="meta?.valueName ?? ''"
                      :updating="edit.updating.value" :saving="edit.waiting.value > 0"
-                     :note="edit.note.value" @merge="edit.merge" @remove="edit.remove"
+                     :note="edit.note.value" @fill="edit.fill" @merge="edit.merge" @remove="edit.remove"
                      @clear="edit.clear" @discard="edit.discard" @update="edit.update" />
         <template v-else>
         <!-- Annotations sits with the viewport controls above rather than beside the layer sections

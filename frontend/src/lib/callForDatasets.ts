@@ -239,8 +239,8 @@ export const CALL_FOR_DATASETS: CapabilityAsk[] = [
     need: 'Tracks, as a movie or a table, where you marked when cells changed behaviour.',
     fig: 'switch',
     blurb:
-      'Behaviour states, motifs and track clusters run on real tracks, but nothing checks them against ' +
-      'a known answer. Tracks whose switches are annotated are that answer.',
+      'Behaviour states, motifs and track clusters run on real tracks, but only simulated tracks check ' +
+      'them against a known answer. Tracks whose switches are annotated would check them on real cells.',
     sceneryHint:
       'A tracked movie, or the tracks as a table, where you marked when cells changed behaviour — ' +
       'e.g. arrested on contact, then migrated on.',

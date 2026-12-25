@@ -8,7 +8,8 @@
 # wrong units), a majority of isolated cells, and a graph too sparse to describe a neighbourhood:
 # a mean degree under `SPARSE_GRAPH_MEAN_DEGREE` leaves each cell's composition vector a handful
 # of 0/1 steps, and region clustering on it is noise. An unpruned 2D Delaunay graph averages ~6, so
-# falling under 3 means the radius is cutting most real contacts. Counts bank as metrics, not findings.
+# falling under 3 means the radius is cutting most real contacts. Delaunay is no way out of an edgeless
+# radius graph: its links are cut at the same radius, so both isolate the same cells. Counts bank as metrics, not findings.
 const SPARSE_GRAPH_MEAN_DEGREE = 3.0
 
 function _neighbours_qc_findings(n_cells::Integer, n_edges::Integer, isolated_frac::Real,
@@ -19,10 +20,10 @@ function _neighbours_qc_findings(n_cells::Integer, n_edges::Integer, isolated_fr
             "The selection had no cells to build a neighbour graph from — check the population."))
     elseif n_edges == 0
         push!(findings, qc_finding("warn", "spatial.no_edges", "No neighbours found",
-            "The neighbour graph has no edges — the radius (in µm) may be far below the cell spacing. Increase the radius or use a kNN / Delaunay graph."))
+            "Raise the radius above the cell spacing, or use a kNN graph. On a movie, frames with few cells get no links (kNN: k cells or fewer)."))
     elseif isolated_frac >= 0.5
         push!(findings, qc_finding("warn", "spatial.many_isolated", "Over half of cells have no neighbours",
-            "$(round(Int, isolated_frac * 100))% of cells are isolated (no graph edge). Consider a larger radius or a kNN graph."))
+            "$(round(Int, isolated_frac * 100))% of cells have no links. Raise the radius, or use a kNN graph. On a movie, frames with few cells get none (kNN: k cells or fewer)."))
     elseif mean_degree < SPARSE_GRAPH_MEAN_DEGREE
         md = round(mean_degree; digits = 1)
         push!(findings, qc_finding("warn", "spatial.sparse_graph"; value = md,

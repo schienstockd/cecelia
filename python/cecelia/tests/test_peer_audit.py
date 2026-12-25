@@ -5,12 +5,15 @@ Nothing here starts an agent: the snapshot is taken of a throwaway git repo, and
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 
@@ -63,6 +66,16 @@ class PromptAndCommandTests(unittest.TestCase):
         for flag in ("--settings", "--strict-mcp-config", "--no-session-persistence"):
             self.assertIn(flag, cmd)
         self.assertEqual(run.build_command("claude", pathlib.Path("/tmp/t"), 6.0, "opus")[-2:], ["--model", "opus"])
+
+    def test_the_audit_cannot_leave_a_command_in_the_background(self):
+        # `run.main` drops every inherited CLAUDE_CODE_* name, so the setting has to go in after that
+        done = subprocess.CompletedProcess([], 0, '{"result": "ok"}', "")
+        with tempfile.TemporaryDirectory() as ext, contextlib.redirect_stdout(io.StringIO()), \
+             mock.patch.object(run, "resolve_claude_bin", return_value="claude"), \
+             mock.patch.object(run, "snapshot", return_value=pathlib.Path(ext)), \
+             mock.patch.object(run, "run_tree", return_value=done) as spawn:
+            self.assertEqual(run.main(["--ext-path", ext, "--ext-desc", "T", "--mechanism", "Q"]), 0)
+        self.assertEqual(spawn.call_args.kwargs["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"], "1")
 
 
 if __name__ == "__main__":

@@ -304,9 +304,14 @@ export const GUIDE_MATURITY = {
   // ── Explore ──
   'behaviour-states': {
     tier: 'experimental',
-    testedOn: 'A real measured + tracked fixture',
+    testedOn: 'A real measured + tracked fixture; synthetic',
+    evidence: [
+      { path: 'app/test/suite/harness_behaviour.jl', test: 'harness phase 2 — behaviour on planted states',
+        failsIf: 'planted fast and slow stretches decode to the wrong state, or a switch lands on another frame' },
+      { path: 'app/test/suite/tracking_hmm.jl', test: 'HMM states and transitions do what the Methods sentence says',
+        failsIf: 'the model, its start, the smoothing windows or the gap rules differ from the Methods text' },
+    ],
     next: [
-      todo('Simulated tracks switching between two speed states on a known schedule'),
       todo('An interleaved-track-order fixture'),
     ],
     needs: 'Tracks with known behaviour switches',
@@ -324,6 +329,14 @@ export const GUIDE_MATURITY = {
   'spatial-analysis': {
     tier: 'experimental',
     testedOn: 'A real measured fixture; synthetic',
+    evidence: [
+      { path: 'python/cecelia/tests/test_neighbour_graph_definition.py',
+        test: 'test_delaunay_links_no_longer_than_the_radius',
+        failsIf: 'the neighbour graph is not the Delaunay mesh cut at the radius' },
+      { path: 'python/cecelia/tests/test_neighbour_graph_definition.py',
+        test: 'test_knn_links_each_cell_to_its_own_k_nearest_however_far',
+        failsIf: 'a cell is linked to anything but its k nearest cells' },
+    ],
     next: [
       todo('Known-answer log-odds on a planted arrangement'),
       todo('Extend the contact-mesh fixture to 2+ frames'),

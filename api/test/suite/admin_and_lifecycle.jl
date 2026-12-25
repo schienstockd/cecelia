@@ -104,6 +104,15 @@ end
     v3 = doc.envs[Symbol("cellpose-v3")]
     @test haskey(v3, :installed) && haskey(v3, :supported) && haskey(v3, :approxSizeMb)
 
+    # Cellpose-DINO installs on every platform we ship, and names its licence
+    dino = doc.envs[Symbol("cellpose-dino")]
+    _current_pixi_platform() in ("linux-64", "osx-arm64", "win-64") && @test dino.supported
+    @test occursin("DINOv3 License", dino.description)
+    # its weights are fetched like any cellpose 4 model's, the small one with the env
+    @test _OPT_IN_ENVS["cellpose-dino"].weights == ["cpdino-vitb"]
+    @test _MODEL_WEIGHTS["cpdino-vitb"].approx_size_mb < _MODEL_WEIGHTS["cpdino"].approx_size_mb
+    @test !haskey(_MODEL_WEIGHTS, "cyto3")
+
     # The install POST must refuse an unknown env with 400 — never silently accept.
     st, body = api_system_envs_install(Vector{UInt8}(JSON3.write(Dict("env" => "no-such-env"))))
     @test st == 400
