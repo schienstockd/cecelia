@@ -35,10 +35,12 @@ import { ref, computed, toRef, watch, onMounted, onBeforeUnmount, nextTick, useT
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import CollapsibleSection from '../CollapsibleSection.vue'
 import PlotSpinner from './PlotSpinner.vue'
+import TrackFlagList from './TrackFlagList.vue'
+import InlineNote from '../InlineNote.vue'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import { useFieldDraft } from '../../composables/useFieldDraft'
 import { useViewerStore } from '../../stores/viewer'
-import { getJson } from '../../utils/api'
+import { getJson, postJson, tryApi } from '../../utils/api'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { usePlotResize } from '../../composables/usePlotResize'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf, svgDoc, svgEsc }
@@ -179,6 +181,24 @@ function setSelected(ids: string[]) {
 const paths = ref<TrackPathMap>({})
 const meta = ref<{ tracked: boolean; total: number; shown: number; timeStep?: number | null } | null>(null)
 const issues = ref<TrackIssue[]>([])
+// flags called fine (`corrections/fine_{vn}.jsonl`): off the list, shown under Flagging to take back
+const fineFlags = ref<TrackIssue[]>([])
+const selectedFlags = computed(() => issues.value.filter(i => i.trackIds.some(id => selected.value.has(String(id)))))
+const answering = ref(false)
+const answerError = ref('')
+async function answerFlag(flag: TrackIssue, fine: boolean) {
+  const key = opsKey.value
+  answering.value = true
+  const r = await tryApi(postJson('/api/tracking/flag-fine', {
+    projectUid: props.projectUid, imageUid: imageUid.value, valueName: valueName.value, key: flag.key, fine }))
+  answering.value = false
+  answerError.value = r.ok ? '' : r.error
+  if (!r.ok || key !== opsKey.value) return
+  const [from, to] = fine ? [issues, fineFlags] : [fineFlags, issues]
+  const moved = from.value.filter(i => i.key === flag.key)
+  from.value = from.value.filter(i => i.key !== flag.key)
+  to.value = [...to.value, ...moved]
+}
 // The untracked-detections strip (P3). Empty lane while loading — the render draws nothing then, so
 // the strip only appears when there is something in it. Kept as its own ref because the wire is a
 // separate route (`/api/tracking/detections`) and a failure there must not blank the tracks below.
@@ -323,13 +343,14 @@ async function load() {
     // each other would be tallied over two different track sets.
     const iq = new URLSearchParams(cp)
     iq.set('imageUid', imageUid.value)
-    const d = await getJson<{ issues?: TrackIssue[]; thresholds?: TrackThresholds }>(
+    const d = await getJson<{ issues?: TrackIssue[]; fine?: TrackIssue[]; thresholds?: TrackThresholds }>(
       `/api/tracking/issues?${iq}${thresholdQuery(thr.value, serverThresholds.value)}`)
     issues.value = d?.issues ?? []
+    fineFlags.value = d?.fine ?? []
     // what the server ACTUALLY used — the panel seeds its knobs from this rather than from a copy of
     // the defaults, so the two can never drift apart
     if (d?.thresholds) serverThresholds.value = d.thresholds
-  } catch { issues.value = [] }
+  } catch { issues.value = []; fineFlags.value = [] }
   // ── untracked lane (P3) ──
   // Separate try: a detections failure MUST NOT blank the tracks below it (same discipline as the
   // issues fetch — a degraded panel is more useful than a hidden one). Same `pops` scoping as
@@ -1016,11 +1037,16 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
         <button class="cc-btn cc-btn-primary cc-btn-dense" v-tooltip="'Re-scan with these'"
                 :disabled="loading" @click="load">Re-scan</button>
       </div>
+      <TrackFlagList v-if="fineFlags.length" class="tsv-flags" :flags="fineFlags" fine :busy="answering"
+                     @answer="f => answerFlag(f, false)" />
     </CollapsibleSection>
 
     <div ref="host" class="tsv-host" @click="onClick" @mousemove="onMove"
          @mouseleave="hover = ''" @wheel="onWheel" />
     <PlotSpinner v-if="loading" label="Loading tracks" />
+    <InlineNote v-if="answerError" severity="warn" short="Not saved" :detail="answerError" />
+    <TrackFlagList v-if="selectedFlags.length" class="tsv-flags" :flags="selectedFlags" :busy="answering"
+                   @answer="f => answerFlag(f, true)" />
 
     <!-- Timeline is a DIAGNOSTIC surface (see the tracks, spot the issues); every AUTHORING verb
          — Draw / Read (viewer-brush), Show (highlight in viewer), Clear, and the corrections
@@ -1080,4 +1106,6 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
 .tsv-act { padding: 2px 6px; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
 .tsv-knobs { padding: 0 6px 4px; flex-wrap: wrap; gap: 0.4rem; }
 .tsv-knobs input { width: 4.5rem; }
+/* a few rows, then it scrolls: the lanes keep the room */
+.tsv-flags { flex: none; max-height: 7.5rem; overflow-y: auto; margin: 2px 6px; }
 </style>

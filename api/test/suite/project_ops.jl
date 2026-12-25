@@ -457,6 +457,7 @@ end
         img.branch_labels = Dict("B"=>["B.zarr"])
         save!(img)
 
+        set_fine_flag!(img._dir, "B", "k", true); set_fine_flag!(img._dir, "B2", "k", true)
         st, body = _post(api_images_delete_labels,
                          Dict("projectUid"=>proj.uid, "imageUid"=>img.uid, "valueName"=>"B"))
         @test st == 200 && JSON3.read(body).ok == true
@@ -471,6 +472,7 @@ end
         @test !isfile(img_rois_path(img, "onB")) && isfile(img_rois_path(img, "onB2"))
         @test isfile(img_roi_reviews_path(img, "onB"))                      # reviews are user work
         @test !isfile(label_edits_path(img._dir, "B")) && isfile(label_edits_path(img._dir, "B2"))
+        @test isempty(load_fine_flags(img._dir, "B")) && !isempty(load_fine_flags(img._dir, "B2"))
 
         ri = init_object(proj.uid, img.uid)
         @test !haskey(ri.labels, "B") && !haskey(ri.branch_labels, "B")     # registrations cleared

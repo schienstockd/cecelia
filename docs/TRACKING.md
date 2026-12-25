@@ -768,6 +768,12 @@ C's first frame), then join A and C as proposed. The join is the same either way
 cut into pieces, so look before applying. Limits: `TRACK_TOUCH_*` in `track_correction.jl`; *touch frames* in *Flagging*, 0 turns it off.
 Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
 
+**A flag with nothing to fix can be called fine** (`app/src/tracking/fine_flags.jl`). Selecting a flagged lane lists its
+flags; *Fine* takes one off the list, and *Flagging* lists those taken off. Track ids change with every edit, so a
+flag is known by the edit it proposes and the cells that is about, with frame and position (`flag_key`). It stays away when
+tracks are edited, renumbered or tracked again, and is asked again when those cells changed: a new segmentation, a
+redrawn outline, a new pixel size. Record: `corrections/fine_{vn}.jsonl`, who and when, last line per flag counts.
+
 **A track correction is an `obs` rewrite and nothing else.** It moves cells between `track_id`s and
 maintains the lineage columns; it never touches `X`/`var`, so the cell table needs no re-measure.
 That is why it is cheap, and why it is a separate task from segmentation correction (which rewrites

@@ -114,10 +114,11 @@ end
 # does not, and its fingerprint of the mask survives the move. Left behind, its edits would vanish from
 # the renamed mask.
 function _rename_corrections!(img::CciaImage, from::String, to::String, on_log)
-    for path_of in (corrections_path, label_corrections_path, staleness_sidecar_path, label_edits_path)
+    for path_of in (corrections_path, label_corrections_path, staleness_sidecar_path, label_edits_path,
+                    fine_flags_path)
         old, new = path_of(img._dir, from), path_of(img._dir, to)
         isfile(old) || continue
-        if path_of === label_edits_path
+        if path_of in (label_edits_path, fine_flags_path)      # name the segmentation in the file name only
             mv(old, new; force = true)
         else
             doc = JSON3.read(read(old, String), Dict{String,Any})
