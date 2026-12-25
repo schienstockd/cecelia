@@ -462,9 +462,11 @@ class GuardTest(unittest.TestCase):
         event = {"tool_name": "Bash", "tool_input": {"command": CREATE}, "cwd": str(self.repo),
                  "session_id": SID, "transcript_path": str(self.transcript)}
         with mock.patch.object(hook, "_load_tool_call", lambda: event), \
-                mock.patch.object(hook, "_cecelia_targets", lambda pattern, command, cwd: iter([(CREATE, str(self.repo))])), \
-                mock.patch.object(hook.attribution, "record_request", side_effect=RuntimeError("boom")):
+                mock.patch.object(hook, "_pr_segments", lambda command, cwd: iter([(CREATE, str(self.repo), 0)])), \
+                mock.patch.object(hook, "read_guard", return_value=None), \
+                mock.patch.object(hook.attribution, "record_request", side_effect=RuntimeError("boom")) as capture:
             self.assertEqual(hook.main([]), hook._EXIT_ALLOW)
+        capture.assert_called_once()
 
 
 class ReleasedPromptTest(unittest.TestCase):

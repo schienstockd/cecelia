@@ -1,6 +1,6 @@
 # Shorter PR descriptions that match their change
 
-**Status:** approved by the maintainer (2026-12-25); P1–P3 being built.
+**Status:** approved by the maintainer (2026-12-25); P1 (#3416) and P2 (#3417) built, P3 done.
 Depends on: branch `judge/i3-areas` (worktree `cecelia-judge-i1-filing`) for P2. It also edits P1's files, in other
 lines (messages in the hook, *Found, not fixed* in `CLAUDE.md`); whichever merges second takes both.
 **Sibling:** [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) did the same for issues.
@@ -18,7 +18,7 @@ drew its own and compared the text with the changed files, and for about half wi
 - **Long.** Median 282 words; 26 of 200 are within 150. The night's fix PRs are longest (median 501): `auto_fix.py`
   `pr_body` prints a summary and then each bug's full reason, so 32 of 39 tell the story twice.
 - **What fills them:** test reports, function names, review rounds. Seventeen were rewritten without these; the longest
-  came to 131 words. A squash merge keeps the commit messages, not the description, so the detail has another home.
+  came to 131 words. The branch's commit messages hold that detail, on the PR's Commits tab.
 - **Four carry another PR's text:** #3122, #3124, #3152, #3153. A fifth, #3113, describes a design replaced during review.
 - **About one in six mixes separate changes** (11 of the 66 read), some hiding one that changes results (#3223, #3381).
 - **Some were cut too small:** #3123 and #3125 changed one function twice in a day; six test-only PRs could have been one.
@@ -38,11 +38,14 @@ drew its own and compared the text with the changed files, and for about half wi
 ## Decisions (2026-12-25)
 
 1. **D1 — The guard refuses what it can't read.** For a `gh pr create|edit` (or `gh api …/pulls`) that sets a body, the
-   folder and the body file must be literal paths and the file must exist. Before it in the same command only `cd` and
-   `git add|commit|push|fetch|status` may run, with no redirect or `$(…)`, since anything else could write the file.
-   Stdin, an inline body the shell still expands (`$…` or a backtick outside single quotes) and `--fill` (which pastes the commit messages) are refused. Each refusal says what to do: write the file in its own step, then open the PR. So it never judges a
+   folder and the body file must be literal paths and the file must exist. Before it in the same command only `cd`, `git add|commit|push|fetch|status`
+   and steps that only read or print (`git log`, `tail`, `grep`) may run, with no redirect, `--output` or `$(…)`, and none may name the file, since anything else could write the file.
+   Stdin, an inline body the shell still expands (`$…` or a backtick outside single quotes) and `--fill` (which pastes the commit messages) are refused. Each refusal says what to do: write the file in its own step, then open the PR. So it doesn't judge a
    file the command is about to replace. `gh -R schienstockd/cecelia pr …` counts as this repo from any folder, in the
    request ledger too.
+   Comments, reviews and issues are read the same way: their attribution check had the same hole.
+   It catches slips, not every spelling: grouped short flags (`-cb"$(…)"`) or a script run inside a quoted `$(…)` that doesn't
+   name the file still pass unread. No recorded command does either.
    *Not a wrapper script:* the ledger finds PRs by `gh pr create` in transcripts, so a wrapper would need a second path there.
 2. **D2 — What a description says.** What changes for the user; then only the lines that apply: `Results:` (required when a value,
    a saved population or a default changes), `Look at:`, `Not checked:`, `Left:` (`#N`, or why it is minor), `Fixes #N`. No test counts,
@@ -52,11 +55,11 @@ drew its own and compared the text with the changed files, and for about half wi
 4. **D4 — One change per PR.** A fix that changes results gets its own PR. A small extra gets one `Also:` line. Steps of one change
    opened the same day are one PR. It is a rule for the author; no script can check it.
 5. **D5 — Night fixes: one sentence per bug, once.** The PR body drops the summary, which stays in the commit
-   message, and each sentence is cut at 40 words. A lesser defect the agent saw is fixed or left out, no longer named in the summary.
+   message on the PR, not on main, and each sentence is cut at 40 words. A lesser defect the agent saw is fixed or left out, no longer named in the summary.
    The lines saying why a PR waits for the maintainer stay. When a review round changes the fix, the agent
    gives the report again, for the commit message and the PR.
 6. **D6 — The text follows the change.** If the change differs after the PR is opened, its description is rewritten before the merge. The night's
-   fix does so with `gh pr edit` after any follow-up commit whose session says the sentences changed; the repair sessions'
+   fix does so through `gh api` (`gh pr edit` fails on this repo) after any follow-up commit whose session says the sentences changed; the repair sessions'
    answer gets a field for them.
 7. **D7 — Stacked PRs** merge parent first; a child gets no auto-merge while its parent is open. #3087 merged before its
    parent and put #3081's feature on main under its own title.
@@ -75,6 +78,9 @@ read them there.
   command's shape is judged. The expected answer is written down first for each shape, and a pass counts only when the guard returns
   the stand-in it read. A literal path in its own step, alone or after `cd` and `git push`, must pass. The first, blocked
   attempts of #3122, #3124 and #3153 must be refused for writing the file.
+  *Replayed 2026-12-25:* 134 refused and 23 passed, all as expected (118 wrote the file in the same command). Of 540 recorded
+  commands that mention PRs, no search or document was refused. Of 556 recorded issue and
+  comment commands 494 passed; the rest wrote or named their file in a way the guard can't read. Wrapped forms (`timeout`, `if …; then`, `for`) have unit tests.
 - **P2 — Night fixes** (D5, D6), on `judge/i3-areas`, which changes the same functions: `auto_fix.py`, `deps_fix.py`.
   The `judge-deps` brief asks that its sentence names the bump and the fix. A review round on a follow-up refreshes the sentences too.
 - **P3 — Correct the five wrong descriptions** (#3113, #3122, #3124, #3152, #3153). Other merged PRs stay as they are.
@@ -94,7 +100,13 @@ The first 40 PRs opened by sessions after P1 merges, against the 200 above:
 - **Over 150 words: none.** Read ten for something the maintainer needed and didn't get. Two or more: raise the limit.
 - **Mixed changes:** count them, but 40 PRs can't show whether one in six has improved.
 
-## Not in this plan
+## Commit messages
 
-Commit messages have a median of about 1,500 words, mostly review evidence, and those do stay in main's history. The
-commit hook depends on parts of that text, so shortening it is a separate decision.
+Commits on main had a median of about 1,400 words, about 80% of it pasted review output, because a squash merge joined every
+branch commit's message. No script reads that text on main. Decided 2026-12-25: the repository's squash setting uses the PR title and description
+instead. The commit hook and the recital don't change, and older history stays as it is.
+
+- **What main loses:** the author's own longer text too (median about 250 words). An audit that greps main's messages, as
+  `HARDENING_RESULT_CORRECTNESS.md` did, has to read the PR's commits instead. The local effectiveness log keeps each finding,
+  not the reviewers' evidence.
+- **Squash merges only.** `gh pr merge --merge` still brings every branch commit to main (14 of the last 400), so PRs merge with `--squash`, and parked sessions are told to.
