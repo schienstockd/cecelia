@@ -1,7 +1,7 @@
 # Guide runs — an agent follows one in-app guide, you review what it hands back
 
 **Status:** **parked** (2026-10-09) — P1 built (`cause` on a run record's `bad` section verdict: API, GUI, MCP);
-P2 built (run reviews to the weekly judge; `agent` causes listed, not matched); P3 `pixi run guide-run`
+P2 built (run reviews to the judge, taken in nightly; `agent` causes listed, not matched); P3 `pixi run guide-run`
 built and run (intravital, discovery on/off, 2026-10-09). No timer is scheduled. See [Parked](#parked-2026-10-09).
 Reframes the app-tier runs of
 [`AGENT_OVERNIGHT_PLAN.md`](AGENT_OVERNIGHT_PLAN.md) P4b. Builds on the run record and section
@@ -122,20 +122,20 @@ The repeated tool errors (the mechanical part) already reach the judge.
   form takes a cause too (a miss is a `bad`). MCP `set_blackboard_section_outcome(…, cause)`.
 
 ### P2 — causes to the judge
-- The weekly pass reads run records (meta `agentRun`) and logs each new `guide` or `platform` verdict
+- The judge reads run records (meta `agentRun`) and logs each new `guide` or `platform` verdict
   as an `agent_run_finding` with `kind: "review"`, carrying the run, section and note. It is keyed so a
   verdict is logged once.
 - `agent` causes are listed per guide. Two that match across runs are proposed as one guide gap.
 - **Checkpoint:** P1's marks appear in `pixi run judge-review`.
-- *Built:* `scripts/judge/run_reviews.py`, run by the nightly intake (`agent_found.collect`) and `weekly.py` (and
-  `pixi run judge-run-reviews` to print). It scans `*/blackboard/*/meta.json` under the
+- *Built:* `scripts/judge/run_reviews.py`, run by the nightly intake (`agent_found.collect`; and
+  `pixi run judge-run-reviews` to print, the `agent` causes per guide too). It scans `*/blackboard/*/meta.json` under the
   projects dir (`--projects-dir`, else `CECELIA_AGENT_APP_PROJECTS`, else `~/cecelia-feijoa/projects`). A person's `bad` with
   `guide` / `platform` → one row, key `rev-` + sha1(project, entry, section), carrying run, section,
   heading, cause, note and `agentRun.guide`. Each becomes an issue; verify checks
   whether the fix is in. The rows are stamped a second before the pass started, so the next pass
   never reads them as new. **Matching is not built:** no judge step compares free-text notes, and one
-  would be a new LLM layer. The record lists `agent` causes per guide and flags a guide whose notes
-  span 2+ runs as a possible gap, for a person to compare. Design: `docs/ai-assist/WEEKLY_JUDGE.md`.
+  would be a new LLM layer. `pixi run judge-run-reviews` lists `agent` causes per guide and flags a guide whose notes
+  span 2+ runs as a possible gap, for a person to compare; nothing shows it unasked since the weekly pass ended (24 December 2026). Design: `docs/ai-assist/WEEKLY_JUDGE.md`.
 
 ### P3 — `guide-run` — **built, checkpoint open**
 - `scripts/agent_eval/guide_run.py` wraps `run_app.py`: guide id → test project + brief, `--runs`,

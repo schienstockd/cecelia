@@ -16,7 +16,6 @@ import unittest
 from cecelia.effectiveness import read_events
 from cecelia.tests.test_judge_issues import FakeGitHub, fake_gh, load_judge
 from cecelia.tests.test_judge_record import _Fixture
-from cecelia.tests.test_judge_weekly import _WeeklyFixture
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 _JUDGE = _REPO / "scripts" / "judge"
@@ -129,17 +128,6 @@ class ToTheListTest(_Fixture):
         prompt = v.prompt_for(groups[0])
         self.assertIn("A BUG marked `run review`", prompt)
         self.assertIn("cause guide, run 20261006T015831, guide intravital", prompt)
-
-
-class WeeklyPassTest(_WeeklyFixture):
-    def test_a_pass_lists_agent_causes_and_logs_nothing(self):
-        record = self.run_pass(projects=PROJECTS)
-        self.assertEqual([c["guide"] for c in record["agent_causes"]], ["intravital", None])
-        self.assertEqual(self.rec.validate(record), [])
-        md = self.rec.render_markdown(record)
-        self.assertIn("## Agent causes per guide", md)
-        self.assertIn("### `intravital` — 2 run(s) · possible guide gap", md)
-        self.assertEqual(list(read_events()), [])
 
 
 if __name__ == "__main__":

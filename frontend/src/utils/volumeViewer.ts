@@ -122,6 +122,9 @@ export interface ViewerMeta {
    * older server — `shownStoresChanged` then answers "changed", the pre-fingerprint behaviour.
    */
   storeRevs?: { image: string; labels: Record<string, string> }
+  /** Per segmentation with hand edits, its edit log's last line (`utils/viewer/labelEdit.ts`): the mask
+   *  is drawn with them on, so this is part of its URL. Absent from an older server. */
+  labelEditSeqs?: Record<string, number>
   /**
    * Every registered version of this image, and the one these numbers describe.
    *
@@ -601,9 +604,9 @@ export function shownStoresChanged(
  */
 export function refreshMetaInPlace(
   prev: Pick<ViewerMeta, 'labelNames' | 'labelDims' | 'labelFiles' | 'cellTableNames' | 'branchNames'
-    | 'spatialGraphNames' | 'regionEdgeNames' | 'storeRevs' | 'valueNames' | 'activeValueName'>,
+    | 'spatialGraphNames' | 'regionEdgeNames' | 'storeRevs' | 'labelEditSeqs' | 'valueNames' | 'activeValueName'>,
   next: Pick<ViewerMeta, 'labelNames' | 'labelDims' | 'labelFiles' | 'cellTableNames' | 'branchNames'
-    | 'spatialGraphNames' | 'regionEdgeNames' | 'storeRevs' | 'valueNames' | 'activeValueName'>,
+    | 'spatialGraphNames' | 'regionEdgeNames' | 'storeRevs' | 'labelEditSeqs' | 'valueNames' | 'activeValueName'>,
 ): boolean {
   const was = prev.cellTableNames ?? []
   const now = next.cellTableNames ?? []
@@ -615,9 +618,19 @@ export function refreshMetaInPlace(
   prev.spatialGraphNames = next.spatialGraphNames
   prev.regionEdgeNames = next.regionEdgeNames
   prev.storeRevs = next.storeRevs
+  prev.labelEditSeqs = newerEditSeqs(prev.labelEditSeqs, next.labelEditSeqs)
   prev.valueNames = next.valueNames
   prev.activeValueName = next.activeValueName
   return was.length !== now.length || was.some((vn, i) => vn !== now[i])
+}
+
+/**
+ * Each mask's edit log position, never moved back: a reply can land after a later one, and an older
+ * position names a mask picture the browser may still hold.
+ */
+export function newerEditSeqs(a: ViewerMeta['labelEditSeqs'], b: ViewerMeta['labelEditSeqs']): ViewerMeta['labelEditSeqs'] {
+  if (!a || !b) return b ?? a
+  return Object.fromEntries(Object.entries({ ...a, ...b }).map(([vn, seq]) => [vn, Math.max(seq, a[vn] ?? 0)]))
 }
 
 /**

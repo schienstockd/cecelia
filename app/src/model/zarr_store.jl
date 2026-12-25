@@ -68,6 +68,21 @@ function ngff_attrs(group_dir::AbstractString)
 end
 
 """
+Cecelia's own block in a zarr group's attributes (`CECELIA_ATTR` in zarr_utils.py: `labelPasses`, `labelEdits`,
+…), or `nothing`. Beside the NGFF block in either format, so `ngff_attrs` drops it on v3.
+"""
+function cecelia_attrs(group_dir::AbstractString)
+    zattrs, zjson = joinpath(group_dir, ".zattrs"), joinpath(group_dir, "zarr.json")
+    try
+        attrs = isfile(zattrs) ? JSON3.read(read(zattrs, String)) :
+                isfile(zjson)  ? get(JSON3.read(read(zjson, String)), :attributes, nothing) : nothing
+        attrs === nothing ? nothing : get(attrs, :cecelia, nothing)
+    catch
+        nothing
+    end
+end
+
+"""
 `multiscales` list of a zarr group directory, or `nothing` — version-agnostic (see `ngff_attrs`).
 """
 function ngff_multiscales(group_dir::AbstractString)
@@ -170,6 +185,11 @@ function _store_meta_paths(path::AbstractString)
                            for rel in (".zattrs", ".zgroup", "zarr.json",
                                        joinpath("0", ".zarray"), joinpath("0", "zarr.json"))]])
 end
+
+"""The chunk files of the array at `array_dir`, in either format: every file that isn't its metadata."""
+chunk_files(array_dir::AbstractString)::Vector{String} =
+    [joinpath(dir, n) for (dir, _, names) in walkdir(array_dir) for n in names
+     if !(startswith(n, ".") || n == "zarr.json")]
 
 """
     store_written_at(path) -> Float64

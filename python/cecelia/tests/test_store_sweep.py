@@ -68,6 +68,15 @@ class FindStoreDebrisTest(unittest.TestCase):
         os.makedirs(os.path.join(real, 'weird' + STAGING_SUFFIX), exist_ok=True)
         self.assertEqual(sweep_mod.find_store_debris(self.d), [])
 
+    def test_an_unfinished_measure_update_is_not_debris(self):
+        # `.label_update` holds the only copy of a mask whose swap is yet to be finished (label_update.jl)
+        with open(os.path.join(self.d, '1', 'imgA', 'ccid.json'), 'w', encoding='utf-8') as f:
+            json.dump({'labels': {'A': ['A.zarr']}}, f)
+        for suffix in ('.label_update', '.label_update_work'):
+            _age(_store(os.path.join(self.d, '1', 'imgA', 'corrections', 'update_A' + suffix, 'mask'), 'A.zarr',
+                        files=('0/0.0.0',)), 3600)
+        self.assertEqual(sweep_mod.find_store_debris(self.d), [])
+
 
 class SweepTest(unittest.TestCase):
     def setUp(self):

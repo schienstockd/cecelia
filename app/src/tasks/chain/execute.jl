@@ -724,6 +724,7 @@ function _run_incremental_node!(run::ChainRun, node::ChainNode,
             Base.invokelatest(validate_params, task_struct, p;
                               path_fence = agent_path_fence(run.caller, joinpath(projects_dir(), run.project_uid)))
             # bypasses the scheduler, so it takes no pool slot; the budget binds as a job's would
+            foreach(finish_label_updates!, imgs_snap)      # as a job does, before anything reads a table
             with_run_cpu_budget(; holds_slot = false) do
                 Base.invokelatest(_run_task, task_struct, imgs_snap, p;
                           on_log     = line -> Base.invokelatest(on_log, "[incr/$(node.id)] $line"),

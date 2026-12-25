@@ -57,6 +57,7 @@ import { usePlotResize, observeBoxChanges } from '../composables/usePlotResize'
 import { useVwPlayback } from '../composables/useVwPlayback'
 import { useVwChannels } from '../composables/useVwChannels'
 import { useVwBoxTools } from '../composables/useVwBoxTools'
+import { useVwEditMode } from '../composables/useVwEditMode'
 import { useVwRendererConfig } from '../composables/useVwRendererConfig'
 import { useVwReadout } from '../composables/useVwReadout'
 import { useVwOverview } from '../composables/useVwOverview'
@@ -73,9 +74,9 @@ import {
   type VolumeRenderer, type UniformState, type FrameSample,
 } from '../lib/webgpu/volumeRenderer'
 import { createBrickVolumeRenderer, type BrickSource } from '../lib/webgpu/brickVolumeRenderer'
-import { createTileRenderer, type TileRenderer, type TileDraw } from '../lib/webgpu/tileRenderer'
+import { createTileRenderer, type TileRenderer } from '../lib/webgpu/tileRenderer'
 import {
-  tileKeyStr, tileFetchRect, tilesInHalo, tileEvictions, viewportCentreTile, levelMeta,
+  tileKeyStr, tileFetchRect, tileDrawList, tilesInHalo, tileEvictions, viewportCentreTile, levelMeta,
   tileGridDims, tileMaskSourceId, tileImageSourceId, channelSwapDrawn, previewBadgeText, retryWhenMaskMoved, channelRuns, splitChannelSlab, planeNeedsTiling,
   tilePrefetchDepth, tilePlaybackTimepoints,
   type TileKey, type ViewportL0,
@@ -92,7 +93,7 @@ import { markViewerAttempt, clearViewerAttempt, viewerCrashedLastTime } from '..
 import {
   metaUrl, slabUrl, slabShapeError, extentUm, fitCamera, carryCamera, rotateQuarter, quarterTurns, orbitDrag, panDrag, orbitZoom, contrastFromSlab,
   slabMax, slabView, slabZ, loadedPlanes, heldPlanes, canMovePlanesInPlace, zControlsForLoaded, visibleExtentUm, lutFromHex, pickVolumeLevel, pickTileLevel,
-  labelDimsMismatch, labelLevelsShort, changedStores, refreshMetaInPlace,
+  labelDimsMismatch, labelLevelsShort, changedStores, refreshMetaInPlace, newerEditSeqs,
   VIEW_HALF_ANGLE, MAX_CHANNELS,
   type ViewerMeta, type OrbitCamera,
 } from '../utils/volumeViewer'
@@ -161,7 +162,6 @@ import type { RoiSpot } from '../utils/rois'
 import VwLookBox from '../components/viewerWindow/VwLookBox.vue'
 import TeleportPopover from '../components/TeleportPopover.vue'
 import VwHeader from '../components/viewerWindow/VwHeader.vue'
-import ComingSoonBadge from '../components/ComingSoonBadge.vue'
 import VwPlaybackBar from '../components/viewerWindow/VwPlaybackBar.vue'
 import VwOnImageOverlay from '../components/viewerWindow/VwOnImageOverlay.vue'
 import VwConsoleRow from '../components/viewerWindow/VwConsoleRow.vue'
@@ -170,6 +170,9 @@ import VwOverlayToggles from '../components/viewerWindow/VwOverlayToggles.vue'
 import VwAnnotationsSection from '../components/viewerWindow/VwAnnotationsSection.vue'
 import VwSegmentationSection from '../components/viewerWindow/VwSegmentationSection.vue'
 import VwDebugSection from '../components/viewerWindow/VwDebugSection.vue'
+import VwEditBar from '../components/viewerWindow/VwEditBar.vue'
+import VwEditOverlay from '../components/viewerWindow/VwEditOverlay.vue'
+import VwEditPanel from '../components/viewerWindow/VwEditPanel.vue'
 import VwAdvanced from '../components/viewerWindow/VwAdvanced.vue'
 import VwTracksSection from '../components/viewerWindow/VwTracksSection.vue'
 import VwChannelsSection from '../components/viewerWindow/VwChannelsSection.vue'
@@ -563,8 +566,13 @@ const previewedRegion = computed(() => {
 // a live run's re-stamp — and only the mask is refetched: every renderer stamps its slots with the id
 // their mask came from, and the channels already on the GPU stay (docs/todo/MASK_DECOUPLE_PLAN.md).
 // `hidden` is left out: hiding is a redraw at opacity 0, not a different mask.
+/** `maskRev` plus the shown mask's edit log position: an edit changes what the server draws, not the store. */
+const maskRevShown = computed(() => {
+  const seq = maskStoreOf(maskName.value).store ? 0 : meta.value?.labelEditSeqs?.[maskName.value] ?? 0
+  return seq ? `${maskRev.value}e${seq}` : maskRev.value
+})
 const maskSourceId = computed(() => tileMaskSourceId({
-  vn: maskName.value, hidden: false, ...maskStoreOf(maskName.value), rev: maskRev.value,
+  vn: maskName.value, hidden: false, ...maskStoreOf(maskName.value), rev: maskRevShown.value,
   files: maskFilesOf(maskName.value),
 }))
 // The flat renderer budgets a timepoint WITH its mask whenever the image has a segmentation, so ticking
@@ -943,13 +951,12 @@ const activeAdapter = computed(() =>
   renderer.value?.adapter ?? tileRenderer.value?.adapter ?? null)
 
 /** What a click on the image does: View moves the view, Select picks cells (the same knob, and
- *  glyph, as the pop manager's pointer button), Edit is the slot the redesigned correction tools fill (GUI_LAYOUT_PLAN
- *  Decision 5, V5): it reserves the place and edits nothing yet, so a click there behaves as View. */
+ *  glyph, as the pop manager's pointer button), Edit corrects the mask on screen (`useVwLabelEdit`). */
 const INTERACT_MODES = [
   { value: 'view', name: 'Move', icon: 'pi pi-hand', tip: 'Drag moves the view' },
   { value: 'select', name: 'Select', icon: 'pi pi-mouse-pointer', tip: 'A click picks a cell' },
   { value: 'measure', name: 'Measure', icon: 'pi pi-measure', tip: 'Drag a line to read its length' },
-  { value: 'edit', name: 'Edit', icon: 'pi pi-pencil', tip: 'Correction tools, coming soon' },
+  { value: 'edit', name: 'Edit', icon: 'pi pi-pencil', tip: 'Correct cell outlines' },
 ]
 // One button showing the current mode; the three sit in a menu under it — a "which mode am I in"
 // readout does not need three buttons' width beside 2D / 3D.
@@ -958,10 +965,17 @@ const interactMode = computed(() =>
 const interactShown = computed(() => INTERACT_MODES.find(m => m.value === interactMode.value) ?? INTERACT_MODES[0])
 const interactOpen = ref(false)
 const interactBtn = ref<HTMLElement | null>(null)
-/** The Edit slot is open. Not persisted: it edits nothing yet, so a reload lands back on the view. */
+/** Edit is on. Not persisted: a reload lands back on the view. */
 const editMode = ref(false)
 function setInteractMode(v: string) {
   editMode.value = v === 'edit'
+  // Edit works on one plane, on the mask it shows
+  if (editMode.value) {
+    stopPlay()
+    if (mode.value !== 'plane') { zWindowOn.value = false; void switchMode('plane') }
+    else if (zWindowOn.value) setZWindow(false)
+    maskHidden.value = false
+  }
   // Measure is a tool, not a remembered mode (like Edit): leaving it clears the ruler
   measureMode.value = v === 'measure'
   if (!measureMode.value) ruler.value = null
@@ -1020,6 +1034,11 @@ const cells = computed(() => stripCells(
 /** The pick outline both renderers draw (volume and tiles): an explicit `pickHighlight` on this image,
  *  else the viewer's own pick selection when the drawn mask is the picked one, else none. */
 function applyPickSet(r: { setPickSet(labels: readonly number[], focusId?: number, contourPx?: number): void }) {
+  if (editMode.value) {
+    const ids = edit.selected.value
+    r.setPickSet(ids, 0, ids.length ? 2 : 0)
+    return
+  }
   const hlPick = viewerStore.pickHighlight
   const pickMatches = !!hlPick && hlPick.imageUid === imageUid
   const ownPick = pickMatches ? [] : pickOutlineLabels(pickSelection.value, labelName.value)
@@ -1824,7 +1843,7 @@ async function fetchMaskSlab(
     projectUid, imageUid, valueName: valueName.value, t: tp, c: 0, ...zq, enc, labels: vn, level: lvl,
     ...maskStoreQuery(ms.store, ms.storeId, ms.liveSince, ms.scratchSession), labelFiles: maskFilesOf(vn),
     // The mask's cache-buster for the durable labels store's own rewrites.
-    rev: maskRev.value || undefined,
+    rev: maskRevShown.value || undefined,
   })
   // quiet: the timepoint's catch logs a failure; a 409 is "nothing to draw here", not one
   let res: Response
@@ -2366,7 +2385,7 @@ async function fetchTile(key: TileKey): Promise<boolean> {
  *  preview re-run or a durable-store rewrite is a NEW source: the renderer then reports every slot's
  *  mask stale and the pump refetches the mask bytes alone, never the image's channels. */
 const tileMaskSource = computed(() => tileMaskSourceId({
-  vn: maskName.value, hidden: maskHidden.value, ...maskStoreOf(maskName.value), rev: maskRev.value,
+  vn: maskName.value, hidden: maskHidden.value, ...maskStoreOf(maskName.value), rev: maskRevShown.value,
   files: maskFilesOf(maskName.value),
 }))
 const tileLabelAborts = new Map<string, AbortController>()
@@ -2409,7 +2428,7 @@ async function fetchTileLabelOnce(key: TileKey): Promise<boolean> {
       enc: settings.viewerCompress ? 'zstd' : 'identity', labels: vn,
       x: rect.x, xTo: rect.xTo, y: rect.y, yTo: rect.yTo,
       ...maskStoreQuery(ms.store, ms.storeId, ms.liveSince, ms.scratchSession), labelFiles: maskFilesOf(vn),
-      rev: maskRev.value || undefined,
+      rev: maskRevShown.value || undefined,
     })
     // quiet: every failure is logged here
     let res: Response
@@ -2661,52 +2680,6 @@ function scheduleTilePump() {
   tilePump.schedule(null)
 }
 
-/** The tiles to draw for the (t, z) on screen, coarsest first — what `drawTiles` paints and what
- *  `readViewerFrame` renders offscreen, from one list so a saved frame matches the screen. */
-function tileDrawList(tr: TileRenderer, m: ViewerMeta): TileDraw[] {
-  // Coarsest-first so finer tiles overpaint the coarse ones as they arrive — the whole point of
-  // keeping cross-level tiles resident across a zoom threshold. The tile shader is opaque, so
-  // "under" here is literal draw order: the coarse layer only shows where finer tiles have not yet
-  // landed, and vanishes seamlessly the moment they do.
-  //
-  // Filter to CURRENT-(t, z) entries: the atlas caches across timepoints (Phase F) AND across
-  // planes (SispLk/35uedD, 2026-08-27) so the ranker can prefer near-(t,z) tiles on a scrub back,
-  // but painting a stale-t or stale-z tile would show wrong content. Without the z filter, changing
-  // z past a tile that had already been swapped once left two co-located instances at the same
-  // level in the draw list, and the second z-swap became visually a no-op because the underlying
-  // instanced draw order was undefined between them.
-  const entries = tr.residentTiles().filter(e => e.t === t.value && e.z === zPlane.value).slice()
-    .sort((a, b) => b.level - a.level)
-  const draws: TileDraw[] = []
-  const vx = m.voxelUm[0] || 1
-  const vy = m.voxelUm[1] || 1
-  const ex = m.nX * vx
-  const ey = m.nY * vy
-  for (const e of entries) {
-    const lvl = levelMeta(m, e.level)
-    if (!lvl) continue
-    const rect = tileFetchRect(e.tx, e.ty, lvl)
-    const w = rect.xTo - rect.x + 1
-    const h = rect.yTo - rect.y + 1
-    // Level → L0 pixel scale is 2^level (clean-2× pyramid, same assumption `pickTileLevel` makes).
-    const scale = 1 << Math.max(0, e.level)
-    const l0X = rect.x * scale
-    const l0Y = rect.y * scale
-    const l0W = w * scale
-    const l0H = h * scale
-    draws.push({
-      slot: e.slot,
-      worldX: l0X * vx - ex / 2,
-      worldY: l0Y * vy - ey / 2,
-      worldW: l0W * vx,
-      worldH: l0H * vy,
-      sampledX: w,
-      sampledY: h,
-    })
-  }
-  return draws
-}
-
 /**
  * Draw whatever tiles are resident, at the current camera. Never blanks — a level swap keeps the old
  * level's tiles resident while the new level's tiles stream in, so the frame is progressive rather
@@ -2736,7 +2709,7 @@ function drawTiles() {
   const zp = zPlane.value
   // Overlays for the (t, z) on screen — the one plane the tile view shows.
   setOverlayWindow(tr, points, segments, tp, [zp, zp], overlayStyle.value, 'plane')
-  const draws = tileDrawList(tr, m)
+  const draws = tileDrawList(tr.residentTiles(), m, t.value, zPlane.value)
   tr.draw(draws)
   // The still overlay's `shownT >= 0` gate flips on when the first tile lands (`tilePump` handler).
   if (announce.value && shownT.value >= 0) {
@@ -2792,6 +2765,7 @@ const dragRect = ref<{ x: number; y: number; w: number; h: number } | null>(null
 function onDown(e: PointerEvent) {
   if (boxDrawDown(e)) return
   if (rulerDown(e)) return
+  if (edit.down(e)) return
   hoverAt.value = null   // the readout steps aside while a drag is in flight
   dragFrom  = { x: e.clientX, y: e.clientY }
   dragStart = { x: e.clientX, y: e.clientY }
@@ -2802,6 +2776,7 @@ function onMove(e: PointerEvent) {
   trackLens(e)   // the lens follows the pointer through a pan too — the image slides under it
   if (boxDrawMove(e)) return
   if (rulerMove(e)) return
+  if (edit.move(e)) return
   if (!dragFrom) trackHover(e)
   if (!dragFrom || !canvas.value) return
   const dx = e.clientX - dragFrom.x, dy = e.clientY - dragFrom.y
@@ -2829,6 +2804,7 @@ function onMove(e: PointerEvent) {
 function onUp(e: PointerEvent) {
   if (boxDrawUp(e)) return
   if (rulerUp()) return
+  if (edit.up(e)) return
   // A click is a mouseup that did not travel — the pick fires here rather than on `onDown` so a
   // pan gesture that started with the same button is not misread as a pick. `dragStart` was
   // captured on `onDown` in canvas space; a small travel (see `CLICK_MAX_TRAVEL_PX`) IS a click.
@@ -2843,6 +2819,7 @@ function onUp(e: PointerEvent) {
   // them separate here means a jittery click cannot accidentally become an empty rect fetch.
   const rect = dragRect.value
   dragRect.value = null
+  if (editMode.value) { if (e.shiftKey && travelled <= CLICK_MAX_TRAVEL_PX) edit.shiftClick(e); return }
   // the lens's click: pin it to the tissue, or unpin it (select mode keeps the click for picking)
   if (lensOn.value && !selectModeActive.value && travelled <= CLICK_MAX_TRAVEL_PX) { toggleLensPin(e); return }
   if (mode.value !== 'plane' || !selectModeActive.value) return
@@ -2885,6 +2862,7 @@ async function pickCellAt(e: PointerEvent, pickMode: 'replace' | 'add' | 'toggle
   // A preview, live or scratch mask on screen has no cell table to pick from, and picking under the
   // ticked store would outline whichever preview cell happens to share the id. Nothing to pick until it's gone.
   if (previewVn.value || liveVn.value || scratchVn.value) return
+  if (!frameIsCurrent()) return
   if (pickMaskMismatched(m, labelName.value)) { vlog('warn', MASK_OTHER_VERSION); return }
   const rect = c.getBoundingClientRect()
   const cx = e.clientX - rect.left
@@ -2942,6 +2920,7 @@ async function pickRectAt(rect: { x: number; y: number; w: number; h: number },
   const c = canvas.value, m = meta.value
   if (!c || !m) return
   if (previewVn.value || liveVn.value || scratchVn.value) return   // same as `pickCellAt`
+  if (!frameIsCurrent()) return
   if (pickMaskMismatched(m, labelName.value)) { vlog('warn', MASK_OTHER_VERSION); return }
   const lvl = slabLevel.value
   const nx = renderNX.value, ny = renderNY.value
@@ -3382,6 +3361,20 @@ const {
   meta, cam, canvas, canvasSize, mode, valueName, previewedRegion, imageUid,
   clickMaxTravelPx: CLICK_MAX_TRAVEL_PX,
 })
+// ── Edit ─────────────────────────────────────────────────────────────────────────
+const edit = useVwEditMode({
+  projectUid, imageUid, on: editMode, t, z: zPlane, shown: frameIsCurrent,
+  meta, cam, canvas, canvasSize, mode, labelName, zWindowActive, slabLevel, renderNX, renderNY, imageName: () => meta.value?.name ?? imageUid,
+  otherMask: () => !!(previewVn.value || liveVn.value || scratchVn.value || viewerStore.modelCompare),
+  redraw: () => frame.redraw(), leave: () => setInteractMode('view'),
+})
+/** Is the picture on the canvas the timepoint and plane asked for? Until it loads, the one before stays up. */
+function frameIsCurrent(): boolean {
+  if (shownT.value !== Math.round(t.value)) return false
+  if (useTiles.value) return true                     // tiles of another plane are never drawn
+  return allocatedZLo === zHeld.value[0]
+    && !!renderer.value?.hasTimepoint(shownT.value)   // bricks still missing show the timepoint before
+}
 /** The ROI under review (RoiSection's `focus`) and its box in canvas CSS px — the spotlight dims the
  *  rest of the image. Anchored to the image like the preview box, so pan and zoom keep it on the ROI. */
 const roiSection = ref<{ step: (dir: 1 | -1) => void, onKey: (e: KeyboardEvent) => boolean,
@@ -3505,7 +3498,7 @@ const { hoverAt, readout, readoutStyle, measureReadout, trackHover, onCanvasLeav
   valueName: () => valueName.value, slabLevel: () => slabLevel.value,
   // a scratch layer reads like a preview here: a drawn mask with no cell table behind it
   previewVn: () => previewVn.value || scratchVn.value, liveVn: () => liveVn.value, labelName: () => labelName.value,
-  maskHidden: () => maskOff.value, popLayers: () => popLayers.value, popDrawn, vlog,
+  maskRev: () => maskRevShown.value, maskHidden: () => maskOff.value, popLayers: () => popLayers.value, popDrawn, vlog,
 })
 /** The overview thumbnail's `<canvas>` (template ref); `useVwOverview` paints it. */
 const overviewCanvas = ref<HTMLCanvasElement | null>(null)
@@ -3797,7 +3790,7 @@ function brickSource(): BrickSource {
     // a rev change as an image switch and drops the atlas — same discipline as the tile atlas's
     // sourceId change.
     rev: cacheClearRev.value || undefined,
-    labelRev: maskRev.value || undefined,
+    labelRev: maskRevShown.value || undefined,
   }
 }
 
@@ -3960,6 +3953,7 @@ async function loadVersion(refit: boolean) {
   }
   // A fresh image arrives all-on; still one channel if one-at-a-time is on.
   applySolo(m)
+  m.labelEditSeqs = newerEditSeqs(meta.value?.labelEditSeqs, m.labelEditSeqs)
   meta.value = m
   // What the server RESOLVED, so the picker shows the active version rather than an empty box. Only
   // when we asked for nothing in particular — otherwise this is already what we asked for.
@@ -4357,7 +4351,7 @@ watch(() => [viewerStore.pendingViewState?.updateId, !!meta.value, !!canvas.valu
     // Seek-only path — legacy captures without `viewStateSnapshot`. Nudge t / z; leave camera,
     // channels, mode alone (a Refocus that reset those would erase the user's current view).
     if (typeof focus.t === 'number' && focus.t < m.nT && focus.t !== t.value) gotoT(focus.t)
-    if (typeof focus.z === 'number' && focus.z < m.nZ && focus.z !== zPlane.value) zPlane.value = focus.z
+    if (typeof focus.z === 'number' && focus.z < m.nZ && focus.z !== zPlane.value) stepZ(focus.z)
   }
 
   if (refLens) {
@@ -4549,6 +4543,7 @@ onMounted(() => {
  * the slider they are meant to be an alternative to.
  */
 function onKey(e: KeyboardEvent) {
+  if (edit.onKey(e)) { e.preventDefault(); return }
   const el = e.target as HTMLElement | null
   if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
   if (e.key === ' ') { e.preventDefault(); togglePlay(); return }
@@ -4735,6 +4730,7 @@ async function applyCacheClear(job: CacheClearJob): Promise<void> {
   // Same-shape reload keeps the channel that was being shown.
   applySolo(m, prev && prev.channels.length === m.channels.length
     ? prev.channels.findIndex(ch => ch.visible) : undefined)
+  m.labelEditSeqs = newerEditSeqs(prev?.labelEditSeqs, m.labelEditSeqs)
   meta.value = m
   // Clamp any z-state that outran the new depth. A shrunk nZ leaves zPlane/zRange indexing
   // past the end, which drives zDepth negative in `slabZ` and every request is rejected.
@@ -4753,7 +4749,7 @@ const {
 } = useVwShare({
   projectUid, imageUid, meta, cam, shownT, zPlane, spec, captureDest,
   canvas: () => canvas.value, renderer: () => renderer.value, tileRenderer: () => tileRenderer.value,
-  useTiles: () => useTiles.value, tileDrawList, overlayExtent: () => overlayExtent.value,
+  useTiles: () => useTiles.value, overlayExtent: () => overlayExtent.value,
   popLayers: () => popLayers.value, popDrawn, trackPayloads: () => trackPayloads.value,
   trackclustPayloads: () => trackclustPayloads.value, trackSources: () => trackSources.value,
   // a scratch layer counts like a preview for the landscape: no cell table to count (`landscapeLabelsVn`)
@@ -4839,20 +4835,17 @@ onUnmounted(() => {
             :versions="meta?.valueNames ?? []" :active-version="meta?.activeValueName ?? ''"
             @version="vn => { if (imageUid) settings.setImageVersion(imageUid, vn) }"
             @save-image="saveViewImage" @draw="beginDraw" />
-  <!-- Edit slot (GUI_LAYOUT_PLAN V5, mock frame 5): says the mode is on and that it writes nothing. -->
-  <div v-if="editMode" class="vw-edit-banner cc-row cc-row-tight" role="status">
-    <b>Edit</b> <ComingSoonBadge />
-    <span class="cc-muted">Nothing here edits yet. Correct labels and tracks from the Segment and Track pages.</span>
-    <span class="vw-grow" />
-    <button class="cc-btn cc-btn-ghost cc-btn-dense" @click="setInteractMode('view')">Back to View</button>
-  </div>
+  <!-- Edit is on (GUI_LAYOUT_PLAN V5). The badge goes once edits can reach the measures (S3). -->
+  <VwEditBar v-if="editMode" :pending="edit.state.value?.pending ?? 0" :saving="edit.waiting.value > 0"
+             :can-undo="edit.canUndo.value" :can-redo="edit.canRedo.value"
+             @undo="edit.undo" @redo="edit.redo" @close="setInteractMode('view')" />
   <VwCompareBar v-if="compare" :compare="compare" :side="compareSide" :colours="COMPARE_COLOURS"
                 v-model:layout="settings.viewerCompareLayout" v-model:diff="settings.viewerCompareDiff"
                 @use="m => viewerStore.sendCompareAction('use', m)" @close="viewerStore.sendCompareAction('close')" />
   <div class="vw" :class="{ 'vw-comparing': compareSide }" :style="compareSide ? { '--vw-panes': compare!.panes.length } : undefined">
     <div class="vw-canvas-wrap">
       <canvas
-        ref="canvas" class="vw-canvas" :class="{ 'vw-canvas-select': selectModeActive || measureMode }"
+        ref="canvas" class="vw-canvas" :class="{ 'vw-canvas-select': selectModeActive || measureMode || editMode }"
         @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
         @pointerleave="onCanvasLeave(); leaveCompare()" @wheel="onWheel"
       />
@@ -4869,6 +4862,9 @@ onUnmounted(() => {
               :style="{ left: (rulerScreen.a.x + rulerScreen.b.x) / 2 + 'px',
                         top: (rulerScreen.a.y + rulerScreen.b.y) / 2 + 'px' }">{{ rulerScreen.label }}</span>
       </div>
+      <VwEditOverlay v-if="editMode && mode === 'plane'" :matrix="edit.matrix.value" :stroke="edit.stroke.value?.pts ?? null"
+                     :ghost="edit.ghost.value?.runs ?? null" :tool="settings.viewerEditTool" :ready="edit.ready.value"
+                     @tool="edit.setTool" :hint="edit.hint.value" />
       <div v-if="measureMode && !ruler && mode === 'plane'" class="cc-hud-chip vw-status-chip vw-pbox-hint">Drag to measure</div>
       <!-- Cursor readout (Annotations → Readout): beside the pointer, never over it -->
       <VwLensChip v-if="lensChip" :chip="lensChip" :at="lensAt" :radius-px="lensRadiusPx"
@@ -5270,10 +5266,14 @@ onUnmounted(() => {
         </div>
         </template>
         <div class="vw-side">
-        <div v-if="editMode" class="cc-empty vw-edit-slot">
-          Correction tools go here
-          <span class="cc-muted cc-fs-xs">They are being redesigned; the cockpit still opens from Correct labels.</span>
-        </div>
+        <VwEditPanel v-if="editMode" :value-name="labelName"
+                     v-model:keep-neighbours="settings.viewerEditKeepNeighbours"
+                     :state="edit.state.value" :blocked="edit.blocked.value"
+                     :selected="edit.selected.value" :cell="edit.cell.value" :stack="(meta?.nZ ?? 1) > 1"
+                     :images="meta?.valueNames ?? []" :image="meta?.valueName ?? ''"
+                     :updating="edit.updating.value" :saving="edit.waiting.value > 0"
+                     :note="edit.note.value" @merge="edit.merge" @remove="edit.remove"
+                     @clear="edit.clear" @discard="edit.discard" @update="edit.update" />
         <template v-else>
         <!-- Annotations sits with the viewport controls above rather than beside the layer sections
              below: scale bar, timestamp, grid and landscape are overlays on the view (never baked
@@ -5367,7 +5367,7 @@ onUnmounted(() => {
 
     <!-- teleported: their anchors are in How it looks and the header -->
       <TeleportPopover v-model="keysOpen" :anchor="keysAnchor" placement="bottom-end">
-        <VwShortcuts :select="selectModeActive" />
+        <VwShortcuts :select="selectModeActive" :edit="editMode" />
       </TeleportPopover>
       <VwAdvanced
         v-model:open="advancedOpen" v-model:overview-shown="overviewShown" v-model:gizmo-shown="gizmoShown"
@@ -5402,8 +5402,6 @@ onUnmounted(() => {
   border: 1px solid var(--cc-border); }
 .vw-pop-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vw-key { white-space: nowrap; }
-/* Shortcuts table — gesture rows × mode columns. Highlight the active mode's column so a user
-   reads the CURRENT effect first; the other column stays legible as a reference for the swap. */
 /* Caption row above a full-width slider — label on left, readout on right. Compact so it
    reads as a slider title, not another row of controls. */
 /* Resolved-value caption under a control in the Advanced popover: sits just under the chip, one
@@ -5564,14 +5562,6 @@ onUnmounted(() => {
 .vw-top-end { margin-left: auto; }
 /* The turn's angle, in an icon button's square so the top row does not wrap (degrees in the tooltip). */
 .vw-turn-deg { font-size: var(--cc-fs-2xs); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-.vw-edit-banner {
-  flex-shrink: 0; gap: 0.5rem; padding: 0.35rem 0.75rem;
-  background: var(--cc-tint-amber); border-bottom: 1px solid var(--cc-border);
-}
-.vw-edit-slot {
-  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem;
-  border: 1px dashed var(--cc-border); border-radius: var(--cc-radius-sm); text-align: center;
-}
 .vw-side-foot {
   margin-top: auto; padding-top: 0.35rem; border-top: 1px solid var(--cc-border);
   display: flex; justify-content: flex-end;

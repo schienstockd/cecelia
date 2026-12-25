@@ -139,9 +139,39 @@ end
     # the shipped region-clustering spec, as loaded: Leiden only for a Leiden run
     reg = _task_from_fun_name("clustRegions.cluster")
     @test "10.1038/s41598-019-41695-z" in Cecelia.task_citations(reg, Dict{String,Any}("clusterMethod" => "leiden"))
-    @test Cecelia.task_citations(reg, Dict{String,Any}("clusterMethod" => "kmeans")) == ["10.1016/j.celrep.2020.107523", "10.2307/1934352"]
-    # a composite cites its steps: segment + measure names Cellpose, track + measures names btrack
-    @test "10.1038/s41592-020-01018-x" in Cecelia.task_citations(_task_from_fun_name("segment.cellposeMeasure"))
+    @test Cecelia.task_citations(reg, Dict{String,Any}("clusterMethod" => "kmeans", "createUmap" => false)) == ["10.1016/j.celrep.2020.107523", "10.2307/1934352"]
+    # …and scanpy when it does the clustering or the UMAP, once
+    scanpy(m, u) = count(==("10.1186/s13059-017-1382-0"), Cecelia.task_citations(reg, Dict{String,Any}("clusterMethod" => m, "createUmap" => u)))
+    @test scanpy("leiden", true) == scanpy("leiden", false) == scanpy("kmeans", true) == 1
+    @test scanpy("kmeans", false) == 0
+    # Cellpose cites the papers its README asks for, per model of any pass; through the composite too
+    v1, v3, v4 = "10.1038/s41592-020-01018-x", "10.1038/s41592-025-02595-5", "10.1038/s41592-026-03283-8"
+    # (the measure step cites its own library, so only the Cellpose papers are compared)
+    cp(ms...) = intersect(Set([v1, v3, v4]), Cecelia.task_citations(_task_from_fun_name("segment.cellposeMeasure"),
+        Dict{String,Any}("models" => Dict{String,Any}(string(i) => Dict{String,Any}("model" => m) for (i, m) in enumerate(ms)))))
+    @test cp("cpsam_v2") == cp("cpsam") == cp("my_finetune") == Set([v4])
+    @test cp("cyto2") == Set([v1])
+    @test cp("cyto3") == Set([v1, v3])
+    @test cp("cyto2", "cyto3") == Set([v1, v3])
+    seg = _task_from_fun_name("segment.cellpose")
+    @test Cecelia.task_citations(seg, Dict{String,Any}()) == [v4]                      # the default model
+    @test Cecelia.task_citations(seg, Dict{String,Any}("models" => Dict("0" => Dict("cellDiameter" => 8)))) == [v4]
+    # a pass switched off in the order chips did not run (a chain record keeps its stored entry)
+    two = Dict{String,Any}("models" => Dict("0" => Dict("model" => "cpsam_v2"), "1" => Dict("model" => "cyto2")))
+    @test Cecelia.task_citations(seg, merge(two, Dict{String,Any}("modelsOrder" => ["0"]))) == [v4]
+    @test Set(Cecelia.task_citations(seg, two)) == Set([v1, v4])
+    @test isempty(Cecelia.task_citations(seg, merge(two, Dict{String,Any}("modelsOrder" => []))))
+    # passes that are not a table name no model, so nothing is cited for them
+    @test isempty(Cecelia.task_citations(seg, Dict{String,Any}("models" => ["cyto2"])))
+    # Farneback flow runs only with a temporal window (`temporalFrames` 1 disables it)
+    smooth = _task_from_fun_name("cleanupImages.smooth")
+    fb(n) = "10.1007/3-540-45103-X_50" in Cecelia.task_citations(smooth, Dict{String,Any}("temporalStat" => "farneback", "temporalFrames" => n))
+    @test fb(3) && !fb(1)
+    # every pre-v4 model name the app knows cites the older papers, none the v4 one
+    for m in vcat([n for (n, _, b) in Cecelia.BUILTIN_CELLPOSE_MODELS if b === :v3], collect(Cecelia.RETIRED_CELLPOSE_MODELS))
+        @test (m, v1 in cp(m), v4 in cp(m)) == (m, true, false)
+    end
+    # a composite cites its steps: track + measures names btrack
     @test "10.3389/fcomp.2021.734559" in Cecelia.task_citations(_task_from_fun_name("tracking.bayesian_track_measures"))
     @test Cecelia.task_citations(nothing) == String[]
     # a typo in a built-in spec would silently drop its citation from every Methods table
@@ -162,8 +192,12 @@ end
             sat(v) = v isa AbstractVector ? first(v) :
                      v isa AbstractDict && (haskey(v, "minItems") || haskey(v, "maxItems")) ?
                          fill(string(get(v, "equals", "x")), Int(get(v, "minItems", 0))) :
-                     v isa AbstractDict && haskey(v, "above") ? v["above"] + 1 : v
-            when = e isa AbstractDict ? Dict{String,Any}(String(k) => sat(v) for (k, v) in e["showIf"]) :
+                     v isa AbstractDict && haskey(v, "above") ? v["above"] + 1 :
+                     v isa AbstractDict && haskey(v, "notIn") ? "none of them" : v
+            # a `"group.param"` key is held by one entry of that group
+            held(k, v) = (p = split(k, '.'); length(p) == 1 ? k => v :
+                          String(p[1]) => Dict{String,Any}("0" => Dict{String,Any}(String(p[2]) => v)))
+            when = e isa AbstractDict ? Dict{String,Any}(held(String(k), sat(v)) for (k, v) in e["showIf"]) :
                                         Dict{String,Any}()
             one = merge(spec, Dict{String,Any}("citations" => [e]))
             @test (f, length(Cecelia.task_citations(one, when))) == (f, 1)

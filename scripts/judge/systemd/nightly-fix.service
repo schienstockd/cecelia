@@ -5,7 +5,8 @@ ConditionACPower=true
 
 [Service]
 Type=oneshot
-# The same worktree and PATH as weekly-judge.service (see its comments).
+# The judge's own worktree, which nothing else uses: this resets it to origin/main. Override REPO or PATH with
+# `systemctl --user edit nightly-fix.service`. The PATH: night.service says why.
 Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
 Environment=PATH=%h/.pixi/bin:%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Syncs to origin/main, then runs the fix sessions until the 06:00 cut-off. No timer of its own: the

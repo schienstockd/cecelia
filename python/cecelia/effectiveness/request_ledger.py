@@ -12,7 +12,7 @@ Each run:
    forgotten: its records stay `pending`. Entries on origin/main with no key, or a key no record
    has, are warned about, never guessed at.
 2. **One ledger PR at a time.** If a `requests/*` PR is still open, the run stops there.
-3. **Recover.** A PR create the guard couldn't resolve (a `cd` into a shell variable, say) leaves no
+3. **Recover** (`recover_missed`). A PR create the guard couldn't resolve (a `cd` into a shell variable, say) leaves no
    record. Every create of the last `RECOVER_DAYS` in this repo's transcripts (`backfill_records`)
    whose merged PR no record of that window resolves to is written as a `recovered` record.
 4. **Entries.** Every `pending` record of this repo with an ask is matched to its merged PR (by its
@@ -21,11 +21,18 @@ Each run:
    headed by the ask's first merged PR, lists its other PRs, then the newest record's prompts,
    scrubbed and checked again today (never raw `prompts`, never `approvals`). A prompt code wrote (a judge brief, a `!` command:
    `request_block.is_generated`) is dropped and the block rebuilt from the rest; an ask with no
-   prompt left has no entry. At most `MAX_ENTRIES`, by merge date; the rest wait for the next run.
+   prompt left has no entry. In order of merge date.
 5. **The PR.** A detached worktree off origin/main (never the checkout `cron_pass.sh` resets), the
-   entries appended to their month's file, one commit, a push to `requests/<date>`, `gh pr create`.
+   entries appended to their month's file, one commit, a push to `requests/<date>`, `gh pr create`. The
+   offer is written down before the PR is asked for, so a create that failed on our side and worked on
+   GitHub's is still settled by step 1.
 
-    pixi run requests                    # the weekly run (cron_pass.sh, before the pass)
+The nightly window runs `--nightly` (`nightly`): a ledger PR once a calendar month, tried again each night until
+one opens; and step 3 on its own once a week, open ledger PR or not, because Claude Code keeps transcripts for 30
+days and a PR left open for a month would lose what the guard missed.
+
+    pixi run requests                    # a ledger PR now
+    pixi run requests -- --nightly       # the nightly window's (cron_pass.sh)
     pixi run requests -- --dry-run       # print the entries; reads gh, writes nothing
     pixi run requests -- --backfill      # one-off: records from transcripts since 2026-11-03
 """
@@ -52,11 +59,11 @@ from cecelia.utils.atomic_io import write_json_atomic
 
 REQUESTS_PREFIX = "requests/"
 LEDGER_DIR = "docs/requests"
-MAX_ENTRIES = 60
 BACKFILL_SINCE = "2026-11-03"
 #: How far back each run looks for merged PRs whose create the guard didn't record (well inside the
-#: 30 days Claude Code keeps transcripts, and two weekly runs wide).
+#: 30 days Claude Code keeps transcripts, and two weekly runs wide), and how often the nightly window does.
 RECOVER_DAYS = 14
+RECOVER_EVERY = _dt.timedelta(days=7)
 #: A PR's `createdAt` is GitHub's clock; the record's capture time is this machine's.
 CLOCK_SLACK = _dt.timedelta(minutes=2)
 KEY = re.compile(r"<!--\s*request:\s*(\S+?)\s*-->")
@@ -77,6 +84,11 @@ def ledger_branch(day: _dt.date) -> str:
 def offered_path(store: pathlib.Path) -> pathlib.Path:
     """The keys and records each ledger PR offered, beside the store (not in it: `records` globs it)."""
     return store.parent / "requests-offered.json"
+
+
+def recovered_path(store: pathlib.Path) -> pathlib.Path:
+    """When the nightly window last ran the recovery step, beside the store."""
+    return store.parent / "requests-recovered.json"
 
 
 def key(record: dict) -> str:
@@ -188,9 +200,8 @@ def typed_block(record: dict, pr_max: int | None, uids: _t.Callable[[], _t.Colle
 
 
 def entries(records: list[dict], find: _t.Callable[[dict], dict | None], repo: str,
-            limit: int = MAX_ENTRIES, uids: _t.Collection[str] | None = None) -> tuple[list[Entry], int]:
-    """(the entries to offer, by their first PR's merge, at most `limit`; how many more wait). Only
-    `pending` records of `repo` with a typed ask whose PR has merged; one entry per ask."""
+            uids: _t.Collection[str] | None = None) -> list[Entry]:
+    """The entries to offer, by their first PR's merge. Only `pending` records of `repo` with a typed ask whose PR has merged; one entry per ask."""
     loaded: list[_t.Collection[str]] = [] if uids is None else [uids]
 
     def local_uids() -> _t.Collection[str]:
@@ -214,7 +225,7 @@ def entries(records: list[dict], find: _t.Callable[[dict], dict | None], repo: s
         if text:
             out.append(Entry(k, newest["ask"], text, prs, [r["_path"] for r, _ in matched]))
     out.sort(key=lambda e: (e.merged, _when(e.ask)))
-    return out[:limit], max(0, len(out) - limit)
+    return out
 
 
 def month_header(month: str) -> str:
@@ -350,7 +361,7 @@ def open_ledger_prs(heads: Heads, cwd: str | None) -> list[dict] | None:
 
 def generate(*, dry_run: bool = False, store: pathlib.Path | None = None, repo_dir: str | None = None,
              repo: str | None = None, heads: Heads = merged_pr_heads, run: Run = default_run,
-             today: _dt.date | None = None, out: _t.TextIO = sys.stdout, limit: int = MAX_ENTRIES,
+             today: _dt.date | None = None, out: _t.TextIO = sys.stdout,
              home: pathlib.Path | None = None) -> int:
     log = lambda m: print(f"requests: {m}", file=out, flush=True)   # noqa: E731
     store = store or rb.store_dir()
@@ -383,18 +394,8 @@ def generate(*, dry_run: bool = False, store: pathlib.Path | None = None, repo_d
                 "new entries wait for it to merge")
             return 0
     find = PrFinder(heads, run, repo_dir)
-    since = _dt.datetime.combine(today or _dt.date.today(), _dt.time(), _dt.timezone.utc) - _dt.timedelta(days=RECOVER_DAYS)
-    missed = recover(records, find, repo, repo_dir, since, home=home)
-    for r in missed:
-        path = rb.record_path(store, repo, r["session"], r["ask"], r["captured"])
-        if not dry_run:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            write_json_atomic(path, r)
-        records.append({**r, "_path": str(path)})
-    if missed:
-        log(f"recovered {len(missed)} merged PR(s) the guard didn't record: "
-            + ", ".join(f"#{r['pr']}" for r in missed) + (" (dry run: not written)" if dry_run else ""))
-    offer, waiting = entries(records, find, repo, limit)
+    records += recover_missed(records, find, repo, repo_dir, store, log, today=today, dry_run=dry_run, home=home)
+    offer = entries(records, find, repo)
     if not offer:
         log("no pending ask with a merged PR")
         return 0
@@ -403,7 +404,7 @@ def generate(*, dry_run: bool = False, store: pathlib.Path | None = None, repo_d
             print(f"==> {LEDGER_DIR}/{month}.md", file=out)
             for e in (e for e in offer if e.month == month):
                 print("\n" + e.text(), file=out)
-        log(f"{len(offer)} entries ({waiting} more wait); dry run: nothing written")
+        log(f"{len(offer)} entries; dry run: nothing written")
         return 0
     branch = ledger_branch(today or _dt.date.today())
     tree = make_detached_worktree(pathlib.Path(repo_dir), pathlib.Path(tempfile.gettempdir()), "requests",
@@ -415,15 +416,43 @@ def generate(*, dry_run: bool = False, store: pathlib.Path | None = None, repo_d
         run(["git", "commit", "--quiet", "-F", "-"], cwd=tree,
             input=f"{title}\n\n{len(offer)} asks from the local request store. Generated by `pixi run requests`.\n")
         run(["git", "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}"], cwd=tree)
+        # before the create: one that times out here may still have opened the PR, and a merged PR nobody
+        # wrote down has its asks offered twice. `settle` forgets the offer when no PR came of it.
+        offered[branch] = {"keys": [e.key for e in offer], "records": [p for e in offer for p in e.records],
+                           "texts": {e.key: e.text() for e in offer}}
+        write_json_atomic(offered_file, offered)
         url = run(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", title,
                    "--body-file", "-"], cwd=tree, input=PR_BODY).stdout.strip()
     finally:
         remove_worktree(pathlib.Path(repo_dir), tree)
-    offered[branch] = {"keys": [e.key for e in offer], "records": [p for e in offer for p in e.records],
-                       "texts": {e.key: e.text() for e in offer}}
-    write_json_atomic(offered_file, offered)
-    log(f"opened {url}: {len(offer)} entries ({waiting} more wait)")
+    log(f"opened {url}: {len(offer)} entries")
     return 0
+
+
+def nightly(*, store: pathlib.Path | None = None, repo_dir: str | None = None, repo: str | None = None,
+            heads: Heads = merged_pr_heads, run: Run = default_run, today: _dt.date | None = None,
+            out: _t.TextIO = sys.stdout, home: pathlib.Path | None = None) -> int:
+    """The nightly window's: the recovery step once a week, then a ledger PR when this month has had none."""
+    log = lambda m: print(f"requests: {m}", file=out, flush=True)   # noqa: E731
+    store = store or rb.store_dir()
+    repo_dir = repo_dir or git_output("rev-parse", "--show-toplevel") or os.getcwd()
+    repo = repo or origin_slug(repo_dir) or ""
+    today = today or _dt.date.today()
+    try:
+        last = _dt.date.fromisoformat(_load_offered(recovered_path(store)).get("date", ""))
+    except (TypeError, ValueError):
+        last = _dt.date.min
+    if repo and today - last >= RECOVER_EVERY:
+        recover_missed(rb.records(store), PrFinder(heads, run, repo_dir), repo, repo_dir, store, log, today=today, home=home)
+        write_json_atomic(recovered_path(store), {"date": today.isoformat()})
+    this_month = heads("", cwd=repo_dir, state="all", prefix=f"{REQUESTS_PREFIX}{today:%Y-%m}")
+    if this_month is None:
+        log("couldn't list this month's ledger PRs (gh); tomorrow night")
+        return 1
+    if this_month:
+        log(f"this month's ledger PR is #{this_month[0].get('number')}")
+        return 0
+    return generate(store=store, repo_dir=repo_dir, repo=repo, heads=heads, run=run, today=today, out=out, home=home)
 
 
 # ── backfill ────────────────────────────────────────────────────────────────────────────────────
@@ -552,16 +581,39 @@ def recover(records: list[dict], find: _t.Callable[[dict], dict | None], repo: s
     return sorted(found.values(), key=lambda r: r["captured"])
 
 
+def recover_missed(records: list[dict], find: _t.Callable[[dict], dict | None], repo: str, repo_dir: str,
+                   store: pathlib.Path, log: _t.Callable[[str], None], *, today: _dt.date | None = None,
+                   dry_run: bool = False, home: pathlib.Path | None = None) -> list[dict]:
+    """`recover` over the last `RECOVER_DAYS`, each record written to `store` (not in a dry run) and returned
+    with its path."""
+    since = _dt.datetime.combine(today or _dt.date.today(), _dt.time(), _dt.timezone.utc) - _dt.timedelta(days=RECOVER_DAYS)
+    out = []
+    for r in recover(records, find, repo, repo_dir, since, home=home):
+        path = rb.record_path(store, repo, r["session"], r["ask"], r["captured"])
+        if not dry_run:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_json_atomic(path, r)
+        out.append({**r, "_path": str(path)})
+    if out:
+        log(f"recovered {len(out)} merged PR(s) the guard didn't record: "
+            + ", ".join(f"#{r['pr']}" for r in out) + (" (dry run: not written)" if dry_run else ""))
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="requests", description="Publish the request ledger: pending asks "
                                  "with a merged PR, as one ledger PR the maintainer reads and cuts.")
     ap.add_argument("--dry-run", action="store_true", help="print the entries; no git or gh writes, store untouched")
     ap.add_argument("--backfill", action="store_true",
                     help=f"one-off: write pending records from this repo's transcripts since {BACKFILL_SINCE}")
+    ap.add_argument("--nightly", action="store_true",
+                    help="the nightly window's: recover missed PRs once a week, and one ledger PR a calendar month")
     ap.add_argument("--until", type=int, help="ignored (cron_pass.sh passes every unattended step a deadline)")
     a = ap.parse_args(argv)
     if a.backfill:
         return backfill(dry_run=a.dry_run)
+    if a.nightly:
+        return nightly()
     return generate(dry_run=a.dry_run)
 
 

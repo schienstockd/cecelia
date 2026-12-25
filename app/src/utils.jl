@@ -184,6 +184,10 @@ write_http_body!(stream, body) = (isempty(body) || write(stream, body); nothing)
 const STORE_STAGING_SUFFIX = ".partial"
 const STORE_SUPERSEDED_SUFFIX = ".superseded"
 const STORE_TMP_SUFFIXES = (STORE_STAGING_SUFFIX, STORE_SUPERSEDED_SUFFIX)
+# Folders of an *Update measures* (label_update.jl), being worked on and decided. Not `.partial`: the store
+# sweep (store_sweep.py) removes that suffix, and an unfinished swap still needs its folder.
+const LABEL_UPDATE_WORK_SUFFIX  = ".label_update_work"
+const LABEL_UPDATE_READY_SUFFIX = ".label_update"
 
 """
     staging_store_path(path) -> String

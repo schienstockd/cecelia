@@ -251,6 +251,21 @@ REUSE_RULES: tuple[ReuseRule, ...] = (
               "python/cecelia/effectiveness/claude_sessions.py"),
     ),
     ReuseRule(
+        # the same shapes the ratchet test bans in CI (`app/test/suite/ratchets.jl`), an edit earlier
+        "object_dir", re.compile(r"^(?:app|api)/src/.*\.jl$"),
+        re.compile(r"dirname\(\s*dirname\(\s*[A-Za-z_][\w.]*\._dir\s*\)\s*\)|basename\(\s*img_project_dir\("
+                   r"|joinpath\(\s*(?:proj\w*|projects_dir\(\)\s*,\s*\w+)\s*,\s*\"[01]\"\s*,|joinpath\(\s*dirname\(\s*\w+\._dir\s*\)"),
+        "image or project dir built by hand: `img_project_dir(img)` / `img_project_uid(img)` / `img_zero_dir(img)`, or "
+        "`obj_meta_dir` / `obj_zero_dir(proj_dir, uid)` for one known by uid (`app/src/model/image.jl`).",
+        home=("app/src/model/",),
+    ),
+    ReuseRule(
+        "path_containment", re.compile(r"^(?!docs/).*\.jl$"),
+        re.compile(r"startswith\(.*\bpath_separator\b"),
+        "\"is this path inside that folder\" by hand: `path_inside(root, path)` (`app/src/utils.jl`).",
+        home=("app/src/utils.jl",),
+    ),
+    ReuseRule(
         "outcome_vocab_literal", _PY,
         re.compile(rf"['\"]{_VOCAB}['\"]\s*,\s*['\"]{_VOCAB}['\"]"),
         "outcome / marker list typed out: import `OUTCOME_VOCABULARY` / `OUTCOME_DISPLAY_ORDER` "
@@ -272,6 +287,17 @@ REUSE_RULES: tuple[ReuseRule, ...] = (
         "hand-rolled `<table>`: use `SelectionTable` with `selectionMode=\"none\"` + `#cell-<key>` slots "
         "(`docs/ui/PRIMITIVES.md`).",
         home=("frontend/src/components/SelectionTable.vue",),
+    ),
+    ReuseRule(
+        "icon_button", re.compile(r"^frontend/src/.*\.vue$"),
+        re.compile(r"<button\b[^>]*\bclass=\"(?![^\"]*\bcc-btn-icon\b)[^\"]*\bcc-btn\b[^\"]*\"[^>]*>\s*<i\b[^>]*(?:/>|></i>)\s*</button>"),
+        "icon-only button without its square: `.cc-btn` + `-bare` or `-ghost` + `-icon` (`docs/ui/PRIMITIVES.md`).",
+    ),
+    ReuseRule(
+        "text_query", _FRONT,
+        re.compile(r"toLowerCase\(\)(?:\.trim\(\))?\.split\(\s*/\\s"),
+        "list search by hand: `matchesQuery(fields, query)` (`utils/textQuery.ts`), the one free-text rule.",
+        home=("frontend/src/utils/textQuery.ts",),
     ),
     ReuseRule(
         "subtree_prefix", _FRONT,

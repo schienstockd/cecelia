@@ -1301,8 +1301,8 @@ end
     # walks. Filenames follow the {vn}.{ext} + {vn}_nuc.{ext} convention img_*_path enforces.
     src_vn = "T cells"
     # labels — base + nuc zarr
-    lbase = joinpath(img._dir, "labels", "$(src_vn).zarr"); mkpath(lbase)
-    write(joinpath(lbase, "chunk"), rand(UInt8, 256))
+    lbase = joinpath(img._dir, "labels", "$(src_vn).zarr"); mkpath(joinpath(lbase, "0"))
+    write(joinpath(lbase, "0", "chunk"), rand(UInt8, 256))
     lnuc  = joinpath(img._dir, "labels", "$(src_vn)_nuc.zarr"); mkpath(lnuc)
     write(joinpath(lnuc, "chunk"), rand(UInt8, 256))
     img.labels = Dict("$(src_vn)"=>["$(src_vn).zarr", "$(src_vn)_nuc.zarr"])
@@ -1328,6 +1328,11 @@ end
     mkpath(img_rois_dir(img))
     write_json_atomic(img_rois_path(img, "frags"), Dict{String,Any}("valueName" => src_vn, "rois" => Any[]))
     write_json_atomic(img_rois_path(img, "other"), Dict{String,Any}("valueName" => "nuc", "rois" => Any[]))
+    # hand corrections: an edit drawn in the viewer and not applied yet, and the applied ones' journal
+    Cecelia.start_label_edits!(img._dir, src_vn, lbase; max_id = 3)
+    Cecelia.append_label_edit!(img._dir, src_vn, Cecelia.load_label_edits(img._dir, src_vn); kind = "delete",
+        t = 0, cell = 0, planes = [0 => [Cecelia.LabelEditRun(1, 1, 2, 3, 0)]])
+    Cecelia.append_label_corrections!(img._dir, src_vn, [Dict("op" => "label.remove")])
     # meta funParamsByName: per-fun bank keyed by vn (see FUN_PARAMS_BY_NAME_META_KEY)
     img.meta[Cecelia.FUN_PARAMS_BY_NAME_META_KEY] = Dict{String,Any}(
         "segment.cellpose" => Dict{String,Any}("$(src_vn)" => Dict{String,Any}("cellDiameter"=>17.5)),
@@ -1380,6 +1385,10 @@ end
 
     # every file moved
     @test !ispath(joinpath(img._dir, "labels", "$(src_vn).zarr"))
+    @test Cecelia.pending_label_edits(img._dir, dst_vn, joinpath(img._dir, "labels", "$(dst_vn).zarr")) == 1
+    @test Cecelia.load_label_corrections(img._dir, dst_vn)["valueName"] == dst_vn
+    @test length(Cecelia.load_label_corrections(img._dir, dst_vn)["entries"]) == 1
+    @test !any(occursin(src_vn), readdir(joinpath(img._dir, "corrections")))
     @test load_roi_set(img, "frags")["valueName"] == dst_vn
     @test load_roi_set(img, "other")["valueName"] == "nuc"
     @test !ispath(joinpath(img._dir, "labels", "$(src_vn)_nuc.zarr"))

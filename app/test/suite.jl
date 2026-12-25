@@ -467,6 +467,8 @@ include(joinpath(@__DIR__, "suite", "claim_checks.jl"))
 include(joinpath(@__DIR__, "suite", "claim_checks_coverage.jl"))
 include(joinpath(@__DIR__, "suite", "claim_checks_design.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_claim_same_source.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_custom_v3_checkpoint_cite.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_even_frames_cite.jl"))
 include(joinpath(@__DIR__, "suite", "cohort_categorical.jl"))
 include(joinpath(@__DIR__, "suite", "cohort_metric_versions.jl"))
 include(joinpath(@__DIR__, "suite", "cohort_run_setup.jl"))
@@ -584,6 +586,7 @@ include(joinpath(@__DIR__, "suite", "label_import.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_dispatch.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_job.jl"))
 include(joinpath(@__DIR__, "suite", "clipped_cells_measure.jl"))   # after label_import.jl: its fixture project
+include(joinpath(@__DIR__, "suite", "label_update.jl"))   # drawn edits into mask + table: the swap, and end to end
 # After label_import.jl too: re-measure prunes run records; the correction composite keeps them.
 include(joinpath(@__DIR__, "suite", "correct_carryover_sidecars.jl"))
 include(joinpath(@__DIR__, "suite", "agent_keeps_default.jl"))
@@ -665,6 +668,8 @@ include(joinpath(@__DIR__, "suite", "track_link.jl"))   # the viewer's Link as o
 include(joinpath(@__DIR__, "suite", "track_link_mothers_sisters.jl"))
 include(joinpath(@__DIR__, "suite", "track_join_mother_into_daughter.jl"))
 include(joinpath(@__DIR__, "suite", "track_join_grandmother_kept.jl"))
+include(joinpath(@__DIR__, "suite", "label_edits.jl"))   # edits drawn in the viewer: log, overlay, Draw rule
+include(joinpath(@__DIR__, "suite", "label_edits_replaced_mask.jl"))   # no log pairs two masks
 include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
 
 # ── Which segmentation / version a result came from ───────────────────────
@@ -719,6 +724,9 @@ include(joinpath(@__DIR__, "suite", "result_review_drift_no_channel.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_model_entry_keys.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_aggregate_no_t_axis.jl"))
 include(joinpath(@__DIR__, "suite", "history_um_defaults.jl"))   # history readers vs image-scaled µm defaults
+include(joinpath(@__DIR__, "suite", "history_order_chips.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_history_pass_starts.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_renamed_setting_cite.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_history.jl"))   # uses its project helper
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_nested.jl"))    # so does this
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_nested_override.jl"))
@@ -730,6 +738,9 @@ include(joinpath(@__DIR__, "suite", "result_review_afcells_order_exclude.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_afcells_order_percycle.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_afcells_order_registered.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_afcells_order_dna.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_update_replaced_mask.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_update_not_stale.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_update_stopped_tick.jl"))
 # ── Boundary types + ratchet testsets ───────────────────────────────
 # Four sections pinning type / convention boundaries across the code base: label_props
 # boundary types (add_obs type refusals), typed params ratchet (every _run_task reads

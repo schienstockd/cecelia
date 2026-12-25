@@ -109,14 +109,14 @@ function af_cells_qc_findings(qc::AbstractDict)::Vector{Dict{String,Any}}
     findings
 end
 
-function _run_task(::AfCells, img::CciaImage, params::Dict{String,Any};
-                   on_log::Function      = line -> println(line),
-                   on_progress::Function = (n, t) -> nothing,
-                   on_process::Function  = _ -> nothing)
-    p = parse_af_cells_params(params)
-    props = img_label_props_path(img, p.valueName)
-    isfile(props) || (on_log("[ERROR] afCells: no cell table for '$(p.valueName)' — measure it first"); return nothing)
+"""
+    af_cells_write(img, p, props; on_log, on_progress, on_process) -> Union{Dict,Nothing}
 
+Write the corrected columns into the table at `props`, with the settings `p` (`AfCellsParams`). Returns the
+runner's summary for `af_cells_qc`; `nothing` = failed, and the log says why.
+"""
+function af_cells_write(img::CciaImage, p::AfCellsParams, props::AbstractString; on_log::Function,
+                        on_progress::Function, on_process::Function)::Union{Dict{String,Any},Nothing}
     names = something(channel_names(img; value_name = nothing), String[])
     exclude = channel_indices(isempty(p.exclude) ? nothing : p.exclude, names; what = "exclude")
     if p.groupBy == "order"
@@ -145,13 +145,31 @@ function _run_task(::AfCells, img::CciaImage, params::Dict{String,Any};
                 on_log = on_log, on_progress = on_progress, on_process = on_process)
     ok || (on_log("[ERROR] afCells: Python runner failed"); return nothing)
 
-    n_corrected = 0
     try
-        qc = JSON3.read(read(qc_out_path, String), Dict{String,Any})
-        n_corrected = Int(get(qc, "nCorrected", 0))
-        metrics = Dict{String,Any}(k => qc[k] for k in ("nCells", "nCorrected", "sameDyeBefore", "sameDyeAfter")
-                                   if get(qc, k, nothing) !== nothing)
-        write_qc(img, "segment.afCells", p.valueName, af_cells_qc_findings(qc); metrics = metrics)
+        JSON3.read(read(qc_out_path, String), Dict{String,Any})
+    catch e
+        on_log("[QC] could not read the afCells summary: $e")
+        Dict{String,Any}()
+    end
+end
+
+# The runner's summary as banked QC.
+af_cells_qc(qc::AbstractDict) = (; findings = af_cells_qc_findings(qc),
+    metrics = Dict{String,Any}(k => qc[k] for k in ("nCells", "nCorrected", "sameDyeBefore", "sameDyeAfter")
+                               if get(qc, k, nothing) !== nothing))
+
+function _run_task(::AfCells, img::CciaImage, params::Dict{String,Any};
+                   on_log::Function      = line -> println(line),
+                   on_progress::Function = (n, t) -> nothing,
+                   on_process::Function  = _ -> nothing)
+    p = parse_af_cells_params(params)
+    props = img_label_props_path(img, p.valueName)
+    isfile(props) || (on_log("[ERROR] afCells: no cell table for '$(p.valueName)' — measure it first"); return nothing)
+    qc = af_cells_write(img, p, props; on_log, on_progress, on_process)
+    qc === nothing && return nothing
+    isempty(qc) || try
+        banked = af_cells_qc(qc)
+        write_qc(img, "segment.afCells", p.valueName, banked.findings; metrics = banked.metrics)
         b = get(qc, "sameDyeBefore", nothing); a = get(qc, "sameDyeAfter", nothing)
         (b isa Real && a isa Real) &&
             on_log("[QC] markers on one dye correlated $(round(b; digits = 2)) before, $(round(a; digits = 2)) after.")
@@ -159,5 +177,5 @@ function _run_task(::AfCells, img::CciaImage, params::Dict{String,Any};
         on_log("[QC] could not compute afCells QC: $e")
     end
     on_progress(3, 3)
-    Dict{String,Any}("valueName" => p.valueName, "nCorrected" => n_corrected)
+    Dict{String,Any}("valueName" => p.valueName, "nCorrected" => Int(get(qc, "nCorrected", 0)))
 end

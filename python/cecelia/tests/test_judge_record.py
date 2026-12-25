@@ -1,13 +1,13 @@
-"""Tests for `scripts/judge/record.py` — the weekly judge's run records.
+"""Tests for `scripts/judge/record.py` — the old passes' records, and what every judge step says about a bug.
 
-Design: docs/ai-assist/WEEKLY_JUDGE.md. The store follows `CECELIA_EFFECTIVENESS_LOG` into a temp
-dir, so nothing touches `~/.cecelia-effectiveness`.
+The store follows `CECELIA_EFFECTIVENESS_LOG` into a temp dir, so nothing touches `~/.cecelia-effectiveness`.
 
 Run with `pixi run test-py`.
 """
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import pathlib
 import tempfile
@@ -43,37 +43,16 @@ class _Fixture(unittest.TestCase):
         self.addCleanup(env.stop)
         self.rec = _load_record()
 
-    def build(self, date="2026-10-05", bugs=(), proposals=(), rules=()):
-        return self.rec.build(date, ts=f"{date}T13:59:00Z", sha="a" * 40, bugs=list(bugs), rules=list(rules),
-                              proposals=list(proposals),
-                              spend={"verify_usd": 2.0, "rules_usd": 0.5, "total_usd": 2.5})
+    def store(self, date="2026-10-05", bugs=(), **over):
+        """A pass's record as the weekly judge wrote it."""
+        folder = self.rec.store_root()
+        folder.mkdir(exist_ok=True)
+        (folder / f"{date}.json").write_text(json.dumps(
+            {"schema_version": 1, "kind": "pass", "date": date, "bugs": list(bugs), "rules": [], "proposals": [], "queue": [],
+             "run": {"ts": f"{date}T13:59:00Z", "sha": "a" * 40, "spend": {}}} | over), encoding="utf-8")
 
 
 class RecordTest(_Fixture):
-    def test_a_built_record_validates_and_round_trips(self):
-        record = self.build(bugs=[_bug("B1")], proposals=[
-            {"id": "P1", "kind": "tighten", "rule": "CLAUDE.md → *Testing*", "summary": "s", "sources": ["a"]}])
-        self.assertEqual(self.rec.validate(record), [])
-        path = self.rec.write(record)
-        self.assertEqual(path, self.tmp / "judge-runs" / "2026-10-05.json")
-        self.assertEqual(self.rec.load(path), record)
-
-    def test_validation_names_the_problem(self):
-        record = self.build(bugs=[_bug("B1", status="bogus")], proposals=[
-            {"id": "P1", "kind": "add", "rule": "r", "summary": "s", "sources": []}])
-        record["queue"] = [{"kind": "bug", "ref": "B9"}]
-        errs = self.rec.validate(record)
-        self.assertTrue(any("status 'bogus'" in e for e in errs))
-        self.assertTrue(any("kind 'add'" in e for e in errs))
-        self.assertTrue(any("names no bug" in e for e in errs))
-        self.assertIn("schema_version", self.rec.validate({"schema_version": 99})[0])
-
-    def test_a_stranded_bug_needs_no_file_line(self):
-        record = self.build(bugs=[{"id": "B1", "key": "stranded-pr5", "kind": "stranded", "status": "open",
-                                   "why": "w", "pr": 5, "branch": "b", "commits": ["abc"]}])
-        self.assertEqual(self.rec.validate(record), [])
-        self.assertIn("- B1 · open · `PR #5`", self.rec.render_markdown(record))
-
     def test_where_a_bug_is(self):
         loc = self.rec.bug_location
         self.assertEqual(loc(_bug("B1", file="?", line=0)), "no file:line named")
@@ -86,46 +65,13 @@ class RecordTest(_Fixture):
         bugs = [{"verify": {"impact": i} if i else {}} for i in reversed(order)]
         self.assertEqual([self.rec.impact(b) for b in sorted(bugs, key=self.rec.impact_rank)], order)
 
-    def test_an_existing_record_needs_force(self):
-        self.rec.write(self.build())
-        with self.assertRaises(self.rec.RecordError):
-            self.rec.write(self.build())
-        self.rec.write(self.build(), force=True)
-
-    def test_pass_records_skip_failures_and_junk_and_respect_before(self):
-        self.rec.write(self.build("2026-09-28"))
-        self.rec.write(self.rec.failure_record("2026-10-05", stage="bugs", error="boom"))
-        (self.tmp / "judge-runs" / "2026-10-01.json").write_text("{not json", encoding="utf-8")
-        self.rec.write(self.build("2026-10-12"))
+    def test_pass_records_skip_failures_junk_and_another_schema(self):
+        self.store("2026-10-12")
+        self.store("2026-09-28")
+        self.store("2026-10-05", kind="failure")
+        self.store("2026-10-06", schema_version=2)
+        (self.rec.store_root() / "2026-10-01.json").write_text("{not json", encoding="utf-8")
         self.assertEqual([r["date"] for r in self.rec.pass_records()], ["2026-09-28", "2026-10-12"])
-        self.assertEqual([r["date"] for r in self.rec.pass_records(before="2026-10-12")], ["2026-09-28"])
-
-
-class RenderTest(_Fixture):
-    def test_rules_spend_and_an_older_passs_bugs_render(self):
-        record = self.build(
-            bugs=[_bug("B1"), _bug("B2", status="dismissed")],
-            rules=[{"rule": "CLAUDE.md → *Testing*", "findings": 5, "sessions": 3, "agent_made": 5, "legacy": 0}],
-            proposals=[{"id": "P1", "kind": "tighten", "rule": "CLAUDE.md → *Testing*",
-                        "summary": "CLAUDE.md → *Testing*: agents broke it in 3 sessions (5 findings)",
-                        "sources": ["a", "b"]}])
-        record["run"].update(rules_window_days=30, min_sessions=3)
-        md = self.rec.render_markdown(record)
-        self.assertIn("- B1 · open · `a.py:3` · `fanout-b1`", md)
-        self.assertNotIn("## Bugs", self.rec.render_markdown(self.build()))
-        self.assertIn("| CLAUDE.md → *Testing* | 5 | 3 | 5 | 0 |", md)
-        self.assertIn("**P1 · tighten**", md)
-        self.assertIn("$2.50 · verify $2.00 · rules $0.50", md)
-        self.assertIn("needs 3 different sessions", md)
-
-    def test_a_record_without_tokens_says_so(self):
-        self.assertIn("| Tokens | not recorded |", self.rec.render_markdown(self.build()))
-
-    def test_no_rules_and_a_failure_render_plainly(self):
-        self.assertIn("No reviewer findings mapped to a rule.", self.rec.render_markdown(self.build()))
-        md = self.rec.render_markdown(self.rec.failure_record("2026-10-05", stage="verify", error="x"))
-        self.assertIn("FAILED", md)
-        self.assertIn("**verify**", md)
 
 
 if __name__ == "__main__":

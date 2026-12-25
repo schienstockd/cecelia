@@ -26,6 +26,7 @@ _UTILS = os.path.join(_PY_ROOT, 'cecelia', 'utils')
 _THIRD_PARTY_DASK = {
     'label_props_utils',   # anndata
     'obs_utils',           # label_props_utils → anndata
+    'label_update_utils',  # label_props_utils → anndata
     'tracking_utils',      # anndata
     'measure_utils',       # anndata
     'centroid_migrate',    # label_props_utils → anndata
