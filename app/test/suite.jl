@@ -586,6 +586,7 @@ include(joinpath(@__DIR__, "suite", "label_import.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_dispatch.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_job.jl"))
 include(joinpath(@__DIR__, "suite", "clipped_cells_measure.jl"))   # after label_import.jl: its fixture project
+include(joinpath(@__DIR__, "suite", "label_update.jl"))   # drawn edits into mask + table: the swap, and end to end
 # After label_import.jl too: re-measure prunes run records; the correction composite keeps them.
 include(joinpath(@__DIR__, "suite", "correct_carryover_sidecars.jl"))
 include(joinpath(@__DIR__, "suite", "agent_keeps_default.jl"))
@@ -730,6 +731,9 @@ include(joinpath(@__DIR__, "suite", "result_review_afcells_order_exclude.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_afcells_order_percycle.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_afcells_order_registered.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_afcells_order_dna.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_update_replaced_mask.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_update_not_stale.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_update_stopped_tick.jl"))
 # ── Boundary types + ratchet testsets ───────────────────────────────
 # Four sections pinning type / convention boundaries across the code base: label_props
 # boundary types (add_obs type refusals), typed params ratchet (every _run_task reads

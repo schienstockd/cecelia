@@ -2,7 +2,7 @@ using Cecelia
 using Test
 using JSON3
 using Dates
-import DataFrames: DataFrame, nrow   # only the symbols the tests construct/measure with
+import DataFrames: DataFrame, nrow, select   # only the symbols the tests construct/measure with
 
 # ── Smoke tests — no API, no WebSocket, no Vue ────────────────────────────────
 # Run from the app/ directory:  julia -O0 --project test/runtests.jl   (or `pixi run test-pkg`)

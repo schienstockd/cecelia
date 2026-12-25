@@ -558,6 +558,7 @@ const NOT_RUN_TASKS = Dict{String,String}(
     "segment.importLabels" => "label set", "segment.importLabelsMeasure" => "label set",
     # in-place corrections — edits, not outputs; undone in the correction cockpit
     "segment.correct" => "in-place label correction", "segment.correct_measures" => "in-place label correction",
+    "segment.update_measures" => "in-place label correction",
     "segment.correct_carryover_snapshot" => "transient correction scratch",
     "segment.correct_carryover_restore" => "transient correction scratch",
     "segment.staleness_report" => "advisory report", "tracking.staleness_report" => "advisory report",
@@ -615,6 +616,7 @@ function delete_analysis_run!(img::CciaImage, kind::AbstractString, key::Abstrac
                               value_name::AbstractString = ""; on_log::Function = _ -> nothing)::Bool
     k = _run_kind(kind)
     k === nothing && throw(ArgumentError("unknown run kind: $kind"))
+    finish_label_updates!(img)
     runs = k.list(img)
     i = findfirst(r -> r.key == key && r.value_name == value_name, runs)
     i === nothing && return false

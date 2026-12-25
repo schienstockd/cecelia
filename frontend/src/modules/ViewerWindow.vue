@@ -956,7 +956,7 @@ const INTERACT_MODES = [
   { value: 'view', name: 'Move', icon: 'pi pi-hand', tip: 'Drag moves the view' },
   { value: 'select', name: 'Select', icon: 'pi pi-mouse-pointer', tip: 'A click picks a cell' },
   { value: 'measure', name: 'Measure', icon: 'pi pi-measure', tip: 'Drag a line to read its length' },
-  { value: 'edit', name: 'Edit', icon: 'pi pi-pencil', tip: 'Correct cell outlines, coming soon' },
+  { value: 'edit', name: 'Edit', icon: 'pi pi-pencil', tip: 'Correct cell outlines' },
 ]
 // One button showing the current mode; the three sit in a menu under it — a "which mode am I in"
 // readout does not need three buttons' width beside 2D / 3D.
@@ -3364,7 +3364,7 @@ const {
 // ── Edit ─────────────────────────────────────────────────────────────────────────
 const edit = useVwEditMode({
   projectUid, imageUid, on: editMode, t, z: zPlane, shown: frameIsCurrent,
-  meta, cam, canvas, canvasSize, mode, labelName, zWindowActive, slabLevel, renderNX, renderNY,
+  meta, cam, canvas, canvasSize, mode, labelName, zWindowActive, slabLevel, renderNX, renderNY, imageName: () => meta.value?.name ?? imageUid,
   otherMask: () => !!(previewVn.value || liveVn.value || scratchVn.value || viewerStore.modelCompare),
   redraw: () => frame.redraw(), leave: () => setInteractMode('view'),
 })
@@ -5270,8 +5270,10 @@ onUnmounted(() => {
                      v-model:keep-neighbours="settings.viewerEditKeepNeighbours"
                      :state="edit.state.value" :blocked="edit.blocked.value"
                      :selected="edit.selected.value" :cell="edit.cell.value" :stack="(meta?.nZ ?? 1) > 1"
+                     :images="meta?.valueNames ?? []" :image="meta?.valueName ?? ''"
+                     :updating="edit.updating.value" :saving="edit.waiting.value > 0"
                      :note="edit.note.value" @merge="edit.merge" @remove="edit.remove"
-                     @clear="edit.clear" @discard="edit.discard" />
+                     @clear="edit.clear" @discard="edit.discard" @update="edit.update" />
         <template v-else>
         <!-- Annotations sits with the viewport controls above rather than beside the layer sections
              below: scale bar, timestamp, grid and landscape are overlays on the view (never baked

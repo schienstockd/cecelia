@@ -53,7 +53,7 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
 
   const blocked = computed(() =>
     !d.valueName() ? 'Show a segmentation to edit it' : d.notHere() || state.value?.blocked || '')
-  const ready = computed(() => d.on.value && !!state.value && !blocked.value && !state.value.foreign)
+  const ready = computed(() => d.on.value && !!state.value && !blocked.value && !state.value.foreign && !state.value.updating)
   const ghost = computed(() => d.on.value ? ghostPlane(cell.value, Math.round(d.z.value)) : null)
   const onPlane = computed(() => !!cell.value?.planes.some(p => p.z === Math.round(d.z.value)))
 
@@ -61,7 +61,7 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   const fail = (e: unknown) => { note.value = { text: errorMessage(e), bad: true } }
   function adopt(s: LabelEditState) {
     if (s.valueName !== d.valueName()) return
-    state.value = s
+    state.value = { measured: state.value?.measured, tableIntensity: state.value?.tableIntensity, ...s }
     d.onSeq(s.valueName, s.seq)
   }
 
@@ -194,9 +194,17 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   /** Another window edited this mask (`labels:edited`): take its state, and look the cell up again. */
   function onEdited(s: LabelEditState) {
     if (s.valueName !== d.valueName() || waiting.value || s.seq <= (state.value?.seq ?? 0)) return
-    state.value = { ...s }
+    state.value = { measured: state.value?.measured, tableIntensity: state.value?.tableIntensity, ...s }
     void loadCell()
   }
+
+  /** Ask the server again, after the edits on their way: a task may have written the mask. */
+  const refresh = (): Promise<void> => !d.on.value || !d.valueName() ? Promise.resolve() : enqueue(async () => {
+    try {
+      adopt(await getJson<LabelEditState>('/api/labels/edits', { query: at(), cache: 'no-store' }))
+      await loadCell()
+    } catch (e) { fail(e) }
+  })
 
   // ── Following the window ──────────────────────────────────────────────────────
   watch([d.t, d.z], () => { stroke.value = null; from = null })     // it was drawn on the plane left
@@ -215,6 +223,6 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
 
   return {
     state, selected, cell, note, stroke, waiting, blocked, ready, ghost, onPlane, canUndo, canRedo,
-    setTool, undo, redo, merge, remove, discard, clear, onKey, down, move, up, shiftClick, onEdited,
+    setTool, undo, redo, merge, remove, discard, clear, onKey, down, move, up, shiftClick, onEdited, refresh,
   }
 }

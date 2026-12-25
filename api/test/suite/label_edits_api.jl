@@ -170,6 +170,30 @@
         @test count(startswith("discarded_A_"), readdir(joinpath(root, "corrections"))) == 1
         @test act("draw"; t = 0, z = 1, points = box(30, 20, 33, 22))[2].cell == 10
 
+        # *Update measures* swapped the edited mask in but was killed with the old one moved out: asking for the
+        # state finishes it, and the mask is what it was with the edits drawn on
+        drawn, on_disk = shown(), copy(base2)
+        st = load_label_edits(root, "A"); live = joinpath(root, "labels", "A.zarr")
+        ready = Cecelia.label_update_dir(root, "A"; ready = true)
+        mkpath(joinpath(ready, "mask")); mkpath(joinpath(ready, "old"))
+        mv(live, joinpath(ready, "old", "A.zarr"))
+        write_mask("A", drawn)
+        attrs = joinpath(live, ".zattrs")
+        write(attrs, JSON3.write(merge(JSON3.read(read(attrs, String), Dict{String,Any}),
+            Dict("cecelia" => Dict("labelEdits" => Dict("log" => st.id, "seq" => st.seq))))))
+        mv(live, joinpath(ready, "mask", "A.zarr"))
+        write(joinpath(ready, "manifest.json"), JSON3.write(Dict("valueName" => "A", "mask" => "A.zarr",
+            "table" => "A.h5ad", "log" => st.id, "upTo" => last(st.edits).seq, "taskId" => "t9", "by" => "",
+            "journal" => Cecelia.label_edit_journal(st.edits), "qc" => [])))
+        s = q()
+        @test (s.pending, s.foreign, s.undo, s.updating) == (0, 0, nothing, false)
+        @test haskey(s, :measured) && s.measured === nothing          # no run on record measured it
+        @test drawn != on_disk && shown() == drawn
+        @test read_slab(live, 0, 0; z = 1)[1] == drawn[:, :, 2, 1]   # in the store itself, not laid over it
+        seq[] = s.seq
+        st, r = act("delete"; t = 0, ids = [10])                      # and Edit goes on, on the same log
+        @test (st, r.pending) == (200, 1) && !any(==(10), shown())
+
         # a mask with no time axis shows its edits at every timepoint of the image over it
         p = joinpath(root, "labels", "S.zarr"); mkpath(p)
         g = zgroup(Zarr.DirectoryStore(p); attrs = Dict("multiscales" => [Dict(

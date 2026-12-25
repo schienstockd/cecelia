@@ -2959,7 +2959,10 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
 - **Edit** (interaction mode, one plane) — correct the shown mask: Select, Draw, Merge, Delete, undo / redo.
   Each edit is saved to the mask's log and drawn at once; the mask store is not rewritten
   (`api/src/label_edits_api.jl`). Edit's letter keys work only while it is on, and leaving the single plane
-  leaves Edit. Layout: `docs/todo/correction-draw/mock.html`.
+  leaves Edit. *Update measures* writes the edits into the mask and its table
+  (`composables/useVwMeasureUpdate.ts`, task `segment.update_measures`, `docs/SEGMENTATION.md` → *Update
+  measures*); it asks for the measure settings only when the last measure is not on record. Layout:
+  `docs/todo/correction-draw/mock.html`.
 - **⚙ Advanced** — Remember (`viewerAutoSaveLayerProps`) and Re-read from disk.
 - **Auto-update on task results** — `composables/useViewerAutoUpdate.ts`, mounted once in `App.vue`
   (main window), so it runs whether or not the viewer is open.
