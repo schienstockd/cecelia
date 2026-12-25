@@ -169,21 +169,30 @@ def _refuse_unknown_v4_model(model_type):
     cyto3 label. Julia routes v3 names to the `cellpose-v3` env; this is the backstop for anything that
     gets here anyway — run or preview.
     """
+    import importlib.util
     import os
     if model_type in _CELLPOSE_V4_BUILTINS or os.path.isfile(str(model_type)):
         return
+    if model_type in _CELLPOSE_DINO_BUILTINS:
+        if importlib.util.find_spec('dinov3') is not None:
+            return
+        raise ValueError(
+            f"{model_type!r} needs Meta's dinov3 package, which this environment does not have. "
+            "It runs in the 'cellpose-dino' env — install it from the task's page (Install under the model parameter).")
     if model_type in _CELLPOSE_V3_BUILTINS:
         raise ValueError(
             f'{model_type!r} is a cellpose 3 model and this process runs cellpose 4 (the default env). '
             "It runs in the 'cellpose-v3' env — install it from the task's page (Install under the model parameter).")
     raise ValueError(
         f'Cellpose model {model_type!r} is neither a cellpose 4 built-in '
-        f'({", ".join(_CELLPOSE_V4_BUILTINS)}) nor a checkpoint file; cellpose 4 would silently '
+        f'({", ".join(_CELLPOSE_V4_BUILTINS + _CELLPOSE_DINO_BUILTINS)}) nor a checkpoint file; cellpose 4 would silently '
         'load cpsam_v2 in its place.')
 
 
 #: Cellpose 4 built-in names — `BUILTIN_CELLPOSE_MODELS` with backend `:v4` (app/src/config/models.jl).
 _CELLPOSE_V4_BUILTINS = ('cpsam_v2', 'cpsam')
+#: The same list's `:dino` entries: cellpose 4 too, but they import `dinov3` (the `cellpose-dino` env).
+_CELLPOSE_DINO_BUILTINS = ('cpdino-vitb', 'cpdino')
 
 
 class CellposeUtils(SegmentationUtils):

@@ -223,6 +223,7 @@ function main()
         check_frontend_deps(),
         check_credential_env(),
         check_optional_pixi_env("cellpose-v3"),
+        check_optional_pixi_env("cellpose-dino"),
     ]
 
     for r in rows; _print(r); end

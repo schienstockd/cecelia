@@ -181,8 +181,10 @@ naming a vault that does not exist should not empty the picker.
 #   * cellpose/coastal — value = full filename (with `.pt`), the runner accepts either.
 #   * denoise/flow     — value = stem, since the training task and picker both use stems.
 const _OPTION_SOURCES = Dict{String,Function}(
-    # `backend`: which pixi env runs it. The model comparison offers only the form's own env.
-    "cellposeModels" => () -> [(value = String(m.name), label = String(m.label), backend = String(m.backend))
+    # `backend`: which pixi env runs it, `installed`: whether that env is there. The model comparison
+    # offers only installed models that can share the form's preview worker.
+    "cellposeModels" => () -> [(value = String(m.name), label = String(m.label),
+                                backend = String(m.backend), installed = m.installed)
                                for m in list_cellpose_models()],
     "coastalModels"  => () -> [(value = String(m.name), label = String(m.label))
                                for m in list_coastal_models()],
