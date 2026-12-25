@@ -33,7 +33,7 @@ from cecelia.utils.atomic_io import write_h5ad_atomic
 import cecelia.utils.zarr_utils as zarr_utils
 import anndata as ad
 
-from cecelia.utils.label_props_utils import skimage_centroid_axis_names
+from cecelia.utils.label_props_utils import LabelPropsView, is_categorical_obs, skimage_centroid_axis_names
 
 try:
     import trimesh as _trimesh
@@ -88,6 +88,9 @@ MEASURE_OBS_COLUMNS = ("pass",)
 #: every clustering and shape list), one column per channel the import probe found clipped
 #: (`clipCeilings`, from `meta.saturation`). Counted on the RAW values, before any Gaussian pre-smooth.
 CLIPPED_OBS_PREFIX = 'clipped_voxels_'
+
+#: Corrected intensities (`segment.afCells`): made from the measured ones afterwards, not measured.
+AF_PREFIX = 'af_'
 
 
 def clipped_obs_column(c: int) -> str:
@@ -244,6 +247,9 @@ class MeasureUtils:
         # `measure_clip_ceilings`). A voxel AT the ceiling counts as clipped (`saturation_stats`).
         self.clip_ceilings      = {int(c): int(v) for c, v in
                                    (params.get('clipCeilings') or {}).items()}
+        # Only these timepoints (0-based), or None for all of them. A cell's measures come from its own
+        # timepoint, so its row is the one a full run writes (`splice_timepoints` relies on it).
+        self.timepoints         = params.get('timepoints')
 
     # ── public entry point ────────────────────────────────────────────────────
 
@@ -353,7 +359,7 @@ class MeasureUtils:
             # an object's box, since a halo reaches past its cell and must fit in the same crop.
             regions: list = []
             n_outliers = n_objects = 0
-            for t_idx in range(n_t):
+            for t_idx in (range(n_t) if self.timepoints is None else self.timepoints):
                 bbox = scan_label_bboxes(base_arr, l_la_t, t_idx, spatial, block, pool, store_axes)
                 if bbox is None:
                     log.log(f'>> t {t_idx + 1}/{n_t}: no labels')
@@ -781,3 +787,56 @@ def _count_by_label(uniq: np.ndarray, inv: np.ndarray, mask: np.ndarray) -> pd.S
     counts = np.bincount(inv.ravel(), weights=mask.ravel(), minlength=uniq.size)
     keep = uniq != 0
     return pd.Series(counts[keep].astype(np.int64), index=uniq[keep])
+
+
+def splice_timepoints(old_path, part_path, out_path, timepoints, touched) -> bool:
+    """Write the table a full re-measure would give, from ``old_path`` and a re-measure of ``timepoints``
+    only (``part_path``; no such file = no cell left there). False, with nothing written, when the two
+    can't be trusted to be measured alike: other columns or units, or a cell at those timepoints that
+    is not in ``touched`` and came out different, or none to compare. Measure columns only: what else the
+    old table holds is `carry_table`'s.
+    """
+    a = LabelPropsView(old_path).adata
+    if 'temporal' not in a.obsm:
+        return False
+    at_edit = np.isin(np.asarray(a.obsm['temporal'])[:, 0], timepoints)
+    cols = [v for v in a.var_names if not v.startswith(AF_PREFIX)]
+    obs = [c for c in a.obs.columns if is_measure_obs_column(c)]
+    parts = [_measured_part(a, ~at_edit, cols, obs)]
+    like = a
+    if os.path.exists(part_path):
+        like = b = LabelPropsView(part_path).adata
+        same_uns = all(np.array_equal(a.uns.get(k), b.uns.get(k)) for k in
+                       ('shape_units', 'intensity_measure', 'spatial_cols', 'temporal_cols'))
+        if (not same_uns or set(cols) != set(b.var_names) or set(obs) != set(b.obs.columns)
+                or parts[0].obs_names.isin(b.obs_names).any()):
+            return False
+        cols, obs = list(b.var_names), list(b.obs.columns)
+        both = a.obs_names[at_edit].intersection(b.obs_names).difference([str(int(i)) for i in touched])
+        x, y = (_measured_part(t, t.obs_names.get_indexer(both), cols, obs) for t in (a, b))
+        if not len(both) or not np.allclose(x.X, y.X, rtol=1e-4, atol=1e-6, equal_nan=True) \
+                or any(list(x.obs[c]) != list(y.obs[c]) for c in obs):
+            return False
+        parts = [_measured_part(a, ~at_edit, cols, obs), b]
+    if not sum(p.n_obs for p in parts):
+        return False
+    df = pd.concat([p.obs[obs].astype({c: object for c in obs if is_categorical_obs(p.obs[c])}) for p in parts])
+    for c in obs:
+        if is_categorical_obs(df[c]):
+            df[c] = pd.Categorical(df[c].astype(str))
+    out = ad.AnnData(X=np.concatenate([np.asarray(p.X, dtype=np.float32) for p in parts]), obs=df,
+                     var=pd.DataFrame(index=cols),
+                     obsm={k: np.concatenate([np.asarray(p.obsm[k], dtype=np.float32) for p in parts])
+                           for k in ('spatial', 'temporal')},
+                     uns={k: like.uns[k] for k in ('spatial_cols', 'temporal_cols', 'intensity_measure', 'shape_units')
+                          if k in like.uns})
+    order = np.lexsort((out.obs_names.astype(np.int64), out.obsm['temporal'][:, 0]))
+    write_h5ad_atomic(out[order].copy(), out_path)
+    return True
+
+
+def _measured_part(adata, rows, cols, obs):
+    t = adata[rows, cols]
+    X = t.X.toarray() if hasattr(t.X, 'toarray') else np.asarray(t.X)
+    return ad.AnnData(X=X, obs=t.obs[obs].copy(), var=pd.DataFrame(index=cols),
+                      obsm={k: np.asarray(t.obsm[k]) for k in ('spatial', 'temporal') if k in t.obsm})

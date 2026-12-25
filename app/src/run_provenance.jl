@@ -92,10 +92,12 @@ function _run_output_identity(fn::AbstractString, params::Dict{String,Any}, leav
 end
 
 # A task and its composite steps, by name — what two runs must share for one to have made what the
-# other writes into (`_run_maker`).
+# other writes into (`_run_maker`) — and the tasks whose work a single task does itself (its spec's
+# `sameWorkAs`: *Update measures* measures as `segment.measureLabels` does).
 _run_step_funs(fn::AbstractString)::Set{String} =
     (t = try _task_from_fun_name(String(fn)) catch; nothing end;
-     Set{String}(vcat(String(fn), t === nothing ? String[] : _composite_step_names(t))))
+     Set{String}(vcat(String(fn), t === nothing ? String[] : _composite_step_names(t),
+                      t === nothing ? String[] : String.(something(get(something(_task_spec(t), Dict()), "sameWorkAs", nothing), String[])))))
 
 # The logged `inputs` of a run, minus a picker its composite sets itself (`_composite_sets`). A
 # correction logged while `measureLabels`' picker was on its form lists that one too, and never read it.

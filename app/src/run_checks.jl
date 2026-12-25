@@ -41,6 +41,17 @@ function run_writes_pixels(fn::AbstractString, params::Dict{String,Any}, leaves)
     (ns == "" && name != VERSIONED_DEFAULT_VAL && !task_makes_new_image(task)) ? (name, ns) : nothing
 end
 
+_running_entries(img::CciaImage) =
+    [e for e in read_run_log(img) if e isa AbstractDict && _rl_str(e, "status") == RUN_LOG_RUNNING]
+
+# Is run-log entry `e` about segmentation `value_name`: its own name, or what it writes?
+function _entry_on_value_name(e, value_name::String)::Bool
+    fn, params = _rl_str(e, "fun"), run_log_row(e).params
+    lv = _history_leaves(fn)
+    _rl_str(e, "valueName") == value_name ||
+        (lv !== nothing && first(_run_output_identity(fn, params, lv)) == value_name)
+end
+
 # What names a stopped run in `stoppedRun`: its task id, or its start for an entry without one.
 _run_check_id(e) = (t = _rl_str(e, "taskId"); isempty(t) ? _rl_str(e, "at") : t)
 
@@ -79,7 +90,7 @@ function checkable_runs(img::CciaImage; staleness = stale_outputs_for(img))
             isempty(task_corrected_key(fn)) && (plain[out] = i)
         elseif status == RUN_LOG_RUNNING
             push!(active, out)
-        elseif status in ("failed", "cancelled", RUN_LOG_INTERRUPTED) && length(_run_step_funs(fn)) > 1
+        elseif status in ("failed", "cancelled", RUN_LOG_INTERRUPTED) && _task_from_fun_name(fn) isa CompositeTask
             # a composite's masks may already be the stopped run's; a single step swaps its result in at the end
             stopped[out] = i
         end

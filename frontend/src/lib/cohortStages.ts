@@ -8,6 +8,7 @@
 export const COHORT_STAGES: Record<string, string[]> = {
   segment:           ['segment.cellpose', 'segment.coastal', 'segment.importLabels',
                       'segment.measureLabels', 'segment.branching', 'segment.correct',
+                      'segment.update_measures',
                       'segment.afCells'],
   opticalFlow:       ['opticalFlow.train'],
   tracking:          ['tracking.bayesian_tracking', 'tracking.track_measures', 'tracking.correct',

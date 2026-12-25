@@ -17,8 +17,7 @@ import cecelia.utils.script_utils as script_utils
 from cecelia.utils.label_props_utils import LabelPropsView, _CHANNEL_RE
 from cecelia.utils.cell_af_utils import correct_cell_af, same_dye_correlation
 from cecelia.utils.atomic_io import write_json_atomic
-
-PREFIX = "af_"
+from cecelia.utils.measure_utils import AF_PREFIX as PREFIX
 
 
 def run(params):
