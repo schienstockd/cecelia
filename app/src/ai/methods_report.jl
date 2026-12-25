@@ -138,6 +138,7 @@ function _mr_missing_pops(fn::AbstractString, entries, defined::Set{String})::Ve
                 r = string(ref)
                 (_whole_pop(r) || any(seg -> startswith(seg, "_"), split(r, '/'))) && continue
                 ls, path = _split_pop_ref(r, own)
+                is_root(path) && continue        # `Tcells/`: every cell, nothing to define
                 "$ls$path" in defined || push!(out, r)
             end
         end
@@ -440,7 +441,7 @@ function _mr_node_params(run, n; um_scales = (1.0,))::String
     changed = String[]
     for k in sort!(collect(keys(first(flats))))
         (startswith(k, "_") || is_bookkeeping_param(k)) && continue
-        v = first(flats)[k][1]
+        v = _history_value(first(flats)[k][1], get(something(leaves, Dict{String,_HistoryLeaf}()), k, nothing))
         same = all(f -> (d = f[k][2]; d === missing ? _hp_empty(v) : _hp_key(v) == _hp_key(d)), flats)
         same || push!(changed, "$k=$(_hp_show(v))")
     end

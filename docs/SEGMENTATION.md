@@ -1699,6 +1699,9 @@ inside it (`placeBox`) when the corner is off-screen. An image within the budget
 previewed whole (`previewBoxNeeded`). Geometry: `frontend/src/utils/viewer/previewBox.ts`; bridged
 across windows as `viewerStore.previewBox`. 3D views ignore it.
 
+**Several models at once.** *Compare in preview* runs the same params with other models on the same box
+and shows their outlines side by side: [`UI.md`](UI.md) → *Comparing models in the preview*.
+
 **Where the compute happens.** `preview/preview_worker.py`, a resident process on **:7656** (like the
 legacy bridge and Pluto, on the un-pooled `jobs.jl` rail — a preview that queued behind a full
 segmentation would not be a preview). Resident because a process that can segment costs **17.7 s** of

@@ -61,6 +61,7 @@ import PoolThrottle from '../components/PoolThrottle.vue'
 import ChipSelect, { type ChipOption } from '../components/ChipSelect.vue'
 import TaskPreviewControls from '../components/TaskPreviewControls.vue'
 import { previewValueName } from '../utils/taskPreview'
+import { compareOptions, modelLabels, modelSource, withModel } from '../utils/modelCompare'
 import { liveGroups, queueAfterLabel, queueAfterTarget, queueAfterTemplate, type LiveGroup } from '../utils/queueAfter'
 import { taskParamsName, namesParamsRecord, taskReads } from '../utils/taskOutput'
 import { staleReadNote } from '../lib/staleOutputs'
@@ -1279,6 +1280,10 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
           :fun-name="taskDef?.fun_name ?? ''"
           :params="previewParams"
           :previewable="canPreview"
+          :models="compareOptions(taskDef, previewParams)"
+          :labels="modelLabels(taskDef)"
+          :model-source="modelSource(taskDef)"
+          @use-model="m => onParamEdit('models', withModel(paramValues, m).models)"
         />
 
         <!-- Pool: which queue this run joins, as a peer of Run (same height, end of the row), not a row

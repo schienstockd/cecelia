@@ -7,8 +7,8 @@ docs/ai-assist/WEEKLY_JUDGE.md → *The chart*.
 
 Three steps, each its own function so a test can drive it:
 
-1. `aggregate` — the effectiveness log, the judge's pass records and `git log` → per-week and
-   per-pass numbers. Aggregates only: no finding text, path, uid, branch or session id leaves this step.
+1. `aggregate` — the effectiveness log, the issues, the judge's token rows and `git log` → per-week
+   numbers. Aggregates only: no finding text, path, uid, branch or session id leaves this step.
 2. `render_svg` — those numbers → one SVG, byte-for-byte deterministic (same numbers, same bytes).
    No LLM, no free text from the log: every label is ours or a number, and still escaped.
 3. `publish` — an orphan single-commit `judge-assets` branch, force-pushed, built with git plumbing
@@ -57,25 +57,25 @@ from cecelia.utils.atomic_io import write_atomic, write_json_atomic  # noqa: E40
 
 
 def _load_sibling(name: str):
-    spec = _importlib_util.spec_from_file_location(f"_judge_{name}", pathlib.Path(__file__).parent / f"{name}.py")
-    mod = _importlib_util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    if (mod := sys.modules.get(f"_judge_{name}")) is None:   # one copy, so its exceptions are one class
+        spec = _importlib_util.spec_from_file_location(f"_judge_{name}", pathlib.Path(__file__).parent / f"{name}.py")
+        mod = sys.modules[spec.name] = _importlib_util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
     return mod
 
 
 _record = _load_sibling("record")
 _bugs = _load_sibling("bugs")
 _style = _load_sibling("figure_style")
-_flow = _load_sibling("flow_chart")
 _week = _load_sibling("week_chart")
-_review = _load_sibling("review")
+_backlog = _load_sibling("backlog")
+_issues = _load_sibling("issues")
 
 BRANCH = "judge-assets"
 REF = f"refs/heads/{BRANCH}"
 SVG_NAME, DATA_NAME = "effectiveness.svg", "effectiveness.json"
-#: Weeks and judge passes shown, newest last. Older ones stay in the JSON beside the SVG.
+#: Weeks shown, newest last. Older ones stay in the JSON beside the SVG.
 MAX_WEEKS = 12
-MAX_PASSES = 12
 #: A week with fewer sessions than this is drawn hollow, like a partial one, with a `*`: a handful
 #: of findings makes any percentage.
 LOW_SESSIONS = 10
@@ -116,24 +116,10 @@ PR_SWATCH = "reddish_purple"
 _SHORT = {"fanout": "Fan-out", "convention": "Convention", "result": "Result", "plan": "Plan"}
 _REVIEWER_OF = {"fanout_audit_finding": "fanout", "convention_check_finding": "convention",
                 "result_review_finding": "result", "plan_review_finding": "plan"}
-#: A pass's spend stages: its tokens in the JSON, summed into the judge's share of panel f.
+#: A weekly pass's spend stages, summed into the judge's share of panel f.
 STAGES = ("verify", "sweep", "rules")
-#: Age since a real bug was first flagged: key, upper bound in days (exclusive; None = no bound).
-#: In the JSON (`passes[].open`); the picture gives only the oldest bucket, as `N old` in panel c.
-AGES = (("under_1w", 7), ("1_2w", 14), ("over_2w", None))
-#: Panel c, the work list at a pass: every bug `open` or `unjudged`, by where it stands; key, legend
-#: name, fill, bottom-up in the stack. Fixed is sky blue, as `fixed_pre_commit` is (`_OUTCOME_LOOK`),
-#: so the light sky of `fix` reads as fixed-to-be; what waits on the maintainer is vermillion; the
-#: figure_style neutrals are waiting. The light sky is checked against the figure surface.
-WORK_LIST = (("fix", "fix", "#b8def4"), ("decide", "decide", "vermillion"),
-             ("unverified", "unverified", _style.NEUTRAL), ("unjudged", "unjudged", _style.NEUTRAL_LIGHT))
-assert set(_flow._issues.FILED_VERDICTS) <= {k for k, _, _ in WORK_LIST}, "a filed verdict needs a WORK_LIST class"
-#: The first pass panel c draws: before it, verify didn't run across the open list, and what a pass
-#: called `open` or `unmerged` meant something else, so earlier passes aren't comparable (they stay
-#: in the JSON).
-WORK_LIST_FROM = "2026-11-10"
-#: A bug on the list this many days after its finding was logged is *old*.
-OLD_DAYS = 14
+#: Panel c, the judge's issues open at each week's end: key, legend name, fill, bottom-up in the stack.
+ISSUE_KINDS = (("wrong", "wrong results", "vermillion"), ("other", "others", _style.NEUTRAL))
 #: Panel d, fix sessions (`auto_fix.jsonl`) per week: key, legend name, swatch, and the logged
 #: outcomes it counts. `landed` (a fix already on main when the session came for it) counts as
 #: fixed; a `failed` session is tried again, so it isn't an outcome.
@@ -195,11 +181,26 @@ def _token_sum(counts: _t.Any) -> int:
     return sum(v for v in counts.values() if isinstance(v, (int, float)) and not isinstance(v, bool))
 
 
+def open_issues(rows: _t.Iterable[dict], at: _dt.date) -> dict[str, int]:
+    """How many of the judge's issues (GitHub's rows) were open at the end of day `at` (UTC), and how many it closed
+    in the 7 days to then. By today's labels and last close: an issue reopened since counts as open all along."""
+    out = {"wrong": 0, "other": 0, "closed": 0}
+    for i in rows:
+        names = _backlog._agent_found.label_names(i)
+        if "pull_request" in i or not {*_backlog.AGENT_LABELS} & {*names} or _backlog.is_test_gap(i["title"], names):
+            continue
+        opened, closed = _day(i.get("created_at")), _day(i.get("closed_at"))
+        if opened and opened <= at and not (closed and closed <= at):
+            out["wrong" if _issues.WRONG_RESULT_LABEL in names else "other"] += 1
+        out["closed"] += bool(closed and at - _dt.timedelta(days=7) < closed <= at)
+    return out
+
+
 def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
               prompt_edits: _t.Sequence[_dt.date] = (), rule_edits: _t.Sequence[_dt.date] = (),
               prs: _t.Sequence[_dt.date] = (), as_of: _dt.date | None = None,
-              fix_rows: _t.Iterable[dict] = ()) -> dict:
-    """Per-week and per-pass numbers for the chart; JSON-ready and free of any text from the log.
+              fix_rows: _t.Iterable[dict] = (), issues: _t.Sequence[dict] | None = None) -> dict:
+    """Per-week numbers for the chart; JSON-ready and free of any text from the log.
 
     A *change reviewed* is one branch + parent commit a recital reviewed (reruns on the same change
     count once; an errored reviewer counts none). A *finding* is one fanout, convention or result-review finding,
@@ -207,10 +208,12 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
     (`log.per_branch_resolutions_by_slug`: one branch's fix can't hide a copy another shipped). A week's *wait*
     is each reviewer's median `duration_s` over its clean runs; its *reviewer tokens*, the sum over
     the runs that logged them (None before any did). A week is *partial* if logging began inside
-    it, or it hasn't ended by `as_of` (default: the last logged day). `passes`: `judge_passes`.
+    it, or it hasn't ended by `as_of` (default: the last logged day). Its *issues*: `open_issues` at its
+    end, None without `issues`.
     A week's *fix sessions*: the `auto_fix.jsonl` rows (`fix_rows`) logged in it, by `FIX_OUTCOMES`;
     its *fix tokens*: the sessions' token rows logged in it (one per session, no `key`; None when none);
-    its *judge tokens*: the tokens of the passes dated in it (None when none logged any)."""
+    its *judge tokens*: verify's token rows logged in it (`step`), and those of the weekly passes dated in
+    it (None when none logged any)."""
     events = list(events)
     changes: dict[_dt.date, set] = collections.defaultdict(set)
     sessions: dict[_dt.date, set] = collections.defaultdict(set)
@@ -250,25 +253,27 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
             + [(e, (e.get("payload") or {}).get("outcome")) for e in slugless]:
         found[week_of(_day(e["ts"])), _REVIEWER_OF[e["event"]]][outcome if outcome in _OUTCOME_KEYS else "none"] += 1
 
-    passes = judge_passes(records)
     fixes: dict[_dt.date, collections.Counter] = collections.defaultdict(collections.Counter)
     fix_tok: dict[_dt.date, int] = collections.defaultdict(int)
     fix_tokens_from: _dt.date | None = None
+    judge_tok: dict[_dt.date, int] = collections.defaultdict(int)
     bucket = {o: k for k, _, _, outcomes in FIX_OUTCOMES for o in outcomes}
     for row in fix_rows:
         day = _day(row.get("ts"))
         if day and row.get("outcome") in bucket:
             fixes[week_of(day)][bucket[row["outcome"]]] += 1
-        if day and not row.get("key") and isinstance(row.get("tokens"), dict):   # `auto_fix._log_tokens`
+        if day and row.get("step") == "verify":   # `verify.nightly`
+            judge_tok[week_of(day)] += _token_sum(row.get("tokens"))
+        elif day and not row.get("key") and isinstance(row.get("tokens"), dict):   # `auto_fix._log_tokens`
             fix_tok[week_of(day)] += _token_sum(row["tokens"])
             fix_tokens_from = min(fix_tokens_from or day, day)
-    judge_tok: dict[_dt.date, int] = collections.defaultdict(int)
-    for p in passes:
-        if p["tokens"]:
-            judge_tok[week_of(_dt.date.fromisoformat(p["date"]))] += sum(p["tokens"].values())
+    for r in records:
+        spent = ((r.get("run") or {}).get("spend") or {}).get("tokens") or {}
+        if (n := sum(_token_sum(spent.get(k)) for k in STAGES)) and _day(r.get("date")):
+            judge_tok[week_of(_day(r["date"]))] += n
     if not days:
         return {"weeks": [], "first_day": None, "last_day": None, "sessions": 0, "tokens_from": None,
-                "fix_tokens_from": None, "passes": passes}
+                "fix_tokens_from": None}
     first_day, last_day = min(days), max(days)
     as_of = max(as_of or last_day, last_day)
     weeks = []
@@ -291,6 +296,7 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
             "reviewer_tokens": {r: tokens[monday, r] for r, _, _ in REVIEWERS} if logged else None,
             "judge_tokens": judge_tok.get(monday),
             "fix_tokens": fix_tok.get(monday),
+            "issues": open_issues(issues, sunday) if issues is not None else None,
             "fix_sessions": {k: fixes[monday][k] for k, _, _, _ in FIX_OUTCOMES},
             "prompt_edits": sum(max(monday, first_day) <= d <= sunday for d in prompt_edits),
             "rule_edits": sum(max(monday, first_day) <= d <= sunday for d in rule_edits),
@@ -304,83 +310,7 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
     all_sessions = set().union(*sessions.values()) - {None} if sessions else set()
     return {"weeks": weeks, "first_day": first_day.isoformat(), "last_day": last_day.isoformat(),
             "sessions": len(all_sessions), "tokens_from": tokens_from and tokens_from.isoformat(),
-            "fix_tokens_from": fix_tokens_from and fix_tokens_from.isoformat(), "passes": passes}
-
-
-def real_bug(b: dict) -> bool:
-    """A bug verify called live (`fix`), the owner's call (`decide`) or already fixed (`fixed`, which
-    `record.verify_verdict` also reads off a dismissed landed fix), or a stranded commit: the flow
-    chart's *real* column."""
-    return _flow._bug_class(b)[1] == "real"
-
-
-def _gone(b: dict) -> bool:
-    """Fixed by this pass: `gone`, or dismissed with its fix found: the flow chart's *fixed* segment."""
-    return _flow._real_class(b) == "fixed"
-
-
-def _age_bucket(days: int) -> str:
-    return next(k for k, upper in AGES if upper is None or days < upper)
-
-
-def _work_list_class(b: dict) -> str | None:
-    """Where a bug stands on a pass's work list (`WORK_LIST`), or None when it isn't on it: `open`
-    by its verify verdict (a stranded commit counts as `fix`, as everywhere), or `unjudged`."""
-    if b.get("status") == "unjudged":
-        return "unjudged"
-    if b.get("status") != "open":
-        return None
-    verdict = _flow._issues._verdict(b)
-    return verdict if verdict in _flow._issues.FILED_VERDICTS else "unverified"
-
-
-def judge_passes(records: _t.Sequence[dict]) -> list[dict]:
-    """One entry per pass record, oldest first: its real bugs still `open`, by age since flagged
-    (`AGES`); how many real bugs it found gone for the first time (`fixed`); its tokens per stage
-    (`STAGES`, cache reads included), None when it logged none. And its work list: every bug on it
-    by `WORK_LIST` class (`list`), how many of those were logged over `OLD_DAYS` days before the
-    pass (`old`), and how many bugs on the previous pass's list it found gone (`cleared`).
-
-    A bug is *flagged* at the first pass where it was real (`real_bug`): a pass record carries every
-    bug forward with its latest verify verdict, so earlier records are what date it."""
-    flagged: dict[str, _dt.date] = {}
-    fixed_once: set[str] = set()
-    listed: set[str] = set()
-    out = []
-    for r in sorted((r for r in records if r.get("kind") == "pass" and _day(r.get("date"))),
-                    key=lambda r: r["date"]):
-        day = _day(r["date"])
-        ages = collections.Counter()
-        fixed = 0
-        work, old, cleared, now = collections.Counter(), 0, 0, set()
-        for b in r.get("bugs") or []:
-            key = b.get("key")
-            if not key:
-                continue
-            cls = _work_list_class(b)
-            if cls:
-                now.add(key)
-                work[cls] += 1
-                logged = _day(b.get("logged")) or _day(b.get("first_seen"))
-                old += bool(logged and (day - logged).days > OLD_DAYS)
-            elif key in listed and _gone(b):
-                cleared += 1
-            if key not in flagged and real_bug(b):
-                flagged[key] = day
-            if key not in flagged:
-                continue
-            if b.get("status") == "open":
-                ages[_age_bucket((day - flagged[key]).days)] += 1
-            elif _gone(b) and key not in fixed_once:
-                fixed_once.add(key)
-                fixed += 1
-        listed = now
-        spent = ((r.get("run") or {}).get("spend") or {}).get("tokens") or {}
-        stages = {k: _token_sum(spent.get(k)) for k in STAGES}
-        out.append({"date": r["date"], "open": {k: ages[k] for k, _ in AGES}, "fixed": fixed,
-                    "tokens": stages if sum(stages.values()) else None,
-                    "list": {k: work[k] for k, _, _ in WORK_LIST}, "old": old, "cleared": cleared})
-    return out
+            "fix_tokens_from": fix_tokens_from and fix_tokens_from.isoformat()}
 
 
 # ── 2. render ──────────────────────────────────────────────────────────────────────────────────
@@ -408,9 +338,9 @@ def _mtok(n: float) -> str:
 
 def describe(data: dict) -> str:
     """The chart in words: the SVG's `<desc>`, for a screen reader or anyone who can't see the bars."""
-    if not data["weeks"] and not data.get("passes"):
+    if not data["weeks"]:
         return "No reviews logged yet."
-    parts = [] if drawn_weeks(data) or data.get("passes") else ["The first week is still running."]
+    parts = [] if drawn_weeks(data) else ["The first week is still running."]
     for w in drawn_weeks(data):
         f = w["findings"]
         split = "; ".join(f"{name}: {sum(w['by_reviewer'][r].values())} findings, "
@@ -429,12 +359,9 @@ def describe(data: dict) -> str:
                      f"{w['changes']} changes reviewed across {w['sessions']} sessions, {w['prs']} PRs merged; "
                      f"{sum(f.values())} findings, "
                      + ", ".join(f"{f[k]} {label}" for k, label, _ in OUTCOMES) + f" ({split})."
+                     + (f" Issues open at its end: {w['issues']['wrong']} wrong results, {w['issues']['other']} "
+                        f"others; {w['issues']['closed']} closed." if w.get("issues") else "")
                      + fixing + judging)
-    for p in drawn_passes(data):   # what c draws, like drawn_weeks for the rest
-        parts.append(f"Judge pass of {_fmt_day(p['date'])}: {sum(p['list'].values())} bugs on the work list ("
-                     + ", ".join(f"{p['list'][k]} {name}" for k, name, _ in WORK_LIST)
-                     + f"), {p['old']} logged over {OLD_DAYS // 7} weeks before it; {p['cleared']} fixed since the "
-                     "last pass.")
     return " ".join(parts)
 
 
@@ -457,24 +384,11 @@ def drawn_weeks(data: dict) -> list[dict]:
     return weeks[-MAX_WEEKS:]
 
 
-def drawn_passes(data: dict) -> list[dict]:
-    """The passes panel c draws: from `WORK_LIST_FROM`, the last `MAX_PASSES`."""
-    return [p for p in data.get("passes") or [] if p["date"] >= WORK_LIST_FROM and "list" in p][-MAX_PASSES:]
-
-
-def _window(weeks: list[dict], passes: list[dict]) -> tuple[_dt.date, _dt.date] | None:
-    """The days the panels cover: the first drawn week's Monday (or an earlier pass) to the last
-    drawn week's Sunday (or a later pass). The header and footer say this span, nothing wider."""
-    days = [_dt.date.fromisoformat(p["date"]) for p in passes]
-    if weeks:
-        days += [_dt.date.fromisoformat(weeks[0]["week"]),
-                 _dt.date.fromisoformat(weeks[-1]["week"]) + _dt.timedelta(days=6)]
-    return (min(days), max(days)) if days else None
-
-
 def drawn_span(data: dict) -> tuple[_dt.date, _dt.date] | None:
-    """`_window` of what `render_svg` draws: the dates the header, footer and push message give."""
-    return _window(drawn_weeks(data), drawn_passes(data))
+    """The first drawn week's Monday to the last one's Sunday: the dates the header, footer and push message give."""
+    weeks = drawn_weeks(data)
+    return (_dt.date.fromisoformat(weeks[0]["week"]),
+            _dt.date.fromisoformat(weeks[-1]["week"]) + _dt.timedelta(days=6)) if weeks else None
 
 
 def thin(w: dict) -> bool:
@@ -631,22 +545,12 @@ def _bars(axes: _Axes, stacks: list[list[tuple[float, str]] | None], *, hollow: 
                     f'font-weight="700" text-anchor="middle" fill="{c}">{esc(text)}</text>')
 
 
-def _pass_labels(p: dict, slot: float, pal: dict[str, str]) -> tuple[tuple[str, ...], str] | None:
-    """`N old` (dim) over `N fixed` (the darker blue: sky blue text is too faint on the light surface)
-    above a pass's bar: how many on its list were logged over `OLD_DAYS` days before it, and how many
-    on the last pass's list it found gone. Just the numbers when the words don't fit the slot."""
-    lines = (f"{p['old']} old", f"{p['cleared']} fixed")
-    fits = max(len(t) for t in lines) * _CHAR_W[10] <= slot - 2
-    return (lines if fits else (f"{p['old']}", f"{p['cleared']}")), (_style.DIM, pal["blue"])
-
-
 def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
     """The chart. Same `data`, same bytes: no clock, no random ids, fixed number formatting."""
     pal = palette or load_hex()
     W, H = 1280, 708
     left = 20
-    # the week still running is in the JSON, not the picture: the judge-pass panels can't show a pass
-    # that hasn't happened, so the week panels don't show a week that hasn't ended either. The thin
+    # the week still running is in the JSON, not the picture. The thin
     # weeks before logging got going stay out too: they'd only stretch the axis. A thin week after
     # that is drawn, hollow, with a `*`.
     weeks = drawn_weeks(data)
@@ -697,18 +601,20 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
               ylabel="Fixed before commit (%)", labels=days, peak=100, percent=True, legend=reviewer_legend)
     b.events(weeks)
     _lines(b, by_reviewer(_fixed))
-    # c: the work list at each pass, by where each bug stands
-    passes = drawn_passes(data)
-    if passes:
-        fill = {k: pal.get(f, f) for k, _, f in WORK_LIST}
-        tops = [sum(p["list"].values()) for p in passes]
-        c = _Axes(add, x=xs[2], y=row[0], w=col, letter="c", title="Work list at each judge pass",
-                  ylabel="Bugs", labels=[_fmt_day(p["date"]) for p in passes], peak=max(tops) * 1.2 or 1,
-                  xlabel="Judge pass", legend=[("box", name, fill[k]) for k, name, _ in WORK_LIST])
-        _bars(c, [[(p["list"][k], fill[k]) for k, _, _ in WORK_LIST] for p in passes],
-              above=[_pass_labels(p, c.slot, pal) for p in passes])
+    # c: the judge's issues open at each week's end
+    kept = [w.get("issues") for w in weeks]
+    title_c = "Judge issues open at the week's end"
+    if any(kept):
+        fill = {k: pal.get(f, f) for k, _, f in ISSUE_KINDS}
+        c = _Axes(add, x=xs[2], y=row[0], w=col, letter="c", title=title_c, ylabel="Open (label: closed)", labels=days,
+                  peak=max(n["wrong"] + n["other"] for n in kept if n) * 1.12 or 1,
+                  legend=[("box", name, fill[k]) for k, name, _ in ISSUE_KINDS])
+        c.events(weeks)
+        _bars(c, [n and [(n[k], fill[k]) for k, _, _ in ISSUE_KINDS] for n in kept],
+              above=[((str(n["closed"]),), pal["blue"]) if n and (n["closed"] or n["wrong"] or n["other"]) else None
+                     for n in kept])
     else:
-        _note(add, xs[2], row[0], "c", "Work list at each judge pass", "No judge pass yet.")
+        _note(add, xs[2], row[0], "c", title_c, "GitHub couldn't be read for this render.")
     # d: fix sessions per week
     fx = [w.get("fix_sessions") or {} for w in weeks]
     if any(sum(f.values()) for f in fx):
@@ -770,7 +676,7 @@ def _note(add, x: float, y: float, letter: str, title: str, *lines: str) -> None
 
 def _footer(span: tuple[_dt.date, _dt.date] | None, sessions: int, x: int, H: int, *,
             fix_tokens_from: str | None = None) -> str:
-    """`span`: `_window`; `sessions`: distinct ones in the drawn weeks; `fix_tokens_from`: the first day
+    """`span`: `drawn_span`; `sessions`: distinct ones in the drawn weeks; `fix_tokens_from`: the first day
     a fix session logged its tokens (the weeks before it lack them)."""
     fixes = (f"fix sessions' from {_fmt_day(fix_tokens_from)}" if fix_tokens_from
              else "fix sessions' not logged yet")
@@ -782,8 +688,8 @@ def _footer(span: tuple[_dt.date, _dt.date] | None, sessions: int, x: int, H: in
         "Result review: does a change make a result wrong · Plan review: does a parked plan hold up against the code",
         f"* beside a hollow point or bar: a week only partly logged, or under {LOW_SESSIONS} sessions · * on its own: "
         "no tokens logged · tokens include cache reads; " + fixes,
-        "c: every bug open or not yet judged, by verify's verdict · above each bar: old = logged over "
-        f"{OLD_DAYS // 7} weeks before, fixed = on the last pass's list and gone now",
+        "c: issues agents or the judge filed, open when the week ended, by today's labels · above each bar: closed "
+        "that week, fixed or not",
         "Dotted rules: " + " · ".join(f"{k} {_fmt_day(day.isoformat())} {what}" for k, (day, what) in enumerate(EVENTS, 1)),
         f"{through} · how it is counted: docs/ai-assist/AGENT_RECORD.md",
     )
@@ -858,14 +764,12 @@ BRANCH_README = """# judge-assets
 Generated by the weekly judge (`scripts/judge/chart.py`). One commit, force-pushed each week:
 history is not kept here. Do not edit; do not merge into `main`.
 
-- `effectiveness.svg` — the weekly chart: per week, and per judge pass.
-- `findings-flow.svg` — where every finding went, start to finish (`flow_chart.py`).
+- `effectiveness.svg` — the weekly chart.
 - `week-by-area.svg` — every week by area: its share of prompts and of the maintainer's asks, PRs
   merged by who started them, the real bugs found in them (`week_chart.py`).
-- `effectiveness.json` — the numbers behind them (aggregates only; the flow's under `flow`, the week's
-  under `week`).
+- `effectiveness.json` — the numbers behind them (aggregates only; the week chart's under `week`).
 
-All three are shown, with method and limits, in `docs/ai-assist/AGENT_RECORD.md` on `main`.
+Both are shown, with method and limits, in `docs/ai-assist/AGENT_RECORD.md` on `main`.
 """
 
 
@@ -875,7 +779,7 @@ def chart_dir() -> pathlib.Path:
 
 def publish(svg: str, data: dict, *, git: Git, state_path: pathlib.Path,
             others: _t.Mapping[str, str] | None = None) -> dict:
-    """Put `svg`, the `others` (file name → SVG: the flow and week charts) and `data` on `judge-assets`
+    """Put `svg`, the `others` (file name → SVG: the week chart) and `data` on `judge-assets`
     as its only commit. Returns what happened: `{"pushed": sha}` or `{"skipped": why}`. Raises on a
     failed git call; `update` catches it."""
     others = dict(others or {})
@@ -931,23 +835,30 @@ def pr_files(*, repo: pathlib.Path = _REPO, ref: str = "HEAD") -> dict[str, list
 
 
 def real_bugs(records: _t.Sequence[dict]) -> list[dict]:
-    """Every bug any pass holds, at its newest record, that is real: its branch and when it was logged."""
+    """Every bug a weekly pass held, at its newest record, that verify called live, the maintainer's to decide or
+    already fixed (an older record said `dismiss` of a landed fix), or that is a stranded commit: its branch and
+    when it was logged. The passes before December 23, 2026 are the last to list bugs."""
+    def real(b: dict) -> bool:
+        verdict = (b.get("verify") or {}).get("verdict")
+        landed = b.get("fix_landed") or "fix-landed" in ((b.get("issue") or {}).get("labels") or ())
+        return b.get("kind") == "stranded" or verdict in ("fix", "decide", "fixed") or verdict == "dismiss" and bool(landed)
+
     newest: dict[str, dict] = {}
     for r in records:
         for b in r.get("bugs") or []:
             if b.get("key"):
                 newest[b["key"]] = b
-    return [{"branch": b.get("branch"), "logged": b.get("logged")} for b in newest.values() if real_bug(b)]
+    return [{"branch": b.get("branch"), "logged": b.get("logged")} for b in newest.values() if real(b)]
 
 
 def history_data(events: _t.Sequence[dict], records: _t.Sequence[dict], *,
-                 prs: _t.Callable[..., list[dict] | None] = merged_prs_since,
+                 prs: _t.Callable[..., list[dict] | None] | None = None,
                  files: _t.Callable[[], dict[str, list[dict]]] | None = None,
                  requests: _t.Callable[[], list[dict]] | None = None, repo: pathlib.Path = _REPO,
                  as_of: _dt.date | None = None, ceiling_path: pathlib.Path = CEILING_PATH) -> dict | None:
     """`week_chart.history` from every merged PR, its files from `git log`, the request store, the
     recital's runs and every pass's real bugs. None when `gh` can't list the PRs."""
-    merged = prs(None, cwd=str(repo), fields=_HISTORY_FIELDS, limit=_HISTORY_LIMIT)
+    merged = (prs or merged_prs_since)(None, cwd=str(repo), fields=_HISTORY_FIELDS, limit=_HISTORY_LIMIT)
     if merged is None:
         return None
     by_sha = (files or (lambda: pr_files(repo=repo)))()
@@ -957,26 +868,30 @@ def history_data(events: _t.Sequence[dict], records: _t.Sequence[dict], *,
         if sha in by_sha:
             rows.append({**p, "files": by_sha[sha]})
     runs = [e for e in events if str(e.get("event", "")).endswith("_run") and e.get("branch")]
-    last = (records[-1].get("run") or {}).get("ts") if records else None
+    last = next(((r.get("run") or {}).get("ts") for r in reversed(records) if r.get("bugs")), None)
     return _week.history(rows, (requests or _request_records)(), real_bugs(records), {e["branch"] for e in runs},
                          as_of=as_of or _dt.date.today(), recital_from=min((e["ts"] for e in runs), default=None),
                          last_pass=last, ceiling=_week.load_ceiling(ceiling_path))
 
 
 def update(*, push: bool, repo: pathlib.Path = _REPO, git: Git | None = None, dry: bool = False,
-           out_dir: pathlib.Path | None = None) -> dict:
+           out_dir: pathlib.Path | None = None, gh: "_issues.Gh | None" = None) -> dict:
     """Render from the local log and records, write the files beside the log, and push if asked.
     Never raises: what happened, or the error, comes back as a dict for the pass's record."""
     try:
         events, records = list(read_events()), _record.pass_records()
-        data = aggregate(events, records,
+        try:
+            gh = gh or _issues.Gh(_issues.repo_slug())
+            issues = gh.issues(gh.login())
+        except _issues.GhError as e:   # panel c says so
+            print(f"chart: issues not read: {str(e)[:200]}", file=sys.stderr)
+            issues = None
+        data = aggregate(events, records, issues=issues,
                          prompt_edits=doc_edits(PROMPT_DOCS, repo=repo), rule_edits=doc_edits(RULE_DOCS, repo=repo),
                          prs=pr_merges(repo=repo), as_of=_dt.date.today(),
-                         fix_rows=read_events(_review.auto_path()))
+                         fix_rows=read_events(_backlog.auto_path()))
         svg = render_svg(data)
-        span = drawn_span(data)   # the flow figure ends where this one does
-        data["flow"] = _flow.aggregate(events, records, through=span and span[1].isoformat())
-        others = {_flow.FLOW_NAME: _flow.render_svg(data["flow"])}
+        others = {}
         week = history_data(events, records, repo=repo)
         out_dir = out_dir or chart_dir()
         out_dir.mkdir(parents=True, exist_ok=True)

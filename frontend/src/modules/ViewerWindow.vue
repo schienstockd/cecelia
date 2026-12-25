@@ -41,6 +41,11 @@ import { pickLayerSelections, pickOutlineLabels } from '../utils/viewer/pickSele
 import { isStepMode, stepRgbFor } from '../utils/viewer/trackClass'
 import { popTypeSwitches, type OverlayReport, type planOverlays } from '../utils/viewer/viewerRequest'
 import { awaitIdle } from '../utils/awaitIdle'
+import VwShortcuts from '../components/viewerWindow/VwShortcuts.vue'
+import VwCompareBar from '../components/viewerWindow/VwCompareBar.vue'
+import VwCompareMirrors from '../components/viewerWindow/VwCompareMirrors.vue'
+import VwCompareOutlines from '../components/viewerWindow/VwCompareOutlines.vue'
+import { COMPARE_COLOURS, useVwCompare } from '../composables/useVwCompare'
 import { visibleRegion as computeVisibleRegion, type VisibleRegion } from '../utils/viewer/visibleRegion'
 import { reconcilePopEyes, reconcileRibbonEyes, samePopEyes, setAllPopEyes, soloPopEyes, popEyeOn,
          eyeKey, flipPopEye,
@@ -70,9 +75,9 @@ import {
   type VolumeRenderer, type UniformState, type FrameSample,
 } from '../lib/webgpu/volumeRenderer'
 import { createBrickVolumeRenderer, type BrickSource } from '../lib/webgpu/brickVolumeRenderer'
-import { createTileRenderer, type TileRenderer, type TileDraw } from '../lib/webgpu/tileRenderer'
+import { createTileRenderer, type TileRenderer } from '../lib/webgpu/tileRenderer'
 import {
-  tileKeyStr, tileFetchRect, tilesInHalo, tileEvictions, viewportCentreTile, levelMeta,
+  tileKeyStr, tileFetchRect, tileDrawList, tilesInHalo, tileEvictions, viewportCentreTile, levelMeta,
   tileGridDims, tileMaskSourceId, tileImageSourceId, channelSwapDrawn, previewBadgeText, retryWhenMaskMoved, channelRuns, splitChannelSlab, planeNeedsTiling,
   tilePrefetchDepth, tilePlaybackTimepoints,
   type TileKey, type ViewportL0,
@@ -166,7 +171,6 @@ import VwOverlayToggles from '../components/viewerWindow/VwOverlayToggles.vue'
 import VwAnnotationsSection from '../components/viewerWindow/VwAnnotationsSection.vue'
 import VwSegmentationSection from '../components/viewerWindow/VwSegmentationSection.vue'
 import VwDebugSection from '../components/viewerWindow/VwDebugSection.vue'
-import VwShortcuts from '../components/viewerWindow/VwShortcuts.vue'
 import VwEditBar from '../components/viewerWindow/VwEditBar.vue'
 import VwEditOverlay from '../components/viewerWindow/VwEditOverlay.vue'
 import VwEditPanel from '../components/viewerWindow/VwEditPanel.vue'
@@ -1055,7 +1059,7 @@ const frame = usePlotResize(canvas, () => {
   // Tile mode owns the canvas when a whole-slide plane is active — see `useTiles`. Dispatched HERE
   // rather than upstream because every camera/pointer path funnels through this closure; a second
   // dispatch site would drift from this one.
-  if (useTiles.value) { drawTiles(); syncLensScale(); return }
+  if (useTiles.value) { drawTiles(); copyToMirrors(); syncLensScale(); return }
   const r = renderer.value
   if (!r) return
   r.resize()
@@ -1076,7 +1080,8 @@ const frame = usePlotResize(canvas, () => {
   // has to be complete.
   // P7: a task preview writes a labels-shaped scratch store for its output vn; render it even when the
   // user hasn't picked a labels layer (a first-time segmentation has no picker entry to select).
-  const showLabels = !!drawnMaskVn(maskName.value, maskHidden.value)
+  // comparing models: every pane draws its own outlines, so the mask of one would mislead in all
+  const showLabels = !!drawnMaskVn(maskName.value, maskOff.value)
   r.setLabelStyle(showLabels ? spec.labelOpacity : 0, spec.labelContour)
   r.setLabelTable(maskTable.value)
   // Pick highlight — the correction cockpit's "what am I editing right now" answer. Scoped to the
@@ -1096,6 +1101,7 @@ const frame = usePlotResize(canvas, () => {
   const recording = benchEnabled.value || openSection.value === 'debug'
   const drawT0 = recording ? performance.now() : 0
   r.draw()
+  copyToMirrors()
   if (recording) {
     const drawT1 = performance.now()
     const sample: BenchSample = { atMs: drawT1, drawMs: drawT1 - drawT0 }
@@ -1494,7 +1500,7 @@ function setPopEye(l: PopLayer, pop: OverlayPop, visible: boolean) {
  *  and Tracks row with its eye. */
 function overlayReport(): OverlayReport {
   return {
-    segmentation: maskName.value ? { valueName: maskName.value, visible: !maskHidden.value } : null, popTypes: popTypeSwitches(presentPopTypes.value, spec.popVisible),
+    segmentation: maskName.value ? { valueName: maskName.value, visible: !maskOff.value } : null, popTypes: popTypeSwitches(presentPopTypes.value, spec.popVisible),
     populations: listedPopLayers.value.flatMap(l => l.payload.pops.map(p => ({
       vn: l.vn, popType: l.popType, path: p.path, name: p.name, on: popDrawn(l, p.path) }))),
     tracks: trackRibbonRows.value.map(r => ({ vn: r.vn, popType: r.popType, path: r.path, name: r.name, on: r.drawn })),
@@ -2675,52 +2681,6 @@ function scheduleTilePump() {
   tilePump.schedule(null)
 }
 
-/** The tiles to draw for the (t, z) on screen, coarsest first — what `drawTiles` paints and what
- *  `readViewerFrame` renders offscreen, from one list so a saved frame matches the screen. */
-function tileDrawList(tr: TileRenderer, m: ViewerMeta): TileDraw[] {
-  // Coarsest-first so finer tiles overpaint the coarse ones as they arrive — the whole point of
-  // keeping cross-level tiles resident across a zoom threshold. The tile shader is opaque, so
-  // "under" here is literal draw order: the coarse layer only shows where finer tiles have not yet
-  // landed, and vanishes seamlessly the moment they do.
-  //
-  // Filter to CURRENT-(t, z) entries: the atlas caches across timepoints (Phase F) AND across
-  // planes (SispLk/35uedD, 2026-08-27) so the ranker can prefer near-(t,z) tiles on a scrub back,
-  // but painting a stale-t or stale-z tile would show wrong content. Without the z filter, changing
-  // z past a tile that had already been swapped once left two co-located instances at the same
-  // level in the draw list, and the second z-swap became visually a no-op because the underlying
-  // instanced draw order was undefined between them.
-  const entries = tr.residentTiles().filter(e => e.t === t.value && e.z === zPlane.value).slice()
-    .sort((a, b) => b.level - a.level)
-  const draws: TileDraw[] = []
-  const vx = m.voxelUm[0] || 1
-  const vy = m.voxelUm[1] || 1
-  const ex = m.nX * vx
-  const ey = m.nY * vy
-  for (const e of entries) {
-    const lvl = levelMeta(m, e.level)
-    if (!lvl) continue
-    const rect = tileFetchRect(e.tx, e.ty, lvl)
-    const w = rect.xTo - rect.x + 1
-    const h = rect.yTo - rect.y + 1
-    // Level → L0 pixel scale is 2^level (clean-2× pyramid, same assumption `pickTileLevel` makes).
-    const scale = 1 << Math.max(0, e.level)
-    const l0X = rect.x * scale
-    const l0Y = rect.y * scale
-    const l0W = w * scale
-    const l0H = h * scale
-    draws.push({
-      slot: e.slot,
-      worldX: l0X * vx - ex / 2,
-      worldY: l0Y * vy - ey / 2,
-      worldW: l0W * vx,
-      worldH: l0H * vy,
-      sampledX: w,
-      sampledY: h,
-    })
-  }
-  return draws
-}
-
 /**
  * Draw whatever tiles are resident, at the current camera. Never blanks — a level swap keeps the old
  * level's tiles resident while the new level's tiles stream in, so the frame is progressive rather
@@ -2735,7 +2695,7 @@ function drawTiles() {
   tr.setCamera(cam.value.panX, cam.value.panY, cam.value.dist, cam.value.roll ?? 0)
   // The mask on screen and its style — the same settings the volume path's frame closure applies.
   tr.setLabelSource(tileMaskSource.value)
-  tr.setLabelStyle(tileMaskSource.value ? spec.labelOpacity : 0, spec.labelContour)
+  tr.setLabelStyle(tileMaskSource.value && !compare.value ? spec.labelOpacity : 0, spec.labelContour)
   tr.setLabelTable(maskTable.value)
   applyPickSet(tr)   // the same pick outline as the volume view
   // A canvas resize changes what fits in the viewport — new edge tiles come into view without any
@@ -2750,7 +2710,7 @@ function drawTiles() {
   const zp = zPlane.value
   // Overlays for the (t, z) on screen — the one plane the tile view shows.
   setOverlayWindow(tr, points, segments, tp, [zp, zp], overlayStyle.value, 'plane')
-  const draws = tileDrawList(tr, m)
+  const draws = tileDrawList(tr.residentTiles(), m, t.value, zPlane.value)
   tr.draw(draws)
   // The still overlay's `shownT >= 0` gate flips on when the first tile lands (`tilePump` handler).
   if (announce.value && shownT.value >= 0) {
@@ -2813,6 +2773,7 @@ function onDown(e: PointerEvent) {
   ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
 }
 function onMove(e: PointerEvent) {
+  trackComparePointer(e)
   trackLens(e)   // the lens follows the pointer through a pan too — the image slides under it
   if (boxDrawMove(e)) return
   if (rulerMove(e)) return
@@ -3405,7 +3366,7 @@ const {
 const edit = useVwEditMode({
   projectUid, imageUid, on: editMode, t, z: zPlane, shown: frameIsCurrent,
   meta, cam, canvas, canvasSize, mode, labelName, zWindowActive, slabLevel, renderNX, renderNY, imageName: () => meta.value?.name ?? imageUid,
-  otherMask: () => !!(previewVn.value || liveVn.value || scratchVn.value),
+  otherMask: () => !!(previewVn.value || liveVn.value || scratchVn.value || viewerStore.modelCompare),
   redraw: () => frame.redraw(), leave: () => setInteractMode('view'),
 })
 /** Is the picture on the canvas the timepoint and plane asked for? Until it loads, the one before stays up. */
@@ -3425,6 +3386,17 @@ async function gotoRoi(suffix: string, id: string) {
   await awaitIdle(() => !roiSection.value, { timeoutMs: 5000, settleMs: 0 })
   return roiSection.value ? roiSection.value.gotoId(suffix, id) : { error: 'the ROI list did not open' }
 }
+const {
+  compare, compareSide, compareMatrix, canvasLayers, mirrorLayers, setMirrors, copyToMirrors,
+  comparePointer, trackComparePointer, leaveCompare, fromMirror,
+} = useVwCompare({
+  imageUid, mode: () => mode.value, canvas: () => canvas.value, canvasSize: () => canvasSize.value,
+  meta: () => meta.value, cam: () => cam.value, zLoaded: () => zLoaded.value, zPlane: () => zPlane.value, t: () => t.value,
+})
+/** The mask is not drawn: its eye is off, or outlines stand in for it while models are compared. */
+const maskOff = computed(() => maskHidden.value || !!compare.value)
+// a pane added or the comparison closed: redraw, which fills the mirrors and brings the mask back
+watch([() => !!compare.value, compareSide, () => compare.value?.panes.length], () => frame.redraw(), { flush: 'post' })
 const roiSpot = ref<RoiSpot | null>(null)
 const roiSpotScreen = computed(() => {
   const r = roiSpot.value, m = meta.value, { w, h } = canvasSize.value
@@ -3527,7 +3499,7 @@ const { hoverAt, readout, readoutStyle, measureReadout, trackHover, onCanvasLeav
   valueName: () => valueName.value, slabLevel: () => slabLevel.value,
   // a scratch layer reads like a preview here: a drawn mask with no cell table behind it
   previewVn: () => previewVn.value || scratchVn.value, liveVn: () => liveVn.value, labelName: () => labelName.value,
-  maskRev: () => maskRevShown.value, maskHidden: () => maskHidden.value, popLayers: () => popLayers.value, popDrawn, vlog,
+  maskRev: () => maskRevShown.value, maskHidden: () => maskOff.value, popLayers: () => popLayers.value, popDrawn, vlog,
 })
 /** The overview thumbnail's `<canvas>` (template ref); `useVwOverview` paints it. */
 const overviewCanvas = ref<HTMLCanvasElement | null>(null)
@@ -4778,11 +4750,11 @@ const {
 } = useVwShare({
   projectUid, imageUid, meta, cam, shownT, zPlane, spec, captureDest,
   canvas: () => canvas.value, renderer: () => renderer.value, tileRenderer: () => tileRenderer.value,
-  useTiles: () => useTiles.value, tileDrawList, overlayExtent: () => overlayExtent.value,
+  useTiles: () => useTiles.value, overlayExtent: () => overlayExtent.value,
   popLayers: () => popLayers.value, popDrawn, trackPayloads: () => trackPayloads.value,
   trackclustPayloads: () => trackclustPayloads.value, trackSources: () => trackSources.value,
   // a scratch layer counts like a preview for the landscape: no cell table to count (`landscapeLabelsVn`)
-  maskName: () => maskName.value, maskHidden: () => maskHidden.value, previewVn: () => previewVn.value || scratchVn.value,
+  maskName: () => maskName.value, maskHidden: () => maskOff.value, previewVn: () => previewVn.value || scratchVn.value,
   maskIsScratch: () => maskStoreOf(maskName.value).store === 'scratch',
   liveVn: () => liveVn.value, cellTableNames, valueName: () => valueName.value, imageName: () => imageName.value,
   mode: () => mode.value, singlePlane: () => singlePlane.value, zLoaded: () => zLoaded.value,
@@ -4868,13 +4840,17 @@ onUnmounted(() => {
   <VwEditBar v-if="editMode" :pending="edit.state.value?.pending ?? 0" :saving="edit.waiting.value > 0"
              :can-undo="edit.canUndo.value" :can-redo="edit.canRedo.value"
              @undo="edit.undo" @redo="edit.redo" @close="setInteractMode('view')" />
-  <div class="vw">
+  <VwCompareBar v-if="compare" :compare="compare" :side="compareSide" :colours="COMPARE_COLOURS"
+                v-model:layout="settings.viewerCompareLayout" v-model:diff="settings.viewerCompareDiff"
+                @use="m => viewerStore.sendCompareAction('use', m)" @close="viewerStore.sendCompareAction('close')" />
+  <div class="vw" :class="{ 'vw-comparing': compareSide }" :style="compareSide ? { '--vw-panes': compare!.panes.length } : undefined">
     <div class="vw-canvas-wrap">
       <canvas
         ref="canvas" class="vw-canvas" :class="{ 'vw-canvas-select': selectModeActive || measureMode || editMode }"
         @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
-        @pointerleave="onCanvasLeave(); edit.hover.value = null" @wheel="onWheel"
+        @pointerleave="onCanvasLeave(); edit.hover.value = null; leaveCompare()" @wheel="onWheel"
       />
+      <VwCompareOutlines v-if="compare" :layers="canvasLayers" :matrix="compareMatrix" :cursor="comparePointer" />
       <!-- Measure mode's ruler: the line, its two ends and its length at the middle. Anchored to the
            image (`rulerScreen`); the ends are hit-tested in `rulerDown`, so nothing here takes clicks. -->
       <div v-if="rulerScreen" class="vw-pbox-clip">
@@ -5189,7 +5165,7 @@ onUnmounted(() => {
           <i class="pi pi-chevron-down" />
         </button>
       </div>
-      <VwOnImageOverlay v-if="meta" :set-uid="setUid" :clear-top="overlayClearTop"
+      <VwOnImageOverlay v-if="meta && !compareSide" :set-uid="setUid" :clear-top="overlayClearTop"
                         :channel-names="meta.channels.map(ch => ch.name)"
                         :image-uid="imageUid ?? ''" :label-names="meta.labelNames ?? []" :track-names="cellTableNames()"
                         :branch-names="meta.branchNames ?? []"
@@ -5388,10 +5364,13 @@ onUnmounted(() => {
       </VwLookBox>
       </div>
     </div>
+    <VwCompareMirrors v-if="compareSide" :ref="setMirrors" :panes="compare!.panes.slice(1)" :layers="mirrorLayers"
+                      :matrix="compareMatrix" :cursor="comparePointer" @down="e => onDown(fromMirror(e))"
+                      @move="e => onMove(fromMirror(e))" @up="e => onUp(fromMirror(e))"
+                      @leave="onCanvasLeave(); leaveCompare()" @wheel="e => onWheel(fromMirror(e))" />
 
     <!-- teleported: their anchors are in How it looks and the header -->
       <TeleportPopover v-model="keysOpen" :anchor="keysAnchor" placement="bottom-end">
-        <div class="cc-eyebrow cc-fs-2xs">Shortcuts</div>
         <VwShortcuts :select="selectModeActive" :edit="editMode" />
       </TeleportPopover>
       <VwAdvanced
@@ -5438,6 +5417,11 @@ onUnmounted(() => {
   position: relative; flex: 1; min-width: 320px; min-height: 320px;
   container-type: inline-size;   /* the corner column's bottom bound reads the image's width */
 }
+/* Models side by side: this pane is the first of `--vw-panes`. The floating boxes would cover the image
+   they compare, so they step aside; the playback bar centres on the row of panes. */
+.vw-comparing .vw-canvas-wrap { flex: 1 1 0; min-width: 0; z-index: 1; }
+.vw-comparing :is(.vw-corner-nav, .vw-corner-tr) { display: none; }
+.vw-comparing :deep(.vw-pbar) { left: calc(50% * var(--vw-panes)); max-width: none; }
 /* Bottom-left status chip: white-on-black so it stays legible against a bright tile composite. Same
    role as the centred `cc-empty-overlay` but out of the way of what the user is trying to look at.
    Error variant uses the canonical severity colour + icon (`lib/severity.ts` → `fail`), and re-enables
