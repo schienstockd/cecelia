@@ -15,6 +15,7 @@
 -->
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { confirmTrackEdits } from '../lib/trackEditsGuard'
 import { fetchHpcSettings, fetchHpcEnv, installHpcEnv, onHpcEnvChanged, hpcTestBlocker,
   type HpcSettings, type HpcEnvStatus } from '../utils/hpcSettings'
 import { isPreferencesOpen } from '../lib/preferencesOpen'
@@ -821,13 +822,22 @@ function settleDrafts(def: TaskDef) {
   }
 }
 
-function run() {
+async function run() {
   if (!canRun.value || !taskDef.value) return
 
   const def = taskDef.value
   const params = flattenParams(def, runValues.value)
   // a sweep is the same Run, once per value — each run's params differ only in the swept param + name
   const paramSets = sweepPlan.value ? sweepPlan.value.runs.map(r => r.params) : [params]
+  const sequential = !!sweepPlan.value && !!def.sweep?.sequential
+  // pinned NOW: the question below waits for an answer, and a sequential sweep sends its later runs minutes
+  // from now, after the selection may have moved
+  const at = pinSweepTarget({
+    uids: props.selectedUids, names: props.selectedNames, projectUid: projectUid.value, setUid: setUid.value,
+    pool: selectedPool.value, onHpc: onHpc.value, hpcFields: hpcRunFields(def, runChoice.value),
+  })
+  if (!await confirmTrackEdits(paramSets.map(ps => ({
+    funName: def.fun_name, params: ps, projectUid: at.projectUid, imageUids: at.uids })))) return
 
   // params are persisted server-side on run (per image + set); just remember the last-used function
   rememberTaskFn(props.module, def.task)
@@ -848,13 +858,8 @@ function run() {
   // they are applied now, and a second Run would apply them again.
   settleDrafts(def)
 
-  // pinned NOW: a sequential sweep sends its later runs minutes from now, after the selection may have moved
-  const at = pinSweepTarget({
-    uids: props.selectedUids, names: props.selectedNames, projectUid: projectUid.value, setUid: setUid.value,
-    pool: selectedPool.value, onHpc: onHpc.value, hpcFields: hpcRunFields(def, runChoice.value),
-  })
   // runs that write into one shared file go one after another; the rest go out together
-  if (sweepPlan.value && def.sweep?.sequential) runSweepInSequence(paramSets.map(ps => () => dispatch(def, ps, at)))
+  if (sequential) runSweepInSequence(paramSets.map(ps => () => dispatch(def, ps, at)))
   else for (const ps of paramSets) dispatch(def, ps, at)
 }
 
@@ -949,18 +954,21 @@ const queueAfterGroups = computed<LiveGroup[]>(() =>
 const queueAfterPick = ref<string | null>(null)
 const queueAfterLive = computed(() => queueAfterTarget(queueAfterGroups.value, queueAfterPick.value))
 
-function queueAfter(live: LiveGroup | null) {
+async function queueAfter(live: LiveGroup | null) {
   if (!live || !canRun.value || !taskDef.value) return
   const def = taskDef.value
+  const params = flattenParams(def, runValues.value) as Record<string, unknown>
+  const at = { projectUid: projectUid.value, imageUids: [...props.selectedUids] }
+  if (!await confirmTrackEdits([{ funName: def.fun_name, params, ...at }])) return
   rememberTaskFn(props.module, def.task)
   const template = queueAfterTemplate(live, {
     funName: def.fun_name, label: def.label, scope: def.scope === 'set' ? 'set' : 'image',
-    params: flattenParams(def, runValues.value) as Record<string, unknown>, pool: selectedPool.value,
+    params, pool: selectedPool.value,
   })
   settleDrafts(def)   // as `run()`: keep what was submitted
-  log.info(`Queued "${def.label}" after "${live.label}" on ${props.selectedUids.length} image(s)`,
+  log.info(`Queued "${def.label}" after "${live.label}" on ${at.imageUids.length} image(s)`,
            { source: props.module, detail: JSON.stringify(template, null, 2) })
-  ws.send({ type: 'chain:run', projectUid: projectUid.value, imageUids: [...props.selectedUids], template })
+  ws.send({ type: 'chain:run', ...at, template })
 }
 
 // ── Cancel all running/queued tasks for this module ────────────────────────

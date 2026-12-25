@@ -58,11 +58,12 @@ import { isTypingTarget, nudgesSelection } from '../utils/typingTarget'
 import { useWindowListener } from '../composables/useKeepAlive'
 import { withChainProducedModels } from '../utils/chainModelOptions'
 import { waitingByNode, continueFrame } from '../utils/chainManual'
-import { groupByImage, type PreflightProblem } from '../utils/chainPreflight'
+import { chainRunsToCheck, continuedSteps, groupByImage, type PastChainRun, type PreflightProblem } from '../utils/chainPreflight'
 import { chainNameTaken } from '../utils/chainFromHistory'
 import BaseModal from '../components/BaseModal.vue'
 import CcToggle from '../components/CcToggle.vue'
 import { profileStorage } from '../utils/profileStorage'
+import { confirmTrackEdits } from '../lib/trackEditsGuard'
 import { REUSE_PREF_KEY, readReusePref, reusedOf, withReuse } from '../utils/chainReuse'
 import InlineNote from '../components/InlineNote.vue'
 import { isLiveStatus } from '../lib/taskStatus'
@@ -169,9 +170,8 @@ async function loadRun(runId: string) {
   const uid = projectMeta.current?.uid
   if (!uid) return
   try {
-    const res = await tryApi(getJson<{ chainName: string; createdAt: number
+    const res = await tryApi(getJson<PastChainRun & { chainName: string; createdAt: number
       nodes: LiveTemplateNode[]; edges: { from: string; to: string }[]
-      imageStates: Record<string, Record<string, string>>
       reused?: Record<string, Record<string, string>> }>('/api/chains/run', { query: { projectUid: uid, runId } }))
     if (!res.ok) return
     const r = res.data
@@ -574,11 +574,16 @@ const isSetNode = (nodeId: string) =>
   liveTemplate.value?.nodes.find(nn => nn.id === nodeId)?.scope === 'set'
 const waitingSteps = computed(() => waitingByNode(selectedRunTasks.value))
 const waitingCount = computed(() => [...waitingSteps.value.values()].reduce((n, u) => n + u.length, 0))
-function continueStep(nodeId: string, imageUid?: string) {
+const continueStep = (nodeId: string, imageUid?: string) => continueSteps([nodeId], imageUid)
+// A tracking step after the parked one replaces edits made while it waited, so this asks too.
+async function continueSteps(nodeIds: string[], imageUid?: string) {
   const uid = projectMeta.current?.uid
   const rid = selectedRunId.value
-  if (!uid || !rid) return
-  ws.send(continueFrame(uid, rid, nodeId, imageUid))
+  // a run no longer live is resumed by Continue: that runs everything unfinished, on every image
+  const live = chainTasks.value.some(t => t.chainRunId === rid && isLiveStatus(t.status))
+  if (!uid || !rid || !await okToRepeat(uid, rid, run =>
+    live ? continuedSteps(run, nodeIds, imageUid) : (_, status) => status !== 'done')) return
+  for (const nodeId of nodeIds) ws.send(continueFrame(uid, rid, nodeId, imageUid))
 }
 // The page a manual step's `open` names, or null when it names none this app can route to.
 const router = useRouter()
@@ -597,31 +602,38 @@ function openManualTarget(fn: string, imageUid: string) {
   if (setUid) project.focusImages(mod, setUid, [imageUid])
   void router.push(path)
 }
-function continueAll() {
-  for (const nodeId of waitingSteps.value.keys()) continueStep(nodeId)
-}
+const continueAll = () => continueSteps([...waitingSteps.value.keys()])
 // clear the start-node pick when switching runs (it refers to the selected run's template)
 watch(selectedRunId, () => { restartNodeId.value = null })
 
-function resumeRun() {
+// Replay, Resume and Continue run steps without the pre-flight, so they ask about hand edits themselves.
+// Read from the run's own record: the graph on screen may show the chain as it is saved now.
+async function okToRepeat(uid: string, runId: string, again: (run: PastChainRun) => Parameters<typeof chainRunsToCheck>[2]) {
+  const res = await tryApi(getJson<PastChainRun>('/api/chains/run', { query: { projectUid: uid, runId } }))
+  return !res.ok || confirmTrackEdits(chainRunsToCheck(uid, res.data, again(res.data)))
+}
+
+async function resumeRun() {
   const uid = projectMeta.current?.uid
   const rid = selectedRunId.value
   if (!uid || !rid || resumeBusy.value) return
+  const start = restartNodeId.value, rerun = rerunNodeIds.value
+  if (!await okToRepeat(uid, rid, () => (nodeId, status) => status !== 'done' || rerun.has(nodeId))) return
   ws.send({
     type:       'chain:run',
     projectUid: uid,
     runId:      rid,
-    ...(restartNodeId.value ? { startNode: restartNodeId.value } : {}),
+    ...(start ? { startNode: start } : {}),
   })
   restartNodeId.value = null
 }
 
 // Replay: a NEW run of the selected run's frozen template + recorded overrides, on its images
 // (`fromRun`, docs/SCHEDULER.md → Replay). The current template is not read.
-function replayRun() {
+async function replayRun() {
   const uid = projectMeta.current?.uid
   const rid = selectedRunId.value
-  if (!uid || !rid) return
+  if (!uid || !rid || !await okToRepeat(uid, rid, () => () => true)) return
   ws.send({ type: 'chain:run', projectUid: uid, fromRun: rid })
 }
 

@@ -758,6 +758,13 @@ panel on the **Track page's canvas** (`GatingPlots`, `popType="track"`) — besi
 changes — hosted through the generic `InteractivePanel` from the `trackCorrection` registry entry. That
 entry carries no surface flag on purpose: it MUTATES, and the Analysis board is read-only.
 
+**Tracking again replaces hand edits, so the app asks first.** `applied_track_edits`
+(`app/src/applied_track_edits.jl`) counts the edits still in the table. The correction journal is
+append-only, so it is read against the run log and the table: an edit stops counting once the populations
+tracked before it were tracked again, the labels were segmented or measured again, or its track set was
+deleted. An edit that can't be placed counts. The module page, Rerun, Queue after and a chain's Replay, Resume or Continue ask through `confirmTrackEdits`
+(`frontend/src/lib/trackEditsGuard.ts`); a chain's Run lists it in its pre-flight.
+
 **A track correction is an `obs` rewrite and nothing else.** It moves cells between `track_id`s and
 maintains the lineage columns; it never touches `X`/`var`, so the cell table needs no re-measure.
 That is why it is cheap, and why it is a separate task from segmentation correction (which rewrites

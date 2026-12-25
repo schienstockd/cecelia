@@ -76,7 +76,11 @@ function _rename_gating_sidecars!(img::CciaImage, from::String, to::String, on_l
     # overwritten, or rewrite the old path after it was removed
     with_pop_tree_lock() do; for pt in STORED_POP_TYPES
         old_path = gating_path(img._dir, from; pop_type = pt)
-        isfile(old_path) || continue
+        if !isfile(old_path)     # the target's are a deleted segmentation's gates: not this one's
+            foreach(p -> rm(p; force = true), (gating_path(img._dir, to; pop_type = pt),
+                                               gating_history_path(img._dir, to; pop_type = pt)))
+            continue
+        end
         m = load_pop_tree(img._dir, from; pop_type = pt)
         m.value_name = to
         for p in values(m.pops)
@@ -89,7 +93,7 @@ function _rename_gating_sidecars!(img::CciaImage, from::String, to::String, on_l
         # The gate history moves with its sidecar; the rename itself is one more entry in it.
         old_hist = gating_history_path(img._dir, from; pop_type = pt)
         new_hist = gating_history_path(img._dir, to; pop_type = pt)
-        (isfile(old_hist) && old_hist != new_hist) && mv(old_hist, new_hist; force = true)
+        isfile(old_hist) ? mv(old_hist, new_hist; force = true) : rm(new_hist; force = true)
         save_pop_tree!(m, img._dir; history_kind = "rename")
         on_log("[INFO] Rewrote sidecar: $(old_path) → $(gating_path(img._dir, to; pop_type = pt))")
         old_path == gating_path(img._dir, to; pop_type = pt) || rm(old_path; force = true)
@@ -106,6 +110,22 @@ function _rename_roi_sets!(img::CciaImage, from::String, to::String, on_log)
         set["valueName"] = to
         write_json_atomic(img_rois_path(img, suffix), set)
         on_log("[INFO] Rewrote ROI set: rois/$(suffix).json → valueName $(to)")
+    end
+    nothing
+end
+
+# Hand corrections (`corrections/`): the journals name the segmentation inside too. A file already under the
+# new name is a deleted segmentation's (`rename_value_name!` refuses a name in use); its edits are not this one's.
+function _rename_corrections!(img::CciaImage, from::String, to::String, on_log)
+    for path_of in (corrections_path, label_corrections_path, staleness_sidecar_path)
+        old, new = path_of(img._dir, from), path_of(img._dir, to)
+        rm(new; force = true)
+        isfile(old) || continue
+        doc = JSON3.read(read(old, String), Dict{String,Any})
+        doc["valueName"] = to
+        write_json_atomic(new, doc)
+        rm(old; force = true)
+        on_log("[INFO] Renamed: corrections/$(basename(old)) → $(basename(new))")
     end
     nothing
 end
@@ -149,7 +169,7 @@ function _rename_ccid_fields!(raw::AbstractDict, from::String, to::String)
             per_vn = mfpbn[fun]
             per_vn isa AbstractDict || continue
             mvn = Dict{String,Any}(String(k) => v for (k, v) in per_vn)
-            if haskey(mvn, from) && !haskey(mvn, to)
+            if haskey(mvn, from)       # over a deleted segmentation's entry, if any
                 mvn[to] = mvn[from]
                 delete!(mvn, from)
             end
@@ -214,10 +234,13 @@ function _rename_run_log!(img::CciaImage, from::String, to::String)
         d = Dict{String,Any}(String(k) => v for (k, v) in pairs(e))
         fn = _rl_str(e, "fun")
         lv = get!(() -> _history_leaves(fn), leaves, fn)
-        # `to` is free, so a run that wrote a set of that name wrote one deleted since (`outputGone`,
-        # run_log.jl); one still running has yet to write it
-        get(d, "params", nothing) isa AbstractDict && run_entry_status(e) != RUN_LOG_RUNNING &&
-            run_writes_pixels(fn, run_log_row(e).params, lv) == (to, "labels") && (d["outputGone"] = true)
+        # `to` is free, so a run that wrote a set of that name, or tracks or measures into one, wrote one
+        # deleted since (`outputGone`, run_log.jl); one still running has yet to write it
+        if lv !== nothing && get(d, "params", nothing) isa AbstractDict && run_entry_status(e) != RUN_LOG_RUNNING
+            params = run_log_row(e).params
+            (run_writes_pixels(fn, params, lv) == (to, "labels") ||
+             _run_output_identity(fn, params, lv)[1:2] == (to, "labels")) && (d["outputGone"] = true)
+        end
         _rl_str(e, "valueName") == from && (d["valueName"] = to)
         p = get(d, "params", nothing)
         (lv !== nothing && p isa AbstractDict) && (d["params"] = rename_label_set_in_params(p, lv, from, to))
@@ -525,6 +548,7 @@ function rename_value_name!(img::CciaImage, from::AbstractString, to::AbstractSt
     _rename_label_props_dir!(img, from_s, to_s, on_log)
     _rename_gating_sidecars!(img, from_s, to_s, on_log)
     _rename_roi_sets!(img, from_s, to_s, on_log)
+    _rename_corrections!(img, from_s, to_s, on_log)
 
     # ONE commit — re-read fresh so a concurrent write isn't clobbered.
     commit_state!(img) do raw
