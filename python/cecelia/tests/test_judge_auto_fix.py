@@ -140,7 +140,7 @@ class _AutoFixture(_Fixture):
                 return subprocess.CompletedProcess(argv, 0, json.dumps(view), "")
             if argv[:2] == ["git", "commit"] and argv[2] == "-F":
                 self.messages.append(pathlib.Path(argv[3]).read_text(encoding="utf-8"))
-            if argv[:3] == ["gh", "pr", "create"]:
+            if argv[:3] in (["gh", "pr", "create"], ["gh", "pr", "edit"]):
                 self.bodies.append(pathlib.Path(argv[argv.index("--body-file") + 1]).read_text(encoding="utf-8"))
             out = {"recital": RECITAL, "create": "https://github.com/o/r/pull/9\n"}.get(argv[2] if len(argv) > 2 else "", "")
             return subprocess.CompletedProcess(argv, 1 if argv[1] in fail else 0, out, "boom" if argv[1] in fail else "")
@@ -1030,6 +1030,63 @@ class WorkTest(_AutoFixture):
         self.assertIn("[fanout-x9: fixed_pre_commit]", self.messages[1])
         self.assertIn("green and mergeable: https://github.com/o/r/pull/9", out)
 
+    def test_the_pr_says_each_bug_once_in_one_sentence(self):
+        long = {**_answer(), "bugs": [{"key": "fanout-b1", "outcome": "fixed", "reason": "Bars stop at the axis, e.g. at 10. " + "More detail. " * 60}]}
+        self.work(long, {"tags": []})
+        self.assertIn("- Fixes #1: **fixed** — Bars stop at the axis, e.g. at 10.\n", self.bodies[0])
+        self.assertNotIn("More detail", self.bodies[0])
+        self.assertNotIn("What broke", self.bodies[0])      # the summary is the commit's
+        self.assertIn("What broke", self.messages[0])
+        self.assertEqual(len(self.af.said_once("word " * 90).split()), self.af.SAID_WORDS + 1)   # and the ellipsis
+
+    def test_a_review_round_that_changes_the_fix_changes_what_it_says(self):
+        self.work(_answer(), {"tags": [], "new_title": "fix(a): c", "new_summary": "Now in Python.",
+                              "new_visual": True,
+                              "new_reasons": [{"key": "#1", "outcome": "fixed", "reason": "Fixed another way."}]}, {"tags": []}, diff=["d1", "d2", "d2"])
+        self.assertTrue(self.messages[0].startswith("fix(a): c\n\nNow in Python."))
+        self.assertIn("**fixed** — Fixed another way.", self.bodies[0])
+        self.assertIn("Changes what is drawn on screen", self.bodies[0])
+        create = next(c for c in self.calls if c[:3] == ["gh", "pr", "create"])
+        self.assertIn("fix(a): c", create)
+
+    def test_a_ci_repair_rewrites_the_open_pr_only_when_it_says_something_new(self):
+        for new, edits in (({}, 0), ({"new_reasons": [{"key": "fanout-b1", "outcome": "fixed", "reason": "Seeded too."}]}, 1)):
+            with self.subTest(new=new):
+                self.setUp()
+                self.views = [self.RED, GREEN]
+                self.work(_answer(), {"tags": []}, {"outcome": "fixed", "title": "fix(test): seed", "summary": "A seed.", **new},
+                          {"tags": []})
+                edit = [c for c in self.calls if c[:3] == ["gh", "pr", "edit"]]
+                self.assertEqual(len(edit), edits)
+                if edits:
+                    self.assertEqual(edit[0][3], "https://github.com/o/r/pull/9")
+                    self.assertIn("**fixed** — Seeded too.", self.bodies[-1])
+                    self.assertNotIn("--title", edit[0])   # the repair's title is its commit's, not the PR's
+
+    def test_a_fix_undone_later_goes_back_to_the_owner_instead_of_closing_its_issue(self):
+        left = {"new_reasons": [{"key": "fanout-b1", "outcome": "left", "reason": "It was wrong."}]}
+        _, out = self.work(_answer(), {"tags": [], **left}, diff="d1")   # by a review round, with other edits left
+        self.assertIn("none of its bugs fixed", out)
+        self.assertFalse(any(c[:2] == ["git", "commit"] for c in self.calls))
+        self.setUp()
+        self.views = [self.RED, GREEN]
+        _, out = self.work(_answer(), {"tags": []}, {"outcome": "fixed", "title": "fix: ci", "summary": "s"}, {"tags": [], **left})
+        self.assertIn("none of its bugs fixed", out)
+        self.setUp()   # a conflict repair has no review round
+        self.views, self.conflicted = [{**GREEN, "mergeable": "CONFLICTING"}, GREEN], "a.py\n"
+        _, out = self.work(_answer(), {"tags": []}, {"outcome": "fixed", "title": "", "summary": "s", **left}, fail=("merge",))
+        self.assertIn("undid the fix of fanout-b1", out)
+        self.assertIn("still closes the issue", self.last_tried()["fanout-b1"]["reason"])   # what the owner's queue shows
+        self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
+
+    def test_a_fix_a_review_round_undid_no_longer_closes_its_issue(self):
+        undone = self.af.updated(_answer(), {"new_reasons": [{"key": "fanout-b1", "outcome": "left", "reason": "It was wrong."}]},
+                                 lambda a: a)
+        bugs = [self.record["bugs"][0]]
+        for text in (self.af.commit_message(self.record, bugs, undone, [], RECITAL), self.af.pr_body(self.record, bugs, undone)):
+            self.assertNotIn("Fixes #1", text)
+        self.assertEqual(self.af.updated(_answer(), None, lambda a: a), _answer())
+
     def test_the_log_excerpt_is_what_led_to_the_error(self):
         log = "\n".join([f"2026-10-13T22:44:{i:02d}.0Z line {i}" for i in range(300)]
                         + ["2026-10-13T22:46:58.8Z FAILED (failures=1)", "2026-10-13T22:47:00.6Z ##[error]Process completed",
@@ -1529,6 +1586,11 @@ class ResumeAtPrTest(_AutoFixture):
         self.assertEqual((row["outcome"], row["pr_url"], row.get("resumed")), ("fixed", self.PR, True))
         self.assertIn(f"green and mergeable: {self.PR}", out)
         self.assertEqual(spent, 3.0)
+
+    def test_a_resumed_prs_new_text_keeps_the_issues_its_first_session_filed(self):
+        self.made = "- Fixes #1: **fixed** — old\n- Found and left open: #12 Another defect\n"
+        self.resume(self.session(self.recap(), {"tags": [], "new_reasons": [{"key": "fanout-b1", "outcome": "fixed", "reason": "New."}]}))
+        self.assertIn("- Found and left open: #12 Another defect\n- Fixes #1: **fixed** — New.\n", self.bodies[-1])
 
     def test_with_nothing_uncommitted_it_goes_straight_to_the_prs_ci(self):
         self.porcelain = ""

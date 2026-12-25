@@ -93,14 +93,13 @@ OUTCOMES = ("fixed", "not_real", "left")
 #: the next run looks again, `recheck_infra`; `limit`: open, and the usage limit stopped a follow-up, so
 #: the next run goes on from it once, `resume_at_pr`): what `[f]` finds (`review._STAGED`).
 STAGES = ("staged", "committed", "pushed", "pr", "ci-infra", "limit")
+_BUG_ROW = {"type": "object",
+            "properties": {"key": {"type": "string"}, "outcome": {"enum": list(OUTCOMES)}, "reason": {"type": "string"}},
+            "required": ["key", "outcome", "reason"], "additionalProperties": False}
 FIX_SCHEMA = {
     "type": "object",
     "properties": {
-        "bugs": {"type": "array", "items": {
-            "type": "object",
-            "properties": {"key": {"type": "string"}, "outcome": {"enum": list(OUTCOMES)},
-                           "reason": {"type": "string"}},
-            "required": ["key", "outcome", "reason"], "additionalProperties": False}},
+        "bugs": {"type": "array", "items": _BUG_ROW},
         "title": {"type": "string"},
         "summary": {"type": "string"},
         "visual": {"type": "boolean"},
@@ -114,16 +113,24 @@ FIX_SCHEMA = {
     "required": ["bugs", "title", "summary", "visual"], "additionalProperties": False}
 #: Where `_work` puts the issues it filed for `found` on the answer (`[(number, title)]`); not a schema field.
 FOUND_KEY = "_found_issues"
+#: What a later session (a recital round, a CI or conflict repair) gives again when its changes made the fix
+#: session's report untrue (`updated`): the commit message and the PR say what the fix does now.
+REPORT_FIELDS = {"new_title": {"type": "string"}, "new_summary": {"type": "string"},
+                 "new_reasons": {"type": "array", "items": _BUG_ROW},
+                 "new_visual": {"type": "boolean"}}
+REPORT_BRIEF = ("If your changes made what you reported about the fix untrue, give it again: `new_title`, `new_summary`, and in "
+                "`new_reasons` each bug whose sentence or outcome changed (`left` when you undid its fix). Set `new_visual` if what is drawn "
+                "on screen changes only now. Leave them out otherwise.")
 TAGS_SCHEMA = {
     "type": "object",
-    "properties": {"tags": {"type": "array", "items": {"type": "string"}}},
+    "properties": {"tags": {"type": "array", "items": {"type": "string"}}, **REPORT_FIELDS},
     "required": ["tags"], "additionalProperties": False}
 #: What the agent says after CI failed or main conflicted: `fixed` (in the worktree), `unrelated`
 #: (CI only: a flaky or unrelated check, so its jobs are re-run), `stuck`.
 FOLLOW_SCHEMA = {
     "type": "object",
     "properties": {"outcome": {"enum": ["fixed", "unrelated", "stuck"]}, "title": {"type": "string"},
-                   "summary": {"type": "string"}},
+                   "summary": {"type": "string"}, **REPORT_FIELDS},
     "required": ["outcome", "title", "summary"], "additionalProperties": False}
 #: Rounds of feeding red CI or a conflict back to the agent before the PR goes back to the owner.
 CI_ROUNDS = 2
@@ -264,7 +271,7 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
               "brief doesn't settle, or a fix you can't test): undo your changes for it and report it `left` "
               "with why, rather than guess.", "", RATCHETS_BRIEF]
     lines += ["", "Report every key. Open each `reason` with one short sentence that says it all (for `left`: "
-              "what stopped you); the detail follows. `title` is the commit's subject line; `summary` is its body: what was wrong "
+              "what stopped you); the PR shows only that sentence, in at most 40 words. The detail follows. `title` is the commit's subject line; `summary` is its body: what was wrong "
               "and what changed. Set `visual` if the fix changes what is drawn on "
               "screen: the owner looks at those before they merge.",
               "", FOUND_BRIEF]
@@ -280,7 +287,7 @@ FOUND_BRIEF = (
     "something; `evidence` is that run, log or report (a case built to check the code isn't one). Give "
     "`where` as path:line, a one-line `title` in plain words, and `what` goes wrong. In our own tools (`scripts/`, "
     "`.claude/`, `python/cecelia/effectiveness/`) only a `Hit` counts. Each becomes an issue the judge "
-    "verifies and a later run fixes. Anything lesser isn't filed: name it in `summary` or leave it.")
+    "verifies and a later run fixes. Anything lesser: fix it here if it is small, or leave it out.")
 
 
 #: Round 1: the advisory notes are part of the fix. The session that just fixed the shape has the
@@ -316,7 +323,7 @@ def tags_brief(recital: str, n: int = 1) -> str:
             "Act on the findings as CLAUDE.md → *Git & commits* says: fix what should be fixed (in the same "
             "worktree, then re-run the matching tests). Then return one `[<slug>: <outcome>]` tag per "
             "finding that has a slug (copy it verbatim; `fixed_pre_commit`, or `false_positive` / "
-            "`dropped_no_action` / `filed` with `: <reason>`). Return an empty list if it has none." + last)
+            "`dropped_no_action` / `filed` with `: <reason>`). Return an empty list if it has none. " + REPORT_BRIEF + last)
 
 
 def describe_call(name: str, inp: dict, cwd: pathlib.Path | None = None) -> str:
@@ -393,6 +400,10 @@ def _width() -> int:
     return min(_terminal_size()[0], _rv._MAX_WIDTH)
 
 
+def first_sentence(text: str) -> str:
+    return _rv._SENTENCE.split(" ".join(text.split()), maxsplit=1)[0]
+
+
 def outcome_rows(rows: _t.Sequence[tuple[str, str, str]], *, use_colour: bool) -> list[str]:
     """`fixed  fanout-1a2b  Its first sentence of why…` per (key, outcome, reason), the reason wrapped
     under itself and cut at `_REASON_LINES`."""
@@ -401,7 +412,7 @@ def outcome_rows(rows: _t.Sequence[tuple[str, str, str]], *, use_colour: bool) -
     for key, outcome, reason in rows:
         word, colour = _OUTCOME.get(outcome, (outcome, GREY))
         head = f"    {word:<8}  {key:<{keyw}}  "
-        first = _rv._SENTENCE.split(" ".join(str(reason).split()))[0] or "—"
+        first = first_sentence(str(reason)) or "—"
         lines = _wrap_desc(first, width=_width(), indent=" " * len(head), first_prefix=head).splitlines()
         if len(lines) > _REASON_LINES:
             lines = lines[:_REASON_LINES]
@@ -456,7 +467,7 @@ def ci_brief(pr: str, failed: _t.Sequence[str], logs: str) -> str:
             "Find the cause in this worktree, fix it, and run the matching tests. " + RATCHETS_BRIEF + " Answer `fixed` once it is "
             "fixed; `unrelated` when the failure isn't this change's (a flaky or unrelated check: change nothing, "
             "its jobs are re-run once); `stuck` when you can't fix it. `title`: the commit subject for your change "
-            "(`fix(<area>): …`, under 72 characters); `summary`: what failed and what you changed.")
+            "(`fix(<area>): …`, under 72 characters); `summary`: what failed and what you changed. " + REPORT_BRIEF)
 
 
 def conflict_brief(files: _t.Sequence[str]) -> str:
@@ -465,7 +476,7 @@ def conflict_brief(files: _t.Sequence[str]) -> str:
             f"these files hold conflict markers: {', '.join(f'`{f}`' for f in files)}. Resolve them, keeping what "
             "main changed and what your fix needs, and touch nothing else; run the matching tests. " + RATCHETS_BRIEF + " Answer "
             "`fixed` once no marker is left, `stuck` when you can't resolve it. `title`: leave empty (the merge "
-            "names itself); `summary`: what conflicted and how you resolved it.")
+            "names itself); `summary`: what conflicted and how you resolved it. " + REPORT_BRIEF)
 
 
 #: What a terminal draws with and a log file shouldn't hold: SGR colours, line erases, carriage returns.
@@ -729,26 +740,49 @@ def commit_message(record: dict, bugs: _t.Sequence[dict], answer: dict, tags: _t
                       "", recital.strip(), "", *attribution_trailers(stamp or {})]) + "\n"
 
 
+#: The most words of a bug's sentence in a PR body.
+SAID_WORDS = 40
+
+
+def said_once(reason: str) -> str:
+    """A reason's opening sentence, which the brief asks to say it all, in at most `SAID_WORDS`."""
+    first = first_sentence(reason)
+    return _rv._load_sibling("agent_found").clip(first, SAID_WORDS)
+
+
+def updated(answer: dict, reply: dict | None, normalise: _t.Callable[[dict], dict]) -> dict:
+    """`answer` with what a later session's reply says anew about the fix (`REPORT_FIELDS`)."""
+    reply = reply or {}
+    rows = normalise({"bugs": reply.get("new_reasons") or []})["bugs"]
+    said = {r["key"]: r for r in rows if r["reason"].strip()}
+    return {**answer, "visual": bool(answer.get("visual") or reply.get("new_visual")),
+            **{k: v for k in ("title", "summary") if (v := (reply.get(f"new_{k}") or "").strip())},
+            "bugs": [{**r, **said.get(r["key"], {})} for r in answer.get("bugs", [])]}
+
+
+#: How a PR body's line for a filed issue opens.
+FOUND_ROW = "- Found and left open: "
+
+
 def found_rows(answer: dict) -> list[str]:
     """A PR body's line per issue filed for the answer's `found`."""
-    return [f"- Found and left open: #{n} {t}" for n, t in answer.get(FOUND_KEY) or []]
+    return [f"{FOUND_ROW}#{n} {t}" for n, t in answer.get(FOUND_KEY) or []]
 
 
 def pr_body(record: dict, bugs: _t.Sequence[dict], answer: dict, stamp: dict | None = None) -> str:
     said = {r["key"]: r for r in answer["bugs"]}
     rows = [f"- {'Fixes ' if said.get(b['key'], {}).get('outcome') == 'fixed' else ''}{b['id']}: **{said.get(b['key'], {}).get('outcome', 'left')}** — "
-            f"{said.get(b['key'], {}).get('reason', '')}" for b in bugs]
+            f"{said_once(said.get(b['key'], {}).get('reason', ''))}" for b in bugs]
     rows += found_rows(answer)
     merges = merges_itself(bugs, answer)
-    return "\n".join([answer["summary"].strip(), "", "From the judge's list of open issues, "
-                      "worked unattended by `pixi run judge-review --auto`. "
+    return "\n".join([*rows, "", "From the judge's list of open issues, worked unattended by `pixi run judge-review --auto`. "
                       + ("Once its checks pass, GitHub merges it on its own (`gh pr merge --disable-auto` stops that)."
                          if merges else "Nothing here is merged until you merge it."),
                       *(["", "**Changes what is drawn on screen:** look at it before you merge."]
                         if answer.get("visual") else []),
                       *(["", "**Changes what an analysis reports** (or its impact is untagged): read it before you merge."]
                         if not merges and not answer.get("visual") else []),
-                      "", *rows, "", footer(stamp or {})]) + "\n"
+                      "", footer(stamp or {})]) + "\n"
 
 
 def merges_itself(bugs: _t.Sequence[dict], answer: dict) -> bool:
@@ -1672,7 +1706,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         Another recital round whenever acting on the last changed the diff, as interactive sessions do;
         every round's tags go in the commit, the last round's body with them: a slug a later round tags
         again keeps that round's outcome (the commit hook refuses a slug twice)."""
-        nonlocal spent
+        nonlocal spent, answer
         why, diff, trusted = guard(tree, before, hooks, sh)
         if why:
             return stop(why, trusted=trusted)
@@ -1719,6 +1753,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             if failed:
                 return stop(f"tagging the recital: {failed}")
             tags |= {_tag_slug(t): t for t in tagged["tags"]}
+            answer = updated(answer, tagged, job.normalise)
             why, now, trusted = guard(tree, before, hooks, sh)
             if why:
                 return stop(why, trusted=trusted)
@@ -1730,6 +1765,8 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             diff = now
         else:
             return stop(f"its diff still changed after {RECITAL_ROUNDS} recital rounds")
+        if not _fixed_keys(answer):
+            return stop("the review left none of its bugs fixed, but the diff isn't empty")
         try:
             tags = file_tags(tags, recital, branch_changed_files(str(tree)), branch)
         except ValueError as e:
@@ -1752,11 +1789,44 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
 
     opened_pr: str | None = pr
     stamp = session_stamp(sid or "")
+
+    def refresh_pr(was: dict) -> float | None:
+        """After a follow-up commit: the open PR's text, when a session has said something new since `was`, and its
+        title when that is new too (a resumed answer's own title is the follow-up's). A resumed answer doesn't know what
+        the first session filed, so those lines are kept from the PR. The stop's return when the follow-up undid a
+        bug's fix: the first commit still says `Fixes #N`, and the squash merge would close its issue."""
+        nonlocal answer
+        if answer == was:
+            return None
+        body = job.pr_body(answer, stamp)
+        if FOUND_KEY not in answer:
+            old = (sh(["gh", "pr", "view", opened_pr, "--json", "body", "--jq", ".body"], tree).stdout or "").splitlines()
+            body = "\n".join([*(ln for ln in old if ln.startswith(FOUND_ROW)), body])
+        title = ["--title", answer["title"].strip()] if answer["title"] != was["title"] else []
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md", delete=False) as fh:
+            fh.write(body)
+        try:
+            done = sh(["gh", "pr", "edit", opened_pr, *title, "--body-file", fh.name], tree)
+        finally:
+            os.unlink(fh.name)
+        if done.returncode != 0:
+            say(f"{opened_pr} still has its old text: {_tail(done)}", bad=True)
+        lost = _fixed_keys(was) - _fixed_keys(answer)
+        if not lost:
+            return None
+        warn = f"A follow-up undid this fix, but merging {opened_pr} still closes the issue: its first commit says so."
+        answer = {**answer, "bugs": [{**r, "reason": f"{warn} {r['reason']}"} if r["key"] in lost else r for r in answer["bugs"]]}
+        return stop(f"a follow-up undid the fix of {', '.join(sorted(lost))}, but merging {opened_pr} still closes the issue")
+
     if pr is not None:   # on from its open PR: what the limit cut off goes on it as a follow-up
         if (sh(git(hooks, "status", "--porcelain"), tree).stdout or "").strip():
+            was = answer
             stopped = ship(lambda tags, recital: followup_message(
                 answer.get("title") or "fix: follow-up", answer.get("summary") or "", pr, tags, recital, stamp,
                 tool=job.tool))
+            if stopped is not None:
+                return stopped
+            stopped = refresh_pr(was)
             if stopped is not None:
                 return stopped
         say(f"on from its PR {pr}")
@@ -1776,7 +1846,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     # Done only once the PR is green and mergeable: red CI or a conflict goes back to the agent.
     rerun, infra, r = False, 0, 0
     while True:
-        r += 1
+        r, was = r + 1, answer
         head = (sh(git(hooks, "rev-parse", "HEAD"), tree).stdout or "").strip() or None
         with _SLOT.lent():   # the next bundle works while this one's CI runs
             verdict, red = watch(pr, tree, sh, out=out, head=head)
@@ -1834,6 +1904,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                             + (f" (it touched {', '.join(f for f in touched if f not in files)[:120]})"
                                if any(f not in files for f in touched) else ""), stage="pr")
             say((reply or {}).get("summary", "")[:200])
+            answer = updated(answer, reply, job.normalise)
             sh(git(hooks, "add", "-A"), tree)
             stopped = commit_push(None)   # a merge: the commit-msg hook skips it, as for any merge
         else:
@@ -1863,8 +1934,12 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                 say(f"the agent changed nothing: {reply['summary'][:160]}")   # it found it fixed already
                 continue
             title, summary = reply.get("title") or "fix: make CI pass", reply["summary"]
+            answer = updated(answer, reply, job.normalise)
             stopped = ship(lambda tags, recital: followup_message(title, summary, pr, tags, recital, stamp,
                                                                          tool=job.tool))
+        if stopped is not None:
+            return stopped
+        stopped = refresh_pr(was)
         if stopped is not None:
             return stopped
 
