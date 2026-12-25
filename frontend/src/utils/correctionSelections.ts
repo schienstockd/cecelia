@@ -2,22 +2,15 @@
 // chip-strip options are unit-testable without mounting the .vue (the frontend test convention:
 // no jsdom, pure utils only — frontend/CLAUDE.md).
 //
-// One rule to remember: the cockpit has THREE modes (tracks, labels, review) and TWO independent
-// selection sets (tracks, labels). Review is a rank over the SAME `/Pick selection` set that
-// Labels uses — so both modes read labels-side state, and only the summary/chip-strip framing
-// differs. The Tracks mode reads its own client-side track-id set (`cockpit.selectedTracks`).
+// The cockpit's two modes read two independent selections: Review the viewer's `/Pick selection` (cells),
+// Tracks its own client-side track-id set (`cockpit.selectedTracks`).
 
 import type { ChipOption } from '../components/ChipSelect.vue'
 
-export type CockpitMode = 'tracks' | 'labels' | 'review'
-
-/** Which selection set the cockpit's summary + chip strip should render, per mode. */
-export function selectionKind(mode: CockpitMode): 'labels' | 'tracks' {
-  return (mode === 'labels' || mode === 'review') ? 'labels' : 'tracks'
-}
+export type CockpitMode = 'tracks' | 'review'
 
 /** One-line footer summary for the picked LABELS. `t` may be null when the viewer hasn't
- *  published a viewState yet (label ops need a frame — say so rather than lie about "no picks"). */
+ *  published a viewState yet (say so rather than lie about "no picks"). */
 export function labelSelectionSummary(ids: readonly number[], t: number | null): string {
   if (t === null) return 'Viewer not ready'
   const n = ids.length
@@ -76,14 +69,13 @@ export function parseLabelChipValues(vals: readonly string[]): number[] {
   return out
 }
 
-/** What the Segment / Track page's "Correct …" button does: open the cockpit in the page's mode and,
- *  when the viewer shows nothing yet and exactly one image is selected, open that image in it — the
- *  cockpit can't do anything without an image in the viewer. */
-export function correctionLaunch(
-  page: 'segment' | 'tracking', selectedUids: readonly string[], openImageUid: string | null,
-): { mode: CockpitMode; openInViewer: string | null } {
-  return {
-    mode: page === 'segment' ? 'labels' : 'tracks',
-    openInViewer: !openImageUid && selectedUids.length === 1 ? selectedUids[0] : null,
-  }
+/** The image the Track page's "Correct tracks" opens in the viewer: the one selected, and only when the
+ *  viewer shows nothing yet — the cockpit can't do anything without an image there. */
+export function cockpitImage(selectedUids: readonly string[], openImageUid: string | null): string | null {
+  return !openImageUid && selectedUids.length === 1 ? selectedUids[0] : null
+}
+
+/** The image the Segment page's "Correct labels" edits: the one selected, else the one in the viewer. */
+export function editImage(selectedUids: readonly string[], openImageUid: string | null): string | null {
+  return selectedUids.length === 1 ? selectedUids[0] : selectedUids.length ? null : openImageUid
 }

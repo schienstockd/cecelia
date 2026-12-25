@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupTaskDefs, sortTaskDefs, UNGROUPED } from './taskGroups'
+import { groupTaskDefs, offeredTaskDefs, sortTaskDefs, UNGROUPED } from './taskGroups'
 import type { TaskDef } from '../tasks/types'
 
 const def = (label: string, group?: string): TaskDef =>
@@ -95,3 +95,9 @@ describe('groupTaskDefs', () => {
   })
 })
 
+describe('offeredTaskDefs', () => {
+  it('a new chain can take a hidden task but not a retired one', () => {
+    const defs = [def('A'), { ...def('B'), hidden: true }, { ...def('C'), hidden: true, retired: true }]
+    expect(offeredTaskDefs(defs).map(d => d.label)).toEqual(['A', 'B'])
+  })
+})

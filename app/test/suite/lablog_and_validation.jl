@@ -503,7 +503,9 @@ end
     checked_tasks    = 0
     skipped_tasks    = 0     # registered, but ships no spec / no params (composites, testTasks)
 
-    for (fun_name, registered) in sort(collect(Cecelia._fun_name_map()); by = first)
+    # the retired label corrections refuse every run (correction.jl)
+    runnable = filter(kv -> !(last(kv) isa Cecelia.RetiredLabelCorrection), collect(Cecelia._fun_name_map()))
+    for (fun_name, registered) in sort(runnable; by = first)
         @testset "$fun_name" begin
             # dispatch wiring: the registry name resolves back to the same task
             resolved = _task_from_fun_name(fun_name)
@@ -676,7 +678,7 @@ end
     # params", not "the tree is currently this big". Pinning them near today's counts (82 bounds,
     # 22 selects) would turn deleting a task into a red build, which is how a guard becomes a
     # chore. Raise one only if it ever fails without the walk being broken.
-    @test checked_tasks + skipped_tasks == length(Cecelia._fun_name_map())
+    @test checked_tasks + skipped_tasks == length(runnable)
     @test checked_bounds   >= 25
     @test checked_selects  >= 8
     @test checked_required >= 2

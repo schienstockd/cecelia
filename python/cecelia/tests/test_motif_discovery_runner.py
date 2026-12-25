@@ -113,6 +113,148 @@ class MotifDiscoverySpanBroadcastTest(unittest.TestCase):
         self.assertEqual(sorted(ts[i] for i in labelled), sorted(planted))
 
 
+# Runs the runner's `run()` once per params file, in one process: STUMPY compiles once, not per case.
+_BATCH = """
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location('motif_discovery_run', sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+for f in sys.argv[2:]:
+    with open(f, encoding='utf-8') as fh:
+        mod.run(json.load(fh))
+"""
+
+
+def _run_cases(cases):
+    """Run `{name: (streams, topK, numClasses)}`; `streams` are (n, 3) [speed, angle, hmm] arrays, one
+    per track. Returns `{name: (run_stats, cls)}`, `cls[track][frame]` the class name; a run that ends
+    without results gives `(None, None)`."""
+    out = {}
+    with tempfile.TemporaryDirectory() as td:
+        files, rows_of = [], {}
+        for name, (streams, top_k, num_classes) in cases.items():
+            rows = [(k + 1, t, *map(float, r)) for k, s in enumerate(streams) for t, r in enumerate(s)]
+            n = len(rows)
+            col = lambda i: [None if r[i] != r[i] else r[i] for r in rows]   # NaN -> null, as Julia sends it
+            files.append(os.path.join(td, f'{name}.params.json'))
+            rows_of[name] = rows
+            with open(files[-1], 'w', encoding='utf-8') as f:
+                json.dump({
+                    'suffix': 'T', 'windowSize': WINDOW, 'topK': top_k, 'numClasses': num_classes,
+                    'resolution': 0.5, 'randomState': 0, 'resultsOutPath': os.path.join(td, f'{name}.json'),
+                    'uIDs': ['img1'] * n, 'valueNames': ['T'] * n, 'labels': list(range(1, n + 1)),
+                    'trackIds': col(0), 'ts': col(1), 'speed': col(2), 'angle': col(3), 'hmmState': col(4)}, f)
+        proc = subprocess.run([sys.executable, '-c', _BATCH, str(_RUNNER), *files],
+                              env=dict(os.environ, PYTHONPATH=str(_RUNNER.parents[4] / 'python')),
+                              capture_output=True, text=True, encoding='utf-8')
+        if proc.returncode != 0:
+            raise AssertionError(f'runner failed ({proc.returncode}):\n{proc.stderr[-2000:]}')
+        for name, (streams, _, _) in cases.items():
+            path = os.path.join(td, f'{name}.json')
+            if not os.path.isfile(path):
+                out[name] = (None, None)
+                continue
+            with open(path, encoding='utf-8') as f:
+                res = json.load(f)
+            cls = [[] for _ in streams]
+            for r, c in zip(rows_of[name], res['class_by_cell']):
+                cls[r[0] - 1].append(c)
+            out[name] = (res['run_stats'], cls)
+    return out
+
+
+def _noise(rng, n):
+    return np.stack([rng.gamma(3, 2, n), rng.uniform(0, 180, n), rng.integers(1, 4, n).astype(float)], axis=1)
+
+
+def _planted_pair(third_copy=False):
+    """One noise track with a pattern at 5 and 40, the second at 10x the speed and in another state."""
+    rng = np.random.default_rng(1)
+    s, motif = _noise(rng, 60), _noise(rng, WINDOW)
+    motif[3, 1] = 0              # so a missing value read as 0 would match too
+    s[5:13] = np.column_stack([motif[:, 0], motif[:, 1], np.full(WINDOW, 1.0)])
+    s[40:48] = np.column_stack([10 * motif[:, 0], motif[:, 1], np.full(WINDOW, 3.0)])
+    if third_copy:
+        s[22:30] = s[5:13]
+        s[25, 1] = np.nan
+    return [s]
+
+
+def _short_tracks(n):
+    rng = np.random.default_rng(2)
+    out = [_noise(rng, n) for _ in range(4)]
+    for s in out:
+        s[:2, 1] = np.nan        # a track's first two cells have no turning angle
+    return out
+
+
+def _two_kinds(measure):
+    """20 tracks, each repeating one pattern; odd and even tracks differ in `measure` only."""
+    rng = np.random.default_rng(4)
+    streams = []
+    for k in range(20):
+        s = _noise(rng, 40)
+        for start in (6, 25):
+            angle = 60 + 30 * np.sin(np.arange(WINDOW)) + rng.normal(0, 8, WINDOW)
+            s[start:start + WINDOW] = np.column_stack([
+                [1, 2, 3, 4, 4, 3, 2, 1],
+                angle + (60 if measure == 'angle' and k % 2 else 0),
+                np.full(WINDOW, 3.0 if measure == 'state' and k % 2 else 1.0)])
+        streams.append(s)
+    return streams
+
+
+def _purity(cls):
+    """Share of the planted cells whose class is mostly made of their own kind (0.5 = no separation)."""
+    counts = {}
+    for k, c in enumerate(cls):
+        for name in c[6:14] + c[25:33]:
+            if name:
+                counts.setdefault(name, [0, 0])[k % 2] += 1
+    return sum(max(v) for v in counts.values()) / sum(map(sum, counts.values()))
+
+
+@unittest.skipUnless(_RUNNER.is_file(), f'runner not present at {_RUNNER}')
+class MotifMethodsTextTest(unittest.TestCase):
+    """What the task's `methodsText`, `notWhen` and tips state (docs/DATAMODEL.md, *Motif discovery output*)."""
+
+    @classmethod
+    def setUpClass(cls):
+        rng = np.random.default_rng(3)
+        noise = [_noise(rng, 60) for _ in range(5)]
+        cls.got = _run_cases({
+            'pair': (_planted_pair(), 2, 3), 'gap': (_planted_pair(third_copy=True), 2, 3),
+            'short12': (_short_tracks(12), 50, 3), 'short13': (_short_tracks(13), 50, 3),
+            'target2': (noise, 40, 2), 'target12': (noise, 40, 12),
+            'angle': (_two_kinds('angle'), 40, 3), 'state': (_two_kinds('state'), 40, 3)})
+
+    def _labelled(self, name):
+        return [t for t, c in enumerate(self.got[name][1][0]) if c]
+
+    def test_shape_matches_at_any_size_and_any_constant_state(self):
+        # z(10x) = z(x), and a constant state carries no shape, so the two copies are a perfect match
+        self.assertEqual(self._labelled('pair'), [*range(5, 13), *range(40, 48)])
+
+    def test_a_window_with_a_missing_value_is_skipped(self):
+        # a third copy, with the turning angle missing inside it as beside a missing frame
+        self.assertEqual(self._labelled('gap'), [*range(5, 13), *range(40, 48)])
+
+    def test_a_track_needs_13_frames_for_an_8_frame_window(self):
+        # 2 cells without an angle + a match 3 or more frames away + 8. At 13, starts 2 and 5 match.
+        self.assertIsNone(self.got['short12'][0])
+        self.assertEqual(self.got['short13'][0]['nCandidatePositions'], 4 * 2)
+
+    def test_noise_fills_the_count_and_target_classes_changes_nothing(self):
+        stats, cls = self.got['target2']
+        self.assertEqual(stats['nSurvivors'], 40)
+        self.assertEqual(cls, self.got['target12'][1])
+
+    def test_classes_follow_the_angle_and_miss_the_state(self):
+        # Pins what the text says of the unscaled distances; the state line flips once #3401 scales them.
+        self.assertGreater(_purity(self.got['angle'][1]), 0.9)
+        self.assertLess(_purity(self.got['state'][1]), 0.8)
+
+
 @unittest.skipUnless(_RUNNER.is_file(), f'runner not present at {_RUNNER}')
 class PairwiseDtwFallbackTest(unittest.TestCase):
     """Without dtaidistance's compiled C library (the macOS wheels), the DTW matrix still comes out —

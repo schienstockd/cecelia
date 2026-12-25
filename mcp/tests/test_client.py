@@ -585,6 +585,14 @@ class ClientTest(unittest.TestCase):
             self.c.get_module_params()
         self.assertNotIn("category", u.call_args[0][0].full_url)
 
+    def test_module_params_leave_out_a_task_that_no_longer_runs(self):
+        raw = {"segment": [{"fun_name": "segment.cellpose"},
+                           {"fun_name": "importImages.remove", "hidden": True},   # still a chain step
+                           {"fun_name": "segment.correct", "hidden": True, "retired": True}]}
+        with _patch_urlopen(raw):
+            out = self.c.get_module_params("segment")
+        self.assertEqual([t["fun_name"] for t in out["segment"]], ["segment.cellpose", "importImages.remove"])
+
     def test_module_params_um_defaults_follow_the_images(self):
         # µm (`unit`) defaults scale with the image's pixel size; the server scales them when the call
         # names images and stamps `umScale` (api/test/suite/task_definitions_um.jl). The tool must pass

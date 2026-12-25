@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from cecelia.effectiveness.attribution import (
     coauthor_line, display_name, footer, reply_line, reply_phrase, trailer_lines)
@@ -236,6 +237,7 @@ class ReplyTest(unittest.TestCase):
         self.assertIsNone(self.problem(f"gh api repos/o/r/issues/comments/3 -X PATCH -F body=@{good}"))
         self.assertIsNone(self.problem(f'gh issue comment 5 --body "x {reply_phrase(self.stamp)}"'))
         self.assertIsNone(self.problem("gh pr review 7 --approve"))                    # no body
+        self.assertIsNotNone(self.problem("gh issue comment 5 -bhi"))
         self.assertIsNone(self.problem("gh issue comment 5 --body-file -"))           # stdin
         self.assertIsNone(self.problem("gh api repos/o/r/pulls/5 -X PATCH -f body=x"))  # a PR body: footer's job
 
@@ -250,6 +252,100 @@ class ReplyTest(unittest.TestCase):
         self.assertIn("docs/USER_REPORTS.md", reason)
         self.assertIsNotNone(self.problem("gh api repos/o/r/issues -f title=t -f body=x"))
         self.assertIsNone(self.attr.reply_problem("gh issue comment 5 --body x", self.where, {}))
+
+
+class ReadableBodyTest(unittest.TestCase):
+    """`read_guard`: a PR description, comment or issue is checked only as it will be sent. The guard runs before the command, so a
+    body file the command itself writes would be judged by its old text. The shapes are recorded `gh pr create` commands."""
+
+    def setUp(self):
+        self.hook = _load("_recital_read_test", _REPO / ".claude" / "hooks" / "check_commit_recital.py")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.body = pathlib.Path(self._tmp.name, "pr.md").as_posix()
+        pathlib.Path(self.body).write_text("An earlier PR's text.", encoding="utf-8")
+        self.repo = _REPO.as_posix()
+
+    def problem(self, cmd, cwd=None):
+        return self.hook.read_guard(cmd, cwd or str(_REPO))
+
+    def test_a_literal_file_written_earlier_passes(self):
+        b = self.body
+        for cmd in (f"gh pr create --title t --body-file {b}", f"cd {self.repo} && gh pr create --title 'a; b' --body-file {b} 2>&1 | tail -1",
+                    f"git add x && git commit -q -F m.txt && git push -u origin b 2>&1 | tail -2; gh pr create --title t --body-file {b}",
+                    f"url=$(gh pr create --title t --body-file {b}) && gh pr merge --auto --squash $url",
+                    f"gh pr create --title 'Fix the commit guard' --body-file {b}", f"gh pr edit 5 -F{b}", f"gh pr edit 5 --body-file={b}", f"gh api repos/o/r/pulls/5 -X PATCH -F body=@{b}"):
+            with self.subTest(cmd):
+                self.assertIsNone(self.problem(cmd))
+
+    def test_a_file_the_command_may_still_write_is_refused(self):
+        b = self.body
+        for before in (f"cat > {b} <<'EOF'\nnew text\nEOF\n", f"cd /tmp && cat > pr.md <<'EOF'\nx\nEOF\ncd {self.repo} && ",
+                       f"git log -1 --format=%B > {b} && ", f"sed -i 's/a/b/' {b} && ", "python3 write_body.py; ",
+                       f"echo $(cp new.md {b}) && ", f"git log -1 --format=%B --output={b} && ", f"git log -1 '--output={b}' && ",
+                       f'echo "$(cp new.md {b})" && ',
+                       f"cat > {b} <<'EOF'\nx\nEOF\ntimeout 60 ", f"cat > {b} <<'EOF'\nx\nEOF\nif git push; then "):
+            with self.subTest(before):
+                self.assertIn("in its own Bash call", self.problem(f"{before}gh pr create --title t --body-file {b}"))
+
+    def test_a_body_that_cannot_be_read_is_refused(self):
+        for cmd in ("gh pr create --title t --body-file $S/pr.md", 'S=/x; gh pr create --title t --body-file "$S/pr.md"',
+                    "gh pr create --title t --body-file -", "gh pr create --title t --body-file /nope/pr.md", "gh pr create --fill",
+                    "gh pr create --title t", f"cd $W && gh pr create --title t --body-file {self.body}",
+                    'gh pr create --title t --body "$(cat pr.md)"', 'gh pr create -t t --body "don\'t $(cat pr.md) won\'t"',
+                    "gh pr create -t t -F$S/pr.md", "gh pr create --title t --body-file=$S/pr.md",
+                    "timeout 60 gh pr create --fill", "! gh pr create --fill", "for i in 1; do gh pr create --fill; done", 'gh pr create --title t --body "$BODY"',
+                    "gh api repos/o/r/pulls/5 -X PATCH -F body=@-"):
+            with self.subTest(cmd):
+                self.assertIsNotNone(self.problem(cmd))
+
+    def test_what_sends_no_body_passes(self):
+        for cmd in ("gh pr edit 5 --add-label x", "gh pr create --web", "gh pr create --title t --body 'costs $5, `x`'",
+                    "git grep 'gh pr create --fill' docs", "cat > doc.md <<'EOF'\ngh pr create --fill\nEOF", "gh api repos/o/r/pulls",
+                    "gh pr create --repo other/x --fill"):
+            with self.subTest(cmd):
+                self.assertIsNone(self.problem(cmd))
+        self.assertIsNone(self.problem("gh pr create --fill", self._tmp.name))   # another folder, not cecelia
+
+    def test_a_reply_or_issue_is_read_the_same_way_on_any_repo(self):
+        b, tmp = self.body, self._tmp.name
+        for cmd in (f"cat > {b} <<'EOF'\nnew\nEOF\ngh issue comment 5 --body-file {b}", "gh -R o/r issue create -t t --body-file $S/i.md",
+                    "gh pr comment 5 --body-file -", 'gh pr comment 5 -b"$(cat x)"', "gh api repos/o/r/issues/5/comments --field=body=@-",
+                    "gh pr -R o/r comment 5 --body-file=-", f"gh api repos/o/r/issues/5/comments --input={b}.json", 'gh pr review 5 --comment --body "$(cat r.md)"',
+                    "gh api repos/o/r/issues/5/comments -F body=@/nope.md"):
+            with self.subTest(cmd):
+                self.assertIsNotNone(self.problem(cmd, tmp))
+        for cmd in (f"gh issue comment 5 --body-file {b}", "gh pr review 5 --approve", "gh issue edit 5 --add-label x",
+                    "for n in 1 2; do gh api graphql -F n=$n -f query=q; done", "gh issue comment 5 --body 'it costs $5, fixed in commit abc'", "gh api repos/o/r/issues/5/comments --jq '.[].body'"):
+            with self.subTest(cmd):
+                self.assertIsNone(self.problem(cmd, tmp))
+
+    def test_this_repo_named_with_a_flag_counts_from_any_folder(self):
+        with mock.patch.object(self.hook, "origin_slug", return_value="o/cecelia"):
+            for cmd in ("gh -R o/cecelia pr create --fill", "gh pr -R o/cecelia create --fill", "gh pr -Ro/cecelia create --fill", "gh pr create --fill --repo=o/cecelia"):
+                self.assertIsNotNone(self.problem(cmd, self._tmp.name))
+        from cecelia.effectiveness.request_block import GH_PR_CREATE
+        self.assertTrue(GH_PR_CREATE.search("gh -R o/cecelia pr create --title t"))
+
+
+class LengthTest(unittest.TestCase):
+    def setUp(self):
+        self.length = _load("_pr_length_test", _REPO / ".claude" / "hooks" / "pr_length.py")
+
+    def test_over_the_limit_is_refused_and_says_by_how_much(self):
+        self.assertIsNone(self.length.problem("word " * 150))
+        self.assertIn("151 words", self.length.problem("word " * 151))
+        self.assertIsNone(self.length.problem(None))
+
+    def test_footer_issue_lines_and_code_do_not_count(self):
+        body = ("one two\n\nFixes #12, #13\nCloses #4.\n```\n" + "code " * 200 + "\n```\n<!-- a comment -->\n- | —\n"
+                + footer({"model": "claude-opus-5-5"}))
+        self.assertEqual(self.length.words(body), 2)
+        self.assertEqual(self.length.words("Fixes the plot for #12"), 5)
+
+    def test_the_hook_runs_it(self):
+        hook = _load("_recital_len_test", _REPO / ".claude" / "hooks" / "check_commit_recital.py")
+        self.assertIn("at most 150", hook.length_guard(f"gh pr create --title t --body '{'word ' * 200}'", str(_REPO)))
 
 
 class GuardWiringTest(unittest.TestCase):
