@@ -39,7 +39,9 @@
 # checked, up to `VERIFY_USD` (`judge-verify --write`, `verify-*.log`): wrong results always, the others
 # only when fewer than `VERIFY_BELOW` fix sessions wait, as the turn is for fixing
 # (`JUDGE_VERIFY_TOPUP=0` skips it); the red dependency-bot PRs (`judge-deps`, `deps-*.log`: they block
-# every update behind them, usually 0-2; `JUDGE_DEPS_FIX=0` skips it); `judge-review --auto` on the open
+# every update behind them, usually 0-2; `JUDGE_DEPS_FIX=0` skips it); until late January 2027, the weekly
+# sample of rejected findings (`judge-rejections`, `rejections-*.log`; `JUDGE_REJECTIONS=0` skips it);
+# `judge-review --auto` on the open
 # issues (`auto-*.log`; it first re-checks the PRs earlier runs left open, and opens no new one while
 # `auto_fix.OPEN_PR_CAP` fix PRs wait to merge; `JUDGE_AUTO_FIX=0` skips it); the easiest coherence gaps
 # from docs/architecture/gaps.md (`judge-gaps`, `gaps-*.log`, last because a gap is never urgent, and
@@ -83,6 +85,7 @@ case "$MODE" in chart|fix) LOG_FILE="$LOG_DIR/$MODE-$TS.log" ;; *) LOG_FILE="$LO
 AUTO_LOG_FILE="$LOG_DIR/auto-$TS.log"
 DEPS_LOG_FILE="$LOG_DIR/deps-$TS.log"
 GAPS_LOG_FILE="$LOG_DIR/gaps-$TS.log"
+REJECTIONS_LOG_FILE="$LOG_DIR/rejections-$TS.log"
 VERIFY_LOG_FILE="$LOG_DIR/verify-$TS.log"
 REQUESTS_LOG_FILE="$LOG_DIR/requests-$TS.log"
 TIDY_LOG_FILE="$LOG_DIR/tidy-$TS.log"
@@ -213,6 +216,8 @@ main() {
             run_unattended JUDGE_VERIFY_TOPUP "$VERIFY_LOG_FILE" judge-verify --write \
                 --unless-queued "$VERIFY_BELOW" --cap "$VERIFY_USD"
             run_unattended JUDGE_DEPS_FIX "$DEPS_LOG_FILE" judge-deps   # red bot PRs block every update behind them
+            # before --auto, which works until the cut-off; four weeks only (`rejections.py`)
+            run_unattended JUDGE_REJECTIONS "$REJECTIONS_LOG_FILE" judge-rejections --nightly
             # the log the consoles' judge --auto line points at (`effectiveness/auto_run.py`)
             CECELIA_JUDGE_AUTO_LOG="$AUTO_LOG_FILE" run_unattended JUDGE_AUTO_FIX "$AUTO_LOG_FILE" judge-review --auto
             # gaps once a week, as when the pass ran them: the first window after a new weekly record

@@ -480,6 +480,9 @@ judge-weekly = "python scripts/judge/weekly.py"
 # runs `--write`), and the rule tally (one judge call, printed).
 judge-verify = "python scripts/judge/verify.py"
 judge-rules  = "python scripts/judge/rules.py"
+# Until late January 2027: which findings authors rejected wrongly (docs/todo/JUDGE_BACKLOG_PLAN.md, S6). Printed;
+# `-- --disown <slug>` is the maintainer's "I never kept that one"; the nightly window runs `--nightly`.
+judge-rejections = "python scripts/judge/rejections.py"
 judge-plans  = "python scripts/judge/plan_postmortem.py"
 # The agent run reviews the intake would log (guide / platform causes) and its agent causes per guide,
 # printed; reads the run harness's projects dir (`--projects-dir D`), logs nothing.

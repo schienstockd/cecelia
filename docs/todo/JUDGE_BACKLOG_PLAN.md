@@ -1,7 +1,8 @@
 # Judge redesign — answer findings at commit, keep one list, fix from the top
 
 **Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350),
-S3 (#3351), S4 (#3353) and S5 built, S5 all but its clean-up of the open issues; S6 and S7 below not built.
+S3 (#3351), S4 (#3353) and S5 built, S5 all but its clean-up of the open issues, and S6
+(`judge-rejections`: first sample on 31 December); S7 below not built.
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
 **Changes:** [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D2 and D9 (S2).
