@@ -162,7 +162,7 @@ creates a track by hand (see correction, below) must follow that convention; wri
   * **`maxLost` does not bound the gaps you end up with, not even in linking.** btrack 0.7.0
     passes `max_lost` to each track's constructor, which never stores it
     (`btrack/src/tracklet.cc`, `Tracklet::Tracklet`), so every track lives through up to 5 missed
-    frames, the `MAX_LOST` in `btrack/include/defs.h`. The setting only shapes the match score: it
+    frames, the `MAX_LOST` in `btrack/include/defs.h`. On macOS it bridges further: after 4 missed frames, a cell 12 µm away stays one track there and becomes two on Linux and Windows (#3462). The setting only shapes the match score: it
     halves after `max_lost` missed frames (`PROB_ASSIGN_EXP_DECAY`). One made-up cell: `maxLost` 1
     bridges 2 missed frames, 3 bridges 4, 5 bridges 4 or 5, 10 bridges 5. Then the optimiser joins track ends up
     to `timeThresh` frames and `distThresh` apart. The Methods sentence states the setting, the 5-frame ceiling and the joining limits;
