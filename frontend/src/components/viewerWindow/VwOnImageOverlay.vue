@@ -128,8 +128,8 @@ function setShownFiles(vn: string, shown: string[]) {
 const colourCols = ref<ColourByColumns>(NO_COLOUR_BY)
 // `columnsTick`: a column was just written (the lens's Find similar) — refetch so it can be picked
 // latest-wins: an image / version switch whose earlier reply lands last must not offer its columns
-const colourColsLoader = latestRun<[string, string, string]>(async ([p, i, v], isCurrent) => {
-  const cols = await fetchColourByColumns(p, i, v)
+const colourColsLoader = latestRun<[string, string, string]>(async ([p, i, v], isCurrent, signal) => {
+  const cols = await fetchColourByColumns(p, i, v, signal)
   if (isCurrent()) colourCols.value = cols
 })
 onBeforeUnmount(() => colourColsLoader.cancel())
@@ -171,10 +171,13 @@ const summary = computed(() => [
   ...(props.timecourse && switches.value.trackClusterRibbons && popOn('trackclust') ? ['track-cluster ribbons'] : []),
   ...(colourBy.value ? [`by ${colourByLabel(colourBy.value)}`] : []),
 ].join(' · ') || 'nothing')
+/** the box itself, for what must not sit under it */
+const root = ref<HTMLElement | null>(null)
+defineExpose({ root })
 </script>
 
 <template>
-  <div v-if="setUid" class="cc-card vw-onimg" :class="{ 'vw-onimg-folded': !open }" data-guide="viewer.onImage"
+  <div v-if="setUid" ref="root" class="cc-card vw-onimg" :class="{ 'vw-onimg-folded': !open }" data-guide="viewer.onImage"
        :style="{ top: `calc(0.75rem + ${clearTop ?? 0}px)` }">
     <div class="vw-onimg-head">
       <span class="cc-eyebrow cc-fs-2xs">On the image</span>

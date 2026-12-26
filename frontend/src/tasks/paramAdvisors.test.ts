@@ -196,6 +196,9 @@ describe('motionDimsAdvisory', () => {
     const borderline = motionDimsAdvisory('auto', M({ confidence: 'low' }))!
     expect(borderline.flag!.severity).toBe('warn')
     expect(borderline.flag!.tip).toContain('borderline')
+    // 3D kept because Z was unclear: the tip must not say the movie shows real migration in Z
+    expect(borderline.tip).not.toContain('real migration')
+    expect(borderline.tip).toContain('so it is kept')
   })
 
   it('no flag when the user overrode the recommendation, or when there is nothing to assess', () => {
@@ -441,6 +444,22 @@ describe('taskBackendAdvisor — a shared key or type, asked about the form\'s t
     const body = JSON.parse(String(f.mock.calls[0][1]?.body))
     expect(body.funName).toBe('cleanupImages.denoise')
     expect(body.paramKey).toBe('channels')
+  })
+
+  it('a superseded value stops its request: the scheduler\'s signal reaches the fetch', async () => {
+    // the form re-asks per value change (ParamRenderer's `advisoryRun`); the older ask is aborted
+    let seen: AbortSignal | null | undefined
+    globalThis.fetch = vi.fn((_url: string, init?: RequestInit) => {
+      seen = init?.signal
+      return new Promise<Response>((_res, rej) => init?.signal?.addEventListener('abort',
+        () => rej(new DOMException('aborted', 'AbortError')), { once: true }))
+    }) as unknown as typeof fetch
+    const ctl = new AbortController()
+    const out = taskBackendAdvisor.advise(['SHG'], CTX, { key: 'channels', type: 'channelSelection' }, ctl.signal)
+    await Promise.resolve()
+    ctl.abort()
+    expect(seen?.aborted).toBe(true)
+    expect(await out).toBeNull()                     // an advisory is never load-bearing: nothing shown
   })
 
   it('re-asks when a sibling the server named changes, and only then', () => {

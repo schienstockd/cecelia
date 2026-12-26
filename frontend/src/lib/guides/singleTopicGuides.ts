@@ -394,8 +394,8 @@ export const useTheBlackboardGuide: GuideDef = {
 }
 
 // ── Correction cockpit — the hand-tools panel for fixing what a run got wrong ────────────────────
-// The cockpit is a floating panel over the viewer, so the guide opens it from Segment's "Correct labels"
-// (Track has "Correct tracks" too) and then walks the four anchor targets inside. The chip
+// The cockpit is a floating panel over the viewer, so the guide opens it from Track's "Correct tracks"
+// (cells are corrected in the viewer, a window it can't point into) and then walks the four anchor targets inside. The chip
 // strip only renders once something is picked — reveal covers that. The panel also needs an image
 // open in the viewer; the "Open an image in the viewer to begin" empty state is inside the panel
 // and covers that.
@@ -414,19 +414,27 @@ export const correctAMaskGuide: GuideDef = {
       anchor: 'segment.correct',
       route: '/segment',
       placement: 'bottom',
-      title: 'The correction cockpit',
-      text: 'When segmentation gets a cell wrong, fix it here — a floating panel that sits over the viewer so you keep looking at the image.',
+      title: 'Correct a cell',
+      text: 'With one image selected, this opens it in the viewer, ready to edit: draw round a cell, paint, erase, split, merge or delete.',
+      bullets: ['Each edit is saved at once, and Undo takes it back.',
+                'Update measures puts the edits into the mask and measures those cells again.'],
+    },
+    {
+      anchor: 'tracking.correct',
+      route: '/track',
+      placement: 'bottom',
+      title: 'Correct a track',
+      text: 'Tracks are corrected in a floating panel over the app, so you keep looking at the image.',
       clickAnchor: true,
     },
     {
       anchor: 'correction.modePicker',
       placement: 'bottom',
       title: 'Pick a mode',
-      text: 'Tracks / Labels / Review — each drives its own queue and toolbar.',
-      bullets: ['Review pages over the picked labels one at a time.'],
+      text: 'Tracks edits tracks. Review steps through the cells picked in the viewer, one at a time.',
       reveal: {
         needed: c => !c.anchorExists('correction.modePicker'),
-        anchor: 'segment.correct',
+        anchor: 'tracking.correct',
         text: 'Open the correction cockpit first — the mode chips are inside the panel.',
         placement: 'bottom',
       },
@@ -442,21 +450,20 @@ export const correctAMaskGuide: GuideDef = {
       anchor: 'correction.selection',
       placement: 'left',
       title: 'What is picked',
-      text: 'Chips show the tracks or labels the toolbar acts on — click a chip to drop it.',
+      text: 'Chips show the tracks or cells picked — click a chip to drop it.',
       bullets: ['No strip = nothing picked yet; the summary line below still names the state.'],
       reveal: {
         needed: c => !c.anchorExists('correction.selection'),
         anchor: 'correction.tools',
-        text: 'Pick a track or label first — click one in the viewer, or use a verb that seeds a selection.',
+        text: 'Pick a track or a cell first, in the viewer or on the track timeline.',
         placement: 'left',
       },
     },
     {
       anchor: 'correction.apply',
       placement: 'left',
-      title: 'Apply — it becomes a new version',
-      text: 'Applying writes a new label-set version — the original run is preserved.',
-      bullets: ['Downstream tasks read the ACTIVE version, like everywhere else.'],
+      title: 'Apply',
+      text: 'Runs the queued edits as one task and measures the tracks again.',
     },
   ],
 }

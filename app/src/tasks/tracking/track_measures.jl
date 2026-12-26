@@ -180,9 +180,9 @@ _collapse_to_2d(tr::Track)::Track =
 _lag1(prev::Vector{Float64}, next::Vector{Float64})::Float64 =
     length(prev) < 3 ? NaN : cor(prev, next)
 
-# Pure detector over loaded tracks (physical coords). Thresholds chosen to require corroboration:
-# z is kept (3D) only if it is clearly migratory; collapsed (2D) only if it is clearly jitter;
-# ambiguous / thin data → keep 3D at low confidence (never silently drop a dimension).
+# Pure detector over loaded tracks (physical coords). 2D needs Z steps without persistence AND much less
+# persistence in 3D than in plane: jitter, but also cells moving at random in 3D (#3340). Ambiguous or few
+# steps → 3D at low confidence. No track of 4 positions → 2D at high confidence, Z not assessed (#3262).
 function _detect_motion_dims(tracks)::MotionDims
     isempty(tracks) && return MotionDims(3, true, "low", "no tracks — defaulting to 3D", Dict{String,Float64}())
     d = size(first(tracks).coords, 2)
@@ -220,8 +220,8 @@ function _detect_motion_dims(tracks)::MotionDims
     end
     if a_z <= 0.1 && !isnan(p3) && !isnan(p2) && p3 <= 0.5 * p2
         return MotionDims(2, false, "high",
-            "z is non-migratory jitter (Δz autocorr $(round(a_z,digits=2)) ≤ 0; in-plane persistence " *
-            "$(round(p2,digits=2)) collapses to $(round(p3,digits=2)) in 3D) — recommend in-plane (2D)", metrics)
+            "z reads as jitter (Δz autocorr $(round(a_z,digits=2)) ≤ 0.1; in-plane persistence " *
+            "$(round(p2,digits=2)) against $(round(p3,digits=2)) in 3D) — recommend in-plane (2D)", metrics)
     end
     MotionDims(3, true, "low",
         "z signal ambiguous — kept 3D; review (Δz autocorr $(round(a_z,digits=2)))", metrics)

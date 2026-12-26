@@ -87,7 +87,7 @@ def main(argv=None) -> int:
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     name = f"{a.image}-crop"
-    channels = ccid.get("imChannelNames", {}).get("default") or [f"ch{i}" for i in range(image.shape[1])]
+    channels = vn_versioning.versioned_get_field_at(ccid, "imChannelNames", "default") or [f"ch{i}" for i in range(image.shape[1])]
     tifffile.imwrite(out / f"{name}.ome.tif", image, photometric="minisblack", ome=True,
                      metadata={"axes": "TCZYX", "Channel": {"Name": list(channels)},
                                "PhysicalSizeX": scale["x"], "PhysicalSizeXUnit": "µm",

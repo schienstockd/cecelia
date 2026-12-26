@@ -7,7 +7,7 @@ How a defect gets from "someone saw it" to fixed. In five sentences:
 2. A commit may only file a wrong result in a file it didn't touch.
 3. GitHub issues are the only list: wrong results, or something really hit, with evidence. Each is verified once.
 4. The night fixes from the top of the list, and merging the fix closes the issue.
-5. Wrong results never drop off the list.
+5. A wrong result that ordinary use hits never drops off the list.
 
 Design, with the numbers behind it: [`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md). Until December
 2026 a weekly pass kept the list; its records stay in `~/.cecelia-effectiveness/judge-runs/` as history. It ended with
@@ -18,8 +18,7 @@ the list's move to GitHub (*What runs, and when*).
 The open issues on GitHub, read each time (`scripts/judge/backlog.py`). On it:
 
 - every issue labelled `agent-found` that the maintainer's account opened. An agent files one with
-  `pixi run agent-found`, which refuses a text with neither a `Wrong result: …` nor a `Hit: …` line and gives the
-  issue the label `wrong-result` or `hit` (`agent_found.py`);
+  `pixi run agent-found` (*What gets filed*, below);
 - the issues the weekly judge filed until December 2026 (`judge-bug`);
 - one of the maintainer's own, once it has the label `bug`.
 
@@ -31,10 +30,26 @@ spans, home paths as `~` and project or image uids as `<uid>`; one that still ho
 **What stays on this machine.** `~/.cecelia-effectiveness/backlog.json` keeps verify's whole answer, the maintainer's
 answers and when a fix session started, per issue. Losing it costs verifying again, and answering again.
 
+**What gets filed** ([`ISSUE_FILING_PLAN.md`](../todo/ISSUE_FILING_PLAN.md) D1–D4, D6; `agent_found.refusal`):
+
+- a **wrong result** that ordinary settings, data and steps give (`Wrong result: …` and `Who hits it: …`, label
+  `wrong-result`), or a defect a real run **hit** (`Hit: …`, label `hit`). For our own tools only the second. A small
+  defect that changes no result is fixed where it is found, or dropped; a missing test is never filed;
+- in at most 60 words, title included. The evidence, below a line `---`, goes to the local log under the issue's
+  number (`issue_evidence`), and verify and the fix session read it there;
+- **once per cause**. When an open issue is on the same file or has a like title, the command lists it and files
+  nothing until the filer adds the place to it (`--add-to N`: a line `- Also: …` in its text, and it is verified again)
+  or says it is another cause (`--new-cause`). No place is added to an issue that is being fixed: its PR would close it.
+
+A script that files (a fix session's finds, a late recital finding, an agent run's error, a wrongly rejected finding)
+is never refused for its wording or length: it gives a title, the place and one sentence, puts the rest in the log, and
+verify answers what it left open.
+
 **An issue's way through:**
 
-- **Verified once**, before a fix is tried (*Verify*, below). Not a defect, fixed already, can't happen today, or
-  neither a wrong result nor hit: closed with the reason. A question only the maintainer can answer: labelled `decide`.
+- **Verified once**, before a fix is tried (*Verify*, below). Not a defect, fixed already, can't happen today, not
+  hit by ordinary use, or neither a wrong result nor hit: closed with the reason. The same cause as an older open issue
+  on its file: closed into that one. A question only the maintainer can answer: labelled `decide`.
 - **Fixed** by a PR that says `Fixes #N`, so merging it closes the issue. There is no re-check. An issue with such a PR
   open isn't worked by anyone else.
 - **A failed attempt** is a comment on the issue; after two, or one that left it with a reason, it is the maintainer's.
@@ -49,15 +64,16 @@ answers and when a fix session started, per issue. Losing it costs verifying aga
   ([`ISSUE_FILING_PLAN.md`](../todo/ISSUE_FILING_PLAN.md) I4 ends it).
 - **Filed again.** A filing that matches an issue opens no second one (`agent_found.file_issue`): on an open one
   nothing changes, a fixed one reopens, and a declined one gets a note and stays closed unless the filing shows a
-  wrong result.
+  wrong result; one declined because ordinary use doesn't hit it, unless a real run did. One closed into another
+  (label `duplicate`) is looked up there.
 
 The maintainer's own issues are never closed by the judge: an answer that would close one asks instead.
 
 **What only this machine knows** is filed by the nightly window (`backlog.intake`, no Claude call):
 
 - an **agent run's error** (`agent_run_finding`, key `run-…`);
-- a **repeated agent error** (`kind: "repeat"`, key `rep-…`): the exception to "a 4xx with a reason
-  is the agent's own input". One alone is logged as `agent_run_misuse`, which nothing here reads.
+- a **repeated agent error** (`kind: "repeat"`, key `rep-…`): the exception to "a call refused with a
+  reason is the agent's own input" (a 4xx, or a tool that names the valid options). One alone is logged as `agent_run_misuse`, which nothing here reads.
   Once the same mistake has been hit in **2 separate runs**, each run that hits it again logs a
   finding with the count (`runs`). Verify judges the guidance, not the input: does the tool's
   description, its MCP guidance or the message steer an agent to a call that passes?
@@ -78,7 +94,7 @@ one closed because it can't happen today (label `guard`) reopens when a run hits
 its count has **doubled**: the message still fires on every run that makes the mistake, even after a fix, so any
 single new hit would reopen it every week.
 
-"The same mistake" = tool + HTTP status + the reason's template: its first clause (up to
+"The same mistake" = tool + HTTP status (`refused` when a tool said it) + the reason's template: its first clause (up to
 ` — `, `; ` or `. `), normalised, cut to its leading plain words (at most 3). Values (quoted
 names, ids, numbers, dotted column names) end the run of words. A hint a fix appends later
 doesn't change the key. With fewer than two leading words (a value comes first), the whole
@@ -105,8 +121,11 @@ file go to the same agent, up to 8, and so do one run's errors. It answers with 
 It also says whether the defect is a **wrong result**, which sets or removes that label, and its `impact`, by what the
 defect costs: `result` (a scientific result is wrong), `user` (a crash, a wrong display, a broken workflow),
 `convention` (a broken convention or a copied canonical helper), `perf` or `hygiene`. A live one that is neither a
-wrong result nor hit closes as `declined`. A `fix` or `decide` becomes a comment with the effect, the recommendation
-and the evidence. A wrong result in a file the result review never runs on is printed in the log, so
+wrong result nor hit closes as `declined`. So does one that ordinary use wouldn't hit (label `guard` too; `ordinary`, with what it would
+take), unless a real run hit it. When it has the cause of an older open issue on the same file or area (`same_as`), its places
+are added there and it closes; if that one is closed by then, being fixed or held, it stays open and names it. A `fix`
+or `decide` becomes a comment of at most 60 words; the evidence and the rest stay in `backlog.json`, and
+`judge-review` shows them. A wrong result in a file the result review never runs on is printed in the log, so
 `RESULT_REVIEW.md`'s path list can be widened.
 
 `pixi run judge-verify -- --only 3135,3327` prints the answers for those issues and writes nothing. The pinned model is
@@ -116,12 +135,12 @@ its cost at that whole budget. What a cap doesn't reach waits.
 ## The night
 
 **Every night: the night scheduler.** `night.timer` ticks every 15 min (`pixi run night`,
-`effectiveness/night.py`). The fix gets one reserved turn a night: at the first usage-limit reset after
-20:00 (`turn_start`: worked out from the last reset any session met; 00:45 when none is known) it starts
-`nightly-fix.service`, and until that is done, or 5 h have passed (`turn_ends`), no parked session starts; those
-running carry on. While any session's 5-hour limit holds, nothing starts. Before and after the turn it runs the parked
-sessions, at most 4 at once. Both share one 5-hour usage window, and when they started on their own clocks the fix window found it spent ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md)
-D8, [`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)).
+`effectiveness/night.py`). On weeknights parked sessions go first, at most 4 at once, and `nightly-fix.service`
+starts once none is running or waiting: a night with enough parked work has no fix. From Saturday 20:00 to
+Monday 06:00, Sunday's day included, the fix goes first and no parked session starts while it runs. A run the
+usage limit or its deadline cut short is followed by another (`goes_again`); one with nothing left to do
+gives the time to parked work. While any session's 5-hour limit holds, nothing starts. Both share one 5-hour usage window
+([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md) D10).
 Every tick, day or night and under a usage limit too, also does the open fix PRs' GitHub side, which
 spends no usage (`auto_fix.py --upkeep`): it re-runs their held CI jobs (`rerun_held`; those of any other PR set to auto-merge too, such as a parked session's) and sets the
 green ones to merge on their own as a session would have (`arm_green`, below). On the night of
@@ -142,13 +161,13 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 6. **The coherence counts** (`judge-coherence --monthly`, `coherence-*.log`, below), once a calendar month: plain code.
 7. **The tidy.**
 
-None starts a session (or a verify agent) after the 06:00 cut-off, so the morning keeps most of its
+None starts a session (or a verify agent) after the 06:00 cut-off (a run started on Sunday by day: after 4 h), so the morning keeps most of its
 usage window. The scheduler starts the window only while the cron lock is free and no hand-started
 `--auto` run is alive (it waits for one, rather than the night skipping). Costs
 are each call's share: a resumed `claude -p` reports its session's running total, which earlier runs
 added up once per phase (`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
 The morning after a night that left its work undone, the recital console says so first (`judge_staleness.night_warning`): no fix
-session with fixes queued, or no trace of the scheduler at all. A console left open re-checks when a file lands or the
+session with fixes queued (unless parked work had the night), or no trace of the scheduler at all. A console left open re-checks when a file lands or the
 hour changes; the append-only `--stream` view (`--follow`) appends a line when the warning changes.
 
 **Checked rejections.** For four weeks from 24 December 2026, when every finding had to be answered at its commit,
@@ -159,6 +178,13 @@ tagged *the maintainer kept it* are listed instead. `pixi run judge-rejections` 
 `-- --disown <slug>` counts and files one the maintainer never kept. Two or more wrong ones, and a sweep that files only
 wrong results comes back ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md), kill criterion).
 The script and its step go when the four weeks are over.
+
+**Areas.** Every issue has one `area:` label, set when it is filed from its file (`cecelia.effectiveness.areas`, the table the weekly chart
+uses too, with finer rows for AF correction, drift, smoothing, tissue detection, behaviour states,
+spatial analysis and the methods text).
+A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 8 issues of one area and looks
+for a cause they share first; in `other`, only those on one file. Issues whose fix changes a result go in a session of
+their own, so their PR, which waits for you, holds up no other fix.
 
 **Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every bug verify called
 `fix`, the most important first (wrong results, then by impact, then the oldest), and every `decide` one you
@@ -174,7 +200,7 @@ holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<k
 to act on the findings and tag them, and runs recital again while that changed the diff. The first
 round's brief makes the advisory same-shape notes (`**plausible**` fanout, `**inferred**` result) part
 of the fix (`ADVISORIES_BRIEF`); from round 2 the agent may change the diff only for a bug in its own
-lines, and files a wrong result in a file it doesn't change (the script opens the issue and puts its
+lines, and files a wrong result that ordinary use hits, in a file it doesn't change (not our own tools) (the script opens the issue and puts its
 number in the tag, `file_tags`) or drops a lesser one with the reason (`NARROW_BRIEF`), so the rounds settle. Up to
 `RECITAL_ROUNDS`, or once the session's agent has spent `BUNDLE_USD`, then it goes back to you; an agent that reverts its whole fix on a finding leaves
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
@@ -183,8 +209,8 @@ session with the failed jobs' log excerpts (an unrelated failure is re-run once)
 as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. The macOS
 jobs don't gate a fix PR (`NON_GATING_RE`): it neither waits for nor counts them, because GitHub's macOS
 arm64 pool often takes no job at all (11 of the 20 fix PRs of 2026-12-16..17 were red from macOS
-alone). `main` and `verify-macos` still run them on every merge, and the PR shows their state. `main`'s
-ruleset still requires them to merge, so every night-scheduler tick (and each `--auto` run, at its start and
+alone). While #3453 is open they run nightly on `main`, not on PRs, and aren't required. When they are
+back on PRs `main`'s ruleset requires them to merge, so every night-scheduler tick (and each `--auto` run, at its start and
 its end) re-runs the cancelled jobs and the red macOS ones of every open fix PR (a tick: of any PR set to auto-merge) none of whose gating checks
 failed (`rerun_held`, up to `RERUN_ATTEMPTS`, 4 runs, counted by GitHub). A job no
 runner took (cancelled, no runner: `never_ran`) or whose
@@ -195,7 +221,7 @@ red for a real reason, conflicting or closed, it is yours. A `gh pr create` that
 GraphQL's *Something went wrong*) is tried again, after checking the branch's PR wasn't opened anyway. A bug
 counts as fixed only once its PR is green and mergeable. Then it sets the PR to merge on its own
 (`arm_merge`: `gh pr merge --auto --squash`, so GitHub merges once `main`'s required checks pass, macOS's
-too), unless the fix changes what is drawn (`visual`) or a bug of it is a wrong result or has no
+too once #3453 restores them), unless the fix changes what is drawn (`visual`) or a bug of it is a wrong result or has no
 impact tag (`merges_itself`): those wait for you, their PR body says why. A `ci-infra` PR that turns green later
 (`recheck_infra`) is set the same way. Every tick sets any green, mergeable fix PR whose bugs are all
 `fixed` with `merges` on their `auto_fix.jsonl` rows and isn't set yet (`arm_green`): one that went
@@ -253,9 +279,9 @@ PR, through the same pipeline as `--auto` (`auto_fix.run_job`: fence, recital ro
 Logged to `cron/deps-*.log`, under the window's deadline; `Environment=JUDGE_DEPS_FIX=0` skips it.
 
 **The request ledger.** `cecelia.effectiveness.request_ledger`: the asks in the local request store whose PRs have
-merged become one `requests/<date>` PR a calendar month, appending to the month files in `docs/requests/`, which you
-read and cut before merging. While one is open no second one opens; after it merges, the next run marks the records you
-kept `published` and the ones you cut `withheld`. Once a week, open ledger PR or not, it also recovers the merged PRs
+merged become one draft a calendar month, on this machine, which you read and cut; `pixi run requests -- --publish` then
+opens the `requests/<date>` PR to `docs/requests/`. While a draft waits or that PR is open no second one is made; what you
+cut is marked `withheld`, and after the merge the next run marks the rest `published`. Once a week, either way, it also recovers the merged PRs
 whose create the guard didn't record, from the last 14 days of transcripts: Claude Code keeps those for 30 days. Plain
 code, no model; `JUDGE_REQUESTS=0` in the unit skips it. By hand: `pixi run requests`. Design:
 [`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).
@@ -305,12 +331,13 @@ once.
    you exit it. `[w] won't fix` closes the issue. A bug you started a session for isn't offered again for 7 days, or
    while its PR is open.
 
-   Bugs that share a file come as one card, up to 8 (`verify.groups`). `[f]` starts one session on all of them, in one
+   Bugs of one area come as one card, up to 8 (`review.bundles`; *Areas*, below). `[f]` starts one session on all of them, in one
    worktree (`fix-bundle-<first key>`): it fixes the real ones, one `Fixes #N` line each, and ends by saying which it
    left and why. `[s] one by one` splits the bundle for this session. The bugs an `--auto` session called `not_real`
    come as one card too: `[w]` closes them all.
 
-   The title counts what the nights still have in hand (`review.queued_for_auto`): what `--auto` will take, what waits
+   Once you leave the queue it prints one line per area with open issues; `--areas` prints only that. The title counts
+   what the nights still have in hand (`review.queued_for_auto`): what `--auto` will take, what waits
    for verify, and what waits on a PR's CI. `--all` shows those as cards.
 ## Fixture requests
 
@@ -349,10 +376,10 @@ A scheduled task stays only if it fixes something itself or says something new
 | When | What |
 |---|---|
 | every 15 min | the night scheduler's tick, and the open fix PRs' upkeep |
-| every night, in the fix's turn | intake and verify, red dependency PRs, `--auto`, the tidy |
+| weeknights once no parked work is left; Saturday 20:00 to Monday 06:00 | intake and verify, red dependency PRs, `--auto`, the tidy |
 | weekly, in that window | recovering missed PRs for the request ledger; until late January 2027, checked rejections |
-| monthly, in that window | a request-ledger PR; the coherence counts |
-| Monday 00:30 | the charts (`weekly-chart.timer`; no usage) |
+| monthly, in that window | a local request-ledger draft; the coherence counts |
+| Monday 12:00 | the charts (`weekly-chart.timer`; no usage) |
 
 What went in December 2026, with the weekly pass that ran it:
 
@@ -369,7 +396,7 @@ What went in December 2026, with the weekly pass that ran it:
 
 [`AGENT_RECORD.md`](AGENT_RECORD.md) embeds two SVGs from the orphan `judge-assets` branch (the
 README links there). `week-by-area.svg`
-(`week_chart.py`): one row per area, sorted by its share of prompts. Each merged PR lands in one area by the files it
+(`week_chart.py`): one row per area, sorted by its share of prompts. Each merged PR lands in one area (`cecelia.effectiveness.areas`) by the files it
 changed (weighted by lines, its title one more vote; hub files such as `Cecelia.jl` and the test suites don't vote).
 Per row: the area's share of each recorded week's prompts (a heatmap of the last 8 weeks, faint under 5
 prompts), its share over the last 4 whole weeks (the Dev process row against the maintainer's ceiling in
@@ -421,7 +448,7 @@ next Monday (or `pixi run effectiveness-chart -- --push`) recreates it.
 
 | | |
 |---|---|
-| `pixi run agent-found` | File a wrong result or a defect someone hit (`--where path:line --body-file F`; `--dry-run` prints it) |
+| `pixi run agent-found` | File a wrong result ordinary use hits, or a defect a real run hit (`--where path:line --body-file F`; `--add-to N` / `--new-cause`; `--dry-run` prints it) |
 | `pixi run judge-review` | Your queue: the questions, the work the nights won't take (`[f] fix now` opens a briefed session), after any staged fixture cut; `--all` also shows what the nights have in hand |
 | `pixi run judge-review --auto` | Work the `fix` issues and the `decide` ones you answered, unattended, one PR per session (`--limit N`, `--dry-run`, `--detach` to run in the background, `--resume-stopped` for worktrees a run fixed but stopped before recital) |
 | `pixi run judge-rejections` | Rejected findings checked so far, and those the maintainer is said to have kept; `-- --disown <slug>` for one they didn't. Until late January 2027 |
@@ -430,7 +457,7 @@ next Monday (or `pixi run effectiveness-chart -- --push`) recreates it.
 | `pixi run judge-rules` | Helpers the recital said were written again, by sessions (`--days N`, `--sessions N`); no model call |
 | `pixi run judge-coherence` | The whole-repo coherence counts, printed |
 | `pixi run judge-fixtures` | Open fixture requests and the images that match; `-- --cut` stages a cut of each |
-| `pixi run requests` | A request-ledger PR now; `-- --dry-run` prints its entries |
+| `pixi run requests` | A local request-ledger draft now; `-- --publish` opens the PR with it once read; `-- --dry-run` prints it |
 | `pixi run judge-run-reviews` | The run reviews the next intake would log and the agent causes per guide, printed; logs nothing |
 | `pixi run effectiveness-chart` | Render the public charts to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
 

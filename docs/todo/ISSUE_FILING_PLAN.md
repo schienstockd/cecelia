@@ -1,8 +1,7 @@
 # Fewer, shorter issues — file what ordinary use hits, one issue per cause
 
-**Status:** approved by the maintainer (2026-12-24), not built. Comes after S5 of [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) and before its
-clean-up of the open issues.
-Depends on: branches `judge/s3-admission` (#3351) and `judge/s5-issue-list` (worktrees `cecelia-judge-s3-admission`, `cecelia-judge-s5-issue-list`).
+**Status:** approved by the maintainer (2026-12-24). I1, I2 (branch `judge/i1-filing`) and I3 (`judge/i3-areas`) built; I4 left. As built: *The list* in
+[`WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md). Comes after S5 of [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) and before its clean-up of the open issues.
 **Changes there:** D3 (what may be filed), D4 (what verify closes), sentence 5, and what S6 reports.
 **Picks up:** pooling by root cause, proposed in [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) Part 4 and not built.
 
@@ -62,12 +61,13 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
    more than 60 words, plus 20 for each added site. Evidence goes to the local log under the issue's number, where verify and the fixer read it.
    Verify's comment has the same limit.
 5. **D5 — Areas are the pools.** The script sets one `area:` label from the issue's file, using the table the weekly chart
-   already has (`RULES` in `scripts/judge/week_chart.py`, 11 areas), split finer where the open issues need it: AF
-   correction, drift, tissue detection. One table, so the two can't disagree. A file no rule matches gets `area: other`; today that
+   already has (`RULES` in `cecelia.effectiveness.areas`, 11 areas), split finer where the open issues need it: AF
+   correction, drift, tissue detection, spatial analysis. One table, so the two can't disagree. A file no rule matches gets `area: other`; today that
    includes `correction_utils.py` and `smooth_utils.py`, so those get rules first. A fix session takes one area, up to 8 issues,
    and looks for a shared cause first. Fixes that change results go in a PR of their own, so the others don't wait for the
    maintainer. No parent issues or checklists: a half-finished one can't be closed by a PR.
-6. **D6 — Our own tools:** filed only when it broke a real night, commit or score.
+6. **D6 — Our own tools:** filed only when it broke a real night, commit or score. An agent run's call that a tool refused, naming
+   the valid options, is the tool working: not filed unless a second run makes the same mistake (added 25 December).
 7. **D7 — Verify asks the same question.** Real, but nobody would hit it: closed as `declined`, with the reason in one line.
 8. **D8 — Reviewers say who hits it.** The result and fanout reviewers add the setting, data and steps to each finding.
    A finding without them may be dropped with *nobody hits this* as the reason. Missing tests stay a commit-time check
@@ -98,10 +98,17 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
   a second PR for result-changing fixes (it opens one per session today), one line per area in `judge-review`. The specific rules (AF, drift)
   come first in the table, since `cleanupImages/` matches *Images & import*. Before it merges, compare the table's areas
   with the audit's own groups for the 75 kept issues, and read every mismatch. An issue with no file gets `area: other`. The table
-  outlives the weekly chart if S7 removes that.
+  outlives the weekly chart if S7 removes that. *As built:* a session still opens one PR. Issues whose PR would wait
+  for the maintainer (`backlog.merges_alone`) get a session of their own instead. So a cause they share with others is
+  looked for twice, and two PRs on one file can conflict. Before filing, the script lists the open issues on the same file
+  or with a like title; verify compares with the whole area. Against the audit's groups: AF, drift, smoothing and tissue
+  agree; two methods-text issues (#3260, #2980) and a few about agent tools go by their file to another area.
+  *Spatial analysis* came with I4, for 11 of the kept issues; its files count as *Populations & clusters* on the weekly chart
+  (most were *Plots & board* before), so past weeks are redrawn once.
 - **I4 — Clean-up.** Replaces S5's. Of the 126 still open: close 51, relabel and shorten 75, merge those with one cause
   (about 60 left). The 11 open issues older than #2975 get the same rubric, and so does anything filed since. Nothing closes until the maintainer has approved the list.
   Then S5's cap of 25 issues that aren't wrong results goes on.
+  A weekly-judge issue that gets a plain title keeps its key in the footer (`Judge key: …`), or the nights forget what they tried.
   Closed ones keep the label `declined`, so they can be found and reopened.
 
 I1 and I2 are one PR: scripts leave questions open that only I2's verify answers. I3 follows. I4 needs both.

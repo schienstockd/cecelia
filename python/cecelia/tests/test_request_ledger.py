@@ -7,8 +7,9 @@ Pinned here:
   hasn't merged are not offered.
 - **Only typed prompts:** a brief code wrote (judge-review's) or a `!` command is dropped from a stored
   record and the block rebuilt; an ask with nothing typed has no entry.
-- **At most 60 entries,** by merge date; the rest wait.
-- **One ledger PR at a time:** an open `requests/*` PR makes the run a no-op.
+- **Nothing is public before the read:** a run writes a local draft; only `publish` pushes or opens a PR,
+  with the draft as it was left, and an entry it can't read back or that leaks stops it whole.
+- **One at a time:** a waiting draft or an open `requests/*` PR makes the run a no-op.
 - **After the merge,** offered records whose entry survived become `published`, cut ones `withheld`,
   and a cut ask never comes back.
 - **The backfill** writes one record per create, never a second for the same session, ask and branch.
@@ -33,8 +34,10 @@ import tempfile
 import unittest
 from unittest import mock
 
+from cecelia.effectiveness import areas
 from cecelia.effectiveness import request_block as rb
 from cecelia.effectiveness import request_ledger as rl
+from cecelia.effectiveness import request_page as page
 from cecelia.tests.test_request_block import OK_URL, bash, human, result, write
 
 REPO = "example-org/example-repo"
@@ -127,6 +130,15 @@ class LedgerBase(unittest.TestCase):
                          out=out, **kw)
         return rc, out.getvalue()
 
+    def publish(self, gh: FakeGh, day: str = "2026-12-01", edit=lambda text: text, kind: str = "draft") -> tuple[int, str]:
+        """`edit` the waiting draft as the maintainer would, then publish it."""
+        path = rl.draft_path(self.store, kind)
+        path.write_text(edit(path.read_text(encoding="utf-8")), encoding="utf-8")
+        out = io.StringIO()
+        rc = rl.publish(store=self.store, repo_dir=str(self.repo), repo=REPO, heads=gh.heads, run=gh.run, uids=(),
+                        today=datetime.date.fromisoformat(day), out=out)
+        return rc, out.getvalue()
+
     def statuses(self) -> dict[str, str]:
         return {pathlib.Path(r["_path"]).name: r["status"] for r in rb.records(self.store)}
 
@@ -174,16 +186,16 @@ class EntriesTest(LedgerBase):
         gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-20T01:31:00Z")])
         offer = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
         self.assertEqual([e.key for e in offer], ["s2/2026-11-20T01:00:00.000Z"])
-        self.assertIn("> the fix also needs the legend renamed", offer[0].text())
-        self.assertNotIn("judge record", offer[0].text())
+        self.assertIn("> the fix also needs the legend renamed", offer[0].item().plain())
+        self.assertNotIn("judge record", offer[0].item().plain())
 
     def test_a_block_withheld_for_an_unknown_uid_is_rebuilt(self):
         path = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a", f"{rb.HEADING}\n\n{rb.WITHHELD}\n")
         self._with_prompts(path, "the data is in Zq4Rt8 on the other box")
         gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
         [entry] = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
-        self.assertIn("> the data is in <uid> on the other box", entry.text())
-        self.assertNotIn(rb.WITHHELD, entry.text())
+        self.assertIn("> the data is in <uid> on the other box", entry.item().plain())
+        self.assertNotIn(rb.WITHHELD, entry.item().plain())
 
     def test_a_stored_block_todays_check_flags_is_rebuilt(self):
         path = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a",
@@ -191,7 +203,7 @@ class EntriesTest(LedgerBase):
         self._with_prompts(path, "check /mnt/staging/Lab/someone")
         gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
         [entry] = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
-        self.assertIn("> check <path>", entry.text())
+        self.assertIn("> check <path>", entry.item().plain())
 
     def test_records_with_no_ask_another_repo_or_no_merged_pr_are_skipped(self):
         self.record("s1", "", "20261120T013000Z", "feat/a")
@@ -229,7 +241,8 @@ class RunTest(LedgerBase):
         gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
         rc, out = self.generate(gh, dry_run=True)
         self.assertEqual(rc, 0)
-        self.assertIn(f"==> {rl.LEDGER_DIR}/2026-11.md", out)
+        self.assertIn("### #11 Change 11", out)
+        self.assertFalse(rl.draft_path(self.store).exists())
         self.assertEqual(path.read_bytes(), before)
         self.assertFalse(rl.offered_path(self.store).exists())
         self.assertEqual(gh.created, [])
@@ -261,36 +274,243 @@ class RunTest(LedgerBase):
         self.assertEqual(gh.created, [])
         self.assertEqual(set(self.statuses().values()), {"pending"})
 
-    def test_a_run_opens_one_ledger_pr_from_its_own_worktree(self):
+    def test_a_run_writes_a_draft_here_and_nothing_public(self):
         self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
         gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
         rc, out = self.generate(gh)
         self.assertEqual(rc, 0, out)
+        self.assertIn("<!-- request: s1/2026-11-20T01:00:00.000Z -->", rl.draft_path(self.store).read_text(encoding="utf-8"))
+        self.assertEqual(gh.created, [])
+        self.assertEqual(git("branch", "--list", "requests/*", cwd=self.origin), "")
+        self.assertIn(str(rl.draft_path(self.store)), rl.waiting_line(self.store))
+        rl.draft_path(self.store).write_text("half read", encoding="utf-8")
+        self.assertIn("a draft is waiting", self.generate(gh)[1])
+        self.assertEqual(rl.draft_path(self.store).read_text(encoding="utf-8"), "half read")   # never rebuilt
+
+    def test_publish_opens_one_ledger_pr_from_its_own_worktree(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
+        self.generate(gh)
+        rc, out = self.publish(gh)
+        self.assertEqual(rc, 0, out)
         self.assertEqual([c["head"] for c in gh.created], ["requests/2026-12-01"])
-        self.assertIn("read and cut before merging", gh.created[0]["body"].lower())
         text = self.origin_file("requests/2026-12-01")
         self.assertTrue(text.startswith("# Requests, November 2026\n"))
+        self.assertIn('<summary><a href="https://github.com/example-org/example-repo/pull/11">#11</a> Change 11 · 21 Nov</summary>', text)
         self.assertIn("<!-- request: s1/2026-11-20T01:00:00.000Z -->", text)
         self.assertEqual(git("status", "--porcelain", cwd=self.repo), "")   # the checkout is untouched
         self.assertEqual(len(git("worktree", "list", cwd=self.repo).splitlines()), 1)   # its worktree is gone
         offered = json.loads(rl.offered_path(self.store).read_text(encoding="utf-8"))
         self.assertEqual(offered["requests/2026-12-01"]["keys"], ["s1/2026-11-20T01:00:00.000Z"])
+        self.assertIsNone(rl.waiting_line(self.store))
 
+    def test_an_entry_cut_from_the_draft_is_never_public_and_never_comes_back(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a", prompts="keep this")
+        self.record("s2", "2026-11-21T01:00:00.000Z", "20261121T013000Z", "feat/b", prompts="cut this")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-21T01:31:00Z")])
+        self.generate(gh)
+        rc, out = self.publish(gh, edit=lambda text: re.sub(r"### #12.*?s2/\S+ -->\n", "", text, flags=re.S))
+        self.assertIn("1 kept, 0 rewritten, 1 cut of 2", out)
+        text = self.origin_file("requests/2026-12-01")
+        self.assertIn("keep this", text)
+        self.assertNotIn("cut this", text)
+        self.assertEqual(sorted(self.statuses().values()), ["pending", "withheld"])
+        rl.offered_path(self.store).unlink()
+        self.record("s2", "2026-11-21T01:00:00.000Z", "20261122T013000Z", "feat/c", prompts="cut this")   # the session's next PR
+        self.generate(FakeGh([*gh.prs, pr(13, "feat/c", "2026-11-22T01:31:00Z")]))
+        self.assertNotIn("cut this", rl.draft_path(self.store).read_text(encoding="utf-8"))
 
-    def test_a_create_that_failed_here_but_opened_the_pr_is_settled_not_offered_twice(self):
+    def test_a_draft_that_leaks_or_cant_be_read_back_publishes_nothing(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
+        self.generate(gh)
+        draft = rl.draft_path(self.store).read_text(encoding="utf-8")
+        for edit, why in ((lambda _: draft.replace("raw prompt text", "mail someone@example.org"), "must not be public"),
+                          (lambda _: draft.replace("<!-- request: s1/2026-11-20T01:00:00.000Z -->", ""), "has lost its"),
+                          (lambda _: draft.replace("-->", "-->\n").replace("request: s1/", "request: s9/"), "was not made with")):
+            rc, out = self.publish(gh, edit=edit)
+            self.assertEqual(rc, 1)
+            self.assertIn(why, out)
+        self.assertEqual(gh.created, [])
+        self.assertEqual(git("branch", "--list", "requests/*", cwd=self.origin), "")
+        self.assertEqual(set(self.statuses().values()), {"pending"})
+        self.assertEqual(self.publish(gh, edit=lambda _: draft)[0], 0)   # the draft is still there to put right
+
+    def test_a_create_that_failed_here_is_published_again_from_the_same_draft(self):
         self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
         prs = [pr(11, "feat/a", "2026-11-20T01:31:00Z")]
         gh = FakeGh(prs)
+        self.generate(gh)
         gh.create_fails = True
         with self.assertRaises(RuntimeError):
-            self.generate(gh)
+            self.publish(gh)
         opened = FakeGh([*prs, pr(900, "requests/2026-12-01", "2026-12-01T00:00:00Z", None, "OPEN")])
-        _, out = self.generate(opened, today=datetime.date(2026, 12, 2))
-        self.assertIn("requests/2026-12-01 is still open", out)
+        self.assertIn("requests/2026-12-01 is still open", self.publish(opened)[1])   # it opened after all
         self.assertEqual(opened.created, [])
-        never = FakeGh(prs)   # GitHub has no such PR: the next night offers them again
-        self.assertEqual(self.generate(never, today=datetime.date(2026, 12, 2))[0], 0)
-        self.assertEqual([c["head"] for c in never.created], ["requests/2026-12-02"])
+        never = FakeGh(prs)   # GitHub has no such PR: the same draft, over the branch left behind
+        self.assertEqual(self.publish(never)[0], 0)
+        self.assertEqual([c["head"] for c in never.created], ["requests/2026-12-01"])
+
+    def test_a_create_that_failed_here_and_merged_is_not_published_twice(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        prs = [pr(11, "feat/a", "2026-11-20T01:31:00Z")]
+        gh = FakeGh(prs)
+        self.generate(gh)
+        gh.create_fails = True
+        with self.assertRaises(RuntimeError):
+            self.publish(gh)
+        git("fetch", "--quiet", "origin", cwd=self.repo)
+        git("push", "--quiet", "origin", "origin/requests/2026-12-01:main", cwd=self.repo)
+        merged = pr(900, "requests/2026-12-01", "2026-12-01T00:00:00Z")
+        merged["mergeCommit"] = {"oid": git("rev-parse", "origin/requests/2026-12-01", cwd=self.repo)}
+        after = FakeGh([*prs, merged])
+        rc, out = self.publish(after, day="2026-12-02")
+        self.assertEqual((rc, after.created), (0, []), out)
+        self.assertIn("1 entries of this draft were published or cut already", out)
+        self.assertIsNone(rl.waiting_line(self.store))
+
+
+class ReformatTest(LedgerBase):
+    OLD = ("# Requests, November 2026\n\nold header\n\n### #11 Gate names (merged 20 Nov)\n\n- also #12 More (merged 21 Nov)\n\n"
+           "**2026-11-20 12:00**\n\n> GET <path> failed\n\n**2026-11-20 12:05**\n\n> ok. build.\n\n<!-- request: s1/a -->\n\n"
+           "### #13 Another (merged 22 Nov)\n\n**2026-11-21 12:00**\n\n> check QzTRYL\n\n<!-- request: s2/b -->\n")
+
+    def setUp(self):
+        super().setUp()
+        (self.repo / rl.LEDGER_DIR).mkdir(parents=True)
+        (self.repo / rl.LEDGER_DIR / "2026-11.md").write_text(self.OLD, encoding="utf-8")
+        self.push("old ledger")
+        self.published = self.record("s2", "b", "20261121T013000Z", "feat/b", status="published")
+
+    def push(self, message: str) -> None:
+        git("add", "docs", cwd=self.repo)
+        git("commit", "--quiet", "-m", message, cwd=self.repo)
+        git("push", "--quiet", "origin", "HEAD:main", cwd=self.repo)
+
+    def reformat(self, gh: FakeGh) -> str:
+        out = io.StringIO()
+        self.assertEqual(rl.reformat(store=self.store, repo_dir=str(self.repo), repo=REPO, heads=gh.heads, run=gh.run,
+                                     uids=(), out=out), 0, out.getvalue())
+        return out.getvalue()
+
+    def test_the_published_months_come_back_folded_without_what_was_cut(self):
+        gh = FakeGh([])
+        self.reformat(gh)
+        draft = rl.draft_path(self.store, "reformat").read_text(encoding="utf-8")
+        self.assertLess(draft.index("### #13"), draft.index("### #11"))   # the one to check is first
+        self.assertIn("- #11 2026-11-20 12:05: ok. build.", draft)
+        rc, out = self.publish(gh, kind="reformat", edit=lambda text: re.sub(r"### #13.*?s2/b -->\n", "", text, flags=re.S))
+        self.assertEqual(rc, 0, out)
+        text = self.origin_file("requests/2026-12-01")
+        self.assertIn("> GET &lt;path> failed", text)   # GitHub would drop `<path>` as an unknown tag
+        self.assertIn('- also <a href="https://github.com/example-org/example-repo/pull/12">#12</a> More · 21 Nov', text)
+        for gone in ("old header", "ok. build.", "QzTRYL", "### "):
+            self.assertNotIn(gone, text)
+        self.assertEqual(list(self.statuses().values()), ["withheld"])
+
+    def test_the_page_keeps_merge_order_and_never_shows_which_entries_were_marked(self):
+        gh = FakeGh([])
+        with unittest.mock.patch.object(rl, "area_of", return_value="Viewer"):
+            self.reformat(gh)
+        self.assertEqual(self.publish(gh, kind="reformat")[0], 0)
+        text = self.origin_file("requests/2026-12-01")
+        self.assertLess(text.index("#11</a>"), text.index("#13</a>"))   # the draft had the marked #13 first
+        self.assertNotIn(page.FLAGGED, text)
+
+    def test_a_month_file_that_changed_since_the_draft_is_not_overwritten(self):
+        gh = FakeGh([])
+        self.reformat(gh)
+        with open(self.repo / rl.LEDGER_DIR / "2026-11.md", "a", encoding="utf-8") as f:
+            f.write("\n### #14 New (merged 23 Nov)\n\n> x\n\n<!-- request: s3/c -->\n")
+        self.push("a later entry")
+        rc, out = self.publish(gh, kind="reformat")
+        self.assertEqual((rc, gh.created), (1, []))
+        self.assertIn("changed since this draft was made", out)
+
+    def test_new_entries_wait_for_the_reformat(self):
+        self.record("s4", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
+        self.generate(gh)
+        rc, out = self.publish(gh)
+        self.assertEqual((rc, gh.created), (1, []))
+        self.assertIn("publish the reformat first", out)
+
+
+class ConsoleLineTest(unittest.TestCase):
+    def test_the_agents_pane_says_a_draft_waits(self):
+        from cecelia.effectiveness import console
+        draft = rl.draft_path(rb.store_dir())
+        self.assertIsNone(console.ledger_line())
+        draft.write_text("x", encoding="utf-8")
+        self.addCleanup(draft.unlink)
+        state = console.DashboardState()
+        state.ledger = console.ledger_line()
+        shown = console.render_dashboard(state, pathlib.Path("events.jsonl"), width=400, height=40, use_colour=False, agents_only=True)
+        self.assertIn(f"request ledger to read: {draft}", shown)
+
+
+class PrFilesTest(LedgerBase):
+    def test_a_squash_and_a_merge_commit_both_give_their_pr_its_files(self):
+        def commit(name: str, *message: str) -> None:
+            (self.repo / name).write_text("x\n", encoding="utf-8")
+            git("add", name, cwd=self.repo)
+            git("commit", "--quiet", *message, cwd=self.repo)
+
+        commit("a.py", "-m", "Squashed (#11)")
+        git("checkout", "--quiet", "-b", "feat/b", cwd=self.repo)
+        commit("b.py", "-m", "work")
+        git("checkout", "--quiet", "main", cwd=self.repo)
+        git("merge", "--quiet", "--no-ff", "-m", "Merge pull request #12 from example-org/feat/b", "feat/b", cwd=self.repo)
+        files = areas.pr_files(repo=self.repo, by_number=True)
+        self.assertEqual({n: [f["path"] for f in fs] for n, fs in files.items()}, {"11": ["a.py"], "12": ["b.py"]})
+
+
+class PageTest(unittest.TestCase):
+    def item(self, key: str, n: int, body: str = "> x") -> page.Item:
+        return page.Item(key, f"#{n} Title {n} (merged 1 Dec)", [], body)
+
+    def test_new_entries_join_their_area_and_leave_the_others_as_they_were(self):
+        first = page.add_entries("", "# H\n", [self.item("a", 1), self.item("b", 2)], {"a": "Viewer", "b": "Dev process"}, REPO)
+        self.assertLess(first.index("## Dev process"), first.index("## Viewer"))
+        second = page.add_entries(first, "# H\n", [self.item("c", 3)], {"c": "Viewer"}, REPO)
+        self.assertEqual(list(page.published(second)), ["b", "a", "c"])
+        self.assertEqual(second.count("## Viewer"), 1)
+        self.assertEqual(page.published(second)["a"], page.published(first)["a"])
+
+    def test_a_prompt_cant_close_its_own_fold(self):
+        text = page.add_entries("", "# H\n", [self.item("a", 1, "> </details>\n> `<b>` stays"), self.item("b", 2)],
+                                {"a": "Viewer", "b": "Viewer"}, REPO)
+        self.assertIn("> &lt;/details>", text)
+        self.assertIn("`<b>` stays", text)
+        self.assertEqual(list(page.published(text)), ["a", "b"])
+
+    def test_only_prompts_that_ask_for_nothing_are_noise(self):
+        for said in ("ok. build.", "what's the plan going forward", "[Request interrupted by user]", "commit pr. watch ci",
+                     "[pasted]", "work through this whole arc autonomously."):
+            self.assertTrue(page.is_noise(said), said)
+        for said in ("ok. do v3", "drop it", "is there another option to allow this on ubuntu", "single by default",
+                     "yes put the two back.", "[screenshot] this looks odd", "can we fix the open issues"):
+            self.assertFalse(page.is_noise(said), said)
+
+    def test_an_ask_of_nothing_but_noise_keeps_its_prompts(self):
+        body = "**2026-11-20 12:00**\n\n> ok. build.\n\n**2026-11-20 12:01**\n\n> [Request interrupted by user]"
+        kept, dropped = page.trim(body)
+        self.assertEqual(kept, "**2026-11-20 12:00**\n\n> ok. build.")
+        self.assertEqual(dropped, ["2026-11-20 12:01: [Request interrupted by user]"])
+
+    def test_what_to_check(self):
+        self.assertEqual(page.checks("on the Blue Box for x", ["blue box"]), ["blue box"])
+        self.assertEqual(page.checks("project QzTRYL, qc/Abc-<path>, day3.czi"), ["Abc-<path>", "QzTRYL", "day3.czi"])
+        self.assertEqual(page.checks("GitHub shows Viewer and <path> for the plot"), [])
+        self.assertEqual(page.checks("on <host>, fe80::1 or 10.1.x.x, at 12:30:45 on 0.2.15"), ["<host>", "fe80::1", "10.1.x.x"])
+
+    def test_likely_names_are_checked(self):
+        words = {"Alice", "Julia", "Mark", "mark", "ask", "with", "about", "and", "the", "plot", "talked"}
+        self.assertEqual(page.checks("ask alice about the Julia plot. Talked with Nguyen and mark", (), words), ["alice", "Nguyen"])
+        kw = dict(title="T", terms=[], terms_file="f")
+        item = self.item("a", 1, "> ask alice")
+        self.assertIn("**Check:** `alice`", page.draft([item], {"a": "Viewer"}, [], words=words, **kw))
+        self.assertIn("names weren't looked for", page.draft([item], {"a": "Viewer"}, [], **kw))
 
 
 class SettleTest(LedgerBase):
@@ -299,13 +519,14 @@ class SettleTest(LedgerBase):
         self.record("s2", "2026-11-21T01:00:00.000Z", "20261121T013000Z", "feat/b")
         prs = [pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-21T01:31:00Z")]
         gh = FakeGh(prs)
-        self.assertEqual(self.generate(gh)[0], 0)
+        self.generate(gh)
+        self.assertEqual(self.publish(gh)[0], 0)
         # the maintainer cuts s2's entry, adds a keyless note, and merges
         text = self.origin_file("requests/2026-12-01")
-        kept = text.split("### ")
-        cut = "### ".join(part for part in kept if "s2/" not in part)
+        kept = text.split("<details>")
+        cut = "<details>".join(part for part in kept if "s2/" not in part)
         (self.repo / "docs" / "requests").mkdir(parents=True)
-        (self.repo / "docs" / "requests" / "2026-11.md").write_text(cut + "### a note\n\nno key here\n", encoding="utf-8")
+        (self.repo / "docs" / "requests" / "2026-11.md").write_text(cut + "\n<details>\n<summary>a note</summary>\n\nno key here\n\n</details>\n", encoding="utf-8")
         git("add", "docs", cwd=self.repo)
         git("commit", "--quiet", "-m", "ledger", cwd=self.repo)
         git("push", "--quiet", "origin", "HEAD:main", cwd=self.repo)
@@ -321,7 +542,7 @@ class SettleTest(LedgerBase):
             "20261120T010000Z--20261120T013000Z.json": "published",
             "20261121T010000Z--20261121T013000Z.json": "withheld",
             "20261121T010000Z--20261125T013000Z.json": "withheld"})
-        self.assertIn("warning: entry 'a note' has no request key", out)
+        self.assertIn("warning: 1 entries in '# Requests, November 2026' have no request key", out)
         self.assertIn("settled requests/2026-12-01: 1 kept, 0 rewritten, 1 cut of 2", out)
         self.assertIn("no pending ask with a merged PR", out)   # nothing comes back
         self.assertEqual(json.loads(rl.offered_path(self.store).read_text(encoding="utf-8")), {})
@@ -332,7 +553,8 @@ class SettleTest(LedgerBase):
         self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
         self.record("s2", "2026-11-21T01:00:00.000Z", "20261121T013000Z", "feat/b")
         prs = [pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-21T01:31:00Z")]
-        self.assertEqual(self.generate(FakeGh(prs))[0], 0)
+        self.generate(FakeGh(prs))
+        self.assertEqual(self.publish(FakeGh(prs))[0], 0)
         merged = edit(self.origin_file("requests/2026-12-01"))
         (self.repo / "docs" / "requests").mkdir(parents=True)
         (self.repo / "docs" / "requests" / "2026-11.md").write_text(merged, encoding="utf-8")
@@ -368,12 +590,13 @@ class SettleTest(LedgerBase):
     def test_a_ledger_pr_closed_unmerged_leaves_its_records_pending(self):
         self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
         prs = [pr(11, "feat/a", "2026-11-20T01:31:00Z")]
-        self.assertEqual(self.generate(FakeGh(prs))[0], 0)
+        self.generate(FakeGh(prs))
+        self.assertEqual(self.publish(FakeGh(prs))[0], 0)
         prs.append(pr(900, "requests/2026-12-01", "2026-12-01T00:00:00Z", None, "CLOSED"))
         gh = FakeGh(prs)
         rc, out = self.generate(gh, today=datetime.date(2026, 12, 8))
         self.assertEqual(set(self.statuses().values()), {"pending"})
-        self.assertEqual([c["head"] for c in gh.created], ["requests/2026-12-08"])   # offered again
+        self.assertIn("### #11 Change 11", rl.draft_path(self.store).read_text(encoding="utf-8"))   # offered again
 
 
 class MergedPrHeadsTest(unittest.TestCase):
@@ -496,7 +719,7 @@ class RecoverTest(LedgerBase):
 
 
 class NightlyTest(LedgerBase):
-    """The nightly window's run: a ledger PR a calendar month, and the recovery step on its own week."""
+    """The nightly window's run: a draft a calendar month, and the recovery step on its own week."""
 
     transcript = BackfillTest.transcript
 
@@ -509,16 +732,26 @@ class NightlyTest(LedgerBase):
     def merged(self) -> list[dict]:
         return [pr(41, "feat/a", "2026-11-20T01:31:00Z"), pr(42, "feat/b", "2026-11-20T02:31:00Z")]
 
-    def test_one_ledger_pr_a_month_and_the_next_month_another(self):
+    def test_one_draft_a_month_and_the_next_month_another(self):
         self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
         gh = FakeGh(self.merged())
         self.assertEqual(self.nightly(gh, "2026-12-01")[0], 0)
-        self.assertEqual([c["head"] for c in gh.created], ["requests/2026-12-01"])
-        gh.prs.append(pr(900, "requests/2026-12-01", "2026-12-01T00:00:00Z", None, "CLOSED"))
-        self.assertIn("this month's ledger PR is #900", self.nightly(gh, "2026-12-02")[1])
-        self.assertEqual(len(gh.created), 1)
+        self.assertIn("made on 2026-12-01 and waits to be read", self.nightly(gh, "2026-12-02")[1])
+        rl.draft_path(self.store).unlink()
+        self.assertNotIn("waits", self.nightly(gh, "2026-12-03")[1])
+        self.assertFalse(rl.draft_path(self.store).exists())
         self.nightly(gh, "2027-01-01")
-        self.assertEqual([c["head"] for c in gh.created], ["requests/2026-12-01", "requests/2027-01-01"])
+        self.assertTrue(rl.draft_path(self.store).exists())
+        self.assertEqual(gh.created, [])   # the night publishes nothing
+
+    def test_a_draft_read_late_doesnt_cost_the_next_month_its_own(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        gh = FakeGh(self.merged())
+        self.nightly(gh, "2026-12-26")
+        self.nightly(gh, "2027-01-01")   # December's still waits
+        rl.draft_path(self.store).unlink()
+        self.nightly(gh, "2027-01-04")
+        self.assertTrue(rl.draft_path(self.store).exists())
 
     def test_a_missed_pr_is_recovered_while_a_ledger_pr_is_open_and_once_a_week(self):
         t = self.transcript(self.dir / "claude")

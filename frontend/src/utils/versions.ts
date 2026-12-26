@@ -60,12 +60,12 @@ export async function fetchVersions(params: {
   imageUids: string[]
   valueName?: string   // '' or omitted ⇒ the active value_name
   field?: string       // defaults to "filepath"
-}): Promise<VersionsResult> {
+}, signal?: AbortSignal): Promise<VersionsResult> {
   const data = await getJson<{ versions?: unknown } | null>('/api/versions', { query: {
     projectUid: params.projectUid,
     imageUids: params.imageUids.join(','),
     valueName: params.valueName || undefined,
     field: params.field || undefined,
-  } })
+  }, signal })
   return { versions: Array.isArray(data?.versions) ? data.versions as string[] : [] }
 }

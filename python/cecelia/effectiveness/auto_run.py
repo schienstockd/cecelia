@@ -26,6 +26,8 @@ from cecelia.utils.atomic_io import write_json_atomic
 LOG_ENV = "CECELIA_JUDGE_AUTO_LOG"
 #: How long a finished run's line stays on the console.
 RECENT_HOURS = 12
+#: How a run ended (`Tracker.finish`) when it stopped with work left that a new run can take.
+USAGE_LIMIT, PAST_DEADLINE = "usage limit", "past the deadline"
 
 _PROC = pathlib.Path("/proc")
 
@@ -75,7 +77,7 @@ class Tracker:
         self._write()
 
     def finish(self, end: str) -> None:
-        """`end`: `done`, `deadline`, `usage limit`, `crashed: …` — said on the finished line."""
+        """`end`: `done`, `PAST_DEADLINE`, `USAGE_LIMIT`, `crashed: …` — said on the finished line."""
         self.update(finished=_now(), end=end, current=None)
 
     def _write(self) -> None:

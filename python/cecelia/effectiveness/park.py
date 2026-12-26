@@ -72,7 +72,7 @@ from cecelia.utils.atomic_io import write_json_atomic
 #: three permissions CLAUDE.md withholds (commit, PR, merge), and to leave the wait for green to
 #: GitHub (`--auto` waits for the required checks) instead of polling CI.
 DEFAULT_MESSAGE = ("go ahead and work through the whole arc autonomously, I'm away: "
-                   "commit, open the PR, merge it when green with `gh pr merge --auto`, "
+                   "commit, open the PR, merge it when green with `gh pr merge --auto --squash`, "
                    "fix CI failures and conflicts. no check-ins; stop when merged or when you need me.")
 
 #: What a session the usage limit stopped is told once it lifts: the release's instructions still stand.
@@ -96,6 +96,8 @@ MAX_LIMIT_RESUMES = 3
 RESET_GRACE = _dt.timedelta(minutes=2)
 #: The usage limit's window: it opens at the first request after the last one closed.
 WINDOW = _dt.timedelta(hours=5)
+#: The night scheduler's night, local hours (D4 of docs/todo/NIGHT_SCHEDULER_PLAN.md).
+NIGHT_START, CUTOFF = 20, 6
 #: What a session an API error stopped (a server error, a dropped stream) is told: it has no reset to
 #: wait for, so it goes on `ERROR_BACKOFF` after the error, at most `MAX_ERROR_RESUMES` times a run (the
 #: day cap counts them too). Per run, not "in a row": no transcript entry tells a resumed turn that got
@@ -785,6 +787,20 @@ def session_checkout(session: str, home: pathlib.Path | None = None) -> str | No
     return None
 
 
+def is_weekend(now: _dt.datetime) -> bool:
+    """Saturday 20:00 to Monday 06:00: the nightly fix goes before parked work, by day too (`night.py`)."""
+    day = now.weekday()
+    return day == 6 or (day == 5 and now.hour >= NIGHT_START) or (day == 0 and now.hour < CUTOFF)
+
+
+def release_when(now: _dt.datetime | None = None) -> str:
+    """When the night scheduler releases a session parked `now`, for the line that says so."""
+    now = now or _dt.datetime.now()
+    if is_weekend(now) or is_weekend(now + _dt.timedelta(hours=NIGHT_START - CUTOFF)):   # from Saturday 06:00
+        return "Monday 20:00, or sooner if the weekend's fixes run out"
+    return "20:00"
+
+
 def park(message: str | None, *, out: _t.TextIO = sys.stdout) -> int:
     session = calling_session()
     if not session:
@@ -796,8 +812,8 @@ def park(message: str | None, *, out: _t.TextIO = sys.stdout) -> int:
                       branch=git_output("branch", "--show-current", cwd=worktree or None) or "",
                       name=str(meta.get("name") or ""), message=message or DEFAULT_MESSAGE, now=_now())
     save(rec)
-    print(f"parked {rec['name'] or session[:8]} ({rec['branch'] or 'no branch'}): released at 20:00"
-          " or `pixi run release`. Close this window now.", file=out)
+    print(f"parked {rec['name'] or session[:8]} ({rec['branch'] or 'no branch'}): released {release_when()};"
+          " now with `pixi run release`. Close this window now.", file=out)
     return 0
 
 
@@ -823,7 +839,7 @@ def main(argv: _t.Sequence[str] | None = None) -> int:
         failed = {key(r): why for r, why in failed_starts(records)}
         asks = {key(r): why for r, why in waiting_on_you(records)}
         for rec in records:
-            state = (("parked" if rec["session"] else "starts at 20:00") if waiting(rec) else "finished" if rec.get("finished")
+            state = (("parked" if rec["session"] else f"starts {release_when()}") if waiting(rec) else "finished" if rec.get("finished")
                      else f"released → claude attach {rec['releases'][-1].get('id')}")
             why = f" (last start failed: {failed[key(rec)]})" if key(rec) in failed else ""
             why += f" (needs you: {asks[key(rec)]})" if key(rec) in asks else ""

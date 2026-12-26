@@ -11,11 +11,12 @@ so the same error is one bug however many runs hit it. One row per key per run (
 rows as runs); `run` = the run's directory name, so re-running this on a run logs nothing twice.
 
 An HTTP 4xx the API answered with a reason is the agent's own bad input (a chain name with "/", a
-missing set uid), so one alone is not a finding. It is logged as an `agent_run_misuse` observation
+missing set uid), and so is a call an MCP tool refused naming the valid options ("unknown field 'x';
+valid: …", `_REFUSED`): the tool worked, so one alone is not a finding. It is logged as an `agent_run_misuse` observation
 (the judge never reads those), keyed by `repeat_key`, and once the same key has been hit in
 `REPEAT_RUNS` separate runs each run that hits it logs an `agent_run_finding` with `kind: "repeat"`
 and `runs` = the count: independent agents making the same mistake means the platform isn't
-guiding them. Everything else goes as a finding straight away: a 5xx, an MCP-side exception, an
+guiding them. Everything else goes as a finding straight away: a 5xx, any other MCP-side exception, an
 error with no text at all (a lost message is itself the bug).
 
     pixi run python scripts/agent_eval/run_findings.py ~/.cecelia-effectiveness/app-runs/<stamp> [--commit SHA] [--dry-run]
@@ -47,7 +48,7 @@ from cecelia.utils.loopback import default_base_url  # noqa: E402
 
 EVENT = "agent_run_finding"
 MISUSE_EVENT = "agent_run_misuse"
-#: Separate runs a 4xx-with-reason must recur in before it is a finding. Runs are fresh sessions
+#: Separate runs a misuse (`is_agent_misuse`) must recur in before it is a finding. Runs are fresh sessions
 #: on raw copies that share nothing, so a second agent making the same mistake says the tool's
 #: surface invites it; one hit is one agent's slip, and the reason already let it recover.
 REPEAT_RUNS = 2
@@ -59,6 +60,10 @@ _CLAUSE = re.compile(r"\s+[—–]\s+|;\s+|\.\s+")
 _WORD = re.compile(r"[a-z]+,?")
 _PREFIX = re.compile(r"^Error executing tool \S+:?\s*")
 _HTTP = re.compile(r"HTTP (\d{3})")
+#: An MCP tool's own refusal of a value, naming the ones it takes, in the wordings `mcp/cecelia_mcp` uses. One
+#: worded otherwise goes as a finding, which verify answers: a plain text can be the app's fault too.
+_REFUSED = re.compile(r"; (?:valid|known): \S|\b(?:must be|is not|expected) one of \S|\btakes .*?, not \["
+                      r"|\bmust be '[^']*'(?:, '[^']*')* or '")
 _REPO_FRAME = re.compile(r"((?:api|app|python|mcp)/[\w./-]+\.(?:jl|py)):(\d+)")
 
 
@@ -79,14 +84,14 @@ def finding_key(tool: str, error: str) -> str:
 
 
 def misuse_template(error: str) -> tuple[str, str]:
-    """A 4xx-with-reason as (status, template): the reason's first clause, cut to its leading plain
+    """A misuse as (status, template), status "refused" without an HTTP one: the reason's first clause, cut to its leading plain
     words (`TEMPLATE_WORDS` at most) — or the whole normalised clause when fewer than two lead it, as
     when a value comes first. Hints a fix appends later ("— e.g. ...") don't change it."""
     m = _HTTP.search(error)
-    clause = _CLAUSE.split(error[m.end():].strip(" :"), maxsplit=1)[0]
+    clause = _CLAUSE.split((error[m.end():] if m else _PREFIX.sub("", error)).strip(" :"), maxsplit=1)[0]
     norm = normalise(clause)
     lead = list(itertools.takewhile(_WORD.fullmatch, norm.split()))
-    return m.group(1), " ".join(lead[:TEMPLATE_WORDS]) if len(lead) >= 2 else norm
+    return m.group(1) if m else "refused", " ".join(lead[:TEMPLATE_WORDS]) if len(lead) >= 2 else norm
 
 
 def repeat_key(tool: str, error: str) -> str:
@@ -96,9 +101,12 @@ def repeat_key(tool: str, error: str) -> str:
 
 
 def is_agent_misuse(error: str) -> bool:
-    """An HTTP 4xx the API answered with a reason: the agent's own bad input, not a platform bug."""
+    """An HTTP 4xx the API answered with a reason, or a tool's refusal naming the valid options: the agent's own
+    bad input, not a platform bug."""
     m = _HTTP.search(error or "")
-    if not m or not 400 <= int(m.group(1)) < 500:
+    if not m:
+        return "internal error" not in (error or "") and bool(_REFUSED.search(error or ""))
+    if not 400 <= int(m.group(1)) < 500:
         return False
     return bool(error[m.end():].strip(" :"))
 
@@ -118,7 +126,7 @@ def tool_findings(dec: dict, run: str) -> list[dict]:
 
 
 def misuses(dec: dict) -> list[dict]:
-    """The run's 4xx-with-reason errors, one per `repeat_key` (the first one's text)."""
+    """The run's misuses (`is_agent_misuse`), one per `repeat_key` (the first one's text)."""
     out = {}
     for e in dec["toolErrors"]:
         err = (e.get("error") or "").strip()

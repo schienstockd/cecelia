@@ -54,7 +54,7 @@ chain/task-level pinning (P3), not per-artifact version files.
 | `app/src/gating/popmanager/persistence.jl:132` (`gating_path`) | `gating/{vn}[__suffix].json` | gating |
 | `app/src/gating/popmanager/clustering_colour.jl:13` (`_clustfeatures_path`) | inherits label_props | clustfeatures |
 | `app/src/tracking/track_correction.jl:345` (`corrections_path`) | `corrections/{vn}.json` | corrections |
-| `app/src/label_correction.jl:192` (`_label_corrections_path`) | `corrections/labels_{vn}.json` | corrections |
+| `app/src/label_correction.jl` (`_label_corrections_path`) | `corrections/labels_{vn}.json` | corrections |
 | `app/src/correction_staleness.jl:158` | `corrections/{vn}.staleness.json` | corrections |
 | `app/src/qc.jl:25` (`qc_path`) | `qc/{fun}/{vn}.json` | qc |
 | `app/src/qc_cohort.jl:202` (`cohort_qc_path`) | `qc/cohort/{fun}/{vn}.json` (set scope) | qc |

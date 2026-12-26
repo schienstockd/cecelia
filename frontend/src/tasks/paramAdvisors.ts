@@ -63,12 +63,12 @@ export interface ParamAdvisory {
  *
  * | | message / severity | flag |
  * |---|---|---|
- * | motion dims | "2D recommended" — a mild, actionable note | z is *reversing*: the axis is jitter (`fail`) |
+ * | motion dims | "2D recommended" — a mild, actionable note | z is *reversing*: the axis reads as jitter (`fail`) |
  * | grid spacing | "64×64 grid · 33 MB" — a fine, ordinary setting | image is uncalibrated, so µm are being read as px (`warn`) |
  *
  * Merging them loses information in a specific way: the advice's tone swallows the data's. That is
  * exactly what happened when the motion advisory was first generalised — "2D recommended" reads as
- * mild, and the severe fact underneath ("your z axis is noise") vanished from the UI.
+ * mild, and the severe fact underneath ("your z axis may be noise") vanished from the UI.
  *
  * Rule of thumb: if re-running the task with a different setting would NOT change it, it is a flag,
  * not a severity.
@@ -185,9 +185,10 @@ export interface ParamAdvisor {
   /**
    * Produce the advisory, or `null` when there is nothing useful to say (a missing input included —
    * silence beats a wrong number). Async so an advisor MAY fetch; one that doesn't simply returns.
-   * Never throws: an advisory is not load-bearing.
+   * Never throws: an advisory is not load-bearing. `signal` aborts once a newer value supersedes this
+   * one — hand it to any request (ParamRenderer's `advisoryRun` passes its scheduler's).
    */
-  advise: (value: unknown, ctx: AdvisorContext, param?: AdvisorParam) => Promise<ParamAdvisory | null>
+  advise: (value: unknown, ctx: AdvisorContext, param?: AdvisorParam, signal?: AbortSignal) => Promise<ParamAdvisory | null>
   /** Context values whose change should re-run `advise`, beyond the param value itself. */
   reloadOn?: (ctx: AdvisorContext, param?: AdvisorParam) => unknown[]
 }
@@ -345,33 +346,36 @@ export function motionDimsAdvisory(value: unknown, m: MotionDims | null): ParamA
                 + `${m.dims}D to be safe; review whether that is right for this acquisition.` }
   }
   const aZ = mt.autocorrZ
-  const straight = (typeof mt.persist2D === 'number' && typeof mt.persist3D === 'number')
-    ? ` Path straightness is ${f(mt.persist2D)} in-plane vs ${f(mt.persist3D)} once z is included.` : ''
+  const persistence = (typeof mt.persist2D === 'number' && typeof mt.persist3D === 'number')
+    ? ` Directional persistence (mean cosine of the turning angle) is ${f(mt.persist2D)} in-plane vs `
+      + `${f(mt.persist3D)} once z is included.` : ''
 
   // The Z-AXIS QUALITY flag — a separate signal from the recommendation. ok = real 3D motion,
-  // warn = borderline/uncertain, fail = z is clearly jitter (anti-persistent, i.e. reversing).
+  // warn = borderline/uncertain, fail = z reads as jitter (anti-persistent, i.e. reversing).
   const reversing = typeof aZ === 'number' && aZ <= 0
   const flagSev: Severity = m.dims === 3
     ? (m.confidence === 'high' ? 'ok' : 'warn')
     : (reversing ? 'fail' : 'warn')
   const flagTip = flagSev === 'ok' ? 'z carries real migration'
-    : flagSev === 'fail' ? 'z is clearly jitter — 2D strongly advised'
+    : flagSev === 'fail' ? 'z reads as jitter — check, if cells move at random'
     : 'borderline — only just decided'
   const flag: DataFlag = { severity: flagSev, tip: flagTip }
 
   if (m.dims === 3) {
     return { severity: m.confidence === 'high' ? 'ok' : 'warn', flag,
              message: `3D recommended${m.confidence === 'high' ? '' : ' — uncertain'}`,
-             tip: `z carries real migration (autocorrelation ${f(aZ)}).${straight}` }
+             tip: m.confidence === 'high'
+               ? `z carries real migration (autocorrelation ${f(aZ)}).${persistence}`
+               : `z is neither clearly migration nor clearly jitter (autocorrelation ${f(aZ)}), so it is kept.${persistence}` }
   }
   return {
     severity: 'warn',                     // the RECOMMENDATION is a mild note; severity of the DATA
     flag,                                 // is what `flag` carries — do not merge them
     message: `2D recommended${m.confidence === 'low' ? ' — uncertain' : ''}`,
     tip: reversing
-      ? `z reverses direction step to step (autocorrelation ${f(aZ)}), i.e. jitter rather than `
-        + `migration — 2D strongly advised.${straight}`
-      : `z did not clear the migration cutoff (autocorrelation ${f(aZ)}).${straight}`,
+      ? `z reverses direction step to step (autocorrelation ${f(aZ)}), which reads as jitter. `
+        + `Cells that move at random can look the same; for those, select 2D or 3D yourself.${persistence}`
+      : `z did not clear the migration cutoff (autocorrelation ${f(aZ)}).${persistence}`,
   }
 }
 
@@ -814,7 +818,7 @@ export function timeFramesAdvisory(value: unknown, param: AdvisorParam | undefin
 export function backendAdvisor(funName: string, paramKey: string): ParamAdvisor {
   return {
     reloadOn: imagesKey,
-    advise: (value, ctx) => validateOnBackend(funName, paramKey, value, ctx),
+    advise: (value, ctx, _param, signal) => validateOnBackend(funName, paramKey, value, ctx, signal),
   }
 }
 
@@ -834,12 +838,12 @@ export const taskBackendAdvisor: ParamAdvisor = {
   // the images, plus any sibling the server says the verdict reads (`advisoryReloadOn`)
   reloadOn: (ctx, param) => [...imagesKey(ctx),
                              ...(param?.advisoryReloadOn ?? []).map(k => ctx.values?.[k])],
-  advise: async (value, ctx, param) =>
-    ctx.funName && param?.key ? validateOnBackend(ctx.funName, param.key, value, ctx) : null,
+  advise: async (value, ctx, param, signal) =>
+    ctx.funName && param?.key ? validateOnBackend(ctx.funName, param.key, value, ctx, signal) : null,
 }
 
 async function validateOnBackend(funName: string, paramKey: string, value: unknown,
-                                 ctx: AdvisorContext): Promise<ParamAdvisory | null> {
+                                 ctx: AdvisorContext, signal?: AbortSignal): Promise<ParamAdvisory | null> {
   try {
     // quiet: re-asked on every value change, so a failing validator would flood the log rail
     const body = await postJson('/api/tasks/validate', {
@@ -847,7 +851,7 @@ async function validateOnBackend(funName: string, paramKey: string, value: unkno
       projectUid:    ctx.projectUid ?? '',
       imageUids:     (ctx.images ?? []).map(i => i.uid).filter(Boolean),
       siblingValues: ctx.values ?? {},
-    }, { quiet: true })
+    }, { quiet: true, signal })
     // The endpoint returns `null` (as JSON) when the validator had nothing useful to say. Fall
     // through to `null` on any other shape — an advisory is never load-bearing.
     if (!body || typeof body !== 'object') return null
@@ -884,7 +888,7 @@ export const popsCompatAdvisor: ParamAdvisor = {
     (ctx.images ?? []).map(i => `${i.uid}:${Object.keys(i.labels ?? {}).sort().join('/')}:${(i.channelNames ?? []).join('|')}`).join(','),
     JSON.stringify(ctx.values?.popsToCluster ?? []),
   ],
-  advise: async (value, ctx) => {
+  advise: async (value, ctx, _param, signal) => {
     const pops = Array.isArray(value) ? value as unknown[] : []
     if (!pops.length) return null
     const vns = _vnsFromPops(pops)
@@ -904,6 +908,7 @@ export const popsCompatAdvisor: ParamAdvisor = {
       try {
         const d = await getJson<{ channelNamesPerVn?: Record<string, string[]> }>('/api/gating/channels', {
           query: { projectUid: ctx.projectUid, imageUid: imgs[0].uid, valueNames: vns.join(','), popType: 'track' },
+          signal,
         }) ?? {}
         const perVn = d.channelNamesPerVn ?? {}
         const ref = perVn[vns[0]] ?? []
@@ -1165,14 +1170,14 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
       const uid = ctx.images?.[0]?.uid
       return [uid, ctx.values?.valueName, uid ? ctx.dataVersion?.[uid] ?? 0 : 0]
     },
-    advise: async (value, ctx) => {
+    advise: async (value, ctx, _param, signal) => {
       const img = ctx.images?.[0]
       if (!img || !ctx.projectUid) return null
       const vn = (ctx.values?.valueName as string) ?? 'default'
       try {
         // quiet 400: the server's answer for a segmentation not made yet (no labelProps) — a normal state
         return motionDimsAdvisory(value, await getJson<MotionDims>('/api/tracking/motion-dims',
-          { query: { projectUid: ctx.projectUid, imageUid: img.uid, valueName: vn }, quiet: [400] }))
+          { query: { projectUid: ctx.projectUid, imageUid: img.uid, valueName: vn }, quiet: [400], signal }))
       } catch {
         return null      // an advisory is never load-bearing; silence beats an error banner
       }

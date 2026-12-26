@@ -1,6 +1,6 @@
 # <img src="frontend/public/feijoa.svg" alt="" width="30" align="top"> Cecelia Feijoa
 
-[![CI](https://github.com/schienstockd/cecelia/actions/workflows/ci.yml/badge.svg)](https://github.com/schienstockd/cecelia/actions/workflows/ci.yml)
+[![CI](https://github.com/schienstockd/cecelia/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/schienstockd/cecelia/actions/workflows/ci.yml)
 [![Release](https://github.com/schienstockd/cecelia/actions/workflows/release.yml/badge.svg)](https://github.com/schienstockd/cecelia/actions/workflows/release.yml)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPLv3+-blue.svg)](LICENSE)
 
@@ -206,15 +206,16 @@ and design decision and supplied the immunology and intravital-microscopy judgme
 that the code does what it should; they can't check that a segmentation caught the cells that
 matter. Early on, Claude proposed dropping temporal smoothing from segmentation on a metric
 with no ground truth. On real intravital images, smoothing turned out to be what captured the cells, so the
-decision was made on the images and not the number. Each merged PR, with the maintainer's ask in their own words, is kept
+decision was made on the images and not the number. What the maintainer asked for, in their own words, is
+kept beside the merged PRs that came of it
 in [`docs/requests/`](docs/requests/README.md).
 
 **Claude checks its own drift.** Before each commit, `pixi run recital` has fresh reviewer agents
 read the diff. They look for a fix that missed sibling call sites, code that duplicates a helper or
 breaks a convention, a change that makes a result silently wrong, and a design plan whose claims
 don't hold. A git hook blocks the commit until every finding is answered (fixed, wrong, minor, or a wrong result
-elsewhere filed as an issue), and each answer is logged. Wrong results and defects agents hit
-elsewhere become issues, and each night unattended sessions fix some. The
+elsewhere filed as an issue), and each answer is logged. Wrong results that ordinary use hits, and defects a real
+run hit, become issues, and each night unattended sessions fix some. The
 setup is recent and is still being measured ([`docs/ai-assist/`](docs/ai-assist/GOVERNANCE_INDEX.md)).
 How the agents' work is checked, with a chart redrawn each week:
 [`docs/ai-assist/AGENT_RECORD.md`](docs/ai-assist/AGENT_RECORD.md).

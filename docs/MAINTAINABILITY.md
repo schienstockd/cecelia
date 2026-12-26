@@ -86,7 +86,7 @@ Checked by convention-check (`wrong home`).
 | Content | Home |
 |---|---|
 | A rejected alternative + why it was rejected | `docs/todo/<AREA>_PLAN.md` **Locked decisions** section (see [`MULTI_POP_TRACKING_PLAN.md`](todo/MULTI_POP_TRACKING_PLAN.md) for the format). Not a new `docs/decisions/` ADR folder — that's a convention this repo doesn't have. |
-| A specific debugging incident, dataset, or one-off measurement | `CHANGELOG.md` or the PR description, if it's worth keeping at all. Usually it isn't. |
+| A specific debugging incident, dataset, or one-off measurement | `CHANGELOG.md` or the commit message, if it's worth keeping at all. Usually it isn't. |
 | Load-bearing rationale (why THIS choice, not that one, would break the invariant) | Stays in source, as short as it can be while remaining a rule not a story. |
 
 ### Correctness-critical comments — protected

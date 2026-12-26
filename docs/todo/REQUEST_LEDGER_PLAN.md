@@ -1,5 +1,10 @@
 # Request ledger — what the maintainer asked for, recorded with the PR that did it
 
+**Since 25 December 2026** the read comes before the PR, on the maintainer's machine, and the month pages are folded
+and grouped by area (decision 7). Before that the maintainer read the open PR, whose text was public already: the
+repo is. #3291 was closed unmerged for this. Where a passage below still says the ledger PR is what the maintainer
+reads and cuts, decision 7 holds.
+
 **Since 24 December 2026** ([`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) S7) the nightly fix window runs it (`requests --nightly`), a ledger PR once a
 calendar month with every waiting entry, and the recovery of missed PRs once a week whether or not one is open. *Weekly*,
 and the ~60-entry cap below are how it ran before.
@@ -47,7 +52,7 @@ publish gate.
    from it merges. Asks that ended in an answer, or were dropped, are not recorded. One ask often
    yields several PRs (77 of the sample's 110 PRs had no new prompt since the session's previous
    PR). A PR with no new prompt belongs to the session's latest ask, and the ledger lists the ask
-   once with all its PRs under it.
+   once, with all its PRs merged by the draft under it (7).
 2. **Captured by code, verbatim, into a local store.** The Bash guard
    (`.claude/hooks/claude_attribution.py`) computes the block at `gh pr create` and writes it to
    `requests/` under `state_dir()` (`cecelia.effectiveness.state`: `~/.cecelia-effectiveness/`,
@@ -67,7 +72,8 @@ publish gate.
      merged`) to return creation time, title and merge time, rather than adding a new `gh` call. That
      needs no transcript, so it works after the 30 days too.
    - **Every create gets a record**, including one with no new prompt. It carries the session's
-     latest ask, key and prompts, so the generator lists its PR under that ask, once (1).
+     latest ask, key and prompts, so the generator lists its PR under that ask, once (1),
+     unless the ask was already published or cut (7).
    - **The ask key is the session id plus the ask's first prompt time,** never one per record. A
      failed create and its retry write two records with the same key and branch, and they resolve
      to one PR, so the ask appears once.
@@ -124,40 +130,44 @@ publish gate.
    `request_block.is_generated` drops it, with `!` shell commands and bare slash commands, at
    capture and again at generation (every rebuilt block), so a fix session's entry is
    only what the maintainer typed in it, or nothing.
-7. **Published through a weekly ledger PR the maintainer reads.** `pixi run requests` takes every
-   `pending` record whose branch has a merged PR, groups them by ask (1), and appends the entries to
-   `docs/requests/YYYY-MM.md`. Each entry is headed by the ask's first merged PR (number, title,
-   merge date), lists its other PRs, then its prompts, scrubbed and checked at generation; entries go by merge date, into the
-   month the first PR merged in. The ledger reads as what was built, each with what was asked for it. The status, not a date window, decides what is picked, so nothing falls
-   between two runs.
-   - **The ledger PR's branch is `requests/<date>`,** from one builder and a `REQUESTS_PREFIX`
-     constant in the generator. The "is one still open" check is one `gh pr list --state open
-     --search head:requests/` call, through a prefix mode added to `merged_pr_heads()` (which
-     already takes a `state`). It doesn't use `recent_prs()`: that returns the newest 100 PRs,
-     which a ledger PR left open for a week falls out of.
-   - **One ledger PR at a time, never rebuilt.** If last week's is still open, the run does
-     nothing and new entries wait in the store. A rebuild could bring back a cut entry or drop the
-     maintainer's edits, and a push after the read would publish unread text.
-   - **Each entry carries its record keys** in an HTML comment (`<!-- request: <session>/<ask> -->`)
-     so the after-merge step can match records to entries even when the text was rewritten.
-   - **The generator commits from its own worktree,** like the judge's fixers, never in the
-     checkout the pass resets.
-   - **The read.** The maintainer reads the diff (~40 entries a week, about 10 minutes), cuts or
-     rewrites what shouldn't be public (project, lab, microscope or collaborator names, experiment
-     details, a reporter's name), and merges.
-   - **After the merge**, the next run marks each record `published` if its key is in the merged
-     file and `withheld` if the maintainer deleted the entry. It warns, rather than guessing, when
-     the merged file has an entry with no key or a key it doesn't know (a comment edited away). A cut entry never comes back. A week left unread loses
-     nothing: its records stay `pending`.
-   - **At most ~60 entries per PR**, oldest merge first. With ~40 new asks a week the backlog
-     (425 waiting asks on 2026-12-11) drains at ~20 a week: about 18 weekly PRs, each new ask waiting
-     behind it. Open: a higher cap while it drains, or backfill and new asks in separate PRs (the
-     maintainer's call).
+7. **Published after a read on the maintainer's machine.** `pixi run requests` takes every
+   `pending` record whose branch has a merged PR and groups them by ask (1): the first merged PR heads the
+   entry, its other PRs follow, then its prompts, scrubbed and checked at generation. The status, not a date
+   window, decides what is picked, so nothing falls between two runs. The entries go to a **local draft**
+   (`requests-draft.md` beside the store); `pixi run requests -- --publish` opens the PR with what the
+   maintainer left in it.
+   - **Why not read in the PR.** The repo is public, so a PR's text is out when it opens, and a cut in a later
+     commit stays in the history. The draft holds what must not go out, so no part of it (the list of entries
+     to check, the dropped prompts) is in the PR.
+   - **What to check comes first.** An entry is marked when it has a word on the maintainer's private list
+     (`requests-private-terms.txt`, local: the list names what must not be public) or matches
+     `request_page.CHECKS` (words beside a removed path, ID-like strings, data file names, IP addresses,
+     access words, people and unpublished work), or has a likely person's name (`request_page.names`, from the
+     system word list; one that is also a word, such as `mark`, isn't found). The draft says what it looked for: an unmarked entry isn't a cleared one.
+   - **Noise is dropped, and shown.** A prompt that only moves the session on (`ok. build`, a bare paste, an
+     interrupt marker; `request_page.is_noise`) isn't published, and is listed at the end of the draft, so a
+     bad rule shows. An ask made only of those keeps them.
+   - **The month page** (`docs/requests/YYYY-MM.md`, by the first PR's merge): one folded line per ask under
+     the area of Cecelia its first PR changed (`areas.area_of`, the weekly chart's rules). `<` is escaped:
+     GitHub drops an unknown tag, so `<path>` was invisible before.
+   - **Checked again at publish.** `public_text.leaks` runs over the edited text, and an entry that lost its
+     key line, has an unknown key or leaks stops the whole publish, with the draft kept.
+   - **Each entry carries its record key** in an HTML comment (`<!-- request: <session>/<ask> -->`), which
+     matches records to entries when the text was rewritten.
+   - **One at a time, never rebuilt.** A waiting draft or an open ledger PR stops the run: a rebuild could bring
+     back a cut entry or drop an edit. The consoles (`pixi run recital-console`, `pixi run agents`) say a draft waits.
+   - **The PR's branch is `requests/<date>`,** committed from its own worktree, like the judge's fixers.
+   - **What was cut** in the draft is `withheld` when the PR opens. After the merge the next run marks each
+     record `published` if its key is in the merged file and `withheld` if it was cut in the PR. A cut entry
+     never comes back: a later PR of the same ask adds a record, and `entries` skips an ask that is over.
+     A published ask isn't offered again either, so its later PRs aren't listed.
+   - **The months published before** go through the same draft and publish (`--reformat`, one-off): their
+     published text, scrubbed again, never rebuilt from the raw prompts.
 
    Only the generator writes the file, so parallel PRs never conflict on it. That conflict is why
    `docs/TODO.md` dropped its hand-kept "Fixed" log.
 8. **Run by the nightly fix window, first** (since 2026-12-24; before that, by the weekly judge). `cron_pass.sh --fix`
-   runs `pixi run requests -- --nightly` on the machine that has the local store: one ledger PR a calendar month, and missed
+   runs `pixi run requests -- --nightly` on the machine that has the local store: one draft a calendar month, and missed
    PRs recovered every 7 days whether or not one is open. It is plain code, so no usage limit holds it. `JUDGE_REQUESTS=0` in the unit skips it, and it logs to
    `cron/requests-*.log`.
 9. **Linked where a reader looks.** From `docs/PROVENANCE.md` and the README's *How this software
@@ -217,13 +227,15 @@ publish gate.
 
 Stop and fall back to the agent's one-line summary of each ask, marked as a summary, if any of
 these holds over the first four ledger PRs, from #2891 (#2826 closed unmerged and settles nothing).
-Backfilled entries count: the generator mixes them with new ones by merge date:
+Backfilled entries count: the generator mixes them with new ones by merge date. The one-off `--reformat` PR
+isn't one of the four (its entries were counted already), but something private found in that read is the
+third case below:
 - reading takes more than ~15 s an entry;
 - more than 1 in 5 entries is cut or rewritten;
 - something that shouldn't be public is found in a merged ledger after the read.
 
-The cut-or-rewritten share is read off the run's log: each settled ledger PR logs how many of its
-entries were kept, rewritten and cut (`cron/requests-*.log`). Reading time is the maintainer's own
+The cut-or-rewritten share is what `--publish` prints, and each settled ledger PR logs what was cut or
+rewritten in the PR itself (`cron/requests-*.log`). #2891, #2896 and #2992: 445 entries, none cut or rewritten. Reading time is the maintainer's own
 estimate; nothing records it.
 
 When cuts are frequent but mostly one kind a pattern can match (an id format, a path), teach the
@@ -232,7 +244,7 @@ straight away.
 
 A leak found after merge is removed from the file in a PR the same day. History is not rewritten:
 the repo is public, so the text may already be cached or forked. That is why the read comes
-before the merge.
+before the PR opens (7).
 
 ## Open questions
 

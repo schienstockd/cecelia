@@ -24,6 +24,7 @@ import { fetchLogBackfill } from '../utils/taskLogBackfill'
 import { useNowTick } from '../composables/useNowTick'
 import { taskElapsed } from '../utils/taskElapsed'
 import { canCancelTask, canRerunTask } from '../utils/taskRerun'
+import { confirmTrackEdits } from '../lib/trackEditsGuard'
 // the foreign-project LABEL now comes off the row (utils/taskRows.ts); the scope predicate stays here
 import { taskInScope } from '../utils/taskScope'
 import { profileLabel } from '../utils/authorStamp'
@@ -240,7 +241,9 @@ function cancelTask(t: TaskEntry) {
   }
 }
 
-function rerun(t: TaskEntry) {
+async function rerun(t: TaskEntry) {
+  if (!await confirmTrackEdits([{ funName: t.funName, params: t.params, projectUid: t.projectUid ?? '',
+                                  imageUids: [t.imageUid] }])) return
   const oldId = t.id
   const newId = tasks.restart(oldId)       // a FRESH id — see `restart` in stores/tasks.ts
   if (!newId) return

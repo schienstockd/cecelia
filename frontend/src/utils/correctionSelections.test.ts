@@ -1,23 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import {
-  selectionKind,
   labelSelectionSummary,
   trackSelectionSummary,
   labelChipOptions,
   trackChipOptions,
   parseLabelChipValues,
-  correctionLaunch,
+  cockpitImage,
+  editImage,
 } from './correctionSelections'
-
-describe('selectionKind', () => {
-  it('routes tracks → tracks; labels + review → labels', () => {
-    expect(selectionKind('tracks')).toBe('tracks')
-    expect(selectionKind('labels')).toBe('labels')
-    // Review shares the /Pick selection with Labels — this was the F1/screenshot bug:
-    // the summary line fell through to the tracks branch in Review mode.
-    expect(selectionKind('review')).toBe('labels')
-  })
-})
 
 describe('labelSelectionSummary', () => {
   it('reports "viewer not ready" when t is null even if picks exist', () => {
@@ -40,11 +30,11 @@ describe('trackSelectionSummary', () => {
     expect(trackSelectionSummary([], null)).toBe('No track selected')
   })
 
-  it('shows the split frame only when one track is selected', () => {
+  it('shows the armed frame for one track (Split) and for two (Swap)', () => {
     expect(trackSelectionSummary(['42'], 7)).toBe('Track 42 @ frame 7')
     expect(trackSelectionSummary(['42'], null)).toBe('Track 42')
-    // Two-track branch — a Join needs two ids and no split frame; keep the split-frame text out.
-    expect(trackSelectionSummary(['1', '2'], 5)).toBe('Tracks 1 + 2')
+    expect(trackSelectionSummary(['1', '2'], 5)).toBe('Tracks 1 + 2 @ frame 5')
+    expect(trackSelectionSummary(['1', '2'], null)).toBe('Tracks 1 + 2')
   })
 
   it('collapses beyond two', () => {
@@ -90,15 +80,22 @@ describe('parseLabelChipValues', () => {
   })
 })
 
-describe('correctionLaunch', () => {
-  it('opens the cockpit in the page mode', () => {
-    expect(correctionLaunch('segment', [], 'img').mode).toBe('labels')
-    expect(correctionLaunch('tracking', [], 'img').mode).toBe('tracks')
+describe('cockpitImage', () => {
+  it('is the one selected image, only when the viewer shows nothing', () => {
+    expect(cockpitImage(['a'], null)).toBe('a')
+    expect(cockpitImage(['a'], 'b')).toBeNull()
+    expect(cockpitImage(['a', 'c'], null)).toBeNull()
+    expect(cockpitImage([], null)).toBeNull()
   })
-  it('opens the one selected image in the viewer only when the viewer shows nothing', () => {
-    expect(correctionLaunch('segment', ['a'], null).openInViewer).toBe('a')
-    expect(correctionLaunch('segment', ['a'], 'b').openInViewer).toBeNull()
-    expect(correctionLaunch('segment', ['a', 'c'], null).openInViewer).toBeNull()
-    expect(correctionLaunch('segment', [], null).openInViewer).toBeNull()
+})
+
+describe('editImage', () => {
+  it('is the one selected image, even with another in the viewer', () => {
+    expect(editImage(['a'], 'b')).toBe('a')
+  })
+  it('is the image in the viewer when none is selected, and no guess between several', () => {
+    expect(editImage([], 'b')).toBe('b')
+    expect(editImage([], null)).toBeNull()
+    expect(editImage(['a', 'c'], 'a')).toBeNull()
   })
 })

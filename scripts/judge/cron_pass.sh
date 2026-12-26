@@ -7,12 +7,12 @@
 # (systemd/weekly-chart.service). Every reset then re-links the units (`install-timers --links-only`): one added
 # on main is linked, one removed is stopped and unlinked, none is enabled.
 #
-# `--fix` is the nightly fix window (nightly-fix.service, started by the night scheduler at the fix's turn): every
+# `--fix` is the nightly fix window (nightly-fix.service, started by the night scheduler): every
 # Claude session the judge starts is in it, so one place opens PRs. After the sync, each step with its own log
 # and off-switch, and none fails the rest:
 #
 #   1. the request ledger (`requests --nightly`, `requests-*.log`, `JUDGE_REQUESTS=0`): plain code. It recovers
-#      missed merged PRs once a week, and opens one ledger PR a calendar month.
+#      missed merged PRs once a week, and writes one local draft a calendar month, for the maintainer to read and publish.
 #   2. file what only the local log knows and verify the open issues nobody has checked, up to `VERIFY_USD`
 #      (`judge-verify --write`, `verify-*.log`, `JUDGE_VERIFY_TOPUP=0`): wrong results always, the others only
 #      when fewer than `VERIFY_BELOW` fix sessions wait, as the turn is for fixing.
@@ -28,8 +28,8 @@
 #      PR has merged (docs/todo/PARK_RELEASE_PLAN.md), then `prune-worktrees --remove` takes every worktree that
 #      is merged, clean and no longer in use, theirs and the fix agent's.
 #
-# No session starts after the cut-off (NIGHT_CUTOFF, 06:00; a `--fix` started by hand more than 10 h before it
-# gets 4 h), so the morning keeps its usage window: a limit wait never runs past the deadline (`auto_fix.py`).
+# No session starts after the cut-off (NIGHT_CUTOFF, 06:00; a `--fix` started more than 10 h before it,
+# by hand or on a Sunday by day, gets 4 h), so the morning keeps its usage window: a limit wait never runs past the deadline (`auto_fix.py`).
 # When an overnight agent run still holds the lock, the window waits for it (up to its deadline) instead of
 # skipping the night; `--auto` itself refuses while a hand-started run holds `auto_run.lock`.
 #
@@ -77,7 +77,8 @@ cutoff_after() {   # $1 = epoch seconds: the first NIGHT_CUTOFF after it
 CUTOFF_S=$(cutoff_after "$STARTED_S")
 # The nightly window: no session starts after the cut-off; the last ends about 45 min later, or later
 # when a bundle waiting on CI (`CI_OVERLAP`) still has a CI round to go: the unit's 12h covers a 20:00
-# start. Started by hand in the day (more than 10 h before the cut-off): 4 h, as before.
+# start. Started in the day (more than 10 h before the cut-off; by hand, or on a Sunday, when the scheduler
+# starts the next one after it): 4 h.
 FIX_UNTIL_SEC=$((CUTOFF_S - STARTED_S))
 [ "$FIX_UNTIL_SEC" -gt $((10 * 3600)) ] && FIX_UNTIL_SEC=$((4 * 3600))
 # Verify only when the turn could run out of verified work: the most sessions a night has run since

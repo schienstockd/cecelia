@@ -135,6 +135,7 @@ include(joinpath(@__DIR__, "suite", "proximity_profile.jl"))
 include(joinpath(@__DIR__, "suite", "region_edge.jl"))
 include(joinpath(@__DIR__, "suite", "region_edge_axis.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_edge_stale_ns.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_region_edge_text.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_waves.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_edge_profile_stale_ns.jl"))
 include(joinpath(@__DIR__, "suite", "edge_profile.jl"))
@@ -243,6 +244,14 @@ include(joinpath(@__DIR__, "suite", "stats_paired.jl"))
 include(joinpath(@__DIR__, "suite", "chain_from_history.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_hmm_sibling.jl"))
 include(joinpath(@__DIR__, "suite", "chain_preflight.jl"))
+include(joinpath(@__DIR__, "suite", "applied_track_edits.jl"))   # hand edits a tracking run would replace; its helpers serve the others
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_all_cells.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_pop_spelling.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_rename.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_one_by_one.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_remeasured.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_failed_run.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_rename_leftover.jl"))
 include(joinpath(@__DIR__, "suite", "chain_replay.jl"))
 # The draft Methods section: set / chain-run scopes (ai/methods_report.jl).
 include(joinpath(@__DIR__, "suite", "methods_report.jl"))
@@ -391,6 +400,8 @@ include(joinpath(@__DIR__, "suite", "gating_stamp_large_map.jl"))   # RESULT-REV
 # defined earlier in suite.jl are still in scope for the extracted fragments (Julia
 # includes are lexical).
 include(joinpath(@__DIR__, "suite", "summary_motion.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_dims_text.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_dims_short_tracks.jl"))
 include(joinpath(@__DIR__, "suite", "spatial_graph_knn.jl"))   # RESULT-REVIEW result-be985135: directed kNN edges
 
 # ── Branch value_names are NOT label_props value_names ────────────────────────────────────────
@@ -598,8 +609,7 @@ include(joinpath(@__DIR__, "suite", "hpc_dispatch.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_job.jl"))
 include(joinpath(@__DIR__, "suite", "clipped_cells_measure.jl"))   # after label_import.jl: its fixture project
 include(joinpath(@__DIR__, "suite", "label_update.jl"))   # drawn edits into mask + table: the swap, and end to end
-# After label_import.jl too: re-measure prunes run records; the correction composite keeps them.
-include(joinpath(@__DIR__, "suite", "correct_carryover_sidecars.jl"))
+include(joinpath(@__DIR__, "suite", "remeasure_prunes_runs.jl"))   # after label_import.jl too
 include(joinpath(@__DIR__, "suite", "agent_keeps_default.jl"))
 include(joinpath(@__DIR__, "suite", "label_props_active_fallback.jl"))
 include(joinpath(@__DIR__, "suite", "ai_label_props_pin.jl"))
@@ -672,6 +682,11 @@ include(joinpath(@__DIR__, "suite", "runner_http.jl"))
 # scope, so any helpers defined earlier in suite.jl are still in scope for the correction
 # fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "correction.jl"))
+include(joinpath(@__DIR__, "suite", "track_swap_then_join_daughters.jl"))
+include(joinpath(@__DIR__, "suite", "track_swap_earlier_daughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_swap_granddaughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_join_mother_into_daughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_join_grandmother_kept.jl"))
 include(joinpath(@__DIR__, "suite", "label_edits.jl"))   # edits drawn in the viewer: log, overlay, Draw rule
 include(joinpath(@__DIR__, "suite", "label_edits_replaced_mask.jl"))   # no log pairs two masks
 include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
@@ -698,6 +713,8 @@ include(joinpath(@__DIR__, "suite", "card_features_as_clustered.jl"))   # cards 
 include(joinpath(@__DIR__, "suite", "result_review_heading_rayleigh_p.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_heading_small_n.jl"))
 include(joinpath(@__DIR__, "suite", "tracking_provenance.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_redrawn_pop.jl"))   # uses its fixture copy
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_failed_run_unknown.jl"))
 
 # ── bf2raw_series_subdir testset ───────────────────────────────────
 # One section pinning the bioformats2raw --series N output-subdir resolver used by the

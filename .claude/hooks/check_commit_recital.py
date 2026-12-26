@@ -112,6 +112,10 @@ _spec = importlib.util.spec_from_file_location(
     "_cecelia_pr_leftovers", pathlib.Path(__file__).resolve().with_name("pr_leftovers.py"))
 leftovers = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(leftovers)
+_spec = importlib.util.spec_from_file_location(
+    "_cecelia_pr_length", pathlib.Path(__file__).resolve().with_name("pr_length.py"))
+pr_length = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pr_length)
 from cecelia.effectiveness.git_context import (  # noqa: E402
     branch_changed_files as _branch_changed_files,
     current_branch as _current_branch,
@@ -119,6 +123,7 @@ from cecelia.effectiveness.git_context import (  # noqa: E402
     current_pr as _current_pr,
     git_output as _git,
     in_sequencer_commit as _in_sequencer_commit,
+    origin_slug,
     is_changed_file,
 )
 
@@ -171,7 +176,7 @@ def _outcome_help() -> str:
         lines.append(f"  - `[<slug>: {tag}]`  # e.g. `[fanout-abcd1234: {tag}]`")
     for tag in sorted(_REASON_OUTCOMES - {"filed"}):
         lines.append(f"  - `[<slug>: {tag}: <reason>]`")
-    lines.append("  - `[<slug>: filed: #N]`  # a wrong result in a file this branch doesn't change, filed "
+    lines.append("  - `[<slug>: filed: #N]`  # a wrong result ordinary use hits, in a file this branch doesn't change, filed "
                  "with `pixi run agent-found`")
     lines.append("Legacy bare form (no slug):")
     for tag in sorted(_STANDALONE_OUTCOMES):
@@ -307,7 +312,7 @@ def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str 
         return None
     no_number = [s for s, r in filed if not re.match(r"#\d+\b", r)]
     if no_number:
-        return (f"`filed` with no issue number: {', '.join(no_number)}. File the wrong result with "
+        return (f"`filed` with no issue number: {', '.join(no_number)}. File a wrong result that ordinary use hits with "
                 "`pixi run agent-found`, then tag `[<slug>: filed: #N]`.")
     changed = _branch_changed_files()
     if changed is None:
@@ -326,7 +331,7 @@ def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str 
             problems.append(f"`{slug}`: this branch changes `{file}`")
     if not problems:
         return None
-    return ("`filed` is only for a wrong result in a file this branch doesn't change:\n"
+    return ("`filed` is only for a wrong result that ordinary use hits, in a file this branch doesn't change:\n"
             + "\n".join(f"  - {p}" for p in problems)
             + "\nFix it here. If the fix needs the maintainer's decision, ask before committing.")
 
@@ -378,8 +383,8 @@ def check(command: str) -> str | None:
     if retired:
         return (
             f"Outcome no longer accepted: {', '.join(retired)}. Fix the finding, or say why it is wrong "
-            "(`false_positive`) or minor (`dropped_no_action`); a wrong result in a file this branch doesn't "
-            "touch is filed (`filed: #N`)."
+            "(`false_positive`) or minor (`dropped_no_action`); a wrong result that ordinary use hits, in a file "
+            "this branch doesn't touch, is filed (`filed: #N`)."
         )
     # The reason is what a re-check weighs a `false_positive` against, and what tells a
     # deliberate drop from an abandoned one. The legacy bare form already required it.
@@ -434,7 +439,7 @@ def check(command: str) -> str | None:
                 f"commit doesn't tag by slug:\n{listed}\n"
                 "Tag each one `[<slug>: fixed_pre_commit]` if you fixed it, else "
                 "`[<slug>: false_positive | dropped_no_action: <reason>]`, or `[<slug>: filed: #N]` for a wrong "
-                "result in a file this branch doesn't touch "
+                "result that ordinary use hits, in a file this branch doesn't touch "
                 "— even when the message no longer quotes the finding. Bare tags like "
                 "`[fixed_pre_commit]` don't reach the log. "
                 "Bypass in emergencies with `CECELIA_SKIP_RECITAL_CHECK=1 git commit …`."
@@ -716,7 +721,7 @@ def _commit_target(command: str, start: int, segment: str, cwd: str | None) -> s
         where = _static_path(command[slice(*m.span(1))] if m[1] else "", where)
         if where is None:
             return None
-    sub = re.search(r"\scommit(?=\s|$)", segment)  # the subcommand, not `-c commit.gpgsign=…`
+    sub = re.search(r"\scommit(?=\s|$)", segment) if segment.startswith("git") else None  # the subcommand, not `-c commit.gpgsign=…`
     try:
         words = shlex.split(segment[: sub.start()] if sub else segment)
     except ValueError:
@@ -785,13 +790,86 @@ def stamp_commits(command: str, cwd: str | None, event: dict) -> None:
         attribution.record(event, target)
 
 
+def _pr_segments(command: str, cwd: str | None):
+    """`(segment, dir, offset)` for each PR-writing segment that acts on this repo: run in a cecelia checkout,
+    or naming its GitHub repo with `-R` from anywhere. `dir` is None when the text doesn't pin it down."""
+    own = None
+    for m in attribution.GH_PR_SEGMENT.finditer(command):
+        seg, repo = _close_paren(m.group(0)), attribution.repo_flag(m.group(0))
+        target = _commit_target(command, m.start(), seg, cwd)
+        if repo:
+            own = own or origin_slug(str(_REPO_ROOT)) or ""
+            if repo.lower() == own.lower():
+                yield seg, target, m.start()
+        elif target is None or _is_cecelia_checkout(target):
+            yield seg, target, m.start()
+
+
+def _close_paren(segment: str) -> str:
+    """`segment` up to the `)` that closes the `$(` or subshell it runs in."""
+    depth = 0
+    for i, c in enumerate(mask_quoted(segment)):
+        depth += (c == "(") - (c == ")")
+        if depth < 0:
+            return segment[:i]
+    return segment
+
+
+#: The steps that may run before a PR or reply is sent in one command: without a redirect or `--output`, none can
+#: write the body file.
+_STEP_BEFORE = re.compile(r"_*|cd\b.*|\w+=\S*|(?:tail|head|grep|echo|sleep)\b.*"
+                          r"|git(?:\s+-C\s+\S+)?\s+(?:add|commit|push|fetch|status|log|rev-parse|rev-list)\b.*")
+_HARMLESS_REDIRECT = re.compile(r"\d?>&\d|(?:&|\d)?>\s*/dev/null")
+
+
+def _reply_segments(command: str, cwd: str | None):
+    """`(segment, dir, offset)` for each comment, review or issue segment, on any repo."""
+    for m in attribution.GH_REPLY_SEGMENT.finditer(command):
+        seg = _close_paren(m.group(0))
+        yield seg, _commit_target(command, m.start(), seg, cwd), m.start()
+
+
+def read_guard(command: str, cwd: str | None) -> str | None:
+    """None to allow, else why the PR description, comment or issue this command sends can't be read before it runs.
+    The guard runs first, so a file an earlier step writes would be judged by what was there before it. A segment inside
+    quoted text or a heredoc (a search for `gh pr create`, a doc) is not a command and passes."""
+    shown = mask_quoted(command)
+    found = [(*x, attribution._PULLS_ENDPOINT) for x in _pr_segments(command, cwd)]
+    found += [(*x, attribution.REPLY_ENDPOINT) for x in _reply_segments(command, cwd)]
+    for seg, target, at, endpoint in found:
+        if not shown.startswith("gh", at):
+            continue
+        reason = attribution.unreadable(seg, target, endpoint)
+        path = attribution.body_path(seg, endpoint)
+        if reason is None and path is None:
+            continue   # no file to write first
+        before = _HARMLESS_REDIRECT.sub("", re.sub(r"\$\(\s*$", "", shown[:at]))
+        steps = [s.strip() for s in re.split(r"[;&|\n(){}]+", before)]
+        name = pathlib.PurePath(path or "").name   # also in quotes: `echo "$(cp new.md pr.md)"`
+        if re.search(r">|\$\(|`|--output\b", before) or (name and name in command[:at]) or not all(map(_STEP_BEFORE.fullmatch, steps)):
+            return reason or ("this command does something else before it sends the body, which could still change the "
+                              f"file; this check runs before any of it. {attribution.OWN_STEP}")
+        if reason is not None:
+            return reason
+    return None
+
+
+def length_guard(command: str, cwd: str | None) -> str | None:
+    """None to allow, else how far over the limit this PR description is (`pr_length`)."""
+    for seg, target, _ in _pr_segments(command, cwd):
+        reason = pr_length.problem(attribution._body(seg, target or cwd or os.getcwd()))
+        if reason is not None:
+            return reason
+    return None
+
+
 def pr_footer_guard(command: str, cwd: str | None, event: dict) -> str | None:
     """None to allow, else why this `gh pr create|edit` / `gh api …/pulls` body doesn't name the
     model writing it."""
     stamp = None
-    for seg, target in _cecelia_targets(attribution.GH_PR_SEGMENT, command, cwd):
+    for seg, target, _ in _pr_segments(command, cwd):
         stamp = stamp if stamp is not None else attribution.caller_stamp(event)
-        reason = attribution.pr_body_problem(seg, target, stamp)
+        reason = attribution.pr_body_problem(seg, target or cwd or os.getcwd(), stamp)
         if reason is not None:
             return reason
     return None
@@ -800,8 +878,8 @@ def pr_footer_guard(command: str, cwd: str | None, event: dict) -> str | None:
 def leftover_guard(command: str, cwd: str | None) -> str | None:
     """None to allow, else which lines of this `gh pr create|edit` / `gh api …/pulls` body say a
     defect was left unfixed without naming its issue, slug or reason (`pr_leftovers`)."""
-    for seg, target in _cecelia_targets(attribution.GH_PR_SEGMENT, command, cwd):
-        reason = leftovers.problem(attribution._body(seg, target))
+    for seg, target, _ in _pr_segments(command, cwd):
+        reason = leftovers.problem(attribution._body(seg, target or cwd or os.getcwd()))
         if reason is not None:
             return reason
     return None
@@ -811,8 +889,9 @@ def record_requests(command: str, cwd: str | None, event: dict) -> None:
     """Record the ask behind each `gh pr create` into a cecelia checkout in the request ledger's
     local store (`claude_attribution.record_request`). Never blocks: any error is swallowed."""
     try:
-        for seg, target in _cecelia_targets(attribution.GH_PR_SEGMENT, command, cwd):
-            attribution.record_request(seg, target, event)
+        for seg, target, _ in _pr_segments(command, cwd):
+            if target is not None:
+                attribution.record_request(seg, target, event)
     except Exception:  # noqa: BLE001 — fail open
         pass
 
@@ -821,11 +900,9 @@ def reply_guard(command: str, cwd: str | None, event: dict) -> str | None:
     """None to allow, else why this comment / review lacks the public-reply attribution naming the
     model. Not scoped to cecelia checkouts: a reply on any repo goes out under the owner's name."""
     stamp = None
-    for m in attribution.GH_REPLY_SEGMENT.finditer(command):
-        seg = m.group(0)
-        where = _commit_target(command, m.start(), seg, cwd) or cwd or os.getcwd()
+    for seg, target, _ in _reply_segments(command, cwd):
         stamp = stamp if stamp is not None else attribution.caller_stamp(event)
-        reason = attribution.reply_problem(seg, where, stamp)
+        reason = attribution.reply_problem(seg, target or cwd or os.getcwd(), stamp)
         if reason is not None:
             return reason
     return None
@@ -841,7 +918,7 @@ def main(argv: list[str] | None = None) -> int:
         return _EXIT_ALLOW
     command, cwd = join_continued_lines(data.get("tool_input", {}).get("command", "")), data.get("cwd")
     record_requests(command, cwd, data)
-    reason = (guard(command, cwd) or pr_footer_guard(command, cwd, data) or leftover_guard(command, cwd)
+    reason = (guard(command, cwd) or read_guard(command, cwd) or length_guard(command, cwd) or pr_footer_guard(command, cwd, data) or leftover_guard(command, cwd)
               or reply_guard(command, cwd, data))
     if reason is not None:
         print(f"check_commit_recital: BLOCKED — {reason}", file=sys.stderr)

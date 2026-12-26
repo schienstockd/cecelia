@@ -648,14 +648,14 @@ function snapKeyNow() {
   const sc = snapshotScope(props.imageUids, paramsScope())
   return { sc, key: paramsScopeKey(sc, plotSig.value) }
 }
-const snapshotter = debouncedLatest<void>(async (_arg, isCurrent) => {
+const snapshotter = debouncedLatest<void>(async (_arg, isCurrent, signal) => {
   await waitForPlotsIdle()
   const { sc, key } = snapKeyNow()
   if (!projectUid.value || !sc.imageUids.length || !isCurrent() ||
       !snapshotDue(entry.value.paramsSnapshot, key, plotSig.value, baselinePlots)) return
   // background snapshot: quiet, and a reply the server refused is simply not snapshotted (no reply → onError)
   const d = await getJson<{ rows?: HistoryParamsRow[] } | null>(
-    historyParamsUrl(projectUid.value, sc.imageUids, { pops: sc.pops, clusterRuns: sc.clusterRuns }), { quiet: true })
+    historyParamsUrl(projectUid.value, sc.imageUids, { pops: sc.pops, clusterRuns: sc.clusterRuns }), { quiet: true, signal })
     .catch(e => { if (e instanceof ApiError && e.status > 0) return null; throw e })
   if (!d?.rows || !isCurrent() || snapKeyNow().key !== key) return
   entry.value.paramsSnapshot = { takenAt: new Date().toISOString(), key, scope: sc, rows: d.rows }
