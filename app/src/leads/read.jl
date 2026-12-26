@@ -309,8 +309,13 @@ function lead_table(s::CciaSet, c::LeadContrast; extra = String[])
             "$(join(sort!(unique(reduce(vcat, img_value_names.(imgs); init = String[]))), ", ")))")
     end
     vn1 = first(first(targets))
-    cols = try _named_plot_cols(of(vn1), vn1, vcat(c.measure, String.(extra)); pop_type = c.pop_type) catch e
-        e isa ArgumentError ? _lead_refuse(e.msg) : rethrow()
+    named(ms) = _named_plot_cols(of(vn1), vn1, ms; pop_type = c.pop_type)
+    asked = vcat(c.measure, String.(extra))
+    cols = try named(asked) catch e
+        e isa ArgumentError || rethrow()
+        # the plot's reason lists image ids; this one ends up in front of the analyst
+        reads(m) = try named([m]); true catch err; err isa ArgumentError ? false : rethrow() end
+        _lead_refuse(join(filter(!reads, asked), " and "), " is not on every image, or is there twice, so it can't be used")
     end
     c = LeadContrast(c.kind, cols[1], c.granularity, c.pop_type, c.pops, c.attr, c.groups)
 

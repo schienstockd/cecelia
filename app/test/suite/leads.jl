@@ -524,7 +524,8 @@ end
         for (k, v) in set._images[end].im_channel_names; v isa AbstractVector && (v[1] = "Other"); end
         try
             @test offered_channels() == chans[2:end]
-            @test occursin("don't match across images", _lead_reason(() -> lead_compare(set, cells(chans[1], "qc/left", "qc/right"))))
+            why = _lead_reason(() -> lead_compare(set, cells(chans[1], "qc/left", "qc/right")))
+            @test why == "$(chans[1]) is not on every image, or is there twice, so it can't be used"      # names the measure, no image ids
         finally
             set._images[end].im_channel_names = named
         end

@@ -1,5 +1,6 @@
 <!--
-  An agent's Plot spec (`<name>.plot.json`) drawn in the house look: fetched from `src`, checked against
+  A Plot spec drawn in the house look: an agent's (`<name>.plot.json`) fetched from `src`, or one the app
+  built itself (`given`, e.g. a lead's replicate values). Checked against
   the whitelist and built by `plots/scratchPlot.ts`, then drawn here with the panel's size and the app's
   colour scheme. A spec it refuses shows the first reason. Exports are light, like every plot's.
   docs/todo/SCRATCH_VIEWS_PLAN.md → S2.
@@ -16,7 +17,7 @@ import { buildScratchPlot, validateScratchPlot, type ScratchPlotSpec } from '../
 import { fitAxisTitles } from '../../plots/plot'
 import PlotSpinner from './PlotSpinner.vue'
 
-const props = defineProps<{ src: string; file: string; missingText?: string }>()
+const props = defineProps<{ src?: string; given?: ScratchPlotSpec; file: string; missingText?: string }>()
 
 const host = useTemplateRef<HTMLElement>('host')
 const spec = ref<ScratchPlotSpec | null>(null)
@@ -25,18 +26,22 @@ const plotDark = usePlotDark()
 const forceLight = ref(false)
 let node: Element | null = null
 
-watch(() => props.src, async url => {
+watch([() => props.src, () => props.given], async ([url, given]) => {
   spec.value = null; problem.value = ''
+  if (given) { take(given); return }
   if (!url) return
   const r = await tryApi(getText(url))
   if (url !== props.src) return
   if (!r.ok) { problem.value = props.missingText ?? 'Could not load this file'; return }
   let parsed: unknown
   try { parsed = JSON.parse(r.data) } catch { problem.value = 'Not a valid plot spec (bad JSON)'; return }
-  const errs = validateScratchPlot(parsed)
-  if (errs.length) { problem.value = `Plot spec refused: ${errs[0]}`; return }
-  spec.value = parsed as ScratchPlotSpec
+  take(parsed)
 }, { immediate: true })
+function take(parsed: unknown) {
+  const errs = validateScratchPlot(parsed)
+  if (errs.length) problem.value = `Plot spec refused: ${errs[0]}`
+  else spec.value = parsed as ScratchPlotSpec
+}
 
 function render() {
   const el = host.value
