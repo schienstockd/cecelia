@@ -236,9 +236,6 @@ def _file(gh: "_issues.Gh", *, title: str, text: str, where: str | None, uids: _
     had = None if new else match(
         # and the weekly judge's own that are still open: a place can have been added to one
         [*gh.issues(gh.login(), label=LABEL), *gh.issues(gh.login(), label=_issues.LEGACY_LABEL, state="open")], title, where)
-    if had and had["state"] != "open" and gh.held(had["number"]):   # nothing may be written there yet
-        text_out = body(f"{text.strip()}\n\nSeen before as issue {had['number']}.", where, uids)
-        had = None
     declined = had is not None and had.get("state_reason") == "not_planned"
     if had and had["state"] == "open":
         return had["number"], "open"
@@ -469,16 +466,14 @@ def main(argv: list[str] | None = None) -> int:
     text, found = split_evidence(text)
     gh, uids = _issues.unattended(dry=args.dry_run), _issues.known_uids()
     try:
-        if args.add_to and not gh.held(args.add_to):
+        if args.add_to:
             add_sites(gh, args.add_to, [(args.where or "", title)], found="\n\n".join(x for x in (text, found) if x),
                       labels=evidence(text), uids=uids)
             print(f"{'would add' if args.dry_run else 'added'}: {_issues.issue_url(gh.repo, args.add_to)}")
             return 0
         if why := refusal(title, text, args.where):
             raise AgentFoundError(why)
-        if args.add_to:   # nothing may be written there yet
-            text += f"\n\nSame cause as issue {args.add_to}."
-        elif not args.new_cause:
+        if not args.new_cause:
             like = near(gh.issues(gh.login(), state="open"), title, args.where)
             if like and not any(" ".join(i["title"].split()) == title for i in like):
                 print("agent-found: not filed yet. Open already, on this file or with a like title:", file=sys.stderr)
@@ -486,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  #{i['number']}  {i['title']}", file=sys.stderr)
                 print("The same cause as one of them: `--add-to N`. None of them: `--new-cause`.", file=sys.stderr)
                 return 1
-        n, done = file_issue(gh, title=title, text=text, where=args.where, uids=uids, new=bool(args.new_cause or args.add_to),
+        n, done = file_issue(gh, title=title, text=text, where=args.where, uids=uids, new=bool(args.new_cause),
                              found=found)
     except (AgentFoundError, _issues.GhError) as e:
         print(f"agent-found: {e}", file=sys.stderr)

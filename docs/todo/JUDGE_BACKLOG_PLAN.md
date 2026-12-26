@@ -1,8 +1,8 @@
 # Judge redesign — answer findings at commit, keep one list, fix from the top
 
 **Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350),
-S3 (#3351), S4 (#3353), S5, S6 and S7 built. Left: the clean-up of the open issues, now
-[`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4, and S6's four weekly
+S3 (#3351), S4 (#3353), S5, S6 and S7 built; the open issues cleaned up
+([`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4). Left: the cap (D5), off until the maintainer decides, and S6's four weekly
 samples (`judge-rejections`: the first on 31 December).
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
@@ -137,18 +137,16 @@ makes wrong.
   - 172 of the record's bugs that could be wrong results had no issue. Most were answered already, a duplicate, fixed
     on main or minor; 14 were filed (#3354–#3367).
   - The cap is in the code but off (`OTHERS_CAP`) until the clean-up has labelled the older issues: before that it
-    would close wrong results nobody labelled. The clean-up's PR turns it on.
-  - *Held until the clean-up* (24 December, asked for with [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md)): nothing
-    unattended writes to an issue opened before S5 merged (`issues.held_before`), but for a merged fix PR closing its own.
-    So D5's note and D7's reopening wait too: a filing that matches a closed old issue opens a new one that names it,
-    and a failed attempt is only in the local log. S6's filings go through `issues.unattended()` as well. The
-    clean-up's PR removes the hold with the cap's switch.
+    would close wrong results nobody labelled. It is still off after it, for the maintainer to decide
+    ([`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4).
+  - *Held until the clean-up* (24 to 26 December, asked for with [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md)): nothing
+    unattended wrote to an issue opened before S5 merged, but for a merged fix PR closing its own. Removed after the
+    maintainer went through them; every unattended step still goes through `issues.unattended()`.
   - *Only a PR's own `Fixes #N` closes an issue.* On 24 December the old mirror closed two bugs still open, because a
     commit's pasted review named their keys. No step matches keys or numbers in commits any more, and verify takes no
     mention as evidence of a fix. GitHub's own closing words are a second way in: they are taken out of the recital body
     and of what an unattended session writes (`public_text.quiet_closing`), not out of an interactive session's own text.
-  - The nights skip missing tests (`tv-…`) and leave their issues as they are until the clean-up: that night they were 7
-    of the 12 bugs worked.
+  - The nights skip missing tests (`tv-…`) and leave their issues as they are, for good (D3). One night before S5 they were 7 of the 12 bugs worked.
   - A question for the maintainer stays a label (`decide`). One of the maintainer's own issues joins with the label
     `bug`, and is never closed by an answer of verify's: it asks instead.
   - The findings-flow chart is gone: it was drawn from the bug records. The weekly chart's panel c counts the open
