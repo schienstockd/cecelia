@@ -99,7 +99,7 @@ export cohort_qc_summary_lines, cohort_has_outliers
 export cohort_has_answer, cohort_reply, cohort_check!, chain_cohort_qc!, cohort_state, stamp_cohort_check!
 export gating_qc!, gating_qc_findings, gating_value_names, gating_qc_summary_lines
 export ClaimScope, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_min_p_paired, claim_min_p_unpaired, claim_unit_attrs
-export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_output_name, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates
+export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_output_name, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates, applied_track_edits, run_track_edits
 export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, set_user_check!, checkable_runs, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env
 export RequestCancelledError, with_request_cancel, request_cancelled, check_request_cancelled
@@ -192,6 +192,7 @@ export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, d
 export rasterise_brush, paint_label, erase_label, split_label, interpolate_shape
 # finding what needs correcting — the triage worklist (old R had no equivalent)
 export TrackIssue, find_track_issues, track_issues_for, issue_to_dict, add_cell_volumes!
+export flag_cells, flag_key, load_fine_flags, set_fine_flag!, fine_flags_path
 export TRACK_GAP_MAX_FRAMES, TRACK_GAP_STEPS, TRACK_TOUCH_MAX_FRAMES, TRACK_JUMP_FACTOR, TRACK_JUMP_QUANTILE
 export track_step_scale, analyze_cell_pairs, find_duplicate_tracks, track_pair_drift
 export track_path_dicts
@@ -373,6 +374,7 @@ include("tracking/motility/steps.jl")     # the step table + per-step values (do
 include("tracking/motility/measures.jl")  # per-track measures (same spec)
 include("tracking/track_props.jl")
 include("tracking/track_correction.jl")   # manual track edit ops + journal (pure; used by the task)
+include("tracking/fine_flags.jl")         # flags the user called fine, known by their cells
 include("tracking/motility/ensemble.jl")  # MSD, autocorrelation, plane angle, drift test, cell pairs (same spec)
 include("tracking/track_headings.jl")     # per-movie heading circular stats (radiatR port; the battery reads it)
 include("tracking/track_diagnostics.jl")  # track QC battery roll-up (pure; the plot AND the task QC)
@@ -418,6 +420,7 @@ include("label_update.jl")     # swapping an *Update measures* in: mask + table 
 # Enumerate downstream artefacts made stale by a label/track correction (P3 / Decision 5). Uses
 # `img_*` accessors (image.jl) + `gating_path` (gating/population_manager.jl); comes after both.
 include("correction_staleness.jl")
+include("applied_track_edits.jl")   # hand edits a tracking run would replace
 include("run_checks.jl")   # which outputs a user can tick, and whether the tick stands
 include("waiting_edits.jl")   # which runs may not start while hand edits wait (reads run_checks.jl, label_update.jl)
 include("tasks/testTasks/image_task.jl")

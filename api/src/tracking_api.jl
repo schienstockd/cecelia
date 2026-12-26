@@ -44,7 +44,8 @@ end
 # two different track sets. With `pops` given, the cells come from the same `track_plot_groups` resolution
 # the paths route uses (`track_group_frame`); without it, from `label_props` exactly as before.
 #
-# Read-only. Finding an issue never changes anything; applying the fix is `tracking.correct`.
+# Read-only. Finding an issue never changes anything; applying the fix is `tracking.correct`, and
+# `flag-fine` below records that there is nothing to fix.
 function api_track_issues(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))
@@ -111,6 +112,14 @@ function api_track_issues(req::HTTP.Request)
             jump_quantile = thr.jumpQuantile,
             min_len       = thr.minLen)
 
+        # flags the user called fine leave the list; they come back apart, so they can be flagged again
+        asks = [flag_key(i.op, c) for (i, c) in zip(issues, flag_cells(df, spatial, issues))]
+        called = load_fine_flags(img._dir, vn)
+        is_fine = [k in called for k in asks]
+        as_dict(i, k) = merge(issue_to_dict(i), Dict{String,Any}("key" => k))
+        fine = [as_dict(i, k) for (i, k, f) in zip(issues, asks, is_fine) if f]
+        issues, asks = issues[.!is_fine], asks[.!is_fine]
+
         # cap what crosses the wire: the worklist is worked top-down, and shipping 1000 candidates
         # with their geometry to render 20 of them is the kind of quiet cost that shows up as a slow
         # page. The total is reported so the UI can say what it is not showing.
@@ -130,11 +139,25 @@ function api_track_issues(req::HTTP.Request)
                             stepScale = track_step_scale(df, spatial),
                             timeStep  = time_step,
                             total     = length(issues), counts = counts, thresholds = thr,
-                            issues    = [issue_to_dict(i) for i in shown],
+                            issues    = [as_dict(i, k) for (i, k) in zip(shown, asks)], fine = fine,
                             paths     = paths)))
     catch e
         _gerr(500, "could not scan tracks: " * sprint(showerror, e))
     end
+end
+
+# POST /api/tracking/flag-fine {projectUid, imageUid, valueName, key, fine} → {ok}. `key` is the one the
+# flag came with (`/api/tracking/issues`). Changes no track; the next scan leaves the flag out.
+function api_track_flag_fine(body_bytes::Vector{UInt8})
+    body = _parse_body(body_bytes)
+    body isa Tuple && return body
+    img, err = _gating_image(_wstr(body, :projectUid), _wstr(body, :imageUid))
+    err === nothing || return err
+    vn, key, fine = _wstr(body, :valueName), _wstr(body, :key), get(body, :fine, nothing)
+    vn in img_value_names(img) || return _gerr(400, "no segmentation '$vn' on this image")
+    (isempty(key) || !(fine isa Bool)) && return _gerr(400, "key and fine required")
+    set_fine_flag!(img._dir, vn, key, fine; by = active_profile_name())
+    200, JSON3.write((; ok = true))
 end
 
 # ── The two track PLOTS: one cohort vocabulary, two readouts ──────────────────

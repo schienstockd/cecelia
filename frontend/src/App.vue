@@ -34,6 +34,8 @@ import SettingsModal from './components/SettingsModal.vue'
 import { isWhatsNewOpen, closeWhatsNew, openWhatsNew } from './lib/whatsNew'
 import { isGuidesOpen } from './lib/guideOpen'
 import { isMaturityOpen } from './lib/maturityOpen'
+import TrackEditsDialog from './components/TrackEditsDialog.vue'
+import { trackEditsQuestion } from './lib/trackEditsGuard'
 import { isIconLegendOpen } from './lib/iconLegendOpen'
 import { isColorLegendOpen } from './lib/colorLegendOpen'
 import { isCallForDatasetsOpen, openCallForDatasets } from './lib/callForDatasetsOpen'
@@ -266,6 +268,8 @@ const bare = computed(() => popout || route.meta.bare === true)
     <!-- The one place AI is turned on (every "Turn on…" calls openAiOptIn()). Mounted AFTER Preferences:
          Preferences → Kiwi → AI features opens it on top, and DOM order is stacking order. -->
     <AiOptInDialog v-if="isAiOptInOpen" />
+    <!-- Asked before a tracking run replaces track edits made by hand (lib/trackEditsGuard.ts). -->
+    <TrackEditsDialog v-if="trackEditsQuestion" />
     <GuideBubble v-if="guide.active" />
     <!-- Claude's "click here" pointers — BIDIR PR #5. Always mounted (poll is off when the
          viewerStore.uiMarks bag is empty), so a mark that lands mid-session appears instantly. -->

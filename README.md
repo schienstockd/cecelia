@@ -1,6 +1,6 @@
 # <img src="frontend/public/feijoa.svg" alt="" width="30" align="top"> Cecelia Feijoa
 
-[![CI](https://github.com/schienstockd/cecelia/actions/workflows/ci.yml/badge.svg)](https://github.com/schienstockd/cecelia/actions/workflows/ci.yml)
+[![CI](https://github.com/schienstockd/cecelia/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/schienstockd/cecelia/actions/workflows/ci.yml)
 [![Release](https://github.com/schienstockd/cecelia/actions/workflows/release.yml/badge.svg)](https://github.com/schienstockd/cecelia/actions/workflows/release.yml)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPLv3+-blue.svg)](LICENSE)
 

@@ -30,6 +30,8 @@ export interface TrackIssue {
   reason: string
   /** one sentence: what to DO about it (the row's tooltip) */
   advice?: string
+  /** the cells it asks about, as the server knows them: what `flag-fine` takes. Empty = can't be answered. */
+  key?: string
 }
 
 export interface IssuesResponse {
@@ -43,6 +45,8 @@ export interface IssuesResponse {
   /** the thresholds the server ACTUALLY used — the panel seeds its knobs from these (see P4e) */
   thresholds?: TrackThresholds
   issues: TrackIssue[]
+  /** flags called fine: off the list, kept to be flagged again */
+  fine?: TrackIssue[]
   paths: Record<string, { t: number[]; x: number[]; y: number[]; label: number[] }>
 }
 

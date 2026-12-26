@@ -1,5 +1,5 @@
 [Unit]
-Description=Night scheduler tick — parked sessions (≤4) around the nightly fix's reserved turn
+Description=Night scheduler tick — parked sessions (≤4), then the nightly fix; the fix first at the weekend
 Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/todo/NIGHT_SCHEDULER_PLAN.md
 
 [Service]

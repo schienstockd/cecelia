@@ -3,7 +3,7 @@ Description=Agent overnight run — nightly 00:30
 Documentation=file://%h/cc-workspace/cecelia/cecelia-feijoa/docs/todo/AGENT_OVERNIGHT_PLAN.md
 
 [Timer]
-# The nightly fix window holds the shared lock in its turn (night.service): while it does, tonight is
+# The nightly fix window holds the shared lock while it runs (night.service): while it does, tonight is
 # skipped, so a night with both needs the scheduler to start this one (AGENT_OVERNIGHT_PLAN.md). NOT Persistent: a
 # machine off at 00:30 must not fire a paid run on next boot.
 OnCalendar=*-*-* 00:30:00

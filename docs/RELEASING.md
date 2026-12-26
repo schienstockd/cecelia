@@ -140,7 +140,11 @@ gate G8 of 0.3.0).
 
 ## Cutting a release — the short checklist
 
-1. CI matrix green on `main` (all three OSes). If an `update-deps` PR is open, either merge it
+1. CI matrix green on `main` (all three OSes). While
+   [#3453](https://github.com/schienstockd/cecelia/issues/3453) is open, pushes skip macOS: run
+   `gh workflow run ci.yml --ref main` and wait for it. Do the same for `verify-macos.yml`,
+   `verify-cellpose-v3.yml`, `verify-observer-plugin.yml` and `verify-system-install.yml` when what
+   they cover changed since the last release. If an `update-deps` PR is open, either merge it
    (green) before cutting or leave it for the next release. Don't fold a lock refresh into the
    release commit: `pixi.lock` is what the release installs. See `docs/DEV.md` → *Dependency updates*.
 2. Decide the version (heartbeat patch vs substantial minor; `-rcN` if you'll soak before announcing).

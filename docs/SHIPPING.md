@@ -387,7 +387,8 @@ note instead of the Update button. Re-running `install.sh` as root updates the s
 
 > **Verification status (2026-10-07).** The system scope on all three OSes is verified end to end in
 > CI by `.github/workflows/verify-system-install.yml`, which runs whenever the install scripts
-> change. It installs from the branch as:
+> change (macOS only on a manual run while [#3453](https://github.com/schienstockd/cecelia/issues/3453)
+> is open). It installs from the branch as:
 > - the admin on Ubuntu and macOS, both ways: as the admin, and via `| sudo sh`;
 > - an elevated admin on Windows.
 >

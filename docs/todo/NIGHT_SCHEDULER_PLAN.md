@@ -6,8 +6,9 @@ Depends on: branch `fix-pipeline-split` (PR #3119: the weekly pass finds, the ni
 Both merged. 2026-12-19: D9 (the fix first from 00:45) and the per-tick fix-PR upkeep, branch
 `judge/rerun-every-tick`. 2026-12-24: D2, D3, D6 and D9 replaced by one reserved fix turn
 ([`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) D8, S2), and P2 and the kill criterion closed with them. P2 also counted fix PRs the tick re-ran or set to merge (`night` journal).
+2026-12-26: the reserved turn replaced by D10.
 **The weekly pass is gone** (S7 of the same plan, 24 December 2026): D6 and every step about it below are history, `weekly-judge.service` is
-retired, and the tick runs only the fix's turn and parked work.
+retired, and the tick runs only parked work and the fix.
 **Siblings:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md) (park, release, limit resume — this
 plan changes *when* they run, not what they do); `docs/ai-assist/WEEKLY_JUDGE.md` (the nightly
 fix window). **Schematics:** `~/Downloads/TMP/night_usage_collisions.png` (what happened),
@@ -48,9 +49,26 @@ reads its whole context again (cost not measured).
 
 ## Decisions (2026-12-18, agreed with the maintainer on the schematic)
 
-**Since 2026-12-24 the fix has one reserved turn a night, from the first limit reset after 20:00** (00:45 when
-none is known), reserved for 5 h (`JUDGE_BACKLOG_PLAN.md` D8 says how they count). It replaces D2's order, D3, D6's *first the next
-night* and D9: parked work runs before and after the turn. D1, D4, D5, D7 and D8 stand.
+**D10 — Since 2026-12-26: parked work first on weeknights, the fix first at the weekend** (the maintainer's
+ask). It replaces the reserved turn of 24 December (`JUDGE_BACKLOG_PLAN.md` D8) and D9.
+
+- **Weeknights:** D2 and D3 again. The fix starts once no parked session is running or can start, from 20:00
+  on, once a night; one parked while it runs starts beside it. A night with enough parked work has no fix, and
+  the console doesn't warn about it (`gave_way` in the summary).
+- **Saturday 20:00 to Monday 06:00**, Sunday's day included, counted as one night (Saturday's file and summary): the fix first, and no parked session starts
+  while it runs. A run gets to 06:00, or 4 h when started on Sunday by day, so each starts from a fresh sync. The next
+  starts at least 1 h after the last one's start when the limit or the deadline cut that short, else (nothing left, or `OPEN_PR_CAP`
+  reached) 5 h after it, and parked work gets the time between.
+- **Why:** the maintainer doesn't use the seat on Sundays, so the fix can have the whole day. On 24–25 Dec the turn began at 20:15 with 17 parked sessions waiting, and 11 still waited in the
+  morning. On 25 Dec the fix was switched off by hand so that parked work had the night.
+- **Cost:** in a week of busy nights, verifying, wrong-result fixes and red dependency PRs wait until Saturday.
+  Parked work unfinished on Saturday morning can wait until Monday 20:00: it starts sooner only when a
+  fix run ends with nothing left or at the 12-PR cap. `pixi run park` says so (`park.release_when`).
+- The charts moved from Monday 00:30 to 12:00: they skip while the fix holds the cron lock.
+
+D1, D4, D5, D7 and D8 stand on weeknights. At the weekend D1 and D7 do; D4's cut-off doesn't apply on Sunday morning, and
+D5's and D8's parked work, started by day or not, waits for a fix run to end with nothing left or at the PR cap.
+Accepted: `MAX_STARTS` counts over the whole weekend, so three starts that never become a run leave it to parked work.
 
 1. **D1 — At most 4 parked sessions run at once**; the rest queue (oldest parked first). Same work per
    window, fewer limit stops and cold resumes.
@@ -104,8 +122,8 @@ turn (merged, needs the maintainer, or out of resumes), or its window is open.
 upkeep (above, outside the lock), then, under `parked/.lock` (the lock `release` / `resume` / `finish`
 take today), stops again any leftover copy of a parked session (`park.stop_copies`), then:
 
-*Step 3 now holds on any session's 5-hour refusal too. Steps 4 to 6 are the 2026-12-18 order. The order now: limit holds → the fix's turn →
-parked work (`night.py`).*
+*Step 3 now holds on any session's 5-hour refusal too. Steps 4 to 6 are the 2026-12-18 order. The order now: limit holds → parked work → the fix,
+and at the weekend the fix before parked work (D10, `night.py`).*
 
 1. **Day** (06:00 ≤ now < 20:00) → resume only sessions the limit stopped whose current run started by
    day (`park.run_started` between 06:00 and 20:00: an ask run at once, a release by hand), as
@@ -200,12 +218,12 @@ sessions' steps are otherwise as they were.
   00:30 timer would share the cron lock with the fix: skipped when the fix holds it, or making the
   fix wait when parked work still runs at 00:30, the race this plan removes. Before it is enabled
   the tick gets a step for it, and a slot to decide with the maintainer against the whole order:
-  before the fix's turn a run takes the fix's window.
+  before the fix a run takes the fix's window.
 
 ## Kill criterion (closed 2026-12-24, no verdict)
 
-Its second clause counts parked sessions done by 06:00, which the reserved turn holds back on purpose. What
-the turn buys is reported with `JUDGE_BACKLOG_PLAN.md`'s kill criterion, by 31 January 2027. The criterion as it was:
+Its second clause counts parked sessions done by 06:00, which the reserved turn of 24–26 December held back on purpose. What
+the fix's time buys is reported with `JUDGE_BACKLOG_PLAN.md`'s kill criterion, by 31 January 2027. The criterion as it was:
 
 After two weeks, or longer until at least 4 nights qualify for each clause but never past four weeks
 (at four weeks, a clause short of 4 qualifying nights because `OPEN_PR_CAP` or a late finish

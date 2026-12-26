@@ -62,7 +62,7 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
    Verify's comment has the same limit.
 5. **D5 — Areas are the pools.** The script sets one `area:` label from the issue's file, using the table the weekly chart
    already has (`RULES` in `cecelia.effectiveness.areas`, 11 areas), split finer where the open issues need it: AF
-   correction, drift, tissue detection. One table, so the two can't disagree. A file no rule matches gets `area: other`; today that
+   correction, drift, tissue detection, spatial analysis. One table, so the two can't disagree. A file no rule matches gets `area: other`; today that
    includes `correction_utils.py` and `smooth_utils.py`, so those get rules first. A fix session takes one area, up to 8 issues,
    and looks for a shared cause first. Fixes that change results go in a PR of their own, so the others don't wait for the
    maintainer. No parent issues or checklists: a half-finished one can't be closed by a PR.
@@ -103,9 +103,12 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
   looked for twice, and two PRs on one file can conflict. Before filing, the script lists the open issues on the same file
   or with a like title; verify compares with the whole area. Against the audit's groups: AF, drift, smoothing and tissue
   agree; two methods-text issues (#3260, #2980) and a few about agent tools go by their file to another area.
+  *Spatial analysis* came with I4, for 11 of the kept issues; its files count as *Populations & clusters* on the weekly chart
+  (most were *Plots & board* before), so past weeks are redrawn once.
 - **I4 — Clean-up.** Replaces S5's. Of the 126 still open: close 51, relabel and shorten 75, merge those with one cause
   (about 60 left). The 11 open issues older than #2975 get the same rubric, and so does anything filed since. Nothing closes until the maintainer has approved the list.
   Then S5's cap of 25 issues that aren't wrong results goes on.
+  A weekly-judge issue that gets a plain title keeps its key in the footer (`Judge key: …`), or the nights forget what they tried.
   Closed ones keep the label `declined`, so they can be found and reopened.
 
 I1 and I2 are one PR: scripts leave questions open that only I2's verify answers. I3 follows. I4 needs both.

@@ -106,6 +106,15 @@ class ListTest(_Backlog):
         self.assertEqual((b["key"], b["file"], b["line"], b["desc"]),
                          ("fanout-1a2b3c4d", "a/b.jl", 7, "the first line\nthe second"))
 
+    def test_a_judge_issue_given_a_plain_title_keeps_its_key(self):
+        n = self.github.add("Export drops a row", "**Where:** `a/b.jl:7`\n\nWrong result: 3, not 4\n\n---\nfiled\n"
+                            "Judge key: `fanout-1a2b3c4d`\nShortened.\n", labels=("judge-bug", "fix"))
+        self.tried("fanout-1a2b3c4d", "left")
+        got = self.load()
+        self.assertEqual([(b["number"], b["key"], b["desc"]) for b in got["bugs"]],
+                         [(n, "fanout-1a2b3c4d", "Export drops a row\n\nWrong result: 3, not 4")])
+        self.assertIn("fanout-1a2b3c4d", got["tried"])
+
     def test_wrong_results_come_first_then_by_impact_then_the_oldest(self):
         old = self.issue(labels=("agent-found", "hit"), created="2026-12-01T00:00:00Z")
         new = self.issue(labels=("agent-found", "hit"), created="2026-12-02T00:00:00Z")

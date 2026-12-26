@@ -40,6 +40,17 @@ class NightWarningTest(unittest.TestCase):
         self.night(fix_runs=0, fix_sessions=0, parked_waiting=16, why="usage limit until 05:12")
         self.assertEqual(self.line(), "Last night: no fix session ran, 38 queued (usage limit until 05:12); 16 parked waiting")
 
+    def test_a_night_given_to_parked_work_is_silent(self):
+        self.night(fix_runs=0, fix_sessions=0, parked_waiting=7, gave_way=True)
+        self.assertIsNone(self.line())
+
+    def test_sunday_says_nothing_about_a_night_still_going(self):
+        self.assertIsNone(night_warning(self.folder, dt.datetime(2026, 12, 27, 12)))
+        self.assertIn("never ran", night_warning(self.folder, dt.datetime(2026, 12, 28, 12)))
+        self.night()   # the 22nd's
+        (self.folder / "2026-12-22.json").rename(self.folder / "2026-12-26.json")   # Monday reads Saturday's
+        self.assertIsNone(night_warning(self.folder, dt.datetime(2026, 12, 28, 12)))
+
     def test_an_unreadable_queue_is_not_an_empty_one(self):
         self.night(fix_sessions=0, queued=None)
         self.assertIn("an unknown number queued", self.line())

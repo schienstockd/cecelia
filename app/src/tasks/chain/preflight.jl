@@ -76,6 +76,8 @@ function chain_preflight(proj::CciaProject, t::ChainTemplate, image_uids::Vector
             # every run): an output name the node leaves out is the spec default it will write
             r = try run_replaces(n.fn, img, _will_run_params(task, n.params, img)) catch; nothing end
             r === nothing || add!(uid, n, "warn", "replaces the existing '$(r["name"])'")
+            edits = run_track_edits(n.fn, img, _will_run_params(task, n.params, img))
+            edits > 0 && add!(uid, n, "warn", "replaces $edits track edit$(edits == 1 ? "" : "s") made by hand")
         end
     end
     problems
@@ -95,6 +97,7 @@ same question — what a run will hit, before it starts — for one run, from th
   output   — `{name, ns, into, key?}`: what the run writes (`_run_output_identity`) and the param that
              names it. Absent = the run names no output.
   replaces — `{imageUid => run_replaces(…)}` for each image where that output already exists.
+  trackEdits — `{imageUid => n}`: hand edits to the tracks this run would replace (`run_track_edits`).
   free     — when something is replaced and a param names the output (not a write-into): the first of
              `<name>_2`, `<name>_3`, … that replaces nothing on any of `imgs` (`free_label_name`'s naming).
   effect   — `task_output_effect`: "new-image" (bin, crop, register: the source image is untouched),
@@ -135,6 +138,9 @@ function run_write_check(fun_name::AbstractString, imgs::AbstractVector, params:
         unclear = [img.uid for img in imgs if last(label_props_active_pin(loaded_label_props(img)))]
         isempty(unclear) || (out["defaultUnclear"] = unclear)
     end
+    edits = Dict(img.uid => run_track_edits(fn, img, p) for img in imgs)
+    filter!(((_, n),) -> n > 0, edits)
+    isempty(edits) || (out["trackEdits"] = edits)
     reps = Dict{String,Any}()
     for img in imgs
         r = run_replaces(fn, img, p)

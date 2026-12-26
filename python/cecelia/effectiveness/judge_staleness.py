@@ -10,6 +10,8 @@ import datetime as _dt
 import json
 import pathlib
 
+from cecelia.effectiveness.night import last_night
+
 #: How long a month's coherence jump stays on the console: once read, it is work or it isn't.
 COHERENCE_DAYS = 7
 
@@ -20,10 +22,13 @@ FILE_BY, SUMMARY_BY = 7, 12
 
 def night_warning(folder: pathlib.Path, now: _dt.datetime) -> str | None:
     """One line when last night did no work it had, or left no trace (`night.summarise` writes the summary).
-    None on a machine whose night scheduler never ran."""
+    None on a machine whose night scheduler never ran, on a weeknight whose fix gave way to parked work, and on
+    Sunday, when Saturday's night is still going (`park.is_weekend`)."""
     if not any(folder.glob("????-??-??.json")):
         return None
-    night = now.date() - _dt.timedelta(days=1)
+    if now.weekday() == 6:
+        return None
+    night = last_night(now.date())
     path = folder / f"{night.isoformat()}.json"
     if not path.is_file():
         return "Last night: the night scheduler never ran; is night.timer on?" if now.hour >= FILE_BY else None
@@ -35,7 +40,7 @@ def night_warning(folder: pathlib.Path, now: _dt.datetime) -> str | None:
         return ("Last night: no summary written; see journalctl --user -u night.service"
                 if now.hour >= SUMMARY_BY else None)
     said = []
-    if not s.get("fix_sessions") and s.get("queued") != 0:
+    if not s.get("fix_sessions") and s.get("queued") != 0 and not s.get("gave_way"):
         queued = "an unknown number" if s.get("queued") is None else s["queued"]
         said.append(f"no fix session ran, {queued} queued" + (f" ({s['why']})" if s.get("why") else ""))
     if not said:

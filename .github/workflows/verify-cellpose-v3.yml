@@ -4,18 +4,10 @@ name: Verify cellpose-v3
 # only installs on osx-arm64 — so nobody without a Mac can run it locally. Fails if the version
 # detection or a v3 `eval()` call regresses. CPU only: the runner's MPS isn't usable, so it checks the call path, not speed.
 #
-# Path-filtered like verify-macos.yml. Only the Python env is installed (no Julia, no frontend).
+# Only the Python env is installed (no Julia, no frontend).
 
+# TEMPORARY (#3453): not on PRs, because GitHub's macOS runners often never take a job. Start it by hand.
 on:
-  pull_request:
-    paths:
-      - python/cecelia/utils/cellpose_utils.py
-      - python/cecelia/utils/segmentation_utils.py
-      - python/cecelia/tests/test_cellpose_smoke.py
-      - python/cecelia/tests/test_cellpose_v3_callpath.py
-      - pixi.toml
-      - pixi.lock
-      - .github/workflows/verify-cellpose-v3.yml
   workflow_dispatch:
 
 # A newer push to the same PR cancels this run for the older commit: its result no longer gates

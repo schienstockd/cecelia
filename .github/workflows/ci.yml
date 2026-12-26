@@ -16,6 +16,9 @@ name: CI
 # Pixi env is cached on pixi.lock (per platform). fail-fast is off so one OS failing still reports
 # the others. Runs on pushes/PRs to main and on demand.
 #
+# TEMPORARY (#3453): no macOS on PRs or pushes. GitHub's macOS arm64 runners often never take a job.
+# The nightly run is macOS only; a manual run covers all three OSes.
+#
 # ── THREE JOBS PER OS, NOT ONE ────────────────────────────────────────────────────────────────
 # The work after setup used to run in series — package tests, API tests, Python tests, frontend
 # build, server health — so wall-clock was their SUM even though nothing depended on anything else.
@@ -48,6 +51,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "0 15 * * *"   # 15:00 UTC, macOS jobs only (#3453)
 
 # `actions: write` is what lets `julia-actions/cache` PRUNE its old entries. Without it the delete
 # step fails ("Failed to delete N existing caches on ref …") and every run's depot caches simply
@@ -68,8 +73,9 @@ defaults:
 # A newer push to the same PR cancels this run for the older commit: its result no longer gates
 # anything. Pushes to main never cancel each other, so every merge still gets a full run. A cancelled
 # run saves no cache; the next run restores from the last finished one.
+# The event is in the group, so a nightly run waiting for a macOS runner never holds up main's pushes.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -105,13 +111,12 @@ jobs:
         # cache rather than silently restoring images built for the old target. Repeated in the
         # `server` job below — GitHub has no matrix reuse without a reusable workflow, and inlining
         # the value as an expression would drop it from the cache key.
-        include:
-          - os: ubuntu-latest
-            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
-          - os: windows-latest
-            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
-          - os: macos-latest
-            cpu_target: "native"
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["macos-latest"]' || github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        cpu_target: ["generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)", "native"]
+        exclude:
+          - { os: ubuntu-latest, cpu_target: "native" }
+          - { os: windows-latest, cpu_target: "native" }
+          - { os: macos-latest, cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)" }
     env:
       JULIA_CPU_TARGET: ${{ matrix.cpu_target }}
     steps:
@@ -163,13 +168,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
-          - os: windows-latest
-            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
-          - os: macos-latest
-            cpu_target: "native"
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["macos-latest"]' || github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        cpu_target: ["generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)", "native"]
+        exclude:
+          - { os: ubuntu-latest, cpu_target: "native" }
+          - { os: windows-latest, cpu_target: "native" }
+          - { os: macos-latest, cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)" }
     env:
       JULIA_CPU_TARGET: ${{ matrix.cpu_target }}
     steps:
@@ -310,6 +314,7 @@ jobs:
   # (docs/todo/GUI_TESTING_PLAN.md, Decision 6 / P5).
   gui:
     name: ubuntu-latest — GUI tests (Chromium)
+    if: github.event_name != 'schedule'   # the nightly run is macOS only (#3453)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -342,7 +347,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["macos-latest"]' || github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v7
 

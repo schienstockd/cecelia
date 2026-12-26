@@ -51,8 +51,10 @@ FINE: tuple[tuple[str, str, str], ...] = (
     ("Tissue detection", "Images & import", r"^.*tissue"),
     ("Drift correction", "Images & import", r"^.*drift|^.*correction_utils.*\n.*\bdrift"),
     ("AF correction", "Images & import", r"^.*(?:correction_utils|af_?correct)"),
-    ("Behaviour states", "Segmentation & tracking", r"^.*(?:tasks/behaviour/|hmm_|motif)"),
+    ("Behaviour states", "Segmentation & tracking", r"^.*(?:(?:src|tasks)/behaviour/|hmm_|motif)"),
     ("Methods text", "Agents & AI", r"^.*/ai/methods_"),
+    ("Spatial analysis", "Populations & clusters",
+     r"^.*(?:spatial|region_?edge|proximity|cell_?contact|neighbou?r_?graph)"),
     ("Segmentation & tracking", "Segmentation & tracking", r"^app/src/tracking/"),
     ("Tasks & app shell", "Tasks & app shell", r"^frontend/src/tasks/"),
 )

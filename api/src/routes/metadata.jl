@@ -155,6 +155,7 @@ function api_images_delete_labels(body_bytes::Vector{UInt8})
 
     # Edits drawn on this mask and not applied yet are pixels of it, so they go with it.
     lock(() -> rm(label_edits_path(task_dir, value_name); force = true), _LABEL_EDIT_ACTION_LOCK)
+    rm(fine_flags_path(task_dir, value_name); force = true)     # answers about its cells
 
     # NOT swept: `gating/{vn}.json` (+ the `__tracks` variant). Gate polygons are hand-drawn user work,
     # not derived output — nothing can regenerate them, and re-running the segmentation under the same

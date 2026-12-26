@@ -917,7 +917,7 @@ def agents_block(state: "DashboardState", width: int, *, use_colour: bool,
     if state.agents_note:
         rows.append(_col(_DIM, f"  {state.agents_note}", use_colour=use_colour))
     if state.parked:
-        rows.append(_clip(_col(_DIM, f"  {len(state.parked)} parked for 20:00", use_colour=use_colour), width))
+        rows.append(_clip(_col(_DIM, f"  {len(state.parked)} parked", use_colour=use_colour), width))
     for line in state.needs_you:
         rows.append(_clip(_col(_YELLOW, f"  needs you {line}", use_colour=use_colour), width))
     for line in state.not_started:
