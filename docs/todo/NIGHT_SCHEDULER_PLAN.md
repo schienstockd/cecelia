@@ -102,7 +102,7 @@ turn (merged, needs the maintainer, or out of resumes), or its window is open.
 
 `night.timer` fires every 15 min all day (`OnCalendar=*:00/15`). Each tick first runs the fix PRs'
 upkeep (above, outside the lock), then, under `parked/.lock` (the lock `release` / `resume` / `finish`
-take today):
+take today), stops again any leftover copy of a parked session (`park.stop_copies`), then:
 
 *Step 3 now holds on any session's 5-hour refusal too. Steps 4 to 6 are the 2026-12-18 order. The order now: limit holds → the fix's turn →
 parked work (`night.py`).*

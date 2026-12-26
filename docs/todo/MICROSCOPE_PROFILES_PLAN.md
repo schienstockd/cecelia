@@ -1,6 +1,6 @@
 # Microscope profiles — acquisition support beyond two-photon
 
-**Status:** **IN PROGRESS** 2026-11-11. P1–P2 in PR #2151 (`feat/microscope-profiles`). Branch `feat/acq-confocal` (stacked): readers record `technology` (+ `modes`) — SP8 `.lif` confocal (sequential), `.czi` Airyscan / spectral / slide-scanner widefield / LSM model name, `.oir`; confocal + Airyscan knowledge (`extends`), SP8 / LSM 980 / Axio Scan.Z1 profiles; diagram, card and dialog per technology (two-photon, confocal, Airyscan, widefield); set check and review prompt say "images" unless every image is a time-lapse; widefield wording for gain/photons/dim/clipped-deep advice. Open: the drawings need the maintainer's eyes in the app; import-time floor on cameras; `.qptiff` read (`qptiff_meta`: single scan, PhenoCycler cycles + `.xpd`, brightfield; PhenoImager Fusion profile) — open: AF correction on scanner-subtracted channels, cycle-per-scan registration; `modes` knowledge files.
+**Status:** **IN PROGRESS** 2026-11-11. P1–P2 in PR #2151 (`feat/microscope-profiles`). Branch `feat/acq-confocal` (stacked): readers record `technology` (+ `modes`) — SP8 `.lif` confocal (sequential), `.czi` Airyscan / spectral / slide-scanner widefield / LSM model name, `.oir`; confocal + Airyscan knowledge (`extends`), SP8 / LSM 980 / Axio Scan.Z1 profiles; diagram, card and dialog per technology (two-photon, confocal, Airyscan, widefield); set check and review prompt say "images" unless every image is a time-lapse; widefield wording for gain/photons/dim/clipped-deep advice. Open: the drawings need the maintainer's eyes in the app; `.qptiff` read (`qptiff_meta`: single scan, PhenoCycler cycles + `.xpd`, brightfield; PhenoImager Fusion profile) — open: AF correction on scanner-subtracted channels, cycle-per-scan registration; `modes` knowledge files.
 
 **Why.** The acquisition layer (settings readers, `acquisition_knowledge.json`, light-path diagram,
 settings card, QC advice text) was built for intravital two-photon, the maintainer's own work. Images
@@ -30,9 +30,9 @@ alone (an FV4000 `.oir` can be either). `null` when the file does not say.
 
 **P1 — Leica reader + one reader registry + `technology`.** BUILT 2026-11-11.
 - `python/cecelia/utils/lif_meta.py`: LIF header XML → normalised settings for the image's series
-  (a `.lif` holds many; `meta.ori_series` picks one: the series picker's readlif index). Widefield camera
-  elements first (`ATLCameraSettingDefinition` + `WideFieldChannelInfo`); a confocal LIF
-  (`ATLConfocalSettingDefinition`) returns a reason until a real file is in hand — no guessed parse.
+  (a `.lif` holds many; `meta.ori_series` picks one: Bio-Formats' series index, mapped to readlif's entry by `image_index`). Widefield camera
+  elements first (`ATLCameraSettingDefinition` + `WideFieldChannelInfo`); confocal
+  (`ATLConfocalSettingDefinition`) followed once real SP8 files were in hand (`lif_meta.py` docstring).
 - Per-channel camera fields: `exposureMs`, `gain` (camera), `filterCube`, `illuminationIntensity`;
   image-level `camera` {name, binning, bitDepth, sensorPixelUm}. Rendered by the metadata dialog's
   rows when present.
@@ -53,13 +53,13 @@ alone (an FV4000 `.oir` can be either). `null` when the file does not say.
   gets exposure/gain/binning.
 - Floor heuristic (`intensity_utils.floor_stats`): "photon-counted" is a PMT/HyD reading; a camera
   channel must not be called that (seen on a DM5500B channel, "step 9"). **Built:** the metadata
-  dialog's data path reads it as no call when `acquisition.camera` is set. **Open:** the import's
-  measurement itself still stores the reading (it runs without the settings), and the signal pass
-  (`python/cecelia/utils/data_path.py`, the `counted` map) then treats the zeros as no-photon voxels
-  in the noise fit — so `noise.snr` / `photons.objects` on a camera channel are suspect until fixed.
+  dialog's data path reads it as no call when `acquisition.camera` is set, and import reads the settings
+  before its probe (`omezarr/finalise.jl`), so a `photon-counted` floor on a camera channel is stored `indeterminate` and the
+  signal pass (`python/cecelia/utils/data_path.py`, the `counted` map) does not treat its zeros as
+  no-photon voxels.
 - Set check: camera settings that differ between images of one set (exposure 0.12–0.25 s, gain 1–3.1
   across one session) flagged like differing laser settings. **Built:** `camera setting` in
-  `acq_check.jl`'s comparison list. **Open:** its finding text still says "movies".
+  `acq_check.jl`'s comparison list; its finding says "images" unless every image is a time-lapse.
 - Light-path diagram + settings card: per technology, widefield after the knowledge settles.
 
 ## Beyond widefield — static and live, confocal, PhenoCycler (the maintainer, 2026-11-11)
@@ -129,7 +129,7 @@ Today's acquisition texts say "movie" throughout: `app/src/qc/text.jl` (28 lines
 ### P7 — confocal
 
 - Readers: `.czi` already reads LSM 780/880/800 (stamp `technology`); `.oir` FV4000 in confocal mode
-  (stamp); `.lif` SP8 / Stellaris (`ATLConfocalSettingDefinition`) — **needs a real file** first.
+  (stamp); `.lif` SP8 (`ATLConfocalSettingDefinition`) and a STELLARIS 8 two-photon header (`test_lif_meta_stellaris.py`) read by `lif_meta`; a Stellaris in confocal mode — **needs a real file** first.
 - Knowledge `technologies/confocal.json`: pinhole (sectioning vs signal), per-line laser power,
   PMT/HyD gain, line/frame averaging, sequential vs simultaneous (bleed-through), zoom vs Nyquist,
   bleaching. Sources Crossref-checked; reuse the shared ones (waters2009, north2006, pawley2006).
@@ -182,10 +182,12 @@ Today's acquisition texts say "movie" throughout: `app/src/qc/text.jl` (28 lines
 
 ### Series index — one count (found at review, 2026-11-11)
 
-`lif_meta` takes `series` as readlif's index (the series picker's), not a count of its own. Open:
-the converter runs `bioformats2raw --series N` with that same N, and Bio-Formats may number a tile
-scan (LIF dim 10) differently from readlif — a pre-existing picker/converter question, to check on a
-real tiled `.lif` before PhenoCycler-scale tiled data arrives.
+`lif_meta` takes `series` as Bio-Formats' series index — the number the picker records and
+`bioformats2raw --series N` converts — not a count of its own. Bio-Formats' `LIFReader` gives each tile
+of a tile scan (LIF dim 10) its own series where readlif lists the scan once, so `lif_meta.image_index`
+maps a series to its readlif entry (a tile reads its scan's settings) and the picker records
+`bioformats_series` (#2790; `test_lif_meta_tile_scan_series.py`). Still to check on a real tiled `.lif`
+before PhenoCycler-scale tiled data arrives: the mapping was checked against Bio-Formats' `LIFReader` bytecode (#2790), not a file.
 
 ### Decided (the maintainer, 2026-11-11)
 
@@ -200,6 +202,7 @@ gate survives. Technology × modes as two axes (proposed above, not objected to)
 |---|---|---|---|
 | `.lif` speck trial (staging) | DM5500B + DFC365 FX | widefield | built (P1) |
 | `.lif` CD169/Mer (staging, INCITe) | TCS SP8 on DMI6000B-CS | confocal, z-stack, **sequential** (4 sequences, one per channel) | `ATLConfocalSettingDefinition` under `LDM_Block_Sequential_List`: per sequence the active detector (PMT, gain/offset), laser lines with intensity %, emission band (`MultiBand`), dye; image: pinhole (AU + µm), zoom, scan speed, dwell, averaging, bit depth. Sequence → channel by the active detector's LUT colour |
+| `lif_stellaris8_las-x-4.8.2_header.xml` (test-data) | STELLARIS 8 on DMI8-CS (LAS X 4.8.2) | two-photon (740 + 900 nm, non-descanned HyDs), z-stack, time-lapse | read through `ATLConfocalSettingDefinition` (`test_lif_meta_stellaris.py`) |
 | `11212023_MSi08L…N27.czi` | LSM 880 | confocal, **spectral (lambda) mode**: 33 channels = wavelength bins, z-stack | channel names are wavelengths; AcquisitionMode `SpectralImaging` |
 | `1980_TSH_RUN6….czi` | Axio Scan.Z1 + Axiocam 506 | widefield, **tiled** (255 tiles, 37k×32k) | camera channels (exposure); `System` empty → name from `Microscope@Name` |
 | `2025-03-20_Rat3….czi`, `vlut1….czi`, `Figure 3 Cingulin.czi` | LSM 980 / 900 / 800 | **Airyscan** (array detector, ~5 AU pinhole), z-stack | `System` says "LSM 800" for all three — the real model is `Device Id="MTBLSMImagingDevice" Name=…`; Airyscan from the detector type |
@@ -232,6 +235,6 @@ any is built.
 ## Open (the maintainer's calls)
 
 - Technology + modes as two axes (above), or PhenoCycler as its own technology.
-- Sample files: a confocal `.lif` (SP8/Stellaris) and a PhenoCycler `.qptiff` — readers wait for them.
+- Sample files: a Stellaris `.lif` in confocal mode (visible lasers) — not seen yet.
 - Line art per technology, or a stage list without art for the non-two-photon setups.
 - Whether a scope file can be added by a user (GUI) or only committed — committed for now.

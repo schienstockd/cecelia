@@ -1,7 +1,7 @@
 # Correction — direct manipulation (paint + vizsla, no queue)
 
 **Status:** P1 shipped 2026-09-10 (PR #895); **P2 (drawing) redesigned 2026-12-24 and in progress**
-(the slices table says which are built); P3–P6 planning.
+(the slices table says which are built); P3 replaced by `TRACK_DIRECT_PLAN.md`; P4–P6 planning.
 Supersedes `COCKPIT_INTERACTIVITY_PLAN.md`. Retires the queue-and-apply half of
 `CORRECTION_PLAN.md` §Phase 4. A companion `CORRECTION_BRUSH_PLAN.md` was drafted on
 2026-09-09 for a queue-and-apply brush pipeline but never committed to `main` — the queue
@@ -194,27 +194,27 @@ the text here holds.
   re-running the same segmentation can bring back the original mask, checksum and all. For any other store (a re-segmentation) a log
   with nothing pending is restarted; pending edits are not applied, and the panel offers to remove them.
 - **D5. New ids go above every id used by the segmentation**, at any timepoint and in any pending edit, as the
-  existing split does (`correct_run.py`): ids are not reused between timepoints.
+  cockpit's split did: ids are not reused between timepoints.
 - **D6. Update measures is one task that swaps its results in last.** In a working folder it writes the
   corrected mask, measures it and carries the other columns over; then it swaps mask and table in
   together. Stopped before the swap, nothing has changed and every edit is still pending. It does not
-  reuse the `segment.correct_measures` composite, which swaps the mask in step 2 of 5: a run killed after
-  that leaves a new mask with the old table, or a table without its tracks. It reuses the parts.
+  reuse the cockpit's composite, which swapped the mask in step 2 of 5: a run killed after
+  that left a new mask with the old table, or a table without its tracks. It reuses the parts.
   - **Same settings.** It measures with the settings and image version of the run that last measured this
     table, itself included: it records both in its own run entry. Not on record → the button asks for them
     (`uns['intensity_measure']` in the table already tells mean from median). Never a plain *Measure*
     first, which drops tracks and clusters, and never defaults, which would change every cell's columns.
   - **Only the edited timepoints are measured**, when the run log shows no run on the mask or the image
     since the last measure, and that measure used the same settings (`table_measured_as_is`), and the unedited cells there come out as before; else all
-    of them. A full re-measure of 180 timepoints took over 3 minutes, too slow for correcting by hand. It is the
-    core of `docs/TODO.md` → *Frame-scoped `segment.measureLabels`* and `MEASURE_TILING_PLAN.md` P4;
-    the cockpit's composite doesn't use it and goes in S7.
+    of them. A full re-measure of 180 timepoints took over 3 minutes, too slow for correcting by hand. `MEASURE_TILING_PLAN.md`
+    P4 would go further.
   - **A table of another mask stops it.** After a re-segmentation without a measure the ids name other cells;
     carrying tracks over by id would put them on the wrong ones. So would a mask the cockpit rewrote in a run
     killed before it measured. The user then has to *Measure labels*, which drops tracks and clusters: they no
-    longer match the mask. The cockpit case goes with S7. With every cell of the table edited there is nothing
+    longer match the mask. The cockpit no longer does this, but a
+    project may still hold such a mask. With every cell of the table edited there is nothing
     to compare, so the run log has to vouch for the mask, or it stops too.
-  - **Everything the table had.** `obs` columns, the run records in `carry_over_sidecars.jl`, and the AF
+  - **Everything the table had.** `obs` columns, the run records (`run_sidecars.jl`), and the AF
     columns with the settings lookup of `af_cells_reapply!`, computed on the working table. Its run record
     and QC are written with the swap, not before it, and a failed AF step stops the update.
   - **The swap keeps four promises;** S3 picks the mechanism and proves each with a kill test:
@@ -230,10 +230,10 @@ the text here holds.
        skips both folder names and finishes the swap first (`project_io.jl`); the cleanup looks for other
        names (`store_sweep.py`).
   - The log is not a task param, so a rerun or a chain can't apply the same edits twice (the open problem
-    of #3369 for the cockpit's op lists).
+    of #3369, which track corrections still have).
 - **D7. Tracks: nothing automatic in P2.** A cell that keeps its id keeps its track and cluster columns
-  (the composite's carry-over). A merged-away or deleted cell leaves its track. A new cell has no track
-  until tracking is re-run or P3 links it. Decision 7's automatic links belong to P3.
+  (D6). A merged-away or deleted cell leaves its track. A new cell has no track
+  until tracking is re-run or it is drawn into a track (`TRACK_DIRECT_PLAN.md`).
 - **D8. Nucleus and halo masks follow on *Update measures* (S6), not on every edit.** The halo is grown again
   round what changed; its size is the logged one unless the halo in the store shows another; with no run on record it is read off
   the halo. Where the up to 16 timepoints looked at are all crowded the store can't settle it: a size read off it
@@ -251,18 +251,17 @@ measures are a dead end.
 | S1 (built) | Edit log + the server geometry for Draw, Merge, Delete, undo / redo; reads apply the log | Replaying a log from the original mask equals the viewer's mask, at every level; undoing everything gives back the original; neighbours unchanged; two windows can't interleave an edit; a re-segmented mask gets no edits |
 | S2, built | Edit panel: Select, Draw, Merge, Delete, undo / redo, ghost outline, keys in the shortcuts table; the route saying where a cell is, plane by plane | Browser tests of each tool; a refetch after an edit never returns the old mask; a second window shows the edit; matches the mock side by side |
 | S3, built | **Update measures**, badge off | The rewritten mask equals what was on screen; untouched cells keep every column and value, on a table measured with non-default settings, tracks, clusters and AF columns, also on a second press; the four promises of D6 |
-| S4, built | Paint, Erase, Split. Split is written once, on the server and for all planes; the cockpit's one-plane split in `correct_run.py` goes in S7 | As S1 and S2, for these tools |
+| S4, built | Paint, Erase, Split. Split is written once, on the server and for all planes | As S1 and S2, for these tools |
 | S5, built | Fill planes between | Filled planes lie between their neighbours, but for the shapes listed under *Fill planes between, checked*; an existing plane is never changed |
 | S6, built | Nucleus and halo masks follow a drawn edit | A redrawn cell's halo equals one grown from the new outline |
-| S7 | Delete the label side of the cockpit: `labelOpsQueue.ts`, `labelOpsRun.ts`, `correctionSelections.ts` where unused, the Labels mode, and the label correction tasks (`segment.correct`, `segment.correct_measures`, its carry-over steps); their specs stay, hidden and not runnable, so old runs can still be read | Every label action it had works in Edit; a table the cockpit measured last still updates with its own settings |
+| S7, built | The label side of the cockpit deleted: its Labels mode, queue and tasks. The specs of `segment.correct`, `segment.correct_measures` and the carry-over steps stay, hidden, and refuse to run (`retired_correction.jl`), so old runs can still be read | Every label action it had works in Edit; a table the cockpit measured last still updates with its own settings |
 
-Until S7, the cockpit's label Apply is refused while Edit has pending edits, and an edit is refused while
-a task is writing that mask, checked again once the edit is saved (it is taken back if one has started),
-so the two never rewrite the same mask.
+An edit is refused while a task is writing that mask, checked again once the edit is saved (it is taken back
+if one has started), so the two never rewrite the same mask.
 
 **Check on a real movie (not done yet):** the maintainer corrects about 20 cells, some of them touching a neighbour, and counts the outlines that went to the wrong cell (the "half" rule of Draw). A few filled gaps are looked at too, on a bent or branched cell and next to a small end plane. If drawing is
-slow or awkward there, that is fixed before anything else. It was planned before S4; the maintainer asked for the
-slices to be built in one go, so S4 on is built ahead of it and it is due before S4 merges.
+slow or awkward there, that is fixed before anything else. It was planned before S4 and moved to when
+all the slices are in; P2 isn't done before it.
 
 #### Fill planes between, checked (2026-12-25)
 
@@ -310,19 +309,10 @@ Cost: a 0.16–0.9 GB model plus about 6 MB of code at best, and the weights' li
 **Look again when** drawing has shipped and correcting is still slow, most likely on large cells
 over many planes. Registry row: `docs/ai-assist/EXTERNAL_AUDITS.md`.
 
-### P3 — Track direct mode. **~1.5 days.**
+### P3 — Track direct mode: replaced
 
-- `l` / `b` mounted on the viewer with the pick set as the operand. Tracks are the `track_id`
-  column of the cell table (`tracking.correct`), not a store of their own, so where a pending link is
-  kept is this phase's first decision; P2's edit log is the candidate.
-- **Auto-infer track edits from mask edits** (Decision 7). After each edit, diff the ids before and
-  after in the edit log (P2, D2) at t. Deterministic rules:
-  - New id at t where none existed → extend the nearest-centroid existing track (or new
-    track if none within threshold).
-  - Two ids collapsed into one → link the two tracks at t.
-  - One id split into two → break at t, assign the smaller centroid to a new tracklet.
-- **Delete** the track-ops queue (`stores/trackOpsQueue.ts`). TrackSchemeView becomes a
-  *view* over the current graph — no `setActions` producers, only cursor/focus consumers.
+By [`TRACK_DIRECT_PLAN.md`](TRACK_DIRECT_PLAN.md): track edits go into P2's edit log and share its undo and its
+*Update measures*. Decision 7's automatic links are not in it: a link is always the user's click.
 
 ### P4 — Staleness ledger + Recompute button. **~1 day.**
 
@@ -348,8 +338,8 @@ a separate cockpit mode:
 
 ### P6 — Retire the old surface. **~0.5 day.**
 
-- Delete `CorrectionCockpit.vue` three-mode picker, chip strip, ✕-clear, WIP badge (its Labels mode
-  goes earlier, in P2 S7).
+- Delete `CorrectionCockpit.vue` mode picker, chip strip, ✕-clear, WIP badge (its Labels mode
+  went in P2 S7).
 - Rename `settings.correctionCockpitOpen` to `settings.correctionPanelOpen` — the
   panel remains as the *worklist + recompute* home. Delete `settings.correctionCockpitMode`.
 - Update `docs/UI.md`, `docs/inventory/FRONTEND.md`, `docs/todo/README.md`.
@@ -375,9 +365,8 @@ picker). The additions were estimated for the old P2 and have not been redone.
 - Current code:
   - `frontend/src/components/correction/CorrectionCockpit.vue` (to be shrunk)
   - `frontend/src/composables/useVwEditMode.ts` — the viewer's Edit mode, where P2 lands
-  - `frontend/src/lib/labelCorrection.ts`, `lib/trackCorrection.ts` — the cockpit's queue-side code
-  - `app/src/tasks/segment/correct_run.py`, `measure_labels_run.py`, `carry_over_run.py` — the rewrite,
-    re-measure and carry-over whose parts *Update measures* reuses (P2, D6)
+  - `frontend/src/lib/trackCorrection.ts` — the cockpit's queue-side code
+  - `app/src/tasks/segment/update_measures_run.py`, `measure_labels_run.py` — the rewrite and re-measure (P2, D6)
   - `python/cecelia/utils/label_sibling_utils.py` — nucleus / halo carry-over (P2 S6)
   - `api/src/viewer_api.jl` — `try_serve_slab` (labels branch), `pick-cell`, `pick-rect`, `peek`: the
     reads that apply the edit log

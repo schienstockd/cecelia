@@ -2,7 +2,8 @@
 #
 # THE substrate for every spatial readout (docs/todo/SPATIAL_REGIONS_PLAN.md, Phase 2). Builds a
 # per-cell spatial neighbour graph, pooled across the selected segmentations, and persists it as
-# `spatialGraph/{suffix}.h5ad` (squidpy's native obsp connectivities/distances + obsm coordinates in µm).
+# `spatialGraph/{suffix}.h5ad` (squidpy's obsp connectivities + obsm coordinates in µm; the obsp distances
+# only for a graph not built per timepoint).
 #
 # The graph is POP-AGNOSTIC: it stores only each node's IDENTITY (`valueName`, `label`). Cell
 # interactions (`spatialAnalysis.neighbourStats`) and neighbourhood-composition regions

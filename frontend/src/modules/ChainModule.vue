@@ -68,11 +68,12 @@ import InlineNote from '../components/InlineNote.vue'
 import { isLiveStatus } from '../lib/taskStatus'
 import { moduleRouteFor } from '../utils/moduleRoute'
 import { NAV_GROUPS, navItemFor } from '../lib/navGroups'
-import { groupTaskDefs, sortTaskDefs, type TaskGroup } from '../utils/taskGroups'
+import { groupTaskDefs, offeredTaskDefs, sortTaskDefs, type TaskGroup } from '../utils/taskGroups'
 import { fetchVersions } from '../utils/versions'
 import { parseAuthorStamp, authorSummary, profileLabel } from '../utils/authorStamp'
 import { NEUTRAL } from '../plots/fixedColours'
 import { getJson, postJson, tryApi } from '../utils/api'
+import { runQcPass, type QcCount } from '../utils/chainQcCounts'
 
 // ── Stores & composables ─────────────────────────────────────────────────────
 
@@ -427,8 +428,7 @@ async function copyRunId() {
 // aligned to its column (segmentation → cell count over the run's images). Toggle to show/hide;
 // click a thumbnail to expand the full QC panel. Refreshes as images clear the stage (incremental).
 const showQc = ref(true)
-interface QcSummary { total?: number; values?: number[]; imageCount?: number; loading?: boolean }
-const qcData = ref<Map<string, QcSummary>>(new Map())          // keyed by `${nodeId}::${valueName}`
+const qcData = ref<Map<string, QcCount>>(new Map())          // keyed by `${nodeId}::${valueName}`
 const qcExpand = ref<{ label: string; valueName: string; imageUids: string[] } | null>(null)
 const qcKey = (nodeId: string, vn: string) => `${nodeId}::${vn}`
 
@@ -439,11 +439,11 @@ function defFor(fn: string) { return allTaskDefs.value.find(d => d.fun_name === 
 // images (same pipeline), so the first image is representative. Drives one QC thumbnail per value_name.
 const qcValueNames = ref<string[]>([])
 // latest-wins: a run or image switch whose earlier reply lands last must not show that run's segmentations
-const qcValueNamesLoader = latestRun<{ uid: string; first: string }>(async ({ uid, first }, isCurrent) => {
+const qcValueNamesLoader = latestRun<{ uid: string; first: string }>(async ({ uid, first }, isCurrent, signal) => {
   let names: string[] = []
   try {
     const res = await tryApi(getJson<{ valueName: string }[]>('/api/plots/populations',
-      { query: { projectUid: uid, imageUid: first, popType: 'labels' } }))
+      { query: { projectUid: uid, imageUid: first, popType: 'labels' }, signal }))
     names = (res.ok ? res.data ?? [] : []).map(g => g.valueName)
   } catch { names = [] }
   if (isCurrent()) qcValueNames.value = names
@@ -476,49 +476,26 @@ const qcBandH = computed(() =>
   (showQc.value && qcColumns.value.length && qcValueNames.value.length)
     ? qcValueNames.value.length * QC_THUMB_H : 0)
 
-// Fetch the QC cell count per image for each (QC column × value_name) of the selected run, via the
-// canonical /api/plot_data (popType=labels, chartType=count) — one request per image (no set handle
-// here), so `values` is the per-image count series and `total` their sum. Debounced; re-runs as tasks
-// complete so the count fills in during a live run.
+// The QC cell count per image for each (QC column × value_name) of the selected run — one pass is
+// `runQcPass` (utils/chainQcCounts). Debounced; re-runs as tasks complete so the count fills in during
+// a live run.
 // Coalesced (utils/debouncedLatest, docs/UI.md → *Continuous controls*): the triggers below arrive in
 // bursts during a live run (a completed task bumps `doneCount`), and one pass is images × columns ×
-// value_names requests — never two passes at once, and `isCurrent()` drops a pass the next one replaced.
-const qcRun = debouncedLatest<void>((_a, isCurrent) => fetchQcData(isCurrent), { wait: 250 })
+// value_names requests — never two passes at once; `isCurrent()` drops a pass the next one replaced,
+// and `signal` stops its requests.
+const qcRun = debouncedLatest<void>((_a, isCurrent, signal) => fetchQcData(isCurrent, signal), { wait: 250 })
 const scheduleQcFetch = () => qcRun.schedule()
 onUnmounted(() => qcRun.cancel())
 
-async function fetchQcData(isCurrent: () => boolean) {
+async function fetchQcData(isCurrent: () => boolean, signal: AbortSignal) {
   const uid = projectMeta.current?.uid
   const { imageIds } = liveLayout.value
   if (!uid || !showQc.value || !qcColumns.value.length || !imageIds.length || !qcValueNames.value.length) return
-  for (const col of qcColumns.value) {
-    for (const vn of qcValueNames.value) {
-      if (!isCurrent()) return                     // a newer pass owns the table now
-      const key = qcKey(col.nodeId, vn)
-      const cur = new Map(qcData.value)
-      cur.set(key, { ...(cur.get(key) ?? {}), loading: true })
-      qcData.value = cur
-      try {
-        const counts = await Promise.all(imageIds.map(async imageUid => {
-          // quiet: re-runs as tasks complete during a live run; an image without the output yet counts 0
-          const res = await tryApi(postJson<{ series?: { value?: number }[] } | null>('/api/plot_data', {
-            projectUid: uid, imageUid, popType: 'labels', chartType: 'count',
-            series: [{ valueName: vn, pop: '/labels' }],
-          }, { quiet: true }))
-          if (!res.ok) return 0
-          const r = res.data ?? {}
-          return (r.series ?? []).reduce((a, s) => a + Number(s.value ?? 0), 0)
-        }))
-        const summary: QcSummary = {
-          loading: false, imageCount: imageIds.length,
-          values: counts, total: counts.reduce((a, b) => a + b, 0),
-        }
-        const m = new Map(qcData.value); m.set(key, summary); qcData.value = m
-      } catch {
-        const m = new Map(qcData.value); m.set(key, { loading: false }); qcData.value = m
-      }
-    }
-  }
+  const cells = qcColumns.value.flatMap(col => qcValueNames.value.map(vn => ({ key: qcKey(col.nodeId, vn), valueName: vn })))
+  await runQcPass(uid, imageIds, cells, {
+    isCurrent, signal,
+    update: (key, f) => { const m = new Map(qcData.value); m.set(key, f(m.get(key))); qcData.value = m },
+  })
 }
 
 // Refresh when the run, its completed-task count, the toggle, or the discovered value_names change.
@@ -1074,7 +1051,7 @@ const paletteCategories = computed(() => {
   // One heading per PAGE, named and ordered as the sidebar names and orders it (two categories can
   // share a page: import + export both run on Manage images).
   const byPage = new Map<string, { order: number; defs: TaskDef[] }>()
-  for (const def of allTaskDefs.value) {
+  for (const def of offeredTaskDefs(allTaskDefs.value)) {
     const { label, order } = taskPageLabel(def.category || def.fun_name.split('.')[0])
     const entry = byPage.get(label) ?? { order, defs: [] }
     entry.defs.push(def)
@@ -1364,22 +1341,25 @@ const selectedNodeInputValueName = computed<string>(() => {
 })
 const availableVersions = ref<string[]>([])
 const versionsError = ref<string | null>(null)
-async function reloadAvailableVersions() {
+// latest-wins: a late reply must not list another node's versions
+const versionsLoader = latestRun<Parameters<typeof fetchVersions>[0]>(async (q, isCurrent, signal) => {
+  const { versions } = await fetchVersions(q, signal)
+  if (!isCurrent()) return
+  availableVersions.value = versions
+  versionsError.value = null
+}, (e: any) => {
+  availableVersions.value = []
+  versionsError.value = String(e?.message ?? e)
+})
+onUnmounted(() => versionsLoader.cancel())
+function reloadAvailableVersions() {
   const projUid = projectMeta.current?.uid
   const imgs = runSelectedUids.value.length ? runSelectedUids.value
                                              : includedRunUids.value
   if (!projUid || !imgs.length || !selectedNode.value) {
-    availableVersions.value = []; versionsError.value = null; return
+    versionsLoader.cancel(); availableVersions.value = []; versionsError.value = null; return
   }
-  try {
-    const { versions } = await fetchVersions({
-      projectUid: projUid, imageUids: imgs, valueName: selectedNodeInputValueName.value })
-    availableVersions.value = versions
-    versionsError.value = null
-  } catch (e: any) {
-    availableVersions.value = []
-    versionsError.value = String(e?.message ?? e)
-  }
+  void versionsLoader.run({ projectUid: projUid, imageUids: imgs, valueName: selectedNodeInputValueName.value })
 }
 // Re-query when the target node, its input value_name, or the run image set changes.
 watch(

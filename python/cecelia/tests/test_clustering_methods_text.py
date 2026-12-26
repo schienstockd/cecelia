@@ -1,6 +1,6 @@
-"""What the *Cluster cells* Methods sentence says the clustering engine does
-(`app/src/tasks/clustPops/cluster.json` → `methodsText`), each claim against its definition.
-Claims other tests already hold are mapped in `docs/validation/runs/2026-12-24-methods-audit-clust-pops.md`."""
+"""What the *Cluster cells*, *Cluster tracks* and *Cluster regions* Methods sentences say the clustering
+does (`app/src/tasks/clust*/cluster.json` → `methodsText`), each claim against its definition. Claims other
+tests already hold are mapped in `docs/validation/runs/*-methods-audit-clust-*.md`."""
 import sys
 import unittest
 from unittest import mock
@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from cecelia.utils import clustering_utils as cu
+from cecelia.utils import spatial_utils as su
 
 _NO_GRAPH = unittest.skipIf(sys.platform == "darwin", "scanpy's neighbour graph segfaults on the macOS runner")
 
@@ -100,6 +101,85 @@ class TestGraphAndLeiden(unittest.TestCase):
         got = self.a.obs["clusters"].astype(int).to_numpy()
         self.assertGreater(len(set(got)), 1)
         np.testing.assert_array_equal(got, part.membership)      # same graph, objective and seed
+
+
+@_NO_GRAPH
+class TestDiffusionPseudotime(unittest.TestCase):
+    """The behaviour path of a track run (Haghverdi et al. 2016)."""
+
+    def test_the_path_is_the_diffusion_pseudotime_from_the_low_end(self):
+        X = np.random.default_rng(3).random((200, 2))
+        X[:, 0] *= 6                                                 # one long axis: a single continuum
+        a = _adata(X)
+        cu.find_populations(a, axis="NONE", create_umap=False, backend="cpu", random_state=0)
+        cu.behaviour_axes(a)
+        # by hand: density-normalised transition matrix, its ten leading eigenvectors, then
+        # dpt²(i, j) = Σ (λ / (1 − λ))² (ψ(i) − ψ(j))² over λ < 1, scaled to end at 1
+        K = a.obsp["connectivities"].toarray().astype(float)
+        q = K.sum(axis=1)
+        K = K / np.outer(q, q)
+        z = np.sqrt(K.sum(axis=1))
+        lam, psi = np.linalg.eigh(K / np.outer(z, z))
+        lam, psi = lam[::-1][:10], psi[:, ::-1][:, :10]
+        low = int(np.argmin(a.obsm["X_diffmap_axes"][:, 0]))
+        w = np.where(lam < .9994, lam / np.where(lam < .9994, 1 - lam, 1), 1.0)
+        want = np.sqrt((((psi - psi[low]) * w) ** 2).sum(axis=1))
+        np.testing.assert_allclose(a.obs["path"], want / want.max(), atol=1e-3)
+        self.assertLess(a.X[low, 0], 1)                              # the end where the leading value is low
+
+    def test_tracks_not_linked_to_the_start_have_no_path(self):
+        rng = np.random.default_rng(1)
+        a = _adata(np.vstack([rng.random((60, 3)), rng.random((80, 3)) + 8]))
+        cu.find_populations(a, axis="NONE", create_umap=False, backend="cpu", random_state=0)
+        cu.behaviour_axes(a)
+        path = a.obs["path"].to_numpy()
+        start, other = (path[:60], path[60:]) if np.isfinite(path[0]) else (path[60:], path[:60])
+        self.assertTrue(np.isfinite(start).all() and np.isnan(other).all())
+        self.assertEqual((start.min(), start.max()), (0.0, 1.0))
+
+
+class TestRegions(unittest.TestCase):
+    A, B, MIX, NONE = [1, 0], [0, 1], [.5, .5], [0, 0]
+
+    @_NO_GRAPH
+    def test_how_often_a_neighbourhood_occurs_does_not_change_its_region(self):
+        X = np.random.default_rng(0).dirichlet([.5] * 3, 120).astype(np.float32)
+        once = su.cluster_composition(X, "abc", create_umap=False).obs["clusters"].to_numpy()
+        often = su.cluster_composition(np.vstack([X, np.repeat(X[:5], 400, axis=0)]), "abc", create_umap=False)
+        self.assertGreater(len(set(once)), 1)
+        np.testing.assert_array_equal(often.obs["clusters"].to_numpy()[:120], once)
+
+    def test_cells_without_neighbours_join_the_even_mix(self):          # #3431
+        X = np.repeat([self.A, self.B, self.MIX, self.NONE], [50, 50, 50, 5], axis=0)
+        r = su.cluster_composition(X, "ab", method="kmeans", num_clusters=3, create_umap=False)
+        a, b, mix, none = r.obs["clusters"].to_numpy()[[0, 50, 100, 150]]
+        self.assertEqual(len({a, b, mix}), 3)
+        self.assertEqual(none, mix)
+
+    def test_a_linked_neighbourhood_leaves_the_cell_itself_out(self):
+        import anndata as ad
+        g = ad.AnnData(np.zeros((4, 1), np.float32))
+        g.obsm["spatial"] = np.array([[0, 0], [5, 0], [0, 5], [5, 6]], float)
+        su.build_spatial_graph(g, method="radius", radius=20.0)
+        counts = su.neighbourhood_counts(g.obsp["spatial_connectivities"], [0, 1, 1, 1], 2)
+        np.testing.assert_array_equal(counts, [[0, 3], [1, 2], [1, 2], [1, 2]])
+
+    def test_a_blended_cell_is_voted_by_15_windows_weighted_by_inverse_distance(self):
+        rng = np.random.default_rng(2)
+        counts = rng.integers(1, 30, (60, 3)).astype(float)
+        cells = rng.integers(1, 30, (40, 3)).astype(float) + .5
+        scale = su.window_density_scale(counts)
+        self.assertEqual(scale, counts.sum(axis=1).max())
+        by_hand = lambda c: np.column_stack([c / c.sum(axis=1, keepdims=True), c.sum(axis=1) / scale])
+        W, C = by_hand(counts), by_hand(cells)
+        labels = np.array(list("pqr"))[rng.integers(0, 3, 60)]
+        want = []
+        for c in C:
+            d = np.linalg.norm(W - c, axis=1)
+            near = np.argsort(d)[:15]
+            want.append(max("pqr", key=lambda s: (1 / d[near])[labels[near] == s].sum()))
+        got = su.vote_regions(su.window_features(counts, scale), labels, su.window_features(cells, scale))
+        np.testing.assert_array_equal(got, want)
 
 
 if __name__ == "__main__":

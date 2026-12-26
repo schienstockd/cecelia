@@ -2,8 +2,18 @@
   "task": "hmmStates",
   "fun_name": "behaviour.hmm_states",
   "label": "HMM states",
-  "citations": ["10.21105/joss.06436"],
-  "methodsText": ["Per-cell behaviour was modelled with a {numStates}-state hidden Markov model on {modelMeasurements} of {pops} cells, fitted across all images."],
+  "citations": ["10.1109/5.18626", "10.21105/joss.06436"],
+  "methodsText": [
+    "Behaviour states were fitted with a {numStates}-state hidden Markov model on {modelMeasurements} of {pops} cells, pooled over all images with each track as its own sequence. Cells missing a value for any of these measures were left out and have no state (speed and turning angle are missing at the start of a track, turning angle also after a missing frame and where a cell didn't move); the cells on either side were treated as consecutive.",
+    { "showIf": { "noiseFilterMeasurements": { "above": 1 } }, "text": " The measures were first averaged along each track over a centred window of {noiseFilterMeasurements} cells (an even number counts one more)." },
+    { "showIf": { "normaliseMeasurements": { "minItems": 1 }, "normaliseTo": ["min", "max", "median", "mean"] }, "text": " Before the fit, each value of {normaliseMeasurements} was divided by the {normaliseTo} over all pooled cells, if it was among these measures and the {normaliseTo} was not 0." },
+    { "showIf": { "scaleMeasurements": { "minItems": 1 } }, "text": " Before the fit, each value of {scaleMeasurements} was divided by its standard deviation over all pooled cells, if it was among these measures and varied." },
+    " Each state had a normal distribution per measure, independent of the others. The model was fitted by the Baum–Welch algorithm for up to 200 iterations from a single start, equal groups of cells ranked by the first of these measures, and the most likely sequence of states along each track was found by the Viterbi algorithm.",
+    { "showIf": { "postFiltering": { "above": 1 } }, "text": " Each state was then replaced by the most common one in a centred window of {postFiltering} cells along the track (an even number counts one more)" },
+    { "showIf": { "postFiltering": { "above": 1 }, "postIterations": { "above": 1 } }, "text": ", {postIterations} times over" },
+    { "showIf": { "postFiltering": { "above": 1 } }, "text": "." },
+    " State numbers are arbitrary and do not carry over between runs."
+  ],
   "purpose": "Fit behaviour states to track measures, one state per cell per timepoint",
   "useWhen": ["Comparing states across images: one model fits all selected images"],
   "notWhen": [
@@ -46,7 +56,7 @@
       "type": "labelPropsColsSelection",
       "multiple": true,
       "default": ["live.cell.speed", "live.cell.angle"],
-      "tip": "Per-cell measures to model, one Gaussian emission each"
+      "tip": "Per-cell measures to model, one Gaussian each; with 3+ states their order can matter"
     },
     {
       "key": "numStates",
@@ -64,8 +74,8 @@
       "type": "section",
       "collapsed": true,
       "params": [
-        { "key": "noiseFilterMeasurements", "label": "Noise filter window", "type": "int", "min": 0, "max": 20, "step": 1, "default": 0, "tip": "Per-track running-mean window applied to measurements before fitting (0 = off)" },
-        { "key": "postFiltering",           "label": "Post-filter window",  "type": "int", "min": 0, "max": 20, "step": 1, "default": 0, "tip": "Smooth decoded states with a per-track windowed mode (0 = off)" },
+        { "key": "noiseFilterMeasurements", "label": "Noise filter window", "type": "int", "min": 0, "max": 20, "step": 1, "default": 0, "tip": "Running mean along each track before fitting, in cells; even counts one more (0–1 = off)" },
+        { "key": "postFiltering",           "label": "Post-filter window",  "type": "int", "min": 0, "max": 20, "step": 1, "default": 0, "tip": "Most common state in a window along the track; even counts one more (0–1 = off)" },
         { "key": "postIterations",          "label": "Post-filter passes",  "type": "int", "min": 1, "max": 5,  "step": 1, "default": 1, "tip": "Number of smoothing passes" }
       ]
     },
@@ -75,7 +85,7 @@
       "type": "section",
       "collapsed": true,
       "params": [
-        { "key": "normaliseMeasurements", "label": "Normalise", "type": "labelPropsColsSelection", "multiple": true, "default": [], "tip": "Measurements to divide by a global summary statistic" },
+        { "key": "normaliseMeasurements", "label": "Normalise", "type": "labelPropsColsSelection", "multiple": true, "default": [], "tip": "Divide these by one pooled statistic; a large one can merge states, which Scale avoids" },
         { "key": "normaliseTo", "label": "Normalise to", "type": "select", "default": "none",
           "options": [
             { "value": "none",   "label": "none" },
@@ -84,8 +94,8 @@
             { "value": "median", "label": "median" },
             { "value": "mean",   "label": "mean" }
           ],
-          "tip": "Statistic the normalised measurements are divided by" },
-        { "key": "scaleMeasurements", "label": "Scale (÷ sd)", "type": "labelPropsColsSelection", "multiple": true, "default": [], "tip": "Divide by standard deviation, without centring" }
+          "tip": "Statistic over all pooled cells to divide by; skipped where it is 0" },
+        { "key": "scaleMeasurements", "label": "Scale (÷ sd)", "type": "labelPropsColsSelection", "multiple": true, "default": [], "tip": "Divide by the pooled SD, uncentred; seldom changes the states" }
       ]
     }
   ]

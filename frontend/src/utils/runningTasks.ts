@@ -280,9 +280,9 @@ export function expiredCancels(
  * Fails CLOSED to an empty list for the same reason `fetchRecentOutcomes` does: this feeds a display
  * backstop, so a transient error must mean "learned nothing", never an exception in the connect path.
  */
-export async function fetchInFlightTasks(): Promise<InFlightTaskRow[]> {
+export async function fetchInFlightTasks(signal?: AbortSignal): Promise<InFlightTaskRow[]> {
   // quiet: a background backstop (every ws connect), so a restarting backend doesn't flood the rail
-  const r = await tryApi(getJson<unknown>('/api/tasks', { quiet: true }))
+  const r = await tryApi(getJson<unknown>('/api/tasks', { quiet: true, signal }))
   return r.ok && Array.isArray(r.data) ? r.data as InFlightTaskRow[] : []
 }
 

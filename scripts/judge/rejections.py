@@ -141,6 +141,12 @@ def wrongly(f: dict) -> bool:
     return v.get("verdict") in ("fix", "decide") and bool(v.get("wrong_result"))
 
 
+def hit_by_ordinary_use(f: dict) -> bool:
+    """Reported beside the count, which keeps `wrongly` for all four weeks; only such a one becomes an issue
+    (docs/todo/ISSUE_FILING_PLAN.md D1)."""
+    return (f.get("verify") or {}).get("ordinary") is not False
+
+
 def _title(f: dict) -> str:
     first = re.split(r"(?<=[.!?])\s", " ".join(f["desc"].replace("`", "").replace("**", "").split()), maxsplit=1)[0]
     return (first if len(first) <= 100 else first[:97].rsplit(" ", 1)[0] + " …").rstrip(".")
@@ -149,11 +155,12 @@ def _title(f: dict) -> str:
 def file_one(gh: "_issues.Gh", f: dict, uids: _t.Collection[str], *, backlog_path: pathlib.Path | None = None) -> int:
     """The issue of a wrongly rejected finding; verify's answer, when it has one, goes on it, so it isn't asked twice."""
     v = f.get("verify") or {}
-    text = (f"{_agent_found.WRONG_RESULT}: {' '.join((v.get('effect') or f['desc']).split())}\n\n{f['desc']}\n\n"
-            "A reviewer found this and it was rejected at its commit; " + (
-                "a later check of such rejections found it real." if v else "the maintainer says they never agreed to that."))
+    text = (f"{_agent_found.WRONG_RESULT}: {_agent_found.clip(v.get('effect') or f['desc'], 25)}"
+            + (f"\n{_agent_found.WHO}: {_agent_found.clip(v['who_hits'], 20)}" if v.get("who_hits") else ""))
+    found = (f"{f['desc']}\n\nA reviewer found this and it was rejected at its commit; " + (
+        "a later check of such rejections found it real." if v else "the maintainer says they never agreed to that."))
     where = f"{f['file']}:{f['line']}" if f.get("file") and f.get("line") else None
-    n, what = _agent_found.file_issue(gh, title=_title(f), text=text, where=where, uids=uids)
+    n, what = _agent_found.file_issue(gh, title=_title(f), text=text, where=where, uids=uids, found=found)
     if v and what in ("filed", "reopened"):
         _backlog.settle_verdict(gh, {"number": n, "id": f"#{n}", "verify": v, "wrong_result": True, "hit": False,
                                      "own": False}, uids, backlog_path)
@@ -184,7 +191,7 @@ def nightly(gh: "_issues.Gh", *, sha: str, now: _dt.datetime, until: float | Non
         write_state(state, path)
     uids = _issues.known_uids()
     for f in sampled:
-        if wrongly(f) and not f.get("number"):
+        if wrongly(f) and hit_by_ordinary_use(f) and not f.get("number"):
             try:
                 f["number"] = file_one(gh, f, uids, backlog_path=backlog_path)
             except (_agent_found.AgentFoundError, _issues.GhError) as e:   # tried again the next night
@@ -220,7 +227,10 @@ def report(events: _t.Sequence[dict], path: pathlib.Path | None = None) -> str:
     if said:
         lines.append("Verify said: " + ", ".join(f"{n} {k}" for k, n in sorted(said.items())) + ".")
     lines.append(f"Rejected wrongly: {count}" + (f" ({TOO_MANY} or more: authors reject wrongly)." if count >= TOO_MANY else "."))
-    lines += [f"  #{f['number']}  {f['slug']}  {_title(f)}" if f.get("number") else f"  not filed yet  {f['slug']}  {_title(f)}" for f in bad]
+    if bad:
+        lines.append(f"Ordinary use would hit {sum(map(hit_by_ordinary_use, bad))} of the {len(bad)} the sample found; the others are counted, not filed.")
+    lines += [f"  #{f['number']}  {f['slug']}  {_title(f)}" if f.get("number") else
+              f"  {'not filed yet' if hit_by_ordinary_use(f) else 'nobody hits it'}  {f['slug']}  {_title(f)}" for f in bad]
     lines += [f"  #{n}  {slug}  (never kept by the maintainer)" for slug, n in state["disowned"].items()]
     kept = [f for f in rejected(events) if f["kept"] and f["slug"] not in state["disowned"]]
     if kept:

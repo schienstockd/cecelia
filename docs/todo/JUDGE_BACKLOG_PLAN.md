@@ -1,7 +1,8 @@
 # Judge redesign — answer findings at commit, keep one list, fix from the top
 
 **Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350),
-S3 (#3351), S4 (#3353), S5, S6 and S7 built. Left: S5's clean-up of the open issues, and S6's four weekly
+S3 (#3351), S4 (#3353), S5, S6 and S7 built. Left: the clean-up of the open issues, now
+[`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4, and S6's four weekly
 samples (`judge-rejections`: the first on 31 December).
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
@@ -15,7 +16,7 @@ The maintainer can explain the loop in five sentences, and the list of open bugs
 2. A commit may only file a wrong result in a file it didn't touch.
 3. GitHub issues are the only list: wrong results, or something really hit, with evidence. Each is verified once.
 4. The night fixes from the top of the list, and merging the fix closes the issue.
-5. Wrong results never drop off the list.
+5. A wrong result that ordinary use hits never drops off the list.
 
 ## Why (measured 2026-12-23)
 
@@ -55,12 +56,17 @@ and 78. That assumes authors comply.
    using or running something; a case built to check the code is not a hit. `agent-found` refuses a filing with
    neither. Reviews of agent runs and repeated agent errors count as hit. The maintainer's own issues
    are always in. Test gaps are a commit-time check only.
+   *Narrowed by [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) D1:* a wrong result must also be one that ordinary use hits.
 4. **D4 — Verified once, before a fix is tried.** Verify says real or not, and the impact. Not real, or
    neither a wrong result nor hit: closed with the reason. `decide` still goes to the maintainer.
+   *Widened by its D7 and D3:* also closed when ordinary use wouldn't hit it and no real run did, and when an older
+   open issue on the same file has the same cause: its place goes on that one. The maintainer's own issue, or a
+   finding a reviewer reproduced, isn't closed by either answer: not ordinary asks the maintainer, and a repeat stays
+   open and names the older issue.
 5. **D5 — At most 25 open issues that aren't wrong results.** Over that, the least important are closed
    with the label `declined`. The cap never closes a wrong result, the maintainer's own issue or a user's
    report. A filing that matches a declined issue is noted there and the issue stays closed, unless it now
-   shows a wrong result.
+   shows a wrong result. One declined because ordinary use doesn't hit it comes back only when a real run did.
 6. **D6 — An audit fixes what it finds in its own PR**, and files only what D3 allows.
 7. **D7 — The fix PR closes its issue.** No scheduled re-check. The night's fix of a wrong result is checked
    before it merges, by a test that fails without it and by the maintainer (D9). A session the maintainer
@@ -153,6 +159,9 @@ makes wrong.
   - D4's *just before a fix* is the step before the fixes in the same turn, not one call per fix.
 - **S6 — Check the rejections.** Weekly for four weeks from S1's merge, verify 15 random fanout and result
   findings tagged `false_positive` or `dropped_no_action` (test-value and plan findings aren't code bugs).
+  Ones tagged *left out of this commit, waits for the maintainer* (what `park.RULES` tells a parked session to
+  write) are open decisions: listed, neither sampled nor counted as rejections, unless
+  the code they name reached `main`: then an ordinary rejection.
   Ones tagged *the maintainer kept it* are listed for the maintainer to confirm, not sampled; one they
   disown counts as a wrong rejection and is filed. Build it with S1's merge in mind: it must run in the first
   week.

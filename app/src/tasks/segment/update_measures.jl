@@ -8,6 +8,8 @@
 # measure settings are those the table was last measured with, unless the caller gives them.
 
 struct SegmentUpdateMeasures <: CciaTask end
+register_builtin_task!("segment.staleness_report", SegmentStalenessReport();
+    spec = joinpath(@__DIR__, "staleness_report.json"))
 register_builtin_task!("segment.update_measures", SegmentUpdateMeasures();
                        spec = joinpath(@__DIR__, "update_measures.json"))
 

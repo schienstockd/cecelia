@@ -5,7 +5,7 @@ The list is GitHub's open issues (`backlog.py`). First the ones verify has a que
 agent's recommendation, answer it in your own words (a session follows yours instead), or `wont_fix`, which closes
 the issue. Then the rest of the work: `fix now` starts an interactive Claude Code session where the owner starts
 sessions (the folder holding the checkouts), briefed on that bug and told to make its own worktree; the queue
-resumes when it exits. Bugs in one file come as one bundle (verify's grouping): `fix now` briefs one session on all
+resumes when it exits. Bugs in one area come as one bundle (`bundles`): `fix now` briefs one session on all
 of them, `one by one` splits it back into single cards. Each answer is written to its issue at once; an undo takes
 it back.
 
@@ -26,6 +26,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import collections
 import datetime as _dt
 import importlib.util as _importlib_util
 import json
@@ -106,7 +107,7 @@ def answer_bugs(gh: "_issues.Gh", bugs: _t.Sequence[dict], value: str, note: str
                            label=None if b["own"] else _issues.DECLINED_LABEL)
             b["status"] = "closed"
         else:
-            said = f"The maintainer's answer: {_backlog.defuse(note, uids)}" if note else \
+            said = f"The maintainer's answer: {_backlog.show_tags(_backlog.defuse(note, uids))}" if note else \
                 "The maintainer's answer: go with the recommendation."
             gh("issue", "comment", str(n), "--body-file", "-",
                input=_issues.safe(said, "The maintainer answered; the answer is in the local list.", uids) + "\n")
@@ -201,24 +202,42 @@ def pending(record: dict) -> list[dict]:
 
 
 def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = ()) -> list[dict]:
-    """`items` with work items joined into one `bundle` per fix session: bugs that share a file
-    (`verify.groups`, at most its GROUP_MAX), whose fixes likely touch the same code.
+    """`items` with work items joined into one `bundle` per fix session: bugs of one area (`areas.issue_area`), at
+    most `verify.GROUP_MAX`, those on one file side by side; in no area, only those that share a file. Bugs whose fix
+    waits for the owner (not `backlog.merges_alone`) go in bundles of their own, so their PR holds up no other fix.
     A bundle sits where its first bug was and keeps the work list's order inside; `apart` (bug ids the
     owner split) stay single."""
     by_id = {b["id"]: b for b in record.get("bugs", [])}
-    order = [it["ref"] for it in items if it["kind"] == "work" and it["ref"] not in apart]
-    group_of = {b["id"]: n for n, g in enumerate(_verify.groups([by_id[r] for r in order])) for b in g}
-    members: dict[int, list[str]] = {}
-    for r in order:
-        members.setdefault(group_of[r], []).append(r)
+    order = [by_id[it["ref"]] for it in items if it["kind"] == "work" and it["ref"] not in apart]
+    taken: list[list[dict]] = []
+    room: dict[tuple, list[dict]] = {}   # (area, merges alone) → the bundle that still takes more
+    for alone in (True, False):
+        for g in _verify.groups([b for b in order if _backlog.merges_alone(b) is alone]):
+            area = next((b["area"] for b in g if b["area"] != _backlog._issues._areas.OTHER), None)
+            had = room.get((area, alone)) if area else None
+            if had is None or len(had) + len(g) > _verify.GROUP_MAX:
+                had = []
+                taken.append(had)
+                if area:
+                    room[area, alone] = had
+            had += g
+    place = {b["id"]: n for n, b in enumerate(order)}
+    members = {b["id"]: sorted((x["id"] for x in g), key=place.get) for g in taken for b in g}
     out: list[dict] = []
     for it in items:
-        grouped = it["kind"] == "work" and it["ref"] in group_of
-        refs = members.pop(group_of[it["ref"]], None) if grouped else [it["ref"]]
-        if refs is None:
+        refs = members.get(it["ref"], [it["ref"]]) if it["kind"] == "work" else [it["ref"]]
+        if refs[0] != it["ref"]:
             continue   # in a bundle already placed
         out.append({"kind": "bundle", "ref": refs[0], "refs": refs} if len(refs) > 1 else it)
     return out
+
+
+def area_lines(bugs: _t.Sequence[dict]) -> list[str]:
+    """One line per area with open bugs, the fullest first: how many, and how many are wrong results."""
+    n = collections.Counter(b["area"] for b in bugs)
+    wrong = collections.Counter(b["area"] for b in bugs if _backlog.wrong(b))
+    return [f"  {area}: {k}" + (f", {wrong[area]} wrong result{'s' * (wrong[area] > 1)}" if wrong[area] else "")
+            for area, k in sorted(n.items(), key=lambda kv: (-kv[1], kv[0]))]
 
 
 def settle(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = ()) -> list[dict]:
@@ -275,6 +294,8 @@ def _bug_lines(bug: dict) -> list[str]:
         lines.append(f"Recommendation: {v['recommendation']}")
     if v.get("evidence"):
         lines.append(f"Evidence: {v['evidence']}")
+    if _backlog._agent_found.ALSO.search(bug["desc"]):
+        lines.append("It lists more places (`Also:`): `fixed` only when each one is, else `left` with which aren't.")
     return lines
 
 
@@ -310,7 +331,7 @@ def _staged_line(tree: pathlib.Path, bugs: _t.Sequence[dict]) -> str:
     row = _backlog.read_auto().get(bugs[0]["key"]) or {}
     return (f"An unattended `judge-review --auto` session already worked this in `{tree}` and "
             f"{_STAGED.get(row.get('stage'), _STAGED['staged'])}."
-            + (f" Its PR: {row['pr_url']} (`gh pr view` shows its checks)." if row.get("pr_url") else "")
+            + (f" Its PR: {row['pr_url']} (`gh pr checks` shows its checks)." if row.get("pr_url") else "")
             + f" What it said: {row.get('reason', '')} Work in "
             "that worktree, not a new one: read its work first, keep what is right, and finish or correct the rest.")
 
@@ -332,8 +353,8 @@ def fix_brief(record: dict, bug: dict) -> str:
 def bundle_brief(record: dict, bugs: _t.Sequence[dict]) -> str:
     """The opening prompt of one fix session for a bundle: every bug's brief, then how to work them
     together."""
-    lines = [f"Work these {len(bugs)} bugs from {LIST} in one session. They share a file, so their fixes likely "
-             "touch the same code."]
+    lines = [f"Work these {len(bugs)} bugs from {LIST} in one session. They share a file or an area of the code: look "
+             "first for a cause they share, and fix that once."]
     for b in bugs:
         lines += ["", f"## {b['id']}", *_bug_lines(b)]
     tree = next(filter(None, map(auto_tree, bugs)), None)
@@ -559,7 +580,7 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     """Walk the queue of `record` (`backlog.load`); returns how many answers were given this session (net of undos).
 
     The queue is worked out again after every answer, so a question answered `open` joins the work list at once,
-    and a bundle (`bundles`) once its file has another open bug. A bundle's `fix now` starts one session on all its
+    and a bundle (`bundles`) once its area has another open bug. A bundle's `fix now` starts one session on all its
     bugs, and one undo takes them all back.
     `fullscreen` (a terminal) repaints one card per screen, like `pixi run recital-console`; off, the
     cards scroll, which is what a pipe or a test reads. `launch` starts a fix session (`default_launch`)
@@ -741,7 +762,7 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     left_n = len(pending(rec)) + len(cut_items(test_data, cuts))
     answered = sum(n for _, n, _, _ in done) + len(acted)   # per bug: a bundle's fix now answers each
     if fullscreen:   # the alternate screen is gone; leave the outcome in the shell
-        print(title, file=out)
+        print("\n".join([title, *area_lines([b for b in rec["bugs"] if not b.get("in_hand")])]), file=out)
     elif status:
         print(status, file=out)
     print(_hr(f"{answered} answered this session · " + (f"{left_n} left" if left_n else "nothing left"), size()[0],
@@ -770,6 +791,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--resume-stopped", action="store_true",
                     help="--auto: take up the worktrees an earlier run fixed but stopped before recital "
                          "(no new fix sessions)")
+    ap.add_argument("--areas", action="store_true", help="print how many issues are open per area, and stop")
     args = ap.parse_args(argv)
     if args.resume_stopped and not args.auto:
         print("judge-review: --resume-stopped goes with --auto", file=sys.stderr)
@@ -782,6 +804,9 @@ def main(argv: list[str] | None = None) -> int:
     except _issues.GhError as e:
         print(f"judge-review: {str(e)[:300]}", file=sys.stderr)
         return 1
+    if args.areas:
+        print("\n".join(area_lines(record["bugs"])) or "no open issues")
+        return 0
     if args.auto:
         auto_fix = _load_sibling("auto_fix")
         work = auto_fix.resume_run if args.resume_stopped else auto_fix.run

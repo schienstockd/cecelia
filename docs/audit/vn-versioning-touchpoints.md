@@ -49,7 +49,7 @@ final path is a `default/<vn>/...` sibling and will target `default/<vn>/vN/...`
 | `app/src/tasks/cleanupImages/smooth_run.py:301` | staged_store + open_multiscales_for_writing | (outputValueName, image) |
 | `app/src/tasks/segment/ridges_run.py:193` | staged_store + open_multiscales_for_writing | (outputValueName, labels) |
 | `app/src/tasks/segment/branching_run.py:548` | staged_store + open_multiscales_for_writing | (outputValueName, branchLabels) |
-| `app/src/tasks/segment/correct_run.py:297` | staged_store + open_multiscales_for_writing | (valueName, labels) |
+| `segment.correct` (removed since) | staged_store + open_multiscales_for_writing | (valueName, labels) |
 | `python/cecelia/utils/segmentation_utils.py:362` (`_store_path` in `save_labels`, called from `cellpose_run.py`, `coastal_run.py`) | staged_store per mask-type (`base`/`nuc`) | (outputValueName, labels) |
 
 ## 2. Julia writers — ccid.json versioned-field mutations (path segment producers)
@@ -89,7 +89,7 @@ Labels registry (writes `raw["labels"][<vn>]` = filenames):
 |---|---|---|
 | `app/src/gating/popmanager/persistence.jl:144` (`save_pop_tree!`) | write_json_atomic to `gating/{vn}[__suffix].json` | (m.value_name, gating) |
 | `app/src/tracking/track_correction.jl:383` | write_json_atomic to `corrections/{vn}.json` | (value_name, corrections) |
-| `app/src/label_correction.jl:236` | write_json_atomic to `corrections/labels_{vn}.json` | (value_name, corrections) |
+| `app/src/label_correction.jl` | write_json_atomic to `corrections/labels_{vn}.json` | (value_name, corrections) |
 | `app/src/correction_staleness.jl:199` | write_json_atomic to `corrections/{vn}.staleness.json` | (value_name, corrections) |
 | `app/src/qc.jl:133` (`write_qc`) | write_json_atomic to `qc/{fun}/{vn}.json` | (value_name, qc) — versioned per (run × vn) already, will need vN-scoping |
 | `app/src/tasks/clustPops/cluster.jl:96` | write_json_atomic to `{props}.clustfeatures.json` | (props' vn, clustfeatures) |
@@ -227,7 +227,7 @@ resolve through `resolve_value_name(vn) -> (vn, version)` after P1.
 | `app/src/gating/popmanager/persistence.jl:131-132` (`gating_path`) | `gating/{vn}[__suffix].json` |
 | `app/src/gating/popmanager/clustering_colour.jl:13` (`_clustfeatures_path`) | replaces `.h5ad` → `.clustfeatures.json` — inherits the labelProps vn assumption |
 | `app/src/tracking/track_correction.jl:343-345` (`corrections_path`) | `corrections/{vn}.json` |
-| `app/src/label_correction.jl:191` (`_label_corrections_path`) | `corrections/labels_{vn}.json` |
+| `app/src/label_correction.jl` (`_label_corrections_path`) | `corrections/labels_{vn}.json` |
 | `app/src/correction_staleness.jl:158` | `corrections/{vn}.staleness.json` |
 | `app/src/qc.jl:24` (`qc_path`) | `qc/{fun}/{vn}.json` |
 | `app/src/qc_cohort.jl:201` (`cohort_qc_path`) | `qc/{fun}/{vn}.json` at set scope |

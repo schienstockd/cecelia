@@ -12,7 +12,7 @@
 # and off-switch, and none fails the rest:
 #
 #   1. the request ledger (`requests --nightly`, `requests-*.log`, `JUDGE_REQUESTS=0`): plain code. It recovers
-#      missed merged PRs once a week, and opens one ledger PR a calendar month.
+#      missed merged PRs once a week, and writes one local draft a calendar month, for the maintainer to read and publish.
 #   2. file what only the local log knows and verify the open issues nobody has checked, up to `VERIFY_USD`
 #      (`judge-verify --write`, `verify-*.log`, `JUDGE_VERIFY_TOPUP=0`): wrong results always, the others only
 #      when fewer than `VERIFY_BELOW` fix sessions wait, as the turn is for fixing.

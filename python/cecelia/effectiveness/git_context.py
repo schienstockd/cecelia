@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+#: A PR's commit on main: a squash merge's subject ends in `(#N)`, a merge commit's starts with it.
+PR_SUBJECT = re.compile(r"^Merge pull request #(\d+)\b|\(#(\d+)\)\s*$")
 
 
 def current_pr() -> str | None:
@@ -265,6 +267,19 @@ def merged_pr_heads(branch: str, cwd: str | None = None, state: str = "merged", 
     return prs
 
 
+def pr_url_state(url: str) -> str | None:
+    """A PR's state by its URL (OPEN / MERGED / CLOSED), or None when `gh` can't say."""
+    gh = shutil.which("gh")
+    if gh is None:
+        return None
+    try:
+        result = subprocess.run([gh, "pr", "view", url, "--json", "state", "--jq", ".state"],
+                                capture_output=True, text=True, timeout=10.0, check=False, encoding="utf-8")
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return result.stdout.strip() or None if result.returncode == 0 else None
+
+
 def origin_slug(cwd: str | None = None) -> str | None:
     """`owner/name` of the `origin` remote when it is on GitHub, else None (no `gh` call spent)."""
     url = git_output("remote", "get-url", "origin", cwd=cwd) or ""
@@ -272,7 +287,7 @@ def origin_slug(cwd: str | None = None) -> str | None:
     return m[1] if m else None
 
 
-def git_output(*args: str, cwd: str | None = None, errors: str = "strict") -> str | None:
+def git_output(*args: str, cwd: str | None = None, errors: str = "strict", timeout: float = 10.0) -> str | None:
     """`git <args>` stdout (stripped), or None on any failure — not a repo, `git` missing, non-zero
     exit, timeout, output that is not UTF-8 text (`git show` of a binary blob). `errors="replace"`
     decodes non-UTF-8 output with U+FFFD instead: a diff a reviewer reads, which must match how
@@ -284,7 +299,7 @@ def git_output(*args: str, cwd: str | None = None, errors: str = "strict") -> st
     if git is None:
         return None
     try:
-        result = subprocess.run([git, *args], capture_output=True, timeout=10.0, check=False, cwd=cwd)
+        result = subprocess.run([git, *args], capture_output=True, timeout=timeout, check=False, cwd=cwd)
     except (subprocess.TimeoutExpired, OSError):
         return None
     if result.returncode != 0:

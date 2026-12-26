@@ -139,7 +139,8 @@ end
     # the shipped region-clustering spec, as loaded: Leiden only for a Leiden run
     reg = _task_from_fun_name("clustRegions.cluster")
     @test "10.1038/s41598-019-41695-z" in Cecelia.task_citations(reg, Dict{String,Any}("clusterMethod" => "leiden"))
-    @test Cecelia.task_citations(reg, Dict{String,Any}("clusterMethod" => "kmeans", "createUmap" => false)) == ["10.1016/j.celrep.2020.107523", "10.2307/1934352"]
+    @test Cecelia.task_citations(reg, Dict{String,Any}("clusterMethod" => "kmeans", "createUmap" => false)) ==
+          ["10.1016/j.cell.2018.07.010", "10.1016/j.celrep.2020.107523", "10.2307/1934352"]
     # …and scanpy when it does the clustering or the UMAP, once
     scanpy(m, u) = count(==("10.1186/s13059-017-1382-0"), Cecelia.task_citations(reg, Dict{String,Any}("clusterMethod" => m, "createUmap" => u)))
     @test scanpy("leiden", true) == scanpy("leiden", false) == scanpy("kmeans", true) == 1
@@ -153,6 +154,13 @@ end
     @test cp("cyto2") == Set([v1])
     @test cp("cyto3") == Set([v1, v3])
     @test cp("cyto2", "cyto3") == Set([v1, v3])
+    # a DINO model cites the Cellpose 4 paper and, as its licence asks, DINOv3
+    seg = _task_from_fun_name("segment.cellpose")
+    for (m, backend) in ((m, b) for (m, _, b) in Cecelia.BUILTIN_CELLPOSE_MODELS)
+        got = Cecelia.task_citations(seg, Dict{String,Any}("models" => Dict{String,Any}("0" => Dict{String,Any}("model" => m))))
+        @test ("10.48550/arXiv.2508.10104" in got) == (backend === :dino)
+        backend === :dino && @test v4 in got
+    end
     seg = _task_from_fun_name("segment.cellpose")
     @test Cecelia.task_citations(seg, Dict{String,Any}()) == [v4]                      # the default model
     @test Cecelia.task_citations(seg, Dict{String,Any}("models" => Dict("0" => Dict("cellDiameter" => 8)))) == [v4]

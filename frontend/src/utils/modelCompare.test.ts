@@ -22,6 +22,17 @@ describe('which models can be compared', () => {
     expect(compareOptions(def, form(['cpsam_v2'])).map(o => o.value)).toEqual(['cpsam', 'mine'])
     expect(compareOptions(def, form(['cyto3']))).toEqual([])
   })
+  it('offers a DINO model next to a Cellpose-SAM one, once installed', () => {
+    const withDino = (installed: boolean) => {
+      const d = JSON.parse(JSON.stringify(def)) as TaskDef
+      d.params[0].params![0].options!.push({ value: 'cpdino', label: 'dino', backend: 'dino', installed })
+      return d
+    }
+    expect(compareOptions(withDino(true), form(['cpsam_v2'])).map(o => o.value)).toContain('cpdino')
+    expect(compareOptions(withDino(true), form(['cpdino'])).map(o => o.value)).toEqual(['cpsam_v2', 'cpsam', 'mine'])
+    expect(compareOptions(withDino(false), form(['cpsam_v2'])).map(o => o.value)).not.toContain('cpdino')
+    expect(compareOptions(withDino(true), form(['cyto3']))).toEqual([])
+  })
   it('names every model as the picker does', () => {
     expect(modelLabels(def)).toMatchObject({ cpsam_v2: 'v2', mine: 'mine (user)' })
     expect(modelLabels(null)).toEqual({})

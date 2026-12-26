@@ -479,7 +479,6 @@ const copyObserverFallback = () => copyCmdFlash(observerFallbackCommand.value)
       <select class="pref-input" v-model="settings.correctionCockpitMode"
               v-tooltip.bottom="'Which mode the correction cockpit opens in'">
         <option value="tracks">Tracks</option>
-        <option value="labels">Labels</option>
         <option value="review">Review</option>
       </select>
 

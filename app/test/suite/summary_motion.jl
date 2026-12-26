@@ -1,3 +1,4 @@
+using Random: Xoshiro
 # ── plot_summary_data + motion + uns + anisotropy testsets ────────────
 # Four sections covering: plot_summary_data (KDIeEm B) — the plot payload builder, motion
 # dimensionality detection (2D vs 3D), uns reader (anisotropy grid), and anisotropy
@@ -103,6 +104,52 @@ end
     # a 2D-only track set (no z column) is trivially 2D
     P2 = zeros(12, 2); for k in 1:11; P2[k+1, :] = P2[k, :] .+ [dx(k), dy(k)]; end
     @test Cecelia._detect_motion_dims([Cecelia.Track(1, Float64.(0:11), P2)]).dims == 2
+end
+
+# docs/validation/runs/2026-12-24-methods-audit-track-measures.md: `auto` leaves Z out
+# where its steps show no persistence; a persistent but noisy Z is unclear, so it stays 3D and is flagged
+@testset "motion dimensionality: unclear or too little data stays 3D at low confidence" begin
+    rng = Xoshiro(1)
+    # the same persistent walk in x, y and z (each step keeps 0.3 of the last), plus localisation noise of
+    # half a step: enough to hide Z's persistence, not to make it reverse (3D, low in 199 of 200 seeds)
+    walk(id) = begin
+        v = randn(rng, 3); P = zeros(21, 3)
+        for k in 2:21; v = 0.3 .* v .+ sqrt(1 - 0.3^2) .* randn(rng, 3); P[k, :] = P[k-1, :] .+ v; end
+        Cecelia.Track(id, Float64.(0:20), P .+ 0.5 .* randn(rng, 21, 3))
+    end
+    tracks = [walk(i) for i in 1:200]
+    unclear = Cecelia._detect_motion_dims(tracks)
+    @test unclear.dims == 3 && unclear.confidence == "low" && unclear.metrics["nSteps"] >= 50
+    few = Cecelia._detect_motion_dims(tracks[1:2])
+    @test few.dims == 3 && few.confidence == "low" && few.metrics["nSteps"] < 50
+end
+
+@testset "track measures: auto measures in the plane it detected, per image" begin
+    fx = fixture_for(:cells, :tracked, :real, Symbol("3d"))
+    if fx === nothing
+        @test_skip "track measures auto dims (fixture missing)"
+    else
+        h5, vn = fixture_table(fx), fx.value_name
+        # the movie's Z steps reverse (lag-1 autocorrelation about -0.36). Read at a small Z step they are
+        # lost in the XY motion and Z is unclear; read at a large one they swamp it, which is jitter.
+        speeds(dims, z_um) = begin
+            td = mktempdir(); mkpath(joinpath(td, "labelProps"))
+            cp(h5, joinpath(td, "labelProps", "$vn.h5ad"))
+            img = CciaImage(uid = fx.uid, dir = td)
+            img.label_props[vn] = "$vn.h5ad"; img.label_props["_active"] = vn
+            img.meta["PhysicalSizeZ"] = z_um
+            res = Cecelia._run_task(Cecelia.TrackMeasures(), img,
+                                    Dict{String,Any}("valueName" => vn, "dims" => dims); on_log = _ -> nothing)
+            t = label_props(img_track_props_path(img, vn)) |> select_cols(["live.track.speed"]) |> as_df
+            res["dims"], sort!(t, :label)[!, "live.track.speed"]
+        end
+        for (z_um, want) in ((0.1, 3), (50.0, 2))
+            d, v = speeds("auto", z_um)
+            @test d == want
+            @test isequal(v, last(speeds("$(want)D", z_um)))
+            @test !isequal(v, last(speeds("$(5 - want)D", z_um)))      # the two really differ here
+        end
+    end
 end
 
 # The run form asks before tracking has run: the segmentation's axes answer, not a "3D" fallback

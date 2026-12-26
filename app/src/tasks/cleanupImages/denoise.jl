@@ -182,7 +182,7 @@ function _run_task(task::Denoise, img::CciaImage, params::Dict{String,Any};
             nm = String(ch_names[c + 1])
             if !haskey(resolved.perChannel, nm)
                 covered = sort!(collect(keys(resolved.perChannel)))
-                on_log("[ERROR] Model '$(model_field)' does not cover channel '$(nm)'. " *
+                on_log("[ERROR] Model '$(p.model)' does not cover channel '$(nm)'. " *
                        "The bundle contains: $(join(covered, ", ")). " *
                        "Retrain the bundle including '$(nm)', or pick a different model.")
                 return nothing

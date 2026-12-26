@@ -6,7 +6,7 @@ import { useTaskDefs } from '../composables/useTaskDefs'
 import { useSettingsStore } from '../stores/settings'
 import { useProjectStore } from '../stores/project'
 import { useProjectMetaStore } from '../stores/projectMeta'
-import { correctionLaunch } from '../utils/correctionSelections'
+import { cockpitImage } from '../utils/correctionSelections'
 import { openViewerWindow } from '../utils/viewerWindow'
 
 const { defs: trackingDefs, reload: reloadDefs } = useTaskDefs('tracking')
@@ -16,10 +16,10 @@ const projectMeta = useProjectMetaStore()
 
 // The correction cockpit, reachable from the page whose results it fixes
 function openCorrection(selectedUids: string[]) {
-  const go = correctionLaunch('tracking', selectedUids, project.openImageUid)
-  settings.correctionCockpitMode = go.mode
+  const imageUid = cockpitImage(selectedUids, project.openImageUid)
+  settings.correctionCockpitMode = 'tracks'
   settings.correctionCockpitOpen = true
-  if (go.openInViewer) openViewerWindow({ projectUid: projectMeta.current?.uid ?? '', imageUid: go.openInViewer })
+  if (imageUid) openViewerWindow({ projectUid: projectMeta.current?.uid ?? '', imageUid })
 }
 </script>
 

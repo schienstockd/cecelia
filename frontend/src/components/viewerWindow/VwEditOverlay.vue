@@ -4,7 +4,8 @@
   Paths are in level-0 pixels under one transform, so pan, zoom and turns keep them on the image.
 -->
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useBoxSize } from '../../composables/usePlotResize'
 import { EDIT_TOOLS, isBrush, runsOutline, type CellRun, type EditStroke, type EditTool } from '../../utils/viewer/labelEdit'
 
 const props = defineProps<{
@@ -18,6 +19,8 @@ const props = defineProps<{
   tool: EditTool
   /** the mask takes edits now */
   ready: boolean
+  /** the *On the image* box, top left: the tools move beside it where it reaches down to them */
+  beside?: HTMLElement | null
 }>()
 defineEmits<{ tool: [EditTool] }>()
 const drawn = computed(() => props.strokes.map(s => {
@@ -25,11 +28,22 @@ const drawn = computed(() => props.strokes.map(s => {
   // the first point twice: a line of no length still draws a dab's round ends
   return { ...s, brush: isBrush(s.tool), d: 'M' + [pts[0], ...pts].map(p => p.join(' ')).join('L') }
 }))
+const clip = ref<HTMLElement | null>(null)
+const tools = ref<HTMLElement | null>(null)
+const toolsLeft = ref<string>()
+function placeTools() {
+  if (!clip.value || !tools.value) return
+  const box = props.beside?.getBoundingClientRect()
+  toolsLeft.value = box && box.bottom > tools.value.getBoundingClientRect().top
+    ? `calc(${box.right - clip.value.getBoundingClientRect().left}px + 0.5rem)` : undefined
+}
+const boxes = [clip, tools, computed(() => props.beside ?? null)].map(el => useBoxSize(el))
+watch(boxes, placeTools, { flush: 'post' })
 const ghostPath = computed(() => props.ghost ? runsOutline(props.ghost) : '')
 </script>
 
 <template>
-  <div class="vw-edit-clip">
+  <div ref="clip" class="vw-edit-clip">
     <svg v-if="matrix" class="vw-edit-svg">
       <g :transform="`matrix(${matrix.join(' ')})`">
         <path v-if="ghostPath" class="vw-edit-ghost" :d="ghostPath" />
@@ -39,7 +53,7 @@ const ghostPath = computed(() => props.ghost ? runsOutline(props.ghost) : '')
                 :cx="brush.at[0]" :cy="brush.at[1]" :r="brush.size / 2" />
       </g>
     </svg>
-    <div v-if="ready" class="vw-edit-tools" role="toolbar" aria-label="Edit tools">
+    <div v-if="ready" ref="tools" class="vw-edit-tools" :style="{ left: toolsLeft }" role="toolbar" aria-label="Edit tools">
       <button v-for="x in EDIT_TOOLS" :key="x.value" class="cc-btn cc-btn-bare vw-edit-tool"
               :class="{ 'cc-btn-on cc-btn-on-solid': tool === x.value }" :aria-pressed="tool === x.value"
               v-tooltip.right="x.tip" @click="$emit('tool', x.value)">{{ x.name }} <kbd class="cc-fs-2xs">{{ x.key }}</kbd></button>

@@ -285,6 +285,13 @@ class TestRunnerRateLimit(unittest.TestCase):
         self.assertIn("Segmentation recall / F1", md)
         self.assertEqual(code, 0)
 
+    def test_an_answer_given_before_a_closing_note_is_still_the_declared_one(self):
+        answer = 'RESULT {"valueName": "agent1"}'
+        rec, _, scored, _ = self._run(_trace(("text", answer), ("text", "The background run finished.")))
+        self.assertEqual(rec["declared"], {"valueName": "agent1"})
+        self.assertEqual(scored.call_args.args[1], {"valueName": "agent1"})
+        self.assertEqual(rec["finalMessage"], answer)      # what compare.py reads the answer from
+
     def test_a_deferred_run_is_recorded_not_scored(self):
         """Decision 4: an arm of a paired comparison finishes unscored, with no headline, until the
         last arm's verdict is in; a later call to `score_outputs` scores it."""
@@ -985,6 +992,30 @@ class TestRunFindings(unittest.TestCase):
         self.assertFalse(run_findings.is_agent_misuse("Error executing tool x: HTTP 500: boom"))
         self.assertFalse(run_findings.is_agent_misuse("Error executing tool set_gate"))   # lost message → logged
         self.assertFalse(run_findings.is_agent_misuse("HTTP 404:"))
+
+    #: `get_image_info` in a run of December 2026: the tool refused the call and said what it takes.
+    REFUSED = "Error executing tool get_image_info: unknown field {}; valid: acquisition, attr, channelNames, physicalSizeX"
+
+    def test_a_refusal_naming_the_valid_options_is_misuse(self):
+        one = self.REFUSED.format("'channels', 'dimensions', 'physicalSizes'")
+        self.assertTrue(run_findings.is_agent_misuse(one))
+        self.assertEqual(run_findings.misuse_template(one), ("refused", "unknown field"))
+        for said in ("no guide 'x'; known: gating, tracking", "kind must be one of ['bug', 'gap']",
+                     "transform kind 'x' is not one of ['linear', 'log']", "a log transform takes ['base'], not ['cofactor']",
+                     "linear transform takes no parameters, not ['cofactor']", "sheet must be '', 'also' or 'only' (got 'x')",
+                     '{"error": "unknown source \'x\'; expected one of [\'agent\']"}'):
+            with self.subTest(said):
+                self.assertTrue(run_findings.is_agent_misuse(said))
+        self.assertFalse(run_findings.is_agent_misuse("internal error: KeyError: 'x' is not one of ['a']"))
+        # an exception that merely says "unknown" is the app's
+        self.assertFalse(run_findings.is_agent_misuse("Error executing tool x: unknown error; the server went away"))
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "events.jsonl"
+            self.assertEqual(run_findings.emit(self._run(d, "R1", ("get_image_info", one)), None, log_path=log), [])
+            self.assertEqual([r["event"] for r in self._rows(log)], ["agent_run_misuse"])
+            # another run asking for another wrong field: the repeat rule's
+            again = self._run(d, "R2", ("get_image_info", self.REFUSED.format("'labelProps'")))
+            self.assertEqual([(f["kind"], f["runs"]) for f in run_findings.emit(again, None, log_path=log)], [("repeat", 2)])
 
     def test_tool_findings_one_per_key_misuse_dropped(self):
         dec = {"toolErrors": [{"tool": "set_gate", "error": "Error executing tool set_gate"}] * 3 +

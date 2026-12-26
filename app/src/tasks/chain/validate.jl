@@ -60,7 +60,8 @@ function validate_chain_template(t::ChainTemplate)
             _task_from_fun_name(n.fn)
         catch
             throw(ChainTemplateError("node '$(n.id)': unknown task '$(n.fn)' — " *
-                                     "fn must be a registered fun_name like \"segment.cellpose\""))
+                                     "fn must be a registered fun_name like \"segment.cellpose\"; a custom module " *
+                                     "just written must be loaded first (Settings → Custom modules → Reload)"))
         end
         # scope + barrier_policy are type-checked by ChainNode's constructor
         # (`parse_chain_scope`/`parse_chain_barrier_policy` in `_node_from_dict` throw

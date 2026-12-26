@@ -558,7 +558,7 @@ const NOT_RUN_TASKS = Dict{String,String}(
     "segment.measureLabels" => "the label set's base table",
     "segment.afCells" => "af_ columns in the label set's base table; a re-run replaces them",
     "segment.importLabels" => "label set", "segment.importLabelsMeasure" => "label set",
-    # in-place corrections — edits, not outputs; undone in the correction cockpit
+    # in-place corrections — edits, not outputs; undone in the viewer's Edit mode or the correction cockpit
     "segment.correct" => "in-place label correction", "segment.correct_measures" => "in-place label correction",
     "segment.update_measures" => "in-place label correction",
     "segment.correct_carryover_snapshot" => "transient correction scratch",

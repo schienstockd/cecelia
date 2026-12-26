@@ -22,7 +22,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
 import { usePopFamily } from '../../composables/usePopFamily'
 import { useProjectStore } from '../../stores/project'
-import { getBuffer, getJson, queryList, tryApi } from '../../utils/api'
+import { getBuffer, getJson, isAbort, queryList, tryApi } from '../../utils/api'
 import GateScatterCell from './GateScatterCell.vue'
 import PopFamilySelect from './PopFamilySelect.vue'
 import PlotSpinner from './PlotSpinner.vue'
@@ -90,8 +90,8 @@ const uids = computed(() => (props.compareMode === 'image' ? props.imageUids.sli
 // a rail population keeps its gating-map colour (the manager's swatch)
 const popColours = ref<Record<string, string>>({})
 // latest-wins: an image or family switch whose earlier reply lands last must not keep its colours
-const coloursLoader = latestRun<PopsQuery>(async (q, isCurrent) => {
-  const groups = await fetchSegmentationPops(q)
+const coloursLoader = latestRun<PopsQuery>(async (q, isCurrent, signal) => {
+  const groups = await fetchSegmentationPops(q, signal)
   if (!isCurrent()) return
   const out: Record<string, string> = {}
   for (const g of groups) for (const pp of g.populations) if (pp.colour) out[`${g.valueName}${pp.path}`] = pp.colour
@@ -114,8 +114,8 @@ const tiles = ref<Tile[]>([])
 const columns = ref<ColourByColumns>(NO_COLOUR_BY)
 const columnsVn = computed(() => tiles.value[0]?.meta.valueNames?.[0] ?? '')
 // latest-wins: an image switch whose earlier reply lands last must not offer that image's columns
-const columnsLoader = latestRun<{ uid: string; vn: string }>(async ({ uid, vn }, isCurrent) => {
-  const cols = await fetchColourByColumns(props.projectUid, uid, vn)
+const columnsLoader = latestRun<{ uid: string; vn: string }>(async ({ uid, vn }, isCurrent, signal) => {
+  const cols = await fetchColourByColumns(props.projectUid, uid, vn, signal)
   if (isCurrent()) columns.value = cols
 })
 watch([() => uids.value[0], columnsVn], ([uid, vn]) => {
@@ -139,20 +139,23 @@ const valueLabel = computed(() => column.value.startsWith('spatial.lens.')
 const loading = ref(false)
 useDelayedLoading(loading)
 const error = ref('')
-async function fetchTiles(isCurrent: () => boolean) {
+// Two requests per image, one image after another: a superseded pass stops at once — `signal` aborts
+// the request in flight, `isCurrent()` stops the loop — so the next selection does not wait for it.
+async function fetchTiles(isCurrent: () => boolean, signal: AbortSignal) {
   if (!props.projectUid || !uids.value.length) { tiles.value = []; return }
   error.value = ''
   try {
     const out: Tile[] = []
     for (const uid of uids.value) {
+      if (!isCurrent()) return
       const q = new URLSearchParams({ projectUid: props.projectUid, imageUid: uid, popType: family.value })
       if (pops.value.length) q.set('pops', queryList(pops.value.map(p => p.token)))
       if (column.value) q.set('colourBy', column.value)
-      const mr = await tryApi(getJson<Meta>(`/api/plots/pop-positions?${q}&meta=1`))
+      const mr = await tryApi(getJson<Meta>(`/api/plots/pop-positions?${q}&meta=1`, { signal }))
       if (!mr.ok) continue
       const meta = mr.data
       if (!meta?.n) continue
-      const dr = await tryApi(getBuffer(`/api/plots/pop-positions?${q}`))
+      const dr = await tryApi(getBuffer(`/api/plots/pop-positions?${q}`, { signal }))
       if (!dr.ok) continue
       out.push({ uid, meta, data: new Float32Array(dr.data) })
     }
@@ -160,12 +163,12 @@ async function fetchTiles(isCurrent: () => boolean) {
     tiles.value = out
     if (!out.length) error.value = 'No cells to show'
   } catch (e) {
-    if (isCurrent()) error.value = String(e)
+    if (!isAbort(e) && isCurrent()) error.value = String(e)
   }
 }
 // one coalesced request per change burst (ticking several populations is several updates); `loading`
 // follows the scheduler, so a queued request already reads as busy (an export waits for it)
-const run = debouncedLatest<void>((_a, isCurrent) => fetchTiles(isCurrent),
+const run = debouncedLatest<void>((_a, isCurrent, signal) => fetchTiles(isCurrent, signal),
   { wait: 150, onState: st => { loading.value = st !== 'idle' },
     onError: e => { error.value = e instanceof Error ? e.message : String(e) } })
 watch([() => uids.value.join(','), family, () => pops.value.map(p => p.token).join(','), () => column.value],

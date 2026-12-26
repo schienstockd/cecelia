@@ -189,3 +189,59 @@ export function driftingTextFields(source: string): string[] {
       return DRIFT_PRONE_RANGE.test(type) && !/\s@input="/.test(t)
     })
 }
+
+/**
+ * Every `const name = debouncedLatest(...)` / `latestRun(...)` in `source`, with how many parameters its
+ * callback takes. The scheduler hands `work` a third, `signal`, that aborts once the run is superseded
+ * or cancelled; a callback that takes fewer never passes it on, so a superseded request runs to the
+ * end and the next one waits for it. `params` is null when the callback is not an inline arrow
+ * function (a named function passed in), which the scan cannot read.
+ */
+export function schedulerCallbacks(source: string): { name: string; params: number | null }[] {
+  const out: { name: string; params: number | null }[] = []
+  const head = /\bconst\s+(\w+)\s*=\s*(?:debouncedLatest|latestRun)\s*/g
+  for (let m = head.exec(source); m; m = head.exec(source)) {
+    let i = m.index + m[0].length
+    if (source[i] === '<') i = skipBalanced(source, i)        // the type argument, `{ … }` and all
+    i = skipSpace(source, i)
+    if (source[i] !== '(') { out.push({ name: m[1]!, params: null }); continue }
+    i = skipSpace(source, i + 1)
+    if (source.startsWith('async', i) && !/\w/.test(source[i + 5] ?? '')) i = skipSpace(source, i + 5)
+    let params: number | null = null
+    if (source[i] === '(') {
+      const end = skipBalanced(source, i)
+      const inner = source.slice(i + 1, end - 1)
+      if (/^\s*=>/.test(source.slice(end))) params = inner.trim() ? topLevelCommas(inner) + 1 : 0
+    } else {
+      const id = /^\w+\s*=>/.exec(source.slice(i))
+      if (id) params = 1
+    }
+    out.push({ name: m[1]!, params })
+  }
+  return out
+}
+
+const OPEN: Record<string, string> = { '(': ')', '[': ']', '{': '}', '<': '>' }
+function skipBalanced(s: string, i: number): number {
+  const stack: string[] = []
+  for (; i < s.length; i++) {
+    const c = s[i]!
+    if (c === '=' && s[i + 1] === '>') { i++; continue }       // an arrow is not a closing `>`
+    if (OPEN[c]) stack.push(OPEN[c]!)
+    else if (c === stack[stack.length - 1]) { stack.pop(); if (!stack.length) return i + 1 }
+  }
+  return i
+}
+function skipSpace(s: string, i: number): number {
+  while (i < s.length && /\s/.test(s[i]!)) i++
+  return i
+}
+function topLevelCommas(s: string): number {
+  let depth = 0, n = 0
+  for (const c of s) {
+    if ('([{<'.includes(c)) depth++
+    else if (')]}>'.includes(c)) depth--
+    else if (c === ',' && depth === 0) n++
+  }
+  return n
+}

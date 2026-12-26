@@ -61,8 +61,9 @@ export interface ParamDef {
   // `help` is per-OPTION guidance — "when would I pick this one" — shown under the select once that
   // option is chosen. Distinct from `tip`, which describes the PARAM: a label like "Gated" says
   // nothing on its own and the answer differs per option, so one param-level tip cannot carry it.
-  // `backend`: the environment a model option runs in (served with `cellposeModels`).
-  options?: { label: string; value: string; help?: string; backend?: string }[]
+  // `backend`: the environment a model option runs in, `installed`: whether it is there (both served
+  // with `cellposeModels`).
+  options?: { label: string; value: string; help?: string; backend?: string; installed?: boolean }[]
   // A named RUNTIME option source, resolved server-side against a registry (`_OPTION_SOURCES` in
   // app/src/tasks/task.jl): "cellposeModels", "coastalModels", "flowModels". The server injects the
   // resolved values into `options` above; the string is kept because it also names the picker's
@@ -251,6 +252,8 @@ export interface TaskDef {
                           // is the Delete modal's versions scope. Filtered in `useTaskDefs` (the
                           // module-page path) and NOWHERE else on purpose: the chain whiteboard and
                           // the label store read the same route and must still see it.
+  retired?: boolean       // refuses to run; its spec stays so old runs and saved chains still have a name and
+                          // params. Always `hidden` too, and not offered in the chain palette (`offeredTaskDefs`).
   previewable?: boolean   // can the task preview run this task's compute over the visible region?
                           // DECLARED in Julia (`task_previewable`, tasks/task.jl) and stamped onto the
                           // spec by the definitions route — never inferred from the params here, which

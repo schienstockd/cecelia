@@ -79,8 +79,8 @@ export function roiRowTip(r: RoiRow | undefined): string {
 
 const EMPTY: RoiList = { suffix: 'default', suffixes: [], labels: [], rois: [] }
 
-export async function fetchRois(projectUid: string, imageUid: string, suffix = ''): Promise<RoiList> {
-  const r = await tryApi(getJson<RoiList>('/api/rois', { query: { projectUid, imageUid, suffix: suffix || undefined } }))
+export async function fetchRois(projectUid: string, imageUid: string, suffix = '', signal?: AbortSignal): Promise<RoiList> {
+  const r = await tryApi(getJson<RoiList>('/api/rois', { query: { projectUid, imageUid, suffix: suffix || undefined }, signal }))
   if (!r.ok || !r.data) return EMPTY
   const d = r.data
   return { ...EMPTY, ...d, rois: Array.isArray(d.rois) ? d.rois : [],
