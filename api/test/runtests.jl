@@ -76,6 +76,7 @@ api_src_jl_files(src::AbstractString = joinpath(API_TEST_DIR, "..", "src")) =
 # A second segmentation that DIFFERS from the first — the package suite's helper, shared so the API
 # multi-segmentation tests don't fall back to an identical copy (app/test/distinct_segmentations.jl).
 include(joinpath(@__DIR__, "..", "..", "app", "test", "distinct_segmentations.jl"))
+include(joinpath(@__DIR__, "..", "..", "app", "test", "tiny_cell_table.jl"))
 # Fixtures by property (app/test/fixture_registry.jl): fixture_for(:cells, :calibrated; need = …).
 include(joinpath(@__DIR__, "..", "..", "app", "test", "fixture_registry.jl"))
 # Warm an in-process stand-in server before a timed probe (app/test/stand_in_server.jl).
@@ -133,6 +134,7 @@ include(joinpath(@__DIR__, "suite", "notebooks_rw.jl"))
 # list / read round-trip), and labels/ids (cells + tracks enumeration + stride sampling).
 # Extracted so runtests.jl contains only include lines + section-header comments.
 include(joinpath(@__DIR__, "suite", "viewer_marks_capture.jl"))
+include(joinpath(@__DIR__, "suite", "tracking_flag_fine.jl"))
 include(joinpath(@__DIR__, "suite", "viewer_nav.jl"))
 include(joinpath(@__DIR__, "suite", "viewer_request.jl"))
 include(joinpath(@__DIR__, "suite", "gpu_lend.jl"))
@@ -311,6 +313,8 @@ include(joinpath(@__DIR__, "suite", "api_src_ratchets_and_chainsave.jl"))
 include(joinpath(@__DIR__, "suite", "viewer_slab_and_meta.jl"))
 include(joinpath(@__DIR__, "suite", "label_edits_api.jl"))   # the Edit routes on a stored mask
 include(joinpath(@__DIR__, "suite", "label_edits_zless.jl"))   # edits on a mask with no z axis
+include(joinpath(@__DIR__, "suite", "track_edits_api.jl"))   # track edits through the same routes
+include(joinpath(@__DIR__, "suite", "result_review_track_ids_reused.jl"))   # its id names another track after a delete
 include(joinpath(@__DIR__, "suite", "label_edits_running_task.jl"))   # no edit on a mask being replaced
 
 # ── Movie-rail input translators + keyframe helpers testsets ─

@@ -181,6 +181,7 @@ export track_classes, track_class_table, track_class_children, track_class_setti
 # `apply_track_ops!`/`renumber_cell_ids!` are the names anything correcting tracks must go through;
 # the per-op `_remove_points!`-style methods stay internal so there is one entry point, not six.
 export apply_track_ops!, apply_track_op!, renumber_cell_ids!, next_track_id, track_ids_present
+export track_link_ops, track_changes, track_link_mothers
 export TRACK_OP_KINDS, TRACK_LINEAGE_OBS, TRACK_CORRECTION_OBS, MIN_USEFUL_TRACK_LENGTH
 export corrections_dir, corrections_path, load_corrections, append_corrections!
 export track_correction_metrics, track_correction_qc_findings, TRACK_CORRECTION_WARN_FRAC
@@ -189,11 +190,14 @@ export label_corrections_path, load_label_corrections, append_label_corrections!
 # edits drawn in the viewer's Edit mode, kept in a log (docs/todo/CORRECTION_DIRECT_PLAN.md, P2)
 export LabelEdit, LabelEditRun, LabelEditState, label_edits_path, load_label_edits, fold_label_edits
 export label_store_checksum, label_edits_match, pending_label_edits, start_label_edits!, append_label_edit!, step_label_edits!
+export TrackEdit, TRACK_EDIT_KINDS, retire_track_edits!, load_track_frame, track_stamp, replay_track_edits, replay_outline
+export track_net_changes, track_edit, track_join_new_cell, track_link_give_back, waiting_edits_refusal, track_task_running
 export finish_label_updates!, discard_dead_label_updates!, last_measure_settings, table_measured_as_is, table_intensity_measure
 export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, draw_label
 export rasterise_brush, paint_label, erase_label, split_label, interpolate_shape
 # finding what needs correcting — the triage worklist (old R had no equivalent)
 export TrackIssue, find_track_issues, track_issues_for, issue_to_dict, add_cell_volumes!
+export flag_cells, flag_key, load_fine_flags, set_fine_flag!, fine_flags_path
 export TRACK_GAP_MAX_FRAMES, TRACK_GAP_STEPS, TRACK_TOUCH_MAX_FRAMES, TRACK_JUMP_FACTOR, TRACK_JUMP_QUANTILE
 export track_step_scale, analyze_cell_pairs, find_duplicate_tracks, track_pair_drift
 export track_path_dicts
@@ -375,6 +379,7 @@ include("tracking/motility/steps.jl")     # the step table + per-step values (do
 include("tracking/motility/measures.jl")  # per-track measures (same spec)
 include("tracking/track_props.jl")
 include("tracking/track_correction.jl")   # manual track edit ops + journal (pure; used by the task)
+include("tracking/fine_flags.jl")         # flags the user called fine, known by their cells
 include("tracking/motility/ensemble.jl")  # MSD, autocorrelation, plane angle, drift test, cell pairs (same spec)
 include("tracking/track_headings.jl")     # per-movie heading circular stats (radiatR port; the battery reads it)
 include("tracking/track_diagnostics.jl")  # track QC battery roll-up (pure; the plot AND the task QC)
@@ -416,12 +421,14 @@ include("segmentation.jl")
 # the journal of label corrections, peer to `tracking/track_correction.jl`'s
 include("label_correction.jl")
 include("label_edits.jl")
+include("tracking/track_edits.jl")   # what the log's lines mean for the tracks: the track frame and its replay
 include("label_update.jl")     # swapping an *Update measures* in: mask + table + log, finishable after a kill
 # Enumerate downstream artefacts made stale by a label/track correction (P3 / Decision 5). Uses
 # `img_*` accessors (image.jl) + `gating_path` (gating/population_manager.jl); comes after both.
 include("correction_staleness.jl")
 include("applied_track_edits.jl")   # hand edits a tracking run would replace
 include("run_checks.jl")   # which outputs a user can tick, and whether the tick stands
+include("waiting_edits.jl")   # which runs may not start while hand edits wait (reads run_checks.jl, label_update.jl)
 include("tasks/testTasks/image_task.jl")
 include("tasks/testTasks/set_task.jl")
 include("tasks/testTasks/incremental_plot_task.jl")

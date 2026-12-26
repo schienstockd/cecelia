@@ -55,6 +55,10 @@ function _run_task(::SegmentUpdateMeasures, img::CciaImage, params::Dict{String,
         return Dict{String,Any}("valueName" => vn, "unchanged" => true)
     end
     label_edits_match(st, store) || return stop("The edits on '$vn' were drawn on a mask replaced since")
+    # until TRACK_DIRECT_PLAN.md T3: `applied` retires everything up to one number, the track parts included
+    n_track = count(e -> e.track !== nothing, st.edits)
+    n_track == 0 || return stop("$n_track track edit(s) wait on '$vn', which can't be written yet. " *
+                                "Undo them in the viewer's Edit mode, then update again")
     isfile(table) || return stop("'$vn' has not been measured yet")
     isempty(p.measure.intensityValueName) &&
         return stop("No record of how '$vn' was measured. Pick the image and settings in the viewer's Edit panel")
@@ -152,8 +156,9 @@ function _build_label_update(img, raw, vn, st, store, siblings, table, work, mea
                      "afParams" => af)
 end
 
-"""The correction journal's entries for `edits` (`append_label_corrections!`), one per action. `ids`: every cell it changed."""
-label_edit_journal(edits::AbstractVector{LabelEdit})::Vector{Dict{String,Any}} = map(edits) do e
+"""The correction journal's entries for `edits` (`append_label_corrections!`), one per action that changed pixels.
+`ids`: every cell it changed."""
+label_edit_journal(edits::AbstractVector{LabelEdit})::Vector{Dict{String,Any}} = map(filter(_drew, edits)) do e
     runs = [r for (_, rs) in e.planes for r in rs]
     ids  = sort!(collect(Set(Int(r.before) for r in runs if r.before != 0)))
     d = Dict{String,Any}("op" => "label." * (e.kind == "delete" ? "remove" : e.kind), "t" => e.t,
@@ -166,6 +171,8 @@ label_edit_journal(edits::AbstractVector{LabelEdit})::Vector{Dict{String,Any}} =
     merge!(d, Dict{String,Any}("ids" => sort!(union(ids, e.cell)), "id" => e.cell, "z" => first(first(e.planes))))
 end
 
+_drew(e::LabelEdit) = !isempty(e.planes)
+
 """QC of an update: how much was edited, and whether cells nobody edited were measured the same again
 (`r`, the runner's `carry_table` counts)."""
 function label_update_qc(edits::AbstractVector{LabelEdit}, n_ids::Integer, r::AbstractDict)
@@ -173,7 +180,7 @@ function label_update_qc(edits::AbstractVector{LabelEdit}, n_ids::Integer, r::Ab
     findings = Dict{String,Any}[]
     other > 0 && push!(findings, qc_finding("warn", "update.other_cells_changed";
                                             detail = Dict{String,Any}("cells" => other)))
-    (; findings, metrics = Dict{String,Any}("nEdits" => length(edits), "nCellsEdited" => Int(n_ids),
+    (; findings, metrics = Dict{String,Any}("nEdits" => count(_drew, edits), "nCellsEdited" => Int(n_ids),
         "fracCellsEdited" => n > 0 ? min(n_ids / n, 1.0) : 0.0, "nCellsAdded" => Int(r["nAdded"]),
         "nCellsRemoved" => Int(r["nRemoved"]), "nOtherChanged" => other))
 end

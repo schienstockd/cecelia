@@ -54,8 +54,8 @@ Functions taking each object as their first argument, by area — where the code
 | gating |  | 2 | 62 |
 | qc+checks | 4 | 33 | 15 |
 | tracking+spatial |  |  | 34 |
+| run history |  |  | 28 |
 | tasks |  |  | 27 |
-| run history |  |  | 25 |
 | scheduler+chains | 19 |  | 4 |
 | run records |  |  | 17 |
 | jobs (export, import, maintenance) | 1 |  | 13 |

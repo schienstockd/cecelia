@@ -18,6 +18,7 @@ stack. Per-tag notes are also on the
 These change results when old work is re-run or re-opened:
 
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
+- **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
 
 ### Added
 
@@ -27,6 +28,7 @@ These change results when old work is re-run or re-opened:
 - **Cellpose-DINO models**: pick one in the Cellpose form and install it from there. The small one needs about a quarter of the GPU memory.
 - **Tracking again asks first** when it would replace track edits you made by hand, and says how many.
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
+- **Fine**: select a flagged track on the track timeline to see why it is flagged, and take a flag off the list. Take it back under *Flagging*.
 - **Correct a segmentation in the viewer**: Edit → draw, paint, split, merge or delete cells. *Update measures* keeps tracks and clusters.
 
 ### Changed

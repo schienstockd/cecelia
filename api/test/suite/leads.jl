@@ -122,6 +122,8 @@ end
 @testset "leads: a whole run, from start to the entry" begin
     _leads_project() do proj, set
         uid = proj.uid
+        fake = _LeadsFake(Function[], NamedTuple[])      # from the start: a machine without Claude Code answers "noAgent" to everything
+        _KIWI_AGENT[] = _ -> fake
         # what has to be there first
         st = _leads_get(uid, set.uid)
         @test !st["canStart"] && st["reason"] == "noDesign" && !isempty(st["message"])
@@ -135,8 +137,6 @@ end
         write_qc(set._images[2], "segment.x", "B",
                  [qc_finding("warn", "x.few", "Few cells here", "Look again.")])
 
-        fake = _LeadsFake(Function[], NamedTuple[])
-        _KIWI_AGENT[] = _ -> fake
         st = _leads_get(uid, set.uid)
         @test st["canStart"] && st["reason"] === nothing && st["replicate"] == Dict("attrs" => ["Mouse"], "name" => "Mouse", "n" => 6, "one" => "mouse", "many" => "mice")
         @test st["group"]["values"] == [Dict("value" => "A", "n" => 3), Dict("value" => "B", "n" => 3)]

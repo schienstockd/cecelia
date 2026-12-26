@@ -43,8 +43,10 @@ function commit_label_update!(img::CciaImage, value_name::AbstractString; manife
                               own::AbstractString, unchanged::Function, on_step::Function = _ -> nothing)
     work  = label_update_dir(img._dir, value_name)
     ready = label_update_dir(img._dir, value_name; ready = true)
+    # hashed here, before the lock: it reads every pixel. The first mask is the segmentation's own
     write_json_atomic(joinpath(work, _LABEL_UPDATE_MANIFEST),
-                      merge(Dict{String,Any}(manifest), Dict{String,Any}("valueName" => String(value_name))))
+                      merge(Dict{String,Any}(manifest), Dict{String,Any}("valueName" => String(value_name),
+                          "checksum" => label_store_checksum(joinpath(work, "mask", first(manifest["masks"]))))))
     why = with_transaction(img) do
         # A task that starts from here on waits for this lock (`finish_label_updates!`), as the working
         # folder is there; one that started before is in the run log.
@@ -116,7 +118,8 @@ function _finish_label_update!(img::CciaImage, folder::AbstractString, on_step::
 
     st = load_label_edits(img._dir, vn)
     if st !== nothing && st.id == m["log"] && any(e -> e.seq <= Int(m["upTo"]), st.edits)
-        mark_label_edits_applied!(img._dir, vn, st, Int(m["upTo"]); by)
+        mark_label_edits_applied!(img._dir, vn, st, Int(m["upTo"]); by, run_id = task_id,
+            rev = store_rev(joinpath(img_labels_dir(img), first(String.(m["masks"])))), checksum = get(m, "checksum", ""))
         on_step("edits marked")
     end
     if !any(e -> get(e, "runId", nothing) == task_id, load_label_corrections(img._dir, vn)["entries"])
