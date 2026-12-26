@@ -55,6 +55,9 @@ const segsOf = (path: string) => path.split('/').filter(Boolean)
 export const TRACKED_LEAF = '_tracked'
 export const ROOT_TRACKED = `/${TRACKED_LEAF}`
 export const ALL_TRACKS_LABEL = 'All tracks'
+/** The root population's name in a picker: every cell, or on a track plot every track. */
+export const ALL_CELLS_LABEL = 'All cells'
+export const rootLabel = (tracks: boolean): string => (tracks ? ALL_TRACKS_LABEL : ALL_CELLS_LABEL)
 
 /** The population a `_tracked` path tracks (`/qc/OTI/_tracked` → `/qc/OTI`); null for the root's
  *  `/_tracked` and for any other path. */

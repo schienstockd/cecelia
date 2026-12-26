@@ -68,10 +68,10 @@ describe('GatePlotPanel overlays', () => {
     for (const q of asked)
       expect([q.get('x'), q.get('y'), q.get('refImageUid'), q.get('refValueName'), q.get('refPopType'), q.get('imageUid')])
         .toEqual(['mean_intensity_0', 'area', 'imgA', 'B', 'flow', 'imgB'])
-    // the chips name both, in draw order
+    // the legend names both by population name (the full path is the chip's tooltip), in draw order
     const chips = [...document.querySelectorAll<HTMLElement>('[aria-label="Overlays, in draw order"] button')]
       .map(b => b.textContent?.trim())
-    expect(chips).toEqual(['imgB · B2 · /cells', 'imgB · B2 · /gone'])
+    expect(chips).toEqual(['imgB · B2 · cells', 'imgB · B2 · gone'])
   })
 
   it("re-reads a layer of the base's tree when its pop is edited, though the plot shows root", async () => {

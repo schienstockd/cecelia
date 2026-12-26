@@ -76,6 +76,18 @@ describe('GateOverlayPicker', () => {
     expect(p.added).toEqual([{ imageUid: 'imgA', valueName: 'T', popType: 'flow', pop: '/cells/big' }])
   })
 
+  it('lists the populations as a tree: a child is indented under its parent, not a flat list', async () => {
+    stubApi()
+    const p = mount(); await p.open()
+    await until(() => segSelect()?.options.length === 2)
+    segSelect().value = 'T'; segSelect().dispatchEvent(new Event('change')); await frames()
+    trigger('Population to overlay').click(); await frames()
+    const pad = (text: string) => parseFloat(getComputedStyle(
+      [...document.querySelectorAll<HTMLElement>('.ss-item')].find(b => b.textContent?.trim() === text)!).paddingLeft)
+    expect(pad('big')).toBeGreaterThan(pad('cells'))
+    expect(pad('cells')).toBe(pad('All cells'))
+  })
+
   it('another image is marked "different image" and lists its own segmentations', async () => {
     stubApi()
     const p = mount(); await p.open()
@@ -83,7 +95,7 @@ describe('GateOverlayPicker', () => {
     await pickOption('Image to take the population from', 'movie B')
     await until(() => segSelect()?.options.length === 1)
     expect(document.body.textContent).toContain('different image')
-    await pickOption('Population to overlay', 'all cells')
+    await pickOption('Population to overlay', 'All cells')
     expect(p.added).toEqual([{ imageUid: 'imgB', valueName: 'B', popType: 'flow', pop: 'root' }])
   })
 

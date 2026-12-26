@@ -3713,8 +3713,9 @@ a hard browser reload — same as the panels); cleared on project open/close.
 
 Each **`GatePlotPanel`** is `position:absolute`, **dragged by its title** (clamped on-screen like
 the manager) and **resized from its corner** (`resize:both`; the plot area is `flex:1` and the
-canvas layers re-render via `ResizeObserver`). Self-contained (own X/Y column + transform
-on **stacked rows**, parent-population select, **render mode**, gate mode) with a **"−"** in the
+canvas layers re-render via `ResizeObserver`). Self-contained (own X/Y column + transform in a
+menu on each **axis name**, the parent population as a **breadcrumb** above the plot, the overlays as its
+**legend** — `docs/POPULATION.md` → *The gating plot's controls*; **render mode**, gate mode) with a **"−"** in the
 header to remove it. New gates are added under that panel's selected parent population. Click a
 panel to make it **active** (orange border); the active panel follows the population you select in
 the manager (sets it as the displayed parent).

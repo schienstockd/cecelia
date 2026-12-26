@@ -10,6 +10,23 @@ const ov = (o: Partial<GateOverlay>): GateOverlay =>
   ({ imageUid: 'tCyE8b', valueName: 'Bcells', popType: 'flow', pop: '/Kat-/cells', colour: '#111111', ...o })
 const name = (uid: string) => ({ tCyE8b: 'movie 1', KDIeEx: 'movie 2' } as Record<string, string>)[uid] ?? uid
 
+describe('overlayChips short — the legend names a population, not its path', () => {
+  it('a layer of another segmentation names the leaf; two leaves that clash climb a parent', () => {
+    const list = [ov({ valueName: 'newseg', pop: '/qc/OTI/s2' }), ov({ valueName: 'newseg', pop: '/qc/gBT/s2' }),
+                  ov({ valueName: 'newseg', pop: '/qc/CD4' })]
+    expect(overlayChips(list, base, name, undefined, { short: true }).map(c => c.label))
+      .toEqual(['newseg · OTI/s2', 'newseg · gBT/s2', 'newseg · CD4'])
+    // the full label (CSV, tooltip) keeps the path
+    expect(overlayChips(list, base, name).map(c => c.label)[2]).toBe('newseg · /qc/CD4')
+  })
+  it('names the root as the picker does, and a track plot names a tracked population by its own name', () => {
+    const short = (l: GateOverlay[], tracks = false) => overlayChips(l, base, name, undefined, { short: true, tracks }).map(c => c.label)
+    expect(short([ov({ valueName: 'newseg', pop: 'root' })])).toEqual(['newseg · All cells'])
+    expect(short([ov({ valueName: 'newseg', pop: 'root' })], true)).toEqual(['newseg · All tracks'])
+    expect(short([ov({ valueName: 'newseg', pop: '/qc/OTI/_tracked' })], true)).toEqual(['newseg · OTI'])
+  })
+})
+
 describe('overlayLabel — only what differs from the base', () => {
   it('a new segmentation of the same image and population', () => {
     expect(overlayLabel(ov({ valueName: 'newseg' }), base, name)).toBe('newseg')
