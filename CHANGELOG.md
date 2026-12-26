@@ -18,7 +18,7 @@ stack. Per-tag notes are also on the
 These change results when old work is re-run or re-opened:
 
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
-- **Proximity profile band labels** keep every decimal: a 2.25 µm edge read "2.2", and bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such widths or maximums.
+- **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
 
 ### Added
 
