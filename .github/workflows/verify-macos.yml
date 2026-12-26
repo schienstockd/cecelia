@@ -11,12 +11,8 @@ name: Verify macOS bundle
 # :314-342 (user) are the source of truth for the shape; a divergence here means
 # a divergence in real installs, so keep the two in sync.
 
+# TEMPORARY (#3453): not on PRs, because GitHub's macOS runners often never take a job. Start it by hand.
 on:
-  pull_request:
-    paths:
-      - install.sh
-      - frontend/public/icons/**
-      - .github/workflows/verify-macos.yml
   workflow_dispatch:
 
 # A newer push to the same PR cancels this run for the older commit: its result no longer gates
