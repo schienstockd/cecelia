@@ -254,7 +254,7 @@ def settle(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = (
 def queued_for_auto(record: dict) -> set[str]:
     """Bug ids the nights still have in hand, so a card would only ask the owner to start what the nightly window
     does anyway: every bug `auto_items` takes, every one that waits for verify, every bug whose PR waits on a CI
-    re-check (`auto_fix.recheck_infra`, stage `ci-infra`), and every bug the usage limit stopped at its PR, which
+    re-check (`auto_fix.recheck_infra`, stage `ci-infra`), and every bug cut off at its PR, which
     the next run goes on from (`auto_fix.resume_at_pr`, stage `limit`, not `resumed` yet). One `--auto` gave up on
     (`left`, `not_real`, out of attempts) isn't here: that is the owner's card."""
     tried = record.get("tried") or {}
@@ -321,9 +321,11 @@ _STAGED = {"staged": "was stopped before its commit; its changes are staged ther
            "pushed": "committed and pushed its branch, but opening the PR failed: the PR is all that is missing",
            "pr": "opened its PR, but was stopped there: CI still red, main still conflicting, or a step of a "
                  "follow-up fix failed",
+           "recital": "was stopped in its recital rounds, its changes uncommitted there (`git diff HEAD`); the next "
+                      "`--auto` run goes on from them",
            "ci-infra": "opened its PR, whose CI couldn't run (GitHub's storage failed, no test ran); the next "
                        "`--auto` run re-checks it",
-           "limit": "opened its PR, then the usage limit stopped a follow-up (a CI fix or a recital round); "
+           "limit": "opened its PR, then the usage limit, its cap or a failed call cut off a follow-up (a CI fix or a recital round); "
                     "anything it changed since is uncommitted there (`git status`)"}
 
 
@@ -371,6 +373,11 @@ def bundle_brief(record: dict, bugs: _t.Sequence[dict]) -> str:
 
 #: Sessions `--auto` spends on a bug before leaving it to the owner.
 AUTO_ATTEMPTS = 2
+#: Times a later run goes on in the worktree of a fix stopped in its recital rounds (`stopped`), then it is the
+#: owner's.
+MAX_RESUMES = 2
+#: The same stop in a row from before stage `recital` (2026-12-27), which went to the owner's queue.
+_OVER_CAP = re.compile(r"recital round \d, and the session has spent \$")
 
 
 def append_auto(row: dict, path: pathlib.Path | None = None) -> None:
@@ -384,15 +391,34 @@ def given_up(row: dict) -> bool:
             or row.get("outcome") == "failed" and row.get("attempt", 1) >= AUTO_ATTEMPTS)
 
 
+def stopped(record: dict) -> list[dict]:
+    """The bundles whose fix is done but was cut off in its recital rounds by its cap, the usage limit or a failed call (stage
+    `recital`), as items with their worktree (`tree`), which `auto_fix.resume_one` goes on in. Not after
+    `MAX_RESUMES`, without the worktree, or with one of its bugs in someone's hand."""
+    tried, open_ = record.get("tried") or {}, {b["key"]: b for b in record.get("bugs", []) if b["status"] == "open"}
+    by_tree: dict[str, list[dict]] = {}
+    for key, b in open_.items():   # in their order, the most important first
+        if tried.get(key, {}).get("outcome") == "left" and (tree := auto_tree(b, tried)):
+            by_tree.setdefault(str(tree), []).append({**tried[key], "key": key})
+    return [{"kind": "bundle" if len(rows) > 1 else "work", "ref": open_[rows[0]["key"]]["id"], "tree": tree,
+             **({"refs": [open_[r["key"]]["id"] for r in rows]} if len(rows) > 1 else {})}
+            for tree, rows in by_tree.items()
+            if any(r.get("stage") == "recital" or r.get("stage") == "staged" and _OVER_CAP.search(r.get("reason", ""))
+                   for r in rows)
+            and all(r.get("resumes", 0) < MAX_RESUMES for r in rows)
+            and not any(open_[r["key"]].get("in_hand") or open_[r["key"]].get("pr") for r in rows)]
+
+
 def auto_items(record: dict) -> list[dict]:
-    """The work `--auto` may take, bundled, the most important first (`backlog.rank`): every bug verify called `fix`,
+    """The work `--auto` may take: first the fixes to finish (`stopped`), then bundled, the most important first
+    (`backlog.rank`): every bug verify called `fix`,
     and every `decide` the owner answered (its brief carries the answer, else the recommendation), that nobody has
     in hand and no earlier unattended session gave up on (`given_up`: its card says why)."""
     tried = record.get("tried") or {}
     work = [{"kind": "work", "ref": b["id"]} for b in record.get("bugs", [])
             if b["status"] == "open" and b.get("verify") and not b["asked"] and not b.get("in_hand") and not b.get("pr")
             and (b["verify"]["verdict"] == "fix" or b["answered"]) and not given_up(tried.get(b["key"]) or {})]
-    return bundles(record, work)
+    return stopped(record) + bundles(record, work)
 
 
 def queue_size(record: dict | None = None) -> int:
