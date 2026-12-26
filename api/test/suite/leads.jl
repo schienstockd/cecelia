@@ -68,6 +68,37 @@ _leads_ask(run, c) = _leads_post(api_leads_compare, merge(Dict{String,Any}("runI
 _leads_named(id, higher = "right", sentence = "Cells on the right move faster than cells on the left."; why = "They sit side by side.") =
     Dict("comparison" => id, "higher" => higher, "sentence" => sentence, "why" => why)
 
+# The points of a board's first plot, asked for as SummaryPanel.vue does: side => replicate => value. With
+# `images`, only those (the image selection the click makes).
+function _leads_points(uid, set, board; images = String[])
+    b = only(b for b in board_summaries(load_project(uid)) if b["name"] == board)
+    s = only(b["plots"])
+    attrs = b["compareBy"] in ("summarised", "per_image") ? nothing : split(b["compareBy"], ",")
+    body = Dict{String,Any}("projectUid" => uid, "setUid" => set.uid, "imageUids" => isempty(images) ? set.image_uids : images, "popType" => s["popType"],
+        "chartType" => "boxplot", "rawPoints" => true, "measure" => s["measure"], "granularity" => s["ref"] == "track_measures" ? "track" : "cell",
+        "series" => [Dict("valueName" => String(first(split(p, "/"))), "pop" => "/" * split(p, "/"; limit = 2)[2]) for p in s["pops"]],
+        "scope" => attrs === nothing ? "summarised" : "per_image", "statUnit" => s["statUnit"], "imageAgg" => s["imageAgg"], "replicateAttrs" => ["Mouse"])
+    attrs === nothing || (body["groupAttr"] = attrs)
+    get(s, "wholePops", false) && (body["wholePops"] = true)
+    st, d = _leads_post(api_plot_data, body)
+    @test st == 200
+    Dict((attrs === nothing ? x["pop"] : x["uID"]) => Dict(zip(x["pointUnits"], x["points"])) for x in d["series"])
+end
+# The plot a lead opens has the comparison's own value for every replicate, exactly.
+function _leads_plot_shows(uid, set, item)
+    (st, _) = _leads_post(api_boards_add, merge(Dict{String,Any}("projectUid" => uid, "name" => "check $(item["id"]) $(rand(UInt16))", "plots" => [filter(kv -> first(kv) != "compareBy", item["plot"])]),
+                                                Dict("compareBy" => item["plot"]["compareBy"])))
+    @test st == 200
+    got = _leads_points(uid, set, board_summaries(load_project(uid))[end]["name"])
+    c = item["contrast"]
+    for (k, side) in enumerate(c["kind"] == "pops" ? c["pops"] : c["groups"])
+        want = Dict(v["replicate"] => v["value"] for v in item["values"] if v["side"] == k)
+        # the name of a point also says its group; a mouse is in one
+        have = Dict(String(first(split(u, " | "))) => v for (u, v) in got[side])
+        @test !isempty(want) && have == want
+    end
+end
+
 @testset "leads: every Kiwi read tool is offered to the first turn or withheld with a reason" begin
     @test all(t -> t in KIWI_READ_TOOLS, LEADS_FIND_TOOLS)
     @test isempty(intersect(Set(LEADS_FIND_TOOLS), keys(LEADS_FIND_WITHHELD)))
@@ -204,8 +235,8 @@ end
         @test l["verdict"] == "lead" && l["sentence"] == "Cells on the right move faster than cells on the left." && l["why"] == "They sit side by side."
         @test l["effect"] ≈ rows[2]["effect"] && l["values"] == rows[2]["values"] && l["p"] == rows[2]["p"] && l["pAdjusted"] ≈ min(1, 2l["p"])
         @test only(l["secondLook"])["measure"] == "sphericity" && l["decision"]["value"] == "open"
-        @test l["plot"] == Dict("kind" => "proposedPlot", "plot" => "cell_properties", "measure" => "live.cell.speed",
-                                "pops" => ["B/left", "B/right"], "statUnit" => "replicate")
+        @test l["plot"] == Dict("plot" => "cell_properties", "chart" => "boxplot", "measure" => "live.cell.speed", "pops" => ["B/left", "B/right"],
+                                "statUnit" => "replicate", "imageAgg" => "mean", "compareBy" => "summarised")
         @test (m["count"], m["countRun"], m["runs"], m["distinct"]) == (3, 3, 1, 2) && m["secondLook"]["done"] && m["model"] == "haiku"
         @test m["usage"]["output"] == 60
         md = _leads_md(uid, id)
@@ -329,14 +360,15 @@ end
         @test length(m["leads"]) == 1 && !m["secondLook"]["done"] && occursin("Not looked at a second time: You've hit your limit", _leads_md(uid, id))
         @test m["count"] == 2 && m["distinct"] == 1               # the stopped run's comparison counts, and is the same one
 
-        # populations that share cells get no plot, and the entry says why
+        # populations that share cells: the plot is told to read each whole, and shows the comparison's values
         append!(fake.script, [(_, run) -> (_leads_ask(run, merge(_LEADS_SPEED, Dict("pops" => ["B/left", "B/most"])));
                                            _leads_says(Dict("leads" => [_leads_named("c1", "most", "Most cells are faster than those on the left.")]))),
                               (_, _) -> _leads_says(Dict("checks" => []))])
         @test start()[1] == 200 && _leads_wait(uid)
         m = _read_bb_meta(uid, _leads_get(uid, set.uid)["lastEntry"]["entryId"])["leads"]
         shared = vcat(m["leads"], m["notHeld"])[1]
-        @test shared["plot"] === nothing && occursin("share cells", shared["plotReason"])
+        @test shared["plot"]["wholePops"] && shared["plotReason"] == ""
+        _leads_plot_shows(uid, set, shared)
 
         # a turn is over for the run only when its slot is free, or the next one would be refused
         rec = Dict{String,Any}("turnId" => "kt-x", "status" => "done")
@@ -370,5 +402,95 @@ end
         finally
             Cecelia.AI_PROFILE_DEFAULT[] = was
         end
+    end
+end
+
+@testset "leads: from a lead to a claim and back" begin
+    _leads_project() do proj, set
+        uid = proj.uid
+        _leads_design!(proj, set)
+        fake = _LeadsFake(Function[], NamedTuple[]); _KIWI_AGENT[] = _ -> fake
+        panel = Dict("measure" => "live.cell.speed", "pops" => ["B/right"], "groups" => ["A", "B"])
+        append!(fake.script, [(_, run) -> (_leads_ask(run, _LEADS_SPEED); _leads_ask(run, panel);
+                                           _leads_says(Dict("leads" => [_leads_named("c1"), _leads_named("c2", "B", "Cells are faster in B than in A.")]))),
+                              (_, _) -> _leads_says(Dict("checks" => []))])
+        @test _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid))[1] == 200 && _leads_wait(uid)
+        id = _leads_get(uid, set.uid)["lastEntry"]["entryId"]
+        m = _read_bb_meta(uid, id)["leads"]
+        items = vcat(m["leads"], m["notHeld"])
+        l = m["leads"][1]
+        # one group between the levels of an attribute: compared by it, the same values
+        attr = only(x for x in items if x["contrast"]["kind"] != "pops")
+        @test attr["plot"]["compareBy"] == "Panel" && attr["plot"]["pops"] == ["B/right"]
+        _leads_plot_shows(uid, set, attr)
+
+        # ── the plot, on a board that carries the lead
+        open_(; kw...) = _leads_post(api_leads_plot, merge(Dict{String,Any}("projectUid" => uid, "entryId" => id, "leadId" => l["id"]), Dict{String,Any}(string(k) => v for (k, v) in kw)))
+        @test open_(leadId = "L9")[1] == 404 && open_(entryId = "../x")[1] == 400 && open_(projectUid = "nope")[1] == 404
+        st, first_ = open_()
+        @test st == 200 && first_["created"] && first_["board"] == "Lead · speed · left, right"
+        got = _leads_points(uid, set, first_["board"])
+        @test all(got[p] == Dict(v["replicate"] => v["value"] for v in l["values"] if v["side"] == k) for (k, p) in enumerate(l["contrast"]["pops"]))
+        path = Cecelia.boards_doc_path(joinpath(Cecelia.projects_dir(), uid))
+        slot(l) = l["contents"][1]["state"]
+        doc = JSON3.read(read(path, String), Dict{String,Any})
+        mine = first(lay for (_, lay) in doc["layouts"] if haskey(slot(lay), "lead"))
+        @test slot(mine)["lead"] == Dict("entryId" => id, "leadId" => l["id"], "verdict" => "lead", "sentence" => l["sentence"],
+                                         "leads" => 2, "maybes" => 0, "count" => m["count"], "measure" => "live.cell.speed",
+                                         "populations" => ["B/left", "B/right"], "groupAttrs" => [], "attrs" => ["Mouse"])
+        # the way back finds it, also drawn as another chart of the same points
+        @test open_()[2] == Dict("ok" => true, "board" => first_["board"], "created" => false)
+        edit(f) = (d = JSON3.read(read(path, String), Dict{String,Any}); for (_, lay) in d["layouts"]; haskey(slot(lay), "lead") && f(lay); end; write(path, JSON3.write(d)))
+        for chart in ("bar", "strip", "violin")
+            edit(lay -> slot(lay)["chartType"] = chart)
+            @test !open_()[2]["created"]
+        end
+        # Kiwi's proposals don't take a plot that keeps shared cells in both for theirs
+        kiwi = Dict("plot" => "cell_properties", "measure" => "live.cell.speed", "pops" => ["B/left", "B/right"])
+        held = only(b for b in board_summaries(load_project(uid)) if b["name"] == first_["board"])["plots"][1]
+        @test kiwi_slot_holds(held, kiwi) && !kiwi_slot_holds(merge(held, Dict("wholePops" => true)), kiwi)
+        # changed so that it shows other values, it is left alone and a new one is made
+        for f in (lay -> slot(lay)["imageAgg"] = "median", lay -> lay["shared"]["compareMode"] = "per_image", lay -> slot(lay)["statUnit"] = "image",
+                  lay -> slot(lay)["wholePops"] = true, lay -> slot(lay)["measure"] = "area", lay -> pop!(slot(lay)["sel"]))
+            edit(f)
+            again = open_()[2]
+            @test again["created"] && again["board"] != first_["board"]
+        end
+
+        # ── the claim keeps what it needs of the lead
+        claim(; kw...) = merge(Dict{String,Any}("projectUid" => uid, "setUid" => set.uid, "populations" => ["B/left", "B/right"], "measure" => "live.cell.speed",
+                                                "unitAttrs" => ["Mouse"], "text" => "Right is faster"), Dict{String,Any}(string(k) => v for (k, v) in kw))
+        short(d) = [f["short"] for f in d["findings"] if f["code"] == "claim.lead_same_replicates"]
+        lead_src = Dict("kind" => "lead", "entryId" => id, "leadId" => l["id"])
+        st, plain = _leads_post(api_claim_state, claim())
+        @test st == 200 && isempty(short(plain)) && !any(c["id"] == "S2.lead" for c in plain["checks"])
+        read_entry() = JSON3.read(api_blackboard_entry_get(HTTP.Request("GET", "/api/blackboard/entry?projectUid=$uid&entryId=$id"))[2], Dict{String,Any})["entry"]["leads"]["leads"][1]
+        @test !haskey(read_entry(), "claim")
+        st, d = _leads_post(api_claim_state, claim(source = lead_src))
+        @test st == 200 && short(d) == ["Found and checked on the same 6 mice"]
+        @test occursin("- ⚠ Found and checked on the same 6 mice → Test it on new mice.", _leads_md(uid, d["entryId"]))
+        src = _read_bb_meta(uid, d["entryId"])["claim"]["source"]
+        @test src["runId"] == m["runId"] && src["n"] == 6 && src["replicates"] == ["M$k" for k in 1:6] && src["attrs"] == ["Mouse"]
+        # …through a restatement that names no source, and a second look
+        d2 = _leads_post(api_claim_state, claim(text = "Right is much faster", entryId = d["entryId"], source = Dict("boardId" => "b", "panelId" => "p")))[2]
+        @test d2["round"] == 2 && short(d2) == short(d)
+        @test short(_leads_post(api_claim_check, Dict("projectUid" => uid, "entryId" => d["entryId"]))[2]) == short(d)
+
+        # ── the entry shows the claim; nothing of that is stored
+        @test read_entry()["claim"] == Dict("entryId" => d["entryId"], "title" => "Right is much faster")
+        @test !haskey(_read_bb_meta(uid, id)["leads"]["leads"][1], "claim")
+        # restated about something else the plot was switched to, it is not about the lead any more
+        for kw in ((; measure = "area"), (; populations = ["B/left"]), (; groupAttrs = ["Panel"]))
+            moved = _leads_post(api_claim_state, claim(; text = "Something else", entryId = d["entryId"], kw...))[2]
+            @test isempty(short(moved)) && !any(c["id"] == "S2.lead" for c in moved["checks"]) && !haskey(read_entry(), "claim")
+        end
+        @test short(_leads_post(api_claim_state, claim(entryId = d["entryId"]))[2]) == short(d)
+        # a lead that is gone: the claim is stated, and the check says it could not look
+        st, g = _leads_post(api_claim_state, claim(text = "Another", source = merge(lead_src, Dict("leadId" => "L9"))))
+        @test st == 200 && isempty(short(g)) && g["skipped"]["S2.lead"] == "the lead it was made from is gone"
+        # the leads entry deleted: the claim still has its finding
+        rm(joinpath(Cecelia.projects_dir(), uid, "blackboard", id); recursive = true)
+        @test short(_leads_post(api_claim_check, Dict("projectUid" => uid, "entryId" => d["entryId"]))[2]) == short(d)
+        @test open_()[1] == 404
     end
 end

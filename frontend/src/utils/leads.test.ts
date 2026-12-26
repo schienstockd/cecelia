@@ -4,7 +4,7 @@ import { leadItem, leadsMeta, leadsStatus, runningLeads } from '../test/leadsFix
 import { parseLeadsCounts, parseLeadsMeta, type LeadsBlock } from './leadsApi'
 import {
   leadNumbers, leadPlotSpec, leadsCountText, leadsFilterOptions, leadsFix, leadsGroupText, leadsLastProblem, leadsRunLine,
-  leadsSections, leadsStartedMs, leadsSteps, leadsToast, leadsView, noPlotText, pText,
+  leadsSections, leadsStartedMs, leadsSteps, leadsToast, leadsView, noPlotText, plotLeadCount, plotLeadText, pText,
 } from './leads'
 
 describe('Find leads popover state', () => {
@@ -87,6 +87,12 @@ describe('Find leads entry', () => {
     expect(noPlotText(leadItem({ plotReason: 'No plot shows area yet' }))).toBe('No plot shows area yet')
     expect(noPlotText(leadItem({ plotReason: 'The two share tracks' }))).toBe('No plot to open: The two share tracks')
     expect(noPlotText(leadItem())).toBe('')
+  })
+
+  it('says beside a claim what the plot was opened for, a maybe as a maybe', () => {
+    const l = { entryId: 'e', leadId: 'L1', verdict: 'maybe' as const, sentence: 'A is faster than B.', leads: 1, maybes: 4, count: 69, measure: 'live.cell.speed', populations: ['T/a', 'T/b'], groupAttrs: [], attrs: ['Mouse'] }
+    expect(plotLeadText(l)).toBe('From a maybe: A is faster than B.')
+    expect(plotLeadCount(l)).toBe('1 lead, 4 maybes from 69 comparisons and checks')
   })
 
   it('says how many comparisons the set has had in all', () => {

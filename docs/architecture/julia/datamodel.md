@@ -49,7 +49,7 @@ Functions taking each object as their first argument, by area — where the code
 | Area | `CciaProject` | `CciaSet` | `CciaImage` |
 |---|---|---|---|
 | model | 33 | 11 | 79 |
-| plots+boards | 14 | 16 | 38 |
+| plots+boards | 14 | 15 | 38 |
 | ai+lab log | 40 |  | 24 |
 | gating |  | 2 | 62 |
 | qc+checks | 4 | 33 | 15 |

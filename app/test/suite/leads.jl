@@ -465,6 +465,30 @@ end
             s = only(s for s in pr["series"] if s["pop"] == sid)
             @test length(s["points"]) == 6 && Dict(zip(s["pointUnits"], s["points"])) == side(r, k)
         end
+        # two populations that share cells: the comparison reads each whole, and so does a plot told to
+        shared = cells("live.cell.speed", "qc/left", "qc")
+        lim = lead_plot_limits(set, shared)
+        @test lim.share && !lim.uneven && !lim.unplaced
+        rs = lead_compare(set, shared)
+        at(targets, chart = "points"; imgs = imgs, uids = uids, kw...) = plot_summary_data(imgs, uids, shared.pop_type, targets, chart; scope = :summarised,
+            measure = "live.cell.speed", stat_unit = :image, unit_map = design_replicates(imgs, uids, ["Date", "Mouse"]), raw_points = true, kw...)
+        pts(pr, sid) = (s = only(s for s in pr["series"] if s["pop"] == sid); Dict(zip(s["pointUnits"], s["points"])))
+        both = [("B", "/qc/left"), ("B", "/qc")]
+        whole = at(both; whole_pops = true)
+        @test pts(whole, "B/qc/left") == side(rs, 1) && pts(whole, "B/qc") == side(rs, 2)
+        # not told, a plot gives a shared cell to one of them, as before: `qc` is what `left` leaves
+        @test pts(at(both), "B/qc/left") == side(rs, 1) && pts(at(both), "B/qc") != side(rs, 2)
+        @test at(both) == at(both; whole_pops = false)
+        # one read of all their cells where the populations are pooled: a shared cell never counts twice
+        @test at(both, "histogram"; whole_pops = true, collapse_series = true) == at(both, "histogram"; collapse_series = true)
+        # populations with nothing in common draw the same numbers either way, whatever the chart
+        apart = [("B", "/qc/left"), ("B", "/qc/right")]
+        for chart in ("points", "boxplot", "bar", "histogram", "count")
+            @test isequal(at(apart, chart), at(apart, chart; whole_pops = true))
+        end
+        one = plot_summary_data(imgs[1], shared.pop_type, both, "boxplot"; measure = "live.cell.speed", whole_pops = true)
+        alone = plot_summary_data(imgs[1], shared.pop_type, both[2:2], "boxplot"; measure = "live.cell.speed")
+        @test isequal(only(s for s in one["series"] if s["pop"] == "B/qc"), only(alone["series"]))
         # the planted 40 % is found over six near-copies; depth, time and size don't carry it
         @test r.n == (6, 6) && r.effect > 0 && r.n_agree == 6 && r.p < 0.001
         @test Set(ch.at for ch in r.checks if string(ch.check) == "matched") == Set(["size", "depth", "time", "track duration"])
@@ -482,7 +506,7 @@ end
         right = alone.centroid_x .> mid
         @test two.n == (3, 3) && isempty(two.replicates_left_out)
         @test only(v.value for v in two.values if v.side == 2 && v.replicate == "P1") ≈ sum(filter(isfinite, alone[right, "live.cell.speed"])) / count(isfinite, alone[right, "live.cell.speed"])
-        @test lead_pops_uneven(set, cells("live.cell.speed", "some", "qc/right")) && !lead_pops_uneven(set, cells("area", "qc/left", "qc/right"))
+        @test lead_plot_limits(set, cells("live.cell.speed", "some", "qc/right")).uneven && lead_plot_limits(set, cells("area", "qc/left", "qc/right")) == (; uneven = false, unplaced = false, share = false)
         # the same with the population drawn, but no cell in it
         m1 = load_pop_tree(set._images[1]; value_name = "B")
         add_pop!(m1, "some"; gate = RectangleGate("centroid_x", "centroid_y", LinearTransform(), LinearTransform(), -9e6, -8e6, -1e6, 1e6))
@@ -491,7 +515,7 @@ end
         @test [v.value for v in empty_too.values] == [v.value for v in two.values]
         del_pop!(m1, "/some"); save_pop_tree!(m1, set._images[1])
         set_experiment_design!(proj, set, design())
-        @test lead_pops_uneven(set, cells("live.cell.speed", "some", "qc/right"))      # M1 has one side: the plot would show it
+        @test lead_plot_limits(set, cells("live.cell.speed", "some", "qc/right")).uneven      # M1 has one side: the plot would show it
         # each on movies the other lacks: no comparison of different mice as if they were two groups
         for (k, img) in enumerate(set._images)
             t = load_pop_tree(img; value_name = "B")
@@ -529,7 +553,7 @@ end
         finally
             set._images[end].im_channel_names = named
         end
-        @test lead_pops_share(set, cells("area", "qc", "qc/left")) && !lead_pops_share(set, cells("area", "qc/left", "qc/right"))
+        @test lead_plot_limits(set, cells("area", "qc", "qc/left")).share && !lead_plot_limits(set, cells("area", "qc/left", "qc/right")).share
         # told apart by position, under a size gate both share
         @test _lead_check(r, "definition").numbers["definedBy"] == ["centroid_x", "centroid_y"]
         @test _lead_status(r, "definition") == "passed"

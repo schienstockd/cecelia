@@ -18,7 +18,7 @@ listed by name in [`gaps.md`](../gaps.md#julia-upward)). Diagram rule: the stron
 flowchart LR
   model["model<br/><small>10 files · 4.0k lines</small>"]
   config["config<br/><small>18 files · 4.3k lines</small>"]
-  run_history["run history<br/><small>8 files · 2.7k lines</small>"]
+  run_history["run history<br/><small>8 files · 2.8k lines</small>"]
   scheduler_chains["scheduler+chains<br/><small>22 files · 6.1k lines</small>"]
   task_framework["task framework<br/><small>16 files · 5.1k lines</small>"]
   tasks["tasks<br/><small>98 files · 14.2k lines</small>"]
@@ -69,13 +69,13 @@ flowchart LR
   subgraph API["api/src"]
     api__server_ws["api: server+ws<br/><small>6 files · 3.3k lines</small>"]
     api__rendering["api: rendering<br/><small>16 files · 10.2k lines</small>"]
-    api__claude_kiwi["api: claude+kiwi<br/><small>14 files · 5.6k lines</small>"]
+    api__claude_kiwi["api: claude+kiwi<br/><small>15 files · 5.7k lines</small>"]
     api__routes["api: routes<br/><small>49 files · 19.8k lines</small>"]
   end
   subgraph PKG["app/src — Cecelia.jl"]
     model["model<br/><small>10 files · 4.0k lines</small>"]
     config["config<br/><small>18 files · 4.3k lines</small>"]
-    run_history["run history<br/><small>8 files · 2.7k lines</small>"]
+    run_history["run history<br/><small>8 files · 2.8k lines</small>"]
     scheduler_chains["scheduler+chains<br/><small>22 files · 6.1k lines</small>"]
     task_framework["task framework<br/><small>16 files · 5.1k lines</small>"]
     tasks["tasks<br/><small>98 files · 14.2k lines</small>"]
@@ -92,7 +92,7 @@ flowchart LR
   api__routes -->|100| model
   api__routes -->|77| config
   api__routes -->|49| tracking_spatial
-  api__claude_kiwi -->|47| ai_lab_log
+  api__claude_kiwi -->|48| ai_lab_log
   api__routes -->|40| plots_boards
   api__rendering -->|37| model
   api__routes -->|34| cell_data
@@ -104,7 +104,7 @@ flowchart LR
   api__rendering -->|26| gating
   api__rendering -->|22| config
   api__routes -->|21| ai_lab_log
-  api__claude_kiwi -->|20| plots_boards
+  api__claude_kiwi -->|19| plots_boards
   api__server_ws -->|17| runner
   api__server_ws -->|17| scheduler_chains
   api__rendering -->|16| tracking_spatial
@@ -152,7 +152,7 @@ The declared order, bottom first (`[layers]` in `julia_areas.toml`). An area may
 | **jobs (export, import, maintenance)** | 15 | · | 17 | 9 | 5 | 1 | 2 |  |  | 2 | 2 | 7 | 2 |  |  |  |  |  |  |
 | **config** |  |  | · |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **run records** |  |  | 5 | · |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| **run history** | 33 |  | 2 | 14 | · |  | 28 |  |  |  | 9 | 14 | 4 | 11 |  |  |  |  |  |
+| **run history** | 33 |  | 2 | 14 | · |  | 28 |  |  |  | 9 | 14 | 4 | 12 |  |  |  |  |  |
 | **scheduler+chains** | 20 |  | 18 | 16 | 13 | · | 65 | 4 |  | 2 | 2 | 6 |  | 2 |  | 3 |  | 1 |  |
 | **task framework** | 22 |  | 21 | 4 | 1 |  | · |  |  |  | 4 | 2 |  | 3 |  |  |  |  |  |
 | **tasks** | 87 |  | 43 | 15 | 10 |  | 14 | · |  | 2 | 28 | 27 | 41 | 31 |  |  |  |  |  |
@@ -166,10 +166,10 @@ The declared order, bottom first (`[layers]` in `julia_areas.toml`). An area may
 | **hpc** | 3 |  | 16 | 1 |  | 3 | 2 | 1 |  | 2 |  |  |  |  |  | · |  |  |  |
 | **ai+lab log** | 30 | 1 | 18 | 11 | 4 | 18 | 14 | 1 |  |  | 6 | 25 | 3 | 8 | 4 | 1 | · |  |  |
 | **logging** |  |  | 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | · |  |
-| **package root** | 4 | 1 | 5 | 1 | 3 | 12 | 3 | 44 | 1 |  | 5 | 17 | 7 | 1 | 10 | 10 | 2 | 1 | · |
+| **package root** | 4 | 1 | 5 | 1 | 4 | 12 | 3 | 44 | 1 |  | 5 | 17 | 7 | 1 | 10 | 10 | 2 | 1 | · |
 | **api: server+ws** | 8 | 5 | 30 | 2 | 2 | 17 | 3 | 2 | 17 |  |  |  |  |  |  |  | 2 | 6 |  |
 | **api: rendering** | 37 |  | 22 |  |  | 3 |  | 1 |  | 1 | 10 | 26 | 16 |  |  |  |  |  |  |
-| **api: claude+kiwi** | 11 |  | 26 | 5 |  |  | 3 |  |  |  | 4 | 8 | 1 | 6 | 20 |  | 47 |  |  |
+| **api: claude+kiwi** | 11 |  | 26 | 5 | 1 |  | 3 |  |  |  | 4 | 9 | 1 | 6 | 19 |  | 48 |  |  |
 | **api: routes** | 100 | 7 | 77 | 9 | 13 | 34 | 32 | 16 | 7 | 2 | 34 | 140 | 49 | 29 | 40 | 15 | 21 | 1 |  |
 
 </details>

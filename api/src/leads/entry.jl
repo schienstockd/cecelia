@@ -12,7 +12,9 @@
 #            checks, secondLook: [{id, measure, label, shows, status, numbers, note}],
 #            notHeldBecause: [text],       why a failed one failed; empty for a lead or maybe
 #            openQuestions: [{source: check|secondLook, at, text}],
-#            plot: <proposedPlot KiwiRef> | null, plotReason, decision: {value: open|claim|dropped, …}}
+#            plot: <board plot + compareBy> | null, plotReason (leads/plot.jl),
+#            decision: {value: open|claim|dropped, …}}
+#            claim: {entryId, title}       added when an entry is read (`leads_with_claims`), never stored
 #
 # `contrast`, `values` and `checks` are `lead_comparison_dict`'s own (app/src/leads.jl), turned round where needed so
 # that the second side is the higher one, as the sentence says it: `sides` = [lower, higher], `effect` ≥ 0.
@@ -155,42 +157,6 @@ function _leads_for_reader!(item::AbstractDict, cols, noun)
     item
 end
 
-# ── The plot ─────────────────────────────────────────────────────────────────────────────────────────
-
-# Whether a plot spec's panel offers the measure. `expand_board` checks a fixed list of measures; a spec that finds
-# its measures in the data (`obsMeasurePatterns`) accepts any name there and would draw an empty panel.
-function _leads_spec_offers(spec, measure::AbstractString)::Bool
-    ds = something(_kiwi_get(spec, "dataSource", nothing), Dict{String,Any}())
-    fixed = something(_kiwi_get(ds, "measureOptions", nothing), Any[])
-    patterns = something(_kiwi_get(ds, "obsMeasurePatterns", nothing), Any[])
-    any(==(measure), fixed) || any(p -> occursin(string(_kiwi_get(p, "match", "\0")), measure), patterns)
-end
-
-"""
-    leads_plot(project_uid, set, contrast_dict) -> (ref, reason)
-
-The plot that shows a lead's own numbers, one point per replicate, as a `proposedPlot` KiwiRef; or
-`(nothing, reason)` when none can.
-"""
-function leads_plot(uid::AbstractString, set::CciaSet, contrast::AbstractDict)
-    c = lead_contrast_from(contrast)
-    lead_pops_share(set, c) && return nothing, "The two populations share $(c.granularity)s, which a plot shows in only one of them"
-    lead_pops_uneven(set, c) && return nothing, "Some movies have only one of the two populations: the comparison leaves them out, a plot can't"
-    specs = plot_spec_index()
-    ids = c.granularity == :track ? ("track_measures",) : ("cell_properties", "spatial_cell_properties")
-    k = findfirst(id -> haskey(specs, id) && _leads_spec_offers(specs[id], c.measure), ids)
-    k === nothing && return nothing, "No plot shows $(leads_measure_words(c.measure)) yet"
-    ref = Dict{String,Any}("kind" => "proposedPlot", "plot" => ids[k], "measure" => c.measure, "pops" => c.pops,
-                           "statUnit" => "replicate")
-    # a canvas compares by up to two attributes
-    length(c.attr) > 2 && return nothing, "A plot can't be split by more than two attributes"
-    isempty(c.attr) || (ref["compareBy"] = join(c.attr, ","))
-    res = resolve_kiwi_ref(uid, ref)
-    res["ok"] && return ref, ""
-    @warn "Leads: a lead's plot can't be made" ref error = res["error"]
-    nothing, "The plot can't be made"
-end
-
 # ── The text ─────────────────────────────────────────────────────────────────────────────────────────
 
 _leads_num(x, digits) = x isa Real ? (r = round(Float64(x); sigdigits = digits); isinteger(r) && abs(r) < 1e6 ? string(Int(r)) : string(r)) : "–"
@@ -309,6 +275,17 @@ leads_dropped(uid::AbstractString, set_uid::AbstractString) =
                          "note" => string(get(x["decision"], "note", "")))
         for e in reverse(_leads_entries(uid, set_uid)) for x in e.leads["leads"] if x["decision"]["value"] == "dropped"]
 
+# A lead of an entry: `(; leads, item)`, or `(status, error)`.
+function _leads_find(uid::AbstractString, id::AbstractString, lead_id::AbstractString)
+    _valid_bb_entry_id(id) || return 400, "Invalid entryId"
+    meta = _read_bb_meta(uid, id)
+    meta === nothing && return 404, "Entry not found"
+    m = get(meta, "leads", nothing)
+    m isa AbstractDict || return 400, "Not a leads entry"
+    k = findfirst(x -> x["id"] == lead_id, m["leads"])
+    k === nothing ? (404, "No lead $(lead_id) on this entry") : (; leads = m, item = m["leads"][k])
+end
+
 const _LEADS_DECIDE_LOCK = ReentrantLock()
 
 """
@@ -322,20 +299,15 @@ function leads_decide!(uid::AbstractString, id::AbstractString, lead_id::Abstrac
     decision in LEADS_DECISIONS || return bad(400, "decision must be one of $(join(LEADS_DECISIONS, ", "))")
     (decision == "dropped") == (reason in LEADS_DROP_REASONS) ||
         return bad(400, decision == "dropped" ? "Dropping a lead needs a reason: $(join(LEADS_DROP_REASONS, ", "))" : "Only a dropped lead has a reason")
-    _valid_bb_entry_id(id) || return bad(400, "Invalid entryId")
     lock(_LEADS_DECIDE_LOCK) do
-        meta = _read_bb_meta(uid, id)
-        meta === nothing && return bad(404, "Entry not found")
-        m = get(meta, "leads", nothing)
-        m isa AbstractDict || return bad(400, "Not a leads entry")
-        k = findfirst(x -> x["id"] == lead_id, m["leads"])
-        k === nothing && return bad(404, "No lead $(lead_id) on this entry")
+        found = _leads_find(uid, id, lead_id)
+        found isa Tuple && return bad(found...)
         d = Dict{String,Any}("value" => String(decision), "at" => string(Dates.now()), "by" => author_stamp())
         decision == "dropped" && (d["reason"] = String(reason))
         note = strip(note)
         isempty(note) || (d["note"] = String(first(note, 500)))
-        m["leads"][k]["decision"] = d
-        _set_bb_meta_field!(uid, id, "leads", m)
-        200, Dict{String,Any}("ok" => true, "lead" => m["leads"][k])
+        found.item["decision"] = d
+        _set_bb_meta_field!(uid, id, "leads", found.leads)
+        200, Dict{String,Any}("ok" => true, "lead" => found.item)
     end
 end

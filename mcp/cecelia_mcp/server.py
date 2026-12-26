@@ -832,8 +832,8 @@ def get_analysis_boards(project_uid: str) -> dict:
     """The Analysis boards this project already has, and WHAT EACH ONE SHOWS — read this before
     proposing a figure, so you extend the user's thinking instead of rebuilding it.
 
-    Returns `boards: [{name, cols, rows, plots: [{slot, kind, ref, measure?, chart?, popType?,
-    groupBy?, statUnit?, imageAgg?, perPop?, pops?, highlight?, features?, title?}]}]`. `ref` is the plot-spec
+    Returns `boards: [{name, cols, rows, compareBy?, poolGroups?, plots: [{slot, kind, ref, measure?, chart?, popType?,
+    groupBy?, statUnit?, imageAgg?, perPop?, wholePops?, lead?, pops?, highlight?, features?, title?}]}]`. `ref` is the plot-spec
     id (summary) or interactive view key; `pops` are the plotted populations as `valueName/pop`. Empty
     slots are omitted, so `plots: []` means a board exists but is blank. A SUMMARY, not the stored
     layout — grid geometry and styling are the user's and are not exposed.
@@ -846,6 +846,7 @@ def get_analysis_boards(project_uid: str) -> dict:
     It is stored explicitly and removed where a plot has no summary level, so an ABSENT `statUnit`
     means exactly that — not "left at the default". `imageAgg` ("mean"/"median"/"sum") comes with it and
     says how each image is collapsed; `perPop`, when set, is the population each image is divided by.
+    `wholePops`: a cell in two of the populations counts in each. `lead`: the find-leads finding a plot was opened for.
 
     Use it to (a) not duplicate a board that already answers the question, (b) match the measures and
     populations the user already chose rather than inventing your own, and (c) name a new board so it

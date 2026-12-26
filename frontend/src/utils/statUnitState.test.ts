@@ -83,6 +83,11 @@ describe('plotCaption — the line under an exported summary plot', () => {
                          noun: { one: 'image', many: 'images' }, test: 'Kruskal-Wallis' }))
       .toBe('n = 4 images · image totals · Kruskal-Wallis on the image totals')
   })
+  it('says when a shared cell counts in each population, whatever a point is', () => {
+    expect(plotCaption({ nLabel: 'n = 5 mice', statUnit: 'replicate', imageAgg: 'mean', noun: mice, whole: 'cells' }))
+      .toBe('n = 5 mice · mouse means · shared cells in each population')
+    expect(plotCaption({ nLabel: '', statUnit: 'individual', imageAgg: 'mean', noun: mice, whole: 'tracks' })).toBe('shared tracks in each population')
+  })
   it('nothing when each point is a cell or track', () => {
     expect(plotCaption({ nLabel: '', statUnit: 'individual', imageAgg: 'mean', noun: mice, test: 'Welch t' })).toBe('')
   })

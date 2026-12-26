@@ -126,7 +126,7 @@ function _claim_run(uid::AbstractString, c::AbstractDict)
     set = _cohort_set(uid, c["setUid"])
     set isa Tuple && return set
     claim_checks(ClaimScope(set, String.(c["populations"]), c["measure"]; unit_attrs = _claim_unit_attrs(c),
-                            group_attrs = _claim_group_attrs(c)))
+                            group_attrs = _claim_group_attrs(c), lead = _claim_lead_of(c)))
 end
 
 function _claim_last_check(result)
@@ -173,7 +173,8 @@ Reply: `{ ok, entryId, round, text, findings, checks, categories, categoryLabels
 
 States a claim: runs the checks and writes them as a Blackboard entry (one line per check, grouped
 by category). With `entryId` it restates an existing claim: a changed text or scope starts a new round,
-the same one just re-checks. `source` (e.g. `{boardId, panelId}`) records where it was stated.
+the same one just re-checks. `source` (e.g. `{boardId, panelId}`) records where it was stated, and stays through a
+restatement. `{kind: "lead", entryId, leadId}`: made from a lead, which the check then reports on (`leads_claim_source`).
 """
 function api_claim_state(body_bytes::Vector{UInt8})
     body = _parse_body(body_bytes)
@@ -184,7 +185,7 @@ function api_claim_state(body_bytes::Vector{UInt8})
     (new === nothing || isempty(new["setUid"]) || isempty(new["populations"]) || isempty(new["measure"]) ||
      isempty(new["text"])) && return 400, JSON3.write((; error = "setUid, populations, measure and text required"))
     src = get(body, :source, nothing)
-    src isa AbstractDict && (new["source"] = JSON3.read(JSON3.write(src), Dict{String,Any}))
+    src isa AbstractDict && (new["source"] = leads_claim_source(uid, src))
     by = author_stamp(); at = string(Dates.now())
     round_rec(c, r) = merge(Dict{String,Any}(k => c[k] for k in _CLAIM_SCOPE_KEYS),
                             Dict{String,Any}("round" => r, "at" => at, "by" => by))

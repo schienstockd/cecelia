@@ -32,8 +32,8 @@ flowchart LR
   components__flat_ -->|156| stores
   composables -->|141| utils__flat_
   modules -->|136| components__flat_
+  components_canvas -->|109| utils__flat_
   modules -->|109| stores
-  components_canvas -->|108| utils__flat_
   components_plots -->|103| plots
   stores -->|98| utils__flat_
   composables -->|90| stores
@@ -48,11 +48,11 @@ flowchart LR
   components_canvas -->|49| components__flat_
   modules -->|46| components_canvas
   components_viewerWindow -->|39| components__flat_
-  components_canvas -->|37| stores
+  components_canvas -->|38| stores
   utils_viewer -->|37| utils__flat_
+  components__other_ -->|33| utils__flat_
   app_root -->|31| modules
   components_plots -->|31| stores
-  components__other_ -->|30| utils__flat_
   components_canvas -->|30| composables
   components_plots -->|30| components__flat_
   composables -->|27| utils_viewer
@@ -65,8 +65,8 @@ flowchart LR
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | **app root** | · | 18 | 2 |  |  |  |  | 4 | 2 | 14 |  |  | 31 |  | 17 |  | 3 | 1 |
 | **components (flat)** |  | · | 2 |  | 5 | 1 |  | 66 |  | 67 | 11 |  |  | 11 | 156 | 2 | 262 | 2 |
-| **components (other)** |  | 20 | · |  |  | 1 |  | 13 |  | 7 |  |  |  |  | 22 |  | 30 | 4 |
-| **components/canvas** |  | 49 | 2 | · |  | 21 |  | 30 |  | 4 |  |  | 2 | 51 | 37 |  | 108 | 2 |
+| **components (other)** |  | 20 | · |  |  | 1 |  | 13 |  | 7 |  |  |  |  | 24 |  | 33 | 4 |
+| **components/canvas** |  | 49 | 2 | · |  | 21 |  | 30 |  | 4 |  |  | 2 | 51 | 38 |  | 109 | 2 |
 | **components/lightPath** |  |  |  |  | · |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **components/plots** |  | 30 |  | 2 |  | · |  | 59 |  | 6 |  |  |  | 103 | 31 |  | 81 | 3 |
 | **components/viewerWindow** |  | 39 | 2 |  |  |  | · | 7 |  | 3 |  |  |  | 3 | 15 |  | 23 | 13 |

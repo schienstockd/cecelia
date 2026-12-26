@@ -173,6 +173,10 @@ function _board_slot(i::Int, c)
         v = get(st, field, nothing)
         _nonempty(v) && (out[key] = string(v))
     end
+    get(st, :wholePops, false) === true && (out["wholePops"] = true)
+    # the lead a claim on this plot is about (api/src/leads/plot.jl)
+    lead = get(st, :lead, nothing)
+    lead isa AbstractDict && (out["lead"] = Dict{String,Any}(k => string(get(lead, Symbol(k), "")) for k in ("entryId", "leadId")))
     # A summary slot showing its plot type's OWN measure stores none — the panel falls back to
     # `spec.dataSource.measure` (SummaryPanel's `measure` getter) — so the summary said nothing about
     # what it plots. A 4kS67f "Track measures" board had speed in slot 0 and Kiwi reported speed "not
@@ -203,11 +207,43 @@ function _board_slot(i::Int, c)
     out
 end
 
+# What a stored board compares across images, spelled as `expand_board`'s `compare_by` takes it: "Panel",
+# "Treatment,Mouse", "per_image", "summarised"; "" when the board stores none (the frontend's default).
+function _board_compare_by(shared)::String
+    shared isa AbstractDict || return ""
+    s(k) = (v = get(shared, k, nothing); v === nothing ? "" : string(v))
+    s(:compareMode) == "by_attr" || return s(:compareMode)
+    join(filter(!isempty, [s(:compareAttr), s(:compareAttr2)]), ",")
+end
+
+"""
+    board_layout_summary(layout) -> Dict
+
+What one board layout shows, without its geometry: `{cols, rows, plots, compareBy?, poolGroups?}` (`board_summaries`).
+"""
+function board_layout_summary(lay)::Dict{String,Any}
+    out = Dict{String,Any}("cols" => 0, "rows" => 0, "plots" => Any[])
+    lay isa AbstractDict || return out
+    for k in ("cols", "rows"); out[k] = something(tryparse(Int, string(get(lay, Symbol(k), 0))), 0); end
+    contents = get(lay, :contents, nothing)
+    if contents isa AbstractVector
+        for (i, c) in enumerate(contents)
+            s = _board_slot(i - 1, c)
+            s === nothing || push!(out["plots"], s)
+        end
+    end
+    shared = get(lay, :shared, nothing)
+    cmp = _board_compare_by(shared)
+    isempty(cmp) || (out["compareBy"] = cmp)
+    shared isa AbstractDict && get(shared, :poolGroups, false) === true && (out["poolGroups"] = true)
+    out
+end
+
 """
     board_summaries(proj) -> Vector
 
-Every Analysis board in the project and what it shows: `[{name, cols, rows, plots: [{slot, kind, ref,
-measure?, chart?, popType?, groupBy?, statUnit?, imageAgg?, perPop?, pops?, highlight?, features?, title?}]}]`.
+Every Analysis board in the project and what it shows: `[{name, cols, rows, compareBy?, poolGroups?, plots: [{slot, kind, ref,
+measure?, chart?, popType?, groupBy?, statUnit?, imageAgg?, perPop?, wholePops?, lead?, pops?, highlight?, features?, title?}]}]`.
 Empty slots are omitted. Read-only, summary-level — never the stored layout geometry. Returns `[]`
 when the project has no boards.
 
@@ -236,21 +272,7 @@ function board_summaries(proj::CciaProject)
         t isa AbstractDict || continue
         id = get(t, :id, nothing)
         lay = id === nothing ? nothing : get(layouts, "tab:$(id)", nothing)   # String keys — normalise_boards
-        plots = Any[]
-        cols = rows = 0
-        if lay isa AbstractDict
-            cols = something(tryparse(Int, string(get(lay, :cols, 0))), 0)
-            rows = something(tryparse(Int, string(get(lay, :rows, 0))), 0)
-            contents = get(lay, :contents, nothing)
-            if contents isa AbstractVector
-                for (i, c) in enumerate(contents)
-                    s = _board_slot(i - 1, c)
-                    s === nothing || push!(plots, s)
-                end
-            end
-        end
-        push!(out, Dict{String,Any}("name" => string(get(t, :name, get(t, :id, "?"))),
-                                    "cols" => cols, "rows" => rows, "plots" => plots))
+        push!(out, merge!(board_layout_summary(lay), Dict{String,Any}("name" => string(get(t, :name, get(t, :id, "?"))))))
     end
     out
 end
