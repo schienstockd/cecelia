@@ -99,18 +99,23 @@ end
 _kiwi_project_ok(puid) = !isempty(puid) && _valid_asset_id(puid) && isfile(joinpath(projects_dir(), puid, "project.json"))
 
 """
-    kiwi_start_turn(puid, prompt; refs, reasoning, model, follow_up, profile) -> (status, record)
+    kiwi_start_turn(puid, prompt; refs, reasoning, model, follow_up, profile, …) -> (status, record)
 
 Validate and launch one turn in the background; the pieces of `api_kiwi_turn` that don't parse HTTP.
 Returns the record immediately (status `running`); `kiwi:step` / `kiwi:done` carry the rest. The record
 carries the active Kiwi `profile` it ran under (LOGIN_CREDENTIAL_ISOLATION_PLAN D8; read it back with
-`turn_profile`) — overridable so a per-tab picker can hand one in.
+`turn_profile`) — overridable so a per-tab picker can hand one in. `timeout_s`, `reply_schema` (with its
+`validate` and `reask`) and `mcp_config_path` go to `run_kiwi_turn`, whose defaults are Kiwi's.
 """
 function kiwi_start_turn(puid::AbstractString, prompt::AbstractString; refs = Any[], reasoning::Bool = false,
                          model::AbstractString = observer_default_model(), follow_up::AbstractString = "",
                          profile::AbstractString = Cecelia.active_profile_name(),
                          system_prompt::Union{Nothing,AbstractString} = nothing,
                          allowed_tools::Union{Nothing,AbstractVector} = nothing,
+                         timeout_s::Union{Nothing,Real} = nothing,
+                         reply_schema::Union{Nothing,AbstractString} = nothing,
+                         validate::Union{Nothing,Function} = nothing, reask::Union{Nothing,Function} = nothing,
+                         mcp_config_path::Union{Nothing,AbstractString} = nothing,
                          extra::AbstractDict = Dict{String,Any}(), on_done::Function = _ -> nothing)
     # The AI switch (app/src/ai/ai_switch.jl): every in-app model turn — Kiwi and the claim review —
     # starts here, so this one check keeps them all from spawning.
@@ -147,19 +152,21 @@ function kiwi_start_turn(puid::AbstractString, prompt::AbstractString; refs = An
     started || return 409, Dict{String,Any}("error" => "Kiwi is already working on this project")
     tid = rec["turnId"]
     start_job!(tid)
+    # only what the caller set, so everything else keeps `run_kiwi_turn`'s own default
+    own = (; (k => v for (k, v) in pairs((; system_prompt, allowed_tools, timeout_s, reply_schema, validate, reask,
+                                            mcp_config_path)) if v !== nothing)...)
     Threads.@spawn _kiwi_run_turn!(rec, agent, refs; session_id = conv === nothing ? "" : conv.sessionId,
-                                   system_prompt, allowed_tools, on_done)
+                                   own, on_done)
     200, rec
 end
 
 # The worker: run, broadcast steps, record, broadcast done. Never throws — a crash is a failed turn.
 function _kiwi_run_turn!(rec::Dict{String,Any}, agent, refs; session_id::AbstractString = "",
-                         system_prompt = nothing, allowed_tools = nothing, on_done::Function = _ -> nothing)
+                         own::NamedTuple = (;), on_done::Function = _ -> nothing)
     puid, tid = rec["projectUid"], rec["turnId"]
     step(s) = (push!(rec["steps"], s);
                broadcast_ws(Dict{String,Any}("type" => "kiwi:step", "projectUid" => puid, "turnId" => tid, "step" => s)))
     try
-        own = merge(system_prompt === nothing ? (;) : (; system_prompt), allowed_tools === nothing ? (;) : (; allowed_tools))
         out = run_kiwi_turn(puid, rec["prompt"]; refs, agent, reasoning = rec["reasoning"], session_id,
                             prior_refs = get(rec, "priorRefs", Any[]),
                             prior_results = get(rec, "priorResults", Dict{String,Any}()),

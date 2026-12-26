@@ -49,13 +49,13 @@ Functions taking each object as their first argument, by area — where the code
 | Area | `CciaProject` | `CciaSet` | `CciaImage` |
 |---|---|---|---|
 | model | 33 | 11 | 79 |
+| plots+boards | 14 | 16 | 38 |
 | ai+lab log | 40 |  | 24 |
 | gating |  | 2 | 62 |
-| plots+boards | 14 | 12 | 37 |
 | qc+checks | 4 | 33 | 15 |
 | tracking+spatial |  |  | 34 |
+| run history |  |  | 28 |
 | tasks |  |  | 27 |
-| run history |  |  | 25 |
 | scheduler+chains | 19 |  | 4 |
 | run records |  |  | 17 |
 | jobs (export, import, maintenance) | 1 |  | 13 |

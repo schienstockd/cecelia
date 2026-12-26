@@ -175,6 +175,7 @@ function _pop_df_tracks(img::CciaImage, load_map::Function, pops, default_vn::Ab
         trow = Dict(Int(t) => i for (i, t) in enumerate(ttab.label))
 
         for pop in vpops
+            (is_root(pop) || has_pop(m, pop)) || continue      # on some images of the set only: skipped, as for cells
             tids = unique(cell_tid[l] for l in cells_in_pop(m, pop) if haskey(cell_tid, l))
             rows = [trow[t] for t in tids if haskey(trow, t)]
             isempty(rows) && continue

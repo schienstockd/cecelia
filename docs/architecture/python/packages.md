@@ -26,7 +26,7 @@ flowchart LR
     runners__spatialAnalysis["runners: spatialAnalysis<br/><small>7 files · 1.0k lines</small>"]
     runners__tracking["runners: tracking<br/><small>3 files · 0.1k lines</small>"]
   end
-  MCP_server__cecelia_mcp_["MCP server (cecelia_mcp)<br/><small>22 files · 8.7k lines</small>"]
+  MCP_server__cecelia_mcp_["MCP server (cecelia_mcp)<br/><small>23 files · 8.7k lines</small>"]
   cecelia_utils["cecelia.utils<br/><small>65 files · 24.8k lines</small>"]
   cecelia_writers["cecelia.writers<br/><small>4 files · 1.2k lines</small>"]
   cecelia_client["cecelia_client<br/><small>1 files · 0.3k lines</small>"]

@@ -511,7 +511,7 @@ function lead_compare(t::LeadTable, c::LeadContrast)::LeadComparison
         push!(checks, _lead_check_matched(t, c, rows, v, used, paired, name, col))
     end
     isempty(t.nuisances) && push!(checks, LeadCheck(LEAD_MATCHED, "", LEAD_NOT_RUN, Dict{String,Any}(),
-                                                    "No size, depth, time or track length to match for"))
+                                                    "No size, depth, time or track duration to match for"))
     for (attr, level_of) in t.levels
         push!(checks, _lead_check_levels(t, c, rows, used, paired, effect, attr, level_of))
     end
@@ -561,8 +561,9 @@ _lead_chance_row(d::AbstractDict) = (g(k) = get(d, k, get(d, Symbol(k), nothing)
     lead_verdicts(comparisons; alpha = CLAIM_ALPHA) -> Dict{String,LeadVerdict}
 
 Contrast key → lead, maybe or failed, over EVERY comparison made on the set in any run: `LeadComparison`s or
-the dicts `lead_comparison_dict` stored, oldest first. A failed check is `LEAD_REJECTED`; the rest is a lead only
-when it survives Holm's correction over every comparison made, failed ones included, and a maybe otherwise.
+the dicts `lead_comparison_dict` stored, oldest first. A failed check, or a p not below `alpha` on its own, is
+`LEAD_REJECTED`; the rest is a lead only when it survives Holm's correction over every comparison made, failed ones
+included, and a maybe otherwise: clear alone, but not after the count.
 Asking again on the same data changes nothing: the same contrast with the same p counts once. When its p
 changed (a gate edited, an image excluded) both count, and the latest is the one judged, so trying again on
 altered data has its price. More comparisons only make Holm's correction harder, so a longer list never
@@ -579,7 +580,7 @@ function lead_verdicts(comparisons; alpha::Real = CLAIM_ALPHA)::Dict{String,Lead
     tried = collect(made)
     adjusted = Dict(zip(tried, _holm(Float64[last(x) for x in tried])))
     Dict(k => (a = adjusted[(k, p)];
-               LeadVerdict(!holds ? LEAD_REJECTED : a <= alpha ? LEAD_FOUND : LEAD_MAYBE, p, a, length(tried)))
+               LeadVerdict(!holds || p >= alpha ? LEAD_REJECTED : a <= alpha ? LEAD_FOUND : LEAD_MAYBE, p, a, length(tried)))
          for (k, (p, holds)) in latest)
 end
 
