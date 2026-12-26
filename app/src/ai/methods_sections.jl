@@ -61,6 +61,7 @@ const _MR_CORRECTIONS = Dict(
                                     ["label.merge" => "merge", "label.split" => "split", "label.remove" => "removal"]),
     "tracking.correct"          => ("trackOps", "Tracks were corrected by hand",
                                     ["track.join" => "join", "track.split" => "split", "track.remove" => "removal",
+                                     "track.swap" => "swap",
                                      "points.remove" => "track-point removal", "points.add" => "track-point addition"]))
 _MR_CORRECTIONS["segment.correct_measures"]  = _MR_CORRECTIONS["segment.correct"]
 # drawn in the viewer: its ops come from the correction journal (`_mr_entries`)

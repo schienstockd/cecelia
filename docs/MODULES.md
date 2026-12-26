@@ -511,7 +511,7 @@ importing over a slow network share).
 ### `group` — the sub-heading a function sits under in the picker
 
 ```json
-{ "fun_name": "segment.correct", "category": "Segment", "group": "Correct" }
+{ "fun_name": "tracking.correct", "category": "Track", "group": "Correct" }
 ```
 
 Says what the function is **for** within its module. The module page's Function select renders each
@@ -545,6 +545,9 @@ rather than deleted.
 and the `taskDefs` label store hit the same `/api/tasks/definitions` and must still see hidden tasks —
 the whiteboard to offer the node, the label store to resolve its name for run tags. Filtering at the
 route would silently take the chain capability away too, which is the opposite of the intent.
+
+**`"retired": true`** goes beside it on a task that refuses to run and is kept only so old runs and saved
+chains can be read (`retired_correction.jl`): the chain palette leaves it out (`offeredTaskDefs`).
 
 ### `comingSoon` — flag a task as not-yet-ready without hiding it
 
@@ -1000,7 +1003,7 @@ measure kind, not the `live.`/`flow.` prefix); `"allObs": true` offers EVERY obs
 regions and the rest too. For a task that can rank or weight by any measure (`spatialAnalysis.roiDiscovery` → *Rank by*); a model-fitting
 picker keeps the default, where an id-like obs column would be a feature nobody meant.
 
-**`motionDimsSelection`** — `auto | 2D | 3D` selector for whether track/behaviour measures are computed in-plane or in full 3D (used by `tracking.track_measures`). In `auto` it calls `GET /api/tracking/motion-dims` for the selected image + sibling `valueName` (server-side detector, cached by h5ad mtime) and shows the recommendation **+ a warning before Run** (e.g. "Auto → 2D — z is non-migratory jitter…"), with override to 2D/3D. Value sent: `"auto"`/`"2D"`/`"3D"`; the handler resolves `auto` via `detect_motion_dims`. See `docs/TRACKING.md` → *Motion dimensionality*.
+**`motionDimsSelection`** — `auto | 2D | 3D` selector for whether track/behaviour measures are computed in-plane or in full 3D (used by `tracking.track_measures`). In `auto` it calls `GET /api/tracking/motion-dims` for the selected image + sibling `valueName` (server-side detector, cached by h5ad mtime) and shows the recommendation **+ a warning before Run** (e.g. "Auto → 2D — z reads as jitter…"), with override to 2D/3D. Value sent: `"auto"`/`"2D"`/`"3D"`; the handler resolves `auto` via `detect_motion_dims`. See `docs/TRACKING.md` → *Motion dimensionality*.
 ```json
 { "key": "dims", "label": "Motion dimensions", "type": "motionDimsSelection", "default": "auto" }
 ```
@@ -1070,8 +1073,8 @@ the new one is absent: the form (`savedValueFor` in `paramValues.ts`) and every 
 { "key": "createUmap", "formerKeys": ["mergeUmap"], "label": "Calculate UMAP", "type": "bool", "default": true }
 ```
 
-**`oneOff` — a value that belongs to one run.** A correction's edit list (`labelOps`, `trackOps`) names
-labels and tracks by id, so an earlier run's list would edit whatever holds those ids now. Set
+**`oneOff` — a value that belongs to one run.** A correction's edit list (`trackOps`) names
+tracks by id, so an earlier run's list would edit whatever holds those ids now. Set
 `"oneOff": true` and the form never fills the param from an earlier run, another image's settings or a
 vault (`withoutOneOff` in `paramValues.ts`), and empties it once the run is sent (`afterSubmit`). Typed
 but not run, it survives navigation like any edit. The run log still records it, and chain from history
@@ -1578,7 +1581,7 @@ values (strings, numbers, a sibling's value): the watch compares them as one JSO
 
   | | message / severity | flag |
   |---|---|---|
-  | motion dims | "2D recommended" — a mild, actionable note | z is *reversing*: the axis is jitter (`fail`) |
+  | motion dims | "2D recommended" — a mild, actionable note | z is *reversing*: the axis reads as jitter (`fail`) |
   | grid spacing | "64×64 grid · 33 MB" — an ordinary setting | image uncalibrated, so µm are read as px (`warn`) |
 
   **Rule of thumb: if re-running with a different setting would not change it, it is a flag, not a
@@ -1688,7 +1691,7 @@ Files created by the final step are never deleted.
 A generic `CompositeTask` struct in `task.jl` handles execution:
 
 1. Looks up each step's task via `_task_from_fun_name`.
-2. Passes the full composite params dict to step 1, plus `params["_compositeRunId"]` (`COMPOSITE_RUN_ID_KEY`) — one fresh id per image-scope composite run, the same for every step. A step that leaves state on disk for a later step of the same run stamps it with this id, and the later step refuses a missing or different one, so a run that aborted mid-way cannot hand its leftovers to a later run or to the step run on its own (the correction carry-over, `app/src/tasks/segment/carry_over_sidecars.jl`).
+2. Passes the full composite params dict to step 1.
 3. After each step, injects `params["valueName"] = result["valueName"]` so the next step reads the previous step's output. Each step re-reads `ccid.json` from disk and finds the filepath registered by the previous step. The set-scope composite additionally threads `result["stateColumn"]` → `params["hmmStates"] = [stateColumn]`, so `behaviour.hmm` chains states → transitions on a single user-set `colName` without exposing the derived state column (see `hideInComposite` above).
 4. If any step returns `nothing` (failure), the composite aborts and returns `nothing` immediately — no cleanup is attempted.
 5. Progress from each step is scaled into a `1/N` slice of the total bar (step 1 → 0–50%, step 2 → 50–100% for a two-step composite).
@@ -1940,7 +1943,7 @@ working untouched; there is no migration.
   `segment.measureLabels` (its `outputValueName` picks the label set it re-measures, so the run log records
   the re-measure as a write INTO that set and its `replaces`); a composite inherits its first step's
   (`task_writes_into_key` folds the same way).
-  A task that rewrites the label set it reads IN PLACE, adding no columns and naming no output (a bare
+  A task that rewrites the label set it reads IN PLACE, adding no columns and naming no output (the retired
   `segment.correct`), declares `"rewritesInPlace": "<param key>"` instead — not `writesInto` (only a task that also measures the set again declares both, plus
   `"sameWorkAs": ["segment.measureLabels"]`: `segment.update_measures`): it banks
   nothing by name and is never a maker; the run log records a `replaces` of that set, so a reader of its

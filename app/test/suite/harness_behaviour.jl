@@ -124,6 +124,15 @@ end
         run = Cecelia._clustfeatures_entry(img_track_props_path(img_sub, "pts"), "h")   # what the run logged
         aggs = [c for c in run["features"] if startswith(c, "live.cell.speed.")]
         @test !isempty(aggs) && Set(run["transformCols"]) == Set(vcat(aggs, "live.track.displacement"))
+        # minimum track length: a track with exactly that many frames is clustered, one shorter is not
+        cut = [PlantedTrack(tr.kind, tr.xy[1:(i == 1 ? 5 : i == 2 ? 6 : end), :], tr.truth) for (i, tr) in enumerate(field)]
+        img_cut = image("short-tracks")
+        harness_import_and_measure!(img_cut, cut, "pts")
+        harness_run("clustTracks.cluster", [img_cut], Dict{String,Any}(
+            "popsToCluster" => ["pts/_tracked"], "valueNameSuffix" => "h", "createUmap" => false,
+            "clusterMeasures" => motility, "minTracklength" => 6))
+        t_cut = sort!(label_props(img_track_props_path(img_cut, "pts")) |> select_cols(["clusters.h"]) |> as_df, :label)
+        @test findall(c -> ismissing(c) || isnan(c), t_cut[!, "clusters.h"]) == [1]
         # a pick that is not clustered on fails the run rather than doing nothing
         @test_throws ErrorException clusters("mixed-log-stray"; only_log = ["live.track.duration"])
 
@@ -157,7 +166,7 @@ end
         @test motif_enrichment("bursts-recurring", 2) >= 2
         # The matrix profile is a self-join within each track (motif_discovery_run.py `_per_track_mp`):
         # a window is a candidate only if it recurs IN ITS OWN TRACK, so a pattern every track shows once
-        # — "short movement patterns shared across tracks", the task's stated purpose — is never one.
+        # is never one.
         # Here every burst has an identical copy in its twin track, and no motif cell is in a burst (#3052).
         @test_broken motif_enrichment("bursts-shared", 1) >= 2
     finally

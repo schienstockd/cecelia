@@ -38,7 +38,7 @@ import CcToggle from '../../components/CcToggle.vue'
 import RulePreviewDialog from './RulePreviewDialog.vue'
 import { POPULATION_PALETTE } from '../../plots/plot'
 import { useFieldDraft } from '../../composables/useFieldDraft'
-import { ref, computed, watch, useTemplateRef } from 'vue'
+import { ref, computed, watch, onBeforeUnmount, useTemplateRef } from 'vue'
 import { useGatingStore, type GateSpec, type TransformSpec } from '../../stores/gating'
 import { popNameError, popDisplayLabels } from '../../utils/popName'
 import { useLogStore } from '../../stores/log'
@@ -57,7 +57,8 @@ import { axisLabelWithUnit, isImageYAxis } from '../../utils/gatingAxes'
 import { measureGroups, groupedCols, isTrackPopType, STRUCTURAL_COL } from '../../utils/measureGroups'
 import { splitTrackAxis, trackAxisColumn, TRACK_AGG_LABEL } from '../../utils/trackAxis'
 import { coalesceByKey } from '../../utils/coalesce'
-import { getBuffer, getJson, refusalMessage } from '../../utils/api'
+import { getBuffer, getJson, isAbort, refusalMessage } from '../../utils/api'
+import { debouncedLatest } from '../../utils/debouncedLatest'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import { transformOverride, overrideTooltip } from '../../plots/autoOverride'
 import { splitXYL, splitXYZL } from '../../plots/valueColour'
@@ -293,20 +294,20 @@ const cellExtents = computed(() => histView.value ? { ...extents.value, yMin: 0,
 const cellViewExtents = computed(() => histView.value ? { ...viewExtents.value, yMin: 0, yMax: histView.value.yMax } : viewExtents.value)
 const cellYTicks = computed(() => histView.value?.yTicks ?? yTicks.value)
 
-async function fetchBuf(q: string): Promise<Float32Array> {
-  return new Float32Array(await getBuffer(`/api/gating/plotdata?${q}`))
+async function fetchBuf(q: string, signal?: AbortSignal): Promise<Float32Array> {
+  return new Float32Array(await getBuffer(`/api/gating/plotdata?${q}`, { signal }))
 }
 // BIDIR PR #4b Slice B — same fetch but with `withLabels=1`; response records carry the point's
 // label at the end (pair→triple or triple→quad). Only used for the BASE cloud fetch — pop-overlay
 // fetches stay label-less (the overlays don't subscribe to highlights, and adding labels there
 // would double the wire cost for no benefit).
-async function fetchBufWithLabels(q: string): Promise<Float32Array> {
-  return fetchBuf(`${q}&withLabels=1`)
+async function fetchBufWithLabels(q: string, signal?: AbortSignal): Promise<Float32Array> {
+  return fetchBuf(`${q}&withLabels=1`, signal)
 }
 
 // axes/extents/ticks + effective transforms + projected gate outlines — only when X/Y/transform/parent
 // change (NOT on membership change). Sends the PREFERRED transform; adopts what the server used.
-async function fetchMeta() {
+async function fetchMeta(signal?: AbortSignal) {
   const key = metaQ.value                    // snapshot: drop the response if the view moved on
   const meta = await getJson<{
     xExtent: [number, number]; yExtent: [number, number]
@@ -314,7 +315,7 @@ async function fetchMeta() {
     usedX?: Kind; usedY?: Kind; gates?: SrvGate[]; tracked?: boolean
     xSpec?: TransformSpec; ySpec?: TransformSpec; zSpec?: TransformSpec
     xUnit?: string; yUnit?: string; zUnit?: string
-    zExtent?: [number, number] | null; zTicks?: { pos: number; label: string }[]; usedZ?: Kind }>(`/api/gating/plotmeta?${key}`)
+    zExtent?: [number, number] | null; zTicks?: { pos: number; label: string }[]; usedZ?: Kind }>(`/api/gating/plotmeta?${key}`, { signal })
   // A newer fetch (image/segmentation/axis/parent switch) is already in flight — a late stale meta
   // would otherwise overwrite the fresh extents/ticks/gates (last-writer race), leaving the plot on
   // the wrong axes or blank until the user nudged a control. (Mirrors fetchGatesFor's key guard.)
@@ -360,20 +361,23 @@ function fetchGates(): Promise<void> {
 }
 // just the base population points (cheap; regl redraw is instant → smooth membership updates). Uses the
 // EFFECTIVE transforms so the cloud matches the extent + projected gates fetchMeta set.
-async function fetchPoints() {
+async function fetchPoints(signal?: AbortSignal) {
   if (!g.imageUid || !xChan.value || !yChan.value) return
   // plotmeta already answered `tracked: false` — a track-grained plot of an untracked segmentation
   // has no points, so don't ask for them (the server's own comment says the client skips the empty
   // data reads; only the message half was wired up). CLEAR them: leaving the previous image's cloud
   // under the "Not tracked yet" message would read as data.
   if (notTracked.value) { points.value = new Float32Array(0); baseValues.value = null; pointLabels.value = null; return }
-  const key = metaQ.value                    // snapshot the view; drop a stale response
+  // snapshot the question, transforms included: a read sent between an axis switch and its plotmeta
+  // already names the new axis but still carries the old one's transform
+  const query = () => plotQ(parent.value, effXs.value, effYs.value, effZs.value)
+  const asked = query()
   const colour = colourOn.value              // snapshot too: the response's stride depends on it
-  const buf = await fetchBufWithLabels(plotQ(parent.value, effXs.value, effYs.value, effZs.value))
+  const buf = await fetchBufWithLabels(asked, signal)
   // same last-writer guard as fetchMeta: if the image/segmentation/axis/parent changed while this
   // was in flight, an out-of-order resolve must NOT clobber the current cloud (the intermittent
   // "blank until I toggle a control" gap on image switch).
-  if (key !== metaQ.value) return
+  if (asked !== query()) return
   // colour-by → the body is [x,y,z,label] QUADS; else [x,y,label] TRIPLES. Same aligned-by-position
   // invariant `splitXYZ` established. `pointLabels` feeds the pickHighlight/trackHighlight overlay
   // (BIDIR PR #4b Slice B).
@@ -387,17 +391,24 @@ async function fetchPoints() {
 }
 
 // full reload: axes + points + layers (axes / parent / image / value-name change)
-async function fetchPlot() {
+// LAST REQUEST WINS (`debouncedLatest`): an axis or image switch aborts the older chain's request in
+// flight (`signal`) and the older chain stops between steps (`isCurrent()`), so it never goes on to
+// fetch layers for a view the user has left.
+const plotRun = debouncedLatest<void>(async (_a, isCurrent, signal) => {
   if (!g.imageUid || !xChan.value || !yChan.value) return
-  loading.value = true
   try {
-    await fetchMeta()
-    await fetchPoints()
-    await Promise.all([loadPopLayers(), loadOverlayLayers()])
+    await fetchMeta(signal)
+    if (!isCurrent()) return
+    await fetchPoints(signal)
+    if (!isCurrent()) return
+    await Promise.all([loadPopLayers(signal), loadOverlayLayers(signal)])
   } catch (e) {
+    if (isAbort(e) || !isCurrent()) return
     log.error(`Gating plot: ${e instanceof Error ? e.message : String(e)}`, { source: 'gating' })
-  } finally { loading.value = false }
-}
+  }
+}, { wait: 0, onState: st => { loading.value = st !== 'idle' } })
+function fetchPlot() { plotRun.schedule() }
+onBeforeUnmount(() => plotRun.cancel())
 
 // membership refresh (another plot changed a gate on the pop we're showing) — no axis reload
 async function refreshMembership() {
@@ -414,14 +425,20 @@ async function refreshMembership() {
 
 // per-population subset points (server owns membership) for the colour overlay — the pops
 // highlighted (eye) for THIS panel in the manager, each plotted on the current axes
-async function loadPopLayers() {
+async function loadPopLayers(signal?: AbortSignal) {
   const hl = props.highlight ?? []
   if (!hl.length || notTracked.value) { popLayers.value = []; return }   // untracked → nothing to overlay
+  // same last-writer guard as fetchPoints: a tick or a membership change reads outside `plotRun`, so an
+  // axis switch doesn't abort it, and its late reply would put the old axis's points on the new one
+  const queries = () => (props.highlight ?? []).map(path => plotQ(path, effXs.value, effYs.value))
+  const asked = queries()
   try {
-    popLayers.value = await Promise.all(hl.map(async path =>
+    const layers = await Promise.all(hl.map(async (path, i) =>
       ({ path, colour: g.flat.find(p => p.path === path)?.colour ?? UNASSIGNED_POP,
-         points: await fetchBuf(plotQ(path, effXs.value, effYs.value)) })))
+         points: await fetchBuf(asked[i]!, signal) })))
+    if (asked.join('\n') === queries().join('\n')) popLayers.value = layers
   } catch (e) {
+    if (isAbort(e)) return                     // superseded: the newer chain loads the layers
     log.error(`Gating population layers: ${e instanceof Error ? e.message : String(e)}`, { source: 'gating' })
   }
 }
@@ -430,15 +447,15 @@ async function loadPopLayers() {
 // server remaps the columns by channel name and answers a layer it can't draw with the reason (4xx),
 // which goes on the line under the chips instead of the log rail. A pooled layer is read image by image
 // (`loadPooledLayer`: counts first, then each capped at the smallest), an image it can't read named too.
-async function loadOverlayLayers() {
+async function loadOverlayLayers(signal?: AbortSignal) {
   const list = overlays.value
   if (!list.length || notTracked.value || !g.imageUid || !g.valueName) {
     overlayLayers.value = []; skipped.value = []; pooledInfo.value = new Map(); return
   }
-  const viewKey = () => metaQ.value + JSON.stringify(overlays.value.map(o => [overlayKey(o), o.equal]))
+  const viewKey = () => metaQ.value + JSON.stringify([effXs.value, effYs.value]) + JSON.stringify(overlays.value.map(o => [overlayKey(o), o.equal]))
   const key = viewKey()                          // drop a response the view moved on from
   const refIds = { imageUid: g.imageUid, valueName: g.valueName, popType: g.popType }
-  const quiet = { quiet: [400, 404, 422] }
+  const quiet = { quiet: [400, 404, 422], signal }
   const why = (e: unknown) => refusalMessage(e, 'no reply')
   const read = async (o: GateOverlay, pool: { imageUid: string; cap: number } | null = null) => new Float32Array(
     await getBuffer(`/api/gating/plotdata?${layerQ(g.projectUid(), refIds, o, xChan.value, yAxis.value,
@@ -461,13 +478,14 @@ async function loadOverlayLayers() {
       return { skip: [{ label, reason: why(e) }] }
     }
   }))
-  if (key !== viewKey()) return
+  // superseded (a newer chain aborted this one) or the view moved on: the newer read writes the row
+  if (signal?.aborted || key !== viewKey()) return
   overlayLayers.value = got.flatMap(r => r.layer ?? [])
   skipped.value = got.flatMap(r => r.skip)
   pooledInfo.value = info
 }
 // a layer added, removed or moved refetches; a recolour only repaints
-watch(() => overlays.value.map(o => `${overlayKey(o)}|${o.equal}`).join('\n'), loadOverlayLayers)
+watch(() => overlays.value.map(o => `${overlayKey(o)}|${o.equal}`).join('\n'), () => loadOverlayLayers())
 watch(() => overlays.value.map(o => o.colour).join(), () => {
   const colourOf = new Map(overlays.value.map(o => [overlayKey(o), o.colour]))
   overlayLayers.value = overlayLayers.value.map(l => ({ ...l, colour: colourOf.get(l.path) ?? l.colour }))
@@ -696,8 +714,10 @@ watch([() => g.columns, () => g.imageUid, () => g.valueName],
       () => { ensureChannels(); fetchPlot() }, { immediate: true, flush: 'post' })
 // zChan/zt/colourOn are in here because the colour measure changes what the POINTS request returns
 // (triples vs pairs) and what plotmeta reports for the ramp — not just how the dots are painted.
-watch([xChan, yChan, xt, yt, zChan, zt, colourOn, parent, () => props.axisFromZero], fetchPlot)
-watch(() => props.highlight, loadPopLayers, { deep: true })
+// A typed cofactor moves every point, like the transform it belongs to.
+watch([xChan, yChan, xt, yt, zChan, zt, colourOn, parent, () => props.axisFromZero,
+       () => props.ui.xcof, () => props.ui.ycof, () => props.ui.zcof], fetchPlot)
+watch(() => props.highlight, () => loadPopLayers(), { deep: true })
 // another plot changed the gate of the population we display (or an ancestor) → refresh smoothly
 const parentVersion = computed(() => g.popVersion[parent.value] ?? 0)
 watch(parentVersion, refreshMembership)
@@ -711,14 +731,14 @@ watch(parentVersion, refreshMembership)
 // snaps back on-plot on release — no more toggling the segmentation to force a redraw. fetchMeta also
 // returns the outlines, so this covers add/delete too. Signature logic → utils/childGateSig.ts (tested).
 const childGateSig = computed(() => childGateSignature(g.flat, parent.value))
-watch(childGateSig, fetchMeta)
+watch(childGateSig, () => fetchMeta())
 // a highlighted pop's membership changed elsewhere → refresh just its colour layer
 const hlVersion = computed(() => (props.highlight ?? []).reduce((s, p) => s + (g.popVersion[p] ?? 0), 0))
-watch(hlVersion, loadPopLayers)
+watch(hlVersion, () => loadPopLayers())
 // the same for a layer an edit on this tree can move (`movesWithBase`): its pop is often not `parent`
 const ovVersion = computed(() => overlays.value.filter(o => movesWithBase(o, overlayBase.value))
   .reduce((s, o) => s + (g.popVersion[o.pop] ?? 0), 0))
-watch(ovVersion, loadOverlayLayers)
+watch(ovVersion, () => loadOverlayLayers())
 // a task finished on the image we show (e.g. tracking → track_id appears, so a track plot goes from
 // "not tracked" to populated) → full reload. Same universal mechanism every other plot uses; gated by
 // the global autoRefreshOnTask setting. Interactive gating was the one plot family not wired in.

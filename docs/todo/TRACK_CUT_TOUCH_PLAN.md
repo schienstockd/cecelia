@@ -1,6 +1,7 @@
 # Tracks broken by cut or touching cells
 
-**Status:** parked (2026-12-24), decisions proposed, nothing built.
+**Status:** P0 run, P2 and P3 built (2026-12-24). P1 not built: P0 found the rule safe but weak, and below 50% restored
+the maintainer decides (*P0 result*).
 **Origin:** probe of a neutrophil tracking paper ([doi:10.3389/fbinf.2026.1748364](https://doi.org/10.3389/fbinf.2026.1748364)),
 row in [`../ai-assist/EXTERNAL_AUDITS.md`](../ai-assist/EXTERNAL_AUDITS.md). Its idea is that two
 tracks may share one object while cells touch. Checking whether that matters here found a second,
@@ -58,7 +59,7 @@ settings, `noiseProcessing` 1 because the stored 100 had no effect when they wer
 
 | Rule | Same-frame handovers | Clear colour | Colour changes | Right, corrected for chance |
 |---|---|---|---|---|
-| Decision 4's rule: volume kept, one cell diameter, one partner | 1,570 | 1,231 | 12 | 98.4% (about 97.6–99.1, bootstrap over movies) |
+| the first version of the rule: volume kept, one cell diameter, one partner | 1,570 | 1,231 | 12 | 98.4% (about 97.6–99.1, bootstrap over movies) |
 | of these, both tracks at least 5 frames | 843 | 654 | 10 | 97.4% |
 | volume kept, within 10 µm | 1,484 | 1,146 | 6 | 99.1% |
 | any handover within 20 µm, no rule | 6,600 | 3,957 | 582 | 75% |
@@ -73,7 +74,7 @@ by Claude, plus the change in cell count from frame to frame). Bad masks would t
 
 | Movies | Segmentation | Use |
 |---|---|---|
-| "T cells", `7b1jqm` and `J3ujwy` viewed of 16 | most cells outlined well, some bright debris; count changes 4–5% per frame in these two, 2.8–7.2% across all 16 | yes |
+| "T cells", 16 | most cells outlined well, some bright debris; count changes 2.8–7.2% per frame. `VNvvA8` and `jcRERt` dropped: most of what is outlined in view is debris, or masks that come and go | 14 |
 | "unimelb 3P spleen", 8 | masks on noise, unclear edges, too few cells, or failed drift correction; count typically changes 10–34% per frame | no |
 | MERTK `fXgbTl`, 31 frames | `default` mostly sensible; `memTom` and `flowTom` poor | a reported extra only |
 | MERTK, four more movies (`hAiGuB`, `UMq4v3`, `Dml3RG`, `x4E5HU`; 71–181 frames) | masks not looked at; count changes 0.8–5.4% per frame | not decided: look first, a candidate second dataset |
@@ -94,11 +95,11 @@ by Claude, plus the change in cell count from frame to frame). Bad masks would t
    follows: parent and root of the absorbed cells, and of any daughters of the absorbed track, are remapped. No
    re-measure of the segmentation. The cost is one position per repair taken from a part of the cell.
 4. **The rule is relative to the cell, never a fixed µm.** Volume kept on both sides, and pieces no further
-   apart than one cell diameter (from the volume in the frame before, voxel count × voxel size). The one-diameter limit replaces the 10 µm measured
-   above and is itself unmeasured. Constants in code, not settings.
+   apart than 0.8 of a cell diameter (from the volume in the frame before, voxel count × voxel size). One whole
+   diameter failed P0. Constants in code, not settings.
    More than one possible partner, or no frame before or after to compare with → no repair.
 5. **Touching cells are never repaired automatically.** They go to the Flagged list on the track timeline and
-   the user confirms. Which cell is which after they separate is a guess when both are the same type.
+   the user confirms. Which cell is which after they separate is a guess: where colour tells, about half changed places.
 6. **A touching repair is a gap, not a shared object.** The lost track is joined to the one that appears at the
    separation (`track.join`, which already allows a gap). No position is invented, and one `track_id`
    per cell stays true. The remaining track keeps the merged object; the flag names those frames,
@@ -117,8 +118,8 @@ more than one frame (count them in P0 first).
 `docs/validation/runs/`. Freeze the rule (Decision 4) first. Score btrack's output **before** the
 `minTimepoints` filter, re-tracked in a scratch copy.
 
-Movies: the "T cells" project only. Look through all 16 first: Claude makes the sheets, the maintainer decides
-which are dropped (masks on debris or background, or several cells in one mask, in most of the view). Write the
+Movies: the "T cells" project only. Look through all 16 first and decide which are dropped (done by Claude; the
+sheets are with the maintainer) (masks on debris or background, or several cells in one mask, in most of the view). Write the
 dropped ones and the reason down before scoring. Then split the rest at random, about half for the test and half held
 back, **by mouse and date**: the 16 cover only 8 such pairs, and some are repeat recordings of one field.
 Fix the split before scoring. ×1.5 was chosen on all 16, so the
@@ -146,6 +147,22 @@ The colour result is a prior check, not a gate: it was run on the movies the rul
 here has several types in one segmentation. If the rule changes, rerun it; a result below 97.6%, the
 low end of its interval, counts as a wrong-join failure.
 
+**P0 result (2026-12-24)**, `scripts/agent_eval/cut_cells.py`; full numbers in
+[`../validation/runs/2026-12-24-cut-and-touching-cells.md`](../validation/runs/2026-12-24-cut-and-touching-cells.md).
+
+| | Broken cuts restored (needs 80%) | Coincidences joined (at most 5%) |
+|---|---|---|
+| pieces up to one cell diameter apart, test half (9 movies) | 21% of 667 | 11.6% of 562 |
+| tightened to 0.8 of a cell diameter, held-back half (5 movies) | 17% of 379 | 2.6% of 305 |
+
+*Safe but misses cuts*, and below 50%, so P1 waits for the maintainer. Two reasons, both on the test half: in 52% of
+broken cuts btrack carries the old track on to another object, so no track ends and the rule has nothing to
+see; and T cell volumes change by more than ×1.5 between frames often enough that the volume test turns away real cuts.
+Dropping the volume test altogether would restore 36% at most, with 71% of coincidences joined. A better
+repair has to act before linking: find the two pieces, treat them as one cell, and track again. That is a new design.
+The colour check, rerun on the 14 movies with the tightened rule: 920 of 926 joins keep their colour, 98.9%
+corrected for chance as above (needs 97.6%). Not done: the MERTK extra, and the look at the 12 colour changes and 20 long joins.
+
 **P1 — cut cells.** A pure function in `tracking_utils.py` called in `track_objects` between `_track` and the
 `minTimepoints` filter; it needs the volume column beside the centroids, read by name. The
 cell diameter shares its formula with `object_stats` (`segmentation_utils.py`: sphere in 3D, circle in 2D); an
@@ -157,19 +174,22 @@ planted cut, planted coincidence, two possible partners, toggle off gives identi
 repair, a replay without the setting gives today's tracks. Divisions: with "Track branching" on, a start whose
 parent is the ending track is a daughter and is left alone.
 
-**P2 — touching cells on the timeline.** A `touch` kind in `find_track_issues`: both tracks exist before, one
-ends as the other gains its volume, and a track starts as that object shrinks again. The op is `track.join` across
-the gap. The scan reads volume as well as position, so `track_issues_for` and
-`/api/tracking/issues` pass it. Tests on planted tracks, including cells that never separate (no flag).
-If P0 stops the automatic repair, this phase also flags same-frame handovers that pass Decision 4's rule; the `gap`
-scan starts at 1 frame later and cannot see them.
+**P2 — touching cells on the timeline. Built.** A `touch` kind in `find_track_issues`: both tracks exist before, one
+ends as the other gains at least half its volume, and a track starts within 10 frames as that object shrinks
+again, centroids within 1.25 mean cell diameters. The op is `track.join` across the gap. Volumes come from
+`add_cell_volumes!`; a table without `area` gets no touch flags. On the 16 movies' stored tracks: 239 flags for 10,031
+tracks, about 15 a movie. Same-frame handovers of cut cells are not flagged; that would be the fallback if the
+maintainer drops P1.
 
-**P3 — the swap choice.** Two same-type cells can leave as either track. That repair is a split plus two
-joins, and `TrackIssue` holds one op, so it needs a list of ops applied together. Build only if the
-flags from P2 turn out to be swapped often: more than 1 in 10 of the first 50 reviewed, dismissed ones included.
+**P3 — the swap choice. Built with P2,** because the trigger (more than 1 in 10 swapped) was met before release: of
+76 flags where the two cells have different colours, the plain join was right in 35 and the cells had changed
+places in 39. No list of ops was needed: a `track.swap` edit (two tracks trade their cells from a frame on),
+applied to the two tracks that separate, makes the same join right. It is a button of its own beside Join
+and Split, and the flag's hover text names the tracks and the frame.
 
 ## Open
 
+- Is an automatic repair that restores 17% worth a toggle, is the retrack design above worth trying, or neither?
 - Do the 7 unclear events sort into either kind? Not needed for P0.
 - Did a repair change a result anyone reads? P1 reports track count, median duration and mean speed before
   and after on the 16 movies, so the effect of turning it on is known before release.

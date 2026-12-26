@@ -27,9 +27,10 @@
         write_mask("A", base)
         write_json_atomic(joinpath(root, "ccid.json"), Dict(
             "uid" => iu, "class" => "CciaImage", "name" => "still",
-            "labels" => Dict("A" => ["A.zarr"], "B" => ["A.zarr"], "H" => ["A.zarr", "H_halo.zarr"]),
+            "labels" => Dict("A" => ["A.zarr"], "B" => ["A.zarr"], "H" => ["A.zarr", "A_halo.zarr"]),
             "label_props" => Dict("A" => "A.h5ad", "H" => "H.h5ad")))
-        mkpath(joinpath(root, "labels", "H_halo.zarr"))
+        nuc = zero(base); nuc[1, 1, 1, 2] = 500           # an imported nucleus, under an id of its own
+        write_mask("A_halo", nuc)
 
         seq = Ref(0)
         function act(action; vn = "A", kw...)
@@ -235,13 +236,6 @@
         want = copy(edited)
         @test shown() == want
 
-        # the cockpit must not rewrite a mask with drawn edits on it
-        log = String[]
-        img = Cecelia.init_object(pu, iu)
-        @test Cecelia._run_task(Cecelia.SegmentCorrect(), img, Dict{String,Any}("valueName" => "A",
-            "labelOps" => [Dict("op" => "label.remove", "t" => 0, "ids" => [2])]); on_log = l -> push!(log, l)) === nothing
-        @test occursin("5 edit(s) drawn in the viewer", join(log, "\n"))
-
         # re-segmented: none of the edits show, editing waits for the user, the drawn work is set aside
         base2 = copy(base); base2[1, 1, 1, 1] = 9; write_mask("A", base2)
         @test shown() == base2
@@ -266,7 +260,7 @@
         write(attrs, JSON3.write(merge(JSON3.read(read(attrs, String), Dict{String,Any}),
             Dict("cecelia" => Dict("labelEdits" => Dict("log" => st.id, "seq" => st.seq))))))
         mv(live, joinpath(ready, "mask", "A.zarr"))
-        write(joinpath(ready, "manifest.json"), JSON3.write(Dict("valueName" => "A", "mask" => "A.zarr",
+        write(joinpath(ready, "manifest.json"), JSON3.write(Dict("valueName" => "A", "masks" => ["A.zarr"],
             "table" => "A.h5ad", "log" => st.id, "upTo" => last(st.edits).seq, "taskId" => "t9", "by" => "",
             "journal" => Cecelia.label_edit_journal(st.edits), "qc" => [])))
         s = q()
@@ -291,7 +285,10 @@
         # masks Edit can't handle say why
         seq[] = 0
         @test occursin("not been measured", act("undo"; vn = "B")[2].error)
-        @test occursin("halo", act("undo"; vn = "H")[2].error)
+        # one with a halo or nucleus mask is edited like any other, and a new cell takes no id of theirs
+        st, r = act("open"; vn = "H", t = 0, z = 0)
+        @test (st, r.alsoMasks, r.blocked) == (200, ["halo"], nothing)
+        @test act("paint"; vn = "H", t = 0, z = 0, size = 3, points = [[30, 4]])[2].cell == 501
         @test act("undo"; vn = "nope")[1] == 404
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")

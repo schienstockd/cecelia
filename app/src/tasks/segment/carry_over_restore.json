@@ -10,6 +10,8 @@
   "group": "Correction tools",
   "env": ["local"],
   "resource_pool": "io",
+  "hidden": true,
+  "retired": true,
   "requires": { "scale": ["xy"] },
   "params": [
     {

@@ -30,9 +30,6 @@ struct CompositeTask <: CciaTask
     fun_name::String
 end
 
-# Param key under which the image-scope composite executor hands each step its run id.
-const COMPOSITE_RUN_ID_KEY = "_compositeRunId"   # `_`: injected, so run logs + methods skip it
-
 const _COMPOSITE_SPEC_PATHS = Dict{String, String}()
 
 # A built-in composite's spec is keyed by name in `_COMPOSITE_SPEC_PATHS`; a custom one (`register_task!`)
@@ -100,8 +97,8 @@ const COMPOSITE_FORWARDED_KEYS = ("valueName", "outputValueName")
 
 # The keys a step BEFORE sets for a later step — the forwarded names, plus the HMM states step's produced
 # column, threaded into transitions as `hmmStates` (the set executor below) — so a later step's own spec
-# default for one never describes the run: `segment.correct` hands `measureLabels` the label set it
-# corrected, not `default`.
+# default for one never describes the run: a segmentation hands `measureLabels` the label set it
+# wrote, not `default`.
 const COMPOSITE_STEP_SET_KEYS = (COMPOSITE_FORWARDED_KEYS..., "hmmStates")
 
 # Whether step `i`'s spec default for `k` is one a composite run takes, absent from its params: the
@@ -359,11 +356,7 @@ function _run_task(task::CompositeTask, img::CciaImage, params::Dict{String,Any}
     end
 
     n_steps            = length(steps)
-    # One id per composite run, seen by every step: a step that leaves state on disk for a later step
-    # of the SAME run stamps it with this and refuses an unstamped or foreign stamp (the correction
-    # carry-over — a snapshot an aborted run left behind must not be restored by a later one).
-    cur_params         = merge(copy(params),
-                               Dict{String,Any}(COMPOSITE_RUN_ID_KEY => gen_uid(16)))
+    cur_params         = copy(params)
     result             = nothing
     intermediate_files = String[]   # filenames created by non-final steps
 
@@ -399,18 +392,15 @@ function _run_task(task::CompositeTask, img::CciaImage, params::Dict{String,Any}
         # Wire the step's output valueName as the next step's input. Both keys are forwarded —
         # `valueName` (what most tasks read) AND `outputValueName` (what producer-style tasks read,
         # e.g. measureLabels). A step that only sets `valueName` still works; one that also sets
-        # `outputValueName` (cellpose, coastal, segment.correct) carries it through so the next
+        # `outputValueName` (cellpose, coastal) carries it through so the next
         # step doesn't fall back to `VERSIONED_DEFAULT_VAL` and re-measure the WRONG segmentation.
         if result isa AbstractDict
             cur_params = _forward_step_names(cur_params, result)
 
             # `skipDownstream` — a step-level "chain complete, no more work needed" signal. Distinct
             # from a failure (`nothing`): the run succeeded, but the remaining steps have nothing to
-            # do. Introduced for `segment.correct` in the `segment.correct_measures` composite when
-            # every op resolved to a no-op — re-measuring the whole labels store to rebuild an
-            # identical h5ad is pure waste (and would fail loudly on any pre-existing shape drift
-            # between the labels and image, unrelated to the correction). Any producer task can opt
-            # in by returning `"skipDownstream" => true`.
+            # do (a step that changed nothing leaves nothing to re-measure). Any producer task can
+            # opt in by returning `"skipDownstream" => true`.
             if get(result, "skipDownstream", false) === true
                 remaining = n_steps - i
                 if remaining > 0

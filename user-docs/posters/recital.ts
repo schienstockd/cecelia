@@ -103,7 +103,7 @@ export const RECITAL: Poster = {
       ] },
       { kind: 'group', name: 'judging', gap: 60, rows: [
         { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'issue', kicker: 'The one list', colour: 'plain', title: 'GitHub issues',
-          text: 'Only a **wrong result**, or something a person or an agent really **hit**, with the evidence. Merging the fix closes it. Seen again, it reopens.',
+          text: 'Only a **wrong result** that ordinary use gives, or something a real run **hit**, in 60 words. Merging the fix closes it. Seen again, it reopens.',
           term: '{red wrong-result} #3362\n{amber hit} #3331' }] },
         { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'verify', kicker: 'Trace it, once', colour: 'pink', title: 'Verify',
           text: 'Before a fix is tried, a read-only agent traces the issue: **fix** it, ask the maintainer to **decide**, or close it with the reason.' }] },

@@ -137,7 +137,7 @@ def deps_brief(pr: dict, failed: _t.Sequence[str], logs: str, tree: pathlib.Path
         "`left` (no fix in our code: an upstream regression to wait out). For `left`, change nothing and "
         "say which package and versions to hold, and how: a Dependabot `ignore` entry with a version range, "
         "or a pixi cap, each with the `docs/TODO.md` item that lifts it. Open each `reason` with one "
-        "short sentence that says it all. `title` is the commit subject; `summary` its body: the culprit "
+        "short sentence that says it all, naming the bump and the fix: the PR shows only that one. `title` is the commit subject; `summary` its body: the culprit "
         "bump, what changed in it, and what you changed. Set `visual` if the fix changes what is drawn "
         "on screen."])
 
@@ -173,13 +173,13 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
         r = next((b for b in answer.get("bugs", []) if b.get("key") == key), {})
         closes = (f"Dependabot closes its own PR once these versions are on main." if bot == "Dependabot"
                   else f"#{n} is closed by hand after merging: the next run rebuilds `{UPDATE_DEPS_BRANCH}` from main.")
-        return "\n".join([answer["summary"].strip(), "",
+        return "\n".join([f"- `{key}`: **{r.get('outcome', 'left')}** — {_af.said_once(r.get('reason', ''))}",
+                          *_af.found_rows(answer), "",
                           f"Carries #{n}'s bump plus the fix that makes CI pass, worked unattended in the nightly "
                           f"fix window (`pixi run judge-deps`). Nothing here is merged until you merge it. {closes}",
                           *(["", "**Changes what is drawn on screen:** look at it before you merge."]
                             if answer.get("visual") else []),
-                          "", f"- `{key}`: **{r.get('outcome', 'left')}** — {r.get('reason', '')}",
-                          *_af.found_rows(answer), "", _af.footer(stamp or {})]) + "\n"
+                          "", _af.footer(stamp or {})]) + "\n"
 
     def handback(trusted: bool) -> str:
         return (f"back to you: #{n} stays red · " + (f"the work is in {tree.name}" if trusted else

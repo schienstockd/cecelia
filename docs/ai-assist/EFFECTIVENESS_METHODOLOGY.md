@@ -58,6 +58,7 @@ Adding a new event later is fine. Renaming one is painful.
 | `ratchet_hit` | When a CLAUDE.md ratchet flags something during a review or edit | `ratchet_id: str` (kebab-case matching CLAUDE.md), `file: str`, `line: int`, `outcome: <see below>` |
 | `human_override` | When the user overrules a finding or ratchet | `target_event_ref: {ts, event}`, `reason: str` |
 | `retrospective_miss` | Post-hoc misses: a bug found later that infra should have caught | `discovered_via: "pr_comment" \| "later_commit" \| "incident" \| "refactor"`, `original_pr: str`, `should_have_fired: str`, `bug_class: str` |
+| `issue_evidence` | When an issue is filed or an answer posted: what the short text leaves out | `number: int` (the issue), `text: str` |
 | `plan_logged` | When a plan doc is written into `docs/todo/` | `path: str`, `origin_session: str` |
 | `prompt_logged` | When a notable prompt or slash-command is recorded | `command: str` |
 | `attention_tick` *(reserved — no emitter yet)* | Weekly rollup of human-attention events. Landed as a schema placeholder by governance-layer audit Item 2; the emitter builds once four weeks of `_finding_resolved` data have accumulated (target: post-2026-10-24) and the burden trend becomes readable. See [`../todo/EFFECTIVENESS_LOG_PLAN.md#review-burden-monitoring`](../todo/EFFECTIVENESS_LOG_PLAN.md#review-burden-monitoring). | `window_days: int`, `findings_resolved: int`, `audit_prompts_added: int`, `manual_resolution_prs: int`, `human_attention_events: int` |
@@ -69,7 +70,7 @@ Enforced at write time in `python/cecelia/effectiveness/log.py::EVENT_TYPES` —
 `outcome` on findings and ratchet hits is one of:
 
 - `fixed_pre_commit` — the finding survived to the reservations recital, the fix was applied before commit. Strongest signal that the infra caught something real.
-- `filed` — a wrong result in a file the branch doesn't change, now an issue (its number is the `reason`).
+- `filed` — a wrong result that ordinary use hits, in a file the branch doesn't change, now an issue (its number is the `reason`).
 - `shipped_with_finding` — finding was raised, the author shipped anyway. Refused on new commits (`RETIRED_OUTCOMES`); old rows keep it.
 - `false_positive` — finding was raised, the user or the implementing agent determined it was wrong. Overhead cost.
 - `dropped_no_action` — the finding is right but minor, and left; the reason says why. On older rows also: not resolved before the session ended.

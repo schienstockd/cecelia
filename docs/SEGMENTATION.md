@@ -62,11 +62,8 @@ exactly the surviving ids. Measure reads it like any secondary store and writes
 - `haloWholeCell=true`: the whole grown object.
 - Growth is `skimage.segmentation.expand_labels`, so neighbours never overlap — they split the gap.
   XY-isotropic in pixels, the same as `labelExpansion`.
-- A label correction (`segment.correct`) rewrites the halo and nuc stores with the base, in the same
-  staged pass (`label_sibling_utils.carry_label_rewrite`). A halo pixel takes the corrected id of its
-  nearest pixel of the old cell — what re-growing it gives after a merge or split, with no halo size
-  needed; a removed cell's ring is dropped, its neighbours' rings are not re-grown into its space. A
-  nucleus goes whole to the split part holding most of it; a merge's nuclei both take the merged id.
+- An edit drawn in the viewer moves outlines, so the halo is grown again round the cells it changed
+  (`follow_siblings`): see *Update measures*.
 
 The use case is a nuclear-stain-only segmentation: gate on the nucleus (DAPI, shape) and on
 `halo_<marker>` for membrane markers. With a real membrane channel, segment it as `base` + `nuc`
@@ -117,7 +114,7 @@ Shape = image shape without the C axis. dtype = uint32.
 The OME-ZARR metadata includes `axes` (lowercase, no C) and per-level `coordinateTransformations` with physical scale from OME-XML (Y/X scale doubled at each pyramid level).
 
 **Every label store has as many levels as its image** — segmentation, `segment.ridges`,
-`segment.branching`, `segment.correct` and the task-preview stores alike. Levels are built by
+`segment.branching`, `segment.update_measures` and the task-preview stores alike. Levels are built by
 `zarr_utils.write_label_pyramid` (strided, so ids stay ids). The viewer reads a mask at exactly the
 level it draws the image at; a store with fewer levels answers 409 there (`label_level` in
 `api/src/viewer_api.jl`), and the viewer skips it and flags the row. Reading full resolution and
@@ -699,6 +696,8 @@ version from the package metadata (`importlib.metadata.version`; cellpose define
 `__version__`) and branches `_get_model`/`predict_slice` on it. Nobody without a Mac can run the
 v3 env, so `.github/workflows/verify-cellpose-v3.yml` runs real cyto3 through `predict_from_zarr`
 on a macOS arm64 runner (CPU) whenever the cellpose code or the pixi env changes.
+While [#3453](https://github.com/schienstockd/cecelia/issues/3453) is open it runs only by hand:
+`gh workflow run verify-cellpose-v3.yml --ref <branch>`.
 
 **Shipped v3 models.** Only `cyto2` and `cyto3`, the two built-ins. Both auto-download from
 cellpose's own server (~25 MB each) into `~/.cellpose/models/`; the install job fetches both
@@ -1956,6 +1955,13 @@ and table in together (`app/src/label_update.jl`).
   180 timepoints and 47k cells. It needs a run log with nothing on the mask or image since the last measure
   (`table_measured_as_is`), and the unedited cells at those timepoints to come out as before. Otherwise
   (settings changed, a table from before the µm fix, no cell to compare) everything is measured again.
+- **Nucleus and halo masks follow** (`label_sibling_utils.follow_siblings`), and are swapped in with the mask.
+  The halo ends up as one grown from the new outlines; neighbours whose ring gave or got room are measured
+  again too. Its size is the one the last run on record used (`last_halo_settings`) unless the store
+  shows another: a halo that reaches further, or stops short with room left (`halo_settings`). Crowded cells
+  hide the size, so with no run on record a cell drawn into free space can get too thin a halo there. A
+  nucleus stays with its cell while it lies in it more than in any other, else goes to the cell holding at
+  least half of it, else is removed. The viewer draws both as they were until the update.
 - **A table of another mask stops it.** An unedited cell that is gone, new or elsewhere means the ids name other
   cells now, so tracks can't be carried over by id: *Measure labels* first. The edits stay.
 - **Killed or refused, nothing is lost.** Before the swap the edits still wait; inside it, the next task,

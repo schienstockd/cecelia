@@ -70,6 +70,7 @@ let lastOverrides: AutoOverride[] | null = null
 async function render(pass = 0) {
   if (!host.value) return
   if (!Plot) Plot = await import('@observablehq/plot')
+  if (!host.value) return                        // closed while the library loaded
   // size from the panel body; fall back to sensible defaults before layout settles. Measured BEFORE the
   // build because the builder needs the width to decide whether the x tick labels fit their bands.
   const w = Math.max(160, host.value.clientWidth || 320)
@@ -333,6 +334,7 @@ async function toImageURL(type: 'png' | 'svg', caption = ''): Promise<string | n
   if (!host.value) return null
   const overlays = () => collectOverlayItems(host.value!, [legendNode, titleNode], plotTheme(false).ink)
   if (!Plot) Plot = await import('@observablehq/plot')
+  if (!host.value) return null                   // closed while the library loaded
   const w = Math.max(160, host.value.clientWidth || 320)
   const h = Math.max(140, host.value.clientHeight || 260)
   // the SAME build inputs as the on-screen render (width for the x-label fit, the measured legend band),

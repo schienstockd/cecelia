@@ -47,19 +47,17 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/opticalFlow/train_support_denoise_run.py` | `app/src/tasks/opticalFlow/train_support_denoise.jl:237` | `batchSize`, `blindConvChannels`, `bundleDir`, `channelNames`, `depth`, `earlyStop`, `epochs`, `inputFrames`, `learningRate`, `midChannels`, `midZOnly`, `minLossDelta` +10 |
 | `tasks/segment/af_cells_run.py` | `app/src/tasks/segment/af_cells.jl:141` | `exclude`, `groups`, `propsPath`, `qcOutPath` |
 | `tasks/segment/branching_run.py` | `app/src/tasks/segment/branching.jl:275` | `anisotropyBoxSize`, `anisotropyBoxUm`, `anisotropySource`, `branchLabelsOutPath`, `branchPropsOutPath`, `calcAnisotropy`, `calcFlattened`, `fibreChannels`, `flattenBranching`, `imPath`, `integrateTime`, `integrateTimeMode` +11 |
-| `tasks/segment/carry_over_run.py` | `app/src/tasks/segment/carry_over.jl:110`, `app/src/tasks/segment/carry_over.jl:167` | `phase`, `resultFile`, `snapshotFile`, `taskDir`, `valueName` |
 | `tasks/segment/cellpose_run.py` | `app/src/tasks/segment/cellpose.jl:228` | `imPath`, `models`, `qcOutPath` |
 | `tasks/segment/coastal_run.py` | `app/src/tasks/segment/coastal.jl:183` | `imPath`, `models`, `qcOutPath` |
-| `tasks/segment/correct_run.py` | `app/src/tasks/segment/correct.jl:196` | `imPath`, `labelsPath`, `ops`, `resultFile`, `siblings` |
 | `tasks/segment/import_labels_run.py` | `app/src/tasks/segment/import_labels.jl:109` | `imPath`, `matchIds`, `matchThreshold`, `outPaths`, `qcOutPath`, `sources` |
 | `tasks/segment/measure_labels_run.py` | `app/src/tasks/segment/measure_step.jl:47` | `imPath`, `labelDir`, `labelFiles`, `nThreads`, `outputValueName`, `timepoints` |
 | `tasks/segment/ridges_run.py` | `app/src/tasks/segment/ridges.jl:129` | `channelIndex`, `darkRidges`, `filter`, `haloOutPath`, `haloSize`, `haloWholeCell`, `imPath`, `labelsOutPath`, `minSizePx`, `perZ`, `qcOutPath`, `sigmaMax` +2 |
-| `tasks/segment/update_measures_run.py` | `app/src/tasks/segment/update_measures.jl:101`, `app/src/tasks/segment/update_measures.jl:121` | `axes`, `copy`, `logId`, `newTable`, `oldTable`, `partTable`, `phase`, `planes`, `resultFile`, `sameMask`, `seq`, `store` +2 |
+| `tasks/segment/update_measures_run.py` | `app/src/tasks/segment/update_measures.jl:106`, `app/src/tasks/segment/update_measures.jl:130` | `axes`, `copy`, `halo`, `logId`, `newTable`, `oldTable`, `partTable`, `phase`, `planes`, `resultFile`, `sameMask`, `seq` +4 |
 | `tasks/spatialAnalysis/cell_aggregates_mesh_run.py` | `app/src/tasks/spatialAnalysis/aggregatesMeshes.jl:61` | `aggregateIdCol`, `imPath`, `isAggregateCol`, `labelPath`, `labels`, `maxClusterDist`, `minCells`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath` |
 | `tasks/spatialAnalysis/cell_contacts_mesh_run.py` | `app/src/tasks/spatialAnalysis/contactsMeshes.jl:100` | `aLabelPath`, `aLabels`, `bLabelPath`, `checkContained`, `imPath`, `maxContactDist`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath`, `targets` |
 | `tasks/spatialAnalysis/cell_neighbour_stats_run.py` | `app/src/tasks/spatialAnalysis/neighbourStats.jl:165` | `basis`, `graphPath`, `graphSuffix`, `nPermutations`, `propsPaths`, `qcOutPath`, `randomState`, `segments`, `shufflePops`, `statsPath`, `stratify` |
 | `tasks/spatialAnalysis/cell_neighbours_run.py` | `app/src/tasks/spatialAnalysis/cellNeighbours.jl:120` | `graphPath`, `nNeighbours`, `neighbourMethod`, `neighbourRadius`, `perTimepoint`, `physicalSizes`, `qcOutPath`, `segments`, `windowSize` |
-| `tasks/spatialAnalysis/region_edge_run.py` | `app/src/tasks/spatialAnalysis/regionEdge.jl:154` | `closeRadius`, `distCol`, `edgePath`, `fillHoles`, `imPath`, `insideCol`, `maskPath`, `physicalSizes`, `pieceCol`, `propsPath`, `qcOutPath`, `regionLabels` |
+| `tasks/spatialAnalysis/region_edge_run.py` | `app/src/tasks/spatialAnalysis/regionEdge.jl:157` | `closeRadius`, `distCol`, `edgePath`, `fillHoles`, `imPath`, `insideCol`, `maskPath`, `physicalSizes`, `pieceCol`, `propsPath`, `qcOutPath`, `regionLabels` |
 | `tasks/spatialAnalysis/roi_discovery_run.py` | `app/src/tasks/spatialAnalysis/roiDiscovery.jl:95` | `groupBy`, `imPath`, `labels`, `labelsPath`, `maxRois`, `mergeGap`, `minObjects`, `propsPath`, `qcOutPath`, `rankBy`, `readCols`, `reviewLabels` +4 |
 | `tasks/spatialAnalysis/spatial_pattern_run.py` | `app/src/tasks/spatialAnalysis/spatialPattern.jl:123` | `graphPath`, `graphSuffix`, `nPermutations`, `nRadii`, `outPath`, `propsPaths`, `qcOutPath`, `rMax`, `randomState`, `stratify`, `targets` |
 | `tasks/tracking/bayesian_tracking_run.py` | `app/src/tasks/tracking/bayesian_tracking_steps.jl:37` | — |
@@ -88,7 +86,7 @@ Caller files per side; matching rules from `scripts/judge/coherence.py`, comment
 | `/api/blackboard` | 14 | `api/src/blackboard_api.jl`, `api/src/blackboard_plot_notes.jl` +1 | 2 | 1 |  |  |  |
 | `/api/projects` | 13 | `api/src/routes/project.jl`, `api/src/server.jl` | 5 | 2 | 1 |  |  |
 | `/api/chains` | 12 | `api/src/routes/chain.jl` | 3 | 2 |  |  |  |
-| `/api/tasks` | 12 | `api/src/routes.jl`, `api/src/routes/image.jl` +2 | 11 | 3 |  |  |  |
+| `/api/tasks` | 12 | `api/src/routes.jl`, `api/src/routes/image.jl` +2 | 12 | 3 |  |  |  |
 | `/api/analysis` | 11 | `api/src/routes/chain.jl`, `api/src/routes/image.jl` | 4 | 1 |  |  |  |
 | `/api/sets` | 8 | `api/src/routes.jl`, `api/src/routes/experiment_design.jl` +1 | 4 | 2 |  |  |  |
 | `/api/storage` | 8 | `api/src/routes.jl`, `api/src/storage_api.jl` | 1 |  |  |  |  |
@@ -171,7 +169,7 @@ Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 | `project:import` | `frontend/src/components/ProjectPanel.vue` | `api/src/sockets.jl` |
 | `task:cancel` | `frontend/src/components/ProjectPanel.vue`, `frontend/src/modules/TasksModule.vue`, `frontend/src/tasks/TaskList.vue` | `api/src/sockets.jl` |
 | `task:restart` | `frontend/src/modules/TasksModule.vue`, `frontend/src/tasks/TaskList.vue` | `api/src/sockets.jl` |
-| `task:run` | `frontend/src/components/CopyDialog.vue`, `frontend/src/composables/useVwLensQuery.ts`, `frontend/src/composables/useVwMeasureUpdate.ts` +4 | `api/src/sockets.jl` |
+| `task:run` | `frontend/src/components/CopyDialog.vue`, `frontend/src/composables/useVwLensQuery.ts`, `frontend/src/composables/useVwMeasureUpdate.ts` +3 | `api/src/sockets.jl` |
 | `viewer:hello` | — | `api/src/sockets.jl` |
 
 ### Julia → browser
@@ -261,7 +259,7 @@ Files per language that name each kind of project file (a reference, not necessa
 |---|---|---|---|
 | project.json | 11 |  |  |
 | ccid.json (image / set record) | 47 | 17 | 17 |
-| OME-ZARR (.zarr) | 37 | 38 | 11 |
-| .h5ad (cell data) | 39 | 23 | 6 |
+| OME-ZARR (.zarr) | 36 | 37 | 11 |
+| .h5ad (cell data) | 38 | 22 | 6 |
 | gating JSON | 25 | 1 | 6 |
-| run log | 51 | 7 | 26 |
+| run log | 52 | 8 | 26 |

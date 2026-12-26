@@ -23,8 +23,6 @@ from cecelia.effectiveness.recital import _slug  # noqa: E402
 
 
 _HANDLED = HANDLED_OUTCOMES
-_PR_IN_SUBJECT = re.compile(r"\(#(\d+)\)\s*$")
-_MERGE_PR = re.compile(r"^Merge pull request #(\d+)\b")
 #: Result review: a `reproduced` finding.
 _RESULT_FINDING = "result_review_finding"
 

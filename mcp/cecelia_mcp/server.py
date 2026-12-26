@@ -607,6 +607,7 @@ def get_module_params(category: str = "", fun_name: str = "", project_uid: str =
     the suggestion-relevant fields (UI-widget plumbing is stripped).{discovery} Numeric knobs (`type` int/float)
     also carry `min`/`max`/`step`. Pass `category` (the part before the dot in a fun_name — e.g.
     "tracking" for "tracking.bayesian_tracking") to get just that module; omit it for all modules.
+    `notLoaded` on a task: a custom module whose code Cecelia has not loaded, so it cannot run yet.
     Pass `fun_name` (e.g. "segment.cellpose") for ONE task — a whole module can be too large to read.
 
     **A `group` or `section` param NESTS its real knobs under its own `params`** — cellpose's diameter and

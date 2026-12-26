@@ -574,6 +574,9 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(spec["fun_name"], "tracking.bayesian_tracking")
         self.assertNotIn("env", spec)               # top-level UI plumbing stripped
         self.assertNotIn("resource_pool", spec)
+        self.assertNotIn("notLoaded", spec)
+        with _patch_urlopen({"custom": [{"fun_name": "custom.x", "params": [], "notLoaded": True}]}):
+            self.assertTrue(self.c.get_module_params("custom")["custom"][0]["notLoaded"])
         p_knob, p_sel, p_pop = spec["params"]
         self.assertEqual(p_pop["accepts"], ["live"])  # which pop types a picker takes — kept
         self.assertEqual((p_knob["min"], p_knob["max"], p_knob["default"]), (1, 200, 20))
@@ -585,6 +588,14 @@ class ClientTest(unittest.TestCase):
         with _patch_urlopen({}) as u:               # no category → all modules
             self.c.get_module_params()
         self.assertNotIn("category", u.call_args[0][0].full_url)
+
+    def test_module_params_leave_out_a_task_that_no_longer_runs(self):
+        raw = {"segment": [{"fun_name": "segment.cellpose"},
+                           {"fun_name": "importImages.remove", "hidden": True},   # still a chain step
+                           {"fun_name": "segment.correct", "hidden": True, "retired": True}]}
+        with _patch_urlopen(raw):
+            out = self.c.get_module_params("segment")
+        self.assertEqual([t["fun_name"] for t in out["segment"]], ["segment.cellpose", "importImages.remove"])
 
     def test_module_params_um_defaults_follow_the_images(self):
         # µm (`unit`) defaults scale with the image's pixel size; the server scales them when the call

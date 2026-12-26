@@ -1,6 +1,6 @@
 // What Edit draws on the image: the width of a brush stroke is the pixels it covers, at any zoom.
 import { describe, expect, it } from 'vitest'
-import { h } from 'vue'
+import { h, ref } from 'vue'
 import { mountInto } from '../../test/browser/mount'
 import VwEditOverlay from './VwEditOverlay.vue'
 
@@ -29,5 +29,18 @@ describe('VwEditOverlay', () => {
     const host = mount({ strokes: [stroke({ tool: 'split', pts: [[10, 10], [20, 40], [50, 10]] })] })
     const box = host.querySelector('path')!.getBBox()
     expect([box.x, box.y, box.width, box.height]).toEqual([10, 10, 40, 0])
+  })
+  it('the tools stay clear of the box at the top left, however far it reaches down', async () => {
+    const box = ref<HTMLElement | null>(null), tall = ref(false)
+    const host = mountInto({ render: () => h('div', { style: 'position:relative;width:600px;height:400px' }, [
+      h(VwEditOverlay, { matrix: null, strokes: [], brush: null, ghost: null, hint: '', tool: 'draw', ready: true, beside: box.value } as never),
+      h('div', { ref: box, style: `position:absolute;z-index:2;top:10px;left:10px;width:200px;height:${tall.value ? 300 : 25}px` })]) })
+    const tool = () => host.querySelector('.vw-edit-tool')!.getBoundingClientRect()
+    const right = () => box.value!.getBoundingClientRect().right
+    await expect.poll(() => box.value && tool().left < right()).toBe(true)
+    tall.value = true
+    await expect.poll(() => tool().left > right()).toBe(true)
+    tall.value = false
+    await expect.poll(() => tool().left < right()).toBe(true)
   })
 })

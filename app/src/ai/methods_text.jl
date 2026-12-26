@@ -105,8 +105,25 @@ function _mr_number(v::Real, unit::AbstractString)::String
     isempty(unit) ? s : unit in _MR_TIGHT_UNITS ? s * unit : "$s $unit"
 end
 
-"""One param value as a reader would say it — see the section comment. `p` is its spec (or nothing)."""
-function _mr_value_text(v, p)::String
+# The picked populations as names; one picked in two segmentations is two: "CD4 (A) and CD4 (B)".
+# `among` = the others the reader sees beside them (another image's pick), named apart from too.
+function _mr_picked_names(refs, among = String[])::Vector{String}
+    own = unique(string.(refs))
+    shown = union(own, string.(among))
+    names = methods_pop_phrases(shown)
+    segs = [first(_split_pop_ref(r, "{valueName}")) for r in shown]
+    twice(i) = any(j -> names[j] == names[i] && segs[j] != segs[i], eachindex(names))
+    unique!(String[twice(i) ? "$(names[i]) ($(segs[i]))" : names[i] for i in eachindex(own)])
+end
+
+# The population shares (`popfrac:` tokens) among param values, whichever slot holds them
+_mr_shares(vals)::Vector{String} =
+    unique!(String[c for v in vals for c in _mr_list(v) if c isa AbstractString && is_pop_fraction(c)])
+
+"""One param value as a reader would say it — see the section comment. `p` is its spec (or nothing).
+`shares` = the step's population shares (`_mr_shares`), so one share has one name in every slot;
+`among` = the populations other images picked (`_mr_picked_names`)."""
+function _mr_value_text(v, p; shares = String[], among = String[])::String
     t = p isa AbstractDict ? string(get(p, "type", "")) : ""
     _hp_empty(v) && p isa AbstractDict && haskey(p, "emptyText") && return string(p["emptyText"])
     # the picker's all-cells roots (`Tcells/`) name their label sets: "all" would claim every cell
@@ -116,8 +133,12 @@ function _mr_value_text(v, p)::String
         all(r -> is_root(r[2]), refs) && return "all segmented ($sets)"
         all(r -> is_root(r[2]) || r[2] == ROOT_TRACKED, refs) && return "all ($sets)"
     end
-    t == "popSelection" && return _mr_join(unique!(methods_pop_phrases(_mr_list(v))))
-    t == "labelPropsColsSelection" && return _mr_join(String[methods_measure_phrase(x) for x in _mr_list(v)])
+    t == "popSelection" && return _mr_join(_mr_picked_names(_mr_list(v), among))
+    if t == "labelPropsColsSelection"
+        cols = string.(_mr_list(v))
+        named = pop_fraction_labels(union(filter(is_pop_fraction, cols), shares))   # `popfrac:/qc/fast` → "fast share"
+        return _mr_join(String[get(() -> methods_measure_phrase(c), named, c) for c in cols])
+    end
     t == "channelSelection" && return _mr_join(String[string(x) for x in _mr_list(v)])
     t == "valueNameSelection" && return string(v) == VERSIONED_DEFAULT_VAL ? "raw" : string(v)
     if t == "select" && p isa AbstractDict
@@ -139,10 +160,12 @@ const _MR_ONE_PLURAL = r"(?<![\d.])1 (frame|image|timepoint|region|state|neighbo
 
 # Where the images disagree: each value with its image count, or a pointer to the table when the
 # values are too long to read inline (a list of channels per image)
-function _mr_spread_text(spread::AbstractVector, p)::String
+function _mr_spread_text(spread::AbstractVector, p; shares = String[])::String
     # `nothing` = that image's run logged no value; a param that says what empty means ran at it
     unlogged(v) = v === nothing && !(p isa AbstractDict && haskey(p, "emptyText"))
-    parts = [(unlogged(v) ? "not recorded" : _mr_value_text(v, p), n) for (v, n) in spread]
+    among = p isa AbstractDict && get(p, "type", "") == "popSelection" ?
+            unique!(String[string(r) for (v, _) in spread for r in _mr_list(v)]) : String[]
+    parts = [(unlogged(v) ? "not recorded" : _mr_value_text(v, p; shares, among), n) for (v, n) in spread]
     long = any(((v, _),) -> v isa AbstractVector && length(v) > 1, spread) ||
            any(((s, _),) -> occursin(",", s) || length(s) > 30, parts)
     long && return "set per image, see the table"
@@ -279,6 +302,7 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
     # a group's slots are its first entry's: another entry's spread is that entry's, left to the table
     speaks(k) = ((_, g, i) = _mr_slot(string(k)); isempty(g) || i == get(first_ix, g, 0))
     disputed = Dict{String,Any}(first(_mr_slot(string(k))) => v for (k, v) in spread if speaks(k))
+    shares = _mr_shares(Iterators.flatten((values(vals), (v for d in values(disputed) for (v, _) in d))))
     out = IOBuffer()
     for part in parts
         text = if part isa AbstractString
@@ -301,8 +325,8 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
             haskey(disputed, sk) && !_mr_sayable(first.(disputed[sk]), p) && return nothing
             hi = sk != k ? get(p, "maxFrames", nothing) : nothing
             ran(v) = hi !== nothing && v isa Real ? min(v, hi) : v
-            filled = haskey(disputed, sk) ? _mr_spread_text([(ran(v), n) for (v, n) in disputed[sk]], p) :
-                     haskey(vals, sk) && (!_hp_empty(vals[sk]) || (p isa AbstractDict && haskey(p, "emptyText"))) ? _mr_value_text(ran(vals[sk]), p) : nothing
+            filled = haskey(disputed, sk) ? _mr_spread_text([(ran(v), n) for (v, n) in disputed[sk]], p; shares) :
+                     haskey(vals, sk) && (!_hp_empty(vals[sk]) || (p isa AbstractDict && haskey(p, "emptyText"))) ? _mr_value_text(ran(vals[sk]), p; shares) : nothing
             filled === nothing && return nothing
             filled = replace(filled, "{valueName}" => something(get(vals, "valueName", nothing), VERSIONED_DEFAULT_VAL))
             filled *= _mr_frame_bounds(p) * _mr_speed_floor(p, idx, vals, disputed)

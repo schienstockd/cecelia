@@ -15,10 +15,10 @@ flowchart LR
   py["Python runners + cecelia lib"]
   mcp["MCP server<br/>mcp/cecelia_mcp"]
   disk[("Project dir")]
-  vue -->|"HTTP: 140 files call it"| jl
+  vue -->|"HTTP: 142 files call it"| jl
   vue -->|"WS: 14 types in"| jl
   jl -->|"WS: 48 types out"| vue
-  jl -->|"run_py: 60 scripts"| py
+  jl -->|"run_py: 58 scripts"| py
   mcp -->|"HTTP: 5 files"| jl
   py -->|"HTTP: 2 file"| jl
   vue -.-|"12 shared files"| py
@@ -34,8 +34,8 @@ Solid: a call or a message. Dotted: a data file both sides read (a schema, a sha
 
 | Boundary | Julia end | Other end | Contract kept by | Size | Gaps |
 |---|---|---|---|---|---|
-| Julia → Python | `app/src/py_runner.jl` `run_py` | `script_params()` in `python/cecelia/utils/script_utils.py` | params JSON keys; `[PROGRESS] n/total`; exit code | 60 scripts (54 task runners) | none |
-| Vue → Julia, HTTP | route table in `api/src/server.jl`, handlers across `api/src` | `frontend/src/utils/api.ts` (the client), routes named in 140 files | `docs/API.md` → *Route index* | 363 routes in 61 areas | none |
+| Julia → Python | `app/src/py_runner.jl` `run_py` | `script_params()` in `python/cecelia/utils/script_utils.py` | params JSON keys; `[PROGRESS] n/total`; exit code | 58 scripts (52 task runners) | none |
+| Vue → Julia, HTTP | route table in `api/src/server.jl`, handlers across `api/src` | `frontend/src/utils/api.ts` (the client), routes named in 142 files | `docs/API.md` → *Route index* | 363 routes in 61 areas | none |
 | MCP → Julia, HTTP | same routes | `mcp/cecelia_mcp/autonomous.py`, `mcp/cecelia_mcp/client.py` +3 | `mcp/cecelia_mcp` tool specs | 5 files | — |
 | Python → Julia, HTTP | same routes | `python/cecelia/cecelia_client.py`, `python/cecelia/scratch/layers.py` | — | 2 file | — |
 | Vue ↔ Julia, WebSocket | `api/src/sockets.jl` `handle_message` (in), `api/src/server.jl` `broadcast_ws` (out) | `frontend/src/stores/ws.ts` | `WsMsgType` table (in); type strings (out) | 14 in, 48 out | none, none, none |

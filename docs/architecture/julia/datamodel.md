@@ -55,8 +55,8 @@ Functions taking each object as their first argument, by area — where the code
 | qc+checks | 4 | 33 | 15 |
 | tracking+spatial |  |  | 34 |
 | tasks |  |  | 27 |
+| run history |  |  | 25 |
 | scheduler+chains | 19 |  | 4 |
-| run history |  |  | 22 |
 | run records |  |  | 17 |
 | jobs (export, import, maintenance) | 1 |  | 13 |
 | cell data |  |  | 8 |
