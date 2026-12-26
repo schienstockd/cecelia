@@ -165,9 +165,11 @@ def nightly(gh: "_issues.Gh", *, sha: str, now: _dt.datetime, until: float | Non
     sampled = [f for w in state["weeks"] for f in w["sample"]]
     todo = [{"id": f["slug"], "key": f["slug"], "marker": "a reviewer's finding", "kind": "fanout",
              **{k: f[k] for k in ("file", "line", "desc")}} for f in sampled if not f.get("verify")]
-    answered, summary = _verify.verify(todo, date=now.date().isoformat(), sha=sha, agent=agent, cap_usd=cap_usd, until=until)
-    if any(summary["tokens"].values()):   # what the effectiveness chart counts as the judge's
-        _load_sibling("review").append_auto({"step": "verify", "tokens": summary["tokens"]}, auto_log)
+    answered, summary = _verify.verify(todo, date=now.date().isoformat(), sha=sha, agent=agent, until=until,
+                                       cap_usd=cap_usd - _verify.spent_tonight(now, auto_log, by="rejections"))
+    if any(summary["tokens"].values()) or summary["reserved_usd"]:   # what the effectiveness chart counts as the judge's
+        _load_sibling("review").append_auto({"step": "verify", "by": "rejections", "tokens": summary["tokens"],
+                                               "usd": summary["reserved_usd"]}, auto_log)
     by_slug = {f["slug"]: f for f in sampled}
     for b in answered:
         by_slug[b["key"]]["verify"] = b["verify"]
