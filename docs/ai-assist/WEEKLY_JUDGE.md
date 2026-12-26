@@ -180,7 +180,8 @@ wrong results comes back ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLO
 The script and its step go when the four weeks are over.
 
 **Areas.** Every issue has one `area:` label, set when it is filed from its file (`cecelia.effectiveness.areas`, the table the weekly chart
-uses too, with finer rows for AF correction, drift, smoothing, tissue detection, behaviour states and the methods text).
+uses too, with finer rows for AF correction, drift, smoothing, tissue detection, behaviour states,
+spatial analysis and the methods text).
 A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 8 issues of one area and looks
 for a cause they share first; in `other`, only those on one file. Issues whose fix changes a result go in a session of
 their own, so their PR, which waits for you, holds up no other fix.

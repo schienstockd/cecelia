@@ -17,6 +17,15 @@ class AreasTest(unittest.TestCase):
         for name in areas.LABELS:
             self.assertLessEqual(len(name), 50)   # GitHub's limit
 
+    def test_spatial_analysis_is_one_area_whatever_the_language(self):
+        for f in ("app/src/tasks/spatialAnalysis/cellContacts.jl", "python/cecelia/utils/region_edge_utils.py",
+                  "python/cecelia/utils/spatial_pattern_utils.py", "app/src/spatial.jl",
+                  "app/src/plotDefinitions/spatial_interactions.json", "frontend/src/modules/SpatialAnalysisModule.vue"):
+            self.assertEqual((areas.issue_area(f), areas.file_area(f)), ("Spatial analysis", "Populations & clusters"))
+
+    def test_the_hmm_fit_is_with_the_behaviour_tasks(self):
+        self.assertEqual(areas.issue_area("app/src/behaviour/hmm.jl"), "Behaviour states")
+
     def test_a_title_votes_by_the_main_rows_only(self):
         self.assertEqual(areas.title_area("Region composition per mm² from a tissue outline"), "Populations & clusters")
 
