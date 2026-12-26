@@ -40,7 +40,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # TEMPORARY (#3453): macOS only on a manual run.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
         # `admin`: run as the admin, the installer calls sudo itself. `sudo`: `… | sudo sh`, which
         # must hand the work back to $SUDO_USER.
         how: [admin, sudo]

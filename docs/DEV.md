@@ -359,6 +359,10 @@ Why the runner is dev-only, and how it works: [`docs/RUNNER.md`](RUNNER.md).
 
 ## CI
 
+> **Temporary ([#3453](https://github.com/schienstockd/cecelia/issues/3453)): no macOS on PRs or pushes.**
+> GitHub's macOS runners often never take a job. `ci.yml` runs its macOS jobs nightly, and on a manual
+> run: `gh workflow run ci.yml --ref <branch>`. A green PR says nothing about macOS until then.
+
 Every push/PR runs `.github/workflows/ci.yml` — a smoke test from a fresh checkout, as **three
 parallel jobs per OS**, split by what each needs installed:
 
@@ -405,7 +409,10 @@ budget note at the top of `ci.yml` before adding a cache or a fourth job.
 
 ### Dependency updates
 
-Two bots open monthly PRs. Both run the full CI matrix.
+Two bots open monthly PRs. Both run the full CI matrix, without macOS while
+[#3453](https://github.com/schienstockd/cecelia/issues/3453) is open: before merging a lock refresh, run
+`gh workflow run ci.yml --ref update-deps` and `gh workflow run verify-cellpose-v3.yml --ref update-deps`,
+and wait for their macOS jobs.
 
 | Surface | Bot | PR |
 |---|---|---|
