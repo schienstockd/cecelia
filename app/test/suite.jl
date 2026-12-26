@@ -244,6 +244,14 @@ include(joinpath(@__DIR__, "suite", "stats_paired.jl"))
 include(joinpath(@__DIR__, "suite", "chain_from_history.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_hmm_sibling.jl"))
 include(joinpath(@__DIR__, "suite", "chain_preflight.jl"))
+include(joinpath(@__DIR__, "suite", "applied_track_edits.jl"))   # hand edits a tracking run would replace; its helpers serve the others
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_all_cells.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_pop_spelling.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_rename.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_one_by_one.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_remeasured.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_failed_run.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_rename_leftover.jl"))
 include(joinpath(@__DIR__, "suite", "chain_replay.jl"))
 # The draft Methods section: set / chain-run scopes (ai/methods_report.jl).
 include(joinpath(@__DIR__, "suite", "methods_report.jl"))
@@ -698,6 +706,8 @@ include(joinpath(@__DIR__, "suite", "card_features_as_clustered.jl"))   # cards 
 include(joinpath(@__DIR__, "suite", "result_review_heading_rayleigh_p.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_heading_small_n.jl"))
 include(joinpath(@__DIR__, "suite", "tracking_provenance.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_redrawn_pop.jl"))   # uses its fixture copy
+include(joinpath(@__DIR__, "suite", "result_review_track_edits_failed_run_unknown.jl"))
 
 # ── bf2raw_series_subdir testset ───────────────────────────────────
 # One section pinning the bioformats2raw --series N output-subdir resolver used by the

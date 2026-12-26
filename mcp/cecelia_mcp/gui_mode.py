@@ -71,6 +71,11 @@ def write_refusals(fun_name: str, check: dict, made_upstream: frozenset[str] = f
         bad.append(f"{fun_name} writes into the label set {name!r}, which the user made, so it changes "
                    "their cell table — segment a set of your own first, or design it (create_chain) "
                    "and let the user run it")
+    edits = check.get("trackEdits") or {}
+    if edits and name not in made_upstream:
+        # hand edits are the user's work, also on tracks in a set Claude made
+        bad.append(f"{fun_name} would replace {sum(edits.values())} track edit(s) the user made by hand in "
+                   f"{name!r} — design it (create_chain) and let the user run it")
     # an image version (ns "") becomes what the image opens on; a NEW image ("new-image": bin, crop,
     # register; or a fixed `default` not written into) leaves the source alone
     new_image = check.get("effect") == "new-image" or name == "default"

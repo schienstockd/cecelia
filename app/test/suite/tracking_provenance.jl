@@ -59,6 +59,34 @@ end
     end
 end
 
+# The run log says which populations were tracked before an edit; the table says whether their tracks are
+# still there (a deleted track set logs no tracking run). Helpers: applied_track_edits.jl.
+@testset "hand edits on a deleted track set are not at risk any more" begin
+    if !_have_kdieem_b()
+        @test_skip "KDIeEm B fixture missing"
+    else
+        img = _kdieem_b_img(); props = img_label_props_path(img, "B")
+        m = Cecelia.PopulationTree(; pop_type = "flow", value_name = "B")
+        for n in ("a", "b", "new"); add_pop!(m, n; filter_measure = "centroid_x", filter_fun = "gte", filter_values = 0.0); end
+        uid = Dict(n => pop_uid(m, "/" * n) for n in ("a", "b", "new"))
+        Cecelia.save_pop_tree!(m, img._dir)
+        held(f) = _stamp_sources!(props, t -> uid[f(t)])
+        held(t -> isodd(t) ? "a" : "b")
+        _te_track!(img, "a1", "B/a"); _te_edit!(img, "e1", 2); _te_track!(img, "b1", "B/b")
+        @test _te_asked(img, "B/a") == 2 && _te_asked(img, "B/b") == 0
+        held(_ -> "b")                                       # a's tracks are gone, no run says so
+        @test _te_asked(img, "B/a") == 0 && _te_asked(img) == 0
+        _te_edit!(img, "e2", 1); _te_track!(img, "old1", "B/old"); _te_edit!(img, "e3", 4)
+        @test _te_asked(img, "B/a") == 0 && _te_asked(img, "B/b") == 5
+        # tracks of a population renamed since: the log has its old name only, so any edit may be on them
+        held(_ -> "new")
+        @test _te_asked(img, "B/new") == 7 && _te_asked(img) == 7
+        # tracks from before the maker was recorded: nothing to rule out
+        _stamp_sources!(props, _ -> nothing)
+        @test _te_asked(img, "B/a") == 7
+    end
+end
+
 # Deleting one of two track sets rebuilds the track measures for the survivor. That rewrite is a
 # track-measures run: unlogged, the record dated the table to the run before the delete.
 @testset "deleting one of two track sets logs the track-measures rebuild as a run" begin

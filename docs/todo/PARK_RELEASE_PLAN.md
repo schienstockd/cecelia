@@ -222,8 +222,8 @@ Counted from the 147 parked records, the transcripts and Claude Code's job files
   question mark. Hence `NEEDS YOU:` and the *needs you* line, for a stop on a statement or a session no longer live.
 - **Cancelled macOS jobs held parked PRs overnight** (#3341, #3345, #3346): the tick re-ran those of `fix-*` PRs only. It
   now covers every PR set to auto-merge.
-- **Open: the queue.** 1–3 new sessions started a night on 21–23 Dec, and the oldest had waited three days. The fix's
-  reserved turn takes up to 5 h more.
+- **Open: the queue.** 1–3 new sessions started a night on 21–23 Dec, and the oldest had waited three days. Since
+  2026-12-26 the fix no longer takes weeknight time from it (`NIGHT_SCHEDULER_PLAN.md` D10).
 
 ## How we know it works
 

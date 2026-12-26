@@ -447,6 +447,11 @@ class GuiWriteRefusals(unittest.TestCase):
         # measuring or tracking into a set Claude made changes only Claude's work
         self.assertEqual(self._bad({"name": "B", "ns": "labels", "into": True}, aiMade=True), [])
 
+    def test_hand_edits_on_claudes_own_set_are_the_users(self):
+        bad = self._bad({"name": "B", "ns": "labels", "into": True}, aiMade=True, trackEdits={"i1": 2, "i2": 1})
+        self.assertEqual(len(bad), 1)
+        self.assertIn("3 track edit(s)", bad[0])
+
     def test_what_changes_the_users_results_is_refused(self):
         self.assertTrue(self._bad({"name": "B", "ns": "labels", "into": True}))        # tracking into the user's B
         # measuring where the image's default segmentation is unclear (label_props_active_pin)
