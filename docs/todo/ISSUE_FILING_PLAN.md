@@ -85,7 +85,7 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
 
 - **I1 — Filing** (D1–D4, D6): `agent_found.py`, the filing rule in root `CLAUDE.md`, the fix brief, `WEEKLY_JUDGE.md`,
   the README figure and recital poster where they say what is filed. Every script
-  that files (`agent_found.py` for agent-run errors and edited tests, `rejections.py`, `backlog.py` for stranded commits,
+  that files (`agent_found.py` for agent-run errors and edited tests (the tests until 27 December, now asked locally), `rejections.py`, `backlog.py` for stranded commits,
   `auto_fix.py` `file_tags` and `file_found`) passes a title, the place and one sentence, and puts the full finding in the
   log. It may leave out `Who hits it:` and whether the cause is new: verify answers both, comparing with the open issues on
   the same file (the same area once I3 is in). It merges a repeat only into the older issue, after checking that one is

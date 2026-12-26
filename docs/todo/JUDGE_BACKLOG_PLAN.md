@@ -115,7 +115,9 @@ makes wrong.
   - The nightly intake files them, and scans for new run reviews itself, since S7 removes the pass that does.
   - One issue per log key, matched on the key: a repeated error's run count grows, so its title can't be the match.
   - A key whose issue was declined stays closed, except a repeated error whose count has doubled. One closed as
-    fixed is reopened by a sighting later than the close (D7). An edited repro test is new each time.
+    fixed is reopened by a sighting later than the close (D7). An edited repro test is new each time. *Since 27 December
+    it is no issue: once its branch merged, verify answers it locally, its answer goes in the local log, and only a wrong
+    result that is back is filed. That one keeps D4's rule: only the maintainer closes it. The five filed before stay.*
   - Repeated errors and run reviews keep their own verify rules.
   - A key the newest record already carries as a live bug isn't filed.
   - *As built:* the pass takes the same intake (`agent_found.collect`) until S7 removes it. Verify's `guard` now

@@ -19,7 +19,7 @@ it can't say, verify answers.
 
 An agent that finds such a defect outside its change files it with `pixi run agent-found` instead of
 leaving it in a PR description. What only the local log knows is filed the same way (`file_logged`, each
-night): an error agent runs hit, a person's review of a run, an edited repro test. The issue is authored by
+night): an error agent runs hit, a person's review of a run. The issue is authored by
 the owner's `gh`, labelled `agent-found` and with its evidence, signed and locked. `backlog.py` reads the open
 ones: each is verified once, then fixed, and the fix PR closes it (D7).
 
@@ -50,6 +50,7 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import auto_run  # noqa: E402
+from cecelia.effectiveness.git_context import merged_pr_heads  # noqa: E402
 from cecelia.effectiveness.log import append_event  # noqa: E402
 from cecelia.effectiveness.public_text import defuse, leaks, show_tags  # noqa: E402
 
@@ -93,10 +94,11 @@ NO_EVIDENCE = (f"not filed: the text has no `{WRONG_RESULT}: …` line (a wrong 
                f"that someone would use) and no `{HIT}: …` line (the run, log or report where it was met; a case "
                "built to check the code doesn't count). A defect that is neither isn't filed: fix it, or call it "
                "minor in the PR description")
-#: With `run_reviews.EVENT`, the rows of the local log that become issues (`file_logged`).
+#: A commit changed the test of a reproduced finding (`edited_repros`).
 TEST_EDITED_EVENT = "result_review_test_edited"
-#: Logged when one did, or was seen again while its issue is open: `{key, row_ts, number, runs}`. `number` is
-#: None for one the weekly judge had dismissed without an issue (`settle_swept`).
+#: Logged when a `run_reviews.EVENT` row became an issue (`file_logged`) or was seen again while its issue is open, and
+#: when an edited repro was answered (`settle_repro`): `{key, row_ts, number, runs}`. `number` is None for one that
+#: needed no issue, or that the weekly judge had dismissed (`settle_swept`).
 FILED_EVENT = "issue_filed"
 #: How such an issue names its row, so the judge can add what the log says, which stays off GitHub.
 LOG_KEY = re.compile(r"^Log key: `([\w-]+)`", re.M)
@@ -321,16 +323,6 @@ def _run_issue(row: dict) -> dict:
             "where": f"{p['file']}:{p['line']}" if p.get("file") and p.get("line") else None}
 
 
-def _test_edited_issue(row: dict) -> dict:
-    p, at = row["payload"], (row.get("commit") or "?")[:8]
-    return {"title": f"A reproduced finding's test was changed after {at}: {p.get('file')} [{p['slug']}]",
-            "text": f"{HIT}: the commit after `{at}` on `{row.get('branch') or '?'}` changed the repro of `{p['slug']}`. "
-                    f"Its reason: {clip(p.get('reason') or 'none given', 20)}\n\n"
-                    f"Is the wrong result it showed gone, or was it never one?\n\nLog key: `{p['slug']}`.",
-            "found": f"The reason given for changing the repro: {p.get('reason') or 'none given'}",
-            "where": f"{p['file']}:1" if p.get("file") else None}
-
-
 def _answer(p: dict, have: dict | None, issue: dict) -> str:
     """What a logged agent-run row asks of GitHub: `file`, `reopen`, `seen` (its issue is open) or `skip`.
     `have`: its key's last `FILED_EVENT` payload, `issue` that issue (GitHub's row)."""
@@ -351,8 +343,8 @@ def label_names(issue: dict) -> list[str]:
     return [x["name"] if isinstance(x, dict) else x for x in issue.get("labels") or []]
 
 
-def _filed(k: str, row: dict, number: int | None, runs: int, log_path: pathlib.Path | None) -> dict:
-    return append_event(FILED_EVENT, {"key": k, "row_ts": row["ts"], "number": number, "runs": runs},
+def _filed(k: str, row: dict, number: int | None, runs: int, log_path: pathlib.Path | None, **more: _t.Any) -> dict:
+    return append_event(FILED_EVENT, {"key": k, "row_ts": row["ts"], "number": number, "runs": runs, **more},
                         session="judge", commit=None, branch=None, log_path=log_path)
 
 
@@ -381,34 +373,72 @@ def settle_swept(gh: "_issues.Gh", events: _t.Sequence[dict], bugs: _t.Iterable[
     return out
 
 
+def edited_repros(events: _t.Sequence[dict], *, heads: _t.Callable = merged_pr_heads) -> list[dict]:
+    """The reproduced findings whose test a merged commit changed since, each a bug for verify (`verify.nightly`): is
+    its wrong result back? Asked locally (`rows`: the log rows it answers), not on GitHub: only a wrong result that is
+    back is an issue. An edit whose branch hasn't merged, or that GitHub can't say it of, waits."""
+    done = {(r["payload"]["key"], r["payload"]["row_ts"]) for r in events if r.get("event") == FILED_EVENT}
+    findings, edits, merged = {}, {}, {}
+    for r in events:
+        p = r.get("payload") or {}
+        if r.get("event") == "result_review_finding" and p.get("slug"):
+            findings[p["slug"]] = p
+        elif r.get("event") == TEST_EDITED_EVENT and r["ts"] > SWEPT and (p["slug"], r["ts"]) not in done:
+            edits.setdefault(p["slug"], []).append(r)
+
+    def on_main(r: dict) -> bool:
+        if r.get("branch") not in merged:
+            merged[r["branch"]] = heads(r["branch"], cwd=str(_REPO)) if r.get("branch") else None
+        return any((pr.get("mergedAt") or "") >= r["ts"] for pr in merged[r["branch"]] or ())
+    out = []
+    for slug, rows in edits.items():
+        rows, f = [r for r in rows if on_main(r)], findings.get(slug) or {}
+        if rows:
+            p = rows[-1]["payload"]
+            out.append({"id": slug, "key": slug, "kind": "result", "marker": "reproduced finding, its test changed since",
+                        "rows": rows, "file": f.get("file") or p.get("file"), "line": f.get("line") or 1,
+                        "area": _issues._areas.issue_area(f.get("file") or p.get("file"), ""), "found": f.get("desc") or "",
+                        "desc": "Does this code give the wrong result below? Its fix merged, and later a commit changed the "
+                                f"test that showed it, `{p.get('file')}`. The reason given: {p.get('reason') or 'none'}. That "
+                                "edit is no defect in itself, and neither is a test that checks less now: `fix` or `decide` "
+                                "only when the wrong result is there, `fixed` when it is gone, `dismiss` when it never was "
+                                f"one.\n\nThe finding: {f.get('desc') or 'not in the log; read the test'}"})
+    return out
+
+
+def settle_repro(b: dict, number: int | None, log_path: pathlib.Path | None = None) -> None:
+    """Log verify's answer to an `edited_repros` bug, with the issue when its wrong result is back."""
+    for row in b["rows"]:
+        _filed(b["key"], row, number, 1, log_path, verify=b["verify"])
+
+
 def file_logged(gh: "_issues.Gh", events: _t.Sequence[dict], *, uids: _t.Collection[str] = (),
                 log_path: pathlib.Path | None = None) -> list[dict]:
-    """An issue for each agent-run error, run review and edited repro test logged since `SWEPT`; the
-    `FILED_EVENT` rows written. One key is one issue, found by the key, since a repeated error's count grows
-    (`_answer`); each edit of a repro is its own. One that can't be filed is printed and tried again the next
-    night."""
+    """An issue for each agent-run error and run review logged since `SWEPT`; the `FILED_EVENT` rows written. One key
+    is one issue, found by the key, since a repeated error's count grows (`_answer`). One that can't be filed is
+    printed and tried again the next night."""
     last, done, issues, out = {}, set(), None, []
     for r in events:
         if r.get("event") == FILED_EVENT:
             last[r["payload"]["key"]] = r["payload"]
             done.add((r["payload"]["key"], r["payload"]["row_ts"]))
     for row in events:
-        p, edited = row.get("payload") or {}, row.get("event") == TEST_EDITED_EVENT
-        k = p.get("slug") if edited else p.get("key") if row.get("event") == _run_reviews.EVENT else None
+        p = row.get("payload") or {}
+        k = p.get("key") if row.get("event") == _run_reviews.EVENT else None
         if not k or row.get("ts", "") <= SWEPT or (k, row["ts"]) in done:
             continue
         if issues is None:
             issues = {i["number"]: i for i in gh.issues(gh.login(), label=LABEL)}
             # the weekly judge's own issues for older keys
             issues |= {i["number"]: i for i in gh.issues(gh.login(), label=_issues.LEGACY_LABEL)}
-        have = None if edited else last.get(k)
+        have = last.get(k)
         issue = issues.get(have["number"], {}) if have else {}
-        what = "file" if edited else _answer({**p, "_ts": row["ts"]}, have, issue)
+        what = _answer({**p, "_ts": row["ts"]}, have, issue)
         if what == "skip":
             continue
         try:
             if what == "file":   # `new`: the key decides, so a title close to a declined one's mustn't
-                new = (_test_edited_issue if edited else _run_issue)(row)
+                new = _run_issue(row)
                 # filed on a night that failed before its row was written: the title names the key
                 n = next((i for i, x in issues.items() if x["state"] == "open" and x.get("title") == new["title"]), None)
                 if n is None:

@@ -67,7 +67,7 @@ EVENT_TYPES = frozenset({
     "result_review_advisory",
     #: A commit changed a committed result-review repro (a file carrying `RESULT-REVIEW: <slug>`) under
     #: a `false_positive` tag (the commit hook's gate 4). Payload: `slug`, `file`, `reason`. The nightly
-    #: intake files it as an issue only the owner closes (`agent_found.file_logged`).
+    #: verify checks whether its wrong result is back (`agent_found.edited_repros`).
     "result_review_test_edited",
     #: Plan review — the fourth recital reviewer, for parked plans (`docs/ai-assist/PLAN_REVIEW.md`).
     #: `_run` carries `escape_valve` (`no_plan` / `unchanged_diff`) when it didn't spawn, else
@@ -122,7 +122,8 @@ EVENT_TYPES = frozenset({
     #: Payload: `key` ("issue-<n>"), `number`, `title`, `file`, `line`, `desc`, `origin`, `owner_only`.
     "agent_found_issue",
     #: A row of this log that became an issue, or was seen again (`agent_found.file_logged`). Payload:
-    #: `key`, `row_ts` (the row's), `number`, `runs`, `reopened`.
+    #: `key`, `row_ts` (the row's), `number`, `runs`, `reopened`. Also an edited repro verify answered (`settle_repro`):
+    #: `number` null when its wrong result isn't back, and `verify`, the answer.
     "issue_filed",
     #: The full finding behind an agent-found issue, whose text is at most 60 words (`agent_found.keep_evidence`);
     #: verify and the fix session read it (`backlog.load`). Payload: `number`, `text`.
