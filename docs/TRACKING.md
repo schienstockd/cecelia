@@ -61,7 +61,7 @@ are preserved untouched.
 | `track_id` | btrack track number (NOT the cell label). Cells of one track share it. |
 | `track_parent` | parent track id (cell division / branching) |
 | `track_root` | root track id (lineage) |
-| `track_state` | btrack state (e.g. 5 = alive) |
+| `track_state` | btrack object label; Cecelia gives it none, so always 5 (btrack's *null*) |
 | `track_generation` | generation index in a division tree |
 | `cell_id` | 1-based index of the cell within its track, ordered by time |
 | `track_source` | categorical: the population UID that authored this row, or `"whole_seg"` for an un-gated run. Missing on rows written before the P1 provenance ship. |
@@ -162,7 +162,7 @@ creates a track by hand (see correction, below) must follow that convention; wri
   * **`maxLost` does not bound the gaps you end up with, not even in linking.** btrack 0.7.0
     passes `max_lost` to each track's constructor, which never stores it
     (`btrack/src/tracklet.cc`, `Tracklet::Tracklet`), so every track lives through up to 5 missed
-    frames, the `MAX_LOST` in `btrack/include/defs.h`. The setting only shapes the match score: it
+    frames, the `MAX_LOST` in `btrack/include/defs.h`. On macOS it bridges further: after 4 missed frames, a cell 12 µm away stays one track there and becomes two on Linux and Windows (#3462). The setting only shapes the match score: it
     halves after `max_lost` missed frames (`PROB_ASSIGN_EXP_DECAY`). One made-up cell: `maxLost` 1
     bridges 2 missed frames, 3 bridges 4, 5 bridges 4 or 5, 10 bridges 5. Then the optimiser joins track ends up
     to `timeThresh` frames and `distThresh` apart. The Methods sentence states the setting, the 5-frame ceiling and the joining limits;
@@ -173,6 +173,42 @@ creates a track by hand (see correction, below) must follow that convention; wri
   `labelProps` (`LabelPropsView(...).view_centroid_cols()`, group by `track_id`, diff the
   centroids) rather than judging trail length by eye.
 
+- **What decides a link, a join and a division** (methods audit, 2026-12-25; btrack 0.7.0, numbers at the
+  form's defaults, checked where marked ✓ in `python/cecelia/tests/`: `test_tracking_methods_claims.py`,
+  `test_tracking_dist_thresh_tip.py`, `test_tracking_turning_cells_tip.py`, `test_tracking_2d_gap_advice.py`, `test_tracking_join_near_z_face.py`):
+  * **Only positions count.** Centroids, no intensity or shape. The model is a constant-velocity Kalman
+    filter; a new track starts with no velocity.
+  * **A link has to win against "lost" ✓.** Its score is the chance that the detection lies within
+    ±`accuracy` × 10 µm of the predicted position. So a cell moving steadily at 18 µm per frame or more
+    gets no track, whatever `maxSpeed` allows: 68 µm/min at 15 s per frame, 17 at 60 s (#3405).
+    A cell that turns breaks earlier: of 120 random walks, all stayed whole at 9 µm per frame, 88% at 10,
+    about half at 11 and none at 12 ✓. Both limits move with `accuracy` and `probToAssign`: a
+    steady cell links up to about 5 µm per frame at accuracy 0.3 and 25 at accuracy 1 with `probToAssign` 0.99.
+  * **The search radius** is measured from the track's last position, or the predicted one during a gap.
+    A detection beyond it whose best track is still open gets neither that track nor a new one in that
+    frame. This needs a radius under about 17 µm, so intervals under about 13 s.
+  * **2D images: a missed frame ends the track of a moving cell while linking ✓** (#3403). Joining can
+    reconnect it, within `distThresh`; `maxGapMin` can't ✓.
+  * **The last frame is not linked** in movies of 3, 103, 203, … frames (#3404).
+  * **A join** is made when d / `lambdaLink` is under (e₁ + e₂) / `lambdaDist`, with d the distance and
+    e₁, e₂ how far the end and the start are from the edge, each at most `thetaDist` ✓. At the defaults
+    that is under 10 µm, and less near the edge, so raising `distThresh` alone adds no joins: raise
+    `thetaDist` with it. It does add them with a larger `lambdaLink`, and adds divisions with branching on ✓. The gap's length doesn't change the score. Track ends
+    near the movie's first or last frames are also joined less (`lambdaTime`, `thetaTime`).
+  * **The edge** is the outermost detections of the run in X, Y and Z, not the image border. In a thin
+    stack every cell is near it in Z: at 10 µm deep, pieces 12 µm apart stay two tracks at any `distThresh`
+    and `thetaDist` ✓. Each end counts its
+    distance to the nearest Z face, so in deeper stacks raising both joins them near mid-depth, not near a face ✓.
+  * **Track branching** scores a division at 0.95 (`lambdaBranch` 50), whatever the distance or angle, since
+    Cecelia passes btrack no cell-cycle labels. Any two starts within reach of an end tend to become its
+    daughters instead of one of them being joined ✓.
+  * **No track is dropped as a false positive.** `segmentationMissRate` to the power of the track's length
+    in frames is the chance that it is spurious; a high rate can leave a short piece unjoined, and only
+    `minTimepoints` removes it. `minTimepoints` counts detections, not the frames between them. A daughter whose
+    parent was too short keeps no parent.
+  * **`probToAssign` 1 crashes the run** (#3437). It makes btrack's probability of *not* assigning 0 ✓, which
+    btrack refuses, and the process then aborts. The highest value that works is 0.99.
+  * **Same input, same tracks.** Nothing is random.
 - **Centroid axis order.** `obsm['spatial']`/`uns['spatial_cols']` are skimage order:
   2D = `(y, x)`, 3D = `(z, y, x)`. The runner maps these to btrack `x/y/z` by dimensionality.
 - **Vendored btrack config.** `btrack.datasets.cell_config()` **downloads from the
@@ -992,7 +1028,7 @@ output, which pins the conventions as well as the arithmetic (see below).
 | Drift | Hotelling's T² on step displacement vectors (`drift_test`) | a net field direction — stage drift *or* chemotaxis, the user decides |
 | Track pairs | angle vs distance between every pair of paths (`analyze_cell_pairs`) | far-apart pairs average 90°; lower = the field moves together |
 | Fürth fit | `MSD = 2N·M·(τ − P(1 − e^(−τ/P))) + 2N·σ²` on the MSD curve (`msd_furth_fit`; Fürth 1920 + Michalet 2010 noise offset) | M (µm²/frame) and P (frames) don't depend on track length; σ (µm) is the detection-noise floor under every speed and angle. Field drift adds a ballistic term and inflates P — read P only when the drift finding is absent. P well above the 1/e lag usually means noise is scrambling step directions, which σ quantifies. P is only measured inside the fitted lags: below one frame it reads `<1 f` (unresolved; M and σ still fit), past the longest lag `ok = false` and M is dropped too (the two trade off) — neither reaches the cohort |
-| Track length | Spearman ρ of per-track speed vs duration (`track_duration_bias`) | fast cells leave the volume sooner; \|ρ\| ≥ 0.3 over ≥ 30 tracks = speed partly measures track length (`tracking.duration_bias`) |
+| Track length | Spearman ρ of per-track speed vs duration (`track_duration_bias`) | fast cells leave the volume sooner and their tracks break more often; \|ρ\| ≥ 0.3 over ≥ 30 tracks = speed partly measures track length (`tracking.duration_bias`) |
 | Alignment | order index φ = \|Σv\|/Σ\|v\| per frame (`track_order_index`; Vicsek & Zafeiris 2012) | 1 = all cells one way; a step up over time = a field-wide event. Read against the dashed chance line (`order_chance`, from each frame's own step lengths), not 0: with three steps a frame reaches ≈ 0.5 by chance |
 | Heading | per-track net XY bearing, PER MOVIE (`track_headings.jl`): Rayleigh on the angles (one-way) and on doubled angles (two-way), and radiatR's uniform / one-way / two-way von Mises models by AICc weight (Fitak & Johnsen 2017) | the arrow (one-way) or the axis (two-way) past the dashed ring = a preferred direction at p < 0.05. The two-way axis is what Alignment and Drift cannot see — their vector means cancel when cells run both ways along a fibre or vessel |
 

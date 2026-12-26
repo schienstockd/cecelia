@@ -250,7 +250,7 @@ export const trackCellsGuide = moduleTaskGuide({
   ],
   params: [
     'Segmentation — which label set to track; a gated population narrows it.',
-    'Max speed (µm/min) — the fastest a cell moves; the note under it shows the µm per frame.',
+    'Max speed (µm/min) — the fastest a cell moves. By default, tracks break past 17 µm per frame, 10 if turning.',
     'Allowed gap and minimum duration (min) — how forgiving linking is, and what counts as a real track.',
     'Motion dimensions — 2D or 3D for the measures; it detects and recommends one.',
   ],
