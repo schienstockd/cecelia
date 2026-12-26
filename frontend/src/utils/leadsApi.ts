@@ -74,7 +74,6 @@ export interface LeadsMeta {
   countRun: number
   runs: number
   distinct: number
-  sameReplicates: string
   secondLook: { done: boolean; error: string }
   note: string
   leads: LeadItem[]

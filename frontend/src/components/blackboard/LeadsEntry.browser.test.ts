@@ -31,7 +31,8 @@ describe('Find leads entry', () => {
     const host = await mount()
     expect([...host.querySelectorAll('h3')].map(e => e.textContent)).toEqual(['Leads', 'Maybes: could be chance'])
     expect(item(host, 'L1').textContent).toContain('adjusted p = 0.0024')
-    expect(item(host, 'L1').textContent).toContain('Found and checked on the same 8 mice')
+    // its own animals, not all 8 of the set: the comparison left some out
+    expect(item(host, 'L1').textContent).toContain('Found and checked on the same 3 mice')
     expect(item(host, 'L2').textContent).toContain('Only one panel here')
     expect(item(host, 'L2').textContent).toContain('No plot to open: The two populations share tracks')
     expect(item(host, 'L1').querySelectorAll('circle').length).toBe(6)

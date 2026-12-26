@@ -96,16 +96,19 @@ function _leads_reply(row, n::Int)
 end
 
 # Compute under the run's ledger lock and hand the result to `log`. A refusal is a row and a readable reason. Any
-# other failure of the engine is one too, so one bad comparison can't end a run.
-function _leads_compute(f, run::LeadsRun, asked::AbstractDict)
+# other failure of the engine is one too, so one bad comparison can't end a run; its error goes to the model and the
+# ledger, `failed` is what an analyst reads instead.
+function _leads_compute(f, run::LeadsRun, asked::AbstractDict; failed = "")
+    refused = false
     reason = try
         return f(), ""
     catch e
-        e isa LeadRefused ? e.reason : (@warn "Leads: a comparison failed" run = run.id asked exception = (e, catch_backtrace());
+        refused = e isa LeadRefused
+        refused ? e.reason : (@warn "Leads: a comparison failed" run = run.id asked exception = (e, catch_backtrace());
                                         "This could not be computed ($(sprint(showerror, e))): ask something else")
     end
     _leads_log!(run.project, run.id, Dict{String,Any}("row" => "refused", "asked" => asked, "reason" => reason))
-    nothing, reason
+    nothing, refused || isempty(failed) ? reason : failed
 end
 
 """
@@ -396,7 +399,6 @@ function _leads_finish!(run::LeadsRun, set::CciaSet, measures, claims, reply, us
         "group" => Dict{String,Any}("attrs" => ready.group, "name" => _leads_replicate_name(ready.group)),
         "count" => n + sum(r -> _leads_count(r.rows), earlier; init = 0), "countRun" => n, "runs" => length(earlier) + 1,
         "distinct" => judged.distinct,
-        "sameReplicates" => "Found and checked on the same $(ready.n) $(noun[2])",
         "secondLook" => Dict{String,Any}("done" => isempty(why) && !isempty(judged.leads), "error" => why),
         "note" => _leads_states_amount(note, String[]) ? "" : note, "leads" => judged.leads, "notHeld" => judged.not_held)
     meta = _json_safe(meta)
@@ -448,7 +450,8 @@ end
 
 function _leads_match!(run::LeadsRun, set::CciaSet, item, measure, shows)
     lock(run.ledger) do
-        r, reason = _leads_compute(run, Dict{String,Any}("contrast" => item["contrast"], "matchFor" => measure)) do
+        r, reason = _leads_compute(run, Dict{String,Any}("contrast" => item["contrast"], "matchFor" => measure);
+                                   failed = "Matching for $(measure) could not be computed") do
             lead_match(set, lead_contrast_from(item["contrast"]), measure)
         end
         look = r === nothing ? Dict{String,Any}("id" => nothing, "status" => "notRun", "numbers" => Dict{String,Any}(), "note" => reason) :

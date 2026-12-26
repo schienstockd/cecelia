@@ -22,7 +22,7 @@ export const leadItem = (o: Partial<LeadItem> = {}): LeadItem => ({
 
 export const leadsMeta = (o: Partial<LeadsMeta> = {}): LeadsMeta => ({
   runId: 'r1', setUid: 'S1', setName: 'Set 1', at: '', seconds: 170, model: 'sonnet', replicate, count: 69, countRun: 37, runs: 3,
-  distinct: 24, sameReplicates: 'Found and checked on the same 8 mice', secondLook: { done: true, error: '' }, note: '',
+  distinct: 24, secondLook: { done: true, error: '' }, note: '',
   leads: [leadItem(), leadItem({ id: 'L2', verdict: 'maybe', sentence: 'Type 1 cells turn more than type 2 cells.', pAdjusted: 0.4,
     plotReason: 'The two populations share tracks', openQuestions: [{ source: 'check', at: 'x', text: 'Only one panel here' }] })],
   notHeld: [leadItem({ id: 'N1', verdict: 'failed', sentence: 'Type 1 cells are larger.', notHeldBecause: ['only near the edge'] })], ...o })

@@ -83,7 +83,7 @@ const numbers = (x: LeadItem) => leadNumbers(x, props.leads.replicate)
             <InlineNote v-for="q in x.openQuestions" :key="q.source + q.at + q.text" icon="pi-question-circle" :short="q.text" />
             <span v-if="x.replicatesLeftOut.length" class="cc-muted">Left out, one side only: {{ x.replicatesLeftOut.join(', ') }}</span>
             <InlineNote v-if="noPlotText(x)" :short="noPlotText(x)" />
-            <span class="cc-muted">{{ leads.sameReplicates }}</span>
+            <span class="cc-muted">Found and checked on the same {{ x.nReplicates }} {{ leads.replicate.many }}</span>
           </div>
         </div>
 
