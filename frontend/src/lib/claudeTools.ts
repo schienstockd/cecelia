@@ -140,6 +140,7 @@ export const HIDDEN_TOOLS: Record<string, string> = {
   poll_observations: 'live-observer plumbing',
   get_repl_api: 'how it writes notebook code',
   get_object_ids: 'ids it looks up before marking',
+  compare: 'only while Cecelia looks for leads',
   // cecelia-autonomous (tools.json `autonomous`)
   get_lock: 'which project it may run in',
   wait_for_tasks: 'waiting on its own runs',
@@ -193,6 +194,9 @@ export const AI_SURFACES: AiSurface[] = [
   { id: 'acq-review', label: 'Review a test acquisition', enforcedBy: 'turn', source: 'api/src/acq_review.jl', routes: [],
     sends: 'The set’s acquisition plan and the movies’ record: settings, photon numbers, QC',
     gain: 'What to change at the microscope before acquiring the rest' },
+  { id: 'leads', label: 'Find leads', enforcedBy: 'turn', source: 'api/src/leads.jl', routes: [],
+    sends: 'The set’s design, populations, measures and QC, and one value per replicate for each comparison',
+    gain: 'Differences between your groups you may not have looked at, computed and checked by Cecelia' },
   { id: 'terminal', label: 'Claude in your terminal', enforcedBy: 'request', source: 'api/src/server.jl', routes: [],
     sends: 'Whatever your Claude session asks Cecelia’s tools for — the project, results and images',
     gain: 'A Claude session that reads your project, points at the viewer and builds chains, boards, gates and notebooks for you' },

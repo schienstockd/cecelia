@@ -29,9 +29,14 @@ _observer_api_url()   = observer_api_url(_PROTOCOL[], PORT)   # the scheme the s
 #   observer-mcp-headless.json the turns THIS app spawns (feedback/Watch): carries
 #                              CECELIA_OBSERVER_NO_PAIR, so a throwaway `claude -p` can't overwrite the
 #                              user's real pairing (see observer_mcp_config in app/src/ai/agent_runner.jl).
-function _write_observer_mcp_config(; headless::Bool = false)::String
-    cfg  = observer_mcp_config(_observer_mcp_dir(), python_bin_path(), _observer_api_url(); headless)
-    name = headless ? "observer-mcp-headless.json" : "observer-mcp.json"
+# A leads run's first turn gets its own (`leads_run`, api/src/leads.jl): the headless one plus the run's id,
+# which is what registers the `compare` tool and binds its calls to that run (mcp/cecelia_mcp/leads_run.py).
+function _write_observer_mcp_config(; headless::Bool = false, leads_run::AbstractString = "")::String
+    cfg  = observer_mcp_config(_observer_mcp_dir(), python_bin_path(), _observer_api_url();
+                               headless = headless || !isempty(leads_run))
+    isempty(leads_run) || (cfg["mcpServers"][OBSERVER_MCP_NAME]["env"]["CECELIA_LEADS_RUN"] = String(leads_run))
+    name = !isempty(leads_run) ? "observer-mcp-leads-$(leads_run).json" :
+           headless ? "observer-mcp-headless.json" : "observer-mcp.json"
     path = joinpath(ensure_config_dir(), name)                  # may be a machine's first ever write
     write_json_atomic(path, cfg)
     path

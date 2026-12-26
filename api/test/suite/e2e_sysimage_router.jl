@@ -293,7 +293,7 @@ end
         "/api/images/stores",
         "/api/images/thumbnail",
         "/api/sets/thumbnails",
-        "/api/images/tasklog", "/api/lablog",
+        "/api/images/tasklog", "/api/lablog", "/api/leads/status",
         "/api/logs/recent", "/api/maintenance/patches",
         "/api/mcp/connections",
         "/api/movies", "/api/movies/meta", "/api/figures/style",
@@ -453,7 +453,7 @@ end
         "/api/projects/canvases", "/api/projects/create",
         "/api/projects/delete",
         "/api/projects/load", "/api/projects/rename",
-        "/api/qc/cohort/check", "/api/claim/state", "/api/claim/check", "/api/claim/review", "/api/acqcheck/plan", "/api/acqcheck/review", "/api/repl",
+        "/api/qc/cohort/check", "/api/claim/state", "/api/claim/check", "/api/claim/review", "/api/leads/start", "/api/leads/stop", "/api/leads/compare", "/api/leads/decide", "/api/acqcheck/plan", "/api/acqcheck/review", "/api/repl",
         "/api/repl/config", "/api/sets/create",
         "/api/sets/rename", "/api/sets/recipe", "/api/sets/attr-rules", "/api/sets/experiment-design", "/api/sets/experiment-design/preview", "/api/data-source", "/api/sets/delete", "/api/setup/init",
         "/api/config/tls/set", "/api/config/threads/set",
@@ -526,7 +526,7 @@ end
 
     # Anti-vacuity: a loop over nothing passes trivially.
     @test checked >= 130
-    @test length(GET_ROUTES) == 141 && length(POST_ROUTES) == 221
+    @test length(GET_ROUTES) == 142 && length(POST_ROUTES) == 225
 
     # A path nobody registered must still 404, else "dispatched" means nothing.
     @test !dispatched("GET",  "/api/definitely-not-a-route")

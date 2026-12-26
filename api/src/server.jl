@@ -85,6 +85,7 @@ include("kiwi_api.jl")       # Kiwi — the cockpit's turn routes: background ru
 include("review_turn.jl")    # model review turns — the pieces the claim and acquisition reviews share
 include("claim_review.jl")   # claim recital — the one model turn, run as a Kiwi turn with the analyst's reasoning withheld
 include("acq_review.jl")     # test-acquisition check — the one model turn on a set's plan, the user's reasoning withheld
+include("leads.jl")          # find leads — a run's two model turns, its ledger and its entry (FIND_LEADS_PLAN)
 include("kiwi_profile_api.jl") # Kiwi profile roster + picker (LOGIN_CREDENTIAL_ISOLATION_PLAN P3 + P6)
 include("profile_settings_api.jl") # Per-profile settings (USER_PROFILE_PLAN Phase 4)
 include("hpc_api.jl")          # Settings → HPC: site/profile/project settings + connection test (HPC_PLAN P1)
@@ -298,6 +299,7 @@ const _GET_ROUTES = Dict{String, Function}(
     "/api/claim/checks" => (req, body_bytes) -> (api_claim_checks(req)),
     "/api/claim/open" => (req, body_bytes) -> (api_claim_open(req)),
     "/api/acqcheck" => (req, body_bytes) -> (api_acqcheck(req)),
+    "/api/leads/status" => (req, body_bytes) -> (api_leads_status(req)),   # ARCH-EXEMPT: the Find leads button is the next phase (docs/todo/FIND_LEADS_PLAN.md)
     "/api/analysis/lineage" => (req, body_bytes) -> (api_analysis_lineage(req)),
     "/api/analysis/board-provenance" => (req, body_bytes) -> (api_analysis_board_provenance(req)),
     "/api/analysis/methods" => (req, body_bytes) -> (api_analysis_methods(req)),
@@ -495,6 +497,10 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/claim/review" => (req, body_bytes) -> (api_claim_review(body_bytes)),
     "/api/acqcheck/plan" => (req, body_bytes) -> (api_acqcheck_plan(body_bytes)),
     "/api/acqcheck/review" => (req, body_bytes) -> (api_acqcheck_review(body_bytes)),   # AI switch: kiwi_start_turn refuses
+    "/api/leads/start" => (req, body_bytes) -> (api_leads_start(body_bytes)),   # AI switch: refused here and by kiwi_start_turn; ARCH-EXEMPT: the Find leads button is the next phase (docs/todo/FIND_LEADS_PLAN.md)
+    "/api/leads/stop" => (req, body_bytes) -> (api_leads_stop(body_bytes)),   # ARCH-EXEMPT: the Find leads button is the next phase (docs/todo/FIND_LEADS_PLAN.md)
+    "/api/leads/compare" => (req, body_bytes) -> (api_leads_compare(body_bytes)),   # the MCP tool `compare`, only while a run is finding
+    "/api/leads/decide" => (req, body_bytes) -> (api_leads_decide(body_bytes)),   # ARCH-EXEMPT: the Find leads button is the next phase (docs/todo/FIND_LEADS_PLAN.md)
     "/api/lablog/append" => (req, body_bytes) -> (api_lablog_append(body_bytes)),
     "/api/lablog/capture" => (req, body_bytes) -> (api_lablog_capture(body_bytes)),
     "/api/observer/register" => _ai_gated((req, body_bytes) -> (api_observer_register(body_bytes))),

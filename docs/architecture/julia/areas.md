@@ -27,7 +27,7 @@ flowchart LR
   gating["gating<br/><small>24 files · 7.0k lines</small>"]
   tracking_spatial["tracking+spatial<br/><small>20 files · 5.7k lines</small>"]
   qc_checks["qc+checks<br/><small>12 files · 4.8k lines</small>"]
-  plots_boards["plots+boards<br/><small>18 files · 7.6k lines</small>"]
+  plots_boards["plots+boards<br/><small>18 files · 7.7k lines</small>"]
   ai_lab_log["ai+lab log<br/><small>21 files · 5.5k lines</small>"]
   package_root["package root<br/><small>1 files · 0.6k lines</small>"]
   tasks -->|88| model
@@ -69,13 +69,12 @@ flowchart LR
   subgraph API["api/src"]
     api__server_ws["api: server+ws<br/><small>6 files · 3.3k lines</small>"]
     api__rendering["api: rendering<br/><small>16 files · 10.2k lines</small>"]
-    api__claude_kiwi["api: claude+kiwi<br/><small>11 files · 4.3k lines</small>"]
+    api__claude_kiwi["api: claude+kiwi<br/><small>14 files · 5.6k lines</small>"]
     api__routes["api: routes<br/><small>48 files · 19.5k lines</small>"]
   end
   subgraph PKG["app/src — Cecelia.jl"]
     model["model<br/><small>10 files · 4.0k lines</small>"]
     config["config<br/><small>18 files · 4.3k lines</small>"]
-    run_records["run records<br/><small>3 files · 0.9k lines</small>"]
     run_history["run history<br/><small>6 files · 2.5k lines</small>"]
     scheduler_chains["scheduler+chains<br/><small>22 files · 6.1k lines</small>"]
     task_framework["task framework<br/><small>16 files · 5.1k lines</small>"]
@@ -85,14 +84,14 @@ flowchart LR
     gating["gating<br/><small>24 files · 7.0k lines</small>"]
     tracking_spatial["tracking+spatial<br/><small>20 files · 5.7k lines</small>"]
     qc_checks["qc+checks<br/><small>12 files · 4.8k lines</small>"]
-    plots_boards["plots+boards<br/><small>18 files · 7.6k lines</small>"]
+    plots_boards["plots+boards<br/><small>18 files · 7.7k lines</small>"]
     hpc["hpc<br/><small>9 files · 2.5k lines</small>"]
     ai_lab_log["ai+lab log<br/><small>21 files · 5.5k lines</small>"]
   end
   api__routes -->|140| gating
   api__routes -->|100| model
   api__routes -->|76| config
-  api__claude_kiwi -->|46| ai_lab_log
+  api__claude_kiwi -->|47| ai_lab_log
   api__routes -->|40| plots_boards
   api__rendering -->|37| model
   api__routes -->|34| scheduler_chains
@@ -101,19 +100,19 @@ flowchart LR
   api__routes -->|31| cell_data
   api__server_ws -->|30| config
   api__routes -->|29| qc_checks
+  api__claude_kiwi -->|26| config
   api__rendering -->|26| gating
-  api__claude_kiwi -->|24| config
   api__rendering -->|22| config
   api__routes -->|21| ai_lab_log
+  api__claude_kiwi -->|20| plots_boards
   api__server_ws -->|17| runner
   api__server_ws -->|17| scheduler_chains
   api__rendering -->|16| tracking_spatial
   api__routes -->|16| tasks
   api__routes -->|15| hpc
+  api__claude_kiwi -->|11| model
   api__routes -->|11| run_history
   api__rendering -->|10| cell_data
-  api__claude_kiwi -->|9| model
-  api__routes -->|9| run_records
 ```
 
 ## Two-way dependencies between package areas
@@ -163,14 +162,14 @@ The declared order, bottom first (`[layers]` in `julia_areas.toml`). An area may
 | **gating** | 19 |  | 16 | 9 |  |  |  |  |  |  | 17 | · | 11 | 7 |  |  |  |  |  |
 | **tracking+spatial** | 19 |  | 8 | 6 |  |  |  |  |  |  | 21 | 18 | · | 1 |  |  |  |  |  |
 | **qc+checks** | 22 |  | 6 | 2 |  |  |  |  |  |  | 4 | 7 | 1 | · |  |  |  |  |  |
-| **plots+boards** | 43 |  | 11 | 11 | 4 | 3 | 5 | 24 |  | 2 | 15 | 48 | 13 | 12 | · |  | 5 |  |  |
+| **plots+boards** | 43 |  | 11 | 11 | 4 | 3 | 5 | 24 |  | 2 | 16 | 48 | 14 | 12 | · |  | 5 |  |  |
 | **hpc** | 3 |  | 16 | 1 |  | 3 | 2 | 1 |  | 2 |  |  |  |  |  | · |  |  |  |
 | **ai+lab log** | 30 | 1 | 18 | 11 | 4 | 18 | 14 | 1 |  |  | 6 | 25 | 1 | 8 | 4 | 1 | · |  |  |
 | **logging** |  |  | 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | · |  |
 | **package root** | 4 | 1 | 5 | 1 | 3 | 12 | 3 | 47 | 1 |  | 4 | 17 | 7 | 1 | 10 | 10 | 2 | 1 | · |
 | **api: server+ws** | 8 | 5 | 30 | 2 | 2 | 17 | 3 | 2 | 17 |  |  |  |  |  |  |  | 2 | 6 |  |
 | **api: rendering** | 37 |  | 22 |  |  | 3 |  | 1 |  | 1 | 10 | 26 | 16 |  |  |  |  |  |  |
-| **api: claude+kiwi** | 9 |  | 24 | 5 |  |  | 3 |  |  |  | 4 | 5 | 1 |  | 8 |  | 46 |  |  |
+| **api: claude+kiwi** | 11 |  | 26 | 5 |  |  | 3 |  |  |  | 4 | 6 | 1 | 6 | 20 |  | 47 |  |  |
 | **api: routes** | 100 | 7 | 76 | 9 | 11 | 34 | 32 | 16 | 7 | 2 | 31 | 140 | 34 | 29 | 40 | 15 | 21 | 1 |  |
 
 </details>

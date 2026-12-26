@@ -147,6 +147,10 @@ export const useKiwiStore = defineStore('kiwi', () => {
     turns.value = upsertTurn(turns.value, t)
     if (running.value?.turnId === t.turnId) running.value = null
   })
+  // A leads run starts its turns on the server, not from here: its news is how the feed learns of one
+  ws.on('leads:run', (data: Record<string, unknown>) => {
+    if (data.projectUid === projectUid.value) void load()
+  })
 
   return { projectUid, prompt, refs, draftResults, addRef, askText, removeRef, clearDraft, turns, running, busy, error,
            followUp, followUpTurn, pointed, notePointed, load, ask, cancel, clearFeed }

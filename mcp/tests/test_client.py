@@ -97,6 +97,7 @@ class ClientTest(unittest.TestCase):
             ("POST", "/api/gating/pop/set-cluster-pops"),  # regroups only Claude's cluster pops (403 on the user's)
             ("POST", "/api/gating/pop/set-own-gate"),  # moves only what Claude drew (403 on the user's)
             ("POST", "/api/lablog/append"),
+            ("POST", "/api/leads/compare"),  # append-only: a row in a leads run's ledger, 409 with no run
             ("POST", "/api/notebooks/describe"),
             ("POST", "/api/notebooks/revise"),
             ("POST", "/api/notebooks/write"),

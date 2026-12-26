@@ -1,6 +1,7 @@
 # Find leads: let Claude look for claims in a set
 
-**Status:** P1 (the engine) built (2026-12-25); nothing calls it yet. P2 next. Source brief:
+**Status:** P1 (the engine) and P2 (the two turns, routes, entry) built (2026-12-26); no button yet. Next: the test
+that decides (below), then P3. Source brief:
 [`../archive/HYPOTHESIS_LOOP_PROMPT.md`](../archive/HYPOTHESIS_LOOP_PROMPT.md), cut down (see *What was cut*).
 
 ## Goal
@@ -101,10 +102,10 @@ What it says about the design:
      groups together: all = the groups do not overlap, all but one = one replicate sits among the others;
    - *one out*: leaving out any one replicate keeps the sign and at least half the effect;
    - *matched*: at least half the effect remains when cells are compared within thirds of each nuisance the table
-     holds (size, depth, time, track length). Paired: thirds within each replicate; unpaired: thirds of all cells, replicate
+     holds (size, depth, time, track duration). Paired: thirds within each replicate; unpaired: thirds of all cells, replicate
      means compared within each. A third counts by its cells on each side, n₁n₂/(n₁+n₂), so one that lacks a group counts
      for nothing. What is left is compared with the effect in the same cells, since only some may have a
-     track length; if those cells show less than half the effect, it could not run; fewer than three replicates with a shared third → could not run. A nuisance that is the measure or
+     track duration; if those cells show less than half the effect, it could not run; fewer than three replicates with a shared third → could not run. A nuisance that is the measure or
      built from it is skipped by a table in code, and the lead says so. If the table does not know the measure, a loss is
      an open question, not a failure: the nuisance may be made of it.
      `split` will also have to skip the variable it splits on, and anything built from it;
@@ -120,8 +121,9 @@ What it says about the design:
    the same data counted once, a repeat whose p changed counted again, one that failed a check still counted), so pressing the button
    again cannot turn a maybe into a lead (with a false-discovery rate it could: more strong
    findings loosen that cut-off, and never loosen this one). It runs on the t-test of the replicate values (`:pairedttest` or `:ttest`, which have no rank floor at 3 against
-   3). Otherwise it is a **maybe**: shown under the leads as "could be chance", with the count. With three mice most
-   findings will be maybes, which is the truth about three mice.
+   3). One that is clear alone (p below 0.05 before the correction) but not after the count is a **maybe**: shown under the
+   leads as "could be chance", with the count. At 0.05 or above it did not hold up. With three mice most findings will be
+   maybes or less, which is the truth about three mice.
    A difference that is true by definition is no lead. So `compare` refuses two populations when a gate (parents included) or
    a clustering that defines them uses the measure being compared, or when either is built from the other or both come from the
    same steps: fast against slow cells on speed, or gated on cell speed and compared on track speed. The same table in code
@@ -167,8 +169,7 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
   two turns, the entry.
 - The second turn cannot be started from the first one's `on_done`: `_kiwi_run_turn!` frees the project's slot only after
   `on_done` returns, so the start would be refused (409). The run needs its own step after the slot is free.
-- `run_kiwi_turn` takes `timeout_s` (300 s by default) but `kiwi_start_turn` does not pass it, and the reply schema is fixed to
-  Kiwi's claims. Both become arguments.
+- `kiwi_start_turn` takes the time limit, the reply schema and its check as arguments; Kiwi's own are the defaults.
 
 ## Phases (one PR each)
 
@@ -178,12 +179,29 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
   lead for each contrast; with shuffled labels, no more leads than Holm's 5 % per set allows; a difference made only by size fails
   *matched*; one odd mouse fails *one out*; the values equal the replicate plot's
   for populations that share no cells.
-- **P2 turns.** Routes, ledger (rows of two kinds: comparisons, which `lead_verdicts` counts, and the second session's
-  *matched* checks, which it must not be given), the MCP tool, the two turns, the entry text. Tested with a stub agent. No button yet.
+- **P2 turns: built** (2026-12-26). `api/src/leads.jl` (run, ledger, routes), `leads/turns.jl` (what each turn may read, is told
+  and has to answer), `leads/entry.jl` (verdicts, entry, plot, decisions), MCP tool `compare`. Settled while building:
+  - `compare` exists only in the session of a run's first turn: its MCP config carries the run id, which registers the tool and
+    is sent with every call. Kiwi, the two reviews and the second turn are also denied it by name.
+  - The model says which side is higher; code checks that against the comparison. A sentence with an amount in it, or that does
+    not name the higher side first, is asked again once, then replaced by the app's own sentence. An id that was never given drops that lead.
+  - A first turn that breaks off is a failed run, not "no leads". Without a second look the leads are written and say so.
+  - The second turn has no tools. It picks from a list without the measures built from the compared one.
+  - A comparison that nobody named but that looked different and failed a check is listed under "Did not hold up" (at most five).
+  - Dropping needs a reason. The decision is on the entry's meta; the text does not change.
+  - A lead whose populations share cells, whose measure no plot offers, or whose comparison leaves out movies with only one of
+    the populations has no plot and says why.
+  - Everything on a lead is turned so that its second side is the higher one, as the sentence reads. The text names measures in
+    words and counts mice, not "replicates"; column names stay in the meta.
+  - Two populations are compared on the images where both have values; a replicate with no such image is left out by name.
+    No image with both → refused. A channel some images lack is not offered.
+  - Between groups, a size in pixels needs one pixel size in all images, and depth a recorded one in all; otherwise refused, and
+    as a check it could not run.
 - **The test below, on the built path.** It decides whether P3's button is shown by default.
 - **P3 interface.** Button, popover (blocked, ready, running, done), leads and maybes with Claim and Drop.
 - **P4 handoff.** Plot, claim box, `source`, the same-mice finding. The plot reader has to learn to keep a shared cell in
-  both populations (`_targets_frame` reads them together, one row per cell); until then a pair that shares cells gets no plot.
+  both populations (`_targets_frame` reads them together, one row per cell); until then a pair that shares cells gets no plot. The same reader
+  has to leave out movies with only one of the populations.
 - **P5 later.** `split`, with its own shuffled and planted test; a claim from it creates the two populations on the
   user's click. Poster 8 with real screens; the guide.
 
@@ -200,7 +218,8 @@ spread between mice. Half the runs have a design that expects "the same", half "
   on it. Maybes are counted and reported, not scored.
 - **Two or more shuffled runs with a lead on a contrast:** that contrast is switched off, and the checks are the thing to fix.
 - **A planted difference missed:** read the ledger. Never compared → the prompt. A maybe → too many comparisons for the
-  mice there are. Failed a check → that check is too strict.
+  mice there are. p of 0.05 or more on its own → too few mice for that difference, not a check at fault. Failed a check →
+  that check is too strict. Compared, held up and not named → the prompt.
 
 Measures unrelated to either label say nothing here, and eight runs cannot measure a rate; they catch a bad one.
 

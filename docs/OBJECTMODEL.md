@@ -31,6 +31,7 @@ Sets group images for processing. An image belongs to one set but lives independ
   settings/                 — per-project UI config (persisted on Save project)
     chains/{name}.json      — chain/whiteboard templates (migrated from the legacy top-level chains/)
     analysisBoards.json     — Analysis-canvas tabs + grid layouts + captured screenshots
+  leads/{run}.jsonl         — one append-only ledger per find-leads run: every comparison and check (docs/API.md → /api/leads)
   0/
     {image_uid}/            — image data (OME-ZARR, written by bioformats2raw or tasks)
   1/

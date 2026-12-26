@@ -94,6 +94,48 @@ function _lead_defining_pops(m::PopulationTree, path::AbstractString; shared = S
     out
 end
 
+# Whether the image has the population at all: one drawn on some images only adds no cells elsewhere, so those
+# replicates lack that side. A derived leaf (`_tracked`) is there when its population is.
+function _lead_has_pop(img::CciaImage, vn::AbstractString, path::AbstractString, pop_type::AbstractString)::Bool
+    tree_type = pop_tree_type(pop_type)
+    own = haskey(_DERIVED_POPS, pop_name(path)) ? pop_parent(path) : path
+    (tree_type === nothing || is_root(own)) && return true
+    has_pop(load_pop_tree(img; value_name = vn, pop_type = tree_type, backfill_save = false), own)
+end
+
+# Two populations are compared within the same movies: where a replicate has a movie with values on both sides, one with
+# values on a single side would put a difference between movies into the effect, so its rows go. A replicate that has no
+# movie with both keeps one side only, so it is left out by name. → which rows stay, and whether any movie has one side only.
+function _lead_same_movies(df, c::LeadContrast, rep)::Tuple{BitVector,Bool}
+    side = [findfirst(==(string(v, p)), c.pops) for (v, p) in zip(df.value_name, df.pop)]
+    x, uid = _lead_float.(df[!, c.measure]), string.(df.uID)
+    ids = [Set(uid[i] for i in eachindex(uid) if side[i] == k && isfinite(x[i])) for k in 1:2]
+    of(u) = get(rep, u, "")
+    both = intersect(ids...)
+    # without this, populations of different mice would be compared as two groups
+    any(!isempty ∘ of, both) || _lead_refuse("No image has both populations, so they can't be compared within one")
+    paired, first_side = Set(of.(collect(both))), Set(of.(collect(ids[1])))
+    BitVector(uid[i] in ids[3-side[i]] || !(of(uid[i]) in paired || (side[i] == 2 && of(uid[i]) in first_side)) for i in eachindex(uid)), ids[1] != ids[2]
+end
+
+"""
+    lead_pops_uneven(set, c) -> Bool
+
+Whether some movie has only one of the two populations, which the comparison leaves out (`_lead_same_movies`). A
+plot reads each population from every movie that has it, so it can't show the comparison's values.
+"""
+lead_pops_uneven(s::CciaSet, c::LeadContrast)::Bool = lead_table(s, c).uneven
+
+# Sizes that count pixels or voxels (docs/DATAMODEL.md): the same cell gives another number at another pixel size.
+const _LEAD_PIXEL_SIZE = r"^(?:area|convex_area|perimeter|equivalent_diameter(?:_area)?|feret_diameter_max)(?:\.mean)?$"
+
+# Between groups of images a value has to mean the same in all of them. → may (sizes in pixels, depth) be compared?
+function _lead_shared_units(imgs)
+    scale(i) = (intersect(img_scale_axes(i), (:XY, :Z)), first(img_physical_sizes(i)))
+    same = allequal(scale.(imgs))
+    (; size = same, depth = same || all(i -> issubset((:XY, :Z), img_scale_axes(i)), imgs))
+end
+
 # The columns one population is cut on itself. A track class has none of its own: it is made of the
 # populations it chooses between.
 _lead_pop_columns(m::PopulationTree, node::AbstractString)::Vector{String} =
@@ -204,7 +246,7 @@ function _lead_by_track(df::DataFrame, tid::AbstractString, col::AbstractString)
 end
 
 # The nuisances *matched* matches for (Decision 5), added to `df` where its own read doesn't carry them: a
-# cell's track length comes from the track table, a track's depth and time from its cells (their mean).
+# cell's track duration comes from the track table, a track's depth and time from its cells (their mean).
 function _lead_add_nuisances!(df::DataFrame, imgs, c::LeadContrast, centroids)::Vector{Pair{String,String}}
     on_tracks = c.granularity == :track
     add!(col, tid, look) = begin
@@ -240,12 +282,12 @@ function _lead_add_nuisances!(df::DataFrame, imgs, c::LeadContrast, centroids)::
         LEAD_DURATION_COL in names(df) || add!(LEAD_DURATION_COL, "track_id", joined(LEAD_DURATION_COL, tracks))
     end
     all_ = ["size" => (on_tracks ? "area.mean" : "area"), "depth" => "centroid_z", "time" => "centroid_t",
-            "track length" => LEAD_DURATION_COL]
+            "track duration" => LEAD_DURATION_COL]
     [n => col for (n, col) in all_ if col in names(df) && any(isfinite ∘ _lead_float, df[!, col])]
 end
 
 """
-    lead_table(set, c; extra = []) -> (contrast, table, extra)
+    lead_table(set, c; extra = []) -> (; contrast, table, extra, uneven)
 
 The `LeadTable` a contrast runs on: the set's included images, its design's replicates and groups, and the
 cells or tracks as the replicate plot reads them. The returned contrast is completed (an intensity by its
@@ -273,20 +315,22 @@ function lead_table(s::CciaSet, c::LeadContrast; extra = String[])
     c = LeadContrast(c.kind, cols[1], c.granularity, c.pop_type, c.pops, c.attr, c.groups)
 
     on_tracks = c.granularity == :track
-    # µm where every image has them, so depths of different movies can be matched
+    # µm where every image has them, so depths of different movies can be matched and compared
     centroids = all(img_is_calibrated, imgs) ? :physical : :pixel
+    units = c.kind == LEAD_ATTR ? _lead_shared_units(imgs) : (; size = true, depth = true)
+    !units.depth && cols[1] in ("centroid_x", "centroid_y", "centroid_z") &&
+        _lead_refuse("Not every image has a pixel size, so a position can't be compared between groups")
+    !units.size && occursin(_LEAD_PIXEL_SIZE, cols[1]) &&
+        _lead_refuse("\"$(cols[1])\" counts pixels and the images differ in pixel size, so it can't be compared between groups")
     # each population read on its own: read together, a cell both hold would go to one of them, and the
     # other's value would be of its remaining cells
     frames = map(targets) do (vn, path)
-        ims = of(vn)
+        ims = filter(i -> _lead_has_pop(i, vn, path, c.pop_type), of(vn))
+        isempty(ims) && _lead_refuse("No included image has a population \"$(vn)$(path)\"")
         size_cols = on_tracks ? ["area.mean", LEAD_DURATION_COL] :
                     any(i -> is_tracked(i; value_name = vn), ims) ? ["area", "track_id"] : ["area"]
-        read(centroids) = pop_df(ims, [i.uid for i in ims], c.pop_type, [path]; value_name = vn, granularity = c.granularity,
-                                 pop_cols = unique(vcat(cols, size_cols)), expand_cluster_pops = false, centroids)
-        cells = read(on_tracks ? false : centroids)
-        # a position compared itself is the plot's, in pixels
-        (centroids == :physical && startswith(cols[1], "centroid_") && cols[1] in names(cells)) && (cells[!, cols[1]] = read(:pixel)[!, cols[1]])
-        cells
+        pop_df(ims, [i.uid for i in ims], c.pop_type, [path]; value_name = vn, granularity = c.granularity,
+               pop_cols = unique(vcat(cols, size_cols)), expand_cluster_pops = false, centroids = on_tracks ? false : centroids)
     end
     df = reduce((a, b) -> vcat(a, b; cols = :union), filter!(d -> nrow(d) > 0, frames); init = DataFrame())
     have = nrow(df) == 0 ? Set{String}() : Set(string.(df.value_name, df.pop))
@@ -301,16 +345,29 @@ function lead_table(s::CciaSet, c::LeadContrast; extra = String[])
          !_is_categorical_col(df[!, col], col) || _is_boolean_measure(df[!, col])) ||
             _lead_refuse("\"$(col)\" holds codes, not amounts, so it has no mean to compare")
     end
+    replicates = design_replicates(imgs, uids, d.parents)
+    uneven = false
+    if c.kind == LEAD_POPS
+        keep, uneven = _lead_same_movies(df, c, replicates)
+        df = df[keep, :]
+    end
     nuisances = _lead_add_nuisances!(df, imgs, c, centroids)
+    # what doesn't mean the same in every image can't be matched for: no values, so that check can't run
+    for (k, (name, col)) in enumerate(nuisances)
+        (name == "size" && !units.size) || (name == "depth" && !units.depth) || continue
+        df[!, "unlike_$name"] = fill(NaN, nrow(df))
+        nuisances[k] = name => "unlike_$name"
+    end
+    units.size || foreach(col -> df[!, col] = fill(NaN, nrow(df)), filter(contains(_LEAD_PIXEL_SIZE), cols[2:end]))
     channels = String[]; sources = String[]
     for vn in unique(first.(targets)), i in of(vn)
         union!(channels, something(channel_names(i; value_name = vn), String[]))
         union!(sources, _lead_source_columns(i, vn, c.measure; track = on_tracks))
     end
-    table = LeadTable(df; replicates = design_replicates(imgs, uids, d.parents), groups,
+    table = LeadTable(df; replicates, groups,
                       levels = _lead_levels(imgs, d, c), nuisances, channels, sources,
                       definition = c.kind == LEAD_POPS ? _lead_definition(imgs, c) : _lead_group_definition(imgs, c, groups))
-    (; contrast = c, table, extra = cols[2:end])
+    (; contrast = c, table, extra = cols[2:end], uneven)
 end
 
 function lead_compare(s::CciaSet, c::LeadContrast)::LeadComparison
@@ -321,4 +378,104 @@ end
 function lead_match(s::CciaSet, c::LeadContrast, measure::AbstractString)::LeadCheck
     r = lead_table(s, c; extra = [measure])
     lead_match(r.table, r.contrast, only(r.extra); name = measure)
+end
+
+# ── What a set offers ──────────────────────────────────────────────────────────────────────────────
+
+"""
+    lead_readiness(set) -> (; reason, replicate, group, n, groups)
+
+Whether a set can be searched (Decision 9): a design that is confirmed or kept as exploratory, a named
+replicate, and `LEAD_MIN_REPLICATES` of them. With a group that has several values, some two of those values
+have to hold that many: the same ones when the values share replicates, each its own when they share none.
+`reason` is `:ok`, `:noImages`, `:noDesign`, `:notConfirmed`, `:noReplicate` or `:tooFewReplicates`; `replicate`
+and `group` are the design's attributes, `n` the replicates in the included images, `groups` group value => its replicates.
+"""
+function lead_readiness(s::CciaSet)
+    imgs = filter(image_included, s._images)
+    d = experiment_design(s)
+    parents, group = d === nothing ? (String[], String[]) : (d.parents, d.group)
+    uids = [i.uid for i in imgs]
+    reps = design_replicates(imgs, uids, parents)
+    of = image_attr_groups(imgs, uids, group)
+    held = Dict{String,Set{String}}()
+    for u in uids
+        (haskey(reps, u) && !isempty(get(of, u, ""))) && push!(get!(held, of[u], Set{String}()), reps[u])
+    end
+    n = length(Set(values(reps)))
+    function comparable(a, b)
+        kind, shared = replicate_pairing(Dict(1 => held[a], 2 => held[b]))
+        kind == :unpaired ? min(length(held[a]), length(held[b])) >= LEAD_MIN_REPLICATES : length(shared) >= LEAD_MIN_REPLICATES
+    end
+    names = sort!(collect(keys(held)))
+    enough = n >= LEAD_MIN_REPLICATES &&
+             (length(names) < 2 || any(comparable(a, b) for (k, a) in enumerate(names) for b in names[k+1:end]))
+    reason = isempty(imgs) ? :noImages : d === nothing ? :noDesign :
+             !(d.status == DESIGN_CONFIRMED || d.mode == DESIGN_EXPLORATORY) ? :notConfirmed :
+             isempty(parents) ? :noReplicate : enough ? :ok : :tooFewReplicates
+    (; reason, replicate = parents, group, n, groups = [k => length(held[k]) for k in names])
+end
+
+# Columns that say which cell or track this is, how it was built, or where its bounding box lies: nothing to compare.
+_lead_is_bookkeeping(col) = _is_code_set_name(col) || startswith(col, _HMM_STATE_PREFIX) || startswith(col, _HMM_TRANS_PREFIX) ||
+    something(lead_measure_family(col), (; family = "")).family in ("identity", "lineage") ||
+    occursin(r"(^track_source$|^bbox-|instance_id$|\.contact_id#|aggregate\.id)", col)
+
+"""
+    lead_measures(set) -> Vector{(; segmentation, granularity, measures)}
+
+The measures `lead_compare` can take on a set's included images: per segmentation, those of its cells and
+those of its tracks, intensities by channel name. Codes, ids, columns with no value and channels some of the
+images lack are left out, by the rules `lead_table` refuses them with. A per-track summary of a cell measure (`area.mean`) also works and isn't listed.
+"""
+function lead_measures(s::CciaSet)
+    imgs = filter(image_included, s._images)
+    out = @NamedTuple{segmentation::String, granularity::Symbol, measures::Vector{String}}[]
+    # one table's numeric columns, each judged on the first image that holds it
+    function offered(paths, named)
+        seen = Set{String}(); cols = String[]
+        for (img, path) in paths
+            isfile(path) || continue
+            lp = label_props(path)
+            vars, obs = col_names(lp), col_names(lp; data_type = :obs)
+            new = filter(c -> !(c in seen) && !_lead_is_bookkeeping(c), vcat(vars, obs))
+            isempty(new) && continue
+            union!(seen, new)
+            df = label_props(path) |> select_cols(new) |> as_df
+            for c in new
+                c in names(df) || continue
+                any(isfinite ∘ _lead_float, df[!, c]) || continue
+                (c in vars || !_is_categorical_col(df[!, c], c) || _is_boolean_measure(df[!, c])) && append!(cols, named(img, [c]))
+            end
+        end
+        unique!(cols)
+    end
+    for vn in sort!(unique(reduce(vcat, (String.(img_value_names(i)) for i in imgs); init = String[])))
+        ims = filter(i -> img_has_value_name(i, vn), imgs)
+        cells = offered([(i, img_label_props_path(i, vn)) for i in ims],
+                        (i, cs) -> canonical_channel_columns(cs, channel_names(i; value_name = vn)))
+        chans = [something(channel_names(i; value_name = vn), String[]) for i in ims]
+        partial = setdiff(union(chans...), intersect(chans...))
+        filter!(c -> !(c in partial), cells)
+        # depth, where every image has it in µm
+        all(i -> issubset((:XY, :Z), img_scale_axes(i)), imgs) && any(i -> "centroid_z" in centroid_columns(label_props(i; value_name = vn)), ims) && push!(cells, "centroid_z")
+        isempty(cells) || push!(out, (; segmentation = vn, granularity = :cell, measures = cells))
+        tracks = offered([(i, img_track_props_path(i, vn)) for i in ims], (_, cs) -> cs)
+        isempty(tracks) || push!(out, (; segmentation = vn, granularity = :track, measures = tracks))
+    end
+    out
+end
+
+"""
+    lead_pops_share(set, c) -> Bool
+
+Whether the two populations of a contrast have cells (or tracks) in common. A plot of both gives a shared one
+to one of them only, so it can't show the comparison's values, which read each population whole.
+"""
+function lead_pops_share(s::CciaSet, c::LeadContrast)::Bool
+    c.kind == LEAD_POPS || return false
+    cells = lead_table(s, c).table.cells
+    of(p) = Set((String(cells.uID[i]), String(cells.value_name[i]), Int(cells.label[i]))
+                for i in 1:nrow(cells) if string(cells.value_name[i], cells.pop[i]) == p)
+    !isdisjoint(of(c.pops[1]), of(c.pops[2]))
 end

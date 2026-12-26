@@ -122,6 +122,9 @@ ALLOWED_ROUTES = frozenset(
         ("POST", "/api/notebooks/write"),  # write 2/8 — create-only (409 on existing); serialises cells to a Pluto notebook
         ("POST", "/api/notebooks/describe"),  # write 3/8 — edits ONLY a notebook's description string (registry sidecar); not its content
         ("POST", "/api/notebooks/revise"),  # write 4/8 — SNAPSHOTS the current notebook (restorable), then overwrites its cells (real versioning, no "-v2" copies)
+        ("POST", "/api/leads/compare"),  # append-only: one computed comparison → a row in a leads run's
+                                         # ledger. Answers only the run this server was started for
+                                         # (leads_run.py), and only while it is looking
         ("POST", "/api/claim/state"),    # claim recital: state / restate a claim as a Blackboard entry with its checks
         ("POST", "/api/blackboard/create"),  # bidir Part 4 — new Markdown entry (title + content_md + optional attach_capture_ids)
         ("POST", "/api/blackboard/revise"),  # bidir Part 4 — SNAPSHOTS current content, then overwrites (real versioning, no "-v2" copies)
@@ -189,6 +192,9 @@ ASK_ROUTES = frozenset({
     "/api/viewer/plots/image", "/api/viewer/plots/view", "/api/viewer/plots/arrange",
 })
 ASK_TIMEOUT_S = 45.0
+# A comparison reads every image's cells and waits its turn behind the ones asked at the same time. Giving up
+# early would lose the answer, not the ledger row it already counts for.
+COMPARE_TIMEOUT_S = 600.0
 
 # Per-param fields worth keeping for a suggestion: the key to name it, its type, the valid range, the
 # default, and the human label/tip. Everything else in a task spec — top-level UI plumbing
@@ -425,7 +431,8 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
                 project_uid = str(params.get("projectUid", "") or "")
             if project_uid:
                 self._maybe_pair(project_uid)
-        timeout = max(self.timeout, ASK_TIMEOUT_S) if path in ASK_ROUTES else self.timeout
+        timeout = max(self.timeout, ASK_TIMEOUT_S if path in ASK_ROUTES else
+                      COMPARE_TIMEOUT_S if path == "/api/leads/compare" else 0.0)
         return http_json(self.base_url, method, path, params, body, timeout)
 
     # ── read tools ────────────────────────────────────────────────────────────────
@@ -557,6 +564,13 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
         if entry_id:
             body["entryId"] = entry_id
         return self._request("POST", "/api/claim/state", body=body)
+
+    def compare(self, run_id: str, measure: str, pops: list[str], groups: list[str] | None = None,
+                granularity: str = "cell", pop_type: str = "live"):
+        body = {"runId": run_id, "measure": measure, "pops": pops, "granularity": granularity, "popType": pop_type}
+        if groups:
+            body["groups"] = groups
+        return self._request("POST", "/api/leads/compare", body=body)
 
     # Shared caller for the observer's analysis/* summary routes — same (projectUid + optional
     # image/set scope) contract for every slice, so each tool method is a one-liner over its path.
