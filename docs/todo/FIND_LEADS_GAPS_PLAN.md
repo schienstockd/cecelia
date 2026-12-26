@@ -25,9 +25,14 @@ time lag or a pair of tracks, is lost without a trace. Keep those ideas, for two
 - A check that could not run is stored with its comparison, and shows as "Open" on a lead or a maybe.
 - A refusal has a free-text reason and no code. The same row covers a malformed request, a comparison that is true
   by definition, too few replicates, and an engine failure.
-- So a refusal is often not a gap. The first real run had two, both "population not found" for the same comparison,
-  which a later run computed. Many checks that could not run are by design, such as matching for size when size is
-  what is compared.
+- So a refusal is often not a gap. The first real run had two, both "population not found" for the same comparison:
+  the hypothesis session found the population on 9 of the 16 images, with the engine looking on all of them. Fixed on
+  the turns branch. Many checks that could not run are by design, such as matching for size when size is what is
+  compared.
+- Since that fix, images without the population are skipped, and nothing records which. The comparison is refused only
+  if no image has it or fewer than three replicates are left. Otherwise it can run on fewer images unnoticed.
+- The second turn's matching can be refused too. An earlier run had three, for a channel only some images have; such
+  channels are no longer offered. A refused match already shows as an open question on its lead.
 - The second turn has no tools, on purpose. `compare` is closed once the first turn's answer is in.
 
 ## Decisions (proposed)
@@ -48,6 +53,10 @@ time lag or a pair of tracks, is lost without a trace. Keep those ideas, for two
    and kind not supported count as gaps. An engine failure is a bug.
    Too few replicates and kind not supported always count, with repeats merged. A missing measure is not shown when the
    same run got its answer another way, under the right name or at the right level (`area` on tracks is `area.mean`).
+   Refusals from the second turn's matching get the same codes, for the maintainer's list only: the analyst already
+   sees them on the lead.
+   - **Fewer images without a refusal** is said on the comparison itself, per side ("low mix: on 9 of 16 images"),
+     not under "Couldn't test".
 6. **Later runs do not read earlier gaps**, so they are not steered. Code removes repeats when showing them.
 7. **Grouping is done in code**, by what is missing, kind of comparison and measure. The free text is for reading.
 8. **An empty list says so honestly:** "Nothing reported", not "no gaps".
@@ -57,6 +66,7 @@ time lag or a pair of tracks, is lost without a trace. Keep those ideas, for two
 One PR, after the deciding test and with or after the button (P3 in `FIND_LEADS_PLAN.md`):
 
 - reason codes on refusals;
+- the engine records which images it skipped for each population, for lack of the population or of its segmentation;
 - the follow-up question and its reply check;
 - "Couldn't test" in the entry, collapsed; the rest in the ledger only;
 - a small script that reads the ledgers of a project and prints the gaps grouped (Decision 7), for the maintainer.
@@ -69,13 +79,19 @@ If the deciding test fails, this is dropped with Find leads.
 **The deciding test is not changed.** It already records refusals and checks that could not run. The follow-up
 question stays out of it.
 
-## Before building
+## Is the follow-up question worth its turn
 
-The eight trial sessions behind `FIND_LEADS_PLAN.md` wrote their own Python. Read those scripts for comparisons
-`compare` cannot express, whether or not a lead came of them. Leave out the kinds that plan already names (time lags,
-pairs of tracks, two measures against each other): we know about those without asking. If fewer than three of the
-eight sessions tried any other kind, the follow-up question would tell us little: build only the reason codes and the
-list.
+Yes, on a first look at the eight trial sessions' own logs. The bar was three sessions trying a kind of comparison
+that `FIND_LEADS_PLAN.md` does not already name (time lags, pairs of tracks, two measures against each other). Only
+the last four sessions count towards it, because the first four had seen the maintainer's messages.
+
+- Whether cells speed up together (synchrony): all of the last four.
+- The spread or skew between tracks or cells, not the mean: two of the last four (linden, rowan), and some of the first four.
+  Spread within a track is already a measure.
+
+This was a keyword search of each session's `comparisons.md`, not a reading of the scripts. Read those before building,
+and add the kinds they show to the closed list in Decision 3. The files are on the maintainer's machine, in
+`~/Downloads/TMP/find-leads-trials/`.
 
 ## What was cut from the brief
 
