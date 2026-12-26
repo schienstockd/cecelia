@@ -77,6 +77,7 @@ include("push_api.jl")       # bidirectional context — Part 5 push pairing (BI
 include("push_writer.jl")    # bidirectional context — Part 5 push writer (BIDIR_PUSH_PLAN PR #2)
 include("labels_api.jl")     # bidirectional context — cell/track id enumeration (uses gating_api.jl::_gating_image)
 include("label_edits_api.jl")   # hand edits on a mask: the log laid over every mask read, and the Edit routes
+include("track_edits_api.jl")   # hand edits of tracks, in the same log
 include("labels_by_category_api.jl")  # linked brushing category-source (cell-scope) (LINKED_BRUSHING_PLAN.md P2)
 include("plots_registry_api.jl") # bidirectional context — live plot registry for list_open_plots MCP (BIDIR PR #8)
 include("kiwi_refs.jl")      # Kiwi — does a KiwiRef name a real object? (KIWI_ASSISTANT_PLAN Phase 2; needs the captures/blackboard/landscape/plots files above)
@@ -395,6 +396,7 @@ const _GET_ROUTES = Dict{String, Function}(
     "/api/labels/ids" => (req, body_bytes) -> (api_labels_ids(req)),
     "/api/labels/edits" => (req, body_bytes) -> (api_label_edits_get(req)),
     "/api/labels/edits/cell" => (req, body_bytes) -> (api_label_edits_cell(req)),
+    "/api/labels/edits/tracks" => (req, body_bytes) -> (api_label_edits_tracks(req)),
     "/api/plots/cluster-map" => (req, body_bytes) -> (api_plots_cluster_map(req)),
     "/api/plots/pop-positions" => (req, body_bytes) -> (api_plots_pop_positions(req)),
     "/api/plots/definitions" => (req, body_bytes) -> (api_plot_definitions(req)),
@@ -627,6 +629,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/viewer/gpu-lend/ack"   => (req, body_bytes) -> (api_viewer_gpu_lend_ack(body_bytes)),   # a viewer gave up the GPU for a render
     "/api/viewer/landscape/compute" => (req, body_bytes) -> (api_viewer_landscape_compute(body_bytes)),
     "/api/labels/edits" => (req, body_bytes) -> (api_label_edits_post(body_bytes)),
+    "/api/labels/edits/link-preview" => (req, body_bytes) -> (api_label_edits_link_preview(body_bytes)),
     "/api/tracking/flag-fine" => (req, body_bytes) -> (api_track_flag_fine(body_bytes)),   # nothing to fix here
     "/api/viewer/pick-cell" => (req, body_bytes) -> (api_viewer_pick_cell(body_bytes)),
     "/api/viewer/peek" => (req, body_bytes) -> (api_viewer_peek(body_bytes)),   # cursor readout, read-only

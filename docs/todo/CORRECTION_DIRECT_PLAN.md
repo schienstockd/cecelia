@@ -1,7 +1,7 @@
 # Correction — direct manipulation (paint + vizsla, no queue)
 
 **Status:** P1 shipped 2026-09-10 (PR #895); **P2 (drawing) redesigned 2026-12-24 and in progress**
-(the slices table says which are built); P3–P6 planning.
+(the slices table says which are built); P3 replaced by `TRACK_DIRECT_PLAN.md`; P4–P6 planning.
 Supersedes `COCKPIT_INTERACTIVITY_PLAN.md`. Retires the queue-and-apply half of
 `CORRECTION_PLAN.md` §Phase 4. A companion `CORRECTION_BRUSH_PLAN.md` was drafted on
 2026-09-09 for a queue-and-apply brush pipeline but never committed to `main` — the queue
@@ -233,7 +233,7 @@ the text here holds.
     of #3369, which track corrections still have).
 - **D7. Tracks: nothing automatic in P2.** A cell that keeps its id keeps its track and cluster columns
   (D6). A merged-away or deleted cell leaves its track. A new cell has no track
-  until tracking is re-run or P3 links it. Decision 7's automatic links belong to P3.
+  until tracking is re-run or it is drawn into a track (`TRACK_DIRECT_PLAN.md`).
 - **D8. Nucleus and halo masks follow on *Update measures* (S6), not on every edit.** The halo is grown again
   round what changed; its size is the logged one unless the halo in the store shows another; with no run on record it is read off
   the halo. Where the up to 16 timepoints looked at are all crowded the store can't settle it: a size read off it
@@ -309,19 +309,10 @@ Cost: a 0.16–0.9 GB model plus about 6 MB of code at best, and the weights' li
 **Look again when** drawing has shipped and correcting is still slow, most likely on large cells
 over many planes. Registry row: `docs/ai-assist/EXTERNAL_AUDITS.md`.
 
-### P3 — Track direct mode. **~1.5 days.**
+### P3 — Track direct mode: replaced
 
-- `l` / `b` mounted on the viewer with the pick set as the operand. Tracks are the `track_id`
-  column of the cell table (`tracking.correct`), not a store of their own, so where a pending link is
-  kept is this phase's first decision; P2's edit log is the candidate.
-- **Auto-infer track edits from mask edits** (Decision 7). After each edit, diff the ids before and
-  after in the edit log (P2, D2) at t. Deterministic rules:
-  - New id at t where none existed → extend the nearest-centroid existing track (or new
-    track if none within threshold).
-  - Two ids collapsed into one → link the two tracks at t.
-  - One id split into two → break at t, assign the smaller centroid to a new tracklet.
-- **Delete** the track-ops queue (`stores/trackOpsQueue.ts`). TrackSchemeView becomes a
-  *view* over the current graph — no `setActions` producers, only cursor/focus consumers.
+By [`TRACK_DIRECT_PLAN.md`](TRACK_DIRECT_PLAN.md): track edits go into P2's edit log and share its undo and its
+*Update measures*. Decision 7's automatic links are not in it: a link is always the user's click.
 
 ### P4 — Staleness ledger + Recompute button. **~1 day.**
 

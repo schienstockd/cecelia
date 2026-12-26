@@ -877,6 +877,12 @@ describing the previous assignment. The composite **`tracking.correct_measures`*
 `tracking.correct` → `tracking.track_measures` to recompute them; `track_measures` rebuilds tracks
 from `obs.track_id` alone, so it recomputes correctly after any correction.
 
+**Edits made in the viewer wait in the edit log** (`corrections/edits_{vn}.jsonl`) with the outlines, in one undo
+order (`track_edits.jl`). The tracks shown are the stored ones with the log replayed over them. Each edit is
+stamped with the tracks it was made on (`track_stamp`), so on other tracks it is not applied, only counted as stale.
+While edits wait, tracking, `tracking.correct` and deleting a track set are refused, and so is *Measure labels* when
+one of them changes the present tracks (`waiting_edits.jl`).
+
 **Journal.** Every applied op is appended to `{task_dir}/corrections/{value_name}.json` — the same
 per-segmentation sidecar shape as `gating/{value_name}.json`, written with `write_json_atomic`. This
 is the durable, per-image edit history; old R's died with the Shiny session.

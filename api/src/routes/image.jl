@@ -1059,7 +1059,9 @@ function api_images_analysis_runs_delete(body_bytes::Vector{UInt8})
             kind, key, vn = _wstr(r, :kind), _wstr(r, :key), _wstr(r, :valueName)
             try
                 # re-read per run: a track-set delete rewrites tables a later run in the batch reads
-                delete_analysis_run!(init_object(project_uid, uid), kind, key, vn) && (deleted += 1)
+                # no track edit lands while the tracks it is made on are replaced
+                del() = delete_analysis_run!(init_object(project_uid, uid), kind, key, vn)
+                (kind == "tracks" ? lock(del, _LABEL_EDIT_ACTION_LOCK) : del()) && (deleted += 1)
             catch e
                 push!(failed, (; imageUid = uid, kind, key, valueName = vn, error = sprint(showerror, e)))
                 @error "Run delete failed" image=uid kind key vn exception=(e, catch_backtrace())
