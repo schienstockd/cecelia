@@ -1352,6 +1352,8 @@ end
     Cecelia.append_run_log!(img, "segment.measureLabels", src_vn, "done",
                             Dict{String,Any}("outputValueName" => src_vn))
 
+    append_corrections!(img._dir, src_vn, [Dict("op" => "track.split")]; run_id = "e1")
+
     dst_vn = "default"
 
     # guards — every refusal is at the primitive level, not the route
@@ -1391,6 +1393,11 @@ end
     @test !any(occursin(src_vn), readdir(joinpath(img._dir, "corrections")))
     @test load_roi_set(img, "frags")["valueName"] == dst_vn
     @test load_roi_set(img, "other")["valueName"] == "nuc"
+    # the edit journals follow, and none is left under the old name
+    for load in (load_corrections, load_label_corrections)
+        @test length(load(img._dir, dst_vn)["entries"]) == 1 && load(img._dir, dst_vn)["valueName"] == dst_vn
+        @test isempty(load(img._dir, src_vn)["entries"])
+    end
     @test !ispath(joinpath(img._dir, "labels", "$(src_vn)_nuc.zarr"))
     @test  isdir(joinpath(img._dir, "labels", "$(dst_vn).zarr"))
     @test  isdir(joinpath(img._dir, "labels", "$(dst_vn)_nuc.zarr"))
