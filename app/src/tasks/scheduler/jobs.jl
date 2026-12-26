@@ -175,6 +175,11 @@ function _execute_job!(job::TaskJob)
                            line -> Base.invokelatest(job.on_log, line),
                            (stage, id) -> Base.invokelatest(job.on_hpc, stage, id)) do
             foreach(finish_label_updates!, log_targets)   # a swap a kill cut short, before this reads the table
+            # after the run-log entry above: an edit saved from now on sees this run and is taken back
+            for tgt in log_targets
+                why = waiting_edits_refusal(tgt, fun_name, log_params)
+                why === nothing || (Base.invokelatest(job.on_log, "[ERROR] $why"); return nothing)
+            end
             Base.invokelatest(_run_task, job.task, job_target,
                       _scheduler_params(job.params, job.id, rec.by, rec.caller);
                       on_log      = line -> Base.invokelatest(job.on_log, line),

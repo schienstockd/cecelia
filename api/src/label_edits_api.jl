@@ -2,7 +2,8 @@
 #
 # The browser sends a gesture in level-0 pixels; the geometry happens here, on the mask as it is shown
 # (stored pixels + edit log), and lands in the log. The engine and the log are `app/src/label_edits.jl`;
-# this file is the pixel reads and the routes.
+# this file is the pixel reads and the routes. Edits of the tracks come through the same routes and log; their half
+# is `track_edits_api.jl`.
 #
 # `overlay_label_edits` is the ONE place a mask read learns about edits: the slab route, the picks and
 # the cursor readout all call it, so what is clicked is what is drawn.
@@ -131,7 +132,8 @@ function _label_edit_status(img::CciaImage, vn::AbstractString, zp::AbstractStri
        undo = live && !isempty(st.edits) ? last(st.edits).kind : nothing,
        redo = live && !isempty(st.undone) ? last(st.undone).kind : nothing,
        foreign = st !== nothing && !ours && !isempty(st.edits) ? length(st.edits) : 0,
-       alsoMasks = first.(img_label_files(img, vn)), blocked = _label_edit_block(img, vn), updating = mask_task_running(img, vn))
+       alsoMasks = first.(img_label_files(img, vn)), blocked = _label_edit_block(img, vn), updating = mask_task_running(img, vn),
+       tracks = _track_edit_status(img, vn, zp, live ? st : nothing))
 end
 
 function _label_edit_target(pu::AbstractString, iu::AbstractString, vn::AbstractString)
@@ -147,7 +149,8 @@ end
     GET /api/labels/edits?projectUid=…&imageUid=…&valueName=…
 
 The edit log's state for one mask: `{valueName, seq, logId, pending, undo, redo, foreign, alsoMasks, blocked,
-updating, measured}`. `alsoMasks`: its `nuc` / `halo` masks, which follow on *Update measures*. `updating`: a task is writing this mask, so edits are refused. `measured`: the settings
+updating, tracks, measured}`. `tracks`: `{pending, stale, blocked}`, how many of the edits change tracks, how many
+of those were made on other tracks (`track_retire`), and why tracks can't be edited now. `alsoMasks`: its `nuc` / `halo` masks, which follow on *Update measures*. `updating`: a task is writing this mask, so edits are refused. `measured`: the settings
 its table was last measured with, which *Update measures* uses again; `null` = not on record, and then
 `tableIntensity` says whether the table holds means or medians.
 """
@@ -197,7 +200,8 @@ end
 One edit on a mask, saved to its log. `seq` is the number the client last saw; a log that has moved on
 answers 409 with the current state, so two windows can't edit over each other. Actions:
 
-- `draw` `{t, z, points: [[x, y], …], selected?, keepNeighbours?}` — a closed outline in level-0 pixels
+- `draw` `{t, z, points: [[x, y], …], selected?, keepNeighbours?, trackId?}` — a closed outline in level-0 pixels.
+  With `trackId` a new cell joins that track; `joined: false` when it has a cell in this frame, or can't be edited
 - `paint` `{t, z, points, size, selected?, keepNeighbours?}` — a round brush `size` pixels across along
   `points`, onto the selected cell or a new one
 - `erase` `{t, z, points, size, ids?}` — the same brush, on those cells only, or on any
@@ -205,6 +209,8 @@ answers 409 with the current state, so two windows can't edit over each other. A
   one most under the line. The smaller part gets a new id, `cell`; `from` is the cell cut
 - `fill` `{t, selected, keepNeighbours?}` — the planes missing between those the cell is on
 - `merge` `{t, ids, into}` / `delete` `{t, ids}` — every plane of those cells at `t`
+- `track_link`, `track_give_back`, `track_break`, `track_points_remove`, `track_remove`, `track_retire`: `_track_action!`.
+  These, and `draw` with `trackId`, send `trackStamp`, the state's `tracks.stamp`: 409 when the tracks are others now
 - `undo` / `redo`
 - `open` `{t, z}` — before the first edit: starts the log, which reads the whole mask once
 - `discard` — set aside edits drawn on a mask since replaced (`foreign`)
@@ -229,12 +235,19 @@ function api_label_edits_post(body_bytes::Vector{UInt8})
         end
         mask_task_running(img, vn) && return 422, JSON3.write(busy)
         isdir(zp) || return 404, JSON3.write((; error = "'$vn' was renamed or deleted"))
+        if _names_tracks(body, _wstr(body, "action")) && _tracks_moved(img, vn, ours0 ? st0 : nothing, body)
+            return _tracks_moved_answer(img, vn, zp)
+        end
         try
             res = _label_edit!(img, zp, vn, st0, ours0, body)
             # a task that started meanwhile counted no pending edits: take this one back. One that starts
             # from here on counts it (`segment.correct` refuses).
             if mask_task_running(img, vn) && _take_back!(img._dir, zp, vn, _wstr(body, "action"))
                 return 409, JSON3.write((; busy..., state = _label_edit_status(img, vn, zp)))
+            end
+            # the same for a run that replaces the tracks, when the edit just saved changes any
+            if _last_edit_is_track(zp, vn) && track_task_running(img, vn) && _take_back!(img._dir, zp, vn, _wstr(body, "action"))
+                return 409, JSON3.write((; error = _tracks_busy(vn), state = _label_edit_status(img, vn, zp)))
             end
             now = _label_edit_status(img, vn, zp)
             # every other window showing this mask draws it again
@@ -244,6 +257,7 @@ function api_label_edits_post(body_bytes::Vector{UInt8})
             200, JSON3.write(merge(now, res))
         catch e
             e isa ArgumentError || rethrow()
+            e.msg == _TRACKS_MOVED && return _tracks_moved_answer(img, vn, zp)
             422, JSON3.write((; error = e.msg))
         end
     end
@@ -252,7 +266,7 @@ end
 # Undo the edit just logged; false for an action that added none. An `undo` stays: a task that started
 # after it counted one edit fewer, and is right to go on.
 function _take_back!(dir, zp, vn, action)::Bool
-    action == "redo" || action in Cecelia.LABEL_EDIT_KINDS || return false
+    action == "redo" || action in Cecelia.LABEL_EDIT_KINDS || action in TRACK_EDIT_KINDS || return false
     st, ours = label_edits_for(zp, vn)
     ours && step_label_edits!(dir, vn, st, :undo; by = active_profile_name()) !== nothing
 end
@@ -280,17 +294,25 @@ function _label_edit!(img, zp, vn, st, ours, body)
         _start_log!(img, zp, vn; seq = st.seq + 1, by)
         return (; outcome = "discarded", cell = 0)
     end
+    if action == "redo" && ours && !isempty(st.undone) && last(st.undone).track !== nothing && track_task_running(img, vn)
+        refuse(_tracks_busy(vn))
+    end
+    action == "track_retire" && return _retire_tracks!(img, zp, vn, ours ? st : nothing, by)
     if action in ("undo", "redo")
         e = ours ? step_label_edits!(dir, vn, st, Symbol(action); by) : nothing
         e === nothing && refuse("Nothing to $action")
         return (; outcome = action, cell = e.cell)
     end
-    action == "open" || action in Cecelia.LABEL_EDIT_KINDS || refuse("Unknown action '$action'")
+    action == "open" || action in Cecelia.LABEL_EDIT_KINDS || action in TRACK_EDIT_KINDS || refuse("Unknown action '$action'")
+    if action in TRACK_EDIT_KINDS
+        why = _track_edit_block(img, vn, zp, ours ? st : nothing; look = true)
+        why === nothing || refuse(why)
+    end
 
     s = _open_mask(zp)
     t = s.nt == 1 ? 0 : _to_int(get(body, "t", 0))
     0 <= t < s.nt || refuse("Timepoint $t is outside this mask")
-    cell, planes, outcome, more = nothing, nothing, action, (;)
+    cell, planes, outcome, more, ids = nothing, nothing, action, (;), Int[]
     if !ours                       # no log yet, or an empty one from a mask since replaced
         # counted from the clock: a mask deleted and made again must not reuse a number a browser has cached
         _start_log!(img, zp, vn; seq = st === nothing ? floor(Int, time()) : st.seq, by)
@@ -301,8 +323,10 @@ function _label_edit!(img, zp, vn, st, ours, body)
         warm = merge(body, Dict{String,Any}("points" => [[0, 0], [1, 0], [1, 1], [0, 1]], "selected" => 0,
                                             "size" => 1, "keepNeighbours" => false))
         _draw_edit(s, st, t, warm); _brush_edit(s, st, t, warm, "paint")
+        _table_on_mask(img, vn, zp; look = true)      # so `tracks.blocked` is right before the first click
         return (; outcome = "open", cell = 0)
     end
+    action in TRACK_EDIT_KINDS && return _track_action!(img, zp, vn, st, body, action, by)
     if action == "draw"
         cell, planes, outcome = _draw_edit(s, st, t, body)
     elseif action in ("paint", "erase")
@@ -330,8 +354,29 @@ function _label_edit!(img, zp, vn, st, ours, body)
         planes = filter(p -> !isempty(last(p)), planes)
         cell = into
     end
-    append_label_edit!(dir, vn, st; kind = action, t, cell, planes, by)
+    track = nothing
+    gone = action in ("merge", "delete") ? filter(!=(cell), ids) : action == "split" ? Int[] : _cells_gone(s, st, t, cell, planes)
+    if action == "draw" && cell == st.next_id && _to_int(something(get(body, "trackId", nothing), 0)) > 0
+        track = _draw_into_track(img, zp, vn, st, _to_int(body["trackId"]), _wstr(body, "trackStamp"),
+                                 LabelEdit(st.seq + 1, action, t, cell, planes, gone, true, nothing))
+        more = (; joined = track !== nothing)
+    end
+    append_label_edit!(dir, vn, st; kind = action, t, cell, planes, gone, track, by)
     (; outcome, cell, more...)
+end
+
+# The cells that have no pixel left at `t` after `planes`: those other than `cell` that lose as many as they have.
+function _cells_gone(s, st, t::Int, cell::Integer, planes)::Vector{Int}
+    lost = Dict{Int,Int}()
+    for (_, rs) in planes, r in rs
+        r.before in (0, cell) || (lost[Int(r.before)] = get(lost, Int(r.before), 0) + r.len)
+    end
+    isempty(lost) && return Int[]
+    has = Dict{Int,Int}()
+    for rs in values(_find_cells(s, st, t, collect(keys(lost)))), r in rs
+        has[Int(r.before)] = get(has, Int(r.before), 0) + r.len
+    end
+    sort!([id for (id, n) in lost if n == get(has, id, 0)])
 end
 
 _edit_ids(body) = unique(Int[_to_int(i) for i in something(get(body, "ids", nothing), Any[]) if _to_int(i) > 0])

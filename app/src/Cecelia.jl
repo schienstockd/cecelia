@@ -188,6 +188,8 @@ export label_corrections_path, load_label_corrections, append_label_corrections!
 # edits drawn in the viewer's Edit mode, kept in a log (docs/todo/CORRECTION_DIRECT_PLAN.md, P2)
 export LabelEdit, LabelEditRun, LabelEditState, label_edits_path, load_label_edits, fold_label_edits
 export label_store_checksum, label_edits_match, pending_label_edits, start_label_edits!, append_label_edit!, step_label_edits!
+export TrackEdit, TRACK_EDIT_KINDS, retire_track_edits!, load_track_frame, track_stamp, replay_track_edits, replay_outline
+export track_net_changes, track_edit, track_join_new_cell, track_link_give_back, waiting_edits_refusal, track_task_running
 export finish_label_updates!, discard_dead_label_updates!, last_measure_settings, table_measured_as_is, table_intensity_measure
 export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, draw_label
 export rasterise_brush, paint_label, erase_label, split_label, interpolate_shape
@@ -417,11 +419,13 @@ include("segmentation.jl")
 # `tracking/track_correction.jl`; docs/todo/CORRECTION_PLAN.md, P2.
 include("label_correction.jl")
 include("label_edits.jl")
+include("tracking/track_edits.jl")   # what the log's lines mean for the tracks: the track frame and its replay
 include("label_update.jl")     # swapping an *Update measures* in: mask + table + log, finishable after a kill
 # Enumerate downstream artefacts made stale by a label/track correction (P3 / Decision 5). Uses
 # `img_*` accessors (image.jl) + `gating_path` (gating/population_manager.jl); comes after both.
 include("correction_staleness.jl")
 include("run_checks.jl")   # which outputs a user can tick, and whether the tick stands
+include("waiting_edits.jl")   # which runs may not start while hand edits wait (reads run_checks.jl, label_update.jl)
 include("tasks/testTasks/image_task.jl")
 include("tasks/testTasks/set_task.jl")
 include("tasks/testTasks/incremental_plot_task.jl")

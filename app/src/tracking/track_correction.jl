@@ -66,11 +66,15 @@ Sorted distinct tracked ids in `df` (NaN/untracked excluded).
 """
 function track_ids_present(df::DataFrame)::Vector{Int}
     "track_id" in names(df) || return Int[]
+    sort!(collect(_track_id_set(df.track_id)))
+end
+# The loops over every row take the columns as arguments: a DataFrame does not know their types.
+function _track_id_set(tids)::Set{Int}
     ids = Set{Int}()
-    for v in df.track_id
+    for v in tids
         _is_untracked(v) || push!(ids, Int(round(Float64(v))))
     end
-    sort!(collect(ids))
+    ids
 end
 
 """
@@ -93,7 +97,7 @@ _rows_of_track(df::DataFrame, tid::Integer) =
 # selection made in napari can name a label the current population scope no longer contains, and
 # dropping it is the same forgiving behaviour as old R's `label %in% labelIDs`.
 _rows_of_labels(df::DataFrame, labels) =
-    findall(l -> Int(round(Float64(l))) in Set(Int(round(Float64(x))) for x in labels), df.label)
+    (want = Set(Int(round(Float64(x))) for x in labels); findall(l -> Int(round(Float64(l))) in want, df.label))
 
 # ── The ops ──────────────────────────────────────────────────────────────────────
 #
@@ -282,9 +286,9 @@ function _reset_lineage_to_root!(df::DataFrame, tid::Integer)
 end
 
 # (track → row of its first cell, track → its mother or 0).
-function _mothers(df::DataFrame)
-    tids, ts = df[!, :track_id], df[!, :centroid_t]
-    parent = "track_parent" in names(df) ? df[!, :track_parent] : fill(NaN, nrow(df))
+_mothers(df::DataFrame) = _mothers(df[!, :track_id], df[!, :centroid_t],
+                                   "track_parent" in names(df) ? df[!, :track_parent] : fill(NaN, nrow(df)))
+function _mothers(tids, ts, parent)
     born = Dict{Int,Int}()
     for r in eachindex(tids)
         _is_untracked(tids[r]) && continue
@@ -317,14 +321,16 @@ function _move_daughters!(df::DataFrame, moves::AbstractDict{Int,Int}; after::Re
         r, g, changed = lineage(up[id], (below..., id))
         changed || id in moved ? (r, g + 1, true) : stored
     end
-    new = Dict(id => lineage(id) for id in keys(born))
-    parent = df[!, :track_parent]
+    new = Dict(id => (r, g) for (id, (r, g, changed)) in [id => lineage(id) for id in keys(born)] if changed)
+    isempty(new) || _write_lineage!(tids, df[!, :track_parent], root, gen, new, Dict(id => up[id] == 0 ? id : up[id] for id in moved))
+end
+function _write_lineage!(tids, parent, root, gen, new, mother)
     for r in eachindex(tids)
         _is_untracked(tids[r]) && continue
         id = Int(tids[r])
-        new[id][3] || continue
-        id in moved && (parent[r] = up[id] == 0 ? id : up[id])
-        root[r], gen[r] = new[id][1], new[id][2]
+        haskey(new, id) || continue
+        haskey(mother, id) && (parent[r] = mother[id])
+        root[r], gen[r] = new[id]
     end
 end
 

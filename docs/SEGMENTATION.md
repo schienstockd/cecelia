@@ -1941,6 +1941,7 @@ and table in together (`app/src/label_update.jl`).
   least half of it, else is removed. The viewer draws both as they were until the update.
 - **A table of another mask stops it.** An unedited cell that is gone, new or elsewhere means the ids name other
   cells now, so tracks can't be carried over by id: *Measure labels* first. The edits stay.
+- **A waiting track edit stops it**, as the update can't write those yet.
 - **Killed or refused, nothing is lost.** Before the swap the edits still wait; inside it, the next task,
   export or project open finishes it (`finish_label_updates!`).
 

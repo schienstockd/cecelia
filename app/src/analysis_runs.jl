@@ -216,6 +216,8 @@ end
 # invalid one refuses cleanly instead of leaving the track table stale.
 function _tracks_delete!(img, run; on_log = _ -> nothing)
     vn = run.value_name
+    why = waiting_edits_refusal(img, vn)
+    why === nothing || error(why)
     props = img_label_props_path(img, vn)
     survivors = any(s -> something(s, "") != run.key, values(label_track_sources(img, vn)))
     rebuild = nothing

@@ -8,6 +8,9 @@
 # Why not write the store per stroke: a store is only ever replaced whole, and the server's chunk cache
 # recognises it by its level directory, which an in-place chunk write leaves unchanged.
 #
+# Hand edits of the TRACKS are lines of the same log, in one undo order (docs/todo/TRACK_DIRECT_PLAN.md). What
+# they mean for the cell table is `tracking/track_edits.jl`.
+#
 # Pixel reads live in `api/src/label_edits_api.jl` (this package has no Zarr); everything here works on
 # plain arrays, so the geometry is tested without a store. All coordinates are 0-based level-0 pixels.
 
@@ -27,19 +30,38 @@ struct LabelEditRun
     after::UInt32
 end
 
-"""One undoable action: what it changed at timepoint `t`, per plane."""
+"""A cell that changed its track; 0 = without one."""
+const TrackChange = @NamedTuple{label::Int, before::Int, after::Int}
+
+"""
+The track part of an edit. `ops` (`TRACK_OP_KINDS`) are what is replayed, `changes` what they did when the edit
+was made, `cells` what was meant, by cell labels (`track_edit`), which outlive a new tracking run. `stamp`
+names the tracks it was made on (`track_stamp`).
+"""
+struct TrackEdit
+    cells::Dict{String,Any}
+    ops::Vector{Dict{String,Any}}
+    changes::Vector{TrackChange}
+    stamp::String
+end
+
+"""One undoable action: what it changed at timepoint `t`, per plane, and what it did to the tracks."""
 struct LabelEdit
     seq::Int
     kind::String
     t::Int
     cell::Int                                        # the cell it made or changed (a split: the new one); 0 for a delete or an erase
-    planes::Vector{Pair{Int,Vector{LabelEditRun}}}
+    planes::Vector{Pair{Int,Vector{LabelEditRun}}}   # empty: it changed tracks only
+    gone::Vector{Int}                                # cells it left without a pixel
+    isnew::Bool                                      # `cell` did not exist before
+    track::Union{TrackEdit,Nothing}
 end
 
 """
 What an edit log says now. `edits` are in force and not in the store yet, oldest first; `undone` can be
 redone, last one first. `runs` is `edits` by `(t, z)`, in order — what a mask read needs. `applied`: edits
-of this log were written into the store, so the store's own mark says whether they belong together.
+of this log were written into the store. `store_rev` / `checksum`: the mask the log goes with, the one it began on
+or the one the latest update left (empty when that update did not record it).
 """
 struct LabelEditState
     id::String
@@ -54,10 +76,24 @@ struct LabelEditState
 end
 
 const LABEL_EDIT_KINDS = ("draw", "paint", "erase", "split", "fill", "merge", "delete")
+const TRACK_EDIT_KINDS = ("track_link", "track_give_back", "track_break", "track_points_remove", "track_remove")
 
-_parse_edit(e) = LabelEdit(Int(e["seq"]), String(e["kind"]), Int(e["t"]), Int(e["cell"]),
-    [Int(p["z"]) => [LabelEditRun(Int(r[1]), Int(r[2]), Int(r[3]), UInt32(r[4]), UInt32(r[5]))
-                     for r in p["runs"]] for p in e["planes"]])
+# `top`: the highest id before this edit. A new cell always got the next one, so older lines tell it too.
+function _parse_edit(e, top::Int)
+    kind, cell = String(e["kind"]), Int(e["cell"])
+    planes = [Int(p["z"]) => [LabelEditRun(Int(r[1]), Int(r[2]), Int(r[3]), UInt32(r[4]), UInt32(r[5]))
+                              for r in p["runs"]] for p in get(e, "planes", ())]
+    # A line from before `gone` was kept: a merge and a delete take every pixel of their cells at `t`. An erase or
+    # a stroke over a neighbour may have too, but its runs can't tell.
+    gone = haskey(e, "gone") ? Int[Int(i) for i in e["gone"]] : kind in ("merge", "delete") ?
+           sort!(collect(Set(Int(r.before) for (_, rs) in planes for r in rs if r.before != 0 && r.before != cell))) : Int[]
+    LabelEdit(Int(e["seq"]), kind, Int(e["t"]), cell, planes, gone, kind in LABEL_EDIT_KINDS && cell > top,
+              haskey(e, "track") ? _parse_track_part(e["track"]) : nothing)
+end
+
+_plain(d) = Dict{String,Any}(String(k) => v isa AbstractVector ? collect(v) : v for (k, v) in pairs(d))
+_parse_track_part(d) = TrackEdit(_plain(d["cells"]), [_plain(op) for op in d["ops"]],
+    TrackChange[(label = Int(c[1]), before = Int(c[2]), after = Int(c[3])) for c in d["changes"]], String(d["stamp"]))
 
 """
     fold_label_edits(lines) -> Union{LabelEditState,Nothing}
@@ -65,24 +101,27 @@ _parse_edit(e) = LabelEdit(Int(e["seq"]), String(e["kind"]), Int(e["t"]), Int(e[
 Replay a log's lines. A `log` line starts over (the mask was replaced), an edit line adds an edit and
 drops what could be redone, `undo` / `redo` move the edit they name (`of`) — naming it keeps the two
 stacks right when a torn line was skipped on read. An `applied` line retires every edit up to `upTo`: they
-are in the store now and can't be undone here. `nothing` when there is no `log` line.
+are in the store now and can't be undone here. A `retire` line takes the track part off the edits it names (`of`),
+which leaves nothing of an edit without pixels, and ends the redo. `nothing` when there is no `log` line.
 """
 function fold_label_edits(lines)::Union{LabelEditState,Nothing}
     head = nothing
     edits, undone = LabelEdit[], LabelEdit[]
     seq, top, applied = 0, 0, false
+    rev, checksum = "", ""
     for l in lines
         kind = String(get(l, "kind", ""))
         if kind == "log"
             head = l
             empty!(edits); empty!(undone)
             seq, top, applied = Int(get(l, "seq", 0)), Int(l["maxId"]), false
+            rev, checksum = String(l["storeRev"]), String(l["checksum"])
             continue
         end
         head === nothing && continue
         seq = max(seq, Int(l["seq"]))
-        if kind in LABEL_EDIT_KINDS
-            e = _parse_edit(l)
+        if kind in LABEL_EDIT_KINDS || kind in TRACK_EDIT_KINDS
+            e = _parse_edit(l, top)
             push!(edits, e); empty!(undone)
             top = max(top, e.cell)
         elseif kind == "undo" && !isempty(edits) && last(edits).seq == Int(l["of"])
@@ -92,6 +131,12 @@ function fold_label_edits(lines)::Union{LabelEditState,Nothing}
         elseif kind == "applied"
             filter!(e -> e.seq > Int(l["upTo"]), edits); empty!(undone)
             applied = true
+            rev, checksum = String(get(l, "storeRev", "")), String(get(l, "checksum", ""))
+        elseif kind == "retire"
+            off = Set(Int.(l["of"]))
+            map!(e -> e.seq in off ? LabelEdit(e.seq, e.kind, e.t, e.cell, e.planes, e.gone, e.isnew, nothing) : e,
+                 edits, edits)
+            filter!(e -> !isempty(e.planes) || e.track !== nothing, edits); empty!(undone)
         end
     end
     head === nothing && return nothing
@@ -99,7 +144,7 @@ function fold_label_edits(lines)::Union{LabelEditState,Nothing}
     for e in edits, (z, rs) in e.planes
         append!(get!(() -> LabelEditRun[], runs, (e.t, z)), rs)
     end
-    LabelEditState(String(head["id"]), String(head["storeRev"]), String(head["checksum"]), seq, top + 1,
+    LabelEditState(String(head["id"]), rev, checksum, seq, top + 1,
                    edits, undone, runs, applied)
 end
 
@@ -128,13 +173,13 @@ end
     label_edits_match(st, store) -> Bool
 
 Do this log's edits belong on the mask at `store`? Yes when an update wrote earlier ones into it and marked it
-with this log (`write_label_edits_mark`, zarr_utils.py). Before the first update the log knows the mask by its
-fingerprint, or by its pixels when the fingerprint moved.
+with this log (`write_label_edits_mark`, zarr_utils.py). Otherwise the log knows the mask it began on, or the
+one its latest update left, by its fingerprint, or by its pixels when the fingerprint moved.
 """
 function label_edits_match(st::LabelEditState, store::AbstractString)::Bool
     mark = get(something(cecelia_attrs(series_base(store)), (;)), :labelEdits, nothing)
     mark isa AbstractDict && string(get(mark, :log, "")) == st.id && return true
-    !st.applied && (st.store_rev == store_rev(store) || st.checksum == label_store_checksum(store))
+    !isempty(st.checksum) && (st.store_rev == store_rev(store) || st.checksum == label_store_checksum(store))
 end
 
 """
@@ -160,17 +205,29 @@ function start_label_edits!(task_dir::AbstractString, value_name::AbstractString
               "maxId" => max_id)])
 end
 
-"""Append one edit; `planes` is `z => runs`. Returns its number."""
+"""Append one edit; `planes` is `z => runs`, `gone` the cells it leaves without a pixel, `track` its track part.
+Returns its number."""
 function append_label_edit!(task_dir::AbstractString, value_name::AbstractString, st::LabelEditState;
-                            kind::AbstractString, t::Integer, cell::Integer, planes, by::AbstractString = "")
-    kind in LABEL_EDIT_KINDS || throw(ArgumentError("unknown label edit: $kind"))
+                            kind::AbstractString, t::Integer, cell::Integer, planes = (), gone = nothing,
+                            track::Union{TrackEdit,Nothing} = nothing, by::AbstractString = "")
+    kind in LABEL_EDIT_KINDS || (kind in TRACK_EDIT_KINDS && track !== nothing) ||
+        throw(ArgumentError("unknown label edit: $kind"))
     seq = st.seq + 1
-    append_jsonl!(label_edits_path(task_dir, value_name),
-        [Dict("kind" => kind, "seq" => seq, "at" => string(now()), "by" => by, "t" => t, "cell" => cell,
-              "planes" => [Dict("z" => z, "runs" => [(r.x, r.y, r.len, r.before, r.after) for r in rs])
-                           for (z, rs) in planes])])
+    line = Dict{String,Any}("kind" => kind, "seq" => seq, "at" => string(now()), "by" => by, "t" => t, "cell" => cell)
+    isempty(planes) || (line["planes"] = [Dict("z" => z, "runs" => [(r.x, r.y, r.len, r.before, r.after) for r in rs])
+                                          for (z, rs) in planes])
+    gone === nothing || (line["gone"] = gone)
+    track === nothing || (line["track"] = Dict("cells" => track.cells, "ops" => track.ops, "stamp" => track.stamp,
+        "changes" => [(c.label, c.before, c.after) for c in track.changes]))
+    append_jsonl!(label_edits_path(task_dir, value_name), [line])
     seq
 end
+
+"""Take the track part off the edits numbered `seqs`; their outlines stay. For edits made on tracks since replaced."""
+retire_track_edits!(task_dir::AbstractString, value_name::AbstractString, st::LabelEditState, seqs;
+                    by::AbstractString = "") =
+    append_jsonl!(label_edits_path(task_dir, value_name),
+        [Dict("kind" => "retire", "seq" => st.seq + 1, "of" => collect(Int, seqs), "at" => string(now()), "by" => by)])
 
 """Take the last edit back (`:undo`) or put the last undone one in again (`:redo`). Returns that edit,
 or `nothing` when there is none."""
@@ -185,11 +242,14 @@ function step_label_edits!(task_dir::AbstractString, value_name::AbstractString,
     last(stack)
 end
 
-"""Log that every edit up to number `up_to` is in the store now."""
+"""Log that every edit up to number `up_to` is in the store now. `run_id`: the task that put them there; `rev` and
+`checksum` (`store_rev`, `label_store_checksum`): the mask it left, by which the log finds it again."""
 mark_label_edits_applied!(task_dir::AbstractString, value_name::AbstractString, st::LabelEditState,
-                          up_to::Integer; by::AbstractString = "") =
+                          up_to::Integer; by::AbstractString = "", run_id::AbstractString = "",
+                          rev::AbstractString = "", checksum::AbstractString = "") =
     append_jsonl!(label_edits_path(task_dir, value_name),
-        [Dict("kind" => "applied", "seq" => st.seq + 1, "upTo" => up_to, "at" => string(now()), "by" => by)])
+        [Dict("kind" => "applied", "seq" => st.seq + 1, "upTo" => up_to, "at" => string(now()), "by" => by,
+              "runId" => run_id, "storeRev" => rev, "checksum" => checksum)])
 
 # ── Pixels ────────────────────────────────────────────────────────────────────
 
