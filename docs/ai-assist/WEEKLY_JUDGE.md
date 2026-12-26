@@ -155,7 +155,7 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 3. **Red dependency PRs** (`judge-deps`, below).
 4. **Checked rejections** (`judge-rejections --nightly`, `rejections-*.log`), until late January 2027: below.
 5. **`--auto`** on the list. It first re-checks the PRs earlier runs left at `ci-infra`, goes on
-   from the PRs the usage limit stopped at (`limit`, below), and
+   from the PRs whose follow-up was cut off (`limit`, below), then finishes the fixes stopped in their recital rounds (`recital`, below), and
    opens no new session while `OPEN_PR_CAP` (12) fix PRs wait to merge: past that the fixer only outruns
    the merging, and the waiting PRs drift into conflicts.
 6. **The coherence counts** (`judge-coherence --monthly`, `coherence-*.log`, below), once a calendar month: plain code.
@@ -191,7 +191,7 @@ their own, so their PR, which waits for you, holds up no other fix.
 answered (briefed on your answer, else the recommendation), or the first N sessions, without you: one session per bundle, one working at a time; unattended (the nightly window, `--detach`) the next starts while one waits on its PR's CI, so the agents never overlap but the ~20 min CI wait is worked (`CI_OVERLAP` = 2); `--dry-run` prints the briefs, with a live line
 per step: spinner, elapsed time, the agent's tool calls and its latest; `pixi run agents` lists
 the agent as `auto-fix^`. On the usage limit it waits for the reset and resumes the same
-session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A limit that stops a bundle after its PR is open (a CI fix, its recital, a conflict) leaves it at stage `limit`, off your queue: the next run goes on from that PR before any new session (`resume_at_pr`): a recap session reports the fix, the follow-up the limit cut off (uncommitted in the worktree, if any) goes through recital onto the PR, and the CI rounds go on. Once only (`resumed`): stopped again, or the worktree has commits its PR lacks, or the PR isn't open, it is yours. Before this, PR #3210 sat red on a CodeQL alert whose fix was staged in its worktree. A server error in the middle
+session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A limit, the session's cap or a failed call that stops a bundle after its PR is open (a CI fix, its recital, a conflict) leaves it at stage `limit`, off your queue: the next run goes on from that PR before any new session (`resume_at_pr`): a recap session reports the fix, the follow-up the limit cut off (uncommitted in the worktree, if any) goes through recital onto the PR, and the CI rounds go on. Once only (`resumed`): stopped again, or the worktree has commits its PR lacks, or the PR isn't open, it is yours. Before this, PR #3210 sat red on a CodeQL alert whose fix was staged in its worktree. A server error in the middle
 of a session (a 5xx, an overload) is waited out and the session resumed, twice at most. A bug whose fix
 PR is open, or that a session started by hand in the last 7 days, gets no session. The agent never
 holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<key>` /
@@ -202,7 +202,12 @@ round's brief makes the advisory same-shape notes (`**plausible**` fanout, `**in
 of the fix (`ADVISORIES_BRIEF`); from round 2 the agent may change the diff only for a bug in its own
 lines, and files a wrong result that ordinary use hits, in a file it doesn't change (not our own tools) (the script opens the issue and puts its
 number in the tag, `file_tags`) or drops a lesser one with the reason (`NARROW_BRIEF`), so the rounds settle. Up to
-`RECITAL_ROUNDS`, or once the session's agent has spent `BUNDLE_USD`, then it goes back to you; an agent that reverts its whole fix on a finding leaves
+`RECITAL_ROUNDS`, then it goes back to you, or until the session's agent has spent its cap (`session_cap`: $10 for one bug, $2 more
+for each further one, at most $20). A fix that the cap, the usage limit or a failed call stops here, before its PR, stays uncommitted in its
+worktree at stage `recital`, off your queue: the next run takes it on before any new session (`review.stopped`, `resume_one`).
+A recap session (a cap of $10) reports the fix, then recital reviews the whole diff again before anything is committed. After
+two such runs (`MAX_RESUMES`), or when the worktree can't be used, it is yours; nor does a run take one you started a session
+on. On 26 December eight finished fixes sat uncommitted because a flat $10 cap stopped two bundles after round 1. An agent that reverts its whole fix on a finding leaves
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main
