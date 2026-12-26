@@ -94,13 +94,13 @@ None.
 | `atomic_path` | `cecelia.utils.atomic_io` | 5 |
 | `torch_device` | `cecelia.utils.gpu_utils` | 5 |
 | `store_axes` | `cecelia.utils.zarr_utils` | 5 |
+| `write_atomic` | `cecelia.utils.atomic_io` | 4 |
 | `scale_centroids` | `cecelia.utils.label_props_utils` | 4 |
 | `default_base_url` | `cecelia.utils.loopback` | 4 |
 | `channel_index` | `cecelia.utils.script_utils` | 4 |
 | `fortify` | `cecelia.utils.zarr_utils` | 4 |
 | `native_dtype` | `cecelia.utils.zarr_utils` | 4 |
 | `write_label_pyramid` | `cecelia.utils.zarr_utils` | 4 |
-| `write_atomic` | `cecelia.utils.atomic_io` | 3 |
 | `split_back_and_write` | `cecelia.utils.clustering_utils` | 3 |
 | `task_workers` | `cecelia.utils.cpu_utils` | 3 |
 

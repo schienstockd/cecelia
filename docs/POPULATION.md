@@ -730,7 +730,7 @@ now-deleted work branch — note that it needed the stamp for idempotency, becau
 - **`drop_na`** drops cells that are NA/NaN in any requested `pop_col` (mirrors R popDT
   `dropNA`; only the user-requested measure columns are considered, not bookkeeping columns).
 - **Dedup / `unique_labels`**: when `true` (default), collapse to one row per cell with the
-  **most-specific pop winning**. The dedup key is the present-column subset of
+  **most-specific pop winning**, and at equal depth the pop listed first. The dedup key is the present-column subset of
   `(uID, value_name, label, track_id)` — mirroring R popDT's merge cols — so `uID` (set-level
   pooling) and `track_id` participate only when those columns exist; `pop` is the value being
   collapsed, not part of the key. With `unique_labels=false` rows are kept per pop.
