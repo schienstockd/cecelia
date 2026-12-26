@@ -56,12 +56,7 @@ verify answers what it left open.
 - **Seen again** after its fix, it reopens and is verified and worked afresh.
 - **The cap.** At most 25 open issues that aren't wrong results: over that the least important close as `declined`
   (`backlog.enforce_cap`). Never a wrong result, one of the maintainer's own, or a user's report (`user-report`).
-  *Off (`OTHERS_CAP`) until the issues from before the evidence labels have been gone through once.*
-- **Held.** Until the maintainer has gone through the issues from before this list took over, nothing unattended
-  verifies, closes, labels, edits or comments on one of them (`issues.held_before`, enforced in `issues.Gh`). A fix
-  session still works those verified before, and its merged PR closes its own issue. A filing that matches a closed
-  one opens a new issue that names it. `judge-verify` prints how many are held each night
-  ([`ISSUE_FILING_PLAN.md`](../todo/ISSUE_FILING_PLAN.md) I4 ends it).
+  *Off (`OTHERS_CAP`) until the maintainer decides on it.*
 - **Filed again.** A filing that matches an issue opens no second one (`agent_found.file_issue`): on an open one
   nothing changes, a fixed one reopens, and a declined one gets a note and stays closed unless the filing shows a
   wrong result; one declined because ordinary use doesn't hit it, unless a real run did. One closed into another
@@ -123,7 +118,7 @@ defect costs: `result` (a scientific result is wrong), `user` (a crash, a wrong 
 `convention` (a broken convention or a copied canonical helper), `perf` or `hygiene`. A live one that is neither a
 wrong result nor hit closes as `declined`. So does one that ordinary use wouldn't hit (label `guard` too; `ordinary`, with what it would
 take), unless a real run hit it. When it has the cause of an older open issue on the same file or area (`same_as`), its places
-are added there and it closes; if that one is closed by then, being fixed or held, it stays open and names it. A `fix`
+are added there and it closes; if that one is closed by then, being fixed or the maintainer's own, it stays open and names it. A `fix`
 or `decide` becomes a comment of at most 60 words; the evidence and the rest stay in `backlog.json`, and
 `judge-review` shows them. A wrong result in a file the result review never runs on is printed in the log, so
 `RESULT_REVIEW.md`'s path list can be widened.

@@ -300,8 +300,7 @@ def nightly(gh: "_t.Any", *, sha: str, cap_usd: float, until: float | None = Non
     backlog = _load_sibling("backlog")
     events = backlog.intake(gh, sha=sha, events=list(read_events() if events is None else events), path=path, **intake)
     rec = backlog.load(gh, events=events, path=path)
-    held = {b["number"] for b in rec["bugs"] if gh.held(b["number"])}
-    todo = [b for b in eligible(rec["bugs"]) if b["number"] not in held]
+    todo = eligible(rec["bugs"])
     for b in todo:   # the older issues a repeat could belong to
         b["near"] = {o["number"]: o["title"] for o in rec["bugs"] if o["number"] < b["number"]
                      and (o["file"] == b["file"] not in (None, _record.NO_FILE)
@@ -323,7 +322,7 @@ def nightly(gh: "_t.Any", *, sha: str, cap_usd: float, until: float | None = Non
         said[what] = said.get(what, 0) + 1
     if backlog.OTHERS_CAP is not None:
         summary["declined"] = backlog.enforce_cap(gh, backlog.load(gh, events=events, path=path)["bugs"])
-    return {**summary, "said": said, "open": len(rec["bugs"]), "held": len(held), "outside": path_misses(answered, repo_result_paths(_REPO))}
+    return {**summary, "said": said, "open": len(rec["bugs"]), "outside": path_misses(answered, repo_result_paths(_REPO))}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -358,9 +357,6 @@ def main(argv: list[str] | None = None) -> int:
           + f", {done['failed']} failed, {done['waiting']} still waiting"
           + (f", {len(done['declined'])} declined over the cap" if done.get("declined") else "") + f" · ${done['usd']:.2f}",
           file=sys.stderr if args.only else sys.stdout)
-    if done.get("held"):
-        print(f"judge-verify: {done['held']} open issues held: from before {gh.held_before}, so not verified, closed, "
-              "labelled or commented on until the maintainer has gone through them (docs/todo/ISSUE_FILING_PLAN.md I4)")
     if done.get("outside"):
         print("judge-verify: wrong results the result review never runs on (widen `result-paths` in "
               "docs/ai-assist/RESULT_REVIEW.md if the file computes results): " + ", ".join(done["outside"]))
