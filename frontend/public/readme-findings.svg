@@ -78,8 +78,8 @@
   <!-- the other way into the issue list -->
   <rect x="460" y="340" rx="9" ry="9" width="200" height="60" fill="#f0f0ee" stroke="#6b6b66" stroke-width="1.5"/>
   <g fill="#2a2a2a" text-anchor="middle" font-size="13">
-    <text x="560" y="365">Wrong results and defects</text>
-    <text x="560" y="384">agents hit while working</text>
+    <text x="560" y="365">Wrong results in ordinary</text>
+    <text x="560" y="384">use, defects a run hit</text>
   </g>
   <g stroke="#6b6b66" stroke-width="2" fill="none" marker-end="url(#arrowDim)">
     <path d="M560,338 L560,302" />

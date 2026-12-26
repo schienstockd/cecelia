@@ -18,7 +18,7 @@
 # codes onto its nodes by (valueName, label), computes the composition vectors (shared `spatial_utils`),
 # clusters them (reusing the scanpy engine `clustering_utils.find_populations`, or k-means), and writes
 # `regions.{suffix}` back per segmentation via the shared `split_back_and_write` (col_prefix="regions").
-# CytoMAP attribution: the region-composition approach is CytoMAP's; statistics/clustering use
+# Attribution: composition over linked cells is the CODEX "i-niche", over fixed windows CytoMAP's; clustering uses
 # squidpy/scanpy, not ported MATLAB (THIRD_PARTY.md).
 
 using DataFrames: nrow, groupby, DataFrame

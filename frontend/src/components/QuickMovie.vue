@@ -40,6 +40,7 @@ import { saveViewFigure, viewFigureSpec, viewFigureFrames } from '../utils/viewF
 import { axisUnit, pixelSizeUm } from '../utils/physicalSize'
 import type { Severity } from '../lib/severity'
 import { ApiError, postJson } from '../utils/api'
+import { latestRun } from '../utils/debouncedLatest'
 
 const props = withDefaults(defineProps<{
   /** the image recorded — the store's image object (`/api/images/meta` in the viewer window) */
@@ -189,10 +190,14 @@ const roiList = ref<RoiList | null>(null)
 const hasRois = computed(() => (roiList.value?.rois.length ?? 0) > 0)
 const recordingRois = computed(() => hasRois.value && recordWhat.value === 'rois')
 const recordWhatOptions = [{ value: 'view', label: 'View' }, { value: 'rois', label: 'ROIs' }]
-async function loadRoiList() {
+// latest-wins: a late reply must not leave the previous image's ROIs in the form
+const roiLoader = latestRun<void>(async (_a, isCurrent, signal) => {
   const uid = props.img?.uid, pu = props.projectUid
-  roiList.value = uid && pu ? await fetchRois(pu, uid, settings.viewerRoiSuffix) : null
-}
+  const list = uid && pu ? await fetchRois(pu, uid, settings.viewerRoiSuffix, signal) : null
+  if (isCurrent()) roiList.value = list
+})
+// not cancelled on unmount: a record started just before the form closes still waits for this list
+const loadRoiList = () => roiLoader.run()
 watch(() => [props.img?.uid, props.projectUid, settings.viewerRoiSuffix], loadRoiList,
       { immediate: true })
 // a review elsewhere (the ROI list, Claude) — the same refresh the ROI list does

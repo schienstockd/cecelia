@@ -309,15 +309,26 @@ cleanup nudge (how many worktrees can be removed now), or a PR of yours has just
 suggest `pixi run prune-worktrees` (report first, `--remove` on the maintainer's go-ahead). One line, not a menu — and
 don't run `--remove` unasked. [`docs/DEV.md`](docs/DEV.md) → *Removing worktrees*.
 
-**Found, not fixed → file it, if it is one of two kinds.** A defect you see and don't fix in your change
-(out of scope, pre-existing, a sibling you left) gets an issue, not just a line in the PR description, when
-it is a **wrong result** (a wrong value, plot, exported text or run record that someone would use) or was
-**hit** (met while using or running something, not a case built to check the code):
-`pixi run agent-found -- --where <path:line> --body-file <file>`. The file's first line is the
-title (what is wrong, where); then a line `Wrong result: <what comes out, what is right>` or
-`Hit: <the run, log or report>`, and what happens. Without one of those lines it is refused: a lesser
-defect is fixed, or called minor in the PR description. (Keep
-the title in the file: pixi's task parser breaks on an apostrophe in a quoted argument.) The nightly fix window takes it in, verifies it, and a fix
+**Found, not fixed → fix it, or file it if ordinary use hits it.** A small defect that changes no result is
+fixed in the PR that found it, or dropped as minor. One that needs its own PR or the maintainer's answer gets an
+issue, not just a line in the PR description, when it is a **wrong result** (a wrong value, plot, exported text or
+run record) that ordinary settings, data and steps give, or was **hit** (met in a real run, not a case built to check
+the code). Not filed: what only unlikely steps, an input nobody has or a documented limit gives; a missing test; a
+defect in our own tools that broke no real night, commit or score.
+`pixi run agent-found -- --where <path:line> --body-file <file>`. The file, at most 60 words above the line `---`:
+
+```
+<title: what goes wrong, in plain words>
+Wrong result: <what comes out, what is right>      (or `Hit: <the run, log or report>`)
+Who hits it: <the setting, data and steps>         (not needed with `Hit:`)
+Fix: <if known>
+---
+<the evidence, any length: it stays in the local log>
+```
+
+One issue per cause: when open ones look alike, it lists them and files nothing until you add your place to one
+(`--add-to N`) or say it is another cause (`--new-cause`). (Keep
+the title in the file: pixi's task parser breaks on an apostrophe in a quoted argument.) The nightly fix window verifies it, and a fix
 run or the maintainer picks it up; the issue closes with the bug. Then put its `#number` on the PR
 line. A recital finding you didn't fix: say why it is wrong or
 minor, its slug alone is not enough; a choice kept on purpose says why (by design, or the `docs/todo` plan that holds it). The Bash guard
@@ -349,9 +360,10 @@ closed vocabulary (copy the slug from the recital body verbatim):
 
 - `[<slug>: fixed_pre_commit]` — the fix is in the diff you're about to commit.
 - `[<slug>: false_positive: <reason>]` — the finding is wrong; the reason says why, citing the code.
-- `[<slug>: dropped_no_action: <reason>]` — right but minor; the reason says why it doesn't matter.
+- `[<slug>: dropped_no_action: <reason>]` — right but minor; the reason says why it doesn't matter. `nobody hits
+  this` is one, when the reviewer names no ordinary use that reaches it and you know none.
 - `[<slug>: filed: #N]` — a **wrong result** in a file this branch doesn't change, filed with
-  `pixi run agent-found`. The hook checks the file and the number; that it is a wrong result is your word.
+  `pixi run agent-found`. The hook checks the file and the number; that ordinary use hits it is your word.
 
 Shipping with a known finding is not an answer (`shipped_with_finding` is refused). A wrong result in a file
 you did change is fixed here; if the fix needs the maintainer's decision, ask before committing, and if they

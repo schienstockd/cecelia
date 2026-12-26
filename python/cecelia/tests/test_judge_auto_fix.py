@@ -142,6 +142,8 @@ class _AutoFixture(_Fixture):
                 self.messages.append(pathlib.Path(argv[3]).read_text(encoding="utf-8"))
             if argv[:3] == ["gh", "pr", "create"]:
                 self.bodies.append(pathlib.Path(argv[argv.index("--body-file") + 1]).read_text(encoding="utf-8"))
+            if argv[:2] == ["gh", "api"] and "PATCH" in argv:
+                self.bodies.append(pathlib.Path(argv[-1].removeprefix("body=@")).read_text(encoding="utf-8"))
             out = {"recital": RECITAL, "create": "https://github.com/o/r/pull/9\n"}.get(argv[2] if len(argv) > 2 else "", "")
             return subprocess.CompletedProcess(argv, 1 if argv[1] in fail else 0, out, "boom" if argv[1] in fail else "")
         self.git_c = set()
@@ -1033,6 +1035,68 @@ class WorkTest(_AutoFixture):
         self.assertIn("[fanout-x9: fixed_pre_commit]", self.messages[1])
         self.assertIn("green and mergeable: https://github.com/o/r/pull/9", out)
 
+    def test_the_pr_says_each_bug_once_in_one_sentence(self):
+        long = {**_answer(), "bugs": [{"key": "fanout-b1", "outcome": "fixed", "reason": "Bars stop at the axis, e.g. at 10. " + "More detail. " * 60}]}
+        self.work(long, {"tags": []})
+        self.assertIn("- Fixes #1: **fixed** — Bars stop at the axis, e.g. at 10.\n", self.bodies[0])
+        self.assertNotIn("More detail", self.bodies[0])
+        self.assertNotIn("What broke", self.bodies[0])      # the summary is the commit's
+        self.assertIn("What broke", self.messages[0])
+        self.assertEqual(len(self.af.said_once("word " * 90).split()), self.af.SAID_WORDS + 1)   # and the ellipsis
+
+    def test_a_review_round_that_changes_the_fix_changes_what_it_says(self):
+        self.work(_answer(), {"tags": [], "new_title": "fix(a): c", "new_summary": "Now in Python.",
+                              "new_visual": True,
+                              "new_reasons": [{"key": "#1", "outcome": "fixed", "reason": "Fixed another way."}]}, {"tags": []}, diff=["d1", "d2", "d2"])
+        self.assertTrue(self.messages[0].startswith("fix(a): c\n\nNow in Python."))
+        self.assertIn("**fixed** — Fixed another way.", self.bodies[0])
+        self.assertIn("Changes what is drawn on screen", self.bodies[0])
+        create = next(c for c in self.calls if c[:3] == ["gh", "pr", "create"])
+        self.assertIn("fix(a): c", create)
+
+    def test_a_ci_repair_rewrites_the_open_pr_only_when_it_says_something_new(self):
+        for new, edits in (({}, 0), ({"new_reasons": [{"key": "fanout-b1", "outcome": "fixed", "reason": "Seeded too."}]}, 1)):
+            with self.subTest(new=new):
+                self.setUp()
+                self.views = [self.RED, GREEN]
+                self.work(_answer(), {"tags": []}, {"outcome": "fixed", "title": "fix(test): seed", "summary": "A seed.", **new},
+                          {"tags": []})
+                edit = [c for c in self.calls if c[:2] == ["gh", "api"] and "PATCH" in c]
+                self.assertEqual(len(edit), edits)
+                if edits:
+                    self.assertEqual(edit[0][2], "repos/{owner}/{repo}/pulls/9")
+                    self.assertIn("**fixed** — Seeded too.", self.bodies[-1])
+                    self.assertNotIn("title=", " ".join(edit[0]))   # the repair's title is its commit's, not the PR's
+
+    def test_a_fix_undone_later_goes_back_to_the_owner_instead_of_closing_its_issue(self):
+        left = {"new_reasons": [{"key": "fanout-b1", "outcome": "left", "reason": "It was wrong."}]}
+        _, out = self.work(_answer(), {"tags": [], **left}, diff="d1")   # by a review round, with other edits left
+        self.assertIn("none of its bugs fixed", out)
+        self.assertFalse(any(c[:2] == ["git", "commit"] for c in self.calls))
+        self.setUp()
+        self.views = [self.RED, GREEN]
+        _, out = self.work(_answer(), {"tags": []}, {"outcome": "fixed", "title": "fix: ci", "summary": "s"}, {"tags": [], **left})
+        self.assertIn("none of its bugs fixed", out)
+        self.assertIn("undid the fix of fanout-b1", out)
+        self.assertIn("A follow-up undid this fix", self.last_tried()["fanout-b1"]["reason"])
+        self.assertIn("**left** — It was wrong.", self.bodies[-1])   # the squash merge takes the PR's text
+        self.assertNotIn("Fixes #", self.bodies[-1])
+        self.assertEqual(sum(c[:2] == ["git", "commit"] for c in self.calls), 1)   # the repair isn't committed
+        self.setUp()   # a conflict repair has no review round
+        self.views, self.conflicted = [{**GREEN, "mergeable": "CONFLICTING"}, GREEN], "a.py\n"
+        _, out = self.work(_answer(), {"tags": []}, {"outcome": "fixed", "title": "", "summary": "s", **left}, fail=("merge",))
+        self.assertIn("undid the fix of fanout-b1", out)
+        self.assertIn("A follow-up undid this fix", self.last_tried()["fanout-b1"]["reason"])   # what the owner's queue shows
+        self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
+
+    def test_a_fix_a_review_round_undid_no_longer_closes_its_issue(self):
+        undone = self.af.updated(_answer(), {"new_reasons": [{"key": "fanout-b1", "outcome": "left", "reason": "It was wrong."}]},
+                                 lambda a: a)
+        bugs = [self.record["bugs"][0]]
+        for text in (self.af.commit_message(self.record, bugs, undone, [], RECITAL), self.af.pr_body(self.record, bugs, undone)):
+            self.assertNotIn("Fixes #1", text)
+        self.assertEqual(self.af.updated(_answer(), None, lambda a: a), _answer())
+
     def test_the_log_excerpt_is_what_led_to_the_error(self):
         log = "\n".join([f"2026-10-13T22:44:{i:02d}.0Z line {i}" for i in range(300)]
                         + ["2026-10-13T22:46:58.8Z FAILED (failures=1)", "2026-10-13T22:47:00.6Z ##[error]Process completed",
@@ -1162,6 +1226,19 @@ class WorkTest(_AutoFixture):
         self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto),
                          [([self.record["bugs"][0]], tree, "https://github.com/o/r/pull/9")])
         shutil.rmtree(tree)
+
+    def test_a_limit_after_a_repair_undid_the_fix_hands_it_back(self):
+        self.views = [self.RED]
+        undid = {"outcome": "fixed", "title": "fix: ci", "summary": "s",
+                 "new_reasons": [{"key": "fanout-b1", "outcome": "left", "reason": "It was wrong."}]}
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        with self.assertRaises(self.af.RateLimited):
+            self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=io.StringIO(),
+                             session=self.limited(_answer(), {"tags": []}, undid), sh=self.sh(), auto_log=self.auto)
+        row = self.last_tried()["fanout-b1"]
+        self.assertEqual(row["stage"], "pr")   # not `limit`: the next run would go on and merge it unread
+        self.assertIn("A follow-up undid this fix", row["reason"])
+        shutil.rmtree(tree, ignore_errors=True)
 
     def test_a_recital_cut_off_by_a_weekly_limit_after_the_pr_leaves_it_for_the_next_run(self):
         # CI red, the CI fix staged, its recital cut off by a limit the run can't wait out
@@ -1533,6 +1610,25 @@ class ResumeAtPrTest(_AutoFixture):
         self.assertIn(f"green and mergeable: {self.PR}", out)
         self.assertEqual(spent, 3.0)
 
+    def test_a_resumed_prs_new_text_keeps_the_issues_its_first_session_filed(self):
+        self.made = "- Fixes #1: **fixed** — old\n- Found and left open: #12 Another defect\n"
+        self.resume(self.session(self.recap(), {"tags": [], "new_reasons": [{"key": "fanout-b1", "outcome": "fixed", "reason": "New."}]}))
+        self.assertIn("- Found and left open: #12 Another defect\n- Fixes #1: **fixed** — New.\n", self.bodies[-1])
+
+    def test_a_resume_that_finds_a_fix_undone_corrects_the_prs_text(self):
+        recap = self.recap()
+        recap["bugs"] = [*recap["bugs"], {"key": "fanout-b2", "outcome": "left", "reason": "Reverted."}]
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        tree.mkdir(exist_ok=True)
+        self.porcelain = ""
+        b1 = self.record["bugs"][0]
+        with mock.patch.object(self.af, "pr_resume_problem", return_value=None), \
+                mock.patch.object(self.af, "surface_strays", return_value=([], [])):
+            self.af.resume_at_pr(self.record, [b1, {**b1, "id": "#2", "key": "fanout-b2"}], tree, self.PR, main=self.main,
+                                 out=io.StringIO(), session=self.session(recap), sh=self.sh(), auto_log=self.auto)
+        self.assertIn("- Fixes #1: ", self.bodies[-1])
+        self.assertIn("- #2: **left** — Reverted.", self.bodies[-1])   # merging leaves #2 open
+
     def test_with_nothing_uncommitted_it_goes_straight_to_the_prs_ci(self):
         self.porcelain = ""
         _, _, out = self.resume(self.session(self.recap()))
@@ -1776,12 +1872,13 @@ class ExpireTest(_AutoFixture):
         class FakeAgentFound:
             AgentFoundError = type("AgentFoundError", (RuntimeError,), {})
             WRONG_RESULT = "Wrong result"
+            clip = staticmethod(self.af._rv._backlog._agent_found.clip)
 
             @staticmethod
-            def file_issue(gh, *, title, text, where, uids):
+            def file_issue(gh, *, title, text, where, uids, found):
                 if create:
                     raise FakeAgentFound.AgentFoundError(create)
-                filed.append((title, where, text))
+                filed.append((title, where, text, found))
                 return 41, True
         with mock.patch.object(self.af._rv, "_load_sibling", lambda name: FakeAgentFound), \
                 mock.patch.object(self.af._issues, "known_uids", lambda: ()):
@@ -1793,9 +1890,9 @@ class ExpireTest(_AutoFixture):
                                       "[result-bbbb0002: fixed_pre_commit]")
         self.assertEqual(tags, ["[fanout-aaaa0001: filed: #41 means skip the first frame]",
                                 "[result-bbbb0002: fixed_pre_commit]"])
-        self.assertEqual([(t, w) for t, w, _ in filed], [("means skip the first frame", "api/src/x.jl:12")])
-        self.assertIn("the mean skips frame 0", filed[0][2])
-        self.assertTrue(filed[0][2].startswith("Wrong result: means skip the first frame\n"))   # agent-found needs it
+        self.assertEqual([f[:3] for f in filed], [("means skip the first frame", "api/src/x.jl:12",
+                                                   "Wrong result: means skip the first frame")])
+        self.assertIn("the mean skips frame 0", filed[0][3])   # the whole finding, for the log
 
     def test_no_issue_is_opened_for_a_file_the_fix_changes_or_a_tag_that_has_its_number(self):
         with self.assertRaisesRegex(ValueError, "this branch changes a.py"):

@@ -12,7 +12,7 @@
  * controls and which planes get rendered, because that is exactly what differs.
  */
 import { ref, computed, watch, onMounted, onBeforeUnmount, type Ref } from 'vue'
-import { debouncedLatest, type RunState } from '../utils/debouncedLatest'
+import { debouncedLatest, latestRun, type RunState } from '../utils/debouncedLatest'
 import { flowRegionLabel, type FlowRegion } from '../utils/flowRegion'
 import { PREVIEW_DEBOUNCE_MS } from '../utils/taskPreview'
 import { getJson, postJson, tryApi } from '../utils/api'
@@ -78,12 +78,12 @@ export function useFlowPlanes(
   // both are needed — the debounce collapses the burst, and `isCurrent()` stops a run that was
   // already in flight from painting its (now stale) planes over the one the user is waiting for.
   // Without the guard, whichever request finished last would win, which is not the same as latest.
-  const scheduler = debouncedLatest<FlowRequest>(async (req, isCurrent) => {
+  const scheduler = debouncedLatest<FlowRequest>(async (req, isCurrent, signal) => {
     error.value = ''
     for (let waited = 0; ; waited += RETRY_MS) {
       let d: { starting?: boolean; planes?: Plane[]; region?: FlowRegion }
       try {
-        d = await postJson<typeof d>('/api/optical-flow/inspect', req) ?? {}
+        d = await postJson<typeof d>('/api/optical-flow/inspect', req, { signal }) ?? {}
       } catch (e) {
         if (!isCurrent()) return   // superseded: the error belongs to settings no longer shown
         throw e
@@ -121,19 +121,21 @@ export function useFlowPlanes(
   // Slider bounds come from the ONE geometry route (`api/src/image_geometry.jl`), per VERSION — the
   // active version can be a different shape from `default`, so the valueName has to travel with the
   // question or the sliders end past the end of the store being read.
-  async function loadExtent() {
+  // Latest-wins: an older image's late reply must not set this one's bounds. On a failure the sliders
+  // keep their previous bounds.
+  const extentLoader = latestRun<void>(async (_a, isCurrent, signal) => {
     if (!state.value.imageUid) return
-    try {
-      const r = await tryApi(getJson<{ sizeT?: number; sizeZ?: number }>('/api/images/geometry', { query: {
-        projectUid: request.value?.projectUid ?? '',
-        imageUid: state.value.imageUid,
-        valueName: state.value.valueName ?? 'default',
-      } }))
-      if (!r.ok) return
-      const g = r.data ?? {}
-      extent.value = { t: Math.max(1, g.sizeT ?? 1), z: Math.max(1, g.sizeZ ?? 1) }
-    } catch { /* the sliders just keep their previous bounds */ }
-  }
+    const r = await tryApi(getJson<{ sizeT?: number; sizeZ?: number }>('/api/images/geometry', { query: {
+      projectUid: request.value?.projectUid ?? '',
+      imageUid: state.value.imageUid,
+      valueName: state.value.valueName ?? 'default',
+    }, signal }))
+    if (!r.ok || !isCurrent()) return
+    const g = r.data ?? {}
+    extent.value = { t: Math.max(1, g.sizeT ?? 1), z: Math.max(1, g.sizeZ ?? 1) }
+  })
+  const loadExtent = () => extentLoader.run()
+  onBeforeUnmount(() => extentLoader.cancel())
 
   // The extent is NOT awaited before the first load: it only sets the slider bounds, and the request
   // sends `z: null` for "the middle plane" (the server resolves it), so the two are independent. When

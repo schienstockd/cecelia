@@ -34,6 +34,7 @@ These change results when old work is re-run or re-opened:
 - **Methods reports cite the right Cellpose paper**: each run cites the paper for the model it used. Export again to update an older report.
 - **Methods text for Track measures** defines each measure and says 2D or 3D.
 - **Methods report, Cluster cells**: the sentence now states the pooling, scaling, transform, neighbour graph, UMAP and left-out cells; results are unchanged.
+- **Methods report, Cluster tracks and Cluster regions**: the text states what was clustered; regions on a cell graph cite CODEX. Results are unchanged.
 - **Methods report, HMM**: the sentences now state the model, how it is fitted, the smoothing, cells without a state and how transitions are recorded; results are unchanged.
 
 ### Removed
@@ -47,6 +48,7 @@ These change results when old work is re-run or re-opened:
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
 - **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
+- **Methods text for Distance to region edge** says when the image border counts as an edge: sparse cells or drift padding. Check text written from it (#3432).
 - **Methods describes tracking of a whole segmentation**: with no population picked, the report only said the step was run.
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
 

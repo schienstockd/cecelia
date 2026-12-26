@@ -23,7 +23,7 @@ The subagent's reply is used **twice** in the recital (Kiwi-shape: claims + refe
 2. **Printed verbatim as evidence** under a `_Fanout audit (evidence):_` fold after the list — so each woven item cites its source and the user can verify Opus didn't drop or misrepresent a finding. Missing evidence fold = the check silently didn't run.
 3. **Tail line** — `_Fanout audit: run_` (or a skip line, see below) — the leading indicator that the check happened. Missing tail = mechanism went dark.
 
-**Per-finding outcome tag — enforced by a pre-commit hook.** Every `**confirmed**` and `**plausible**` finding must carry an outcome from the closed vocabulary, by its slug: `fixed_pre_commit`, `false_positive: <reason>`, `dropped_no_action: <reason>` or `filed: #N` (a wrong result in a file the branch doesn't change). The git `commit-msg` hook (`.githooks/commit-msg` → `.claude/hooks/check_commit_recital.py`; activate once per clone with `pixi run install-git-hooks`) checks the real commit message and blocks if any finding lacks an outcome or a `filed` one sits in a file the branch changes. See root [`CLAUDE.md`](../../CLAUDE.md) → *Git & commits* for the full rationale.
+**Per-finding outcome tag — enforced by a pre-commit hook.** Every `**confirmed**` and `**plausible**` finding must carry an outcome from the closed vocabulary, by its slug: `fixed_pre_commit`, `false_positive: <reason>`, `dropped_no_action: <reason>` or `filed: #N` (a wrong result that ordinary use hits, in a file the branch doesn't change). The git `commit-msg` hook (`.githooks/commit-msg` → `.claude/hooks/check_commit_recital.py`; activate once per clone with `pixi run install-git-hooks`) checks the real commit message and blocks if any finding lacks an outcome or a `filed` one sits in a file the branch changes. See root [`CLAUDE.md`](../../CLAUDE.md) → *Git & commits* for the full rationale.
 
 **Model = Opus, pinned** by `claude_cli.MEASURED_MODEL` (passed as `--model`), never the user's default; each run row logs the `models` it ran on. The measured history is Opus, apart from the runs made while Sonnet was pinned; the `models` field tells them apart. Sonnet was the original intent (many small reads, not one deep chain) but was never measured on this job; switching needs a backtest on the known case-F pairs first. The reviewer surfaces candidates; the implementing agent synthesises the woven reservations from them.
 
@@ -81,8 +81,10 @@ You have full read access to the repo (do not modify). `git diff --staged` follo
 **Output** — one line per finding, most severe first, ≤300 words total:
 
 ```
-- **file:line** — symbol, shape, why potentially affected [**confirmed** | **plausible**]
+- **file:line** — symbol, shape, why potentially affected; who hits it: setting, data, steps [**confirmed** | **plausible**]
 ```
+
+Who hits it: what ordinary use, or for our own tooling what real run, reaches the site. If you can't name any, say `nobody I can name`.
 
 - **confirmed** — you read the site; it matches, and it needs a fix.
 - **plausible** — same symbol, fit unverified or ambiguous (say what would confirm).

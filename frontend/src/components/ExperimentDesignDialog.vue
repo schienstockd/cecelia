@@ -161,8 +161,8 @@ const previewAttrs = computed(() => {
 })
 const grid = ref<DesignGrid | null>(null)
 const previewError = ref('')
-const preview = debouncedLatest<void>(async (_, isCurrent) => {
-  const reply = await previewDesign(props.projectUid, props.setUid, draft.value, previewAttrs.value)
+const preview = debouncedLatest<void>(async (_, isCurrent, signal) => {
+  const reply = await previewDesign(props.projectUid, props.setUid, draft.value, previewAttrs.value, signal)
   if (!isCurrent()) return
   grid.value = reply.grid
   previewError.value = ''

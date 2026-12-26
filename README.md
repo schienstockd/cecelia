@@ -214,8 +214,8 @@ in [`docs/requests/`](docs/requests/README.md).
 read the diff. They look for a fix that missed sibling call sites, code that duplicates a helper or
 breaks a convention, a change that makes a result silently wrong, and a design plan whose claims
 don't hold. A git hook blocks the commit until every finding is answered (fixed, wrong, minor, or a wrong result
-elsewhere filed as an issue), and each answer is logged. Wrong results and defects agents hit
-elsewhere become issues, and each night unattended sessions fix some. The
+elsewhere filed as an issue), and each answer is logged. Wrong results that ordinary use hits, and defects a real
+run hit, become issues, and each night unattended sessions fix some. The
 setup is recent and is still being measured ([`docs/ai-assist/`](docs/ai-assist/GOVERNANCE_INDEX.md)).
 How the agents' work is checked, with a chart redrawn each week:
 [`docs/ai-assist/AGENT_RECORD.md`](docs/ai-assist/AGENT_RECORD.md).

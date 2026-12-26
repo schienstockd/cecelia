@@ -8,12 +8,13 @@
   Images are fetched a few at a time so the grid fills as they arrive. docs/POPULATION.md → Rule gates.
 -->
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import BaseModal from '../../components/BaseModal.vue'
 import PlotSpinner from '../../components/plots/PlotSpinner.vue'
 import { useProjectStore } from '../../stores/project'
 import { imagesWithValueName } from '../../lib/valueNames'
 import { getJson, errorMessage } from '../../utils/api'
+import { latestRun } from '../../utils/debouncedLatest'
 import { previewStatus, previewSummary, type RulePreviewImage } from '../../plots/followRule'
 
 const props = defineProps<{
@@ -38,27 +39,34 @@ const done = computed(() => order.value.filter(u => got.value[u]))
 const summary = computed(() => previewSummary(done.value.map(u => got.value[u])))
 
 const BATCH = 3
-onMounted(async () => {
+// one run, through the scheduler so closing the dialog aborts the batch in flight (`signal`) and the
+// loop asks for no more (`isCurrent()`) — each batch renders images on the server
+const previewRun = latestRun<void>(async (_a, isCurrent, signal) => {
   const others = setImages.value.map(i => i.uid).filter(u => u !== props.sourceUid)
   const { available } = others.length ? await imagesWithValueName(props.projectUid, props.valueName, others)
                                       : { available: [] as string[] }
+  if (!isCurrent()) return
   const have = new Set(available)
   skipped.value = others.filter(u => !have.has(u))
   order.value = [props.sourceUid, ...others.filter(u => have.has(u))]
   for (let i = 0; i < order.value.length; i += BATCH) {
+    if (!isCurrent()) return
     const targets = order.value.slice(i, i + BATCH)
     try {
       // quiet: a failure is shown on its own cards
       const d = await getJson<{ images?: RulePreviewImage[] }>(
         `/api/gating/rule-preview?${props.plotQuery}&path=${encodeURIComponent(props.path)}` +
-        `&targets=${targets.map(encodeURIComponent).join(',')}`, { quiet: true })
+        `&targets=${targets.map(encodeURIComponent).join(',')}`, { quiet: true, signal })
       for (const im of d.images ?? []) got.value = { ...got.value, [im.uid]: im }
     } catch (e) {
+      if (!isCurrent()) return
       const error = errorMessage(e)
       for (const uid of targets) got.value = { ...got.value, [uid]: { uid, error } }
     }
   }
 })
+onMounted(() => { void previewRun.run() })
+onBeforeUnmount(() => previewRun.cancel())
 </script>
 
 <template>

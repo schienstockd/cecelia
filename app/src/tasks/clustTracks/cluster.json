@@ -3,8 +3,30 @@
   "fun_name": "clustTracks.cluster",
   "label": "Cluster tracks",
   "citations": ["10.1186/s13059-017-1382-0", "10.1038/s41598-019-41695-z", "10.21105/joss.00861",
+    "10.1093/bioinformatics/btv325", "10.1038/nmeth.3971",
     { "doi": "10.1186/s13059-019-1663-x", "showIf": { "createUmap": true, "usePaga": true } }],
-  "methodsText": ["Tracks of {popsToCluster} cells with at least {minTracklength} timepoints were clustered by Leiden (resolution {resolution}) on {clusterMeasures}."],
+  "methodsText": [
+    "Tracks of {popsToCluster} cells with at least {minTracklength} timepoints were pooled from the images that had them, without batch correction, and clustered together on {clusterMeasures}. A track was included when any of its cells was in the population, and described by all its cells. A measure taken per cell entered as six values per track (mean, median, sum, SD, and 5th and 95th percentiles); a state, code or population entered as the share of the track's cells in it. Tracks missing any value were left out.",
+    { "showIf": { "transformation": "log" }, "text": " Before any scaling, {logBase}(1 + x) was applied to " },
+    { "showIf": { "transformation": "reversedLog" }, "text": " Before any scaling, a reversed log, −{logBase}(1 + max − x) shifted to start at 0, was applied to " },
+    { "showIf": { "transformation": ["log", "reversedLog"], "transformMeasures": { "maxItems": 0 } }, "text": "every value." },
+    { "showIf": { "transformation": ["log", "reversedLog"], "transformMeasures": { "minItems": 1 } }, "text": "the values of {transformMeasures}." },
+    { "showIf": { "normaliseAxis": "channels" }, "text": " Each of these values was " },
+    { "showIf": { "normaliseAxis": "channels", "normaliseToMedian": true }, "text": "divided by its median and " },
+    { "showIf": { "normaliseAxis": "channels" }, "text": "rescaled to 0–1 between percentiles {normalisePercentileBottom} and {normalisePercentile} of all clustered tracks, and set to 0 or 1 outside that range." },
+    { "showIf": { "normaliseAxis": "cells" }, "text": " Each track's values were divided by their sum" },
+    { "showIf": { "normaliseAxis": "cells", "maxFraction": { "above": 0 } }, "text": ", which left out any value above {maxFraction} of the sum in at least one track" },
+    { "showIf": { "normaliseAxis": "cells" }, "text": "." },
+    { "showIf": { "normaliseAxis": "NONE" }, "text": " The values were not rescaled." },
+    " The Leiden algorithm (modularity, resolution {resolution}) was run on a nearest-neighbour graph from scanpy (Euclidean distance, n_neighbors = 15, UMAP edge weights). With identical values in 15 or more tracks, each distinct set of values entered the graph once, weighted by its number of tracks.",
+    { "showIf": { "createUmap": true }, "text": " A UMAP of the same graph was computed for display" },
+    { "showIf": { "createUmap": true, "usePaga": true }, "text": ", starting from a PAGA layout of the clusters (edge threshold {pagaThreshold})" },
+    { "showIf": { "createUmap": true }, "text": "." },
+    " Diffusion components and a diffusion pseudotime were computed on the same graph. Each component was oriented so that the value it correlates with most rises along it, and the pseudotime starts at the ",
+    { "showIf": { "reversePath": false }, "text": "low" },
+    { "showIf": { "reversePath": true }, "text": "high" },
+    " end of the first."
+  ],
   "purpose": "Group whole tracks into behaviours by how they move",
   "useWhen": [
     "Tracked cells, grouped by motility plus per-track cell measures",
@@ -47,7 +69,7 @@
       "popType": "track",
       "multiple": true,
       "default": [],
-      "tip": "Base measures; cell measures are aggregated per track automatically"
+      "tip": "A cell measure enters as six values per track, a state as its share of the cells"
     },
     {
       "key": "minTracklength",
