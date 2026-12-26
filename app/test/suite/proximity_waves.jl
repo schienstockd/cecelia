@@ -47,6 +47,10 @@ end
     # a sub-µm inside cap that is not a multiple of the width clips the deepest band: −0.4…−0.25
     s4 = Cecelia.proximity_edge_bands(0.25, 5; max_inside = 0.4)
     @test s4[1].lo == -0.4 && s4[1].hi == -0.25
+    # a label says its band's own edges, every decimal of them
+    @test [x.label for x in s4[1:3]] == ["−0.4 to −0.25 µm", "−0.25 to 0 µm", "0 to 0.25 µm"]
+    @test [x.label for x in Cecelia.proximity_edge_bands(5, 1; max_inside = 7.25, max_outside = 2.25)] ==
+          ["−7.25 to −5 µm", "−5 to 0 µm", "0 to 2.25 µm"]
     # sub-µm labels: a positive edge reads unsigned, a negative one with U+2212 — never "−-0.5"
     @test [x.label for x in Cecelia.proximity_edge_bands(0.5, 1)] == ["<−0.5 µm", "−0.5 to 0 µm", "0 to 0.5 µm", ">0.5 µm"]
     # sub-µm cap inside (0.5 µm, width 0.25): bands −0.5…−0.25, −0.25…0, 0…0.25, 0.25…0.5, >0.5 — no open
@@ -124,6 +128,13 @@ end
            inside = reshape(Bool[1 1; 0 0], 1, 2, 2), signed = zeros(Float32, 1, 2, 2), piece = ones(Int32, 1, 2, 2))
     areas_t, _ = Cecelia.proximity_band_areas(shape(sgn), tis, length(bands), band_of)
     @test areas_t ≈ [200.0, 200.0, 200.0, 100.0]
+    # an outline covering only the top left (y < 20, x < 20 µm): two rows of the two inside columns
+    # (2 × 100 µm² each), and no area in the outside bands, which lie at x ≥ 20
+    corner = (; tis..., inside = reshape(Bool[1 0; 0 0], 1, 2, 2))
+    @test first(Cecelia.proximity_band_areas(shape(sgn), corner, length(bands), band_of)) ≈ [200.0, 200.0, 0.0, 0.0]
+    # cells beyond a side's maximum (the last column, +15 past a maximum of 10) are in no band's area
+    cap10(x) = Cecelia.proximity_edge_band_index(x, 10.0, 1; max_inside = 20.0, max_outside = 10.0)
+    @test first(Cecelia.proximity_band_areas(shape(sgn), nothing, 3, cap10)) ≈ [400.0, 400.0, 400.0]
     # a movie of 2 frames: area summed over frames; a still tissue outline stands for both
     two = (; shape(sgn)..., t = [0, 1], inside = repeat(shape(sgn).inside, 2), signed = repeat(shape(sgn).signed, 2))
     @test first(Cecelia.proximity_band_areas(two, tis, length(bands), band_of)) ≈ 2 .* areas_t

@@ -1265,7 +1265,7 @@ def get_proximity_profiles(project_uid: str, image_uid: str = "", set_uid: str =
         positive outside); bands run both sides of 0, deepest inside first, and the region's own cells
         ARE counted. A side with `maxInside`/`maxOutside` > 0 stops there (cells beyond are left out),
         else it ends in an open band. On a movie every cell-frame counts once, pooled over frames.
-        `nPlaced` = counted cells that had a distance.
+        `nPlaced` = counted cells in a band.
       - Density (regionEdge runs): `area` = the band's area (µm², µm³ on a stack, summed over a movie's
         frames) — over the image (`densityArea` "image") or inside tissue outline `tissueEdge` ("tissue",
         so empty slide is no area); `density` = the population's cells per mm² (mm³) of it, `densityUnit`
@@ -1278,12 +1278,13 @@ def get_proximity_profiles(project_uid: str, image_uid: str = "", set_uid: str =
         adjacent bands ≥ half the peak), `onset` (µm where 10% of the cumulative value, from the inside,
         is reached), `rank` (1 = smallest centroid); `peakShare` = the share in the peak band, `peakDensity` its
         density there (only when `waveValue` is "density"). Absent on runs written before these existed.
-      - Shares are of the REFERENCE cells (`referencePops`; by default every cell of the segmentation,
-        `<vn>/root`, plus the counted cells). `nBand` = reference cells in the band. `fraction` = the
-        population's share of them; `imageFraction` = its share of all reference cells.
+      - Shares are of the REFERENCE cells (`referencePops`; by default `<vn>/root` of each segmentation
+        holding a counted cell in that image, so it can differ between images; plus the counted cells). `nBand` = reference cells in the band. `fraction` = the
+        population's share of them; `imageFraction` = its share over all bands.
         `log2Enrichment` (headline) = log2 of their ratio, pseudocount 0.5: > 0 = more of it near the
-        structure than in the tissue as a whole, < 0 = fewer. Name the reference when you report it.
-      - `nCounted` = distinct cells of `pops`; `nReference` = reference cells with a distance.
+        structure than over all bands, < 0 = fewer. In a band with few cells a rare population can read > 0
+        with `n` = 0 (the pseudocount): read `n` beside it. Name the reference when you report it.
+      - `nCounted` = distinct cells of `pops`; `nReference` = reference cells in the bands.
       - A band with few cells (`nBand` < 20) is descriptive only.
     To compare GROUPS (e.g. treatment), compare per-image `log2Enrichment` for one population and band
     with the image as the unit, not pooled cells; pair with get_image_attributes for the groups.
