@@ -148,9 +148,9 @@ INFRA_RECHECKS = 3
 #: Checks a fix PR neither waits for nor counts: the macOS jobs. GitHub's macOS arm64 pool often can't
 #: take a job ("not acquired by Runner … capacity constraints": cancelled after 15 min, no runner), and
 #: when it can, its API job crashes its backend now and then: on 2026-12-16..17, 11 of 20 fix PRs were
-#: red from macOS alone, one from a real failure. `main` still runs them on every merge, and so does
-#: `verify-macos`, so a macOS-only break still shows, one step later; the PR shows their state.
-#: `main`'s ruleset still requires them to merge: `rerun_held` re-runs the ones that cancelled or failed.
+#: red from macOS alone, one from a real failure. While #3453 is open they run nightly on `main`, not on
+#: PRs, so a macOS-only break shows the next night. Back on PRs, `main`'s ruleset requires them to merge:
+#: `rerun_held` re-runs the ones that cancelled or failed.
 NON_GATING_RE = re.compile(r"^macos-")
 #: Fix PRs that may wait to merge before a run opens no new one: past it the fixer only outruns the
 #: merging, and each waiting PR drifts from main (conflicts) and from its bug's evidence.
@@ -796,7 +796,7 @@ def merges_itself(bugs: _t.Sequence[dict], answer: dict) -> bool:
 
 def arm_merge(pr: str, cwd: pathlib.Path, sh: _t.Callable) -> str | None:
     """`gh pr merge --auto --squash` on `pr`: GitHub merges it once the required checks pass (the macOS
-    ones too: `rerun_held` re-runs those). None when set; else what `gh` said."""
+    ones too, once #3453 restores them: `rerun_held` re-runs those). None when set; else what `gh` said."""
     done = sh(["gh", "pr", "merge", pr, "--auto", "--squash"], cwd)
     return None if done.returncode == 0 else _tail(done)
 
@@ -1053,7 +1053,7 @@ def rerun_held(cwd: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = default_s
                prs: _t.Sequence[dict] | None = None) -> list[str]:
     """Re-run the `held` jobs of every open fix PR (`fix-*`), and of any other PR set to auto-merge: it is
     meant to go in and only a held job stops it (a parked session's, whose run has ended). `main`'s ruleset requires every check, the
-    macOS ones too, so a cancelled or macOS-red job holds the merge (and its auto-merge) though `gating`
+    macOS ones too once #3453 restores them, so a cancelled or macOS-red job holds the merge (and its auto-merge) though `gating`
     counts the PR green. A run is re-run once it has finished (`gh run rerun --failed` takes its failed
     and cancelled jobs) and while its `run_attempt` is under `RERUN_ATTEMPTS`; a macOS failure that is
     the change's stays red through them, and the PR waits for the owner. A PR one of whose gating checks
@@ -2276,7 +2276,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
                          + (f" · {left} left: past the deadline, next pass" if late else ""),
                          width, use_colour=colour), file=out)
     if tracker:
-        tracker.finish("past the deadline" if late else end)
+        tracker.finish(auto_run.PAST_DEADLINE if late else end)
     return ran
 
 
@@ -2339,7 +2339,7 @@ def resume_run(record: dict, *, limit: int | None = None, dry_run: bool = False,
         print("\n" + _hr(f"{ran} resumed · ${spent:.2f}" + (f" · {handed} not resumable" if handed else "")
                          + (" · past the deadline" if late else ""), width, use_colour=colour), file=out)
     if tracker:
-        tracker.finish("past the deadline" if late else "done")
+        tracker.finish(auto_run.PAST_DEADLINE if late else "done")
     return ran
 
 

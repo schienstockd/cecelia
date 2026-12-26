@@ -73,7 +73,9 @@ and 78. That assumes authors comply.
    parked or asked for merges its own PR: parking it is the approval. A bug seen again after its fix reopens
    its issue.
    Failed attempts are noted on the issue; after two it is the maintainer's.
-8. **D8 — The fix gets one reserved turn a night.** It starts at the first limit reset after 20:00, or
+8. **D8 — The fix gets one reserved turn a night.** *Replaced on 2026-12-26 by
+   [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D10: parked work first on weeknights, the fix first from
+   Saturday 20:00 to Monday 06:00. Verify's limits stand.* It started at the first limit reset after 20:00, or
    at 00:45 if no reset is known, and never while any session's 5-hour limit still holds. It ends when the fix is
    done, after 5 hours, or at 06:00. No parked session starts during it; running ones carry on, and so does
    a fix still going after its 5 hours, beside the parked work, to 06:00. The 5 hours count from the
@@ -153,7 +155,7 @@ makes wrong.
     issues instead.
   - A stranded commit is an issue labelled `decide`, not a bug record; it closes itself once landed or deleted. No
     agent verifies or fixes it.
-  - *Departs from D8:* up to $5 of issues labelled wrong results are verified each night whatever waits; only the others
+  - *Departs from D8:* up to $5 of issues labelled wrong results are verified each fix run whatever waits (since D10, several runs a weekend and none on a busy weeknight); only the others
     wait while 20 verified fix sessions do. On 24 December 54 waited, so a new wrong result would have waited for
     weeks, behind lesser fixes.
   - D4's *just before a fix* is the step before the fixes in the same turn, not one call per fix.
@@ -177,7 +179,7 @@ makes wrong.
   - *Fixture requests:* on demand. No scheduled matching or cutting; the manual commands and the cuts already
     staged stay.
   - *Architecture gaps* (`judge-gaps`): removed. The ratchet that stops the list growing stays.
-  - *Dependency fixes* (`judge-deps`): stay nightly, silent when nothing is red.
+  - *Dependency fixes* (`judge-deps`): stay in the fix window, silent when nothing is red.
   - *Request ledger:* monthly. Today a run offers at most 60 entries (`MAX_ENTRIES`) and the rest wait, so the
     cap must go. The recovery of PRs the guard missed becomes its own weekly step in
     the nightly window, run whether or not a ledger PR is open: it reads transcripts, which are deleted after
@@ -237,4 +239,5 @@ Also reported then: open issues against 23 December, wrong results among them, r
 before and after S1 (median 2, 90th percentile 6, since 24 November), and what S2's turn buys: fix sessions a
 night (rows with `tokens` in `auto_fix.jsonl`, 20:00 to 06:00, nights with none included) against 3, 0, 13, 0, 3, 5, 0, 0
 and 0 on 15–23 Dec (17 Dec was a run started by hand that morning; on 22 Dec another pass held the lock all
-night), and how many nights a parked session waited past 06:00.
+night), and how many nights a parked session waited past 06:00. Since D10 (26 December)
+count fix sessions a week instead, Sunday by day included: a weeknight without any is by design.

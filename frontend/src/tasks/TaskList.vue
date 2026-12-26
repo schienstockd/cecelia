@@ -18,6 +18,7 @@ import { useWsStore } from '../stores/ws'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { fetchLogBackfill } from '../utils/taskLogBackfill'
 import { canCancelTask } from '../utils/taskRerun'
+import { confirmTrackEdits } from '../lib/trackEditsGuard'
 import { useNowTick } from '../composables/useNowTick'
 // `taskElapsed` / `canRerunTask` are still the canonical helpers — they are just called by the row
 // mapper now (utils/taskRows.ts) rather than here, so both lists get the same answer.
@@ -90,7 +91,9 @@ const TIP: Record<TaskStatus, string> = {
   cancelled: 'Cancelled.',
 }
 
-function rerun(t: TaskEntry) {
+async function rerun(t: TaskEntry) {
+  if (!await confirmTrackEdits([{ funName: t.funName, params: t.params, projectUid: t.projectUid ?? '',
+                                  imageUids: [t.imageUid] }])) return
   const oldId = t.id
   const newId = tasks.restart(oldId)       // a FRESH id — see `restart` in stores/tasks.ts
   if (!newId) return

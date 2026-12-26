@@ -696,6 +696,8 @@ version from the package metadata (`importlib.metadata.version`; cellpose define
 `__version__`) and branches `_get_model`/`predict_slice` on it. Nobody without a Mac can run the
 v3 env, so `.github/workflows/verify-cellpose-v3.yml` runs real cyto3 through `predict_from_zarr`
 on a macOS arm64 runner (CPU) whenever the cellpose code or the pixi env changes.
+While [#3453](https://github.com/schienstockd/cecelia/issues/3453) is open it runs only by hand:
+`gh workflow run verify-cellpose-v3.yml --ref <branch>`.
 
 **Shipped v3 models.** Only `cyto2` and `cyto3`, the two built-ins. Both auto-download from
 cellpose's own server (~25 MB each) into `~/.cellpose/models/`; the install job fetches both
