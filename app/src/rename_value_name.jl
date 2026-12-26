@@ -119,11 +119,12 @@ end
 # the renamed mask. A file already under the new name is a deleted segmentation's (`rename_value_name!`
 # refuses a name in use); its edits are not this one's.
 function _rename_corrections!(img::CciaImage, from::String, to::String, on_log)
-    for path_of in (corrections_path, label_corrections_path, staleness_sidecar_path, label_edits_path)
+    for path_of in (corrections_path, label_corrections_path, staleness_sidecar_path, label_edits_path,
+                    fine_flags_path)
         old, new = path_of(img._dir, from), path_of(img._dir, to)
         rm(new; force = true)
         isfile(old) || continue
-        if path_of === label_edits_path
+        if path_of in (label_edits_path, fine_flags_path)      # name the segmentation in the file name only
             mv(old, new)
         else
             doc = JSON3.read(read(old, String), Dict{String,Any})
