@@ -1,9 +1,9 @@
 # The judge's and the night's systemd units
 
 `night.timer` ticks every 15 minutes (`pixi run night`, `python/cecelia/effectiveness/night.py`). From
-20:00 to the 06:00 cut-off it runs the parked Claude Code sessions (at most 4 at once), except in the
-nightly fix's turn (`nightly-fix.service`: from the first usage-limit reset after 20:00, or 00:45 when none
-is known, reserved for 5 h, `night.turn_ends`), when no parked session starts. By day it only resumes
+20:00 to the 06:00 cut-off it runs the parked Claude Code sessions (at most 4 at once), and once none is
+left the nightly fix (`nightly-fix.service`). From Saturday 20:00 to Monday 06:00 the fix goes first, by day
+too, and no parked session starts while it runs. By day it only resumes
 sessions started by day that the usage limit stopped. Every tick, day or night and under a usage limit too,
 it also re-runs the open fix PRs' held CI jobs and sets the green ones to merge (`auto_fix.py --upkeep`:
 only `gh`, no usage; its lines in the night journal). Design:
@@ -54,11 +54,12 @@ journalctl --user -u nightly-fix.service -f
 
 The fix window won't start on battery (`ConditionACPower=true`); the tick tries again 15 min later.
 
-`weekly-chart.timer` redraws the public charts Monday at 00:30, the night a week completes. It costs
+`weekly-chart.timer` redraws the public charts Monday at 12:00, after the weekend's fix. It costs
 nothing, so it does fire on boot for a missed Monday (`Persistent=true`), and it skips while another run
 holds the cron lock.
 
-`nightly-fix.service` runs once a night, when the tick starts it at its turn (`cron_pass.sh --fix`). The tick
+`nightly-fix.service` runs once a weeknight, when no parked work is left, and at the weekend again after each run
+(`night.goes_again`; `cron_pass.sh --fix`). The tick
 starts it only while the cron lock is free and no hand-started `--auto` is alive. Its steps, in order, and
 the variable that skips each (`=0` in a `systemctl --user edit nightly-fix.service` drop-in):
 
@@ -75,7 +76,7 @@ the variable that skips each (`=0` in a `systemctl --user edit nightly-fix.servi
 Parked sessions (park one with `! pixi run park` in its window and close the window) are released by
 the tick from 20:00, oldest first, at most 4 running at once; the first tick of a night tidies first.
 A session the usage limit stopped is resumed with "continue" once the limit lifts, before new ones but not
-in the fix's turn; one the night released waits for the next 20:00 after the cut-off. A session that crashes
+while the weekend's fix runs; one the night released waits for the next 20:00 after the cut-off (from Saturday, for the weekend's fix too). A session that crashes
 on start stays parked for the next tick that starts parked work, and `pixi run agents` says why; if Claude's
 background service refuses new sessions, run the command it shows. `pixi run release` / `park-resume` still
 do it by hand, with no cap. Design: [`docs/todo/PARK_RELEASE_PLAN.md`](../../../docs/todo/PARK_RELEASE_PLAN.md).

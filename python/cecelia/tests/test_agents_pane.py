@@ -442,7 +442,7 @@ class PrCiTest(unittest.TestCase):
         state.agents = [AgentRow("b", "busy", "w", "x")]
         self.assertFalse(any("parked" in line for line in console.agents_block(state, 100, use_colour=False)))
         state.parked = ["cecelia-47", "cecelia-5d"]
-        self.assertIn("  2 parked for 20:00", console.agents_block(state, 100, use_colour=False))
+        self.assertIn("  2 parked", console.agents_block(state, 100, use_colour=False))
         state.not_started = ["cecelia-47: crashed on start: spawn failed"]
         self.assertIn("  not started cecelia-47: crashed on start: spawn failed",
                       console.agents_block(state, 100, use_colour=False))

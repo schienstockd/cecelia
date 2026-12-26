@@ -222,8 +222,9 @@ released one you have dealt with.
 - **Usage limit:** a released session the limit stops is resumed with "continue" within 15 min of the
   reset, before any new one starts (at most 3 times a day). Nothing new starts after 06:00: night work
   the limit stopped waits for the next 20:00; work started by day is still resumed by day.
-- **The fix's turn:** from the first limit reset after 20:00 (00:45 when none is known) no parked session
-  starts until the nightly fix is done or its 5 h are over (counted from the next reset when it started late in a window); one already running carries on
+- **The nightly fix** waits until no parked session is left. From Saturday 20:00 to Monday 06:00 it goes first:
+  parked sessions, and limit-stopped ones, start only when it has nothing left to do or 12 fix PRs wait to merge, else
+  on Monday at 20:00; one already running carries on. Every *20:00* in this section and the next is a weeknight's
   ([`todo/NIGHT_SCHEDULER_PLAN.md`](todo/NIGHT_SCHEDULER_PLAN.md)).
 - **Morning:** released sessions are background rows in `pixi run agents`, with their PR and CI;
   a yellow *needs you* line names each one that ended on something for you (its `NEEDS YOU:` line, what it

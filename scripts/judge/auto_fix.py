@@ -2276,7 +2276,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
                          + (f" · {left} left: past the deadline, next pass" if late else ""),
                          width, use_colour=colour), file=out)
     if tracker:
-        tracker.finish("past the deadline" if late else end)
+        tracker.finish(auto_run.PAST_DEADLINE if late else end)
     return ran
 
 
@@ -2339,7 +2339,7 @@ def resume_run(record: dict, *, limit: int | None = None, dry_run: bool = False,
         print("\n" + _hr(f"{ran} resumed · ${spent:.2f}" + (f" · {handed} not resumable" if handed else "")
                          + (" · past the deadline" if late else ""), width, use_colour=colour), file=out)
     if tracker:
-        tracker.finish("past the deadline" if late else "done")
+        tracker.finish(auto_run.PAST_DEADLINE if late else "done")
     return ran
 
 

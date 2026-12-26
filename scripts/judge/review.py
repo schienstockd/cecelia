@@ -829,7 +829,7 @@ def main(argv: list[str] | None = None) -> int:
                 work(record, limit=args.limit, until=args.until, tracker=tracker, out=sys.stdout,
                      gh=_issues.unattended())
             except RateLimited as e:
-                tracker.finish("usage limit")
+                tracker.finish(auto_run.USAGE_LIMIT)
                 return limit_exit("judge-review --auto", e)
             except KeyboardInterrupt:
                 tracker.finish("stopped with Ctrl-C")
