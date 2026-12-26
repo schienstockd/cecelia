@@ -14,7 +14,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useWindowListener } from '../composables/useKeepAlive'
-import { isTopmost } from '../utils/topmostSurface'
+import { commitFocusedField, isTopmost } from '../utils/topmostSurface'
 
 const props = withDefaults(defineProps<{
   title?: string
@@ -42,7 +42,7 @@ function onOverlayClick() { if (pressedOnOverlay) emit('close'); pressedOnOverla
 const overlay = ref<HTMLElement | null>(null)
 function onKey(e: KeyboardEvent) {
   if (e.key !== 'Escape' || e.defaultPrevented || !isTopmost(overlay.value)) return
-  emit('close'); e.preventDefault()
+  commitFocusedField(overlay.value); emit('close'); e.preventDefault()
 }
 useWindowListener('keydown', onKey)
 </script>

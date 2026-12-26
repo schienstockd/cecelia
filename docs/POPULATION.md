@@ -1113,7 +1113,7 @@ position follows.
   drawn dashed. A gate jumping to a neighbouring cloud would be worse than one that stayed put.
 
 On the plot: the naming bar of a new rectangle / polygon has a **follow** switch, and a selected one shows
-the same switch in the panel's population row (GateOverlay reports its selection, `select`; the switch is
+the same switch on the bar above the plot (GateOverlay reports its selection, `select`; the switch is
 marked `data-keeps-gate-selection` so pressing it keeps the gate selected) — or a double-click inside it
 switches it (`plots/followRule.ts`);
 off, it stays where the rule last moved it. Hovering its body writes what it does beside the cursor
@@ -1132,9 +1132,29 @@ did; an image the copy would skip (no segmentation, channels that don't match, a
 a µm position gate) says why. Nothing is written. Cell gating only — its pictures are cell plots, and a track gate's rule runs on per-track rows. The picture is `plot-image`'s (`_gate_plot_picture`), which also dashes a missed rule and crosses
 a peak (white over dark, so it reads on the dense core), so the agent's `gate_plot` shows the same.
 
+### The gating plot's controls
+
+The controls sit on the plot, FlowJo-style, so the plot keeps the panel (`GatePlotPanel.vue`):
+
+- **Axis names are menus.** Click an axis name (dashed, with its transform beside it) for that axis's
+  measure, per-track summary, transform and asinh cofactor; the Y menu also offers `histogram`. The name
+  goes amber-marked when the server used another transform than the one asked for.
+- **The population is a breadcrumb** above the plot: each ancestor is a link up the tree, the last crumb
+  opens the population picker. On its right: a histogram's **count / % mode** and **stagger**, a 2D
+  plot's colour-by measure, or — while a rectangle / polygon is selected — its **follow** switch.
+- **The overlays are the legend**, top-right on the plot: the shown population, each layer by population
+  name (the full image · segmentation · path in its tooltip), and **+ overlay**.
+
+**Every population dropdown is one tree picker** — this breadcrumb, the overlay picker, the pairs panel,
+the manager's filter / combination parents and a combination's terms, the board's gating-strategy start
+population and a task's population param: `SearchSelect` fed by `popPickGroups` (`utils/searchSelect.ts`),
+indented by depth with each population's colour and count, a branch folding under its chevron (or ← / →).
+While searching the indent goes and each match names its ancestors, so two `s2`s under different parents
+tell apart.
+
 ### Overlays on a gating plot
 
-A gate plot's **overlay** row puts populations of **another segmentation** of the image, or of
+A gate plot's **overlays** put populations of **another segmentation** of the image, or of
 **another image** of the set, on the plot's axes and transforms with its gates on top — "where does my
 cut fall on the new segmentation", "does this gate hold on the other movies". Design and phases:
 `docs/todo/GATE_OVERLAYS_PLAN.md`.
@@ -1153,9 +1173,9 @@ cut fall on the new segmentation", "does this gate hold on the other movies". De
   converted to the base plot's tree (its pop type's, `refPopType`); a µm↔px axis with no pixel size on the side that needs one is refused.
 - **A layer that can't be drawn says why**: the server answers 4xx with the reason (population not on
   that tree, segmentation missing, channel missing or ambiguous, column not measured, no pixel size), and
-  the plot names it on one line under the chips. An empty layer is 0 cells.
+  the plot names it on one line under the legend. An empty layer is 0 cells.
 - **Drawing:** 2D — dots in the layer's colour over the dimmed base, after the highlights, in chip order;
-  the chips are the legend (drag to reorder, click to remove). 1D — an outline per layer
+  the chips are the plot's legend (drag to reorder, click to remove). 1D — an outline per layer
   (`histGeometry.ts` `histogramView`). The y axis is **counts** or **% of mode**, the default once any
   overlay is on: each source (the base, each overlay) is scaled to its own peak, a highlighted subset to
   its base's, so a backgated subset still reads as a share and overlays compare by shape. **stagger**
@@ -1415,7 +1435,7 @@ WebGL/regl layer these notes originally described was removed; see `docs/PLOTS.m
   (`plots/flowColors.ts` `BLUE_HEAT_ANCHORS`, from R `.flowColorRampBlueHeat`, `flowHelpers.R:775`) is
   interpolated to 256 stops so the gradient is smooth, with the low end lifted off pure black
   (`#0b1a4d`) so sparse points stay visible on the dark theme. No server density call.
-- **Colour by a third measure ("z"), FlowJo-style.** The `colour` row on a gating plot picks a THIRD
+- **Colour by a third measure ("z"), FlowJo-style.** The colour button on a gating plot's bar (🎨 *density*) picks a THIRD
   measure, painted onto the dots as colour instead of the local density (points mode only — a contour
   ring describes a distribution, so there is no per-cell value to colour). `plotdata?z=<col>` then
   answers **triples** `[x,y,z,…]`, read in ONE pass with x/y so `z[i]` is the same cell as
@@ -1443,7 +1463,7 @@ WebGL/regl layer these notes originally described was removed; see `docs/PLOTS.m
     fills each grid cell with the MEAN of the measure there, which is what to reach for when the cloud is
     dense enough that overlapping dots read as speckle. Same ramp, same legend, same colour bar — see
     `docs/PLOTS.md` → *`binned`*. The mode chip only appears once a measure is picked.
-  - **Available on every gate scatter, read-only ones included**: the single plot (`colour` row), the
+  - **Available on every gate scatter, read-only ones included**: the single plot (the bar's colour button), the
     channel-pairs matrix (`colour` row — one measure for the whole matrix) and the board's read-only
     gating-strategy view (⚙ → colour), each persisting the measure + scale in its own view state. A
     MONTAGE draws **one** legend for the grid, not a bar per tile (`ColourBarLegend`): every tile shares

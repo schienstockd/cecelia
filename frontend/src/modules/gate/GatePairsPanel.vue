@@ -25,9 +25,10 @@ import type { ColourBy } from '../../plots/montage'
 import { downloadDataUrl, downloadText } from '../../plots/export'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import { transformOverride, overrideTooltip } from '../../plots/autoOverride'
-import { measureGroups, groupedCols } from '../../utils/measureGroups'
+import { measureGroups, groupedCols, isTrackPopType } from '../../utils/measureGroups'
 import SearchSelect from '../../components/SearchSelect.vue'
-import { measurePickGroups } from '../../utils/searchSelect'
+import { measurePickGroups, popPickGroups } from '../../utils/searchSelect'
+import { rootLabel } from '../../utils/popName'
 import { useVisualPanel } from '../../composables/useVisualPanel'
 import { useRoute } from 'vue-router'
 import { UNASSIGNED_POP, PAPER } from '../../plots/fixedColours'
@@ -81,7 +82,8 @@ const zt = computed<Kind>({ get: () => props.ui.zt ?? g.defaultTransformFor(zCha
 // requested in exactly the form the axes are
 const colourBy = computed<ColourBy | null>(() => zChan.value ? { col: zChan.value, t: pairTransform(zt.value) } : null)
 const parent = computed({ get: () => props.parent, set: v => emit('update:parent', v) })
-const parentOptions = computed(() => ['root', ...g.flat.map(p => p.path)])
+const parentOptions = computed(() => popPickGroups(g.flat, { root: { value: 'root', label: rootLabel(isTrackPopType(g.popType)) },
+                                                           count: p => g.stats[p]?.count }))
 
 // the displayed population's directly-gated children → their outlines appear on whichever tile matches
 // their channel-pair (buildPairDefs orients them). Mirrors GatePlotPanel's currentGates intent.
@@ -204,10 +206,10 @@ useVisualPanel(
       <span class="cc-toolbar-sep" />
       <RenderModeToggle v-model="renderMode" :colour-by="!!zChan" />
       <div class="panel-ctrl">
-      <label class="ax-row"><span class="ax-lbl">population</span>
-        <select class="ax-chan" v-model="parent" v-tooltip.bottom="'Population to compare; its gates are shown'">
-          <option v-for="p in parentOptions" :key="p" :value="p">{{ p }}</option></select>
-      </label>
+      <div class="ax-row"><span class="ax-lbl">population</span>
+        <SearchSelect class="ax-chan" v-model="parent" :groups="parentOptions" aria-label="Population"
+                      v-tooltip.bottom="'Population to compare; its gates are shown'" />
+      </div>
       <div class="ax-row">
         <span class="ax-lbl">chans</span>
         <div class="chan-pick">

@@ -21,7 +21,7 @@
 import { ref, computed, watch, onBeforeUnmount, onDeactivated, nextTick } from 'vue'
 import { placeBox } from '../utils/anchorPosition'
 import { rafCoalesce } from '../utils/rafCoalesce'
-import { isTopmost } from '../utils/topmostSurface'
+import { commitFocusedField, isTopmost } from '../utils/topmostSurface'
 
 const props = withDefaults(defineProps<{
   modelValue: boolean
@@ -55,6 +55,8 @@ function reposition() {
 
 const style = computed(() => ({ position: 'fixed' as const, top: `${pos.value.top}px`, left: `${pos.value.left}px` }))
 
+function close() { commitFocusedField(popEl.value); emit('update:modelValue', false) }
+
 function onDocPointer(e: PointerEvent) {
   const t = e.target as Node
   if (popEl.value?.contains(t) || props.anchor?.contains(t)) return   // click inside popover / anchor
@@ -64,14 +66,14 @@ function onDocPointer(e: PointerEvent) {
   // Any open `.cc-popover` counts as popover space, and popover-on-popover clicks don't dismiss us.
   const el = t.nodeType === Node.ELEMENT_NODE ? (t as Element) : t.parentElement
   if (el?.closest('.cc-popover')) return
-  emit('update:modelValue', false)
+  close()
 }
 // preventDefault = "this Esc was used" — the maximised-layout Esc (usePlotFullscreen) yields to it.
 // Only the TOPMOST popover answers (the last `.cc-popover` in the DOM — nested ones teleport after their
 // parent): every open popover listens on `document`, and the outer one, opened first, hears it first.
 function onKey(e: KeyboardEvent) {
   if (e.key !== 'Escape' || e.defaultPrevented || !isTopmost(popEl.value, '.cc-popover')) return
-  emit('update:modelValue', false); e.preventDefault()
+  close(); e.preventDefault()
 }
 
 // The content can GROW after the first measurement — a popover whose body waits on a fetch (the

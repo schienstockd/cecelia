@@ -39,6 +39,23 @@ describe('SeriesPicker All row', () => {
   })
 })
 
+// Only the newest clustering run is listed until another is picked, so a population's parent may be hidden.
+describe('SeriesPicker indentation', () => {
+  it('a child whose parent is hidden is not indented under the row before it', async () => {
+    const at = (path: string, run: string, runAt: string) => ({ ...pop(path), name: path.split('/').pop()!, run, runAt })
+    const nested = [{ valueName: 'A', populations: [
+      at('/old', 'one', '2026-01-01'), at('/new', 'two', '2026-02-01'), at('/new/kept', 'two', '2026-02-01'),
+      at('/old/refined', 'two', '2026-02-01')] }]
+    const { host } = mount([], { groups: nested })
+    await frames()
+    const left = Object.fromEntries([...host.querySelectorAll<HTMLElement>('.pick-row:not(.pick-allrow)')]
+      .map(r => [r.querySelector('.pick-name')!.textContent, r.querySelector('.pick-swatch')!.getBoundingClientRect().left]))
+    expect(Object.keys(left)).toEqual(['new', 'kept', 'refined'])
+    expect(left.kept).toBeGreaterThan(left.new)
+    expect(left.refined).toBe(left.new)
+  })
+})
+
 // The panel header's chevron folds the list (the shared CanvasSidePanel, docked or floating) and
 // leaves the footer; there is no second Populations bar inside the list.
 describe('SeriesPicker population list folds from the header', () => {
