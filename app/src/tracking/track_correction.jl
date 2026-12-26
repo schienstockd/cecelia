@@ -105,7 +105,9 @@ _rows_of_labels(df::DataFrame, labels) =
 function _remove_points!(df::DataFrame, labels)::String
     rows = _rows_of_labels(df, labels)
     isempty(rows) && return "no matching cells"
+    before = track_ids_present(df)
     _untrack_rows!(df, rows)
+    _move_daughters!(df, _emptied(before, df, 0))
     "untracked $(length(rows)) cell(s)"
 end
 
@@ -128,6 +130,7 @@ function _add_points!(df::DataFrame, labels, tid::Union{Nothing,Integer})::Strin
     isempty(clash) || error("track $target already has a cell at timepoint(s) " *
                             join(Int.(clash), ", ") * " — untrack the duplicate first")
 
+    before = track_ids_present(df)
     for r in rows
         df[r, :track_id] = Float64(target)
     end
@@ -136,6 +139,7 @@ function _add_points!(df::DataFrame, labels, tid::Union{Nothing,Integer})::Strin
     # adopt it — resetting the target to root here would silently orphan a track that has a real
     # parent just because the user attached one more cell to it.
     isempty(prior) ? _reset_lineage_to_root!(df, target) : _copy_lineage_from!(df, target, rows)
+    _move_daughters!(df, _emptied(before, df, target))
     "added $(length(rows)) cell(s) to track $target"
 end
 
@@ -147,6 +151,7 @@ function _remove_tracks!(df::DataFrame, tids)::String
         _untrack_rows!(df, rows)
         n += length(rows)
     end
+    _move_daughters!(df, Dict(Int(round(Float64(tid))) => 0 for tid in tids))
     "removed $(length(collect(tids))) track(s), untracking $n cell(s)"
 end
 
@@ -181,6 +186,7 @@ function _join_tracks!(df::DataFrame, a::Integer, b::Integer)::String
         df[r, :track_id] = Float64(a)
     end
     _copy_lineage_from!(df, a, rows_b)          # B's cells adopt A's lineage
+    _move_daughters!(df, Dict(b => a))
     "joined track $b into $a ($(length(rows_b)) cell(s))"
 end
 
@@ -208,7 +214,47 @@ function _split_track!(df::DataFrame, tid::Integer, at_t::Real)::String
         df[r, :track_id] = Float64(new_id)
     end
     _reset_lineage_to_root!(df, new_id)
+    _move_daughters!(df, Dict(tid => new_id); after = at_t)
     "split track $tid at t=$(Int(at_t)) → new track $new_id ($(length(later)) cell(s))"
+end
+
+"""
+Two tracks trade their cells at `at_t` and later: the fix for two cells that changed places when they
+touched. Both ids survive. A track may have no earlier cells (it started at `at_t`), but not both, which
+would only exchange two names. The traded cells take the lineage and source of the track they move to, and
+daughters born after `at_t` go with them.
+"""
+function _swap_tracks!(df::DataFrame, a::Integer, b::Integer, at_t::Real)::String
+    a, b = Int(a), Int(b)
+    a == b && error("cannot swap track $a with itself")
+    rows = Dict(id => _rows_of_track(df, id) for id in (a, b))
+    ts    = df[!, :centroid_t]
+    later = Dict(id => [r for r in rows[id] if Float64(ts[r]) >= Float64(at_t)] for id in (a, b))
+    for id in (a, b)
+        isempty(rows[id]) && error("track $id has no cells")
+        isempty(later[id]) && error("track $id has no cell at or after t=$(Int(at_t)) to swap")
+    end
+    up = last(_mothers(df))
+    for (id, other) in ((a, b), (b, a))
+        seen = Set{Int}()
+        while haskey(up, id) && !(id in seen)
+            push!(seen, id)
+            id = up[id]
+            id == other && error("tracks $a and $b are mother and daughter — join or split them instead")
+        end
+    end
+    all(length(later[id]) == length(rows[id]) for id in (a, b)) &&
+        error("tracks $a and $b both start at or after t=$(Int(at_t)) — nothing to swap")
+
+    for c in ("track_id", TRACK_LINEAGE_OBS..., TRACK_SOURCE_OBS)
+        (c != _TRACK_STATE_COL && c in names(df)) || continue
+        col = df[!, c]
+        va, vb = col[first(rows[a])], col[first(rows[b])]
+        col[later[a]] .= vb
+        col[later[b]] .= va
+    end
+    _move_daughters!(df, Dict(a => b, b => a); after = at_t)
+    "swapped tracks $a and $b from t=$(Int(at_t)) ($(length(later[a])) and $(length(later[b])) cell(s))"
 end
 
 # ── Lineage maintenance ──────────────────────────────────────────────────────────
@@ -234,6 +280,56 @@ function _reset_lineage_to_root!(df::DataFrame, tid::Integer)
         "track_generation" in names(df) && (df[r, :track_generation] = 0.0)
     end
 end
+
+# (track → row of its first cell, track → its mother or 0).
+function _mothers(df::DataFrame)
+    tids, ts = df[!, :track_id], df[!, :centroid_t]
+    parent = "track_parent" in names(df) ? df[!, :track_parent] : fill(NaN, nrow(df))
+    born = Dict{Int,Int}()
+    for r in eachindex(tids)
+        _is_untracked(tids[r]) && continue
+        id = Int(tids[r])
+        (haskey(born, id) && ts[born[id]] <= ts[r]) || (born[id] = r)
+    end
+    up = Dict(id => _is_untracked(parent[r]) || parent[r] == id ? 0 : Int(parent[r]) for (id, r) in born)
+    born, up
+end
+
+# An op took the end of a track, where it divides, to another track: `moves` is mother => new mother, 0 for
+# none (the daughter becomes a root). Daughters whose first cell is later than `after` move. Their root and
+# generation, and those of every track below them, are then read off the parents again. Called once the op's own
+# cells carry their new track.
+function _move_daughters!(df::DataFrame, moves::AbstractDict{Int,Int}; after::Real = -Inf)
+    (isempty(moves) || !all(in(names(df)), ("track_parent", "track_root", "track_generation"))) && return
+    born, up = _mothers(df)
+    tids, ts, root, gen = df[!, :track_id], df[!, :centroid_t], df[!, :track_root], df[!, :track_generation]
+    moved = Set(id for (id, r) in born if haskey(moves, up[id]) && ts[r] > after)
+    for id in moved
+        m = moves[up[id]]
+        up[id] = haskey(born, m) ? m : 0
+    end
+    # (root, generation, whether it changed)
+    function lineage(id, below = ())
+        id in below && error("track $id would be its own ancestor — to join a mother and her daughter, put the mother first")
+        up[id] == 0 && id in moved && return (Float64(id), 0.0, true)
+        stored = (root[born[id]], gen[born[id]], false)
+        haskey(born, up[id]) || return stored             # a root, or a mother no longer in the table
+        r, g, changed = lineage(up[id], (below..., id))
+        changed || id in moved ? (r, g + 1, true) : stored
+    end
+    new = Dict(id => lineage(id) for id in keys(born))
+    parent = df[!, :track_parent]
+    for r in eachindex(tids)
+        _is_untracked(tids[r]) && continue
+        id = Int(tids[r])
+        new[id][3] || continue
+        id in moved && (parent[r] = up[id] == 0 ? id : up[id])
+        root[r], gen[r] = new[id][1], new[id][2]
+    end
+end
+
+# The tracks that lost their last cell to an op, for `_move_daughters!`.
+_emptied(before, df::DataFrame, to::Int) = Dict(id => to for id in setdiff(before, track_ids_present(df)))
 
 # Copy the lineage of track `src` onto the given rows (used by join: B's cells adopt A's identity,
 # and by points.add to an existing track) — and its `track_source` when the table carries one.
@@ -281,7 +377,8 @@ end
 
 # One vocabulary for the ops, used by the task param, the journal and (later) the API. JSON-shaped
 # so an op round-trips through all three unchanged — the journal is literally the ops that ran.
-const TRACK_OP_KINDS = ("points.remove", "points.add", "track.remove", "track.join", "track.split")
+const TRACK_OP_KINDS = ("points.remove", "points.add", "track.remove", "track.join", "track.split",
+                        "track.swap")
 
 _op_labels(op) = get(op, "labels", get(op, :labels, Int[]))
 _op_tracks(op) = get(op, "trackIds", get(op, :trackIds, Int[]))
@@ -310,6 +407,11 @@ function apply_track_op!(df::DataFrame, op)::String
         tids = collect(_op_tracks(op))
         length(tids) == 2 || error("track.join needs exactly 2 trackIds, got $(length(tids))")
         _join_tracks!(df, Int(round(Float64(tids[1]))), Int(round(Float64(tids[2]))))
+    elseif kind == "track.swap"
+        tids = collect(_op_tracks(op))
+        at   = _op_get(op, "atT")
+        (length(tids) == 2 && !isnothing(at)) || error("track.swap needs exactly 2 trackIds and atT")
+        _swap_tracks!(df, Int(round(Float64(tids[1]))), Int(round(Float64(tids[2]))), Float64(at))
     else  # track.split
         tid = _op_get(op, "trackId")
         at  = _op_get(op, "atT")
@@ -496,7 +598,7 @@ end
 
 """One suspicious thing found in a tracking result, with the op that would fix it."""
 struct TrackIssue
-    kind::String                    # "gap" | "jump" | "short"
+    kind::String                    # "gap" | "touch" | "jump" | "short"
     op::Dict{String,Any}            # a ready-to-submit op (TRACK_OP_KINDS)
     track_ids::Vector{Int}
     at_t::Float64                   # the timepoint to show
@@ -523,6 +625,12 @@ end
 # the same setting travels across cell types, magnifications and frame intervals; in µm it does not.
 const TRACK_GAP_MAX_FRAMES = 3       # frames between A's end and B's start
 const TRACK_GAP_STEPS      = 3.0     # × the image's median step, between A's last and B's first
+# Touching cells: one track ends as another's object grows, and a new track starts as it shrinks again.
+# Distances are in mean cell diameters, volumes in shares of the lost (or new) cell. Measured on 14 T cell
+# movies (docs/todo/TRACK_CUT_TOUCH_PLAN.md → P2): these flag about 3% of tracks.
+const TRACK_TOUCH_MAX_FRAMES = 10    # frames from A's end to the new track's start
+const TRACK_TOUCH_REACH      = 1.25  # × the two cells' mean diameter, between their centroids
+const TRACK_TOUCH_VOLUME     = 0.5   # share of the cell's volume the shared object must gain and lose
 const TRACK_JUMP_FACTOR    = 4.0     # a step this many × the track's OWN median step is suspect
 # …AND in the top (1 − this) of all steps in the image. A second, distribution-based floor is needed
 # because step lengths are heavy-tailed: on the reference image the median step is 1.4 µm but p90 is
@@ -604,6 +712,74 @@ function _track_path_dicts(tids::AbstractVector, ts::AbstractVector, xs::Union{N
     out
 end
 
+"""
+    add_cell_volumes!(df, props_path, pixel_res) -> DataFrame
+
+Add `volume` (µm³, or µm² in 2D; `area` is a voxel count on disk) for each of `df`'s labels. A cell table
+without `area` leaves `df` unchanged, and `find_track_issues` then has no touching cells to report.
+"""
+function add_cell_volumes!(df::DataFrame, props_path::AbstractString, pixel_res::AbstractVector{<:Real})::DataFrame
+    lp = label_props(props_path)
+    "area" in col_names(lp; data_type = :vars) || return df
+    voxel = prod(physical_size_for_axis(pixel_res, axis_of(c)) for c in centroid_columns(lp); init = 1.0)
+    cells = as_df(select_cols(lp, ["area"]); include_x = false, include_obs = false)
+    by_label = Dict(Int(l) => Float64(a) * voxel for (l, a) in zip(cells.label, cells.area))
+    df[!, :volume] = Float64[get(by_label, Int(round(Float64(l))), NaN) for l in df.label]
+    df
+end
+
+"""
+Tracks that end because their cell touches another one: `(a, k, c, t_end, t_split, spread)`, where `a` ends
+at `t_end`, `k`'s object takes on its volume in the next frame, and `c` starts at `t_split` as that object
+loses `c`'s volume again. `spread` is the larger centroid distance, in mean diameters. The soonest `c` per
+`a`; none without a `volume` column.
+"""
+function _touching_tracks(df::DataFrame, spatial::Vector{String}, max_frames::Integer)
+    out = NamedTuple[]
+    ("volume" in names(df) && max_frames > 0) || return out
+    at      = Dict{Tuple{Int,Int},Int}()          # (track, frame) → row
+    present = Dict{Int,Vector{Int}}()             # frame → tracks
+    span    = Dict{Int,Tuple{Int,Int}}()
+    tids, ts = df[!, :track_id], df[!, :centroid_t]
+    for r in eachindex(tids)
+        _is_untracked(tids[r]) && continue
+        tid, t = Int(round(Float64(tids[r]))), Int(round(Float64(ts[r])))
+        at[(tid, t)] = r
+        push!(get!(present, t, Int[]), tid)
+        lo, hi = get(span, tid, (t, t))
+        span[tid] = (min(lo, t), max(hi, t))
+    end
+    coords = [Float64.(df[!, Symbol(c)]) for c in spatial]
+    volume = Float64.(df[!, :volume])
+    diameter = length(spatial) >= 3 ? (r -> cbrt(6 * volume[r] / pi)) : (r -> 2 * sqrt(volume[r] / pi))
+    spread(r, s) = sqrt(sum((c[r] - c[s])^2 for c in coords)) / ((diameter(r) + diameter(s)) / 2)
+    for (a, (_, t_end)) in span
+        ra, best = at[(a, t_end)], nothing
+        for k in present[t_end]
+            k == a && continue
+            before, after = at[(k, t_end)], get(at, (k, t_end + 1), 0)
+            after == 0 && continue
+            d_in = spread(ra, before)
+            (d_in <= TRACK_TOUCH_REACH &&
+             volume[after] - volume[before] >= TRACK_TOUCH_VOLUME * volume[ra]) || continue
+            for t in (t_end + 2):(t_end + max_frames)
+                (haskey(at, (k, t - 1)) && haskey(at, (k, t))) || continue
+                shrunk = volume[at[(k, t - 1)]] - volume[at[(k, t)]]
+                for c in present[t]
+                    (c != k && first(span[c]) == t) || continue
+                    rc = at[(c, t)]
+                    d = max(d_in, spread(rc, at[(k, t)]))
+                    (d <= TRACK_TOUCH_REACH && shrunk >= TRACK_TOUCH_VOLUME * volume[rc]) || continue
+                    (best === nothing || (t, d) < (best.t_split, best.spread)) &&
+                        (best = (; a, k, c, t_end, t_split = t, spread = d))
+                end
+            end
+        end
+        best === nothing || push!(out, best)
+    end
+    out
+end
+
 _dist(a::Vector{Float64}, b::Vector{Float64}) = sqrt(sum((a .- b) .^ 2))
 
 # All within-track step distances (µm) in the image.
@@ -633,8 +809,8 @@ function track_step_scale(df::DataFrame, spatial::Vector{String})::Float64
 end
 
 """
-    find_track_issues(df, spatial; gap_frames, gap_steps, jump_factor, jump_min_steps, min_len,
-                      step_scale) -> Vector{TrackIssue}
+    find_track_issues(df, spatial; gap_frames, gap_steps, touch_frames, jump_factor, jump_quantile,
+                      min_len, step_scale) -> Vector{TrackIssue}
 
 Scan a corrected-or-not cell table for tracks that look wrong, most suspicious first. `df` needs
 `label`, `track_id`, `centroid_t` and the `spatial` centroid columns **already in µm** (use the
@@ -643,11 +819,15 @@ shared `scale_centroids!` — do not multiply by hand).
 Distances are in units of the image's own median step (`track_step_scale`), not µm — see the note on
 `TRACK_GAP_STEPS`. Pass `step_scale` to override it (e.g. to reuse one scale across a set).
 
-Three signatures, each with an unambiguous fix:
+Four signatures, each with the op that fixes it:
 
   • **gap** → `track.join`. Track A ends, track B starts within `gap_frames` frames and
     `gap_steps` × the median step. The most common btrack failure by far: one cell whose segmentation
     dropped out for a frame becomes two tracks. Ranked closest-first.
+  • **touch** → `track.join`. Track A ends as a neighbour K takes on its volume, and track C starts within
+    `touch_frames` as K shrinks again: two cells segmented as one while they touched. Needs a `volume`
+    column (`add_cell_volumes!`). Which cell is which afterwards is a guess: where colour could tell, about
+    half had changed places. The join is the same either way; if they did, `track.swap` K and C first.
   • **jump** → `track.split`. A step that is an outlier BOTH for its own track (`jump_factor`× that
     track's median) AND for the image (above the `jump_quantile` of every step). Signature of two
     different cells linked into one track. **Runs of consecutive suspect steps collapse into one
@@ -663,6 +843,7 @@ as well as the file on disk.
 function find_track_issues(df::DataFrame, spatial::Vector{String};
                            gap_frames::Real     = TRACK_GAP_MAX_FRAMES,
                            gap_steps::Real      = TRACK_GAP_STEPS,
+                           touch_frames::Real   = TRACK_TOUCH_MAX_FRAMES,
                            jump_factor::Real    = TRACK_JUMP_FACTOR,
                            jump_quantile::Real  = TRACK_JUMP_QUANTILE,
                            min_len::Integer     = MIN_USEFUL_TRACK_LENGTH,
@@ -680,6 +861,22 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
     gap_um  = have_scale ? gap_steps * scale : 0.0
     jump_um = isempty(all_steps) ? Inf : quantile(all_steps, clamp(Float64(jump_quantile), 0.0, 1.0))
 
+    # ── touch → join ──────────────────────────────────────────────────────────
+    touched = _touching_tracks(df, spatial, Int(touch_frames))
+    for x in touched
+        push!(out, TrackIssue("touch",
+            Dict{String,Any}("op" => "track.join", "trackIds" => [x.a, x.c]),
+            [x.a, x.c, x.k], Float64(x.t_end + 1), last(paths[x.a])[2],
+            # sooner apart + closer = more likely the same two cells
+            (TRACK_TOUCH_REACH - x.spread) / TRACK_TOUCH_REACH +
+                (Float64(touch_frames) - (x.t_split - x.t_end) + 1) / Float64(touch_frames),
+            "one object with track $(x.k) from t=$(x.t_end + 1), track $(x.c) leaves at t=$(x.t_split)",
+            "Tracks $(x.a) and $(x.k) touch and are one object until track $(x.c) leaves at t=$(x.t_split); " *
+            "its size is wrong until then. Check which cell is which. If they changed places, swap $(x.k) and " *
+            "$(x.c) at t=$(x.t_split) first. Then join $(x.a) and $(x.c)."))
+    end
+    touch_pairs = Set((x.a, x.c) for x in touched)     # flagged once, by the kind that says more
+
     # ── gap → join ────────────────────────────────────────────────────────────
     # Index track STARTS by frame so this is O(tracks × gap_frames), not O(tracks²): a real image has
     # hundreds of tracks and this runs on every page load.
@@ -691,7 +888,7 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
         for (tid, p) in paths
             t_end, c_end = last(p)
             for dt in 1:Int(gap_frames), b in get(starts, Int(round(t_end)) + dt, Int[])
-                b == tid && continue
+                (b == tid || (tid, b) in touch_pairs) && continue
                 c_start = first(paths[b])[2]
                 d = _dist(c_end, c_start)
                 d <= gap_um || continue
@@ -772,6 +969,7 @@ function track_issues_for(props_path::AbstractString, pixel_res::AbstractVector{
     scale_centroids!(df, pixel_res)
     t_col = first(temporal)
     t_col == "centroid_t" || (df[!, :centroid_t] = df[!, Symbol(t_col)])
+    add_cell_volumes!(df, props_path, pixel_res)
     find_track_issues(df, spatial; kwargs...)
 end
 

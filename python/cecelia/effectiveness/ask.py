@@ -108,7 +108,7 @@ def new_ask(text: str, *, images: _t.Sequence[str] = (), clip: bool = False, lat
            "parked_at": park._now(), "releases": []}
     park.save(rec, folder)
     if later:
-        print(f"{name}: parked, starts at 20:00 (or `pixi run release`)", file=out)
+        print(f"{name}: parked, starts {park.release_when()} (now: `pixi run release`)", file=out)
         return 0
     return park.release(folder, run=run, out=out, only=ask_id)
 
@@ -137,7 +137,7 @@ def answer(ref: str, text: str, *, run: Runner = subprocess.run, folder: pathlib
     park.save(rec, folder)
     rc = park.release(folder, run=run, out=out, only=park.key(rec))
     if park.waiting(next(r for r in park.load(folder) if park.key(r) == park.key(rec))):
-        print(f"{rec['name']}: the answer goes at the 20:00 release (or `pixi run release`)", file=out)
+        print(f"{rec['name']}: the answer goes {park.release_when()} (now: `pixi run release`)", file=out)
     return rc
 
 
@@ -146,7 +146,7 @@ def main(argv: _t.Sequence[str] | None = None) -> int:
     ap.add_argument("text", nargs="?", help="the ask, or the answer with --answer")
     ap.add_argument("--image", nargs="+", default=[], metavar="FILE", help="screenshots to show it")
     ap.add_argument("--clip", action="store_true", help="also the image on the clipboard")
-    ap.add_argument("--park", action="store_true", help="start it at the 20:00 release, not now")
+    ap.add_argument("--park", action="store_true", help="start it at the next release (20:00 on weeknights), not now")
     ap.add_argument("--answer", metavar="ID", help="answer the ask that stopped on a question")
     ap.add_argument("--file", metavar="MD", help="read the answer from a file")
     args = ap.parse_args(argv)

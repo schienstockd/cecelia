@@ -65,6 +65,8 @@ class TaskCatalogueTest(unittest.TestCase):
         self.assertNotIn("importImages.remove", funs)
 
     def test_stage_narrows_and_an_unknown_one_names_the_known(self):
+        unloaded = discovery.task_catalogue({"segment": [{"fun_name": "segment.x", "notLoaded": True}]})
+        self.assertTrue(unloaded["stages"][0]["tasks"][0]["notLoaded"])
         out = discovery.task_catalogue(DEFS, "segment")
         self.assertEqual([s["stage"] for s in out["stages"]], ["segment"])
         with self.assertRaises(ValueError) as cm:

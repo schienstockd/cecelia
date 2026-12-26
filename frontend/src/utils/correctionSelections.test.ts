@@ -30,11 +30,11 @@ describe('trackSelectionSummary', () => {
     expect(trackSelectionSummary([], null)).toBe('No track selected')
   })
 
-  it('shows the split frame only when one track is selected', () => {
+  it('shows the armed frame for one track (Split) and for two (Swap)', () => {
     expect(trackSelectionSummary(['42'], 7)).toBe('Track 42 @ frame 7')
     expect(trackSelectionSummary(['42'], null)).toBe('Track 42')
-    // Two-track branch — a Join needs two ids and no split frame; keep the split-frame text out.
-    expect(trackSelectionSummary(['1', '2'], 5)).toBe('Tracks 1 + 2')
+    expect(trackSelectionSummary(['1', '2'], 5)).toBe('Tracks 1 + 2 @ frame 5')
+    expect(trackSelectionSummary(['1', '2'], null)).toBe('Tracks 1 + 2')
   })
 
   it('collapses beyond two', () => {

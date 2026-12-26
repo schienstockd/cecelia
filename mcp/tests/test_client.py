@@ -573,6 +573,9 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(spec["fun_name"], "tracking.bayesian_tracking")
         self.assertNotIn("env", spec)               # top-level UI plumbing stripped
         self.assertNotIn("resource_pool", spec)
+        self.assertNotIn("notLoaded", spec)
+        with _patch_urlopen({"custom": [{"fun_name": "custom.x", "params": [], "notLoaded": True}]}):
+            self.assertTrue(self.c.get_module_params("custom")["custom"][0]["notLoaded"])
         p_knob, p_sel, p_pop = spec["params"]
         self.assertEqual(p_pop["accepts"], ["live"])  # which pop types a picker takes — kept
         self.assertEqual((p_knob["min"], p_knob["max"], p_knob["default"]), (1, 200, 20))

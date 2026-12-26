@@ -4,7 +4,7 @@ import {
   KIND_LABEL, trackRows, tracksOverlap, joinOrder, manualActions,
   buildRemoveOp, buildJoinOp, buildSplitOp, buildUntrackOp,
   thresholdQuery, thresholdsChanged, THRESHOLD_FIELDS,
-  selectionSummary, selectedTracks, parseTrackIds, suggestedOps,
+  selectionSummary, selectedTracks, parseTrackIds, suggestedOps, withOp,
   type TrackIssue, type TrackOp, type IssuesResponse, type TrackRow,
 } from './trackCorrection'
 
@@ -135,7 +135,7 @@ describe('undoLast', () => {
 
 describe('KIND_LABEL', () => {
   it('covers every signature the detector emits', () => {
-    for (const k of ['gap', 'jump', 'short', 'duplicate']) expect(KIND_LABEL[k]).toBeTruthy()
+    for (const k of ['gap', 'touch', 'jump', 'short', 'duplicate']) expect(KIND_LABEL[k]).toBeTruthy()
   })
 })
 
@@ -193,6 +193,22 @@ describe('tracksOverlap / joinOrder', () => {
     // reads backwards
     expect(joinOrder(row(9, 10, 20), row(3, 0, 5))).toEqual([3, 9])
     expect(joinOrder(row(3, 0, 5), row(9, 10, 20))).toEqual([3, 9])
+  })
+})
+
+describe('manualActions — swap', () => {
+  const row = (track: number, t0: number, t1: number) => ({ track, nFrames: t1 - t0 + 1, t0, t1, netDistance: 0 })
+  const swap = (picked: number[], at: number | null) =>
+    manualActions(picked, [row(1, 0, 20), row(2, 12, 30), row(3, 0, 5)], at).find(a => a.key === 'swap')!
+  it('trades two tracks from the frame, also where one of them starts there', () => {
+    expect(swap([1, 2], 12).op).toEqual({ op: 'track.swap', trackIds: [1, 2], atT: 12 })
+    expect(swap([1, 2], 20).op?.atT).toBe(20)
+  })
+  it('is blocked without two tracks, without a frame, and where the engine refuses', () => {
+    expect(swap([1], 12).blocked).toMatch(/two tracks/)
+    expect(swap([1, 2], null).blocked).toMatch(/Set the frame/)
+    expect(swap([1, 2], 21).blocked).toMatch(/20 or earlier/)
+    expect(swap([1, 3], 0).blocked).toMatch(/after 0/)
   })
 })
 
@@ -263,7 +279,7 @@ describe('manualActions', () => {
     // a button that vanishes teaches nothing — "why can't I join these" is the question the surface
     // exists to answer
     const all = manualActions([], rows, null)
-    expect(all.map(a => a.key)).toEqual(['join', 'split', 'remove'])
+    expect(all.map(a => a.key)).toEqual(['join', 'split', 'swap', 'remove'])
     expect(all.every(a => a.op === null && a.blocked)).toBe(true)
   })
 
@@ -369,5 +385,14 @@ describe('suggestedOps', () => {
   it('ignores a key with no candidate behind it', () => {
     expect(suggestedOps(['gone'], [a])).toEqual([])
     expect(suggestedOps([], [a])).toEqual([])
+  })
+})
+
+describe('withOp', () => {
+  const swap = { op: 'track.swap', trackIds: [2, 3], atT: 8 } as TrackOp
+  it('drops an op queued twice in a row: a second swap would undo the first', () => {
+    expect(withOp([], swap)).toEqual([swap])
+    expect(withOp([swap], { ...swap })).toEqual([swap])
+    expect(withOp([swap], { ...swap, atT: 9 })).toHaveLength(2)
   })
 })

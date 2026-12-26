@@ -122,7 +122,7 @@ function _mr_missing_pops(fn::AbstractString, entries, defined::Set{String})::Ve
     idx = _mr_param_index(fn)
     is_pops(k) = (p = get(idx, first(_mr_slot(k)), nothing); p isa AbstractDict && get(p, "type", "") == "popSelection")
     defaults = Dict{String,Any}(k => p["default"] for (k, p) in idx if is_pops(k) && haskey(p, "default"))
-    out = String[]
+    out = String[]; picked = String[]
     # every done run, every group entry: one image clustered on a removed pop is enough to check
     for e in entries
         run_entry_status(e) == "done" || continue
@@ -139,11 +139,12 @@ function _mr_missing_pops(fn::AbstractString, entries, defined::Set{String})::Ve
                 (_whole_pop(r) || any(seg -> startswith(seg, "_"), split(r, '/'))) && continue
                 ls, path = _split_pop_ref(r, own)
                 is_root(path) && continue        # `Tcells/`: every cell, nothing to define
-                "$ls$path" in defined || push!(out, r)
+                push!(picked, "$ls$path")
+                "$ls$path" in defined || push!(out, "$ls$path")
             end
         end
     end
-    sort!(unique!(methods_pop_phrases(unique!(out))))          # named together, so two OTIs stay two
+    sort!(_mr_picked_names(out, picked))          # named as the step's sentence names them
 end
 
 """

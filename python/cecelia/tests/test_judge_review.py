@@ -316,6 +316,20 @@ class BundleTest(_ReviewFixture):
         self.record["bugs"][3]["file"] = "c.py"   # #4 now shares #3's file
         self.assertEqual(self.items()[1:], [("bundle", "#3", ["#3", "#4"])])
 
+    def test_an_area_is_one_bundle_and_fixes_that_change_results_go_apart(self):   # ISSUE_FILING_PLAN D5
+        small = {**FIX, "impact": "user"}
+        self.list(listed(1, file="python/cecelia/utils/smooth_utils.py", verify=small),
+                  listed(2, file="app/src/tasks/cleanupImages/smooth.jl", verify=small),
+                  listed(3, file="python/cecelia/utils/smooth_utils.py", verify={**FIX, "impact": "result"}),
+                  listed(4, file="app/src/tasks/cleanupImages/smooth.jl", labels=("agent-found", "wrong-result"), verify=small),
+                  listed(5, file="frontend/src/modules/ViewerWindow.vue", verify=small))
+        self.assertEqual(self.items(), [("bundle", "#3", ["#3", "#4"]), ("bundle", "#1", ["#1", "#2"]), ("work", "#5", None)])
+        self.assertEqual(self.rv.area_lines(self.record["bugs"]), ["  Smoothing: 4, 2 wrong results", "  Viewer: 1"])
+
+    def test_an_area_label_set_on_github_wins(self):
+        b = listed(1, file="python/cecelia/utils/smooth_utils.py", labels=("agent-found", "hit", "area: Viewer"))
+        self.assertEqual(b["area"], "Viewer")
+
     def test_a_split_bundle_comes_back_one_by_one(self):
         self.assertTrue(all(kind == "work" for kind, _, _ in self.items(apart={"#1", "#2"})))
         _, out = self.queue("s", "f")

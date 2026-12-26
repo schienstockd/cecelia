@@ -336,6 +336,27 @@ class GuiMode(unittest.TestCase):
                                "restartNeeded": True, "stale": ["/m/a.jl"]})
         self.assertIsNone(c._definitions)
 
+    def test_a_task_missing_from_the_cached_specs_is_looked_up_again(self):
+        """2026-12-22: the user can press Reload in the app, which this server never hears about."""
+        spec = {"fun_name": "segment.gapPieces", "params": []}
+        for why, cached in {"written since": {}, "loaded since": {"segment": [{**spec, "notLoaded": True}]}}.items():
+            with self.subTest(why):
+                c = au.AutonomousClient("http://x")
+                c._definitions = cached
+                with mock.patch.object(c, "_request", return_value={"segment": [spec]}) as req:
+                    self.assertEqual(c.check_task("segment.gapPieces", {}), spec)
+                    c.check_task("segment.gapPieces", {})
+                self.assertEqual(req.call_count, 1)   # a known task is not fetched again
+
+    def test_a_task_that_is_not_loaded_or_unknown_is_refused_by_name(self):
+        c = au.AutonomousClient("http://x")
+        served = {"segment": [{"fun_name": "segment.gapPieces", "params": [], "notLoaded": True}]}
+        with mock.patch.object(c, "_request", return_value=served):
+            with self.assertRaisesRegex(au.ApiError, "not loaded.*reload_modules"):
+                c.check_task("segment.gapPieces", {})
+            with self.assertRaisesRegex(au.ApiError, "unknown task 'segment.nope'"):
+                c.check_task("segment.nope", {})
+
     def test_gui_routes_open_only_in_gui_mode(self):
         c = au.AutonomousClient("http://127.0.0.1:1")
         with mock.patch.dict(os.environ, {"CECELIA_MCP_GUI": ""}):
@@ -425,6 +446,11 @@ class GuiWriteRefusals(unittest.TestCase):
         self.assertEqual(self._bad({"name": "B", "ns": "labels"}, measures=True), [])
         # measuring or tracking into a set Claude made changes only Claude's work
         self.assertEqual(self._bad({"name": "B", "ns": "labels", "into": True}, aiMade=True), [])
+
+    def test_hand_edits_on_claudes_own_set_are_the_users(self):
+        bad = self._bad({"name": "B", "ns": "labels", "into": True}, aiMade=True, trackEdits={"i1": 2, "i2": 1})
+        self.assertEqual(len(bad), 1)
+        self.assertIn("3 track edit(s)", bad[0])
 
     def test_what_changes_the_users_results_is_refused(self):
         self.assertTrue(self._bad({"name": "B", "ns": "labels", "into": True}))        # tracking into the user's B

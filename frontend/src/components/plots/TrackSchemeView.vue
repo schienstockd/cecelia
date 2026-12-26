@@ -39,6 +39,7 @@ import { useDataRefresh } from '../../composables/useDataRefresh'
 import { useFieldDraft } from '../../composables/useFieldDraft'
 import { useViewerStore } from '../../stores/viewer'
 import { getJson } from '../../utils/api'
+import { debouncedLatest } from '../../utils/debouncedLatest'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { usePlotResize } from '../../composables/usePlotResize'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf, svgDoc, svgEsc }
@@ -52,7 +53,7 @@ import type { SeriesTarget } from '../../plots/types'
 import type { CanvasTrackSelection } from '../../lib/trackSelection'
 import {
   issueKey, KIND_LABEL, trackRows, manualActions, undoLast, opDescription,
-  thresholdQuery, thresholdsChanged, THRESHOLD_FIELDS,
+  thresholdQuery, thresholdsChanged, THRESHOLD_FIELDS, withOp,
   type TrackIssue, type TrackOp, type TrackThresholds,
 } from '../../lib/trackCorrection'
 import { submitTrackOps } from '../../lib/trackOpsRun'
@@ -105,14 +106,16 @@ const props = defineProps<{
     // `pending` is LEGACY ONLY — the uncommitted queue moved to `stores/trackOpsQueue.ts`, keyed by the
     // (image, segmentation) the ops edit rather than by the canvas the panel sits on. Read once, to
     // adopt what a canvas persisted mid-edit, then cleared. Do not write it.
-    pending?: TrackOp[]; splitAt?: number | null
+    // `splitFor` names the image, segmentation and lanes `splitAt` was clicked on (`armedFor`)
+    pending?: TrackOp[]; splitAt?: number | null; splitFor?: string
     thr?: TrackThresholds
     // P3: show the untracked-detections strip at the top of the panel. On by default because the
     // op it feeds (`points.add`) has no other UI — hiding it by default would hide the affordance.
     showUntracked?: boolean
     // P3: the untracked FRAME the user picked in the strip — the source of a queued `points.add`.
     // Persisted for the same reason as `sel`: a canvas rebind must not discard an authoring gesture.
-    detSel?: { frame: number; labels: number[] } | null
+    // `detFor` names the image and segmentation its labels belong to
+    detSel?: { frame: number; labels: number[] } | null; detFor?: string
   }
 }>()
 
@@ -171,10 +174,7 @@ function setSelected(ids: string[]) {
   // The footer × still exists for the rare "keep highlight, clear lanes" case (users who want it
   // will pick a different lane first; Show then replaces the highlight).
   if (!ids.length && viewerStore.trackHighlight) viewerStore.setTrackHighlight(null)
-  // Split cursor only applies when exactly one lane is selected. Any change out of that state
-  // leaves the armed frame stale — a later Split against a fresh single-lane selection would
-  // fire at whatever the last two-lane click armed. Drop it here so all clearing pathways benefit.
-  if (ids.length !== 1) props.state.splitAt = null
+  splitAt.value = null   // `onClick` arms the new selection's frame after this
 }
 
 const paths = ref<TrackPathMap>({})
@@ -188,8 +188,8 @@ const detLane = computed<DetectionsLane>(() => buildDetectionsLane(detFrames.val
 const showUntracked = computed(() => props.state.showUntracked !== false)
 const untrackedVisible = computed(() => showUntracked.value && detLane.value.frames.length > 0)
 const detSel = computed<{ frame: number; labels: number[] } | null>({
-  get: () => props.state.detSel ?? null,
-  set: v => (props.state.detSel = v),
+  get: () => (props.state.detFor === cockpitSelKey.value ? props.state.detSel ?? null : null),
+  set: v => { props.state.detSel = v; props.state.detFor = cockpitSelKey.value },
 })
 const loading = ref(false)
 const error = ref('')
@@ -242,7 +242,7 @@ const summaryTip = computed(() => {
   const flagged = issues.value.length
   const gappy = allLanes.value.filter(l => l.nGaps > 0).length
   if (!flagged && !gappy) return ''
-  return `Flagged = tracks an automatic scan thinks need a join, split or removal (${flagged}). `
+  return `Flagged = tracks an automatic scan thinks need a fix (${flagged}). `
        + `With gaps = tracks missing a detection in some frame (${gappy}) — most are not flagged.`
 })
 
@@ -278,10 +278,14 @@ const summary = computed(() => {
  * A candidates failure is NOT fatal. The scheme's own job — showing when each track existed — needs
  * no detector at all, and refusing to draw because the ranking is unavailable would make a
  * degraded-but-useful surface into a blank one.
+ *
+ * LAST REQUEST WINS (`debouncedLatest`, as in TrackPathsView): a newer image, segmentation or population
+ * aborts the older load's requests (`signal`) and nothing it read lands after it (`isCurrent()` after
+ * every await) — three requests in a row would otherwise let an old reply overwrite the lanes.
  */
-async function load() {
+const runLoad = debouncedLatest<void>(async (_a, isCurrent, signal) => {
   if (!props.projectUid || !imageUid.value) { paths.value = {}; meta.value = null; return }
-  loading.value = true; error.value = ''
+  error.value = ''
   // the same request shape as the other two track views (`cohortParams`), so the population manager's
   // selection means the same thing on every panel of this canvas
   const cp = cohortParams({ imageUids: [imageUid.value], compareMode: props.compareMode ?? 'image',
@@ -298,7 +302,8 @@ async function load() {
     // WHY NO SENSIBLE CAP: a path plot caps because 5000 polylines are a hairball; a lane list caps
     // into a LIE. "Pick track 2001" has no answer if track 2001 was never sent, and the panel cannot
     // even tell you it exists.
-    const d = await getJson<{ groups?: PathsGroup[] }>(`/api/tracking/paths?${q}&occupancy=1&limit=20000`)
+    const d = await getJson<{ groups?: PathsGroup[] }>(`/api/tracking/paths?${q}&occupancy=1&limit=20000`, { signal })
+    if (!isCurrent()) return
     // THE RESPONSE IS GROUPED (one entry per images × population — see docs/TRACKING.md). The
     // timeline edits ONE image's tracks, so it takes the group that matches its own image and falls
     // back to the first: a track id is only unique within a segmentation, and merging groups here
@@ -313,6 +318,7 @@ async function load() {
     // keeping a picker that names one the data did not come from
     if (g?.valueName && g.valueName !== valueName.value) props.state.valueName = g.valueName
   } catch (e) {
+    if (!isCurrent()) return
     error.value = e instanceof Error ? e.message : String(e)
     paths.value = {}; meta.value = null
   }
@@ -325,12 +331,13 @@ async function load() {
     const iq = new URLSearchParams(cp)
     iq.set('imageUid', imageUid.value)
     const d = await getJson<{ issues?: TrackIssue[]; thresholds?: TrackThresholds }>(
-      `/api/tracking/issues?${iq}${thresholdQuery(thr.value, serverThresholds.value)}`)
+      `/api/tracking/issues?${iq}${thresholdQuery(thr.value, serverThresholds.value)}`, { signal })
+    if (!isCurrent()) return
     issues.value = d?.issues ?? []
     // what the server ACTUALLY used — the panel seeds its knobs from this rather than from a copy of
     // the defaults, so the two can never drift apart
     if (d?.thresholds) serverThresholds.value = d.thresholds
-  } catch { issues.value = [] }
+  } catch { if (!isCurrent()) return; issues.value = [] }
   // ── untracked lane (P3) ──
   // Separate try: a detections failure MUST NOT blank the tracks below it (same discipline as the
   // issues fetch — a degraded panel is more useful than a hidden one). Same `pops` scoping as
@@ -338,12 +345,21 @@ async function load() {
   try {
     const dq = new URLSearchParams(cp)
     dq.set('imageUid', imageUid.value)
-    const dd = await getJson<{ frames?: DetectionFrame[] }>(`/api/tracking/detections?${dq}`)
+    const dd = await getJson<{ frames?: DetectionFrame[] }>(`/api/tracking/detections?${dq}`, { signal })
+    if (!isCurrent()) return
     detFrames.value = dd?.frames ?? []
-  } catch { detFrames.value = [] }
-  loading.value = false
+  } catch { if (!isCurrent()) return; detFrames.value = [] }
   await nextTick(); plotBox.redraw()
-}
+}, {
+  wait: 60,
+  onState: st => (loading.value = st !== 'idle'),
+  onError: e => (error.value = e instanceof Error ? e.message : String(e)),
+})
+// closing the panel stops its request — and a load reached after that (the mount's
+// await on the track list resumes once that read is cancelled) schedules nothing
+let closed = false
+function load() { if (!closed) runLoad.schedule() }
+onBeforeUnmount(() => { closed = true; runLoad.cancel() })
 
 onMounted(async () => { await reloadValueNames(); await load() })
 // tracking, correction and re-measuring all change what this draws — the ONE refresh chokepoint
@@ -447,20 +463,23 @@ watch(opsKey, k => {
 // of a mirror. Split + detSelection stay TSV-local for now (Phase 1c did not migrate them; they
 // are viewport concerns that only make sense while the timeline is visible), so publishing them
 // TSV → cockpit is the one-way link the cockpit needs to read them.
-watch([opsKey, () => props.state.splitAt], ([k, f]) => {
-  if (k) cockpit.setSplitFrame(k, (f ?? null) as number | null)
-}, { immediate: true })
 watch([opsKey, detSel], ([k, d]) => {
   if (k) cockpit.setDetSelection(k, d as { frame: number; labels: number[] } | null)
 }, { immediate: true })
 // Actions + addAction are declared later in the file; wire their watchers there so the reference
 // order stays clean. See "Cockpit action-publish" below.
 
-/** The frame the user last clicked — where a Split would cut. */
+const armedFor = computed(() => `${opsKey.value}|${[...selected.value].sort().join(',')}`)
+/** The frame the user last clicked: where a Split (one lane) or a Swap (two) would cut. Only for the
+ *  lanes it was clicked on: the cockpit changes the selection too, and a segmentation switch brings
+ *  back another one, neither through this panel. */
 const splitAt = computed<number | null>({
-  get: () => props.state.splitAt ?? null,
-  set: v => (props.state.splitAt = v),
+  get: () => (props.state.splitFor === armedFor.value ? props.state.splitAt ?? null : null),
+  set: v => { props.state.splitAt = v; props.state.splitFor = armedFor.value },
 })
+watch([opsKey, () => splitAt.value], ([k, f]) => {
+  if (k) cockpit.setSplitFrame(k, f)
+}, { immediate: true })
 
 const rows = computed(() => trackRows(paths.value))
 const laneByTrack = computed(() => new Map(allLanes.value.map(l => [l.track, l])))
@@ -506,7 +525,7 @@ const lastQueued = ref('')
 
 function queue(op: TrackOp | null) {
   if (!op) return
-  pending.value = [...pending.value, op]
+  pending.value = withOp(pending.value, op)
   lastQueued.value = opDescription(op)
   setSelected([])
   splitAt.value = null
@@ -798,14 +817,15 @@ function render() {
   // ── the split cursor: WHERE the cut would land ──
   // The one thing a timeline can show that a worklist cannot. The worklist made you read the frame out
   // of a sentence and type it into a number box; here you click the bar and the cut is drawn on it.
-  if (splitAt.value !== null && selected.value.size === 1) {
-    const track = [...selected.value][0]
-    const i = laneIndex.get(track)
-    if (i !== undefined) {
+  if (splitAt.value !== null && selected.value.size <= 2) {
+    const verb = selected.value.size === 1 ? 'Split' : 'Swap'
+    for (const track of selected.value) {
+      const i = laneIndex.get(track)
+      if (i === undefined) continue
       const x = frameToX(g, splitAt.value)
       const y = laneY(g, i)
       parts.push(`<line x1="${x}" y1="${y - 2}" x2="${x}" y2="${y + g.barH + 2}" ` +
-                 `stroke="${bg}" stroke-width="1.5"><title>Split track ${esc(track)} at frame ` +
+                 `stroke="${bg}" stroke-width="1.5"><title>${verb} track ${esc(track)} at frame ` +
                  `${splitAt.value}</title></line>`)
     }
   }
@@ -818,7 +838,8 @@ function render() {
     const y = laneY(g, i) + g.barH
     parts.push(`<path d="M${x - 3} ${y + 4} L${x + 3} ${y + 4} L${x} ${y} Z" fill="${TRACK_TONE.expected}">` +
                `<title>${esc(KIND_LABEL[m.kind] ?? m.kind)} — track ${esc(m.track)}` +
-               `${m.partners.length ? ` with ${esc(m.partners.join(', '))}` : ''}</title></path>`)
+               `${m.partners.length ? ` with ${esc(m.partners.join(', '))}` : ''}` +
+               `${m.advice ? `\n${esc(m.advice)}` : ''}</title></path>`)
   }
 
   // `svgDoc`, not a hand-rolled <svg> root: it declares the xlink namespace the export path needs, and
@@ -877,10 +898,9 @@ function onClick(ev: MouseEvent) {
   else next.add(hit.track)
   setSelected([...next])
   // The clicked frame IS the split point — the worklist made you read it out of a sentence and type
-  // it into a box, which is the single clearest thing a timeline removes. But only arm when the
-  // resulting selection is exactly this one lane, so a two-lane Join gesture doesn't silently
-  // arm a split-frame that Split would later fire against.
-  if (hit.occupied && next.size === 1 && next.has(hit.track)) props.state.splitAt = hit.frame
+  // it into a box, which is the single clearest thing a timeline removes. With two lanes it is the
+  // Swap frame; Split needs exactly one lane, so it cannot fire against it.
+  if (hit.occupied && next.size <= 2 && next.has(hit.track)) splitAt.value = hit.frame
 }
 
 /** Hover readout — which track, which frame, and whether the cell is even there. */
@@ -969,7 +989,7 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
         <span class="tsv-spacer" />
         <!-- the candidate queue is a FILTER, not a second screen (Decision 2) -->
         <button class="cc-btn cc-btn-bare cc-btn-dense" :class="{ 'cc-btn-on': candidatesOnly }"
-                v-tooltip.top="'Only tracks flagged as a possible join, split or removal'"
+                v-tooltip.top="'Only tracks flagged for a possible fix'"
                 :disabled="!issues.length"
                 @click="state.candidatesOnly = !candidatesOnly">Flagged</button>
         <button class="cc-btn cc-btn-bare cc-btn-dense" :class="{ 'cc-btn-on': gapsOnly }"

@@ -49,7 +49,8 @@ class FakeGitHub:
         return n
 
     def labels(self, n):
-        return {x["name"] for x in self.rows[n]["labels"]}
+        """Its labels but for the area, which every filing sets."""
+        return {x["name"] for x in self.rows[n]["labels"] if not x["name"].startswith("area: ")}
 
     def __call__(self, args, input):
         self.calls.append((list(args), input))

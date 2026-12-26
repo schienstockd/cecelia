@@ -76,3 +76,62 @@ The method is the task's `methodsText` (`cluster.json`). Below it:
 Pinned by `python/cecelia/tests/test_clustering_methods_text.py`, `test_clustering_utils.py`,
 `test_clustering_transform_measured.py`, `test_clustering_repeated_rows_mixing.py`, `test_cluster_pops_runner.py`, and in Julia by
 `app/test/suite/gate_manual.jl` (channels by name) and `harness_phenotypes.jl` (planted cell types).
+
+## Cluster tracks (`clustTracks.cluster`)
+
+The method is the task's `methodsText` (`cluster.json`). Below it:
+
+- **Which tracks.** A picked cell population brings every track with a cell in it, and the whole track:
+  its measures, length and state shares cover all its cells, not only those in the population. A track in several
+  picked populations counts once.
+- **Minimum track length** counts a track's cells, so frames bridged by a gap don't count.
+- **Per-cell measures.** Six values per track enter the clustering (mean, median, sum, SD, 5th and 95th
+  percentiles), so one per-cell measure weighs as much as six whole-track ones, and the sum grows with track length.
+  Cells without a value are skipped. A track of one cell has no SD, so it is left out.
+- **States and codes.** Text, and whole-number columns with up to 20 different values that aren't shape or intensity
+  measures, enter as one share per value. That is decided per image. The share is of all the track's cells, those without a
+  state included: the first frames of a track have no HMM state, so a short track's shares sum to less. A state that
+  never occurs on an image is a share of 0 there. Contact and aggregate flags count as numbers.
+- **Population shares.** A picked population that is missing on an image stops the run.
+- **Missing measures.** A measure that one image lacks leaves out all its tracks; the log gives the count. A measure that
+  no image has is dropped without a message, and so are all whole-track measures when the first image has no
+  track table (#3430). The log's feature count shows it.
+- **Images without the segmentation.** An image whose tracks aren't in the picked populations is skipped with a
+  `[WARN]`; one that lacks the picked segmentation altogether stops the run.
+- **Diffusion axes and path.** Computed in every run, from the graph the clusters use (ten components, two are kept). With
+  repeated rows that is the graph of distinct rows, without their weights. With 11 or fewer distinct tracks
+  there are none. The axes are named after, and oriented by, the values before scaling (Spearman). The path runs from 0 to 1; tracks in
+  a part of the graph that isn't linked to its start have none. In that case the first axis mostly
+  separates the parts.
+
+Pinned by `app/test/suite/harness_behaviour.jl` (planted movement types, minimum length), `tracking_hmm.jl` (what a track's values are),
+`track_classes.jl` (population shares), `python/cecelia/tests/test_clustering_methods_text.py` and `test_clustering_utils.py`.
+
+## Cluster regions (`clustRegions.cluster`)
+
+The method is the task's `methodsText` (`cluster.json`). The graph it reads: [`SPATIAL.md`](SPATIAL.md) → *Neighbour graph*.
+
+- **Which cells.** Every cell in the graph counts as a neighbour, but only cells of the picked populations get a region.
+  A picked cell that isn't in the graph gets none, without a message; an image where that is all of them stops the
+  run. A cell in several picked populations counts once, as the most deeply nested one (across kinds, such as a gate and a cluster, as the first picked). The same population in two
+  segmentations is two populations.
+- **The cell itself** isn't in its own neighbourhood on a cell graph. A window counts all its cells.
+- **Count other cells** off: the shares are of the picked populations only, so a cell among mostly other
+  cells looks like one among picked cells, and a cell with only other cells around it has every share at 0.
+- **Cells without neighbours** have every share at 0. That lies closest to an even mix, so Leiden and k-means both tend to put
+  them in that region (#3431). Their local diversity is 0, which tells them apart. Cells of small frames are among
+  them (#3388).
+- **Each distinct neighbourhood enters Leiden once.** A region that holds most of the cells can split
+  into several (#2834). k-means counts every cell, track or window.
+- **k-means** is the best of 10 starts, with seed 0.
+- **Whole track.** Only the frames in which the track's cell is in a picked population count, and only those cells carry
+  the track's region and shares. Neighbours are counted over these frames before the shares are taken, so a
+  frame with more neighbours weighs more.
+- **Windows.** A window's cell number is per frame, corrected for the part outside the image, and divided by the largest
+  one of the run, so it weighs as much as one population's share. Windows without cells are left out. *Blended* assigns
+  a cell by the nearest windows in shares and number, not in space, so it can take a region that no window around it has; QC records how often.
+- **UMAP.** One point per cell, track or window, held by the first cell that has its region.
+- **Limits.** Over 200 regions, nothing is written.
+
+Pinned by `python/cecelia/tests/test_clustering_methods_text.py`, `test_spatial_utils.py`, `test_cluster_regions_runner.py`,
+`test_window_blend.py`, `test_window_density_field_edge.py` and `test_window_density_movie_length.py`.

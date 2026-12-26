@@ -19,10 +19,10 @@ const restarting = ref(false)   // fallback path: backend asked for a restart (D
 // live validation feedback from GET /api/setup/validate (coalesced — utils/debouncedLatest, so a
 // typed path doesn't hit the backend once per keystroke; docs/UI.md → *Continuous controls*)
 const check = ref<{ ok: boolean; message: string; willCreate: boolean } | null>(null)
-const validateRun = debouncedLatest<string>(async (p, isCurrent) => {
+const validateRun = debouncedLatest<string>(async (p, isCurrent, signal) => {
   // quiet: per-keystroke feedback; a failure just leaves the hint unchecked
   const d = await getJson<{ ok: boolean; message: string; willCreate: boolean }>('/api/setup/validate',
-    { query: { path: p }, quiet: true })
+    { query: { path: p }, quiet: true, signal })
   if (isCurrent()) check.value = d
 }, { wait: 300, onError: () => { /* leave check null; submit still guards server-side */ } })
 onUnmounted(() => validateRun.cancel())

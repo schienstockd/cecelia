@@ -1,5 +1,5 @@
 [Unit]
-Description=Nightly judge fix window — started by the night scheduler (night.timer) at its turn
+Description=Nightly judge fix window — started by the night scheduler (night.timer)
 Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/ai-assist/WEEKLY_JUDGE.md
 ConditionACPower=true
 
@@ -10,7 +10,7 @@ Type=oneshot
 Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
 Environment=PATH=%h/.pixi/bin:%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Syncs to origin/main, then runs the fix sessions until the 06:00 cut-off. No timer of its own: the
-# night scheduler (night.py) starts it at the first limit reset (docs/todo/JUDGE_BACKLOG_PLAN.md D8).
+# night scheduler (night.py) starts it (docs/todo/NIGHT_SCHEDULER_PLAN.md D10); on Sunday by day it gets 4 h a run.
 ExecStart=/bin/bash -c 'exec "$${REPO}/scripts/judge/cron_pass.sh" --fix'
 # Started as early as 20:00, no session after 06:00; the last one (CI included, the longest seen ~2.5h)
 # must finish inside this.

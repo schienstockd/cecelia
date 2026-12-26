@@ -16,11 +16,11 @@ and of the PRs from the maintainer's asks, and the PRs merged (by who started th
 
 ## Where the findings go
 
-<p align="center"><img src="../../frontend/public/readme-findings.svg" alt="Where a reviewer finding goes. Every finding is answered in its commit. A wrong result in a file the change doesn't touch can be filed: it becomes a GitHub issue, on the same list as the wrong results and defects agents hit while working. An agent traces each issue, a fix PR follows, and the issue closes. Every other finding ends at its commit; potential duplicate and display notes, a plan review's advisories and the mechanical checks are listed only." width="100%"></p>
+<p align="center"><img src="../../frontend/public/readme-findings.svg" alt="Where a reviewer finding goes. Every finding is answered in its commit. A wrong result in a file the change doesn't touch can be filed: it becomes a GitHub issue, on the same list as wrong results that ordinary use hits and defects a real run hit. An agent traces each issue, a fix PR follows, and the issue closes. Every other finding ends at its commit; potential duplicate and display notes, a plan review's advisories and the mechanical checks are listed only." width="100%"></p>
 
 A finding answered *wrong* or *minor* ends there too: that is the agent's own call, and only a weekly
 sample is checked again, until late January 2027.
-The issues agents hit include errors from their unattended runs, and runs the
+The defects a real run hit include errors from their unattended runs, and runs the
 maintainer reviewed as bad. Until 24 December 2026 a weekly bug check also re-read every finding that
 wasn't fixed.
 

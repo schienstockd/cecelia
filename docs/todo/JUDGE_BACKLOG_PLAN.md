@@ -1,7 +1,8 @@
 # Judge redesign — answer findings at commit, keep one list, fix from the top
 
 **Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350),
-S3 (#3351), S4 (#3353), S5, S6 and S7 built. Left: S5's clean-up of the open issues, and S6's four weekly
+S3 (#3351), S4 (#3353), S5, S6 and S7 built. Left: the clean-up of the open issues, now
+[`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4, and S6's four weekly
 samples (`judge-rejections`: the first on 31 December).
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
@@ -15,7 +16,7 @@ The maintainer can explain the loop in five sentences, and the list of open bugs
 2. A commit may only file a wrong result in a file it didn't touch.
 3. GitHub issues are the only list: wrong results, or something really hit, with evidence. Each is verified once.
 4. The night fixes from the top of the list, and merging the fix closes the issue.
-5. Wrong results never drop off the list.
+5. A wrong result that ordinary use hits never drops off the list.
 
 ## Why (measured 2026-12-23)
 
@@ -55,19 +56,26 @@ and 78. That assumes authors comply.
    using or running something; a case built to check the code is not a hit. `agent-found` refuses a filing with
    neither. Reviews of agent runs and repeated agent errors count as hit. The maintainer's own issues
    are always in. Test gaps are a commit-time check only.
+   *Narrowed by [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) D1:* a wrong result must also be one that ordinary use hits.
 4. **D4 — Verified once, before a fix is tried.** Verify says real or not, and the impact. Not real, or
    neither a wrong result nor hit: closed with the reason. `decide` still goes to the maintainer.
+   *Widened by its D7 and D3:* also closed when ordinary use wouldn't hit it and no real run did, and when an older
+   open issue on the same file has the same cause: its place goes on that one. The maintainer's own issue, or a
+   finding a reviewer reproduced, isn't closed by either answer: not ordinary asks the maintainer, and a repeat stays
+   open and names the older issue.
 5. **D5 — At most 25 open issues that aren't wrong results.** Over that, the least important are closed
    with the label `declined`. The cap never closes a wrong result, the maintainer's own issue or a user's
    report. A filing that matches a declined issue is noted there and the issue stays closed, unless it now
-   shows a wrong result.
+   shows a wrong result. One declined because ordinary use doesn't hit it comes back only when a real run did.
 6. **D6 — An audit fixes what it finds in its own PR**, and files only what D3 allows.
 7. **D7 — The fix PR closes its issue.** No scheduled re-check. The night's fix of a wrong result is checked
    before it merges, by a test that fails without it and by the maintainer (D9). A session the maintainer
    parked or asked for merges its own PR: parking it is the approval. A bug seen again after its fix reopens
    its issue.
    Failed attempts are noted on the issue; after two it is the maintainer's.
-8. **D8 — The fix gets one reserved turn a night.** It starts at the first limit reset after 20:00, or
+8. **D8 — The fix gets one reserved turn a night.** *Replaced on 2026-12-26 by
+   [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D10: parked work first on weeknights, the fix first from
+   Saturday 20:00 to Monday 06:00. Verify's limits stand.* It started at the first limit reset after 20:00, or
    at 00:45 if no reset is known, and never while any session's 5-hour limit still holds. It ends when the fix is
    done, after 5 hours, or at 06:00. No parked session starts during it; running ones carry on, and so does
    a fix still going after its 5 hours, beside the parked work, to 06:00. The 5 hours count from the
@@ -147,7 +155,7 @@ makes wrong.
     issues instead.
   - A stranded commit is an issue labelled `decide`, not a bug record; it closes itself once landed or deleted. No
     agent verifies or fixes it.
-  - *Departs from D8:* up to $5 of issues labelled wrong results are verified each night whatever waits; only the others
+  - *Departs from D8:* up to $5 of issues labelled wrong results are verified each fix run whatever waits (since D10, several runs a weekend and none on a busy weeknight); only the others
     wait while 20 verified fix sessions do. On 24 December 54 waited, so a new wrong result would have waited for
     weeks, behind lesser fixes.
   - D4's *just before a fix* is the step before the fixes in the same turn, not one call per fix.
@@ -171,7 +179,7 @@ makes wrong.
   - *Fixture requests:* on demand. No scheduled matching or cutting; the manual commands and the cuts already
     staged stay.
   - *Architecture gaps* (`judge-gaps`): removed. The ratchet that stops the list growing stays.
-  - *Dependency fixes* (`judge-deps`): stay nightly, silent when nothing is red.
+  - *Dependency fixes* (`judge-deps`): stay in the fix window, silent when nothing is red.
   - *Request ledger:* monthly. Today a run offers at most 60 entries (`MAX_ENTRIES`) and the rest wait, so the
     cap must go. The recovery of PRs the guard missed becomes its own weekly step in
     the nightly window, run whether or not a ledger PR is open: it reads transcripts, which are deleted after
@@ -231,4 +239,5 @@ Also reported then: open issues against 23 December, wrong results among them, r
 before and after S1 (median 2, 90th percentile 6, since 24 November), and what S2's turn buys: fix sessions a
 night (rows with `tokens` in `auto_fix.jsonl`, 20:00 to 06:00, nights with none included) against 3, 0, 13, 0, 3, 5, 0, 0
 and 0 on 15–23 Dec (17 Dec was a run started by hand that morning; on 22 Dec another pass held the lock all
-night), and how many nights a parked session waited past 06:00.
+night), and how many nights a parked session waited past 06:00. Since D10 (26 December)
+count fix sessions a week instead, Sunday by day included: a weeknight without any is by design.

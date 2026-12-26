@@ -152,11 +152,11 @@ heading's `dNN` and never renumber; misses are `mNN`.
 *Emitter built (`scripts/agent_eval/run_findings.py`, called by `run_app.py` after the record); the
 judge side is the judge session's `judge-agent-run-findings`. As built: `key` = `"run-"` + 10 hex (it
 lands in fix-worktree names); one row per key per run (the judge counts rows as runs); dropped =
-an HTTP 4xx with a reason only — an error with no text is LOGGED (a lost message is the bug — the empty
+an HTTP 4xx with a reason, or a tool refusing a value and naming the valid ones (in the wordings `run_findings._REFUSED` knows) — an error with no text is LOGGED (a lost message is the bug — the empty
 set_gate errors #1405 fixed); backend errors from the app's recent-log ring in the run window, `file:line`
 = the first repo frame. `record.json` now carries `codeSha` + `startedAtUtc`.
-Repeats built (2026-10-05): a 4xx-with-reason is logged as an `agent_run_misuse` observation keyed
-by tool + status + the reason's template; hit in 2+ separate runs, it is an `agent_run_finding`
+Repeats built (2026-10-05): such a refusal is logged as an `agent_run_misuse` observation keyed
+by tool + status (`refused` without an HTTP one) + the reason's template; hit in 2+ separate runs, it is an `agent_run_finding`
 with `kind: "repeat"` + `runs`, framed for verify as "is the guidance failing them?". Every row now
 carries `run` (the run directory), so re-running the emitter logs nothing twice. Design and the
 dismissal rule (closed until the count doubles): `docs/ai-assist/WEEKLY_JUDGE.md` → *The list*.*

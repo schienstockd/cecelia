@@ -454,7 +454,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "The region fills the whole image, so no distance could be measured."),
     "regionEdge.scattered" => (
         short = "Region is scattered, not one area",
-        long  = "Most of its cells sit in small pieces; raise the radius, or use Cell contacts instead."),
+        long  = "Most of its cells, in some frame, sit in pieces of under 10 cells; raise the radius, or use Cell contacts instead."),
 
     # proximity profile from a region edge (spatialAnalysis.proximityProfile `proximity_edge_findings`)
     "proximity.no_edge_distance" => (
