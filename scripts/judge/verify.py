@@ -40,7 +40,7 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(_REPO / "python"))
-from cecelia.effectiveness import agent_sandbox  # noqa: E402
+from cecelia.effectiveness import agent_sandbox, night  # noqa: E402
 from cecelia.effectiveness.claude_cli import LAST_MESSAGE_ENV, MEASURED_MODEL, resolve_claude_bin  # noqa: E402
 from cecelia.effectiveness.proc_tree import run_tree  # noqa: E402
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads  # noqa: E402
@@ -291,14 +291,22 @@ def path_misses(answered: _t.Sequence[dict], globs: _t.Sequence[str]) -> list[st
             and b.get("file") and b["file"] != _record.NO_FILE and not is_result_path(b["file"], globs)]
 
 
+def spent_tonight(now: _dt.datetime, auto_log: pathlib.Path | None = None, by: str | None = None) -> float:
+    """What `nightly` (or `by`: `rejections`) spent since this night began (`night.night_start`): one night runs the fix
+    window more than once."""
+    since = night.night_start(now.astimezone())
+    return sum(r["usd"] for r in _load_sibling("backlog").read_events(auto_log or _load_sibling("backlog").auto_path())
+               if r.get("step") == "verify" and r.get("by") == by and "usd" in r and _dt.datetime.fromisoformat(r["ts"].replace("Z", "+00:00")) >= since)
+
+
 def nightly(gh: "_t.Any", *, sha: str, cap_usd: float, until: float | None = None, unless_queued: int | None = None,
             queued: _t.Callable[[dict], int] | None = None, agent: _t.Callable | None = None,
             events: _t.Sequence[dict] | None = None, path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None,
-            heads: _t.Callable = merged_pr_heads, **intake: _t.Any) -> dict:
+            heads: _t.Callable = merged_pr_heads, now: _dt.datetime | None = None, **intake: _t.Any) -> dict:
     """`--write`: file what only this machine knows, verify, put each answer on its issue, hold the cap. The
     summary, with `said` (what became of each), `repros` (`agent_found.edited_repros`, answered here and not on GitHub:
     `back` with an issue, or `gone`) and `declined` (what the cap closed). `queued(list)`: how many fix sessions the
-    list holds already (default `review.queue_size`)."""
+    list holds already (default `review.queue_size`). `cap_usd` is the night's: what its earlier runs spent counts."""
     backlog = _load_sibling("backlog")
     events = backlog.intake(gh, sha=sha, events=list(read_events() if events is None else events), path=path, **intake)
     rec = backlog.load(gh, events=events, path=path)
@@ -311,9 +319,10 @@ def nightly(gh: "_t.Any", *, sha: str, cap_usd: float, until: float | None = Non
     if unless_queued is not None and (queued or _load_sibling("review").queue_size)(rec) >= unless_queued:
         todo = [b for b in todo if backlog.wrong(b)]
     backlog.forget_closed(rec["bugs"], path)
-    answered, summary = verify(todo + repros, date=rec["date"], sha=sha, agent=agent, cap_usd=cap_usd, until=until)   # the issues first
-    if any(summary["tokens"].values()):   # what the effectiveness chart counts as the judge's
-        _load_sibling("review").append_auto({"step": "verify", "tokens": summary["tokens"]}, auto_log)
+    answered, summary = verify(todo + repros, date=rec["date"], sha=sha, agent=agent, until=until,   # the issues first
+                               cap_usd=cap_usd - spent_tonight(now or _dt.datetime.now().astimezone(), auto_log))
+    if any(summary["tokens"].values()) or summary["reserved_usd"]:   # what the effectiveness chart counts as the judge's
+        _load_sibling("review").append_auto({"step": "verify", "tokens": summary["tokens"], "usd": summary["reserved_usd"]}, auto_log)
     said: dict[str, int] = {}
     uids = backlog._issues.known_uids()
     looked = [b for b in answered if "rows" in b]

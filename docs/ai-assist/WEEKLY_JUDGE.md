@@ -149,7 +149,7 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 
 1. **The request ledger** (`requests --nightly`, `requests-*.log`, below): plain code.
 2. **Intake and verify** (`judge-verify --write`, `verify-*.log`): file what only this machine knows (above), verify up
-   to $5 of what nobody has checked and put each answer on its issue, then hold the cap. While 20 or more verified fix
+   to $5 a night of what nobody has checked (all of a night's runs together, `spent_tonight`; a weekend is one night) and put each answer on its issue, then hold the cap. While 20 or more verified fix
    sessions wait (`--unless-queued`), only issues labelled wrong results are verified: the turn is for fixing. An answer
    GitHub refuses is verified again another night.
 3. **Red dependency PRs** (`judge-deps`, below).
@@ -172,7 +172,7 @@ hour changes; the append-only `--stream` view (`--follow`) appends a line when t
 
 **Checked rejections.** For four weeks from 24 December 2026, when every finding had to be answered at its commit,
 the first window after each week ends draws 15 random fanout and result findings tagged `false_positive` or
-`dropped_no_action` since then and not drawn before, on branches that merged. Verify checks them (at most $15 a night) without being
+`dropped_no_action` since then and not drawn before, on branches that merged. Verify checks them (at most $15 a night, all of its runs together) without being
 told what the author said. One that is a live wrong result was rejected wrongly: it is counted and filed. Findings
 tagged *the maintainer kept it* are listed instead. `pixi run judge-rejections` prints the count and that list;
 `-- --disown <slug>` counts and files one the maintainer never kept. Two or more wrong ones, and a sweep that files only

@@ -8,6 +8,7 @@ Run with `pixi run test-py`.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import io
 import json
 import pathlib
@@ -227,6 +228,23 @@ class NightlyTest(_Fixture):
         self.assertIn("real", self.github.comments[self.wrong][-1])
         self.nightly()
         self.assertEqual(len(self.asked), 2)
+
+    def test_the_cap_is_the_nights_not_each_runs(self):
+        at = lambda day, hour: datetime.datetime(2026, 12, day, hour).astimezone()   # noqa: E731
+        log = self.tmp / "auto.jsonl"
+        for n in range(3):
+            self.github.add(f"More {n}", "Hit: x", labels=("agent-found", "hit"))
+
+        def run(cap, now):
+            stamp = now.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            with mock.patch.object(self.v._load_sibling("review"), "_now", lambda: stamp):
+                return self.nightly(cap_usd=cap, now=now, auto_log=log)["verified"]
+        self.assertEqual(run(2.5, at(21, 21)), 2)   # $0.50 each, a $2 agent has to fit
+        self.assertEqual(run(2.5, at(22, 4)), 0)    # the same night: $1.00 is gone
+        self.assertEqual(run(2.5, at(22, 21)), 2)   # the next one
+        self.assertEqual(run(4.0, at(23, 5)), 1)
+        utc = at(23, 5).astimezone(datetime.timezone.utc)   # the night is the machine's, whatever clock it is given
+        self.assertEqual([self.v.spent_tonight(utc, log, by) for by in (None, "rejections")], [1.5, 0])
 
     def test_an_edited_repro_is_answered_locally_and_only_a_wrong_result_that_is_back_is_filed(self):
         log, says = self.tmp / "events.jsonl", {
