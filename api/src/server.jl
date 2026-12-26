@@ -627,6 +627,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/viewer/gpu-lend/ack"   => (req, body_bytes) -> (api_viewer_gpu_lend_ack(body_bytes)),   # a viewer gave up the GPU for a render
     "/api/viewer/landscape/compute" => (req, body_bytes) -> (api_viewer_landscape_compute(body_bytes)),
     "/api/labels/edits" => (req, body_bytes) -> (api_label_edits_post(body_bytes)),
+    "/api/tracking/flag-fine" => (req, body_bytes) -> (api_track_flag_fine(body_bytes)),   # nothing to fix here
     "/api/viewer/pick-cell" => (req, body_bytes) -> (api_viewer_pick_cell(body_bytes)),
     "/api/viewer/peek" => (req, body_bytes) -> (api_viewer_peek(body_bytes)),   # cursor readout, read-only
     "/api/viewer/pick-rect" => (req, body_bytes) -> (api_viewer_pick_rect(body_bytes)),

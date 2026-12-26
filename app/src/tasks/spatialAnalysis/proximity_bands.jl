@@ -23,8 +23,13 @@
 (the same 0.5 the contact log-odds use)."""
 const PROXIMITY_PSEUDOCOUNT = 0.5
 
-# trailing ".0" off a whole number, so a band reads "0–15 µm" rather than "0.0–15.0 µm"
-_band_num(x::Real) = isinteger(x) ? string(Int(x)) : string(round(x; digits = 1))
+# A band edge as its label says it. The label is a band's KEY (the task's totals and the plots look bands
+# up by it), so an edge keeps its decimals (2.25, 0.05: a µm param takes sub-µm widths) — 12 significant
+# digits, which only drops float noise (3 × 0.1). No trailing ".0": "0–15 µm", not "0.0–15.0 µm".
+function _band_num(x::Real)
+    r = round(Float64(x); sigdigits = 12)
+    isinteger(r) ? string(Int(r)) : string(r)
+end
 
 """
     proximity_bands(width, n) -> Vector{NamedTuple}

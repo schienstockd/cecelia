@@ -19,6 +19,13 @@ end
     @test b[end].lo == 45.0 && isinf(b[end].hi)
     @test [x.lo for x in b] == [0.0, 15.0, 30.0, 45.0] && [x.hi for x in b[1:3]] == [15.0, 30.0, 45.0]
     @test [x.label for x in Cecelia.proximity_bands(2.5, 1)] == ["0–2.5 µm", ">2.5 µm"]
+    @test [x.label for x in Cecelia.proximity_bands(2.25, 2)] == ["0–2.25 µm", "2.25–4.5 µm", ">4.5 µm"]
+    # a µm param takes a width below the slider's 1 µm, and a label is the band's key: each band has its
+    # own, with no float noise in it (3 × 0.05 = 0.15000000000000002)
+    @test begin validate_params(ProximityProfile(), Dict{String,Any}("structurePops" => ["B/gc"],
+                                "pops" => ["B/T"], "bandWidth" => 0.05)); true end
+    @test [x.label for x in Cecelia.proximity_bands(0.05, 3)] ==
+          ["0–0.05 µm", "0.05–0.1 µm", "0.1–0.15 µm", ">0.15 µm"]
     idx(d) = Cecelia.proximity_band_index(d, 15.0, 3)
     @test idx(0.0) == 1 && idx(15.0) == 1          # the edge belongs to the nearer band
     @test idx(15.01) == 2 && idx(30.0) == 2 && idx(45.0) == 3
