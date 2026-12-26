@@ -51,6 +51,7 @@ These change results when old work is re-run or re-opened:
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
 - **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
 - **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division. Keep *Prob. to assign track* under 1, which crashes the run (#3437).
+- **Methods text for Cell contacts (points) and Proximity profile** states two limits: a cell in both populations touches itself (#3440), and rare cells can look enriched in small bands (#3441).
 - **Methods text for Distance to region edge** says when the image border counts as an edge: sparse cells or drift padding. Check text written from it (#3432).
 - **Methods describes tracking of a whole segmentation**: with no population picked, the report only said the step was run.
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.

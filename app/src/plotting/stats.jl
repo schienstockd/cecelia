@@ -47,6 +47,20 @@ end
 # Bonferroni: multiply each p by the number of tests, clamp to [0, 1].
 _bonferroni(ps::Vector{<:Real}) = clamp.(ps .* length(ps), 0.0, 1.0)
 
+# Holm's step-down adjustment: the k-th smallest of m p values times (m − k + 1), never below an earlier
+# one, clamped to 1. Holds the family-wise error like Bonferroni and is never stricter. Holm 1979, Scand J
+# Stat 6(2):65–70 (jstor.org/stable/4615733); the values of R's `p.adjust(p, "holm")`.
+function _holm(ps::Vector{<:Real})::Vector{Float64}
+    m = length(ps)
+    out = Vector{Float64}(undef, m)
+    worst = 0.0
+    for (k, i) in enumerate(sortperm(ps))
+        worst = max(worst, min(1.0, (m - k + 1) * ps[i]))
+        out[i] = worst
+    end
+    out
+end
+
 # Which test we run when the caller says `:auto`.
 _auto_test(n_groups::Int)::Symbol = n_groups == 2 ? :mannwhitney : :kruskal
 
@@ -149,22 +163,37 @@ function stats_qc_findings(n::AbstractVector{<:Integer}, n_images::AbstractVecto
     findings
 end
 
+# Values without any spread leave a t or F undefined (HypothesisTests throws, or answers 0 or NaN): no
+# difference at all is p = 1, and constants that differ have no p.
+_no_spread_p(same::Bool)::Float64 = same ? 1.0 : NaN
+# A spread this small next to the values is rounding, not spread (0.4 − 0.1 and 0.5 − 0.2 differ in the last bit).
+const _SPREAD_EPS = 1e-12
+_no_spread(v; scale = maximum(abs, v))::Bool = maximum(v) - minimum(v) <= _SPREAD_EPS * scale
+
+# Welch's t-test as (statistic, p).
+function _welch(a::Vector{Float64}, b::Vector{Float64})
+    _no_spread(a) && _no_spread(b) && return (NaN, _no_spread_p(_no_spread(vcat(a, b))))
+    r = UnequalVarianceTTest(a, b)
+    (_stat_of(r), pvalue(r))
+end
+
 function _run_omnibus(test::Symbol, vals::Vector{Vector{Float64}})
     n = length(vals)
     if test === :ttest
         n == 2 || throw(ArgumentError("ttest requires 2 groups (got $n)"))
-        r = UnequalVarianceTTest(vals[1], vals[2])
-        return (_stat_of(r), pvalue(r), "Welch's t-test (two-sided)")
+        return (_welch(vals[1], vals[2])..., "Welch's t-test (two-sided)")
     elseif test === :mannwhitney
         n == 2 || throw(ArgumentError("mannwhitney requires 2 groups (got $n)"))
         r = MannWhitneyUTest(vals[1], vals[2])
         return (_stat_of(r), pvalue(r), "Mann-Whitney U (two-sided)")
     elseif test === :anova
         n >= 2 || throw(ArgumentError("anova requires ≥2 groups (got $n)"))
+        all(_no_spread, vals) && return (NaN, _no_spread_p(_no_spread(first.(vals))), "One-way ANOVA")
         r = OneWayANOVATest(vals...)
         return (_stat_of(r), pvalue(r), "One-way ANOVA")
     elseif test === :kruskal
         n >= 2 || throw(ArgumentError("kruskal requires ≥2 groups (got $n)"))
+        allequal(Iterators.flatten(vals)) && return (NaN, _no_spread_p(true), "Kruskal-Wallis")
         r = KruskalWallisTest(vals...)
         return (_stat_of(r), pvalue(r), "Kruskal-Wallis")
     else
@@ -276,10 +305,8 @@ function _pairwise(vals::Vector{Vector{Float64}}, labels::Vector{String}, test::
     raw_ps  = Float64[]
     ab_list = Tuple{String,String}[]
     for i in 1:n-1, j in i+1:n
-        r = pair_test === :ttest ?
-            UnequalVarianceTTest(vals[i], vals[j]) :
-            MannWhitneyUTest(vals[i], vals[j])
-        push!(raw_ps, pvalue(r))
+        push!(raw_ps, pair_test === :ttest ? _welch(vals[i], vals[j])[2] :
+                                             pvalue(MannWhitneyUTest(vals[i], vals[j])))
         push!(ab_list, (labels[i], labels[j]))
     end
     adj = _bonferroni(raw_ps)
@@ -341,7 +368,7 @@ function friedman_test(m::AbstractMatrix{<:Real})
     end
     Q = 12 / (n * k * (k + 1)) * sum(abs2, R) - 3n * (k + 1)
     C = 1 - tiesum / (n * (k^3 - k))
-    C <= 0 && return (NaN, NaN)            # every unit ties every group: nothing to rank
+    C <= 0 && return (NaN, _no_spread_p(true))      # every unit ties every group: nothing differs
     Q /= C
     (Q, ccdf(Chisq(k - 1), Q))
 end
@@ -357,25 +384,23 @@ function rm_anova(m::AbstractMatrix{<:Real})
     n, k = size(m)
     (n >= 2 && k >= 2) || throw(ArgumentError("rmanova needs ≥2 units and ≥2 groups (got $n×$k)"))
     g = mean(m)
-    ss_tot  = sum(abs2, m .- g)
-    ss_unit = k * sum(abs2, vec(mean(m; dims = 2)) .- g)
-    ss_grp  = n * sum(abs2, vec(mean(m; dims = 1)) .- g)
-    ss_err  = ss_tot - ss_unit - ss_grp
+    units, groups = mean(m; dims = 2), mean(m; dims = 1)
+    ss_grp  = n * sum(abs2, groups .- g)
+    ss_err  = sum(abs2, m .- units .- groups .+ g)
     df1, df2 = k - 1, (k - 1) * (n - 1)
-    ss_err <= 0 && return (NaN, NaN)
+    all(allequal, eachrow(m)) && return (NaN, _no_spread_p(true))
+    ss_err <= (_SPREAD_EPS * maximum(abs, m))^2 * n * k && return (NaN, _no_spread_p(false))
     F = (ss_grp / df1) / (ss_err / df2)
     (F, ccdf(FDist(df1, df2), F))
 end
 
 function _paired_two(test::Symbol, a::Vector{Float64}, b::Vector{Float64})
-    if test === :pairedttest
-        r = OneSampleTTest(a, b)
-        return (_stat_of(r), pvalue(r), "Paired t-test (two-sided)")
-    end
+    note = test === :pairedttest ? "Paired t-test (two-sided)" : "Wilcoxon signed-rank (two-sided)"
     d = a .- b
-    all(iszero, d) && return (NaN, 1.0, "Wilcoxon signed-rank (two-sided)")
-    r = SignedRankTest(a, b)
-    (_stat_of(r), pvalue(r), "Wilcoxon signed-rank (two-sided)")
+    all(iszero, d) && return (NaN, 1.0, note)      # no unit differs: neither statistic is defined
+    test === :pairedttest && _no_spread(d; scale = max(maximum(abs, a), maximum(abs, b))) && return (NaN, _no_spread_p(false), note)
+    r = test === :pairedttest ? OneSampleTTest(a, b) : SignedRankTest(a, b)
+    (_stat_of(r), pvalue(r), note)
 end
 
 """

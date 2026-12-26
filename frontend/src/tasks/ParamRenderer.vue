@@ -32,6 +32,8 @@ import { profileStorage } from '../utils/profileStorage'
 import { groupPopulations, singlePopType, filterGroupRuns, type PopGroupDef, type RawGroup } from '../utils/popGroups'
 import { usePopRunFilter } from '../utils/popRuns'
 import { singlePopOptions, prospectivePopGroups, type ProspectivePop } from '../utils/chainProspective'
+import SearchSelect from '../components/SearchSelect.vue'
+import { popPickGroups } from '../utils/searchSelect'
 import { measureGroups, isTrackPopType, isDefaultObsMeasure } from '../utils/measureGroups'
 import { cellMeasureLabel, rawNameTip } from '../utils/cellMeasureLabel'
 import { popFractionGroup } from '../utils/trackAxis'
@@ -433,6 +435,18 @@ function loadPops() { void popsLoader.run() }
 const popOptionsShown = computed(() => singlePopOptions(popOptions.value, props.context?.extraPops ?? [],
   scopeValueName(props.context?.params, props.context?.values, Object.keys(props.context?.images?.[0]?.labels ?? {})),
   val.value === 'NONE' ? null : val.value))
+// …as the tree every population dropdown is (`popPickGroups`): the image's populations indented under
+// NONE; what upstream steps will make, and a saved value not on this image, after them by full name
+const popPickShown = computed(() => {
+  const onImage = new Set(popOptions.value.map(o => o.value))
+  const pops = popOptionsShown.value.filter(o => o.value !== 'NONE')
+  const rows = pops.filter(o => onImage.has(o.value)).map(o => {
+    const segs = o.value.split('/').filter(Boolean)
+    return { path: o.value, name: segs[segs.length - 1] ?? o.value, depth: Math.max(0, segs.length - 1) }
+  })
+  const [tree] = popPickGroups(rows, { root: { value: 'NONE', label: popOptions.value[0]?.label ?? 'NONE' } })
+  return [{ options: [...tree.options, ...pops.filter(o => !onImage.has(o.value)).map(o => ({ ...o, depth: 0 }))] }]
+})
 // Which clustering runs each group lists (`utils/popRuns.ts`) — the newest until picked, shared per project
 // with the viewer and the canvas picker; a chosen population stays listed whatever its run.
 const popRunFilter = usePopRunFilter(() => props.context?.projectUid ?? '')
@@ -1056,14 +1070,12 @@ function onChannelUpdate(next: string[]) {
     </div>
 
     <!-- popSelection (single): NONE (whole segmentation) + flow population paths for this image -->
-    <select v-else-if="param.type === 'popSelection'"
-      class="select-input"
-      :value="(val as string) ?? 'NONE'"
-      @change="val = ($event.target as HTMLSelectElement).value"
+    <SearchSelect v-else-if="param.type === 'popSelection'"
+      class="select-input" :groups="popPickShown" aria-label="Population"
+      :model-value="(val as string) ?? 'NONE'"
+      @update:model-value="v => val = v"
       v-tooltip.bottom="shownTip"
-    >
-      <option v-for="opt in popOptionsShown" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-    </select>
+    />
 
     <!-- labelPropsColsSelection: grouped (Tracking / Object) multi-select chip lists -->
     <div v-else-if="param.type === 'labelPropsColsSelection'" class="channel-select-wrap"

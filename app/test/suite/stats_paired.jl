@@ -66,3 +66,33 @@ end
     @test r["test"] == "mannwhitney" && !haskey(r, "paired")
     @test count(f -> f["code"] == "stats.not_paired", r["findings"]) == 1
 end
+
+@testset "tests on values with no spread: no p is not a significant p" begin
+    # every unit the same in both groups: nothing differs
+    r = Cecelia.run_stats_paired(["a", "b"], [1.0 1.0; 2.0 2.0; 3.0 3.0]; test = :ttest)
+    @test r.p_value == 1.0 && r.significance == "ns"
+    r = Cecelia.run_stats(["a" => [0.0, 0.0, 0.0], "b" => [0.0, 0.0]]; test = :ttest)
+    @test r.p_value == 1.0 && r.significance == "ns"
+    # two constants that differ: Welch's t is undefined, so there is no p and no stars label
+    r = Cecelia.run_stats(["a" => [1.0, 1.0, 1.0], "b" => [2.0, 2.0, 2.0]]; test = :ttest)
+    @test isnan(r.p_value) && r.significance == ""
+    # the same shift in every unit: no spread between the units, so no p
+    @test isnan(Cecelia.run_stats_paired(["a", "b"], [1.0 2.0; 2.0 3.0; 3.0 4.0]; test = :ttest).p_value)
+    # three groups: the brackets of two constant groups, and an ANOVA with no spread at all
+    r = Cecelia.run_stats(["a" => [0.0, 0, 0], "b" => [0.0, 0, 0], "c" => [1.0, 2, 3]]; test = :anova)
+    @test r.p_value < 0.05 && [q[3] for q in r.comparison_pairs if q[1:2] == ("a", "b")] == [1.0]
+    flat(xs...) = Cecelia.run_stats([string(i) => fill(x, 3) for (i, x) in enumerate(xs)]; test = :anova)
+    @test flat(1.0, 1.0, 1.0).p_value == 1.0 && isnan(flat(1.0, 2.0, 3.0).p_value)
+    # nothing differs between three groups, paired or not, whatever the test
+    same = repeat([1.0, 2.0, 3.0, 4.0], 1, 3)
+    @test all(t -> Cecelia.run_stats_paired(["a", "b", "c"], same; test = t).p_value == 1.0, (:anova, :kruskal))
+    @test Cecelia.run_stats([string(i) => ones(3) for i in 1:3]; test = :kruskal).p_value == 1.0
+    # a constant shift is no spread, also when it is only constant up to rounding
+    shift = [0.1, 0.2, 0.3, 0.7] .+ [0.0 0.3 0.8]
+    @test isnan(Cecelia.run_stats_paired(["a", "b", "c"], shift; test = :anova).p_value)
+    @test isnan(Cecelia.run_stats_paired(["a", "b"], shift[:, 1:2]; test = :ttest).p_value)
+    @test isnan(Cecelia.run_stats(["a" => [0.1 + 0.2, 0.3, 0.3], "b" => fill(0.5, 3)]; test = :ttest).p_value)
+    @test isnan(Cecelia.run_stats(["a" => [0.1 + 0.2, 0.3, 0.3], "b" => fill(0.5, 3), "c" => fill(0.7, 3)]; test = :anova).p_value)
+    # one group with spread is an ordinary test (scipy ttest_ind(equal_var = False): p = 0.0350987)
+    @test isapprox(Cecelia.run_stats(["a" => [1.0, 2, 3], "b" => [5.0, 5, 5]]; test = :ttest).p_value, 0.0350987; atol = 1e-6)
+end

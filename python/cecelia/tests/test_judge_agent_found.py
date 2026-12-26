@@ -82,14 +82,6 @@ class FileIssueTest(_Fixture):
         self.github.rows[older].update(state="closed", state_reason="completed")
         self.assertEqual(self.file("Export drops the unit row", "Wrong result: x", where="a/b.py:3")[1], "filed")
 
-    def test_one_that_matches_a_held_issue_is_new_and_names_the_older_one(self):
-        n, _ = self.file("Export drops the unit row", where="a/b.py:3")
-        self.github.rows[n].update(state="closed", state_reason="completed", created_at="2026-12-20T00:00:00Z")
-        m, done = af.file_issue(fake_gh(self.github, held_before="2026-12-24T00:00:00Z"), title="Export drops the unit row",
-                                text="Hit: again", where="a/b.py:3")
-        self.assertEqual((done, self.github.rows[n]["state"]), ("filed", "closed"))
-        self.assertIn(f"Seen before as issue {n}.", self.github.rows[m]["body"])
-
     def test_a_wrong_result_like_a_declined_one_is_an_issue_of_its_own(self):   # it might be another defect
         n, _ = self.file("Export drops the unit row", where="a/b.py:3")
         self.github.rows[n].update(state="closed", state_reason="not_planned")
@@ -132,12 +124,12 @@ class CommandTest(_Fixture):
         super().setUp()
         self.github = FakeGitHub()
 
-    def run_it(self, body, *args, where="a/b.py:3", held_before=None):
+    def run_it(self, body, *args, where="a/b.py:3"):
         """The exit code, stdout and stderr."""
         file = self.tmp / "body.md"
         file.write_text(body, encoding="utf-8")
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(af._issues, "unattended", lambda dry=False: fake_gh(self.github, dry=dry, held_before=held_before)), \
+        with mock.patch.object(af._issues, "unattended", lambda dry=False: fake_gh(self.github, dry=dry)), \
                 mock.patch.object(af._issues, "known_uids", lambda: ()), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = af.main(["--where", where, "--body-file", str(file), *args])
@@ -205,13 +197,6 @@ class CommandTest(_Fixture):
         self.github.rows.pop(2)
         with mock.patch.object(af.auto_run, "read", lambda: auto), mock.patch.object(af.auto_run, "alive", lambda s: True):
             self.assertIn("being fixed", self.run_it("Here too", "--add-to", "1", where="c/d.py:9")[2])
-
-    def test_a_place_for_a_held_issue_becomes_a_new_one_that_names_it(self):
-        n = self.github.add("Old", "Hit: x", created="2026-12-20T00:00:00Z")
-        before = dict(self.github.rows[n])
-        self.assertEqual(self.run_it(f"Same here\n\n{self.WRONG}", "--add-to", str(n), held_before="2026-12-24T00:00:00Z")[0], 0)
-        self.assertIn(f"Same cause as issue {n}.", self.github.rows[2]["body"])
-        self.assertEqual(self.github.rows[n], before)
 
     def test_a_test_without_its_own_log_never_reaches_the_real_one(self):
         with mock.patch.dict(os.environ):

@@ -104,6 +104,27 @@ describe('TeleportPopover dismissal', () => {
   })
 })
 
+// Firefox fires no `change` for a focused field that is removed, Chromium fires a late one: the value has
+// to be committed BEFORE the popover asks to close, so it does not depend on the browser.
+describe('TeleportPopover commits the field being typed in', () => {
+  for (const [how, dismiss] of [
+    ['a click outside', () => userEvent.click(document.querySelector('.t-outside')!)],
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+  ] as const) {
+    it(`${how}: change fires while the popover is still open`, async () => {
+      const openAtChange: boolean[] = []
+      const { open, ready } = withPopover({ content: () => h('input', { class: 't-field',
+        onChange: () => { openAtChange.push(open.value) } }) })
+      await ready()
+      await userEvent.fill(document.querySelector('.t-field')!, '500')
+      await dismiss()
+      await frames()
+      expect(open.value).toBe(false)
+      expect(openAtChange).toEqual([true])
+    })
+  }
+})
+
 describe('TeleportPopover nested', () => {
   it('Escape closes the inner popover only; the next one closes the outer', async () => {
     const outer = ref(false)
@@ -148,6 +169,16 @@ describe('BaseModal', () => {
     expect(closed.value).toBe(1)
     await userEvent.click(host.querySelector('.cc-modal-close')!)
     expect(closed.value).toBe(2)
+  })
+
+  it('Escape commits the field being typed in before asking to close', async () => {
+    const closedAtChange: number[] = []
+    const { host, closed } = modal(() => h('input', { class: 't-field', onChange: () => { closedAtChange.push(closed.value) } }))
+    await frames()
+    await userEvent.fill(host.querySelector('.t-field')!, 'login1')
+    await userEvent.keyboard('{Escape}')
+    expect(closed.value).toBe(1)
+    expect(closedAtChange).toEqual([0])
   })
 
   it('a press that starts inside the dialog and ends on the backdrop does not close it; a backdrop click does', async () => {

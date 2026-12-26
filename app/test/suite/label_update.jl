@@ -128,8 +128,11 @@ end
         append_label_edit!(c.img._dir, "A", st; kind = "delete", t = 0, cell = 0,
                            planes = [0 => [LabelEditRun(5, 5, 1, 2, 0)]])
         @test pending_label_edits(c.img._dir, "A", c.mask) == 1
-        # a mask made anew under the same name carries no mark, so the edit isn't its
+        # the mark gone, it is still the mask that update left
         write(joinpath(c.mask, ".zattrs"), "{}")
+        @test pending_label_edits(c.img._dir, "A", c.mask) == 1
+        # one made anew under the same name isn't, so the edit isn't its
+        write(joinpath(c.mask, "0", "0.0"), "made anew")
         @test pending_label_edits(c.img._dir, "A", c.mask) == 0
     end
 end

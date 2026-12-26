@@ -66,11 +66,15 @@ Sorted distinct tracked ids in `df` (NaN/untracked excluded).
 """
 function track_ids_present(df::DataFrame)::Vector{Int}
     "track_id" in names(df) || return Int[]
+    sort!(collect(_track_id_set(df.track_id)))
+end
+# The loops over every row take the columns as arguments: a DataFrame does not know their types.
+function _track_id_set(tids)::Set{Int}
     ids = Set{Int}()
-    for v in df.track_id
+    for v in tids
         _is_untracked(v) || push!(ids, Int(round(Float64(v))))
     end
-    sort!(collect(ids))
+    ids
 end
 
 """
@@ -93,7 +97,7 @@ _rows_of_track(df::DataFrame, tid::Integer) =
 # selection made in napari can name a label the current population scope no longer contains, and
 # dropping it is the same forgiving behaviour as old R's `label %in% labelIDs`.
 _rows_of_labels(df::DataFrame, labels) =
-    findall(l -> Int(round(Float64(l))) in Set(Int(round(Float64(x))) for x in labels), df.label)
+    (want = Set(Int(round(Float64(x))) for x in labels); findall(l -> Int(round(Float64(l))) in want, df.label))
 
 # ── The ops ──────────────────────────────────────────────────────────────────────
 #
@@ -282,9 +286,9 @@ function _reset_lineage_to_root!(df::DataFrame, tid::Integer)
 end
 
 # (track → row of its first cell, track → its mother or 0).
-function _mothers(df::DataFrame)
-    tids, ts = df[!, :track_id], df[!, :centroid_t]
-    parent = "track_parent" in names(df) ? df[!, :track_parent] : fill(NaN, nrow(df))
+_mothers(df::DataFrame) = _mothers(df[!, :track_id], df[!, :centroid_t],
+                                   "track_parent" in names(df) ? df[!, :track_parent] : fill(NaN, nrow(df)))
+function _mothers(tids, ts, parent)
     born = Dict{Int,Int}()
     for r in eachindex(tids)
         _is_untracked(tids[r]) && continue
@@ -317,14 +321,16 @@ function _move_daughters!(df::DataFrame, moves::AbstractDict{Int,Int}; after::Re
         r, g, changed = lineage(up[id], (below..., id))
         changed || id in moved ? (r, g + 1, true) : stored
     end
-    new = Dict(id => lineage(id) for id in keys(born))
-    parent = df[!, :track_parent]
+    new = Dict(id => (r, g) for (id, (r, g, changed)) in [id => lineage(id) for id in keys(born)] if changed)
+    isempty(new) || _write_lineage!(tids, df[!, :track_parent], root, gen, new, Dict(id => up[id] == 0 ? id : up[id] for id in moved))
+end
+function _write_lineage!(tids, parent, root, gen, new, mother)
     for r in eachindex(tids)
         _is_untracked(tids[r]) && continue
         id = Int(tids[r])
-        new[id][3] || continue
-        id in moved && (parent[r] = up[id] == 0 ? id : up[id])
-        root[r], gen[r] = new[id][1], new[id][2]
+        haskey(new, id) || continue
+        haskey(mother, id) && (parent[r] = mother[id])
+        root[r], gen[r] = new[id]
     end
 end
 
@@ -440,6 +446,71 @@ function apply_track_ops!(df::DataFrame, ops)::Vector{Dict{String,Any}}
     end
     renumber_cell_ids!(df)
     entries
+end
+
+# A cell's track as an Int, 0 for untracked.
+_track_or_zero(v) = _is_untracked(v) ? 0 : Int(round(Float64(v)))
+
+"""
+    track_link_ops(df, track_id, label) -> Vector{Dict{String,Any}}
+
+The viewer's Link as ops: from the frame `t` of cell `label` on, track `track_id` goes on with that cell and the
+rest of that cell's track. What `track_id` had from `t` on becomes its own track; the other track keeps its cells
+before `t`. `df` is not changed. Apply the ops in order, to the same table.
+"""
+function track_link_ops(df::DataFrame, track_id::Integer, label::Integer)::Vector{Dict{String,Any}}
+    a, work, ops = Int(track_id), copy(df), Dict{String,Any}[]
+    cell = _rows_of_labels(work, (label,))
+    isempty(cell) && error("cell $label is not in the table")
+    t = Int(work[only(cell), :centroid_t])
+    x = _track_or_zero(work[only(cell), :track_id])
+
+    # Each op also runs on the copy, so a later op names the id an earlier split really allocated.
+    add!(op) = (push!(ops, op); apply_track_op!(work, op))
+    starts_before(id) = any(<(t), work[_rows_of_track(work, id), :centroid_t])
+    x == a && error("this cell is already in track $a — click a cell of another track")
+    starts_before(a) ||
+        error("track $a has no cell before t=$t to go on from — pick a later frame, or select another track")
+
+    any(>=(t), work[_rows_of_track(work, a), :centroid_t]) &&
+        add!(Dict{String,Any}("op" => "track.split", "trackId" => a, "atT" => t))
+    if x == 0
+        add!(Dict{String,Any}("op" => "points.add", "labels" => [Int(label)], "trackId" => a))
+    else
+        starts_before(x) && add!(Dict{String,Any}("op" => "track.split", "trackId" => x, "atT" => t))
+        add!(Dict{String,Any}("op" => "track.join", "trackIds" => [a, _track_or_zero(work[only(cell), :track_id])]))
+    end
+    ops
+end
+
+"""
+    track_changes(labels, before, after) -> Vector{@NamedTuple{label::Int, before::Int, after::Int}}
+
+The cells whose `track_id` differs between two states of one table (row-aligned columns), sorted by label, with
+untracked as 0. Writing `before` back (0 as NaN) undoes the change to `track_id`; lineage is not in it.
+"""
+function track_changes(labels::AbstractVector, before::AbstractVector, after::AbstractVector)
+    length(labels) == length(before) == length(after) || throw(DimensionMismatch("one label and two track ids per cell"))
+    b, a = _track_or_zero.(before), _track_or_zero.(after)
+    sort!([(label = Int(labels[r]), before = b[r], after = a[r]) for r in eachindex(b, a) if b[r] != a[r]]; by = first)
+end
+
+"""
+    track_link_mothers(df, track_id, label) -> @NamedTuple{joined::Int, cut::Int}
+
+The mothers a Link (`track_link_ops`, same arguments) takes away, 0 for none. `df` is the table before it.
+
+- `joined`: the clicked cell's track is taken whole and was a daughter of this track, which loses her. Not when the
+  selected track is that mother.
+- `cut`: the selected track is a daughter of this track and loses its end, which becomes a track without a mother.
+"""
+function track_link_mothers(df::DataFrame, track_id::Integer, label::Integer)::@NamedTuple{joined::Int, cut::Int}
+    a, cell = Int(track_id), only(_rows_of_labels(df, (label,)))
+    x, t = _track_or_zero(df[cell, :track_id]), df[cell, :centroid_t]
+    born, up = _mothers(df)
+    whole = x != 0 && df[born[x], :centroid_t] == t
+    ends  = any(>=(t), df[_rows_of_track(df, a), :centroid_t])
+    (joined = whole && up[x] != a ? up[x] : 0, cut = ends ? up[a] : 0)
 end
 
 # ── Journal sidecar: {task_dir}/corrections/{value_name}.json ────────────────────

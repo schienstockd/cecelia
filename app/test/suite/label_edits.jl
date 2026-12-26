@@ -180,10 +180,11 @@ end
 
 @testset "label edits: every tool is journalled with the cells it changed" begin
     run(b, a) = LabelEditRun(0, 0, 3, UInt32(b), UInt32(a))
+    edit(args...) = Cecelia.LabelEdit(args..., Int[], false, nothing)
     j = Cecelia.label_edit_journal([
-        Cecelia.LabelEdit(1, "paint", 2, 8, [1 => [run(0, 8), run(5, 8)]]), Cecelia.LabelEdit(2, "erase", 2, 0, [1 => [run(8, 0), run(5, 0)]]),
-        Cecelia.LabelEdit(3, "split", 2, 9, [0 => [run(5, 9)], 1 => [run(5, 9)]]),
-        Cecelia.LabelEdit(4, "fill", 2, 8, [3 => [run(0, 8)], 4 => [run(0, 8)]])])
+        edit(1, "paint", 2, 8, [1 => [run(0, 8), run(5, 8)]]), edit(2, "erase", 2, 0, [1 => [run(8, 0), run(5, 0)]]),
+        edit(3, "split", 2, 9, [0 => [run(5, 9)], 1 => [run(5, 9)]]),
+        edit(4, "fill", 2, 8, [3 => [run(0, 8)], 4 => [run(0, 8)]])])
     @test [(e["op"], e["t"], e["ids"], e["nPixels"]) for e in j] ==
           [("label.paint", 2, [5, 8], 6), ("label.erase", 2, [5, 8], 6), ("label.split", 2, [5, 9], 6), ("label.fill", 2, [8], 6)]
     @test Set(e["op"] for e in j) ⊆ Set(first.(last(Cecelia._MR_CORRECTIONS["segment.update_measures"])))

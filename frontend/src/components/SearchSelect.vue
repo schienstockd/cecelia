@@ -5,13 +5,20 @@
   Enter picks, Escape closes. Built on TeleportPopover (positioning, outside-click, Escape); the
   filtering is `utils/searchSelect.ts` (tested).
 
+  A TREE list (options with a `depth` — every population dropdown, `popPickGroups`) indents each option,
+  shows its colour and count, and folds a branch under its chevron (or ← / →). While searching the indent
+  goes and each match names its ancestors under it.
+
+  `variant="text"`: the closed control is plain text with a chevron (the gating plot's breadcrumb).
+
   Use a plain `<select>` for a short, fixed list (a transform, a mode): a filter box there is noise.
 -->
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue'
 import TeleportPopover from './TeleportPopover.vue'
 import { moveHighlight } from '../utils/suggestInput'
-import { filterGroups, flatOptions, labelFor, optionLabel, type SearchGroup } from '../utils/searchSelect'
+import { filterGroups, flatOptions, labelFor, optionLabel, foldGroups, hasChildren,
+         type SearchGroup, type SearchOption } from '../utils/searchSelect'
 
 const props = defineProps<{
   modelValue: string
@@ -20,6 +27,7 @@ const props = defineProps<{
   disabled?: boolean
   /** shown closed when `modelValue` is none of the options — an "add one" picker */
   placeholder?: string
+  variant?: 'select' | 'text'
 }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
 
@@ -29,8 +37,14 @@ const listEl = ref<HTMLElement | null>(null)
 const open = ref(false)
 const query = ref('')
 const highlight = ref(-1)
+// the folded branches of a tree list, by value — how the list was left, while this control lives
+const folded = ref(new Set<string>())
 
-const shown = computed(() => filterGroups(props.groups, query.value))
+const searching = computed(() => !!query.value.trim())
+const isTree = computed(() => props.groups.some(g => g.options.some(o => o.depth !== undefined)))
+const parents = computed(() => new Set(props.groups.flatMap(g => g.options.filter((_, i) => hasChildren(g.options, i)))
+  .map(o => o.value)))
+const shown = computed(() => searching.value ? filterGroups(props.groups, query.value) : foldGroups(props.groups, folded.value))
 const flat = computed(() => flatOptions(shown.value))
 const label = computed(() => labelFor(props.groups, props.modelValue))
 // the open list is at least the control's width, and grows to its longest name (capped by `.ss-menu`):
@@ -56,6 +70,14 @@ function pick(value: string) {
   trigger.value?.focus()
 }
 
+function setFold(o: SearchOption, fold: boolean) {
+  if (!parents.value.has(o.value) || folded.value.has(o.value) === fold) return
+  const next = new Set(folded.value)
+  if (fold) next.add(o.value); else next.delete(o.value)
+  folded.value = next
+  highlight.value = flat.value.indexOf(o)
+}
+
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
@@ -65,6 +87,9 @@ function onKeydown(e: KeyboardEvent) {
     e.preventDefault()
     const o = flat.value[highlight.value]
     if (o) pick(o.value)
+  } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && isTree.value && !searching.value) {
+    const o = flat.value[highlight.value]
+    if (o && parents.value.has(o.value)) { e.preventDefault(); setFold(o, e.key === 'ArrowLeft') }
   } else if (e.key === 'Escape') {
     trigger.value?.focus()   // TeleportPopover closes on it; focus returns to the control
   }
@@ -73,10 +98,12 @@ function onKeydown(e: KeyboardEvent) {
 
 <template>
   <span class="ss">
-    <button ref="trigger" type="button" class="cc-select ss-trigger" :disabled="disabled"
+    <button ref="trigger" type="button" :disabled="disabled"
+            :class="variant === 'text' ? 'cc-btn cc-btn-bare ss-text' : 'cc-select ss-trigger'"
             :aria-label="ariaLabel" aria-haspopup="listbox" :aria-expanded="open"
             @click="open = !open"
-            @keydown.down.prevent="open = true">{{ label || placeholder }}</button>
+            @keydown.down.prevent="open = true"><span class="ss-tlabel">{{ label || placeholder }}</span><i
+              v-if="variant === 'text'" class="pi pi-chevron-down ss-chev cc-muted cc-fs-3xs" /></button>
     <TeleportPopover v-model="open" :anchor="trigger" placement="bottom-start" flush>
       <div class="ss-menu" :style="{ minWidth }">
         <input ref="filterEl" v-model="query" type="search" class="cc-input-xs ss-filter"
@@ -86,11 +113,23 @@ function onKeydown(e: KeyboardEvent) {
           <template v-for="(g, gi) in shown" :key="gi">
             <div v-if="g.title" class="ss-group cc-fs-2xs cc-muted">{{ g.title }}</div>
             <button v-for="o in g.options" :key="o.value" type="button"
-                    :class="['ss-item', { 'ss-hot': flat[highlight] === o, 'ss-on': o.value === modelValue }]"
+                    :class="['ss-item', { 'ss-hot': flat[highlight] === o, 'ss-on': o.value === modelValue, 'ss-tree': isTree }]"
+                    :style="isTree && !searching ? { '--ss-depth': String(o.depth ?? 0) } : undefined"
                     role="option" :aria-selected="o.value === modelValue"
                     v-tooltip.right="o.hint"
                     @mousedown.prevent="pick(o.value)"
-                    @mouseenter="highlight = flat.indexOf(o)">{{ optionLabel(o) }}</button>
+                    @mouseenter="highlight = flat.indexOf(o)">
+              <span v-if="isTree" class="ss-main">
+                <i v-if="!searching" :class="['ss-tw', 'cc-muted', 'cc-fs-3xs', 'pi', parents.has(o.value) ? (folded.has(o.value) ? 'pi-chevron-right' : 'pi-chevron-down') : '']"
+                   :aria-label="parents.has(o.value) ? (folded.has(o.value) ? 'Unfold' : 'Fold') : undefined"
+                   @mousedown.prevent.stop="setFold(o, !folded.has(o.value))" />
+                <span v-if="o.swatch" class="cc-dot" :style="{ background: o.swatch }" />
+                <span class="ss-lbl">{{ optionLabel(o) }}</span>
+                <span v-if="o.count" class="ss-n cc-muted cc-fs-xs">{{ o.count }}</span>
+              </span>
+              <template v-else>{{ optionLabel(o) }}</template>
+              <span v-if="isTree && searching && o.path" class="ss-path cc-muted cc-fs-xs">{{ o.path }}</span>
+            </button>
           </template>
           <div v-if="!flat.length" class="cc-empty cc-empty-inline">No match</div>
         </div>
@@ -103,6 +142,10 @@ function onKeydown(e: KeyboardEvent) {
 .ss { display: inline-flex; min-width: 0; }
 .ss-trigger { flex: 1; min-width: 0; text-align: left;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-trigger .ss-tlabel { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* the text variant: a breadcrumb's last crumb — the name, then a small chevron */
+.ss-text { min-width: 0; gap: 0.25rem; padding-inline: 0.2rem; font-weight: 600; color: var(--cc-text); }
+.ss-text .ss-tlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss-menu { display: flex; flex-direction: column; gap: 0.25rem;      /* padding: TeleportPopover (flush) */
   width: max-content; max-width: min(34rem, calc(100vw - 2rem)); }
 .ss-filter { width: 100%; box-sizing: border-box; }
@@ -117,6 +160,13 @@ function onKeydown(e: KeyboardEvent) {
   font-size: var(--cc-fs-sm); text-align: left; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* a tree row: indented by its depth (none while searching — the path line says where it sits) */
+.ss-item.ss-tree { padding-left: calc(0.3rem + var(--ss-depth, 0) * 0.85rem); }
+.ss-main { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
+.ss-tw { width: 0.8rem; flex-shrink: 0; text-align: center; }
+.ss-lbl { overflow: hidden; text-overflow: ellipsis; }
+.ss-n { margin-left: auto; padding-left: 0.75rem; flex-shrink: 0; }
+.ss-path { display: block; padding-left: 1.15rem; overflow: hidden; text-overflow: ellipsis; }
 .ss-hot { background: var(--cc-surface-2); }
 .ss-on { color: var(--cc-accent); font-weight: 600; }
 </style>

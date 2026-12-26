@@ -1,6 +1,6 @@
 <!--
   One modular gating plot (mirrors the old flowPlotManager "gating box"): its own X/Y column +
-  transform, parent-population select, render mode + gate-draw tools, a 2D-canvas dot plot
+  transform, parent population, render mode + gate-draw tools, a 2D-canvas dot plot
   with a contour/population layer (PlotLayers) and a canvas2D gate overlay (GateOverlay), plus
   inline naming to persist a drawn shape.
 
@@ -11,17 +11,21 @@
   (works with either mode). The active panel (orange border) also follows the population the
   user selects in the manager.
 
-  A third measure can be painted onto the dots as COLOUR (FlowJo's colour-by-parameter) — pick it in
-  the `colour` row. It replaces the density pseudocolour in points mode and brings a colour bar;
+  A third measure can be painted onto the dots as COLOUR (FlowJo's colour-by-parameter) — pick it with
+  the colour button on the bar. It replaces the density pseudocolour in points mode and brings a colour bar;
   the ramp's range comes from the whole dataset, so it doesn't re-map as you walk the tree.
 
   `histogram` at the top of the Y picker makes it a 1D plot of the X channel (the server is asked for
   x = y = that channel; the client bins it, plots/histGeometry.ts), drawn with the 1D tools: range and
   bisector, a bisector optionally following the density valley. docs/POPULATION.md → 1D gates.
 
-  The Overlay row puts populations of another image and/or segmentation on this plot's axes, under its
-  gates (plots/gateOverlays.ts; docs/POPULATION.md → Overlays on a gating plot). The chips are the legend;
-  a layer the server can't draw is named under them with its reason.
+  Overlays put populations of another image and/or segmentation on this plot's axes, under its gates
+  (plots/gateOverlays.ts; docs/POPULATION.md → Overlays on a gating plot). Their chips are the plot's
+  legend; a layer the server can't draw is named under them with its reason.
+
+  The controls sit ON the plot, FlowJo-style (docs/POPULATION.md → The gating plot's controls): each axis
+  name opens its measure / transform menu, the population is a breadcrumb above the plot (its last crumb
+  the tree picker), and the overlays are the legend in the corner. One line of chrome, not five rows.
 -->
 <script setup lang="ts">
 import { axisQ, outlineToGate, type SrvGate } from '../../plots/montage'
@@ -40,7 +44,7 @@ import { POPULATION_PALETTE } from '../../plots/plot'
 import { useFieldDraft } from '../../composables/useFieldDraft'
 import { ref, computed, watch, onBeforeUnmount, useTemplateRef } from 'vue'
 import { useGatingStore, type GateSpec, type TransformSpec } from '../../stores/gating'
-import { popNameError, popDisplayLabels } from '../../utils/popName'
+import { popNameError, popDisplayLabels, rootLabel } from '../../utils/popName'
 import { useLogStore } from '../../stores/log'
 import { useVisualPanel } from '../../composables/useVisualPanel'
 import { useRoute } from 'vue-router'
@@ -64,7 +68,8 @@ import { transformOverride, overrideTooltip } from '../../plots/autoOverride'
 import { splitXYL, splitXYZL } from '../../plots/valueColour'
 import { UNASSIGNED_POP, PAPER } from '../../plots/fixedColours'
 import SearchSelect from '../../components/SearchSelect.vue'
-import { measurePickGroups } from '../../utils/searchSelect'
+import { measurePickGroups, popPickGroups } from '../../utils/searchSelect'
+import TeleportPopover from '../../components/TeleportPopover.vue'
 import ExportMenu from '../../components/ExportMenu.vue'
 import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
 
@@ -149,6 +154,9 @@ const imageName = (uid: string) => proj.imageByUid(uid)?.name ?? uid
 // what each pooled layer drew (images × cells), for its chip
 const pooledInfo = ref(new Map<string, PoolInfo>())
 const overlayOptions = computed(() => overlayChips(overlays.value, overlayBase.value, imageName, k => pooledInfo.value.get(k)))
+// …the legend's, by population name (the full ones above name the CSV's rows)
+const legendOptions = computed(() =>
+  overlayChips(overlays.value, overlayBase.value, imageName, k => pooledInfo.value.get(k), { short: true, tracks: isTrack.value }))
 const setImages = computed(() => (proj.sets.find(s => s.uid === g.viewerSetUid())?.images ?? [])
   .map(i => ({ uid: i.uid, name: i.name, attr: i.attr })))
 const overlayLayers = ref<PopLayer[]>([])
@@ -164,7 +172,7 @@ function onAddOverlay(o: Omit<GateOverlay, 'colour'>) {
 const histScale = computed<HistScale>({ get: () => props.ui.histScale ?? defaultHistScale(overlays.value.length),
                                         set: v => { props.ui.histScale = v } })
 const HIST_SCALES: ChipOption[] = [{ value: 'count', label: 'count', tip: 'Cells per bin' },
-                                   { value: 'mode', label: '% of mode', tip: 'Each source scaled to its own peak' }]
+                                   { value: 'mode', label: '% mode', tip: '% of mode: each source scaled to its own peak' }]
 const stagger = computed({ get: () => (props.ui.histOffset ?? 0) > 0, set: v => { props.ui.histOffset = v ? 1 : 0 } })
 // pop-colour overlay is driven by the populations checked for THIS panel in the manager, and the overlays
 const showPops = computed(() => (props.highlight?.length ?? 0) > 0 || overlayLayers.value.length > 0)
@@ -205,7 +213,6 @@ const notTracked = ref(false)
 const pending = ref<Partial<GateSpec> | null>(null)
 const newName = ref('')
 
-const parentOptions = computed(() => ['root', ...g.flat.map(p => p.path)])
 // A transform on the wire: its kind and whatever parameters it carries. The PREFERRED transform goes
 // to plotmeta with only what the user set (an asinh cofactor they typed) — the server fills the rest
 // from the channel's own data (logicle top = the channel max, asinh cofactor from its spread) and
@@ -696,6 +703,30 @@ const yPickGroups = computed(() =>
 const colourPickGroups = computed(() =>
   measurePickGroups(axisGroups.value, c => g.colLabel(c), [{ value: '', label: 'density' }]))
 
+// THE CONTROLS ON THE PLOT. Each axis name is a button opening that axis's menu (measure, per-track
+// summary, transform, asinh cofactor); the colour-by measure has its own button on the bar.
+const axisMenu = ref<'x' | 'y' | 'z' | null>(null)
+const xTitleEl = ref<HTMLElement | null>(null)
+const yTitleEl = ref<HTMLElement | null>(null)
+const zBtnEl = ref<HTMLElement | null>(null)
+const menuOpen = (a: 'x' | 'y' | 'z') => computed({ get: () => axisMenu.value === a, set: v => { axisMenu.value = v ? a : null } })
+const xMenuOpen = menuOpen('x'), yMenuOpen = menuOpen('y'), zMenuOpen = menuOpen('z')
+const toggleMenu = (a: 'x' | 'y' | 'z') => { axisMenu.value = axisMenu.value === a ? null : a }
+// the name on each axis (what the export draws too) and the transform beside it
+const xName = computed(() => axisLabelWithUnit(g.colLabel(xChan.value), xUnit.value))
+const yName = computed(() => isHist.value ? (histScale.value === 'mode' ? '% of mode' : 'count')
+  : axisLabelWithUnit(g.colLabel(yChan.value), yUnit.value))
+// The population as a breadcrumb: the ancestors are links up the tree, the last crumb is the tree picker
+const popGroups = computed(() => popPickGroups(g.flat, { root: { value: 'root', label: rootLabel(isTrack.value) },
+                                                          count: p => g.stats[p]?.count }))
+const popName = (path: string) => path === 'root' ? rootLabel(isTrack.value)
+  : g.flat.find(p => p.path === path)?.name ?? path.split('/').pop() ?? path
+const crumbs = computed(() => {
+  if (parent.value === 'root') return []
+  const segs = parent.value.split('/').filter(Boolean)
+  return ['root', ...segs.slice(0, -1).map((_, i) => '/' + segs.slice(0, i + 1).join('/'))]
+})
+
 function ensureChannels() {
   const cols = g.columns
   if (!cols.length) return
@@ -754,88 +785,93 @@ watch(() => props.reloadToken, fetchPlot)
   <CanvasPanel data-guide="gate.plot" :index="index" :active="props.active" :arrange="props.arrange" :title="`Plot ${index + 1}`"
                :persist-key="props.persistKey" :auto-hide="false" :square="true"
                @activate="emit('activate', $event)" @remove="emit('remove')">
-    <!-- Controls are FIXED (in-flow, above the plot) — you draw gates with the cursor ON the plot, so
-         auto-hiding on hover would cover the very area you're drawing. CanvasPanel :square squares the
-         PLOT REGION (.panel-main) below these fixed controls, so the plot stays 1:1 with a visible
-         x-axis and no blank space. All controls sit in #actions (one in-flow block). -->
+    <!-- The tools (render mode, draw tool) and ONE line under them: the population breadcrumb, and on its
+         right what the plot kind adds (a histogram's scale, the dots' colour) or the selected gate's follow
+         switch. Everything else is on the plot: the axis names open their menus, the overlays are its
+         legend. In-flow, not auto-hidden — you draw with the cursor on the plot. -->
     <template #actions>
       <RenderModeToggle v-if="!isHist" v-model="renderMode" :colour-by="!!zChan" />
       <span class="cc-toolbar-sep" />
       <ChipSelect variant="segmented" allow-empty :options="drawModes(isHist)" data-guide="gate.drawTool"
                   :model-value="mode === 'off' ? '' : mode" aria-label="Gate draw tool"
                   @update:model-value="v => mode = (v || 'off') as typeof mode" />
-      <!-- axis (X, Y) + displayed population — one row each, stacked so they don't wrap awkwardly -->
-      <div class="panel-ctrl" data-guide="gate.axes">
-        <label class="ax-row cc-muted"><span class="ax-lbl">X</span>
-          <SearchSelect class="ax-chan" v-model="xBase" :groups="axisPickGroups"
-                        :aria-label="'Measure on the X axis'" v-tooltip.bottom="'Measure on the X axis'" />
-          <select v-if="xAgg" class="tsel" v-model="xAgg" aria-label="X per-track summary" v-tooltip.bottom="aggTip">
-            <option v-for="a in trackAggs" :key="a" :value="a">{{ TRACK_AGG_LABEL[a] ?? a }}</option></select>
-          <select class="tsel" :class="{ 'cc-auto-override': !!xOverride }" v-model="xtSel"
-                  v-tooltip.bottom="overrideTooltip(xOverride, transformTip('x'))">
-            <option v-for="t in TRANSFORMS" :key="t" :value="t">{{ t }}</option></select>
-          <input v-if="effXt === 'asinh'" type="number" min="0" step="any" class="cc-input-xs cof"
-                 v-model="xCofDraft" aria-label="X asinh cofactor"
-                 :class="{ 'cof-auto': !ui.xcof }" v-tooltip.bottom="cofTip('x')"
-                 @change="setCof('x', xCofDraft)" />
-          <i v-if="xOverride" class="pi pi-exclamation-triangle ax-warn"
-             v-tooltip.bottom="overrideTooltip(xOverride, '')" /></label>
-        <label class="ax-row cc-muted"><span class="ax-lbl">Y</span>
-          <SearchSelect class="ax-chan" v-model="yBase" :groups="yPickGroups"
-                        :aria-label="'Measure on the Y axis'" v-tooltip.bottom="'Measure on the Y axis, or a histogram of X'" />
-          <select v-if="yAgg && !isHist" class="tsel" v-model="yAgg" aria-label="Y per-track summary" v-tooltip.bottom="aggTip">
-            <option v-for="a in trackAggs" :key="a" :value="a">{{ TRACK_AGG_LABEL[a] ?? a }}</option></select>
-          <select v-if="!isHist" class="tsel" :class="{ 'cc-auto-override': !!yOverride }" v-model="ytSel"
-                  v-tooltip.bottom="overrideTooltip(yOverride, transformTip('y'))">
-            <option v-for="t in TRANSFORMS" :key="t" :value="t">{{ t }}</option></select>
-          <input v-if="effYt === 'asinh' && !isHist" type="number" min="0" step="any" class="cc-input-xs cof"
-                 v-model="yCofDraft" aria-label="Y asinh cofactor"
-                 :class="{ 'cof-auto': !ui.ycof }" v-tooltip.bottom="cofTip('y')"
-                 @change="setCof('y', yCofDraft)" />
-          <i v-if="yOverride" class="pi pi-exclamation-triangle ax-warn"
-             v-tooltip.bottom="overrideTooltip(yOverride, '')" /></label>
-        <!-- a div, not a label: the stagger switch is a label of its own -->
-        <div v-if="isHist" class="ax-row cc-muted"><span class="ax-lbl">scale</span>
-          <ChipSelect variant="segmented" :options="HIST_SCALES" :model-value="histScale" aria-label="Histogram scale"
-                      @update:model-value="v => histScale = v as HistScale" />
-          <CcToggle v-if="overlays.length" v-model="stagger" label="stagger"
-                    v-tooltip.bottom="'Offset each overlay above the last'" /></div>
-        <label v-if="!isHist" class="ax-row cc-muted"><span class="ax-lbl">colour</span>
-          <SearchSelect class="ax-chan" v-model="zBase" :groups="colourPickGroups"
-                        aria-label="Colour the dots by"
-                        v-tooltip.bottom="'Colour the dots by a third measure (points / binned)'" />
-          <select v-if="zAgg" class="tsel" v-model="zAgg" aria-label="Colour per-track summary" v-tooltip.bottom="aggTip">
-            <option v-for="a in trackAggs" :key="a" :value="a">{{ TRACK_AGG_LABEL[a] ?? a }}</option></select>
-          <select class="tsel" :class="{ 'cc-auto-override': !!zOverride }" v-model="ztSel" :disabled="!colourOn"
-                  v-tooltip.bottom="overrideTooltip(zOverride, 'Colour scale')">
-            <option v-for="t in TRANSFORMS" :key="t" :value="t">{{ t }}</option></select>
-          <i v-if="zOverride" class="pi pi-exclamation-triangle ax-warn"
-             v-tooltip.bottom="overrideTooltip(zOverride, '')" /></label>
-        <!-- a div, not a label: the follow switch is a label of its own -->
-        <div class="ax-row cc-muted"><span class="ax-lbl">population</span>
-          <select class="ax-chan" v-model="parent" aria-label="population" v-tooltip.bottom="'Population to show; new gates are its children'">
-          <option v-for="p in parentOptions" :key="p" :value="p">{{ p }}</option></select>
-          <span v-if="mode !== 'off' && !pending" class="gate-hint cc-gesture-line">hold <kbd>Shift</kbd> to adjust gates</span>
-          <template v-else-if="followCtl">
+      <div class="gp-bar cc-row cc-row-tight">
+        <nav class="gp-crumbs cc-row cc-row-tight" aria-label="Population" v-tooltip.bottom="'Population to show; new gates are its children'">
+          <template v-for="c in crumbs" :key="c">
+            <button type="button" class="cc-btn cc-btn-bare gp-crumb" @click="parent = c">{{ popName(c) }}</button>
+            <i class="pi pi-chevron-right cc-muted cc-fs-3xs" />
+          </template>
+          <SearchSelect variant="text" v-model="parent" :groups="popGroups" aria-label="Population to show" />
+        </nav>
+        <span class="gp-bar-end cc-row cc-row-tight">
+          <template v-if="followCtl">
             <CcToggle data-keeps-gate-selection data-guide="gate.follow" :model-value="followCtl.on" label="follow"
                       v-tooltip.bottom="FOLLOW_TIP" @update:model-value="setFollow" />
-            <button v-if="followCtl.on && g.popType === 'flow'" data-keeps-gate-selection class="cc-btn cc-btn-ghost"
+            <button v-if="followCtl.on && g.popType === 'flow'" data-keeps-gate-selection class="cc-btn cc-btn-ghost cc-btn-dense"
                     v-tooltip.bottom="'Where it lands on the other images'"
                     @click="previewPath = followCtl.path">Check images</button>
-          </template></div>
-        <div class="ax-row cc-muted" data-guide="gate.overlay"><span class="ax-lbl">overlay</span>
-          <ChipSelect v-if="overlays.length" multiple reorderable :options="overlayOptions"
-                      :model-value="overlayOptions.map(c => c.value)" aria-label="Overlays, in draw order"
-                      v-tooltip.bottom="'Drag to reorder; click to remove'"
-                      @update:model-value="v => overlays = reorderOverlays(overlays, v as string[])" />
-          <button ref="addBtn" type="button" class="cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" aria-label="Add an overlay"
-                  v-tooltip.bottom="'Overlay a population of another image or segmentation'"
-                  :disabled="!g.imageUid" @click="pickerOpen = !pickerOpen"><i class="pi pi-plus" /></button></div>
-        <div v-if="skipped.length" class="ov-skipped cc-muted-warn" data-testid="overlay-skipped">{{ skippedLine(skipped) }}</div>
+          </template>
+          <template v-else-if="isHist">
+            <ChipSelect variant="segmented" :options="HIST_SCALES" :model-value="histScale" aria-label="Histogram scale"
+                        @update:model-value="v => histScale = v as HistScale" />
+            <CcToggle v-if="overlays.length" v-model="stagger" label="stagger"
+                      v-tooltip.bottom="'Offset each overlay above the last'" />
+          </template>
+          <button v-else ref="zBtnEl" type="button" class="cc-btn cc-btn-bare cc-btn-dense gp-colour"
+                  :class="{ 'cc-btn-on': !!zChan }" aria-label="Colour the dots by"
+                  v-tooltip.bottom="'Colour the dots by a third measure (points / binned)'"
+                  @click="toggleMenu('z')"><i class="pi pi-palette" />{{ zChan ? g.colLabel(zChan) : 'density' }}<i
+                  v-if="zOverride" class="pi pi-exclamation-triangle ax-warn" /></button>
+        </span>
       </div>
       <GateOverlayPicker v-if="g.imageUid" v-model="pickerOpen" :anchor="addBtn" :project-uid="g.projectUid()"
                          :base="overlayBase" :images="setImages" :set-uid="g.viewerSetUid()" :tracks="isTrack"
                          @add="onAddOverlay" />
+      <!-- each axis's menu, opened from its name on the plot (and the colour's, from the bar) -->
+      <TeleportPopover v-model="xMenuOpen" :anchor="xTitleEl" placement="bottom-start">
+        <div class="ax-menu cc-muted">
+          <SearchSelect class="ax-chan" v-model="xBase" :groups="axisPickGroups" aria-label="Measure on the X axis" />
+          <div class="ax-row">
+            <select v-if="xAgg" class="tsel" v-model="xAgg" aria-label="X per-track summary" v-tooltip.bottom="aggTip">
+              <option v-for="a in trackAggs" :key="a" :value="a">{{ TRACK_AGG_LABEL[a] ?? a }}</option></select>
+            <select class="tsel" :class="{ 'cc-auto-override': !!xOverride }" v-model="xtSel" aria-label="X axis transform"
+                    v-tooltip.bottom="overrideTooltip(xOverride, transformTip('x'))">
+              <option v-for="t in TRANSFORMS" :key="t" :value="t">{{ t }}</option></select>
+            <input v-if="effXt === 'asinh'" type="number" min="0" step="any" class="cc-input-xs cof"
+                   v-model="xCofDraft" aria-label="X asinh cofactor"
+                   :class="{ 'cof-auto': !ui.xcof }" v-tooltip.bottom="cofTip('x')"
+                   @change="setCof('x', xCofDraft)" />
+          </div>
+        </div>
+      </TeleportPopover>
+      <TeleportPopover v-model="yMenuOpen" :anchor="yTitleEl" placement="bottom-start">
+        <div class="ax-menu cc-muted">
+          <SearchSelect class="ax-chan" v-model="yBase" :groups="yPickGroups" aria-label="Measure on the Y axis, or a histogram of X" />
+          <div v-if="!isHist" class="ax-row">
+            <select v-if="yAgg" class="tsel" v-model="yAgg" aria-label="Y per-track summary" v-tooltip.bottom="aggTip">
+              <option v-for="a in trackAggs" :key="a" :value="a">{{ TRACK_AGG_LABEL[a] ?? a }}</option></select>
+            <select class="tsel" :class="{ 'cc-auto-override': !!yOverride }" v-model="ytSel" aria-label="Y axis transform"
+                    v-tooltip.bottom="overrideTooltip(yOverride, transformTip('y'))">
+              <option v-for="t in TRANSFORMS" :key="t" :value="t">{{ t }}</option></select>
+            <input v-if="effYt === 'asinh'" type="number" min="0" step="any" class="cc-input-xs cof"
+                   v-model="yCofDraft" aria-label="Y asinh cofactor"
+                   :class="{ 'cof-auto': !ui.ycof }" v-tooltip.bottom="cofTip('y')"
+                   @change="setCof('y', yCofDraft)" />
+          </div>
+        </div>
+      </TeleportPopover>
+      <TeleportPopover v-model="zMenuOpen" :anchor="zBtnEl" placement="bottom-end">
+        <div class="ax-menu cc-muted">
+          <SearchSelect class="ax-chan" v-model="zBase" :groups="colourPickGroups" aria-label="Colour the dots by" />
+          <div class="ax-row">
+            <select v-if="zAgg" class="tsel" v-model="zAgg" aria-label="Colour per-track summary" v-tooltip.bottom="aggTip">
+              <option v-for="a in trackAggs" :key="a" :value="a">{{ TRACK_AGG_LABEL[a] ?? a }}</option></select>
+            <select class="tsel" :class="{ 'cc-auto-override': !!zOverride }" v-model="ztSel" :disabled="!colourOn"
+                    aria-label="Colour scale" v-tooltip.bottom="overrideTooltip(zOverride, 'Colour scale')">
+              <option v-for="t in TRANSFORMS" :key="t" :value="t">{{ t }}</option></select>
+          </div>
+        </div>
+      </TeleportPopover>
     </template>
     <!-- utility actions (export) in the footer, like the summary / cluster panels -->
     <template #footer>
@@ -848,8 +884,7 @@ watch(() => props.reloadToken, fetchPlot)
                      :extents="cellExtents" :view-extents="cellViewExtents" :hist="hist"
                      :flip-y="!isHist && isImageYAxis(yChan)"
                      :x-ticks="xTicks" :y-ticks="cellYTicks" :gates="currentGates"
-                     :x-label="axisLabelWithUnit(g.colLabel(xChan), xUnit)"
-                     :y-label="isHist ? (histScale === 'mode' ? '% of mode' : 'count') : axisLabelWithUnit(g.colLabel(yChan), yUnit)"
+                     :x-label="xName" :y-label="yName"
                      :base-values="baseValues" :value-extent="valueExtent" :value-ticks="valueTicks"
                      :value-label="axisLabelWithUnit(g.colLabel(zChan), zUnit)"
                      :pop-layers="drawnLayers" :render-mode="renderMode" :show-pops="showPops"
@@ -859,6 +894,34 @@ watch(() => props.reloadToken, fetchPlot)
                      :plot-id="props.persistKey"
                      :pending-gate="pending"
                      @draw="onDraw" @edit="onEdit" @cancel="onCancel" @select="selectedGate = $event">
+      <template #x-label>
+        <button ref="xTitleEl" type="button" class="cc-btn cc-btn-bare ax-title" data-guide="gate.axes"
+                aria-label="X axis: measure and transform" :aria-expanded="axisMenu === 'x'"
+                v-tooltip.top="'Measure on the X axis'" @click="toggleMenu('x')">{{ xName }}<span
+                class="cc-muted cc-fs-xs ax-tf">{{ effXt }}</span><i v-if="xOverride" class="pi pi-exclamation-triangle ax-warn" /><i
+                class="pi pi-chevron-down cc-muted cc-fs-3xs" /></button>
+      </template>
+      <template #y-label>
+        <button ref="yTitleEl" type="button" class="cc-btn cc-btn-bare ax-title"
+                aria-label="Y axis: measure and transform" :aria-expanded="axisMenu === 'y'"
+                v-tooltip.right="'Measure on the Y axis, or a histogram of X'" @click="toggleMenu('y')">{{ yName }}<span
+                v-if="!isHist" class="cc-muted cc-fs-xs ax-tf">{{ effYt }}</span><i v-if="yOverride" class="pi pi-exclamation-triangle ax-warn" /><i
+                class="pi pi-chevron-down cc-muted cc-fs-3xs" /></button>
+      </template>
+      <!-- the legend: the shown population, then the overlays in draw order (drag to reorder, click to
+           remove), then + to add one; a layer that could not be drawn is named under it -->
+      <div class="gp-legend" data-guide="gate.overlay">
+        <span v-if="overlays.length" class="gp-leg-base cc-fs-xs"><span class="cc-dot gp-leg-dot" />{{ popName(parent) }}</span>
+        <ChipSelect v-if="overlays.length" multiple reorderable class="gp-leg-chips" :options="legendOptions"
+                    :model-value="legendOptions.map(c => c.value)" aria-label="Overlays, in draw order"
+                    v-tooltip.bottom="'Drag to reorder; click to remove'"
+                    @update:model-value="v => overlays = reorderOverlays(overlays, v as string[])" />
+        <button ref="addBtn" type="button" class="cc-btn cc-btn-bare cc-btn-dense gp-leg-add" aria-label="Add an overlay"
+                v-tooltip.left="'Overlay a population of another image or segmentation'"
+                :disabled="!g.imageUid" @click="pickerOpen = !pickerOpen"><i class="pi pi-plus" />overlay</button>
+        <div v-if="skipped.length" class="gp-leg-skipped cc-muted-warn cc-fs-2xs" data-testid="overlay-skipped">{{ skippedLine(skipped) }}</div>
+      </div>
+      <span v-if="mode !== 'off' && !pending" class="cc-gesture-line cc-gesture-line-overlay">hold <kbd>Shift</kbd> to adjust gates</span>
       <!-- untracked segmentation on a track plot: nothing to show, point the user at tracking -->
       <div v-if="notTracked" class="gate-empty cc-empty-inline cc-card">
         <i class="pi pi-share-alt" />
@@ -887,33 +950,39 @@ watch(() => props.reloadToken, fetchPlot)
 /* the floating chrome (.panel / .panel-head / title / remove) lives in CanvasPanel; the styles
    below are gating-specific: the axis controls, the plot body, ticks/axes, and the header tools
    passed into CanvasPanel's #actions slot (`.cc-toolbar-sep`, global). */
-/* axis controls now live in the auto-hide overlay (#actions); take a full line below the icon tools
-   (flex-basis:100% within the flex-wrap overlay), one row per axis so they don't wrap awkwardly */
-.panel-ctrl { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; font-size: var(--cc-fs-sm); }
+/* the bar under the tools: the population breadcrumb, and on its right the plot kind's own control */
+.gp-bar { flex-basis: 100%; min-width: 0; font-size: var(--cc-fs-sm); }
+.gp-crumbs { min-width: 0; }
+.gp-crumb { padding: 0.1rem 0.2rem; font-weight: 400; }
+.gp-bar-end { margin-left: auto; }
+.gp-colour { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
+/* an axis name on the plot is its menu: dashed, so it reads as a control */
+.ax-title { padding: 0.05rem 0.3rem; gap: 0.3rem; font-size: inherit; font-weight: 600; color: var(--cc-text);
+  border: 1px dashed color-mix(in srgb, var(--cc-accent) 45%, transparent); }
+.ax-title:hover:not(:disabled) { border-color: var(--cc-accent); }
+.ax-tf { font-weight: 400; }
+/* an axis menu: the measure, then its summary / transform / cofactor on one line */
+.ax-menu { display: flex; flex-direction: column; gap: 6px; width: 15rem; }
+.ax-menu .ax-chan { width: 100%; }
 .ax-row { display: flex; align-items: center; gap: 6px; }
-/* wide enough for the longest row label ("population") so all four rows' selects still line up */
-.ax-lbl { width: 4.2rem; white-space: nowrap; color: var(--cc-text-dim); flex-shrink: 0; }
-/* fixed widths so the controls don't stretch when the plot is resized */
-.ax-chan { width: 9rem; flex: none; }
-.ax-row .tsel { flex-shrink: 0; }
-/* + cc-muted on each label — only the row layout is this panel's business */
-.panel-ctrl label { display: flex; align-items: center; gap: 4px; }
-/* fixed widths so the bar doesn't reflow when the selected option text changes; the rest
-   (background, border, chevron, focus) comes from the global form base in style.css */
-.panel-ctrl select { width: 8rem; padding-top: 2px; padding-bottom: 2px; }
-.panel-ctrl select.tsel { width: 5.5rem; }
+.ax-row .tsel { width: 6rem; flex-shrink: 0; }
 /* the asinh cofactor beside its transform; muted while it is the automatic one */
 .ax-row .cof { width: 3.6rem; flex-shrink: 0; }
 .ax-row .cof.cof-auto { color: var(--cc-text-dim); }
 /* the amber marker for an auto-overridden control is the shared .cc-auto-override utility (style.css) */
 .ax-warn { color: var(--cc-sev-warn); font-size: var(--cc-fs-xs); flex-shrink: 0; cursor: help; }
-.panel-ctrl select:focus { border-color: var(--cc-accent); }
-/* the plot body (scatter/layers/gate + ticks/axes + PNG export) lives in GateScatterCell now. */
-/* subtle draw-mode affordance (top-right of the plot); mirrors the naming bar (GateNameBar) but muted and non-interactive */
-/* inline affordance beside the pop selector (was overlaid on the plot, which obscured gating) */
-.gate-hint { margin-left: 2px; white-space: nowrap; }
-/* a layer that could not be drawn: one line under the overlay chips, aligned with the controls */
-.ov-skipped { padding-left: calc(4.2rem + 6px); }
+/* the legend, top-right over the plot: only its items take the pointer, so gating under it still works */
+.gp-legend { position: absolute; top: 4px; right: 4px; z-index: 4; max-width: 60%;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; }
+.gp-legend > * { pointer-events: auto; }
+.gp-leg-base, .gp-leg-add, .gp-leg-skipped { background: color-mix(in srgb, var(--cc-surface-1) 85%, transparent);
+  border-radius: var(--cc-radius-sm); }
+.gp-leg-base { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; color: var(--cc-text); }
+.gp-leg-dot { background: var(--cc-text-dim); }
+/* stacked, one layer a line (outranks ChipSelect's own wrapping pill row) */
+.gp-legend .gp-leg-chips.chip-select { flex-direction: column; align-items: flex-end; }
+.gp-leg-add { padding: 0.1rem 0.4rem; }
+.gp-leg-skipped { padding: 1px 5px; text-align: right; }
 
 /* centred empty-state over the plot: track-grained pop type on an untracked segmentation.
    + .cc-empty-inline .cc-card — an inline empty wearing card chrome; only the centring is local */

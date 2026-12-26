@@ -160,23 +160,14 @@ function _run_task(task::TrackCorrect, img::CciaImage, params::Dict{String,Any};
         on_log("[ERROR] No track_id column in $props_path — run tracking first")
         return nothing
     end
-    temporal = temporal_columns(lp)
-    isempty(temporal) && begin
+    isempty(temporal_columns(lp)) && begin
         on_log("[ERROR] No temporal column — track correction needs a timecourse segmentation")
         return nothing
     end
     lineage_present = [c for c in TRACK_LINEAGE_OBS if c in have]
     has_source = TRACK_SOURCE_OBS in have
-    select_cols(lp, vcat(["track_id"], lineage_present, has_source ? [TRACK_SOURCE_OBS] : String[], temporal))
-    df = as_df(lp; include_x = false, include_obs = true)
-    # widen so the engine can copy a `missing` (unmarked) source as well as a string
-    has_source && (df[!, TRACK_SOURCE_OBS] = Vector{Union{Missing,String}}(
-        [s isa AbstractString && !isempty(s) ? String(s) : missing for s in df[!, TRACK_SOURCE_OBS]]))
+    df = load_track_frame(props_path)
     source_before = has_source ? copy(df[!, TRACK_SOURCE_OBS]) : nothing
-
-    # the engine works on `centroid_t`; alias whatever the temporal column is called
-    t_col = first(temporal)
-    t_col == "centroid_t" || (df[!, :centroid_t] = df[!, Symbol(t_col)])
 
     before = copy(df.track_id)
     on_log("[INFO] $(nrow(df)) cells, $(length(track_ids_present(df))) track(s) before correction")

@@ -7,7 +7,8 @@
   It renders whatever it's given: the host owns data fetching, axis selection, and gate state. Interactive
   use (Gate page) passes `mode` = rectangle/polygon/slice/quadrant (range/bisector on a histogram, `hist`) and handles @draw/@edit; read-only use (Analysis
   canvas) passes `mode='off'` so nothing can be drawn or edited. Host-specific overlays (e.g. the gate
-  naming input) go in the default slot (absolutely positioned inside the plot body).
+  naming input) go in the default slot (absolutely positioned inside the plot body); `#x-label` /
+  `#y-label` replace the axis names on screen (the Gate page's axis menus) — exports draw the text props.
 
   Exposes `exportImage(bg)` → composites the stacked canvases + HTML/canvas2D overlays to a PNG data URL
   (each layer re-renders hi-res), so both hosts export identically.
@@ -371,8 +372,9 @@ const claudeGateHits = computed<{ xf: number; yf: number; label: number }[]>(() 
       <span v-for="t in yTicks" :key="'y'+t.pos" class="ytick" :style="{ top: tickY(t.pos, viewExtents) }">
         <span class="ytick-lbl cc-muted">{{ fmtTick(t.label) }}</span><span class="ytick-mark" />
       </span>
-      <span v-if="!hideAxisLabels" class="axis-x">{{ xLabel }}</span>
-      <span v-if="!hideAxisLabels" class="axis-y">{{ yLabel }}</span>
+      <!-- the host may make a name a control (the Gate page's axis menus); the export draws `xLabel`/`yLabel` -->
+      <span v-if="!hideAxisLabels" class="axis-x"><slot name="x-label">{{ xLabel }}</slot></span>
+      <span v-if="!hideAxisLabels" class="axis-y"><slot name="y-label">{{ yLabel }}</slot></span>
       <PlotSpinner v-if="showSpinner && !compact" label="Loading…" />
       <div v-else-if="loading && compact" class="panel-loading cc-muted cc-fs-xs">…</div>
       <!-- Claude's plot point-out marks addressed at this cell. Position via % since the frame is

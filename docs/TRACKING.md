@@ -610,7 +610,7 @@ a second segmentation run).
 - `obs` = lineage carried over per track (`track_root`, `track_parent`, `track_state`,
   `track_generation`); `obs._index` = `track_id`. Plus `<pt>.track.approachIndex#<target>` per contacts
   target present at measure time: (first − last distance to the target) ÷ path length, the McCutcheon
-  index toward the nearest target surface, in [−1, 1]. The nearest target can change between frames, so
+  index toward the nearest target cell (surface, or centre after *Cell contacts (points)*), in [−1, 1]. The nearest target can change between frames, so
   this is approach to the population, not to one partner. It is in obs, not X/var, so deleting the
   contacts run (`_contacts_delete!`) can drop it with its per-cell sibling.
 - Created via Python `anndata` (`tracking_utils.write_track_props`, called by the
@@ -912,6 +912,12 @@ thing btrack does when it rewrites tracks), so a standalone correction can never
 describing the previous assignment. The composite **`tracking.correct_measures`** chains
 `tracking.correct` → `tracking.track_measures` to recompute them; `track_measures` rebuilds tracks
 from `obs.track_id` alone, so it recomputes correctly after any correction.
+
+**Edits made in the viewer wait in the edit log** (`corrections/edits_{vn}.jsonl`) with the outlines, in one undo
+order (`track_edits.jl`). The tracks shown are the stored ones with the log replayed over them. Each edit is
+stamped with the tracks it was made on (`track_stamp`), so on other tracks it is not applied, only counted as stale.
+While edits wait, tracking, `tracking.correct` and deleting a track set are refused, and so is *Measure labels* when
+one of them changes the present tracks (`waiting_edits.jl`).
 
 **Journal.** Every applied op is appended to `{task_dir}/corrections/{value_name}.json` — the same
 per-segmentation sidecar shape as `gating/{value_name}.json`, written with `write_json_atomic`. This
