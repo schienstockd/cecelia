@@ -135,12 +135,12 @@ its cost at that whole budget. What a cap doesn't reach waits.
 ## The night
 
 **Every night: the night scheduler.** `night.timer` ticks every 15 min (`pixi run night`,
-`effectiveness/night.py`). The fix gets one reserved turn a night: at the first usage-limit reset after
-20:00 (`turn_start`: worked out from the last reset any session met; 00:45 when none is known) it starts
-`nightly-fix.service`, and until that is done, or 5 h have passed (`turn_ends`), no parked session starts; those
-running carry on. While any session's 5-hour limit holds, nothing starts. Before and after the turn it runs the parked
-sessions, at most 4 at once. Both share one 5-hour usage window, and when they started on their own clocks the fix window found it spent ([`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md)
-D8, [`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)).
+`effectiveness/night.py`). On weeknights parked sessions go first, at most 4 at once, and `nightly-fix.service`
+starts once none is running or waiting: a night with enough parked work has no fix. From Saturday 20:00 to
+Monday 06:00, Sunday's day included, the fix goes first and no parked session starts while it runs. A run the
+usage limit or its deadline cut short is followed by another (`goes_again`); one with nothing left to do
+gives the time to parked work. While any session's 5-hour limit holds, nothing starts. Both share one 5-hour usage window
+([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md) D10).
 Every tick, day or night and under a usage limit too, also does the open fix PRs' GitHub side, which
 spends no usage (`auto_fix.py --upkeep`): it re-runs their held CI jobs (`rerun_held`; those of any other PR set to auto-merge too, such as a parked session's) and sets the
 green ones to merge on their own as a session would have (`arm_green`, below). On the night of
@@ -161,13 +161,13 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 6. **The coherence counts** (`judge-coherence --monthly`, `coherence-*.log`, below), once a calendar month: plain code.
 7. **The tidy.**
 
-None starts a session (or a verify agent) after the 06:00 cut-off, so the morning keeps most of its
+None starts a session (or a verify agent) after the 06:00 cut-off (a run started on Sunday by day: after 4 h), so the morning keeps most of its
 usage window. The scheduler starts the window only while the cron lock is free and no hand-started
 `--auto` run is alive (it waits for one, rather than the night skipping). Costs
 are each call's share: a resumed `claude -p` reports its session's running total, which earlier runs
 added up once per phase (`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
 The morning after a night that left its work undone, the recital console says so first (`judge_staleness.night_warning`): no fix
-session with fixes queued, or no trace of the scheduler at all. A console left open re-checks when a file lands or the
+session with fixes queued (unless parked work had the night), or no trace of the scheduler at all. A console left open re-checks when a file lands or the
 hour changes; the append-only `--stream` view (`--follow`) appends a line when the warning changes.
 
 **Checked rejections.** For four weeks from 24 December 2026, when every finding had to be answered at its commit,
@@ -375,10 +375,10 @@ A scheduled task stays only if it fixes something itself or says something new
 | When | What |
 |---|---|
 | every 15 min | the night scheduler's tick, and the open fix PRs' upkeep |
-| every night, in the fix's turn | intake and verify, red dependency PRs, `--auto`, the tidy |
+| weeknights once no parked work is left; Saturday 20:00 to Monday 06:00 | intake and verify, red dependency PRs, `--auto`, the tidy |
 | weekly, in that window | recovering missed PRs for the request ledger; until late January 2027, checked rejections |
 | monthly, in that window | a local request-ledger draft; the coherence counts |
-| Monday 00:30 | the charts (`weekly-chart.timer`; no usage) |
+| Monday 12:00 | the charts (`weekly-chart.timer`; no usage) |
 
 What went in December 2026, with the weekly pass that ran it:
 
