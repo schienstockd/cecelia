@@ -19,7 +19,7 @@ a99b1cf7952f  app/src/tasks/behaviour/hmm.json#useWhen
 3a80efad5e01  app/src/tasks/behaviour/hmm.json#composite
 090bd97432dd  app/src/tasks/behaviour/hmm_states.json#methodsText
 a530af5dd51a  app/src/tasks/behaviour/hmm_transitions.json#methodsText
-2f5b2aa99adb  app/src/tasks/task/composite.jl:_run_task
+de4d6ae6d756  app/src/tasks/task/composite.jl:_run_task
 ```
 
 ## Claims

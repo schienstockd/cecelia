@@ -1,10 +1,8 @@
 # Methods ↔ code audit: does the text describing a step match the code that runs it?
 
-**Status:** P0 built (2026-12-21): `afCorrect` audited ([entry](../validation/runs/2026-12-21-methods-audit-af-correct.md)),
-`scripts/methods_audit_stale.py` reports stale audits. P1 built (2026-12-22): `driftCorrect` audited
-([entry](../validation/runs/2026-12-22-methods-audit-drift-correct.md)). **The kill criterion doesn't
-fire** (*P1 against the criteria*), so P2 is next, on the maintainer's go-ahead. What each pilot taught is
-under *Lessons from P0* and *Lessons from P1*.
+**Status:** built (P0–P3, 2026-12-26). Every step P2 lists has an audit entry
+([list](../validation/runs/README.md)), and the recital and the release sweep name an audit whose code has
+changed. Not audited: *What is left*. The results are under *P2 results*, what each phase taught under *Lessons*.
 
 ## Goal
 
@@ -122,7 +120,7 @@ edit or a stated-elsewhere pointer (Decision 7). A missing `methodsText` is writ
 7. **A limitation goes into `methodsText` only when it changes how a reader interprets the result**
    (for example, voxels zeroed at cell rims). Anything else goes into the step's `docs/<AREA>.md` or
    QC text. Decided 2026-12-20, on the maintainer's go-ahead to run the plan autonomously.
-8. **A task with no `methodsText` stays allowed.** No ratchet test. Revisit after P2.
+8. **A task with no `methodsText` stays allowed.** No ratchet test. Kept after P2.
 
 ## Phases
 
@@ -160,6 +158,8 @@ edit or a stated-elsewhere pointer (Decision 7). A missing `methodsText` is writ
   5. behaviour: HMM, motifs.
 
   One step per PR. Each one adds a `methodsText` where it's missing.
+  Steps sharing one engine or one method went in one PR, with an entry per task (HMM, `clustTracks` with
+  `clustRegions`, contacts with proximity). The per-step and per-track motility metrics are `track_measures`' own output, so they have no entry of their own.
 - **P3: trigger.** `scripts/maturity_sweep.mjs` runs the stale script through `execFileSync`, the way
   it already runs `git tag` and `gh issue list`, and prints a *Stale methods audits* section after its
   table. Like `gh`, it falls back to printing nothing when the script can't run. That keeps one release
@@ -234,6 +234,66 @@ The reading is reliable enough to judge P1. P1 found nine drifts in the spec, fo
 a user pastes into a paper, seven unstated behaviours a reader needs, and two filed defects. That isn't
 "no drift and nothing unstated", and it isn't one minor finding either.
 
+## Lessons from P2 (2026-12-26)
+
+- **Try a new sentence where it is most likely to be false.** Most overturned verdicts are about text the
+  audit wrote. A number measured on one planted case (a steady cell, a dense layout) was written as general
+  and was untrue for a random walk, a sparse layout or a thin stack. Vary motion, density, depth and the
+  settings, on both sides of every `showIf`, before a number goes into a tip or a sentence.
+- **A slot holds what the user picked, not what ran.** It already carries the label's unit, and the report
+  adds some minimums itself (`_mr_frame_bounds`), so a sentence that repeats them says it twice.
+- **"X is not counted" needs an awkward input.** Sparse cells, a canvas padded by drift correction, both
+  populations the same, one population empty in one image, a cell without neighbours.
+- **QC advice is a claim.** Several notes advised a fix that can't work for the method that raised them.
+- **Correct every copy.** Reviewers kept finding a corrected claim still standing in a guide, a poster, a
+  form note, a docstring or the MCP README. Grep for it, and for the DOI when a citation changes.
+- **Look at what a re-run leaves behind.** Reused names, emptied targets and callers that re-run a step at
+  its defaults all left old numbers beside new text (#3435, #3442, #3427, #3342).
+- **Hash what the step owns.** A shared table (`QC_TEXT`) makes an audit stale on any task's edit. A
+  pin written as a lower bound doesn't change when the lockfile does, so a behaviour test has to catch it.
+- **Two sessions edited one sentence** (#3407 beside the tracking audit). Check open PRs for the spec first.
+
+## P2 results
+
+| Rate | P2 | P0 + P1 | Pooled | Limit |
+|---|---|---|---|---|
+| Drift calls the audit raised and dropped | 42 of 121 | 3 of 21 | 45 of 142 | about half |
+| Verdicts a reviewer overturned | about 23 of 380 | 5 of 70 | about 28 of 450 | about one in five |
+
+Counted from the entries' *Hypotheses* tables, and from the PR's findings where a table lacks one
+(`clustTracks` and `clustRegions`: 2). Reviewers also found about 18 drifts the audits had read past, which neither rate counts.
+
+The formulas and units the old sentences stated mostly held. What was missing was what a reader needs to
+judge the result. The audits filed 45 issues. Among the open ones that can change a published number:
+
+- **Tracking:** cells are lost well below the maximum speed (#3405), and in 2D after one missed frame (#3403).
+  Speeds can read low when Z is dropped for cells moving at random (#3340).
+  The same cells can give different tracks on a Mac than on Linux or Windows (#3462).
+- **Behaviour:** HMM states depend on the order the measures are picked in (#3395); motif classes follow
+  turning angle almost alone (#3401).
+- **Clustering:** rare states can merge at the default resolution (#3387); cells without neighbours join the
+  most mixed region (#3431); whole-track measures can be dropped without a word (#3430).
+- **Spatial:** frames with few cells get no neighbours (#3388); the image border can count as a region edge
+  (#3432, #3433); a rare population can read as enriched where it has no cell (#3441); a cell in both
+  contact populations touches itself (#3440); padding from drift correction dilutes a
+  proximity density (#3436, now tracked in #3433); a population that is empty in one image shifts the other's shares (#3447).
+- **Cleanup:** drift correction can leave fast or reversing motion in (#3249, #3250); intensities on a
+  smoothed version aren't comparable between images (#3265), and AF correction depends on detector gain (#3220) and caps floating-point images at 255 (#3221).
+
+## What is left
+
+Analysis steps with no `methodsText` and no audit: `neighbourStats`, `contactsMeshes`, `aggregatesMeshes`,
+`detectAggregates`, `spatialPattern`, `roiDiscovery`, `clustRegions.lensQuery`, `flowRegister`, `stackAlign`,
+`editImages.register`, `trainSupportDenoise`, and the segmentation steps `coastal`, `ridges`, `branching` and `afCells`. Other steps
+have a sentence that was never audited (`cellpose`, `cellposeMeasure`, `measureLabels`, `omezarr` import, and `bin`,
+`cropImage`, `resampleZ`, `tProject` and `zProject`). Also unaudited: the motility analyses
+outside the measures task (`app/src/tracking/motility/ensemble.jl`): MSD, step autocorrelation, the angle to a
+boundary plane, the drift test and the cell-pair analysis.
+
+Decision 8 stands: no ratchet test. Audit one of these before someone publishes from it, or when it is next
+changed. **Nothing prompts for that:** the recital and the release sweep compare hashes an entry recorded, so a
+change to a step without an entry prints nothing.
+
 ## Kill / scope criteria
 
 - **If the agent reading is unreliable, re-scope.** Checked first. Two rates, from each entry's claim
@@ -256,7 +316,7 @@ a user pastes into a paper, seven unstated behaviours a reader needs, and two fi
   (its Decision 6). This plan is an evaluation. Its outputs land in that registry (Decision 4).
 - [`METHODS_REPORT_PLAN.md`](METHODS_REPORT_PLAN.md) P1 said a missing template would be a test
   failure. On main, the test checks only the slots of the templates that exist. This plan fills
-  templates step by step. Making a missing template fail is settled by Decision 8: no ratchet test, revisit after P2.
+  templates step by step. Making a missing template fail is settled by Decision 8: no ratchet test, kept after P2.
 - [`AF_CORRECTION_AUDIT.md`](AF_CORRECTION_AUDIT.md) is the measured input to P0.
 
 ## Open for the maintainer
