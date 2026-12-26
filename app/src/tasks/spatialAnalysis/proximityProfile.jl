@@ -4,8 +4,8 @@
 # aggregated cells from `detectAggregates`, or any gate. Each counted cell gets its distance to the
 # nearest structure cell — the centroid search the contacts points route uses (`_target_cloud` +
 # `_nearest_contacts`, cellContacts.jl), so it works in 2D and 3D and per frame on a timecourse. Cells of
-# the structure itself are never counted around it. The band arithmetic and the enrichment against the
-# image's own composition live in `proximity_bands.jl` (pure, unit-tested).
+# the structure itself are never counted around it. The band arithmetic and the enrichment against each
+# population's share over all bands live in `proximity_bands.jl` (pure, unit-tested).
 #
 # DISTANCE SOURCE: the nearest structure cell (above, the default) or a `regionEdge` run — then the
 # distance is signed (negative inside), bands run both sides of 0 and the region's own cells are counted
@@ -25,7 +25,7 @@ register_builtin_task!("spatialAnalysis.proximityProfile", ProximityProfile(); s
 Base.@kwdef struct ProximityProfileParams
     structurePops::Vector{String} = String[]
     pops::Vector{String}          = String[]
-    referencePops::Vector{String} = String[]   # empty = every cell of the counted pops' segmentations
+    referencePops::Vector{String} = String[]   # empty = every cell of the segmentations holding a counted cell
     proximitySuffix::String       = "default"
     bandWidth::Float64            = 15.0
     nBands::Int                   = 3
@@ -131,7 +131,7 @@ function _run_task(::ProximityProfile, img::CciaImage, params::Dict{String,Any};
         for pop in p.pops
             members[pop] = place(pop)
         end
-        # default reference: every cell of the segmentations the counted populations live in
+        # default reference: every cell of the segmentations that hold a counted cell
         isempty(ref_pops) &&
             (ref_pops = sort!(unique(["$(k[1])/$(ROOT)" for m in values(members) for k in keys(m)])))
         for pop in ref_pops
@@ -179,11 +179,11 @@ function _run_task(::ProximityProfile, img::CciaImage, params::Dict{String,Any};
     edge && (metrics["nPlaced"] = n_placed)
     write_qc(img, "spatialAnalysis.proximityProfile", p.proximitySuffix, findings; metrics = metrics)
     if edge
-        on_log("[QC] edge $(p.edgeName): $(n_placed) of $(n_counted) counted cells have a distance; " *
+        on_log("[QC] edge $(p.edgeName): $(n_placed) of $(n_counted) counted cells are in a band; " *
                "$(n_reference) reference cells in $(length(bands)) bands.")
     else
         n_structure == 0 && on_log("[WARN] proximityProfile: no structure cells for $(p.structurePops)")
-        on_log("[QC] $(n_structure) structure cells; $(n_counted) counted of $(n_reference) reference cells in $(length(bands)) bands.")
+        on_log("[QC] $(n_structure) structure cells; $(n_counted) counted cells; $(n_reference) reference cells in $(length(bands)) bands.")
     end
     on_progress(3, 3)
 

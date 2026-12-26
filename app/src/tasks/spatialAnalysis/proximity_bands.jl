@@ -2,9 +2,10 @@
 #
 # Which populations sit near a structure? Every counted cell has a distance (µm) to the nearest cell of
 # the structure; the distances fall into equal-width BANDS (0–w, w–2w, …) plus one band beyond the last
-# edge. Per band, each population's share of the counted cells is compared with its share across the
-# whole image: log2 of the ratio is the enrichment (> 0 = more of it near the structure than the image
-# as a whole would give, < 0 = fewer). The image composition is the expectation under random placement
+# edge. Per band, each population's share of the reference cells is compared with its share over all
+# bands together: log2 of the ratio is the enrichment (> 0 = more of it near the structure than overall,
+# < 0 = fewer; the pseudocount can turn that sign for a rare population, #3441). Cells in no band (no
+# distance, or beyond an edge run's maximum) are in neither share. That composition is the expectation under random placement
 # of the same cells, so no permutation is needed for the effect size; comparisons between groups of
 # images use the image as the unit (the per-image metric plots).
 #
@@ -18,7 +19,7 @@
 # picked populations alone made a lone population, or a parent covering the rest, read 0 everywhere.)
 # The task adds every counted cell to the reference, so a share never exceeds 1.
 
-"""Pseudocount added to counts before the log, so an empty band reads as strongly depleted, not −Inf
+"""Pseudocount added to counts before the log, so a band without the population reads finite, not −Inf
 (the same 0.5 the contact log-odds use)."""
 const PROXIMITY_PSEUDOCOUNT = 0.5
 
@@ -125,7 +126,7 @@ One record per (population, band), populations in the order given. `members[pop]
 each cell's key — `(value_name, label)` — to its band index (`proximity_band_index`); index 0 is skipped.
 Record fields: `pop`, `band` (label), `lo`, `hi` (`nothing` for the open band), `n` (this population's
 cells in the band), `nBand` (reference cells in the band), `fraction` (`n / nBand`, `nothing` for an
-empty band), `imageFraction` (this population's cells over all reference cells) and `log2Enrichment`.
+empty band), `imageFraction` (this population's cells over the reference cells, all bands together) and `log2Enrichment`.
 """
 function proximity_records(pops::AbstractVector{<:AbstractString}, members::AbstractDict,
                            reference::AbstractDict, bands::AbstractVector)
@@ -162,8 +163,8 @@ end
 """
     proximity_edge_findings(n_placed, n_counted) -> Vector{Dict}
 
-Advisory QC an edge-source run adds: no counted cell has a distance to the edge (the run is on another
-segmentation, or its shape has no edge in view).
+Advisory QC an edge-source run adds: no counted cell is in a band (the run is on another segmentation,
+its shape has no edge in view, or every cell is beyond the maximum distances).
 """
 proximity_edge_findings(n_placed::Integer, n_counted::Integer) =
     (n_counted > 0 && n_placed == 0) ? [qc_finding("warn", "proximity.no_edge_distance")] : Dict{String,Any}[]
@@ -176,7 +177,7 @@ const PROXIMITY_MIN_BAND_CELLS = 20
 
 Advisory QC over one run: no structure cells, a picked population with no counted cells (it may BE the
 structure — its cells are never counted around itself), and bands too thin to read. `edge = true` (a
-region-edge source) has no structure: an empty population is one with no edge distance.
+region-edge source) has no structure: an empty population has no cells within the bands.
 """
 function proximity_findings(n_structure::Integer, records::AbstractVector; edge::Bool = false)
     !edge && n_structure == 0 && return [qc_finding("warn", "proximity.no_structure", "No structure cells",
@@ -185,8 +186,8 @@ function proximity_findings(n_structure::Integer, records::AbstractVector; edge:
     for pop in unique(String(r["pop"]) for r in records)
         sum(Int(r["n"]) for r in records if r["pop"] == pop) == 0 &&
             push!(findings, qc_finding("warn", "proximity.empty_pop", "No cells to count",
-                edge ? "Its cells have no distance to this edge: check its segmentation." :
-                       "Pick a population that is not the structure itself."; detail = pop))
+                edge ? "Check its gate, its segmentation and the maximum distances." :
+                       "Check its gate; the structure's own cells are never counted."; detail = pop))
     end
     thin = unique(String(r["band"]) for r in records if Int(r["nBand"]) < PROXIMITY_MIN_BAND_CELLS)
     isempty(thin) || push!(findings, qc_finding("warn", "proximity.thin_band", "Few cells in a band",

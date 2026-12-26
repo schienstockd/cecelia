@@ -3,6 +3,21 @@
   "fun_name": "spatialAnalysis.proximityProfile",
   "label": "Proximity profile",
   "citations": [],
+  "methodsText": [
+    { "showIf": { "distanceSource": "structure" }, "text": "Cells were placed in {bandWidth} wide distance bands ({nBands}, then an open one) by the distance from their centroid to that of the nearest {structurePops} cell; {structurePops} cells themselves were left out." },
+    { "showIf": { "distanceSource": "regionEdge" }, "text": "Cells were placed in {bandWidth} wide bands by the signed distance from their centroid to the region edge {edgeName} (negative inside): " },
+    { "showIf": { "distanceSource": "regionEdge", "maxInside": ["0", "0.0"] }, "text": "{nBands} inside, then an open one, and " },
+    { "showIf": { "distanceSource": "regionEdge", "maxInside": { "above": 0 } }, "text": "up to {maxInside} inside and " },
+    { "showIf": { "distanceSource": "regionEdge", "maxOutside": ["0", "0.0"] }, "text": "{nBands} outside, then an open one." },
+    { "showIf": { "distanceSource": "regionEdge", "maxOutside": { "above": 0 } }, "text": "up to {maxOutside} outside." },
+    " For each population ({pops}), its share of the cells in a band was compared with its share over all bands together, as a log2 ratio with 0.5 added to every count. A population rare in the image can therefore read as enriched in a band with few cells, even with none of its own there. Shares are of ",
+    { "showIf": { "referencePops": { "maxItems": 0 } }, "text": "all cells in the segmentations that hold counted cells." },
+    { "showIf": { "referencePops": { "minItems": 1 } }, "text": "the reference cells ({referencePops}) and every counted cell." },
+    { "showIf": { "distanceSource": "structure" }, "text": " Peak, centroid, width, onset and order were read from the shares, without the open band. In time-lapse images, distances were taken within a frame, a cell counted once per frame, and frames without a {structurePops} cell were left out." },
+    { "showIf": { "distanceSource": "regionEdge", "densityArea": "image" }, "text": " Peak, centroid, width, onset and order were read from the shares, without any open band. Densities are cells per band area in the image, padding from drift correction included." },
+    { "showIf": { "distanceSource": "regionEdge", "densityArea": "tissue" }, "text": " Peak, centroid, width, onset and order were read from the density (cells per band area inside the tissue outline {tissueEdge}), or from the shares where no area was available, without any open band." },
+    { "showIf": { "distanceSource": "regionEdge" }, "text": " In time-lapse images, a cell counted once per frame." }
+  ],
   "purpose": "Populations near a structure or across a region edge, in distance bands",
   "useWhen": ["Cell types around germinal centres, follicles, vessels or aggregates", "Which populations peak inside or outside a region edge (after Region edge)", "After Detect aggregates or Region clustering: their cells make the structure"],
   "notWhen": ["Each cell's own distance to a target: use Cell contacts", "Who neighbours whom across the whole tissue: use Interaction matrix"],
@@ -78,7 +93,7 @@
       "multiple": true,
       "acrossSegmentations": true,
       "default": [],
-      "tip": "Its cells mark the structure, e.g. a region or aggregated cells"
+      "tip": "Cells marking the structure, e.g. a region; distances run to their centres"
     },
     {
       "key": "pops",
@@ -100,7 +115,7 @@
       "multiple": true,
       "acrossSegmentations": true,
       "default": [],
-      "tip": "Shares are of these cells; empty = all cells"
+      "tip": "Shares are of these and the counted cells; empty = all cells where any is counted"
     },
     {
       "key": "bandWidth",
@@ -111,7 +126,7 @@
       "max": 500,
       "step": 1,
       "default": 15,
-      "tip": "Width of each distance band from the structure"
+      "tip": "Width of each distance band"
     },
     {
       "key": "nBands",

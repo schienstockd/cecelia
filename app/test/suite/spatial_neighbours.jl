@@ -402,6 +402,14 @@ end
     @test isnan(d[2]) && id[2] == 0.0               # no B in frame 2
 end
 
+# What the Methods text states (docs/validation/runs/2026-12-26-methods-audit-cell-contacts.md): a cell in
+# both populations finds itself, not its neighbour 3 µm away. A defect, #3440: change the text with the fix.
+@testset "cellContacts — a cell also in the target is matched to itself, as its Methods text says" begin
+    c = [0.0 0.0; 3.0 0.0]
+    d, id = Cecelia._nearest_contacts(c, nothing, c, [11, 22], nothing)
+    @test d == [0.0, 0.0] && id == [11.0, 22.0]
+end
+
 # End to end on a real tracked timecourse: every contact pair must share a frame.
 @testset "cellContacts pairs within a frame (KDIeEm)" begin
     h5 = fixture_path("testpr", "1", "KDIeEm", "labelProps", "B.h5ad")
