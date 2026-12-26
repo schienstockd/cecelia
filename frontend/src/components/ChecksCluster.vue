@@ -6,7 +6,7 @@
 // The label is the collapse toggle: collapsed (the default, so the set row stays one line beside the
 // gesture hints) each check keeps its icon + count and moves its name into the tooltip. A per-viewer
 // preference (profileStorage via useStoredSectionOpen), not per set or page.
-import { computed, provide } from 'vue'
+import { computed, provide, useTemplateRef } from 'vue'
 import { useProjectStore } from '../stores/project'
 import { CHECKS_COLLAPSED, qcCheckView } from '../lib/checks'
 import { useStoredSectionOpen } from '../utils/sectionOpen'
@@ -20,6 +20,9 @@ defineEmits<{ toggleQcFilter: [] }>()
 
 const project = useProjectStore()
 
+const design = useTemplateRef<InstanceType<typeof DesignCheckButton>>('design')
+defineExpose({ openDesign: () => design.value?.openDialog() })
+
 const open = useStoredSectionOpen('cc.checksOpen', false)
 provide(CHECKS_COLLAPSED, computed(() => !open.value))
 const qc = computed(() => qcCheckView(project.sets.find(s => s.uid === props.setUid)?.images ?? [], props.qcFilterOn))
@@ -32,7 +35,7 @@ const qc = computed(() => qcCheckView(project.sets.find(s => s.uid === props.set
       Checks<i class="pi" :class="open ? 'pi-chevron-left' : 'pi-chevron-right'" />
     </button>
     <AcqCheckButton :set-uid="setUid" />
-    <DesignCheckButton :set-uid="setUid" />
+    <DesignCheckButton ref="design" :set-uid="setUid" />
     <CheckButton label="QC" :state="qc.state" :count="qc.count" :tip="qc.tip" :pressed="qcFilterOn"
                  :disabled="!qc.count && !qcFilterOn" @click="$emit('toggleQcFilter')" />
     <CohortCheckButton :module="module" :set-uid="setUid" :funs="cohortFuns" />

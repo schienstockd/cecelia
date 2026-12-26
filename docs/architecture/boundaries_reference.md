@@ -96,7 +96,7 @@ Caller files per side; matching rules from `scripts/judge/coherence.py`, comment
 | `/api/observer` | 6 | `api/src/observer_api.jl`, `api/src/routes/image.jl` | 2 | 1 |  |  |  |
 | `/api/tracking` | 6 | `api/src/tracking_api.jl` | 6 |  |  |  |  |
 | `/api/claim` | 5 | `api/src/claim_review.jl`, `api/src/routes/claim.jl` | 1 | 1 |  |  |  |
-| `/api/leads` | 5 | `api/src/leads.jl` |  | 1 |  |  |  |
+| `/api/leads` | 5 | `api/src/leads.jl` | 1 | 1 |  |  |  |
 | `/api/plots` | 5 | `api/src/gating_api.jl`, `api/src/plotting_api.jl` | 7 | 1 |  |  |  |
 | `/api/app` | 4 | `api/src/app_api.jl` | 1 |  |  |  |  |
 | `/api/board-assets` | 4 | `api/src/routes/project.jl`, `api/src/server.jl` | 6 |  |  |  |  |
@@ -143,10 +143,6 @@ Caller files per side; matching rules from `scripts/judge/coherence.py`, comment
 Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 
 - `/api/kiwi/refs/cells` — kept for MCP / overlay consumers (docs/API.md)
-- `/api/leads/decide` — the Find leads button is the next phase (docs/todo/FIND_LEADS_PLAN.md)
-- `/api/leads/start` — the Find leads button is the next phase (docs/todo/FIND_LEADS_PLAN.md)
-- `/api/leads/status` — the Find leads button is the next phase (docs/todo/FIND_LEADS_PLAN.md)
-- `/api/leads/stop` — the Find leads button is the next phase (docs/todo/FIND_LEADS_PLAN.md)
 - `/api/system/weights` — manual status of the model-weights job (curl / script); installer, boot and preview start it
 - `/api/system/weights/fetch` — manual re-fetch of missing weights, e.g. after an offline first start
 - `/api/viewer/record-test` — smoke test of the offline renderer, called from api/test
@@ -196,10 +192,10 @@ Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 | `gpu:lend` | `api/src/gpu_lend.jl` | `frontend/src/composables/useGpuLend.ts` |
 | `gpu:return` | `api/src/gpu_lend.jl` | `frontend/src/composables/useGpuLend.ts` |
 | `kiwi:done` | `api/src/kiwi_api.jl` | `frontend/src/stores/kiwi.ts` |
-| `kiwi:step` | `api/src/kiwi_api.jl` | `frontend/src/components/AcqCheckDialog.vue`, `frontend/src/stores/kiwi.ts` |
+| `kiwi:step` | `api/src/kiwi_api.jl` | `frontend/src/components/AcqCheckDialog.vue`, `frontend/src/stores/kiwi.ts`, `frontend/src/stores/leads.ts` |
 | `lab_log_updated` | `api/src/routes/image.jl`, `api/src/routes/lab_log.jl` | `frontend/src/stores/ws.ts` |
 | `labels:edited` | `api/src/label_edits_api.jl` | `frontend/src/composables/useVwEditMode.ts` |
-| `leads:run` | `api/src/leads.jl` | `frontend/src/stores/kiwi.ts` |
+| `leads:run` | `api/src/leads.jl` | `frontend/src/stores/kiwi.ts`, `frontend/src/stores/leads.ts` |
 | `movies:changed` | `api/src/figures_api.jl` | `frontend/src/stores/ws.ts` |
 | `notebooks_changed` | `api/src/notebooks_api.jl` | `frontend/src/components/NotebookTable.vue` |
 | `plot:request` | `api/src/viewer_request.jl` | `frontend/src/components/canvas/SummaryCanvas.vue`, `frontend/src/stores/canvasPanelExports.ts` |

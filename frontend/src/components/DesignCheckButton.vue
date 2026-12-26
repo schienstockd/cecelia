@@ -29,6 +29,7 @@ function openDialog() {
   images.value = set.value.images.map(i => ({ uid: i.uid, name: i.name, oriPath: i.oriPath, attr: { ...(i.attr ?? {}) } }))
   open.value = true
 }
+defineExpose({ openDialog })   // Find leads opens it from its popover (ChecksCluster passes it on)
 </script>
 
 <template>

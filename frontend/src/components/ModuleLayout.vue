@@ -42,7 +42,7 @@
   See docs/UI.md for the full module page authoring guide.
 -->
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUpdated, onBeforeUnmount, useSlots } from 'vue'
+import { ref, computed, watch, onMounted, onUpdated, onBeforeUnmount, useSlots, useTemplateRef } from 'vue'
 import { profileStorage } from '../utils/profileStorage'
 import { debouncedSave } from '../utils/debouncedSave'
 import { onRevealPlots, setSectionOpen, useStoredSectionOpen } from '../utils/sectionOpen'
@@ -63,6 +63,7 @@ import SuggestInput from './SuggestInput.vue'
 import { rowsToCsv, downloadBlob } from '../plots/export'
 import SetBar from './SetBar.vue'
 import ChecksCluster from './ChecksCluster.vue'
+import FindLeadsButton from './FindLeadsButton.vue'
 import ImageTable from './ImageTable.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import CollapsiblePanel from './CollapsiblePanel.vue'
@@ -343,6 +344,7 @@ function exportCsv() {
 // The ⋯ menu holds the episodic set-wide actions: CSV, the processed-with filter, maximise, and the
 // set's ID. What a user toggles while reading the table —
 // the checks, the row filters, the attribute filter — stays in the row.
+const checks = useTemplateRef<InstanceType<typeof ChecksCluster>>('checks')
 const moreOpen = ref(false)
 const moreAnchor = ref<HTMLElement | null>(null)
 const { isCopied: copiedSetUid, copy: copySetUid } = useCopyFlash()
@@ -399,9 +401,11 @@ const resultStyle = computed(() => result.value ? TASK_STATUS[result.value.statu
                 class="cc-gesture-line"><kbd>Ctrl</kbd>-click adds · <kbd>Shift</kbd>-click a range</span>
           <div class="table-tools" v-if="activeSet && activeSet.images.length > 0">
             <!-- Checks: Acquisition, Design, QC (its click is the qcFlagged row filter), Cohort -->
-            <ChecksCluster :set-uid="activeSet.uid" :module="module" :cohort-funs="cohortFuns"
+            <ChecksCluster ref="checks" :set-uid="activeSet.uid" :module="module" :cohort-funs="cohortFuns"
               :qc-filter-on="!!rowFilterActive.qcFlagged"
               @toggle-qc-filter="rowFilterActive.qcFlagged = !rowFilterActive.qcFlagged" />
+            <!-- beside the checks, not one of them: it has no pass or fail -->
+            <FindLeadsButton :set-uid="activeSet.uid" @open-design="checks?.openDesign()" />
             <!-- Row filters (Excluded / Imported / Scored) — declared in utils/rowFilters.ts -->
             <button v-for="f in rowFilters" :key="f.def.id"
               class="filter-toggle" :class="{ active: f.btn.on }"
