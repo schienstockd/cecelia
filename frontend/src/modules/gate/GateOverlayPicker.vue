@@ -14,6 +14,8 @@ import SearchSelect from '../../components/SearchSelect.vue'
 import CcToggle from '../../components/CcToggle.vue'
 import { fetchSegmentationPops } from '../../plots/populations'
 import { pickerRows } from '../../plots/series'
+import { popPickGroups } from '../../utils/searchSelect'
+import { rootLabel } from '../../utils/popName'
 import type { SegmentationPops } from '../../plots/types'
 import { poolImages, type OverlayBase } from '../../plots/gateOverlays'
 import { useProjectStore } from '../../stores/project'
@@ -75,9 +77,8 @@ watch(from, () => { if (open.value) load() })
 const popGroups = computed(() => {
   const g = groups.value.find(x => x.valueName === vn.value)
   const rows = g ? pickerRows(g.populations, props.tracks).filter(r => !r.inert) : []
-  const options = [{ value: `${props.base.popType}|root`, label: props.tracks ? 'all tracks' : 'all cells' },
-    ...rows.map(r => ({ value: `${r.popType}|${r.path}`, label: `${'  '.repeat(r.depth)}${r.name}`, hint: r.path }))]
-  return [{ options }]
+  return popPickGroups(rows, { root: { value: `${props.base.popType}|root`, label: rootLabel(props.tracks) },
+                               value: r => `${r.popType}|${r.path}` })
 })
 function pick(v: string) {
   const i = v.indexOf('|')

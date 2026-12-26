@@ -43,6 +43,58 @@ The method is the task's `methodsText` (`cellNeighbours.json`). Below it:
 Pinned by `python/cecelia/tests/test_neighbour_graph_definition.py` (each method against its definition, small
 frames), `test_spatial_knn_edges.py`, `test_window_grid_depth.py` and `test_spatial_utils.py`.
 
+## Cell contacts, points (`spatialAnalysis.cellContacts`)
+
+The method is the task's `methodsText` (`cellContacts.json`). Below it:
+
+- **Distance** is between cell centres in µm, X and Y, plus Z when the cell table has it, each axis by its own
+  pixel size. Two touching cells are about one cell diameter apart, so the threshold is a centre distance, not a
+  gap. A distance equal to the threshold counts. A stack with no Z spacing runs at 1 µm per plane.
+- **Only the nearest target cell** is recorded, however far it is. The columns don't say how many are in reach.
+- **A cell in both populations** finds itself: 0 µm, in contact, its own label as `contact_id` (#3440). Contacts
+  within one population therefore read 100%. *Cell contacts (meshes)* does the same.
+- **Targets.** Each picked population gets its own columns. The same population path in several segmentations is
+  one target, and `contact_id` doesn't say which segmentation the label is from.
+- **No target cell in a frame:** the distance is empty, `contact_id` 0 and `contact` 0, so the cell counts as not
+  in contact in a share. Cells outside Population A are empty in every column.
+- **A target without any cells** is skipped with a QC warning, and columns from an earlier run stay (#3442).
+- **Frame numbers on one side only:** all frames are searched together, and the log says so.
+- **A 2D and a 3D segmentation** can't be compared: the run fails.
+- **Image border.** Nothing is corrected: a cell near the border can have a nearer partner outside the image.
+
+Pinned by `app/test/suite/spatial_neighbours.jl` (*cellContacts …*) and `harness_interactions.jl` (planted pairs).
+
+## Proximity profile (`spatialAnalysis.proximityProfile`)
+
+The method is the task's `methodsText` (`proximityProfile.json`); the arithmetic is in `proximity_bands.jl` and
+`proximity_waves.jl`. Below it:
+
+- **Bands** include their outer edge. A maximum that isn't a multiple of the width shortens the last band.
+- **Distance to a structure** is to the centre of its nearest cell, not to its surface. A vessel or follicle
+  segmented as one large object is a single point; use a region edge for those.
+- **Reference.** With none picked it is every cell of the segmentations that hold counted cells. An image where
+  one population is empty can so lose a whole segmentation from it (#3447): pick the reference to avoid that. Counted cells are always added, so a share never exceeds 1. Structure cells are in neither the counts nor the reference.
+- **Cells in no band** are in neither share: those without a distance, and those past a maximum. So a maximum
+  changes the enrichment of the bands that stay.
+- **Enrichment** is log2 of `((n + 0.5) / (band + 0.5)) / ((population + 0.5) / (all + 0.5))`. In a small band this
+  lifts rare populations: one with no cell there reads above 0 when the band has fewer than about 0.5 divided by its
+  image share, so 50 cells for a 1% population (#3441). Read the cell counts beside it. An empty band has no value.
+- **No test.** There is no permutation and no p-value. The image is the unit: a movie's cells are pooled over
+  frames within it, and the plots compare images.
+- **Peak and the rest** weigh every closed band alike, whatever its cell count. An empty band counts as 0. Onset is
+  where 10% of the summed values, from the innermost band out, is reached. Order is by centroid.
+- **Density** (region edge only) is cells per band area, summed over frames on a movie. The area of the image
+  includes the padding of a drift-corrected movie, which makes the outer bands read low (#3436): with half of a
+  planted canvas empty, 1,100 instead of 11,100 cells/mm². A tissue outline avoids this. It is drawn from
+  the cells, though, so where they are sparse the gaps are not area and the density reads high. Counts are not cut to it.
+- **Region edge** distances come from *Distance to region edge*, with its limits. Re-using a region name on a
+  second segmentation pairs one outline's areas with another's distances (#3435).
+- **Image border.** Nothing is corrected: a cell near the border can be closer to a structure outside the image.
+- **QC** warns on bands under 20 reference cells and on a population with no cell in any band.
+
+Pinned by `app/test/suite/proximity_profile.jl`, `proximity_waves.jl`, `proximity_reference_superset.jl` and
+`proximity_single_population.jl`.
+
 ## Distance to region edge (`spatialAnalysis.regionEdge`)
 
 The method is the task's `methodsText` (`regionEdge.json`); the geometry is in

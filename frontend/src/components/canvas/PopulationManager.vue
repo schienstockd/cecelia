@@ -36,7 +36,9 @@ import ColourPicker from '../ColourPicker.vue'
 import { parseFilterValues, filterSummary } from '../../utils/filterPopForm'
 import { termsToSpec, specToTerms, booleanSpecValid, booleanSummary,
          type BooleanTerm } from '../../utils/booleanPopForm'
-import { popNameError, popPath, isInSubtree, nextClusterPopName, popDisplayLabels } from '../../utils/popName'
+import { popNameError, popPath, isInSubtree, nextClusterPopName, popDisplayLabels, rootLabel } from '../../utils/popName'
+import { popPickGroups } from '../../utils/searchSelect'
+import SearchSelect from '../SearchSelect.vue'
 import { pooledNoteText } from '../../utils/popChanges'
 import { claudeProposal } from '../../utils/authorStamp'
 import { useInlineEdit } from '../../composables/useInlineEdit'
@@ -52,7 +54,7 @@ import { eyeKey, offPaths, popEyeOn, popTypeSwitch } from '../../utils/viewer/po
 import { isTypingTarget } from '../../utils/typingTarget'
 import { missingColumnsReason } from '../../utils/gatingCopyWarnings'
 import { SEVERITY } from '../../lib/severity'
-import { measureGroups, groupedCols } from '../../utils/measureGroups'
+import { measureGroups, groupedCols, isTrackPopType } from '../../utils/measureGroups'
 import { convertGateKind, otherGateKind } from '../../plots/gateGeometry'
 import { allSelected, bulkTurnsOn, fileManagerPick } from '../../utils/tableSelection'
 import { actionEnabled, actionTargets, deleteArmedTip, deleteCount, deletedTrackPops, moveTargetsFor, selectionRoots, sharedParent,
@@ -420,9 +422,10 @@ const filterMeasures = computed(() => groupedCols(filterGroups.value))
 // Parent choices for the pop-defining forms (filter + combination). When EDITING, the pop's own
 // subtree is excluded — moving a population under its own descendant is a cycle (Julia `move_pop!`
 // rejects it; this never offers it). One helper, because both forms need exactly this list.
-const parentChoices = (exclude: string | null) => ['root', ...visiblePops.value
-  .filter(p => !p.transient && (!exclude || !isInSubtree(p.path, exclude)))
-  .map(p => p.path)]
+// As the tree picker (`popPickGroups`): every population dropdown indents, colours and counts the same.
+const parentChoices = (exclude: string | null) => popPickGroups(visiblePops.value
+  .filter(p => !p.transient && (!exclude || !isInSubtree(p.path, exclude))),
+  { root: { value: 'root', label: rootLabel(isTrackPopType(g.popType)) }, count: p => g.stats[p]?.count })
 const parentOptions = computed(() => parentChoices(fpEditPath.value))
 
 function addFpCond() { fpConds.value.push({ measure: filterMeasures.value[0] ?? '', fun: 'gt', values: '' }) }
@@ -502,9 +505,9 @@ const bpOp = ref<'and' | 'or'>('or')
 const bpTerms = ref<BooleanTerm[]>([{ path: '', negate: false }])
 // What can be combined: any real population except the one being edited and its own subtree (which
 // depends on it, so combining it would be a loop the server rejects) and the transient viewer pop.
-const boolTermOptions = computed(() => visiblePops.value
-  .filter(p => !p.transient && (!bpEditPath.value || !isInSubtree(p.path, bpEditPath.value)))
-  .map(p => p.path))
+const boolTermOptions = computed(() => popPickGroups(visiblePops.value
+  .filter(p => !p.transient && (!bpEditPath.value || !isInSubtree(p.path, bpEditPath.value))),
+  { count: p => g.stats[p]?.count }))
 const boolParentOptions = computed(() => parentChoices(bpEditPath.value))
 // a path → the population's own name, for the summary line (paths get long and the leaf is the name)
 // a combined pop's terms can come from anywhere in the tree: two sharing a name are named apart
@@ -710,9 +713,8 @@ function addMenuPopsToKiwi() {
           <ColourPicker v-model="fpColour" />
         </div>
         <label class="pm-ff-row cc-muted cc-fs-xs">Under
-          <select v-model="fpParent" v-tooltip.top="'Parent population — its cells are the ones this filters'">
-            <option v-for="o in parentOptions" :key="o" :value="o">{{ o === 'root' ? '(all cells)' : o }}</option>
-          </select>
+          <SearchSelect v-model="fpParent" :groups="parentOptions" aria-label="Parent population"
+                        v-tooltip.top="'Parent population — its cells are the ones this filters'" />
         </label>
         <div v-for="(c, i) in fpConds" :key="i" class="pm-ff-cond cc-muted cc-fs-xs">
           <select v-model="c.measure" class="pm-ff-measure" v-tooltip.top="'Measure this condition filters on'">
@@ -753,10 +755,8 @@ function addMenuPopsToKiwi() {
              a long parent path pushes the pair onto a second line. -->
         <div class="cc-row cc-row-tight cc-muted cc-fs-xs">
           <label class="cc-row-group pm-ff-parent">Under
-            <select v-model="bpParent"
-                    v-tooltip.top="'Parent population — the cells this combination is drawn from'">
-              <option v-for="o in boolParentOptions" :key="o" :value="o">{{ o === 'root' ? '(all cells)' : o }}</option>
-            </select>
+            <SearchSelect v-model="bpParent" :groups="boolParentOptions" aria-label="Parent population"
+                          v-tooltip.top="'Parent population — the cells this combination is drawn from'" />
           </label>
           <label class="cc-row-group">, in
             <select v-model="bpOp" v-tooltip.top="'How the included populations combine'">
@@ -770,10 +770,8 @@ function addMenuPopsToKiwi() {
             <option :value="false">is</option>
             <option :value="true">is not</option>
           </select>
-          <select v-model="t.path" class="pm-ff-measure" v-tooltip.top="'Population to combine'">
-            <option value="" disabled>population…</option>
-            <option v-for="o in boolTermOptions" :key="o" :value="o">{{ o }}</option>
-          </select>
+          <SearchSelect v-model="t.path" class="pm-ff-measure" :groups="boolTermOptions" placeholder="population…"
+                        aria-label="Population to combine" v-tooltip.top="'Population to combine'" />
           <button v-if="bpTerms.length > 1" class="pm-icon cc-btn cc-btn-bare cc-btn-icon"
                   @click="removeBoolTerm(i)" v-tooltip.left="'Remove'">
             <i class="pi pi-times" />
@@ -955,7 +953,7 @@ function addMenuPopsToKiwi() {
           <template v-if="moveMode">
             <div class="cc-actions-head">Move {{ bulk ? `${menuPaths.length} populations` : `“${actionsPop.name}”` }} under</div>
             <button v-for="t in moveTargets" :key="t" class="cc-actions-item pm-move-target"
-                    @click.stop="moveTo(t)">{{ t === 'root' ? 'All cells' : t }}</button>
+                    @click.stop="moveTo(t)">{{ t === 'root' ? rootLabel(isTrackPopType(g.popType)) : t }}</button>
             <div v-if="!moveTargets.length" class="cc-actions-head">nowhere else to put it</div>
           </template>
           <template v-else>
@@ -1172,6 +1170,8 @@ function addMenuPopsToKiwi() {
   border-radius: var(--cc-radius-xs); }
 .pm-ff-cond select, .pm-ff-row select { padding: 2px 1.4rem 2px 4px; }
 .pm-ff-measure { flex: 1; min-width: 0; }
+/* the parent picker (SearchSelect, a tree) takes the row's slack */
+.pm-ff-row .ss { flex: 1; min-width: 0; }
 .pm-ff-fun { width: 56px; }
 .pm-ff-vals { width: 64px; padding: 2px 4px; }
 .pm-ff-actions { display: flex; justify-content: space-between; align-items: center; }
@@ -1187,7 +1187,7 @@ function addMenuPopsToKiwi() {
 .pm-ff-neg { width: 62px; }
 /* the parent pair shares its line with the operator, so IT takes the slack (and shrinks) rather than
    sizing to its longest option — a deep path would otherwise push "in any of" off the row */
-.pm-ff-parent, .pm-ff-parent select { flex: 1; min-width: 0; }
+.pm-ff-parent, .pm-ff-parent .ss { flex: 1; min-width: 0; }
 .pm-bool-badge { color: var(--cc-ink-blue); }
 .pm-filter-badge { font-size: var(--cc-fs-2xs); color: var(--cc-accent); margin-left: 2px; opacity: 0.8; }
 button.pm-filter-badge { border: none; background: none; cursor: pointer; padding: 2px; }

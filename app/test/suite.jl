@@ -480,6 +480,14 @@ include(joinpath(@__DIR__, "suite", "acq_check_sampling.jl"))
 include(joinpath(@__DIR__, "suite", "claim_checks.jl"))
 include(joinpath(@__DIR__, "suite", "claim_checks_coverage.jl"))
 include(joinpath(@__DIR__, "suite", "claim_checks_design.jl"))
+# Find leads, the engine (leads.jl): planted and shuffled tables, the refusals, one project read
+include(joinpath(@__DIR__, "suite", "leads.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_leads_shared_cells.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_leads_tracked_key.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_leads_partly_tracked.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_leads_match_depth.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_leads_class_gate.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_leads_gate_that_differs.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_claim_same_source.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_custom_v3_checkpoint_cite.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_even_frames_cite.jl"))
@@ -678,10 +686,13 @@ include(joinpath(@__DIR__, "suite", "fine_flags.jl"))
 include(joinpath(@__DIR__, "suite", "track_swap_then_join_daughters.jl"))
 include(joinpath(@__DIR__, "suite", "track_swap_earlier_daughter.jl"))
 include(joinpath(@__DIR__, "suite", "track_swap_granddaughter.jl"))
+include(joinpath(@__DIR__, "suite", "track_link.jl"))   # the viewer's Link as ops, and what ops changed
+include(joinpath(@__DIR__, "suite", "track_link_mothers_sisters.jl"))
 include(joinpath(@__DIR__, "suite", "track_join_mother_into_daughter.jl"))
 include(joinpath(@__DIR__, "suite", "track_join_grandmother_kept.jl"))
 include(joinpath(@__DIR__, "suite", "label_edits.jl"))   # edits drawn in the viewer: log, overlay, Draw rule
 include(joinpath(@__DIR__, "suite", "label_edits_replaced_mask.jl"))   # no log pairs two masks
+include(joinpath(@__DIR__, "suite", "track_edits.jl"))   # track edits in the same log: replay, retiring, which runs wait
 include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
 
 # ── Which segmentation / version a result came from ───────────────────────
