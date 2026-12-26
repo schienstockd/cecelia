@@ -45,7 +45,8 @@
 "plots+boards"     = ["app/src/plotting/", "app/src/analysis_board_spec.jl", "app/src/analysis_boards.jl",
                       "app/src/workbench_units.jl",
                       "app/src/analysis_runs.jl", "app/src/analysis_export_provenance.jl",
-                      "app/src/figures.jl", "app/src/cell_cards.jl", "app/src/view_profiles.jl"]
+                      "app/src/figures.jl", "app/src/cell_cards.jl", "app/src/view_profiles.jl",
+                      "app/src/leads.jl", "app/src/leads/"]   # Find leads: compares the values the plots draw
 "hpc"              = ["app/src/hpc/"]
 "ai+lab log"       = ["app/src/ai/", "app/src/lab_log_context.jl"]
 "logging"          = ["app/src/log_stream.jl"]

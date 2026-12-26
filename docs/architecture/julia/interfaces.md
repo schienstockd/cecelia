@@ -519,7 +519,7 @@ classDiagram
 
 ## `PyDispatch`
 
-Defined in `app/src/py_runner.jl:190` · 1 subtypes · 16 required, 1 with a default
+Defined in `app/src/py_runner.jl:169` · 1 subtypes · 16 required, 1 with a default
 
 **To add a subtype** — implement the required and expected functions; override an optional one only to change its default.
 
