@@ -89,16 +89,23 @@ end
 """
     track_net_changes(stored, shown) -> (; changes, added)
 
-What a replay came to. `changes`: the cells of the table `stored` whose track differs in `shown`, a cell that is gone
-included (`after` 0). `added`: the cells that are not in the table yet, `(; label, t, track)`.
+What a replay came to. `changes`: the cells of the table `stored` whose track or `track_source` differs in `shown`,
+`(; label, before, after, source)`; a tracked cell that is gone has `after` 0 and no source. `added`: the cells that are not in the table yet,
+`(; label, t, track, source)`. `source` is the one in `shown`, "" for none: a cell taken over by a track gets that track's.
 """
 function track_net_changes(stored::DataFrame, shown::DataFrame)
-    now = Dict(Int(l) => _track_or_zero(v) for (l, v) in zip(shown.label, shown.track_id))
-    changes = track_changes(stored.label, stored.track_id, [get(now, Int(l), 0) for l in stored.label])
+    sources(df) = TRACK_SOURCE_OBS in names(df) ? String.(coalesce.(df[!, TRACK_SOURCE_OBS], "")) : fill("", nrow(df))
+    now = Dict(Int(l) => (_track_or_zero(v), s) for (l, v, s) in zip(shown.label, shown.track_id, sources(shown)))
+    changes = @NamedTuple{label::Int, before::Int, after::Int, source::String}[]
+    for (l, v, was) in zip(stored.label, stored.track_id, sources(stored))
+        before, (after, source) = _track_or_zero(v), get(now, Int(l), (0, ""))
+        gone = !haskey(now, Int(l))
+        (gone ? before == 0 : (after, source) == (before, was)) || push!(changes, (; label = Int(l), before, after, source))
+    end
     known = Set(Int.(stored.label))
-    added = [(label = Int(l), t = Int(t), track = _track_or_zero(v))
-             for (l, t, v) in zip(shown.label, shown.centroid_t, shown.track_id) if !(Int(l) in known)]
-    (; changes, added = sort!(added; by = first))
+    added = [(label = Int(l), t = Int(t), track = now[Int(l)][1], source = now[Int(l)][2])
+             for (l, t) in zip(shown.label, shown.centroid_t) if !(Int(l) in known)]
+    (; changes = sort!(changes; by = first), added = sort!(added; by = first))
 end
 
 # ── Making an edit ───────────────────────────────────────────────────────────────

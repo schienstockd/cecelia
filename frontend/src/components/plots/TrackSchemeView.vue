@@ -59,6 +59,7 @@ import {
   type TrackIssue, type TrackOp, type TrackThresholds,
 } from '../../lib/trackCorrection'
 import { submitTrackOps } from '../../lib/trackOpsRun'
+import { useWaitingEdits } from '../../composables/useWaitingEdits'
 import { useTrackOpsQueueStore, trackOpsKey } from '../../stores/trackOpsQueue'
 import { useCorrectionCockpitStore } from '../../stores/correctionCockpit'
 import type { TrackPathMap } from '../../plots/trackPaths'
@@ -558,7 +559,11 @@ function queue(op: TrackOp | null) {
 // `suggestedOps` and `manualActions` helpers stay in lib/trackCorrection so the cockpit can
 // import them without a second copy.
 
+// what this draws is the stored table; edits made in the viewer are not in it until *Update measures*
+const waiting = useWaitingEdits(toRef(props, 'projectUid'), imageUid, valueName)
+
 function apply() {
+  if (waiting.refusal.value) { lastQueued.value = waiting.refusal.value; return }
   if (submitTrackOps({
     projectUid: props.projectUid, setUid: props.setUid, imageUid: imageUid.value,
     valueName: valueName.value, ops: pending.value, source: 'tracks',
@@ -1061,6 +1066,7 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
     <div ref="host" class="tsv-host" @click="onClick" @mousemove="onMove"
          @mouseleave="hover = ''" @wheel="onWheel" />
     <PlotSpinner v-if="loading" label="Loading tracks" />
+    <InlineNote v-if="waiting.note.value" severity="warn" :short="waiting.note.value" :detail="waiting.refusal.value" />
     <InlineNote v-if="answerError" severity="warn" short="Not saved" :detail="answerError" />
     <TrackFlagList v-if="selectedFlags.length" class="tsv-flags" :flags="selectedFlags" :busy="answering"
                    @answer="f => answerFlag(f, true)" />

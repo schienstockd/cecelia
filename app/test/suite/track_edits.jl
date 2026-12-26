@@ -104,7 +104,7 @@ end
         net = track_net_changes(stored, r.frame)
         after = Dict(c.label => c.after for c in net.changes)
         @test after[203] == 0 && after[104] == after[105] == 2 && after[204] == after[205] != 2
-        @test Set(keys(after)) == Set([203, 104, 105, 204, 205]) && net.added == [(label = 1000, t = 3, track = 2)]
+        @test Set(keys(after)) == Set([203, 104, 105, 204, 205]) && net.added == [(label = 1000, t = 3, track = 2, source = "")]
 
         st = _te_log(dir)
         @test [e.kind for e in st.edits] == ["draw", "track_link", "merge"] && st.edits[1].track !== nothing
@@ -368,6 +368,29 @@ _te_tracks(df::DataFrame) = (Set(_te_cells(df, id) for id in track_ids_present(d
     # every action was reached often enough to mean something
     @test [k => get(n_done, k, 0) for k in ("drawn", "drawn into", "delete", "merge", "erase", "split", "track_link", "track_break",
                                              "track_points_remove", "track_remove", "undo", "redo", "retired", "applied") if get(n_done, k, 0) < 30] == []
+end
+
+@testset "track edits: a cell taken over by a track gets the source of that track" begin
+    # 1 was tracked for population A, 2 and 3 for B; 9.. have no track and no source
+    df = _te_frame((1, 0:1), (2, 1:5), (3, 4:5), (0, 2:2))
+    df[!, :track_source] = Vector{Union{Missing,String}}([isnan(i) ? missing : i == 1 ? "A" : "B" for i in df.track_id])
+    of(net) = Dict(c.label => (c.after, c.source) for c in net.changes)
+    linked = track_edit(df, "track_link"; track_id = 1, label = _te_label(2, 2)).frame
+    @test of(track_net_changes(df, linked)) == Dict(_te_label(2, t) => (1, "A") for t in 2:5)
+    # a chain: the part split off keeps what it had taken over, and hands it on
+    broken = track_edit(linked, "track_break"; label = _te_label(2, 3)).frame
+    part = only(setdiff(track_ids_present(broken), 1:3))
+    chain = track_edit(broken, "track_link"; track_id = part, label = _te_label(3, 5)).frame
+    net = track_net_changes(df, chain)
+    @test of(net)[_te_label(3, 5)] == (part, "A") && of(net)[_te_label(2, 2)] == (1, "A") && !haskey(of(net), _te_label(3, 4))
+    # the same track with another source is a change too; a cell that is gone has none
+    @test isempty(track_net_changes(df, copy(df)).changes)
+    same = copy(df); same[same.label .== 201, :track_source] .= "A"
+    @test track_net_changes(df, same).changes == [(label = 201, before = 2, after = 2, source = "A")]
+    @test track_net_changes(df, df[df.label .!= 902, :]).changes == []
+    # a tracked cell that is gone: no track, no source
+    @test track_net_changes(df, df[df.label .!= 201, :]).changes == [(label = 201, before = 2, after = 0, source = "")]
+    @test only(track_net_changes(df[df.label .!= 100, :], df).added) == (label = 100, t = 0, track = 1, source = "A")
 end
 
 @testset "track edits: a line cut short by a kill is not in force, whole or in part" begin

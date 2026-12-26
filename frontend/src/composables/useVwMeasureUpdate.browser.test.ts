@@ -18,7 +18,7 @@ describe('Update measures', () => {
   })
   async function open() {
     const { e } = await setup()
-    const u = effectScope().run(() => useVwMeasureUpdate({ projectUid: 'p', imageUid: 'i', imageName: () => 'movie', edit: e }))!
+    const u = effectScope().run(() => useVwMeasureUpdate({ projectUid: 'p', imageUid: 'i', imageName: () => 'movie', edit: e, onRun: () => {} }))!
     return { e, u }
   }
 

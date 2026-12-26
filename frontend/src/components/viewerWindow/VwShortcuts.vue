@@ -5,8 +5,11 @@
 -->
 <script setup lang="ts">
 import { EDIT_SHORTCUTS } from '../../utils/viewer/labelEdit'
+import { TRACK_SHORTCUTS } from '../../utils/viewer/trackEdit'
 
-defineProps<{ select: boolean; edit: boolean }>()
+const props = defineProps<{ select: boolean; edit: boolean; tracks?: boolean }>()
+const EDIT = [{ name: 'Edit cells', rows: EDIT_SHORTCUTS, tracks: false }, { name: 'Edit tracks', rows: TRACK_SHORTCUTS, tracks: true }]
+const active = (tracks: boolean) => props.edit && !!props.tracks === tracks
 const SHORTCUTS: { keys: string; pan: string; select: string }[] = [
   { keys: 'Drag',          pan: '2D: pan · 3D: rotate',   select: 'Rectangle (2D)' },
   { keys: 'Shift + drag',  pan: 'Pan',                    select: 'Pan (escape hatch)' },
@@ -43,11 +46,13 @@ const SHORTCUTS: { keys: string; pan: string; select: string }[] = [
         <td class="cc-muted cc-fs-2xs" :class="{ 'vw-keys-active': !select }">{{ s.pan }}</td>
         <td class="cc-muted cc-fs-2xs" :class="{ 'vw-keys-active': select }">{{ s.select }}</td>
       </tr>
-      <tr><td colspan="3" class="cc-eyebrow cc-fs-2xs vw-keys-edit">Edit</td></tr>
-      <tr v-for="s in EDIT_SHORTCUTS" :key="'edit ' + s.keys">
-        <td><kbd class="cc-fs-3xs vw-kbd">{{ s.keys }}</kbd></td>
-        <td colspan="2" class="cc-muted cc-fs-2xs" :class="{ 'vw-keys-active': edit }">{{ s.what }}</td>
-      </tr>
+      <template v-for="g in EDIT" :key="g.name">
+        <tr><td colspan="3" class="cc-eyebrow cc-fs-2xs vw-keys-edit">{{ g.name }}</td></tr>
+        <tr v-for="s in g.rows" :key="g.name + s.keys">
+          <td><kbd class="cc-fs-3xs vw-kbd">{{ s.keys }}</kbd></td>
+          <td colspan="2" class="cc-muted cc-fs-2xs" :class="{ 'vw-keys-active': active(g.tracks) }">{{ s.what }}</td>
+        </tr>
+      </template>
     </tbody>
   </table>
 </template>

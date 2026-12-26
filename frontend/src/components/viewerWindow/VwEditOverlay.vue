@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useBoxSize } from '../../composables/usePlotResize'
-import { EDIT_TOOLS, isBrush, runsOutline, type CellRun, type EditStroke, type EditTool } from '../../utils/viewer/labelEdit'
+import { isBrush, runsOutline, type CellRun, type EditStroke } from '../../utils/viewer/labelEdit'
 
 const props = defineProps<{
   /** SVG matrix from level-0 pixels to canvas CSS px */
@@ -16,28 +16,30 @@ const props = defineProps<{
   brush: { at: [number, number]; size: number; erase: boolean } | null
   ghost: CellRun[] | null
   hint: string
-  tool: EditTool
+  /** the strip's buttons, and the one in use */
+  tools: readonly { value: string; name: string; key: string; tip: string; disabled?: boolean }[]
+  tool: string
   /** the mask takes edits now */
   ready: boolean
   /** the *On the image* box, top left: the tools move beside it where it reaches down to them */
   beside?: HTMLElement | null
 }>()
-defineEmits<{ tool: [EditTool] }>()
+defineEmits<{ tool: [string] }>()
 const drawn = computed(() => props.strokes.map(s => {
   const pts = s.tool === 'split' ? [s.pts[0], s.pts[s.pts.length - 1]] : s.pts
   // the first point twice: a line of no length still draws a dab's round ends
   return { ...s, brush: isBrush(s.tool), d: 'M' + [pts[0], ...pts].map(p => p.join(' ')).join('L') }
 }))
 const clip = ref<HTMLElement | null>(null)
-const tools = ref<HTMLElement | null>(null)
+const bar = ref<HTMLElement | null>(null)
 const toolsLeft = ref<string>()
 function placeTools() {
-  if (!clip.value || !tools.value) return
+  if (!clip.value || !bar.value) return
   const box = props.beside?.getBoundingClientRect()
-  toolsLeft.value = box && box.bottom > tools.value.getBoundingClientRect().top
+  toolsLeft.value = box && box.bottom > bar.value.getBoundingClientRect().top
     ? `calc(${box.right - clip.value.getBoundingClientRect().left}px + 0.5rem)` : undefined
 }
-const boxes = [clip, tools, computed(() => props.beside ?? null)].map(el => useBoxSize(el))
+const boxes = [clip, bar, computed(() => props.beside ?? null)].map(el => useBoxSize(el))
 watch(boxes, placeTools, { flush: 'post' })
 const ghostPath = computed(() => props.ghost ? runsOutline(props.ghost) : '')
 </script>
@@ -53,9 +55,9 @@ const ghostPath = computed(() => props.ghost ? runsOutline(props.ghost) : '')
                 :cx="brush.at[0]" :cy="brush.at[1]" :r="brush.size / 2" />
       </g>
     </svg>
-    <div v-if="ready" ref="tools" class="vw-edit-tools" :style="{ left: toolsLeft }" role="toolbar" aria-label="Edit tools">
-      <button v-for="x in EDIT_TOOLS" :key="x.value" class="cc-btn cc-btn-bare vw-edit-tool"
-              :class="{ 'cc-btn-on cc-btn-on-solid': tool === x.value }" :aria-pressed="tool === x.value"
+    <div v-if="ready" ref="bar" class="vw-edit-tools" :style="{ left: toolsLeft }" role="toolbar" aria-label="Edit tools">
+      <button v-for="x in tools" :key="x.value" class="cc-btn cc-btn-bare vw-edit-tool"
+              :class="{ 'cc-btn-on cc-btn-on-solid': tool === x.value }" :aria-pressed="tool === x.value" :disabled="x.disabled"
               v-tooltip.right="x.tip" @click="$emit('tool', x.value)">{{ x.name }} <kbd class="cc-fs-2xs">{{ x.key }}</kbd></button>
     </div>
     <div v-if="hint" class="cc-hud-chip vw-edit-hint">{{ hint }}</div>

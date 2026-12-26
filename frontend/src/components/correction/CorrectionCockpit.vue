@@ -27,6 +27,7 @@ import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { undoLast as undoTrack, opDescription as trackOpDescription,
          type TrackOp } from '../../lib/trackCorrection'
 import { submitTrackOps } from '../../lib/trackOpsRun'
+import { useWaitingEdits } from '../../composables/useWaitingEdits'
 import { showTracksInViewer } from '../../utils/viewer/showTracksInViewer'
 import { showTracksDeps } from '../../utils/viewerAppDeps'
 import { armViewerSelectMode, readTrackSelection } from '../../utils/viewer/trackSelectionFromViewer'
@@ -100,6 +101,8 @@ const trackScope = computed(() => cockpit.state(trackKey.value))
 
 const pending = computed<readonly TrackOp[]>(() => trackQueueStore.get(trackKey.value))
 const pendingCount = computed(() => pending.value.length)
+/** Edits made in the viewer that wait: the server refuses Apply until they are written or undone. */
+const { refusal } = useWaitingEdits(projectUid, imageUid, valueName)
 
 // ── Review: viewer timepoint + picked labels ────────────────────────────────
 
@@ -434,7 +437,7 @@ function onClear(): void {
   trackQueueStore.clear(trackKey.value)
 }
 function onApply(): void {
-  if (!pendingCount.value) return
+  if (!pendingCount.value || refusal.value) return
   const ok = submitTrackOps({
     projectUid: projectUid.value, setUid: setUid.value, imageUid: imageUid.value,
     valueName: valueName.value, ops: trackQueueStore.get(trackKey.value), source: 'cockpit',
@@ -639,9 +642,9 @@ const tracksTools = computed<ToolRow[]>(() => {
           <i class="pi pi-times" />
         </button>
         <button class="cc-btn cc-btn-primary cc-btn-dense" data-guide="correction.apply"
-                :disabled="!pendingCount"
-                :class="{ 'cc-btn-bare': !pendingCount }"
-                v-tooltip.top="'Apply all queued edits as one correction'" @click="onApply">
+                :disabled="!pendingCount || !!refusal"
+                :class="{ 'cc-btn-bare': !pendingCount || refusal }"
+                v-tooltip.top="refusal || 'Apply all queued edits as one correction'" @click="onApply">
           {{ pendingCount ? `Apply ${pendingCount}` : 'Apply' }}
         </button>
       </div>

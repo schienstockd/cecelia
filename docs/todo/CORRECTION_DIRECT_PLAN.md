@@ -34,7 +34,7 @@ user is happy with the edits, one button recomputes downstream measurements.
    relies on it: it recognises a store by its level directory's inode and mtime. Measured on a copy of
    a 180 × 11 × 560 × 549 store: rewriting one plane takes 5 ms but leaves both unchanged, so the
    viewer would keep serving the old mask. It also keeps the mask on disk and its cell table in step.
-   The cost: measuring, tracking and movies see an edit only after *Update measures*.
+   The cost: measuring, tracking and movies see an edit, of an outline or a track, only after *Update measures*.
 4. **Undo reads the same log, per `(image, valueName)`.** Survives plane and time changes, closing the
    window and a restart. `Ctrl+Z` / `Shift+Ctrl+Z`. It reaches back to the last *Update measures*.
 5. **Measurement recompute is separate and user-triggered.** Not per-op, not on autosave.

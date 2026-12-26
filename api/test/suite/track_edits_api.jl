@@ -120,13 +120,16 @@
         for _ in 1:4; act("undo"); end
         @test tracks() == as_stored
 
-        # the preview: the mothers a link takes, without saving it. Here 3 is a daughter of 1
+        # the preview: the mothers a link takes, without saving it. Here 4 is a daughter of 1
         write_kin() = label_props(table("A")) |> add_obs(Cecelia.DataFrames.DataFrame("label" => first.(cells),
             "track_parent" => [id == 0 ? NaN : id == 4 ? 1.0 : Float64(id) for (_, _, id) in cells])) |> save!
         write_kin()
         lines = n_lines()
         st, r = preview(2, 42)
         @test (st, r.seq, r.mothers.joined, r.mothers.cut) == (200, seq[], 1, 0) && n_lines() == lines
+        @test isempty(r.daughters)
+        r = preview(1, 45)[2]                       # 1 goes on at 5, after its daughter 4 was born
+        @test collect(r.daughters) == [4]
         st, r = act("track_link"; trackId = 4, label = 34)
         @test (r.mothers.joined, r.mothers.cut) == (0, 1)
         act("undo")

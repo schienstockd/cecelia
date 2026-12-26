@@ -67,7 +67,7 @@ describe('VwEditPanel', () => {
     expect(mount({ brush: null }).host.querySelector('input[type=range]')).toBeNull()
   })
   it('Undo and Redo follow the log', () => {
-    const host = mountInto({ render: () => h(VwEditBar, { pending: 2, saving: false, canUndo: true, canRedo: false }) })
+    const host = mountInto({ render: () => h(VwEditBar, { pending: 2, saving: false, canUndo: true, canRedo: false, strip: 'cells', timed: true }) })
     const off = [...host.querySelectorAll('button')].filter(b => b.disabled).map(b => b.textContent!.trim())
     expect(off).toEqual(['Redo'])
     expect(host.textContent).toContain('Saved')

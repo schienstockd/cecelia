@@ -146,10 +146,10 @@ end
 """
     GET /api/labels/edits/tracks?projectUid=…&imageUid=…&valueName=…
 
-What the waiting edits, outlines included, do to the tracks: `{seq, stamp, changes: [{label, before, after}, …],
-cells: [{label, t, track, x, y, z}, …]}`. `stamp`: the stored tracks they change, null when there are none. `changes`:
-the cells of the cell table whose track is another now, 0 = none, also for a cell that is gone. `cells`: those not in
-the table yet, at the centre of their pixels (level-0, counted from 0 as the table's centroids are).
+What the waiting edits, outlines included, do to the tracks: `{seq, stamp, changes: [{label, before, after, source}, …],
+cells: [{label, t, track, source, x, y, z}, …]}`. `stamp`: the stored tracks they change, null when there are none. `changes`:
+the cells of the cell table whose track or `track_source` is another now, track 0 = none, also for a cell that is gone. `cells`:
+those not in the table yet, at the centre of their pixels (level-0, counted from 0 as the table's centroids are).
 """
 function api_label_edits_tracks(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
@@ -162,7 +162,7 @@ function api_label_edits_tracks(req::HTTP.Request)
     shown === nothing && return 200, JSON3.write((; seq, stamp = nothing, changes = (), cells = ()))
     net = track_net_changes(shown.stored, shown.frame)
     at = isempty(net.added) ? Dict{Int,NTuple{3,Float64}}() : _cell_centres(_open_mask(zp), st, net.added)
-    200, JSON3.write((; seq, shown.stamp, net.changes, cells = [(; c.label, c.t, c.track, x = at[c.label][1], y = at[c.label][2],
+    200, JSON3.write((; seq, shown.stamp, net.changes, cells = [(; c.label, c.t, c.track, c.source, x = at[c.label][1], y = at[c.label][2],
                                                     z = at[c.label][3]) for c in net.added if haskey(at, c.label)]))
 end
 
@@ -183,8 +183,8 @@ end
 """
     POST /api/labels/edits/link-preview  { projectUid, imageUid, valueName, trackId, label, trackStamp }
 
-What a `track_link` would take away, without saving it: `{seq, mothers: {joined, cut}}`. 422 with `error` when that
-link can't be made, 409 with `error` and `state` when the tracks changed since the client read them.
+What a `track_link` would do to a family, without saving it: `{seq, mothers: {joined, cut}, daughters}`, the mothers it
+takes away and the daughters the track lives on beside (`track_link_daughters`). 422 with `error` when that link can't be made, 409 with `error` and `state` when the tracks changed since the client read them.
 """
 function api_label_edits_link_preview(body_bytes::Vector{UInt8})
     raw = _parse_body(body_bytes)
@@ -205,5 +205,6 @@ function api_label_edits_link_preview(body_bytes::Vector{UInt8})
         e isa ArgumentError || rethrow()
         return 422, JSON3.write((; error = e.msg))
     end
-    200, JSON3.write((; seq = st === nothing ? 0 : st.seq, mothers = track_link_mothers(frame, id, label)))
+    200, JSON3.write((; seq = st === nothing ? 0 : st.seq, mothers = track_link_mothers(frame, id, label),
+                      daughters = track_link_daughters(frame, id, label)))
 end

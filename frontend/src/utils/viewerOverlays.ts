@@ -102,6 +102,9 @@ export interface OverlayPayload {
      *  the sentinel `"whole_seg"` for whole-segmentation tracking, or `""` for legacy/unmarked.
      *  Empty on payloads from older servers → `filterPayloadByTrackSource` becomes a no-op. */
     trackSource?: string[]
+    /** With waiting track edits laid on (`withTrackChanges`): the track each cell has in the table, which `track` then
+     *  isn't. An id from anywhere else (the timeline, a plot, a selection) is of these. */
+    storedTrack?: number[]
   }
   pops: OverlayPop[]
   colourColumns: string[]
@@ -122,6 +125,8 @@ export interface OverlayPayload {
   valueName?: string
   popType?: string
   note?: string
+  /** names the stored tracks (`track_stamp`), null when there are none */
+  trackStamp?: string | null
 }
 
 /** `/api/viewer/overlays?part=pops` — the populations alone, for a viewer that holds the cells. */
@@ -594,7 +599,7 @@ function pickRows<T>(arr: T[] | undefined, keep: number[]): T[] | undefined {
 // an empty payload rather than the original — the pop's job here is to REDUCE, and if the reducer
 // cannot match rows the pop contributes nothing rather than everything.
 /**
- * Same shape as `filterPayloadByLabels`, but keys off the `cells.track` column — for the
+ * Same shape as `filterPayloadByLabels`, but keys off the track each cell has in the table — for the
  * "highlight ONLY these track ids on the viewer" primitive that restores the pre-napari-retire
  * behaviour of `showTracksInNapari` (removed with napari, without a browser-viewer replacement).
  *
@@ -605,7 +610,7 @@ function pickRows<T>(arr: T[] | undefined, keep: number[]): T[] | undefined {
  */
 export function filterPayloadByTracks(payload: OverlayPayload, trackIds: ReadonlySet<number>)
   : OverlayPayload {
-  const tracks = payload.cells.track
+  const tracks = payload.cells.storedTrack ?? payload.cells.track
   if (!tracks || !trackIds.size) {
     return { ...payload, nCells: 0, cells: { label: [], t: [], x: [], y: [], z: [], track: [] } }
   }
@@ -647,6 +652,7 @@ export function filterPayloadByLabels(payload: OverlayPayload, labels: ReadonlyS
       z:           pick(payload.cells.z),
       track:       pick(payload.cells.track),
       trackSource: pick(payload.cells.trackSource),
+      storedTrack: pick(payload.cells.storedTrack),
     },
     // values are per-row (like cells.*), so they must be picked too when present.
     values: payload.values ? keep.map(i => payload.values![i]) : payload.values,
@@ -657,6 +663,10 @@ export function filterPayloadByLabels(payload: OverlayPayload, labels: ReadonlyS
  *  in `app/src/gating/popmanager/types.jl`. Kept as a string constant so the two sides stay in sync
  *  in review even though the value never leaves each side's own reader. */
 export const WHOLE_SEG_TRACK_SOURCE = 'whole_seg'
+
+/** May the population `popUid` draw a track of `source`? Its own, one of the whole segmentation, or an unmarked one. */
+export const drawsTracksOf = (source: string, popUid: string): boolean =>
+  source === '' || source === WHOLE_SEG_TRACK_SOURCE || source === popUid
 
 /**
  * Restrict a payload to rows whose `track_source` is authored by `popUid` — mirrors the Julia
@@ -681,10 +691,7 @@ export function filterPayloadByTrackSource(payload: OverlayPayload, popUid: stri
   const sources = payload.cells.trackSource
   if (!sources || !sources.length || !popUid) return payload
   const keep: number[] = []
-  for (let i = 0; i < sources.length; i++) {
-    const s = sources[i]
-    if (s === '' || s === WHOLE_SEG_TRACK_SOURCE || s === popUid) keep.push(i)
-  }
+  for (let i = 0; i < sources.length; i++) if (drawsTracksOf(sources[i], popUid)) keep.push(i)
   const pick = <T>(arr: T[] | undefined): T[] | undefined => pickRows(arr, keep)
   return {
     ...payload,
@@ -697,6 +704,7 @@ export function filterPayloadByTrackSource(payload: OverlayPayload, popUid: stri
       z:           pick(payload.cells.z),
       track:       pick(payload.cells.track),
       trackSource: pick(payload.cells.trackSource),
+      storedTrack: pick(payload.cells.storedTrack),
     },
     values: payload.values ? keep.map(i => payload.values![i]) : payload.values,
   }

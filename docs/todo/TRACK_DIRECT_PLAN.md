@@ -2,8 +2,8 @@
 
 Status: **approved** (2026-12-25), in progress. Replaces P3 of [`CORRECTION_DIRECT_PLAN.md`](CORRECTION_DIRECT_PLAN.md);
 removing the old panel stays its P6.
-Depends on: `track.swap` and the `touch` flag (#3384), the edit log, Edit mode and *Update measures* (#3382 to #3423), all
-merged; branch `feat/retrack-confirm` (#3424) for `applied_track_edits`; branch `feat/flag-is-fine` (#3450) for the flags in T4.
+Depends on, all merged: `track.swap` and the `touch` flag (#3384), the edit log, Edit mode and *Update measures* (#3382 to
+#3423), `applied_track_edits` (#3424, #3459), and the flags' "this one is fine" for T4 (#3450).
 Layout: [`track-direct/mock.html`](track-direct/mock.html).
 
 ## Goal
@@ -35,7 +35,8 @@ Edit mode gets a second strip, **Tracks**. Its keys work only while it is the ac
 | Take out cell / Remove track | The cells stay, without a track |
 
 Selected track: past solid, future dashed, others dimmed. While linking, the new connection shows before the
-click. Previous / Next steps through the flags.
+click. Previous / Next steps through the flags (T4). The mock's lane per track is not built: the timeline stays as the
+overview (T5).
 
 **Nothing is linked automatically.** After an outline edit the app may propose a link; the user confirms. This
 replaces Decision 7 and the "auto-infer" rules in P3 of `CORRECTION_DIRECT_PLAN.md`: linking
@@ -89,15 +90,16 @@ One log with the outline edits, `corrections/edits_{vn}.jsonl`, and one undo ord
   *Keep neighbours intact*, can do that too, so their lines say so as well. Without it such a cell keeps its
   place in its track, and redrawing it into that track is refused.
 - **Draw into a track** is one line with both parts, so one undo takes back both.
-- **Applied edits count too.** A tracking run asks before it replaces applied hand edits (`applied_track_edits`, its own
-  PR off main). It counts the track correction journal (`load_corrections`) by run id, so the update writes its track
+- **Applied edits count too.** A tracking run asks before it replaces applied hand edits (`applied_track_edits`,
+  #3424). It counts the track correction journal (`load_corrections`) by run id, so the update writes its track
   ops there with its own task id, one entry per edit: one Link can be three ops, and the count is of edits. An update
-  keeps the tracks and must not clear that count (`_clears_tracks`); for outlines alone that belongs to #3424.
+  keeps the tracks and must not clear that count (`_clears_tracks`, #3459 for outlines alone).
 - **Lost mothers.** Linking onto a daughter takes its mother away (`track.join` keeps the first track's lineage), and
   an end cut off a daughter becomes a root. `track_link_mothers` names both for the link about to be made, so the
   strip can say so before the click is saved.
 - **Overlap with daughters.** Linking a mother onto another cell at or after her division leaves her alive beside her
-  own daughters. The engine allows it; the strip says so.
+  own daughters. The engine allows it; the strip says so before the click is saved (`track_link_daughters`).
+  Draw into a mother past her division does the same and isn't announced yet (T5).
 - **Refusals.** Tracking tasks, `tracking.correct` and deleting a track set don't start while edits wait, nor does
   measuring again while a track edit waits, as it drops the tracks. No exception for a table that no longer matches
   the mask: a track edit is only accepted when no mismatch is found, and a mask written since leaves the log behind. No track
@@ -144,7 +146,7 @@ Outline and track edits are always applied together, because `applied` retires e
   position would make the whole list of flags fail.
 - Outline edits have no measured size yet, so their flags are marked "fixed, waiting" until *Update measures*.
 - "This one is fine" is stored by the cells of a flag (frame, label, position in µm), not by track ids, since ids change
-  with every edit (`fine_flags.jl`, its own PR after #3384). So the scan takes the position from the pixels for
+  with every edit (`fine_flags.jl`, #3450). So the scan takes the position from the pixels for
   every cell whose outline a waiting edit changed, as *Update measures* will, and from the table for the rest: a
   flag dismissed on a cell just redrawn would otherwise return after the update.
 
@@ -156,10 +158,10 @@ A drawn or split-off cell has no track. The scan has no such flag yet; T4 adds i
 |---|---|---|
 | T1a (built) | Link as existing ops, and what ops changed per cell (pure functions beside `track_correction.jl`) | Link twice equals swap + join, also when a cell divides after t or the linked track is itself a daughter |
 | T1b (built) | Track lines in the log: reader, track frame, vanished cells, undo, track stamp, refusals | Replaying a log gives the tracks the viewer showed; undoing everything gives the original; outline and track edits in any order replay without an error; tracks that changed meanwhile get no edit made on the old ones; retiring, undo and redo in any order |
-| T2 | Tracks strip: Select, Link, Break, take out, remove, Draw into a track. The stored tracks (`/api/viewer/overlays`) come with their stamp, and the changes (`/api/labels/edits/tracks`, which has it) are laid on them only when both are the same | Browser tests of each action; tracks replaced while the old ones are drawn: the next click changes none and the new ones appear; matches the mock; cases 1–7 can each be repaired by hand |
+| T2 (built) | Tracks strip: Select, Link, Break, take out, remove, Draw into a track. The stored tracks (`/api/viewer/overlays`) come with their stamp, and the changes (`/api/labels/edits/tracks`, which has it) are laid on them only when both are the same. While edits wait the timeline says so and that it shows the tracks before them, and its queue can't be applied (`useWaitingEdits`) | Browser tests of each action; tracks replaced while the old ones are drawn: the next click changes none and the new ones appear; matches the mock; cases 1–7 can each be repaired by hand |
 | T3 | *Update measures* for tracks. A table of another mask that got past the first check: the refusal offers to remove the track edits, outlines stay. That needs retiring track parts that still fit, and a field in the state to offer it by (else *Measure labels* and *Update measures* each send the user to the other). Journal entry per edit: the action with its `ops` nested; `docs/TRACKING.md` and the Methods text follow: `_mr_entries` reads the track journal for both tasks, and an update with both kinds of edits gets a second sentence | Kill tests of the swap with the per-track file; result equals `tracking.correct_measures` for the same ops; a track-only update leaves the mask untouched and runs as its own task and is not taken for a measurement; a table of another mask stops it, the track edits can then be removed, *Measure labels* runs, and the outlines still wait; Methods names both kinds of edits; the `applied` line names its run and the mask, and `applied_track_edits` counts it |
-| T4 | Flags open the right tool on the right cell and frame; "fixed, waiting"; "this one is fine"; a flag for a cell without a track | A flag that was fixed or dismissed does not return; the scan works with a cell just drawn into a track |
-| T5 | Delete the timeline's edit queue; the timeline stays as an overview | Every track action it had works in the viewer |
+| T4 | Previous / Next through the flags; each opens the right tool on the right cell and frame; "fixed, waiting"; "this one is fine"; a flag for a cell without a track | A flag that was fixed or dismissed does not return; the scan works with a cell just drawn into a track |
+| T5 | In the strip, what the timeline's two Adds do: start a track from a cell without one, and attach such a cell to the selected track, also before the track's first cell. Link refuses that, and linking a new track onto the old one instead would cost a daughter her mother: the track keeps its lineage. Then delete the timeline's edit queue; the timeline stays as an overview. Draw into a mother past her division says that she stays beside her daughters | Every track action the timeline had works in the viewer |
 
 T2 is released together with T3: edits that can't reach the measures are a dead end.
 

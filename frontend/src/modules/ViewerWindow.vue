@@ -57,8 +57,10 @@ import { usePlotResize, observeBoxChanges } from '../composables/usePlotResize'
 import { useVwPlayback } from '../composables/useVwPlayback'
 import { useVwChannels } from '../composables/useVwChannels'
 import { useVwBoxTools } from '../composables/useVwBoxTools'
+import { useVwTrackChanges } from '../composables/useVwTrackChanges'
 import { useVwEditMode } from '../composables/useVwEditMode'
 import { isBrush } from '../utils/viewer/labelEdit'
+import { dimSegments } from '../utils/viewer/trackEdit'
 import { useVwRendererConfig } from '../composables/useVwRendererConfig'
 import { useVwReadout } from '../composables/useVwReadout'
 import { useVwOverview } from '../composables/useVwOverview'
@@ -174,6 +176,8 @@ import VwDebugSection from '../components/viewerWindow/VwDebugSection.vue'
 import VwEditBar from '../components/viewerWindow/VwEditBar.vue'
 import VwEditOverlay from '../components/viewerWindow/VwEditOverlay.vue'
 import VwEditPanel from '../components/viewerWindow/VwEditPanel.vue'
+import VwTrackBox from '../components/viewerWindow/VwTrackBox.vue'
+import VwTrackOverlay from '../components/viewerWindow/VwTrackOverlay.vue'
 import VwAdvanced from '../components/viewerWindow/VwAdvanced.vue'
 import VwTracksSection from '../components/viewerWindow/VwTracksSection.vue'
 import VwChannelsSection from '../components/viewerWindow/VwChannelsSection.vue'
@@ -527,8 +531,9 @@ const heldProbe = ref('')
 type PopLayer = VwPopLayer
 /** The colour-by column `trackclustPayloads` were fetched with (`fetchTrackclustPayload`). */
 let trackclustPayloadsCb = ''
+const trackChanges = useVwTrackChanges({ projectUid, imageUid, seqs: () => meta.value?.labelEditSeqs })
 const {
-  popLayers, presentPopTypes, loadPresentPopTypes, popKey, popDrawn, layerHidden,
+  storedLayers, dropReplacedTracks, popLayers, presentPopTypes, loadPresentPopTypes, popKey, popDrawn, layerHidden,
   popRibbonDrawn, overlaysErr, trackPayloads, trackclustPayloads, trackSources,
   trackSpeedRange, shownPopTypes, popsPanelOn, trackColorMode, untrackedDots, setTrackSourceColour,
   readGatingCurrent, cellTableNames, gatingCurrent, specSource, spec, selectModeActive,
@@ -540,7 +545,7 @@ const {
   trackRibbonRows, trackClassInfo, setTrackClass, listedPopLayers, setPopLayerRuns, popLayerSegs,
   popLayerTypes, colourLegend, colourLegendGroups, rampStyle,
 } = useVwOverlayLook({
-  projectUid, imageUid, meta, valueName, setUid, scratchView,
+  projectUid, imageUid, meta, valueName, setUid, scratchView, trackChanges: trackChanges.changes,
   redraw: () => frame.redraw(),
   rebuildOverlays: () => rebuildOverlays(),
   loadOverlays: () => loadOverlays(),
@@ -957,7 +962,7 @@ const INTERACT_MODES = [
   { value: 'view', name: 'Move', icon: 'pi pi-hand', tip: 'Drag moves the view' },
   { value: 'select', name: 'Select', icon: 'pi pi-mouse-pointer', tip: 'A click picks a cell' },
   { value: 'measure', name: 'Measure', icon: 'pi pi-measure', tip: 'Drag a line to read its length' },
-  { value: 'edit', name: 'Edit', icon: 'pi pi-pencil', tip: 'Correct cell outlines' },
+  { value: 'edit', name: 'Edit', icon: 'pi pi-pencil', tip: 'Correct cell outlines and tracks' },
 ]
 // One button showing the current mode; the three sit in a menu under it — a "which mode am I in"
 // readout does not need three buttons' width beside 2D / 3D.
@@ -1038,7 +1043,7 @@ const cells = computed(() => stripCells(
  *  else the viewer's own pick selection when the drawn mask is the picked one, else none. */
 function applyPickSet(r: { setPickSet(labels: readonly number[], focusId?: number, contourPx?: number): void }) {
   if (editMode.value) {
-    const ids = edit.selected.value
+    const ids = edit.outlined.value
     r.setPickSet(ids, 0, ids.length ? 2 : 0)
     return
   }
@@ -1085,7 +1090,7 @@ const frame = usePlotResize(canvas, () => {
   // comparing models: every pane draws its own outlines, so the mask of one would mislead in all
   const showLabels = !!drawnMaskVn(maskName.value, maskOff.value)
   r.setLabelStyle(showLabels ? spec.labelOpacity : 0, spec.labelContour)
-  r.setLabelTable(maskTable.value)
+  r.setLabelTable(drawnMaskTable.value)
   // Pick highlight — the correction cockpit's "what am I editing right now" answer. Scoped to the
   // matching imageUid only; vn is not enforced because the outline is drawn AGAINST the visible
   // mask (`labelName`), and a picked id that doesn't exist in the visible mask simply produces no
@@ -1244,7 +1249,10 @@ function rebuildOverlays() {
     return null
   }
 
-  for (const [vn, payload] of trackPayloads.value.entries()) {
+  // Edit's Tracks strip draws the one set being edited, whatever the eyes say, and the selected track itself
+  const editing = edit.track.on.value ? edit.track.tracks.value : null
+  if (editing) sources.push({ vn: editing.valueName, payload: editing.payload })
+  for (const [vn, payload] of editing ? [] : trackPayloads.value.entries()) {
     // If trackclust ribbons are also being drawn for THIS vn, suppress the plain per-vn ribbon —
     // trackclust splits the same tracks by cluster pop, so drawing both stacks two ribbons per
     // track ("they double up on the viewer"). Trackclust wins because it is the more specific
@@ -1261,7 +1269,7 @@ function rebuildOverlays() {
   // above: where trackclust is drawing on a segmentation, its cell-track ribbons draw the SAME tracks
   // in a lump colour, so they stand down. Trackclust off, or no trackclust pops on that segmentation
   // (empty payload → not cached) → the cell-track ribbons draw.
-  for (const layer of popLayers.value) {
+  for (const layer of editing ? [] : popLayers.value) {
     const lvn = layer.vn
     for (const pop of layer.payload.pops ?? []) {
       if (!popRibbonDrawn(layer, pop)) continue
@@ -1284,7 +1292,7 @@ function rebuildOverlays() {
                      popColour: pop.colour, stepRgb })
     }
   }
-  if (trackclustOn) {
+  if (trackclustOn && !editing) {
     // Iterate every cached trackclust vn (see `loadTracks`) — was `trackclustPayloads.get(popMgrVn)`,
     // which only ever drew ribbons for the pop manager's active vn. A user with B and T both tracked
     // + trackclust pops on both saw ribbons for popMgrVn only; now each vn's pops render as their
@@ -1324,9 +1332,9 @@ function rebuildOverlays() {
   }
   if (sources.length) {
     // 'cell': ribbons on the points' colour-by scale + palette, so a hop and its dot agree
-    const result = buildMultiTrackBuffer(sources, meta.value, PALETTES.cecelia, trackColorMode.value,
+    const result = buildMultiTrackBuffer(sources, meta.value, PALETTES.cecelia, editing ? 'track' : trackColorMode.value,
                                          { scale: colourLegend.value, palette: POPULATION_PALETTE })
-    segments = result.segments
+    segments = editing ? dimSegments(result.segments) : result.segments
     trackSources.value = result.sources
     trackSpeedRange.value = result.speedRange
     // the per-segmentation tracks' head dots, after the populations' — a cell a pop draws keeps its dot
@@ -1379,7 +1387,7 @@ async function loadOverlays(tick: OverlayTick = { imageUid: imageUid ?? '', scop
   const errors: string[] = []
   // A held layer as it stands when the fetch LANDS, not when it started: an overlapping refresh may
   // have replaced it meanwhile.
-  const heldLayer = (vn: string, popType: string) => popLayers.value.find(l => l.vn === vn && l.popType === popType)
+  const heldLayer = (vn: string, popType: string) => storedLayers.popLayers.value.find(l => l.vn === vn && l.popType === popType)
   const fetched = await Promise.all(wanted.map(async ({ vn, popType }, i): Promise<PopLayer | null> => {
     const whole = async (): Promise<PopLayer> => {
       // quiet: a failure is collected into `errors` and shown with the others below
@@ -1426,7 +1434,7 @@ async function loadOverlays(tick: OverlayTick = { imageUid: imageUid ?? '', scop
   const eyesNext = new Map(popEyes.value)
   for (const vn of new Set(next.map(l => l.vn))) {
     const stored = settings.getPopEyes(imageUid, vn)
-    const kept = reconcilePopEyes(stored, eyePops(popLayers.value, vn), eyePops(next, vn),
+    const kept = reconcilePopEyes(stored, eyePops(storedLayers.popLayers.value, vn), eyePops(next, vn),
                                   next.filter(l => l.vn === vn).map(l => l.popType), soloPop.value)
     eyesNext.set(vn, kept)
     if (!samePopEyes(stored, kept)) settings.setPopEyes(imageUid, vn, kept)
@@ -1445,11 +1453,11 @@ async function loadOverlays(tick: OverlayTick = { imageUid: imageUid ?? '', scop
   const ribbonNext = new Map(ribbonEyes.value)
   for (const vn of new Set(next.map(l => l.vn))) {
     ribbonNext.set(vn, reconcileRibbonEyes(settings.getPopEyes(imageUid, vn, 'ribbons'),
-      settings.getTrackPopHidden(imageUid, vn), eyePops(popLayers.value, vn), eyePops(next, vn),
+      settings.getTrackPopHidden(imageUid, vn), eyePops(storedLayers.popLayers.value, vn), eyePops(next, vn),
       next.filter(l => l.vn === vn).map(l => l.popType)))
   }
   storeRibbonEyes(ribbonNext)
-  popLayers.value = next
+  storedLayers.popLayers.value = next
   rebuildOverlays()
 }
 
@@ -1703,7 +1711,7 @@ async function loadTracks() {
   // Drop cached vns no longer ticked
   const next = new Map<string, OverlayPayload>()
   for (const vn of wantVns) {
-    const cached = trackPayloads.value.get(vn)
+    const cached = storedLayers.trackPayloads.value.get(vn)
     if (cached) next.set(vn, cached)
   }
   // Fetch newly-ticked vns in parallel — typically 1-3 at once
@@ -1716,7 +1724,7 @@ async function loadTracks() {
       overlaysErr.value = `Tracks ${vn}: ${errorMessage(e)}`
     }
   }))
-  trackPayloads.value = next
+  storedLayers.trackPayloads.value = next
   // Trackclust payloads — a SECOND fetch (different popType) per vn, only when the panel's
   // Trackclust master toggle is on. Fetch for EVERY trackable segmentation the image knows about
   // (not just the ticked-directions vns): the trackclust master says "show my track clusters",
@@ -1747,12 +1755,12 @@ async function loadTracks() {
       // but would show up as a source count if it made it into the map.
       if (payload && (payload.pops ?? []).length) tcNext.set(vn, payload)
     }))
-    trackclustPayloads.value = tcNext
+    storedLayers.trackclustPayloads.value = tcNext
     trackclustPayloadsCb = cb
   } else if (trackclustPayloads.value.size) {
     // toggle-off drops the cache so a re-toggle-on refetches (a stale payload after a gating edit
     // would draw the wrong ribbons; the cost of the refetch is one small request per vn).
-    trackclustPayloads.value = new Map()
+    storedLayers.trackclustPayloads.value = new Map()
   }
   rebuildOverlays()
   // after the ribbons' fetch, whose payload it reuses — and on every gating ping, as they refresh
@@ -2698,7 +2706,7 @@ function drawTiles() {
   // The mask on screen and its style — the same settings the volume path's frame closure applies.
   tr.setLabelSource(tileMaskSource.value)
   tr.setLabelStyle(tileMaskSource.value && !compare.value ? spec.labelOpacity : 0, spec.labelContour)
-  tr.setLabelTable(maskTable.value)
+  tr.setLabelTable(drawnMaskTable.value)
   applyPickSet(tr)   // the same pick outline as the volume view
   // A canvas resize changes what fits in the viewport — new edge tiles come into view without any
   // pointer input. Same trigger for both dimensions of size change.
@@ -3368,10 +3376,12 @@ const {
 // ── Edit ─────────────────────────────────────────────────────────────────────────
 const edit = useVwEditMode({
   projectUid, imageUid, on: editMode, t, z: zPlane, shown: frameIsCurrent,
-  meta, cam, canvas, canvasSize, mode, labelName, zWindowActive, slabLevel, renderNX, renderNY, imageName: () => meta.value?.name ?? imageUid,
+  meta, cam, canvas, canvasSize, mode, labelName, zWindowActive, slabLevel, renderNX, renderNY, setZ: stepZ, imageName: () => meta.value?.name ?? imageUid,
   otherMask: () => !!(previewVn.value || liveVn.value || scratchVn.value || viewerStore.modelCompare),
   redraw: () => frame.redraw(), leave: () => setInteractMode('view'),
+  changes: trackChanges, onTracks: ended => { if (dropReplacedTracks(ended)) void loadOverlays().then(loadTracks); else rebuildOverlays() },
 })
+const drawnMaskTable = computed(() => edit.trackTable.value ?? maskTable.value)
 /** Is the picture on the canvas the timepoint and plane asked for? Until it loads, the one before stays up. */
 function frameIsCurrent(): boolean {
   if (shownT.value !== Math.round(t.value)) return false
@@ -4842,6 +4852,7 @@ onUnmounted(() => {
   <!-- Edit is on (GUI_LAYOUT_PLAN V5). The badge goes once edits can reach the measures (S3). -->
   <VwEditBar v-if="editMode" :pending="edit.state.value?.pending ?? 0" :saving="edit.waiting.value > 0"
              :can-undo="edit.canUndo.value" :can-redo="edit.canRedo.value"
+             :strip="edit.track.strip.value" :timed="(meta?.nT ?? 1) > 1" @update:strip="edit.track.setStrip"
              @undo="edit.undo" @redo="edit.redo" @close="setInteractMode('view')" />
   <VwCompareBar v-if="compare" :compare="compare" :side="compareSide" :colours="COMPARE_COLOURS"
                 v-model:layout="settings.viewerCompareLayout" v-model:diff="settings.viewerCompareDiff"
@@ -4866,10 +4877,12 @@ onUnmounted(() => {
               :style="{ left: (rulerScreen.a.x + rulerScreen.b.x) / 2 + 'px',
                         top: (rulerScreen.a.y + rulerScreen.b.y) / 2 + 'px' }">{{ rulerScreen.label }}</span>
       </div>
+      <VwTrackOverlay v-if="edit.track.on.value && mode === 'plane'" :matrix="edit.matrix.value" :size="canvasSize"
+                      v-bind="edit.track.drawn.value" :plane="zPlane" :z-tol="spec.pointZTol" />
       <VwEditOverlay v-if="editMode && mode === 'plane'" :matrix="edit.matrix.value" :strokes="edit.strokes.value"
                      :brush="edit.brushAt.value"
-                     :ghost="edit.ghost.value?.runs ?? null" :tool="settings.viewerEditTool" :ready="edit.ready.value"
-                     @tool="edit.setTool" :hint="edit.hint.value" :beside="onImageBox?.root" />
+                     :ghost="edit.ghost.value?.runs ?? null" v-bind="edit.tools.value"
+                     @tool="edit.pickTool" :hint="edit.hint.value" :beside="onImageBox?.root" />
       <div v-if="measureMode && !ruler && mode === 'plane'" class="cc-hud-chip vw-status-chip vw-pbox-hint">Drag to measure</div>
       <!-- Cursor readout (Annotations → Readout): beside the pointer, never over it -->
       <VwLensChip v-if="lensChip" :chip="lensChip" :at="lensAt" :radius-px="lensRadiusPx"
@@ -5280,7 +5293,11 @@ onUnmounted(() => {
                      :images="meta?.valueNames ?? []" :image="meta?.valueName ?? ''"
                      :updating="edit.updating.value" :saving="edit.waiting.value > 0"
                      :note="edit.note.value" @fill="edit.fill" @merge="edit.merge" @remove="edit.remove"
-                     @clear="edit.clear" @discard="edit.discard" @update="edit.update" />
+                     :tracks="edit.track.on.value" :drawing="edit.track.tool.value === 'draw'" :can-retire="edit.track.canRetire.value"
+                     @clear="edit.clear" @discard="edit.discard" @retire="edit.track.retire" @update="edit.update">
+          <VwTrackBox v-bind="edit.track.box.value" @give-back="edit.track.giveBack" @take-out="edit.track.takeOut"
+                      @remove="edit.track.removeTrack" @split="edit.track.splitOutline" />
+        </VwEditPanel>
         <template v-else>
         <!-- Annotations sits with the viewport controls above rather than beside the layer sections
              below: scale bar, timestamp, grid and landscape are overlays on the view (never baked
@@ -5374,7 +5391,7 @@ onUnmounted(() => {
 
     <!-- teleported: their anchors are in How it looks and the header -->
       <TeleportPopover v-model="keysOpen" :anchor="keysAnchor" placement="bottom-end">
-        <VwShortcuts :select="selectModeActive" :edit="editMode" />
+        <VwShortcuts :select="selectModeActive" :edit="editMode" :tracks="edit.track.on.value" />
       </TeleportPopover>
       <VwAdvanced
         v-model:open="advancedOpen" v-model:overview-shown="overviewShown" v-model:gizmo-shown="gizmoShown"

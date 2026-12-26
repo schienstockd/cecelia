@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useWsStore } from '../stores/ws'
 import { extentUm, fitCamera, type OrbitCamera, type ViewerMeta } from '../utils/volumeViewer'
 import { at, srv, state, useLabelEditServer } from '../test/browser/labelEditServer'
+import { useVwTrackChanges } from './useVwTrackChanges'
 import { useVwEditMode } from './useVwEditMode'
 
 describe('Edit in the viewer window', () => {
@@ -34,7 +35,7 @@ describe('Edit in the viewer window', () => {
       e = useVwEditMode({
         projectUid: 'p', imageUid: 'i', on: w.on, t: ref(0), z: ref(2), shown: () => true, meta: w.meta, cam: w.cam,
         canvas: shallowRef(canvas), canvasSize: ref({ w: 200, h: 160 }), mode: w.mode, labelName: ref('Tcells'),
-        zWindowActive: w.zWindowActive, otherMask: () => w.other, slabLevel: ref(0), renderNX: ref(100), renderNY: ref(80),
+        zWindowActive: w.zWindowActive, otherMask: () => w.other, slabLevel: ref(0), setZ: () => {}, changes: useVwTrackChanges({ projectUid: 'p', imageUid: 'i', seqs: () => undefined }), onTracks: () => {}, renderNX: ref(100), renderNY: ref(80),
         redraw: () => {}, leave: w.leave, imageName: () => 'movie',
       })
       return () => null
