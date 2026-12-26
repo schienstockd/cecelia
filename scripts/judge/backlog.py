@@ -74,6 +74,8 @@ DESC_MAX = 4000
 STRANDED_DAYS = 14
 
 _LEGACY_TITLE = re.compile(r"^\[([\w-]+)\] \w+: ")
+#: The weekly judge's key of an issue that got a plain title, in its footer: earlier `--auto` attempts are kept under it.
+_JUDGE_KEY = re.compile(r"^Judge key: `([\w-]+)`$", re.M)
 _LEGACY_FINDING = re.compile(r"^\*\*Finding\*\* \(reviewer output, quoted\):\n+((?:^>.*\n?)+)", re.M)
 PR_NUMBER = re.compile(r"/pull/(\d+)")
 
@@ -175,6 +177,7 @@ def bug_of(issue: dict, kept: dict, logged: _t.Mapping[str, dict] = {}, reproduc
     labels = _agent_found.label_names(issue)
     legacy = _LEGACY_TITLE.match(title)
     where = _agent_found.WHERE.search(body)
+    keyed = legacy or _JUDGE_KEY.search(body)
     quoted = _LEGACY_FINDING.search(body)
     text = _agent_found.WHERE.sub("", body.split("\n---\n")[0], count=1).strip()
     if quoted and legacy:   # the rest of such a body is verify's answer, kept in the state
@@ -195,7 +198,7 @@ def bug_of(issue: dict, kept: dict, logged: _t.Mapping[str, dict] = {}, reproduc
     decide = (verify or {}).get("verdict") == "decide"
     # taking the label off on GitHub answers it too: go with the recommendation (`labelled`: it was put on)
     asked = not kept.get("answered") and (_issues.DECIDE_LABEL in labels or decide and not kept.get("labelled"))
-    return {"id": f"#{n}", "key": legacy[1] if legacy else f"issue-{n}", "number": n, "title": title,
+    return {"id": f"#{n}", "key": keyed[1] if keyed else f"issue-{n}", "number": n, "title": title,
             "kind": "agent_found", "marker": "agent found", "status": "open", "labels": labels,
             "file": where[1] if where else None if own_error or n in reproduced else _record.NO_FILE,
             "line": int(where[2]) if where else 0, "desc": desc,
