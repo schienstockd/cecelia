@@ -133,6 +133,7 @@ include(joinpath(@__DIR__, "suite", "notebooks_rw.jl"))
 # list / read round-trip), and labels/ids (cells + tracks enumeration + stride sampling).
 # Extracted so runtests.jl contains only include lines + section-header comments.
 include(joinpath(@__DIR__, "suite", "viewer_marks_capture.jl"))
+include(joinpath(@__DIR__, "suite", "tracking_flag_fine.jl"))
 include(joinpath(@__DIR__, "suite", "viewer_nav.jl"))
 include(joinpath(@__DIR__, "suite", "viewer_request.jl"))
 include(joinpath(@__DIR__, "suite", "gpu_lend.jl"))

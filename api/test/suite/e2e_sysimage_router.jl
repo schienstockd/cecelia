@@ -369,6 +369,7 @@ end
         "/api/images/channelnames",
         "/api/images/delete", "/api/images/inclusion/set",
         "/api/images/labels/delete", "/api/images/labels/rename", "/api/images/labels/active", "/api/images/handcheck",
+        "/api/tracking/flag-fine",
         "/api/images/meta/resync",
         "/api/images/meta/set", "/api/images/move",
         "/api/images/register", "/api/images/value-name-check",
@@ -526,7 +527,7 @@ end
 
     # Anti-vacuity: a loop over nothing passes trivially.
     @test checked >= 130
-    @test length(GET_ROUTES) == 141 && length(POST_ROUTES) == 221
+    @test length(GET_ROUTES) == 141 && length(POST_ROUTES) == 222
 
     # A path nobody registered must still 404, else "dispatched" means nothing.
     @test !dispatched("GET",  "/api/definitely-not-a-route")
