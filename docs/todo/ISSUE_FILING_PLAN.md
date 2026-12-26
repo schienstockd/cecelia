@@ -1,6 +1,6 @@
 # Fewer, shorter issues — file what ordinary use hits, one issue per cause
 
-**Status:** approved by the maintainer (2026-12-24). I1, I2 (branch `judge/i1-filing`) and I3 (`judge/i3-areas`) built; I4 left. As built: *The list* in
+**Status:** approved by the maintainer (2026-12-24). I1–I4 done; the cap is off and the *Check* below is left. As built: *The list* in
 [`WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md). Comes after S5 of [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) and before its clean-up of the open issues.
 **Changes there:** D3 (what may be filed), D4 (what verify closes), sentence 5, and what S6 reports.
 **Picks up:** pooling by root cause, proposed in [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) Part 4 and not built.
@@ -110,6 +110,13 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
   Then S5's cap of 25 issues that aren't wrong results goes on.
   A weekly-judge issue that gets a plain title keeps its key in the footer (`Judge key: …`), or the nights forget what they tried.
   Closed ones keep the label `declined`, so they can be found and reopened.
+  *As done (26 December):* 159 open issues checked against the list the maintainer approved. 71 closed, 4 of them into the
+  issue with the same cause. 92 kept, 4 of those
+  reopened after an accidental closing, all shortened and labelled. That is more than the 60 expected, as only true
+  repeats were merged: issues to fix together stay apart, and share an area. 65 are wrong results and 27 count towards
+  the cap, so 25 would close two the maintainer had just chosen to keep. It stays off until they decide, when
+  the first two weeks are counted (about 8 January 2027; see *Check*). The kept ones are open to verify like any other: it
+  reads the code, so it may still close one (JUDGE_BACKLOG_PLAN D4), and one it finds outside ordinary use (D7 here).
 
 I1 and I2 are one PR: scripts leave questions open that only I2's verify answers. I3 follows. I4 needs both.
 
