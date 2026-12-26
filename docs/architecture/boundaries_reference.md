@@ -52,7 +52,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/segment/import_labels_run.py` | `app/src/tasks/segment/import_labels.jl:109` | `imPath`, `matchIds`, `matchThreshold`, `outPaths`, `qcOutPath`, `sources` |
 | `tasks/segment/measure_labels_run.py` | `app/src/tasks/segment/measure_step.jl:47` | `imPath`, `labelDir`, `labelFiles`, `nThreads`, `outputValueName`, `timepoints` |
 | `tasks/segment/ridges_run.py` | `app/src/tasks/segment/ridges.jl:129` | `channelIndex`, `darkRidges`, `filter`, `haloOutPath`, `haloSize`, `haloWholeCell`, `imPath`, `labelsOutPath`, `minSizePx`, `perZ`, `qcOutPath`, `sigmaMax` +2 |
-| `tasks/segment/update_measures_run.py` | `app/src/tasks/segment/update_measures.jl:106`, `app/src/tasks/segment/update_measures.jl:130` | `axes`, `copy`, `halo`, `logId`, `newTable`, `oldTable`, `partTable`, `phase`, `planes`, `resultFile`, `sameMask`, `seq` +4 |
+| `tasks/segment/update_measures_run.py` | `app/src/tasks/segment/update_measures.jl:110`, `app/src/tasks/segment/update_measures.jl:134` | `axes`, `copy`, `halo`, `logId`, `newTable`, `oldTable`, `partTable`, `phase`, `planes`, `resultFile`, `sameMask`, `seq` +4 |
 | `tasks/spatialAnalysis/cell_aggregates_mesh_run.py` | `app/src/tasks/spatialAnalysis/aggregatesMeshes.jl:61` | `aggregateIdCol`, `imPath`, `isAggregateCol`, `labelPath`, `labels`, `maxClusterDist`, `minCells`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath` |
 | `tasks/spatialAnalysis/cell_contacts_mesh_run.py` | `app/src/tasks/spatialAnalysis/contactsMeshes.jl:100` | `aLabelPath`, `aLabels`, `bLabelPath`, `checkContained`, `imPath`, `maxContactDist`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath`, `targets` |
 | `tasks/spatialAnalysis/cell_neighbour_stats_run.py` | `app/src/tasks/spatialAnalysis/neighbourStats.jl:165` | `basis`, `graphPath`, `graphSuffix`, `nPermutations`, `propsPaths`, `qcOutPath`, `randomState`, `segments`, `shufflePops`, `statsPath`, `stratify` |
@@ -61,7 +61,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/spatialAnalysis/roi_discovery_run.py` | `app/src/tasks/spatialAnalysis/roiDiscovery.jl:95` | `groupBy`, `imPath`, `labels`, `labelsPath`, `maxRois`, `mergeGap`, `minObjects`, `propsPath`, `qcOutPath`, `rankBy`, `readCols`, `reviewLabels` +4 |
 | `tasks/spatialAnalysis/spatial_pattern_run.py` | `app/src/tasks/spatialAnalysis/spatialPattern.jl:123` | `graphPath`, `graphSuffix`, `nPermutations`, `nRadii`, `outPath`, `propsPaths`, `qcOutPath`, `rMax`, `randomState`, `stratify`, `targets` |
 | `tasks/tracking/bayesian_tracking_run.py` | `app/src/tasks/tracking/bayesian_tracking_steps.jl:37` | — |
-| `tasks/tracking/delete_track_source_run.py` | `app/src/analysis_runs.jl:229` | `propsPath`, `trackSource` |
+| `tasks/tracking/delete_track_source_run.py` | `app/src/analysis_runs.jl:231` | `propsPath`, `trackSource` |
 | `tasks/tracking/track_props_run.py` | `app/src/tasks/tracking/track_measures.jl:150` | — |
 | `utils/model_weights.py` | `api/src/system_api.jl:195` | `models` |
 | `utils/store_sweep.py` | `app/src/maintenance.jl:57` | `apply`, `resultPath`, `root` |
@@ -91,16 +91,16 @@ Caller files per side; matching rules from `scripts/judge/coherence.py`, comment
 | `/api/sets` | 8 | `api/src/routes.jl`, `api/src/routes/experiment_design.jl` +1 | 4 | 2 |  |  |  |
 | `/api/storage` | 8 | `api/src/routes.jl`, `api/src/storage_api.jl` | 1 |  |  |  |  |
 | `/api/hpc` | 7 | `api/src/hpc_api.jl` | 1 |  |  |  |  |
+| `/api/tracking` | 7 | `api/src/tracking_api.jl` | 6 |  |  |  |  |
 | `/api/config` | 6 | `api/src/routes.jl` | 2 |  |  |  |  |
 | `/api/import` | 6 | `api/src/routes/image.jl`, `api/src/routes/immunemap.jl` | 4 |  |  |  |  |
+| `/api/labels` | 6 | `api/src/label_edits_api.jl`, `api/src/labels_api.jl` +2 | 2 | 1 |  |  |  |
 | `/api/observer` | 6 | `api/src/observer_api.jl`, `api/src/routes/image.jl` | 2 | 1 |  |  |  |
-| `/api/tracking` | 6 | `api/src/tracking_api.jl` | 6 |  |  |  |  |
 | `/api/claim` | 5 | `api/src/claim_review.jl`, `api/src/routes/claim.jl` | 1 | 1 |  |  |  |
 | `/api/leads` | 5 | `api/src/leads.jl` |  | 1 |  |  |  |
 | `/api/plots` | 5 | `api/src/gating_api.jl`, `api/src/plotting_api.jl` | 7 | 1 |  |  |  |
 | `/api/app` | 4 | `api/src/app_api.jl` | 1 |  |  |  |  |
 | `/api/board-assets` | 4 | `api/src/routes/project.jl`, `api/src/server.jl` | 6 |  |  |  |  |
-| `/api/labels` | 4 | `api/src/label_edits_api.jl`, `api/src/labels_api.jl` +1 | 2 | 1 |  |  |  |
 | `/api/lablog` | 4 | `api/src/routes/lab_log.jl` | 2 | 1 |  |  |  |
 | `/api/movies` | 4 | `api/src/movies_api.jl`, `api/src/routes.jl` +1 | 7 | 1 |  |  |  |
 | `/api/optical-flow` | 4 | `api/src/optical_flow_api.jl` | 4 |  |  |  |  |
@@ -262,4 +262,4 @@ Files per language that name each kind of project file (a reference, not necessa
 | OME-ZARR (.zarr) | 36 | 37 | 11 |
 | .h5ad (cell data) | 38 | 22 | 6 |
 | gating JSON | 25 | 1 | 6 |
-| run log | 52 | 8 | 26 |
+| run log | 53 | 8 | 26 |

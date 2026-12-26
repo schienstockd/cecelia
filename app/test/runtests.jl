@@ -76,6 +76,7 @@ include(joinpath(@__DIR__, "fixture_registry.jl"))
 
 # A second segmentation that DIFFERS from the first (shared with api/test/runtests.jl).
 include(joinpath(@__DIR__, "distinct_segmentations.jl"))
+include(joinpath(@__DIR__, "tiny_cell_table.jl"))
 
 # Warm an in-process stand-in server before a timed probe (shared with api/test/runtests.jl).
 include(joinpath(@__DIR__, "stand_in_server.jl"))

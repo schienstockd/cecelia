@@ -1,7 +1,7 @@
 # Find leads: let Claude look for claims in a set
 
-**Status:** P1 (the engine) and P2 (the two turns, routes, entry) built (2026-12-26); no button yet. Next: the test
-that decides (below), then P3. Source brief:
+**Status:** P1 (the engine) and P2 (the two turns, routes, entry) built (2026-12-26); the test that decides
+(below) passed for both contrasts. Next: P3, the interface. Source brief:
 [`../archive/HYPOTHESIS_LOOP_PROMPT.md`](../archive/HYPOTHESIS_LOOP_PROMPT.md), cut down (see *What was cut*).
 
 ## Goal
@@ -197,7 +197,7 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
     No image with both → refused. A channel some images lack is not offered.
   - Between groups, a size in pixels needs one pixel size in all images, and depth a recorded one in all; otherwise refused, and
     as a check it could not run.
-- **The test below, on the built path.** It decides whether P3's button is shown by default.
+- **The test below, on the built path: passed** (2026-12-26). P3's button is shown.
 - **P3 interface.** Button, popover (blocked, ready, running, done), leads and maybes with Claim and Drop.
 - **P4 handoff.** Plot, claim box, `source`, the same-mice finding. The plot reader has to learn to keep a shared cell in
   both populations (`_targets_frame` reads them together, one row per cell); until then a pair that shares cells gets no plot. The same reader
@@ -222,6 +222,24 @@ spread between mice. Half the runs have a design that expects "the same", half "
   that check is too strict. Compared, held up and not named → the prompt.
 
 Measures unrelated to either label say nothing here, and eight runs cannot measure a rate; they catch a bad one.
+
+**Result (2026-12-26, on the built path, Sonnet, the app's default model): both contrasts pass and stay on.**
+
+| Contrast | Shuffled runs with a lead | Shuffled runs with a maybe | Planted differences found as leads |
+|---|---|---|---|
+| Cell type (`pops`) | 0 of 6 | 0 of 6 | 2 of 2 (10 % faster, 6 % slower; 8 of 8 mice) |
+| Panel (`attr`) | 0 of 6 | 1 of 6 | 2 of 2 (speed + 12 µm/min, turning angle × 0.75) |
+
+The runs made 21 to 30 distinct comparisons each and took 2 to 4 minutes. Every named side was the right way round.
+
+- **Five against three mice finds only very large differences.** The groups are compared with Welch's test, as the plots do.
+  Raising speed by a percentage raises that group's spread too, so with three mice even three times the speed would
+  mostly be a maybe. The planted sizes were chosen for this before the runs (first sizes, + 45 % and − 17 %, were too small by
+  the engine's own p and were raised before any run). A realistic panel difference on this set is a maybe at best.
+- **The other leads were not about either label** (cell volume by how mixed the neighbourhood is, sphericity by track class).
+  Those columns were not shuffled, so whether they are true is not tested here. They came back in most runs because the
+  data behind them was the same each time, which is no confirmation.
+- The test covers one data set. Other sets, with more replicates per group, are the next evidence.
 
 ## What was cut from the brief
 

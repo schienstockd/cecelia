@@ -101,14 +101,13 @@ function applied_track_edits(img::CciaImage, value_name::AbstractString; pops = 
 end
 
 # A run that leaves `value_name` with a new cell table and no tracks: a new segmentation, or measuring the
-# labels again (carry_over.jl) unless its steps put the old columns back.
+# labels again (carry_over.jl). A run that corrects the labels in place (*Update measures*) keeps the tracks.
 function _clears_tracks(fn::AbstractString, params::Dict{String,Any}, value_name::AbstractString)::Bool
     leaves = _history_leaves(String(fn))
     leaves === nothing && return false
     name, ns, into = _run_output_identity(fn, params, leaves)
     (name == value_name && ns == "labels") || return false
-    steps = _run_step_funs(fn)
-    !into || ("segment.measureLabels" in steps && !("segment.correct_carryover_restore" in steps))
+    !into || ("segment.measureLabels" in _run_step_funs(fn) && isempty(task_corrected_key(fn)))
 end
 
 """

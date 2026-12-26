@@ -279,7 +279,7 @@ end
         "/api/viewer/captures",   # bidir share-in list; POST /api/viewer/capture at the same singular path
         "/api/viewer/capture",    # bidir share-in read one; POST at same path writes (below)
         "/api/labels/ids",        # bidir follow-up: enumerate cell/track ids for mark_cells / mark_tracks
-        "/api/labels/edits/cell", "/api/labels/edits",      # hand edits waiting on a mask (the viewer's Edit mode)
+        "/api/labels/edits/cell", "/api/labels/edits/tracks", "/api/labels/edits",      # hand edits waiting on a mask (the viewer's Edit mode)
         "/api/viewer/plots",      # bidir PR #8 — live plot registry (list_open_plots MCP); POSTs at register/deregister below
         "/api/diagnostics", "/api/diagnostics/packages",
         "/api/fs/list", "/api/gating/channels",
@@ -369,6 +369,7 @@ end
         "/api/images/channelnames",
         "/api/images/delete", "/api/images/inclusion/set",
         "/api/images/labels/delete", "/api/images/labels/rename", "/api/images/labels/active", "/api/images/handcheck",
+        "/api/tracking/flag-fine",
         "/api/images/meta/resync",
         "/api/images/meta/set", "/api/images/move",
         "/api/images/register", "/api/images/value-name-check",
@@ -446,7 +447,7 @@ end
         "/api/observer/labarchives/set",
         "/api/observer/register", "/api/plot_data",
         "/api/labels/by_category",   # linked brushing category-source cell-scope (LINKED_BRUSHING_PLAN.md P2)
-        "/api/labels/edits",         # one hand edit on a mask: draw / merge / delete / undo / redo
+        "/api/labels/edits", "/api/labels/edits/link-preview",         # one hand edit on a mask: draw / merge / delete / undo / redo
         "/api/pools/set", "/api/tasks/threads/set", "/api/preview/run", "/api/runner/restart", "/api/runner/enabled",
         "/api/preview/start", "/api/preview/stop",
         "/api/projects/animations", "/api/projects/boards",
@@ -526,7 +527,7 @@ end
 
     # Anti-vacuity: a loop over nothing passes trivially.
     @test checked >= 130
-    @test length(GET_ROUTES) == 142 && length(POST_ROUTES) == 225
+    @test length(GET_ROUTES) == 143 && length(POST_ROUTES) == 227
 
     # A path nobody registered must still 404, else "dispatched" means nothing.
     @test !dispatched("GET",  "/api/definitely-not-a-route")

@@ -832,6 +832,12 @@ C's first frame), then join A and C as proposed. The join is the same either way
 cut into pieces, so look before applying. Limits: `TRACK_TOUCH_*` in `track_correction.jl`; *touch frames* in *Flagging*, 0 turns it off.
 Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
 
+**A flag with nothing to fix can be called fine** (`app/src/tracking/fine_flags.jl`). Selecting a flagged lane lists its
+flags; *Fine* takes one off the list, and *Flagging* lists those taken off. Track ids change with every edit, so a
+flag is known by the edit it proposes and the cells that is about, with frame and position (`flag_key`). It stays away when
+tracks are edited, renumbered or tracked again, and is asked again when those cells changed: a new segmentation, a
+redrawn outline, a new pixel size. Record: `corrections/fine_{vn}.jsonl`, who and when, last line per flag counts.
+
 **A track correction is an `obs` rewrite and nothing else.** It moves cells between `track_id`s and
 maintains the lineage columns; it never touches `X`/`var`, so the cell table needs no re-measure.
 That is why it is cheap, and why it is a separate task from segmentation correction (which rewrites
@@ -870,6 +876,12 @@ thing btrack does when it rewrites tracks), so a standalone correction can never
 describing the previous assignment. The composite **`tracking.correct_measures`** chains
 `tracking.correct` → `tracking.track_measures` to recompute them; `track_measures` rebuilds tracks
 from `obs.track_id` alone, so it recomputes correctly after any correction.
+
+**Edits made in the viewer wait in the edit log** (`corrections/edits_{vn}.jsonl`) with the outlines, in one undo
+order (`track_edits.jl`). The tracks shown are the stored ones with the log replayed over them. Each edit is
+stamped with the tracks it was made on (`track_stamp`), so on other tracks it is not applied, only counted as stale.
+While edits wait, tracking, `tracking.correct` and deleting a track set are refused, and so is *Measure labels* when
+one of them changes the present tracks (`waiting_edits.jl`).
 
 **Journal.** Every applied op is appended to `{task_dir}/corrections/{value_name}.json` — the same
 per-segmentation sidecar shape as `gating/{value_name}.json`, written with `write_json_atomic`. This
