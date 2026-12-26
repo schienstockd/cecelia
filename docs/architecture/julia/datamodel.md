@@ -48,17 +48,17 @@ Functions taking each object as their first argument, by area — where the code
 
 | Area | `CciaProject` | `CciaSet` | `CciaImage` |
 |---|---|---|---|
-| model | 31 | 10 | 75 |
-| ai+lab log | 40 |  | 22 |
-| gating |  | 2 | 50 |
-| qc+checks | 4 | 32 | 15 |
-| plots+boards | 11 |  | 30 |
-| tracking+spatial |  |  | 29 |
-| scheduler+chains | 18 |  | 4 |
-| tasks |  |  | 20 |
-| run records |  |  | 16 |
-| jobs (export, import, maintenance) | 1 |  | 9 |
-| run history |  |  | 9 |
-| cell data |  |  | 7 |
+| model | 33 | 11 | 79 |
+| ai+lab log | 40 |  | 24 |
+| gating |  | 2 | 62 |
+| plots+boards | 14 | 12 | 37 |
+| qc+checks | 4 | 33 | 15 |
+| tracking+spatial |  |  | 34 |
+| tasks |  |  | 27 |
+| scheduler+chains | 19 |  | 4 |
+| run history |  |  | 22 |
+| run records |  |  | 17 |
+| jobs (export, import, maintenance) | 1 |  | 13 |
+| cell data |  |  | 8 |
 | task framework |  |  | 5 |
 
