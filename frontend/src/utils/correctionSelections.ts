@@ -20,8 +20,8 @@ export function labelSelectionSummary(ids: readonly number[], t: number | null):
   return `${n} labels picked @ frame ${t}`
 }
 
-/** One-line footer summary for the picked TRACKS. `splitFrame` is the frame a Split op would
- *  target; null when no split has been armed. */
+/** One-line footer summary for the picked TRACKS. `splitFrame` is the frame a Split (one
+ *  track) or Swap (two) would act from; null when none has been armed. */
 export function trackSelectionSummary(ids: readonly string[], splitFrame: number | null): string {
   if (!ids.length) return 'No track selected'
   if (ids.length === 1) {
@@ -29,7 +29,8 @@ export function trackSelectionSummary(ids: readonly string[], splitFrame: number
       ? `Track ${ids[0]} @ frame ${splitFrame}`
       : `Track ${ids[0]}`
   }
-  if (ids.length === 2) return `Tracks ${ids.join(' + ')}`
+  if (ids.length === 2)
+    return `Tracks ${ids.join(' + ')}${splitFrame !== null ? ` @ frame ${splitFrame}` : ''}`
   return `${ids.length} tracks selected`
 }
 

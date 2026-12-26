@@ -69,7 +69,8 @@ def _shape_file(path, frame_ids, grid, step, axes, extent, extent_from_image, cl
 def _frame_extent(im_path, axes_zyx, sizes, coords_px, close_um, log):
     """``(extent_um, n_px, from_image)`` per centroid axis (``axes_zyx`` e.g. ``['y','x']``) from the image's level-0
     shape. Without a readable image store the frame is unknown: the cells' own extent plus twice the
-    radius stands in, so no boundary touches it — every edge then counts, the frame rule cannot apply."""
+    radius stands in, so on the far sides the region's edge counts even where it runs off the image. The
+    near sides are still the image's own origin."""
     size_of = {"z": sizes[0], "y": sizes[1], "x": sizes[2]}
     try:
         shape = zarr_utils.open_as_zarr(im_path)[0][0].shape
@@ -77,7 +78,7 @@ def _frame_extent(im_path, axes_zyx, sizes, coords_px, close_um, log):
         n_px = {a: int(shape[names.index(a)]) for a in axes_zyx}
         from_image = True
     except Exception as e:          # noqa: BLE001 — any unreadable store means "frame unknown"
-        log.log(f"[WARN] regionEdge: image store unreadable ({e}); the image border is not known, so every edge counts")
+        log.log(f"[WARN] regionEdge: image store unreadable ({e}); the far image borders are not known, so edges there count")
         from_image = False
         n_px = {a: int(np.ceil(np.nanmax(coords_px[:, k]) + 2 * close_um / size_of[a])) + 1 for k, a in enumerate(axes_zyx)}
     return [n_px[a] * size_of[a] for a in axes_zyx], n_px, from_image

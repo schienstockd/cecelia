@@ -84,7 +84,7 @@ describe('isActivatingButton', () => {
 
 describe('KEY_HINT', () => {
   it('is complete — every action has a hint (so a new action cannot ship without a tooltip letter)', () => {
-    const actions = ['join', 'split', 'remove', 'add', 'undo', 'apply', 'clearSel'] as const
+    const actions = ['join', 'split', 'swap', 'remove', 'add', 'undo', 'apply', 'clearSel'] as const
     for (const a of actions) expect(KEY_HINT[a]).toBeTruthy()
   })
 })

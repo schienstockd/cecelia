@@ -123,10 +123,12 @@ and no warning. Crashes are out of scope; they surface on their own.
   `_review/`. A vitest file must sit under `frontend/src/` to be picked up; copy it there to run it.
   Avoid Julia (slow to load); read Julia code instead.
 - Do not suggest fixes. Do not summarise the change.
+- Say who hits each finding: the setting, data and steps of ordinary use that lead to it. If you can only reach it
+  with unlikely steps or an input nobody has, say `nobody I can name`.
 
 Output one bullet per finding, most severe first, nothing else:
 
-`- **file:LINE** — <trigger: the exact input or sequence of states> → <wrong output, and what is right>. Repro: <path, command, observed output> [**reproduced**]`
+`- **file:LINE** — <trigger: the exact input or sequence of states> → <wrong output, and what is right>. Who hits it: <setting, data, steps>. Repro: <path, command, observed output> [**reproduced**]`
 
 Use `[**inferred**]` for a finding read from code only (no Repro part), and `[**display**]` for one
 that changes only what is drawn. If you find nothing, reply exactly `no result review needed`.

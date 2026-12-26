@@ -79,7 +79,7 @@ def discovery_fields(spec: dict) -> dict:
 
 
 def task_catalogue(definitions: dict, stage: str = "") -> dict:
-    """`{stages: [{stage, tasks: [{fun_name, label, purpose, useWhen, notWhen}]}]}` in pipeline order.
+    """`{stages: [{stage, tasks: [{fun_name, label, purpose, useWhen, notWhen, notLoaded?}]}]}` in pipeline order.
 
     `definitions` is the `/api/tasks/definitions` payload (`{category: [spec, …]}`). Hidden tasks are
     left out — they are not on any module page. `stage` narrows to one stage; an unknown one raises
@@ -95,6 +95,7 @@ def task_catalogue(definitions: dict, stage: str = "") -> dict:
                 "purpose": spec.get("purpose", ""),
                 "useWhen": discovery_lines(spec.get("useWhen")),
                 "notWhen": discovery_lines(spec.get("notWhen")),
+                **({"notLoaded": True} if spec.get("notLoaded") else {}),
             })
     order = [s for s in STAGE_ORDER if s in grouped] + sorted(s for s in grouped if s not in STAGE_ORDER)
     if stage:

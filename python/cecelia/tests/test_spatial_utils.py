@@ -2,7 +2,7 @@
 (cecelia.utils.spatial_utils.neighbourhood_composition).
 
 Pure/headless — no squidpy, no anndata, no I/O. Pins the composition formula: per cell, the
-normalised frequency of each population among its graph neighbours (the CytoMAP / cecelia "i-niche"
+normalised frequency of each population among its graph neighbours (the CODEX "i-niche"
 feature; legacy cellRegionsStats `freq = n / sum(n)`). See docs/todo/SPATIAL_REGIONS_PLAN.md."""
 import os
 import unittest

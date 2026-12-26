@@ -266,7 +266,8 @@ function api_task_definitions(req::HTTP.Request)
         spec isa Dict{String,Any} && Cecelia.stamp_backend_advisories!(spec, fn)
 
         task = try Cecelia._task_from_fun_name(fn) catch; nothing end
-        task === nothing && continue
+        # The spec is read off disk, so it is served before its `.jl` is loaded (or when that failed).
+        task === nothing && (spec["notLoaded"] = true; continue)
 
         Cecelia._needs_dynamic_options(task) &&
             Cecelia._inject_dynamic_options!(spec, task, form)

@@ -58,11 +58,12 @@ import { isTypingTarget, nudgesSelection } from '../utils/typingTarget'
 import { useWindowListener } from '../composables/useKeepAlive'
 import { withChainProducedModels } from '../utils/chainModelOptions'
 import { waitingByNode, continueFrame } from '../utils/chainManual'
-import { groupByImage, type PreflightProblem } from '../utils/chainPreflight'
+import { chainRunsToCheck, continuedSteps, groupByImage, type PastChainRun, type PreflightProblem } from '../utils/chainPreflight'
 import { chainNameTaken } from '../utils/chainFromHistory'
 import BaseModal from '../components/BaseModal.vue'
 import CcToggle from '../components/CcToggle.vue'
 import { profileStorage } from '../utils/profileStorage'
+import { confirmTrackEdits } from '../lib/trackEditsGuard'
 import { REUSE_PREF_KEY, readReusePref, reusedOf, withReuse } from '../utils/chainReuse'
 import InlineNote from '../components/InlineNote.vue'
 import { isLiveStatus } from '../lib/taskStatus'
@@ -73,6 +74,7 @@ import { fetchVersions } from '../utils/versions'
 import { parseAuthorStamp, authorSummary, profileLabel } from '../utils/authorStamp'
 import { NEUTRAL } from '../plots/fixedColours'
 import { getJson, postJson, tryApi } from '../utils/api'
+import { runQcPass, type QcCount } from '../utils/chainQcCounts'
 
 // ── Stores & composables ─────────────────────────────────────────────────────
 
@@ -169,9 +171,8 @@ async function loadRun(runId: string) {
   const uid = projectMeta.current?.uid
   if (!uid) return
   try {
-    const res = await tryApi(getJson<{ chainName: string; createdAt: number
+    const res = await tryApi(getJson<PastChainRun & { chainName: string; createdAt: number
       nodes: LiveTemplateNode[]; edges: { from: string; to: string }[]
-      imageStates: Record<string, Record<string, string>>
       reused?: Record<string, Record<string, string>> }>('/api/chains/run', { query: { projectUid: uid, runId } }))
     if (!res.ok) return
     const r = res.data
@@ -427,8 +428,7 @@ async function copyRunId() {
 // aligned to its column (segmentation → cell count over the run's images). Toggle to show/hide;
 // click a thumbnail to expand the full QC panel. Refreshes as images clear the stage (incremental).
 const showQc = ref(true)
-interface QcSummary { total?: number; values?: number[]; imageCount?: number; loading?: boolean }
-const qcData = ref<Map<string, QcSummary>>(new Map())          // keyed by `${nodeId}::${valueName}`
+const qcData = ref<Map<string, QcCount>>(new Map())          // keyed by `${nodeId}::${valueName}`
 const qcExpand = ref<{ label: string; valueName: string; imageUids: string[] } | null>(null)
 const qcKey = (nodeId: string, vn: string) => `${nodeId}::${vn}`
 
@@ -439,11 +439,11 @@ function defFor(fn: string) { return allTaskDefs.value.find(d => d.fun_name === 
 // images (same pipeline), so the first image is representative. Drives one QC thumbnail per value_name.
 const qcValueNames = ref<string[]>([])
 // latest-wins: a run or image switch whose earlier reply lands last must not show that run's segmentations
-const qcValueNamesLoader = latestRun<{ uid: string; first: string }>(async ({ uid, first }, isCurrent) => {
+const qcValueNamesLoader = latestRun<{ uid: string; first: string }>(async ({ uid, first }, isCurrent, signal) => {
   let names: string[] = []
   try {
     const res = await tryApi(getJson<{ valueName: string }[]>('/api/plots/populations',
-      { query: { projectUid: uid, imageUid: first, popType: 'labels' } }))
+      { query: { projectUid: uid, imageUid: first, popType: 'labels' }, signal }))
     names = (res.ok ? res.data ?? [] : []).map(g => g.valueName)
   } catch { names = [] }
   if (isCurrent()) qcValueNames.value = names
@@ -476,49 +476,26 @@ const qcBandH = computed(() =>
   (showQc.value && qcColumns.value.length && qcValueNames.value.length)
     ? qcValueNames.value.length * QC_THUMB_H : 0)
 
-// Fetch the QC cell count per image for each (QC column × value_name) of the selected run, via the
-// canonical /api/plot_data (popType=labels, chartType=count) — one request per image (no set handle
-// here), so `values` is the per-image count series and `total` their sum. Debounced; re-runs as tasks
-// complete so the count fills in during a live run.
+// The QC cell count per image for each (QC column × value_name) of the selected run — one pass is
+// `runQcPass` (utils/chainQcCounts). Debounced; re-runs as tasks complete so the count fills in during
+// a live run.
 // Coalesced (utils/debouncedLatest, docs/UI.md → *Continuous controls*): the triggers below arrive in
 // bursts during a live run (a completed task bumps `doneCount`), and one pass is images × columns ×
-// value_names requests — never two passes at once, and `isCurrent()` drops a pass the next one replaced.
-const qcRun = debouncedLatest<void>((_a, isCurrent) => fetchQcData(isCurrent), { wait: 250 })
+// value_names requests — never two passes at once; `isCurrent()` drops a pass the next one replaced,
+// and `signal` stops its requests.
+const qcRun = debouncedLatest<void>((_a, isCurrent, signal) => fetchQcData(isCurrent, signal), { wait: 250 })
 const scheduleQcFetch = () => qcRun.schedule()
 onUnmounted(() => qcRun.cancel())
 
-async function fetchQcData(isCurrent: () => boolean) {
+async function fetchQcData(isCurrent: () => boolean, signal: AbortSignal) {
   const uid = projectMeta.current?.uid
   const { imageIds } = liveLayout.value
   if (!uid || !showQc.value || !qcColumns.value.length || !imageIds.length || !qcValueNames.value.length) return
-  for (const col of qcColumns.value) {
-    for (const vn of qcValueNames.value) {
-      if (!isCurrent()) return                     // a newer pass owns the table now
-      const key = qcKey(col.nodeId, vn)
-      const cur = new Map(qcData.value)
-      cur.set(key, { ...(cur.get(key) ?? {}), loading: true })
-      qcData.value = cur
-      try {
-        const counts = await Promise.all(imageIds.map(async imageUid => {
-          // quiet: re-runs as tasks complete during a live run; an image without the output yet counts 0
-          const res = await tryApi(postJson<{ series?: { value?: number }[] } | null>('/api/plot_data', {
-            projectUid: uid, imageUid, popType: 'labels', chartType: 'count',
-            series: [{ valueName: vn, pop: '/labels' }],
-          }, { quiet: true }))
-          if (!res.ok) return 0
-          const r = res.data ?? {}
-          return (r.series ?? []).reduce((a, s) => a + Number(s.value ?? 0), 0)
-        }))
-        const summary: QcSummary = {
-          loading: false, imageCount: imageIds.length,
-          values: counts, total: counts.reduce((a, b) => a + b, 0),
-        }
-        const m = new Map(qcData.value); m.set(key, summary); qcData.value = m
-      } catch {
-        const m = new Map(qcData.value); m.set(key, { loading: false }); qcData.value = m
-      }
-    }
-  }
+  const cells = qcColumns.value.flatMap(col => qcValueNames.value.map(vn => ({ key: qcKey(col.nodeId, vn), valueName: vn })))
+  await runQcPass(uid, imageIds, cells, {
+    isCurrent, signal,
+    update: (key, f) => { const m = new Map(qcData.value); m.set(key, f(m.get(key))); qcData.value = m },
+  })
 }
 
 // Refresh when the run, its completed-task count, the toggle, or the discovered value_names change.
@@ -574,11 +551,16 @@ const isSetNode = (nodeId: string) =>
   liveTemplate.value?.nodes.find(nn => nn.id === nodeId)?.scope === 'set'
 const waitingSteps = computed(() => waitingByNode(selectedRunTasks.value))
 const waitingCount = computed(() => [...waitingSteps.value.values()].reduce((n, u) => n + u.length, 0))
-function continueStep(nodeId: string, imageUid?: string) {
+const continueStep = (nodeId: string, imageUid?: string) => continueSteps([nodeId], imageUid)
+// A tracking step after the parked one replaces edits made while it waited, so this asks too.
+async function continueSteps(nodeIds: string[], imageUid?: string) {
   const uid = projectMeta.current?.uid
   const rid = selectedRunId.value
-  if (!uid || !rid) return
-  ws.send(continueFrame(uid, rid, nodeId, imageUid))
+  // a run no longer live is resumed by Continue: that runs everything unfinished, on every image
+  const live = chainTasks.value.some(t => t.chainRunId === rid && isLiveStatus(t.status))
+  if (!uid || !rid || !await okToRepeat(uid, rid, run =>
+    live ? continuedSteps(run, nodeIds, imageUid) : (_, status) => status !== 'done')) return
+  for (const nodeId of nodeIds) ws.send(continueFrame(uid, rid, nodeId, imageUid))
 }
 // The page a manual step's `open` names, or null when it names none this app can route to.
 const router = useRouter()
@@ -597,31 +579,38 @@ function openManualTarget(fn: string, imageUid: string) {
   if (setUid) project.focusImages(mod, setUid, [imageUid])
   void router.push(path)
 }
-function continueAll() {
-  for (const nodeId of waitingSteps.value.keys()) continueStep(nodeId)
-}
+const continueAll = () => continueSteps([...waitingSteps.value.keys()])
 // clear the start-node pick when switching runs (it refers to the selected run's template)
 watch(selectedRunId, () => { restartNodeId.value = null })
 
-function resumeRun() {
+// Replay, Resume and Continue run steps without the pre-flight, so they ask about hand edits themselves.
+// Read from the run's own record: the graph on screen may show the chain as it is saved now.
+async function okToRepeat(uid: string, runId: string, again: (run: PastChainRun) => Parameters<typeof chainRunsToCheck>[2]) {
+  const res = await tryApi(getJson<PastChainRun>('/api/chains/run', { query: { projectUid: uid, runId } }))
+  return !res.ok || confirmTrackEdits(chainRunsToCheck(uid, res.data, again(res.data)))
+}
+
+async function resumeRun() {
   const uid = projectMeta.current?.uid
   const rid = selectedRunId.value
   if (!uid || !rid || resumeBusy.value) return
+  const start = restartNodeId.value, rerun = rerunNodeIds.value
+  if (!await okToRepeat(uid, rid, () => (nodeId, status) => status !== 'done' || rerun.has(nodeId))) return
   ws.send({
     type:       'chain:run',
     projectUid: uid,
     runId:      rid,
-    ...(restartNodeId.value ? { startNode: restartNodeId.value } : {}),
+    ...(start ? { startNode: start } : {}),
   })
   restartNodeId.value = null
 }
 
 // Replay: a NEW run of the selected run's frozen template + recorded overrides, on its images
 // (`fromRun`, docs/SCHEDULER.md → Replay). The current template is not read.
-function replayRun() {
+async function replayRun() {
   const uid = projectMeta.current?.uid
   const rid = selectedRunId.value
-  if (!uid || !rid) return
+  if (!uid || !rid || !await okToRepeat(uid, rid, () => () => true)) return
   ws.send({ type: 'chain:run', projectUid: uid, fromRun: rid })
 }
 
@@ -1364,22 +1353,25 @@ const selectedNodeInputValueName = computed<string>(() => {
 })
 const availableVersions = ref<string[]>([])
 const versionsError = ref<string | null>(null)
-async function reloadAvailableVersions() {
+// latest-wins: a late reply must not list another node's versions
+const versionsLoader = latestRun<Parameters<typeof fetchVersions>[0]>(async (q, isCurrent, signal) => {
+  const { versions } = await fetchVersions(q, signal)
+  if (!isCurrent()) return
+  availableVersions.value = versions
+  versionsError.value = null
+}, (e: any) => {
+  availableVersions.value = []
+  versionsError.value = String(e?.message ?? e)
+})
+onUnmounted(() => versionsLoader.cancel())
+function reloadAvailableVersions() {
   const projUid = projectMeta.current?.uid
   const imgs = runSelectedUids.value.length ? runSelectedUids.value
                                              : includedRunUids.value
   if (!projUid || !imgs.length || !selectedNode.value) {
-    availableVersions.value = []; versionsError.value = null; return
+    versionsLoader.cancel(); availableVersions.value = []; versionsError.value = null; return
   }
-  try {
-    const { versions } = await fetchVersions({
-      projectUid: projUid, imageUids: imgs, valueName: selectedNodeInputValueName.value })
-    availableVersions.value = versions
-    versionsError.value = null
-  } catch (e: any) {
-    availableVersions.value = []
-    versionsError.value = String(e?.message ?? e)
-  }
+  void versionsLoader.run({ projectUid: projUid, imageUids: imgs, valueName: selectedNodeInputValueName.value })
 }
 // Re-query when the target node, its input value_name, or the run image set changes.
 watch(
