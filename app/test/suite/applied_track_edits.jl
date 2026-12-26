@@ -52,6 +52,11 @@ _te_asked(img, xs...; vn = "B") =
     _te_ran!(img, "segment.cellposeMeasure", "s1", Dict{String,Any}("valueName" => "default", "outputValueName" => vn))
     @test _te_asked(img) == 0
 
+    # outlines drawn in the viewer: *Update measures* measures too, and keeps the tracks
+    _te_edit!(img, "e4", 2)                                     # nothing before it is left: s1 took the tracks
+    _te_ran!(img, "segment.update_measures", "u1")
+    @test _te_asked(img) == 2
+
     # populations are tracked, and replaced, on their own
     img = _te_image("trkEdit$(k += 1)"; set)
     _te_track!(img, "p1", "B/a"); _te_track!(img, "p2", "B/b")
