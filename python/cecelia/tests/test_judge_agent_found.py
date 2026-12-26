@@ -286,12 +286,22 @@ class FileLoggedTest(_Fixture):
         self.assertNotIn("LabMouse7", text)
         self.assertNotIn("pRoj1x", text)
 
-    def test_each_edit_of_a_repro_test_is_its_own_issue(self):
+    def test_an_edited_repro_test_is_no_issue_and_is_asked_once_its_branch_merged(self):
+        self.log_row("result_review_finding", 23, slug="result-00000001", file="app/src/a.jl", line=7, desc="Counts are doubled.")
         for day in (24, 25):
             self.log_row("result_review_test_edited", day, slug="result-00000001", file="a/test_x.py", reason=f"reason {day}")
-            self.night()
-            self.close(len(self.github.rows), "not_planned", day)
-        self.assertEqual(len(self.github.rows), 2)
+        self.assertEqual((self.night(), self.github.rows), ([], {}))
+        ask = lambda heads: af.edited_repros(list(read_events(self.log)), heads=lambda branch, cwd: heads)   # noqa: E731
+        self.assertEqual(ask(None) + ask([]) + ask([{"mergedAt": "2026-12-20T00:00:00Z"}]), [])
+        merged = [{"mergedAt": "2026-12-26T00:00:00Z"}]
+        (b,) = ask(merged)
+        self.assertEqual((b["key"], b["file"], b["line"], len(b["rows"])), ("result-00000001", "app/src/a.jl", 7, 2))
+        for said in ("reason 25", "Counts are doubled.", "a/test_x.py"):
+            self.assertIn(said, b["desc"])
+        af.settle_repro({**b, "verify": {"verdict": "fixed"}}, None, self.log)
+        self.assertEqual(ask(merged), [])
+        self.log_row("result_review_test_edited", 26, slug="result-00000001", file="a/test_x.py", reason="again")
+        self.assertEqual(len(ask(merged)), 1)
 
     def test_a_repeated_error_is_one_issue_and_a_declined_one_reopens_once_its_count_doubles(self):
         self.repeat(3, 24)

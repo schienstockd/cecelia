@@ -395,6 +395,47 @@ def settle_verdict(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), pat
     return "asked" if ask else "kept"
 
 
+def live_wrong(f: dict) -> bool:
+    """Verify calls the finding a live wrong result."""
+    v = f.get("verify") or {}
+    return v.get("verdict") in ("fix", "decide") and bool(v.get("wrong_result"))
+
+
+def finding_title(f: dict) -> str:
+    """A reviewer's finding as an issue title: its first sentence."""
+    first = re.split(r"(?<=[.!?])\s", " ".join(f["desc"].replace("`", "").replace("**", "").split()), maxsplit=1)[0]
+    return (first if len(first) <= 100 else first[:97].rsplit(" ", 1)[0] + " …").rstrip(".")
+
+
+def file_finding(gh: "_issues.Gh", f: dict, uids: _t.Collection[str], *, why: str, reproduced: str | None = None,
+                 path: pathlib.Path | None = None, log_path: pathlib.Path | None = None) -> int | None:
+    """The issue of a reviewer's finding (`file`, `line`, `desc`) that is live after all, `why` in the local log; verify's
+    answer, when it has one, goes on it, so it isn't asked twice. `reproduced`: the slug of one a reviewer reproduced, which only the maintainer closes
+    (D4); its own earlier issue is found by the slug: an open one is left, one that was fixed reopens, one the maintainer
+    declined stays closed. None in a dry run."""
+    v = f.get("verify") or {}
+    text = (f"{_agent_found.WRONG_RESULT}: {_agent_found.clip(v.get('effect') or f['desc'], 25)}"
+            + (f"\n{_agent_found.WHO}: {_agent_found.clip(v['who_hits'], 20)}" if v.get("who_hits") else "")
+            + (f"\n\nLog key: `{reproduced}`" if reproduced else ""))
+    where = f"{f['file']}:{f['line']}" if f.get("file") and f.get("line") else None
+    had = max((i for i in gh.issues(gh.login(), label=_agent_found.LABEL)
+               if (m := _agent_found.LOG_KEY.search(i.get("body") or "")) and m[1] == reproduced),
+              key=lambda i: (i["state"] == "open", i["number"]), default=None) if reproduced else None
+    if had:
+        n, what = had["number"], "open"
+        if had["state"] != "open" and had.get("state_reason") != "not_planned":
+            gh("issue", "reopen", str(n), "--comment", "Seen again: the wrong result is back.")
+            _agent_found.keep_evidence(n, f"{f['desc']}\n\n{why}", log_path)
+            what = "reopened"
+    else:
+        n, what = _agent_found.file_issue(gh, title=finding_title(f), text=text, where=where, uids=uids, new=bool(reproduced),
+                                          found=f"{f['desc']}\n\n{why}", log_path=log_path)
+    if v and n is not None and what in ("filed", "reopened"):
+        settle_verdict(gh, {"number": n, "id": f"#{n}", "verify": v, "wrong_result": True, "hit": False, "own": False,
+                            "owner_only": bool(reproduced)}, uids, path, log_path)
+    return n
+
+
 def note_attempt(gh: "_issues.Gh", b: dict, *, outcome: str, reason: str, theirs: bool,
                  uids: _t.Collection[str] = ()) -> None:
     """A failed attempt, on the issue (D7). `theirs`: no further unattended one follows."""

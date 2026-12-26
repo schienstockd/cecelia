@@ -76,8 +76,6 @@ The maintainer's own issues are never closed by the judge: an answer that would 
   `agentRun`) a person marked `bad` with cause `guide` (the guide didn't say it) or `platform` (the agent couldn't see
   it). A Claude proposal and a `bad` with no cause are skipped. Verify doesn't ask whether it is real, only whether the
   fix is in;
-- an **edited repro test** (`result_review_test_edited`): a commit that changed the test of a
-  `reproduced` finding. Each edit is its own issue, and only the maintainer closes it;
 - **stranded commits**: made after their PR merged, pushed or only local, on a branch whose PR merged in the last 14
   days. A question for the maintainer (land them in a new PR, or delete the branch), which no agent verifies or fixes; it closes itself once they are on
   main or the branch is gone.
@@ -96,6 +94,13 @@ doesn't change the key. With fewer than two leading words (a value comes first),
 normalised clause is the template. Three words, because a plain-word value can follow the
 template with nothing to mark it: `No values for volume / …` and `No values for
 mean_intensity_0 / volume …` are one mistake.
+
+A commit that changed the test of a `reproduced` finding (`result_review_test_edited`) is no issue: nobody using the app
+meets it. Once its branch merged, the nightly verify answers here whether the wrong result is back
+(`agent_found.edited_repros`, after the issues and under the same cap, also with fixes queued). Only one that is back
+is filed, as the wrong result it is, and only the maintainer closes that: one ordinary use doesn't hit asks (`decide`), and a repeat names the
+older issue. Any other answer is a line in the night's log and stays in the local log with its evidence.
+Until 27 December 2026 each edit was an issue: 5 of the 7 filed that night.
 
 An issue a `reproduced` result finding was filed as can't be closed by an agent (`owner_only`): an answer of
 verify's that would close it goes to the maintainer as `decide`.
