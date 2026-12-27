@@ -69,7 +69,8 @@ from cecelia.effectiveness.git_context import branch_changed_files, is_changed_f
 from cecelia.effectiveness.public_text import quiet_closing  # noqa: E402
 from cecelia.effectiveness.attribution import coauthor_line, footer, trailer_lines  # noqa: E402
 from cecelia.effectiveness.claude_sessions import live_sessions, session_stamp, sessions_in  # noqa: E402
-from cecelia.effectiveness.recital import SLUG_PATTERN, reviewer_errors, slugged_findings  # noqa: E402
+from cecelia.effectiveness.log import read_events, unresolved_findings  # noqa: E402
+from cecelia.effectiveness.recital import SLUG_PATTERN, Finding, reviewer_errors, slugged_findings  # noqa: E402
 # one look with `judge-review` and `pixi run recital-console`: dividers, palette, hanging-indent wrap
 from cecelia.effectiveness.console import _BOLD, _DIM, _clip, _col, _fmt_duration, _hr, _terminal_size, _wrap_desc  # noqa: E402
 from cecelia.effectiveness.palette import GREY, ORANGE, SKY_BLUE, VERMILLION, YELLOW  # noqa: E402
@@ -92,7 +93,8 @@ OUTCOMES = ("fixed", "not_real", "left")
 #: How far a stopped session's work got (`pr`: its PR is open; `ci-infra`: open, and CI couldn't run, so
 #: the next run looks again, `recheck_infra`; `limit`: open, and a follow-up was cut off, by the usage limit,
 #: the session's cap or a failed call, so the next run goes on from it once, `resume_at_pr`; `recital`: fixed, and cut
-#: off the same way in its recital rounds, so a later run goes on in its worktree, `review.stopped`): what `[f]` finds
+#: off the same way in its recital rounds or stopped by its tags after them, so a later run goes on in its worktree,
+#: `review.stopped`): what `[f]` finds
 #: (`review._STAGED`).
 STAGES = ("staged", "committed", "pushed", "pr", "ci-infra", "limit", "recital")
 _BUG_ROW = {"type": "object",
@@ -317,12 +319,29 @@ NARROW_BRIEF = (
     "<why it is minor>`; a wrong one `false_positive: <why, citing the code>`.")
 
 
-def tags_brief(recital: str, n: int = 1) -> str:
+def owed_line(owed: _t.Mapping[str, Finding]) -> str:
+    """Findings this round's body doesn't show and no tag answers yet (`owed_findings`), for the agent."""
+    return "\n".join(f"- [{slug}] {f.file}:{f.line} ({f.marker}): {f.desc}" for slug, f in owed.items())
+
+
+def retag_brief(refusal: str, owed: _t.Mapping[str, Finding]) -> str:
+    """The commit hook refused the commit over its tags: the one more ask before the fix stops."""
+    return ("The review is done and its diff is final, but the commit hook refused the commit because of its tags:\n\n"
+            + refusal + ("\n\nWhat those findings said:\n\n" + owed_line(owed) if owed else "") + "\n\n"
+            "Don't change any file, and don't commit. Check each finding it names against the code as it is now, and "
+            "return one tag for each: `[<slug>: fixed_pre_commit]` only if the changes fix it, `[<slug>: "
+            "false_positive: <why, citing the code>]`, `[<slug>: dropped_no_action: <why it is minor>]`, or `[<slug>: "
+            "filed: <what goes wrong, one line>]` for a wrong result that ordinary use hits, in a file this branch "
+            "doesn't change (the script opens its issue). No `]` in a reason. Leave out one that is real and still "
+            "open here, whatever the hook asks: the fix then stops, and nothing false is logged.")
+
+
+def tags_brief(recital: str, n: int = 1, owed: _t.Mapping[str, Finding] = {}) -> str:
     """Phase 2: the recital of the staged diff; act on it and tag each finding. Round 1 takes in the
     advisory same-shape notes too (`ADVISORIES_BRIEF`). Round `n` > 1 reviewed the diff as the last round
     left it, and may change it only for a bug in its own lines (`NARROW_BRIEF`): a fanout reviewer finds a
     new same-shape site each round, and chasing them never settles. On the last round (`RECITAL_ROUNDS`)
-    any change sends the fix back unshipped."""
+    any change sends the fix back unshipped. `owed`: earlier findings still without a tag (`owed_findings`)."""
     again = "" if n == 1 else f" again (round {n}, after your changes for the last one)"
     last = (ADVISORIES_BRIEF if n == 1 else
             "\n\n" + NARROW_BRIEF if n < RECITAL_ROUNDS else
@@ -332,7 +351,9 @@ def tags_brief(recital: str, n: int = 1) -> str:
             "Act on the findings as CLAUDE.md → *Git & commits* says: fix what should be fixed (in the same "
             "worktree, then re-run the matching tests). Then return one `[<slug>: <outcome>]` tag per "
             "finding that has a slug (copy it verbatim; `fixed_pre_commit`, or `false_positive` / "
-            "`dropped_no_action` / `filed` with `: <reason>`). Return an empty list if it has none. " + REPORT_BRIEF + last)
+            "`dropped_no_action` / `filed` with `: <reason>`). Return an empty list if it has none. " + REPORT_BRIEF + last
+            + ("\n\nThese findings of an earlier review of this branch have no tag yet, and the commit is refused "
+               "without one. Check each against the code as it is now and tag it too:\n\n" + owed_line(owed) if owed else ""))
 
 
 def describe_call(name: str, inp: dict, cwd: pathlib.Path | None = None) -> str:
@@ -741,6 +762,30 @@ def _tail(proc: subprocess.CompletedProcess) -> str:
     return f"{lead} · …{text[-200:]}" if lead else tail
 
 
+#: The commit hook's refusals that another tag answers (`check_commit_recital.check`): one missing, without its
+#: reason, of an outcome it doesn't take, or `filed` where it can't be. Its others (no recital run, another change's body, an edited repro) aren't.
+_TAGS_REFUSED = re.compile(r"BLOCKED — (?:Recital logged|Recital carries \d+ reviewer finding\(s\) marked|Outcome|"
+                           r"`filed` )")
+
+
+def _ends(proc: subprocess.CompletedProcess) -> str:
+    """What a refused commit printed: its start, where the commit hook names the slugs, and its end."""
+    text = " ".join((proc.stderr or proc.stdout or "").split())
+    return text if len(text) <= 700 else f"{text[:500]} … {text[-200:]}"
+
+
+def owed_findings(branch: str, head: str, tags: _t.Container[str]) -> dict[str, Finding]:
+    """The logged findings the commit hook will ask a tag for (this branch, on `head`) that have none in `tags`.
+    A resumed fix has those of the session before it: same branch and parent, and its tags went with it."""
+    try:
+        rows = unresolved_findings(read_events(), branch, commit=head)
+    except OSError:
+        return {}
+    said = {slug: row.get("payload") or {} for slug, row in rows.items() if slug not in tags}
+    return {slug: Finding("", p.get("file") or "?", p.get("line") or 0, p.get("desc") or "", p.get("marker") or "?", slug)
+            for slug, p in said.items()}
+
+
 def commit_message(record: dict, bugs: _t.Sequence[dict], answer: dict, tags: _t.Sequence[str], recital: str,
                    stamp: dict | None = None) -> str:
     fixed = [b for b in bugs if b["key"] in _fixed_keys(answer)]
@@ -815,30 +860,37 @@ def arm_merge(pr: str, cwd: pathlib.Path, sh: _t.Callable) -> str | None:
 _FILED_TAG = re.compile(rf"^\[\s*({SLUG_PATTERN})\s*:\s*filed\s*:\s*(?!\s*#\d)(.+?)\s*\]$", re.S)
 
 
-def file_tags(tags: _t.Mapping[str, str], recital: str, changed: set[str] | None, branch: str,
+class CantFile(ValueError):
+    """A `filed` finding with no issue. `later`: GitHub or a review without a place stopped it, so a later run may try."""
+    def __init__(self, why: str, *, later: bool = True):
+        super().__init__(why)
+        self.later = later
+
+
+def file_tags(tags: _t.Mapping[str, str], found: _t.Mapping[str, Finding], changed: set[str] | None, branch: str,
               gh: "_t.Any | None" = None) -> dict[str, str]:
-    """`tags` (slug → tag) with an issue opened for each `filed` finding and its `#N` in the tag. Raises
-    `ValueError` for one in a file the branch changes (the commit hook would refuse it) or that can't be
-    filed: the fix then goes back to the owner rather than drop a wrong result."""
+    """`tags` (slug → tag) with an issue opened for each `filed` finding and its `#N` in the tag. `found`: every
+    round's findings by slug, as a tag may answer one that the last round no longer shows. Raises `CantFile` for one
+    in a file the branch changes (the commit hook would refuse it) or that can't be
+    filed: the fix then stops rather than drop a wrong result."""
     out = dict(tags)
     asked = {slug: m[2] for slug, t in tags.items() if (m := _FILED_TAG.match(t.strip()))}
     if not asked:
         return out
-    found = {f.slug: f for f in slugged_findings(recital)}
     af = _rv._load_sibling("agent_found")
     gh = gh or _issues.unattended()
     for slug, why in asked.items():
         f = found.get(slug)
         if f is None or f.line == 0:
-            raise ValueError(f"{slug} can't be filed: the review names no file for it")
+            raise CantFile(f"{slug} can't be filed: the review names no file for it")
         if changed is not None and is_changed_file(f.file, changed):
-            raise ValueError(f"{slug} can't be filed: this branch changes {f.file}")
+            raise CantFile(f"{slug} can't be filed: this branch changes {f.file}", later=False)
         try:
             n, _ = af.file_issue(gh, title=af.clip(why, 20), text=f"{af.WRONG_RESULT}: {af.clip(why, 40)}", where=f"{f.file}:{f.line}",
                                  uids=_issues.known_uids(), found=f"{why}\n\n{f.desc}\n\nSeen by the review of `{branch}`, "
                                  "which doesn't change this file.")
         except (af.AgentFoundError, _issues.GhError) as e:
-            raise ValueError(f"{slug} couldn't be filed: {e}") from e
+            raise CantFile(f"{slug} couldn't be filed: {e}") from e
         out[slug] = f"[{slug}: filed: #{n} {' '.join(why.split())}]"
     return out
 
@@ -848,6 +900,11 @@ def _tag_slug(tag: str) -> str:
     another shape (a legacy bare one) is its own key."""
     m = re.match(rf"\[\s*({SLUG_PATTERN})\s*:", tag.strip())
     return m.group(1) if m else tag
+
+
+def _by_slug(tags: _t.Iterable[str]) -> dict[str, str]:
+    """An agent's tags by slug, each on one line: the hook reads no reason past a line break."""
+    return {_tag_slug(t): t for t in (" ".join(t.split()) for t in tags)}
 
 
 def _fixed_keys(answer: dict) -> set[str]:
@@ -1714,8 +1771,8 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     def stop(why: str, *, trusted: bool = True, stage: str = "staged", later: bool = False) -> float:
         """`trusted`: the worktree may be worked in. Not after the agent changed what runs outside its
         sandbox: a session or a commit there would run it, so `[f]` starts fresh. `stage`: how far the
-        work got (`STAGES`), for the `[f]` brief. `later`: the usage limit, the session's cap or a call that
-        failed stopped it, not the fix, so a later run can go on: before its PR at stage `recital` (`goes_on`); at an open PR of a job a later run picks
+        work got (`STAGES`), for the `[f]` brief. `later`: the usage limit, the session's cap, a call or recital that
+        failed or its tags stopped it, not the fix, so a later run can go on: before its PR at stage `recital` (`goes_on`); at an open PR of a job a later run picks
         up (`rechecks`), and not on a resume or with a fix undone, at stage `limit` (`resume_at_pr`)."""
         lost = refresh_pr() if opened_pr and trusted else ""   # its text may still say `Fixes #N` for a fix undone since
         if lost:
@@ -1754,6 +1811,8 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         if why:
             return stop(why, trusted=trusted)
         tags: dict[str, str] = {}   # slug → its tag
+        found: dict[str, Finding] = {}   # slug → the finding, of every round and of a session before this one
+        parent = (sh(git(hooks, "rev-parse", "HEAD"), tree).stdout or "").strip()
         for n in range(1, RECITAL_ROUNDS + 1):
             round_ = "" if n == 1 else f" · round {n}"
             if n > 1 and spent >= job.cap_usd:
@@ -1768,7 +1827,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                     errored = reviewer_errors(recital)
                     step.failed = "_Recital stamp:" not in recital or bool(errored)
                 if "_Recital stamp:" not in recital:
-                    return stop(f"recital failed: {_tail(rec)}")
+                    return stop(f"recital failed: {_tail(rec)}", later=True)
                 if not errored:
                     break
                 # it printed, but a reviewer didn't run: nothing to commit on. The limit: wait, run it again
@@ -1786,8 +1845,11 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                 if limited:
                     raise RateLimited(limited)
                 return spent
+            shown = {f.slug: f for f in slugged_findings(recital)}
+            owed = owed_findings(branch, parent, {*tags, *shown})
+            found |= {**owed, **shown}
             try:
-                tagged, cost, _, failed = session(tags_brief(recital, n), tree, TAGS_SCHEMA, resume=sid, main=main,
+                tagged, cost, _, failed = session(tags_brief(recital, n, owed), tree, TAGS_SCHEMA, resume=sid, main=main,
                                                   label="agent acting on the recital" + round_, out=out)
             except RateLimited as e:   # the fix is done: keep it
                 stop(f"usage limit during recital round {n}: {str(e)[:120]}", later=True)
@@ -1795,7 +1857,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             spent += cost
             if failed:
                 return stop(f"tagging the recital: {failed}", later=True)
-            tags |= {_tag_slug(t): t for t in tagged["tags"]}
+            tags |= _by_slug(tagged["tags"])
             answer = updated(answer, tagged, job.normalise)
             why, now, trusted = guard(tree, before, hooks, sh)
             if why:
@@ -1810,25 +1872,50 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             return stop(f"its diff still changed after {RECITAL_ROUNDS} recital rounds")
         if not _fixed_keys(answer):
             return stop("the review left none of its bugs fixed, but the diff isn't empty")
-        try:
-            tags = file_tags(tags, recital, branch_changed_files(str(tree)), branch)
-        except ValueError as e:
-            return stop(str(e))
-        return commit_push(message(list(tags.values()), recital))
+        for last in (False, True):
+            try:
+                tags = file_tags(tags, found, branch_changed_files(str(tree)), branch)
+            except CantFile as e:
+                return stop(str(e), later=e.later)
+            done = commit(message(list(tags.values()), recital))
+            refused = done.returncode != 0 and bool(_TAGS_REFUSED.search(done.stderr or ""))
+            if last or not refused:
+                break
+            owed = owed_findings(branch, parent, tags)
+            found = {**owed, **found}
+            say("the commit hook refused its tags: asking for them once more")
+            try:
+                tagged, cost, _, failed = session(retag_brief((done.stderr or "").strip(), owed), tree, TAGS_SCHEMA,
+                                                  resume=sid, main=main, label="agent tagging again", out=out)
+            except RateLimited as e:
+                stop(f"usage limit while tagging again: {str(e)[:120]}", later=True)
+                raise
+            spent += cost
+            if failed:
+                return stop(f"tagging again: {failed}", later=True)
+            tags |= _by_slug(tagged["tags"])
+            why, now, trusted = guard(tree, before, hooks, sh)
+            if why:
+                return stop(why, trusted=trusted)
+            if now != diff:   # nobody has reviewed that
+                return stop("tagging again changed its diff after the last review", later=True)
+        if done.returncode != 0:   # refused over tags again: a later run has the review and the tags afresh
+            return stop(f"`git commit` failed: {_ends(done)}", later=refused)
+        return push()
 
-    def commit_push(text: str | None) -> float | None:
-        """Commit (with `text`; None: a merge's own message) and push; the stop's return if one failed."""
+    def commit(text: str | None) -> subprocess.CompletedProcess:
+        """Commit with `text` (None: a merge's own message)."""
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as fh:
             fh.write(text or "")
         try:
-            commit = git(hooks, "commit", "-F", fh.name) if text is not None else git(hooks, "commit", "--no-edit")
-            for argv, reached in ((commit, "staged"), (git(hooks, "push", "-u", "origin", branch), "committed")):
-                done = sh(argv, tree)
-                if done.returncode != 0:
-                    return stop(f"`git {argv[5]}` failed: {_tail(done)}", stage=reached)
+            return sh(git(hooks, "commit", "-F", fh.name) if text is not None else git(hooks, "commit", "--no-edit"), tree)
         finally:
             os.unlink(fh.name)
-        return None
+
+    def push() -> float | None:
+        """Push the branch; the stop's return if that failed."""
+        done = sh(git(hooks, "push", "-u", "origin", branch), tree)
+        return stop(f"`git push` failed: {_tail(done)}", stage="committed") if done.returncode != 0 else None
 
     opened_pr: str | None = pr
     posted = answer   # what the open PR's text says
@@ -1957,7 +2044,8 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             say((reply or {}).get("summary", "")[:200])
             answer = updated(answer, reply, job.normalise)
             sh(git(hooks, "add", "-A"), tree)
-            stopped = commit_push(None)   # a merge: the commit-msg hook skips it, as for any merge
+            done = commit(None)   # a merge: the commit-msg hook skips it, as for any merge
+            stopped = stop(f"`git commit` failed: {_ends(done)}") if done.returncode != 0 else push()
         else:
             try:
                 reply, cost, _, failed = session(ci_brief(pr, [c.get("name") or c.get("context") or "?" for c in red],
