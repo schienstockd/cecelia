@@ -207,7 +207,10 @@ for each further one, at most $20). A fix that the cap, the usage limit or a fai
 worktree at stage `recital`, off your queue: the next run takes it on before any new session (`review.stopped`, `resume_one`).
 A recap session (a cap of $10) reports the fix, then recital reviews the whole diff again before anything is committed. After
 two such runs (`MAX_RESUMES`), or when the worktree can't be used, it is yours; nor does a run take one you started a session
-on. On 26 December eight finished fixes sat uncommitted because a flat $10 cap stopped two bundles after round 1. An agent that reverts its whole fix on a finding leaves
+on. The same goes for a reviewed fix that its tags stop: a `filed` finding whose issue couldn't be opened (not one in a
+file the branch changes: that is yours), or a commit the recital hook refused twice over a tag. The hook wants a tag for every finding logged on the branch and its parent commit, so each round
+also lists the earlier ones with none (`owed_findings`): a resumed fix has those of the session before it, whose tags went
+with it. On a refusal the same agent is asked once more for tags (`retag_brief`), without changing a file. On 26 December eight finished fixes sat uncommitted because a flat $10 cap stopped two bundles after round 1. An agent that reverts its whole fix on a finding leaves
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main

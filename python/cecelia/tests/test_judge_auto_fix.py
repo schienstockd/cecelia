@@ -1946,7 +1946,8 @@ class ExpireTest(_AutoFixture):
                 return 41, True
         with mock.patch.object(self.af._rv, "_load_sibling", lambda name: FakeAgentFound), \
                 mock.patch.object(self.af._issues, "known_uids", lambda: ()):
-            out = self.af.file_tags({self.af._tag_slug(t): t for t in tags}, self.BODY, set(changed), "fix-b1", gh=object())
+            out = self.af.file_tags({self.af._tag_slug(t): t for t in tags}, 
+                                    {f.slug: f for f in self.af.slugged_findings(self.BODY)}, set(changed), "fix-b1", gh=object())
         return list(out.values()), filed
 
     def test_a_late_wrong_result_elsewhere_is_filed_and_its_number_goes_in_the_tag(self):
@@ -1966,6 +1967,141 @@ class ExpireTest(_AutoFixture):
     def test_a_finding_that_cannot_be_filed_stops_the_fix(self):
         with self.assertRaisesRegex(ValueError, "couldn't be filed: HTTP 502"):
             self._file_tags("[fanout-aaaa0001: filed: means skip the first frame]", create="HTTP 502")
+
+    def rounds(self, *bodies, refuse=()):
+        """`sh` whose recitals print `bodies` in turn and whose first commits are refused with `refuse`."""
+        inner, bodies, refuse = self.sh(diff=self.diffs), iter(bodies), iter(refuse)
+
+        def sh(argv, cwd, **kw):
+            done = inner(argv, cwd, **kw)
+            if str(argv[1]).endswith("recital.py"):
+                return subprocess.CompletedProcess(argv, 0, next(bodies), "")
+            if self.calls[-1][:2] == ["git", "commit"] and (why := next(refuse, None)):
+                return subprocess.CompletedProcess(argv, 1, "", f"check_commit_recital: BLOCKED — {why}")
+            return done
+        return sh
+
+    def ship(self, sh, *answers):
+        out = io.StringIO()
+        with mock.patch.object(self.af, "branch_changed_files", lambda cwd: {"a.py"}):
+            self.af.work_one(self.record, self.record["bugs"][:1], main=self.main, out=out, session=self.session(*answers),
+                             sh=sh, auto_log=self.auto, gh=fake_gh(self.github))
+        self.addCleanup(shutil.rmtree, self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
+        return out.getvalue()
+
+    STAMP = "\n_Recital stamp: fix-fanout-b1@bbbbbbbbbbbb_\n"
+    PLAIN = "_Fanout audit: run_\n" + STAMP
+
+    def logged(self, slug, branch="fix-fanout-b1", **over):
+        """A finding the recital of an earlier session logged on this branch and parent commit."""
+        with (self.tmp / "events.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"event": "result_review_finding", "commit": self.head, "branch": branch,
+                                 "ts": "2026-12-21T19:16:08Z", "payload": {
+                                     "slug": slug, "file": "m.py", "line": 34, "marker": "reproduced",
+                                     "desc": "one track alone scores 0", **over}}) + "\n")
+
+    def refusal(self, message):
+        """What the commit hook itself says to `message` on this branch and commit."""
+        spec = importlib.util.spec_from_file_location("_hook", _REPO / ".claude" / "hooks" / "check_commit_recital.py")
+        hook = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hook)
+        with mock.patch.object(hook, "_current_head_sha", lambda: self.head), \
+                mock.patch.object(hook, "_current_branch", lambda: "fix-fanout-b1"):
+            return hook.check(message)
+
+    def test_a_finding_filed_from_an_earlier_round_is_found_there(self):
+        self.diffs = ["d1", "d2", "d2"]
+        with mock.patch.object(self.rv._load_sibling("agent_found"), "file_issue", return_value=(41, True)) as filed:
+            self.ship(self.rounds(self.BODY + self.STAMP, self.PLAIN), _answer(),
+                      {"tags": []}, {"tags": ["[fanout-aaaa0001: filed: means skip the first frame]"]})
+        self.assertEqual(filed.call_args.kwargs["where"], "api/src/x.jl:12")
+        self.assertIn("[fanout-aaaa0001: filed: #41 means skip the first frame]", self.messages[0])
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")
+
+    def test_findings_an_earlier_session_left_untagged_are_asked_for_in_the_rounds(self):
+        # a resumed fix is on the same parent commit, so the hook also wants the tags of the session before it
+        self.diffs = "d1"
+        self.logged("result-97cc9ad2")
+        self.logged("result-0000ffff", branch="another")
+        self.ship(self.rounds(self.PLAIN), _answer(), {"tags": ["[result-97cc9ad2: fixed_pre_commit]"]})
+        self.assertIn("- [result-97cc9ad2] m.py:34 (reproduced): one track alone scores 0", self.prompts[1][0])
+        self.assertNotIn("result-0000ffff", self.prompts[1][0])
+        self.assertIsNone(self.refusal(self.messages[0]))
+
+    def test_a_commit_refused_over_a_tag_asks_the_same_agent_once_more(self):
+        self.diffs = "d1"
+        self.logged("result-97cc9ad2")
+        why = self.refusal("no tags")
+        self.assertIn("result-97cc9ad2", why)
+        out = self.ship(self.rounds(self.PLAIN, refuse=[why]), _answer(), {"tags": []},
+                        {"tags": ["[result-97cc9ad2: false_positive: two tracks\nare needed]"]})
+        prompt, resumed = self.prompts[2]
+        self.assertEqual(resumed, "sid-1")
+        self.assertIn(why, prompt)
+        self.assertIn("one track alone scores 0", prompt)
+        self.assertEqual(len(self.messages), 2)
+        self.assertIsNone(self.refusal(self.messages[1]))   # on one line: the hook reads it
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")
+        self.assertIn("asking for them once more", out)
+
+    def test_the_hooks_tag_refusals_are_told_from_its_others(self):
+        self.logged("result-97cc9ad2")
+        for message in ("no tags", "[result-97cc9ad2: false_positive]", "[result-97cc9ad2: shipped_with_finding: x]",
+                        "[result-97cc9ad2: filed: no number]", "- [conv-0000aaaa] **a.py:1** — x [**should reuse**]"):
+            with self.subTest(message=message):
+                self.assertRegex(f"BLOCKED — {self.refusal(message)}", self.af._TAGS_REFUSED)
+        self.logged("tv-0000aaaa", file="?")   # nothing shows the branch leaves its file alone
+        filed = self.refusal("[tv-0000aaaa: filed: #7 x] [result-97cc9ad2: fixed_pre_commit]")
+        self.assertRegex(f"BLOCKED — {filed}", self.af._TAGS_REFUSED)
+        stamped = "_Recital stamp: other@aaaaaaaaaaaa_"
+        self.assertNotRegex(f"BLOCKED — {self.refusal(stamped)}", self.af._TAGS_REFUSED)
+
+    def test_refused_twice_the_fix_stays_for_a_later_run_and_the_log_names_the_slug(self):
+        self.diffs = "d1"
+        self.logged("result-97cc9ad2")
+        why = self.refusal("no tags")
+        self.ship(self.rounds(self.PLAIN, refuse=[why] * 3), _answer(), {"tags": []}, {"tags": []})
+        self.assertEqual(len(self.messages), 2)   # one more ask, not a loop
+        row = self.last_tried()["fanout-b1"]
+        self.assertEqual(row["stage"], "recital")
+        self.assertIn("result-97cc9ad2", row["reason"])
+        self.assertFalse(any(c[:2] == ["git", "push"] for c in self.calls))
+
+    def test_a_recital_that_dies_leaves_the_fix_for_a_later_run(self):
+        self.diffs = "d1"
+        self.ship(self.rounds("no stamp"), _answer())
+        row = self.last_tried()["fanout-b1"]
+        self.assertIn("recital failed", row["reason"])
+        self.assertEqual(row["stage"], "recital")
+
+    def test_a_refusal_that_no_tag_answers_goes_to_the_owner(self):
+        self.diffs = "d1"
+        self.ship(self.rounds(self.PLAIN, refuse=["the message carries recital output for a different change"]), _answer(),
+                  {"tags": []})
+        self.assertEqual((len(self.prompts), self.last_tried()["fanout-b1"]["stage"]), (2, "staged"))
+
+    def test_a_diff_changed_while_tagging_again_is_not_committed(self):
+        self.diffs = ["d1", "d1", "d2"]
+        self.logged("result-97cc9ad2")
+        self.ship(self.rounds(self.PLAIN, refuse=[self.refusal("no tags")]), _answer(), {"tags": []},
+                  {"tags": ["[result-97cc9ad2: fixed_pre_commit]"]})
+        self.assertEqual(len(self.messages), 1)   # the refused one
+        self.assertEqual(self.last_tried()["fanout-b1"]["stage"], "recital")
+
+    def test_reviewed_fixes_the_script_lost_are_taken_on_again(self):
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        tree.mkdir()
+        hook = ("Stopped before the PR: `git commit` failed:  one `[<slug>: fixed_pre_commit]` if you fixed it, else …. "
+                "The agent had fixed it: x")
+        for reason, resumes, taken in (
+                ("Stopped before the PR: fanout-1 can't be filed: the review names no file for it. The agent", 0, True),
+                (hook, 1, True), (hook, self.rv.MAX_RESUMES, False),
+                ("Stopped before the PR: fanout-1 can't be filed: this branch changes a.py. The agent", 0, False),
+                ("Stopped before the PR: its diff still changed after 4 recital rounds. The agent", 0, False)):
+            with self.subTest(reason=reason, resumes=resumes):
+                self.rv.append_auto({"ref": "#1", "key": "fanout-b1", "outcome": "left", "reason": reason, "pr_url": "",
+                                     "tree": str(tree), "stage": "staged", "resumes": resumes}, self.auto)
+                self.assertEqual(bool(self.rv.stopped({**self.record, "tried": self.last_tried()})), taken)
 
     def test_round_one_takes_in_the_advisories_and_later_rounds_narrow(self):
         # sessions that chased new same-shape sites every round never settled

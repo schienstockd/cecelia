@@ -376,8 +376,10 @@ AUTO_ATTEMPTS = 2
 #: Times a later run goes on in the worktree of a fix stopped in its recital rounds (`stopped`), then it is the
 #: owner's.
 MAX_RESUMES = 2
-#: The same stop in a row from before stage `recital` (2026-12-27), which went to the owner's queue.
-_OVER_CAP = re.compile(r"recital round \d, and the session has spent \$")
+#: The same stops in rows that went to the owner's queue (to 2026-12-28): over the cap, or with a reviewed diff whose
+#: `filed` finding the script couldn't place or whose tags the commit hook refused.
+_GOES_ON = re.compile(r"recital round \d, and the session has spent \$|can't be filed: the review names no file"
+                      r"|`git commit` failed: .*\[<slug>: fixed_pre_commit\]", re.S)
 
 
 def append_auto(row: dict, path: pathlib.Path | None = None) -> None:
@@ -392,8 +394,8 @@ def given_up(row: dict) -> bool:
 
 
 def stopped(record: dict) -> list[dict]:
-    """The bundles whose fix is done but was cut off in its recital rounds by its cap, the usage limit or a failed call (stage
-    `recital`), as items with their worktree (`tree`), which `auto_fix.resume_one` goes on in. Not after
+    """The bundles whose fix is done but was cut off in its recital rounds by its cap, the usage limit or a failed call, or after
+    them by its tags (stage `recital`), as items with their worktree (`tree`), which `auto_fix.resume_one` goes on in. Not after
     `MAX_RESUMES`, without the worktree, or with one of its bugs in someone's hand."""
     tried, open_ = record.get("tried") or {}, {b["key"]: b for b in record.get("bugs", []) if b["status"] == "open"}
     by_tree: dict[str, list[dict]] = {}
@@ -403,7 +405,7 @@ def stopped(record: dict) -> list[dict]:
     return [{"kind": "bundle" if len(rows) > 1 else "work", "ref": open_[rows[0]["key"]]["id"], "tree": tree,
              **({"refs": [open_[r["key"]]["id"] for r in rows]} if len(rows) > 1 else {})}
             for tree, rows in by_tree.items()
-            if any(r.get("stage") == "recital" or r.get("stage") == "staged" and _OVER_CAP.search(r.get("reason", ""))
+            if any(r.get("stage") == "recital" or r.get("stage") == "staged" and _GOES_ON.search(r.get("reason", ""))
                    for r in rows)
             and all(r.get("resumes", 0) < MAX_RESUMES for r in rows)
             and not any(open_[r["key"]].get("in_hand") or open_[r["key"]].get("pr") for r in rows)]
