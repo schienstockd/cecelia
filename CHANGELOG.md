@@ -19,8 +19,8 @@ These change results when old work is re-run or re-opened:
 
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
-- **Cluster tracks when the first image has no tracks** uses speed, straightness and the other whole-track measures; they were left out without a message. A picked measure no image has now stops the run. Re-run such sets.
-- **Results on "mostly X" populations** go out of date when a gate or the threshold behind them changes. Ones made before this update show as out of date once; re-run them.
+- **Cluster tracks when the first image has no tracks** left out speed, straightness and other whole-track measures. A picked measure no image has now stops the run. Re-run such sets.
+- **Results on "mostly X" populations** go out of date when a gate or threshold behind them changes. Existing ones show so once; re-run them.
 
 ### Added
 
