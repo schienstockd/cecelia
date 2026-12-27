@@ -2006,6 +2006,7 @@ class ExpireTest(_AutoFixture):
         hook = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(hook)
         with mock.patch.object(hook, "_current_head_sha", lambda: self.head), \
+                mock.patch.object(hook, "_branch_changed_files", lambda: {"a.py"}), \
                 mock.patch.object(hook, "_current_branch", lambda: "fix-fanout-b1"):
             return hook.check(message)
 
