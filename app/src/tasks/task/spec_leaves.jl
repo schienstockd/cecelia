@@ -209,23 +209,35 @@ function _keyed_strings(params::AbstractDict, key::String = "")::Vector{Tuple{St
     out
 end
 
+# A population's share picked as a measure (`popfrac:<path>`): it names no label set, and is read on each
+# one the run's population pickers name.
+_is_share_pick(l::_HistoryLeaf, v::AbstractString) = l.type == "labelPropsColsSelection" && is_pop_fraction(v)
+_picked_label_sets(params::AbstractDict, lv, own::AbstractString)::Vector{String} =
+    unique!(String[first(_split_pop_ref(v, own)) for (k, v) in _keyed_strings(params)
+                   if v != "NONE" && haskey(lv, k) && lv[k].type == "popSelection"])
+
 # (label set, population path) pairs a step reads through its population pickers — only pickers that
 # take gated cell populations (`accepts` has "live", or none declared). A bare path (`/qc/frags`) is on
 # the step's own `valueName`; `B/qc/_tracked` names its label set. System segments (`_tracked`, …) are
 # cut: what must exist is the gated population above them. A segment naming a run (`clusters.immune`)
 # is a population a task produces, not a gate, so that reference is skipped. `all_pickers = true` takes
 # every population picker, track pickers included (`run_gates`: a track analysis on `B/qc/_tracked`
-# reads the flow gate `/qc` too); the caller then resolves which sidecar each path lives in.
-
+# reads the flow gate `/qc` too), and the populations whose shares a run uses (`popfrac:/qc/fast` in a
+# measure picker) on each label set it reads; the caller then resolves which sidecar each path lives in.
 function gated_pop_refs(params::AbstractDict, lv; all_pickers::Bool = false)::Vector{Tuple{String,String}}
     refs = Tuple{String,String}[]
     own = string(get(params, "valueName", VERSIONED_DEFAULT_VAL))
+    picked = Tuple{String,String}[]
     for (k, str) in _keyed_strings(params)
         l = get(lv, k, nothing)
-        (l !== nothing && l.type == "popSelection" &&
-         (all_pickers || isempty(l.accepts) || "live" in l.accepts)) || continue
-        _whole_pop(str) && continue
-        ls, path = _split_pop_ref(str, own)
+        l === nothing && continue
+        if all_pickers && _is_share_pick(l, str)
+            append!(picked, [(ls, pop_fraction_path(str)) for ls in _picked_label_sets(params, lv, own)])
+        elseif l.type == "popSelection" && (all_pickers || isempty(l.accepts) || "live" in l.accepts) && !_whole_pop(str)
+            push!(picked, _split_pop_ref(str, own))
+        end
+    end
+    for (ls, path) in picked
         segs = String[]
         produced = false
         for seg in split(path, '/'; keepempty = false)

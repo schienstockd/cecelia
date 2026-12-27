@@ -349,18 +349,22 @@ end
 A run's (or a saved form's) params with every population picker naming a population of label set `vn`
 renamed per `renames` (`[from_path => to_path, …]`, subtrees included — or a `path -> new_path`
 function). Walks keys as `rename_label_set_in_params` does; a key the task's spec doesn't declare a
-`popSelection` is left alone.
+`popSelection` is left alone. A population's share (`popfrac:<path>`) follows too, when the run reads `vn`
+alone: read on several label sets, one path stands for a population on each. `shares = false` leaves it.
 """
-function rename_pop_in_params(v, lv, own::String, vn::String, renames, key::String = "")
+function rename_pop_in_params(v, lv, own::String, vn::String, renames, key::String = ""; shares::Bool = true)
     renames isa Function || (renames = _prefix_renamer(renames))
     if v isa AbstractString
         l = get(lv, key, nothing)
-        (l !== nothing && l.type == "popSelection") || return v
+        l === nothing && return v
+        shares && _is_share_pick(l, v) && return pop_fraction_token(renames(pop_fraction_path(v)))
+        l.type == "popSelection" || return v
         return _rename_pop_ref(String(v), own, vn, renames)
     elseif v isa AbstractDict
-        return Dict{String,Any}(string(k) => rename_pop_in_params(x, lv, own, vn, renames, string(k)) for (k, x) in v)
+        isempty(key) && (shares = shares && _picked_label_sets(v, lv, own) == [vn])
+        return Dict{String,Any}(string(k) => rename_pop_in_params(x, lv, own, vn, renames, string(k); shares) for (k, x) in v)
     elseif v isa AbstractVector
-        return Any[rename_pop_in_params(x, lv, own, vn, renames, key) for x in v]
+        return Any[rename_pop_in_params(x, lv, own, vn, renames, key; shares) for x in v]
     end
     v
 end
@@ -388,7 +392,8 @@ function rename_pop_refs!(img::CciaImage, vn::AbstractString, renames::AbstractV
     leaves = Dict{String,Any}()
     lv_of(fn) = get!(() -> _history_leaves(fn), leaves, fn)
     in_params(fn, p, own, np) = (lv = lv_of(fn);
-        (lv === nothing || !(p isa AbstractDict)) ? p : rename_pop_in_params(p, lv, own, vn, np))
+        (lv === nothing || !(p isa AbstractDict)) ? p :
+            rename_pop_in_params(p, lv, own, vn, np; shares = pop_type === nothing || string(pop_type) == "flow"))
     byprefix = _prefix_renamer(renames)
     # a stamp on `vn` of the moved tree's gating type (no `popType` = flow, as `run_gates` writes it)
     ours(g) = g isa AbstractDict && _rl_str(g, "valueName") == vn &&
