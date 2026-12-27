@@ -135,10 +135,8 @@ def draw(state: dict, events: _t.Iterable[dict], now: _dt.datetime, *, heads: _t
     return True
 
 
-def wrongly(f: dict) -> bool:
-    """A sampled finding verify calls a live wrong result."""
-    v = f.get("verify") or {}
-    return v.get("verdict") in ("fix", "decide") and bool(v.get("wrong_result"))
+#: A sampled finding verify calls a live wrong result.
+wrongly = _backlog.live_wrong
 
 
 def hit_by_ordinary_use(f: dict) -> bool:
@@ -147,24 +145,10 @@ def hit_by_ordinary_use(f: dict) -> bool:
     return (f.get("verify") or {}).get("ordinary") is not False
 
 
-def _title(f: dict) -> str:
-    first = re.split(r"(?<=[.!?])\s", " ".join(f["desc"].replace("`", "").replace("**", "").split()), maxsplit=1)[0]
-    return (first if len(first) <= 100 else first[:97].rsplit(" ", 1)[0] + " …").rstrip(".")
-
-
 def file_one(gh: "_issues.Gh", f: dict, uids: _t.Collection[str], *, backlog_path: pathlib.Path | None = None) -> int:
-    """The issue of a wrongly rejected finding; verify's answer, when it has one, goes on it, so it isn't asked twice."""
-    v = f.get("verify") or {}
-    text = (f"{_agent_found.WRONG_RESULT}: {_agent_found.clip(v.get('effect') or f['desc'], 25)}"
-            + (f"\n{_agent_found.WHO}: {_agent_found.clip(v['who_hits'], 20)}" if v.get("who_hits") else ""))
-    found = (f"{f['desc']}\n\nA reviewer found this and it was rejected at its commit; " + (
-        "a later check of such rejections found it real." if v else "the maintainer says they never agreed to that."))
-    where = f"{f['file']}:{f['line']}" if f.get("file") and f.get("line") else None
-    n, what = _agent_found.file_issue(gh, title=_title(f), text=text, where=where, uids=uids, found=found)
-    if v and what in ("filed", "reopened"):
-        _backlog.settle_verdict(gh, {"number": n, "id": f"#{n}", "verify": v, "wrong_result": True, "hit": False,
-                                     "own": False}, uids, backlog_path)
-    return n
+    """The issue of a wrongly rejected finding (`backlog.file_finding`)."""
+    return _backlog.file_finding(gh, f, uids, path=backlog_path, why="A reviewer found this and it was rejected at its commit; " + (
+        "a later check of such rejections found it real." if f.get("verify") else "the maintainer says they never agreed to that."))
 
 
 def nightly(gh: "_issues.Gh", *, sha: str, now: _dt.datetime, until: float | None = None, cap_usd: float = CAP_USD,
@@ -181,9 +165,11 @@ def nightly(gh: "_issues.Gh", *, sha: str, now: _dt.datetime, until: float | Non
     sampled = [f for w in state["weeks"] for f in w["sample"]]
     todo = [{"id": f["slug"], "key": f["slug"], "marker": "a reviewer's finding", "kind": "fanout",
              **{k: f[k] for k in ("file", "line", "desc")}} for f in sampled if not f.get("verify")]
-    answered, summary = _verify.verify(todo, date=now.date().isoformat(), sha=sha, agent=agent, cap_usd=cap_usd, until=until)
-    if any(summary["tokens"].values()):   # what the effectiveness chart counts as the judge's
-        _load_sibling("review").append_auto({"step": "verify", "tokens": summary["tokens"]}, auto_log)
+    answered, summary = _verify.verify(todo, date=now.date().isoformat(), sha=sha, agent=agent, until=until,
+                                       cap_usd=cap_usd - _verify.spent_tonight(now, auto_log, by="rejections"))
+    if any(summary["tokens"].values()) or summary["reserved_usd"]:   # what the effectiveness chart counts as the judge's
+        _load_sibling("review").append_auto({"step": "verify", "by": "rejections", "tokens": summary["tokens"],
+                                               "usd": summary["reserved_usd"]}, auto_log)
     by_slug = {f["slug"]: f for f in sampled}
     for b in answered:
         by_slug[b["key"]]["verify"] = b["verify"]
@@ -229,13 +215,13 @@ def report(events: _t.Sequence[dict], path: pathlib.Path | None = None) -> str:
     lines.append(f"Rejected wrongly: {count}" + (f" ({TOO_MANY} or more: authors reject wrongly)." if count >= TOO_MANY else "."))
     if bad:
         lines.append(f"Ordinary use would hit {sum(map(hit_by_ordinary_use, bad))} of the {len(bad)} the sample found; the others are counted, not filed.")
-    lines += [f"  #{f['number']}  {f['slug']}  {_title(f)}" if f.get("number") else
-              f"  {'not filed yet' if hit_by_ordinary_use(f) else 'nobody hits it'}  {f['slug']}  {_title(f)}" for f in bad]
+    lines += [f"  #{f['number']}  {f['slug']}  {_backlog.finding_title(f)}" if f.get("number") else
+              f"  {'not filed yet' if hit_by_ordinary_use(f) else 'nobody hits it'}  {f['slug']}  {_backlog.finding_title(f)}" for f in bad]
     lines += [f"  #{n}  {slug}  (never kept by the maintainer)" for slug, n in state["disowned"].items()]
     kept = [f for f in rejected(events) if f["kept"] and f["slug"] not in state["disowned"]]
     if kept:
         lines.append(f"\nSaid to be kept by the maintainer: {len(kept)}. For one that wasn't: `pixi run judge-rejections -- --disown <slug>`.")
-        lines += [f"  {f['slug']}  {f['file']}:{f['line']}  {_title(f)}\n    {f['reason']}" for f in kept]
+        lines += [f"  {f['slug']}  {f['file']}:{f['line']}  {_backlog.finding_title(f)}\n    {f['reason']}" for f in kept]
     return "\n".join(lines)
 
 

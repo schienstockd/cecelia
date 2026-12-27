@@ -270,17 +270,15 @@ class VerdictTest(_Backlog):
                                                                 where="a/b.py:3"), (n, done))
 
     def test_a_repeat_stays_when_the_older_issue_cannot_take_it(self):
-        for why in ("closed", "being fixed", "held"):
+        for why in ("closed", "being fixed"):
             with self.subTest(why), contextlib.redirect_stderr(io.StringIO()):
                 self.setUp()
                 older = self.issue("Older", created="2026-12-20T00:00:00Z")
                 n = self.issue("Newer")
                 if why == "closed":
                     self.github.rows[older]["state"] = "closed"
-                elif why == "being fixed":
-                    self.github.add("Fix", f"Fixes #{older}", labels=(), pr=True)
                 else:
-                    self.gh = fake_gh(self.github, held_before="2026-12-24T00:00:00Z")
+                    self.github.add("Fix", f"Fixes #{older}", labels=(), pr=True)
                 before = self.github.rows[older]["body"]
                 self.assertEqual(self.settle(n, verdict(wrong_result=True, same_as=older)), "kept")
                 self.assertEqual((self.state(n)[0], self.github.rows[older]["body"]), ("open", before))
@@ -425,10 +423,6 @@ class IntakeTest(_Backlog):
             self.assertEqual(load_judge("verify").eligible(rec["bugs"]), [])
             self.assertEqual(load_judge("review").queued_for_auto(rec), set())
             left.clear()
-            self.gh = fake_gh(self.github, held_before="2099-01-01T00:00:00Z")
-            self.intake(merged_prs=lambda since: [pr])
-            self.assertEqual(self.state(1)[0], "open")   # held: closed once the hold ends
-            self.gh = fake_gh(self.github)
             self.intake(merged_prs=lambda since: [pr])
         self.assertEqual(self.state(1), ("closed", "completed"))
 

@@ -56,12 +56,7 @@ verify answers what it left open.
 - **Seen again** after its fix, it reopens and is verified and worked afresh.
 - **The cap.** At most 25 open issues that aren't wrong results: over that the least important close as `declined`
   (`backlog.enforce_cap`). Never a wrong result, one of the maintainer's own, or a user's report (`user-report`).
-  *Off (`OTHERS_CAP`) until the issues from before the evidence labels have been gone through once.*
-- **Held.** Until the maintainer has gone through the issues from before this list took over, nothing unattended
-  verifies, closes, labels, edits or comments on one of them (`issues.held_before`, enforced in `issues.Gh`). A fix
-  session still works those verified before, and its merged PR closes its own issue. A filing that matches a closed
-  one opens a new issue that names it. `judge-verify` prints how many are held each night
-  ([`ISSUE_FILING_PLAN.md`](../todo/ISSUE_FILING_PLAN.md) I4 ends it).
+  *Off (`OTHERS_CAP`) until the maintainer decides on it.*
 - **Filed again.** A filing that matches an issue opens no second one (`agent_found.file_issue`): on an open one
   nothing changes, a fixed one reopens, and a declined one gets a note and stays closed unless the filing shows a
   wrong result; one declined because ordinary use doesn't hit it, unless a real run did. One closed into another
@@ -81,8 +76,6 @@ The maintainer's own issues are never closed by the judge: an answer that would 
   `agentRun`) a person marked `bad` with cause `guide` (the guide didn't say it) or `platform` (the agent couldn't see
   it). A Claude proposal and a `bad` with no cause are skipped. Verify doesn't ask whether it is real, only whether the
   fix is in;
-- an **edited repro test** (`result_review_test_edited`): a commit that changed the test of a
-  `reproduced` finding. Each edit is its own issue, and only the maintainer closes it;
 - **stranded commits**: made after their PR merged, pushed or only local, on a branch whose PR merged in the last 14
   days. A question for the maintainer (land them in a new PR, or delete the branch), which no agent verifies or fixes; it closes itself once they are on
   main or the branch is gone.
@@ -101,6 +94,13 @@ doesn't change the key. With fewer than two leading words (a value comes first),
 normalised clause is the template. Three words, because a plain-word value can follow the
 template with nothing to mark it: `No values for volume / …` and `No values for
 mean_intensity_0 / volume …` are one mistake.
+
+A commit that changed the test of a `reproduced` finding (`result_review_test_edited`) is no issue: nobody using the app
+meets it. Once its branch merged, the nightly verify answers here whether the wrong result is back
+(`agent_found.edited_repros`, after the issues and under the same cap, also with fixes queued). Only one that is back
+is filed, as the wrong result it is, and only the maintainer closes that: one ordinary use doesn't hit asks (`decide`), and a repeat names the
+older issue. Any other answer is a line in the night's log and stays in the local log with its evidence.
+Until 27 December 2026 each edit was an issue: 5 of the 7 filed that night.
 
 An issue a `reproduced` result finding was filed as can't be closed by an agent (`owner_only`): an answer of
 verify's that would close it goes to the maintainer as `decide`.
@@ -123,7 +123,7 @@ defect costs: `result` (a scientific result is wrong), `user` (a crash, a wrong 
 `convention` (a broken convention or a copied canonical helper), `perf` or `hygiene`. A live one that is neither a
 wrong result nor hit closes as `declined`. So does one that ordinary use wouldn't hit (label `guard` too; `ordinary`, with what it would
 take), unless a real run hit it. When it has the cause of an older open issue on the same file or area (`same_as`), its places
-are added there and it closes; if that one is closed by then, being fixed or held, it stays open and names it. A `fix`
+are added there and it closes; if that one is closed by then, being fixed or the maintainer's own, it stays open and names it. A `fix`
 or `decide` becomes a comment of at most 60 words; the evidence and the rest stay in `backlog.json`, and
 `judge-review` shows them. A wrong result in a file the result review never runs on is printed in the log, so
 `RESULT_REVIEW.md`'s path list can be widened.
@@ -149,13 +149,13 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 
 1. **The request ledger** (`requests --nightly`, `requests-*.log`, below): plain code.
 2. **Intake and verify** (`judge-verify --write`, `verify-*.log`): file what only this machine knows (above), verify up
-   to $5 of what nobody has checked and put each answer on its issue, then hold the cap. While 20 or more verified fix
+   to $5 a night of what nobody has checked (all of a night's runs together, `spent_tonight`; a weekend is one night) and put each answer on its issue, then hold the cap. While 20 or more verified fix
    sessions wait (`--unless-queued`), only issues labelled wrong results are verified: the turn is for fixing. An answer
    GitHub refuses is verified again another night.
 3. **Red dependency PRs** (`judge-deps`, below).
 4. **Checked rejections** (`judge-rejections --nightly`, `rejections-*.log`), until late January 2027: below.
 5. **`--auto`** on the list. It first re-checks the PRs earlier runs left at `ci-infra`, goes on
-   from the PRs the usage limit stopped at (`limit`, below), and
+   from the PRs whose follow-up was cut off (`limit`, below), then finishes the fixes stopped in their recital rounds (`recital`, below), and
    opens no new session while `OPEN_PR_CAP` (12) fix PRs wait to merge: past that the fixer only outruns
    the merging, and the waiting PRs drift into conflicts.
 6. **The coherence counts** (`judge-coherence --monthly`, `coherence-*.log`, below), once a calendar month: plain code.
@@ -172,7 +172,7 @@ hour changes; the append-only `--stream` view (`--follow`) appends a line when t
 
 **Checked rejections.** For four weeks from 24 December 2026, when every finding had to be answered at its commit,
 the first window after each week ends draws 15 random fanout and result findings tagged `false_positive` or
-`dropped_no_action` since then and not drawn before, on branches that merged. Verify checks them (at most $15 a night) without being
+`dropped_no_action` since then and not drawn before, on branches that merged. Verify checks them (at most $15 a night, all of its runs together) without being
 told what the author said. One that is a live wrong result was rejected wrongly: it is counted and filed. Findings
 tagged *the maintainer kept it* are listed instead. `pixi run judge-rejections` prints the count and that list;
 `-- --disown <slug>` counts and files one the maintainer never kept. Two or more wrong ones, and a sweep that files only
@@ -191,7 +191,7 @@ their own, so their PR, which waits for you, holds up no other fix.
 answered (briefed on your answer, else the recommendation), or the first N sessions, without you: one session per bundle, one working at a time; unattended (the nightly window, `--detach`) the next starts while one waits on its PR's CI, so the agents never overlap but the ~20 min CI wait is worked (`CI_OVERLAP` = 2); `--dry-run` prints the briefs, with a live line
 per step: spinner, elapsed time, the agent's tool calls and its latest; `pixi run agents` lists
 the agent as `auto-fix^`. On the usage limit it waits for the reset and resumes the same
-session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A limit that stops a bundle after its PR is open (a CI fix, its recital, a conflict) leaves it at stage `limit`, off your queue: the next run goes on from that PR before any new session (`resume_at_pr`): a recap session reports the fix, the follow-up the limit cut off (uncommitted in the worktree, if any) goes through recital onto the PR, and the CI rounds go on. Once only (`resumed`): stopped again, or the worktree has commits its PR lacks, or the PR isn't open, it is yours. Before this, PR #3210 sat red on a CodeQL alert whose fix was staged in its worktree. A server error in the middle
+session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A limit, the session's cap or a failed call that stops a bundle after its PR is open (a CI fix, its recital, a conflict) leaves it at stage `limit`, off your queue: the next run goes on from that PR before any new session (`resume_at_pr`): a recap session reports the fix, the follow-up the limit cut off (uncommitted in the worktree, if any) goes through recital onto the PR, and the CI rounds go on. Once only (`resumed`): stopped again, or the worktree has commits its PR lacks, or the PR isn't open, it is yours. Before this, PR #3210 sat red on a CodeQL alert whose fix was staged in its worktree. A server error in the middle
 of a session (a 5xx, an overload) is waited out and the session resumed, twice at most. A bug whose fix
 PR is open, or that a session started by hand in the last 7 days, gets no session. The agent never
 holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<key>` /
@@ -202,7 +202,12 @@ round's brief makes the advisory same-shape notes (`**plausible**` fanout, `**in
 of the fix (`ADVISORIES_BRIEF`); from round 2 the agent may change the diff only for a bug in its own
 lines, and files a wrong result that ordinary use hits, in a file it doesn't change (not our own tools) (the script opens the issue and puts its
 number in the tag, `file_tags`) or drops a lesser one with the reason (`NARROW_BRIEF`), so the rounds settle. Up to
-`RECITAL_ROUNDS`, or once the session's agent has spent `BUNDLE_USD`, then it goes back to you; an agent that reverts its whole fix on a finding leaves
+`RECITAL_ROUNDS`, then it goes back to you, or until the session's agent has spent its cap (`session_cap`: $10 for one bug, $2 more
+for each further one, at most $20). A fix that the cap, the usage limit or a failed call stops here, before its PR, stays uncommitted in its
+worktree at stage `recital`, off your queue: the next run takes it on before any new session (`review.stopped`, `resume_one`).
+A recap session (a cap of $10) reports the fix, then recital reviews the whole diff again before anything is committed. After
+two such runs (`MAX_RESUMES`), or when the worktree can't be used, it is yours; nor does a run take one you started a session
+on. On 26 December eight finished fixes sat uncommitted because a flat $10 cap stopped two bundles after round 1. An agent that reverts its whole fix on a finding leaves
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main

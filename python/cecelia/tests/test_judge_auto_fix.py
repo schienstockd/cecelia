@@ -912,7 +912,7 @@ class WorkTest(_AutoFixture):
         self.assertEqual(len(self.taken()), 1)
         self.assertIn("usage limit during the fix", out.getvalue())
 
-    def test_a_usage_limit_after_the_fix_keeps_it_for_f(self):
+    def test_a_usage_limit_after_the_fix_keeps_it_for_a_later_run(self):
         tree = self.main.parent / "cecelia-fix-fanout-b1"
         out = io.StringIO()
         session = self.limited(_answer())
@@ -925,8 +925,8 @@ class WorkTest(_AutoFixture):
             self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out,
                              session=touched, sh=self.sh(), auto_log=self.auto)
         row = self.last_tried()["fanout-b1"]
-        self.assertEqual((row["outcome"], row["tree"]), ("left", str(tree)))
-        self.assertIn("back in your judge-review queue", out.getvalue())
+        self.assertEqual((row["outcome"], row["tree"], row["stage"]), ("left", str(tree), "recital"))
+        self.assertIn("a later --auto run goes on in cecelia-fix-fanout-b1", out.getvalue())
         self.assertFalse(any(c[:2] == ["git", "commit"] for c in self.calls))
         shutil.rmtree(tree)
 
@@ -1267,7 +1267,7 @@ class WorkTest(_AutoFixture):
         self.assertEqual(len(self.messages), 1)   # the CI fix is not committed: the next run's recital does it
         shutil.rmtree(tree, ignore_errors=True)
 
-    def test_a_limit_before_the_pr_stays_a_staged_stop(self):
+    def test_a_limit_before_the_pr_leaves_it_for_a_later_run(self):
         out = io.StringIO()
         errored = ("_Fanout audit (evidence):_\n\n> **RECITAL SCRIPT ERROR** — claude exited 1; stdout:\n"
                    "You've hit your weekly limit\n\n_Recital stamp: fix-fanout-b1@aaaaaaaaaaaa_\n")
@@ -1276,7 +1276,7 @@ class WorkTest(_AutoFixture):
                 self.assertRaises(self.af.RateLimited):
             self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out,
                              session=self.session(_answer()), sh=self.sh(), auto_log=self.auto)
-        self.assertEqual(self.last_tried()["fanout-b1"]["stage"], "staged")
+        self.assertEqual(self.last_tried()["fanout-b1"]["stage"], "recital")
         self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [])
         shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
@@ -1550,6 +1550,70 @@ class ResumeTest(_AutoFixture):
         self.assertEqual((row["outcome"], row["tree"], row.get("resumed")), ("left", str(tree), True))
         self.assertIn("the recap failed", row["reason"])
         self.assertIn("[f] there opens a session", out)
+
+    def test_a_fix_stopped_in_its_recital_rounds_is_taken_on_twice_then_goes_to_the_owner(self):
+        def run():
+            self.calls, self.messages, self.prompts = [], [], []
+            record = {**self.record, "bugs": self.record["bugs"][:1], "tried": self.last_tried()}
+            out = io.StringIO()
+            with mock.patch.object(self.af, "resume_problem", return_value=None), \
+                    mock.patch.object(self.af, "surface_strays", return_value=([], [])), \
+                    mock.patch.object(self.af, "BUNDLE_USD", 3.0):   # each call costs 1.5
+                self.af.run(record, main=self.main, out=out, session=self.session(_answer(), *[{"tags": []}] * 3),
+                            sh=self.sh(diff=[f"d{i}" for i in range(6)]), auto_log=self.auto, gh=fake_gh(self.github))
+            return self.last_tried()["fanout-b1"], out.getvalue()
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        for n in range(self.rv.MAX_RESUMES + 1):
+            row, out = run()
+            tree.mkdir(exist_ok=True)   # the fake bootstrap makes none
+            self.assertEqual(row.get("resumes", 0), n)
+            self.assertFalse(self.messages)   # its last diff wasn't reviewed: no commit, no PR
+            again = n < self.rv.MAX_RESUMES
+            self.assertEqual(row["stage"], "recital" if again else "staged")
+            self.assertEqual("#1" in self.held(), again)
+            self.assertEqual(bool([c for c, _ in self.github.calls if c[:2] == ["issue", "comment"]]), not again)
+            if n:
+                self.assertIn("What it last said of each", self.prompts[0][0])
+        self.assertNotIn("#1", self.taken())
+        run()
+        self.assertEqual(self.prompts, [])
+
+    def test_a_stopped_bundle_taken_on_is_reviewed_whole_and_opens_its_pr(self):
+        tree = self.main.parent / "cecelia-fix-bundle-fanout-b1"
+        tree.mkdir()
+        cap = "Stopped before the PR: its diff still changed after recital round 1, and the session has spent $10.39 (cap $10)."
+        for b, reason in zip(self.record["bugs"], (cap, "The maintainer's choice.")):   # rows from before stage `recital`
+            self.rv.append_auto({"ref": b["id"], "key": b["key"], "outcome": "left", "reason": reason, "pr_url": "",
+                                 "tree": str(tree), "stage": "staged"}, self.auto)
+        record = {**self.record, "tried": self.last_tried()}
+        (item,) = self.rv.stopped(record)
+        self.assertEqual((item["refs"], item["tree"]), (["#1", "#2"], str(tree)))
+        self.assertEqual(self.rv.auto_items(record)[0], item)
+        held = {**record, "bugs": [{**b, "in_hand": b["id"] == "#2"} for b in record["bugs"]]}
+        self.assertEqual(self.rv.stopped(held), [])   # the maintainer started a session on it
+        with mock.patch.object(self.af, "resume_problem", return_value=None), \
+                mock.patch.object(self.af, "surface_strays", return_value=([], [])):
+            self.af.run(record, main=self.main, limit=1, out=io.StringIO(), auto_log=self.auto, sh=self.sh(),
+                        session=self.session(_answer(), {"tags": ["[fanout-x1: fixed_pre_commit]"]}))
+        self.assertEqual(len([c for c in self.calls if c[:3] == ["pixi", "run", "recital"]]), 1)
+        self.assertEqual(len(self.messages), 1)
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")
+        shutil.rmtree(tree)
+        self.assertEqual(self.rv.stopped(record), [])   # its worktree is gone
+
+    def test_the_cap_grows_with_the_bugs_up_to_a_limit(self):
+        self.assertEqual([self.af.session_cap(n) for n in (1, 2, 4, 6, 8)], [10, 12, 16, 20, 20])
+        job = lambda n, **mark: self.af.bug_job(self.record, self.record["bugs"][:n], self.tmp, "b", auto_log=self.auto,   # noqa: E731
+                                                mark=mark)
+        self.assertEqual((job(3).cap_usd, job(3, resumed=True, resumes=1).cap_usd, job(3, resumed=True).cap_usd), (14, 10, 10))
+
+    def test_a_recital_call_that_fails_leaves_the_fix_for_a_later_run(self):
+        _, out = self.work(_answer(), None)
+        row = self.last_tried()["fanout-b1"]
+        self.assertEqual(row["stage"], "recital")
+        self.assertIn("tagging the recital: session failed", out)
+        self.assertFalse(self.messages)
+        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
     def test_an_answer_keyed_by_bug_id_counts_for_that_bug(self):
         self.work({**_answer(), "bugs": [{"key": "#1", "outcome": "fixed", "reason": "because"}]},

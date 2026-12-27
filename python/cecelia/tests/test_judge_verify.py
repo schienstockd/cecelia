@@ -8,6 +8,7 @@ Run with `pixi run test-py`.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import io
 import json
 import pathlib
@@ -228,30 +229,66 @@ class NightlyTest(_Fixture):
         self.nightly()
         self.assertEqual(len(self.asked), 2)
 
-    def test_an_issue_from_before_the_hold_gets_no_write_from_the_night_and_is_counted(self):
-        old = dict(created="2026-12-20T00:00:00Z")
-        labels = ("agent-found", "hit")
-        for title in ("Unverified", "Over the cap"):
-            self.github.add(title, "Hit: x", labels=labels, **old)
-        refused = self.github.add("[fanout-1] fix: x", labels=("judge-bug",), **old)
-        self.github.add("Declined error", "Hit: x", labels=(*labels, "guard"), state="closed", reason="not_planned",
-                        closed="2026-12-21T00:00:00Z", **old)
-        held, backlog = set(self.github.rows) - {self.wrong, self.hit}, self.v._load_sibling("backlog")
-        backlog.remember(refused, wont_fix=True)
-        log = self.tmp / "events.jsonl"
-        append_event("issue_filed", {"key": "run-1", "row_ts": "2026-12-20T00:00:00Z", "number": max(held), "runs": 1}, log_path=log)
-        append_event("agent_run_finding", {"key": "run-1", "tool": "t", "error": "HTTP 500", "run": "r", "desc": "d"},
-                     ts="2026-12-27T00:00:00Z", log_path=log)   # hit again: it would reopen the declined one
-        gh = fake_gh(self.github, held_before="2026-12-24T00:00:00Z")
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), mock.patch.object(backlog, "OTHERS_CAP", 0):
-            done = self.v.nightly(gh, sha="c" * 40, cap_usd=20.0, agent=self.agent, events=list(read_events(log)),
-                                  merged_prs=lambda since: [], projects=self.tmp / "none", log_path=log)
-        touched = {int(a[2]) for a in self.github.writes() if a[0] == "issue" and a[1] != "create"}
-        self.assertEqual((touched & held, touched), (set(), {self.wrong, self.hit}))
-        self.assertEqual((sorted(self.asked), done["held"]), (["issue-1", "issue-2"], 3))
-        self.assertIn("held for the maintainer", err.getvalue())   # the error is tried again another night
-        self.assertTrue(backlog.read_state()["issues"][str(refused)]["wont_fix"])
+    def test_the_cap_is_the_nights_not_each_runs(self):
+        at = lambda day, hour: datetime.datetime(2026, 12, day, hour).astimezone()   # noqa: E731
+        log = self.tmp / "auto.jsonl"
+        for n in range(3):
+            self.github.add(f"More {n}", "Hit: x", labels=("agent-found", "hit"))
+
+        def run(cap, now):
+            stamp = now.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            with mock.patch.object(self.v._load_sibling("review"), "_now", lambda: stamp):
+                return self.nightly(cap_usd=cap, now=now, auto_log=log)["verified"]
+        self.assertEqual(run(2.5, at(21, 21)), 2)   # $0.50 each, a $2 agent has to fit
+        self.assertEqual(run(2.5, at(22, 4)), 0)    # the same night: $1.00 is gone
+        self.assertEqual(run(2.5, at(22, 21)), 2)   # the next one
+        self.assertEqual(run(4.0, at(23, 5)), 1)
+        utc = at(23, 5).astimezone(datetime.timezone.utc)   # the night is the machine's, whatever clock it is given
+        self.assertEqual([self.v.spent_tonight(utc, log, by) for by in (None, "rejections")], [1.5, 0])
+
+    def test_an_edited_repro_is_answered_locally_and_only_a_wrong_result_that_is_back_is_filed(self):
+        log, says = self.tmp / "events.jsonl", {
+            "result-0000000a": {"verdict": "fixed", "wrong_result": False},
+            "result-0000000b": {"verdict": "fix", "wrong_result": True, "ordinary": True, "who_hits": "any run"},
+            "result-0000000c": {"verdict": "fix", "wrong_result": False, "ordinary": True},   # only the test checks less
+            "result-0000000d": {"verdict": "fix", "wrong_result": True, "ordinary": False}}
+        for slug in says:
+            append_event("result_review_finding", {"slug": slug, "file": "app/src/a.jl", "line": 7, "desc": f"Counts double {slug[-1]}."},
+                         ts="2026-12-23T00:00:00Z", log_path=log)
+            append_event("result_review_test_edited", {"slug": slug, "file": "t.py", "reason": "r"}, branch="b",
+                         ts="2026-12-24T00:00:00Z", log_path=log)
+
+        prompts = []
+
+        def agent(prompt):
+            prompts.append(prompt)
+            answer, *rest = self.agent(prompt)
+            return {"items": [{**i, **says.get(i["key"], {})} for i in answer["items"]]}, *rest
+        night = lambda **kw: self.nightly(agent=agent, events=list(read_events(log)), log_path=log,   # noqa: E731
+                                          heads=lambda branch, cwd: [{"mergedAt": "2026-12-25T00:00:00Z"}], **kw)
+        self.assertEqual(night(cap_usd=2.0)["repros"], {"gone": 0, "back": 0})   # the issues come first under the cap
+        self.github.rows[self.wrong]["body"] = "**Where:** `app/src/a.jl:3`\n\nWrong result: x"
+        self.assertEqual(night()["repros"], {"gone": 2, "back": 2})
+        self.assertEqual(set(re.findall(r"already: (.*)", prompts[-1])), {f"issue {self.wrong}, Wrong"})   # not the one elsewhere
+        new = {self.github.rows[n]["title"]: n for n in set(self.github.rows) - {self.wrong, self.hit}}
+        self.assertEqual(set(new), {"Counts double b", "Counts double d"})
+        self.assertIn("wrong-result", self.github.labels(new["Counts double b"]))
+        # a reviewer reproduced it: not ordinary asks the maintainer, never closes it
+        self.assertEqual(self.github.rows[new["Counts double d"]]["state"], "open")
+        self.assertIn("decide", self.github.labels(new["Counts double d"]))
+        rows = {e["payload"]["key"]: e["payload"] for e in read_events(log) if e["event"] == "issue_filed"}
+        self.assertEqual((rows["result-0000000a"]["number"], rows["result-0000000a"]["verify"]["verdict"]), (None, "fixed"))
+        listed = {b["number"]: b for b in self.v._load_sibling("backlog").load(fake_gh(self.github), events=[])["bugs"]}
+        self.assertTrue(all(listed[n].get("owner_only") for n in new.values()))
+        # its branch is edited again and it is back again: the open issue is left, one that was fixed reopens
+        self.github.rows[new["Counts double b"]].update(state="closed", state_reason="completed")
+        for slug in ("result-0000000b", "result-0000000d"):
+            append_event("result_review_test_edited", {"slug": slug, "file": "t.py", "reason": "r"}, branch="b",
+                         ts="2026-12-24T12:00:00Z", log_path=log)
+        self.assertEqual((night()["repros"], len(self.github.rows)), ({"gone": 0, "back": 2}, 4))
+        self.assertEqual({self.github.rows[n]["state"] for n in new.values()}, {"open"})
+        asked = len(self.asked)
+        self.assertEqual((night()["repros"], len(self.asked)), ({"gone": 0, "back": 0}, asked))   # each once, nor the new issue
 
     def test_with_enough_fixes_queued_only_wrong_results_are_verified(self):
         self.nightly(unless_queued=20, queued=lambda rec: 20)

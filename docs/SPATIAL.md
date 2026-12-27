@@ -84,7 +84,7 @@ The method is the task's `methodsText` (`proximityProfile.json`); the arithmetic
 - **Peak and the rest** weigh every closed band alike, whatever its cell count. An empty band counts as 0. Onset is
   where 10% of the summed values, from the innermost band out, is reached. Order is by centroid.
 - **Density** (region edge only) is cells per band area, summed over frames on a movie. The area of the image
-  includes the padding of a drift-corrected movie, which makes the outer bands read low (#3436): with half of a
+  includes the padding of a drift-corrected movie, which makes the outer bands read low (#3433, was #3436): with half of a
   planted canvas empty, 1,100 instead of 11,100 cells/mm². A tissue outline avoids this. It is drawn from
   the cells, though, so where they are sparse the gaps are not area and the density reads high. Counts are not cut to it.
 - **Region edge** distances come from *Distance to region edge*, with its limits. Re-using a region name on a

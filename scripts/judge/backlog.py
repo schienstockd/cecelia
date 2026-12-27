@@ -63,8 +63,8 @@ OWN_LABEL = "bug"
 SKIP_LABEL = "test-gap"
 #: A user reported it (docs/USER_REPORTS.md): the cap never closes one.
 USER_LABEL = "user-report"
-#: The most open issues that aren't wrong results (D5: 25); None: no cap. Off until the issues from before
-#: the evidence labels have been gone through once, or it would close wrong results nobody labelled.
+#: The most open issues that aren't wrong results (D5: 25); None: no cap. Off until the maintainer
+#: decides on it (docs/todo/ISSUE_FILING_PLAN.md I4).
 OTHERS_CAP: int | None = None
 #: A fix session started by hand keeps its bug off the queue this long without an open PR.
 SESSION_DAYS = 7
@@ -313,9 +313,9 @@ def _say(b: dict, lead: str, text: str, uids: _t.Collection[str]) -> str:
 def merge_repeat(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), path: pathlib.Path | None = None,
                  log_path: pathlib.Path | None = None) -> bool:
     """Close `b` into the older issue verify says has its cause (`same_as`), its places added there; False when that
-    one can't take them: closed since, being fixed, the maintainer's, or held."""
+    one can't take them: closed since, being fixed, or the maintainer's."""
     n, older = b["number"], b["verify"]["same_as"]
-    if b["own"] or b.get("owner_only") or gh.held(older) or b["file"] in (None, _record.NO_FILE):
+    if b["own"] or b.get("owner_only") or b["file"] in (None, _record.NO_FILE):
         return False
     short = _agent_found.clip
     sites = [(f"{b['file']}:{b['line']}", short(b["title"], _agent_found.SITE_WORDS)),
@@ -395,6 +395,47 @@ def settle_verdict(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), pat
     return "asked" if ask else "kept"
 
 
+def live_wrong(f: dict) -> bool:
+    """Verify calls the finding a live wrong result."""
+    v = f.get("verify") or {}
+    return v.get("verdict") in ("fix", "decide") and bool(v.get("wrong_result"))
+
+
+def finding_title(f: dict) -> str:
+    """A reviewer's finding as an issue title: its first sentence."""
+    first = re.split(r"(?<=[.!?])\s", " ".join(f["desc"].replace("`", "").replace("**", "").split()), maxsplit=1)[0]
+    return (first if len(first) <= 100 else first[:97].rsplit(" ", 1)[0] + " …").rstrip(".")
+
+
+def file_finding(gh: "_issues.Gh", f: dict, uids: _t.Collection[str], *, why: str, reproduced: str | None = None,
+                 path: pathlib.Path | None = None, log_path: pathlib.Path | None = None) -> int | None:
+    """The issue of a reviewer's finding (`file`, `line`, `desc`) that is live after all, `why` in the local log; verify's
+    answer, when it has one, goes on it, so it isn't asked twice. `reproduced`: the slug of one a reviewer reproduced, which only the maintainer closes
+    (D4); its own earlier issue is found by the slug: an open one is left, one that was fixed reopens, one the maintainer
+    declined stays closed. None in a dry run."""
+    v = f.get("verify") or {}
+    text = (f"{_agent_found.WRONG_RESULT}: {_agent_found.clip(v.get('effect') or f['desc'], 25)}"
+            + (f"\n{_agent_found.WHO}: {_agent_found.clip(v['who_hits'], 20)}" if v.get("who_hits") else "")
+            + (f"\n\nLog key: `{reproduced}`" if reproduced else ""))
+    where = f"{f['file']}:{f['line']}" if f.get("file") and f.get("line") else None
+    had = max((i for i in gh.issues(gh.login(), label=_agent_found.LABEL)
+               if (m := _agent_found.LOG_KEY.search(i.get("body") or "")) and m[1] == reproduced),
+              key=lambda i: (i["state"] == "open", i["number"]), default=None) if reproduced else None
+    if had:
+        n, what = had["number"], "open"
+        if had["state"] != "open" and had.get("state_reason") != "not_planned":
+            gh("issue", "reopen", str(n), "--comment", "Seen again: the wrong result is back.")
+            _agent_found.keep_evidence(n, f"{f['desc']}\n\n{why}", log_path)
+            what = "reopened"
+    else:
+        n, what = _agent_found.file_issue(gh, title=finding_title(f), text=text, where=where, uids=uids, new=bool(reproduced),
+                                          found=f"{f['desc']}\n\n{why}", log_path=log_path)
+    if v and n is not None and what in ("filed", "reopened"):
+        settle_verdict(gh, {"number": n, "id": f"#{n}", "verify": v, "wrong_result": True, "hit": False, "own": False,
+                            "owner_only": bool(reproduced)}, uids, path, log_path)
+    return n
+
+
 def note_attempt(gh: "_issues.Gh", b: dict, *, outcome: str, reason: str, theirs: bool,
                  uids: _t.Collection[str] = ()) -> None:
     """A failed attempt, on the issue (D7). `theirs`: no further unattended one follows."""
@@ -411,8 +452,7 @@ def enforce_cap(gh: "_issues.Gh", bugs: _t.Sequence[dict], cap: int | None = Non
     if cap is None or len(others) <= cap:
         return []
     out = []
-    for b in sorted((b for b in others if not b.get("in_hand") and not b.get("pr")
-                     and not gh.held(b["number"])), key=rank, reverse=True)[:len(others) - cap]:
+    for b in sorted((b for b in others if not b.get("in_hand") and not b.get("pr")), key=rank, reverse=True)[:len(others) - cap]:
         close(gh, b["number"], done=False, label=_issues.DECLINED_LABEL,
               why=f"Declined: more than {cap} open issues aren't wrong results, and this is the least important of "
                   "them. It comes back if it turns out to give a wrong result, or if the maintainer reopens it.")
@@ -432,8 +472,6 @@ def file_stranded(gh: "_issues.Gh", *, sha: str, merged_prs: _t.Callable[[str], 
     state, out = read_state(path), []
     for key, had in list(state["stranded"].items()):
         if not _bugs.stranded_commits(had["head"], had["head_oid"], sha, repo, local=had["local"]):
-            if had["number"] and gh.held(had["number"]):
-                continue
             if had["number"]:
                 close(gh, had["number"], done=True, why="The commits are on main, or the branch was deleted.")
             del state["stranded"][key]
@@ -485,8 +523,6 @@ def intake(gh: "_issues.Gh", *, sha: str, events: _t.Sequence[dict], log_path: p
     # not one the maintainer reopened since, whose old answer is only back because the state file was lost
     still = {i["number"] for i in gh.issues(gh.login(), state="open") if i.get("state_reason") != "reopened"} if refused else set()
     for n in refused:
-        if gh.held(n):   # the maintainer's answer is kept until the hold ends
-            continue
         if n in still:
             close(gh, n, done=False, why="Closed as won't fix by the maintainer.")
         remember(n, path, wont_fix=None)

@@ -615,7 +615,7 @@ def _assertions_kept(path: str) -> bool:
 def reviewer_test_gate(message: str) -> str | None:
     """Gate 4: the author may fix the code, never the result review's test. A commit that edits,
     renames or deletes a file carrying `RESULT-REVIEW: <slug>` needs `[<slug>: false_positive:
-    <reason>]` in its message, and the edit is filed for the owner (`agent_found.file_logged`) —
+    <reason>]` in its message, and the nightly verify then checks whether the wrong result is back (`agent_found.edited_repros`) —
     unless the commit moves the repro into a file of its own (`_relocated_slugs`), or leaves every
     assertion line it had in place, adding only new ones (`_assertions_kept`)."""
     pairs = {(s, o) for s, o, _ in _parse_pairs(message)}
@@ -629,15 +629,15 @@ def reviewer_test_gate(message: str) -> str | None:
     listed = "\n".join(f"  - `{path}` holds the repro for `{slug}`" for slug, path in held)
     return (f"This commit changes the result review's own test:\n{listed}\n"
             "Fix the code, not the repro. If the repro expects the wrong thing, say so with "
-            "`[<slug>: false_positive: <reason>]` — that sends it to the maintainer's decide queue. "
+            "`[<slug>: false_positive: <reason>]` — once it is merged, the nightly judge checks whether the wrong result is back. "
             "Bypass in emergencies with `CECELIA_SKIP_RECITAL_CHECK=1 git commit …`.")
 
 
 def log_reviewer_test_edits(message: str, *, pr: str | None, commit: str | None, branch: str | None) -> None:
     """One `result_review_test_edited` row per repro this commit changes under a `false_positive` tag.
     Its own event, not just the resolution row: a resolution counts only on the finding's branch, and
-    a repro is often edited on a later one. The nightly intake files each as an issue only the
-    owner closes (`agent_found.file_logged`)."""
+    a repro is often edited on a later one. Verify answers each once it is merged
+    (`agent_found.edited_repros`)."""
     reasons = {s: r for s, o, r in _parse_pairs(message) if o == "false_positive"}
     for path in _staged_changed_files():
         for slug in sorted(set(REPRO_MARKER.findall(_head_text(path)))):

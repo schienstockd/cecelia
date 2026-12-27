@@ -42,8 +42,8 @@ const TRACK_CORRECTION_OBS = vcat(["track_id"], TRACK_LINEAGE_OBS)
 # it with the rest of the track instead of leaving it behind as an unowned 1-cell track.
 const TRACK_SOURCE_OBS = "track_source"
 
-# `track_state` is btrack's per-object classification and is NOT derived from the track's identity —
-# in real data it is constant within a track and carries no lineage meaning. A correction therefore
+# `track_state` is btrack's object label and is NOT derived from the track's identity — Cecelia sets none,
+# so it is always 5 (btrack's null) and carries no lineage meaning. A correction therefore
 # leaves it alone. Writing NaN over it (an earlier draft of the plan) would invent a value rather
 # than repair one.
 const _TRACK_STATE_COL = "track_state"
