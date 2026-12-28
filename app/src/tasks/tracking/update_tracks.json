@@ -1,0 +1,45 @@
+{
+  "task": "updateTracks",
+  "fun_name": "tracking.update_tracks",
+  "label": "Update tracks",
+  "citations": [],
+  "purpose": "Write the track edits made in the viewer and measure the tracks again",
+  "useWhen": ["After linking, breaking or removing tracks in the viewer's Edit mode"],
+  "notWhen": ["Outlines were edited too: use Update measures, which writes both"],
+  "category": "Tracking",
+  "group": "Correct",
+  "env": ["local"],
+  "resource_pool": "cpu",
+  "hidden": true,
+  "requires": { "axes": ["T"], "scale": ["xy", "t"] },
+  "writesInto": "valueName",
+  "sameWorkAs": ["tracking.correct", "tracking.track_measures"],
+  "params": [
+    {
+      "key": "valueName",
+      "label": "Tracks",
+      "type": "valueNameSelection",
+      "field": "labelPropsNames",
+      "tip": "Which tracks were edited"
+    },
+    {
+      "key": "dims",
+      "label": "Motion dimensions",
+      "type": "motionDimsSelection",
+      "default": "",
+      "tip": "Empty: measure as last time"
+    },
+    {
+      "key": "windowMinutes",
+      "label": "Window (min)",
+      "type": "float",
+      "unit": "min",
+      "timeAs": "interval",
+      "min": 0,
+      "max": 600,
+      "step": 0.5,
+      "default": 0,
+      "tip": "Speed and straightness over a fixed span; 0 = off"
+    }
+  ]
+}

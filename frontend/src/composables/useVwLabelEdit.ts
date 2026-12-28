@@ -35,9 +35,28 @@ export interface VwLabelEditDeps {
   toL0: (e: PointerEvent) => [number, number] | null
   shownPixel: (e: PointerEvent) => [number, number] | null
   onSeq: (valueName: string, seq: number) => void
+  /** the Tracks strip (`useVwTrackEdit`), which takes the clicks, keys and drawn cells while it is on */
+  strip?: EditStripHooks
 }
 
-type Reply = LabelEditState & { outcome: string; cell: number; from?: number }
+/** What a strip with its own meaning for a click answers; asked at the click, so a later key can't change it. */
+export interface EditStripHooks {
+  on: () => boolean
+  ready: () => boolean
+  drawing: () => boolean
+  /** gets the cell under the click, `cell: 0` for background, null when it could not be read */
+  pick: () => (cell: EditCell | null) => Promise<void>
+  /** what a drawn outline is sent with, worked out when its turn comes (null: not sent), and what to do with the answer */
+  draw: () => { body: () => Promise<Record<string, unknown> | null>; done: (r: EditReply) => Promise<void> }
+  onKey: (e: KeyboardEvent) => boolean
+  /** the server refused an edit because this window's picture is old */
+  conflict: () => void
+}
+
+export type EditReply = LabelEditState & {
+  outcome: string; cell: number; from?: number; joined?: boolean
+  mothers?: { joined: number; cut: number }; giveBack?: { trackId: number; other: number } | null
+}
 
 export function useVwLabelEdit(d: VwLabelEditDeps) {
   const state = ref<LabelEditState | null>(null)
@@ -78,16 +97,24 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     !d.valueName() ? 'Show a segmentation to edit it' : d.notHere() || state.value?.blocked || '')
   const ready = computed(() => d.on.value && !!state.value && !blocked.value && !state.value.foreign && !state.value.updating)
   const ghost = computed(() => d.on.value ? ghostPlane(cell.value, Math.round(d.z.value)) : null)
-  const brushAt = computed(() => ready.value && hover.value && isBrush(d.tool.value)
+  const strip = () => d.strip?.on() ? d.strip : null
+  const brushAt = computed(() => ready.value && !strip() && hover.value && isBrush(d.tool.value)
     ? { at: hover.value, size: d.brush.value, erase: d.tool.value === 'erase' || alt.value } : null)
   const gone = computed(() => !!current.value.gone)
   const onPlane = computed(() => !!cell.value?.planes.some(p => p.z === Math.round(d.z.value)))
 
   const at = () => ({ projectUid: d.projectUid, imageUid: d.imageUid, valueName: d.valueName() })
+  /** the log positions edits of this window made (undo and redo too), as `mask|seq` */
+  const made = new Set<string>()
+  /** From position `from` to `to` the log holds nothing but what was done here. */
+  function onlyMine(from: number, to: number): boolean {
+    for (let n = from + 1; n <= to; n++) if (!made.has(`${d.valueName()}|${n}`)) return false
+    return to >= from
+  }
   const fail = (e: unknown) => { note.value = { text: errorMessage(e), bad: true } }
   function adopt(s: LabelEditState) {
     if (s.valueName !== d.valueName()) return
-    state.value = { measured: state.value?.measured, tableIntensity: state.value?.tableIntensity, ...s }
+    state.value = { measured: state.value?.measured, tableIntensity: state.value?.tableIntensity, trackMeasured: state.value?.trackMeasured, ...s }
     d.onSeq(s.valueName, s.seq)
   }
 
@@ -99,17 +126,34 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     queue = queue.then(async () => { if (d.valueName() === vn) await run() })
     return queue
   }
-  /** `body` gets the selected cells as the queue left them; null = nothing to do. */
-  function send(action: string, body: (ids: number[]) => Record<string, unknown> | null = () => ({})): Promise<void> {
+  type Body = Record<string, unknown> | null
+  /** One edit, now; the caller holds the queue. Null when it was refused, which `note` then says. */
+  async function post(action: string, what: Record<string, unknown>): Promise<EditReply | null> {
+    try {
+      const r = await postJson<EditReply>('/api/labels/edits',
+        { ...at(), action, seq: state.value?.seq ?? 0, ...what }, { quiet: [409, 422] })
+      made.add(`${r.valueName}|${r.seq}`)
+      adopt(r)
+      return r
+    } catch (e) {
+      const now = e instanceof ApiError && e.status === 409 ? (e.body as { state?: LabelEditState } | null)?.state : null
+      if (now) { adopt(now); strip()?.conflict() }
+      fail(e)
+      return null
+    }
+  }
+  /** `body` gets the selected cells as the queue left them; null = nothing to do. `done`: the answer is the
+   *  caller's, and the selected cells stay. */
+  function send(action: string, body: (ids: number[]) => Body | Promise<Body> = () => ({}),
+                done?: (r: EditReply) => Promise<void> | void): Promise<void> {
     const t = Math.round(d.t.value), on = current.value
     waiting.value++
     return enqueue(async () => {
-      const what = body(on.ids)
+      const what = await body(on.ids)
       if (!what) return
-      try {
-        const r = await postJson<Reply>('/api/labels/edits',
-          { ...at(), action, t, seq: state.value?.seq ?? 0, ...what }, { quiet: [409, 422] })
-        adopt(r)
+      const r = await post(action, { t, ...what })
+      if (done) { if (r) await done(r); return }
+      if (r) {
         if (action === 'open') return
         note.value = { text: outcomeText(r.outcome, r.cell) }
         if (action === 'draw' || action === 'paint' || action === 'merge') select(on, [r.cell])
@@ -118,10 +162,6 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
         else if (action === 'undo' && r.redo === 'split' && on.ids.length > 1) select(on, on.ids.filter(i => i !== r.cell))
         else if (action === 'delete') lose(on, on.ids)
         else if (action === 'discard') select(on, [])
-      } catch (e) {
-        const now = e instanceof ApiError && e.status === 409 ? (e.body as { state?: LabelEditState } | null)?.state : null
-        if (now) adopt(now)
-        fail(e)
       }
       if (on === current.value) await loadCell()
     }).finally(() => { waiting.value-- })
@@ -146,24 +186,32 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   function pick(e: PointerEvent, add: boolean): Promise<void> {
     const p = d.shownPixel(e)
     if (!p) return Promise.resolve()
-    const t = Math.round(d.t.value), z = Math.round(d.z.value), on = current.value
+    const t = Math.round(d.t.value), z = Math.round(d.z.value), on = current.value, theirs = strip()?.pick()
     return enqueue(async () => {
       try {
         const c = await getJson<EditCell>('/api/labels/edits/cell',
           { query: { ...at(), t, z, x: p[0], y: p[1] }, cache: 'no-store' })
         note.value = null
+        if (theirs) { await theirs(c); return }
         if (!add) select(on, c.cell ? [c.cell] : [])
         else if (c.cell) select(on, on.ids.includes(c.cell) ? on.ids.filter(i => i !== c.cell) : [...on.ids, c.cell])
         if (on !== current.value) return
         if (add) await loadCell()
         else { cellAsk++; cell.value = c.cell ? c : null }
       } catch (err) {     // the next key must not act on the cell before this one
+        if (theirs) { await theirs(null); fail(err); return }
         lose(on, []); fail(err)
         if (on === current.value) { cellAsk++; cell.value = null }
       }
     })
   }
 
+  /** Select one cell of this timepoint by its id. */
+  function selectCell(id: number): Promise<void> {
+    clear()
+    const on = current.value
+    return enqueue(async () => { select(on, [id]); if (on === current.value) await loadCell() })
+  }
   function clear() { cellAsk++; current.value = { ids: [] }; cell.value = null }
 
   // ── What the panel and the keys do ────────────────────────────────────────────
@@ -185,6 +233,8 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   function onKey(e: KeyboardEvent): boolean {
     if (!d.on.value || e.defaultPrevented) return false
     if (!undoKey(e) && takesText(e.target as HTMLElement | null)) return false
+    const s = strip()
+    if (s) return s.onKey(e)
     // kept from the browser, which opens its menu bar on Alt
     if (e.key === 'Alt' && d.tool.value === 'paint') { alt.value = true; return true }
     const c = editCommand(e)
@@ -202,9 +252,10 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   // on release, and only when it did not travel.
   function down(e: PointerEvent): boolean {
     if (!d.on.value || e.button !== 0 || e.shiftKey) return false
-    if (!ready.value) return false
+    const s = strip()
+    if (!ready.value || (s && !s.ready())) return false
     if (!d.shown()) return true     // the frame before is still on screen: a stroke would land elsewhere
-    const p = d.toL0(e), tool = d.tool.value === 'paint' && e.altKey ? 'erase' : d.tool.value
+    const p = d.toL0(e), tool = s ? (s.drawing() ? 'draw' : 'select') : d.tool.value === 'paint' && e.altKey ? 'erase' : d.tool.value
     from = { x: e.clientX, y: e.clientY, moved: false, stroke: 0 }
     if (tool !== 'select' && p) {
       from.stroke = ++strokeId
@@ -235,7 +286,11 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     const { tool, size } = s, z = Math.round(d.z.value), keepNeighbours = d.keepNeighbours.value
     const points = tool === 'split' ? [s.pts[0], s.pts[s.pts.length - 1]] : finishStroke(s, 0.25)
     const one = (ids: number[]) => ids.length === 1 ? ids[0] : 0
-    const on = current.value
+    const on = current.value, theirs = strip()?.draw()
+    if (theirs) {
+      void send(tool, async () => { const more = await theirs.body(); return more && { z, points, keepNeighbours, ...more } }, theirs.done).finally(() => dropStroke(s.id))
+      return true
+    }
     void send(tool, ids => {
       // a stroke for a cell that is gone still names it, and the server says so
       const lost = ids.length ? undefined : on.gone
@@ -247,12 +302,12 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     return true
   }
   /** A Shift+click the window saw (its pan did not move): add the cell, or take it out. */
-  const shiftClick = (e: PointerEvent) => { if (ready.value && d.shown()) void pick(e, true) }
+  const shiftClick = (e: PointerEvent) => { if (ready.value && !strip() && d.shown()) void pick(e, true) }
 
   /** Another window edited this mask (`labels:edited`): take its state, and look the cell up again. */
   function onEdited(s: LabelEditState) {
     if (s.valueName !== d.valueName() || waiting.value || s.seq <= (state.value?.seq ?? 0)) return
-    state.value = { measured: state.value?.measured, tableIntensity: state.value?.tableIntensity, ...s }
+    state.value = { measured: state.value?.measured, tableIntensity: state.value?.tableIntensity, trackMeasured: state.value?.trackMeasured, ...s }
     void loadCell()
   }
 
@@ -283,5 +338,6 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   return {
     state, selected, cell, note, stroke, strokes, brushAt, hover, alt, waiting, blocked, ready, ghost, onPlane, gone, canUndo, canRedo,
     setTool, undo, redo, fill, merge, remove, discard, clear, onKey, down, move, up, shiftClick, onEdited, refresh,
+    enqueue, send, post, onlyMine, selectCell, dropPress, fail,
   }
 }

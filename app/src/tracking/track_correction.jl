@@ -513,6 +513,20 @@ function track_link_mothers(df::DataFrame, track_id::Integer, label::Integer)::@
     (joined = whole && up[x] != a ? up[x] : 0, cut = ends ? up[a] : 0)
 end
 
+"""
+    track_link_daughters(df, track_id, label) -> Vector{Int}
+
+The daughters `track_id` lives on beside once a Link (`track_link_ops`, same arguments) is made: a mother linked at or
+after her division has cells from a daughter's first frame on. `df` is the table before it.
+"""
+function track_link_daughters(df::DataFrame, track_id::Integer, label::Integer)::Vector{Int}
+    a, linked = Int(track_id), copy(df)
+    foreach(op -> apply_track_op!(linked, op), track_link_ops(df, a, label))
+    born, up = _mothers(linked)
+    last_t = maximum(linked[_rows_of_track(linked, a), :centroid_t])
+    sort!([id for (id, m) in up if m == a && linked[born[id], :centroid_t] <= last_t])
+end
+
 # ── Journal sidecar: {task_dir}/corrections/{value_name}.json ────────────────────
 #
 # Shaped after `gating/{value_name}.json` (`gating_dir`/`gating_path`/`save_pop_tree!`,

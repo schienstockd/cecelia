@@ -400,3 +400,8 @@ function track_name_sets(img::CciaImage, value_name::AbstractString)
     (direct = Set(track_table_cols(img, value_name)),
      cell = Set(vcat(vars, [_channel_label(v, chans) for v in vars], col_names(lp; data_type=:obs))))
 end
+
+# Were the tracks of `vn` measured, as they are now? A change of tracks drops the cells' track measures.
+_tracks_were_measured(img::CciaImage, vn::AbstractString)::Bool =
+    isfile(img_label_props_path(img, vn)) && isfile(img_track_props_path(img, vn)) &&
+    "live.cell.speed" in col_names(label_props(img_label_props_path(img, vn)); data_type = :obs)

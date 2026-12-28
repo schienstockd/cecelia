@@ -160,14 +160,13 @@ Returns true on a clean subprocess exit.
 """
 function _write_track_props(track_path::String, track_ids::Vector{Int},
                             measure_names::Vector{String}, X::Vector{Vector{Any}},
-                            lineage::Dict{String,Vector{Any}};
+                            lineage::Dict{String,Vector{Any}}, run_dir::String;
                             on_log::Function, on_progress::Function,
                             on_process::Function)::Bool
-    # track_path = {img._dir}/labelProps/{vn}__tracks.h5ad → up two dirs reaches img._dir
     run_py("tasks/tracking/track_props_run.py",
         (; outPath = track_path, trackIds = track_ids,
            measureNames = measure_names, X = X, lineage = lineage),
-        task_run_dir(dirname(dirname(track_path)));
+        run_dir;
         on_log = on_log, on_progress = on_progress, on_process = on_process)
 end
 
@@ -305,6 +304,42 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
         return nothing
     end
 
+    if !p.forceRecompute &&
+       _track_measures_cached(img, p.valueName, _measured_dims(p, detect_motion_dims(props_path, img_physical_sizes(img)...)),
+                              p.windowMinutes, old_scale_distances(img, p.valueName))
+        on_log("[INFO] Track measures with these settings already exist — skipping (set forceRecompute=true to override)")
+        return Dict{String,Any}("valueName" => p.valueName, "cached" => true, "unchanged" => true)
+    end
+
+    r = measure_track_files(img, p; props_path, track_path, on_log, on_progress, on_process)
+    r === nothing && return nothing
+    # The table is new: track clusterings run on the old one are gone with it — drop their sidecar
+    # entries, so the runs stop listing this segmentation (and its trackclust pops stop claiming them).
+    prune_stale_clustfeatures!(track_path; on_log = on_log)
+    prune_stale_cluster_qc!(img, p.valueName; table = :track, on_log = on_log)   # …and their QC
+    try
+        r.qc === nothing || write_qc(img, "tracking.track_measures", p.valueName, r.qc.findings; metrics = r.qc.metrics, scale = r.qc.scale)
+    catch e
+        on_log("[QC] could not write track-measures QC: $e")
+    end
+
+    on_log("[INFO] Track measures complete.")
+    Dict{String,Any}("valueName" => p.valueName, "nTracks" => r.nTracks, "trackProps" => track_path,
+                     "dims" => r.dims, "dimsAuto" => r.auto.dims, "dimsReason" => r.auto.reason)
+end
+
+# the dimensions to measure in: as asked, else as detected
+_measured_dims(p::TrackMeasuresParams, det::MotionDims)::Int = p.dims == "2d" ? 2 : p.dims == "3d" ? 3 : det.dims
+
+"""
+    measure_track_files(img, p; props_path, track_path, …) -> (; nTracks, dims, auto, qc) | nothing
+
+Measure the tracks of the cell table `props_path`: per cell into that table, per track into a new `track_path`. Any
+two files, so *Update measures* can do it in its working folder; what goes with the image's own (QC, records of track
+clusterings) is the caller's. `qc`: `(; findings, metrics, scale)`, `nothing` when it could not be worked out.
+"""
+function measure_track_files(img::CciaImage, p::TrackMeasuresParams; props_path::String, track_path::String,
+                             on_log::Function, on_progress::Function, on_process::Function)
     on_log("[INFO] Reading physical pixel sizes...")
     pixel_res, time_step = img_physical_sizes(img)
     on_log("[INFO] pixel_res=$(round.(pixel_res; digits=4)) µm/px, time_step=$(time_step) min/frame")
@@ -314,13 +349,9 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
     # `dims` param: "auto" (detect), "2D", or "3D". The run-form preflight shows the auto
     # recommendation; the user may override (e.g. force 3D despite a 2D recommendation).
     det = detect_motion_dims(props_path, pixel_res, time_step)   # cached by mtime
-    resolved = p.dims == "2d" ? 2 : p.dims == "3d" ? 3 : det.dims
+    resolved = _measured_dims(p, det)
     # contacts distances in µm at another pixel size than the tracks: no approach measures from those
     old_scale = old_scale_distances(img, p.valueName)
-    if !p.forceRecompute && _track_measures_cached(img, p.valueName, resolved, p.windowMinutes, old_scale)
-        on_log("[INFO] Track measures with these settings already exist — skipping (set forceRecompute=true to override)")
-        return Dict{String,Any}("valueName" => p.valueName, "cached" => true)
-    end
 
     on_log("[INFO] Loading tracks from $props_path")
     tracks_with_labels = _load_tracks_with_labels(props_path, pixel_res, time_step)
@@ -407,23 +438,19 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
     for (name, vals) in appr.tracks   # per-track obs, so a contacts-run delete can drop it
         lineage[name] = Any[_jsonsafe(v) for v in vals]
     end
-    ok = _write_track_props(track_path, track_ids, agg_names, X, lineage;
+    ok = _write_track_props(track_path, track_ids, agg_names, X, lineage, task_run_dir(img._dir);
                             on_log = on_log, on_progress = on_progress,
                             on_process = on_process)
     ok || begin
         on_log("[ERROR] Failed to write per-track table")
         return nothing
     end
-    # The table is new: track clusterings run on the old one are gone with it — drop their sidecar
-    # entries, so the runs stop listing this segmentation (and its trackclust pops stop claiming them).
-    prune_stale_clustfeatures!(track_path; on_log = on_log)
-    prune_stale_cluster_qc!(img, p.valueName; table = :track, on_log = on_log)   # …and their QC
     on_progress(5, 5)
 
     # QC (advisory): bank per-track counts/means + the motion-dims finding. Means over the per-track
     # X (skipping NaN→nothing); omitted when non-finite so a degenerate image is excluded from the
     # cohort rather than polluting it. Never fails the task.
-    try
+    qc = try
         speed_idx = findfirst(==("live.track.speed"), agg_names)
         disp_idx  = findfirst(==("live.track.displacement"), agg_names)
         _meas_mean(idx) = isnothing(idx) ? NaN : begin
@@ -464,13 +491,10 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
             metrics["nDuplicatePairs"] = diag.summary.nDuplicatePairs
         end
 
-        write_qc(img, "tracking.track_measures", p.valueName, findings; metrics = metrics,
-                 scale = run_scale_used(img))
+        (; findings, metrics, scale = run_scale_used(img))
     catch e
         on_log("[QC] could not compute track-measures QC: $e")
+        nothing
     end
-
-    on_log("[INFO] Track measures complete.")
-    Dict{String,Any}("valueName" => p.valueName, "nTracks" => n_tracks, "trackProps" => track_path,
-                     "dims" => resolved, "dimsAuto" => det.dims, "dimsReason" => det.reason)
+    (; nTracks = n_tracks, dims = resolved, auto = det, qc)
 end

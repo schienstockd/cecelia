@@ -301,6 +301,7 @@ include(joinpath(@__DIR__, "suite", "viewer_slab_and_meta.jl"))
 include(joinpath(@__DIR__, "suite", "label_edits_api.jl"))   # the Edit routes on a stored mask
 include(joinpath(@__DIR__, "suite", "label_edits_zless.jl"))   # edits on a mask with no z axis
 include(joinpath(@__DIR__, "suite", "track_edits_api.jl"))   # track edits through the same routes
+include(joinpath(@__DIR__, "suite", "track_edits_cases.jl")) # each kind of broken track, repaired as the viewer does it
 include(joinpath(@__DIR__, "suite", "track_flags_waiting.jl"))   # the flags while edits wait in that log
 include(joinpath(@__DIR__, "suite", "result_review_track_ids_reused.jl"))   # its id names another track after a delete
 include(joinpath(@__DIR__, "suite", "label_edits_running_task.jl"))   # no edit on a mask being replaced

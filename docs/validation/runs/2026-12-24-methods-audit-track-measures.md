@@ -52,7 +52,8 @@ f985d2e95d89  app/src/tasks/tracking/track_measures.jl:_collapse_to_2d
 8ccd3d342f78  app/src/tasks/tracking/track_measures.jl:_detect_motion_dims
 7a5f0e1eb96a  app/src/tasks/tracking/track_measures.jl:detect_motion_dims
 6a3bf983461a  app/src/tasks/tracking/track_measures.jl:_motion_dims_from_axes
-c91e46459800  app/src/tasks/tracking/track_measures.jl:_run_task
+ebd79255c25d  app/src/tasks/tracking/track_measures.jl:_run_task
+59c4b7b7d8f0  app/src/tasks/tracking/track_measures.jl:measure_track_files
 5fd1521e89b5  app/src/tracking/track_types.jl:Track
 3b9d93b0cf31  app/src/tracking/track_types.jl:TRACK_AXES
 149744f93df6  app/src/tracking/track_types.jl:_track_axis_cols

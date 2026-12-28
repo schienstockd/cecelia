@@ -140,7 +140,7 @@ Julia decoded-chunk cache (budget from the user setting, set at server start).
 | 14 | `api/src/viewer_api.jl` | `function api_viewer_overlays(` |
 | 14 | `api/src/viewer_api.jl` | `for p in resolve_pops(img, pt; value_name = vn)` |
 | 14 | `api/src/viewer_api.jl` | `const OVERLAY_MAX_CELLS = 3_000_000` |
-| 15 | `frontend/src/modules/ViewerWindow.vue` | `r.setLabelTable(maskTable.value)` |
+| 15 | `frontend/src/modules/ViewerWindow.vue` | `r.setLabelTable(drawnMaskTable.value)` |
 | 15 | `frontend/src/utils/maskPopTable.ts` | `export function maskPopTable(` |
 | 15 | `frontend/src/lib/webgpu/labelColourTexture.ts` | `export function createLabelColourTexture(` |
 | 15 | `frontend/src/modules/ViewerWindow.vue` | `setOverlayWindow(r, points, segments` |

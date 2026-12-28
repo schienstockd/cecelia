@@ -1,5 +1,5 @@
-# `track_link_ops` (the viewer's Link), `track_link_mothers` and `track_changes`. Every expected value is worked out
-# from the definition: "the selected track goes on with the clicked cell and the rest of its track; what it had from
+# `track_link_ops` (the viewer's Link), `track_link_mothers`, `track_link_daughters` and `track_changes`. Every expected
+# value is worked out from the definition: "the selected track goes on with the clicked cell and the rest of its track; what it had from
 # t on is its own track".
 
 const _LINK_LINEAGE = [:track_id, :track_parent, :track_root, :track_generation, :cell_id]
@@ -171,6 +171,21 @@ _link_none = (joined = 0, cut = 0)
     # an untracked cell has no mother to lose; a daughter that ends before the clicked frame loses nothing
     @test track_link_mothers(_link_family((0, 12:12)), 5, 12) == (joined = 0, cut = 2)
     @test track_link_mothers(_link_family((0, 13:13)), 5, 13) == _link_none
+end
+
+@testset "Link: a mother linked at or after her division lives on beside her daughters" begin
+    # 9 ends at 3 and divides at 4 into 2 and 3; 1 is another track
+    @test track_link_daughters(_link_family((1, 0:9)), 9, 104) == [2, 3]             # at the division
+    @test track_link_daughters(_link_family((1, 0:9)), 9, 107) == [2, 3]             # after it
+    @test track_link_daughters(_link_family((0, 4:4)), 9, 4) == [2, 3]               # one cell in no track is enough
+    @test track_link_daughters(_link_family((0, 3:3)), 9, 3) == Int[]                # before it: her end takes the division
+    @test track_link_daughters(_link_family((1, 0:9)), 1, 902) == Int[]              # 1 takes the division, and ends before it
+    # onto one of her own daughters: that one is her now, the other lives beside; 5 and 6 come after
+    @test track_link_daughters(_link_family(), 9, 204) == [3]
+    @test track_link_daughters(_link_family((1, 0:9)), 1, 304) == Int[]              # no mother, and 3 had no daughters
+    # she lives past the division already, linked further on
+    df = _link_df((9, 0:5), (2, 4:9, 9, 9, 1), (1, 0:9)); before = copy(df)
+    @test track_link_daughters(df, 9, 106) == [2] && isequal(df, before)
 end
 
 @testset "track_changes: what ops changed, enough to undo track_id" begin

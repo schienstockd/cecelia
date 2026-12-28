@@ -28,7 +28,7 @@ const _STALE_KIND_CELL_CARDS     = "cell_cards"
 const _STALE_KIND_ROI_SETS       = "roi_sets"
 
 """
-    stale_artefacts_for(img, value_name; changed) -> Vector{Dict{String,Any}}
+    stale_artefacts_for(img, value_name; changed, rebuilt = String[]) -> Vector{Dict{String,Any}}
 
 Enumerate downstream artefacts that were derived from the pre-correction row set for `value_name`.
 `changed` is `:labels` (a `segment.correct` run) or `:tracks` (a `tracking.correct` run).
@@ -42,18 +42,19 @@ those labels, gating pops keyed on labels, and the spatial neighbour graph over 
 is narrower: the per-cell tables, per-label gates and the spatial graph are unchanged; only track-
 derived artefacts (`{vn}__tracks.h5ad`, trackclust runs, `__tracks` gating pops) are stale.
 
-Detection is disk-presence — if the file exists, it's on the list. See the file-level comment for
+Detection is disk-presence — if the file exists, it's on the list, unless the run that asks wrote it anew
+itself: `rebuilt` names those kinds. See the file-level comment for
 why we deliberately don't try to reason about per-row impact.
 """
 function stale_artefacts_for(img::CciaImage, value_name::AbstractString;
-                             changed::Symbol)::Vector{Dict{String,Any}}
+                             changed::Symbol, rebuilt::Vector{String} = String[])::Vector{Dict{String,Any}}
     changed in (:labels, :tracks) ||
         throw(ArgumentError("stale_artefacts_for: `changed` must be :labels or :tracks, got $changed"))
     vn = String(value_name)
     out = Dict{String,Any}[]
 
     tracks_path = img_track_props_path(img, vn)
-    if isfile(tracks_path)
+    if isfile(tracks_path) && !(_STALE_KIND_TRACKS in rebuilt)
         push!(out, _stale_entry(_STALE_KIND_TRACKS, tracks_path, img._dir;
                                 summary = "per-track table ($(vn)__tracks.h5ad)"))
     end
@@ -84,6 +85,7 @@ function stale_artefacts_for(img::CciaImage, value_name::AbstractString;
         gpath = gating_path(img._dir, vn; pop_type = pop_type)
         isfile(gpath) || continue
         n_pops = _gating_pop_count(gpath)
+        n_pops == 0 && continue                       # a file without a gate in it
         push!(out, _stale_entry(_STALE_KIND_GATING, gpath, img._dir;
                                 summary = "$(n_pops) $(pop_type) gating population(s) on $(vn)",
                                 detail  = Dict{String,Any}("pop_type" => pop_type,
@@ -193,17 +195,21 @@ function _run_task(task::Union{SegmentStalenessReport,TrackingStalenessReport},
                    on_log::Function      = line -> println(line),
                    on_progress::Function = (n, t) -> nothing,
                    on_process::Function  = _ -> nothing)
-    _run_task_staleness_report(task, img, params; on_log = on_log, on_progress = on_progress)
+    # after `tracking.track_measures` in the composite, the per-track table is of the corrected tracks: a correction
+    # drops the cells' track measures, so they are only there when the tracks were measured since
+    vn = string(get(params, "valueName", VERSIONED_DEFAULT_VAL))
+    rebuilt = task isa TrackingStalenessReport && _tracks_were_measured(img, vn) ? [_STALE_KIND_TRACKS] : String[]
+    _run_task_staleness_report(task, img, params; on_log, on_progress, rebuilt)
 end
 
 function _run_task_staleness_report(task, img::CciaImage, params::Dict{String,Any};
-                                    on_log::Function, on_progress::Function)
+                                    on_log::Function, on_progress::Function, rebuilt::Vector{String} = String[])
     value_name = string(get(params, "valueName", VERSIONED_DEFAULT_VAL))
     changed    = _staleness_changed(task)
     fun_name   = _staleness_fun_name(task)
 
     on_progress(1, 2)
-    artefacts = stale_artefacts_for(img, value_name; changed = changed)
+    artefacts = stale_artefacts_for(img, value_name; changed = changed, rebuilt)
     on_progress(2, 2)
 
     # Sidecar: one file, always written — the empty case is meaningful ("we checked and nothing was
@@ -354,6 +360,13 @@ function stale_outputs_for(img::CciaImage)
     # a replacer that rewrote the label set in place (`rewritesInPlace`, a bare `segment.correct`): the
     # pixels changed, the table and its centroids did not
     in_place(j)       = !haskey(ident, j) && !isempty(task_rewrites_in_place_key(_rl_str(entries[j], "fun")))
+    # a run that changes only the tracks (tracking, their correction or measures): what a reader of the
+    # label set reads, its mask (branching) or the cells' measures, is as it was
+    function only_tracks(j)
+        writes_into(j) && !("segment.measureLabels" in st(j)) || return false
+        r = run_log_row(entries[j])
+        _TRACK_MEASURE_STEP in st(j) || last(something(run_on_tracks(r.fn, r.params), ("", :none))) in (:made, :corrected)
+    end
     # does run `i` read the table of label set `ref` through a gated population on it (`popsToTrack`)?
     function reads_table(i, ref)
         ref[2] == "labels" || return false
@@ -404,6 +417,7 @@ function stale_outputs_for(img::CciaImage)
             j > i || continue
             (skip_into && writes_into(j) && (same_into(i, j) || !rebuilds(j))) && continue
             (skip_into && in_place(j)) && continue
+            only_tracks(j) && continue
             rep = replaces_of(j)
             rep !== nothing && _stale_ref(rep) == ref || continue
             rv = _stale_ver(rep)

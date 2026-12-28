@@ -46,7 +46,7 @@ bf32a34df042  app/src/tasks/tracking/cell_config.json#TrackerConfig
 3447d3349018  app/src/tasks/tracking/bayesian_tracking_steps.jl:_tracking_targets
 a17c38818420  app/src/tasks/tracking/bayesian_tracking_steps.jl:_at_interval
 e20a849c3f23  app/src/tasks/tracking/bayesian_tracking_steps.jl:_btrack_run
-9dc457b8df64  app/src/tasks/tracking/bayesian_tracking_steps.jl:_after_write_back!
+58c5d77cdcd2  app/src/tasks/tracking/bayesian_tracking_steps.jl:_after_write_back!
 6f11bb31467b  app/src/tasks/task/time_params.jl:time_param_frames
 954a5da7dc50  app/src/tasks/task/time_params.jl:speed_param_distance
 6eab25f08f1d  app/src/model/image.jl:img_physical_sizes
@@ -66,7 +66,7 @@ b8ad947e733d  python/cecelia/utils/tracking_utils.py:MIN_DIST_THRESH
 3d94e66b2b21  python/cecelia/utils/tracking_utils.py:join_counts
 5e5e61d46ef2  python/cecelia/utils/tracking_utils.py:join_candidates
 588bd4610d94  python/cecelia/utils/tracking_utils.py:suggest_dist_thresh
-eacebc741da1  python/cecelia/utils/tracking_utils.py:is_stale_track_measure
+dcdb9be3fbed  python/cecelia/utils/tracking_utils.py:is_stale_track_measure
 5f10d0122b1e  python/cecelia/utils/label_props_utils.py:scale_centroids
 ```
 

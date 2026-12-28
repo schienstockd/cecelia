@@ -12,7 +12,8 @@ Parameters (JSON written by Julia):
   carry:  oldTable, newTable (paths), touched (ids an edit changed), sameMask (the run log
           vouches that oldTable was measured from this mask), resultFile;
           partTable, timepoints when only those were measured: newTable is then made from both, or the
-          result is {"needsFull": true} (`splice_timepoints`)
+          result is {"needsFull": true} (`splice_timepoints`). {"otherMask": true} with exit code 1 when
+          oldTable is not of this mask
 """
 
 import os
@@ -22,7 +23,7 @@ from cecelia.utils import script_utils, zarr_utils
 from cecelia.utils.atomic_io import write_json_atomic
 from cecelia.utils.label_props_utils import LabelPropsView
 from cecelia.utils.label_sibling_utils import follow_siblings, halo_settings
-from cecelia.utils.label_update_utils import apply_edit_runs, carry_table
+from cecelia.utils.label_update_utils import OtherMaskError, apply_edit_runs, carry_table
 from cecelia.utils.measure_utils import splice_timepoints
 from cecelia.utils.segmentation_utils import px_radius
 
@@ -70,6 +71,7 @@ def carry(params, log):
         result = carry_table(LabelPropsView(params['oldTable']), new, params['touched'],
                              same_mask=params['sameMask'])
     except ValueError as e:
+        write_json_atomic(params['resultFile'], {'otherMask': isinstance(e, OtherMaskError)})
         log.log(f'[ERROR] {e}')
         raise SystemExit(1)
     new.save()

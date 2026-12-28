@@ -70,6 +70,11 @@ _MR_CORRECTIONS["segment.update_measures"] = ("labelOps", "Segmentation errors w
      "label.split" => "split", "label.fill" => "fill of missing planes", "label.merge" => "merge",
      "label.remove" => "removal"])
 _MR_CORRECTIONS["tracking.correct_measures"] = _MR_CORRECTIONS["tracking.correct"]
+_MR_CORRECTIONS["tracking.update_tracks"] = ("trackOps", "Tracks were corrected by hand",
+    ["track_link" => "link", "track_give_back" => "exchanged track end", "track_break" => "break",
+     "track_remove" => "removal", "track_points_remove" => "track-point removal", "draw" => "drawn-in cell"])
+# what else a run may hold, said in a sentence of its own when it does
+const _MR_CORRECTIONS_TOO = Dict("segment.update_measures" => "tracking.update_tracks")
 
 _mr_count(n, word) = "$n $(word)$(n == 1 ? "" : "s")"
 
@@ -121,7 +126,13 @@ function _mr_correction_text(fn::AbstractString, entries)::Union{String,Nothing}
     end
     seen || return nothing
     said = [_mr_count(counts[k], w) for (k, w) in kinds if get(counts, k, 0) > 0]
-    isempty(said) ? "$lead (no edit recorded)." : "$lead: $(_mr_join(said))."
+    text = isempty(said) ? "$lead (no edit recorded)." : "$lead: $(_mr_join(said))."
+    too = get(_MR_CORRECTIONS_TOO, String(fn), nothing)
+    any_too = too !== nothing && any(entries) do e
+        ops = get(run_log_row(e).params, first(_MR_CORRECTIONS[too]), nothing)
+        run_entry_status(e) == "done" && ops isa AbstractVector && !isempty(ops)
+    end
+    any_too ? text * " " * _mr_correction_text(too, entries) : text
 end
 
 # ── Images — the checklist's "annotate image dimensions" ──

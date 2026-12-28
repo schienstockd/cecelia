@@ -181,7 +181,7 @@ export track_classes, track_class_table, track_class_children, track_class_setti
 # `apply_track_ops!`/`renumber_cell_ids!` are the names anything correcting tracks must go through;
 # the per-op `_remove_points!`-style methods stay internal so there is one entry point, not six.
 export apply_track_ops!, apply_track_op!, renumber_cell_ids!, next_track_id, track_ids_present
-export track_link_ops, track_changes, track_link_mothers
+export track_link_ops, track_changes, track_link_mothers, track_link_daughters
 export TRACK_OP_KINDS, TRACK_LINEAGE_OBS, TRACK_CORRECTION_OBS, MIN_USEFUL_TRACK_LENGTH
 export corrections_dir, corrections_path, load_corrections, append_corrections!
 export track_correction_metrics, track_correction_qc_findings, TRACK_CORRECTION_WARN_FRAC
@@ -194,6 +194,8 @@ export TrackEdit, TRACK_EDIT_KINDS, retire_track_edits!, load_track_frame, track
 export DrawnCell, redrawn_cells, cells_as_shown, new_cell_issues, waiting_touches, with_waiting_flags
 export track_net_changes, track_edit, track_join_new_cell, track_link_give_back, waiting_edits_refusal, track_task_running
 export finish_label_updates!, discard_dead_label_updates!, last_measure_settings, table_measured_as_is, table_intensity_measure
+export last_track_measure_settings, update_measures_tracks, table_of_other_mask, edits_being_written
+export UPDATE_MEASURES_FUN, UPDATE_TRACKS_FUN
 export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, draw_label
 export rasterise_brush, paint_label, erase_label, split_label, interpolate_shape
 # finding what needs correcting — the triage worklist (old R had no equivalent)
@@ -472,13 +474,17 @@ include("tasks/segment/ridges.jl")
 include("tasks/gate/manual_gate.jl")
 include("tasks/segment/import_labels.jl")
 include("tasks/segment/retired_correction.jl")  # the old cockpit's label tasks: readable, not runnable
-include("tasks/segment/update_measures.jl")  # drawn edits into the mask + table
 include("tasks/segment/stale_run_qc.jl")  # QC of the runs a rebuilt cell table lost (`prune_stale_cell_run_qc!`)
 include("tasks/tracking/bayesian_tracking_steps.jl")
 include("tasks/tracking/bayesian_tracking.jl")
 include("tasks/tracking/track_measures.jl")
 include("tasks/tracking/correct.jl")
-include("tasks/behaviour/hmm_fit_records.jl")
+include("tasks/tracking/write_edits.jl")    # what both *Update measures* tasks do around their own work
+include("tasks/tracking/update_tracks.jl")   # the viewer's track edits into the cell table
+include("tasks/segment/update_measures.jl")  # drawn edits into the mask + table
+include("behaviour/hmm_fit_records.jl")
+include("behaviour/spatial_run_qc.jl")     # QC of aggregate and contact runs that are gone
+include("behaviour/motif_records.jl")
 include("tasks/behaviour/hmm_states.jl")
 include("tasks/behaviour/hmm_transitions.jl")
 include("tasks/behaviour/motif_discovery.jl")

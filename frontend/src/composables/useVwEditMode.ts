@@ -6,9 +6,13 @@ import { useSettingsStore } from '../stores/settings'
 import { useWsStore } from '../stores/ws'
 import { screenToImagePx, screenToL0, l0RectToScreen } from '../utils/viewerPick'
 import { labelDimsMismatch, newerEditSeqs, type OrbitCamera, type ViewerMeta } from '../utils/volumeViewer'
-import { editHint, type LabelEditState } from '../utils/viewer/labelEdit'
+import { EDIT_TOOLS, editHint, type EditTool, type LabelEditState } from '../utils/viewer/labelEdit'
+import { maskPopTable } from '../utils/maskPopTable'
+import { trackMaskLayer, TRACK_TOOLS, type TrackTool } from '../utils/viewer/trackEdit'
 import { useWindowListener } from './useKeepAlive'
-import { useVwLabelEdit, type VwLabelEditDeps } from './useVwLabelEdit'
+import { useVwLabelEdit, type EditStripHooks, type VwLabelEditDeps } from './useVwLabelEdit'
+import type { useVwTrackChanges } from './useVwTrackChanges'
+import { useVwTrackEdit } from './useVwTrackEdit'
 import { useVwMeasureUpdate } from './useVwMeasureUpdate'
 
 export interface VwEditModeDeps extends Pick<VwLabelEditDeps, 'projectUid' | 'imageUid' | 'on' | 't' | 'z' | 'shown'> {
@@ -24,10 +28,16 @@ export interface VwEditModeDeps extends Pick<VwLabelEditDeps, 'projectUid' | 'im
   /** a preview or scratch mask stands in for the saved one */
   otherMask: () => boolean
   slabLevel: Ref<number>
+  /** move to a plane, as the z slider does */
+  setZ: (z: number) => void
   /** the size of the level the canvas shows */
   renderNX: Ref<number>
   renderNY: Ref<number>
   redraw: () => void
+  /** what the waiting edits do to the tracks, which the window's other layers read too */
+  changes: ReturnType<typeof useVwTrackChanges>
+  /** the tracks on screen are others: draw them again. `ended`: a run on this image ended, so read them again first */
+  onTracks: (ended?: boolean) => void
   leave: () => void
 }
 
@@ -47,7 +57,14 @@ export function useVwEditMode(d: VwEditModeDeps) {
     return { m, x: e.clientX - r.left, y: e.clientY - r.top, w: c.clientWidth, h: c.clientHeight }
   }
 
+  // the Tracks strip gets the outline edits' queue and gives them its clicks: each is asked for when used
+  const strip: EditStripHooks = {
+    on: () => track.hooks.on(), ready: () => track.hooks.ready(), drawing: () => track.hooks.drawing(),
+    pick: () => track.hooks.pick(), draw: () => track.hooks.draw(), onKey: e => track.hooks.onKey(e),
+    conflict: () => track.hooks.conflict(),
+  }
   const edit = useVwLabelEdit({
+    strip,
     projectUid: d.projectUid, imageUid: d.imageUid, on: d.on, t: d.t, z: d.z, shown: d.shown,
     tool: toRef(settings, 'viewerEditTool'), brush: toRef(settings, 'viewerEditBrush'),
     keepNeighbours: toRef(settings, 'viewerEditKeepNeighbours'),
@@ -69,9 +86,14 @@ export function useVwEditMode(d: VwEditModeDeps) {
     },
     onSeq: setSeq,
   })
-  const measures = useVwMeasureUpdate({ projectUid: d.projectUid, imageUid: d.imageUid, imageName: d.imageName, edit })
+  const track = useVwTrackEdit({
+    projectUid: d.projectUid, imageUid: d.imageUid, editing: d.on, valueName: () => d.labelName.value,
+    meta: () => d.meta.value, t: d.t, z: d.z, setZ: d.setZ, edit: () => edit, changes: d.changes,
+  })
+  const measures = useVwMeasureUpdate({ projectUid: d.projectUid, imageUid: d.imageUid, imageName: d.imageName, edit,
+                                        onRun: () => { void track.reread(); d.onTracks(true) } })
 
-  watch([edit.selected, d.on], () => d.redraw())
+  watch([edit.selected, track.here, track.on, d.on], () => d.redraw())
   // a saved view or keyframe sets the mode itself, so leaving Edit hangs on the mode, not on the 2D / 3D buttons
   watch(d.mode, m => { if (m !== 'plane' && d.on.value) d.leave() })
 
@@ -83,7 +105,7 @@ export function useVwEditMode(d: VwEditModeDeps) {
     const o = at(0, 0), i = at(m.nX, 0), j = at(0, m.nY)
     return [(i.x - o.x) / m.nX, (i.y - o.y) / m.nX, (j.x - o.x) / m.nY, (j.y - o.y) / m.nY, o.x, o.y]
   })
-  const hint = computed(() =>
+  const hint = computed(() => track.on.value ? track.hint.value :
     edit.ready.value ? editHint(settings.viewerEditTool, edit.selected.value.length, edit.onPlane.value, edit.gone.value) : '')
 
   /** A mask was edited, here or in another window: its new log position refetches the mask. */
@@ -100,5 +122,21 @@ export function useVwEditMode(d: VwEditModeDeps) {
   onMounted(() => ws.on('labels:edited', onLabelsEdited))
   onUnmounted(() => ws.off('labels:edited', onLabelsEdited))
 
-  return { ...edit, ...measures, matrix, hint }
+  watch([track.on, track.tracks, d.changes.changes], () => d.onTracks())
+
+  /** the cells outlined on the mask */
+  const outlined = computed(() => !track.on.value ? edit.selected.value : track.here.value ? [track.here.value.label] : [])
+
+  /** The tool bar of the strip that is on: Link and Break need a track. */
+  const tools = computed(() => !track.on.value ? { tools: EDIT_TOOLS, tool: settings.viewerEditTool as string, ready: edit.ready.value } : {
+    tools: TRACK_TOOLS.map(x => ({ ...x, disabled: !track.picked.value && (x.value === 'link' || x.value === 'break') })),
+    tool: track.tool.value as string, ready: track.ready.value })
+  const pickTool = (v: string) => track.on.value ? track.setTool(v as TrackTool | 'break') : edit.setTool(v as EditTool)
+  /** The Tracks strip colours each cell by its track; null = the mask keeps its own colour. */
+  const trackTable = computed(() => {
+    const s = track.on.value ? track.tracks.value : null
+    return s && s.valueName === d.labelName.value ? maskPopTable([trackMaskLayer(s)]) : null
+  })
+
+  return { ...edit, ...measures, matrix, hint, track, outlined, tools, pickTool, trackTable }
 }

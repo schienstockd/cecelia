@@ -1,12 +1,15 @@
 # ── label_update — swapping a corrected mask and its new cell table in together ───────────────
 #
-# *Update measures* (`segment.update_measures`) works in a folder beside the edit log and leaves the image
-# alone until the end. This file is that end. `commit_label_update!` writes down what is to happen
+# *Update measures* (`segment.update_measures`, or `tracking.update_tracks` when only tracks were edited: that one
+# has no new mask) works in a folder beside the edit log and leaves the image alone until the end. This file is that end. `commit_label_update!` writes down what is to happen
 # (`manifest.json`) and renames the folder: from that rename on the update is decided, and every step after
 # it can be repeated. `finish_label_updates!` does the steps, now or, after a kill, at the next thing that
 # would read or write the segmentation. Design + why: docs/todo/CORRECTION_DIRECT_PLAN.md → D6.
 #
 # Both run inside the image's transaction, which holds across processes, so one swap runs at a time.
+
+const UPDATE_MEASURES_FUN = "segment.update_measures"
+const UPDATE_TRACKS_FUN   = "tracking.update_tracks"
 
 label_update_dir(task_dir::AbstractString, value_name::AbstractString; ready::Bool = false) =
     joinpath(corrections_dir(task_dir),
@@ -36,17 +39,19 @@ end
 
 Swap the finished working folder in. Returns why not, worded for the task log, with everything as it was;
 `nothing` = done. `unchanged()` says whether the mask, table and edits are still the ones the work began
-from. `manifest`: `taskId`, `by`, `masks` / `table` (file names), `log` / `upTo` (the edits written),
-`journal` (entries), `qc` (`[{fun, findings, metrics}]`), `afParams` (or `nothing`).
+from. `manifest`: `taskId`, `by`, `mask` (the segmentation's own), `masks` / `table` (file names; `masks` empty when
+the masks stay), `log` / `upTo` (the edits written), `journal` (entries), `qc` (`[{fun, findings, metrics}]`),
+`afParams` (or `nothing`), `checksum` (`label_store_checksum` of `mask`; made here for a new one). With tracks also
+`tracks` (the per-track table's file name), `tracksGone` (none are left: it goes) and `trackJournal` (entries).
 """
 function commit_label_update!(img::CciaImage, value_name::AbstractString; manifest::AbstractDict,
                               own::AbstractString, unchanged::Function, on_step::Function = _ -> nothing)
     work  = label_update_dir(img._dir, value_name)
     ready = label_update_dir(img._dir, value_name; ready = true)
-    # hashed here, before the lock: it reads every pixel. The first mask is the segmentation's own
-    write_json_atomic(joinpath(work, _LABEL_UPDATE_MANIFEST),
-                      merge(Dict{String,Any}(manifest), Dict{String,Any}("valueName" => String(value_name),
-                          "checksum" => label_store_checksum(joinpath(work, "mask", first(manifest["masks"]))))))
+    m = merge(Dict{String,Any}(manifest), Dict{String,Any}("valueName" => String(value_name)))
+    # hashed here, before the lock: it reads every pixel
+    haskey(m, "checksum") || (m["checksum"] = label_store_checksum(joinpath(work, "mask", _own_mask(m))))
+    write_json_atomic(joinpath(work, _LABEL_UPDATE_MANIFEST), m)
     why = with_transaction(img) do
         # A task that starts from here on waits for this lock (`finish_label_updates!`), as the working
         # folder is there; one that started before is in the run log.
@@ -92,6 +97,9 @@ function finish_label_updates!(img::CciaImage; on_step::Function = _ -> nothing)
     n
 end
 
+# The segmentation's own mask; an update decided before `mask` was written down names it first.
+_own_mask(m)::String = String(get(() -> first(m["masks"]), m, "mask"))
+
 function _finish_label_update!(img::CciaImage, folder::AbstractString, on_step::Function)
     m  = JSON3.read(read(joinpath(folder, _LABEL_UPDATE_MANIFEST), String), Dict{String,Any})
     vn = String(m["valueName"]); task_id = String(m["taskId"]); by = String(m["by"])
@@ -115,19 +123,47 @@ function _finish_label_update!(img::CciaImage, folder::AbstractString, on_step::
         mv(table, joinpath(img_label_props_dir(img), String(m["table"])); force = true)
         on_step("table in")
     end
+    tracks = get(m, "tracks", nothing)
+    if tracks !== nothing
+        live = joinpath(img_label_props_dir(img), String(tracks))
+        new  = joinpath(folder, "labelProps", String(tracks))
+        if m["tracksGone"] === true
+            foreach(p -> rm(p; force = true), (live, _clustfeatures_path(live), qc_path(img, "tracking.track_measures", vn)))
+        elseif isfile(new)
+            mv(new, live; force = true)
+            on_step("tracks in")
+        end
+        # records and QC of what the new tables no longer have (HMM states, motifs, track clusters). A record that can't be
+        # read must not keep the update from ever finishing
+        try
+            prune_stale_track_runs!(img, vn)
+            prune_stale_clustfeatures!(live)
+            prune_stale_cluster_qc!(img, vn; table = :track)
+        catch e
+            @warn "records of the old tracks of '$vn' stay" image = img.uid exception = (e, catch_backtrace())
+        end
+        on_step("track records")
+    end
 
     st = load_label_edits(img._dir, vn)
     if st !== nothing && st.id == m["log"] && any(e -> e.seq <= Int(m["upTo"]), st.edits)
         mark_label_edits_applied!(img._dir, vn, st, Int(m["upTo"]); by, run_id = task_id,
-            rev = store_rev(joinpath(img_labels_dir(img), first(String.(m["masks"])))), checksum = get(m, "checksum", ""))
+            rev = store_rev(joinpath(img_labels_dir(img), _own_mask(m))), checksum = get(m, "checksum", ""))
         on_step("edits marked")
     end
-    if !any(e -> get(e, "runId", nothing) == task_id, load_label_corrections(img._dir, vn)["entries"])
+    journalled(doc) = any(e -> get(e, "runId", nothing) == task_id, doc["entries"])
+    if !isempty(m["journal"]) && !journalled(load_label_corrections(img._dir, vn))
         append_label_corrections!(img._dir, vn, m["journal"]; run_id = task_id, by)
         on_step("journal")
     end
+    track_journal = get(m, "trackJournal", ())
+    if !isempty(track_journal) && !journalled(load_corrections(img._dir, vn))
+        append_corrections!(img._dir, vn, track_journal; run_id = task_id, by)
+        on_step("track journal")
+    end
     for q in m["qc"]
-        write_qc(img, q["fun"], vn, q["findings"]; metrics = q["metrics"])
+        scale = get(q, "scale", nothing)                # which measures it is about (`_track_measures_cached`)
+        write_qc(img, q["fun"], vn, q["findings"]; metrics = q["metrics"], (scale === nothing ? (;) : (; scale))...)
     end
     on_step("qc")
     get(m, "afParams", nothing) === nothing || _log_af_run!(img, vn, m["afParams"], "afCells-$task_id", by)
@@ -160,12 +196,26 @@ function _rename_dir(src::AbstractString, dest::AbstractString)
     end
 end
 
+# Where a table found to be of another mask is noted, with the mask and table it was said of.
+_other_mask_path(img::CciaImage, vn::AbstractString) = joinpath(corrections_dir(img._dir), "other_mask_$vn.json")
+_mask_and_table(img, vn, store) = Dict("mask" => store_rev(store), "table" => file_stamp(img_label_props_path(img, vn)))
+
+"""Note that the cell table of `value_name` describes another mask than the one at `store` (`table_of_other_mask`)."""
+note_other_mask!(img::CciaImage, vn::AbstractString, store::AbstractString) =
+    (mkpath(corrections_dir(img._dir)); write_json_atomic(_other_mask_path(img, vn), _mask_and_table(img, vn, store)))
+
+"""Did an update find that the cell table describes another mask, and is neither new since?"""
+function table_of_other_mask(img::CciaImage, vn::AbstractString, store::AbstractString)::Bool
+    path = _other_mask_path(img, vn)
+    isfile(path) && JSON3.read(read(path, String), Dict{String,String}) == _mask_and_table(img, vn, store)
+end
+
 """Delete working folders no run is using any more. Called at project open, once dead runs are marked."""
 function discard_dead_label_updates!(img::CciaImage)
     dir = corrections_dir(img._dir)
     isdir(dir) || return nothing
     names = filter(endswith(LABEL_UPDATE_WORK_SUFFIX), readdir(dir))
-    (isempty(names) || any(e -> _rl_str(e, "fun") == "segment.update_measures", _running_entries(img))) &&
+    (isempty(names) || any(e -> _rl_str(e, "fun") in (UPDATE_MEASURES_FUN, UPDATE_TRACKS_FUN), _running_entries(img))) &&
         return nothing
     foreach(n -> discard!(joinpath(dir, n)), names)
 end
@@ -254,7 +304,7 @@ function table_measured_as_is(img::CciaImage, value_name::AbstractString, settin
             return (; mask, values = mask && same && !((string(p["intensityValueName"]), "") in later))
         end
         fn = _rl_str(e, "fun")
-        fn == "segment.update_measures" && continue          # stopped, it changed nothing
+        fn in (UPDATE_MEASURES_FUN, UPDATE_TRACKS_FUN) && continue      # stopped, it changed nothing; the other only adds tracks
         params, leaves = run_log_row(e).params, _history_leaves(fn)
         leaves === nothing && return (; mask = false, values = false)   # a task no longer known: it may have written either
         w = run_writes_pixels(fn, params, leaves)

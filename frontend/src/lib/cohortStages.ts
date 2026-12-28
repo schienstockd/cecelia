@@ -11,7 +11,7 @@ export const COHORT_STAGES: Record<string, string[]> = {
                       'segment.update_measures',
                       'segment.afCells'],
   opticalFlow:       ['opticalFlow.train'],
-  tracking:          ['tracking.bayesian_tracking', 'tracking.track_measures', 'tracking.correct',
+  tracking:          ['tracking.bayesian_tracking', 'tracking.track_measures', 'tracking.correct', 'tracking.update_tracks',
                       'gating.track'],
   // hand-drawn gates checked across the set (app/src/qc_gating.jl) — computed, not banked metrics
   gate:              ['gating.flow'],

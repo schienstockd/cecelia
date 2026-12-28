@@ -2956,13 +2956,26 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
 - **Version** — the provenance chip in `VwHeader.vue` (a picker when the image has several).
 - **Share ▾** (`VwHeader.vue`) — Save image, Save as figure (one click, the frame on screen, `utils/viewFigure.ts`), Record movie… (`QuickMovie.vue` in a popover), Draw and
   note (AI on only).
-- **Edit** (interaction mode, one plane) — correct the shown mask: Select, Draw, Paint, Erase, Split, Fill planes between, Merge, Delete, undo / redo.
+- **Edit** (interaction mode, one plane) — two strips, **Cells** and **Tracks**, with one log, one undo / redo and one *Update measures*.
+  *Cells* corrects the shown mask: Select, Draw, Paint, Erase, Split, Fill planes between, Merge, Delete.
   Each edit is saved to the mask's log and drawn at once; the mask store is not rewritten
   (`api/src/label_edits_api.jl`). Edit's letter keys work only while it is on, and leaving the single plane
   leaves Edit. *Update measures* writes the edits into the mask and its table
   (`composables/useVwMeasureUpdate.ts`, task `segment.update_measures`, `docs/SEGMENTATION.md` → *Update
   measures*); it asks for the measure settings only when the last measure is not on record. Layout:
   `docs/todo/correction-draw/mock.html`.
+  *Tracks* (movies only; `composables/useVwTrackEdit.ts`, layout `docs/todo/track-direct/mock.html`): click a cell to select
+  its track, then Link (`L`), Break here (`B`), Draw cell (`D`, joins the track where it has no cell), Take out cell, Remove track.
+  It is drawn past solid, future dashed; the other tracks are dimmed. Before a Link that takes a mother away, or leaves
+  the track beside its own daughters, is saved the hint line says so, and after one that cut off an end the panel offers it to the other track. Every request sends the stamp of
+  the tracks drawn. When the server names others, the selection is dropped and the new ones are loaded first, and an edit
+  (a drawn outline too) pressed while another window's was still loading is refused, so no click acts on tracks nobody has seen. Outside the strip the waiting edits lie on everything drawn or counted from the tracks (dots,
+  ribbons, colour by track, *tracked* counts: `storedLayers` in `composables/useVwOverlayLook.ts`). Measured values stay as stored until *Update measures*: the
+  classes tracks are coloured by (dominant sub-population) and the landscape tiles' track counts; a movie shows neither
+  outline nor track edits before it. Track ids shown from the timeline or a plot are of the stored tracks and light those
+  cells (`storedTrack`). The timeline draws the stored tracks: while edits wait it says so and its queue can't be applied
+  (`composables/useWaitingEdits.ts`). Edits made on tracks since replaced can only be removed (*Remove track edits*). Which task
+  *Update measures* starts comes with the state (`updateFun`, `utils/viewer/trackEdit.ts`).
 - **⚙ Advanced** — Remember (`viewerAutoSaveLayerProps`) and Re-read from disk.
 - **Auto-update on task results** — `composables/useViewerAutoUpdate.ts`, mounted once in `App.vue`
   (main window), so it runs whether or not the viewer is open.

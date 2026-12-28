@@ -11,6 +11,8 @@ export interface LabelEditState {
   seq: number
   /** edits not in the measures yet */
   pending: number
+  /** the task that writes them (`updateFun`) */
+  updateWith?: string | null
   /** the action Undo / Redo would act on, or null */
   undo: string | null
   redo: string | null
@@ -22,8 +24,13 @@ export interface LabelEditState {
   blocked: string | null
   /** a task is writing this mask: edits wait */
   updating?: boolean
+  /** the edits that change tracks: `stale` were made on tracks since replaced, `blocked` = why tracks can't be
+   *  edited now, `stamp` names the stored tracks (null: none), `toMeasure`: writing the edits measures them. */
+  tracks?: { pending: number; stale: number; blocked: string | null; stamp: string | null; toMeasure?: boolean }
   /** how the cells were last measured, `null` when no run on record says; only GET sends it */
   measured?: MeasureSettings | null
+  /** the same for the tracks */
+  trackMeasured?: TrackMeasureSettings | null
   /** without that record: whether the cell table holds means or medians */
   tableIntensity?: 'mean' | 'median' | null
 }
@@ -35,6 +42,9 @@ export interface MeasureSettings {
   gaussianFilter: number
   extendedMeasures: boolean
 }
+
+/** What it measures the tracks with (the Track measures task's settings). */
+export interface TrackMeasureSettings { dims: 'auto' | '2D' | '3D'; windowMinutes: number }
 
 /** A row run of one cell's pixels: `[x, y, length]`, level-0 pixels. */
 export type CellRun = [number, number, number]

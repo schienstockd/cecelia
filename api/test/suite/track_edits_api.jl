@@ -58,6 +58,7 @@
         # looking changes nothing and starts no log
         s = state()
         @test (s.tracks.pending, s.tracks.stale, s.tracks.blocked) == (0, 0, nothing)
+        @test (s.updateWith, s.trackMeasured, s.tracks.toMeasure, s.tracks.otherMask) == (nothing, nothing, false, false)
         @test (net().changes, net().cells) == ([], []) && tracks() == as_stored
         @test preview(1, 23)[1] == 200 && n_lines() == 0
 
@@ -120,13 +121,16 @@
         for _ in 1:4; act("undo"); end
         @test tracks() == as_stored
 
-        # the preview: the mothers a link takes, without saving it. Here 3 is a daughter of 1
+        # the preview: the mothers a link takes, without saving it. Here 4 is a daughter of 1
         write_kin() = label_props(table("A")) |> add_obs(Cecelia.DataFrames.DataFrame("label" => first.(cells),
             "track_parent" => [id == 0 ? NaN : id == 4 ? 1.0 : Float64(id) for (_, _, id) in cells])) |> save!
         write_kin()
         lines = n_lines()
         st, r = preview(2, 42)
         @test (st, r.seq, r.mothers.joined, r.mothers.cut) == (200, seq[], 1, 0) && n_lines() == lines
+        @test isempty(r.daughters)
+        r = preview(1, 45)[2]                       # 1 goes on at 5, after its daughter 4 was born
+        @test collect(r.daughters) == [4]
         st, r = act("track_link"; trackId = 4, label = 34)
         @test (r.mothers.joined, r.mothers.cut) == (0, 1)
         act("undo")
@@ -182,6 +186,23 @@
         seq[] = state().seq
         @test tracks() == was
 
+        # which task writes what waits, and how the tracks were measured last
+        @test (state().updateWith, state().tracks.toMeasure) == ("tracking.update_tracks", true)
+        act("draw"; t = 3, z = 0, points = box(2, 20, 6, 23))
+        @test state().updateWith == "segment.update_measures"
+        act("undo")
+        Cecelia.append_run_log!(img(), "tracking.bayesian_track_measures", "A", "done", Dict{String,Any}("valueName" => "A", "dims" => "2D", "windowMinutes" => 5.0))
+        @test (state().trackMeasured.dims, state().trackMeasured.windowMinutes) == ("2D", 5.0)
+        # while it writes them no edit is taken, outlines included
+        Cecelia.open_run_log!(img(), "tracking.update_tracks", "A", Dict{String,Any}("valueName" => "A"); task_id = "upd")
+        for (action, kw) in (("track_break", (; label = 35)), ("draw", (; t = 3, z = 0, points = box(2, 20, 6, 23))), ("undo", (;)))
+            st, r = act(action; kw...)
+            @test st == 422 && occursin("Wait for it", r.error)
+        end
+        @test state().updating && !state("N").updating
+        Cecelia.close_run_log!(img(), "upd", "failed")
+        @test !state().updating
+
         # tracked again meanwhile: the edits are not laid on the new tracks, and can be taken off
         act("draw"; t = 3, z = 0, points = box(2, 20, 6, 23), trackId = 1)
         cells = [(l, t, id == 0 ? 0 : 5 - id) for (l, t, id) in cells]
@@ -213,6 +234,22 @@
         # the run log knows the mask as it was measured: it is believed, and the mask not read
         Cecelia.append_run_log!(img(), "segment.measureLabels", "", "done", Dict{String,Any}("outputValueName" => "A",
             "intensityValueName" => "default", "intensityMeasure" => "mean", "gaussianFilter" => 0.0, "extendedMeasures" => false))
+        @test state().tracks.blocked === nothing
+        # an update found the table to be of another mask: every track edit can be taken off, the outlines stay
+        act("draw"; t = 3, z = 0, points = box(2, 20, 6, 23), trackId = 1)
+        act("track_break"; label = 22)
+        waiting = state()
+        Cecelia.note_other_mask!(img(), "A", zpA)
+        s = state()
+        @test (waiting.tracks.otherMask, s.tracks.otherMask, s.tracks.pending) == (false, true, waiting.tracks.pending) && s.tracks.pending > 0
+        @test occursin("changed after its cells were measured", s.tracks.blocked) && act("track_break"; label = 33)[1] == 422
+        measuring() = waiting_edits_refusal(img(), "segment.measureLabels", Dict{String,Any}("outputValueName" => "A"))
+        @test measuring() !== nothing
+        st, r = act("track_retire")
+        @test (st, r.tracks.pending, r.tracks.stale, r.tracks.otherMask, r.pending, r.updateWith) == (200, 0, 0, false, 1, "segment.update_measures")
+        @test measuring() === nothing && length(net().cells) == 1
+        act("undo")
+        write_tiny_table(table("A"), [cells; (97, 5, 0)]); write_tiny_table(table("A"), moved)      # a table written anew is another
         @test state().tracks.blocked === nothing
         # deleting a track set takes turns with the edits
         del() = JSON3.read(_post(api_images_analysis_runs_delete, Dict{String,Any}("projectUid" => pu, "imageUids" => [iu],

@@ -93,12 +93,13 @@ function _mr_entries(proj::CciaProject, uids)
         img = try init_object(proj.uid, uid) catch; nothing end
         img isa CciaImage || continue
         history = read_run_log_history(img)
-        gone, unsure = overwritten_corrections(img, history)
+        gone, unsure, tracks_gone = overwritten_corrections(img, history)
         newest = Dict{Tuple{String,String},Any}()
         for (i, e) in enumerate(history)
             id = _rl_str(e, "taskId")
             e = _mr_note_read!(newest, e)
-            _rl_str(e, "fun") == "segment.update_measures" && (e = _mr_with_journal_ops(img, e, id))
+            _rl_str(e, "fun") in (UPDATE_MEASURES_FUN, UPDATE_TRACKS_FUN) &&
+                (e = _mr_with_journal_ops(img, e, id; tracks = !(i in tracks_gone)))
             mark = i in gone ? _MR_OVERWRITTEN : i in unsure ? _MR_UNSURE : ""
             isempty(mark) || (e = merge(Dict{String,Any}(string(k) => v for (k, v) in e), Dict{String,Any}(mark => true)))
             isempty(id) || push!(get!(Vector{Tuple{String,Any}}, out, id), (uid, e))
@@ -106,12 +107,13 @@ function _mr_entries(proj::CciaProject, uids)
     end
     out
 end
-# An *Update measures* entry with the edits it applied as `labelOps`: they are drawn before the run, so its
-# params don't hold them; the journal does, by run.
-function _mr_with_journal_ops(img::CciaImage, e, id::AbstractString)
-    ops = [j for j in load_label_corrections(img._dir, _rl_str(e, "valueName"))["entries"] if _rl_str(j, "runId") == id]
+# An *Update measures* entry with the edits it applied, as `labelOps` and `trackOps`: they are drawn before the run, so its
+# params don't hold them; the journal does, by run. Without `tracks`, its track edits are gone and left out.
+function _mr_with_journal_ops(img::CciaImage, e, id::AbstractString; tracks::Bool = true)
+    of_run(load) = [j for j in load(img._dir, _rl_str(e, "valueName"))["entries"] if _rl_str(j, "runId") == id]
     d = Dict{String,Any}(string(k) => v for (k, v) in e)
-    d["params"] = merge(run_log_row(e).params, Dict{String,Any}("labelOps" => ops))
+    d["params"] = merge(run_log_row(e).params, Dict{String,Any}("labelOps" => of_run(load_label_corrections),
+                                                              "trackOps" => tracks ? of_run(load_corrections) : []))
     d
 end
 

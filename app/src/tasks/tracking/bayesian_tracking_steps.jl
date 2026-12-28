@@ -77,8 +77,7 @@ end
 # (`_tracks_delete!`); track measures rebuild it.
 function _after_write_back!(img::CciaImage, vn::AbstractString, props_path::AbstractString;
                             on_log::Function = _ -> nothing)
-    prune_stale_hmmfit!(props_path; on_log)
-    prune_stale_hmm_qc!(img, vn; on_log)   # the dropped HMM runs' QC, as their fit records
+    prune_stale_track_runs!(img, vn; on_log)
     tpath = img_track_props_path(img, vn)
     if isfile(tpath)
         _rm_if(tpath; on_log); _rm_if(_clustfeatures_path(tpath); on_log)

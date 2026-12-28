@@ -676,10 +676,10 @@ def suggest_dist_thresh(starts, ends, dist_thresh, time_thresh, branching):
 
 def is_stale_track_measure(col: str) -> bool:
     """A cell-obs column computed along the tracks, so wrong once they change: every `live.cell.*` /
-    `live.track.*`, and any `<pt>.cell.approach#` (track_approach.jl) whatever its pop-type prefix —
-    it differences distances along the old tracks. Mirrors `is_stale_track_measure` in Julia
-    (app/src/tasks/tracking/correct.jl)."""
-    return col.startswith("live.cell.") or col.startswith("live.track.") or ".cell.approach#" in col
+    `live.track.*`, every `motif.*` (found along a track's steps), and any `<pt>.cell.approach#`
+    (track_approach.jl) whatever its pop-type prefix — it differences distances along the old tracks. Mirrors `is_stale_track_measure` in Julia
+    (app/src/tracking/track_approach.jl)."""
+    return col.startswith(("live.cell.", "live.track.", "motif.")) or ".cell.approach#" in col
 
 
 def write_track_props(params: dict, log):

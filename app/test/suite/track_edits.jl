@@ -104,7 +104,7 @@ end
         net = track_net_changes(stored, r.frame)
         after = Dict(c.label => c.after for c in net.changes)
         @test after[203] == 0 && after[104] == after[105] == 2 && after[204] == after[205] != 2
-        @test Set(keys(after)) == Set([203, 104, 105, 204, 205]) && net.added == [(label = 1000, t = 3, track = 2)]
+        @test Set(keys(after)) == Set([203, 104, 105, 204, 205]) && net.added == [(label = 1000, t = 3, track = 2, source = "")]
 
         st = _te_log(dir)
         @test [e.kind for e in st.edits] == ["draw", "track_link", "merge"] && st.edits[1].track !== nothing
@@ -370,6 +370,29 @@ _te_tracks(df::DataFrame) = (Set(_te_cells(df, id) for id in track_ids_present(d
                                              "track_points_remove", "track_remove", "undo", "redo", "retired", "applied") if get(n_done, k, 0) < 30] == []
 end
 
+@testset "track edits: a cell taken over by a track gets the source of that track" begin
+    # 1 was tracked for population A, 2 and 3 for B; 9.. have no track and no source
+    df = _te_frame((1, 0:1), (2, 1:5), (3, 4:5), (0, 2:2))
+    df[!, :track_source] = Vector{Union{Missing,String}}([isnan(i) ? missing : i == 1 ? "A" : "B" for i in df.track_id])
+    of(net) = Dict(c.label => (c.after, c.source) for c in net.changes)
+    linked = track_edit(df, "track_link"; track_id = 1, label = _te_label(2, 2)).frame
+    @test of(track_net_changes(df, linked)) == Dict(_te_label(2, t) => (1, "A") for t in 2:5)
+    # a chain: the part split off keeps what it had taken over, and hands it on
+    broken = track_edit(linked, "track_break"; label = _te_label(2, 3)).frame
+    part = only(setdiff(track_ids_present(broken), 1:3))
+    chain = track_edit(broken, "track_link"; track_id = part, label = _te_label(3, 5)).frame
+    net = track_net_changes(df, chain)
+    @test of(net)[_te_label(3, 5)] == (part, "A") && of(net)[_te_label(2, 2)] == (1, "A") && !haskey(of(net), _te_label(3, 4))
+    # the same track with another source is a change too; a cell that is gone has none
+    @test isempty(track_net_changes(df, copy(df)).changes)
+    same = copy(df); same[same.label .== 201, :track_source] .= "A"
+    @test track_net_changes(df, same).changes == [(label = 201, before = 2, after = 2, source = "A")]
+    @test track_net_changes(df, df[df.label .!= 902, :]).changes == []
+    # a tracked cell that is gone: no track, no source
+    @test track_net_changes(df, df[df.label .!= 201, :]).changes == [(label = 201, before = 2, after = 0, source = "")]
+    @test only(track_net_changes(df[df.label .!= 100, :], df).added) == (label = 100, t = 0, track = 1, source = "A")
+end
+
 @testset "track edits: a line cut short by a kill is not in force, whole or in part" begin
     mktempdir() do dir
         _te_store(dir); start_label_edits!(dir, "A", joinpath(dir, "labels", "A.zarr"); max_id = 999)
@@ -441,7 +464,7 @@ end
         # these leave the tracks as they are, or bring a mask of their own
         @test why("tracking.track_measures", "valueName" => "A") === nothing
         @test why("segment.cellposeMeasure", "valueName" => "default", "outputValueName" => "A") === nothing
-        @test why("segment.update_measures", "valueName" => "A") === nothing
+        @test why("segment.update_measures", "valueName" => "A") === nothing === why("tracking.update_tracks", "valueName" => "A")
         _te_do!(img._dir, stored, "track_break"; label = 203)
         @test occursin("1 track edit", measure()) && occursin("2 edits", track())
 
@@ -451,11 +474,11 @@ end
                        on_log = l -> push!(logged, l)) === nothing
         @test any(l -> occursin("1 track edit waiting", l), logged) && last(read_run_log(img))["status"] == "failed"
         @test_throws "waiting in the viewer" Cecelia._tracks_delete!(img, Cecelia.AnalysisRun(; kind = "tracks", key = "", value_name = "A", label = "A"))
-        # Update measures can't write tracks yet: it stops, and leaves the edits
+        # Update measures doesn't guess how to measure the tracks: it stops, and leaves the edits
         empty!(logged)
         @test Cecelia._run_task(Cecelia.SegmentUpdateMeasures(), img, Dict{String,Any}("valueName" => "A", "intensityValueName" => "default");
                                 on_log = l -> push!(logged, l)) === nothing
-        @test occursin("1 track edit(s) wait on 'A'", only(logged)) && length(_te_log(img._dir).edits) == 2 && !_te_log(img._dir).applied
+        @test occursin("No record of how the tracks of 'A' were measured", only(logged)) && length(_te_log(img._dir).edits) == 2 && !_te_log(img._dir).applied
 
         # a later segmentation run that failed or was stopped left this mask as it was: the edit still waits on it
         ran(fn, p, status = "done") = Cecelia.append_run_log!(img, fn, get(Dict(p), "valueName", ""), status, Dict{String,Any}(p))
@@ -475,6 +498,7 @@ end
 
         # the other way round: which runs an edit waits for
         for (fn, p, busy) in (("tracking.bayesian_track_measures", ["valueName" => "A"], true), ("tracking.correct", ["valueName" => "A"], true),
+                              ("tracking.update_tracks", ["valueName" => "A"], true),
                               ("segment.measureLabels", ["outputValueName" => "A"], true), ("tracking.track_measures", ["valueName" => "A"], false),
                               ("tracking.bayesian_tracking", ["valueName" => "B"], false))
             Cecelia.open_run_log!(img, fn, get(Dict(p), "valueName", ""), Dict{String,Any}(p); task_id = fn)

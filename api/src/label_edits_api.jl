@@ -123,7 +123,8 @@ function _label_edit_block(img::CciaImage, vn::AbstractString)
     nothing
 end
 
-# What the Edit panel shows. `foreign`: edits are waiting that were drawn on a mask since replaced.
+# What the Edit panel shows. `foreign`: edits are waiting that were drawn on a mask since replaced. `updateWith`: the
+# task that writes the waiting edits.
 function _label_edit_status(img::CciaImage, vn::AbstractString, zp::AbstractString)
     st, ours = label_edits_for(zp, vn)
     live = ours && st !== nothing
@@ -132,7 +133,8 @@ function _label_edit_status(img::CciaImage, vn::AbstractString, zp::AbstractStri
        undo = live && !isempty(st.edits) ? last(st.edits).kind : nothing,
        redo = live && !isempty(st.undone) ? last(st.undone).kind : nothing,
        foreign = st !== nothing && !ours && !isempty(st.edits) ? length(st.edits) : 0,
-       alsoMasks = first.(img_label_files(img, vn)), blocked = _label_edit_block(img, vn), updating = mask_task_running(img, vn),
+       alsoMasks = first.(img_label_files(img, vn)), blocked = _label_edit_block(img, vn), updating = edits_being_written(img, vn),
+       updateWith = !live || isempty(st.edits) ? nothing : any(e -> !isempty(e.planes), st.edits) ? UPDATE_MEASURES_FUN : UPDATE_TRACKS_FUN,
        tracks = _track_edit_status(img, vn, zp, live ? st : nothing))
 end
 
@@ -161,7 +163,8 @@ function api_label_edits_get(req::HTTP.Request)
     err === nothing || return err
     measured, table = last_measure_settings(img, vn), img_label_props_path(img, vn)
     kind = measured !== nothing || !isfile(table) ? nothing : table_intensity_measure(label_props(table))
-    200, JSON3.write(merge(_label_edit_status(img, vn, zp), (; measured, tableIntensity = kind)))
+    200, JSON3.write(merge(_label_edit_status(img, vn, zp), (; measured, tableIntensity = kind,
+        trackMeasured = last_track_measure_settings(img, vn))))
 end
 
 """
@@ -233,7 +236,7 @@ function api_label_edits_post(body_bytes::Vector{UInt8})
             return 409, JSON3.write((; error = "This mask was edited in another window",
                                      state = _label_edit_status(img, vn, zp)))
         end
-        mask_task_running(img, vn) && return 422, JSON3.write(busy)
+        edits_being_written(img, vn) && return 422, JSON3.write(busy)
         isdir(zp) || return 404, JSON3.write((; error = "'$vn' was renamed or deleted"))
         if _names_tracks(body, _wstr(body, "action")) && _tracks_moved(img, vn, ours0 ? st0 : nothing, body)
             return _tracks_moved_answer(img, vn, zp)
@@ -242,7 +245,7 @@ function api_label_edits_post(body_bytes::Vector{UInt8})
             res = _label_edit!(img, zp, vn, st0, ours0, body)
             # a task that started meanwhile counted no pending edits: take this one back. One that starts
             # from here on reads it with the rest.
-            if mask_task_running(img, vn) && _take_back!(img._dir, zp, vn, _wstr(body, "action"))
+            if edits_being_written(img, vn) && _take_back!(img._dir, zp, vn, _wstr(body, "action"))
                 return 409, JSON3.write((; busy..., state = _label_edit_status(img, vn, zp)))
             end
             # the same for a run that replaces the tracks, when the edit just saved changes any

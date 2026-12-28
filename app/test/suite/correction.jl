@@ -277,6 +277,11 @@ end
     gating_t = only(a for a in track_arts if a["kind"] == "gating_pops")
     @test gating_t["detail"]["pop_type"] == "track"
 
+    # what the asking run wrote anew itself is not older than it; a gating file without a gate holds nothing
+    write(joinpath(gdir, "$(vn)__tracks.json"), JSON3.write(Dict("pops" => Dict())))
+    @test [a["kind"] for a in Cecelia.stale_artefacts_for(img, vn; changed = :tracks)] == ["tracks_h5ad"]
+    @test isempty(Cecelia.stale_artefacts_for(img, vn; changed = :tracks, rebuilt = ["tracks_h5ad"]))
+
     # unknown scope refuses (an added typo is worse than a caught throw)
     @test_throws ArgumentError Cecelia.stale_artefacts_for(img, vn; changed = :something)
 

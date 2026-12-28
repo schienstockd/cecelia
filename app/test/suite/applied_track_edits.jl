@@ -62,6 +62,12 @@ _te_asked(img, xs...; vn = "B") =
     _te_edit!(img, "e4", 2)                                     # nothing before it is left: s1 took the tracks
     _te_ran!(img, "segment.update_measures", "u1")
     @test _te_asked(img) == 2
+    # tracks linked there: one edit each, whatever ops it took, whether the update wrote outlines too or not
+    for (k, fn) in enumerate(("tracking.update_tracks", "segment.update_measures"))
+        append_corrections!(img._dir, vn, [Dict("op" => "track_link", "ops" => [Dict("op" => "track.split"), Dict("op" => "track.join")])]; run_id = "u$fn")
+        _te_ran!(img, fn, "u$fn")
+        @test _te_asked(img) == 2 + k
+    end
 
     # populations are tracked, and replaced, on their own
     img = _te_image("trkEdit$(k += 1)"; set)

@@ -805,6 +805,10 @@ the worklist made you read the frame out of a sentence and type it into a box. E
 queue and one `tracking.correct_measures` run (`lib/trackOpsRun.ts`), so a hand-authored edit and a
 suggested one are indistinguishable downstream.
 
+**Edits made in the viewer are not on the timeline until *Update measures*.** It draws the stored tracks, says so while
+such edits wait, and Apply is off, as the server would refuse the run (`composables/useWaitingEdits.ts`,
+`waiting_edits_refusal`).
+
 **Join is refused by the engine's own rule, not an approximation of it.** `_op_join` refuses when the
 SET of timepoints the two tracks share is non-empty. `manualActions` takes that exact answer from the
 lanes' runs (`sharedFrames`); its `tracksOverlap` range fallback remains for callers holding only
@@ -950,11 +954,18 @@ from `obs.track_id` alone, so it recomputes correctly after any correction.
 order (`track_edits.jl`). The tracks shown are the stored ones with the log replayed over them. Each edit is
 stamped with the tracks it was made on (`track_stamp`), so on other tracks it is not applied, only counted as stale.
 While edits wait, tracking, `tracking.correct` and deleting a track set are refused, and so is *Measure labels* when
-one of them changes the present tracks (`waiting_edits.jl`).
+one of them changes the present tracks (`waiting_edits.jl`). They are made in Edit's *Tracks* strip (`docs/UI.md` → *Edit*).
 
-**Journal.** Every applied op is appended to `{task_dir}/corrections/{value_name}.json` — the same
+**Writing the edits** (*Update measures*). `tracking.update_tracks` (`update_tracks.jl`, hidden) when only tracks were
+edited; with an outline edit too, `segment.update_measures` writes both. See `docs/SEGMENTATION.md` → *Track edits in
+the update*.
+
+**Journal.** `tracking.correct` appends every applied op to `{task_dir}/corrections/{value_name}.json` — the same
 per-segmentation sidecar shape as `gating/{value_name}.json`, written with `write_json_atomic`. This
-is the durable, per-image edit history; old R's died with the Shiny session.
+is the durable, per-image edit history; old R's died with the Shiny session. *Update measures* appends one entry per
+**edit** instead: `op` is the action (`track_link`, `track_give_back`, `track_break`, `track_points_remove`,
+`track_remove`, or `draw` for a cell drawn into a track), `ops` the ops it took. `applied_track_edits` counts
+entries by their `runId`.
 
 ## Tracks as a plot (`trackPaths`)
 

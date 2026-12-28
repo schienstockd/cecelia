@@ -96,7 +96,7 @@ end
         "segment.measureLabels", "segment.ridges", "segment.staleness_report", "segment.update_measures",
         "spatialAnalysis.aggregatesMeshes", "spatialAnalysis.cellContacts", "spatialAnalysis.contactsMeshes",
         "spatialAnalysis.detectAggregates", "tracking.bayesian_tracking", "tracking.correct",
-        "tracking.staleness_report", "tracking.track_measures"]
+        "tracking.staleness_report", "tracking.track_measures", "tracking.update_tracks"]
 end
 
 # A check visits only the names still banked, so what it wrote about a record goes when the record does.

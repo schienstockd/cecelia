@@ -24,12 +24,13 @@ approach_track_col(pt, t) = "$pt.track.approachIndex#$t"
     is_stale_track_measure(col) -> Bool
 
 A cell-obs column computed along the tracks, so wrong once they change (re-track, track correction):
-every `live.cell.*` / `live.track.*`, and any `<pt>.cell.approach#` whatever its pop-type prefix — it
-differences distances along the old tracks. Mirrors `is_stale_track_measure` in
+every `live.cell.*` / `live.track.*`, every `motif.*` (found along a track's steps), and any `<pt>.cell.approach#`
+whatever its pop-type prefix — it differences distances along the old tracks. Mirrors `is_stale_track_measure` in
 `python/cecelia/utils/tracking_utils.py` (the re-track path).
 """
 is_stale_track_measure(col::AbstractString)::Bool =
-    startswith(col, "live.cell.") || startswith(col, "live.track.") || occursin(".cell.approach#", col)
+    startswith(col, "live.cell.") || startswith(col, "live.track.") || startswith(col, "motif.") ||
+    occursin(".cell.approach#", col)
 
 """
     approach_columns(obs_cols) -> Vector{NamedTuple{(:src, :cell, :track)}}

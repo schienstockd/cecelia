@@ -53,12 +53,12 @@ Functions taking each object as their first argument, by area — where the code
 | ai+lab log | 40 |  | 24 |
 | gating |  | 2 | 62 |
 | qc+checks | 4 | 33 | 17 |
-| tracking+spatial |  |  | 34 |
-| run history |  |  | 28 |
-| tasks |  |  | 27 |
+| run history |  |  | 39 |
+| tracking+spatial |  |  | 35 |
+| tasks |  |  | 34 |
 | scheduler+chains | 19 |  | 4 |
-| jobs (export, import, maintenance) | 1 |  | 17 |
+| jobs (export, import, maintenance) | 1 |  | 16 |
 | run records |  |  | 17 |
-| cell data |  |  | 8 |
+| cell data |  |  | 9 |
 | task framework |  |  | 5 |
 

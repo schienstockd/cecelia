@@ -151,6 +151,9 @@ the `LabelProps` writer, on the SAME segmentation the pops came from. Column nam
   they're not "unassigned" — they simply had no motif discovered under them. Coverage is
   intentionally sparse (P1 on `zolIMa/fXgbTl` covered ~3.6% of cells, cohort scale on `4kS67f`
   reached ~9% on T-cell pops).
+- Motifs are found along the tracks, so a re-track, a track correction, *Update measures* with changed tracks and a
+  track-set delete drop the cell columns (`is_stale_track_measure`), their sidecar and QC (`prune_stale_track_runs!`,
+  `app/src/behaviour/motif_records.jl`), as they do the HMM states. A re-measure drops them too.
 - The per-run sidecar `{props}.motiffeatures.json` records feature list + partOf UIDs +
   `resolutionLockedAt` (Decision 8's advisory receipt). Family `"motifs"` to prevent clashing
   with a sibling `clustfeatures.json`/`regionfeatures.json` on the same suffix.

@@ -1507,6 +1507,7 @@ end
 @testset "is_stale_track_measure — approach goes stale with the tracks, any prefix" begin
     @test Cecelia.is_stale_track_measure("live.cell.speed")
     @test Cecelia.is_stale_track_measure("live.track.straightness")
+    @test Cecelia.is_stale_track_measure(Cecelia.MOTIF_CLASS_COL)          # found along a track's steps
     @test Cecelia.is_stale_track_measure("flow.cell.approach#flow.T")      # not `live.`, still stale
     @test !Cecelia.is_stale_track_measure("flow.cell.min_distance#flow.T") # contacts are per frame
     @test !Cecelia.is_stale_track_measure("track_id")

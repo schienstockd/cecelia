@@ -11,7 +11,8 @@ import zarr
 
 from cecelia.utils import zarr_utils
 from cecelia.utils.label_props_utils import LabelPropsView
-from cecelia.utils.label_update_utils import apply_edit_runs, carry_table
+from cecelia.utils.label_update_utils import (
+    OtherMaskError, apply_edit_runs, carry_table, carry_track_table, table_is_of_mask)
 from cecelia.utils.measure_utils import MeasureUtils, splice_timepoints
 
 
@@ -101,6 +102,26 @@ class TestCarryTable(unittest.TestCase):
             carry_table(self.old, new, touched=[])
 
 
+    def test_another_mask_is_told_apart_from_a_lost_measure(self):
+        with self.assertRaises(OtherMaskError):
+            carry_table(self.old, _table(self.p('new'), [1, 2], {'area': [10, 20]}), touched=[])
+        with self.assertRaises(ValueError) as e:
+            carry_table(self.old, _table(self.p('new2'), [1, 2, 3], {'volume': [1, 2, 3]}), touched=[])
+        self.assertNotIsInstance(e.exception, OtherMaskError)
+
+    def test_the_tracks_table_keeps_clusters_not_measures(self):
+        old = _table(self.p('t_old'), [4, 9], {'speed': [1, 2]}, obsm={'X_umap.a': np.eye(2)},
+                     obs={'clusters.a': pd.Categorical(['0', '1']), 'track_root': [4., 9.]})
+        new = _table(self.p('t_new'), [9, 4], {'speed': [3, 5]}, obs={'track_root': [8., 4.]})
+        self.assertEqual(carry_track_table(old, new), 1)
+        new.save()
+        got = LabelPropsView(self.p('t_new')).adata
+        self.assertEqual(list(got.obs['clusters.a']), ['1', '0'])           # by track, not by row
+        np.testing.assert_array_equal(got.obsm['X_umap.a'], [[0, 1], [1, 0]])
+        np.testing.assert_array_equal(got.obs['track_root'], [8, 4])
+        np.testing.assert_array_equal(got.X[:, 0], [3, 5])
+
+
 class _Dims:
     im_dim_order = ['T', 'C', 'Z', 'Y', 'X']
     im_dim = [4, 2, 3, 40, 40]
@@ -188,6 +209,32 @@ class TestSpliceTimepoints(unittest.TestCase):
         mask = self.mask.copy()
         mask[1, 0, 34:38, 30:36] = 1                # 1 is a cell of t 3
         self.assertIsNone(self.splice(mask, [1], [1]))
+
+    def test_whose_mask_a_table_is(self):
+        axes, table = ['T', 'Z', 'Y', 'X'], LabelPropsView(self.old)
+        self.assertTrue(table_is_of_mask(self.mask, axes, table))
+        moved, gone, extra = self.mask.copy(), self.mask.copy(), self.mask.copy()
+        moved[2] = np.roll(self.mask[2], 1, axis=-1)                # the same ids, one pixel over
+        gone[3][gone[3] == 2] = 0
+        extra[0, 0, 39, 39] = 50
+        for mask, t in ((moved, 2), (gone, 3), (extra, 0)):
+            self.assertFalse(table_is_of_mask(mask, axes, table))
+            self.assertFalse(table_is_of_mask(mask, axes, table, [t]))
+            self.assertTrue(table_is_of_mask(mask, axes, table, [1]))
+        swapped = self.mask.copy()                                  # the same ids on each other's cells
+        swapped[1][self.mask[1] == 7], swapped[1][self.mask[1] == 8] = 8, 7
+        self.assertFalse(table_is_of_mask(swapped, axes, table))
+        self.assertFalse(table_is_of_mask(self.mask[:3], axes, table))   # cells after its last timepoint
+
+    def test_whose_mask_across_blocks_and_with_a_single_plane(self):
+        mask = np.zeros((2, 1, 1200, 1100), np.uint32)
+        mask[0, 0, 500:530, 1000:1040] = 1                         # over both edges of a 512 or 1024 block
+        mask[1, 0, 1010:1040, 20:30] = 2
+        at = np.array([[514.5, 1019.5], [1024.5, 24.5]])
+        table = _table(os.path.join(self._dir.name, 'plane.h5ad'), [1, 2], {'area': [1, 1]},
+                       obsm={'spatial': at, 'temporal': np.array([[0.], [1.]])},
+                       uns={'spatial_cols': ['centroid_y', 'centroid_x'], 'temporal_cols': ['centroid_t']})
+        self.assertTrue(table_is_of_mask(mask, ['T', 'Z', 'Y', 'X'], table))
 
 
 if __name__ == '__main__':

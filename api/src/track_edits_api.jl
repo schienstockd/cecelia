@@ -34,9 +34,10 @@ each timepoint are compared, which reads the whole mask; that is done with `look
 answer is yes.
 
 Not caught: a mask replaced by hand or by a module that doesn't say it writes one, after a measure on record; and,
-comparing ids, a mask with the same ids at the same timepoints on other cells.
+comparing ids, a mask with the same ids at the same timepoints on other cells. The update finds both.
 """
 function _table_on_mask(img, vn, zp; look::Bool = false)::Bool
+    table_of_other_mask(img, vn, zp) && return false            # an update compared the centres too
     table_measured_as_is(img, vn, Dict{String,Any}()).mask && return true
     table = img_label_props_path(img, vn)
     key, stamp = String(zp), store_rev(zp) * "|" * Cecelia.file_stamp(table)
@@ -66,8 +67,8 @@ function _track_edit_block(img, vn, zp, st::Union{LabelEditState,Nothing}; look:
     track_task_running(img, vn) && return _tracks_busy(vn)
     shown = _shown_tracks(img, vn, st)
     shown === nothing && return "'$vn' has no tracks yet. Track it first."
-    # an edit already made on this table was checked then
-    isempty(shown.live) && !_table_on_mask(img, vn, zp; look) &&
+    # an edit already made on this table was checked then, by the ids
+    (isempty(shown.live) || table_of_other_mask(img, vn, zp)) && !_table_on_mask(img, vn, zp; look) &&
         return "'$vn' was changed after its cells were measured. Measure and track it again first."
     shown.problem === nothing ? nothing :
         "A waiting track edit no longer fits these tracks. Undo it, or remove the track edits that don't fit."
@@ -85,12 +86,15 @@ _names_tracks(body, action) = action in TRACK_EDIT_KINDS || (action == "draw" &&
 const _TRACKS_MOVED = "The tracks have changed. Look at them again first."
 _tracks_moved_answer(img, vn, zp) = (409, JSON3.write((; error = _TRACKS_MOVED, state = _label_edit_status(img, vn, zp))))
 
-# `tracks` of the GET state. `stamp` names the tracks as stored, null when there are none.
+# `tracks` of the GET state. `stamp` names the tracks as stored, null when there are none. `toMeasure`: writing the
+# waiting edits measures the tracks. `otherMask`: an update found that the cell table is of another mask, so the waiting
+# track edits can't be written; `track_retire` then takes them all off, and *Measure labels* runs again.
 function _track_edit_status(img, vn, zp, st::Union{LabelEditState,Nothing})
     n = st === nothing ? 0 : count(e -> e.track !== nothing, st.edits)
     shown = n > 0 || _label_edit_block(img, vn) === nothing ? _shown_tracks(img, vn, st) : nothing
     stale = shown === nothing ? n : length(shown.stale)
-    (; pending = n - stale, stale, blocked = _track_edit_block(img, vn, zp, st), stamp = shown === nothing ? nothing : shown.stamp)
+    (; pending = n - stale, stale, toMeasure = st !== nothing && update_measures_tracks(img, vn),
+       otherMask = n > 0 && table_of_other_mask(img, vn, zp), blocked = _track_edit_block(img, vn, zp, st), stamp = shown === nothing ? nothing : shown.stamp)
 end
 
 _last_edit_is_track(zp, vn) = (st = label_edits_for(zp, vn)[1];
@@ -106,7 +110,7 @@ One action of the Tracks strip, saved. → `(; outcome, cell, …)` for the POST
 - `track_give_back` `{trackId, other}` — with those two: the end cut off goes on from the clicked cell's track
 - `track_break` `{label}` — the cell's track ends before it
 - `track_points_remove` `{labels}` / `track_remove` `{trackId}` — the cells stay, without a track
-- `track_retire` — the edits made on other tracks lose their track part (`_retire_tracks!`)
+- `track_retire` — the edits made on other tracks, or on the table of another mask, lose their track part (`_retire_tracks!`)
 """
 function _track_action!(img, zp, vn, st, body, action, by)
     shown = _shown_tracks(img, vn, st)
@@ -133,10 +137,11 @@ function _draw_into_track(img, zp, vn, st, track_id::Int, stamp::AbstractString,
     j === nothing ? nothing : _with_stamp(j.track, shown.stamp)
 end
 
-# Take off the track parts made on other tracks, and one that does not fit with those after it.
+# Take off the track parts made on other tracks, and one that does not fit with those after it; all of them when the
+# cell table is of another mask.
 function _retire_tracks!(img, zp, vn, st, by)
     shown = st === nothing ? nothing : _shown_tracks(img, vn, st)
-    seqs = st === nothing ? Int[] : shown === nothing ? [e.seq for e in st.edits if e.track !== nothing] :
+    seqs = st === nothing ? Int[] : shown === nothing || table_of_other_mask(img, vn, zp) ? [e.seq for e in st.edits if e.track !== nothing] :
         [shown.stale; shown.problem === nothing ? Int[] : filter(>=(shown.problem.seq), shown.live)]
     isempty(seqs) && throw(ArgumentError("No track edit to remove"))
     retire_track_edits!(img._dir, vn, st, seqs; by)
@@ -146,10 +151,10 @@ end
 """
     GET /api/labels/edits/tracks?projectUid=…&imageUid=…&valueName=…
 
-What the waiting edits, outlines included, do to the tracks: `{seq, stamp, changes: [{label, before, after}, …],
-cells: [{label, t, track, x, y, z}, …]}`. `stamp`: the stored tracks they change, null when there are none. `changes`:
-the cells of the cell table whose track is another now, 0 = none, also for a cell that is gone. `cells`: those not in
-the table yet, at the centre of their pixels (level-0, counted from 0 as the table's centroids are).
+What the waiting edits, outlines included, do to the tracks: `{seq, stamp, changes: [{label, before, after, source}, …],
+cells: [{label, t, track, source, x, y, z}, …]}`. `stamp`: the stored tracks they change, null when there are none. `changes`:
+the cells of the cell table whose track or `track_source` is another now, track 0 = none, also for a cell that is gone. `cells`:
+those not in the table yet, at the centre of their pixels (level-0, counted from 0 as the table's centroids are).
 """
 function api_label_edits_tracks(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
@@ -162,7 +167,7 @@ function api_label_edits_tracks(req::HTTP.Request)
     shown === nothing && return 200, JSON3.write((; seq, stamp = nothing, changes = (), cells = ()))
     net = track_net_changes(shown.stored, shown.frame)
     at = isempty(net.added) ? Dict{Int,DrawnCell}() : _drawn_cells(_open_mask(zp), st, net.added)
-    200, JSON3.write((; seq, shown.stamp, net.changes, cells = [(; c.label, c.t, c.track, at[c.label].x, at[c.label].y,
+    200, JSON3.write((; seq, shown.stamp, net.changes, cells = [(; c.label, c.t, c.track, c.source, at[c.label].x, at[c.label].y,
                                                     at[c.label].z) for c in net.added if haskey(at, c.label)]))
 end
 
@@ -183,8 +188,8 @@ end
 """
     POST /api/labels/edits/link-preview  { projectUid, imageUid, valueName, trackId, label, trackStamp }
 
-What a `track_link` would take away, without saving it: `{seq, mothers: {joined, cut}}`. 422 with `error` when that
-link can't be made, 409 with `error` and `state` when the tracks changed since the client read them.
+What a `track_link` would do to a family, without saving it: `{seq, mothers: {joined, cut}, daughters}`, the mothers it
+takes away and the daughters the track lives on beside (`track_link_daughters`). 422 with `error` when that link can't be made, 409 with `error` and `state` when the tracks changed since the client read them.
 """
 function api_label_edits_link_preview(body_bytes::Vector{UInt8})
     raw = _parse_body(body_bytes)
@@ -205,5 +210,6 @@ function api_label_edits_link_preview(body_bytes::Vector{UInt8})
         e isa ArgumentError || rethrow()
         return 422, JSON3.write((; error = e.msg))
     end
-    200, JSON3.write((; seq = st === nothing ? 0 : st.seq, mothers = track_link_mothers(frame, id, label)))
+    200, JSON3.write((; seq = st === nothing ? 0 : st.seq, mothers = track_link_mothers(frame, id, label),
+                      daughters = track_link_daughters(frame, id, label)))
 end

@@ -1078,11 +1078,21 @@ end
     fix(id, ops...; fn = "segment.correct_measures") = (id, fn, "B", Dict{String,Any}("labelOps" => JSON3.write(collect(ops))), "done")
     trk(id, pops...) = (id, "tracking.bayesian_track_measures", "B", Dict{String,Any}("popsToTrack" => collect(String, pops)), "done")
     join_(id) = (id, "tracking.correct_measures", "B", Dict{String,Any}("trackOps" => JSON3.write([Dict("op" => "track.join")])), "done")
+    # *Update measures*: its edits are in the journals, by run
+    upd(id; outlines = String[], tracks = String[]) = (id, isempty(outlines) ? "tracking.update_tracks" : "segment.update_measures", "B",
+                                                       Dict{String,Any}("outlines" => outlines, "tracks" => tracks, "dims" => "3D"), "done")
+    function journal!(img, id, p)
+        for (key, append!) in (("outlines", Cecelia.append_label_corrections!), ("tracks", Cecelia.append_corrections!))
+            ops = pop!(p, key, String[])
+            isempty(ops) || append!(img._dir, "B", [Dict{String,Any}("op" => o) for o in ops]; run_id = id)
+        end
+    end
     function report(histories...)
         proj = create_project!(name = "methods-corr-$(rand(1000:9999))")
         s = add_set!(proj; name = "s")
         for (k, runs) in enumerate(histories)
             img = add_image!(s; name = "img$k")
+            foreach(((id, _, _, p, _),) -> journal!(img, "$id-$k", p), runs)
             log = [Dict{String,Any}("taskId" => "$id-$k", "fun" => fn, "valueName" => vn, "status" => status, "params" => p,
                                     "at" => "2026-12-20T12:$(lpad(i, 2, '0')):00", "ceceliaVersion" => "0.2.15")
                    for (i, (id, fn, vn, p, status)) in enumerate(runs)]
@@ -1118,6 +1128,19 @@ end
     # tracking one population again leaves the other's, and a label correction keeps tracks
     @test occursin(j, md([seg("a"), trk("t1", "B/x"), join_("e1"), trk("t2", "B/y")]))
     @test occursin(j, md([seg("a"), trk("t1"), join_("e1"), fix("c1", merge_op)]))
+    # drawn in the viewer: tracking again takes the track edits, and leaves the outlines written with them
+    l, o = "Tracks were corrected by hand: 1 link", "Segmentation errors were corrected by hand: 1 merge"
+    links = upd("u1"; tracks = ["track_link"])
+    both() = upd("u1"; outlines = ["label.merge"], tracks = ["track_link"])
+    @test occursin(l, md([seg("a"), trk("t1"), links]))
+    @test !occursin("Tracks were corrected", md([seg("a"), trk("t1"), upd("u1"; tracks = ["track_link"]), trk("t2")]))
+    m = md([seg("a"), trk("t1"), both()])
+    @test occursin(o, m) && occursin(l, m)
+    m = md([seg("a"), trk("t1"), both(), trk("t2")])
+    @test occursin(o, m) && !occursin("Tracks were corrected", m)
+    @test !occursin("corrected by hand", md([seg("a"), trk("t1"), both(), seg("b")]))
+    # and an update keeps the edits made before it
+    @test occursin(j, md([seg("a"), trk("t1"), join_("e1"), both()]))
 end
 
 @testset "Methods sections — image dimensions, a missing size said missing (_mr_image_phrase)" begin

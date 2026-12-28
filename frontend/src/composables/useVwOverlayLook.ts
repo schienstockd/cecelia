@@ -7,7 +7,7 @@
 // Loading the payloads and building the GPU buffers stays in the window (`loadOverlays`,
 // `rebuildOverlays`, `loadTracks`): this hands them in as functions and owns the state they fill, so
 // nothing here holds a second copy — the `useVwPlayback` pattern.
-import { ref, computed, watch, shallowRef } from 'vue'
+import { ref, computed, watch, shallowRef, toRaw } from 'vue'
 import { usePopRunFilter, popRuns, runListed, shownRuns, runGroupKey, runEyeFlips } from '../utils/popRuns'
 import { useSettingsStore } from '../stores/settings'
 import { useViewerStore } from '../stores/viewer'
@@ -23,6 +23,7 @@ import { type ViewerMeta } from '../utils/volumeViewer'
 import {
   overlaysUrl, popTypesUrl, type PresentPopTypes, drawnColourScale, drawnValueGroups, overlayLayersSummary, trackedLabelCount, type OverlayPayload, type OverlayPop, type MultiTrackResult,
 } from '../utils/viewerOverlays'
+import { tracksReplaced, withTrackChanges, type TrackChanges } from '../utils/viewer/trackEdit'
 import { patchPopsLook, type PopLook } from '../utils/viewer/overlayTick'
 import {
   heatUnit, type OverlayStyle, isTrackDrawable, type TrackColorMode, type UntrackedDots,
@@ -56,6 +57,8 @@ export interface VwOverlayLookDeps {
   trackclustPayloadsCb: () => string
   /** the timepoint and planes on screen: a scratch layer is drawn only where it was written */
   scratchView: Ref<ScratchView | null>
+  /** what the waiting edits do to each segmentation's tracks (`useVwTrackChanges`) */
+  trackChanges: Ref<ReadonlyMap<string, TrackChanges>>
 }
 
 export function useVwOverlayLook(d: VwOverlayLookDeps) {
@@ -76,7 +79,35 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
    * timepoint cache.
    */
   type PopLayer = VwPopLayer
-  const popLayers = ref<PopLayer[]>([])
+  /** The payloads as fetched, for loading and patching them. Everything that draws or counts reads the ones of the
+   *  same name below, which have the waiting track edits on them, as the mask shows its own edits. */
+  const storedLayers = {
+    popLayers: ref<PopLayer[]>([]),
+    trackPayloads: ref<Map<string, OverlayPayload>>(new Map()),
+    trackclustPayloads: ref<Map<string, OverlayPayload>>(new Map()),
+    maskTrackclust: ref<{ vn: string; payload: OverlayPayload } | null>(null),
+    maskColourBy: ref<{ vn: string; colourBy: string; payload: OverlayPayload } | null>(null),
+  }
+  /** `added`: with the cells drawn since. A population's cells are its own, so its layers go without. */
+  function edited(vn: string, payload: OverlayPayload, added = false): OverlayPayload {
+    const raw = toRaw(payload), out = withTrackChanges(raw, d.trackChanges.value.get(vn), meta.value?.voxelUm, added)
+    return out === raw ? payload : out
+  }
+  function editedOne<T extends { vn: string; payload: OverlayPayload }>(l: T, added = false): T {
+    const payload = edited(l.vn, l.payload, added)
+    return payload === l.payload ? l : { ...l, payload }
+  }
+  const popLayers = computed(() => storedLayers.popLayers.value.map(l => editedOne(l)))
+  /** Some payload held is of tracks replaced since: true, and `loadOverlays` + `loadTracks` read them anew. `all`: any
+   *  held counts, for a run that ended may have moved cells of the same tracks, which no stamp tells. */
+  function dropReplacedTracks(all = false): boolean {
+    const old = (vn: string, p: OverlayPayload) => all || tracksReplaced(p, d.trackChanges.value.get(vn))
+    const { popLayers: pops, trackPayloads: own, trackclustPayloads: tc, maskTrackclust: mt, maskColourBy: mc } = storedLayers
+    const drop = [...own.value].filter(([vn, p]) => old(vn, p))
+    for (const [vn] of drop) own.value.delete(vn)          // the only ones `loadTracks` keeps
+    return drop.length > 0 || [...tc.value].some(([vn, p]) => old(vn, p))
+      || [...pops.value, mt.value, mc.value].some(l => !!l && old(l.vn, l.payload))
+  }
   /** Which pop types this image has pops of (`/api/viewer/pop-types`) — "On the image" shows a switch
    *  only for those. `null` until answered. Refetched with every overlay load, so a gate write or a
    *  finished task updates it on the same pings. */
@@ -118,13 +149,13 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
    * changes or the viewer is pinged for an overlay update. Viewer draws one Tracks layer per vn;
    * this is the WebGPU analogue.
    */
-  const trackPayloads = ref<Map<string, OverlayPayload>>(new Map())
+  const trackPayloads = computed(() => new Map([...storedLayers.trackPayloads.value].map(([vn, p]) => [vn, edited(vn, p, true)])))
   /** Trackclust pops payload per ticked vn — a SECOND cache, keyed on the same vns but fetched with
    *  `popType=trackclust` so `pops` carries the track-cluster populations for that vn. Populated on
    *  loadTracks when the panel's Trackclust master toggle is on; used by rebuildOverlays to add one
    *  filtered-by-pop-labels source per trackclust pop with `pop.colour`. See
    *  VIEWER_CONTROLS_SPLIT_PLAN.md → P7 tail. */
-  const trackclustPayloads = ref<Map<string, OverlayPayload>>(new Map())
+  const trackclustPayloads = computed(() => new Map([...storedLayers.trackclustPayloads.value].map(([vn, p]) => [vn, edited(vn, p)])))
   /** Per-source (per-vn) counts + palette hex from the last `buildMultiTrackBuffer` result. Feeds the
    *  Tracks legend so a viewer with several ticked eyes shows a swatch key rather than a rainbow with
    *  no reading. */
@@ -370,9 +401,9 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
   // segmentation whatever the trackclust ribbon chip says (the ribbons' `trackclustPayloads` is only
   // filled while it is on). Kept with an empty `pops`, so a segmentation without track clusters draws
   // its cells grey, as a movie's mask does (`mask_pop_colours`).
-  const maskTrackclust = ref<{ vn: string; payload: OverlayPayload } | null>(null)
+  const maskTrackclust = computed(() => storedLayers.maskTrackclust.value && editedOne(storedLayers.maskTrackclust.value))
   // The shown mask's colour-by payload, for a mask coloured by every cell's value (`maskColourFor` → `colourBy`) (`loadMaskColourBy`).
-  const maskColourBy = ref<{ vn: string; colourBy: string; payload: OverlayPayload } | null>(null)
+  const maskColourBy = computed(() => storedLayers.maskColourBy.value && editedOne(storedLayers.maskColourBy.value, true))
   // The mask's *Colour* (`settings.viewerMaskColour`): the shown mask's colour table from the population
   // layers on ITS segmentation (`utils/maskPopTable.ts` — deepest visible pop wins, parents pale, the
   // rest grey) — the cell pop types on, or the segmentation's track clusters (`maskTrackclust`). `null` =
@@ -419,20 +450,20 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
    *  mask alike — nothing is refetched. The eyes are re-read either way: the manager's viewer toggle
    *  writes them and sends a `look` tick. */
   function applyTrackclustLook(vn: string, look: Record<string, PopLook>) {
-    let tc = trackclustPayloads.value.get(vn)
+    let tc = storedLayers.trackclustPayloads.value.get(vn)
     if (tc) {
       const pops = patchPopsLook(tc.pops, look)
       if (pops !== tc.pops) {
         tc = { ...tc, pops }
-        trackclustPayloads.value = new Map(trackclustPayloads.value).set(vn, tc)
+        storedLayers.trackclustPayloads.value = new Map(storedLayers.trackclustPayloads.value).set(vn, tc)
       }
     }
-    const m = maskTrackclust.value
+    const m = storedLayers.maskTrackclust.value
     if (m?.vn === vn) {
       const pops = patchPopsLook(m.payload.pops, look)
-      if (pops !== m.payload.pops) maskTrackclust.value = { vn, payload: { ...m.payload, pops } }
+      if (pops !== m.payload.pops) storedLayers.maskTrackclust.value = { vn, payload: { ...m.payload, pops } }
     }
-    const held = tc ?? (maskTrackclust.value?.vn === vn ? maskTrackclust.value.payload : null)
+    const held = tc ?? (storedLayers.maskTrackclust.value?.vn === vn ? storedLayers.maskTrackclust.value.payload : null)
     if (held) reconcileTrackclustEyesFor(vn, held)
     d.rebuildOverlays()
   }
@@ -452,9 +483,9 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
   async function loadMaskTrackclust() {
     const vn = spec.maskColour === 'trackclust' ? maskName.value : ''
     const cb = colourBy.value
-    if (!vn || !projectUid || !imageUid) { maskTrackclust.value = null; return }
+    if (!vn || !projectUid || !imageUid) { storedLayers.maskTrackclust.value = null; return }
     // The ribbons' payload only when fetched with this column.
-    const cached = d.trackclustPayloadsCb() === cb ? trackclustPayloads.value.get(vn) : undefined
+    const cached = d.trackclustPayloadsCb() === cb ? storedLayers.trackclustPayloads.value.get(vn) : undefined
     let payload: OverlayPayload | null = cached ?? null
     let err = ''
     if (!cached) {
@@ -465,7 +496,7 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
     if (spec.maskColour !== 'trackclust' || maskName.value !== vn || colourBy.value !== cb) return
     // a failure falls back to the per-id palette, as for pops — and says why
     if (err) overlaysErr.value = `Mask track clusters ${vn}: ${err}`
-    maskTrackclust.value = payload ? { vn, payload } : null
+    storedLayers.maskTrackclust.value = payload ? { vn, payload } : null
   }
   watch([() => spec.maskColour, maskName, colourBy], () => { void loadMaskTrackclust() })
   // The shown mask's colour-by values, for a mask coloured by every cell's value (`maskColourFor` → `colourBy`) — every cell of its segmentation with its
@@ -475,8 +506,8 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
   async function loadMaskColourBy() {
     const vn = spec.maskColour === 'colourBy' ? maskName.value : ''
     const cb = colourBy.value
-    if (!vn || !cb || !projectUid || !imageUid) { maskColourBy.value = null; return }
-    const have = popLayers.value.find(l => l.vn === vn && l.payload.colourBy === cb)?.payload
+    if (!vn || !cb || !projectUid || !imageUid) { storedLayers.maskColourBy.value = null; return }
+    const have = storedLayers.popLayers.value.find(l => l.vn === vn && l.payload.colourBy === cb)?.payload
     let payload: OverlayPayload | null = have ?? null
     let err = ''
     if (!payload) {
@@ -490,7 +521,7 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
     // the shown segmentation has a cell table, so a failure is the row cap or a server error: the
     // per-id palette, with the reason in the panel — never a palette passing for this column's colours
     if (err) overlaysErr.value = `Mask colour ${vn}: ${err}`
-    maskColourBy.value = payload ? { vn, colourBy: cb, payload } : null
+    storedLayers.maskColourBy.value = payload ? { vn, colourBy: cb, payload } : null
   }
   watch([() => spec.maskColour, maskName, colourBy], () => { void loadMaskColourBy() })
   /** The point + track settings every renderer's overlay draw reads (`setOverlayWindow`). The z
@@ -546,7 +577,7 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
     trackClassInfo.value = next
     d.rebuildOverlays()
   }
-  watch(() => [trackColorMode.value, popLayers.value,
+  watch(() => [trackColorMode.value, storedLayers.popLayers.value,
                trackDrawablePops.value.filter(r => r.drawn).map(r => r.key).join()], () => loadTrackClasses())
   /** Store a ribbon population's class setting (`trackClass` on the pop, so the plots and a recording
    *  read the same), then re-read its classes. */
@@ -576,7 +607,7 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
   // a refetch. The eyes are what a recording draws (`drawSpec.popEyes`), so a run hidden on screen must
   // not appear in a movie. The eyes the filter turned off come back on when their run is listed again
   // (`runEyeFlips`); one the user turned off stays off. Kept per image so a reload can give them back.
-  watch(() => [popRunFilter.picks.value, popLayers.value] as const, ([picks, layers]) => {
+  watch(() => [popRunFilter.picks.value, storedLayers.popLayers.value] as const, ([picks, layers]) => {
     const runs = layerRuns(picks, layers)
     const { flips, offByRuns } = runEyeFlips(
       layers.flatMap(l => l.payload.pops.map(p => ({ vn: l.vn, popType: l.popType, path: p.path, run: p.run,
@@ -606,6 +637,8 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
   })
 
   return {
+    storedLayers,
+    dropReplacedTracks,
     popLayers,
     presentPopTypes,
     loadPresentPopTypes,

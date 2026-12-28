@@ -52,23 +52,24 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/segment/import_labels_run.py` | `app/src/tasks/segment/import_labels.jl:109` | `imPath`, `matchIds`, `matchThreshold`, `outPaths`, `qcOutPath`, `sources` |
 | `tasks/segment/measure_labels_run.py` | `app/src/tasks/segment/measure_step.jl:47` | `imPath`, `labelDir`, `labelFiles`, `nThreads`, `outputValueName`, `timepoints` |
 | `tasks/segment/ridges_run.py` | `app/src/tasks/segment/ridges.jl:129` | `channelIndex`, `darkRidges`, `filter`, `haloOutPath`, `haloSize`, `haloWholeCell`, `imPath`, `labelsOutPath`, `minSizePx`, `perZ`, `qcOutPath`, `sigmaMax` +2 |
-| `tasks/segment/update_measures_run.py` | `app/src/tasks/segment/update_measures.jl:110`, `app/src/tasks/segment/update_measures.jl:135` | `axes`, `copy`, `halo`, `logId`, `newCells`, `newTable`, `oldTable`, `partTable`, `phase`, `planes`, `resultFile`, `sameMask` +5 |
+| `tasks/segment/update_measures_run.py` | `app/src/tasks/segment/update_measures.jl:101`, `app/src/tasks/segment/update_measures.jl:76` | `axes`, `copy`, `halo`, `logId`, `newCells`, `newTable`, `oldTable`, `partTable`, `phase`, `planes`, `resultFile`, `sameMask` +5 |
 | `tasks/spatialAnalysis/cell_aggregates_mesh_run.py` | `app/src/tasks/spatialAnalysis/aggregatesMeshes.jl:61` | `aggregateIdCol`, `imPath`, `isAggregateCol`, `labelPath`, `labels`, `maxClusterDist`, `minCells`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath` |
-| `tasks/spatialAnalysis/cell_contacts_mesh_run.py` | `app/src/tasks/spatialAnalysis/contactsMeshes.jl:100` | `aLabelPath`, `aLabels`, `bLabelPath`, `checkContained`, `imPath`, `maxContactDist`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath`, `targets` |
+| `tasks/spatialAnalysis/cell_contacts_mesh_run.py` | `app/src/tasks/spatialAnalysis/contactsMeshes.jl:101` | `aLabelPath`, `aLabels`, `bLabelPath`, `checkContained`, `imPath`, `maxContactDist`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath`, `targets` |
 | `tasks/spatialAnalysis/cell_neighbour_stats_run.py` | `app/src/tasks/spatialAnalysis/neighbourStats.jl:165` | `basis`, `graphPath`, `graphSuffix`, `nPermutations`, `propsPaths`, `qcOutPath`, `randomState`, `segments`, `shufflePops`, `statsPath`, `stratify` |
 | `tasks/spatialAnalysis/cell_neighbours_run.py` | `app/src/tasks/spatialAnalysis/cellNeighbours.jl:120` | `graphPath`, `nNeighbours`, `neighbourMethod`, `neighbourRadius`, `perTimepoint`, `physicalSizes`, `qcOutPath`, `segments`, `windowSize` |
 | `tasks/spatialAnalysis/region_edge_run.py` | `app/src/tasks/spatialAnalysis/regionEdge.jl:157` | `closeRadius`, `distCol`, `edgePath`, `fillHoles`, `imPath`, `insideCol`, `maskPath`, `physicalSizes`, `pieceCol`, `propsPath`, `qcOutPath`, `regionLabels` |
 | `tasks/spatialAnalysis/roi_discovery_run.py` | `app/src/tasks/spatialAnalysis/roiDiscovery.jl:95` | `groupBy`, `imPath`, `labels`, `labelsPath`, `maxRois`, `mergeGap`, `minObjects`, `propsPath`, `qcOutPath`, `rankBy`, `readCols`, `reviewLabels` +4 |
 | `tasks/spatialAnalysis/spatial_pattern_run.py` | `app/src/tasks/spatialAnalysis/spatialPattern.jl:123` | `graphPath`, `graphSuffix`, `nPermutations`, `nRadii`, `outPath`, `propsPaths`, `qcOutPath`, `rMax`, `randomState`, `stratify`, `targets` |
 | `tasks/tracking/bayesian_tracking_run.py` | `app/src/tasks/tracking/bayesian_tracking_steps.jl:37` | — |
-| `tasks/tracking/delete_track_source_run.py` | `app/src/analysis_runs.jl:231` | `propsPath`, `trackSource` |
-| `tasks/tracking/track_props_run.py` | `app/src/tasks/tracking/track_measures.jl:150` | — |
+| `tasks/tracking/delete_track_source_run.py` | `app/src/analysis_runs.jl:192` | `propsPath`, `trackSource` |
+| `tasks/tracking/track_props_run.py` | `app/src/tasks/tracking/track_measures.jl:166` | — |
+| `tasks/tracking/update_tracks_run.py` | `app/src/tasks/tracking/update_tracks.jl:108`, `app/src/tasks/tracking/update_tracks.jl:146` | `axes`, `newTable`, `oldTable`, `phase`, `resultFile`, `store`, `table`, `timepoints` |
 | `utils/model_weights.py` | `api/src/system_api.jl:195` | `models` |
 | `utils/store_sweep.py` | `app/src/maintenance.jl:57` | `apply`, `resultPath`, `root` |
 | `writers/render_animation_run.py` | `api/src/movie_render.jl:220`, `api/src/movie_render.jl:290` +1 | `canvasH`, `canvasW`, `fps`, `labelColouring`, `labelColours`, `labelContourPx`, `labelFiles`, `labelOpacity`, `labelsPath`, `outPath`, `outPaths`, `overlaySizeUnit` +10 |
 | `writers/render_figure.py` | `app/src/figures.jl:103` | `states` |
 | `writers/stitch_movies_run.py` | `api/src/movie_rail.jl:860` | `fps`, `labels`, `layout`, `outPath`, `sources`, `titleCard` |
-| `writers/write_categorical_obs_run.py` | `app/src/label_props.jl:1233` | — |
+| `writers/write_categorical_obs_run.py` | `app/src/label_props.jl:1251` | — |
 
 Call sites with a computed script name (not resolved): `app/src/maintenance.jl:88`, `app/src/model/project.jl:453`, `app/src/py_runner.jl:188`, `app/src/tasks/kept_analysis.jl:71`
 
@@ -94,7 +95,7 @@ Caller files per side; matching rules from `scripts/judge/coherence.py`, comment
 | `/api/tracking` | 7 | `api/src/tracking_api.jl` | 6 |  |  |  |  |
 | `/api/config` | 6 | `api/src/routes.jl` | 2 |  |  |  |  |
 | `/api/import` | 6 | `api/src/routes/image.jl`, `api/src/routes/immunemap.jl` | 4 |  |  |  |  |
-| `/api/labels` | 6 | `api/src/label_edits_api.jl`, `api/src/labels_api.jl` +2 | 2 | 1 |  |  |  |
+| `/api/labels` | 6 | `api/src/label_edits_api.jl`, `api/src/labels_api.jl` +2 | 5 | 1 |  |  |  |
 | `/api/leads` | 6 | `api/src/leads.jl` | 1 | 1 |  |  |  |
 | `/api/observer` | 6 | `api/src/observer_api.jl`, `api/src/routes/image.jl` | 2 | 1 |  |  |  |
 | `/api/claim` | 5 | `api/src/claim_review.jl`, `api/src/routes/claim.jl` | 1 | 1 |  |  |  |
@@ -194,7 +195,7 @@ Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 | `kiwi:done` | `api/src/kiwi_api.jl` | `frontend/src/stores/kiwi.ts` |
 | `kiwi:step` | `api/src/kiwi_api.jl` | `frontend/src/components/AcqCheckDialog.vue`, `frontend/src/stores/kiwi.ts`, `frontend/src/stores/leads.ts` |
 | `lab_log_updated` | `api/src/routes/image.jl`, `api/src/routes/lab_log.jl` | `frontend/src/stores/ws.ts` |
-| `labels:edited` | `api/src/label_edits_api.jl` | `frontend/src/composables/useVwEditMode.ts` |
+| `labels:edited` | `api/src/label_edits_api.jl` | `frontend/src/composables/useVwEditMode.ts`, `frontend/src/composables/useWaitingEdits.ts` |
 | `leads:run` | `api/src/leads.jl` | `frontend/src/stores/kiwi.ts`, `frontend/src/stores/leads.ts` |
 | `movies:changed` | `api/src/figures_api.jl` | `frontend/src/stores/ws.ts` |
 | `notebooks_changed` | `api/src/notebooks_api.jl` | `frontend/src/components/NotebookTable.vue` |
@@ -210,7 +211,7 @@ Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 | `task:log` | `api/src/runner_api.jl`, `api/src/sockets.jl` +1 | `frontend/src/stores/ws.ts` |
 | `task:progress` | `api/src/runner_api.jl`, `api/src/sockets.jl` +2 | `frontend/src/composables/useLivePreview.ts`, `frontend/src/stores/ws.ts` |
 | `task:result` | `api/src/runner_api.jl`, `api/src/sockets.jl` +1 | `frontend/src/composables/useViewerAutoUpdate.ts`, `frontend/src/stores/ws.ts` |
-| `task:status` | `api/src/runner_api.jl`, `api/src/sockets.jl` +1 | `frontend/src/composables/useTaskDefs.ts`, `frontend/src/composables/useViewerAutoUpdate.ts`, `frontend/src/composables/useVwLensQuery.ts` +3 |
+| `task:status` | `api/src/runner_api.jl`, `api/src/sockets.jl` +1 | `frontend/src/composables/useTaskDefs.ts`, `frontend/src/composables/useViewerAutoUpdate.ts`, `frontend/src/composables/useVwLensQuery.ts` +4 |
 | `update:progress` | `api/src/update_api.jl` | `frontend/src/stores/ws.ts` |
 | `update:revert-staged` | `api/src/update_api.jl` | `frontend/src/stores/ws.ts` |
 | `update:staged` | `api/src/update_api.jl` | `frontend/src/stores/ws.ts` |
@@ -244,7 +245,7 @@ Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 | `popTypeRegistry.json` | `frontend/src/plots/popTypeRegistry.json` | Julia: `app/src/gating/popmanager/registry.jl`; TS/Vue: `frontend/src/plots/popTypeRegistry.ts` |
 | `scratchPlotSpec.json` | `frontend/src/plots/scratchPlotSpec.json` | Python: `python/cecelia/scratch/plot_spec.py`; TS/Vue: `frontend/src/plots/scratchPlot.ts` |
 | `tools.json` | `mcp/cecelia_mcp/tools.json` | Julia: `api/src/routes/project.jl`; Python: `mcp/cecelia_mcp/autonomous_server.py`, `mcp/cecelia_mcp/server.py` +2; TS/Vue: `frontend/src/lib/claudeTools.ts`, `frontend/src/lib/guides/mapData.ts` |
-| `track_measures.json` | `app/src/plotDefinitions/track_measures.json` | Julia: `app/src/tasks/tracking/track_measures.jl`; TS/Vue: `frontend/src/lib/guides/taskGuides.ts` |
+| `track_measures.json` | `app/src/plotDefinitions/track_measures.json` | Julia: `app/src/tasks/tracking/track_measures.jl`; TS/Vue: `frontend/src/components/viewerWindow/VwTrackMeasureSettings.vue`, `frontend/src/lib/guides/taskGuides.ts` |
 | `uniforms.json` | `frontend/src/lib/webgpu/shaders/uniforms.json` | Python: `python/cecelia/utils/wgpu_host.py`, `python/cecelia/utils/wgsl_utils.py`; TS/Vue: `frontend/src/lib/webgpu/brickShader.ts`, `frontend/src/lib/webgpu/mipShader.ts` +5 |
 
 ## 5. On-disk formats — who names them

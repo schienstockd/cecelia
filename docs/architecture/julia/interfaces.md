@@ -18,34 +18,36 @@ names shows nothing). How to add a task end to end: [`docs/MODULES.md`](../../MO
 
 ## `CciaTask`
 
-Defined in `app/src/tasks/task.jl:9` · 59 subtypes · 0 required, 22 with a default, 2 subtype-specific
+Defined in `app/src/tasks/task.jl:9` · 60 subtypes · 0 required, 24 with a default, 2 subtype-specific
 
 **To add a subtype** — implement the required and expected functions; override an optional one only to change its default.
 
 | Function | Kind | Implemented by |
 |---|---|---|
-| `_run_task` | **expected** — has a default, but nearly every subtype overrides it | AfCells, AfCorrect, AggregatesMeshes, BayesianTracking, BinImage, Branching, CellContacts, CellNeighbours, … (57 of 59) |
-| `_apply_group_entry_defaults` | optional | CompositeTask (1 of 59) |
-| `_apply_spec_defaults` | optional | CompositeTask (1 of 59) |
-| `_clamp_to_spec` | optional | CompositeTask (1 of 59) |
-| `_spec_path` | optional | CompositeTask (1 of 59) |
-| `_task_spec` | optional | CompositeTask (1 of 59) |
-| `live_outputs` | optional | CellposeSegment, CoastalSegment, CompositeTask (3 of 59) |
-| `manual_check` | optional | ManualGate (1 of 59) |
-| `preview_params` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, RegionEdge, Ridges, Smooth, SplitTissues (8 of 59) |
-| `preview_py_env` | optional | CellposeSegment, CompositeTask (2 of 59) |
-| `resolve_run_params` | optional | SegmentUpdateMeasures (1 of 59) |
-| `task_corrected_key` | optional | CompositeTask (1 of 59) |
-| `task_output_effect` | optional | AfCorrect, BinImage, CompositeTask, CopyImage, CropImage, Denoise, DriftCorrect, DtypeConvert, … (17 of 59) |
-| `task_output_name` | optional | CompositeTask (1 of 59) |
-| `task_params_name` | optional | CompositeTask (1 of 59) |
-| `task_previewable` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, RegionEdge, Ridges, Smooth, SplitTissues (8 of 59) |
-| `task_requires_axes` | optional | CompositeTask (1 of 59) |
-| `task_requires_scale` | optional | CompositeTask (1 of 59) |
-| `task_writes_into_key` | optional | CompositeTask (1 of 59) |
-| `task_written_columns` | optional | CellContacts, ContactsMeshes (2 of 59) |
-| `validate_params` | optional | CompositeTask, TrackCorrect, TrainFlowModel (3 of 59) |
-| `with_step_defaults` | optional | CompositeTask (1 of 59) |
+| `_run_task` | **expected** — has a default, but nearly every subtype overrides it | AfCells, AfCorrect, AggregatesMeshes, BayesianTracking, BinImage, Branching, CellContacts, CellNeighbours, … (58 of 60) |
+| `_apply_group_entry_defaults` | optional | CompositeTask (1 of 60) |
+| `_apply_spec_defaults` | optional | CompositeTask (1 of 60) |
+| `_clamp_to_spec` | optional | CompositeTask (1 of 60) |
+| `_spec_path` | optional | CompositeTask (1 of 60) |
+| `_task_spec` | optional | CompositeTask (1 of 60) |
+| `live_outputs` | optional | CellposeSegment, CoastalSegment, CompositeTask (3 of 60) |
+| `manual_check` | optional | ManualGate (1 of 60) |
+| `preview_params` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, RegionEdge, Ridges, Smooth, SplitTissues (8 of 60) |
+| `preview_py_env` | optional | CellposeSegment, CompositeTask (2 of 60) |
+| `resolve_run_params` | optional | SegmentUpdateMeasures, TrackUpdate (2 of 60) |
+| `task_corrected_key` | optional | CompositeTask (1 of 60) |
+| `task_output_effect` | optional | AfCorrect, BinImage, CompositeTask, CopyImage, CropImage, Denoise, DriftCorrect, DtypeConvert, … (17 of 60) |
+| `task_output_name` | optional | CompositeTask (1 of 60) |
+| `task_params_name` | optional | CompositeTask (1 of 60) |
+| `task_previewable` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, RegionEdge, Ridges, Smooth, SplitTissues (8 of 60) |
+| `task_requires_axes` | optional | CompositeTask (1 of 60) |
+| `task_requires_scale` | optional | CompositeTask (1 of 60) |
+| `task_writes_into_key` | optional | CompositeTask (1 of 60) |
+| `task_written_columns` | optional | CellContacts, ContactsMeshes, LensQuery, MotifDiscovery, TrackMeasures (5 of 60) |
+| `task_written_images` | optional | LensQuery (1 of 60) |
+| `task_written_set` | optional | CellContacts, ContactsMeshes, LensQuery, MotifDiscovery (4 of 60) |
+| `validate_params` | optional | CompositeTask, TrackCorrect, TrainFlowModel (3 of 60) |
+| `with_step_defaults` | optional | CompositeTask (1 of 60) |
 
 Subtype-specific (no default; only these subtypes have one, so not part of the contract): `_staleness_changed` (SegmentStalenessReport, TrackingStalenessReport); `_staleness_fun_name` (SegmentStalenessReport, TrackingStalenessReport)
 
@@ -68,7 +70,7 @@ Subtypes by where they are defined:
 | `tasks/spatialAnalysis` | AggregatesMeshes, CellContacts, CellNeighbours, ContactsMeshes, DetectAggregates, NeighbourStats, ProximityProfile, RegionEdge, RoiDiscovery, SpatialPattern |
 | `tasks/task` | CompositeTask |
 | `tasks/testTasks` | IncrementalPlotTask, TestImageTask, TestSetTask |
-| `tasks/tracking` | BayesianTracking, TrackCorrect, TrackMeasures |
+| `tasks/tracking` | BayesianTracking, TrackCorrect, TrackMeasures, TrackUpdate |
 
 <details><summary>48 shared operations — take any `CciaTask`, no subtype overrides them</summary>
 

@@ -34,10 +34,10 @@
 #
 #   motif_discovery/translate.jl — `MotifDiscoveryParams`, the HMM-state column pick, the
 #                                  temporal-column lookup and the params handed to Python.
-#   motif_discovery/outputs.jl   — the obs column names (`MOTIF_*_COL`, legacy suffixed names)
-#                                  what a run writes (`task_written_columns`) and the
-#                                  `{props}.motiffeatures.json` sidecar writer.
+#   motif_discovery/outputs.jl   — which segmentation and columns a run writes (`task_written_columns`).
 #   motif_discovery/run.jl       — `parse_motif_discovery_params` and `_run_task`.
+#
+# The obs column names (`MOTIF_*_COL`) and the `{props}.motiffeatures.json` record: behaviour/motif_records.jl.
 
 using DataFrames: nrow, DataFrame, groupby, sort
 import Dates

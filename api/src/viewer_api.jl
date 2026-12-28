@@ -1178,7 +1178,7 @@ end
 # ── GET /api/viewer/overlays ──────────────────────────────────────────────────────
 # ?projectUid=&imageUid=&valueName=&popType=flow&colourBy=&part= →
 #   {nCells, axes, hasT, cells: {label, t, x, y, z, track}, pops: [...],
-#    colourColumns: [...], colourBy, values}
+#    colourColumns: [...], colourBy, values, trackStamp}
 # `part=pops` → {pops, valueName, popType} alone (after a gate write; see below).
 #
 # Everything the browser viewer needs to draw the h5ad-derived overlays the legacy viewer drew: per-cell
@@ -1296,6 +1296,9 @@ function api_viewer_overlays(req::HTTP.Request)
         view_centroid_cols(lp; order = [:x, :y, :z])
         isempty(extra) || select_cols(lp, extra)
         df = _add_track_colour_col!(as_df(lp), tv, cby)
+        # which tracks these are, from the same read: the viewer lays waiting edits on them only when the edits were
+        # made on the same ones (`_shown_tracks`, track_edits_api.jl). Null when no cell was ever tracked.
+        stamp = hasproperty(df, :track_id) && hasproperty(df, :centroid_t) && !isempty(track_ids_present(df)) ? track_stamp(df) : nothing
         # `size(df, 1)` and `hasproperty`, never `nrow`/`names` — `api/` does not import DataFrames, and
         # a test enforces it (those two would dispatch to Base and fail at runtime, not at load).
         n  = size(df, 1)
@@ -1374,7 +1377,7 @@ function api_viewer_overlays(req::HTTP.Request)
                             valueLevels = levels, valueRange = range_,
                             valueColours = grp === nothing ? nothing : grp.colours,
                             valueGroups = grp === nothing ? nothing : grp.groups,
-                            values = vals, valueName = vn, popType = pt))
+                            values = vals, valueName = vn, popType = pt, trackStamp = stamp))
     catch e
         500, JSON3.write((; error = sprint(showerror, e)))
     end

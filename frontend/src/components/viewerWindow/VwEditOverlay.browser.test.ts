@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { h, ref } from 'vue'
 import { mountInto } from '../../test/browser/mount'
 import VwEditOverlay from './VwEditOverlay.vue'
+import { EDIT_TOOLS } from '../../utils/viewer/labelEdit'
 
 const ZOOM = 5
 const mount = (over: object) => mountInto({ render: () => h('div', { style: 'position:relative;width:400px;height:300px' },
-  [h(VwEditOverlay, { matrix: [ZOOM, 0, 0, ZOOM, 0, 0], strokes: [], brush: null, ghost: null, hint: '', tool: 'paint', ready: true, ...over } as never)]) })
+  [h(VwEditOverlay, { matrix: [ZOOM, 0, 0, ZOOM, 0, 0], strokes: [], brush: null, ghost: null, hint: '', tools: EDIT_TOOLS, tool: 'paint', ready: true, ...over } as never)]) })
 const stroke = (over: object) => ({ id: 1, tool: 'paint', size: 6, pts: [[10, 20], [40, 20]], ...over })
 
 describe('VwEditOverlay', () => {
@@ -33,7 +34,7 @@ describe('VwEditOverlay', () => {
   it('the tools stay clear of the box at the top left, however far it reaches down', async () => {
     const box = ref<HTMLElement | null>(null), tall = ref(false)
     const host = mountInto({ render: () => h('div', { style: 'position:relative;width:600px;height:400px' }, [
-      h(VwEditOverlay, { matrix: null, strokes: [], brush: null, ghost: null, hint: '', tool: 'draw', ready: true, beside: box.value } as never),
+      h(VwEditOverlay, { matrix: null, strokes: [], brush: null, ghost: null, hint: '', tools: EDIT_TOOLS, tool: 'draw', ready: true, beside: box.value } as never),
       h('div', { ref: box, style: `position:absolute;z-index:2;top:10px;left:10px;width:200px;height:${tall.value ? 300 : 25}px` })]) })
     const tool = () => host.querySelector('.vw-edit-tool')!.getBoundingClientRect()
     const right = () => box.value!.getBoundingClientRect().right
