@@ -495,8 +495,9 @@ function _var_measure_set(img::CciaImage, value_name)::Set{String}
     end
 end
 
+# every image's: one of them may have been measured without a column the others have
 _var_measure_set(imgs::AbstractVector{<:CciaImage}, value_name)::Set{String} =
-    isempty(imgs) ? Set{String}() : _var_measure_set(first(imgs), value_name)
+    reduce(union!, (_var_measure_set(i, value_name) for i in imgs); init = Set{String}())
 
 """
     resolve_channel_columns(cols, var_names, chans) -> (; cols, problems)

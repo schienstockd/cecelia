@@ -197,32 +197,34 @@ def prompt_for(group: _t.Sequence[dict]) -> str:
 
 
 def default_agent(prompt: str, *, sha: str, repo: pathlib.Path = _REPO,
-                  budget_usd: float = GROUP_USD, timeout: float = TIMEOUT_SEC) -> tuple[dict, float, dict]:
-    """One sandboxed, read-only `claude -p` in a detached worktree at `sha`. (answer, cost, tokens).
+                  budget_usd: float = GROUP_USD, timeout: float = TIMEOUT_SEC, schema: dict = SCHEMA,
+                  name: str = "verify") -> tuple[dict, float, dict]:
+    """One sandboxed, read-only `claude -p` in a detached worktree at `sha`. (answer, cost, tokens). `name`: whose it is
+    (`older.py` asks another question, with its own `schema`).
     Raises `judge.RateLimited` when the seat is out of quota: no later agent could run either."""
     claude = resolve_claude_bin()
     if not claude:
         raise VerifyError("claude CLI not on PATH")
-    dest = agent_sandbox.make_detached_worktree(repo, agent_sandbox.WORKTREE_ROOT, "verify", ref=sha)
+    dest = agent_sandbox.make_detached_worktree(repo, agent_sandbox.WORKTREE_ROOT, name, ref=sha)
     try:
         proc = run_tree(   # a timeout kills the commands the agent's Bash started too, not claude alone
             [claude, "-p", "--model", MEASURED_MODEL, "--dangerously-skip-permissions",
              "--settings", json.dumps(agent_sandbox.SANDBOX_SETTINGS), "--tools", TOOLS,
              "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
-             "--max-budget-usd", str(budget_usd), "--json-schema", json.dumps(SCHEMA)],
+             "--max-budget-usd", str(budget_usd), "--json-schema", json.dumps(schema)],
             input=prompt, cwd=str(dest), env=agent_sandbox.agent_env(**LAST_MESSAGE_ENV),
             text=True, encoding="utf-8", timeout=timeout)
     except subprocess.TimeoutExpired as e:   # its text is the whole argv, which buries the reason
-        raise VerifyError(f"verify agent timed out after {timeout:.0f}s") from e
+        raise VerifyError(f"{name} agent timed out after {timeout:.0f}s") from e
     except OSError as e:
-        raise VerifyError(f"verify agent failed: {e}") from e
+        raise VerifyError(f"{name} agent failed: {e}") from e
     finally:
         agent_sandbox.remove_worktree(repo, dest)
     out = _judge.read_result(proc)
     answer = out.get("structured_output")
     cost = float(out.get("total_cost_usd") or 0.0)
     if proc.returncode != 0 or out.get("is_error") or not isinstance(answer, dict):
-        raise VerifyError(f"verify agent failed (exit {proc.returncode}, ${cost:.2f}): "
+        raise VerifyError(f"{name} agent failed (exit {proc.returncode}, ${cost:.2f}): "
                           f"{_judge.failure_text(proc, out)}", cost=cost if "total_cost_usd" in out else None)
     return answer, cost, _judge.usage(out)
 

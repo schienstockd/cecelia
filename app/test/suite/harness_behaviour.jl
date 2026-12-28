@@ -136,6 +136,26 @@ end
         # a pick that is not clustered on fails the run rather than doing nothing
         @test_throws ErrorException clusters("mixed-log-stray"; only_log = ["live.track.duration"])
 
+        # an image that was never tracked is skipped, and where it stands in the set changes nothing: every
+        # picked measure is clustered on. A pick no image has stops the run and is named.
+        tracked, untracked = image("set-tracked"), image("set-untracked")
+        for i in (tracked, untracked); harness_import_and_measure!(i, field, "pts"); end
+        label_props(img_label_props_path(untracked, "pts")) |> drop_obs(["track_id"]) |> save!
+        rm(img_track_props_path(untracked, "pts"))
+        picks = ["live.cell.speed", "live.track.speed", "live.track.straightness"]
+        set_run(imgs, measures) = harness_run("clustTracks.cluster", imgs, Dict{String,Any}(
+            "popsToCluster" => ["pts/_tracked"], "valueNameSuffix" => "set", "createUmap" => false,
+            "clusterMeasures" => measures))
+        for imgs in ([untracked, tracked], [tracked, untracked])
+            set_run(imgs, picks)
+            fs = Cecelia._clustfeatures_entry(img_track_props_path(tracked, "pts"), "set")["features"]
+            @test Set(fs) == Set(vcat("live.cell.speed." .* ["mean", "median", "sum", "sd", "qUp", "qLow"], picks[2:3]))
+        end
+        for gone in ("live.track.nope", "live.cell.nope")
+            err = try set_run([untracked, tracked], vcat(picks, gone)); "" catch e; sprint(showerror, e) end
+            @test occursin("no track has $gone", err)
+        end
+
         # ── 4. Motif discovery ────────────────────────────────────────────────────────────────────
         # Slow tracks with 6-frame fast bursts; motif cells must sit in burst frames well above the
         # bursts' share of all frames. `n_bursts = 2` repeats the burst inside each track. Rows are

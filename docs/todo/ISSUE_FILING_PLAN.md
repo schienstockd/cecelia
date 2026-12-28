@@ -57,6 +57,7 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
 3. **D3 — One issue per cause.** Before filing, the script prints the open issues on the same file or area. The filer
    either adds a site to one of them (`--add-to N`) or says it is a new cause (`--new-cause`). An added site goes in the
    issue's text, not a comment, and the issue is verified again. The fix PR closes it only when every site is fixed.
+   *Exception (28 December): the older bugs one night fix sets aside go into one issue (JUDGE_BACKLOG_PLAN D2).*
 4. **D4 — Sixty words.** Title: what goes wrong, in plain words. Then where, who hits it, and the fix if known. The script refuses
    more than 60 words, plus 20 for each added site. Evidence goes to the local log under the issue's number, where verify and the fixer read it.
    Verify's comment has the same limit.

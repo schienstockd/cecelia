@@ -4,7 +4,7 @@ How a defect gets from "someone saw it" to fixed. In five sentences:
 
 1. Every reviewer finding is answered at its commit: fixed, wrong, minor and dropped, or filed
    ([`../DEV.md`](../DEV.md) → *Commits*).
-2. A commit may only file a wrong result in a file it didn't touch.
+2. A commit may only file a wrong result in a file it didn't touch, or, from an unattended fix, one shown to be older than the fix.
 3. GitHub issues are the only list: wrong results, or something really hit, with evidence. Each is verified once.
 4. The night fixes from the top of the list, and merging the fix closes the issue.
 5. A wrong result that ordinary use hits never drops off the list.
@@ -186,6 +186,24 @@ A label changed on GitHub wins. No rule matches: `area: other`. A fix session ta
 for a cause they share first; in `other`, only those on one file. Issues whose fix changes a result go in a session of
 their own, so their PR, which waits for you, holds up no other fix.
 
+**A night fix's own bug.** An unattended fix changes its diff only for its own fault: one in its own lines, a part of its bug still
+open, or anything worse than on main. That blocks until it is fixed. A similar bug that was on main before is an *older neighbour*: it neither
+changes the diff nor blocks, even in a file the fix changes. Commits you or an interactive session make keep the old rule.
+
+- **Its own lines are its own.** A finding in a line the fix changed, or within 3 lines of one (`older.BESIDE`), counts as its own whatever
+  an agent says: main often gives a wrong result there too, because that is the bug being fixed.
+- **Shown, not claimed** (`scripts/judge/older.py`). The fix agent tags it `filed: <what goes wrong>`. A second sandboxed agent, on the commit
+  the branch shares with main, looks for the same fault there ($3 at most). For a `reproduced` finding, and any in a function the
+  fix changes, it must give a command and the output that shows it; else the cited code there is enough. It also says whether the fault is
+  part of the fix's own bug. A `dropped_no_action` for a `confirmed` or `reproduced` finding is checked the same way.
+- **Not shown is its own.** The fix agent gets it back once, to fix it or show it is wrong; left open, the fix is yours.
+- **One follow-up issue** for all older ones of a fix, on the usual filing rules (`file_tags`); one that another open issue, or one declined as not ordinary, lists at that very place gets its number instead; one whose issue was fixed is filed anew. One that ordinary use doesn't hit, or
+  in our own tools, is dropped with the reason, and left out of the weekly sample of rejections. If the issue can't be opened, the fix waits at stage `recital` for the next run, and the log names each finding.
+- **The commit hook** lets `filed` stand in a changed file only with both `git -c cecelia.nightFix=true`, which only `auto_fix.py` passes, and a
+  `base_check` row in the events log that shows that finding older, for this branch and parent commit.
+- **To check it later:** the `base_check` rows hold each finding's slug, file, evidence, and issue number or drop reason. Weigh them, per
+  merged night fix, against the recital rounds each fix took and how many stopped on the round limit.
+
 **Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every bug verify called
 `fix`, the most important first (wrong results, then by impact, then the oldest), and every `decide` one you
 answered (briefed on your answer, else the recommendation), or the first N sessions, without you: one session per bundle, one working at a time; unattended (the nightly window, `--detach`) the next starts while one waits on its PR's CI, so the agents never overlap but the ~20 min CI wait is worked (`CI_OVERLAP` = 2); `--dry-run` prints the briefs, with a live line
@@ -197,17 +215,16 @@ PR is open, or that a session started by hand in the last 7 days, gets no sessio
 holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<key>` /
 `fix-bundle-<key>`), runs it under the verify sandbox (no network, no `~/.config/gh`) with
 `acceptEdits` keeping edits in the worktree, then stages the diff, runs recital, resumes the agent
-to act on the findings and tag them, and runs recital again while that changed the diff. The first
-round's brief makes the advisory same-shape notes (`**plausible**` fanout, `**inferred**` result) part
-of the fix (`ADVISORIES_BRIEF`); from round 2 the agent may change the diff only for a bug in its own
-lines, and files a wrong result that ordinary use hits, in a file it doesn't change (not our own tools) (the script opens the issue and puts its
-number in the tag, `file_tags`) or drops a lesser one with the reason (`NARROW_BRIEF`), so the rounds settle. Up to
+to act on the findings and tag them, and runs recital again while that changed the diff. Each fix is limited to its own bug in every round (`OWN_BRIEF`, see *A night fix's
+own bug* below). Up to
 `RECITAL_ROUNDS`, then it goes back to you, or until the session's agent has spent its cap (`session_cap`: $10 for one bug, $2 more
 for each further one, at most $20). A fix that the cap, the usage limit or a failed call stops here, before its PR, stays uncommitted in its
 worktree at stage `recital`, off your queue: the next run takes it on before any new session (`review.stopped`, `resume_one`).
-A recap session (a cap of $10) reports the fix, then recital reviews the whole diff again before anything is committed. After
+A recap session (a cap of $10) reports the fix, then recital reviews what changed since its last round (the whole diff if none finished) before anything is committed. After
 two such runs (`MAX_RESUMES`), or when the worktree can't be used, it is yours; nor does a run take one you started a session
-on. On 26 December eight finished fixes sat uncommitted because a flat $10 cap stopped two bundles after round 1. An agent that reverts its whole fix on a finding leaves
+on. The same goes for a reviewed fix that its tags stop: a `filed` finding whose issue couldn't be opened, a base check that didn't run, or a commit the recital hook refused twice over a tag. The hook wants a tag for every finding logged on the branch and its parent commit, so each round
+also lists the earlier ones with none (`owed_findings`): a resumed fix has those of the session before it, whose tags went
+with it. On a refusal the same agent is asked once more for tags (`retag_brief`), without changing a file. On 26 December eight finished fixes sat uncommitted because a flat $10 cap stopped two bundles after round 1. An agent that reverts its whole fix on a finding leaves
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main

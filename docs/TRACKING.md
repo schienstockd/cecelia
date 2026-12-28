@@ -868,6 +868,16 @@ C's first frame), then join A and C as proposed. The join is the same either way
 cut into pieces, so look before applying. Limits: `TRACK_TOUCH_*` in `track_correction.jl`; *touch frames* in *Flagging*, 0 turns it off.
 Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
 
+**While edits wait in the viewer's log, the flags are looked for in the cells as shown** (`pending=1`,
+`app/src/tracking/waiting_scan.jl`): the tracks of the replay, and centre and size counted from the pixels for every cell
+whose outline a waiting edit changed. *Update measures* will write the same numbers, so a flag fixed or called fine stays
+away after it. A cell drawn or split off that is in no track gets a flag of its own (kind `new`); which track it belongs to
+is for the user to say. Splitting two touching cells does not mend the track, so that flag stays while a track that went into the
+touch still ends before one that came out of it starts; it is marked `outlineFixed` once the shared object is put right in every frame. Both flags last
+until *Update measures*: afterwards the sizes are right and the cell is in the table, and the break is found again only if
+it is within the limits of a gap. All this is for two touching cells: in a cluster of three, the second flag can go
+once the first two tracks are joined, and is then not counted before the update. Joining before splitting avoids it. The timeline scans the stored tracks, since those are the ones it draws.
+
 **A flag with nothing to fix can be called fine** (`app/src/tracking/fine_flags.jl`). Selecting a flagged lane lists its
 flags; *Fine* takes one off the list, and *Flagging* lists those taken off. Track ids change with every edit, so a
 flag is known by the edit it proposes and the cells that is about, with frame and position (`flag_key`). It stays away when

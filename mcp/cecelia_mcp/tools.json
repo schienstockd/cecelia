@@ -8,7 +8,7 @@
     "drive": "moves the user's screen (a frame, a page); nothing is saved",
     "run": "starts work (tasks, chains, scratch code) — the autonomous server only",
     "report": "drafts a bug report on this machine for the user to send; never posts it",
-    "plumbing": "session bookkeeping (pairing, the observer loop); not a capability"
+    "plumbing": "session bookkeeping (pairing, the observer loop, a leads run's own comparisons); not a capability"
   },
   "observer": {
     "list_projects": "read",
@@ -120,7 +120,8 @@
     "register_push_target": "plumbing",
     "poll_observations": "plumbing",
     "set_observer_active": "plumbing",
-    "get_observer_stats": "plumbing"
+    "get_observer_stats": "plumbing",
+    "compare": "plumbing"
   },
   "autonomous": {
     "get_lock": "read",

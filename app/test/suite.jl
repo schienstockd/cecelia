@@ -139,6 +139,7 @@ include(joinpath(@__DIR__, "suite", "result_review_region_edge_text.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_waves.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_edge_profile_stale_ns.jl"))
 include(joinpath(@__DIR__, "suite", "edge_profile.jl"))
+include(joinpath(@__DIR__, "suite", "plot_quantity_every_image.jl"))   # a measure's kind, from every image
 include(joinpath(@__DIR__, "suite", "proximity_single_population.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_reference_superset.jl"))
 
@@ -487,6 +488,7 @@ include(joinpath(@__DIR__, "suite", "result_review_leads_tracked_key.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_leads_partly_tracked.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_leads_match_depth.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_leads_class_gate.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_leads_class_threshold.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_leads_gate_that_differs.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_claim_same_source.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_custom_v3_checkpoint_cite.jl"))
@@ -693,6 +695,11 @@ include(joinpath(@__DIR__, "suite", "track_join_grandmother_kept.jl"))
 include(joinpath(@__DIR__, "suite", "label_edits.jl"))   # edits drawn in the viewer: log, overlay, Draw rule
 include(joinpath(@__DIR__, "suite", "label_edits_replaced_mask.jl"))   # no log pairs two masks
 include(joinpath(@__DIR__, "suite", "track_edits.jl"))   # track edits in the same log: replay, retiring, which runs wait
+include(joinpath(@__DIR__, "suite", "waiting_scan.jl"))   # the cells the flags are looked for in while edits wait
+include(joinpath(@__DIR__, "suite", "result_review_touch_flag_waiting.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_touch_flag_swapped.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_touch_flag_short.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_touch_flag_partly_cut.jl"))
 include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
 
 # ── Which segmentation / version a result came from ───────────────────────

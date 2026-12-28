@@ -22,6 +22,8 @@ These change results when old work is re-run or re-opened:
 - **Smoothing with *Gated*** no longer counts the empty border of a drift-corrected movie as noise-free, so movies that drifted are smoothed as much as those that didn't. Re-run those.
 - **Smoothing with *Farneback*, and Flow-based registration,** now follow motion in dim images, and in images with values in 0–1. Both left them almost unmoved before. Re-run those.
 - **Flow-based registration, Within-stack alignment, Bin, Resample Z, Bit depth, the projections and registering staining cycles** round to whole counts. They cut the fraction off, which lost about half a count per pixel; a sum too large for the image type now stays at the maximum. Re-run dim images.
+- **Cluster tracks when the first image has no tracks** left out speed, straightness and other whole-track measures. A picked measure no image has now stops the run. Re-run such sets.
+- **Results on "mostly X" populations** go out of date when a gate or threshold behind them changes. Existing ones show so once; re-run them.
 
 ### Added
 
@@ -48,6 +50,7 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Splitting a cell after a multi-pass segmentation** keeps its `pass`: the new part no longer drops out of populations filtered on it. Cells split before this stay as they are.
 - **Correcting tracks that divide**: with Track branching on, daughters now follow the cell that divided when you join, split or remove it. They kept naming the old track.
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
@@ -58,6 +61,10 @@ These change results when old work is re-run or re-opened:
 - **Methods text for Distance to region edge** says when the image border counts as an edge: sparse cells or drift padding. Check text written from it (#3432).
 - **Methods describes tracking of a whole segmentation**: with no population picked, the report only said the step was run.
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
+- **Redrawing a gate marks Cluster tracks results out of date** when they used that population's share. Applies to runs made from now on.
+- **Shape measures with few values** (Euler number) plot as amounts also when the first image or segmentation was measured without them.
+- **Motif discovery** finds the HMM state when the first image has none.
+- **Find leads and the Methods report** take the "mostly" threshold into account: one that differs between images is an open question, and a changed one is stated.
 
 ## [0.2.15] — 2026-12-23
 

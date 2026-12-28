@@ -112,6 +112,7 @@ function _build_label_update(img, raw, vn, st, store, siblings, table, work, mea
            seq = last(st.edits).seq, axes = [string(a) for a in (:T, :Z, :Y, :X) if a in img_axes(img)],
            planes = [(; t, z, runs = [(r.x, r.y, r.len, r.before, r.after) for r in runs])
                      for ((t, z), runs) in st.runs],
+           newCells = label_edit_new_cells(st.edits),
            siblings = [(; store = s.path, copy = joinpath(mask_dir, basename(s.path)), s.derived) for s in siblings],
            halo = last_halo_settings(img, vn), resultFile = result),
         run_dir; on_log, on_progress, on_process) || return nothing
@@ -155,6 +156,10 @@ function _build_label_update(img, raw, vn, st, store, siblings, table, work, mea
                      "upTo" => last(st.edits).seq, "journal" => label_edit_journal(st.edits), "qc" => qc,
                      "afParams" => af)
 end
+
+"""`(id, id it was split from)` of every cell `edits` made, oldest first; 0 for one drawn or painted."""
+label_edit_new_cells(edits::AbstractVector{LabelEdit})::Vector{Tuple{Int,Int}} =
+    [(e.cell, e.kind == "split" ? Int(first(last(first(e.planes))).before) : 0) for e in edits if e.isnew]
 
 """The correction journal's entries for `edits` (`append_label_corrections!`), one per action that changed pixels.
 `ids`: every cell it changed."""

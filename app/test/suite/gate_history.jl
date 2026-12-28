@@ -83,6 +83,11 @@ end
                  add_pop!(m, "left"; parent = ROOT, gate = RectangleGate("centroid_x", "centroid_y", 0.0, 50.0, 0.0, 50.0));
                  pop_gate_hashes(rt(m))["/left"])
     @test pos("um") != pos("px")
+    # a position gate under a parent that moved: its hash moves with the parent, its own definition did not
+    td = mktempdir(); m = mk(10.0)
+    add_pop!(m, "left"; parent = "/a", gate = RectangleGate("centroid_x", "centroid_y", 0.0, 50.0, 0.0, 50.0))
+    save_pop_tree!(m, td); set_gate!(m, "/a", _gh_rect(1.0, 10.0)); save_pop_tree!(m, td)
+    @test only(read_gating_history(td, "B")[end]["changes"])["path"] == "/a"
     # a px → µm restamp of an intensity-only map (the image form of load does it) is no change: no entry
     td = mktempdir(); m = mk(10.0); save_pop_tree!(m, td); n = length(read_gating_history(td, "B"))
     m.spatial_unit = "um"; save_pop_tree!(m, td)
@@ -90,6 +95,47 @@ end
     # a copy of the gate on another image is the same gate
     m2 = mk(10.0); m2.value_name = "C"
     @test pop_gate_hashes(rt(m2)) == ha
+end
+
+@testset "Gate hash: a \"mostly\" population moves with every gate and setting that decides its tracks" begin
+    function mk(edit! = identity)
+        m = PopulationTree(pop_type = "flow", value_name = "B")
+        add_pop!(m, "all"; gate = _gh_rect(0.0, 100.0))
+        add_pop!(m, "fast"; parent = "/all", gate = _gh_rect(0.0, 10.0))
+        add_pop!(m, "slow"; parent = "/all", gate = _gh_rect(10.0, 20.0))
+        add_pop!(m, "mostly fast"; parent = "/all", track_class_of = "/all/fast")
+        edit!(m)
+        m
+    end
+    rt(m) = from_tree(JSON3.read(JSON3.write(to_tree(m)), Dict{String,Any}))
+    hash_of(edit!) = pop_gate_hashes(rt(mk(edit!)))["/all/mostly fast"]
+    h = hash_of(identity)
+    settings!(th, lv) = m -> (m.pops["/all"].track_class = Dict{String,Any}("threshold" => th, "level" => lv))
+    # each changes which tracks are "mostly fast"
+    @test hash_of(m -> set_gate!(m, "/all/fast", _gh_rect(1.0, 10.0))) != h
+    @test hash_of(m -> set_gate!(m, "/all/slow", _gh_rect(9.0, 20.0))) != h       # a track can tie with a sibling
+    @test hash_of(m -> add_pop!(m, "mid"; parent = "/all", gate = _gh_rect(5.0, 15.0))) != h
+    @test hash_of(settings!(0.8, 1)) != h
+    split!(m) = (add_pop!(m, "s1"; parent = "/all/slow", gate = _gh_rect(10.0, 12.0));
+                 add_pop!(m, "s2"; parent = "/all/slow", gate = _gh_rect(12.0, 20.0)))
+    @test hash_of(m -> (split!(m); settings!(0.5, 2)(m))) != hash_of(split!)
+    # none of these does: the defaults written out, a level with nothing below, renames, colour
+    @test hash_of(settings!(0.5, 1)) == h
+    @test hash_of(m -> rename_pop!(m, "/all/fast", "quick")) == h
+    @test hash_of(m -> rename_pop!(m, "/all/slow", "calm")) == h
+    @test hash_of(m -> (m.pops["/all/fast"].colour = "#123456")) == h
+
+    # the history keeps the state a changed threshold replaced, so the old hash still names its gate
+    td = mktempdir(); m = mk(); save_pop_tree!(m, td)
+    settings!(0.8, 1)(m); save_pop_tree!(m, td)
+    e = read_gating_history(td, "B")
+    @test length(e) == 2 && only(e[2]["changes"])["path"] == "/all/mostly fast"
+    s = gate_state_for_hash(td, "B", h)
+    @test s !== nothing && !s.current && s.path == "/all/mostly fast"
+    # renaming the child is one move
+    rename_pop!(m, "/all/fast", "quick"); save_pop_tree!(m, td)
+    c = only(read_gating_history(td, "B")[3]["changes"])
+    @test c["kind"] == "move" && c["path"] == "/all/quick"
 end
 
 @testset "Run log stamps the hash of each gate a run read" begin
@@ -127,6 +173,25 @@ end
                               Dict{String,Any}("valueName" => "B", "popsToCluster" => ["B/qc/_tracked"]); task_id = tt)
         close_run_log!(img, tt, "done")
         @test "clustTracks.cluster" in get(run_pop_reads(img), ("B", "/qc"), String[])
+        # …and a population whose SHARE a track run clusters on is read as well: stamped with its gate,
+        # guarded, and followed through a rename
+        share = Dict{String,Any}("valueName" => "B", "popsToCluster" => ["B/_tracked"], "clusterMeasures" => ["live.track.speed", "popfrac:/qc"])
+        gs = run_gates("clustTracks.cluster", img, share)
+        @test gs == Any[Dict{String,Any}("valueName" => "B", "path" => "/qc", "hash" => hq, "uid" => uq)]
+        ts = "ghs-$(rand(1000:9999))"
+        Cecelia.open_run_log!(img, "clustTracks.cluster", "B", share; task_id = ts, gates = gs)
+        close_run_log!(img, ts, "done")
+        shared(e) = Cecelia.run_log_row(only(filter(e -> String(get(e, "taskId", "")) == ts, read_run_log(img)))).params["clusterMeasures"]
+        rename_pop_refs!(img, "B", ["/qc" => "/live"]; pop_type = "track")      # a track gate of that name: not it
+        @test shared(img) == ["live.track.speed", "popfrac:/qc"]
+        rename_pop_refs!(img, "B", ["/qc" => "/live"])
+        @test shared(img) == ["live.track.speed", "popfrac:/live"]
+        @test "clustTracks.cluster" in get(run_pop_reads(img), ("B", "/live"), String[])
+        rename_pop_refs!(img, "B", ["/live" => "/qc"])
+        lv = Cecelia._history_leaves("clustTracks.cluster")
+        two = merge(share, Dict{String,Any}("popsToCluster" => ["B/_tracked", "T/"]))
+        @test Set(Cecelia.gated_pop_refs(two, lv; all_pickers = true)) == Set([("B", "/qc"), ("T", "/qc")])
+        @test Cecelia.rename_pop_in_params(two, lv, "B", "B", ["/qc" => "/live"])["clusterMeasures"] == share["clusterMeasures"]
         # a pre-uid sidecar: `resolve_pop_type` saves the backfilled uids before `run_gates` reads them,
         # so the stamp names a uid the sidecar keeps
         gp = gating_path(img._dir, "B"; pop_type = "flow")

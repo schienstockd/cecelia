@@ -896,7 +896,7 @@ def run_recital(
 
     - `staged_tree`: the index as a tree (`git write-tree`). With it, a repeat round on the same
       change (branch @ parent SHA) reuses each reviewer's last section when the tree is unchanged,
-      else reviews only the change since then. None (a diff from stdin) = every round is a full one.
+      else reviews only the change since then. None (a diff from stdin that isn't the staged one) = every round is a full one.
     - `rounds_dir`: where the rounds are kept; default `<git dir>/recital-rounds` (tests pass one).
     - `test_value_check`: the test value section's producer (`test_value.run_test_value_check`), run in
       a thread beside the reviewers. Default: the real one, unless `claude_runner` is injected (a test),

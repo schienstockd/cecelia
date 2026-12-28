@@ -1160,6 +1160,27 @@ def read_label_passes(path):
             for e in entries]
 
 
+def with_new_cells(entries, new_cells):
+    """`write_label_passes` entries after hand edits made ``new_cells`` (``[(id, parent id), …]``, oldest first).
+
+    A split-off cell is of its parent's pass; one drawn by hand (parent 0) is of none. Its id is taken out
+    of any range first: a range is an upper bound, so the next free id can fall in the last pass's.
+    """
+    entries = list(entries)
+    for cell, parent in new_cells:
+        group = label_pass_lookup(entries)(parent)
+        cut = []
+        for e in entries:
+            if e['from'] <= cell <= e['to']:
+                cut += [{**e, 'to': cell - 1}, {**e, 'from': cell + 1}]
+            else:
+                cut.append(e)
+        entries = [e for e in cut if e['from'] <= e['to']]
+        if group is not None:
+            entries.append({'group': group, 'from': cell, 'to': cell})
+    return entries
+
+
 def write_label_edits_mark(path, log_id, seq):
     """Record that the hand edits of edit log ``log_id``, up to number ``seq``, are in this label store.
 
