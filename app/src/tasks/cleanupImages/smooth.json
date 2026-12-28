@@ -16,7 +16,7 @@
     { "showIf": { "temporalFrames": { "above": 2 }, "temporalStat": "median" }, "text": " Time-lapse images then had a running median over up to {temporalFrames}, which dims or removes fast-moving cells." },
     { "showIf": { "temporalFrames": { "above": 2 }, "temporalStat": "mean" }, "text": " Time-lapse images then had a running mean over up to {temporalFrames}, which smears moving cells." },
     { "showIf": { "temporalFrames": { "above": 2 }, "temporalStat": "gated" }, "text": " Time-lapse images were then averaged over up to {temporalFrames}, each weighted by its local agreement with the current one, so moving or bright structures are averaged less than background." },
-    { "showIf": { "temporalFrames": { "above": 2 }, "temporalStat": "farneback" }, "text": " Time-lapse images were then averaged over up to {temporalFrames}, each warped onto the current one by Farnebäck optical flow; in dim images the estimated flow is close to zero, and moving cells are smeared." },
+    { "showIf": { "temporalFrames": { "above": 2 }, "temporalStat": "farneback" }, "text": " Time-lapse images were then averaged over up to {temporalFrames}, each warped onto the current one by Farnebäck optical flow, estimated on the summed channels; dim images were scaled up by one factor per image for that estimate only." },
     { "showIf": { "restoreDynamicRange": true }, "text": " In integer images, all smoothed channels were then multiplied by one factor per image to restore the brightness range, so their intensities are not directly comparable between images or with unsmoothed channels." }
   ],
   "useWhen": [
@@ -153,7 +153,7 @@
         { "label": "Gated",  "value": "gated",
           "help": "Averages only where frames agree: smooths background, leaves moving and bright cells nearly as they were. Takes minutes." },
         { "label": "Farneback (flow-warped)", "value": "farneback",
-          "help": "Warps neighbours onto the centre via dense flow, then averages. Needs bright signal: on dim data the flow is near zero and it acts like Mean." }
+          "help": "Warps neighbours onto the centre via dense flow, then averages. Cells close to the noise are followed only in part, so they still smear." }
       ],
       "tip": "Gated keeps moving cells sharp; median dims or removes them, mean smears them",
       "figure": "smoothMethod"

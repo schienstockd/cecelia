@@ -31,6 +31,7 @@ https://github.com/niaid/sitk-ibex — vendored as ``python/sitkibex``).
 import numpy as np
 
 import cecelia.utils.tissue_utils as tissue_utils
+import cecelia.utils.zarr_utils as zarr_utils
 
 #: A reference plane larger than this (pixels) is registered on the pyramid (this module); smaller
 #: ones keep the whole-plane sitkibex path. Same bound the import probe reads whole planes up to.
@@ -222,10 +223,7 @@ def warp_tile(read_src, src_hw, tx, a, y0, y1, x0, x1, dtype):
     out = sitk.Resample(src, (int(x1 - x0), int(y1 - y0)), tx, sitk.sitkLinear,
                         (float(x0), float(y0)), (1.0, 1.0), (1.0, 0.0, 0.0, 1.0), 0.0, sitk.sitkFloat32)
     arr = sitk.GetArrayFromImage(out)
-    info = np.iinfo(dtype) if np.issubdtype(dtype, np.integer) else None
-    if info is not None:
-        arr = np.clip(np.rint(arr), info.min, info.max)
-    return arr.astype(dtype, copy=False)
+    return zarr_utils.cast_to_store(arr, dtype)
 
 
 def tiles(hw, tile=None):
