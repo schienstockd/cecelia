@@ -131,7 +131,7 @@ sequenceDiagram
 | 13 | `api/src/server.jl` | `"/api/kiwi/turn" => (req, body_bytes) -> (api_kiwi_turn(body_bytes)),` |
 | 14 | `api/src/kiwi_api.jl` | `function kiwi_start_turn(` |
 | 14 | `api/src/kiwi_turn.jl` | `turn(p, sid) = (r = Cecelia.run_agent_turn(agent, p, mcp_config_path; session_id = sid,` |
-| 14 | `api/src/observer_api.jl` | `function _write_observer_mcp_config(; headless::Bool = false)::String` |
+| 14 | `api/src/observer_api.jl` | `function _write_observer_mcp_config(; headless::Bool = false, leads_run::AbstractString = "")::String` |
 | 14 | `app/src/ai/agent_runner.jl` | `function _build_claude_cmd(a::ClaudeAgent, mcp_config_path::AbstractString;` |
 | 14 | `app/src/ai/agent_runner.jl` | `"--mcp-config", String(mcp_config_path),` |
 | 15 | `app/src/ai/agent_runner.jl` | `function observer_mcp_spec(` |

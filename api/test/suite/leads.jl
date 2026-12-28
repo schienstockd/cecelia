@@ -1,0 +1,367 @@
+# Find leads, the run (api/src/leads.jl, docs/todo/FIND_LEADS_PLAN.md): the two turns with a scripted engine
+# that calls `compare` as the MCP tool does, the ledger, the entry, and the routes. No quota spent.
+
+# Each step of the script is a function (prompt, run id) → AgentResult: a step can compare, wait or stop the run
+# while its turn is going. The run id is read where the MCP server reads it, the turn's own MCP config.
+struct _LeadsFake <: Cecelia.AgentBackend
+    script::Vector{Function}
+    seen::Vector{NamedTuple}
+end
+Cecelia.agent_available(::_LeadsFake) = true
+Cecelia.agent_capabilities(::_LeadsFake) = (; native_schema = true, native_mcp = true, resumable = true)
+function Cecelia._run_agent_once(a::_LeadsFake, prompt, cfg; session_id, kw...)
+    env = JSON3.read(read(cfg, String)).mcpServers[Symbol(Cecelia.OBSERVER_MCP_NAME)].env
+    run = string(get(env, :CECELIA_LEADS_RUN, ""))
+    push!(a.seen, (; prompt = String(prompt), run, session_id = String(session_id), kw...))
+    popfirst!(a.script)(String(prompt), run)
+end
+_leads_says(reply) = Cecelia.AgentResult(true, "", 10, 20, "s1", "", JSON3.read(JSON3.write(reply)), String[])
+_leads_dies(why) = Cecelia.AgentResult(false, "", 0, 0, "", why)
+
+# Six copies of the committed tracked movie, mice M1–M6, three per panel. Cells right of the middle are 40 %
+# faster; `left` and `right` are gates on position, `most` holds nearly all of both.
+function _leads_project(f)
+    fx = fixture_for(:cells, :movie, :tracked, Symbol("track-table"))
+    conf = cecelia_conf(); dirs = get!(conf, "dirs", Dict{String,Any}())
+    had = haskey(dirs, "projects"); old = get(dirs, "projects", nothing)
+    dirs["projects"] = mktempdir()
+    old_agent = _KIWI_AGENT[]
+    try
+        proj = create_project!(name = "api-leads")
+        set = add_set!(proj; name = "movies"); save!(proj)
+        src = Cecelia._load_image(fx.dir)
+        for k in 1:6
+            img = add_image!(set; name = "movie-$k")
+            cp(joinpath(fx.dir, "labelProps"), joinpath(img._dir, "labelProps"); force = true)
+            img.label_props = deepcopy(src.label_props); img.im_channel_names = deepcopy(src.im_channel_names)
+            img.meta = deepcopy(src.meta)
+            img.attr["Mouse"] = "M$k"; img.attr["Panel"] = k <= 3 ? "A" : "B"
+            Cecelia.save!(img)
+            p = img_label_props_path(img, "B"); df = label_props(p) |> as_df
+            mid = Float64(sort(df.centroid_x)[length(df.label) ÷ 2])
+            planted = (1 + 0.03k) .* df[!, "live.cell.speed"] .* ifelse.(df.centroid_x .> mid, 1.4, 1.0)
+            label_props(p) |> add_obs(Cecelia.DataFrame("label" => df.label, "live.cell.speed" => planted)) |> Cecelia.save!
+            m = load_pop_tree(img; value_name = "B")
+            for (n, lo, hi) in (("left", -1e6, mid), ("right", mid + 1e-3, 1e6), ("most", -1e6, 1e6))
+                add_pop!(m, n; gate = RectangleGate("centroid_x", "centroid_y", LinearTransform(), LinearTransform(), lo, hi, -1e6, 1e6))
+            end
+            save_pop_tree!(m, img)
+        end
+        f(proj, set)
+    finally
+        _KIWI_AGENT[] = old_agent
+        had ? (dirs["projects"] = old) : delete!(dirs, "projects")
+    end
+end
+_leads_design!(proj, set; kw...) = set_experiment_design!(proj, set, experiment_design_from(merge(
+    Dict{String,Any}("group" => ["Panel"], "parents" => ["Mouse"], "status" => "confirmed", "question" => "Does the panel matter?"),
+    Dict{String,Any}(string(k) => v for (k, v) in kw))))
+
+_leads_post(f, b) = (r = _post(f, b); (r[1], JSON3.read(r[2], Dict{String,Any})))
+_leads_get(uid, set_uid) = JSON3.read(api_leads_status(HTTP.Request("GET", "/api/leads/status?projectUid=$uid&setUid=$set_uid"))[2], Dict{String,Any})
+_leads_wait(uid) = (t0 = time(); while haskey(_LEADS_RUNS, uid) && time() - t0 < 120; sleep(0.05); end; !haskey(_LEADS_RUNS, uid))
+_leads_md(uid, id) = read(joinpath(Cecelia.projects_dir(), uid, "blackboard", id, "entry.md"), String)
+
+const _LEADS_SPEED = Dict("measure" => "live.cell.speed", "pops" => ["B/left", "B/right"])
+const _LEADS_AREA  = Dict("measure" => "area", "pops" => ["B/left", "B/right"])
+_leads_ask(run, c) = _leads_post(api_leads_compare, merge(Dict{String,Any}("runId" => run), c))
+_leads_named(id, higher = "right", sentence = "Cells on the right move faster than cells on the left."; why = "They sit side by side.") =
+    Dict("comparison" => id, "higher" => higher, "sentence" => sentence, "why" => why)
+
+@testset "leads: every Kiwi read tool is offered to the first turn or withheld with a reason" begin
+    @test all(t -> t in KIWI_READ_TOOLS, LEADS_FIND_TOOLS)
+    @test isempty(intersect(Set(LEADS_FIND_TOOLS), keys(LEADS_FIND_WITHHELD)))
+    @test Set(KIWI_READ_TOOLS) ⊆ union(Set(LEADS_FIND_TOOLS), keys(LEADS_FIND_WITHHELD))
+    @test keys(CLAIM_REVIEW_WITHHELD) ⊆ keys(LEADS_FIND_WITHHELD)      # the analyst's reasoning, as the claim review withholds it
+    # `compare`: this turn has it; Kiwi, both reviews and the second turn are denied it by name
+    @test LEADS_COMPARE_TOOL in leads_find_tools() && !(LEADS_COMPARE_TOOL in _kiwi_denied_tools(leads_find_tools()))
+    for others in (_kiwi_allowed_tools(), claim_review_tools(), acq_review_tools(), String[])
+        @test !(LEADS_COMPARE_TOOL in others) && LEADS_COMPARE_TOOL in _kiwi_denied_tools(others)
+    end
+end
+
+@testset "leads: what the first turn's answer may say" begin
+    row(id, key, effect; pops = ["T/qc/P14", "T/qc/OTI/_tracked"], groups = String[], measure = "live.track.speed") = id => Dict{String,Any}(
+        "id" => id, "key" => key, "effect" => effect, "contrast" => Dict{String,Any}("measure" => measure, "pops" => pops, "groups" => groups))
+    rows = Dict{String,Any}(row("c1", "k1", 2.0), row("c2", "k2", -1.0; pops = ["T/_tracked"], groups = ["A", "Day 2"]), row("c3", "k1", 2.0))
+    check(leads...; dropped = Set{String}()) = (shape = String[]; r = leads_check_find(Dict("leads" => collect(leads)), rows, dropped; shape_out = shape); (r..., shape))
+    # a name with a number in it is no amount, and a side may be named in full
+    claims, errors, _ = check(_leads_named("c1", "T/qc/OTI", "OTI tracks are faster than P14 tracks."))
+    @test isempty(errors) && only(claims)["comparison"] == "c1" && only(claims)["text"] == "OTI tracks are faster than P14 tracks."
+    @test isempty(check(_leads_named("c1", "OTI", "OTI tracks are faster than P14 tracks."; why = "Speed, how straight a cell goes, and how far it gets belong together."))[2])
+    @test isempty(check(_leads_named("c2", "A", "Tracks are faster in A than in Day 2, also CD8 ones."))[2])
+    # an id it never got is an error and no claim; the rest is wording, and the app's sentence stands in
+    claims, errors, shape = check(_leads_named("c9"))
+    @test isempty(claims) && occursin("\"c9\", which you did not make", only(errors)) && isempty(shape)
+    for (sentence, higher, needle) in (("OTI is faster by 10 %.", "OTI", "states an amount"), ("OTI is twice as fast.", "OTI", "states an amount"),
+                                       ("OTI is faster. It is also larger.", "OTI", "more than one sentence"), ("O" ^ 300, "OTI", "longer than"), ("", "OTI", "is empty"),
+                                       ("P14 is slower than OTI.", "OTI", "must name OTI first"), ("OTI is not slower than P14.", "OTI", "must name OTI first"), ("OTI is faster.", "OTI", "both OTI and P14"))
+        claims, errors, shape = check(_leads_named("c1", higher, sentence))
+        @test errors == shape && occursin(needle, only(errors)) && only(claims)["text"] == "Speed is higher in OTI than in P14."
+    end
+    @test any(contains("comparison c1 has it in T/qc/OTI"), check(_leads_named("c1", "P14", "P14 is faster than OTI."))[2])
+    # "OTI" inside "non-OTI" is not OTI; a one-letter group is not the article
+    @test _leads_order_problem("Non-OTI cells are larger than OTI cells.", "non-OTI", "OTI") == "" && _leads_order_problem("Non-OTI cells are larger than OTI cells.", "OTI", "non-OTI") != ""
+    @test _leads_order_problem("Cells in high-mix areas are faster than those in low-mix ones.", "high mix", "low mix") == "" && _leads_order_problem("There is a gap to B.", "A", "B") != ""
+    @test only(check(_leads_named("c2", "Day 2", "x"))[1])["text"] == "Speed is higher in A than in Day 2 for T."
+    @test only(check(_leads_named("c1", "OTI", "OTI is faster than P14."; why = "It is 3 times the usual."))[1])["why"] == ""
+    # the same comparison under two ids, a dropped one, a sixth
+    @test length(check(_leads_named("c1", "OTI", "OTI is faster than P14."), _leads_named("c3", "OTI", "OTI is faster than P14."))[1]) == 1
+    claims, errors, _ = check(_leads_named("c1", "OTI", "OTI is faster than P14."); dropped = Set(["k1"]))
+    @test isempty(claims) && occursin("dropped by the analyst", only(errors))
+    @test occursin("at most 5", check((_leads_named("c1", "OTI", "OTI is faster than P14.") for _ in 1:6)...)[2][1])
+    @test check() == (Dict{String,Any}[], String[], String[])          # none is an answer
+    @test !isempty(leads_check_find(Dict("note" => "x"), rows)[2])
+
+    offered = Dict("L1" => ["area", "sphericity"])
+    second(checks...) = leads_check_doubt(Dict("checks" => [Dict("lead" => l, "measure" => m, "shows" => s) for (l, m, s) in checks]), offered)
+    @test only(second(("L1", "area", "Size alone would do it."))[1])["measure"] == "area"
+    @test occursin("not one of L1", only(second(("L2", "area", "x"))[2])) && occursin("not listed for L1", only(second(("L1", "speed", "x"))[2]))
+end
+
+@testset "leads: a whole run, from start to the entry" begin
+    _leads_project() do proj, set
+        uid = proj.uid
+        fake = _LeadsFake(Function[], NamedTuple[])      # from the start: a machine without Claude Code answers "noAgent" to everything
+        _KIWI_AGENT[] = _ -> fake
+        # what has to be there first
+        st = _leads_get(uid, set.uid)
+        @test !st["canStart"] && st["reason"] == "noDesign" && !isempty(st["message"])
+        @test _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid)) ==
+              (409, Dict{String,Any}("error" => st["message"], "reason" => "noDesign"))
+        _leads_design!(proj, set; status = "inferred")
+        @test _leads_get(uid, set.uid)["reason"] == "notConfirmed"
+        _leads_design!(proj, set; parents = ["Panel"], group = String[])
+        @test _leads_get(uid, set.uid)["reason"] == "tooFewReplicates"
+        _leads_design!(proj, set)
+        write_qc(set._images[2], "segment.x", "B",
+                 [qc_finding("warn", "x.few", "Few cells here", "Look again.")])
+
+        st = _leads_get(uid, set.uid)
+        @test st["canStart"] && st["reason"] === nothing && st["replicate"] == Dict("attrs" => ["Mouse"], "name" => "Mouse", "n" => 6, "one" => "mouse", "many" => "mice")
+        @test st["group"]["values"] == [Dict("value" => "A", "n" => 3), Dict("value" => "B", "n" => 3)]
+        @test only(filter(w -> w["code"] == "x.few", st["warnings"]))["images"] == ["movie-2"]
+        @test st["lastEntry"] === nothing && st["lastRun"] === nothing && st["count"] == 0
+
+        # no run, no comparison: not with a made-up run, not with none
+        @test _leads_ask("", _LEADS_SPEED)[1] == 409 && _leads_ask("20260101T000000000-abcd", _LEADS_SPEED)[1] == 409
+
+        replies = Any[]
+        append!(fake.script, [
+            function (_, run)
+                push!(replies, _leads_ask(run, _LEADS_SPEED), _leads_ask(run, merge(_LEADS_SPEED, Dict("pops" => ["B/left"], "groups" => ["A", "B"]))),
+                      _leads_ask(run, merge(_LEADS_SPEED, Dict("measure" => "centroid_x"))), _leads_get(uid, set.uid))
+                # a second start while this one runs
+                push!(replies, _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid)))
+                _leads_says(Dict("leads" => [_leads_named("c7")]))
+            end,
+            (_, _) -> _leads_says(Dict("leads" => [_leads_named("c1")], "note" => "Looked at speed")),
+            (_, _) -> _leads_says(Dict("checks" => [Dict("lead" => "L1", "measure" => "sphericity", "shows" => "Rounder cells would move faster.")]))])
+        s, r = _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid, "model" => "haiku"))
+        @test s == 200 && r["running"]["stage"] == "finding" && r["running"]["setName"] == "movies"
+        run1 = r["runId"]
+        @test _leads_wait(uid)
+
+        # the comparisons, as the tool gives them back
+        (s1, c1), (_, c2), (s3, c3), mid, again = replies
+        @test s1 == 200 && c1["id"] == "c1" && c1["holds"] && c1["percent"] > 0 && c1["nAgree"] == 6 && c1["comparisonsSoFar"] == 1
+        @test (c1["first"], c1["second"]) == ("left", "right") && length(c1["values"]) == 12
+        @test c2["id"] == "c2" && c2["pairing"] == "unpaired"
+        @test s3 == 200 && occursin("told apart by", c3["refused"])      # readable, and an answer rather than a failure
+        @test !mid["canStart"] && mid["reason"] == "running" && mid["running"]["count"] == 2 && mid["running"]["stage"] == "finding"
+        @test again == (409, Dict{String,Any}("error" => "Claude is already looking for leads in this project", "reason" => "running"))
+
+        # what each turn was given
+        find, reask, doubt = fake.seen
+        @test find.run == run1 && LEADS_COMPARE_TOOL in find.allowed_tools && !(LEADS_COMPARE_TOOL in find.disallowed_tools)
+        @test find.timeout_s == LEADS_FIND_TIMEOUT_S && haskey(JSON3.read(find.json_schema).properties, :leads)
+        for needle in ("Does the panel matter?", "Replicate: Mouse (6 in this set)", "A: 3 replicates", "- B/left (live)", "live.cell.speed", "Few cells here (movie-2)")
+            @test occursin(needle, find.prompt)
+        end
+        @test !occursin("dropped them", find.prompt)
+        @test reask.session_id == "s1" && occursin("\"c7\", which you did not make", reask.prompt)
+        # the second: the statement and its numbers, no reason, no tool, no run
+        @test occursin("Cells on the right move faster", doubt.prompt) && !occursin("side by side", doubt.prompt)
+        @test isempty(doubt.allowed_tools) && LEADS_COMPARE_TOOL in doubt.disallowed_tools && doubt.run == ""
+        # not the compared measure, nothing built from it, and none of the four already matched
+        offered = split(only(match(r"- for L1: (.*)", doubt.prompt).captures), ", ")
+        @test "sphericity" in offered && isdisjoint(offered, ["live.cell.speed", "live.cell.angle", "area", "centroid_z"])
+        @test !any(startswith("observer-mcp-leads"), readdir(Cecelia.config_dir()))
+
+        # the ledger: the refusal is there and not counted, the match is there and counted
+        rows = _leads_rows(uid, run1)
+        @test [r["row"] for r in rows] == ["start", "compare", "compare", "refused", "match", "end"]
+        @test rows[5]["measure"] == "sphericity" && rows[5]["comparison"] == "c1" && rows[6]["state"] == "done"
+        @test rows[4]["asked"]["measure"] == "centroid_x"
+
+        # the entry
+        st = _leads_get(uid, set.uid)
+        @test st["canStart"] && st["count"] == 3 && st["runs"] == 1 && st["lastRun"]["state"] == "done"
+        id = st["lastEntry"]["entryId"]
+        @test st["lastRun"]["entryId"] == id && st["lastEntry"]["leads"] == 1 && st["lastEntry"]["undecided"] == 1
+        m = _read_bb_meta(uid, id)["leads"]
+        l = only(m["leads"])
+        @test l["verdict"] == "lead" && l["sentence"] == "Cells on the right move faster than cells on the left." && l["why"] == "They sit side by side."
+        @test l["effect"] ≈ rows[2]["effect"] && l["values"] == rows[2]["values"] && l["p"] == rows[2]["p"] && l["pAdjusted"] ≈ min(1, 2l["p"])
+        @test only(l["secondLook"])["measure"] == "sphericity" && l["decision"]["value"] == "open"
+        @test l["plot"] == Dict("kind" => "proposedPlot", "plot" => "cell_properties", "measure" => "live.cell.speed",
+                                "pops" => ["B/left", "B/right"], "statUnit" => "replicate")
+        @test (m["count"], m["countRun"], m["runs"], m["distinct"]) == (3, 3, 1, 2) && m["secondLook"]["done"] && m["model"] == "haiku"
+        @test m["sameReplicates"] == "Found and checked on the same 6 mice" && m["usage"]["output"] == 60
+        md = _leads_md(uid, id)
+        for needle in ("# Leads · movies", "1 lead from 3 comparisons and checks", m["sameReplicates"], "## Leads", "**$(l["sentence"])**", "- speed · right ", " % higher · 6 of 6 mice agree", "without any one mouse",
+                       "matched for size, depth, time, track duration, sphericity")
+            @test occursin(needle, md)
+        end
+        @test _read_bb_meta(uid, id)["createdBy"]["via"] == "kiwi"
+        entry = JSON3.read(api_blackboard_entry_get(HTTP.Request("GET", "/api/blackboard/entry?projectUid=$uid&entryId=$id"))[2])
+        @test entry.entry.leads.leads[1].id == "L1"
+
+        # ── the decision, there and back
+        decide(; kw...) = _leads_post(api_leads_decide, merge(Dict{String,Any}("projectUid" => uid, "entryId" => id, "leadId" => "L1"), Dict{String,Any}(string(k) => v for (k, v) in kw)))
+        @test decide(decision = "maybe")[1] == 400 && decide(decision = "dropped")[1] == 400 && decide(decision = "claim", reason = "known")[1] == 400
+        @test decide(decision = "claim", leadId = "L9")[1] == 404 && decide(decision = "claim", entryId = "bb-nope")[1] == 400
+        @test decide(decision = "claim")[2]["lead"]["decision"]["value"] == "claim"
+        @test decide(decision = "open")[1] == 200 && _leads_get(uid, set.uid)["lastEntry"]["undecided"] == 1
+        s, d = decide(decision = "dropped", reason = "known", note = "We gated them that way")
+        @test s == 200 && _read_bb_meta(uid, id)["leads"]["leads"][1]["decision"]["reason"] == "known" && _leads_md(uid, id) == md
+
+        # ── a second run: told of the dropped lead and held to it, judged with the first one's comparisons
+        empty!(fake.seen)
+        append!(fake.script, [
+            (_, run) -> (_leads_ask(run, _LEADS_SPEED); _leads_ask(run, _LEADS_AREA); _leads_says(Dict("leads" => [_leads_named("c1")]))),
+            (_, _) -> _leads_says(Dict("leads" => [], "note" => "Nothing else"))])
+        @test _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid))[1] == 200
+        @test _leads_wait(uid) && length(fake.seen) == 2                # nothing to doubt, so no second turn
+        @test occursin("Cells on the right move faster than cells on the left. — already known: We gated them that way", fake.seen[1].prompt)
+        @test occursin("was dropped by the analyst", fake.seen[2].prompt)
+        st = _leads_get(uid, set.uid)
+        m2 = _read_bb_meta(uid, st["lastEntry"]["entryId"])["leads"]
+        @test isempty(m2["leads"]) && st["lastEntry"]["entryId"] != id && occursin("No leads from 2 comparisons", _leads_md(uid, st["lastEntry"]["entryId"]))
+        # speed again on the same data is one comparison; area is the third
+        @test (m2["count"], m2["countRun"], m2["runs"], m2["distinct"]) == (5, 2, 2, 3)
+    end
+end
+
+@testset "leads: the verdict is code's, over every comparison made" begin
+    row(id, key, p; holds = true) = Dict{String,Any}("id" => id, "key" => key, "p" => p, "holds" => holds, "effect" => 1.0, "percent" => nothing,
+        "contrast" => Dict{String,Any}("kind" => "pops", "measure" => "area", "granularity" => "cell", "popType" => "live", "pops" => ["T/a", "T/b"], "attr" => [], "groups" => []),
+        "pairing" => "paired", "values" => [], "n" => [4, 4], "nAgree" => 4, "nReplicates" => 4, "test" => "", "replicatesLeftOut" => [], "imagesDropped" => [],
+        "checks" => [Dict{String,Any}("check" => "matched", "at" => "size", "status" => holds ? "notRun" : "failed", "note" => "n", "numbers" => Dict())])
+    says(id) = Dict{String,Any}("comparison" => id, "text" => "s $id", "why" => "")
+    mine = [row("c1", "k1", 0.03), row("c2", "k2", 0.001), row("c3", "k3", 0.0001; holds = false), row("c4", "k4", 0.003; holds = false), row("c5", "k5", 0.6; holds = false)]
+    j = leads_judge(says.(["c1", "c2", "c3"]), mine, mine)
+    @test [(l["id"], l["comparison"], l["verdict"]) for l in j.leads] == [("L1", "c2", "lead"), ("L2", "c1", "maybe")]     # 0.03, second to last of five
+    @test [(l["comparison"], l["sentence"]) for l in j.not_held] == [("c3", "s c3"), ("c4", "Area is higher in b than in a.")]
+    @test j.not_held[1]["notHeldBecause"] == ["n"] && isempty(j.leads[2]["notHeldBecause"])
+    # named, every check held, but not clear on its own: no maybe
+    alone = [row("c1", "k1", 0.058)]
+    a = leads_judge([says("c1")], alone, alone)
+    @test isempty(a.leads) && only(a.not_held)["notHeldBecause"] == ["Could be chance even on its own (p = 0.058)"]
+    @test only(j.leads[1]["openQuestions"])["at"] == "size"
+    # earlier runs' comparisons count: the same p is no lead after a hundred others
+    earlier = [row("c$i", "old$i", 0.5) for i in 1:100]
+    @test all(l["verdict"] == "maybe" for l in leads_judge(says.(["c1", "c2"]), mine, vcat(earlier, mine)).leads)
+    # a comparison asked twice is judged on its last answer
+    twice = vcat(mine[2:2], [row("c6", "k2", 0.4; holds = false)])
+    @test isempty(leads_judge([says("c2")], twice, twice).leads)
+    # the second look opens a question and leaves the verdict
+    it = _leads_add_look!(j.leads[1], Dict{String,Any}("id" => "m1", "measure" => "depth", "shows" => "Only deep cells differ.", "status" => "failed", "numbers" => Dict(), "note" => "Half is left"))
+    @test it["verdict"] == "lead" && it["openQuestions"][end]["text"] == "Half is left. Only deep cells differ."
+end
+
+@testset "leads: the entry's words and numbers" begin
+    @test leads_measure_words.(["live.track.meanTurningAngle", "area.mean", "centroid_z", "spatial.comp.cells_per_window.div", "OTI-CTV", "gBT-CTV.mean"]) ==
+          ["mean turning angle", "area (track mean)", "depth", "cells per window (div)", "OTI-CTV", "gBT-CTV (track mean)"]
+    @test _leads_replicate_noun(["Date", "Mouse"]) == ("mouse", "mice") && _leads_replicate_noun(["Donor"]) == ("donor", "donors") &&
+          _leads_replicate_noun(["Mouse ID"]) == _leads_replicate_noun(String[]) == ("replicate", "replicates")
+    @test _leads_pair(2.6, 2.6949) == ("2.60", "2.69") && _leads_pair(0.0, 150.4) == ("0", "150") && _leads_pair(-0.0123, 0.001) == ("−0.0123", "0.0010")
+    @test _leads_reader_text("Fewer than 3 replicates at a similar area.mean, not my.area.mean", ["area", "area.mean"], ("mouse", "mice")) ==
+          "Fewer than 3 mice at a similar area (track mean), not my.area.mean"
+    # compared the other way round than the sentence reads: every number is turned, the key is not
+    row = Dict{String,Any}("id" => "c1", "key" => "k", "p" => 0.001, "holds" => true, "effect" => -2.0, "percent" => -20.0,
+        "contrast" => Dict{String,Any}("kind" => "pops", "measure" => "live.track.speed", "granularity" => "track", "popType" => "live", "pops" => ["T/a", "T/b"], "attr" => [], "groups" => []),
+        "pairing" => "paired", "values" => [Dict{String,Any}("side" => s, "replicate" => r, "value" => v, "n" => 5) for (s, r, v) in ((1, "M1", 9.0), (1, "M2", 11.0), (2, "M1", 8.0), (2, "M2", 8.0))],
+        "n" => [2, 2], "nAgree" => 2, "nReplicates" => 2, "test" => "", "replicatesLeftOut" => [], "imagesDropped" => [],
+        "checks" => [Dict{String,Any}("check" => "otherLevels", "at" => "Panel", "status" => "passed", "note" => "", "numbers" => Dict{String,Any}("effects" => Dict{String,Any}("A" => -1.0)))])
+    l = only(leads_judge([Dict{String,Any}("comparison" => "c1", "text" => "a is faster than b.", "why" => "")], [row], [row]).leads)
+    @test l["sides"] == ["b", "a"] && l["contrast"]["pops"] == ["T/b", "T/a"] && l["effect"] == 2.0 && l["percent"] ≈ 25.0 && l["key"] == "k"
+    @test [v["value"] for v in l["values"] if v["side"] == 2] == [9.0, 11.0] && l["checks"][1]["numbers"]["effects"]["A"] == 1.0
+    @test leads_numbers_line(l, ("mouse", "mice")) == "speed · a 10.0, b 8.0 · 25 % higher · 2 of 2 mice agree · p = 0.001 (0.001 over all comparisons)"
+    @test row["effect"] == -2.0 && row["values"][1]["side"] == 1          # the ledger's row is left as it was
+end
+
+@testset "leads: a run that is stopped, fails, or was cut off" begin
+    _leads_project() do proj, set
+        uid = proj.uid
+        _leads_design!(proj, set)
+        fake = _LeadsFake(Function[], NamedTuple[])
+        _KIWI_AGENT[] = _ -> fake
+        start() = _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid))
+        entries() = length(_read_bb_registry(uid))
+        @test _leads_post(api_leads_stop, Dict("projectUid" => uid))[1] == 404
+
+        # Stop: the ledger stays, nothing is written, and the run takes no more comparisons
+        late = Ref{Any}(nothing)
+        push!(fake.script, function (_, run)
+            _leads_ask(run, _LEADS_SPEED)
+            @test _leads_post(api_leads_stop, Dict("projectUid" => uid))[1] == 200
+            late[] = _leads_ask(run, _LEADS_AREA)
+            _leads_says(Dict("leads" => [_leads_named("c1")]))
+        end)
+        @test start()[1] == 200 && _leads_wait(uid)
+        st = _leads_get(uid, set.uid)
+        @test late[][1] == 409 && entries() == 0 && st["lastEntry"] === nothing
+        @test (st["lastRun"]["state"], st["count"], st["canStart"]) == ("stopped", 1, true)
+
+        # the first turn dies: a failed run, not "no leads"
+        push!(fake.script, (_, _) -> _leads_dies("You've hit your limit"))
+        @test start()[1] == 200 && _leads_wait(uid)
+        st = _leads_get(uid, set.uid)
+        @test st["lastRun"]["state"] == "failed" && occursin("hit your limit", st["lastRun"]["error"]) && entries() == 0
+
+        # the second dies: the leads are written, marked
+        append!(fake.script, [(_, run) -> (_leads_ask(run, _LEADS_SPEED); _leads_says(Dict("leads" => [_leads_named("c1")]))),
+                              (_, _) -> _leads_dies("You've hit your limit")])
+        @test start()[1] == 200 && _leads_wait(uid)
+        id = _leads_get(uid, set.uid)["lastEntry"]["entryId"]
+        m = _read_bb_meta(uid, id)["leads"]
+        @test length(m["leads"]) == 1 && !m["secondLook"]["done"] && occursin("Not looked at a second time: You've hit your limit", _leads_md(uid, id))
+        @test m["count"] == 2 && m["distinct"] == 1               # the stopped run's comparison counts, and is the same one
+
+        # populations that share cells get no plot, and the entry says why
+        append!(fake.script, [(_, run) -> (_leads_ask(run, merge(_LEADS_SPEED, Dict("pops" => ["B/left", "B/most"])));
+                                           _leads_says(Dict("leads" => [_leads_named("c1", "most", "Most cells are faster than those on the left.")]))),
+                              (_, _) -> _leads_says(Dict("checks" => []))])
+        @test start()[1] == 200 && _leads_wait(uid)
+        m = _read_bb_meta(uid, _leads_get(uid, set.uid)["lastEntry"]["entryId"])["leads"]
+        shared = vcat(m["leads"], m["notHeld"])[1]
+        @test shared["plot"] === nothing && occursin("share cells", shared["plotReason"])
+
+        # a turn is over for the run only when its slot is free, or the next one would be refused
+        rec = Dict{String,Any}("turnId" => "kt-x", "status" => "done")
+        ch = Channel{Any}(1); put!(ch, rec); _KIWI_RUNNING[uid] = rec
+        waiting = Threads.@spawn _leads_wait_turn(LeadsRun("r", uid, set.uid, "movies", "haiku", time(), "", ReentrantLock(), LEADS_FINDING, "kt-x", false, 0, 0), ch)
+        try
+            @test timedwait(() -> istaskdone(waiting), 0.5) == :timed_out
+            @test _leads_get(uid, set.uid)["reason"] == "busy" && start()[1] == 409
+        finally
+            delete!(_KIWI_RUNNING, uid)
+        end
+        @test fetch(waiting) === rec
+
+        # the backend went down in the middle: a start with no end, and nothing in memory
+        _leads_log!(uid, "99991231T000000000-abcd", Dict{String,Any}("row" => "start", "setUid" => set.uid))
+        st = _leads_get(uid, set.uid)
+        @test st["running"] === nothing && st["canStart"] && st["lastRun"]["state"] == "interrupted"
+
+        # AI off: refused like every other model turn, and the popover knows why
+        was = Cecelia.AI_PROFILE_DEFAULT[]; Cecelia.AI_PROFILE_DEFAULT[] = false
+        try
+            s, r = start()
+            @test s == 403 && r["error"] == Cecelia.AI_OFF_MESSAGE && _leads_get(uid, set.uid)["reason"] == "aiOff"
+        finally
+            Cecelia.AI_PROFILE_DEFAULT[] = was
+        end
+    end
+end

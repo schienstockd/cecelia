@@ -12,6 +12,9 @@ Usage:
     # Custom diff (e.g. reviewing a specific commit):
     git show <sha> | python scripts/recital.py --stdin
 
+    # The diff on stdin is this worktree's staged diff: repeat rounds as without --stdin.
+    git diff --staged | python scripts/recital.py --stdin --staged
+
 Exit codes:
     0 — recital produced successfully (every reviewer ran, was skipped, or short-circuited cleanly).
     1 — one or more reviewer subprocesses failed hard. Recital still printed with an error
@@ -36,6 +39,9 @@ from cecelia.effectiveness.recital import RecitalError, recital_body_path, run_r
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--stdin", action="store_true", help="Read the diff from stdin instead of `git diff --staged`.")
+    p.add_argument("--staged", action="store_true",
+                   help="With --stdin: the diff given is this worktree's staged diff, so a repeat round reviews "
+                        "only what changed since the last one (docs/ai-assist/FANOUT_AUDIT.md, Repeat rounds).")
     p.add_argument("--claim", default=None,
                    help="What the change is for, in one line (the commit subject). The result reviewer "
                         "gets it marked unverified; docs/ai-assist/RESULT_REVIEW.md.")
@@ -72,7 +78,7 @@ def main() -> int:
 
     try:
         # The index as a tree lets a repeat round review only what changed since the last one.
-        staged_tree = None if args.stdin else git_output("write-tree")
+        staged_tree = None if args.stdin and not args.staged else git_output("write-tree")
         recital = run_recital(diff, claim=args.claim, staged_tree=staged_tree,
                               on_base_timeout=args.on_base_timeout)
     except RecitalError as e:

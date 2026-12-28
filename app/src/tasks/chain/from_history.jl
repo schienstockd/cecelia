@@ -74,7 +74,7 @@ function _history_without_um_defaults(fn::AbstractString, params::Dict{String,An
         for p in something(ps, Any[])
             p isa AbstractDict || continue
             t = string(get(p, "type", "")); k = string(get(p, "key", ""))
-            if t == "group" && get(p, "repeatable", false) == true
+            if _is_repeatable_group(p)
                 walk(get(p, "params", nothing), get!(Set{String}, grp, k))
             elseif t in ("section", "group")
                 walk(get(p, "params", nothing), into)
@@ -291,7 +291,7 @@ function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bo
                     _apply_group_entry_defaults(task, stored; um_scale = _history_um_scale(proj, uid, scales))))
             end
             note = get(params, GROUP_KEYS_PARAM, Dict{String,Any}())
-            params = filter(kv -> first(kv) != GROUP_KEYS_PARAM, params)
+            params = without_group_copies(node.fn, filter(kv -> first(kv) != GROUP_KEYS_PARAM, params))
             # a chain record holds no task id
             push!(rows, (; fn = node.fn, params, at, uid, legacy = false, taskId = "",
                            group_keys = Dict{String,Vector{String}}(string(k) => string.(v) for (k, v) in note)))

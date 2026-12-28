@@ -1,8 +1,8 @@
 # Judge redesign — answer findings at commit, keep one list, fix from the top
 
 **Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350),
-S3 (#3351), S4 (#3353), S5, S6 and S7 built. Left: the clean-up of the open issues, now
-[`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4, and S6's four weekly
+S3 (#3351), S4 (#3353), S5, S6 and S7 built; the open issues cleaned up
+([`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4). Left: the cap (D5), off until the maintainer decides, and S6's four weekly
 samples (`judge-rejections`: the first on 31 December).
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
@@ -13,7 +13,7 @@ samples (`judge-rejections`: the first on 31 December).
 The maintainer can explain the loop in five sentences, and the list of open bugs gets shorter:
 
 1. Every reviewer finding gets an answer before merge: fixed, wrong, minor and dropped, or filed.
-2. A commit may only file a wrong result in a file it didn't touch.
+2. A commit may only file a wrong result in a file it didn't touch, or, from an unattended fix, one shown to be older than the fix.
 3. GitHub issues are the only list: wrong results, or something really hit, with evidence. Each is verified once.
 4. The night fixes from the top of the list, and merging the fix closes the issue.
 5. A wrong result that ordinary use hits never drops off the list.
@@ -46,10 +46,15 @@ and 78. That assumes authors comply.
    it stay readable.
 2. **D2 — `filed` is for a wrong result in a file the branch didn't touch.** The hook checks the file
    and that the issue number is there. Whether it is a wrong result is the author's claim, which D4 checks.
-   On a fix session's last allowed round, a late finding in an untouched file is filed or dropped, not fixed.
    A wrong result in a file the branch did touch, whose fix needs the maintainer's decision, is asked before
    the commit; a fix session hands the bug back to them. If they keep it, the tag is
    `dropped_no_action: the maintainer kept it, <why>`.
+   *28 December: an unattended fix is limited to its own bug, in every round. It files a similar bug, in any file, once a check on the
+   base commit shows it was there before; what isn't shown is its own. One that another open issue, or one declined as not ordinary, lists at that very
+   place gets its number; all the others of a fix share one new issue, also with different causes: the exception to
+   `ISSUE_FILING_PLAN.md` D3, and one whose issue was fixed is filed anew, not reopened (D7). Verify keeps such an issue while any place is live; when it repeats an
+   older issue, all its places move there. See `docs/ai-assist/WEEKLY_JUDGE.md`, A night
+   fix's own bug. Other commits keep D2.*
 3. **D3 — One list, one admission rule, for every source.** An issue is a wrong result, or something a
    person or agent hit, with the run, log or report as evidence. A *wrong result* is a wrong value, plot,
    exported text or run record that someone would use, whether or not anyone has met it. *Hit* means met while
@@ -73,6 +78,7 @@ and 78. That assumes authors comply.
    parked or asked for merges its own PR: parking it is the approval. A bug seen again after its fix reopens
    its issue.
    Failed attempts are noted on the issue; after two it is the maintainer's.
+   *Exception: the shared issue of a night fix's older neighbours (D2, 28 December) is always a new one.*
 8. **D8 — The fix gets one reserved turn a night.** *Replaced on 2026-12-26 by
    [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D10: parked work first on weeknights, the fix first from
    Saturday 20:00 to Monday 06:00. Verify's limits stand.* It started at the first limit reset after 20:00, or
@@ -115,7 +121,9 @@ makes wrong.
   - The nightly intake files them, and scans for new run reviews itself, since S7 removes the pass that does.
   - One issue per log key, matched on the key: a repeated error's run count grows, so its title can't be the match.
   - A key whose issue was declined stays closed, except a repeated error whose count has doubled. One closed as
-    fixed is reopened by a sighting later than the close (D7). An edited repro test is new each time.
+    fixed is reopened by a sighting later than the close (D7). An edited repro test is new each time. *Since 27 December
+    it is no issue: once its branch merged, verify answers it locally, its answer goes in the local log, and only a wrong
+    result that is back is filed. That one keeps D4's rule: only the maintainer closes it. The five filed before stay.*
   - Repeated errors and run reviews keep their own verify rules.
   - A key the newest record already carries as a live bug isn't filed.
   - *As built:* the pass takes the same intake (`agent_found.collect`) until S7 removes it. Verify's `guard` now
@@ -137,18 +145,16 @@ makes wrong.
   - 172 of the record's bugs that could be wrong results had no issue. Most were answered already, a duplicate, fixed
     on main or minor; 14 were filed (#3354–#3367).
   - The cap is in the code but off (`OTHERS_CAP`) until the clean-up has labelled the older issues: before that it
-    would close wrong results nobody labelled. The clean-up's PR turns it on.
-  - *Held until the clean-up* (24 December, asked for with [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md)): nothing
-    unattended writes to an issue opened before S5 merged (`issues.held_before`), but for a merged fix PR closing its own.
-    So D5's note and D7's reopening wait too: a filing that matches a closed old issue opens a new one that names it,
-    and a failed attempt is only in the local log. S6's filings go through `issues.unattended()` as well. The
-    clean-up's PR removes the hold with the cap's switch.
+    would close wrong results nobody labelled. It is still off after it, for the maintainer to decide
+    ([`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4).
+  - *Held until the clean-up* (24 to 26 December, asked for with [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md)): nothing
+    unattended wrote to an issue opened before S5 merged, but for a merged fix PR closing its own. Removed after the
+    maintainer went through them; every unattended step still goes through `issues.unattended()`.
   - *Only a PR's own `Fixes #N` closes an issue.* On 24 December the old mirror closed two bugs still open, because a
     commit's pasted review named their keys. No step matches keys or numbers in commits any more, and verify takes no
     mention as evidence of a fix. GitHub's own closing words are a second way in: they are taken out of the recital body
     and of what an unattended session writes (`public_text.quiet_closing`), not out of an interactive session's own text.
-  - The nights skip missing tests (`tv-…`) and leave their issues as they are until the clean-up: that night they were 7
-    of the 12 bugs worked.
+  - The nights skip missing tests (`tv-…`) and leave their issues as they are, for good (D3). One night before S5 they were 7 of the 12 bugs worked.
   - A question for the maintainer stays a label (`decide`). One of the maintainer's own issues joins with the label
     `bug`, and is never closed by an answer of verify's: it asks instead.
   - The findings-flow chart is gone: it was drawn from the bug records. The weekly chart's panel c counts the open
@@ -165,7 +171,8 @@ makes wrong.
   write) are open decisions: listed, neither sampled nor counted as rejections, unless
   the code they name reached `main`: then an ordinary rejection.
   Ones tagged *the maintainer kept it* are listed for the maintainer to confirm, not sampled; one they
-  disown counts as a wrong rejection and is filed. Build it with S1's merge in mind: it must run in the first
+  disown counts as a wrong rejection and is filed. What a night fix's script dropped as older by rule (a `base_check` row with
+  `dropped`) is no author's rejection either: neither sampled nor counted (28 December); those rows are the place to check them. Build it with S1's merge in mind: it must run in the first
   week.
   It starts from the nightly fix window, not the weekly pass, which S7 removes. The script and its trigger go
   when the four weeks are over.

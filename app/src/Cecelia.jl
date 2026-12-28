@@ -102,7 +102,8 @@ export ClaimScope, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_
 export LeadContrast, LeadTable, LeadComparison, LeadCheck, LeadValue, LeadVerdict, LeadRefused, LeadStatus, LeadVerdictKind,
        lead_contrast, lead_contrast_from, lead_contrast_dict, lead_contrast_key, lead_table, lead_compare, lead_match,
        lead_holds, lead_open_questions, lead_check_dict, lead_comparison_dict, lead_verdicts,
-       lead_measure_family, lead_measures_related
+       lead_measure_family, lead_measures_related, lead_built_from,
+       lead_readiness, lead_measures, lead_pops_share, lead_pops_uneven
 export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_output_name, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates, applied_track_edits, run_track_edits
 export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, set_user_check!, checkable_runs, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env
@@ -190,6 +191,7 @@ export label_corrections_path, load_label_corrections, append_label_corrections!
 export LabelEdit, LabelEditRun, LabelEditState, label_edits_path, load_label_edits, fold_label_edits
 export label_store_checksum, label_edits_match, pending_label_edits, start_label_edits!, append_label_edit!, step_label_edits!
 export TrackEdit, TRACK_EDIT_KINDS, retire_track_edits!, load_track_frame, track_stamp, replay_track_edits, replay_outline
+export DrawnCell, redrawn_cells, cells_as_shown, new_cell_issues, waiting_touches, with_waiting_flags
 export track_net_changes, track_edit, track_join_new_cell, track_link_give_back, waiting_edits_refusal, track_task_running
 export finish_label_updates!, discard_dead_label_updates!, last_measure_settings, table_measured_as_is, table_intensity_measure
 export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, draw_label
@@ -421,6 +423,7 @@ include("segmentation.jl")
 include("label_correction.jl")
 include("label_edits.jl")
 include("tracking/track_edits.jl")   # what the log's lines mean for the tracks: the track frame and its replay
+include("tracking/waiting_scan.jl")   # the cells the flags are looked for in while edits wait
 include("label_update.jl")     # swapping an *Update measures* in: mask + table + log, finishable after a kill
 # Enumerate downstream artefacts made stale by a label/track correction (P3 / Decision 5). Uses
 # `img_*` accessors (image.jl) + `gating_path` (gating/population_manager.jl); comes after both.
@@ -505,6 +508,7 @@ include("region_lens_query.jl")   # "find regions like this one" from a lens (LE
 include("tasks/clustRegions/lensQuery.jl")
 include("cell_cards.jl")   # docs/todo/CELL_CARDS_PLAN.md — pooled feature reader, medoid, bbox, stats
 include("storage.jl")
+include("segmentation_qc.jl")   # the QC records of one segmentation: moved by a rename, dropped by a delete
 include("rename_value_name.jl")   # rename_value_name! (jobs tier: calls gating, ROI sets, scheduler)
 include("figures.jl")         # paper figures from a spec (FIGURES_PLAN); the renderer is render_figure.py
 include("analysis_runs.jl")   # per-run delete registry (IMAGE_DELETE_PLAN Decision 14); after the task files it names

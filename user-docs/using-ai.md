@@ -55,6 +55,7 @@ Either can come first — Continue in terminal hands a Kiwi reply over via the B
 | Ask Kiwi | Your question, and what Kiwi reads to answer it: names, notes, settings and numbers from the project, plus image crops and the frames you share |
 | Review a claim | The claim and the project record behind it, image crops included |
 | Review a test acquisition | The set’s acquisition plan and the movies’ record: settings, photon numbers, QC |
+| Find leads | The set’s design, populations, measures and QC, and one value per replicate for each comparison |
 | Claude in your terminal | Whatever your Claude session asks Cecelia’s tools for — the project, results and images |
 | Send a shared frame to your Claude session | A shared frame’s id and your note, to your own paired Claude session |
 
