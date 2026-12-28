@@ -354,3 +354,29 @@ end
         Cecelia._unregister_task!("segment.absentProbe")
     end
 end
+
+@testset "claim checks: a claim made from a lead" begin
+    imgs = _cc_clean()
+    run(lead) = claim_checks(ClaimScope(_cc_set(imgs), ["B/qc", "T/qc"], "live.track.speed"; unit_attrs = ["Mouse"], lead))
+    line(r) = only(l for l in r["checks"] if l["id"] == "S2.lead")
+    # not from a lead: nothing about it, anywhere
+    none = run(nothing)
+    @test isequal(none, _cc_run(imgs)) && !any(l["id"] == "S2.lead" for l in none["checks"])
+    @test !("S2.lead" in none["ran"]) && !haskey(none["skipped"], "S2.lead")
+    # the same mice: one finding, with the lead's own n and its replicate's name
+    r = run(ClaimLead(["Mouse"], string.(1:7), 7, "mice"))
+    f = only(_cc_find(r, "claim.lead_same_replicates"))
+    @test (f["level"], f["short"], f["long"]) == ("warn", "Found and checked on the same 7 mice", "Test it on new mice.")
+    @test line(r)["category"] == "replicates" && line(r)["state"] == "warn" && _cc_codes(r) == ["claim.lead_same_replicates"]
+    # some of them, and none
+    @test only(_cc_find(run(ClaimLead(["Mouse"], ["6", "7", "8"], 3, "mice")), "claim.lead_same_replicates"))["short"] == "Found and checked on 2 of the same 3 mice"
+    new = run(ClaimLead(["Mouse"], ["8", "9"], 2, "mice"))
+    @test isempty(_cc_codes(new)) && line(new)["state"] == "ok"
+    # an excluded image's mouse is not in the claim
+    imgs[1].included = false
+    @test isempty(_cc_find(run(ClaimLead(["Mouse"], ["1"], 1, "mice")), "claim.lead_same_replicates"))
+    # it can't be said: not run, with why
+    gone = run(ClaimLead(String[], String[], 0, ""))
+    @test line(gone)["state"] == "skipped" && gone["skipped"]["S2.lead"] == "the lead it was made from is gone"
+    @test occursin("Donor", run(ClaimLead(["Donor"], ["D1"], 1, "donors"))["skipped"]["S2.lead"])
+end

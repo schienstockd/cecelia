@@ -9,7 +9,8 @@
 #                           a Blackboard entry, meta `leads` (leads/entry.jl)
 #
 #   leads/turns.jl — the two turns: tools, prompts, answers and their checks (pure)
-#   leads/entry.jl — the entry: items, text, plot, the analyst's decisions
+#   leads/entry.jl — the entry: items, text, the analyst's decisions
+#   leads/plot.jl  — from a lead to a claim: its plot, the board it opens on, what the claim keeps of it
 #   this file      — the run (one worker task per project), the ledger, the routes
 #
 # Both turns are Kiwi turns (`kiwi_start_turn`), one after the other: a turn holds its project's one slot until its
@@ -20,6 +21,7 @@
 
 include("leads/turns.jl")
 include("leads/entry.jl")
+include("leads/plot.jl")
 
 const LEADS_FIND_TIMEOUT_S = 1800
 const LEADS_DOUBT_TIMEOUT_S = 600
@@ -552,5 +554,19 @@ function api_leads_decide(body_bytes::Vector{UInt8})
     _kiwi_project_ok(uid) || return 404, JSON3.write((; error = "Project not found"))
     st, out = leads_decide!(uid, _wstr(body, :entryId), _wstr(body, :leadId), _wstr(body, :decision);
                             reason = _wstr(body, :reason), note = _wstr(body, :note))
+    st, JSON3.write(out)
+end
+
+"""
+    POST /api/leads/plot
+
+Body: `{ projectUid, entryId, leadId }` → `{ok, board, created}` (`leads_open_plot`). 409 for a lead with no plot.
+"""
+function api_leads_plot(body_bytes::Vector{UInt8})
+    body = _parse_body(body_bytes)
+    body isa Tuple && return body
+    uid = _wstr(body, :projectUid)
+    _kiwi_project_ok(uid) || return 404, JSON3.write((; error = "Project not found"))
+    st, out = leads_open_plot(uid, _wstr(body, :entryId), _wstr(body, :leadId))
     st, JSON3.write(out)
 end

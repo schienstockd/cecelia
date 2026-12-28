@@ -8,15 +8,24 @@ import ChipSelect from '../ChipSelect.vue'
 import CollapsibleSection from '../CollapsibleSection.vue'
 import InlineNote from '../InlineNote.vue'
 import ScratchPlotBody from '../plots/ScratchPlotBody.vue'
+import { useRouter } from 'vue-router'
+import { useLeadsStore } from '../../stores/leads'
+import { useProjectStore } from '../../stores/project'
+import { pickBoardTab } from '../../utils/boardNav'
+import { includedUids } from '../../utils/inclusion'
+import { revealPlots } from '../../utils/sectionOpen'
 import { useToast } from '../../composables/useToast'
 import { errorMessage } from '../../utils/api'
 import { profileStorage } from '../../utils/profileStorage'
-import { decideLead, type LeadDecision, type LeadDropReason, type LeadItem, type LeadsMeta } from '../../utils/leadsApi'
+import { decideLead, openLeadPlot, type LeadDecision, type LeadDropReason, type LeadItem, type LeadsMeta } from '../../utils/leadsApi'
 import { DROP_REASONS, dropReasonLabel, leadNumbers, leadPlotSpec, leadsFilterOptions, leadsRunLine, leadsSections, noPlotText, type LeadsFilter } from '../../utils/leads'
 
 const props = defineProps<{ projectUid: string; entryId: string; leads: LeadsMeta }>()
 const emit = defineEmits<{ decided: [] }>()
 const toast = useToast()
+const router = useRouter()
+const project = useProjectStore()
+const store = useLeadsStore()
 
 const FILTER_KEY = 'cc.blackboard.leadsFilter'
 const NOTE_MAX = 500             // the server's cap (leads_decide!)
@@ -33,19 +42,37 @@ const reason = ref<LeadDropReason | null>(null)
 const note = ref('')
 watch(() => props.entryId, () => { dropping.value = '' })
 
-async function decide(x: LeadItem, d: Pick<LeadDecision, 'value' | 'reason' | 'note'>) {
+async function decide(x: LeadItem, d: Pick<LeadDecision, 'value' | 'reason' | 'note'>): Promise<boolean> {
   busy.value = true
   try {
     await decideLead(props.projectUid, props.entryId, x.id, d)
     dropping.value = ''
     emit('decided')
+    return true
   } catch (e) {
     toast.add({ severity: 'error', life: 6000, summary: 'The decision was not saved: try again', detail: errorMessage(e) })
+    return false
   } finally { busy.value = false }
 }
-// Records the decision. The handoff (P4: open `x.plot`, with the claim box above it) belongs here, after the decision
-// is saved; an `x.plot` of null has no plot to open.
-const claim = (x: LeadItem) => decide(x, { value: 'claim' })
+// The lead's own plot on its board, over the images of the leads' set, with the claim box open on it (ClaimStrip.vue).
+async function openPlot(x: LeadItem) {
+  busy.value = true
+  try {
+    const { board } = await openLeadPlot(props.projectUid, props.entryId, x.id)
+    const images = project.sets.find(s => s.uid === props.leads.setUid)?.images ?? []
+    project.focusImages('analysis', props.leads.setUid, includedUids(images))
+    await router.push('/analysis')
+    if (!await pickBoardTab(props.projectUid, board)) throw new Error(`No board “${board}” on the Analysis page`)
+    revealPlots()          // below the image table, which folds away
+    store.claiming = { entryId: props.entryId, leadId: x.id }
+  } catch (e) {
+    toast.add({ severity: 'error', life: 6000, summary: 'The plot did not open: try again', detail: errorMessage(e) })
+  } finally { busy.value = false }
+}
+async function claim(x: LeadItem) {
+  if (await decide(x, { value: 'claim' }) && x.plot) await openPlot(x)
+}
+const openClaim = (entryId: string) => router.push({ path: '/blackboard', query: { entry: entryId } })
 const undo = (x: LeadItem) => decide(x, { value: 'open' })
 function beginDrop(x: LeadItem) { dropping.value = x.id; reason.value = null; note.value = '' }
 function drop(x: LeadItem) {
@@ -87,12 +114,19 @@ const numbers = (x: LeadItem) => leadNumbers(x, props.leads.replicate)
           </div>
         </div>
 
+        <div v-if="x.claim" class="cc-row">
+          <button class="cc-btn cc-btn-ghost cc-btn-dense le-claim" type="button" @click="openClaim(x.claim.entryId)" v-tooltip.top="'Open the claim'">
+            <i class="pi pi-verified" /> <span>Your claim: {{ x.claim.title }}</span>
+          </button>
+        </div>
         <div v-if="x.decision.value !== 'open'" class="cc-row le-decision">
           <span class="cc-tag cc-fs-xs">
             <i class="pi" :class="x.decision.value === 'claim' ? 'pi-verified' : 'pi-times'" />
-            {{ x.decision.value === 'claim' ? 'To claim' : dropReasonLabel(x.decision.reason) }}
+            {{ x.decision.value === 'claim' ? (x.claim ? 'Claimed' : 'To claim') : dropReasonLabel(x.decision.reason) }}
           </span>
           <span v-if="x.decision.note" class="cc-muted cc-fs-sm le-note">{{ x.decision.note }}</span>
+          <button v-if="x.decision.value === 'claim' && x.plot" class="cc-btn cc-btn-ghost cc-btn-dense" type="button" :disabled="busy" @click="openPlot(x)"
+                  v-tooltip.top="'Its plot, with the claim box'"><i class="pi pi-chart-bar" /> Open plot</button>
           <button class="cc-btn cc-btn-ghost cc-btn-dense le-undo" type="button" :disabled="busy" @click="undo(x)"
                   v-tooltip.top="'Back to undecided'">Undo</button>
         </div>
@@ -108,7 +142,7 @@ const numbers = (x: LeadItem) => leadNumbers(x, props.leads.replicate)
           </span>
         </div>
         <div v-else class="cc-row">
-          <button class="cc-btn cc-btn-primary cc-btn-dense" type="button" :disabled="busy" @click="claim(x)" v-tooltip.top="'Mark it as one to claim'">
+          <button class="cc-btn cc-btn-primary cc-btn-dense" type="button" :disabled="busy" @click="claim(x)" v-tooltip.top="x.plot ? 'Open its plot and write your claim' : 'Mark it as one to claim'">
             <i class="pi pi-verified" /> Claim
           </button>
           <button class="cc-btn cc-btn-ghost cc-btn-dense" type="button" :disabled="busy" @click="beginDrop(x)" v-tooltip.top="'Set it aside, with a reason'">
@@ -159,6 +193,8 @@ const numbers = (x: LeadItem) => leadNumbers(x, props.leads.replicate)
 .le-notes :deep(.inline-note) { align-items: flex-start; }
 .le-notes :deep(.inline-note > .pi) { margin-top: 0.4em; }
 .le-note { min-width: 0; overflow-wrap: anywhere; }
+.le-claim { max-width: 100%; }
+.le-claim > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .le-undo { margin-left: auto; }
 .le-note-input { flex: 1 1 10rem; min-width: 0; }
 .le-failed { margin: 0; padding-left: 1.2rem; }
