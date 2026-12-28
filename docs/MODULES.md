@@ -601,6 +601,15 @@ changed parameters. Write one for every task a Methods section would mention: th
 the task. Add the task's `citations` with it (and a Crossref-generated line in
 `app/src/ai/references.toml` for a new DOI). `docs/ANALYSIS.md` → *Methods report*.
 
+**The text describes today's code, so say where it doesn't hold for older runs.** A run whose log lacks a param
+the text reads gets the plain sentence, unless the param has an `absentDefault` (a composite's runs from before
+0.2.15 logged no step defaults, so there a missing param ran at its default). A change of method that leaves the
+params alone has to be in the spec: `"methodsTextFrom": "0.2.13"` beside `methodsText` gives runs from before that
+release the plain sentence, `"from": "0.2.15"` on a fragment leaves out only that fragment (a fragment always has a `showIf`; `{}` = every run),
+and on a citation (`{"doi": …, "from": …, "showIf": {}}`) leaves it out of the parameter table and the report. When an earlier step wrote what the fragment
+describes, add `"fromRun": "tracking.track_measures"`: the version of the run it read then counts, not its own. Name the release that
+first ships the change. A run the log wrote without a version stamp (releases before 0.2.13) counts as older.
+
 ### `sweep` — run the task once per value of one param
 
 ```json
@@ -1097,7 +1106,7 @@ set's record: its images' logs), else the `absentDefault` (`_banked_as_ran`). A 
 template's node params and a "Queue after" node (not stamped with defaults) are never filled. The flat
 last-run blob (`funParams`, the form's starting point for a name with nothing to restore) is returned
 as stored.
-Top-level params only.
+A repeatable group's child may carry one too: `run_params_as_ran` fills it in every entry (a banked form record: top-level only).
 
 ```json
 { "key": "cellRegion", "type": "select", "default": "blended", "absentDefault": "nearest", … }

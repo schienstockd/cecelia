@@ -118,12 +118,20 @@ end
 
 # a row's `cite`: the citation DOIs of the task (and a composite's steps) under every image's params,
 # one cell. `nothing` = a task that no longer exists. Read by current key: a run saved before a param's
-# rename has its value under the former one, which a citation's condition does not name.
-function _hp_cite(fn::AbstractString, params_list = [nothing])
+# rename has its value under the former one, which a citation's condition does not name. A method that turns on
+# a param the run predates is not cited, unless the spec says what such a run ran (`absentDefault`). A composite's
+# older runs left out step settings they ran at the default (`with_step_defaults`), so there the default stands in,
+# as it does for a chain record's params (`logged` false: a node holds only what it set). `versions` = the runs'
+# (`run_entry_version`), for a citation's `from`.
+function _hp_cite(fn::AbstractString, params_list = [nothing]; logged = fill(true, length(params_list)),
+                  versions = fill(nothing, length(params_list)))
     task = try _task_from_fun_name(fn) catch; nothing end
     task === nothing && return ""
     leaves = _history_leaves(fn)
-    join(unique!(reduce(vcat, (task_citations(task, p isa AbstractDict ? _history_current_params(p, leaves) : p) for p in params_list); init = String[])), "; ")
+    ran(p, l) = !(p isa AbstractDict) ? p : (c = _history_current_params(p, leaves); l ? run_params_as_ran(fn, c) : c)
+    dois = (task_citations(task, ran(p, l); logged = l && !(task isa CompositeTask), version)
+            for (p, l, version) in zip(params_list, logged, versions))
+    join(unique!(reduce(vcat, dois; init = String[])), "; ")
 end
 _hp_empty(v) = v === nothing || v === missing || v == "" || (v isa Union{AbstractVector,AbstractDict} && isempty(v))
 _hp_key(v) = _hp_empty(v) ? "" : v isa Real && !(v isa Bool) ? string(Float64(v)) : JSON3.write(v)
@@ -186,6 +194,8 @@ function history_params_table(proj::CciaProject, image_uids::Vector{String};
         shown = Dict{String,Vector{String}}()
         for t in (_parse_tkey(string(k)) for k in pops)
             isempty(t.valueName) && continue
+            # a branch network's populations sit on the network, not on the label set of its name
+            t.popType == "branch" && (push!(runs, ("branch_labels", t.valueName, "segment.")); continue)
             v = get!(Vector{String}, shown, t.valueName)
             t.popType == "labels" || push!(v, t.pop)
         end
@@ -237,7 +247,9 @@ function history_params_table(proj::CciaProject, image_uids::Vector{String};
             "output" => out_name, "images" => "$(length(by_img))/$N",
             "lastRun" => maximum(r.at for r in values(by_img)),
             "changedFromDefault" => join(changed, "; "), "conflicts" => join(conflicts, "; "),
-            "spread" => spread, "note" => note, "relation" => relation, "usage" => use, "cite" => _hp_cite(fn, [r.params for r in values(by_img)]),
+            "spread" => spread, "note" => note, "relation" => relation, "usage" => use,
+            "cite" => _hp_cite(fn, [r.params for r in values(by_img)]; logged = [r.logged for r in values(by_img)],
+                               versions = [r.version for r in values(by_img)]),
             # the run-log task ids of the runs this row reports (one per image's latest run; a chain
             # record or an entry from before task ids were logged has none) — the export provenance
             "taskIds" => sort!(unique(String[r.taskId for r in values(by_img) if !isempty(r.taskId)]))))

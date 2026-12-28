@@ -87,7 +87,7 @@ struct _TestCustomTask <: CciaTask end
 # (`_CUSTOM_SPEC_PATHS` is keyed by concrete type, so two types is also the realistic case).
 struct _TestCustomTask2 <: CciaTask end
 # A task whose spec declares an `absentDefault` (suite/claim_checks.jl): the readers of a run record
-# must fill it, and no segment/cleanup spec declares one yet.
+# must fill it, and no segment/cleanup spec declares a top-level one yet.
 struct _AbsentProbeTask <: CciaTask end
 
 # Composite intermediate-cleanup test (suite/task_machinery.jl): step 1 writes a store under the image's

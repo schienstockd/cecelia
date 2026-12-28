@@ -12,6 +12,10 @@
 # Values read as a reader would say them: units from the param label, select option labels, channel
 # and population names, measure names in words. Where the images disagree on a slot the spread is
 # stated ("gBT-uGFP in 9 images, OTI-uGFP in 7"), never one image's value as the method.
+#
+# The template describes today's code, so a run states only what its log supports: one that logged no value
+# for a param the text reads (it predates the param, `_mr_logged_slots`) gets the plain sentence, as does one
+# from before the spec's `methodsTextFrom` version. A fragment's `from` leaves out that fragment only.
 
 # Units a param label may end with — "Max search radius (µm)" → 10 µm. Anything else in brackets is
 # not a unit ("Number of regions (k-means)").
@@ -224,15 +228,73 @@ function _mr_first_entries(keys)
     keep, Dict(g => length(v) for (g, v) in n), first_ix, slots
 end
 
+# A done run's params, flat, with what it ran for a param added since (`run_params_as_ran`)
+function _mr_flat(fn::AbstractString, e)
+    row = run_log_row(e)
+    _hp_flat(run_params_as_ran(fn, row.params), _history_param_defaults(String(fn)), _history_leaves(String(fn));
+             row.group_keys, fn)
+end
+
+# The slots every one of the `done` runs holds a value for. A run log is stamped with every default at run time,
+# so one that is missing was added after a run: the default is not what that run did. Not so for a composite run
+# from before `_MR_STEP_DEFAULTS_FROM`: it left out a step's setting it ran at the default, so none counts as missing;
+# nor for an entry the run log didn't write (`run_entry_version` unknown), which need not hold every setting.
+const _MR_STEP_DEFAULTS_FROM = "0.2.15"      # composite runs are logged with their steps' defaults (`with_step_defaults`)
+function _mr_logged_slots(fn::AbstractString, done, idx::Dict{String,Any})::Set{String}
+    isempty(done) && return Set{String}()
+    composite = _task_from_fun_name(String(fn)) isa CompositeTask
+    held = mapreduce(intersect, done) do e
+        v = run_entry_version(e)
+        (v === nothing || (composite && v < VersionNumber(_MR_STEP_DEFAULTS_FROM))) && return Set{String}(keys(idx))
+        flat = _mr_flat(fn, e)
+        keep = first(_mr_first_entries(keys(flat)))
+        Set{String}(first(_mr_slot(k)) for k in keys(flat) if keep(k))
+    end
+    for (k, p) in idx
+        p isa AbstractDict || continue
+        # logged beside the params; what a run without it ran is declared; saved in frames before minutes
+        (k == "valueName" || haskey(p, "absentDefault") || get(p, "framesKey", nothing) in held) && push!(held, k)
+    end
+    held
+end
+
+# The versions of the runs whose results a run read, by step: a fragment's `fromRun` (`_mr_note_read!`)
+const _MR_READ = "_readVersions"
+
+# Are there runs, and none made before version `from`? With `step`, the run of that step each one read counts instead.
+_mr_since(done, from, step = nothing)::Bool = !isempty(done) && all(done) do e
+    read = step === nothing ? nothing : _rl_get(e, _MR_READ, nothing)
+    v = read === nothing ? run_entry_version(e) : read[string(step)]
+    something(v, typemax(VersionNumber)) >= VersionNumber(string(from))
+end
+
+# Walking one image's log in order, `newest` = the version of the newest done run of each (step, label set). Returns
+# `e` with, for each step its task's text names in a `fromRun`, the oldest version it read over its label sets; a
+# step not in the log counts as older than any.
+function _mr_note_read!(newest::Dict{Tuple{String,String},Any}, e)
+    (run_entry_status(e) == "done" && run_entry_can_be_maker(e)) || return e
+    row = run_log_row(e)
+    vn = string(get(row.params, "valueName", VERSIONED_DEFAULT_VAL))
+    foreach(s -> newest[(s, vn)] = run_entry_version(e), _run_step_funs(row.fn))
+    spec = try _task_spec(_task_from_fun_name(row.fn)) catch; nothing end
+    steps = unique(String[string(p["fromRun"]) for p in something(_mr_template(spec), Any[])
+                          if p isa AbstractDict && haskey(p, "fromRun")])
+    isempty(steps) && return e
+    sets = _history_pop_sets(row.params, _history_leaves(row.fn))
+    read(s, x) = something(get(newest, (s, x), v"0"), typemax(VersionNumber))
+    oldest(s) = isempty(sets) ? v"0" : minimum(read(s, x) for x in sets)
+    merge(Dict{String,Any}(string(k) => v for (k, v) in e),
+          Dict{String,Any}(_MR_READ => Dict{String,Any}(s => oldest(s) for s in steps)))
+end
+
 # What the step ran with, by param key: the spec defaults under the latest done run's params; how
 # many entries each repeatable group had, the index of its first, and the slot names under each
 function _mr_values(fn::AbstractString, entries, idx::Dict{String,Any})
-    vals = Dict{String,Any}(k => p["default"] for (k, p) in idx if p isa AbstractDict && haskey(p, "default"))
+    vals = Dict{String,Any}(k => get(p, "absentDefault", p["default"]) for (k, p) in idx
+                            if p isa AbstractDict && haskey(p, "default"))
     done = sort([e for e in entries if run_entry_status(e) == "done"]; by = e -> _rl_str(e, "at"))
     isempty(done) && return vals, Dict{String,Int}(), Dict{String,Int}(), Dict{String,Set{String}}()
-    row = run_log_row(last(done))
-    flat = _hp_flat(run_params_as_ran(fn, row.params), _history_param_defaults(String(fn)), _history_leaves(String(fn));
-                    row.group_keys, fn)
+    flat = _mr_flat(fn, last(done))
     keep, groups, first_ix, gslots = _mr_first_entries(keys(flat))
     leaves = something(_history_leaves(String(fn)), Dict{String,_HistoryLeaf}())
     for (k, v) in flat
@@ -290,14 +352,19 @@ _mr_template(spec) = (t = spec isa AbstractDict ? get(spec, "methodsText", nothi
     _mr_methods_text(fn, entries, spread = Dict()) -> Union{String,Nothing}
 
 Task `fn`'s `methodsText`, filled from what its run log `entries` ran with; `nothing` when the spec
-has none, a slot has no value, or a fragment's `showIf` reads a param the images disagree on.
+has none or starts at a later version (`methodsTextFrom`), a slot or a `showIf` reads a param some run
+logged no value for, or a fragment's `showIf` reads a param the images disagree on. A fragment with a
+`from` version is left out for older runs; with `fromRun` (a step), for runs that read an older run of that step.
 `spread` = `history_params_table`'s row `spread` (flat key → `[(value, n images)]`).
 """
 function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Dict{String,Any}())
     spec = try _task_spec(_task_from_fun_name(String(fn))) catch; nothing end
     parts = _mr_template(spec)
     parts === nothing && return nothing
+    done = [e for e in entries if run_entry_status(e) == "done"]
+    haskey(spec, "methodsTextFrom") && !_mr_since(done, spec["methodsTextFrom"]) && return nothing
     idx = _mr_param_index(fn)
+    logged = _mr_logged_slots(fn, done, idx)
     vals, groups, first_ix, gslots = _mr_values(fn, entries, idx)
     # a group's slots are its first entry's: another entry's spread is that entry's, left to the table
     speaks(k) = ((_, g, i) = _mr_slot(string(k)); isempty(g) || i == get(first_ix, g, 0))
@@ -308,10 +375,13 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
         text = if part isa AbstractString
             part
         elseif part isa AbstractDict
+            haskey(part, "from") && !_mr_since(done, part["from"], get(part, "fromRun", nothing)) && continue
             cond = get(part, "showIf", nothing)
             if cond isa AbstractDict
                 any(k -> haskey(disputed, string(k)), keys(cond)) && return nothing
-                _show_if_satisfied(part, vals) || continue
+                known = Dict{String,Any}(string(k) => v for (k, v) in cond if string(k) in logged)
+                _show_if_satisfied(Dict("showIf" => known), vals) || continue
+                length(known) == length(cond) || return nothing    # it turns on a setting the run predates
             end
             string(get(part, "text", ""))
         else
@@ -319,6 +389,7 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
         end
         for m in eachmatch(r"\{([A-Za-z0-9_]+)\}", text)
             k = String(m.captures[1])
+            k in logged || return nothing
             sk, p = _mr_ran_slot(k, get(idx, k, nothing), vals, disputed)
             # some images ran the setting in frames, others in minutes: no one unit says both
             sk != k && any(((v, _),) -> v === nothing, get(disputed, sk, ())) && return nothing

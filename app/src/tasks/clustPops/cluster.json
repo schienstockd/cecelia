@@ -5,7 +5,8 @@
   "citations": ["10.1186/s13059-017-1382-0", "10.1038/s41598-019-41695-z", "10.21105/joss.00861",
     { "doi": "10.1186/s13059-019-1663-x", "showIf": { "createUmap": true, "usePaga": true } }],
   "methodsText": [
-    "{popsToCluster} cells were pooled from the images that had them, without batch correction, and clustered together on {clusterMeasures}. Cells missing a value for any of these measures were left out.",
+    "{popsToCluster} cells were pooled from the images that had them, without batch correction, and clustered together on {clusterMeasures}.",
+    { "from": "0.2.15", "showIf": {}, "text": " Cells missing a value for any of these measures were left out." },
     { "showIf": { "transformation": "log" }, "text": " Before any scaling, {logBase}(1 + x) was applied to " },
     { "showIf": { "transformation": "reversedLog" }, "text": " Before any scaling, a reversed log, −{logBase}(1 + max − x) shifted to start at 0, was applied to " },
     { "showIf": { "transformation": ["log", "reversedLog"], "transformMeasures": { "maxItems": 0 } }, "text": "every measure." },
@@ -17,7 +18,8 @@
     { "showIf": { "normaliseAxis": "cells", "maxFraction": { "above": 0 } }, "text": ", which left out any measure above {maxFraction} of the sum in at least one cell" },
     { "showIf": { "normaliseAxis": "cells" }, "text": "." },
     { "showIf": { "normaliseAxis": "NONE" }, "text": " The measures were not rescaled." },
-    " The Leiden algorithm (modularity, resolution {resolution}) was run on a nearest-neighbour graph from scanpy (Euclidean distance, n_neighbors = 15, UMAP edge weights). With identical values in 15 or more cells, each distinct set of values entered the graph once, weighted by its number of cells.",
+    " The Leiden algorithm (modularity, resolution {resolution}) was run on a nearest-neighbour graph from scanpy (Euclidean distance, n_neighbors = 15, UMAP edge weights).",
+    { "from": "0.2.16", "showIf": {}, "text": " With identical values in 15 or more cells, each distinct set of values entered the graph once, weighted by its number of cells." },
     { "showIf": { "createUmap": true }, "text": " A UMAP of the same graph was computed for display" },
     { "showIf": { "createUmap": true, "usePaga": true }, "text": ", starting from a PAGA layout of the clusters (edge threshold {pagaThreshold})" },
     { "showIf": { "createUmap": true }, "text": "." }
@@ -124,7 +126,7 @@
           ],
           "tip": "Base for the log transform (Ln when 0)" },
         { "key": "transformMeasures", "showIf": { "transformation": ["log", "reversedLog"] }, "label": "Only these",
-          "type": "labelPropsColsSelection", "multiple": true, "default": [],
+          "type": "labelPropsColsSelection", "multiple": true, "default": [], "absentDefault": [],
           "tip": "Measures to transform, e.g. speed and displacement but not angles; empty: all" }
       ]
     },

@@ -16,6 +16,17 @@ function _mr_project(fixture::String, n::Int = 1)
     proj, s, imgs
 end
 
+# One done run of `fn` as the run log records it: every spec default under `params`, and the version that ran it.
+# `without` = the params it predates; no `version` = from before runs were stamped with one.
+function _mr_run(fn, params = Dict{String,Any}(); without = String[], version = "0.2.16", id = "x")
+    p = merge(Cecelia._spec_field_by_key(Cecelia._fn_specs(fn), "default"), params)
+    foreach(k -> delete!(p, k), without)
+    e = Dict{String,Any}("taskId" => id, "fun" => fn, "status" => "done", "params" => p,
+                         "at" => isempty(version) ? "2026-10-20T12:00:00" : "2026-12-25T12:00:00")
+    isempty(version) || (e["ceceliaVersion"] = version)
+    e
+end
+
 @testset "Methods report — how an author stamp reads" begin
     @test methods_ai_phrase(Any[]) == ""
     @test methods_ai_phrase([Dict("profile" => "p", "via" => "app")]) == ""          # a person's run
@@ -192,8 +203,8 @@ end
 @testset "Methods report — a run logged before a param existed reads its absentDefault, not the default" begin
     # `cellRegion` (Cluster regions) came later, defaulting to "blended"; a window-graph run logged
     # before it ran the per-tile assignment, which is the "nearest" option (cluster.json absentDefault)
-    run(params) = Dict{String,Any}("taskId" => "x", "fun" => "clustRegions.cluster", "status" => "done",
-                                   "at" => "2026-11-19T12:00:00", "params" => params)
+    run(params) = merge(_mr_run("clustRegions.cluster", params; without = haskey(params, "cellRegion") ? [] : ["cellRegion"]),
+                        Dict{String,Any}("at" => "2026-11-19T12:00:00"))
     base = Dict{String,Any}("basisPops" => ["Tcells/slow", "Tcells/fast"], "pooling" => "frame")
     old = run(base)
     @test Cecelia.run_params_as_ran("clustRegions.cluster", base)["cellRegion"] == "nearest"
@@ -206,7 +217,7 @@ end
     @test occursin("its region voted from the 15 windows most like it", Cecelia._mr_methods_text("clustRegions.cluster", Any[run(newp)]))
     # a run logged with no params at all stays unknown: nothing is filled
     @test isempty(Cecelia.run_params_as_ran("clustRegions.cluster", Dict{String,Any}()))
-    @test Cecelia._absent_param_defaults("clustRegions.cluster") == Dict{String,Any}("cellRegion" => "nearest")
+    @test Cecelia._absent_param_defaults("clustRegions.cluster") == Dict{String,Any}("cellRegion" => "nearest", "pooling" => "frame")
     # the parameter table (and chain-from-history, the same rows) reads the old run as Nearest window:
     # changed from today's default
     proj = create_project!(name = "methods-$(rand(1000:9999))")
@@ -367,6 +378,9 @@ end
         idx = Cecelia._mr_param_index(fn)
         parts = Cecelia._mr_template(s)
         @test parts !== nothing
+        froms = [string(p["from"]) for p in parts if p isa AbstractDict && haskey(p, "from")]
+        haskey(s, "methodsTextFrom") && push!(froms, string(s["methodsTextFrom"]))
+        @test (fn, all(v -> tryparse(VersionNumber, v) !== nothing, froms)) == (fn, true)
         for part in parts
             text = part isa AbstractString ? part : string(get(part, "text", ""))
             for m in eachmatch(r"\{([A-Za-z0-9_]+)\}", text)
@@ -393,8 +407,7 @@ end
 
 @testset "Methods report — AF correction states its method, and no group entry it does not read" begin
     # docs/validation/runs/2026-12-21-methods-audit-af-correct.md: the text was written from the code
-    run(params) = Dict{String,Any}("taskId" => "x", "fun" => "cleanupImages.afCorrect", "status" => "done",
-                                   "at" => "2026-12-21T12:00:00", "params" => params)
+    run(params) = _mr_run("cleanupImages.afCorrect", params)
     combos = Dict{String,Any}(
         "0" => Dict{String,Any}("targetChannel" => ["GFP"], "channelRoles" => Dict("TOM" => "competing", "AF" => "af")),
         "1" => Dict{String,Any}("targetChannel" => ["TOM"], "channelRoles" => Dict("GFP" => "competing")))
@@ -412,16 +425,101 @@ end
     @test txt("triangle", Dict{String,Any}("0" => combos["0"])) == tri
 end
 
+@testset "Methods report — a run that predates a setting the text reads gets the plain sentence" begin
+    fn = "cleanupImages.afCorrect"
+    text(e) = Cecelia._mr_methods_text(fn, Any[e])
+    @test occursin("by the triangle method", text(_mr_run(fn)))
+    # the ratio algorithm: its own params, no `backgroundMethod`. Today's default is not what it ran
+    old = _mr_run(fn, Dict{String,Any}("channelPercentile" => 98, "correctionPercentile" => 2);
+                  without = ["backgroundMethod"], version = "")
+    @test text(old) === nothing
+    @test text(merge(old, Dict{String,Any}("ceceliaVersion" => "0.2.16"))) === nothing    # the param alone says so
+    # nor does the step cite the background paper of a method it did not run
+    @test Cecelia._hp_cite(fn, [old["params"]]) == ""
+    @test Cecelia._hp_cite(fn, [_mr_run(fn)["params"]]) == "10.1177/25.7.70454"
+    # one image that predates it is enough: the sentence speaks for all of them
+    @test Cecelia._mr_methods_text(fn, Any[_mr_run(fn), old]) === nothing
+    # a slot, not only a `showIf`
+    @test Cecelia._mr_methods_text("spatialAnalysis.cellContacts", Any[_mr_run("spatialAnalysis.cellContacts",
+        Dict{String,Any}("popsA" => ["B/a"], "popsB" => ["B/b"]); without = ["maxContactDist"])]) === nothing
+    # a missing setting that this run's other settings keep out of the text does not matter
+    nb = _mr_run("spatialAnalysis.cellNeighbours", Dict{String,Any}("pops" => ["B/a"]); without = ["windowSize"])
+    @test occursin("Delaunay", Cecelia._mr_methods_text("spatialAnalysis.cellNeighbours", Any[nb]))
+    # … nor one whose spec says what such a run did
+    cp = _mr_run("clustPops.cluster", Dict{String,Any}("popsToCluster" => ["B/a"], "clusterMeasures" => ["area"],
+                 "transformation" => "log"); without = ["transformMeasures"])
+    @test occursin("applied to every measure.", Cecelia._mr_methods_text("clustPops.cluster", Any[cp]))
+    # in a repeatable group's entry too: Cellpose ran its own default, 0, before the setting existed
+    m = Dict{String,Any}("model" => "cyto2", "cellChannels" => ["A"], "cellDiameter" => 10)
+    seg = _mr_run("segment.cellpose", Dict{String,Any}("models" => Dict{String,Any}("0" => m)))
+    @test occursin("cell probability threshold 0)", Cecelia._mr_methods_text("segment.cellpose", Any[seg]))
+    # … also where only some images' runs predate it: they ran at the same value, with the same entries
+    proj = create_project!(name = "methods-mixed-$(rand(1000:9999))")
+    s = add_set!(proj; name = "s")
+    pass(ps...) = merge(m, Dict{String,Any}(ps...))
+    for (i, th) in enumerate((Dict{String,Any}(), Dict{String,Any}("cellprobThreshold" => 0.0)))
+        img = add_image!(s; name = "seg$i")
+        write(Cecelia.run_log_path(img._dir), JSON3.write([merge(_mr_run("segment.cellpose", Dict{String,Any}(
+            "models" => Dict{String,Any}("0" => pass(th...), "1" => pass(th...)))), Dict{String,Any}("taskId" => "seg$i"))]))
+    end
+    mixed = methods_report(proj; set_uid = s.uid)["markdown"]
+    @test occursin("cell probability threshold 0)", mixed) && !occursin("differ in their entries", mixed)
+    rm(proj.root; recursive = true)
+    # a composite logged no step defaults before 0.2.15: a setting such a run left out ran at its default
+    both = "tracking.bayesian_track_measures"
+    tr(v) = Cecelia._mr_methods_text(both, Any[_mr_run(both, Dict{String,Any}("popsToTrack" => ["B/a"]); without = ["distThresh"], version = v)])
+    @test occursin("joined if within 10 µm", tr("0.2.14")) && tr("0.2.15") === nothing
+    # the whole report: the plain sentence, and nothing of today's method
+    proj, s, imgs = _mr_project("RFtn9f_TKufLV")
+    imported = filter(e -> e["fun"] == "importImages.omezarr", read_run_log(only(imgs)))
+    write(Cecelia.run_log_path(only(imgs)._dir), JSON3.write([imported; old]))
+    md = methods_report(proj; set_uid = s.uid)["markdown"]
+    @test occursin("AF correction was run (", md) && !occursin("triangle", md) && !occursin("10.1177/25.7.70454", md)
+    rm(proj.root; recursive = true)
+end
+
+@testset "Methods report — a run from before the method changed is not described with today's (methodsTextFrom, from)" begin
+    # same settings, other smoother: Savitzky–Golay came with 0.2.13, a gaussian before it
+    fn = "cleanupImages.driftCorrect"
+    text(v) = Cecelia._mr_methods_text(fn, Any[_mr_run(fn, Dict{String,Any}("driftChannel" => ["SHG"]); version = v)])
+    @test all(v -> occursin("Savitzky", text(v)), ("0.2.13", "0.2.15", "0.3.0", "0.10.0"))
+    # the settings an older run logged are stated, the smoother that came later isn't
+    @test all(v -> !occursin("Savitzky", text(v)) && !occursin("sudden jumps", text(v)) && !occursin("window", text(v)) &&
+                   occursin("smoothed over time (σ = 6 frames). Shifts were applied", text(v)), ("0.2.12", "0.2.9", ""))
+    # a fragment's `from` leaves out that claim and keeps the rest
+    cl(v) = Cecelia._mr_methods_text("clustPops.cluster", Any[_mr_run("clustPops.cluster",
+        Dict{String,Any}("popsToCluster" => ["B/a"], "clusterMeasures" => ["area"]); version = v)])
+    @test occursin("Leiden", cl("0.2.14")) && !occursin("were left out", cl("0.2.14")) && !occursin("identical values", cl("0.2.14"))
+    @test occursin("were left out", cl("0.2.15")) && !occursin("identical values", cl("0.2.15"))
+    @test occursin("were left out", cl("0.2.16")) && occursin("identical values", cl("0.2.16"))
+    rg(v) = Cecelia._mr_methods_text("clustRegions.cluster", Any[_mr_run("clustRegions.cluster",
+        Dict{String,Any}("basisPops" => ["B/a"]); version = v)])
+    @test occursin(" The neighbourhoods were clustered by the Leiden", rg("0.2.13"))
+    @test occursin(" The distinct neighbourhoods, each entered once however often it occurred, were clustered", rg("0.2.14"))
+    tm(v) = Cecelia._mr_methods_text("tracking.track_measures", Any[_mr_run("tracking.track_measures"; version = v)])
+    @test startswith(tm("0.2.13"), "Motility measures were computed for each track, among them") &&
+          occursin("between consecutive steps and asphericity", tm("0.2.13"))
+    @test occursin("in the XY plane for images", tm("0.2.14")) && occursin("(leaving out steps across", tm("0.2.15"))
+    re(v) = Cecelia._mr_methods_text("spatialAnalysis.regionEdge", Any[_mr_run("spatialAnalysis.regionEdge",
+        Dict{String,Any}("regionPops" => ["B/a"]); version = v)])
+    @test endswith(re("0.2.14"), "closed on every side.") && endswith(re("0.2.15"), "has an edge there.")
+    hm(v) = Cecelia._mr_methods_text("behaviour.hmm_states", Any[_mr_run("behaviour.hmm_states",
+        Dict{String,Any}("pops" => ["B/a"]); version = v)])
+    @test occursin("at the start of a track); the cells", hm("0.2.14")) && occursin("after a missing frame and", hm("0.2.15"))
+end
+
 @testset "Methods report — denoising names the model and what a reader must know of the intensities" begin
     # docs/validation/runs/2026-12-22-methods-audit-denoise.md
     d = Cecelia._mr_methods_text("cleanupImages.denoise",
-        Any[Dict{String,Any}("taskId" => "x", "fun" => "cleanupImages.denoise", "status" => "done",
-                             "at" => "2026-12-22T12:00:00",
-                             "params" => Dict{String,Any}("model" => "supp.T", "channels" => ["GFP", "TOM"]))])
+        Any[_mr_run("cleanupImages.denoise", Dict{String,Any}("model" => "supp.T", "channels" => ["GFP", "TOM"]))])
     @test occursin("(model supp.T; selected channels GFP and TOM)", d)
     @test occursin("not calibrated and are not comparable between images or between Z-planes", d)
     # the slot is the pick, not what ran: the sentence says a flagged one was left out
     @test occursin("A selected channel that import had flagged as heavily clipped was not denoised", d)
+    # before 0.2.15 a trace of clipping was enough, so today's rule is not stated for those runs
+    old = Cecelia._mr_methods_text("cleanupImages.denoise", Any[_mr_run("cleanupImages.denoise",
+        Dict{String,Any}("model" => "supp.T", "channels" => ["GFP", "TOM"]); version = "0.2.14")])
+    @test !occursin("clipped", old) && occursin("frames complete the time window. Channels not denoised were copied unchanged.", old)
     # the sentence and the flag the measure form reads say the same thing
     @test Cecelia._task_spec(Cecelia.Denoise())["intensityCalibrated"] === false
 end
@@ -429,9 +527,7 @@ end
 @testset "Methods report — drift correction states what each setting ran" begin
     # docs/validation/runs/2026-12-22-methods-audit-drift-correct.md
     txt(ps...) = Cecelia._mr_methods_text("cleanupImages.driftCorrect",
-        Any[Dict{String,Any}("taskId" => "x", "fun" => "cleanupImages.driftCorrect", "status" => "done",
-                             "at" => "2026-12-22T12:00:00",
-                             "params" => Dict{String,Any}("driftChannel" => ["SHG"], ps...))])
+        Any[_mr_run("cleanupImages.driftCorrect", Dict{String,Any}("driftChannel" => ["SHG"], ps...))])
     d = txt()
     # the default runs skimage with normalization=None: cross-correlation, not phase correlation
     @test occursin("on SHG by cross-correlation between frames up to 3 frames apart, combined by robust least squares", d)
@@ -456,8 +552,7 @@ end
 @testset "Methods report — track measures state what each setting ran" begin
     # docs/validation/runs/2026-12-24-methods-audit-track-measures.md
     txt(fn, ps...) = Cecelia._mr_methods_text(fn,
-        Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done", "at" => "2026-12-22T12:00:00",
-                             "params" => Dict{String,Any}(ps...))])
+        Any[_mr_run(fn, Dict{String,Any}(ps...))])
     tm, both = "tracking.track_measures", "tracking.bayesian_track_measures"
     pops = "popsToTrack" => ["/qc/OTI"]
     d = txt(tm)
@@ -478,8 +573,7 @@ end
 
 @testset "Methods report — tracking states divisions only when they were on, in both tasks" begin
     # docs/validation/runs/2026-12-25-methods-audit-bayesian-tracking.md
-    txt(fn, ps...) = Cecelia._mr_methods_text(fn, Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done",
-        "at" => "2026-12-25T12:00:00", "params" => Dict{String,Any}("popsToTrack" => ["T/qc"], "maxSpeed" => 80, ps...))])
+    txt(fn, ps...) = Cecelia._mr_methods_text(fn, Any[_mr_run(fn, Dict{String,Any}("popsToTrack" => ["T/qc"], "maxSpeed" => 80, ps...))])
     one, both = "tracking.bayesian_tracking", "tracking.bayesian_track_measures"
     for on in (false, true)
         t = txt(one, "trackBranching" => on)
@@ -493,8 +587,7 @@ end
 @testset "Methods report — smoothing states what each setting ran" begin
     # docs/validation/runs/2026-12-22-methods-audit-smooth.md
     txt(ps...) = Cecelia._mr_methods_text("cleanupImages.smooth",
-        Any[Dict{String,Any}("taskId" => "x", "fun" => "cleanupImages.smooth", "status" => "done",
-                             "at" => "2026-12-22T12:00:00", "params" => Dict{String,Any}(ps...))])
+        Any[_mr_run("cleanupImages.smooth", Dict{String,Any}(ps...))])
     d = txt("channels" => ["CD4", "CD8"])
     @test startswith(d, "Smoothing was run on CD4 and CD8, each Z-plane separately. A Gaussian (σ = 1 px) was applied in X and Y. " *
                         "Time-lapse images then had a running median over up to 3 frames, which dims")
@@ -518,8 +611,7 @@ end
 @testset "Methods report — HMM states and transitions state what each setting ran" begin
     # docs/validation/runs/2026-12-25-methods-audit-hmm{,-states,-transitions}.md
     txt(fn, ps...) = Cecelia._mr_methods_text(fn,
-        Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done", "at" => "2026-12-25T12:00:00",
-                             "params" => Dict{String,Any}("pops" => ["T/qc/_tracked"], ps...))])
+        Any[_mr_run(fn, Dict{String,Any}("pops" => ["T/qc/_tracked"], ps...))])
     s = txt("behaviour.hmm_states")
     @test startswith(s, "Behaviour states were fitted with a 2-state hidden Markov model on speed and angle of qc cells, ")
     @test occursin("ranked by the first of these measures", s) && endswith(s, "do not carry over between runs.")
@@ -554,9 +646,7 @@ end
 @testset "Methods report — cell clustering states what each setting ran" begin
     # docs/validation/runs/2026-12-24-methods-audit-clust-pops.md
     txt(ps...) = Cecelia._mr_methods_text("clustPops.cluster",
-        Any[Dict{String,Any}("taskId" => "x", "fun" => "clustPops.cluster", "status" => "done",
-                             "at" => "2026-12-24T12:00:00",
-                             "params" => Dict{String,Any}("popsToCluster" => ["B/qc"],
+        Any[_mr_run("clustPops.cluster", Dict{String,Any}("popsToCluster" => ["B/qc"],
                                                           "clusterMeasures" => ["CD4", "area"], ps...))])
     d = txt()
     @test occursin("from the images that had them, without batch correction", d)
@@ -588,9 +678,7 @@ end
 @testset "Methods report — track clustering states what each setting ran" begin
     # docs/validation/runs/2026-12-25-methods-audit-clust-tracks.md
     txt(ps...) = Cecelia._mr_methods_text("clustTracks.cluster",
-        Any[Dict{String,Any}("taskId" => "x", "fun" => "clustTracks.cluster", "status" => "done",
-                             "at" => "2026-12-25T12:00:00",
-                             "params" => Dict{String,Any}("popsToCluster" => ["B/qc/_tracked"],
+        Any[_mr_run("clustTracks.cluster", Dict{String,Any}("popsToCluster" => ["B/qc/_tracked"],
                                                           "clusterMeasures" => ["live.track.speed", "area", "popfrac:/qc/fast_1"], ps...))])
     d = txt()
     @test startswith(d, "Tracks of qc cells with at least 5 timepoints were pooled")
@@ -618,9 +706,7 @@ end
 @testset "Methods report — region clustering states what each setting ran" begin
     # docs/validation/runs/2026-12-25-methods-audit-clust-regions.md
     txt(ps...) = Cecelia._mr_methods_text("clustRegions.cluster",
-        Any[Dict{String,Any}("taskId" => "x", "fun" => "clustRegions.cluster", "status" => "done",
-                             "at" => "2026-12-25T12:00:00",
-                             "params" => Dict{String,Any}("basisPops" => ["B/CD4", "B/CD8"], "cellRegion" => "blended", ps...))])
+        Any[_mr_run("clustRegions.cluster", Dict{String,Any}("basisPops" => ["B/CD4", "B/CD8"], "cellRegion" => "blended", ps...))])
     d = txt()
     @test startswith(d, "CD4 and CD8 cells were pooled") && occursin(", and of all other cells, among the cells linked", d)
     @test occursin("(modularity, resolution 1)", d) && occursin("A UMAP of the same graph", d) && !occursin("k-means", d)
@@ -651,9 +737,7 @@ end
 @testset "Methods report — the neighbour graph states what each method and frame setting ran" begin
     # docs/validation/runs/2026-12-25-methods-audit-cell-neighbours.md
     txt(ps...) = Cecelia._mr_methods_text("spatialAnalysis.cellNeighbours",
-        Any[Dict{String,Any}("taskId" => "x", "fun" => "spatialAnalysis.cellNeighbours", "status" => "done",
-                             "at" => "2026-12-25T12:00:00",
-                             "params" => Dict{String,Any}("pops" => ["B/CD4"], ps...))])
+        Any[_mr_run("spatialAnalysis.cellNeighbours", Dict{String,Any}("pops" => ["B/CD4"], ps...))])
     frames = " In time-lapse images, cells were linked only within a frame, and a frame with "
     @test txt() == "A neighbour graph of CD4 cells was built for each image by Delaunay triangulation of the cell " *
                    "centroids, with links longer than 30 µm removed." * frames * "fewer than 3 cells (4 in a z-stack) has no links."
@@ -678,8 +762,7 @@ end
 @testset "Methods report — contacts and proximity state what each setting ran" begin
     # docs/validation/runs/2026-12-26-methods-audit-cell-contacts.md, …-proximity-profile.md
     txt(fn, base, ps...) = Cecelia._mr_methods_text("spatialAnalysis.$fn",
-        Any[Dict{String,Any}("taskId" => "x", "fun" => "spatialAnalysis.$fn", "status" => "done",
-                             "at" => "2026-12-26T12:00:00", "params" => Dict{String,Any}(base..., ps...))])
+        Any[_mr_run("spatialAnalysis.$fn", Dict{String,Any}(base..., ps...))])
     cc(ps...) = txt("cellContacts", ["popsA" => ["B/CD8"], "popsB" => ["B/DC", "B/B cells"]], ps...)
     @test startswith(cc("maxContactDist" => 12.5), "For CD8 cells, the distance to the nearest cell of each target " *
         "population (DC and B cells) was measured between cell centroids, and a cell within 12.5 µm counted as in contact.")
@@ -709,9 +792,7 @@ end
 @testset "Methods report — distance to a region edge states the outline, holes and border" begin
     # docs/validation/runs/2026-12-25-methods-audit-region-edge.md
     txt(ps...) = Cecelia._mr_methods_text("spatialAnalysis.regionEdge",
-        Any[Dict{String,Any}("taskId" => "x", "fun" => "spatialAnalysis.regionEdge", "status" => "done",
-                             "at" => "2026-12-25T12:00:00",
-                             "params" => Dict{String,Any}("regionPops" => ["B/CD4"], ps...))])
+        Any[_mr_run("spatialAnalysis.regionEdge", Dict{String,Any}("regionPops" => ["B/CD4"], ps...))])
     d = txt()
     @test occursin("from the centroids of CD4 cells, separately for each frame of a time-lapse and in 3D for a z-stack.", d)
     @test occursin("of radius 75 µm fits in it; larger holes were filled only if the region was the whole segmentation, " *
@@ -978,6 +1059,55 @@ end
     # any other task: the row's own runs only
     seg = Dict{String,Any}("task" => "segment.cellpose", "taskIds" => ["s2"])
     @test Cecelia._mr_correction_sessions(seg, ents) == ["s2"]
+end
+
+@testset "Methods sections — a correction a later run overwrote is not counted (overwritten_corrections)" begin
+    merge_op, remove_op = Dict("op" => "label.merge"), Dict("op" => "label.remove")
+    # a run history on label set `B` of fresh images, one entry per run in the order they ran
+    seg(id; out = "B", fn = "segment.cellposeMeasure", status = "done") = (id, fn, "default", Dict{String,Any}("outputValueName" => out), status)
+    fix(id, ops...; fn = "segment.correct_measures") = (id, fn, "B", Dict{String,Any}("labelOps" => JSON3.write(collect(ops))), "done")
+    trk(id, pops...) = (id, "tracking.bayesian_track_measures", "B", Dict{String,Any}("popsToTrack" => collect(String, pops)), "done")
+    join_(id) = (id, "tracking.correct_measures", "B", Dict{String,Any}("trackOps" => JSON3.write([Dict("op" => "track.join")])), "done")
+    function report(histories...)
+        proj = create_project!(name = "methods-corr-$(rand(1000:9999))")
+        s = add_set!(proj; name = "s")
+        for (k, runs) in enumerate(histories)
+            img = add_image!(s; name = "img$k")
+            log = [Dict{String,Any}("taskId" => "$id-$k", "fun" => fn, "valueName" => vn, "status" => status, "params" => p,
+                                    "at" => "2026-12-20T12:$(lpad(i, 2, '0')):00", "ceceliaVersion" => "0.2.15")
+                   for (i, (id, fn, vn, p, status)) in enumerate(runs)]
+            write(Cecelia.run_log_path(img._dir), JSON3.write(log))
+        end
+        r = methods_report(proj; set_uid = s.uid)
+        rm(proj.root; recursive = true)
+        r
+    end
+    md(h...) = report(h...)["markdown"]
+    two = "corrected by hand: 2 merges"
+    # corrected, segmented again, corrected again: only the second session is in the labels
+    @test occursin("corrected by hand: 1 removal", md([seg("a"), fix("c1", merge_op, merge_op), seg("b"), fix("c2", remove_op)]))
+    @test !occursin("merge", md([seg("a"), fix("c1", merge_op, merge_op), seg("b"), fix("c2", remove_op)]))
+    # what does not write the label set again overwrites nothing: another set, a failed run, a branch set of its name
+    for later in (seg("b"; out = "C"), seg("b"; fn = "segment.cellpose", status = "failed"), seg("b"; fn = "segment.branching"))
+        @test occursin(two, md([seg("a"), fix("c1", merge_op, merge_op), later]))
+    end
+    # nothing left on any image: no such sentence, and the table says the step was redone
+    r = report([seg("a"), fix("c1", merge_op), seg("b")])
+    @test !occursin("corrected by hand", r["markdown"]) && occursin("Correct labels + measures, later redone (1 image)", r["markdown"])
+    @test only(t["usage"] for t in r["table"] if t["task"] == "segment.correct_measures") == "redone"
+    # left on one of two images: that image's edits, and that image only
+    m = md([seg("a"), fix("c1", merge_op, merge_op)], [seg("a"), fix("c1", remove_op), seg("b")])
+    @test occursin("In 1 of 2 images, segmentation errors were $two", m) && !occursin("removal", m)
+    # tracks: tracking the whole set again, or segmenting again, takes the edits with it
+    j = "Tracks were corrected by hand: 1 join"
+    @test occursin(j, md([seg("a"), trk("t1"), join_("e1"), seg("b"; fn = "segment.branching")]))   # a branch set of its name
+    @test occursin(j, md([seg("a"), trk("t1"), join_("e1")]))
+    @test !occursin("Tracks were corrected", md([seg("a"), trk("t1"), join_("e1"), trk("t2")]))
+    @test !occursin("Tracks were corrected", md([seg("a"), trk("t1"), join_("e1"), seg("b"), trk("t2")]))
+    @test occursin(j, md([seg("a"), trk("t1"), join_("e1"), trk("t2"), join_("e2")]))      # e2 only
+    # tracking one population again leaves the other's, and a label correction keeps tracks
+    @test occursin(j, md([seg("a"), trk("t1", "B/x"), join_("e1"), trk("t2", "B/y")]))
+    @test occursin(j, md([seg("a"), trk("t1"), join_("e1"), fix("c1", merge_op)]))
 end
 
 @testset "Methods sections — image dimensions, a missing size said missing (_mr_image_phrase)" begin

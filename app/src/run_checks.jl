@@ -37,7 +37,7 @@ function run_writes_pixels(fn::AbstractString, params::Dict{String,Any}, leaves)
         name = strip(string(something(get(params, key, nothing), "")))
         return isempty(name) ? nothing : (String(name), "labels")
     end
-    ns == "labels" && return output_registry(task) == "labels" ? (name, ns) : nothing
+    ns == "labels" && return (name, ns)
     (ns == "" && name != VERSIONED_DEFAULT_VAL && !task_makes_new_image(task)) ? (name, ns) : nothing
 end
 

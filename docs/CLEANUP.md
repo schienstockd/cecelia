@@ -64,7 +64,7 @@ The method is the task's `methodsText` (`drift_correct.json`). Below it:
   of frames), and one under 5 frames is not smoothed. A jump is a move above 3 pixels
   that also stands out from the movie's other moves (median + 6 robust SD). For the rigid estimator the
   shifts are smoothed and the angles are not. Runs from before the Savitzky–Golay smoother used a gaussian;
-  the Methods report describes them with today's sentence (#3224).
+  the Methods report only lists their parameters.
 - **No reference channel picked** → channel 0 is used, with a `[WARN]` in the run log. The Methods report
   then lists the step's parameters instead of the sentence.
 - **Frames that could not be registered.** Multi-lag sets a pair aside when its correlation is under half

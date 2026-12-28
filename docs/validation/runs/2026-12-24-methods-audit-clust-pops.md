@@ -23,7 +23,7 @@ leidenalg 0.12.0. `pixi.toml` sets only their lowest versions, so its two hashes
 
 ```methods-audit
 task: clustPops.cluster
-41844342d86d  app/src/tasks/clustPops/cluster.json#methodsText
+840085ed3c1f  app/src/tasks/clustPops/cluster.json#methodsText
 b5f9a8577abc  app/src/tasks/clustPops/cluster.json#purpose
 2a45754dc1df  app/src/tasks/clustPops/cluster.json#useWhen
 27dd919cdfc9  app/src/tasks/clustPops/cluster.json#notWhen
@@ -168,5 +168,5 @@ changed code.
 The sentence says `n_neighbors` = 15 and leaves "fewer under 15 cells" to `CLUSTERING.md` (row 30) on
 purpose: a clustering of under 15 cells isn't one a paper reports.
 
-A run from before #3349 is described with today's sentence, which claims the weighting of repeated cells for it. That is
-#3224, which AF and drift correction have too.
+A run from before #3349 was described with today's sentence, which claims the weighting of repeated cells for it (#3224).
+Fixed: that sentence now carries the version it applies from.
