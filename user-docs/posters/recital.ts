@@ -129,7 +129,7 @@ export const RECITAL: Poster = {
     { from: 'recital', side: 'b', at: 0.2, to: 'hook', toSide: 't', toAt: '=', label: 'hands its findings to', colour: 'pink' },
     { from: 'hook', side: 'r', at: 0.2, to: 'log', toSide: 'l', toAt: '=', label: 'logs|answers|in', colour: 'plain' },
     { from: 'hook', side: 'b', at: 0.2, to: 'pr', toSide: 't', toAt: '=', label: 'lets the commit into', colour: 'plain' },
-    { from: 'log', side: 'r', at: 0.42, to: 'issue', toSide: 'l', toAt: '=', label: 'sends|errors|hit to', colour: 'pink' },
+    { from: 'log', side: 'r', at: 0.3, to: 'issue', toSide: 'l', toAt: '=', label: 'sends|errors|hit to', colour: 'pink' },
     { from: 'log', side: 'b', at: 0.8, to: 'charts', toSide: 't', toAt: '=', label: 'is drawn in', colour: 'plain' },
     { from: 'issue', side: 'b', at: 0.2, to: 'verify', toSide: 't', toAt: '=', label: 'go one by one to', colour: 'pink' },
     { from: 'verify', side: 'r', at: 0.12, to: 'review', toSide: 'l', toAt: 0.78, label: 'asks', colour: 'pink' },
