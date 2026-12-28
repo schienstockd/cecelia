@@ -364,15 +364,16 @@ Why the runner is dev-only, and how it works: [`docs/RUNNER.md`](RUNNER.md).
 > GitHub's macOS runners often never take a job. `ci.yml` runs its macOS jobs nightly, and on a manual
 > run: `gh workflow run ci.yml --ref <branch>`. A green PR says nothing about macOS until then.
 
-Every push/PR runs `.github/workflows/ci.yml` — a smoke test from a fresh checkout, as **three
+Every push/PR runs `.github/workflows/ci.yml` — a smoke test from a fresh checkout, as **four
 parallel jobs per OS**, split by what each needs installed:
 
 | job | installs | runs |
 |---|---|---|
 | `julia` | pixi + Julia + depot cache | **package tests** (the long pole) |
+| `harness` | as `julia`, on its depot cache | **downstream harness** (real tasks on planted data) |
 | `server` | pixi + Julia + Node | API tests → frontend build → **frontend tests (Vitest)** → server serves `/api/health` + the frontend → **GUI route smoke** (Linux: every page renders, no project and `testpr` open) |
 | `python` | pixi only | **Python tests** → MCP tests |
-| `gui` | Node only, **Linux only** | **GUI tests** (Chromium, the runner's Chrome) — required, like the other nine |
+| `gui` | Node only, **Linux only** | **GUI tests** (Chromium, the runner's Chrome) — required, like the others |
 
 Jobs run concurrently, so wall-clock is the longest job, not the sum. It runs as a
 **matrix on Linux, Windows and macOS-arm64** (`fail-fast: false`), so a
@@ -385,10 +386,11 @@ a merge. See `docs/SHIPPING.md` for the release pipeline.
 **Adding a job is not free — it costs cache budget.** The Pixi env and the Julia depot are both
 cached and share GitHub's **10 GB per-repo budget**, which the three pixi caches alone fill to
 ~6.4 GB. `julia-actions/cache` keys on the job name, so every *Julia-using* job adds one ~100 MB
-depot cache per run per OS (today: 2 jobs × 3 OSes = 6). Over-splitting evicts the depot caches
+depot cache per run per OS (today: 2 keys × 3 OSes = 6; `harness` runs the `julia` job's env and names its
+cache, so it adds none). Over-splitting evicts the depot caches
 before pixi's — pixi's are touched by every job and survive — which silently restores the ~200 s
 precompile that #430 removed. Keep suites that need no Julia in the `python` job, and read the
-budget note at the top of `ci.yml` before adding a cache or a fourth job.
+budget note at the top of `ci.yml` before adding a cache or another job.
 
 > **A PR with no checks is not a passing PR.** `pull_request` is intentionally left **unfiltered** so
 > a *stacked* PR — one whose base is another feature branch, not `main` — still runs. It used to be
@@ -480,9 +482,9 @@ the rc-vs-release distinction, and the pre-1.0 versioning rules — live in
 Four categories, one per language layer. **All four run in CI** (`.github/workflows/ci.yml`) on every
 OS in the matrix, and each has a `pixi run` task that runs the whole suite. **Keep it that way** — the
 package suite was missing for a long time, which is how three Windows-only path bugs shipped. They are
-spread across three parallel jobs (`julia` / `server` / `python`), split by what each needs installed,
-so wall-clock is the longest job rather than the sum; a new suite goes in the job that already has its
-toolchain.
+spread across four parallel jobs (`julia` / `harness` / `server` / `python`), split by what each needs
+installed (`harness` is off `julia` only for its length), so wall-clock is the longest job rather than
+the sum; a new suite goes in the job that already has its toolchain.
 
 - **Package (headless Cecelia):** `pixi run test-pkg`. The data model, persistence, task dispatch,
   scheduler + chain logic. Some testsets `@test_skip` when their `test-data/` fixtures are absent.
@@ -490,6 +492,9 @@ toolchain.
   the one aggregating `@testset` that includes the body.
   `pixi run test-ratchets` runs only `app/test/suite/ratchets.jl` (~30 s): the ratchets a change most
   often trips, checked before a push.
+  **Not in it: the downstream harness**, `pixi run test-harness` (`app/test/runtests_harness.jl`, ~5 min).
+  It runs the real tracking, behaviour, clustering and spatial tasks on planted tracks and cells
+  (`app/test/suite/harness_*.jl`). Run it when you change one of those tasks; a new phase file goes in its list.
 - **API adapters:** `pixi run test-api` (`api/test/runtests.jl`). Loads `server.jl` with
   `CECELIA_NO_SERVE=1` so the handlers + shared state (`_BOUND_HOST`, `_repl_on`, …) are defined
   without binding a socket, then calls handlers directly (no live server, no ports). Fixture-free.

@@ -280,6 +280,8 @@ dev-runner = { cmd = "julia --project dev.jl", cwd = "api", env = { CECELIA_DEV 
 # under test is unaffected; only code compiled in-session (the test file) drops to -O0. Measured
 # 202s → 69s locally, same 2513 assertions. See app/test/suite.jl for the other half of the fix.
 test-pkg      = { cmd = "julia -O0 --project test/runtests.jl", cwd = "app" }
+# The downstream harness (app/test/suite/harness_*.jl): real tasks on planted data, its own CI job.
+test-harness  = { cmd = "julia -O0 --project test/runtests_harness.jl", cwd = "app" }
 test-api      = { cmd = "julia -O0 --project test/runtests.jl", cwd = "api" }   # same reason as above — measured 67s → 42s
 # Only the ratchet testsets (app/test/suite/ratchets.jl: layer order, spawn owners, typed params, zarr access),
 # ~30s instead of the whole package suite. test-pkg runs them too; this is the check before a push.

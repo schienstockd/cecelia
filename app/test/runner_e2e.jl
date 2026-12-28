@@ -21,13 +21,7 @@ using JSON3
 # `mkdir("/path")`. It matters more here than in the suite: the runner is a SEPARATE PROCESS that
 # resolves `projects_dir()` itself, so the config has to reach it through the environment it
 # inherits — which is also a rehearsal for a remote target resolving paths against its own root.
-if !haskey(ENV, "CECELIA_DEV_DIR")
-    let cfg = mktempdir(), proj = mktempdir()
-        write(joinpath(cfg, "custom.toml"), "[dirs]\nprojects = '" * proj * "'\n")
-        ENV["CECELIA_DEV_DIR"] = cfg
-        @info "Runner e2e: hermetic config" config_dir=cfg projects_dir=proj
-    end
-end
+include(joinpath(@__DIR__, "hermetic_config.jl"))
 
 init_cecelia!()
 
