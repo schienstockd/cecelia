@@ -749,6 +749,7 @@ include(joinpath(@__DIR__, "suite", "result_review_drift_no_channel.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_model_entry_keys.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_aggregate_no_t_axis.jl"))
 include(joinpath(@__DIR__, "suite", "history_um_defaults.jl"))   # history readers vs image-scaled µm defaults
+include(joinpath(@__DIR__, "suite", "group_default_copies.jl"))   # …vs a repeatable group's defaults
 include(joinpath(@__DIR__, "suite", "history_order_chips.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_history_pass_starts.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_renamed_setting_cite.jl"))

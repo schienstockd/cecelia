@@ -54,6 +54,7 @@ These change results when old work is re-run or re-opened:
 - **Methods text for Distance to region edge** says when the image border counts as an edge: sparse cells or drift padding. Check text written from it (#3432).
 - **Methods describes tracking of a whole segmentation**: with no population picked, the report only said the step was run.
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
+- **Methods parameter table** no longer lists untouched settings of a repeatable group (Cellpose models, AF correction channels) as changed. Export again to update an older report (#2980).
 
 ## [0.2.15] — 2026-12-23
 
