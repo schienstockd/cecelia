@@ -192,7 +192,7 @@ function _join_tracks!(df::DataFrame, a::Integer, b::Integer)::String
                               " — they cannot be one cell; untrack the duplicates first")
 
     # a track started by hand in a table of several track sets has no set until it joins one
-    TRACK_SOURCE_OBS in names(df) && _give_source!(df, rows_a, df[first(rows_b), TRACK_SOURCE_OBS])
+    TRACK_SOURCE_OBS in names(df) && _give_source!(df, rows_a, df[!, TRACK_SOURCE_OBS][first(rows_b)])
     for r in rows_b
         df[r, :track_id] = Float64(a)
     end
@@ -291,8 +291,9 @@ end
 # Those of `rows` without a track set belong to `source` now, so tracking again and deleting the set take them too.
 function _give_source!(df::DataFrame, rows, source)
     ismissing(source) && return
+    col = df[!, TRACK_SOURCE_OBS]
     for r in rows
-        ismissing(df[r, TRACK_SOURCE_OBS]) && (df[r, TRACK_SOURCE_OBS] = source)
+        ismissing(col[r]) && (col[r] = source)
     end
 end
 
