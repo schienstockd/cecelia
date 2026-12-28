@@ -9,7 +9,7 @@ is of its switch. In GUI mode the autonomous server:
 - locks each call to the project OPEN in Cecelia (the most recently opened one), checked per call, so a
   switch in the app moves the lock with it;
 - refuses a run that changes the user's results or what their images open on: measuring or tracking
-  into a label set the user made, a new image version (denoise, AF correction), any output that already
+  into a label set the user made (except track measures while its tracks have none), a new image version (denoise, AF correction), any output that already
   exists (naming a free name instead), and a run whose writes `POST /api/tasks/write-check` cannot name.
   A new segmentation (measured or not: a run Claude starts never becomes the set the images open on;
   measured, it is refused on an image whose default segmentation is unclear, `defaultUnclear`),
@@ -57,7 +57,9 @@ def write_refusals(fun_name: str, check: dict, made_upstream: frozenset[str] = f
     Allowed: a run that only ADDS — a new label set from segmentation, measured or not (a run Claude
     starts never becomes the active set: `run_by_ai`, app/src/run_log.jl), a write into a label set
     Claude made (`aiMade`) or that an upstream step of the same chain run creates (`made_upstream`:
-    `aiMade` reads the images as they are now, where that set does not exist yet), a new image (bin, crop, register), a new region / cluster / HMM name.
+    `aiMade` reads the images as they are now, where that set does not exist yet), a new image (bin,
+    crop, register), a new region / cluster / HMM name, and a run that says every column it writes when
+    none is there yet (contacts, motifs, lens scores; track measures on any tracked set).
     Refused: what changes the user's own results or what their images open on, and a run whose writes
     the check cannot name."""
     out = check.get("output") or {}
@@ -67,10 +69,13 @@ def write_refusals(fun_name: str, check: dict, made_upstream: frozenset[str] = f
     ns, into = str(out.get("ns") or ""), bool(out.get("into"))
     bad = []
     if ns == "labels" and into and not check.get("aiMade") and name not in made_upstream:
-        # writing INTO a set (measure, tracking) rebuilds or drops its columns: only Claude's own set
-        bad.append(f"{fun_name} writes into the label set {name!r}, which the user made, so it changes "
-                   "their cell table — segment a set of your own first, or design it (create_chain) "
-                   "and let the user run it")
+        if check.get("columns"):   # the task says all it writes (track measures): a first run only adds
+            bad += _column_refusals(fun_name, check)
+        else:
+            # writing INTO a set (measure, tracking) rebuilds or drops its columns: only Claude's own set
+            bad.append(f"{fun_name} writes into the label set {name!r}, which the user made, so it changes "
+                       "their cell table — segment a set of your own first, or design it (create_chain) "
+                       "and let the user run it")
     edits = check.get("trackEdits") or {}
     if edits and name not in made_upstream:
         # hand edits are the user's work, also on tracks in a set Claude made
@@ -106,7 +111,8 @@ def write_refusals(fun_name: str, check: dict, made_upstream: frozenset[str] = f
 
 
 def _column_refusals(fun_name: str, check: dict) -> list[str]:
-    """A run that names no output: allowed only when the columns it writes are declared and new."""
+    """A run checked by its columns (it names no output, or writes into a set and says all it writes there):
+    allowed only when they are declared and new."""
     cols = check.get("columns") or []
     if not cols:
         return [f"{fun_name} declares no output, so what it changes cannot be checked — design it "
@@ -115,5 +121,6 @@ def _column_refusals(fun_name: str, check: dict) -> list[str]:
     if taken:
         which = sorted({c for cs in taken.values() for c in cs})
         return [f"{fun_name} would overwrite the column(s) {', '.join(which)} on {len(taken)} image(s) "
-                f"({', '.join(sorted(taken))}) — pick a new name (e.g. colName)"]
+                f"({', '.join(sorted(taken))}) — use a new name if a param names the column (colName, "
+                "outputName), else design it (create_chain) and let the user run it"]
     return []

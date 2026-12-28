@@ -5,6 +5,7 @@ code twice before building; the second pass found D4 mostly built and the chain 
 `run_replaces` (see *Second check*; the pre-flight now uses it too). Open questions answered by the builder's defaults (end of file).
 **2026-12-03:** a measure run Claude starts no longer moves `_active`, so a segment + measure into a new
 set runs, and measuring or tracking into a set Claude made runs (`aiMade`); see *What D3 refuses*.
+**2026-12-28:** a first track measures on the user's tracks, motif discovery and lens queries run (#3074).
 Code: `mcp/cecelia_mcp/gui_mode.py`, `autonomous.py` (`gui_project`, `check_writes`), `run_write_check`
 (`app/src/tasks/chain/preflight.jl`) behind `POST /api/tasks/write-check`, `adoptsForeignTask`
 (`frontend/src/utils/runningTasks.ts`), the plugin's second server (`plugin.json` 1.1.0).
@@ -143,7 +144,7 @@ through `_will_run_params`: `resolve_run_params` as `run_task` does, plus a comp
 so an omitted name is the default name the run will write). Loosened after a review of each reason
 against the code (2026-11-30): only what changes the user's results or what their images open on is
 refused.
-- **a write INTO a label set the user made** (measure, tracking, AF cells, track measures): re-measuring
+- **a write INTO a label set the user made** (measure, tracking, AF cells; track measures but for the case below): re-measuring
   rebuilds the table; tracking renumbers tracks and drops every `live.*` column, HMM states and track
   measures included (`tracking_utils.merge_track_lineage`). A write into a set Claude made runs:
   `run_write_check` reports `aiMade` when on every image the newest run that made the set had an AI
@@ -153,6 +154,10 @@ refused.
   refused as writing into the user's set (`new_label_set`, `upstream_of`). A step on a parallel branch
   does not count, nor does a maker that would replace an existing set. Accepted, not checked: two tracking
   steps on that one new set in one chain both run, the second redoing the first (only Claude's own set).
+  Track measures on the USER's tracks run since 2026-12-28 when nothing they write or drop is there yet
+  (`task_written_columns` lists all of it, the per-track table included; #3074). The tables decide, not the
+  run log: after a re-track dropped the earlier measures, a logged measure run is no replace
+  (`_write_replaces`, the chain pre-flight's warning too).
   Re-tracking a set Claude made BEFORE the run is still refused by the replace rule below. Accepted, not checked: a
   set Claude made that the user has since gated on or picked still counts as Claude's for a first write
   of another kind (tracking after Claude's measure) — the user's gates are their own files, and the
@@ -177,11 +182,16 @@ refused.
   bin, crop, projections, register…) or is a fixed `default` not written into — a version becomes
   what the image opens on while `keepPreviousVersion` is off, and nothing turns it on for agent runs;
 - **a run that names no output**: what it changes cannot be checked (`segment.correct` rewrites a
-  label set in place; removing or re-importing an image). Except one that declares the cell-table
-  columns it writes (`producesColumns`, HMM's `colName`): it runs when none exists yet on ANY label set
-  of the image (`columnsTaken`) — `add_obs` overwrites a column in place, and HMM resolves its
-  populations against image 1's active set, which a per-image read cannot mirror;
-- **anything `run_replaces` reports** on any target image, with `free` (`<name>_2`, …,
+  label set in place; removing or re-importing an image). Except one that declares the columns
+  it writes, in the cell or per-track table (`producesColumns`, HMM's `colName`, or `task_written_columns`: contacts, motif
+  discovery, lens queries): it runs when none exists yet (`columnsTaken`) — `add_obs` overwrites a column
+  in place. Which set is read: the one the task names (`task_written_set`: contacts, motifs, lens), else ANY
+  label set of the image (HMM, and motif populations named without a set, resolve against image 1's active
+  set, which a per-image read cannot mirror). A lens query scores every image of its region run, so all of
+  them are checked (`task_written_images`). Accepted, not checked: the approval prompt shows only the images
+  sent (`run_task` and `run_chain` tell Claude to say so first), and two steps of one chain that write the same new column
+  both run, the second overwriting the first (only that chain's own output);
+- **anything `run_replaces` reports**, less a write-into with nothing left (`_write_replaces`), on any target image, with `free` (`<name>_2`, …,
   `free_label_name`'s naming) named in the refusal.
 Chains: every node is checked against all target images before `chain:run` is sent. `overwrite: true`
 stays refused (no prefix in GUI mode).
@@ -196,7 +206,8 @@ disagree (`defaultUnclear`) the dialog shows no set as default, so either can be
 mask (the dialog lists sets from `labels`). Not covered: `labels._active`, a set with no table, a
 table-only set (no row to star), and image versions — the rollback half of that plan stays unbuilt. Tests: `app/test/suite/agent_keeps_default.jl`, `mcp/tests/test_autonomous.py`.
 
-The chain pre-flight's own replace warning now calls `run_replaces` too, on each node's resolved params
+The chain pre-flight's own replace warning now calls `run_replaces` too (through `_write_replaces`; the run
+log's stamp stays on the log alone, since `correction_staleness.jl` follows it), on each node's resolved params
 (follow-up PR), so the user's chain runs see a taken regions / clusters / HMM name as well, spelled out
 or left at its default. The run log's own stamp at open (`run_provenance` + `open_run_log!` from
 `scheduler/jobs.jl`, and `run_task_logged!`) records the same params — `with_step_defaults`

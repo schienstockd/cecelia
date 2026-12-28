@@ -472,6 +472,19 @@ class GuiWriteRefusals(unittest.TestCase):
         self.assertIn("live.cell.hmm.state.s4", bad[0])
         self.assertIn("i1, i2", bad[0])
 
+    def test_a_write_into_the_users_set_runs_when_all_it_writes_is_new(self):
+        # track measures: the task answers every column it writes or drops (`task_written_columns`)
+        into = {"name": "B", "ns": "labels", "into": True}
+        cols = ["live.cell.speed", "live.track.speed"]
+        self.assertEqual(self._bad(into, columns=cols), [])
+        bad = self._bad(into, columns=cols, columnsTaken={"i1": ["live.track.speed"]})
+        self.assertEqual(len(bad), 1)
+        self.assertIn("live.track.speed", bad[0])
+        self.assertIn("let the user run it", bad[0])
+        # columns never excuse what else the run would replace, and Claude's own set needs none of this
+        self.assertTrue(self._bad(into, columns=cols, replaces={"i1": {}}))
+        self.assertEqual(self._bad(into, columns=cols, columnsTaken={"i1": cols}, aiMade=True), [])
+
     def test_a_replace_names_the_images_and_the_free_name(self):
         bad = self._bad({"name": "gBT", "ns": "regions", "key": "valueNameSuffix"},
                         replaces={"i2": {}, "i1": {}}, free="gBT_2")

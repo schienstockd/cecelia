@@ -271,6 +271,24 @@ function _motion_dims_from_axes(spatial_cols::Vector{String}, tracked::Bool)::Un
     nothing
 end
 
+# ── What a run writes (`run_write_check`) ───────────────────────────────────────
+# Every column the run writes OR drops: the windowed ones go when the window is off, `live.track.*` in the
+# cell table always. The per-track table is rebuilt whole and clusterings on the old one are pruned, so
+# whatever it holds now counts too.
+function task_written_columns(::TrackMeasures, img, params::AbstractDict)
+    vn   = parse_track_measures_params(params).valueName
+    cols = String["live.cell.speed", "live.cell.angle", WINDOW_CELL_COLS..., first.(_TRACK_AGG_COLS)..., WINDOW_TRACK_COLS...]
+    path = img_label_props_path(img, vn)
+    if isfile(path)
+        have = col_names(label_props(path); data_type = :obs)
+        for a in approach_columns(have)
+            push!(cols, a.cell, a.track)
+        end
+        append!(cols, filter(startswith("live.track."), have))
+    end
+    sort!(unique!(append!(cols, track_table_cols(img, vn))))
+end
+
 # ── Main task entry point ──────────────────────────────────────────────────────
 
 function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any};

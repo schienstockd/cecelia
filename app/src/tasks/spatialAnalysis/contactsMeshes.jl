@@ -35,6 +35,7 @@ function parse_contacts_meshes_params(d::AbstractDict)::ContactsMeshesParams
         checkContained = Bool(get(d, "checkContained", false)))
 end
 
+task_written_set(::ContactsMeshes, img, params::AbstractDict) = pops_value_name(parse_contacts_meshes_params(params).popsA)
 task_written_columns(::ContactsMeshes, img, params::AbstractDict) =
     (p = parse_contacts_meshes_params(params);
      _contact_columns(img, p.popsA, p.popsB; combine = p.combineTargets, contained = p.checkContained,

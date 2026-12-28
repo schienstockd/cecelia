@@ -8,6 +8,8 @@ const MOTIF_CLASS_COL       = "motif.class"
 const MOTIF_DISTANCE_COL    = "motif.distance"
 const MOTIF_INSTANCE_ID_COL = "motif.instance_id"
 const MOTIF_SEQUENCE_COL    = "motif.sequence"
+# the per-cell ones: what a run writes, and what deleting it drops (analysis_runs.jl)
+const _MOTIF_CELL_COLS = [MOTIF_CLASS_COL, MOTIF_DISTANCE_COL, MOTIF_INSTANCE_ID_COL]
 
 # Pre-2026-09-19 runs banked `motif.class.{vn}` etc. Anyone re-running on a vn whose h5ad still
 # carries those columns would end up with BOTH the new unsuffixed name and the stale suffixed
@@ -18,6 +20,22 @@ _legacy_motif_cell_cols(vn::AbstractString)  = String["$(MOTIF_CLASS_COL).$(vn)"
                                                       "$(MOTIF_DISTANCE_COL).$(vn)",
                                                       "$(MOTIF_INSTANCE_ID_COL).$(vn)"]
 _legacy_motif_track_cols(vn::AbstractString) = String["$(MOTIF_SEQUENCE_COL).$(vn)"]
+
+# The one segmentation the populations name, or `nothing`: one named without its set reads image 1's
+# default, and populations of several sets stop the run.
+function task_written_set(::MotifDiscovery, img, params::AbstractDict)
+    vns = collect(keys(_group_pops_by_value_name(parse_motif_discovery_params(params).pops, "")))
+    length(vns) == 1 && !isempty(only(vns)) ? String(only(vns)) : nothing
+end
+
+# The motif columns, and the older suffixed ones a run drops.
+function task_written_columns(t::MotifDiscovery, img, params::AbstractDict)
+    isempty(parse_motif_discovery_params(params).pops) && return String[]
+    vn = task_written_set(t, img, params)
+    vcat(_MOTIF_CELL_COLS, [MOTIF_SEQUENCE_COL],
+         (vcat(_legacy_motif_cell_cols(v), _legacy_motif_track_cols(v))
+          for v in (vn === nothing ? img_value_names(img) : [vn]))...)
+end
 
 # Persist a run's per-suffix manifest (mirror `{props}.clustfeatures.json`, Decision 12). Kept
 # minimal in P1: feature list + partOf + optional resolutionLockedAt. Extended (medoids,
