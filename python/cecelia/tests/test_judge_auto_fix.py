@@ -85,6 +85,21 @@ class _AutoFixture(_Fixture):
                                     lambda repo, dest: self.calls.append(["remove_worktree", str(dest)]))
         removed.start()
         self.addCleanup(removed.stop)
+        # never a real check on the base commit: what it answers per slug (`base_says`), and what it was asked
+        self.base_says, self.base_asked, self.wide = {}, [], ""   # `wide`: the fix's diff with whole functions
+        base = mock.patch.object(self.af._older, "base_agent", self.base_agent)
+        base.start()
+        self.addCleanup(base.stop)
+
+    #: What the base check answers for a finding it shows to be older than the fix.
+    OLDER = {"on_base": True, "part_of_bug": False, "how": "x.jl:12 is the same", "command": "julia t.jl", "output": "0.5",
+             "who_hits": "any image with one frame"}
+
+    def base_agent(self, text, *, base, main):
+        self.base_asked.append((text, base))
+        if isinstance(self.base_says, Exception):
+            raise self.base_says
+        return {"items": [{"slug": slug, **said} for slug, said in self.base_says.items()]}, 0.25, {}
 
     def last_tried(self):
         """Each bug's last outcome, as the list carries it."""
@@ -108,7 +123,11 @@ class _AutoFixture(_Fixture):
                 argv = ["pixi", "run", "recital"] + argv[2:]
                 self.recital_input = input
             self.calls.append(argv)
+            if argv[:2] == ["git", "merge-base"]:
+                return subprocess.CompletedProcess(argv, 0, "a" * 40 + "\n", "")
             if argv[:3] == ["git", "diff", "--cached"]:
+                if "-W" in argv:
+                    return subprocess.CompletedProcess(argv, 0, self.wide, "")
                 if "--name-only" in argv:
                     return subprocess.CompletedProcess(argv, 0, names, "")
                 # a list: the staged diff each time it is read, the last one from then on
@@ -823,7 +842,7 @@ class WorkTest(_AutoFixture):
         self.assertIn("· claude-sonnet-5-5 · Claude Code 2.1.312", body)
         self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
         # git never runs the worktree's hooks or fsmonitor; the recital reads the diff we staged
-        self.assertEqual(self.git_c, {"core.fsmonitor", "core.hooksPath"})
+        self.assertEqual(self.git_c, {"core.fsmonitor", "core.hooksPath", "cecelia.nightFix"})
         self.assertEqual(self.recital_input, "")
         self.assertEqual(self.github.writes(), [])   # the PR says it
         self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")
@@ -1936,48 +1955,98 @@ class ExpireTest(_AutoFixture):
         self.assertNotIn("last round", self.af.tags_brief("body", self.af.RECITAL_ROUNDS - 1))
         last = self.af.tags_brief("body", self.af.RECITAL_ROUNDS)
         self.assertIn("This is the last round", last)
-        self.assertIn(self.af.NARROW_BRIEF, last)
 
     BODY = ("- [fanout-aaaa0001] **api/src/x.jl:12** — the mean skips frame 0 [**plausible**]\n"
             "- [result-bbbb0002] **a.py:3** — wrong unit [**inferred**]\n")
 
-    def _file_tags(self, *tags, changed=frozenset({"a.py"}), create=None):
-        filed = []
+    def _file_tags(self, *tags, older=None, have=(), create=None):
+        """`file_tags` for findings shown to be older, on a faked `agent_found.file_issue`: (tags, issues, what it filed)."""
+        filed, real = [], self.rv._load_sibling("agent_found")
 
-        class FakeAgentFound:
-            AgentFoundError = type("AgentFoundError", (RuntimeError,), {})
-            WRONG_RESULT = "Wrong result"
-            clip = staticmethod(self.af._rv._backlog._agent_found.clip)
+        def file_issue(gh, *, title, text, where, uids, found, new):
+            if create:
+                raise real.AgentFoundError(create)
+            filed.append({"title": title, "where": where, "text": text, "found": found, "new": new})
+            return 41, "filed"
+        have = [self.github.add(title, body, labels=[real.LABEL]) for title, body in have]
+        found = {f.slug: f for f in self.af.slugged_findings(self.BODY)}
+        with mock.patch.object(real, "file_issue", file_issue), mock.patch.object(self.af._issues, "known_uids", lambda: ()):
+            out, issues = self.af.file_tags({self.af._tag_slug(t): t for t in tags}, found,
+                                            older or {slug: self.OLDER for slug in found}, "fix-b1", self.head, gh=fake_gh(self.github))
+        return list(out.values()), issues, filed, *have
 
-            @staticmethod
-            def file_issue(gh, *, title, text, where, uids, found):
-                if create:
-                    raise FakeAgentFound.AgentFoundError(create)
-                filed.append((title, where, text, found))
-                return 41, True
-        with mock.patch.object(self.af._rv, "_load_sibling", lambda name: FakeAgentFound), \
-                mock.patch.object(self.af._issues, "known_uids", lambda: ()):
-            out = self.af.file_tags({self.af._tag_slug(t): t for t in tags}, 
-                                    {f.slug: f for f in self.af.slugged_findings(self.BODY)}, set(changed), "fix-b1", gh=object())
-        return list(out.values()), filed
+    def base_rows(self):
+        path = self.tmp / "events.jsonl"
+        rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+        return [r["payload"] for r in rows if r["event"] == "base_check"]
 
-    def test_a_late_wrong_result_elsewhere_is_filed_and_its_number_goes_in_the_tag(self):
-        tags, filed = self._file_tags("[fanout-aaaa0001: filed: means skip the first frame]",
-                                      "[result-bbbb0002: fixed_pre_commit]")
+    def test_several_older_findings_go_into_one_issue_and_its_number_in_each_tag(self):
+        tags, issues, filed = self._file_tags("[fanout-aaaa0001: filed: means skip the first frame]",
+                                              "[result-bbbb0002: filed: areas are in pixels, not micrometres]")
         self.assertEqual(tags, ["[fanout-aaaa0001: filed: #41 means skip the first frame]",
-                                "[result-bbbb0002: fixed_pre_commit]"])
-        self.assertEqual([f[:3] for f in filed], [("means skip the first frame", "api/src/x.jl:12",
-                                                   "Wrong result: means skip the first frame")])
-        self.assertIn("the mean skips frame 0", filed[0][3])   # the whole finding, for the log
+                                "[result-bbbb0002: filed: #41 areas are in pixels, not micrometres]"])
+        self.assertEqual(issues, [(41, "means skip the first frame, and 1 similar")])
+        [one] = filed
+        self.assertEqual((one["where"], one["new"]), ("api/src/x.jl:12", True))
+        self.assertEqual(one["text"], "Wrong result: means skip the first frame\nWho hits it: any image with one frame\n\n"
+                                      "- Also: `a.py:3`: areas are in pixels, not micrometres")
+        real = self.rv._load_sibling("agent_found")
+        self.assertIsNone(real.refusal(one["title"], one["text"], one["where"]))   # what `pixi run agent-found` takes
+        for part in ("the mean skips frame 0", "wrong unit", "julia t.jl"):   # the whole findings and their proof, for the log
+            self.assertIn(part, one["found"])
+        self.assertEqual([(r["slug"], r["file"], r["issue"], r["output"]) for r in self.base_rows()],
+                         [("fanout-aaaa0001", "api/src/x.jl", 41, "0.5"), ("result-bbbb0002", "a.py", 41, "0.5")])
 
-    def test_no_issue_is_opened_for_a_file_the_fix_changes_or_a_tag_that_has_its_number(self):
-        with self.assertRaisesRegex(ValueError, "this branch changes a.py"):
-            self._file_tags("[result-bbbb0002: filed: wrong unit]")
-        self.assertEqual(self._file_tags("[fanout-aaaa0001: filed: #7]"), (["[fanout-aaaa0001: filed: #7]"], []))
+    def test_a_finding_filed_by_an_earlier_run_of_the_fix_keeps_its_issue(self):
+        tags, issues, filed = self._file_tags("[fanout-aaaa0001: filed: means skip the first frame]",
+                                              older={"fanout-aaaa0001": {**self.OLDER, "issue": 7}})
+        self.assertEqual((tags, issues, filed), (["[fanout-aaaa0001: filed: #7 means skip the first frame]"], [], []))
 
-    def test_a_finding_that_cannot_be_filed_stops_the_fix(self):
-        with self.assertRaisesRegex(ValueError, "couldn't be filed: HTTP 502"):
-            self._file_tags("[fanout-aaaa0001: filed: means skip the first frame]", create="HTTP 502")
+    def test_a_declined_place_keeps_its_answer_and_a_fixed_or_merged_one_is_filed(self):
+        unusual = [self.af._issues.DECLINED_LABEL, self.af._issues.GUARD_LABEL]
+        for reason, labels, seen in (("not_planned", unusual, True), ("not_planned", unusual[:1], False), ("completed", [], False),
+                                     ("not_planned", [*unusual, self.af._issues.DUPLICATE_LABEL], False)):
+            with self.subTest(reason=reason, labels=labels):
+                n = self.github.add("means skip the first frame", "**Where:** `api/src/x.jl:12`\n", labels=["agent-found", *labels],
+                                    state="closed", reason=reason)
+                tags, _, filed = self._file_tags("[fanout-aaaa0001: filed: means skip the first frame]")
+                self.assertEqual((f"filed: #{n} " in tags[0], filed == []), (seen, seen))
+                del self.github.rows[n]
+
+    def test_a_finding_an_open_issue_lists_already_gets_that_ones_number(self):
+        tags, issues, filed, n = self._file_tags(
+            "[fanout-aaaa0001: filed: means skip the first frame]", "[result-bbbb0002: filed: wrong unit]",
+            have=[("Totals are off", "Wrong result: x\n\n- Also: `api/src/x.jl:12`: means skip the first frame\n")])
+        self.assertEqual(tags, [f"[fanout-aaaa0001: filed: #{n} means skip the first frame]", "[result-bbbb0002: filed: #41 wrong unit]"])
+        self.assertEqual((issues, [f["where"] for f in filed]), ([(41, "wrong unit")], ["a.py:3"]))
+
+    def test_the_follow_up_issue_of_one_night_is_found_by_the_next(self):
+        older = {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": self.OLDER}
+        found = {f.slug: f for f in self.af.slugged_findings(self.BODY)}
+        tags = {"fanout-aaaa0001": "[fanout-aaaa0001: filed: means skip the first frame]", "result-bbbb0002": "[result-bbbb0002: filed: wrong unit]"}
+        with mock.patch.object(self.af._issues, "known_uids", lambda: ()):   # the real `file_issue`, on the faked GitHub
+            _, [(n, _)] = self.af.file_tags(tags, found, older, "fix-b1", self.head, gh=fake_gh(self.github))
+            again, issues = self.af.file_tags({**tags, "fanout-aaaa0001": "[fanout-aaaa0001: filed: the means skip a first frame]"},
+                                              found, older, "fix-b2", self.head, gh=fake_gh(self.github))
+        self.assertEqual(issues, [])
+        for tag in again.values():
+            self.assertIn(f"filed: #{n} ", tag)
+
+    def test_a_neighbour_like_the_fixs_own_bug_is_not_put_under_the_issue_its_pr_closes(self):
+        def add(place):
+            return self.github.add("Track speed skips the first frame", f"Wrong result: x\n\n**Where:** `{place}`\n", labels=["agent-found"])
+        own, near = add("a.py:12"), add("a.py:80")
+        f = self.af.slugged_findings(self.TWO)[0]
+        tags = {f.slug: f"[{f.slug}: filed: track displacement skips the first frame]"}
+        with mock.patch.object(self.af._issues, "known_uids", lambda: ()):
+            _, [(n, _)] = self.af.file_tags(tags, {f.slug: f}, {f.slug: self.OLDER}, "fix-b1", self.head, gh=fake_gh(self.github), own={own})
+        self.assertNotIn(n, (own, near))
+        self.assertIn("`a.py:12`", self.github.rows[n]["body"])
+
+    def test_older_findings_that_cannot_be_filed_stop_the_fix_and_are_named(self):
+        with self.assertRaisesRegex(self.af.CantFile, "fanout-aaaa0001, result-bbbb0002 couldn't be filed: HTTP 502"):
+            self._file_tags("[fanout-aaaa0001: filed: means skip the first frame]", "[result-bbbb0002: filed: wrong unit]",
+                            create="HTTP 502")
 
     def rounds(self, *bodies, refuse=()):
         """`sh` whose recitals print `bodies` in turn and whose first commits are refused with `refuse`."""
@@ -1994,9 +2063,8 @@ class ExpireTest(_AutoFixture):
 
     def ship(self, sh, *answers):
         out = io.StringIO()
-        with mock.patch.object(self.af, "branch_changed_files", lambda cwd: {"a.py"}):
-            self.af.work_one(self.record, self.record["bugs"][:1], main=self.main, out=out, session=self.session(*answers),
-                             sh=sh, auto_log=self.auto, gh=fake_gh(self.github))
+        self.af.work_one(self.record, self.record["bugs"][:1], main=self.main, out=out, session=self.session(*answers),
+                         sh=sh, auto_log=self.auto, gh=fake_gh(self.github))
         self.addCleanup(shutil.rmtree, self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
         return out.getvalue()
 
@@ -2011,24 +2079,140 @@ class ExpireTest(_AutoFixture):
                                      "slug": slug, "file": "m.py", "line": 34, "marker": "reproduced",
                                      "desc": "one track alone scores 0", **over}}) + "\n")
 
-    def refusal(self, message):
-        """What the commit hook itself says to `message` on this branch and commit."""
+    def refusal(self, message, night=False):
+        """What the commit hook itself says to `message` on this branch and commit; `night`: as `auto_fix` commits."""
         spec = importlib.util.spec_from_file_location("_hook", _REPO / ".claude" / "hooks" / "check_commit_recital.py")
         hook = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(hook)
         with mock.patch.object(hook, "_current_head_sha", lambda: self.head), \
                 mock.patch.object(hook, "_branch_changed_files", lambda: {"a.py"}), \
+                mock.patch.object(hook, "_git", lambda *a: "command\ttrue" if night else None), \
                 mock.patch.object(hook, "_current_branch", lambda: "fix-fanout-b1"):
             return hook.check(message)
 
-    def test_a_finding_filed_from_an_earlier_round_is_found_there(self):
-        self.diffs = ["d1", "d2", "d2"]
-        with mock.patch.object(self.rv._load_sibling("agent_found"), "file_issue", return_value=(41, True)) as filed:
-            self.ship(self.rounds(self.BODY + self.STAMP, self.PLAIN), _answer(),
-                      {"tags": []}, {"tags": ["[fanout-aaaa0001: filed: means skip the first frame]"]})
-        self.assertEqual(filed.call_args.kwargs["where"], "api/src/x.jl:12")
-        self.assertIn("[fanout-aaaa0001: filed: #41 means skip the first frame]", self.messages[0])
+    def filing(self, n=41, fail=None):
+        """`agent_found.file_issue` faked: what it was called with, in `self.filed`."""
+        self.filed, real = [], self.rv._load_sibling("agent_found")
+
+        def file_issue(gh, **kw):
+            if fail:
+                raise real.AgentFoundError(fail)
+            self.filed.append(kw)
+            return n, "filed"
+        patch = mock.patch.object(real, "file_issue", file_issue)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    #: Two findings of one review, both in the file the fix changes.
+    TWO = ("- [fanout-aaaa0001] **a.py:12** — the mean skips frame 0 [**confirmed**]\n"
+           "- [result-bbbb0002] **a.py:30** — wrong unit [**reproduced**]\n")
+    TWO_TAGS = {"tags": ["[fanout-aaaa0001: filed: means skip the first frame]", "[result-bbbb0002: filed: areas are in pixels]"]}
+
+    def test_older_neighbours_in_a_changed_file_ship_with_one_follow_up_issue(self):
+        self.filing()
+        # its own issue reads like the first one: the PR closes it, so nothing may be put there
+        self.github.rows[1].update(title="means skip the first frame", body="**Where:** `a.py:12`\n", labels=[{"name": "agent-found"}])
+        self.diffs, self.base_says = "d1", {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": self.OLDER}
+        for slug, line in (("fanout-aaaa0001", 12), ("result-bbbb0002", 30)):
+            self.logged(slug, file="a.py", line=line)
+        with (self.tmp / "events.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"event": "fanout_audit_run", "commit": self.head, "branch": "fix-fanout-b1",
+                                 "ts": "2026-12-21T19:16:07Z", "payload": {"duration_s": 1.0}}) + "\n")
+        self.ship(self.rounds(self.TWO + self.STAMP), _answer(), self.TWO_TAGS)
         self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")
+        self.assertEqual(len(self.filed), 1)
+        [(asked, base)] = self.base_asked
+        self.assertEqual(base, "a" * 40)   # main's commit, not the branch's
+        self.assertIn(self.record["bugs"][0]["title"], asked)
+        self.assertIn("[fanout-aaaa0001: filed: #41 means skip the first frame]", self.messages[0])
+        self.assertIn("[result-bbbb0002: filed: #41 areas are in pixels]", self.messages[0])
+        self.assertIn("#41", self.bodies[0])
+        self.assertIn("cecelia.nightFix", self.git_c)
+        self.assertIsNone(self.refusal(self.messages[0], night=True))   # what the real hook says to it
+        self.assertIn("this branch changes `a.py`", self.refusal(self.messages[0]))   # and to anyone else
+
+    def test_a_regression_in_the_same_file_blocks(self):
+        self.filing()
+        self.diffs = "d1"
+        self.base_says = {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": {**self.OLDER, "on_base": False, "how": "gives µm here"}}
+        self.ship(self.rounds(self.TWO + self.STAMP), _answer(), self.TWO_TAGS,
+                  {"tags": ["[result-bbbb0002: dropped_no_action: minor]"]})
+        self.assertIn("gives µm here", self.prompts[2][0])
+        self.assertNotIn("fanout-aaaa0001", self.prompts[2][0])
+        row = self.last_tried()["fanout-b1"]
+        self.assertEqual(row["outcome"], "left")
+        self.assertRegex(row["reason"], "its own fault: result-bbbb0002")
+        self.assertEqual((self.messages, self.filed), ([], []))
+
+    def test_an_own_fault_fixed_when_asked_again_is_reviewed_and_ships(self):
+        self.filing()
+        self.diffs = ["d1", "d1", "d2"]
+        self.base_says = {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": {**self.OLDER, "part_of_bug": True}}
+        self.ship(self.rounds(self.TWO + self.STAMP, self.TWO + self.STAMP), _answer(), self.TWO_TAGS,
+                  {"tags": ["[result-bbbb0002: fixed_pre_commit]"]}, {"tags": [self.TWO_TAGS["tags"][0]]})
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")
+        self.assertEqual(len(self.base_asked), 1)   # settled in round 1, not checked again
+        self.assertIn("[result-bbbb0002: fixed_pre_commit]", self.messages[0])
+
+    def test_an_own_fault_called_fixed_with_no_change_blocks(self):
+        self.diffs, self.base_says = "d1", {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": {**self.OLDER, "on_base": False}}
+        self.ship(self.rounds(self.TWO + self.STAMP), _answer(), self.TWO_TAGS, {"tags": ["[result-bbbb0002: fixed_pre_commit]"]})
+        self.assertRegex(self.last_tried()["fanout-b1"]["reason"], "calls its own fault fixed")
+        self.assertEqual(self.messages, [])
+
+    def test_what_cannot_be_shown_to_be_older_blocks(self):
+        for name, said in (("no answer", {}), ("no run", {"result-bbbb0002": {**self.OLDER, "command": "", "output": ""}})):
+            with self.subTest(name=name):
+                self.auto.unlink(missing_ok=True)
+                (self.tmp / "events.jsonl").unlink(missing_ok=True)
+                self.diffs, self.base_says = "d1", said
+                tags = {"tags": ["[result-bbbb0002: filed: areas are in pixels]"]}
+                self.ship(self.rounds(self.TWO.splitlines(True)[1] + self.STAMP), _answer(), tags, tags)
+                row = self.last_tried()["fanout-b1"]
+                self.assertEqual((row["outcome"], row["stage"]), ("left", "staged"))
+                self.assertEqual(self.messages, [])
+                shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
+
+    def test_a_drop_of_a_shown_wrong_result_is_checked_too(self):
+        self.diffs, self.base_says = "d1", {"result-bbbb0002": {**self.OLDER, "on_base": False}}
+        tags = {"tags": ["[result-bbbb0002: dropped_no_action: the same on main already]"]}
+        self.ship(self.rounds(self.TWO.splitlines(True)[1] + self.STAMP), _answer(), tags, tags)
+        self.assertEqual((len(self.base_asked), self.messages), (1, []))
+        self.assertIn("its own fault: result-bbbb0002", self.last_tried()["fanout-b1"]["reason"])
+
+    def test_a_number_the_agent_gives_itself_does_not_skip_the_check(self):
+        self.diffs, self.base_says = "d1", {}
+        tags = {"tags": ["[result-bbbb0002: filed: #7 areas are in pixels]"]}
+        self.ship(self.rounds(self.TWO.splitlines(True)[1] + self.STAMP), _answer(), tags, tags)
+        self.assertEqual((len(self.base_asked), self.messages), (1, []))
+
+    def test_an_older_finding_ordinary_use_does_not_hit_is_dropped_and_logged(self):
+        self.filing()
+        self.diffs, self.base_says = "d1", {"result-bbbb0002": {**self.OLDER, "who_hits": ""}}
+        self.ship(self.rounds(self.TWO.splitlines(True)[1] + self.STAMP), _answer(),
+                  {"tags": ["[result-bbbb0002: filed: areas are in pixels]"]})
+        self.assertEqual(self.filed, [])
+        self.assertIn("[result-bbbb0002: dropped_no_action: older than this fix, and ordinary use doesn't hit it]", self.messages[0])
+        last = self.base_rows()[-1]
+        self.assertEqual((last["slug"], last["file"], last["dropped"], last["command"]),
+                         ("result-bbbb0002", "a.py", "ordinary use doesn't hit it", "julia t.jl"))
+
+    def test_a_follow_up_issue_that_cannot_be_opened_keeps_the_fix_and_its_findings(self):
+        self.filing(fail="HTTP 502")
+        self.diffs, self.base_says = "d1", {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": self.OLDER}
+        self.ship(self.rounds(self.TWO + self.STAMP), _answer(), self.TWO_TAGS)
+        row = self.last_tried()["fanout-b1"]
+        self.assertEqual((row["outcome"], row["stage"]), ("left", "recital"))   # a later run takes it on
+        self.assertIn("fanout-aaaa0001, result-bbbb0002 couldn't be filed: HTTP 502", row["reason"])
+        self.assertEqual(self.messages, [])
+        self.assertEqual([r["slug"] for r in self.base_rows()], ["fanout-aaaa0001", "result-bbbb0002"])
+
+    def test_a_base_check_that_does_not_run_leaves_the_fix_for_a_later_run(self):
+        self.diffs, self.base_says = "d1", self.af._older.CheckFailed("the agent timed out", 1.0)
+        self.ship(self.rounds(self.TWO + self.STAMP), _answer(), self.TWO_TAGS)
+        row = self.last_tried()["fanout-b1"]
+        self.assertEqual(row["stage"], "recital")
+        self.assertIn("the agent timed out", row["reason"])
 
     def test_findings_an_earlier_session_left_untagged_are_asked_for_in_the_rounds(self):
         # a resumed fix is on the same parent commit, so the hook also wants the tags of the session before it
@@ -2115,16 +2299,11 @@ class ExpireTest(_AutoFixture):
                                      "tree": str(tree), "stage": "staged", "resumes": resumes}, self.auto)
                 self.assertEqual(bool(self.rv.stopped({**self.record, "tried": self.last_tried()})), taken)
 
-    def test_round_one_takes_in_the_advisories_and_later_rounds_narrow(self):
-        # sessions that chased new same-shape sites every round never settled
-        first = self.af.tags_brief("body", 1)
-        self.assertIn("**plausible**", first)
-        self.assertNotIn(self.af.NARROW_BRIEF, first)
-        for n in range(2, self.af.RECITAL_ROUNDS + 1):
-            later = self.af.tags_brief("body", n)
-            self.assertIn(self.af.NARROW_BRIEF, later)
-            self.assertNotIn("**plausible**", later)
-
+    def test_every_round_is_limited_to_the_fixs_own_bug(self):
+        # sessions that took in each similar site a review named never settled
+        for n in range(1, self.af.RECITAL_ROUNDS + 1):
+            self.assertIn(self.af.OWN_BRIEF, self.af.tags_brief("body", n))
+        self.assertNotIn("sibling", self.af.fix_brief(self.record, self.record["bugs"][:1], self.main, "b"))
 
 
 class GatingTest(unittest.TestCase):

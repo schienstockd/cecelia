@@ -89,6 +89,9 @@ def rejected(events: _t.Iterable[dict]) -> list[dict]:
     branch's last tag, `kept` (the maintainer did), and the finding's `file`, `line` and `desc`."""
     events = list(events)
     findings: dict[str, list[dict]] = {}
+    # a night fix's script dropped these by rule, with the check that shows them older: no author's rejection
+    by_rule = {(r.get("branch"), r["payload"].get("slug")) for r in events
+               if r.get("event") == "base_check" and (r.get("payload") or {}).get("dropped")}
     for r in events:
         if r.get("event") in _FINDINGS and (r.get("payload") or {}).get("slug"):
             findings.setdefault(r["payload"]["slug"], []).append(r)
@@ -96,7 +99,8 @@ def rejected(events: _t.Iterable[dict]) -> list[dict]:
     for branch, tags in _bugs.branch_resolutions(r for r in events if r.get("event") in _TAGS).items():
         for slug, row in tags.items():
             p, rows = row["payload"], findings.get(slug)
-            if p.get("outcome") not in REJECTED or _when(row["ts"]) < START or not rows or not branch:
+            if p.get("outcome") not in REJECTED or _when(row["ts"]) < START or not rows or not branch \
+                    or (branch, slug) in by_rule:
                 continue
             said = ([r for r in rows if r.get("branch") == branch] or rows)[-1]["payload"]
             one = {"slug": slug, "branch": branch, "ts": row["ts"], "outcome": p["outcome"],
