@@ -76,7 +76,7 @@ bee1d7648d4d  python/cecelia/utils/clustering_utils.py:_detect_gpu
 9ce1a75928f1  python/cecelia/utils/clustering_utils.py:_resolve_backend
 488de87d1f17  python/cecelia/utils/clustering_utils.py:find_populations
 f6267227168b  python/cecelia/utils/clustering_utils.py:_merge_fit_back
-169b8c99d5c9  python/cecelia/utils/clustering_utils.py:_cluster_rows
+0fa16ba1ffbc  python/cecelia/utils/clustering_utils.py:_cluster_rows
 6e239df7706f  python/cecelia/utils/clustering_utils.py:cluster_seg_stats
 bc197e7dc547  python/cecelia/utils/clustering_utils.py:split_back_and_write
 b9452931b138  python/cecelia/utils/clustering_utils.py:_find_gpu
@@ -87,7 +87,7 @@ be1db0ccc735  python/cecelia/utils/clustering_utils.py:_repeated_rows
 c8178f55214d  pixi.toml#pypi-dependencies.scanpy
 39562ba82407  pixi.toml#pypi-dependencies.leidenalg
 3e0b680f9f8b  python/cecelia/utils/clustering_utils.py:find_populations_on_distinct_rows
-d755d099c9b3  python/cecelia/utils/clustering_utils.py:umap_rows
+aa391d1dcf01  python/cecelia/utils/clustering_utils.py:umap_rows
 ```
 
 ## Claims

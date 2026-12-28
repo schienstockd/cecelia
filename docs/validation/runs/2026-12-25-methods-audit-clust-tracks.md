@@ -60,7 +60,7 @@ bee1d7648d4d  python/cecelia/utils/clustering_utils.py:_detect_gpu
 bf604f6e3b35  python/cecelia/utils/clustering_utils.py:normalise_adata
 488de87d1f17  python/cecelia/utils/clustering_utils.py:find_populations
 f6267227168b  python/cecelia/utils/clustering_utils.py:_merge_fit_back
-169b8c99d5c9  python/cecelia/utils/clustering_utils.py:_cluster_rows
+0fa16ba1ffbc  python/cecelia/utils/clustering_utils.py:_cluster_rows
 6e239df7706f  python/cecelia/utils/clustering_utils.py:cluster_seg_stats
 bc197e7dc547  python/cecelia/utils/clustering_utils.py:split_back_and_write
 b9452931b138  python/cecelia/utils/clustering_utils.py:_find_gpu

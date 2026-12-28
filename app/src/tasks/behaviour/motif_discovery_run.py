@@ -40,6 +40,7 @@ import pandas as pd
 # `cecelia.*` resolves via PYTHONPATH=python/, set by the Julia launcher (app/src/py_runner.jl).
 import cecelia.utils.script_utils as script_utils
 from cecelia.utils.atomic_io import write_json_atomic
+from cecelia.utils.numba_cache import import_compiled
 
 # STUMPY is bundled in the default pixi env. Import lazily so a missing install fails loudly here
 # rather than at module load, keeping the "params-only" test path in Julia usable.
@@ -82,7 +83,7 @@ def _per_track_mp(track_rows, window, log):
     correct if the pooled frame happened to be per-track contiguous (it isn't; `pop_df` orders
     however).
     """
-    import stumpy
+    stumpy = import_compiled("stumpy")
     n = len(track_rows)
     if n < window + 1:
         return None, None
@@ -160,6 +161,7 @@ def _leiden_cluster(dist_matrix, resolution, random_state, log):
     adata = ad.AnnData(dist_matrix.astype(np.float32))
     adata.obs_names = [str(i) for i in range(K)]
     log(f">> k-NN Leiden (precomputed DTW): K={K}, n_neighbors={n_neighbors}, resolution={resolution}")
+    import_compiled("umap.umap_")            # scanpy's kNN graph runs on it
     sc.pp.neighbors(adata, use_rep="X", n_neighbors=n_neighbors, metric="precomputed")
     sc.tl.leiden(adata, resolution=resolution, key_added="motif_class",
                  flavor="leidenalg", random_state=random_state)
