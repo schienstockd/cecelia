@@ -26,7 +26,7 @@ These change results when old work is re-run or re-opened:
 
 ### Added
 
-- **Find leads**: Claude looks through a set for differences you have not asked about. Drop them on the Blackboard, or claim them on their plot. It is the light bulb beside Checks.
+- **Find leads** (the light bulb beside Checks): Claude looks through a set for differences you have not asked about. Claim or drop each one.
 - **Touching cells on the track timeline**: tracks broken where two cells merged are flagged, with a suggested join. New **Swap** edit for cells that changed places.
 - **Compare Cellpose models before a run**: tick models under Compare in preview to see their outlines side by side in the viewer, same region and settings.
 - **Cellpose-DINO models**: pick one in the Cellpose form and install it from there. The small one needs about a quarter of the GPU memory.
