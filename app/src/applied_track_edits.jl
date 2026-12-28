@@ -7,10 +7,25 @@
 # The record of the edits is the correction journal (`load_corrections`), which is append-only: it also
 # lists edits an earlier tracking run replaced. The run log says which are still in the table.
 
-# The step that writes new tracks into a segmentation, alone or inside a composite.
-const TRACKER_STEP = "tracking.bayesian_tracking"
+"""
+    run_on_tracks(fn, params) -> (name, does) | nothing
 
-_replaces_tracks(fn::AbstractString)::Bool = TRACKER_STEP in _run_step_funs(fn)
+What a run of `fn` does to the tracks of the label set `name`: `:made` tracks, `:corrected` them by hand, `:measured`
+the cells again or `:segmented` anew, which both take the tracks away. `nothing` when it leaves them as they are, as
+*Update measures* does with those it carries over. A tracker is known by the population it makes, so a custom one
+counts too.
+"""
+function run_on_tracks(fn::AbstractString, params::Dict{String,Any})::Union{Tuple{String,Symbol},Nothing}
+    leaves = _history_leaves(String(fn))
+    leaves === nothing && return nothing
+    name, ns, into = _run_output_identity(fn, params, leaves)
+    steps = _run_step_funs(fn)
+    does = !into && ns == "labels" ? :segmented :
+           any(l -> l.yields == "_tracked", values(leaves)) ? :made :
+           "tracking.correct" in steps ? :corrected :
+           into && "segment.measureLabels" in steps && isempty(task_corrected_key(fn)) ? :measured : nothing
+    isempty(name) || does === nothing ? nothing : (name, does)
+end
 
 # The populations a tracking run tracks, as paths in `vn`; empty = the whole segmentation. The all-cells
 # pick (`B/`) is the whole segmentation too, and `B/a`, `/a` and `a` are one population (`_tracking_targets`).
@@ -74,9 +89,12 @@ function applied_track_edits(img::CciaImage, value_name::AbstractString; pops = 
         push!(logged, row.taskId)
         if !isempty(row.taskId) && haskey(edits, row.taskId)
             left[row.taskId] = isempty(current) ? Set([_UNKNOWN_SET]) : copy(current)
-        elseif !run_entry_ran(entry) || !run_entry_can_be_maker(entry)
             continue
-        elseif _replaces_tracks(row.fn) && string(get(row.params, "valueName", "")) == value_name
+        end
+        (run_entry_ran(entry) && run_entry_can_be_maker(entry)) || continue
+        name, does = something(run_on_tracks(row.fn, row.params), ("", :none))
+        name == value_name || continue
+        if does === :made
             tracked = _tracked_pops(row.params, value_name)
             if row.status != "done"                # may have written tracks before it stopped, or not
                 union!(current, isempty(tracked) ? [_WHOLE_SET] : tracked)
@@ -87,7 +105,7 @@ function applied_track_edits(img::CciaImage, value_name::AbstractString; pops = 
                 filter!(((_, sets),) -> !isempty(sets), left)
                 union!(current, tracked); union!(made, tracked)
             end
-        elseif row.status == "done" && _clears_tracks(row.fn, row.params, value_name)
+        elseif row.status == "done" && does in (:measured, :segmented)
             empty!(left); empty!(current); empty!(made)
         end
     end
@@ -100,16 +118,6 @@ function applied_track_edits(img::CciaImage, value_name::AbstractString; pops = 
     sum((edits[id] for (id, sets) in left if hit(sets)); init = 0)
 end
 
-# A run that leaves `value_name` with a new cell table and no tracks: a new segmentation, or measuring the
-# labels again (carry_over.jl). A run that corrects the labels in place (*Update measures*) keeps the tracks.
-function _clears_tracks(fn::AbstractString, params::Dict{String,Any}, value_name::AbstractString)::Bool
-    leaves = _history_leaves(String(fn))
-    leaves === nothing && return false
-    name, ns, into = _run_output_identity(fn, params, leaves)
-    (name == value_name && ns == "labels") || return false
-    !into || ("segment.measureLabels" in _run_step_funs(fn) && isempty(task_corrected_key(fn)))
-end
-
 """
     run_track_edits(fun_name, img, params) -> Int
 
@@ -117,8 +125,8 @@ The hand edits a run of `fun_name` with `params` would replace on `img` (`applie
 task that makes no tracks.
 """
 function run_track_edits(fun_name::AbstractString, img::CciaImage, params::AbstractDict)::Int
-    _replaces_tracks(fun_name) || return 0
     p = Dict{String,Any}(String(k) => v for (k, v) in params)
-    vn = task_params_name(String(fun_name), p)
+    vn, does = something(run_on_tracks(fun_name, p), ("", :none))
+    does === :made || return 0
     applied_track_edits(img, vn; pops = _tracked_pops(p, vn))
 end

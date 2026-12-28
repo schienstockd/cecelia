@@ -950,9 +950,16 @@ stamped with the tracks it was made on (`track_stamp`), so on other tracks it is
 While edits wait, tracking, `tracking.correct` and deleting a track set are refused, and so is *Measure labels* when
 one of them changes the present tracks (`waiting_edits.jl`). They are made in Edit's *Tracks* strip (`docs/UI.md` → *Edit*).
 
-**Journal.** Every applied op is appended to `{task_dir}/corrections/{value_name}.json` — the same
+**Writing the edits** (*Update measures*). `tracking.update_tracks` (`update_tracks.jl`, hidden) when only tracks were
+edited; with an outline edit too, `segment.update_measures` writes both. See `docs/SEGMENTATION.md` → *Track edits in
+the update*.
+
+**Journal.** `tracking.correct` appends every applied op to `{task_dir}/corrections/{value_name}.json` — the same
 per-segmentation sidecar shape as `gating/{value_name}.json`, written with `write_json_atomic`. This
-is the durable, per-image edit history; old R's died with the Shiny session.
+is the durable, per-image edit history; old R's died with the Shiny session. *Update measures* appends one entry per
+**edit** instead: `op` is the action (`track_link`, `track_give_back`, `track_break`, `track_points_remove`,
+`track_remove`, or `draw` for a cell drawn into a track), `ops` the ops it took. `applied_track_edits` counts
+entries by their `runId`.
 
 ## Tracks as a plot (`trackPaths`)
 

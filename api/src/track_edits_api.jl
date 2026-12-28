@@ -34,9 +34,10 @@ each timepoint are compared, which reads the whole mask; that is done with `look
 answer is yes.
 
 Not caught: a mask replaced by hand or by a module that doesn't say it writes one, after a measure on record; and,
-comparing ids, a mask with the same ids at the same timepoints on other cells.
+comparing ids, a mask with the same ids at the same timepoints on other cells. The update finds both.
 """
 function _table_on_mask(img, vn, zp; look::Bool = false)::Bool
+    table_of_other_mask(img, vn, zp) && return false            # an update compared the centres too
     table_measured_as_is(img, vn, Dict{String,Any}()).mask && return true
     table = img_label_props_path(img, vn)
     key, stamp = String(zp), store_rev(zp) * "|" * Cecelia.file_stamp(table)
@@ -66,8 +67,8 @@ function _track_edit_block(img, vn, zp, st::Union{LabelEditState,Nothing}; look:
     track_task_running(img, vn) && return _tracks_busy(vn)
     shown = _shown_tracks(img, vn, st)
     shown === nothing && return "'$vn' has no tracks yet. Track it first."
-    # an edit already made on this table was checked then
-    isempty(shown.live) && !_table_on_mask(img, vn, zp; look) &&
+    # an edit already made on this table was checked then, by the ids
+    (isempty(shown.live) || table_of_other_mask(img, vn, zp)) && !_table_on_mask(img, vn, zp; look) &&
         return "'$vn' was changed after its cells were measured. Measure and track it again first."
     shown.problem === nothing ? nothing :
         "A waiting track edit no longer fits these tracks. Undo it, or remove the track edits that don't fit."
@@ -85,12 +86,15 @@ _names_tracks(body, action) = action in TRACK_EDIT_KINDS || (action == "draw" &&
 const _TRACKS_MOVED = "The tracks have changed. Look at them again first."
 _tracks_moved_answer(img, vn, zp) = (409, JSON3.write((; error = _TRACKS_MOVED, state = _label_edit_status(img, vn, zp))))
 
-# `tracks` of the GET state. `stamp` names the tracks as stored, null when there are none.
+# `tracks` of the GET state. `stamp` names the tracks as stored, null when there are none. `toMeasure`: writing the
+# waiting edits measures the tracks. `otherMask`: an update found that the cell table is of another mask, so the waiting
+# track edits can't be written; `track_retire` then takes them all off, and *Measure labels* runs again.
 function _track_edit_status(img, vn, zp, st::Union{LabelEditState,Nothing})
     n = st === nothing ? 0 : count(e -> e.track !== nothing, st.edits)
     shown = n > 0 || _label_edit_block(img, vn) === nothing ? _shown_tracks(img, vn, st) : nothing
     stale = shown === nothing ? n : length(shown.stale)
-    (; pending = n - stale, stale, blocked = _track_edit_block(img, vn, zp, st), stamp = shown === nothing ? nothing : shown.stamp)
+    (; pending = n - stale, stale, toMeasure = st !== nothing && update_measures_tracks(img, vn),
+       otherMask = n > 0 && table_of_other_mask(img, vn, zp), blocked = _track_edit_block(img, vn, zp, st), stamp = shown === nothing ? nothing : shown.stamp)
 end
 
 _last_edit_is_track(zp, vn) = (st = label_edits_for(zp, vn)[1];
@@ -106,7 +110,7 @@ One action of the Tracks strip, saved. → `(; outcome, cell, …)` for the POST
 - `track_give_back` `{trackId, other}` — with those two: the end cut off goes on from the clicked cell's track
 - `track_break` `{label}` — the cell's track ends before it
 - `track_points_remove` `{labels}` / `track_remove` `{trackId}` — the cells stay, without a track
-- `track_retire` — the edits made on other tracks lose their track part (`_retire_tracks!`)
+- `track_retire` — the edits made on other tracks, or on the table of another mask, lose their track part (`_retire_tracks!`)
 """
 function _track_action!(img, zp, vn, st, body, action, by)
     shown = _shown_tracks(img, vn, st)
@@ -133,10 +137,11 @@ function _draw_into_track(img, zp, vn, st, track_id::Int, stamp::AbstractString,
     j === nothing ? nothing : _with_stamp(j.track, shown.stamp)
 end
 
-# Take off the track parts made on other tracks, and one that does not fit with those after it.
+# Take off the track parts made on other tracks, and one that does not fit with those after it; all of them when the
+# cell table is of another mask.
 function _retire_tracks!(img, zp, vn, st, by)
     shown = st === nothing ? nothing : _shown_tracks(img, vn, st)
-    seqs = st === nothing ? Int[] : shown === nothing ? [e.seq for e in st.edits if e.track !== nothing] :
+    seqs = st === nothing ? Int[] : shown === nothing || table_of_other_mask(img, vn, zp) ? [e.seq for e in st.edits if e.track !== nothing] :
         [shown.stale; shown.problem === nothing ? Int[] : filter(>=(shown.problem.seq), shown.live)]
     isempty(seqs) && throw(ArgumentError("No track edit to remove"))
     retire_track_edits!(img._dir, vn, st, seqs; by)

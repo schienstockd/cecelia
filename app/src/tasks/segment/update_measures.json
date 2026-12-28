@@ -59,6 +59,33 @@
       "type": "bool",
       "default": false,
       "tip": "3D shape descriptors (surface area, sphericity, …); slow"
+    },
+    {
+      "key": "tracks",
+      "label": "Tracks",
+      "type": "section",
+      "collapsed": true,
+      "params": [
+        {
+          "key": "dims",
+          "label": "Motion dimensions",
+          "type": "motionDimsSelection",
+          "default": "",
+          "tip": "Empty: measure as last time"
+        },
+        {
+          "key": "windowMinutes",
+          "label": "Window (min)",
+          "type": "float",
+          "unit": "min",
+          "timeAs": "interval",
+          "min": 0,
+          "max": 600,
+          "step": 0.5,
+          "default": 0,
+          "tip": "Speed and straightness over a fixed span; 0 = off"
+        }
+      ]
     }
   ]
 }

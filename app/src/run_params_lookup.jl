@@ -198,3 +198,65 @@ function _params_for_output_in(entries, task, fun::AbstractString, value_name::A
     end
     nothing
 end
+
+# ── How tracks were measured ──────────────────────────────────────────────────
+
+# The params `vn`'s track measures were last computed with, from whichever run had that step last for
+# `vn`: alone, in a composite, or in an *Update measures* that recorded track settings. Never the flat
+# last-run blob: that may be another segmentation's run, and rebuilding B with T's `dims` measures B
+# differently from how it was measured.
+#
+# Answers `nothing` when the record is unknowable: no done run for `vn` in the log, but a failed,
+# cancelled or still-running one. `funParamsByName` is written at dispatch whatever the outcome, so
+# it then holds that run's params, not those of the run that produced the output. An empty Dict means
+# no record at all (output older than the log and the by-name record): the task's defaults apply.
+#
+# A by-name record with no non-legacy log entry for `vn` is ALSO `nothing`, never trusted: the run log
+# recorded params before `funParamsByName` existed, so every by-name record was logged with them, and
+# one the log cannot vouch for means the log lost it (a corrupt `runlog.json` reads as empty; a
+# ccid.json copied without its runlog). The record may then be a failed run's, so the caller falls
+# back to the measures QC, which is written only once that run's output is.
+const _TRACK_MEASURE_STEP = "tracking.track_measures"
+const _TRACK_MEASURE_FUNS = (_TRACK_MEASURE_STEP, "tracking.bayesian_track_measures", "tracking.correct_measures")
+function _last_track_measures_params(ccid_dir::AbstractString, vn::AbstractString)::Union{Dict{String,Any},Nothing}
+    unfinished = false
+    for e in Iterators.reverse(read_run_log_history(ccid_dir))   # newest first, archive included
+        r = run_log_row(e)
+        update = r.fn in (UPDATE_MEASURES_FUN, UPDATE_TRACKS_FUN)
+        (update ? !isempty(string(get(r.params, "dims", ""))) : _TRACK_MEASURE_STEP in _run_step_funs(r.fn)) &&
+            task_params_name(r.fn, r.params) == vn || continue
+        # a run that found the measures there, or an update that stopped, left them as they were
+        (run_entry_unchanged(e) || (update && r.status != "done")) && continue
+        r.status == "done" || (unfinished = true; continue)
+        r.legacy || return r.params
+    end
+    unfinished && return nothing
+    # a by-name record the log has no entry for: unverifiable (see above), never the flat blob either
+    any(f -> !isnothing(read_module_fun_params_by_name(String(ccid_dir), f, vn)), _TRACK_MEASURE_FUNS) &&
+        return nothing
+    Dict{String,Any}()
+end
+
+# …as the measures run's QC banked it, written only once that run's output is.
+function _banked_track_measure_settings(img, vn::AbstractString)::Union{Dict{String,Any},Nothing}
+    qc = read_qc(img, "tracking.track_measures", vn)
+    m  = qc === nothing ? Dict() : get(qc, :metrics, Dict())
+    d  = get(m, :motionDims, nothing)
+    d in (2, 3) || return nothing
+    Dict{String,Any}("dims" => "$(d)D", "windowMinutes" => something(get(m, :windowMinutes, nothing), 0))
+end
+
+"""
+    last_track_measure_settings(img, value_name) -> Union{Dict{String,Any},Nothing}
+
+`dims` and `windowMinutes` the tracks of `value_name` were last measured with: from the newest run on record with that
+step, else from that step's QC. `nothing` when neither says. For a run without *Force recompute* only the QC tells:
+until such runs were logged `unchanged`, one that found the measures there and one that made them look the same.
+"""
+function last_track_measure_settings(img, vn::AbstractString)::Union{Dict{String,Any},Nothing}
+    last = _last_track_measures_params(img._dir, vn)
+    (last === nothing || isempty(last) || get(last, "forceRecompute", true) === false) &&
+        return _banked_track_measure_settings(img, vn)
+    Dict{String,Any}("dims" => string(get(last, "dims", "auto")),
+                     "windowMinutes" => Float64(something(get(last, "windowMinutes", nothing), 0.0)))
+end

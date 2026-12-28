@@ -1966,9 +1966,27 @@ and table in together (`app/src/label_update.jl`).
   from; one drawn or painted by hand reads `unknown` (`zarr_utils.with_new_cells`).
 - **A table of another mask stops it.** An unedited cell that is gone, new or elsewhere means the ids name other
   cells now, so tracks can't be carried over by id: *Measure labels* first. The edits stay.
-- **A waiting track edit stops it**, as the update can't write those yet.
+- **Waiting track edits are written too**, and measured tracks are measured again. With track edits alone the button
+  starts `tracking.update_tracks` instead, which leaves the mask as it is (*Track edits in the update*, below).
 - **Killed or refused, nothing is lost.** Before the swap the edits still wait; inside it, the next task,
   export or project open finishes it (`finish_label_updates!`).
+
+#### Track edits in the update
+
+The same for `tracking.update_tracks` and `segment.update_measures`; both swap in as above.
+
+- The log is replayed over the tracks of the table **before** the edits, and the result is written to the new table by
+  label (`write_track_frame!`, shared with `tracking.correct`). An edit made on other tracks, or one that no longer
+  fits, stops the run.
+- The tracks are measured with the `dims` and `windowMinutes` of the newest run that measured them, composites included
+  (`last_track_measure_settings`). With none on record the run stops and the viewer asks. Tracks that were never
+  measured are measured only when a track edit waits.
+- When any track ended up with other cells, whichever edit did it, what was computed along the tracks (HMM states, motifs,
+  track clusters) goes with its records. Otherwise it is carried over.
+- With a track edit the cell table is first compared with the mask, ids and centres (`track_table_checked`). Every
+  timepoint when the run log can't say they belong together, else those of the edits and 16 across the movie. A table
+  of another mask stops the run and is noted (`table_of_other_mask`): the viewer can then take the track edits off
+  (`track_retire`), so that *Measure labels* runs again. Outlines keep waiting.
 
 ### Output
 

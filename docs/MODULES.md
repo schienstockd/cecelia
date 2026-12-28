@@ -1945,7 +1945,8 @@ working untouched; there is no migration.
   (`task_writes_into_key` folds the same way).
   A task that rewrites the label set it reads IN PLACE, adding no columns and naming no output (the retired
   `segment.correct`), declares `"rewritesInPlace": "<param key>"` instead — not `writesInto` (only a task that also measures the set again declares both, plus
-  `"sameWorkAs": ["segment.measureLabels"]`: `segment.update_measures`): it banks
+  `"sameWorkAs": ["segment.measureLabels"]`, the task whose work it does itself: `segment.update_measures`; likewise
+  `tracking.update_tracks` for the track correction and the track measures): it banks
   nothing by name and is never a maker; the run log records a `replaces` of that set, so a reader of its
   pixels is reported stale (`task_rewrites_in_place_key`, `docs/SCHEDULER.md` → *What is stale
   downstream*). `task_corrected_key` folds it through a composite: `segment.correct_measures` is banked

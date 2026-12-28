@@ -5,15 +5,11 @@
 # asks which of these runs is on before it saves a track edit. docs/todo/TRACK_DIRECT_PLAN.md → *Refusals*.
 
 # The segmentation whose tracks a run replaces, and whether it does so by measuring the cells again; `nothing` for
-# any other run. A tracker is known by the population it makes, so a custom one counts too. Not a run that writes
-# the mask as well: the edits then belong to a mask that is gone, which `label_edits_match` tells.
+# any other run (`run_on_tracks`). Not a new segmentation: the edits then belong to a mask that is gone, which
+# `label_edits_match` tells.
 function _tracks_replaced(fn::AbstractString, params::Dict{String,Any})::Union{Tuple{String,Bool},Nothing}
-    leaves = _history_leaves(String(fn))
-    (leaves === nothing || run_writes_pixels(fn, params, leaves) !== nothing) && return nothing
-    steps = _run_step_funs(fn)
-    tracks = "tracking.correct" in steps || any(l -> l.yields == "_tracked", values(leaves))
-    (tracks || "segment.measureLabels" in steps) || return nothing
-    first(_run_output_identity(fn, params, leaves)), !tracks
+    hit = run_on_tracks(fn, params)
+    hit === nothing || last(hit) === :segmented ? nothing : (first(hit), last(hit) === :measured)
 end
 
 """
@@ -25,6 +21,16 @@ track_task_running(img::CciaImage, value_name::AbstractString)::Bool =
     any(_running_entries(img)) do e
         hit = _tracks_replaced(_rl_str(e, "fun"), run_log_row(e).params)
         hit !== nothing && first(hit) == value_name
+    end
+
+"""
+    edits_being_written(img, value_name) -> Bool
+
+Is a running task writing the mask of `value_name`, or its waiting track edits? No edit may be added meanwhile.
+"""
+edits_being_written(img::CciaImage, value_name::AbstractString)::Bool =
+    mask_task_running(img, value_name) || any(_running_entries(img)) do e
+        _rl_str(e, "fun") == UPDATE_TRACKS_FUN && string(get(run_log_row(e).params, "valueName", "")) == value_name
     end
 
 """
@@ -50,8 +56,9 @@ function waiting_edits_refusal(img::CciaImage, value_name::AbstractString; measu
         "In its Edit mode, press Update measures or undo $(n == 1 ? "it" : "them") first."
 end
 
-"""As `waiting_edits_refusal`, for a run of `fun_name` with `params`."""
+"""As `waiting_edits_refusal`, for a run of `fun_name` with `params`. The run that writes the edits is what they wait for."""
 function waiting_edits_refusal(img::CciaImage, fun_name::AbstractString, params::Dict{String,Any})::Union{String,Nothing}
+    fun_name in (UPDATE_MEASURES_FUN, UPDATE_TRACKS_FUN) && return nothing
     hit = _tracks_replaced(fun_name, params)
     hit === nothing ? nothing : waiting_edits_refusal(img, first(hit); measuring = last(hit))
 end

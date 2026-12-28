@@ -52,6 +52,19 @@ function _entry_on_value_name(e, value_name::String)::Bool
         (lv !== nothing && first(_run_output_identity(fn, params, lv)) == value_name)
 end
 
+"""
+    mask_task_running(img, value_name) -> Bool
+
+Is a running task writing the pixels of segmentation `value_name`? An edit drawn meanwhile would belong
+to the mask being replaced. Asks what the run writes: a segmentation's `valueName` is the image version
+it reads, its mask is `outputValueName`.
+"""
+mask_task_running(img::CciaImage, value_name::AbstractString)::Bool =
+    any(_running_entries(img)) do e
+        fn = _rl_str(e, "fun")
+        run_writes_pixels(fn, run_log_row(e).params, _history_leaves(fn)) == (value_name, "labels")
+    end
+
 # What names a stopped run in `stoppedRun`: its task id, or its start for an entry without one.
 _run_check_id(e) = (t = _rl_str(e, "taskId"); isempty(t) ? _rl_str(e, "at") : t)
 

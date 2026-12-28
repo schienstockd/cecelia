@@ -701,6 +701,9 @@ include(joinpath(@__DIR__, "suite", "result_review_touch_flag_waiting.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_touch_flag_swapped.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_touch_flag_short.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_touch_flag_partly_cut.jl"))
+include(joinpath(@__DIR__, "suite", "track_update.jl"))   # those edits into the table: end to end, the swap, the run log
+include(joinpath(@__DIR__, "suite", "result_review_update_tracks_motifs.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_track_settings_cached.jl"))
 include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
 
 # ── Which segmentation / version a result came from ───────────────────────

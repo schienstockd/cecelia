@@ -1,3 +1,5 @@
+# ── behaviour.motif_discovery on a cell table: its column names and its `motiffeatures` record ──
+
 # Per-cell / per-track obs column names on the value_name's h5ad. UNSUFFIXED — matches the HMM
 # convention (`live.cell.hmm.state.movement` in every `{vn}.h5ad`), so B+T pops co-plot on one
 # axis. See `MOTIF_DISCOVERY_PLAN.md` Decision 12 (revised 2026-09-19) and
@@ -33,4 +35,41 @@ function _write_motif_features!(props_path::AbstractString, suffix::AbstractStri
                               "labels"   => Dict{String,Any}())
     isnothing(resolution_locked_at) || (entry["resolutionLockedAt"] = resolution_locked_at)
     put_props_sidecar_entry!(_motiffeatures_path(props_path), suffix, entry)
+end
+
+"""
+    prune_stale_motif_features!(props_path; on_log) -> nothing
+
+Drop the motif record beside `props_path` once `motif.class` is no longer on it. Every path that drops the motif
+columns calls it, as for the HMM fit records (`prune_stale_hmmfit!`).
+"""
+function prune_stale_motif_features!(props_path::AbstractString; on_log = _ -> nothing)
+    sidecar = _motiffeatures_path(props_path)
+    (isfile(sidecar) && isfile(props_path)) || return nothing
+    MOTIF_CLASS_COL in col_names(label_props(props_path); data_type = :obs) && return nothing
+    on_log("[INFO] $(basename(props_path)) no longer carries motifs — dropping their record")
+    rm(sidecar; force = true)
+    nothing
+end
+
+"""The motif QC on `vn`, once `motif.class` is no longer on it."""
+prune_stale_motif_qc!(img, vn::AbstractString; on_log = _ -> nothing) =
+    prune_stale_bare_qc!(img, vn, ("behaviour.motif_discovery",), ==(MOTIF_CLASS_COL); on_log)
+
+"""
+    prune_stale_track_runs!(img, vn; on_log) -> nothing
+
+Records and QC of the runs that went along the tracks (HMM, motifs, contacts and aggregates of tracked cells) and whose columns `vn`'s cell table lost with them
+(`is_stale_track_measure`). Every path that changes tracks calls it: a re-track, a track correction, a track-set delete,
+*Update measures*.
+"""
+function prune_stale_track_runs!(img, vn::AbstractString; on_log = _ -> nothing)
+    props = img_label_props_path(img, vn)
+    prune_stale_hmmfit!(props; on_log)
+    prune_stale_hmm_qc!(img, vn; on_log)
+    prune_stale_motif_features!(props; on_log)
+    prune_stale_motif_qc!(img, vn; on_log)
+    prune_stale_contact_qc!(img, vn; on_log)      # contacts and aggregates of tracked cells
+    prune_stale_aggregate_qc!(img, vn; on_log)
+    nothing
 end

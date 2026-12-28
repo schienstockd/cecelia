@@ -400,3 +400,14 @@ function track_name_sets(img::CciaImage, value_name::AbstractString)
     (direct = Set(track_table_cols(img, value_name)),
      cell = Set(vcat(vars, [_channel_label(v, chans) for v in vars], col_names(lp; data_type=:obs))))
 end
+
+"""True when both measure outputs already exist: per-cell `live.cell.speed` in the cell obs AND
+the companion per-track table file. Either missing ⇒ (re)compute."""
+function _track_measures_cached(props_path::String, track_path::String)::Bool
+    isfile(track_path) || return false
+    "live.cell.speed" in col_names(label_props(props_path); data_type=:obs)
+end
+
+# Were the tracks of `vn` measured, as they are now? A change of tracks drops the cells' track measures.
+_tracks_were_measured(img::CciaImage, vn::AbstractString)::Bool =
+    isfile(img_label_props_path(img, vn)) && _track_measures_cached(img_label_props_path(img, vn), img_track_props_path(img, vn))

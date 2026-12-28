@@ -114,6 +114,26 @@ def block_size_for(label_arr, target: int = DEFAULT_BLOCK_SIZE) -> int:
     return tile * max(1, -(-target // tile))
 
 
+def map_label_blocks(fn, arr, la_t, t_idx: int, spatial_axes: list, block: int,
+                     pool=None, store_axes: list | None = None) -> list:
+    """`fn(crop, origin)` on every XY block (full Z) of one timepoint of a label store. `origin`: where the
+    crop starts along `spatial_axes`. `store_axes`: see `scan_label_bboxes`."""
+    store_axes = store_axes or spatial_axes
+    store_shape = dict(zip(store_axes, (arr.shape[i] for i in range(arr.ndim) if i != la_t)))
+    y_len, x_len = store_shape['Y'], store_shape['X']
+    iy, ix = spatial_axes.index('Y'), spatial_axes.index('X')
+
+    def _one(yx):
+        sl = [slice(None)] * len(spatial_axes)
+        sl[iy] = slice(yx[0], min(yx[0] + block, y_len))
+        sl[ix] = slice(yx[1], min(yx[1] + block, x_len))
+        crop = _read_label_region(arr, la_t, t_idx, _store_index(store_axes, spatial_axes, sl))
+        return fn(crop, [s.start or 0 for s in sl])
+
+    starts = [(y, x) for y in range(0, y_len, block) for x in range(0, x_len, block)]
+    return list(pool.map(_one, starts) if pool is not None else map(_one, starts))
+
+
 def scan_label_bboxes(arr, la_t, t_idx: int, spatial_axes: list, block: int,
                       pool=None, store_axes: list | None = None) -> pd.DataFrame | None:
     """Bounding box of every label in one timepoint of a label store, read block by block.
@@ -127,31 +147,18 @@ def scan_label_bboxes(arr, la_t, t_idx: int, spatial_axes: list, block: int,
     Each block is relabelled densely before `find_objects`, which is O(max label id) per call —
     with millions of ids that per-block cost, not the pixels, would dominate the scan.
     """
-    store_axes = store_axes or spatial_axes
-    store_shape = dict(zip(store_axes, (arr.shape[i] for i in range(arr.ndim) if i != la_t)))
-    shape = [store_shape[ax] for ax in spatial_axes]
-    iy, ix = spatial_axes.index('Y'), spatial_axes.index('X')
-    starts = [(y, x) for y in range(0, shape[iy], block) for x in range(0, shape[ix], block)]
-
-    def _one(yx):
-        y0, x0 = yx
-        sl = [slice(None)] * len(spatial_axes)
-        sl[iy] = slice(y0, min(y0 + block, shape[iy]))
-        sl[ix] = slice(x0, min(x0 + block, shape[ix]))
-        crop = _read_label_region(arr, la_t, t_idx, _store_index(store_axes, spatial_axes, sl))
+    def _one(crop, origin):
         ids = np.unique(crop)
         ids = ids[ids != 0]
         if ids.size == 0:
             return None
         dense = _dense_labels(crop, ids)
         objs = ndi.find_objects(dense)
-        origin = [s.start or 0 for s in sl]
         lo = np.array([[o[k].start + origin[k] for k in range(len(o))] for o in objs])
         hi = np.array([[o[k].stop + origin[k] for k in range(len(o))] for o in objs])
         return ids, lo, hi
 
-    parts = list(pool.map(_one, starts)) if pool is not None else [_one(s) for s in starts]
-    parts = [p for p in parts if p is not None]
+    parts = [p for p in map_label_blocks(_one, arr, la_t, t_idx, spatial_axes, block, pool, store_axes) if p is not None]
     if not parts:
         return None
     ids = np.concatenate([p[0] for p in parts])

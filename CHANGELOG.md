@@ -32,6 +32,7 @@ These change results when old work is re-run or re-opened:
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
 - **Fine**: select a flagged track on the track timeline to see why it is flagged, and take a flag off the list. Take it back under *Flagging*.
 - **Correct a segmentation in the viewer**: Edit → draw, paint, split, merge or delete cells. *Update measures* keeps tracks and clusters.
+- **Correct tracks in the viewer**: Edit → Tracks, then link a track to the right cell, break it, or draw a missed cell into it. *Update measures* writes the edits.
 
 ### Changed
 
@@ -49,6 +50,7 @@ These change results when old work is re-run or re-opened:
 ### Fixed
 
 - **Splitting a cell after a multi-pass segmentation** keeps its `pass`: the new part no longer drops out of populations filtered on it. Cells split before this stay as they are.
+- **Correcting tracks removes motifs found on the old ones**, as it does HMM states. Motif plots mixed old and new tracks; run Motif discovery again after a correction.
 - **Correcting tracks that divide**: with Track branching on, daughters now follow the cell that divided when you join, split or remove it. They kept naming the old track.
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.

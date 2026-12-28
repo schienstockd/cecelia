@@ -250,7 +250,7 @@ export const GUIDE_MATURITY = {
     next: [
       todo('Twenty cells corrected on a real movie, counting the outlines that went to the wrong cell'),
     ],
-    covers: ['segment.correct', 'segment.correct_measures', 'segment.update_measures', 'tracking.correct', 'tracking.correct_measures'],
+    covers: ['segment.correct', 'segment.correct_measures', 'segment.update_measures', 'tracking.update_tracks', 'tracking.correct', 'tracking.correct_measures'],
   },
   'cluster-cells': {
     tier: 'beta',

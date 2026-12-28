@@ -90,18 +90,19 @@ function _mr_entries(proj::CciaProject, uids)
         img isa CciaImage || continue
         for e in read_run_log_history(img)
             id = _rl_str(e, "taskId")
-            _rl_str(e, "fun") == "segment.update_measures" && (e = _mr_with_journal_ops(img, e, id))
+            _rl_str(e, "fun") in (UPDATE_MEASURES_FUN, UPDATE_TRACKS_FUN) && (e = _mr_with_journal_ops(img, e, id))
             isempty(id) || push!(get!(Vector{Tuple{String,Any}}, out, id), (uid, e))
         end
     end
     out
 end
-# An *Update measures* entry with the edits it applied as `labelOps`: they are drawn before the run, so its
+# An *Update measures* entry with the edits it applied, as `labelOps` and `trackOps`: they are drawn before the run, so its
 # params don't hold them; the journal does, by run.
 function _mr_with_journal_ops(img::CciaImage, e, id::AbstractString)
-    ops = [j for j in load_label_corrections(img._dir, _rl_str(e, "valueName"))["entries"] if _rl_str(j, "runId") == id]
+    of_run(load) = [j for j in load(img._dir, _rl_str(e, "valueName"))["entries"] if _rl_str(j, "runId") == id]
     d = Dict{String,Any}(string(k) => v for (k, v) in e)
-    d["params"] = merge(run_log_row(e).params, Dict{String,Any}("labelOps" => ops))
+    d["params"] = merge(run_log_row(e).params, Dict{String,Any}("labelOps" => of_run(load_label_corrections),
+                                                              "trackOps" => of_run(load_corrections)))
     d
 end
 

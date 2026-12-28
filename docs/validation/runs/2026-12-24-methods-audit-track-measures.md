@@ -40,13 +40,14 @@ f3d8028e3109  app/src/tasks/tracking/bayesian_track_measures.json#useWhen
 86672b0e058c  app/src/tasks/tracking/track_measures.jl:parse_track_measures_params
 ec9c315a0a8e  app/src/tasks/tracking/track_measures.jl:_load_tracks_with_labels
 58ebec6c1d87  app/src/tasks/tracking/track_measures.jl:_TRACK_AGG_COLS
-c8b8d7ddf2d2  app/src/tasks/tracking/track_measures.jl:_track_measures_cached
+c8b8d7ddf2d2  app/src/tracking/track_props.jl:_track_measures_cached
 f985d2e95d89  app/src/tasks/tracking/track_measures.jl:_collapse_to_2d
 8a072a72b631  app/src/tasks/tracking/track_measures.jl:_lag1
 8ccd3d342f78  app/src/tasks/tracking/track_measures.jl:_detect_motion_dims
 7a5f0e1eb96a  app/src/tasks/tracking/track_measures.jl:detect_motion_dims
 6a3bf983461a  app/src/tasks/tracking/track_measures.jl:_motion_dims_from_axes
-d7dcade85728  app/src/tasks/tracking/track_measures.jl:_run_task
+06d9803fc475  app/src/tasks/tracking/track_measures.jl:_run_task
+b50b04d69fa7  app/src/tasks/tracking/track_measures.jl:measure_track_files
 5fd1521e89b5  app/src/tracking/track_types.jl:Track
 3b9d93b0cf31  app/src/tracking/track_types.jl:TRACK_AXES
 149744f93df6  app/src/tracking/track_types.jl:_track_axis_cols

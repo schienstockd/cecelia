@@ -15,10 +15,10 @@ flowchart LR
   py["Python runners + cecelia lib"]
   mcp["MCP server<br/>mcp/cecelia_mcp"]
   disk[("Project dir")]
-  vue -->|"HTTP: 142 files call it"| jl
+  vue -->|"HTTP: 145 files call it"| jl
   vue -->|"WS: 14 types in"| jl
   jl -->|"WS: 48 types out"| vue
-  jl -->|"run_py: 58 scripts"| py
+  jl -->|"run_py: 59 scripts"| py
   mcp -->|"HTTP: 5 files"| jl
   py -->|"HTTP: 2 file"| jl
   vue -.-|"12 shared files"| py
@@ -34,16 +34,16 @@ Solid: a call or a message. Dotted: a data file both sides read (a schema, a sha
 
 | Boundary | Julia end | Other end | Contract kept by | Size | Gaps |
 |---|---|---|---|---|---|
-| Julia → Python | `app/src/py_runner.jl` `run_py` | `script_params()` in `python/cecelia/utils/script_utils.py` | params JSON keys; `[PROGRESS] n/total`; exit code | 58 scripts (52 task runners) | none |
-| Vue → Julia, HTTP | route table in `api/src/server.jl`, handlers across `api/src` | `frontend/src/utils/api.ts` (the client), routes named in 142 files | `docs/API.md` → *Route index* | 366 routes in 61 areas | none |
+| Julia → Python | `app/src/py_runner.jl` `run_py` | `script_params()` in `python/cecelia/utils/script_utils.py` | params JSON keys; `[PROGRESS] n/total`; exit code | 59 scripts (53 task runners) | none |
+| Vue → Julia, HTTP | route table in `api/src/server.jl`, handlers across `api/src` | `frontend/src/utils/api.ts` (the client), routes named in 145 files | `docs/API.md` → *Route index* | 366 routes in 61 areas | none |
 | MCP → Julia, HTTP | same routes | `mcp/cecelia_mcp/autonomous.py`, `mcp/cecelia_mcp/client.py` +3 | `mcp/cecelia_mcp` tool specs | 5 files | — |
 | Python → Julia, HTTP | same routes | `python/cecelia/cecelia_client.py`, `python/cecelia/scratch/layers.py` | — | 2 file | — |
 | Vue ↔ Julia, WebSocket | `api/src/sockets.jl` `handle_message` (in), `api/src/server.jl` `broadcast_ws` (out) | `frontend/src/stores/ws.ts` | `WsMsgType` table (in); type strings (out) | 14 in, 48 out | none, none, none |
-| Shared data files | — | — | a test that names the file | 21 files + 74 task specs | none |
+| Shared data files | — | — | a test that names the file | 21 files + 75 task specs | none |
 
 ## Shared data files
 
-Data files named from two or more languages. The 74 task specs (`app/src/tasks/<category>/<name>.json`) are not listed: Julia reads them and serves them over `/api/tasks/definitions`, so the browser never names one. *Test* names a test file that names the file — the thing that fails if the two sides drift.
+Data files named from two or more languages. The 75 task specs (`app/src/tasks/<category>/<name>.json`) are not listed: Julia reads them and serves them over `/api/tasks/definitions`, so the browser never names one. *Test* names a test file that names the file — the thing that fails if the two sides drift.
 
 | File | Read by | Test |
 |---|---|---|

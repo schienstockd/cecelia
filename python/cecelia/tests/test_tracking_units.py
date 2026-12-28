@@ -542,6 +542,7 @@ class StaleTrackMeasureTest(unittest.TestCase):
     def test_approach_goes_stale_with_the_tracks_any_prefix(self):
         self.assertTrue(is_stale_track_measure("live.cell.speed"))
         self.assertTrue(is_stale_track_measure("live.track.straightness"))
+        self.assertTrue(is_stale_track_measure("motif.class"))
         self.assertTrue(is_stale_track_measure("flow.cell.approach#flow.T"))
         self.assertFalse(is_stale_track_measure("flow.cell.min_distance#flow.T"))
         self.assertFalse(is_stale_track_measure("track_id"))

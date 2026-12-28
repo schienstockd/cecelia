@@ -1,4 +1,5 @@
-# segment.update_measures — the viewer's edits into the mask and the cell table (Edit → *Update measures*).
+# segment.update_measures — the viewer's edits into the mask and the cell table (Edit → *Update measures*), and into
+# the tracks. With track edits only, `tracking.update_tracks` runs instead.
 #
 # Works in a folder beside the edit log: the corrected mask, its measures, everything else the old table
 # held. Then both are swapped in together (label_update.jl); stopped before that, nothing has changed and
@@ -16,7 +17,7 @@ register_builtin_task!("segment.update_measures", SegmentUpdateMeasures();
 # An empty `intensityValueName` = measure as last time. Filled here, so the run log holds what was used and
 # the next update finds it (`last_measure_settings`).
 function resolve_run_params(task::SegmentUpdateMeasures, params::AbstractDict, img::CciaImage)::Dict{String,Any}
-    p = invoke(resolve_run_params, Tuple{CciaTask,AbstractDict,Any}, task, params, img)
+    p = fill_track_settings(invoke(resolve_run_params, Tuple{CciaTask,AbstractDict,Any}, task, params, img), img)
     isempty(string(get(p, "intensityValueName", ""))) || return p
     merge(p, something(last_measure_settings(img, string(p["valueName"])), Dict{String,Any}()))
 end
@@ -24,6 +25,7 @@ end
 Base.@kwdef struct SegmentUpdateMeasuresParams
     valueName::String
     measure::MeasureLabelsParams          # written to `valueName`
+    tracks::Union{TrackMeasuresParams,Nothing} = nothing    # `track_update_settings`
     taskId::String = ""                   # scheduler-injected (`_task_id` / `_by`, jobs.jl)
     by::String     = ""
 end
@@ -33,6 +35,7 @@ function parse_segment_update_measures_params(d::AbstractDict)::SegmentUpdateMea
     SegmentUpdateMeasuresParams(;
         valueName = vn,
         measure   = parse_measure_labels_params(merge(d, Dict{String,Any}("outputValueName" => vn))),
+        tracks    = track_update_settings(d),
         taskId    = string(something(get(d, "_task_id", nothing), "")),
         by        = string(get(d, "_by", "")))
 end
@@ -43,59 +46,22 @@ function _run_task(::SegmentUpdateMeasures, img::CciaImage, params::Dict{String,
                    on_progress::Function = (n, t) -> nothing,
                    on_process::Function  = _ -> nothing)
     p = parse_segment_update_measures_params(params)
-    vn, own, by = p.valueName, p.taskId, p.by
-    stop(why) = (on_log("[ERROR] $why"); nothing)
+    vn  = p.valueName
     raw = read_ccid_raw(state_file(img._dir))
-    store, table = img_labels_path(img, vn), img_label_props_path(img, vn)
-    (store !== nothing && isdir(store)) || return stop("No mask on disk for '$vn'")
-
-    st = load_label_edits(img._dir, vn)
-    if st === nothing || isempty(st.edits)
-        on_log("[INFO] No edits to write into '$vn'.")
-        return Dict{String,Any}("valueName" => vn, "unchanged" => true)
-    end
-    label_edits_match(st, store) || return stop("The edits on '$vn' were drawn on a mask replaced since")
-    # until TRACK_DIRECT_PLAN.md T3: `applied` retires everything up to one number, the track parts included
-    n_track = count(e -> e.track !== nothing, st.edits)
-    n_track == 0 || return stop("$n_track track edit(s) wait on '$vn', which can't be written yet. " *
-                                "Undo them in the viewer's Edit mode, then update again")
-    isfile(table) || return stop("'$vn' has not been measured yet")
-    isempty(p.measure.intensityValueName) &&
-        return stop("No record of how '$vn' was measured. Pick the image and settings in the viewer's Edit panel")
-    busy = label_update_blocker(img, vn; own)
-    busy === nothing || return stop("$busy is running on '$vn'. Update once it has finished")
-
-    seqs = [e.seq for e in st.edits]
     siblings = correction_sibling_stores(img, vn)       # its nucleus / halo masks, which follow the edits
-    revs() = [store_rev(p) for p in [store; [s.path for s in siblings]]]
-    was = (revs(), file_stamp(table), seqs)
-    unchanged() = (s = load_label_edits(img._dir, vn);
-                   (revs(), file_stamp(table), s === nothing ? Int[] : [e.seq for e in s.edits]) == was)
-    work = label_update_dir(img._dir, vn)
-    discard!(work)                                      # left by a run that was killed
-    try
-        manifest = _build_label_update(img, raw, vn, st, store, siblings, table, work, p.measure;
-            on_log, on_progress, on_process)
-        manifest === nothing && return nothing
-        merge!(manifest, Dict{String,Any}("taskId" => isempty(own) ? "update-" * gen_uid(8) : own, "by" => by))
-        why = commit_label_update!(img, vn; manifest, own, unchanged)
-        why === nothing || return stop("Not updated: $why. The edits are still waiting; update again")
-        try
-            _run_task_staleness_report(SegmentStalenessReport(), img, Dict{String,Any}("valueName" => vn);
-                                       on_log, on_progress = (n, t) -> nothing)
-        catch e
-            on_log("[WARN] could not check what else is out of date: $e")
-        end
-        on_log("[INFO] $(length(seqs)) edit(s) written into '$vn' and its measures.")
-        Dict{String,Any}("valueName" => vn, "outputValueName" => vn, "nEdits" => length(seqs))
-    finally
-        discard!(work)
+    refuse(st) = !any(_drew, st.edits) ? "Only tracks were edited on '$vn'. Run Update tracks, which leaves the mask as it is" :
+                 isempty(p.measure.intensityValueName) ?
+                     "No record of how '$vn' was measured. Pick the image and settings in the viewer's Edit panel" : nothing
+    res = write_waiting_edits!(img, vn; own = p.taskId, p.by, p.tracks, refuse, stores = String[s.path for s in siblings],
+                               on_log, on_progress, on_process) do u
+        _build_label_update(img, raw, vn, u.st, u.store, siblings, u.table, u.work, p.measure, u.up; on_log, on_progress, on_process)
     end
+    res === nothing ? nothing : merge!(res, Dict{String,Any}("outputValueName" => vn))
 end
 
-# Make the corrected masks and their table in `work`; returns the manifest of the swap, or `nothing` when a step
+# Make the corrected masks and their table in `work`; returns its part of the manifest, or `nothing` when a step
 # failed.
-function _build_label_update(img, raw, vn, st, store, siblings, table, work, measure; on_log, on_progress, on_process)
+function _build_label_update(img, raw, vn, st, store, siblings, table, work, measure, up; on_log, on_progress, on_process)
     mask_dir, new_table = joinpath(work, "mask"), joinpath(work, "labelProps", basename(table))
     run_dir = task_run_dir(img._dir)
     ids = Set{Int}()
@@ -132,11 +98,15 @@ function _build_label_update(img, raw, vn, st, store, siblings, table, work, mea
         out_dir = ts === nothing ? work : joinpath(work, "part")
         measure_label_files(img, raw, measure; label_dir = mask_dir, label_files = masks, out_dir,
                             timepoints = ts, on_log, on_progress, on_process) || return nothing
-        run_py("tasks/segment/update_measures_run.py",
+        carried = run_py("tasks/segment/update_measures_run.py",
             (; phase = "carry", oldTable = table, newTable = new_table, touched,
                sameMask = known.mask, partTable = ts === nothing ? nothing : joinpath(out_dir, "labelProps", basename(table)),
-               timepoints = ts, resultFile = result), run_dir; on_log, on_progress, on_process) || return nothing
+               timepoints = ts, resultFile = result), run_dir; on_log, on_progress, on_process)
         r = JSON3.read(read(result, String), Dict{String,Any})
+        if !carried
+            get(r, "otherMask", false) && note_other_mask!(img, vn, store)
+            return nothing
+        end
         get(r, "needsFull", false) || break
         on_log("[INFO] The other cells were measured another way; measuring every timepoint")
     end
@@ -152,9 +122,13 @@ function _build_label_update(img, raw, vn, st, store, siblings, table, work, mea
         summary === nothing && return nothing
         isempty(summary) || push!(qc, merge((; fun = "segment.afCells"), af_cells_qc(summary)))
     end
-    Dict{String,Any}("masks" => masks, "table" => basename(table), "log" => st.id,
-                     "upTo" => last(st.edits).seq, "journal" => label_edit_journal(st.edits), "qc" => qc,
-                     "afParams" => af)
+    tracks = Dict{String,Any}()
+    if up !== nothing
+        tracks = build_track_update(img, vn, up, new_table; on_log, on_progress = (n, t) -> nothing, on_process)
+        tracks === nothing && return nothing
+        append!(qc, pop!(tracks, "qc"))
+    end
+    Dict{String,Any}(tracks..., "masks" => masks, "journal" => label_edit_journal(st.edits), "qc" => qc, "afParams" => af)
 end
 
 """`(id, id it was split from)` of every cell `edits` made, oldest first; 0 for one drawn or painted."""

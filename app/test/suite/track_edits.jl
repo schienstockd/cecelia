@@ -464,7 +464,7 @@ end
         # these leave the tracks as they are, or bring a mask of their own
         @test why("tracking.track_measures", "valueName" => "A") === nothing
         @test why("segment.cellposeMeasure", "valueName" => "default", "outputValueName" => "A") === nothing
-        @test why("segment.update_measures", "valueName" => "A") === nothing
+        @test why("segment.update_measures", "valueName" => "A") === nothing === why("tracking.update_tracks", "valueName" => "A")
         _te_do!(img._dir, stored, "track_break"; label = 203)
         @test occursin("1 track edit", measure()) && occursin("2 edits", track())
 
@@ -474,11 +474,11 @@ end
                        on_log = l -> push!(logged, l)) === nothing
         @test any(l -> occursin("1 track edit waiting", l), logged) && last(read_run_log(img))["status"] == "failed"
         @test_throws "waiting in the viewer" Cecelia._tracks_delete!(img, Cecelia.AnalysisRun(; kind = "tracks", key = "", value_name = "A", label = "A"))
-        # Update measures can't write tracks yet: it stops, and leaves the edits
+        # Update measures doesn't guess how to measure the tracks: it stops, and leaves the edits
         empty!(logged)
         @test Cecelia._run_task(Cecelia.SegmentUpdateMeasures(), img, Dict{String,Any}("valueName" => "A", "intensityValueName" => "default");
                                 on_log = l -> push!(logged, l)) === nothing
-        @test occursin("1 track edit(s) wait on 'A'", only(logged)) && length(_te_log(img._dir).edits) == 2 && !_te_log(img._dir).applied
+        @test occursin("No record of how the tracks of 'A' were measured", only(logged)) && length(_te_log(img._dir).edits) == 2 && !_te_log(img._dir).applied
 
         # a later segmentation run that failed or was stopped left this mask as it was: the edit still waits on it
         ran(fn, p, status = "done") = Cecelia.append_run_log!(img, fn, get(Dict(p), "valueName", ""), status, Dict{String,Any}(p))
@@ -498,6 +498,7 @@ end
 
         # the other way round: which runs an edit waits for
         for (fn, p, busy) in (("tracking.bayesian_track_measures", ["valueName" => "A"], true), ("tracking.correct", ["valueName" => "A"], true),
+                              ("tracking.update_tracks", ["valueName" => "A"], true),
                               ("segment.measureLabels", ["outputValueName" => "A"], true), ("tracking.track_measures", ["valueName" => "A"], false),
                               ("tracking.bayesian_tracking", ["valueName" => "B"], false))
             Cecelia.open_run_log!(img, fn, get(Dict(p), "valueName", ""), Dict{String,Any}(p); task_id = fn)

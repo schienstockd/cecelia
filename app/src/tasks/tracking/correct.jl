@@ -128,6 +128,37 @@ function validate_params(task::TrackCorrect, params::Dict{String,Any}; kwargs...
     nothing
 end
 
+"""
+    write_track_frame!(props_path, frame, stored; drop_derived, on_log, on_process) -> Bool
+
+Write a corrected track frame (`load_track_frame`, after `renumber_cell_ids!`) into the cell table at `props_path`, by
+label; cells it lacks get no track. `stored`: the frame before. `drop_derived` takes away every column computed along
+the tracks (`is_stale_track_measure`).
+"""
+function write_track_frame!(props_path::AbstractString, frame::DataFrame, stored::DataFrame; drop_derived::Bool,
+                            on_log::Function, on_process::Function)::Bool
+    stale = drop_derived ? filter(is_stale_track_measure, col_names(label_props(props_path); data_type = :obs)) : String[]
+    isempty(stale) || on_log("[INFO] Dropping $(length(stale)) stale track-measure column(s)")
+    lineage = filter(in(names(frame)), TRACK_LINEAGE_OBS)
+    label_props(props_path) |> v -> drop_obs(v, stale) |>
+        v -> add_obs(v, frame[!, Symbol.(vcat(["label", "track_id"], lineage))]) |> save!
+    on_log("[INFO] Wrote track_id + $(length(lineage)) lineage column(s) → $props_path")
+
+    # A cell that joined a track took that track's `track_source` (`_copy_lineage_from!`). Left
+    # unstamped, a re-track of that source would delete the rest of the track and keep this cell as
+    # an unowned 1-cell track. Categorical → the Python writer, full label set.
+    TRACK_SOURCE_OBS in names(frame) || return true
+    was = Dict(zip(Int.(stored.label), stored[!, TRACK_SOURCE_OBS]))
+    n = count(((l, s),) -> !isequal(get(was, Int(l), missing), s), zip(frame.label, frame[!, TRACK_SOURCE_OBS]))
+    n == 0 && return true
+    write_categorical_obs(props_path, [CategoricalObsColumn(; name = TRACK_SOURCE_OBS, labels = Int.(frame.label),
+                                                            values = collect(frame[!, TRACK_SOURCE_OBS]))];
+                          on_log, on_process) ||
+        (on_log("[ERROR] could not write track_source for $n moved cell(s) → $props_path"); return false)
+    on_log("[INFO] $n cell(s) adopted their new track's track_source")
+    true
+end
+
 function _run_task(task::TrackCorrect, img::CciaImage, params::Dict{String,Any};
                    on_log::Function      = line -> println(line),
                    on_progress::Function = (n, t) -> nothing,
@@ -143,7 +174,7 @@ function _run_task(task::TrackCorrect, img::CciaImage, params::Dict{String,Any};
     ops = pcorr.trackOps
     if isempty(ops)
         on_log("[INFO] No correction ops — nothing to do.")
-        return Dict{String,Any}("valueName" => pcorr.valueName, "nOps" => 0)
+        return Dict{String,Any}("valueName" => pcorr.valueName, "nOps" => 0, "unchanged" => true)
     end
     on_log("[INFO] $(length(ops)) correction op(s) on $(pcorr.valueName)")
     on_progress(1, 5)
@@ -164,12 +195,8 @@ function _run_task(task::TrackCorrect, img::CciaImage, params::Dict{String,Any};
         on_log("[ERROR] No temporal column — track correction needs a timecourse segmentation")
         return nothing
     end
-    lineage_present = [c for c in TRACK_LINEAGE_OBS if c in have]
-    has_source = TRACK_SOURCE_OBS in have
-    df = load_track_frame(props_path)
-    source_before = has_source ? copy(df[!, TRACK_SOURCE_OBS]) : nothing
-
-    before = copy(df.track_id)
+    stored = load_track_frame(props_path)
+    df, before = copy(stored), stored.track_id
     on_log("[INFO] $(nrow(df)) cells, $(length(track_ids_present(df))) track(s) before correction")
     on_progress(2, 5)
 
@@ -188,33 +215,13 @@ function _run_task(task::TrackCorrect, img::CciaImage, params::Dict{String,Any};
     on_progress(3, 5)
 
     # ── Write: track_id + lineage, full label set, one save ───────────────────────
-    write_cols = vcat(["label", "track_id"], lineage_present)
-    out = df[!, Symbol.(write_cols)]
-
-    # Stale per-cell/per-track measures: they describe the PREVIOUS track assignment. The chained
+    # Stale per-cell/per-track measures go too: they describe the PREVIOUS track assignment. The chained
     # `tracking.track_measures` recomputes them, but this task must not depend on the chain running
     # — a standalone correction that leaves `live.cell.speed` from the old tracks is exactly the
     # silent-staleness old R shipped.
-    stale = filter(is_stale_track_measure, have)
-    isempty(stale) || on_log("[INFO] Dropping $(length(stale)) stale track-measure column(s)")
-
-    label_props(props_path) |> v -> drop_obs(v, stale) |> v -> add_obs(v, out) |> save!
-    prune_stale_hmmfit!(props_path; on_log)   # HMM state columns were among `stale`: their fit records go too
-    prune_stale_hmm_qc!(img, pcorr.valueName; on_log)   # … and those runs' QC
-    on_log("[INFO] Wrote track_id + $(length(lineage_present)) lineage column(s) → $props_path")
-    # A cell that joined a track took that track's `track_source` (`_copy_lineage_from!`). Left
-    # unstamped, a re-track of that source would delete the rest of the track and keep this cell as
-    # an unowned 1-cell track. Categorical → the Python writer, full label set.
-    if has_source && !isequal(source_before, df[!, TRACK_SOURCE_OBS])
-        src_after = df[!, TRACK_SOURCE_OBS]                  # the column once, not `df[i, name]` per cell
-        n_src = count(i -> !isequal(source_before[i], src_after[i]), eachindex(src_after))
-        ok = write_categorical_obs(props_path,
-            [CategoricalObsColumn(; name = TRACK_SOURCE_OBS, labels = Int.(df.label),
-                                  values = collect(df[!, TRACK_SOURCE_OBS]))];
-            on_log = on_log, on_process = on_process)
-        ok || (on_log("[ERROR] could not write track_source for $n_src moved cell(s) → $props_path"); return nothing)
-        on_log("[INFO] $n_src cell(s) adopted their new track's track_source")
-    end
+    ok = write_track_frame!(props_path, df, stored; drop_derived = true, on_log, on_process)
+    prune_stale_track_runs!(img, pcorr.valueName; on_log)   # HMM states and motifs were among them
+    ok || return nothing
     on_progress(4, 5)
 
     # ── Journal (Decision 3/7): durable, per-image, append-only ───────────────────

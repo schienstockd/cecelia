@@ -117,7 +117,8 @@ end
 # Hand corrections (`corrections/`): the journals name the segmentation inside too; the viewer's edit log
 # does not, and its fingerprint of the mask survives the move. Left behind, its edits would vanish from
 # the renamed mask. A file already under the new name is a deleted segmentation's (`rename_value_name!`
-# refuses a name in use); its edits are not this one's.
+# refuses a name in use); its edits are not this one's. The note that a table is of another mask names
+# that mask by a stamp which a rename moves: `rename_value_name!` makes it again.
 function _rename_corrections!(img::CciaImage, from::String, to::String, on_log)
     for path_of in (corrections_path, label_corrections_path, staleness_sidecar_path, label_edits_path,
                     fine_flags_path)
@@ -134,6 +135,7 @@ function _rename_corrections!(img::CciaImage, from::String, to::String, on_log)
         end
         on_log("[INFO] Renamed: corrections/$(basename(old)) → $(basename(new))")
     end
+    foreach(vn -> rm(_other_mask_path(img, vn); force = true), (from, to))
     nothing
 end
 
@@ -484,19 +486,6 @@ function _rename_would_break_cross_image_clustering(img::CciaImage, from::String
     false
 end
 
-"""
-    mask_task_running(img, value_name) -> Bool
-
-Is a running task writing the pixels of segmentation `value_name`? An edit drawn meanwhile would belong
-to the mask being replaced. Asks what the run writes: a segmentation's `valueName` is the image version
-it reads, its mask is `outputValueName`.
-"""
-mask_task_running(img::CciaImage, value_name::AbstractString)::Bool =
-    any(_running_entries(img)) do e
-        fn = _rl_str(e, "fun")
-        run_writes_pixels(fn, run_log_row(e).params, _history_leaves(fn)) == (value_name, "labels")
-    end
-
 # A running task on `value_name`, reading it or writing any of it (mask, measures, branches): renamed
 # under it, its paths no longer exist.
 _rename_active_task_on_vn(img::CciaImage, value_name::AbstractString)::Bool =
@@ -565,6 +554,8 @@ function rename_value_name!(img::CciaImage, from::AbstractString, to::AbstractSt
     # IO outside the lock — the label store can be many GB.
     on_log("[INFO] Renaming value_name '$(from_s)' → '$(to_s)' on image $(img.uid)")
     rename_segmentation_qc!(img, from_s, to_s; on_log)      # first: it reads the tables moved below
+    mask = img_labels_path(img, from_s)
+    other_mask = mask !== nothing && table_of_other_mask(img, from_s, mask)
     _rename_labels_dir!(img, from_s, to_s, on_log)
     _rename_branch_labels_dir!(img, from_s, to_s, on_log)
     _rename_label_props_dir!(img, from_s, to_s, on_log)
@@ -577,6 +568,10 @@ function rename_value_name!(img::CciaImage, from::AbstractString, to::AbstractSt
         _rename_ccid_fields!(raw, from_s, to_s)
     end
     _rename_run_log!(img, from_s, to_s)
+    if other_mask
+        now = _load_image(img._dir)
+        note_other_mask!(now, to_s, img_labels_path(now, to_s))
+    end
 
     on_log("[INFO] Done.")
     Dict{String,Any}("renamed" => true, "from" => from_s, "to" => to_s)

@@ -92,6 +92,7 @@ const COHORT_METRICS = Dict{String,Vector{String}}(
     # that needed three times as much is either a worse acquisition or a tracking setting that does
     # not suit it. A raw op count is not comparable (it scales with how patient the user was).
     "tracking.correct"           => ["fracCellsEdited", "nCellsReassigned", "nTracksAfter"],
+    "tracking.update_tracks"     => ["fracCellsEdited", "nCellsReassigned", "nTracksAfter"],
     # manual label correction: `fracLabelsEdited` for the same reason `fracCellsEdited` is above —
     # comparable across images acquired the same way. `nPixelsRewritten` is the raw effort proxy.
     "segment.correct"            => ["fracLabelsEdited", "nLabelsRemoved", "nPixelsRewritten"],
