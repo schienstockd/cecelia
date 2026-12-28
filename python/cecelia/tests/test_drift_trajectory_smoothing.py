@@ -46,7 +46,7 @@ class TrajectorySmoothingTest(unittest.TestCase):
     def test_fast_oscillation_is_smoothed_out_of_the_shifts(self):
         """The Methods text says motion faster than the window stays in the movie: at the task default
         an 8-frame oscillation is under a quarter of itself in the shifts, a 100-frame one is kept.
-        A fix of #3249 changes this, and the sentence with it."""
+        QC reports what was smoothed away (`smoothed_away_rms`)."""
         t = np.arange(300)
         for period, low, high in ((8, 0.0, 0.25), (100, 0.95, 1.05)):
             with self.subTest(period=period):

@@ -12,6 +12,11 @@ task_output_effect(::DriftCorrect) = "new-version"
 # good case and a 12x margin under the bad one. See correction_utils.drift_residuals.
 const DRIFT_RESIDUAL_WARN_PX = 2.0
 
+# More measured motion than this (px RMS) smoothed out of the shifts, so left in the movie, is a
+# warning. Whole-pixel placement alone is off by up to half a pixel; on movies that hold still the
+# smoothing takes out well under 1 px of jitter. See correction_utils._smoothed_away_rms.
+const DRIFT_SMOOTHED_AWAY_WARN_PX = 2.0
+
 # Typed shape of what `_run_task(::DriftCorrect, …)` reads from `params`.
 Base.@kwdef struct DriftCorrectParams
     valueName::String            = VERSIONED_DEFAULT_VAL
@@ -41,12 +46,15 @@ function parse_drift_correct_params(d::AbstractDict)::DriftCorrectParams
 end
 
 # QC findings from the persisted drift trajectory (docs/todo/QC_PLAN.md). Pure, so it is unit-tested
-# directly against a sidecar-shaped Dict. Three checks, most informative first:
+# directly against a sidecar-shaped Dict. Four checks, most informative first:
 #
 #  • unreliable — the pairwise measurements contradict each other. This is the only one that can
 #    tell a BROKEN registration from a movie that genuinely moved a lot, because it compares the
 #    registration against itself rather than against an expectation of how much drift is normal.
 #    Absent from a sidecar written by an older run, in which case it simply isn't reported.
+#  • motion smoothed away — the registration was measured well, and the trajectory smoothing then took
+#    fast back-and-forth motion out of the shifts. Not raised beside `unreliable`: there the smoothing
+#    removed bad measurements, and less of it is the wrong advice.
 #  • unregistered frames — no measurement survived for them, so their position is a prediction.
 #  • canvas expansion / drift jump — the two shape-and-trajectory heuristics that predate the
 #    residual. Kept because they still fire on a `chain` run, which has no redundancy to measure.
@@ -64,6 +72,15 @@ function _drift_qc_findings(meta)
                 "residualP90" => round(Float64(get(meta, "residualP90", 0.0)), digits = 2),
                 "nPairs"      => get(meta, "nPairs", 0),
                 "nRejected"   => get(meta, "nRejected", 0))))
+    end
+
+    smoothed = Float64(something(get(meta, "smoothedAwayRms", nothing), 0.0))
+    if smoothed > DRIFT_SMOOTHED_AWAY_WARN_PX && (isnothing(rms) || rms <= DRIFT_RESIDUAL_WARN_PX)
+        push!(findings, qc_finding("warn", "drift.motion_smoothed";
+            value = round(smoothed, digits = 1),
+            detail = Dict{String,Any}(
+                "smoothedAwayRms" => round(smoothed, digits = 2),
+                "smoothSigma"     => get(meta, "smoothSigma", nothing))))
     end
 
     if per_plane
@@ -169,6 +186,8 @@ function _drift_qc_metrics(meta, src, out)
     # 0, which reads as a perfect registration and would drag a cohort median with it.
     haskey(meta, "residualRms") &&
         (m["residualPx"] = round(Float64(meta["residualRms"]), digits = 2))
+    haskey(meta, "smoothedAwayRms") &&
+        (m["smoothedAwayPx"] = round(Float64(meta["smoothedAwayRms"]), digits = 2))
     # Rigid-run addition: how far did the field of view rotate? Absent on a translation run so a
     # cohort comparison stays honest — a 0.0 here would mean "not measured" not "did not rotate".
     haskey(meta, "maxAngleDeg") &&

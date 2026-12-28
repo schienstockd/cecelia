@@ -460,6 +460,7 @@ include(joinpath(@__DIR__, "suite", "board_spec_pop_types.jl"))   # a board slot
 include(joinpath(@__DIR__, "suite", "ome_xml_units_legacy.jl"))   # per-axis spatial units, legacy root OME-XML
 include(joinpath(@__DIR__, "suite", "import_bf2raw_run.jl"))
 include(joinpath(@__DIR__, "suite", "drift_partial_timepoint.jl"))
+include(joinpath(@__DIR__, "suite", "drift_motion_smoothed.jl"))   # fast motion the smoothing left in the movie
 include(joinpath(@__DIR__, "suite", "acquisition_settings.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_z_order_overwritten_source.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_z_order_flip_cycle.jl"))

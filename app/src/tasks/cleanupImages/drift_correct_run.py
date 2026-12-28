@@ -104,6 +104,8 @@ def run(params):
         f'consistency {est.residual_rms:.2f} px RMS / {est.residual_p90:.2f} px p90'
         if est.residual_rms is not None
         else 'consistency not measurable (neighbour pairs only)'))
+    if est.smoothed_away_rms is not None:
+        log.log(f'>> trajectory smoothing removed {est.smoothed_away_rms:.2f} px RMS of the measured motion')
     if is_rigid:
         # A rigid run cannot report a translation-style residual, so the interesting number is the
         # angle range. `max()`/`min()` on an empty (T=1) run is fine — the guard is that T >= 2 to
@@ -260,6 +262,10 @@ def run(params):
         if est.residual_rms is not None:
             doc['residualRms'] = est.residual_rms
             doc['residualP90'] = est.residual_p90
+        # The motion the trajectory smoothing took out of the shifts, so it is still in the movie.
+        # Omitted when nothing was smoothed.
+        if est.smoothed_away_rms is not None:
+            doc['smoothedAwayRms'] = est.smoothed_away_rms
         # Rigid trajectory adds one scalar per frame — the in-plane rotation. Persisted so the
         # Julia QC handler can bank a `drift.rotation.capped` finding when any frame's fit had to
         # be predicted from neighbours, and so `maxAngleDeg` reaches the cohort metrics.

@@ -1077,7 +1077,7 @@ end
         # absence here is the "not measured" discipline `residualPx` follows too. The rigid case
         # is exercised in the "drift rigid findings" testset below.
         for k in Cecelia.COHORT_METRICS["cleanupImages.driftCorrect"]
-            k == "maxAngleDeg" && continue
+            k in ("maxAngleDeg", "smoothedAwayPx") && continue   # the latter: drift_motion_smoothed.jl
             @test haskey(m, k)
         end
     end
