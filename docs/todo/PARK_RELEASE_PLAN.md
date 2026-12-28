@@ -41,7 +41,7 @@ The test used a throwaway session (Haiku, two one-word turns).
 - **A release prompt looks typed.** The resumed prompt is stored with `origin.kind: "human"` and
   `entrypoint: "cli"`, the same as a prompt he types. Nothing in the transcript marks it as sent by
   release.
-- **Merging needs no polling.** `gh pr merge --auto` waits for the 10 required checks (the "Protect
+- **Merging needs no polling.** `gh pr merge --auto` waits for the required checks (the "Protect
   main" ruleset), so a session can set it once and stop. GitHub does the green-path wait, not a model.
 
 ## Decisions

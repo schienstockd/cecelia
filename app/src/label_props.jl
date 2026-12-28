@@ -75,6 +75,17 @@ function label_props(h5ad_path::AbstractString; channel_names=nothing, value_nam
     LabelProps(; path=String(h5ad_path), value_name=String(value_name), channel_names=channel_names)
 end
 
+"""
+    branch_props(img, value_name) -> LabelProps
+
+The view of a skeleton's per-branch table (`{value_name}__branch.h5ad`), its `mean_intensity_{i}` columns
+named by the image's ACTIVE channel names — the list `segment.branching` resolved the picked channels
+against. `label_props(img; value_name)` is the cell table and does not know a skeleton.
+"""
+branch_props(img::CciaImage, value_name::AbstractString) =
+    label_props(img_branch_props_path(img, value_name); value_name = value_name,
+                channel_names = channel_names(img))
+
 # ── Fluent, lazy column/row selection (each returns the view) ────────────────────
 
 _add_cols!(lp::LabelProps, cols) = begin
@@ -333,7 +344,7 @@ describe_channel_problems(ps) =
           (p.why === :absent ? "not on this image" : "on more than one channel") for p in ps), "; ")
 
 """
-    resolve_segment_channel_columns(segments, cols) -> (; names, cols, problems)
+    resolve_segment_channel_columns(segments, cols; branch = false) -> (; names, cols, problems)
 
 For a run that pools `cols` across `segments` — `(img, value_name)` pairs, the FIRST the one a legacy
 raw selection was picked on:
@@ -342,37 +353,44 @@ raw selection was picked on:
   first segment; a selection already by name is unchanged). What a run stores and its output is named by.
 - `cols` — per segment (parallel to `segments`), each name as that segment's own column
   (`resolve_channel_columns`) — for a reader that wants raw columns (a Python runner).
-- `problems` — one `"<uID>/<vn>: …"` per segment that lacks a channel the first one has, or holds its
+- `problems` — one `"<uID>/<vn>: …"` per segment that lacks a channel another one has, or holds its
   name twice.
 
 `pop_df` / `pop_df_multi` resolve names per image by themselves; a pooled task calls this for the stored
 names and for the per-segment check (`as_df` drops a column it cannot find, which a pooled read would
-otherwise turn into a silently missing column on one image).
+otherwise turn into a silently missing column on one image). `branch`: the segments are skeletons,
+read through `branch_props`, instead of cell tables.
 """
-function resolve_segment_channel_columns(segments, cols)
+function resolve_segment_channel_columns(segments, cols; branch::Bool = false)
     own = Vector{Vector{String}}(); problems = String[]
     want = String.(collect(cols))
     isempty(segments) && return (; names = want, cols = own, problems)
-    # no column can be a channel of the first segment (no raw intensity column, no channel name in it):
-    # nothing to name or check, so skip opening every segment's table (a heatmap of HMM states, …)
-    ref_lc = lowercase.(something(channel_names(first(segments)[1]; value_name = first(segments)[2]), String[]))
-    maybe_chan(c) = _split_channel_column(c) !== nothing || any(n -> occursin(n, lowercase(c)), ref_lc)
+    # no column can be a channel of any segment (no raw intensity column, no channel name in it): nothing
+    # to name or check, so skip opening every segment's table (a heatmap of HMM states, …). A skeleton's
+    # channels are the active ones, also when an image version shares its name (`branch_props`).
+    lc = Set{String}()
+    for (img, vn) in segments
+        union!(lc, lowercase.(something(channel_names(img; value_name = branch ? nothing : vn), String[])))
+    end
+    maybe_chan(c) = _split_channel_column(c) !== nothing || any(n -> occursin(n, lowercase(c)), lc)
     any(maybe_chan, want) || return (; names = want, cols = [copy(want) for _ in segments], problems)
     tables = map(segments) do (img, vn)
-        lp = label_props(img; value_name = vn)
+        lp = branch ? branch_props(img, vn) : label_props(img; value_name = vn)
         (vars = isfile(lp.path) ? col_names(lp; data_type = :vars) : String[],
          obs = isfile(lp.path) ? col_names(lp; data_type = :obs) : String[],
-         chans = channel_names(img; value_name = vn))
+         chans = lp.channel_names)
     end
     ref = first(tables)
     names = canonical_channel_columns(want, ref.chans; shadow = vcat(ref.vars, ref.obs))
-    ref_raw = resolve_channel_columns(names, ref.vars, ref.chans).cols
-    is_chan = [_split_channel_column(c) !== nothing for c in ref_raw]
-    for ((img, vn), t) in zip(segments, tables)
-        r = resolve_channel_columns(names, t.vars, t.chans)
+    resolved = [resolve_channel_columns(names, t.vars, t.chans) for t in tables]
+    on(r, k) = _split_channel_column(r.cols[k]) !== nothing
+    is_chan = [on(first(resolved), k) for k in eachindex(names)]
+    # a channel of a later segment only: absent on the others, unless they hold a real column of that name
+    later = [!is_chan[k] && any(r -> on(r, k), resolved) for k in eachindex(names)]
+    for ((img, vn), t, r) in zip(segments, tables, resolved)
         ps = collect(r.problems)
         for (k, c) in enumerate(r.cols)
-            is_chan[k] && _split_channel_column(c) === nothing &&
+            (is_chan[k] || (later[k] && !(c in t.vars || c in t.obs))) && !on(r, k) &&
                 push!(ps, (column = names[k], channel = names[k], why = :absent))
         end
         push!(own, r.cols)

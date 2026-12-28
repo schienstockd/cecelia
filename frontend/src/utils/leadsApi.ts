@@ -5,7 +5,7 @@ import { getJson, postJson, tryApi } from './api'
 
 export type LeadsBlock = 'aiOff' | 'noAgent' | 'noImages' | 'noDesign' | 'notConfirmed' | 'noReplicate'
   | 'tooFewReplicates' | 'running' | 'busy'
-export type LeadsStage = 'finding' | 'judging' | 'checking' | 'writing'
+export type LeadsStage = 'finding' | 'judging' | 'checking' | 'asking' | 'writing'
 export type LeadsEnd = 'done' | 'stopped' | 'failed' | 'interrupted'
 
 /** What one replicate is: the design's attributes, how many, and the word for one and for many. */
@@ -54,6 +54,8 @@ export interface LeadItem {
   p: number | null
   pAdjusted: number | null
   replicatesLeftOut: string[]
+  /** a side whose population is on some images only; absent on an entry from before it was recorded */
+  fewerImages?: string[]
   notHeldBecause: string[]
   openQuestions: { source: string; at: string; text: string }[]
   /** the plot that shows these numbers, one entry of a board (`openLeadPlot`); null when none can, with why in `plotReason` */
@@ -82,6 +84,9 @@ export interface LeadsMeta {
   runs: number
   distinct: number
   secondLook: { done: boolean; error: string }
+  /** what the data lacked, a line each; both absent on an entry from before Claude was asked */
+  couldNotTest?: string[]
+  gapsAsked?: { done: boolean; error: string }
   note: string
   leads: LeadItem[]
   notHeld: LeadItem[]

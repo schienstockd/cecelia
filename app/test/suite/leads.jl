@@ -35,6 +35,7 @@ _lead_pops(m = "live.cell.speed"; kw...) = lead_contrast(; measure = m, pops = [
 _lead_check(r, kind, at = "") = only(ch for ch in r.checks if string(ch.check) == kind && (isempty(at) || ch.at == at))
 _lead_status(r, kind, at = "") = string(_lead_check(r, kind, at).status)
 _lead_verdict(r) = string(lead_verdicts([r])[r.key].verdict)
+_lead_code(f) = try f(); "" catch e; e isa LeadRefused ? string(e.code) : rethrow() end
 _lead_reason(f) = try f(); "" catch e; e isa LeadRefused ? sprint(showerror, e) : rethrow() end
 
 # A project of six copies of the committed tracked movie: mice M1–M6, three per panel, two dates.
@@ -319,6 +320,29 @@ end
     @test occursin("B has 2 replicate(s)", _lead_reason(() -> lead_compare(t, ca)))
     @test occursin("No replicate has a value", _lead_reason(() -> lead_compare(t, _lead_pops(; pops = ["T/a", "T/zzz"]))))
     @test occursin("No measure \"nope\"", _lead_reason(() -> lead_compare(t, _lead_pops("nope"))))
+    # what kind of refusal: only the last three say something about the data
+    @test _lead_code(() -> lead_contrast(measure = " ", pops = ["T/a", "T/b"])) == "request"
+    @test _lead_code(() -> lead_compare(t, ca)) == _lead_code(() -> lead_compare(t, _lead_pops(; pops = ["T/a", "T/zzz"]))) == "replicates"
+    @test _lead_code(() -> lead_compare(t, _lead_pops("nope"))) == "measure"
+    # enough mice hold the cells and too few the measure: the measure is short, not the mice
+    some = copy(t.cells); some[.!in.(some.uID, Ref(["m1_1", "m2_1"])), "live.cell.speed"] .= NaN
+    held(; kw...) = LeadTable(some; t.replicates, t.groups, images = collect(keys(t.replicates)), kw...)
+    @test _lead_code(() -> lead_compare(held(), c)) == "measure"
+    @test startswith(_lead_reason(() -> lead_compare(held(), c)), "Only 2 of the 5 replicates with both T/a and T/b have live.cell.speed for both")
+    @test _lead_code(() -> lead_compare(held(; lacking = Dict("T/a" => ["m3_1", "m4_1", "m5_1"])), c)) == "replicates"
+    # the same rule when no image has the measure on both sides
+    none = copy(t.cells); none[none.pop .== "/b", "live.cell.speed"] .= NaN
+    within(df) = () -> Cecelia._lead_same_movies(df, c, t.replicates)
+    @test _lead_code(within(none)) == "measure"
+    two_mice = none[in.(none.uID, Ref(["m1_1", "m2_1"])), :]
+    @test _lead_code(within(two_mice)) == "replicates" && occursin("Only 2 replicate(s) hold both", _lead_reason(within(two_mice)))
+    # the images without a side's population: for groups, of that group's own images
+    named(; kw...) = LeadTable(t.cells; t.replicates, t.groups, images = sort!(collect(keys(t.replicates))), kw...)
+    r = lead_compare(named(; lacking = Dict("T/a" => ["m2_1", "m1_1"])), c)
+    @test r.images_of == (5, 5) && r.images_lacking == (["m1_1", "m2_1"], String[])
+    t6 = _lead_plant(6; mice = 6, movies = 1)
+    r = lead_compare(LeadTable(t6.cells; t6.replicates, t6.groups, images = collect(keys(t6.replicates)), lacking = Dict("T/a" => ["m2_1"])), ca)
+    @test r.images_of == (3, 3) && r.images_lacking == (String[], ["m2_1"])
     # a percentage needs a measure whose zero means none
     @test lead_compare(t, _lead_pops("centroid_z")).percent === nothing
     t.cells[1, "live.cell.speed"] = -1.0
@@ -506,6 +530,8 @@ end
         alone = label_props(set._images[2]; value_name = "B") |> as_df
         right = alone.centroid_x .> mid
         @test two.n == (3, 3) && isempty(two.replicates_left_out)
+        @test two.images_of == (6, 6) && two.images_lacking == ([set._images[1].uid], String[])     # no refusal, so it says so
+        @test lead_comparison_dict(two)["imagesLacking"] == [Dict("of" => 6, "uids" => [set._images[1].uid]), Dict("of" => 6, "uids" => String[])]
         @test only(v.value for v in two.values if v.side == 2 && v.replicate == "P1") ≈ sum(filter(isfinite, alone[right, "live.cell.speed"])) / count(isfinite, alone[right, "live.cell.speed"])
         @test lead_plot_limits(set, cells("live.cell.speed", "some", "qc/right")).uneven && lead_plot_limits(set, cells("area", "qc/left", "qc/right")) == (; uneven = false, unplaced = false, share = false)
         # the same with the population drawn, but no cell in it
@@ -514,6 +540,7 @@ end
         save_pop_tree!(m1, set._images[1])
         empty_too = lead_compare(set, cells("live.cell.speed", "some", "qc/right"))
         @test [v.value for v in empty_too.values] == [v.value for v in two.values]
+        @test empty_too.images_lacking == two.images_lacking
         del_pop!(m1, "/some"); save_pop_tree!(m1, set._images[1])
         set_experiment_design!(proj, set, design())
         @test lead_plot_limits(set, cells("live.cell.speed", "some", "qc/right")).uneven      # M1 has one side: the plot would show it
@@ -523,6 +550,16 @@ end
             add_pop!(t, k <= 3 ? "early" : "late"; gate = RectangleGate("centroid_x", "centroid_y", LinearTransform(), LinearTransform(), -1e6, 1e6, -1e6, 1e6)); save_pop_tree!(t, img)
         end
         @test occursin("No image has both", _lead_reason(() -> lead_compare(set, cells("area", "early", "late"))))
+        # drawn on every movie and empty on all: cells the data lacks. Depth is there per cell: a limit of `compare`
+        for img in set._images
+            t = load_pop_tree(img; value_name = "B")
+            add_pop!(t, "none"; gate = RectangleGate("centroid_x", "centroid_y", LinearTransform(), LinearTransform(), -9e6, -8e6, -1e6, 1e6)); save_pop_tree!(t, img)
+        end
+        @test _lead_code(() -> lead_compare(set, cells("area", "none", "qc/left"))) == "replicates"
+        on_tracks(m) = () -> lead_compare(set, lead_contrast(measure = m, pops = ["B/qc/left/_tracked", "B/qc/right/_tracked"], granularity = :track))
+        @test _lead_code(on_tracks("centroid_z.mean")) == "level" && occursin("the set has centroid_z on cells", _lead_reason(on_tracks("centroid_z.mean")))
+        @test _lead_code(on_tracks("centroid_x.mean")) == "level"      # there per cell, and never offered
+        @test _lead_code(on_tracks("nope")) == "measure"
         # between groups, sizes in pixels and depth need the same unit in every image
         between(m) = lead_contrast(measure = m, pops = ["B/qc"], groups = ["A", "B"])
         metas = [deepcopy(i.meta) for i in set._images]
@@ -598,7 +635,8 @@ end
 
         # by definition: gated on cell speed and compared on it or on track speed, below the gate, by a "not"
         # gate, by another marker's own channel, and by a clustering run on the measure
-        refused(c) = occursin("by definition", _lead_reason(() -> lead_compare(set, c)))
+        refused(c) = occursin("by definition", _lead_reason(() -> lead_compare(set, c))) && _lead_code(() -> lead_compare(set, c)) == "definition"
+        @test _lead_code(() -> lead_compare(set, cells("no.such", "qc/left", "qc/right"))) == "measure"
         @test refused(cells("live.cell.speed", "fast", "slow"))
         @test refused(cells("live.track.speed", "fast", "slow"; granularity = :track))
         @test refused(cells("live.cell.speed", "fast/big", "slow/big"))

@@ -52,6 +52,29 @@ describe('Find leads entry', () => {
     expect(failed().textContent).toContain('only near the edge')
   })
 
+  const section = (host: HTMLElement, label: string) => [...host.querySelectorAll('button')].find(b => b.textContent!.includes(label))
+  it('what could not be tested is folded away, a line each, with nothing to claim', async () => {
+    const host = await mount(leadsMeta({ couldNotTest: ['Do cells on the right carry more CD69?'], gapsAsked: { done: true, error: '' },
+      leads: [leadItem({ fewerImages: ['low mix is on 9 of 16 images'] })] }))
+    expect(item(host, 'L1').textContent).toContain('low mix is on 9 of 16 images')
+    const line = () => [...host.querySelectorAll('li')].find(li => li.textContent!.includes('CD69'))!
+    expect(line().checkVisibility()).toBe(false)
+    await userEvent.click(section(host, 'Couldn’t test · 1')!)
+    await frames(3)
+    expect(line().checkVisibility()).toBe(true)
+    expect(line().querySelector('button')).toBeNull()          // a question, not a finding: nothing to claim
+  })
+  it('says so when no missing data was reported, and when Claude could not be asked', async () => {
+    const host = await mount(leadsMeta({ couldNotTest: [], gapsAsked: { done: false, error: 'You’ve hit your limit' } }))
+    await userEvent.click(section(host, 'Couldn’t test')!)
+    await frames(3)
+    expect(host.textContent).toContain('No missing data reported')
+    expect(host.textContent).toContain('Claude’s own list is missing')
+  })
+  it('has no such section on an entry from before it was asked', async () => {
+    expect(section(await mount(), 'Couldn’t test')).toBeUndefined()
+  })
+
   const plot = { plot: 'track_measures' }
   const withSet = () => {
     const project = useProjectStore()

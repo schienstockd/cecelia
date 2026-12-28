@@ -103,6 +103,7 @@ function _run_task(::ContactsMeshes, img::CciaImage, params::Dict{String,Any};
     ok || (on_log("[ERROR] contactsMeshes: Python runner failed"); return nothing)
     drop_stale_approach!(img, vnA, pop_type, target_names; on_log = on_log)
 
+    empty = String[]
     try
         qc = JSON3.read(read(qc_out_path, String), Dict{String,Any})
         n_a = Int(get(qc, "nCellsA", 0)); n_c = Int(get(qc, "nContacts", 0))
@@ -110,7 +111,7 @@ function _run_task(::ContactsMeshes, img::CciaImage, params::Dict{String,Any};
         n_a == 0 && push!(findings, qc_finding("warn", "contact.no_cells"))
         # targets whose cells never meshed (all below min_voxels) got no columns — same finding as
         # a target that resolved no cells here
-        empty = String[string(t) for t in get(qc, "emptyTargets", String[])]
+        append!(empty, string(t) for t in get(qc, "emptyTargets", String[]))
         for t in empty
             push!(findings, qc_finding("warn", "contact.no_target_cells"; detail = Dict{String,Any}("target" => t)))
         end
@@ -124,5 +125,6 @@ function _run_task(::ContactsMeshes, img::CciaImage, params::Dict{String,Any};
     end
     on_progress(3, 3)
 
-    Dict{String,Any}("valueName" => vnA, "targets" => target_names)   # requested; QC names any unmeshed
+    Dict{String,Any}("valueName" => vnA, "targets" => target_names,   # requested; QC names any unmeshed
+                     "runEnv" => _contact_run_env(pop_type, setdiff(target_names, empty)))
 end

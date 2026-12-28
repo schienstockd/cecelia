@@ -101,11 +101,28 @@ const _TRACK_AGG_COLS = [
 # obs lineage columns (per-track identity, constant within a track) copied into the track table obs.
 const _TRACK_LINEAGE_COLS = ["track_parent", "track_root", "track_state", "track_generation"]
 
-"""True when both measure outputs already exist: per-cell `live.cell.speed` in the cell obs AND
-the companion per-track table file. Either missing ⇒ (re)compute."""
-function _track_measures_cached(props_path::String, track_path::String)::Bool
+"""True when both measure outputs already exist (per-cell `live.cell.speed` in the cell obs AND the
+companion per-track table file), hold the approach columns of every contacts target measured now (but the
+`old_scale` ones, which get none), and were computed with these settings: the QC of the run that wrote them
+banks the resolved `motionDims`, the `windowMinutes` (absent when off) and the `scale` (`run_scale_used`).
+No record of one ⇒ (re)compute."""
+function _track_measures_cached(img::CciaImage, value_name::String, dims::Int, window_minutes::Float64,
+                                old_scale::Vector{String})::Bool
+    track_path = img_track_props_path(img, value_name)
     isfile(track_path) || return false
-    "live.cell.speed" in col_names(label_props(props_path); data_type=:obs)
+    obs = col_names(label_props(img_label_props_path(img, value_name)); data_type=:obs)
+    "live.cell.speed" in obs || return false
+    # a contacts run drops the approach columns it made stale (`drop_stale_approach!`)
+    appr = filter(c -> !(c.src in old_scale), approach_columns(obs))
+    if !isempty(appr)
+        track_obs = col_names(label_props(track_path); data_type=:obs)
+        all(c -> c.cell in obs && c.track in track_obs, appr) || return false
+    end
+    qc = read_qc(img, "tracking.track_measures", value_name)
+    m  = qc === nothing ? nothing : get(qc, :metrics, nothing)
+    m isa AbstractDict || return false
+    get(m, :motionDims, nothing) == dims && same_run_scale(get(qc, :scale, nothing), run_scale_used(img)) &&
+        something(get(m, :windowMinutes, nothing), 0) == max(window_minutes, 0.0)
 end
 
 # JSON has no NaN literal — map NaN floats to `nothing` (→ JSON null → Python None → np.nan).
@@ -288,15 +305,22 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
         return nothing
     end
 
-    if !p.forceRecompute && _track_measures_cached(props_path, track_path)
-        on_log("[INFO] Track measures already cached — skipping (set forceRecompute=true to override)")
-        return Dict{String,Any}("valueName" => p.valueName, "cached" => true)
-    end
-
     on_log("[INFO] Reading physical pixel sizes...")
     pixel_res, time_step = img_physical_sizes(img)
     on_log("[INFO] pixel_res=$(round.(pixel_res; digits=4)) µm/px, time_step=$(time_step) min/frame")
     on_progress(1, 5)
+
+    # ── resolve motion dimensionality (2D in-plane vs 3D) — governs ALL motility measures ──
+    # `dims` param: "auto" (detect), "2D", or "3D". The run-form preflight shows the auto
+    # recommendation; the user may override (e.g. force 3D despite a 2D recommendation).
+    det = detect_motion_dims(props_path, pixel_res, time_step)   # cached by mtime
+    resolved = p.dims == "2d" ? 2 : p.dims == "3d" ? 3 : det.dims
+    # contacts distances in µm at another pixel size than the tracks: no approach measures from those
+    old_scale = old_scale_distances(img, p.valueName)
+    if !p.forceRecompute && _track_measures_cached(img, p.valueName, resolved, p.windowMinutes, old_scale)
+        on_log("[INFO] Track measures with these settings already exist — skipping (set forceRecompute=true to override)")
+        return Dict{String,Any}("valueName" => p.valueName, "cached" => true)
+    end
 
     on_log("[INFO] Loading tracks from $props_path")
     tracks_with_labels = _load_tracks_with_labels(props_path, pixel_res, time_step)
@@ -308,19 +332,15 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
     on_log("[INFO] Computing measures for $n_tracks tracks")
     on_progress(2, 5)
 
-    # ── resolve motion dimensionality (2D in-plane vs 3D) — governs ALL measures ──
-    # `dims` param: "auto" (detect), "2D", or "3D". The run-form preflight shows the auto
-    # recommendation; the user may override (e.g. force 3D despite a 2D recommendation).
-    det = detect_motion_dims(props_path, pixel_res, time_step)   # cached by mtime
-    resolved = p.dims == "2d" ? 2 : p.dims == "3d" ? 3 : det.dims
     if p.dims == "auto"
         tag = (resolved == 2 || det.confidence == "low") ? "[WARN]" : "[INFO]"
         on_log("$tag motion dims ($(p.valueName)): auto → $(resolved)D — $(det.reason)")
     else
         on_log("[INFO] motion dims ($(p.valueName)): $(resolved)D (user-set; auto recommends $(det.dims)D — $(det.reason))")
     end
+    full_tracks = tracks_with_labels   # every axis: what the approach measures need
     if resolved == 2 && size(first(tracks_with_labels)[1].coords, 2) > 2
-        on_log("[INFO] Collapsing tracks to the in-plane (xy) axes for all measures")
+        on_log("[INFO] Collapsing tracks to the in-plane (xy) axes for the motility measures")
         tracks_with_labels = [(_collapse_to_2d(tr), lbls) for (tr, lbls) in tracks_with_labels]
     end
 
@@ -357,10 +377,15 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
         foreach(((row, v),) -> push!(row, _jsonsafe(v)), zip(X, win.tracks[name]))
     end
     # approach toward each contacts target already measured (tracking/track_approach.jl)
-    appr = approach_measures(props_path, tracks_with_labels)
+    isempty(old_scale) || on_log("[WARN] No approach measures from $(join(old_scale, ", ")): measured at an " *
+                                 "earlier pixel size. Re-run the contacts step, then track measures")
+    appr = approach_measures(props_path, full_tracks; skip = old_scale)
     on_progress(3, 5)
 
     # ── per-cell measures → cell obs; drop any stale broadcast live.track.* (old design) ──
+    # the QC says which settings the measures on disk have: gone before the first write, so a run that
+    # stops half-way leaves no record rather than the wrong one
+    _rm_if(qc_path(img, "tracking.track_measures", p.valueName))
     on_log("[INFO] Writing per-cell measures to cell obs...")
     cell_df = DataFrame("label"           => rows_label,
                         "live.cell.speed" => rows_speed,
@@ -372,6 +397,7 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
                    col_names(label_props(props_path); data_type=:obs))
     isempty(stale) ||
         on_log("[INFO] Removing $(length(stale)) stale broadcast live.track.* columns from cell obs")
+    append!(stale, [c.cell for c in approach_columns(old_scale)])
     label_props(props_path) |> drop_obs(stale) |> add_obs(cell_df) |> save!
     on_progress(4, 5)
 
@@ -415,6 +441,8 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
         isnan(md) || (metrics["meanDisplacement"] = round(md; digits = 4))
         findings = track_measures_qc_findings(n_tracks, p.dims, resolved, det.dims,
                                               det.confidence, det.reason)
+        isempty(old_scale) || push!(findings, qc_finding("warn", "tracking.approach_old_scale";
+                                                         detail = Dict{String,Any}("columns" => old_scale)))
 
         # ── the diagnostic battery, run whether or not anyone opens the plot ──
         # This is what makes the ports routine rather than available: drift, motion kind, persistence
@@ -436,7 +464,8 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
             metrics["nDuplicatePairs"] = diag.summary.nDuplicatePairs
         end
 
-        write_qc(img, "tracking.track_measures", p.valueName, findings; metrics = metrics)
+        write_qc(img, "tracking.track_measures", p.valueName, findings; metrics = metrics,
+                 scale = run_scale_used(img))
     catch e
         on_log("[QC] could not compute track-measures QC: $e")
     end

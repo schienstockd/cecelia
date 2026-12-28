@@ -6,9 +6,11 @@
 #   POST /api/leads/start ─ turn 1 (find) ─ MCP `compare` ─ POST /api/leads/compare ─ a ledger row per call
 #                           code: lead / maybe / did not hold up, over every comparison made on the set
 #                           turn 2 (what could fake it) ─ code matches for the measures it names ─ ledger
+#                           turn 1 again: what it could not compare (leads/gaps.jl) ─ ledger
 #                           a Blackboard entry, meta `leads` (leads/entry.jl)
 #
 #   leads/turns.jl — the two turns: tools, prompts, answers and their checks (pure)
+#   leads/gaps.jl  — what could not be tested: from refusals and from one more question
 #   leads/entry.jl — the entry: items, text, the analyst's decisions
 #   leads/plot.jl  — from a lead to a claim: its plot, the board it opens on, what the claim keeps of it
 #   this file      — the run (one worker task per project), the ledger, the routes
@@ -20,6 +22,7 @@
 # was cut off (the backend stopped), and reads as `interrupted`.
 
 include("leads/turns.jl")
+include("leads/gaps.jl")
 include("leads/entry.jl")
 include("leads/plot.jl")
 
@@ -28,8 +31,8 @@ const LEADS_DOUBT_TIMEOUT_S = 600
 """How long the second turn waits for the Kiwi slot when the user asked something between the two."""
 const LEADS_SLOT_WAIT_S = Ref(300.0)
 
-@enum LeadsStage LEADS_FINDING LEADS_JUDGING LEADS_CHECKING LEADS_WRITING
-const _LEADS_STAGE_STR = Dict(LEADS_FINDING => "finding", LEADS_JUDGING => "judging", LEADS_CHECKING => "checking", LEADS_WRITING => "writing")
+@enum LeadsStage LEADS_FINDING LEADS_JUDGING LEADS_CHECKING LEADS_ASKING LEADS_WRITING
+const _LEADS_STAGE_STR = Dict(LEADS_FINDING => "finding", LEADS_JUDGING => "judging", LEADS_CHECKING => "checking", LEADS_ASKING => "asking", LEADS_WRITING => "writing")
 Base.string(s::LeadsStage) = _LEADS_STAGE_STR[s]
 
 mutable struct LeadsRun
@@ -43,6 +46,7 @@ mutable struct LeadsRun
     const ledger::ReentrantLock      # one comparison at a time, its row written before the next begins
     stage::LeadsStage
     turn::String                     # the Kiwi turn now running, for Stop
+    find_turn::String                # the first one, whose session is asked again (`_leads_ask_gaps!`)
     stopped::Bool
     compared::Int
     matched::Int
@@ -56,7 +60,8 @@ _leads_running(uid) = lock(() -> get(_LEADS_RUNS, String(uid), nothing), _LEADS_
 # `<project>/leads/<run>.jsonl`, append-only. Run ids sort by time, so the files do. Rows, by `row`:
 #   start   {runId, setUid, setName, model, at, by}
 #   compare {id: "c7", at} + lead_comparison_dict     what the chance rule counts
-#   refused {at, asked, reason}                       kept, never counted
+#   refused {at, asked, code, reason}                 kept, never counted. `code`: `LeadRefusal`, or `engine` for a crash
+#   gap     {at} + leads/gaps.jl                      what could not be tested, never counted
 #   match   {id: "m2", of: "L1", comparison, measure, shows, at} + lead_check_dict     counted, never fed to the chance rule
 #   end     {state: done | stopped | failed, at, entryId, error}
 
@@ -101,15 +106,16 @@ end
 # other failure of the engine is one too, so one bad comparison can't end a run; its error goes to the model and the
 # ledger, `failed` is what an analyst reads instead.
 function _leads_compute(f, run::LeadsRun, asked::AbstractDict; failed = "")
-    refused = false
+    refused, code = false, "engine"
     reason = try
         return f(), ""
     catch e
         refused = e isa LeadRefused
+        refused && (code = string(e.code))
         refused ? e.reason : (@warn "Leads: a comparison failed" run = run.id asked exception = (e, catch_backtrace());
                                         "This could not be computed ($(sprint(showerror, e))): ask something else")
     end
-    _leads_log!(run.project, run.id, Dict{String,Any}("row" => "refused", "asked" => asked, "reason" => reason))
+    _leads_log!(run.project, run.id, Dict{String,Any}("row" => "refused", "asked" => asked, "code" => code, "reason" => reason))
     nothing, refused || isempty(failed) ? reason : failed
 end
 
@@ -299,7 +305,7 @@ function leads_start(uid::AbstractString, set_uid::AbstractString; model::Abstra
     gate = _leads_gate(uid, ready)
     gate == :ok || return no(gate, gate == :noAgent ? 503 : 409)
     run = LeadsRun(_leads_new_id(), uid, set_uid, set.name, observer_valid_model(model), time(), string(Dates.now()),
-                   ReentrantLock(), LEADS_FINDING, "", false, 0, 0)
+                   ReentrantLock(), LEADS_FINDING, "", "", false, 0, 0)
     lock(_LEADS_LOCK) do
         haskey(_LEADS_RUNS, run.project) ? false : (_LEADS_RUNS[run.project] = run; true)
     end || return no(:running)
@@ -309,10 +315,7 @@ function leads_start(uid::AbstractString, set_uid::AbstractString; model::Abstra
     try
         design, measures = experiment_design(set), lead_measures(set)
         dropped = leads_dropped(uid, set_uid)
-        segmentations = Set(m.segmentation for m in measures)
-        # a gate can be read as `flow` or `live`: the engine takes `live` for both
-        pops = sort!([p => (first(ts) == "flow" ? "live" : first(ts)) for (p, ts) in Cecelia.board_spec_populations(load_project(String(uid)))
-                      if first(split(p, '/'; limit = 2)) in segmentations && first(ts) != "branch"])
+        pops = _leads_set_pops(uid, measures)
         prompt = leads_find_prompt(; set_name = set.name, set_uid, design, ready, pops, measures, dropped,
                                    warnings = _leads_warning_line.(_leads_warnings(uid, set)))
         dropped_keys = Set{String}(d["key"] for d in dropped)
@@ -336,12 +339,21 @@ function leads_start(uid::AbstractString, set_uid::AbstractString; model::Abstra
     end
 end
 
+# What can be compared in the set: `"<segmentation>/<path>" => pop type`. A gate can be read as `flow` or `live`: the
+# engine takes `live` for both.
+function _leads_set_pops(uid::AbstractString, measures)
+    segmentations = Set(m.segmentation for m in measures)
+    sort!([p => (first(ts) == "flow" ? "live" : first(ts)) for (p, ts) in Cecelia.board_spec_populations(load_project(String(uid)))
+           if first(split(p, '/'; limit = 2)) in segmentations && first(ts) != "branch"])
+end
+
 # The worker: from the first turn's end to the entry. Whatever happens, the ledger gets its `end` row and the
 # project is free again.
 function _leads_run!(run::LeadsRun, set::CciaSet, measures, finished::Channel, config::AbstractString)
     state, entry, err = "failed", nothing, ""
     try
         rec = _leads_wait_turn(run, finished)
+        run.find_turn = rec["turnId"]
         rm(config; force = true)
         usage = _leads_add_usage!(Dict{String,Any}("input" => 0, "output" => 0), rec)
         reply = get(rec, "reply", nothing)
@@ -380,6 +392,8 @@ function _leads_finish!(run::LeadsRun, set::CciaSet, measures, claims, reply, us
     judged = leads_judge(claims, mine, vcat(compared(earlier), mine))
     why = isempty(judged.leads) ? "" : _leads_second_look!(run, set, measures, judged.leads, usage)
     why === nothing && return nothing
+    asked = _leads_ask_gaps!(run, set, measures, usage)
+    asked === nothing && return nothing
     ready = lead_readiness(set)
     noun = _leads_replicate_noun(ready.replicate)
     cols = reduce(vcat, (m.measures for m in measures); init = String[])
@@ -392,6 +406,8 @@ function _leads_finish!(run::LeadsRun, set::CciaSet, measures, claims, reply, us
         end
         it["plot"], it["plotReason"] = ref, reason
     end
+    gaps = vcat(leads_refused_gaps(rows()), asked.gaps)
+    foreach(g -> _leads_log!(uid, run.id, merge(g, Dict{String,Any}("row" => "gap"))), gaps)
     n = _leads_count(rows())
     note = string(get(reply, "note", ""))
     meta = Dict{String,Any}("runId" => run.id, "setUid" => run.set, "setName" => run.set_name, "at" => string(Dates.now()),
@@ -402,6 +418,8 @@ function _leads_finish!(run::LeadsRun, set::CciaSet, measures, claims, reply, us
         "count" => n + sum(r -> _leads_count(r.rows), earlier; init = 0), "countRun" => n, "runs" => length(earlier) + 1,
         "distinct" => judged.distinct,
         "secondLook" => Dict{String,Any}("done" => isempty(why) && !isempty(judged.leads), "error" => why),
+        "couldNotTest" => unique(_leads_gap_line(g, cols, noun) for g in gaps if leads_gap_shown(g)),
+        "gapsAsked" => Dict{String,Any}("done" => isempty(asked.error), "error" => asked.error),
         "note" => _leads_states_amount(note, String[]) ? "" : note, "leads" => judged.leads, "notHeld" => judged.not_held)
     meta = _json_safe(meta)
     _leads_enter!(run, LEADS_WRITING) || return nothing
@@ -413,6 +431,45 @@ function _leads_finish!(run::LeadsRun, set::CciaSet, measures, claims, reply, us
     id
 end
 
+# A turn after the first: started once the Kiwi slot is free, waited for. → `(its record, "")`, or `(nothing, why)`.
+function _leads_later_turn!(start::Function, run::LeadsRun)
+    give_up = time() + LEADS_SLOT_WAIT_S[]
+    while true
+        finished, status, why = _leads_turn!(start, run)
+        if finished !== nothing
+            _leads_say(run)          # again: the turn is under way, and the Kiwi feed can show it
+            return _leads_wait_turn(run, finished), ""
+        end
+        # 409: the user asked Kiwi something between the turns
+        (status == 409 && !run.stopped && time() < give_up) || return nothing, why
+        sleep(0.5)
+    end
+end
+
+# Ask the first turn's session what it could not compare. `compare` is closed and the leads are judged, so the answer
+# can't touch them. → `(; gaps, error)`; a question that fails leaves the leads as they are. `nothing` when stopped.
+function _leads_ask_gaps!(run::LeadsRun, set::CciaSet, measures, usage)
+    first_turn = run.find_turn
+    _leads_enter!(run, LEADS_ASKING) || return nothing
+    pops = first.(_leads_set_pops(run.project, measures))
+    names = vcat(first.(lead_readiness(set).groups), reduce(vcat, (m.measures for m in measures); init = String[]),
+                 pops, reduce(vcat, (String.(split(p, '/'; keepempty = false)) for p in pops); init = String[]))
+    rec, why = _leads_later_turn!(run) do on_done
+        kiwi_start_turn(run.project, leads_gaps_prompt(); model = run.model, follow_up = first_turn,
+            system_prompt = leads_find_system_prompt(run.project), allowed_tools = String[], timeout_s = LEADS_GAPS_TIMEOUT_S,
+            reply_schema = leads_gaps_schema(), validate = (reply; shape_out) -> leads_check_gaps(reply, names; shape_out),
+            reask = leads_gaps_reask, extra = _leads_extra(run, "gaps"), on_done)
+    end
+    run.stopped && return nothing
+    none = Dict{String,Any}[]
+    rec === nothing && return (; gaps = none, error = why)
+    _leads_add_usage!(usage, rec)
+    reply = get(rec, "reply", nothing)
+    named = reply isa AbstractDict ? reply["claims"] : Any[]
+    isempty(named) && rec["status"] != "done" && return (; gaps = none, error = _leads_turn_error(rec))
+    (; gaps = leads_merge_gaps(Dict{String,Any}[c["gap"] for c in named]), error = "")
+end
+
 # Turn 2 and its matches, onto the items. "" when done, the reason when it could not be (the leads are written all the
 # same, marked), `nothing` when stopped.
 function _leads_second_look!(run::LeadsRun, set::CciaSet, measures, items, usage)::Union{String,Nothing}
@@ -420,24 +477,14 @@ function _leads_second_look!(run::LeadsRun, set::CciaSet, measures, items, usage
     channels = unique!(reduce(vcat, (something(channel_names(i; value_name = vn), String[]) for i in set._images for vn in img_value_names(i));
                               init = String[]))
     offered = Dict{String,Vector{String}}(it["id"] => leads_match_measures(it, measures, channels) for it in items)
-    give_up = time() + LEADS_SLOT_WAIT_S[]
-    finished = nothing
-    while true
-        finished, status, why = _leads_turn!(run) do on_done
-            kiwi_start_turn(run.project, leads_doubt_prompt(items, offered); model = run.model, system_prompt = LEADS_DOUBT_SYSTEM_PROMPT,
-                allowed_tools = String[], timeout_s = LEADS_DOUBT_TIMEOUT_S, reply_schema = leads_doubt_schema(),
-                validate = (reply; shape_out) -> leads_check_doubt(reply, offered; shape_out), reask = leads_doubt_reask,
-                extra = _leads_extra(run, "doubt"), on_done)
-        end
-        finished === nothing || break
-        run.stopped && return nothing
-        # 409: the user asked Kiwi something between the two turns
-        (status == 409 && time() < give_up) || return why
-        sleep(0.5)
+    rec, why = _leads_later_turn!(run) do on_done
+        kiwi_start_turn(run.project, leads_doubt_prompt(items, offered); model = run.model, system_prompt = LEADS_DOUBT_SYSTEM_PROMPT,
+            allowed_tools = String[], timeout_s = LEADS_DOUBT_TIMEOUT_S, reply_schema = leads_doubt_schema(),
+            validate = (reply; shape_out) -> leads_check_doubt(reply, offered; shape_out), reask = leads_doubt_reask,
+            extra = _leads_extra(run, "doubt"), on_done)
     end
-    _leads_say(run)          # again: the second turn is under way, and the Kiwi feed can show it
-    rec = _leads_wait_turn(run, finished)
     run.stopped && return nothing
+    rec === nothing && return why
     _leads_add_usage!(usage, rec)
     reply = get(rec, "reply", nothing)
     named = reply isa AbstractDict ? reply["claims"] : Any[]
