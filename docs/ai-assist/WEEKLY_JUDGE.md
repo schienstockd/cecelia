@@ -205,7 +205,7 @@ number in the tag, `file_tags`) or drops a lesser one with the reason (`NARROW_B
 `RECITAL_ROUNDS`, then it goes back to you, or until the session's agent has spent its cap (`session_cap`: $10 for one bug, $2 more
 for each further one, at most $20). A fix that the cap, the usage limit or a failed call stops here, before its PR, stays uncommitted in its
 worktree at stage `recital`, off your queue: the next run takes it on before any new session (`review.stopped`, `resume_one`).
-A recap session (a cap of $10) reports the fix, then recital reviews the whole diff again before anything is committed. After
+A recap session (a cap of $10) reports the fix, then recital reviews what changed since its last round (the whole diff if none finished) before anything is committed. After
 two such runs (`MAX_RESUMES`), or when the worktree can't be used, it is yours; nor does a run take one you started a session
 on. The same goes for a reviewed fix that its tags stop: a `filed` finding whose issue couldn't be opened (not one in a
 file the branch changes: that is yours), or a commit the recital hook refused twice over a tag. The hook wants a tag for every finding logged on the branch and its parent commit, so each round

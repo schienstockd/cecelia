@@ -874,6 +874,17 @@ class WorkTest(_AutoFixture):
         self.assertNotIn("tree", row)   # nothing left to work in
         self.assertIn("undid its fix after recital round 1: no PR, worktree removed", out)
 
+    def test_every_round_tells_recital_its_diff_is_the_staged_one(self):
+        # so rounds 2+ review only the change since the last, not the whole fix again
+        self.work(_answer(), {"tags": []}, {"tags": []}, diff=["d1", "d2"])
+        recitals = [c for c in self.calls if c[:3] == ["pixi", "run", "recital"]]
+        self.assertEqual(recitals, [["pixi", "run", "recital", "--stdin", "--staged"]] * 2)
+
+    def test_a_repeat_round_asks_for_the_same_tag_on_a_finding_already_answered(self):
+        # its body opens with the earlier findings, and the last tag of a slug is the one committed
+        self.assertNotIn("same tag again", self.af.tags_brief("body", 1))
+        self.assertIn("same tag again", self.af.tags_brief("body", 2))
+
     def test_a_diff_that_never_settles_goes_back_to_the_owner(self):
         rounds = self.af.RECITAL_ROUNDS
         _, out = self.work(_answer(), *[{"tags": []}] * rounds, diff=[f"d{i}" for i in range(rounds + 2)])

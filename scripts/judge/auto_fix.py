@@ -343,6 +343,8 @@ def tags_brief(recital: str, n: int = 1, owed: _t.Mapping[str, Finding] = {}) ->
     new same-shape site each round, and chasing them never settles. On the last round (`RECITAL_ROUNDS`)
     any change sends the fix back unshipped. `owed`: earlier findings still without a tag (`owed_findings`)."""
     again = "" if n == 1 else f" again (round {n}, after your changes for the last one)"
+    kept = "" if n == 1 else ("The body opens with the earlier rounds' findings. Give one you tagged already the same "
+                              "tag again, unless your answer to it changed. ")
     last = (ADVISORIES_BRIEF if n == 1 else
             "\n\n" + NARROW_BRIEF if n < RECITAL_ROUNDS else
             "\n\nThis is the last round: if you change the diff now, the fix goes back to the owner unshipped. "
@@ -351,7 +353,7 @@ def tags_brief(recital: str, n: int = 1, owed: _t.Mapping[str, Finding] = {}) ->
             "Act on the findings as CLAUDE.md → *Git & commits* says: fix what should be fixed (in the same "
             "worktree, then re-run the matching tests). Then return one `[<slug>: <outcome>]` tag per "
             "finding that has a slug (copy it verbatim; `fixed_pre_commit`, or `false_positive` / "
-            "`dropped_no_action` / `filed` with `: <reason>`). Return an empty list if it has none. " + REPORT_BRIEF + last
+            "`dropped_no_action` / `filed` with `: <reason>`). Return an empty list if it has none. " + kept + REPORT_BRIEF + last
             + ("\n\nThese findings of an earlier review of this branch have no tag yet, and the commit is refused "
                "without one. Check each against the code as it is now and tag it too:\n\n" + owed_line(owed) if owed else ""))
 
@@ -1559,8 +1561,8 @@ def resume_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, bran
                 "That brief was worked already: an earlier session made its changes in this worktree, and they are "
                 "still here, uncommitted (`git status`, `git diff HEAD`). It was stopped while it acted on recital's "
                 "findings. What it last said of each:\n\n" + "\n".join(f"- `{k}`: {v}" for k, v in said.items()) + "\n\n"
-                "Don't change any file now: recital reviews the whole diff again next, and you act on that then. Check "
-                "what it said against the changes and report it: per key, `fixed` only where the changes fix it and "
+                "Don't change any file now: recital runs again next, on what changed since its last round, and you act "
+                "on that then. Check what it said against the changes and report it: per key, `fixed` only where the changes fix it and "
                 "carry its test, otherwise `left` or `not_real` with why; then `title`, `summary` and `visual` as above.")
     return (fix_brief(record, bugs, tree, branch) + "\n\n---\n\n"
             "That brief was worked already: an earlier session made its changes in this worktree, and they "
@@ -1574,7 +1576,8 @@ def resume_one(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, *, mai
                out: _t.TextIO, session: _t.Callable = default_session, sh: _t.Callable = default_sh,
                auto_log: pathlib.Path | None = None, gh: "_t.Any | None" = None) -> float | None:
     """A `resumable` bundle, or one `review.stopped` in its recital rounds, on from its fix: its bytecode caches
-    deleted, a recap session for the report, then recital of the whole diff, commit and PR as `_work` does them.
+    deleted, a recap session for the report, then recital (what changed since its last
+    round, or the whole diff if none finished), commit and PR as `_work` does them.
     Each row counts it (`resumes`), up to `review.MAX_RESUMES`. None, with the tree left as it is, when
     `resume_problem` finds one."""
     branch, say = tree.name.removeprefix("cecelia-"), sayer(out)
@@ -1821,7 +1824,8 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             waits = errors = 0
             while True:
                 with Progress("recital" + round_, out=out) as step:
-                    rec = sh([sys.executable, str(_REPO / "scripts" / "recital.py"), "--stdin"], tree, input=diff)
+                    rec = sh([sys.executable, str(_REPO / "scripts" / "recital.py"), "--stdin", "--staged"], tree,
+                             input=diff)
                     recital = rec.stdout or ""
                     # the error blocks only: a finding may quote the marker, or a limit's wording
                     errored = reviewer_errors(recital)

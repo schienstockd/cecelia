@@ -46,7 +46,7 @@ same change (same branch and parent SHA) the same way. `scripts/recital.py` reco
 
 - **Tree unchanged:** the last section is reused and nothing spawns. Tail `_…: run — reused, staged diff unchanged_`, run row `escape_valve: "unchanged_diff"`.
 - **Tree changed:** the reviewer gets the full diff as context, the change since its last round, and the findings already reported. It reviews only that change and doesn't repeat the earlier findings. Run row `round: "delta"`. The section opens with the earlier rounds' findings, which still need their tags (the commit hook asks for every finding logged on the change).
-- **Full round instead:** the first round on a change, after a commit (new parent), after a round that errored (never kept), with a diff from `--stdin`, or when git has pruned the old tree.
+- **Full round instead:** the first round on a change, after a commit (new parent), after a round that errored (never kept), with a diff from `--stdin` (unless `--staged` says it is the staged diff, as the nightly fixes do), or when git has pruned the old tree.
 
 Why: every round used to re-review the whole diff, so each fix paid for a full review again. On one
 7-round PR all three reviewers ran each round, about $28 in total. The later rounds found nothing new,
