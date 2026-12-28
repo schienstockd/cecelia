@@ -32,7 +32,7 @@ flowchart LR
   ai_lab_log["ai+lab log<br/><small>21 files · 5.5k lines</small>"]
   package_root["package root<br/><small>1 files · 0.6k lines</small>"]
   tasks -->|86| model
-  scheduler_chains -->|65| task_framework
+  scheduler_chains -->|67| task_framework
   plots_boards -->|48| gating
   package_root -->|44| tasks
   plots_boards -->|43| model
@@ -71,7 +71,7 @@ flowchart LR
   subgraph API["api/src"]
     api__server_ws["api: server+ws<br/><small>6 files · 3.3k lines</small>"]
     api__rendering["api: rendering<br/><small>16 files · 10.2k lines</small>"]
-    api__claude_kiwi["api: claude+kiwi<br/><small>15 files · 5.7k lines</small>"]
+    api__claude_kiwi["api: claude+kiwi<br/><small>15 files · 5.8k lines</small>"]
     api__routes["api: routes<br/><small>49 files · 19.8k lines</small>"]
   end
   subgraph PKG["app/src — Cecelia.jl"]
@@ -106,7 +106,7 @@ flowchart LR
   api__rendering -->|26| gating
   api__rendering -->|22| config
   api__routes -->|21| ai_lab_log
-  api__claude_kiwi -->|19| plots_boards
+  api__claude_kiwi -->|20| plots_boards
   api__server_ws -->|17| runner
   api__server_ws -->|17| scheduler_chains
   api__rendering -->|16| tracking_spatial
@@ -155,7 +155,7 @@ The declared order, bottom first (`[layers]` in `julia_areas.toml`). An area may
 | **config** |  |  | · |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **run records** |  |  | 5 | · |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **run history** | 33 |  | 2 | 14 | · |  | 28 |  |  |  | 9 | 14 | 4 | 12 |  |  |  |  |  |
-| **scheduler+chains** | 20 |  | 18 | 16 | 13 | · | 65 | 4 |  | 2 | 2 | 6 |  | 2 |  | 3 |  | 1 |  |
+| **scheduler+chains** | 20 |  | 18 | 16 | 13 | · | 67 | 4 |  | 2 | 2 | 6 |  | 2 |  | 3 |  | 1 |  |
 | **task framework** | 22 |  | 21 | 4 | 1 |  | · |  |  |  | 4 | 2 | 2 | 3 |  |  |  |  |  |
 | **tasks** | 86 |  | 43 | 15 | 10 |  | 14 | · |  | 2 | 28 | 29 | 41 | 31 |  |  |  |  |  |
 | **runner** | 1 |  | 15 |  |  | 21 | 3 |  | · |  |  |  |  |  |  |  |  | 6 |  |
@@ -166,12 +166,12 @@ The declared order, bottom first (`[layers]` in `julia_areas.toml`). An area may
 | **qc+checks** | 24 |  | 7 | 2 |  |  |  |  |  |  | 4 | 7 | 1 | · |  |  |  |  |  |
 | **plots+boards** | 43 |  | 11 | 11 | 5 | 3 | 5 | 24 |  | 2 | 16 | 48 | 15 | 12 | · |  | 5 |  |  |
 | **hpc** | 3 |  | 16 | 1 |  | 3 | 2 | 1 |  | 2 |  |  |  |  |  | · |  |  |  |
-| **ai+lab log** | 30 | 1 | 18 | 11 | 4 | 18 | 14 | 1 |  |  | 6 | 25 | 5 | 8 | 4 | 1 | · |  |  |
+| **ai+lab log** | 30 | 1 | 18 | 11 | 4 | 18 | 15 | 1 |  |  | 6 | 25 | 5 | 8 | 4 | 1 | · |  |  |
 | **logging** |  |  | 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | · |  |
 | **package root** | 4 | 1 | 5 | 1 | 4 | 12 | 3 | 44 | 1 |  | 5 | 17 | 7 | 1 | 10 | 10 | 2 | 1 | · |
 | **api: server+ws** | 8 | 5 | 30 | 2 | 2 | 17 | 3 | 2 | 17 |  |  |  |  |  |  |  | 2 | 6 |  |
 | **api: rendering** | 37 |  | 22 |  |  | 3 |  | 1 |  | 1 | 10 | 26 | 16 |  |  |  |  |  |  |
-| **api: claude+kiwi** | 11 |  | 26 | 5 | 1 |  | 3 |  |  |  | 4 | 9 | 1 | 6 | 19 |  | 48 |  |  |
+| **api: claude+kiwi** | 11 |  | 26 | 5 | 1 |  | 3 |  |  |  | 4 | 9 | 1 | 6 | 20 |  | 48 |  |  |
 | **api: routes** | 100 | 8 | 77 | 9 | 13 | 34 | 32 | 16 | 7 | 2 | 34 | 140 | 55 | 30 | 40 | 15 | 21 | 1 |  |
 
 </details>

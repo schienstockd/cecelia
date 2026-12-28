@@ -358,6 +358,40 @@ class SmoothRunnerTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self._run(imPath=flat, temporalStat='gated', spatialSigma=0.0)
 
+    def _store(self, name, movie, dtype, boxes=None):
+        """A one-channel, one-plane T, Y, X movie as a store, with its per-frame data area."""
+        t, y, x = movie.shape
+        omexml = ome_types.from_xml(_ome_xml(t, 1, 1, y, x))
+        du = DimUtils(omexml, use_channel_axis=True)
+        du.calc_image_dimensions([t, 1, 1, y, x])
+        path = os.path.join(self.dir, name)
+        _, level0, _ = zarr_utils.open_multiscales_for_writing(path, (t, 1, 1, y, x), dtype, du, nscales=1)
+        level0[:] = movie.reshape(t, 1, 1, y, x).astype(dtype)
+        ome_xml_utils.save_meta_in_zarr(path, omexml=omexml)
+        if boxes:
+            zarr_utils.write_valid_box(path, ['Y', 'X'], boxes)
+        return path
+
+    @unittest.skipUnless(HAVE_GATED, 'installed coastal predates gated_frames')
+    def test_gated_smooths_a_drifted_movie_as_much_as_an_undrifted_one(self):
+        """The same movie, bare and in a canvas that is over half padding: the run stopped on the second."""
+        data = np.random.default_rng(0).poisson(30.0, (5, 64, 64))
+        canvas, boxes = np.zeros((5, 64, 160)), {}
+        for t in range(5):
+            canvas[t, :, 48 + t:112 + t] = data[t]
+            boxes[t] = {'Y': (0, 64), 'X': (48 + t, 112 + t)}
+        bare = self._run(imPath=self._store('bare.ome.zarr', data, np.uint16), temporalStat='gated')
+        padded = self._run(imPath=self._store('padded.ome.zarr', canvas, np.uint16, boxes), temporalStat='gated')
+        sd = bare[2, 0, 0, 12:52, 12:52].std()
+        self.assertAlmostEqual(padded[2, 0, 0, 12:52, 62:102].std() / sd, 1.0, delta=0.1)
+
+    def test_farneback_keeps_moving_cells_sharp_in_an_image_in_0_to_1(self):
+        movie = np.stack([SmoothMethodClaimsTest._spots(3 * t, 0.8) for t in range(5)])
+        path = self._store('unit.ome.zarr', movie, np.float32)
+        truth, warped, mean = (self._run(imPath=path, temporalFrames=n, temporalStat=s)[2, 0, 0]
+                               for n, s in ((1, 'mean'), (3, 'farneback'), (3, 'mean')))
+        self.assertLess(np.abs(warped - truth).mean(), 0.25 * np.abs(mean - truth).mean())
+
     # ── the Methods sentence, claim by claim (docs/validation/runs/2026-12-22-methods-audit-smooth.md) ──
 
     def _planes(self, arr):
@@ -430,13 +464,78 @@ class SmoothMethodClaimsTest(unittest.TestCase):
         self.assertGreater(kept[0], 0.95)
         self.assertLess(kept[1], 0.85)
 
-    def test_farneback_follows_bright_cells_and_is_a_plain_mean_on_dim_ones(self):
-        """Known defect the text states (#3263): OpenCV's flow is damped by a fixed term, so it depends on brightness."""
+    def test_farneback_follows_bright_and_dim_cells(self):
+        """OpenCV's flow is damped by a fixed term, so without the guide's factor a peak of 3, or an image in
+        0-1, is averaged unwarped (#3263)."""
+        import cecelia.utils.smooth_utils as su
+
         def error(peak):                                   # against the centre frame, 1 = the plain mean's error
             f = [self._spots(d, peak) for d in (-3, 0, 3)]
-            return np.abs(self._temporal(f, 'farneback') - f[1]).mean() / np.abs(np.mean(f, 0) - f[1]).mean()
-        self.assertLess(error(200.0), 0.1)
-        self.assertGreater(error(3.0), 0.95)
+            scale = su.estimate_flow_scale(lambda t, c, z: f[t], lambda p: p, [0], 3, 1)
+            out = su.smooth_timepoint(lambda t, c: f[t], [0], 1, 1, 3, 'farneback', flow_scale=scale)[0]
+            return np.abs(out - f[1]).mean() / np.abs(np.mean(f, 0) - f[1]).mean()
+        for peak in (200.0, 30.0, 3.0, 0.5):
+            self.assertLess(error(peak), 0.2, f'peak {peak}')
+
+    def test_the_flow_factor_is_one_per_image_and_only_raises(self):
+        """Scaled to a contrast of 30 over all planes and the SUM of the channels; padding, in the plane or as
+        whole planes, or a constant offset doesn't change it."""
+        import cecelia.utils.smooth_utils as su
+
+        def scale(level, box_at=None, pad=0, offset=0.0):
+            def read(t, c, z):
+                p = np.zeros((40, 40), np.float32)
+                if z >= pad:
+                    p[:, 2 * pad:] = offset
+                    p[30:, 2 * pad:] = offset + level
+                return p
+            return su.estimate_flow_scale(read, lambda p: p, [0, 1], 5, 4, box_at)
+        self.assertAlmostEqual(scale(1.5), 10.0, places=4)
+        self.assertEqual(scale(500.0), 1.0)
+        self.assertEqual(scale(0.0), 1.0)
+        box = {'Z': (2, 4), 'Y': (0, 40), 'X': (4, 40)}
+        self.assertAlmostEqual(scale(1.5, lambda t: box, pad=2), 10.0, places=4)
+        self.assertAlmostEqual(scale(1.5, lambda t: box, pad=2, offset=100.0), 10.0, places=4)
+
+    def test_padding_does_not_change_the_gain(self):
+        """The gain of a padded movie is estimated on the data area, so it is that of the bare one: exact here,
+        where every frame is the same plane and the spatial step has no edge effect."""
+        import cecelia.utils.smooth_utils as su
+        plane = np.random.default_rng(0).poisson(2.0, (48, 48)).astype(np.float32)
+        canvas = np.zeros((6, 48, 480), np.float32)
+        canvas[3:5, :, 100:148] = plane
+        box = {'Z': (3, 5), 'Y': (0, 48), 'X': (100, 148)}
+        bare = su.estimate_gain(lambda t, c, z: plane, np.sqrt, [0], 6, 2)
+        self.assertEqual(su.estimate_gain(lambda t, c, z: canvas[z], np.sqrt, [0], 6, 6, lambda t: box), bare)
+        self.assertNotAlmostEqual(su.estimate_gain(lambda t, c, z: canvas[z], np.sqrt, [0], 6, 6)[0], bare[0], places=2)
+        nothing = {'Y': (0, 0), 'X': (0, 0)}
+        self.assertEqual(su.estimate_gain(lambda t, c, z: plane, np.sqrt, [0], 6, 2, lambda t: nothing)[0], 1.0)
+
+    def test_padding_does_not_lower_the_gate_noise(self):
+        """The same noise, placed in a canvas at a drifting offset: the level inside the data area is the level
+        of the unpadded movie, where whole planes read 0 past half padding (#3264)."""
+        import cecelia.utils.smooth_utils as su
+        rng = np.random.default_rng(0)
+        data = rng.normal(100.0, 5.0, (8, 3, 64, 64)).astype(np.float32)          # T, Z, Y, X
+        canvas = np.zeros((8, 6, 64, 160), np.float32)
+        boxes = []
+        for t in range(8):
+            z0, x0 = t // 4, 5 * t
+            canvas[t, z0:z0 + 3, :, x0:x0 + 64] = data[t]
+            boxes.append({'Z': (z0, z0 + 3), 'Y': (0, 64), 'X': (x0, x0 + 64)})
+
+        def sigma(arr, box_at=None):
+            return su.estimate_gate_sigma(lambda t, c, z: arr[t, z], lambda p: p, [0],
+                                          arr.shape[0], arr.shape[1], box_at)[0]
+        self.assertAlmostEqual(sigma(data), 5.0, delta=0.2)
+        self.assertAlmostEqual(sigma(canvas, lambda t: boxes[t]), 5.0, delta=0.2)
+        self.assertEqual(sigma(canvas), 0.0)                 # no box recorded: whole planes, as documented
+        # a frame without a box is data all over: the pair counts where the other has data
+        self.assertAlmostEqual(sigma(np.where(canvas == 0, 100.0, canvas), lambda t: boxes[t] if t % 2 else None),
+                               5.0, delta=1.0)
+        # no two neighbours share a pixel: the whole planes of the bare movie, whose noise is 5
+        apart = [{'X': (0, 32)}, {'X': (32, 64)}]
+        self.assertAlmostEqual(sigma(data, lambda t: apart[t % 2]), 5.0, delta=0.2)
 
     def test_a_shift_over_the_limit_is_averaged_unwarped(self):
         f = [self._spots(d, 200.0) for d in (-3, 0, 3)]

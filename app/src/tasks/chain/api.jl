@@ -395,6 +395,7 @@ function _log_replay_drift(src::ChainRun, run::ChainRun, on_log::Function)
         # record is unstamped and is read as stored.
         n = get(src_nodes, nid, nothing)
         (n === nothing || n.after_live) || (was = run_params_as_ran(n.fn, was; logged = false))
+        n === nothing || (now = without_group_copies(n.fn, now); was = without_group_copies(n.fn, was))
         n === nothing || (was = _with_unstated_times(n, was, now))
         for k in sort!(collect(union(keys(was), keys(now))))
             a, b = get(was, k, nothing), get(now, k, nothing)

@@ -212,7 +212,7 @@ function _mr_models_lines(analysis, ents)::Vector{String}
                 t = get!(() -> (step = string(get(row, "step", fn)), uids = Set{String}(), entries = Any[]), trained, name)
                 push!(t.uids, u); push!(t.entries, e)
             end
-            for (k, s) in _keyed_strings(p)
+            for (k, s) in _keyed_strings(without_group_copies(fn, p))
                 l = get(lv, k, nothing)
                 (l === nothing || l.writes || l.ns != "models" || isempty(s)) && continue
                 push!(get!(Set{String}, use, vault_model_stem(s)), u)

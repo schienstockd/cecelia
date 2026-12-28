@@ -61,7 +61,7 @@ def _rescale_frame(frame, c_pos, lo, hi, np_dtype, out_min, out_max):
     scale_b = scale.reshape(view_shape)
     scaled  = (frame.astype(np.float64) - lo_b) * scale_b + out_min
     np.clip(scaled, out_min, out_max, out=scaled)
-    return scaled.astype(np_dtype, copy=False)
+    return zarr_utils.cast_to_store(scaled, np_dtype)
 
 
 def _cast_frame(frame, np_dtype, out_min, out_max):
@@ -71,7 +71,7 @@ def _cast_frame(frame, np_dtype, out_min, out_max):
         clipped = np.clip(frame.astype(np.float32), out_min, out_max)
     else:
         clipped = np.clip(frame, out_min, out_max)
-    return clipped.astype(np_dtype, copy=False)
+    return zarr_utils.cast_to_store(clipped, np_dtype)
 
 
 def run(params):

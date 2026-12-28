@@ -12,6 +12,8 @@ import importlib.util
 import io
 import os
 import pathlib
+import re
+import subprocess
 import unittest
 from unittest import mock
 
@@ -176,7 +178,7 @@ class CommandTest(_Fixture):
         for _ in range(2):   # said twice, listed once
             self.assertEqual(self.run_it("The CSV loses it too\n\nseen in review\n", "--add-to", "1", where="c/d.py:9")[0], 0)
         body = self.github.rows[1]["body"]
-        self.assertEqual(body.count("- Also: `c/d.py:9`: The CSV loses it too"), 1)
+        self.assertEqual(body.count("- Also: `c/d.py:9` (line may differ on main): The CSV loses it too"), 1)
         self.assertLess(body.index("- Also:"), body.index(af.FOOTER))
         b = self.listed()[1]
         self.assertIn("- Also: `c/d.py:9`", b["desc"])
@@ -203,6 +205,95 @@ class CommandTest(_Fixture):
             os.environ.pop("CECELIA_EFFECTIVENESS_LOG")
             with self.assertRaisesRegex(RuntimeError, "its own log"):
                 af.keep_evidence(1, "x")
+
+
+class PermalinkTest(_Fixture):
+    """A place is a link only to a commit on main that has the line as it was read."""
+
+    def setUp(self):
+        super().setUp()
+        self.github, self.root = FakeGitHub(), self.tmp / "checkout"
+        self.root.mkdir()
+        self.git("init", "-q", "-b", "work")
+        self.write("one\ntwo\nthree\n")
+        self.main = self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", self.main)
+        self.repo = fake_gh(self.github).repo
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null", *args],
+                              cwd=self.root, check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+
+    def write(self, text, name="a.py"):
+        (self.root / name).write_text(text, encoding="utf-8")
+
+    def commit(self):
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "c")
+        return self.git("rev-parse", "HEAD")
+
+    def at(self, where):
+        return af.pushed_commit(where, self.root)
+
+    def link(self, where="a.py:2", commit=None):
+        file, line = where.split(":")
+        return f"[`{where}`](https://github.com/{self.repo}/blob/{commit or self.main}/{file}#L{line})"
+
+    def file(self, text="Hit: x", where="a.py:2", **kw):
+        return af.file_issue(fake_gh(self.github), title="Same bug", text=text, where=where, commit_of=self.at, **kw)[0]
+
+    def body(self, n=1):
+        return self.github.rows[n]["body"]
+
+    def test_a_filed_place_links_to_the_commit_it_was_read_at(self):
+        self.file("Hit: x\n\n- Also: `a.py:3`: here too")
+        self.assertTrue(self.body().startswith(f"**Where:** {self.link()}\n"))
+        self.assertIn(f"\n- Also: {self.link('a.py:3')}: here too\n", self.body())
+        self.assertEqual(af.leaks(self.body()), [])
+
+    def test_the_link_is_to_main_not_to_a_branch_commit(self):
+        self.write("x\n", "other.py")
+        self.assertNotEqual(self.commit(), self.main)
+        self.assertEqual(self.at("a.py:2"), self.main)
+
+    def test_a_file_that_is_not_as_on_main_gets_no_link(self):
+        for name in ("uncommitted", "staged", "committed"):
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", self.main)
+                self.write("zero\none\ntwo\nthree\n")
+                if name == "staged":
+                    self.git("add", ".")
+                elif name == "committed":
+                    self.commit()
+                n = self.file(new=True)
+                self.assertTrue(self.body(n).startswith("**Where:** `a.py:2` (line may differ on main)\n"))
+                self.assertNotIn("/blob/", self.body(n))
+
+    def test_a_new_file_a_line_past_the_end_or_no_main_gets_no_link(self):
+        self.write("x\n", "new.py")
+        self.assertEqual([self.at(w) for w in ("new.py:1", "a.py:4", "a.py:0", "gone.py:1")], [None] * 4)
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.assertIsNone(self.at("a.py:2"))
+
+    def test_both_forms_read_back_and_leave_nothing_behind(self):
+        backlog = load_judge("backlog")
+        for commit in (self.main, None):
+            with self.subTest(commit):
+                self.github.rows.clear()
+                n = af.file_issue(fake_gh(self.github), title="Same bug", text="Hit: x\n\n- Also: `b.py:3`: here too", where="a.py:2",
+                                  commit_of=lambda _: commit)[0]
+                [b] = backlog.load(fake_gh(self.github))["bugs"]
+                self.assertEqual((b["number"], b["file"], b["line"], b["where_at"]), (n, "a.py", 2, commit))
+                self.assertTrue(b["desc"].startswith("Same bug\n\nHit: x"), b["desc"])   # no rest of the Where line
+                self.assertEqual(af.ALSO.findall(b["desc"]), [("b.py", "3", "here too")])
+                self.assertIsNone(af.refusal("t", "Hit: " + "w " * 50 + "\n" + re.search(r"- Also.*", self.body(n))[0], None))
+
+    def test_adding_a_place_keeps_the_links_there(self):
+        self.file()
+        af.add_sites(fake_gh(self.github), 1, [("a.py:3", "here too"), ("b.py:1", "and here")], commit_of=self.at)
+        for line in (f"**Where:** {self.link()}", f"- Also: {self.link('a.py:3')}: here too",
+                     "- Also: `b.py:1` (line may differ on main): and here"):
+            self.assertIn(line, self.body())
 
 
 class FileLoggedTest(_Fixture):
