@@ -19,6 +19,9 @@ These change results when old work is re-run or re-opened:
 
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **Smoothing with *Gated*** no longer counts the empty border of a drift-corrected movie as noise-free, so movies that drifted are smoothed as much as those that didn't. Re-run those.
+- **Smoothing with *Farneback*, and Flow-based registration,** now follow motion in dim images, and in images with values in 0–1. Both left them almost unmoved before. Re-run those.
+- **Flow-based registration, Within-stack alignment, Bin, Resample Z, Bit depth, the projections and registering staining cycles** round to whole counts. They cut the fraction off, which lost about half a count per pixel; a sum too large for the image type now stays at the maximum. Re-run dim images.
 
 ### Added
 

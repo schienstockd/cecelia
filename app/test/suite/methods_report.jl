@@ -512,7 +512,7 @@ end
     @test !occursin("followed", txt("channels" => ["CD4"], "spatialMethod" => "bilateral_vst", "bilateralPolish" => 0))
     @test occursin("which smears moving cells", txt("channels" => ["CD4"], "temporalStat" => "mean"))
     @test occursin("local agreement with the current one", txt("channels" => ["CD4"], "temporalStat" => "gated"))
-    @test occursin("optical flow; in dim images", txt("channels" => ["CD4"], "temporalStat" => "farneback"))
+    @test occursin("optical flow, estimated on the summed channels; dim images were scaled up", txt("channels" => ["CD4"], "temporalStat" => "farneback"))
 end
 
 @testset "Methods report — HMM states and transitions state what each setting ran" begin
