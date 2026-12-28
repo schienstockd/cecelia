@@ -693,6 +693,11 @@ include(joinpath(@__DIR__, "suite", "track_join_grandmother_kept.jl"))
 include(joinpath(@__DIR__, "suite", "label_edits.jl"))   # edits drawn in the viewer: log, overlay, Draw rule
 include(joinpath(@__DIR__, "suite", "label_edits_replaced_mask.jl"))   # no log pairs two masks
 include(joinpath(@__DIR__, "suite", "track_edits.jl"))   # track edits in the same log: replay, retiring, which runs wait
+include(joinpath(@__DIR__, "suite", "waiting_scan.jl"))   # the cells the flags are looked for in while edits wait
+include(joinpath(@__DIR__, "suite", "result_review_touch_flag_waiting.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_touch_flag_swapped.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_touch_flag_short.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_touch_flag_partly_cut.jl"))
 include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
 
 # ── Which segmentation / version a result came from ───────────────────────
