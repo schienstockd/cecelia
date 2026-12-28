@@ -230,38 +230,119 @@ function _claim_version_producer(entries, v::AbstractString, ceiling::AbstractSt
         lv = _history_leaves(r.fn)
         lv === nothing && continue
         _history_output(r.fn, r.params, lv) == (String(v), "") || continue
+        # a fixed `default` output is a NEW image's or a file, never this image's (as in `run_replaces`)
+        v == VERSIONED_DEFAULT_VAL && task_fixed_output(r.fn) == VERSIONED_DEFAULT_VAL && continue
         # params as the run ran them: a param added since reads as its `absentDefault`
         return startswith(r.fn, "importImages.") ? :root : (r.fn, run_params_as_ran(r.fn, r.params), r.at)
     end
     nothing
 end
 
-"""
-    claim_preprocessing(img, inputs; ceiling = "") -> (; steps, params, unrecorded)
+# The tasks behind each source key of `derived_sources`: which runs in the source image's log can have
+# made this image.
+const _CLAIM_DERIVING_TASKS = (
+    "crop_source_uid" => ("editImages.cropImage", "editImages.splitTissues"), "copy_source_uid" => ("editImages.copyImage",),
+    "bin_source_uid" => ("editImages.bin",), "zproj_source_uid" => ("editImages.zProject",),
+    "tproj_source_uid" => ("editImages.tProject",), "resampleZ_source_uid" => ("editImages.resampleZ",),
+    "register_source_uids" => ("editImages.register",))
 
-Walk back from the image versions a segmentation read (`inputs`) through the run log: `steps` the
-producing task funs, upstream first; `params` each step's run-log params by fun; `unrecorded` the
-versions other than `default` that no finished run in the log wrote (a record gap). `ceiling` (ISO)
-skips runs after the consumer ran — a cleanup re-run since is not what it read. Read-only.
-"""
-function claim_preprocessing(img::CciaImage, inputs::AbstractVector; ceiling::AbstractString = "")
+# One lineage: its cleanup runs `(step, params)`, upstream first (a step is the task's name, plus the
+# cycles it was done on), and the versions not on record.
+const _ClaimRun = Tuple{String,Dict{String,Any}}
+const _ClaimLineage = @NamedTuple{runs::Vector{_ClaimRun}, unrecorded::Vector{String}}
+
+# Params without the ones that name inputs and outputs: what two runs of one task are compared by.
+_claim_settings(p::AbstractDict) = filter(kv -> !occursin(_CLAIM_NAME_KEY, String(kv.first)), p)
+
+# What was done to the pixels of `img`'s `default` before `img` was made from them: the lineage of each
+# source version (`derived_sources`) in ITS image, as it was when `img` was made. The source's log says
+# when a run of the making task read that version, not which image that run made. So every such run
+# before `img` was in use (`ceiling`, or its own first logged run) is a candidate, and when they lead
+# to different cleanup the version is unrecorded rather than guessed. So is one whose image is gone.
+function _claim_source_lineage(img::CciaImage, entries, ceiling::AbstractString, path::Vector{String})::_ClaimLineage
+    out = (runs = _ClaimRun[], unrecorded = String[])
+    makers = String[f for (k, fs) in _CLAIM_DERIVING_TASKS if haskey(img.meta, k) for f in fs]
+    used = filter(!isempty, String[ceiling; [run_log_row(e).at for e in entries]])
+    lim = isempty(used) ? "" : minimum(used)
+    lineages = _ClaimLineage[]      # one per source, in cycle order
+    unknown(ref) = (runs = _ClaimRun[], unrecorded = String[ref])
+    for ds in derived_sources(img.meta)
+        ref = ds.uid * "/" * ds.value_name
+        dir = obj_meta_dir(img_project_dir(img), ds.uid)
+        src = (ds.uid in path || !isfile(state_file(dir))) ? nothing : try _load_image(dir) catch; nothing end
+        src === nothing && (push!(lineages, unknown(ref)); continue)
+        log = read_run_log_history(dir)
+        whens = String[]
+        for r in Iterators.map(run_log_row, log)
+            (r.fn in makers && r.status == "done" && (isempty(lim) || r.at <= lim)) || continue
+            read = _claim_image_inputs(r.fn, r.params)      # none named: it read `default`
+            (isempty(read) ? ds.value_name == VERSIONED_DEFAULT_VAL : ds.value_name in read) && push!(whens, r.at)
+        end
+        isempty(whens) && push!(whens, lim)
+        # runs that read the same make of the version share one lineage: walk it once, from the newest
+        unique!(w -> _claim_version_producer(log, ds.value_name, w), sort!(whens; rev = true))
+        found = unique!([_claim_lineage(src, [ds.value_name], w, path) for w in whens])
+        push!(lineages, length(found) == 1 ? only(found) : unknown(ref))
+    end
+    # Cycles of a registration all cleaned the same way read as one lineage. Otherwise each step names
+    # the cycles it was done on, so a cycle with no cleanup shows too.
+    treatment(l) = ([(fn, _claim_settings(p)) for (fn, p) in l.runs], l.unrecorded)
+    kinds = unique(treatment.(lineages))
+    for k in kinds
+        cycles = findall(l -> isequal(treatment(l), k), lineages)
+        l = lineages[first(cycles)]
+        on = length(kinds) == 1 ? "" : " (cycle$(length(cycles) == 1 ? "" : "s") $(join(cycles, ", ")))"
+        append!(out.runs, _ClaimRun[(fn * on, p) for (fn, p) in l.runs])
+        append!(out.unrecorded, l.unrecorded)
+    end
+    out
+end
+
+# The lineage of `inputs`, versions of `img`. `path`: the images already walked, so a loop ends.
+function _claim_lineage(img::CciaImage, inputs::AbstractVector, ceiling::AbstractString, path::Vector{String})::_ClaimLineage
     entries = read_run_log_history(img._dir)   # archive included: an old cleanup still made the version
-    steps = String[]; params = Dict{String,Dict{String,Any}}(); unrecorded = String[]
-    seen = Set{String}()
+    out = (runs = _ClaimRun[], unrecorded = String[])
+    seen = Set{String}(); mine = Set{String}()
     walk(v, lim) = begin
         v in seen && return
         push!(seen, v)
         hit = _claim_version_producer(entries, v, lim)
         if hit === nothing
-            v == VERSIONED_DEFAULT_VAL || push!(unrecorded, v)
+            v == VERSIONED_DEFAULT_VAL || (push!(out.unrecorded, v); return)
+            src = _claim_source_lineage(img, entries, lim, vcat(path, img.uid))
+            append!(out.runs, src.runs); append!(out.unrecorded, src.unrecorded)
         elseif hit !== :root
             fn, p, at = hit
             foreach(u -> walk(u, at), _claim_image_inputs(fn, p))
-            haskey(params, fn) || (push!(steps, fn); params[fn] = p)
+            fn in mine || (push!(mine, fn); push!(out.runs, (fn, p)))
         end
+        nothing
     end
     foreach(v -> walk(String(v), String(ceiling)), inputs)
-    (; steps, params, unrecorded = sort!(unrecorded))
+    out
+end
+
+"""
+    claim_preprocessing(img, inputs; ceiling = "") -> (; steps, params, unrecorded)
+
+Walk back from the image versions a segmentation read (`inputs`) through the run log, and on into the
+image this one was cropped, copied, binned, projected, resampled or registered from: `steps` the
+producing task funs, upstream first; `params` each step's run-log params by step; `unrecorded` the
+versions whose making is not on record (a record gap): no finished run in the log wrote it, its image
+is gone, or it was re-made and the log can't say which make was used. A task run again on a derived
+image is a step of its own, `<fun> (2)`; one done on only some cycles of a registration names them,
+`<fun> (cycle 1)`. `ceiling` (ISO) skips runs after the consumer ran — a cleanup
+re-run since is not what it read. Read-only.
+"""
+function claim_preprocessing(img::CciaImage, inputs::AbstractVector; ceiling::AbstractString = "")
+    lin = _claim_lineage(img, inputs, ceiling, String[])
+    steps = String[]; params = Dict{String,Dict{String,Any}}(); n = Dict{String,Int}()
+    for (fn, p) in lin.runs
+        n[fn] = get(n, fn, 0) + 1
+        step = n[fn] == 1 ? fn : "$fn ($(n[fn]))"
+        push!(steps, step); params[step] = p
+    end
+    (; steps, params, unrecorded = sort!(unique!(lin.unrecorded)))
 end
 
 # When the run that made `vn` ran (the newest finished one), or "" — the ceiling for its lineage.
@@ -287,7 +368,7 @@ end
 One row per (image, population) over EVERY image in the set. Each row: `image`, `pop`, `valueName`,
 `included`, `hasData`, `unit` (the replicate: its attributes' values, `" × "`-joined), `paramsSource` (`kind => fun => source`;
 kind `preprocessing` for the cleanup steps behind the image the segmentation read, `claim_preprocessing`),
-`preprocessingUnrecorded` (image versions read that no logged run made) and `vars` — the processing
+`preprocessingUnrecorded` (image versions behind it whose making is not on record) and `vars` — the processing
 variables as flat keys (`meta.*`, `params.<fun>.*`, `preprocessing`, `gate.*` and a parent gate's
 `gate@<path>::*`, `motionDims` for tracking measures, else `measureDims`), and `segQc` (the findings
 segmentation QC banked for this name, `_claim_seg_qc`). Read-only.

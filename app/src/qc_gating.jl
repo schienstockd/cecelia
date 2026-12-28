@@ -34,21 +34,45 @@ present (`gating_path`), the idiom the other gating-map readers use (`ai/observe
 gating_value_names(img::CciaImage, pop_type::AbstractString)::Vector{String} =
     sort!(String[v for v in img_value_names(img) if isfile(gating_path(img._dir, v; pop_type = String(pop_type)))])
 
-"""True when some included image of `set` has a stored `pop_type` gating map."""
-set_has_gating(set::CciaSet, pop_type::AbstractString)::Bool =
-    any(img -> !isempty(gating_value_names(img, pop_type)), filter(image_included, images(set)))
+"""
+    user_gated_value_names(img, pop_type; unreadable = false) -> Vector{String}
 
-# One image's map on one segmentation, evaluated: per population its count and its parent's count,
-# and the gate columns its table lacks. `nothing` when it has no populations.
+The `gating_value_names` whose map holds at least one population the user made (`is_user_made_pop`): a
+task that writes its own (`ensure_filter_pop!`) leaves a map with no gate drawn. One small JSON read
+each, no uid backfill write. `unreadable`: whether a map that can't be read counts.
+"""
+user_gated_value_names(img::CciaImage, pop_type::AbstractString; unreadable::Bool = false)::Vector{String} =
+    filter(gating_value_names(img, pop_type)) do vn
+        m = try
+            stored_pop_tree(img, vn, pop_type; backfill_save = false)
+        catch
+            return unreadable
+        end
+        m !== nothing && any(p -> is_user_made_pop(m, p), pop_paths(m))
+    end
+
+"""
+True when some included image of `set` has a `pop_type` population the user made. An unreadable map
+counts: `gating_qc!` is what reports it.
+"""
+set_has_gating(set::CciaSet, pop_type::AbstractString)::Bool =
+    any(img -> !isempty(user_gated_value_names(img, pop_type; unreadable = true)), filter(image_included, images(set)))
+
+# One image's map on one segmentation, evaluated: per population the user made, its count and its
+# parent's count, and the gate columns its table lacks. A task's own populations are left out
+# (`fracAggregated` has its own cohort check); a gate drawn under one stays. `nothing` when none is left.
 function _gating_image_state(img::CciaImage, vn::AbstractString, pop_type::AbstractString)
     m = computed_pop_tree(img; value_name = vn, pop_type = pop_type)
-    isempty(m.order) && return nothing
+    mine = filter(p -> is_user_made_pop(m, p), pop_paths(m))
+    isempty(mine) && return nothing
     counts = Dict{String,Tuple{Int,Int}}()
-    for path in m.order
+    for path in mine
         s = pop_stats(m, path)
         counts[path] = (s.count, s.parent_count)
     end
-    (; counts, missing = missing_gate_columns(m, img; value_name = vn))
+    missing = [(; column = r.column, pops = filter(in(mine), r.pops))
+               for r in missing_gate_columns(m, img; value_name = vn)]
+    (; counts, missing = filter!(r -> !isempty(r.pops), missing))
 end
 
 """

@@ -310,6 +310,95 @@ _cc_clean(; kw...) = [_cc_image(u; mouse = m, kw...) for (u, m) in zip(("a", "b"
     @test all(f -> !occursin("{", f["short"] * f["long"]), r["findings"])
 end
 
+@testset "claim checks: an image made from another carries that image's cleanup" begin
+    proj = create_project!(name = "claim-derived-$(rand(1000:9999))")
+    try
+        s = add_set!(proj; name = "s")
+        denoise, smooth, crop, copyi = "cleanupImages.denoise", "cleanupImages.smooth", "editImages.cropImage", "editImages.copyImage"
+        at(h) = "2026-01-01T$(lpad(h, 2, '0')):00:00"
+        log!(img, fn, vn, h; kw...) = append_run_log!(img, fn, vn, "done", Dict{String,Any}("k" => 1, (string(k) => v for (k, v) in kw)...); at = at(h))
+        from(key, src, vn) = Dict{String,Any}("$(key)_source_uid" => src.uid, "$(key)_source_value_name" => vn)
+        made(name, meta) = add_image!(s; name, meta)
+        pre(img, v = "default"; h = 23) = Cecelia.claim_preprocessing(img, [v]; ceiling = at(h))
+
+        # denoised at 1, smoothed from that at 2, each version cropped / copied after
+        src = add_image!(s; name = "src")
+        log!(src, denoise, "default", 1; strength = 1)
+        log!(src, smooth, "denoised", 2)
+        log!(src, crop, "smoothed", 3)
+        want = pre(src, "smoothed")
+        @test want.steps == [denoise, smooth]
+        # every way an image is made from one: the same steps and settings as cleaned in place
+        for key in ("crop", "copy", "bin", "zproj", "tproj", "resampleZ")
+            @test isequal(pre(made(key, from(key, src, "smoothed"))), want)
+        end
+        # a version of its own on top, and a crop of a crop
+        c1 = made("c1", from("crop", src, "smoothed"))
+        log!(c1, "cleanupImages.driftCorrect", "default", 5)
+        log!(c1, crop, "driftCorrected", 6)
+        c2 = made("c2", from("crop", c1, "driftCorrected"))
+        @test pre(c2).steps == [denoise, smooth, "cleanupImages.driftCorrect"]
+        # the source's untouched version: none, and the crop run in its log is no step of the source
+        plain = made("plain", from("crop", src, "default"))
+        for r in (pre(plain), pre(src))
+            @test isempty(r.steps) && isempty(r.unrecorded)
+        end
+
+        # denoised again on the crop: both runs, each with its own settings
+        log!(c2, denoise, "default", 8; strength = 9)
+        r = pre(c2, "denoised")
+        @test r.steps[[1, end]] == [denoise, "$denoise (2)"]
+        @test r.params[denoise]["strength"] == 1 && r.params["$denoise (2)"]["strength"] == 9
+
+        # the source denoised again AFTER the crop: the crop keeps what it was made from
+        src2 = add_image!(s; name = "src2")
+        log!(src2, denoise, "default", 1; strength = 1)
+        log!(src2, crop, "denoised", 2)
+        d = made("d", from("crop", src2, "denoised"))
+        log!(src2, denoise, "default", 3; strength = 5)
+        @test pre(d).params[denoise]["strength"] == 1
+        # …cropped once more: either crop could be this image, so it is not on record…
+        log!(src2, crop, "denoised", 4)
+        @test isempty(pre(d).steps) && pre(d).unrecorded == ["$(src2.uid)/denoised"]
+        # …unless it was segmented, or had a run of its own, before the second
+        @test pre(d; h = 3).params[denoise]["strength"] == 1
+        # a copy between them is another task's: not a candidate
+        @test pre(made("cp", from("copy", src2, "denoised"))).params[denoise]["strength"] == 5
+        log!(d, "cleanupImages.afCorrect", "default", 3)
+        @test pre(d).params[denoise]["strength"] == 1
+
+        # a registration reads every cycle's `default`: the same cleanup once, another one beside it
+        cyc(name, st) = (o = add_image!(s; name); log!(o, denoise, "default", 1; strength = st);
+                         log!(o, copyi, "denoised", 2); made(name * "c", from("copy", o, "denoised")))
+        a, b, c = cyc("a", 1), cyc("b", 1), cyc("c", 7)
+        reg(imgs...) = made("reg", Dict{String,Any}("register_source_uids" => [i.uid for i in imgs]))
+        @test pre(reg(a, b)).steps == [denoise]
+        r = pre(reg(a, b, c))
+        @test r.steps == ["$denoise (cycles 1, 2)", "$denoise (cycle 3)"] && r.params["$denoise (cycle 3)"]["strength"] == 7
+
+        # the source image is gone: a gap, not "none"
+        @test pre(made("orphan", Dict{String,Any}("crop_source_uid" => "goneXX"))).unrecorded == ["goneXX/default"]
+
+        # through the record table: a crop of the denoised image compares equal to one denoised in place
+        seg = "segment.cellposeMeasure"
+        inplace = add_image!(s; name = "inplace")
+        log!(inplace, denoise, "default", 1; strength = 1)
+        e = made("e", from("copy", a, "default"))
+        for (img, v) in ((inplace, "denoised"), (e, "default"))
+            log!(img, seg, v, 10; outputValueName = "B")
+            mkpath(Cecelia.img_label_props_dir(img)); write(Cecelia.img_label_props_path(img, "B"), "")
+        end
+        orphan = made("orphan2", Dict{String,Any}("crop_source_uid" => "goneXX"))
+        log!(orphan, seg, "default", 10; outputValueName = "B")
+        rows = claim_record_table(ClaimScope(_cc_set([inplace, e, orphan]), ["B/qc"], "mean_intensity_1"))
+        @test [get(x["vars"], "preprocessing", nothing) for x in rows] == [denoise, denoise, nothing]
+        @test rows[2]["vars"]["params.$denoise.strength"] == 1
+        @test isempty(rows[2]["preprocessingUnrecorded"]) && !isempty(rows[3]["preprocessingUnrecorded"])
+    finally
+        rm(proj.root; recursive = true)
+    end
+end
+
 @testset "claim checks: a param added since a run reads as what the run ran with" begin
     # a spec declaring an `absentDefault` (no segment or cleanup spec does yet): a record without `mode`
     # predates it and ran "old", not today's default "new"

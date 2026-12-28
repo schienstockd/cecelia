@@ -762,7 +762,9 @@ function chain_cohort_qc!(proj::CciaProject, image_uids::AbstractVector, fun_nam
         any(in(want), set.image_uids) || continue
         for fun in funs
             # the gating check only where the set has gates of that kind — otherwise there is nothing to say
-            is_gating_qc_fun(fun) && !set_has_gating(set, gating_qc_pop_type(fun)) && continue
+            # (or a warning of an earlier check to clear: its gates may be gone since)
+            is_gating_qc_fun(fun) && !set_has_gating(set, gating_qc_pop_type(fun)) &&
+                isempty(cohort_state(set, [fun])["flaggedUids"]) && continue
             try
                 reply = cohort_check!(proj, set, fun; run = _newest_cohort_run(set, fun),
                                       step_runs = _newest_cohort_step_runs(set, fun))
