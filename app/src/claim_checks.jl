@@ -14,7 +14,21 @@
 # provenance (`inferred`: read from the record, nothing recomputed) and the evidence.
 
 """
-    ClaimScope(set, populations, measure; unit_attrs = String[], group_attrs = String[], design = experiment_design(set))
+    ClaimLead(attrs, replicates, n, unit)
+
+The lead a claim was made from (find leads, docs/todo/FIND_LEADS_PLAN.md Decision 8): the `replicates` it was found
+on, by their names under the image attributes `attrs`; the `n` it counted; what one is called in many (`"mice"`).
+`n = 0`: the lead can't be read any more, so the check says it did not run.
+"""
+struct ClaimLead
+    attrs::Vector{String}
+    replicates::Vector{String}
+    n::Int
+    unit::String
+end
+
+"""
+    ClaimScope(set, populations, measure; unit_attrs = String[], group_attrs = String[], design = experiment_design(set), lead = nothing)
 
 What a claim is about: the set, the populations it compares (`"B/qc"`: segmentation `B`, gated
 population `qc`), the measure (`"live.track.speed"`) and the image attributes whose values together
@@ -22,7 +36,7 @@ name one replicate — the statistical unit (`["Mouse"]`, or `["Mouse", "Locatio
 each mouse counts once). `group_attrs` are the image attributes whose values are the compared groups
 (`["Panel"]`: panel A vs B, the plot's compare row); empty = the populations are the groups. `design`
 is the set's experiment design (`nothing` = none), read so the checks can say where the claim departs
-from it. No claim text — parsing a sentence into this is the Translator's job.
+from it. `lead` is the lead the claim was made from (`nothing` = it wasn't). No claim text — parsing a sentence into this is the Translator's job.
 """
 struct ClaimScope
     set::CciaSet
@@ -31,10 +45,11 @@ struct ClaimScope
     unit_attrs::Vector{String}
     group_attrs::Vector{String}
     design::Union{ExperimentDesign,Nothing}
+    lead::Union{ClaimLead,Nothing}
 end
 ClaimScope(set::CciaSet, populations::AbstractVector, measure::AbstractString;
-           unit_attrs = String[], group_attrs = String[], design = experiment_design(set)) =
-    ClaimScope(set, String.(populations), String(measure), claim_unit_attrs(unit_attrs), claim_unit_attrs(group_attrs), design)
+           unit_attrs = String[], group_attrs = String[], design = experiment_design(set), lead = nothing) =
+    ClaimScope(set, String.(populations), String(measure), claim_unit_attrs(unit_attrs), claim_unit_attrs(group_attrs), design, lead)
 
 # `claim_unit_attrs` (a replicate's attributes, normalised) and `_claim_unit_of` (an image's replicate)
 # live in experiment_design.jl, which keys a design's replicates by the same rule.
@@ -827,12 +842,28 @@ function _claim_design(scope)
     findings
 end
 
+# S2 — a claim made from a lead: the replicates it runs on that the lead was already found and checked on.
+# Findings, or the reason (a string) it can't be said.
+function _claim_lead(scope)
+    l = scope.lead
+    l.n == 0 && return "the lead it was made from is gone"
+    imgs = filter(image_included, scope.set._images)
+    here = Set(values(design_replicates(imgs, [i.uid for i in imgs], l.attrs)))
+    isempty(here) && return "no image has a value for $(join(l.attrs, " × "))"
+    same = filter(in(here), l.replicates)
+    isempty(same) && return Any[]
+    all_ = length(same) == length(l.replicates)
+    Any[qc_finding("warn", "claim.lead_same_replicates"; unit = l.unit,
+        which = string(all_ ? "" : "$(length(same)) of ", "the same $(l.n) $(l.unit)"),
+        detail = _claim_detail("S2", Dict{String,Any}("attrs" => l.attrs, "n" => l.n, "replicates" => same)))]
+end
+
 # ── the checks as a list of facts ──────────────────────────────────────────────────────────────
 
 # Every check in reading order. What each one looks at, and the fact it states when it finds nothing,
 # are copy: `claim.ok.<id>` in qc/text.jl. `S2.unit` always states a fact (the n), so it has no pass line.
 const CLAIM_CHECK_IDS = ("S0.membership", "S0.data", "S0.segQc", "S0.unit", "S0.params", "S0.dims",
-                         "S1.acrossImages", "S1.betweenGroups", "S1.dims", "S2.unit", "S2.design", "S2.calibration")
+                         "S1.acrossImages", "S1.betweenGroups", "S1.dims", "S2.unit", "S2.design", "S2.lead", "S2.calibration")
 # What each check is about, for the reader: the categories the checks are listed under, in order
 # (labels in qc/text.jl, `claim.cat.<id>`). The model review uses the same ones, plus `other`; `data`
 # (the measured values) has one rule, S0.segQc, which reads them through segmentation QC.
@@ -841,7 +872,7 @@ const CLAIM_CATEGORY_OF = Dict(
     "S0.membership" => "images", "S0.data" => "images", "S0.segQc" => "data", "S0.unit" => "images",
     "S0.params" => "record", "S0.dims" => "record",
     "S1.acrossImages" => "sameness", "S1.betweenGroups" => "sameness", "S1.dims" => "sameness",
-    "S2.unit" => "replicates", "S2.design" => "replicates", "S2.calibration" => "units")
+    "S2.unit" => "replicates", "S2.design" => "replicates", "S2.lead" => "replicates", "S2.calibration" => "units")
 # The check each finding comes from.
 const CLAIM_CHECK_OF = Dict(
     "claim.image_excluded" => "S0.membership", "claim.no_data" => "S0.data", "claim.seg_qc" => "S0.segQc",
@@ -849,6 +880,7 @@ const CLAIM_CHECK_OF = Dict(
     "claim.group_blank" => "S0.unit", "claim.group_confounded" => "S1.betweenGroups",
     "claim.design_exploratory" => "S2.design", "claim.design_unconfirmed" => "S2.design",
     "claim.design_group_differs" => "S2.design", "claim.design_unit_differs" => "S2.design",
+    "claim.lead_same_replicates" => "S2.lead",
     "claim.params_not_recorded" => "S0.params", "claim.params_last_run_only" => "S0.params",
     "claim.params_outcome_unrecorded" => "S0.params",
     "claim.dims_not_recorded" => "S0.dims",
@@ -1012,6 +1044,11 @@ function claim_checks(table::AbstractVector, scope::ClaimScope)::Dict{String,Any
     # S2 — the set's experiment design
     scope.design === nothing ? (skipped["S2.design"] = "no experiment design on this set") : push!(ran, "S2.design")
     append!(findings, _claim_design(scope))
+    # S2 — only for a claim made from a lead: any other has no line about it
+    if scope.lead !== nothing
+        f = _claim_lead(scope)
+        f isa String ? (skipped["S2.lead"] = f) : (push!(ran, "S2.lead"); append!(findings, f))
+    end
     out = Dict{String,Any}("findings" => _claim_merge_pops(findings), "ran" => ran, "skipped" => skipped,
                            "notCompared" => not_compared, "nRows" => length(table), "nUsed" => length(used))
     out["checks"] = claim_check_lines(out)

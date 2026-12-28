@@ -196,7 +196,14 @@ end
 function api_boards_add(body_bytes::Vector{UInt8})
     body = _parse_body(body_bytes)
     body isa Tuple && return body
-    uid = _wstr(body, :projectUid)
+    _add_board(_wstr(body, :projectUid), _wstr(body, :name), get(body, :plots, nothing);
+               template = _wstr(body, :template), compare_by = _wstr(body, :compareBy))
+end
+
+# The add itself. `on_layout(layout)` may write into the expanded board before it is saved: what the app puts on a
+# slot and no caller of the route may (a lead's id, leads/plot.jl).
+function _add_board(uid::AbstractString, name::AbstractString, plots; template::AbstractString = "",
+                    compare_by::AbstractString = "", on_layout::Function = identity)
     isempty(uid) && return 400, JSON3.write((; error="projectUid required"))
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error="Project not found: $uid"))
     proj = try load_project(uid) catch e
@@ -207,9 +214,7 @@ function api_boards_add(body_bytes::Vector{UInt8})
     # it without this route); `board_display_name` is idempotent, so doing both costs nothing. Without
     # this, an agent that HTML-escaped an ampersand got a tab titled "Behaviour &amp; tracking" that it
     # could not rename — add_analysis_board is add-only.
-    name = board_display_name(_wstr(body, :name))
-    plots = get(body, :plots, nothing)
-    template = _wstr(body, :template)
+    name = board_display_name(name)
     path = boards_doc_path(joinpath(projects_dir(), uid))
     try
         doc = read_boards_doc(path)
@@ -225,7 +230,8 @@ function api_boards_add(body_bytes::Vector{UInt8})
         end
         resolved = Any[]
         layout = expand_board(proj, name, plots; template = template,
-                              compare_by = _wstr(body, :compareBy), resolved_pops = resolved)
+                              compare_by, resolved_pops = resolved)
+        on_layout(layout)
         updated, id = append_board(doc, name, layout; created_by = author_stamp())
         version = write_boards_doc(path, updated; version = doc.version + 1)
         broadcast_ws(Dict{String,Any}("type" => "boards:changed", "projectUid" => uid, "version" => version))
