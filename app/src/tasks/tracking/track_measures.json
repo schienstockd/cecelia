@@ -61,7 +61,7 @@
       "label": "Force recompute",
       "type": "bool",
       "default": true,
-      "tip": "Off keeps existing measures, even if the settings above changed"
+      "tip": "Off keeps existing measures made with the same settings"
     }
   ]
 }

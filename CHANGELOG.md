@@ -20,6 +20,7 @@ These change results when old work is re-run or re-opened:
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **Approach index**: too large where a Z-stack's tracks were measured in 2D; re-run Track measures. After a pixel size change it is left out until you re-run contacts.
 - **AF correction, bleedthrough** is looked for in the whole stack; it could miss leaks in the last planes of large ones, and counted the border drift correction adds. Re-run those.
 - **Smoothing with *Gated*** no longer counts the empty border of a drift-corrected movie as noise-free, so movies that drifted are smoothed as much as those that didn't. Re-run those.
 - **Smoothing with *Farneback*, and Flow-based registration,** now follow motion in dim images, and in images with values in 0–1. Both left them almost unmoved before. Re-run those.
@@ -59,6 +60,8 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
+- **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.
 - **Dragging the Analysis board's column or row slider** down and back no longer loses plots.
 - **A step dragged into a chain** lands under the pointer, not to the left of it.
 - **Splitting a cell after a multi-pass segmentation** keeps its `pass`: the new part no longer drops out of populations filtered on it. Cells split before this stay as they are.

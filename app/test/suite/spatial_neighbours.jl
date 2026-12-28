@@ -586,6 +586,9 @@ end
         @test res !== nothing || error(join(logs, "\n"))
         @test sort(declared) == sort(setdiff(col_names(label_props(img; value_name="seg"); data_type = :obs), obs0))
         @test res["targets"] == ["flow.seg_near", "flow.seg_far"]
+        # the run log gets the distance columns really written, under the names in the table
+        @test res["runEnv"]["distanceColumns"] == [col("min_distance", t) for t in res["targets"]]
+        @test res["runEnv"]["distanceColumns"] ⊆ col_names(label_props(img; value_name="seg"); data_type = :obs)
         per = read_cols(res["targets"])
         @test per.label == [1, 4]
         @test per[!, col("contact_id", "flow.seg_near")] == [2.0, 5.0]
