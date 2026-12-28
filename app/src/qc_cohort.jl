@@ -781,6 +781,38 @@ function chain_cohort_qc!(proj::CciaProject, image_uids::AbstractVector, fun_nam
     out
 end
 
+"""
+    drop_qc!(img, fun_name, value_name; on_log) -> nothing
+
+Remove one QC record because what it describes is gone, with what cohort checks made of it: the image's
+`cohort.{fun}` finding, and the set's stored summary once no image of the set has the record. A later
+check visits only the names still banked, so neither would ever be cleared. THE way to delete a record.
+"""
+function drop_qc!(img::CciaImage, fun_name::AbstractString, value_name::AbstractString;
+                  on_log::Function = _ -> nothing)
+    _rm_if(qc_path(img, fun_name, value_name); on_log)
+    _rm_if(qc_path(img, "cohort." * fun_name, value_name); on_log)
+    drop_orphan_cohort_qc!(img, fun_name, value_name; on_log)
+end
+
+# The set summaries of (fun, value_name) in `img`'s sets that no image has a record for any more.
+function drop_orphan_cohort_qc!(img::CciaImage, fun_name::AbstractString, value_name::AbstractString;
+                                on_log::Function = _ -> nothing)
+    root = img_project_dir(img)
+    manifest = joinpath(root, "project.json")
+    isfile(manifest) || return nothing
+    rel = joinpath(string(fun_name), _qc_vn(value_name) * ".json")
+    for set_uid in read_state_json(manifest; as = Dict{String,Any})["set_uids"]
+        set_dir = obj_meta_dir(root, String(set_uid))
+        doc = joinpath(set_dir, QC_DIRNAME, "cohort", rel)
+        isfile(doc) || continue
+        members = set_member_meta_dirs(set_dir)
+        img.uid in basename.(members) || continue
+        any(d -> isfile(joinpath(d, QC_DIRNAME, rel)), members) || _rm_if(doc; on_log)
+    end
+    nothing
+end
+
 read_cohort_qc(set::CciaSet, fun_name::AbstractString, value_name::AbstractString = VERSIONED_DEFAULT_VAL) =
     (p = cohort_qc_path(set, fun_name, value_name); isfile(p) ? JSON3.read(read(p, String)) : nothing)
 

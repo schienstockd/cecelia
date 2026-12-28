@@ -104,11 +104,13 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     # cell measures (vars / obs) that `track_props` aggregates to ALL per-track stats — numeric →
     # `{base}.mean/.median/.sum/.qUp/.qLow/.sd`, categorical (HMM state / transitions) →
     # `{base}.{category}` within-track frequencies. So the cell bases to aggregate = the non-motility
-    # selections; motility set (same across the set) is read from the first image's track table.
-    # Local binding to avoid clashing with the `p` struct name in `let p = …` below.
-    mot_cols = (mot_path = img_track_props_path(imgs[1], pops_value_name(p.popsToCluster, imgs[1]));
-                isfile(mot_path) ? col_names(label_props(mot_path); data_type = :vars) : String[])
-    mot_set = Set(mot_cols)
+    # selections; the motility set is what any segmentation of the run holds in its track table (one
+    # without tracks has none, and is skipped below).
+    mot_set = Set{String}()
+    for (img, vn) in pop_segments(imgs, p.popsToCluster)
+        path = img_track_props_path(img, vn)
+        isfile(path) && union!(mot_set, col_names(label_props(path); data_type = :vars))
+    end
     cell_measures = String[f for f in p.clusterMeasures if !(f in mot_set)]
 
     # ── pooled per-track features: one row per track tagged with uID + value_name + track_id ──
@@ -143,11 +145,13 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     isempty(gaps) || (on_log("[ERROR] clustTracks: population shares — $(join(gaps, "; "))"); return nothing)
     append!(present_cols, popfrac)
     present_cols = unique(present_cols)
+    # the Methods text names every pick, so one that gives no column stops the run
+    absent = filter(f -> isempty(cols_of[f]), p.clusterMeasures)
+    isempty(absent) ||
+        (on_log("[ERROR] clustTracks: no track has $(join(absent, ", ")) — run the step that makes it, or take it off the list"); return nothing)
     tf = cluster_transform_cols(p.transformation, p.transformMeasures, vcat(p.clusterMeasures, popfrac),
                                 m -> get(cols_of, m, String[]))
     tf.error === nothing || (on_log("[ERROR] clustTracks: $(tf.error)"); return nothing)
-    isempty(present_cols) &&
-        (on_log("[ERROR] clustTracks: none of the requested features produced track columns (check the selection)"); return nothing)
 
     # ── build the inline feature matrix (rows tagged by segment + track_id; NaN → JSON null) ──
     # `label` is the track table's obs index (== track_id), so the write-back aligns by it.
@@ -224,17 +228,4 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
                      "tracks" => nrow(df), "features" => length(present_cols),
                      "runEnv" => _cluster_run_env(qc_out_path),   # device + seed → run log `env`
                      "skipped" => skipped)                        # images with no tracks → run log
-end
-
-# value_name of the first value-name-prefixed pop (for the set-wide motility-column probe). Pops
-# are prefixed as "{value_name}/{pop path}" (e.g. "A/qc", root "A/") — the segmentation key is the part
-# before the FIRST slash (`_split_pop_ref`). Root / unprefixed pops fall back
-# to the image's active segmentation. Motility columns are identical across the set, so any one
-# segment suffices.
-function pops_value_name(pops::Vector{String}, img::CciaImage)::String
-    for p in pops
-        vn = _split_pop_ref(p, "")[1]                 # "" = unprefixed → keep looking
-        isempty(vn) || return vn
-    end
-    resolve_value_name(img)
 end

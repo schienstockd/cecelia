@@ -8,6 +8,7 @@ import type { ChipOption } from '../components/ChipSelect.vue'
 import { idQ, plotQ, type MontageId, type RefIds } from './montage'
 import { attrGroupOf } from './series'
 import { fmtCount } from './plot'
+import { seriesPopLabels, rootLabel } from '../utils/popName'
 import type { TransformSpec } from '../stores/gating'
 
 /** One layer as the plot saves it: where its cells come from, and the colour it is drawn in. */
@@ -39,13 +40,14 @@ export const movesWithBase = (o: GateOverlay, base: OverlayBase): boolean =>
   sameTree(o, base) || (!!o.attr && o.valueName === base.valueName && o.popType === base.popType)
 
 /** A chip names only what differs from the base (`new seg`, `movie B`, `new seg · /Kat-/cells`); the
- *  population alone when nothing else does. */
-export function overlayLabel(o: GateOverlay, base: OverlayBase, imageName: (uid: string) => string): string {
+ *  population alone when nothing else does. `popName`: how to name the population (default its path). */
+export function overlayLabel(o: GateOverlay, base: OverlayBase, imageName: (uid: string) => string,
+                             popName: string = o.pop): string {
   const parts: string[] = []
   if (o.attr) parts.push(o.attr.value)
   else if (o.imageUid !== base.imageUid) parts.push(imageName(o.imageUid))
   if (o.valueName !== base.valueName) parts.push(o.valueName)
-  if (o.pop !== base.pop || !parts.length) parts.push(o.pop)
+  if (o.pop !== base.pop || !parts.length) parts.push(popName)
   return parts.join(' · ')
 }
 
@@ -63,12 +65,20 @@ export const pooledLabel = (p: PoolInfo): string => {
   return p.each !== null ? `${imgs} × ${fmtCount(p.each)}` : `${imgs}, ${fmtCount(p.total)} cells`
 }
 
-/** The overlay chips, in draw order; a pooled layer's chip says what it drew once it has (`pooled`). */
+/** The overlay chips, in draw order; a pooled layer's chip says what it drew once it has (`pooled`). The
+ *  full labels are the CSV's population names; `short` ones are the plot's legend. */
 export function overlayChips(list: readonly GateOverlay[], base: OverlayBase, imageName: (uid: string) => string,
-                             pooled: (key: string) => PoolInfo | undefined = () => undefined): ChipOption[] {
+                             pooled: (key: string) => PoolInfo | undefined = () => undefined,
+                             opts: { short?: boolean; tracks?: boolean } = {}): ChipOption[] {
+  // `short` (the plot's legend): a population by its name, climbing parents only where two layers clash —
+  // the plots' legend labeller (`seriesPopLabels`: a track plot's `P/_tracked` reads P), the root by name
+  const tracks = !!opts.tracks
+  const names = opts.short ? seriesPopLabels(list.map(o => o.pop).filter(p => p !== 'root'), tracks) : null
+  const popName = (p: string) => !names ? p : p === 'root' ? rootLabel(tracks) : names(p)
   return list.map(o => {
     const info = o.attr ? pooled(overlayKey(o)) : undefined
-    return { value: overlayKey(o), label: overlayLabel(o, base, imageName) + (info ? ` · ${pooledLabel(info)}` : ''),
+    return { value: overlayKey(o),
+             label: overlayLabel(o, base, imageName, popName(o.pop)) + (info ? ` · ${pooledLabel(info)}` : ''),
              swatch: o.colour, tip: overlayTip(o, imageName) }
   })
 }

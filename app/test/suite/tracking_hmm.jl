@@ -557,6 +557,32 @@ end
     end
 end
 
+# A first image without states doesn't stop the run: the column is looked up on every image. The interval
+# and the motion columns are the fixture's own, so the run reaches the pooled frame.
+@testset "motif discovery finds the HMM state column when the first image has none (KDIeEm)" begin
+    h5 = fixture_path("testpr", "1", "KDIeEm", "labelProps", "B.h5ad")
+    if !have_fixture(h5)
+        @test_skip "motif HMM column on a later image (fixture missing)"
+    else
+        imgs = map(("a", "b")) do uid
+            td = mktempdir(); mkpath(joinpath(td, "labelProps")); cp(h5, joinpath(td, "labelProps", "B.h5ad"))
+            img = CciaImage(uid = uid, dir = td)
+            img.label_props["B"] = "B.h5ad"; img.label_props["_active"] = "B"
+            img
+        end
+        p = img_label_props_path(imgs[2], "B")
+        labels = (label_props(p) |> select_cols(["track_id"]) |> as_df).label
+        label_props(p) |> add_obs(DataFrame("label" => labels, "live.cell.hmm.state.default" => ones(length(labels)))) |> save!
+        logs = String[]
+        try      # the runner's outcome is not under test
+            Cecelia._run_task(Cecelia.MotifDiscovery(), collect(imgs), Dict{String,Any}("pops" => ["B/_tracked"], "windowSize" => 8);
+                              on_log = l -> push!(logs, l))
+        catch
+        end
+        @test any(l -> occursin("HMM state column live.cell.hmm.state.default", l), logs)
+    end
+end
+
 # Motif columns land on the segmentation the pops come from — there is no output-target param. Pops
 # spanning two segmentations are refused at run time, before anything is written; a stale `valueName`
 # from an old saved chain is ignored. Both segmentations carry an HMM column, so without the refusal

@@ -1962,6 +1962,8 @@ and table in together (`app/src/label_update.jl`).
   hide the size, so with no run on record a cell drawn into free space can get too thin a halo there. A
   nucleus stays with its cell while it lies in it more than in any other, else goes to the cell holding at
   least half of it, else is removed. The viewer draws both as they were until the update.
+- **New cells and their pass.** On a multi-pass mask a cell split off gets the pass of the cell it was cut
+  from; one drawn or painted by hand reads `unknown` (`zarr_utils.with_new_cells`).
 - **A table of another mask stops it.** An unedited cell that is gone, new or elsewhere means the ids name other
   cells now, so tracks can't be carried over by id: *Measure labels* first. The edits stay.
 - **A waiting track edit stops it**, as the update can't write those yet.

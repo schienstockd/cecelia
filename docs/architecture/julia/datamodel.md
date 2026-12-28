@@ -52,13 +52,13 @@ Functions taking each object as their first argument, by area — where the code
 | plots+boards | 14 | 15 | 38 |
 | ai+lab log | 40 |  | 24 |
 | gating |  | 2 | 62 |
-| qc+checks | 4 | 33 | 15 |
+| qc+checks | 4 | 33 | 17 |
 | tracking+spatial |  |  | 34 |
 | run history |  |  | 28 |
 | tasks |  |  | 27 |
 | scheduler+chains | 19 |  | 4 |
+| jobs (export, import, maintenance) | 1 |  | 17 |
 | run records |  |  | 17 |
-| jobs (export, import, maintenance) | 1 |  | 13 |
 | cell data |  |  | 8 |
 | task framework |  |  | 5 |
 

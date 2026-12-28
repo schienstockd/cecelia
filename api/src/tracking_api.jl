@@ -56,6 +56,14 @@ function api_track_issues(req::HTTP.Request)
 
     _num(key, default) = (v = get(q, key, ""); isempty(v) ? default : something(tryparse(Float64, v), default))
     pixel_res, time_step = img_physical_sizes(img)
+    # `pending=1`: the cells with the edits that wait in the log (the viewer). Not for the timeline, which
+    # draws the stored tracks and sends its edits to them.
+    waiting = nothing
+    if get(q, "pending", "") == "1"
+        isempty(get(q, "pops", "")) || return _gerr(400, "pops can't be combined with pending")
+        waiting = _waiting_cells(get(q, "projectUid", ""), get(q, "imageUid", ""), vn)
+        waiting isa Tuple{Int,Any} && return waiting
+    end
     # POPULATION SCOPE. Resolved through the same grouping the paths route uses, so "which cells" has one
     # answer on this page; `nothing` (no `pops`) keeps the whole-segmentation read below.
     scoped = nothing
@@ -70,7 +78,7 @@ function api_track_issues(req::HTTP.Request)
     # the cells to scan, one of two ways — the untracked / pooled / no-timecourse cases all answer
     # `tracked = false` rather than an empty issue list, so the panel can say WHY it has no ranking
     try
-        cells = nothing
+        cells = stored = nothing            # `stored`: the table's own, beside the cells with waiting edits
         if scoped !== nothing
             f = track_group_frame(scoped)
             f === nothing ||
@@ -83,9 +91,13 @@ function api_track_issues(req::HTTP.Request)
             if ("track_id" in col_names(lp; data_type = :obs)) && !isempty(temporal)
                 select_cols(lp, vcat(spatial, temporal, ["track_id"]))
                 d = as_df(lp; include_x = false, include_obs = true)
-                scale_centroids!(d, pixel_res)          # µm, via the ONE shared conversion
                 t_col = first(temporal)
                 t_col == "centroid_t" || (d[!, :centroid_t] = d[!, Symbol(t_col)])
+                if waiting !== nothing
+                    stored = scale_centroids!(copy(d), pixel_res)
+                    d = cells_as_shown(d, waiting.frame, waiting.drawn, spatial)
+                end
+                scale_centroids!(d, pixel_res)          # µm, via the ONE shared conversion
                 cells = (; df = d, spatial = spatial, value_name = vn)
             end
         end
@@ -96,7 +108,8 @@ function api_track_issues(req::HTTP.Request)
         # The thresholds are resolved ONCE and echoed back in the response. The panel seeds its knobs
         # from what the server used and sends only what the user moved, so the measured defaults live
         # exactly here — on the Julia constants — and are never copied into TypeScript to drift.
-        add_cell_volumes!(df, img_label_props_path(img, vn), pixel_res)   # what the touching-cells flag compares
+        add_cell_volumes!(df, img_label_props_path(img, vn), pixel_res;   # what the touching-cells flag compares
+                          counts = waiting === nothing ? Dict{Int,Int}() : Dict(l => c.n for (l, c) in waiting.drawn))
         thr = (; gapFrames    = Int(_num("gapFrames", Float64(TRACK_GAP_MAX_FRAMES))),
                  gapSteps     = _num("gapSteps", TRACK_GAP_STEPS),
                  touchFrames  = Int(_num("touchFrames", Float64(TRACK_TOUCH_MAX_FRAMES))),
@@ -111,14 +124,22 @@ function api_track_issues(req::HTTP.Request)
             jump_factor   = thr.jumpFactor,
             jump_quantile = thr.jumpQuantile,
             min_len       = thr.minLen)
+        unfinished = outline_fixed = TrackIssue[]
+        if waiting !== nothing
+            add_cell_volumes!(stored, img_label_props_path(img, vn), pixel_res)
+            (; issues, unfinished, outline_fixed) = with_waiting_flags(issues, new_cell_issues(df, spatial, waiting.added),
+                waiting_touches(stored, df, spatial; touch_frames = thr.touchFrames))
+        end
 
         # flags the user called fine leave the list; they come back apart, so they can be flagged again
         asks = [flag_key(i.op, c) for (i, c) in zip(issues, flag_cells(df, spatial, issues))]
         called = load_fine_flags(img._dir, vn)
         is_fine = [k in called for k in asks]
-        as_dict(i, k) = merge(issue_to_dict(i), Dict{String,Any}("key" => k))
+        as_dict(i, k) = (d = merge(issue_to_dict(i), Dict{String,Any}("key" => k));
+                         any(f -> f === i, outline_fixed) ? merge(d, Dict{String,Any}("outlineFixed" => true)) : d)
         fine = [as_dict(i, k) for (i, k, f) in zip(issues, asks, is_fine) if f]
         issues, asks = issues[.!is_fine], asks[.!is_fine]
+        n_unfinished = count(i -> any(u -> u === i, unfinished), issues)
 
         # cap what crosses the wire: the worklist is worked top-down, and shipping 1000 candidates
         # with their geometry to render 20 of them is the kind of quiet cost that shows up as a slow
@@ -140,11 +161,38 @@ function api_track_issues(req::HTTP.Request)
                             timeStep  = time_step,
                             total     = length(issues), counts = counts, thresholds = thr,
                             issues    = [as_dict(i, k) for (i, k) in zip(shown, asks)], fine = fine,
-                            paths     = paths)))
+                            paths     = paths, (waiting === nothing ? (;) : (; waiting.seq, waiting.stamp, unfinished = n_unfinished))...)))
     catch e
         _gerr(500, "could not scan tracks: " * sprint(showerror, e))
     end
 end
+
+# The tracks as shown with the waiting edits on them, for the scan: `(; frame, drawn, added, seq, stamp)`, with
+# `drawn` = the cells whose outline a waiting edit changed and `added` = those not in the table yet. `nothing`
+# without tracks. An answer tuple when the edits can't be laid on the tracks.
+function _waiting_cells(pu, iu, vn)
+    img, zp, err = _label_edit_target(pu, iu, vn)
+    err === nothing || return err
+    st, ours = label_edits_for(zp, vn)
+    st = ours ? st : nothing
+    shown = _shown_tracks(img, vn, st)
+    shown === nothing && return nothing
+    none = (; shown.frame, drawn = Dict{Int,DrawnCell}(), added = Int[], seq = st === nothing ? 0 : st.seq, shown.stamp)
+    (st === nothing || isempty(st.edits)) && return none
+    why = _track_edit_block(img, vn, zp, st)
+    why === nothing || return _gerr(422, why)
+    drawn = Dict{Int,DrawnCell}()
+    cells = redrawn_cells(st.edits, shown.frame)
+    mask  = isempty(cells) ? nothing : _open_mask(zp)
+    for t in unique(c.t for c in cells)          # a timepoint is read again only when an edit there came or went
+        seqs = join((e.seq for e in st.edits if e.t == t), ",")
+        merge!(drawn, Cecelia.cached!(_DRAWN_CELLS, "$zp|$t"; stamp = "$(store_rev(zp))|$(shown.stamp)|$(st.id):$seqs") do
+            _drawn_cells(mask, st, [c for c in cells if c.t == t])
+        end)
+    end
+    merge(none, (; drawn, added = [c.label for c in track_net_changes(shown.stored, shown.frame).added]))
+end
+const _DRAWN_CELLS = Cecelia.BoundedCache(256)
 
 # POST /api/tracking/flag-fine {projectUid, imageUid, valueName, key, fine} → {ok}. `key` is the one the
 # flag came with (`/api/tracking/issues`). Changes no track; the next scan leaves the flag out.
