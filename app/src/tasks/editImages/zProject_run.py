@@ -33,7 +33,7 @@ _REDUCERS = {
 def _project_frame(frame, axis, reducer, out_dtype):
     """Reduce `frame` along `axis`, keep the axis with size 1, cast back to source dtype. Same
     ImageJ Z-Project convention (source-typed output) the dask branch used."""
-    return reducer(frame, axis=axis, keepdims=True).astype(out_dtype, copy=False)
+    return zarr_utils.cast_to_store(reducer(frame, axis=axis, keepdims=True), out_dtype)
 
 
 def run(params):

@@ -53,13 +53,13 @@ def _accumulate(op, running, frame_f64, n):
 
 def _finalise(op, running, n_t, out_dtype):
     if op == 'mean':
-        return (running['acc'] / n_t).astype(out_dtype, copy=False)
+        return zarr_utils.cast_to_store(running['acc'] / n_t, out_dtype)
     if op == 'std':
         # ddof=1 (sample std) matches numpy's default for consistency with the pre-streaming version
         # (`da.std`, which delegates to numpy). Requires n>=2; a single-frame source raises before us.
         var = running['m2'] / max(1, n_t - 1)
-        return np.sqrt(var).astype(out_dtype, copy=False)
-    return running['acc'].astype(out_dtype, copy=False)
+        return zarr_utils.cast_to_store(np.sqrt(var), out_dtype)
+    return zarr_utils.cast_to_store(running['acc'], out_dtype)
 
 
 def run(params):
@@ -159,7 +159,7 @@ def run(params):
                 for z in range(nz):
                     stack = _read_ct_z_all_t(c if c_idx is not None else None,
                                              z if z_idx is not None else None)
-                    med = np.median(stack, axis=0).astype(level_in.dtype, copy=False)
+                    med = zarr_utils.cast_to_store(np.median(stack, axis=0), level_in.dtype)
                     # Place `med` back into out_frame at the right (c, z) slot.
                     out_sl = [slice(None)] * len(out_frame_shape)
                     # rebuild the frame-axis position of C and Z after dropping T

@@ -276,6 +276,8 @@ def _cellpose_imports():
 #: 25: `compare` on a segmentation preview — several models on one region (`_labels_reply`). A
 #:     protocol-24 worker ignores it: no outlines come back, and every compared model overwrites the
 #:     form's own mask on screen.
+#: 26: the smoothing preview takes the gate's noise from the data area and scales the flow guide, as the
+#:     run does. A protocol-25 worker would show the old smoothing.
 #: 27: AF correction samples bleedthrough over the whole frame (`correction_utils.af_weight_stats`). An older
 #:     worker previews a different correction from the one the run writes.
 PROTOCOL = 27
@@ -313,7 +315,7 @@ class PreviewState:
         self._af_alpha = {}      # (im_path, src, dst, method) → bleedthrough coefficient (0.0 = none)
         self._af_mask = {}       # (im_path, ref, sources) → (per-scale levels, {source: leak alpha})
         self._compare_ref = (None, None)   # (comparison id, mask) of the form's model — see `_labels_reply`
-        self._smooth = {}        # (im_path, channels, spatial params, stat, frames) → (gain, gate sigma)
+        self._smooth = {}        # (im_path, channels, spatial params, stat, frames) → (gain, gate sigma, flow scale)
 
     def image(self, im_path):
         """The image as plain ZARR levels, plus its `DimUtils`.
@@ -491,11 +493,11 @@ class PreviewState:
                 'af_leaks': {r: v[1] for r, v in got.items()}}
 
     def smooth_globals(self, im_path, sel, spatial_key, spatial_fn, stat, half, restore_gain):
-        """`(gain, gate_sigma)` for a smoothing preview — the run's whole-image values, cached.
+        """`(gain, gate_sigma, flow_scale)` for a smoothing preview — the run's whole-image values, cached.
 
-        Both come from a seeded sample of FULL planes across the movie, exactly as `smooth_run.py`
-        derives them (`smooth_utils.estimate_gain` / `estimate_gate_sigma`), so the preview of a tile
-        is scaled and gated the way the run will scale and gate it. Deriving them over the visible
+        All come from a seeded sample of planes across the movie, exactly as `smooth_run.py` derives them
+        (`smooth_utils.estimate_gain` / `estimate_gate_sigma` / `estimate_flow_scale`), so the preview of a
+        tile is scaled, gated and warped the way the run will do it. Deriving them over the visible
         tile instead would make a dim tile look brighter than the run writes it. The first preview of
         an image pays the sample (tens of planes); later ones, at the same settings, cost nothing.
         """
@@ -514,12 +516,18 @@ class PreviewState:
                         sl[idx[ax]] = v
                 return np.asarray(level[tuple(sl)], dtype=np.float32)
 
+            def box_at(t):
+                return zarr_utils.read_valid_box(im_path, timepoint=t)
+
             gain = 1.0
             if restore_gain and np.issubdtype(level.dtype, np.integer):
-                gain = smooth_utils.estimate_gain(read_plane, spatial_fn, sel, nt, nz)[0]
-            gate_sigma = (smooth_utils.estimate_gate_sigma(read_plane, spatial_fn, sel, nt, nz)[0]
+                gain = smooth_utils.estimate_gain(read_plane, spatial_fn, sel, nt, nz, box_at)[0]
+            gate_sigma = (smooth_utils.estimate_gate_sigma(read_plane, spatial_fn, sel, nt, nz,
+                                                           box_at)[0]
                           if stat == 'gated' and half > 0 else None)
-            self._smooth[key] = (gain, gate_sigma)
+            flow_scale = (smooth_utils.estimate_flow_scale(read_plane, spatial_fn, sel, nt, nz, box_at)
+                          if stat == 'farneback' and half > 0 else 1.0)
+            self._smooth[key] = (gain, gate_sigma, flow_scale)
         return self._smooth[key]
 
 
@@ -1345,8 +1353,8 @@ def _preview_smooth(ctx):
     frames = int(p.get('temporalFrames', 3))
     stat = str(p.get('temporalStat', 'median'))
     half = max(0, (frames - 1) // 2) if frames > 1 else 0
-    gain, gate_sigma = STATE.smooth_globals(ctx.im_path, sel, spatial_key, spatial_fn, stat, half,
-                                            bool(p.get('restoreGain', True)))
+    gain, gate_sigma, flow_scale = STATE.smooth_globals(ctx.im_path, sel, spatial_key, spatial_fn, stat,
+                                                        half, bool(p.get('restoreGain', True)))
 
     t_now = int(ctx.bounds.get('T', (0, 1))[0])
     n_t = int(ctx.axis_len.get('T', 1))
@@ -1361,7 +1369,7 @@ def _preview_smooth(ctx):
         return spatial[(t, c)]
 
     outs = smooth_utils.smooth_timepoint(spatial_at, sel, t_now, half, frames, stat, gate_sigma,
-                                         float(p.get('farnebackMaxShiftPx', 8.0)))
+                                         float(p.get('farnebackMaxShiftPx', 8.0)), flow_scale)
     axes, full_shape, block_shape = ctx.block_geometry()
     names = ctx.channel_names()
     level_dtype = ctx.levels[0].dtype

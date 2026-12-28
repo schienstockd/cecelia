@@ -155,6 +155,16 @@ def run_slide(params, log, im_paths, input_arrays, dim_utils_list, reg_channels,
     return records
 
 
+def _resample_moving(fixed_im, mov_np, tx, dtype):
+    """A moving channel's pixels on the reference's grid, as `dtype`. Resampled as float32: sitkibex returns
+    the moving image's pixel type, so an integer input has lost its fractions before we could round them."""
+    import SimpleITK as sitk           # lazy — see the top-of-file note
+    import sitkibex
+    out = sitkibex.resample(fixed_image=fixed_im,
+                            moving_image=sitk.GetImageFromArray(mov_np.astype(np.float32)), transform=tx)
+    return zarr_utils.cast_to_store(sitk.GetArrayFromImage(out), dtype)
+
+
 def run(params):
     log = script_utils.get_logfile_utils(params)
     import SimpleITK as sitk           # lazy — see the top-of-file note
@@ -305,16 +315,11 @@ def run(params):
                     continue
                 mov_np = np.squeeze(np.asarray(zarr_utils.fortify(
                     mov_arr[_plane_slice(mov_du, mov_arr.shape, c)])))
-                mov_im = sitk.GetImageFromArray(mov_np)
-                resampled_im = sitkibex.resample(
-                    fixed_image=fixed_im,
-                    moving_image=mov_im,
-                    transform=reg_tx[i])
                 # ITK arrays are already numpy — cast to the output dtype and reshape to whatever the
                 # destination's non-T non-C axes need (the T axis is length-1, so `_plane_slice`
                 # returns a slot the ndarray fits into directly).
                 dst_slot = _plane_slice(ref_du_out, tuple(out_shape), channel_sum + k)
-                arr = sitk.GetArrayFromImage(resampled_im).astype(ref_arr.dtype, copy=False)
+                arr = _resample_moving(fixed_im, mov_np, reg_tx[i], ref_arr.dtype)
                 level0[dst_slot] = arr.reshape(np.asarray(level0[dst_slot]).shape) if arr.ndim != len(dst_slot) else arr
                 k += 1
             channel_sum += k

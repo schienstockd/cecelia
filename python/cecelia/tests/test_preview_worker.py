@@ -378,6 +378,32 @@ class PreviewWorkerSmoothTest(unittest.TestCase):
             self.assertIn('smoothed', m['name'])
             self.assertEqual(m['badge'], 'Smooth')
 
+    def test_the_preview_gates_and_warps_with_the_runs_whole_image_values(self):
+        """The gate's noise comes from the recorded data area (#3264) and the flow guide is scaled (#3263)."""
+        import cecelia.utils.smooth_utils as su
+        level = zarr_utils.open_as_zarr(self.im_path, as_dask=False)[0][0]
+        nt, nz, ny, nx = (level.shape[self.du.dim_idx(ax)] for ax in 'TZYX')
+        zarr_utils.write_valid_box(self.im_path, ['Y', 'X'], {t: {'Y': (0, ny), 'X': (t, nx // 2 + t)}
+                                                             for t in range(nt)})
+        key = ('gaussian', 1.0, 10.0, 3.0, 0.6)
+        fn = su.build_spatial_fn(*key)
+
+        def read(t, c, z):
+            return np.asarray(level[tuple({'T': t, 'C': c, 'Z': z}.get(ax, slice(None))
+                                          for ax in self.du.im_dim_order)], dtype=np.float32) * 0.01
+
+        def box_at(t):
+            return zarr_utils.read_valid_box(self.im_path, timepoint=t)
+        dim = lambda p: fn(p) * 0.01                        # noqa: E731 — a guide dim enough to need a factor
+        state = self.worker.STATE
+        _, gate, none = state.smooth_globals(self.im_path, [1, 3], key, dim, 'gated', 1, False)
+        _, no_gate, flow = state.smooth_globals(self.im_path, [1, 3], key, dim, 'farneback', 1, False)
+        self.assertAlmostEqual(gate, su.estimate_gate_sigma(read, fn, [1, 3], nt, nz, box_at)[0], places=4)
+        self.assertNotAlmostEqual(gate, su.estimate_gate_sigma(read, fn, [1, 3], nt, nz)[0], places=4)
+        self.assertGreater(flow, 1.0)
+        self.assertAlmostEqual(flow, su.estimate_flow_scale(read, fn, [1, 3], nt, nz, box_at), places=2)
+        self.assertEqual((none, no_gate), (1.0, None))
+
     def test_smooth_is_a_declared_backend(self):
         reply = self.worker.execute_command({'type': 'ping'})
         self.assertIn('cleanupImages.smooth', reply['backends'])

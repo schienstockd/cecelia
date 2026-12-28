@@ -51,6 +51,7 @@ import cecelia.utils.zarr_utils as zarr_utils
 import cecelia.utils.ome_xml_utils as ome_xml_utils
 from cecelia.utils.dim_utils import DimUtils
 import cecelia.utils.script_utils as script_utils
+import cecelia.utils.smooth_utils as smooth_utils
 from cecelia.utils.atomic_io import write_json_atomic
 
 
@@ -58,10 +59,11 @@ _FARNEBACK_FIXED = dict(pyr_scale=0.5, iterations=3, poly_n=5, poly_sigma=1.2,
                         flags=cv2.OPTFLOW_FARNEBACK_GAUSSIAN)
 
 
-def _flow(prev, curr, winsize, pyr_levels):
+def _flow(prev, curr, winsize, pyr_levels, scale=1.0):
+    """`scale` is `smooth_utils.estimate_flow_scale`'s: the solver finds no motion in dim raw counts."""
     return cv2.calcOpticalFlowFarneback(
-        np.asarray(prev, dtype=np.float32),
-        np.asarray(curr, dtype=np.float32),
+        np.asarray(prev, dtype=np.float32) * scale,
+        np.asarray(curr, dtype=np.float32) * scale,
         None, _FARNEBACK_FIXED['pyr_scale'], pyr_levels, winsize,
         _FARNEBACK_FIXED['iterations'], _FARNEBACK_FIXED['poly_n'],
         _FARNEBACK_FIXED['poly_sigma'], _FARNEBACK_FIXED['flags'],
@@ -154,6 +156,12 @@ def run(params):
         raise ValueError(
             f'flow_register expects TCZYX; got {"".join(dim_utils.im_dim_order)}')
 
+    # One factor for the movie, for estimating the flow only: the pixels that are warped are not scaled.
+    flow_scale = smooth_utils.estimate_flow_scale(
+        lambda t, c, z: np.asarray(im_dat[0][t, c, z], dtype=np.float32), lambda plane: plane,
+        [register_channel], n_t, n_z, lambda t: zarr_utils.read_valid_box(im_path, timepoint=t))
+    log.log(f'>> flow guide scaled by {flow_scale:.2f}')
+
     with zarr_utils.staged_store(im_out_path) as staging:
         group, level0, pchunks = zarr_utils.open_multiscales_for_writing(
             staging, out_shape, out_dtype, dim_utils, nscales=len(im_dat),
@@ -181,7 +189,7 @@ def run(params):
                 mov_frame = np.asarray(
                     im_dat[0][t, register_channel, z], dtype=np.float32)
 
-                flow = _flow(ref_frame, mov_frame, winsize, pyr_levels)
+                flow = _flow(ref_frame, mov_frame, winsize, pyr_levels, flow_scale)
                 mag = np.sqrt(flow[..., 0] ** 2 + flow[..., 1] ** 2)
                 frame_max = max(frame_max, float(mag.max()))
                 frame_mean_accum += float(mag.mean())
@@ -217,7 +225,7 @@ def run(params):
                     )
                     if over.any():
                         warped = np.where(over, mov, warped)
-                    level0[t, c, z] = warped.astype(out_dtype, copy=False)
+                    level0[t, c, z] = zarr_utils.cast_to_store(warped, out_dtype)
 
             flow_max[t]  = frame_max
             flow_mean[t] = frame_mean_accum / n_z

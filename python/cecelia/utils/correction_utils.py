@@ -302,12 +302,8 @@ def apply_stack_alignment(image_array, alignment, dim_utils, out=None,
                 shifted = scipy.ndimage.shift(
                     src, shift=(float(dy), float(dx)),
                     order=3, mode='constant', cval=0)
-                # Clip back to result dtype range so uint16 doesn't wrap on
-                # negative undershoots from the cubic spline.
-                if np.issubdtype(result_dtype, np.integer):
-                    info = np.iinfo(result_dtype)
-                    shifted = np.clip(shifted, info.min, info.max)
-                out_slab = shifted.astype(result_dtype, copy=False)
+                # Clips too: the cubic spline undershoots, and uint16 would wrap.
+                out_slab = zarr_utils.cast_to_store(shifted, result_dtype)
                 # Restore the T/C/Z axes so the assignment lines up.
                 out_slab = np.expand_dims(out_slab, axis=(t_idx, c_idx, z_idx))
                 result[tuple(sl)] = out_slab
