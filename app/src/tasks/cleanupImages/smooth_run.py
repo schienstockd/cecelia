@@ -161,6 +161,9 @@ def run(params):
     done = 0
     log.progress(done, total)
 
+    def box_at(t):
+        return zarr_utils.read_valid_box(im_path, timepoint=t)      # None = the whole frame is data
+
     def read_plane(t, c, z):
         return np.asarray(level_in[_plane_slice(len(shape), t_idx, t, c_idx, c, z_idx, z)],
                           dtype=np.float32)
@@ -171,12 +174,13 @@ def run(params):
         if np.issubdtype(level_in.dtype, np.integer) else None
     if restore_gain and dtype_max is not None:
         log.log('>> estimate dynamic-range gain')
-        gain, hi_in, hi_sm = smooth_utils.estimate_gain(read_plane, spatial_fn, sel, nt, nz)
+        gain, hi_in, hi_sm = smooth_utils.estimate_gain(read_plane, spatial_fn, sel, nt, nz, box_at)
         log.log(f'   input p99.99 {hi_in:.1f}, smoothed {hi_sm:.1f} -> gain {gain:.2f}')
 
     if gated:
         log.log('>> estimate the gate noise scale')
-        gate_sigma, n_samples = smooth_utils.estimate_gate_sigma(read_plane, spatial_fn, sel, nt, nz)
+        gate_sigma, n_samples = smooth_utils.estimate_gate_sigma(read_plane, spatial_fn, sel, nt, nz,
+                                                                 box_at)
         log.log(f'   gate sigma {gate_sigma:.2f} (median of {n_samples} z-planes)')
 
         # A gate with no noise scale is not a weak gate, it is NO gate: `_scale_from` clamps to 1e-12,
@@ -194,6 +198,11 @@ def run(params):
                     'returned unchanged. Set a spatial sigma above 0 (the Gaussian has to fill the '
                     'counts before a gate can match on them), or use the median statistic')
             raise SystemExit(1)
+
+    flow_scale = 1.0
+    if farneback:
+        flow_scale = smooth_utils.estimate_flow_scale(read_plane, spatial_fn, sel, nt, nz, box_at)
+        log.log(f'   flow guide scaled by {flow_scale:.2f}')
 
     # Counted whether or not it ran, so the scale means the same thing with restoreGain off.
     done = 1
@@ -245,7 +254,7 @@ def run(params):
 
             for t in range(nt):
                 outs = smooth_utils.smooth_timepoint(spatial_at, sel, t, half, frames, stat,
-                                                     gate_sigma, farneback_clamp)
+                                                     gate_sigma, farneback_clamp, flow_scale)
                 for c in sel:
                     raw = read_plane(t, c, z)
                     local_zin[c].append(float((raw == 0).mean()))

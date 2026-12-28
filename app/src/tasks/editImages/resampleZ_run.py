@@ -30,8 +30,10 @@ def _resample_z_frame(frame, z_pos, ratio, order, out_dtype):
     (nearest/linear don't use it)."""
     factors = [1.0] * frame.ndim
     factors[z_pos] = ratio
-    out = ndi_zoom(frame, zoom=factors, order=order, mode='nearest', prefilter=order >= 2)
-    return out.astype(out_dtype, copy=False)
+    # A float output: given an integer frame, ndimage would cast its own result to that type.
+    out = ndi_zoom(frame, zoom=factors, output=np.result_type(frame.dtype, np.float32), order=order,
+                   mode='nearest', prefilter=order >= 2)
+    return zarr_utils.cast_to_store(out, out_dtype)
 
 
 def run(params):

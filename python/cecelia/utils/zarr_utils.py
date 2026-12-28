@@ -412,6 +412,21 @@ def native_dtype(dtype):
     return np.dtype(dtype).newbyteorder('=')
 
 
+def cast_to_store(arr, dtype):
+    """Computed pixels (interpolated, averaged, summed) as the store's ``dtype``. For an integer store they
+    are rounded and clipped: a bare ``astype`` cuts the fraction off, which takes about half a count from
+    every pixel (most of a photon-limited channel), and wraps a value past either end of the range."""
+    arr = np.asarray(arr)
+    dtype = np.dtype(dtype)
+    if np.issubdtype(dtype, np.integer):
+        info = np.iinfo(dtype)
+        if np.issubdtype(arr.dtype, np.floating):
+            # float32 cannot hold the ends of a 32-bit range
+            arr = np.rint(arr if dtype.itemsize < 4 else arr.astype(np.float64))
+        arr = np.clip(arr, info.min, info.max)
+    return arr.astype(dtype, copy=False)
+
+
 def chunks(im_array):
     im_chunks = None
     if isinstance(im_array, zarr.Array):

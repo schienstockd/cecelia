@@ -204,6 +204,15 @@ class SlideRegistration(unittest.TestCase):
         self.assertAlmostEqual(d['shiftPx'][1], self.dy, delta=1.5)
         self.assertAlmostEqual(d['scale'], 1.0, delta=0.01)
 
+    def test_a_warped_tile_is_rounded_to_the_requested_type(self):
+        """Half a pixel along a 0, 3, 6 … ramp: 1.5, 4.5, … rounded half to even, in the type asked for."""
+        import SimpleITK as sitk
+        ramp = np.tile(np.arange(0, 60, 3, dtype=np.uint8), (8, 1))
+        out = register_utils.warp_tile(lambda ys, xs: ramp[ys, xs], ramp.shape, sitk.TranslationTransform(2, (0.5, 0.0)),
+                                       np.array([[1, 0, 0.5], [0, 1, 0]], float), 0, 8, 0, 10, np.dtype(np.uint16))
+        self.assertEqual(out.dtype, np.uint16)
+        np.testing.assert_array_equal(out[4], np.rint(np.arange(0, 30, 3) + 1.5))
+
     def test_warp_and_checks(self):
         with self._small(), mock.patch.object(register_utils, 'REGISTER_FINE_MAX_PX', 600 * 600):
             tx, _ = register_utils.estimate_affine(_pyramid(self.ref), _pyramid(self.mov), 0, 0,
