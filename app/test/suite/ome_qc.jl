@@ -916,6 +916,8 @@ end
                      # an interval read from an irregular series' steady part
                      # (metadata.frame_interval_irregular) — the interval, the deviating timepoints
                      "interval", "frames",
+                     # a claim made from a lead (claim.lead_same_replicates) — which replicates it shares with it
+                     "which",
                      # segmentation sizes (seg.diameter_mismatch) — the Diameter the run was given
                      "given",
                      # a paired test on part of the units (stats.partly_paired) — the units in the plot
