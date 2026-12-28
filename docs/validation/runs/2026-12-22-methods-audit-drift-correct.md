@@ -24,7 +24,7 @@ Functions by span, callees included; spec fields by value. `DriftCorrectParams` 
 
 ```methods-audit
 task: cleanupImages.driftCorrect
-1bda17e51c61  app/src/tasks/cleanupImages/drift_correct.json#methodsText
+f8d477bebb28  app/src/tasks/cleanupImages/drift_correct.json#methodsText
 ce5d3860e02a  app/src/tasks/cleanupImages/drift_correct.json#purpose
 0cb52cbac51a  app/src/tasks/cleanupImages/drift_correct.json#useWhen
 750153933e6d  app/src/tasks/cleanupImages/drift_correct.json#notWhen
@@ -178,4 +178,4 @@ Unstated → text: 7. Stated elsewhere: 9. Comment or test drift: 4. Filed: #324
 | H18 | The smoothing comments call it transparent to real motion | commit fanout review (`fanout-0a331c46`) | **held; missed by the audit** — row 40 |
 
 Also raised at commit: a run from before the Savitzky–Golay smoother is described with the new sentence
-(`result-8fa2971a`, inferred). That is #3224, which AF correction has too.
+(`result-8fa2971a`, inferred). That was #3224, since fixed (`from` on those fragments).

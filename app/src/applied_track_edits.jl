@@ -64,6 +64,16 @@ function applied_track_edits(img::CciaImage, value_name::AbstractString; pops = 
         id = string(something(get(e, "runId", nothing), ""))
         edits[id] = get(edits, id, 0) + 1
     end
+    left = _standing_track_edits(img, value_name, Set(keys(edits)))
+    hit(sets) = isempty(pops) || _WHOLE_SET in sets || _UNKNOWN_SET in sets || !isdisjoint(sets, pops)
+    sum((edits[id] for (id, sets) in left if hit(sets)); init = 0)
+end
+
+# Which of the correction runs `ids` on the tracks of `value_name` still have edits in its cell table:
+# run id => the track sets they may sit on. `unsure` collects those of them a stopped tracking run may have
+# replaced: it tracked their set, and the table was written after it started.
+function _standing_track_edits(img::CciaImage, value_name::AbstractString, ids::Set{String};
+                               unsure::Set{String} = Set{String}())::Dict{String,Set{String}}
     left    = Dict{String,Set{String}}()           # correction run => the track sets its edits may sit on
     # the track sets in the table at this point of the log; it may start with tracks the log doesn't know
     current = isfile(img_label_props_path(img, value_name)) ? Set([_UNKNOWN_SET]) : Set{String}()
@@ -72,13 +82,15 @@ function applied_track_edits(img::CciaImage, value_name::AbstractString; pops = 
     for entry in read_run_log_history(img)
         row = run_log_row(entry)
         push!(logged, row.taskId)
-        if !isempty(row.taskId) && haskey(edits, row.taskId)
+        if !isempty(row.taskId) && row.taskId in ids
             left[row.taskId] = isempty(current) ? Set([_UNKNOWN_SET]) : copy(current)
         elseif !run_entry_ran(entry) || !run_entry_can_be_maker(entry)
             continue
         elseif _replaces_tracks(row.fn) && string(get(row.params, "valueName", "")) == value_name
             tracked = _tracked_pops(row.params, value_name)
             if row.status != "done"                # may have written tracks before it stopped, or not
+                _run_stopped(entry) && !_written_before_run(mtime(img_label_props_path(img, value_name)), entry) &&
+                    union!(unsure, (id for (id, sets) in left if isempty(tracked) || !isdisjoint(sets, tracked)))
                 union!(current, isempty(tracked) ? [_WHOLE_SET] : tracked)
             elseif isempty(tracked)
                 empty!(left); current = Set([_WHOLE_SET]); made = copy(current)
@@ -91,23 +103,87 @@ function applied_track_edits(img::CciaImage, value_name::AbstractString; pops = 
             empty!(left); empty!(current); empty!(made)
         end
     end
-    unlogged = [id for id in keys(edits) if isempty(id) || !(id in logged)]
+    unlogged = [id for id in ids if isempty(id) || !(id in logged)]
     _drop_gone_sets!(left, made, img, value_name)
     if !_trackless(img, value_name)
         foreach(id -> left[id] = Set([_UNKNOWN_SET]), unlogged)
     end
-    hit(sets) = isempty(pops) || _WHOLE_SET in sets || _UNKNOWN_SET in sets || !isdisjoint(sets, pops)
-    sum((edits[id] for (id, sets) in left if hit(sets)); init = 0)
+    intersect!(unsure, keys(left))
+    left
+end
+
+"""
+    overwritten_corrections(img, entries = read_run_log_history(img)) -> (; gone, unsure)
+
+Which of the run-log `entries` are done hand corrections whose edits are `gone`: their label set was deleted
+(`_label_set_deleted`; `outputGone` once its name was reused), a later finished run wrote it again (a correction of
+its labels), or tracked, measured or deleted the tracks it edited (`_standing_track_edits`, which keeps an edit whose
+tracks it can't tell). `unsure`: a later run that stopped may have written the labels (`_stopped_mask_writer`) or the
+tracks. The files' age doesn't settle it, as a correction or a copy of the project renews it.
+Sets of indices into `entries`.
+"""
+function overwritten_corrections(img::CciaImage, entries::AbstractVector = read_run_log_history(img))::@NamedTuple{gone::Set{Int}, unsure::Set{Int}}
+    out, unsure = Set{Int}(), Set{Int}()
+    written, maybe = Set{String}(), Set{String}()               # label sets a later run wrote, or may have
+    tracks = Dict{String,Vector{Tuple{Int,String}}}()           # label set => its track corrections
+    for i in reverse(eachindex(entries))
+        e = entries[i]
+        row = run_log_row(e)
+        if run_entry_status(e) != "done"
+            name = _stopped_mask_writer(img, e, row)
+            isempty(name) || push!(maybe, name)
+            continue
+        end
+        corrects = !isempty(task_corrected_key(row.fn)) || "tracking.correct" in _run_step_funs(row.fn)
+        vn = string(get(row.params, "valueName", VERSIONED_DEFAULT_VAL))
+        corrects && (_rl_get(e, "outputGone", false) === true || _label_set_deleted(img, vn)) && (push!(out, i); continue)
+        if !isempty(task_corrected_key(row.fn))
+            vn in written ? push!(out, i) : vn in maybe && push!(unsure, i)
+        elseif "tracking.correct" in _run_step_funs(row.fn)
+            isempty(row.taskId) || push!(get!(Vector{Tuple{Int,String}}, tracks, vn), (i, row.taskId))
+        elseif run_entry_can_be_maker(e)
+            name, ns = something(run_writes_pixels(row.fn, row.params, _history_leaves(row.fn)), ("", ""))
+            ns == "labels" && push!(written, name)
+        end
+    end
+    for (vn, runs) in tracks
+        doubt = Set{String}()
+        standing = _standing_track_edits(img, vn, Set(last.(runs)); unsure = doubt)
+        union!(out, (i for (i, id) in runs if !haskey(standing, id)))
+        union!(unsure, (i for (i, id) in runs if id in doubt))
+    end
+    (; gone = out, unsure)
+end
+
+# Is label set `vn` gone from an image that holds others? Deleting one leaves its runs in the log. An image that
+# registers none can't say which it had.
+function _label_set_deleted(img::CciaImage, vn::AbstractString)::Bool
+    isempty(union(img_value_names(img; field = :labels), img_value_names(img))) && return false
+    _run_has_output(img, vn, "labels") === false
+end
+
+_run_stopped(e)::Bool = run_entry_status(e) in ("failed", "cancelled", RUN_LOG_INTERRUPTED)
+
+# The label set a stopped run may have written, "" = none. A single step swaps its masks in at the end, but a
+# composite (segment + measure) may stop after its first step did. Nothing logs which step it reached, but masks
+# older than the run are not its own.
+function _stopped_mask_writer(img::CciaImage, e, row)::String
+    (_run_stopped(e) && run_entry_can_be_maker(e)) || return ""
+    task = try _task_from_fun_name(row.fn) catch; nothing end
+    (task isa CompositeTask && isempty(task_corrected_key(task))) || return ""
+    name, ns = something(run_writes_pixels(row.fn, row.params, _history_leaves(row.fn)), ("", ""))
+    ns == "labels" || return ""
+    _written_before_run(store_written_at(img_labels_path(img, name)), e) ? "" : name
 end
 
 # A run that leaves `value_name` with a new cell table and no tracks: a new segmentation, or measuring the
 # labels again (carry_over.jl). A run that corrects the labels in place (*Update measures*) keeps the tracks.
 function _clears_tracks(fn::AbstractString, params::Dict{String,Any}, value_name::AbstractString)::Bool
     leaves = _history_leaves(String(fn))
-    leaves === nothing && return false
+    (leaves === nothing || !isempty(task_corrected_key(fn))) && return false
     name, ns, into = _run_output_identity(fn, params, leaves)
     (name == value_name && ns == "labels") || return false
-    !into || ("segment.measureLabels" in _run_step_funs(fn) && isempty(task_corrected_key(fn)))
+    !into || "segment.measureLabels" in _run_step_funs(fn)
 end
 
 """

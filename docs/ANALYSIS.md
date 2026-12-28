@@ -626,11 +626,15 @@ section — *Image processing and segmentation*, *Populations*, *Tracking and be
   population names, measure columns in words (`methods_measure_phrase`). Where the images disagree on a
   slot the spread is stated ("gBT-uGFP (9 images) or OTI-uGFP (7 images)"; a list per image points to
   the table), never one image's value as the method. A task with no template, or a slot the record
-  cannot fill, gets a plain sentence from its changed parameters. In brackets: how many images when not
+  cannot fill, gets a plain sentence from its changed parameters; so does a run from before a setting or
+  method the template states (`methodsTextFrom`, `docs/MODULES.md`). In brackets: how many images when not
   all, **started by Claude (model)** from the run-log `author` stamp, and the engine version, device
   and seed from the run-log `env` ("Cellpose 4.2.1.1 on a CUDA GPU", `methods_env_phrase`). A hand
   correction (`segment.correct`, `tracking.correct`) states its edits, counted from the op lists its
-  runs recorded ("3 merges and 1 removal", `_mr_correction_text`). A step that read populations
+  runs recorded ("3 merges and 1 removal", `_mr_correction_text`). Corrections a later segmentation or
+  tracking run wrote over are not counted (`overwritten_corrections`). Whether one that stopped had written its
+  masks or tracks by then can't be told, so corrections from before it are counted and *Check before use* says so, unless the
+  files are older than that run. Those of a deleted label set are not counted; with none left on any image the row is `redone`. A step that read populations
   no longer defined on the images (renamed or removed since) says so — the basis is not reproducible.
 - **Images** (`app/src/ai/methods_sections.jl`, before the steps): each distinct set of dimensions with
   its image count — pixel size, z-planes and step, frames and interval, channels. A size the metadata

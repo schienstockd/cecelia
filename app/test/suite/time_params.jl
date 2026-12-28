@@ -99,7 +99,8 @@ end
 @testset "Methods text of a run saved in frames says its frames" begin
     fn = "tracking.bayesian_tracking"
     entry(p) = [Dict{String,Any}("fun" => fn, "valueName" => "default", "status" => "done", "taskId" => "t1",
-                                 "at" => "2026-11-01T10:00:00", "params" => merge(Dict{String,Any}("popsToTrack" => Any["T/qc"]), p))]
+                                 "at" => "2026-11-01T10:00:00",      # the log holds every other setting
+                                 "params" => merge(Dict{String,Any}("popsToTrack" => Any["T/qc"], "distThresh" => 10, "trackBranching" => false), p))]
     old = Dict{String,Any}("maxSearchRadius" => 10, "maxLost" => 1, "timeThresh" => 2, "minTimepoints" => 4)
     @test occursin("maximum speed 80 µm/min, search radius never under 5 µm, matches fading over gaps of 1 min (within 1–10 frames) with at most 5 missed frames bridged, track ends joined if within 10 µm and 1.25 min (never under 1 frame), tracks of at least 1 min (never under 3 timepoints)",
                    Cecelia._mr_methods_text(fn, entry(Dict{String,Any}("maxSpeed" => 80, "maxGapMin" => 1, "timeThreshMin" => 1.25, "minDurationMin" => 1))))

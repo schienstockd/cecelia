@@ -82,15 +82,25 @@ function _mr_took(a, b)
                       "$(div(s, 3600)) h $(lpad(div(rem(s, 3600), 60), 2, '0')) min"
 end
 
-# Every run-log entry (archive included) on `uids`, by task id: `taskId => [(uid, entry)]`.
+# Every run-log entry (archive included) on `uids`, by task id: `taskId => [(uid, entry)]`. A hand correction
+# whose edits a later run overwrote carries `_MR_OVERWRITTEN`, one whose edits it may have, `_MR_UNSURE`.
+const _MR_OVERWRITTEN = "_overwritten"
+const _MR_UNSURE = "_maybeOverwritten"
+_mr_stands(e)::Bool = !haskey(e, _MR_OVERWRITTEN)
 function _mr_entries(proj::CciaProject, uids)
     out = Dict{String,Vector{Tuple{String,Any}}}()
     for uid in uids
         img = try init_object(proj.uid, uid) catch; nothing end
         img isa CciaImage || continue
-        for e in read_run_log_history(img)
+        history = read_run_log_history(img)
+        gone, unsure = overwritten_corrections(img, history)
+        newest = Dict{Tuple{String,String},Any}()
+        for (i, e) in enumerate(history)
             id = _rl_str(e, "taskId")
+            e = _mr_note_read!(newest, e)
             _rl_str(e, "fun") == "segment.update_measures" && (e = _mr_with_journal_ops(img, e, id))
+            mark = i in gone ? _MR_OVERWRITTEN : i in unsure ? _MR_UNSURE : ""
+            isempty(mark) || (e = merge(Dict{String,Any}(string(k) => v for (k, v) in e), Dict{String,Any}(mark => true)))
             isempty(id) || push!(get!(Vector{Tuple{String,Any}}, out, id), (uid, e))
         end
     end
@@ -106,8 +116,32 @@ function _mr_with_journal_ops(img::CciaImage, e, id::AbstractString)
 end
 
 # A row's run-log entries: its `taskIds` (one run per image, the newest), plus, for a hand correction,
-# every earlier done session on the same images and label set (`_mr_correction_sessions`)
-_mr_row_entries(row, ents) = [e for id in _mr_correction_sessions(row, ents) for (_, e) in get(ents, id, Tuple{String,Any}[])]
+# every earlier done session on the same images and label set (`_mr_correction_sessions`) whose edits still
+# stand. When none does, the row's own runs: it is then a record of what ran, not part of the method.
+# `ran` = a chain run's task ids: its sessions only, whatever overwrote them since.
+function _mr_row_entries(row, ents, ran = nothing)
+    found(ids) = [e for id in ids for (_, e) in get(ents, id, Tuple{String,Any}[])]
+    ran === nothing || return found(filter(in(ran), _mr_correction_sessions(row, ents)))
+    standing = filter(_mr_stands, found(_mr_correction_sessions(row, ents)))
+    isempty(standing) ? found(get(row, "taskIds", String[])) : standing
+end
+
+"""
+    _mr_standing_row(row, ents) -> row
+
+A set's table row for a hand correction, as the Methods text may state it: `usage` = `"redone"` when a later
+run overwrote its edits on every image (set on `row`, so the table says so too), else a copy whose `images`
+counts only the images that still hold edits. Any other row unchanged.
+"""
+function _mr_standing_row(row, ents)
+    haskey(_MR_CORRECTIONS, string(get(row, "task", ""))) || return row
+    pairs = [(u, e) for id in _mr_correction_sessions(row, ents) for (u, e) in get(ents, id, Tuple{String,Any}[])]
+    images = Set(first.(pairs))
+    standing = Set(u for (u, e) in pairs if _mr_stands(e))
+    (isempty(images) || standing == images) && return row
+    isempty(standing) && (isempty(string(get(row, "usage", ""))) && (row["usage"] = "redone"); return row)
+    merge(row, Dict{String,Any}("images" => "$(length(standing))/$(last(split(row["images"], '/')))"))
+end
 
 # A row's `cite` (task citation DOIs) as text — a list or a string
 _mr_cite(row) = (c = get(row, "cite", ""); c isa AbstractVector ? join(string.(c), "; ") : string(something(c, "")))
@@ -126,9 +160,7 @@ function _mr_missing_pops(fn::AbstractString, entries, defined::Set{String})::Ve
     # every done run, every group entry: one image clustered on a removed pop is enough to check
     for e in entries
         run_entry_status(e) == "done" || continue
-        row = run_log_row(e)
-        flat = _hp_flat(run_params_as_ran(fn, row.params), _history_param_defaults(String(fn)), _history_leaves(String(fn));
-                        row.group_keys, fn)
+        flat = _mr_flat(fn, e)
         vals = merge(defaults, Dict{String,Any}(k => v[1] for (k, v) in flat))
         vn = [v[1] for (k, v) in flat if (s = _mr_slot(k); s[1] == "valueName" && isempty(s[2]))]
         own = string(something(isempty(vn) ? nothing : first(vn), VERSIONED_DEFAULT_VAL))
@@ -353,10 +385,12 @@ function methods_report(proj::CciaProject; image_uids::AbstractVector = String[]
         img = try init_object(proj.uid, uid) catch; nothing end
         names[uid] = img isa CciaImage ? img.name : uid
     end
-    analysis = [r for r in table if isempty(string(get(r, "usage", "")))]
+    # a chain run's report says what that run did, whatever overwrote it since
+    stated = run === nothing ? [_mr_standing_row(r, ents) for r in table] : table
+    analysis = [r for r in stated if isempty(string(get(r, "usage", "")))]
     passed   = [r for r in table if !isempty(string(get(r, "usage", "")))]
 
-    used = [e for row in table for e in _mr_row_entries(row, ents)]
+    used = [e for row in table for e in _mr_row_entries(row, ents, task_ids)]
     versions = sort!(unique(String[_rl_str(e, "ceceliaVersion") for e in used if !isempty(_rl_str(e, "ceceliaVersion"))]))
     commits  = sort!(unique(String[_rl_str(e, "ceceliaCommit") for e in used if !isempty(_rl_str(e, "ceceliaCommit"))]))
     sw = isempty(versions) ? "Cecelia (version not recorded on these runs)" :
@@ -378,7 +412,7 @@ function methods_report(proj::CciaProject; image_uids::AbstractVector = String[]
     # sentences in reading order, so the references number as the text cites them
     for title in titles
         body = title == "Populations" ? pop_lines :
-               [_mr_step_sentence(row, _mr_row_entries(row, ents), n, refs, defined, checks)
+               [_mr_step_sentence(row, _mr_row_entries(row, ents, task_ids), n, refs, defined, checks)
                 for row in analysis if _mr_section(string(get(row, "task", ""))) == title]
         isempty(body) && continue
         push!(md, "### $title", "", join(body, title == "Populations" ? "\n\n" : " "), "")
@@ -387,10 +421,18 @@ function methods_report(proj::CciaProject; image_uids::AbstractVector = String[]
     append!(md, _mr_models_lines(analysis, ents))     # models trained or applied (methods_sections.jl)
 
     # what the record says the reader must look at before using the text — under the banner, once each
+    for row in analysis
+        (run === nothing && any(e -> haskey(e, _MR_UNSURE), _mr_row_entries(row, ents))) || continue
+        stop = "tracking.correct" in _run_step_funs(string(get(row, "task", ""))) ?
+            "a tracking run stopped after some of these corrections and may have replaced the tracks" :
+            "a segmentation run stopped between these corrections or after them, and may have replaced the labels"
+        push!(checks, "*$(get(row, "step", ""))*: $stop. The text counts the corrections from before it: check that " *
+                      "they are still there.")
+    end
     isempty(checks) || splice!(md, head+1:head, ["**Check before use:**", "", ("- " .* unique(checks))..., ""])
 
     for row in analysis
-        ai = methods_ai_phrase(_rl_get(e, "author", nothing) for e in _mr_row_entries(row, ents))
+        ai = methods_ai_phrase(_rl_get(e, "author", nothing) for e in _mr_row_entries(row, ents, task_ids))
         isempty(ai) || push!(ai_lines, "- Step *$(get(row, "step", ""))*: started by $ai.")
     end
 

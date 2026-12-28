@@ -337,6 +337,24 @@ end
     end
 end
 
+@testset "absentDefault: a run record's repeatable entries are filled, no other group's value is" begin
+    child(k) = Any[Dict("key" => k, "type" => "float", "default" => 5.0, "absentDefault" => 0.0)]
+    spec = joinpath(mktempdir(), "absentProbe.json")
+    write(spec, JSON3.write(Dict("fun_name" => "segment.absentProbe", "task" => "absentProbe", "label" => "Absent probe",
+        "resource_pool" => "cpu", "params" => Any[
+            Dict("key" => "passes", "type" => "group", "repeatable" => true, "params" => child("th")),
+            Dict("key" => "roles", "type" => "group", "params" => child("th"))])))
+    register_task!("segment.absentProbe", _AbsentProbeTask(); spec = spec)
+    try
+        entry() = Dict{String,Any}("0" => Dict{String,Any}("model" => "a"))
+        out = Cecelia.run_params_as_ran("segment.absentProbe", Dict{String,Any}("passes" => entry(), "roles" => entry()))
+        @test out["passes"] == Dict{String,Any}("0" => Dict{String,Any}("model" => "a", "th" => 0.0))
+        @test out["roles"] == entry()          # not repeatable: its value holds no entries
+    finally
+        Cecelia._unregister_task!("segment.absentProbe")
+    end
+end
+
 @testset "claim checks: a claim made from a lead" begin
     imgs = _cc_clean()
     run(lead) = claim_checks(ClaimScope(_cc_set(imgs), ["B/qc", "T/qc"], "live.track.speed"; unit_attrs = ["Mouse"], lead))

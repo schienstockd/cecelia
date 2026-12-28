@@ -109,6 +109,7 @@ function _roc_data!(g::_RocGraph, img::CciaImage, root::AbstractString, name::Ab
     v = isempty(version) ? nothing : String(version)
     paths = ns == ""       ? [img_filepath(img, String(name); version = v)] :
             ns == "labels" ? [img_labels_path(img, name; version = v), img_label_props_path(img, name; version = v)] :
+            ns == "branch_labels" ? [img_branch_labels_path(img, name; version = v), img_branch_props_path(img, name)] :
                              nothing
     if paths === nothing
         id = _roc_local("$(ns)/$(name)@$(img.uid)")

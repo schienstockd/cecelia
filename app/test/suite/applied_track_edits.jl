@@ -52,6 +52,12 @@ _te_asked(img, xs...; vn = "B") =
     _te_ran!(img, "segment.cellposeMeasure", "s1", Dict{String,Any}("valueName" => "default", "outputValueName" => vn))
     @test _te_asked(img) == 0
 
+    # a branch network of the label set's name is another table: the tracks and their edits stay
+    b = _te_image("trkEdit$(k += 1)"; set)
+    _te_track!(b, "t1"); _te_edit!(b, "e1", 2)
+    _te_ran!(b, "segment.branching", "n1", Dict{String,Any}("outputValueName" => vn))
+    @test _te_asked(b) == 2
+
     # outlines drawn in the viewer: *Update measures* measures too, and keeps the tracks
     _te_edit!(img, "e4", 2)                                     # nothing before it is left: s1 took the tracks
     _te_ran!(img, "segment.update_measures", "u1")

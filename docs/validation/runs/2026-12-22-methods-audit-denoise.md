@@ -22,7 +22,7 @@ The tests of rows 13, 14 and 16 run against the installed version and fail if it
 
 ```methods-audit
 task: cleanupImages.denoise
-a3624d7ffcb3  app/src/tasks/cleanupImages/denoise.json#methodsText
+5ec0fae6c18c  app/src/tasks/cleanupImages/denoise.json#methodsText
 bb9c2a0691e8  app/src/tasks/cleanupImages/denoise.json#purpose
 8a8a77c1a4f1  app/src/tasks/cleanupImages/denoise.json#useWhen
 fd11f452c972  app/src/tasks/cleanupImages/denoise.json#notWhen

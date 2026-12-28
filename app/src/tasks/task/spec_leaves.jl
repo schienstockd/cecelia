@@ -8,7 +8,8 @@
 # provenance (run_provenance.jl) all read through the one copy here.
 
 # What a param says about the names it holds. `ns` is the namespace a value lives in — the output
-# namespace for a name the task WRITES (`namespace`), the field it READS from (`field`: labels,
+# namespace for a name the task WRITES (`namespace`; its `outputRegistry` where it has one, so a branch network
+# is "branch_labels", kept beside the label set of its name), the field it READS from (`field`: labels,
 # spatialGraphs, …; image versions are ""), or "models" for a model picker (`optionsFrom` a vault).
 # `former` = the param's `formerKeys` (a renamed param), which a run saved before the rename still uses.
 # `columns` = the param's `producesColumns` templates (`{}` = its value), `yields` its `producesPop`
@@ -36,7 +37,7 @@ function _spec_leaf_params!(out::Dict{String,_HistoryLeaf}, spec; step::Bool = f
         isempty(k) && continue
         # a param the composite sets itself (`_composite_sets`)
         step && get(p, "hideInComposite", false) == true && continue
-        ns_w = string(something(get(p, "namespace", nothing), ""))
+        ns_w = string(something(get(p, "outputRegistry", nothing), get(p, "namespace", nothing), ""))
         from = string(something(get(p, "optionsFrom", nothing), ""))
         ns   = !isempty(ns_w) ? ns_w : endswith(lowercase(from), "models") ? "models" : _field_ns(get(p, "field", nothing))
         # a composite's steps share keys: measureLabels READS `outputValueName`, the label set its segment
@@ -81,9 +82,22 @@ end
 # Top-level params of task `fn` (a composite's steps too, by `_step_default_counts`, as
 # `_history_param_defaults` reads `default`) that declare
 # `absentDefault`, by key: what a run logged WITHOUT that key ran with — the behaviour before the param
-# existed, which its `default` (what a new run gets) may not be. A repeatable group's entries are not
-# filled. docs/MODULES.md → *Fields any param may carry*.
+# existed, which its `default` (what a new run gets) may not be. A repeatable group's children:
+# `_fill_absent_entries!`. docs/MODULES.md → *Fields any param may carry*.
 _absent_param_defaults(fn::AbstractString)::Dict{String,Any} = _spec_field_by_key(_fn_specs(fn), "absentDefault")
+
+# The same for a repeatable group's children: each entry `params` holds gets the `absentDefault` it lacks.
+function _fill_absent_entries!(params::Dict{String,Any}, fn::AbstractString)
+    for sp in _fn_specs(fn), g in something(get(something(sp, Dict{String,Any}()), "params", nothing), Any[])
+        (g isa AbstractDict && get(g, "repeatable", false) == true) || continue
+        absent = _spec_field_by_key((g,), "absentDefault")      # a group's sections too: an entry holds their values flat
+        k = string(get(g, "key", "")); held = get(params, k, nothing)
+        (isempty(absent) || !(held isa AbstractDict)) && continue
+        params[k] = Dict{String,Any}(string(i) => e isa AbstractDict ?
+            merge(deepcopy(absent), Dict{String,Any}(string(c) => v for (c, v) in e)) : e for (i, e) in held)
+    end
+    params
+end
 
 # Does `fn` take a `oneOff` param — a correction's edit list, which names one image's labels or tracks by
 # id and so means nothing on another image or a second time? docs/MODULES.md → *Fields any param may carry*.
@@ -174,6 +188,7 @@ function run_params_as_ran(fn::AbstractString, params::AbstractDict; logged::Boo
     for (k, v) in _absent_param_defaults(fn)
         haskey(out, k) || (out[k] = deepcopy(v))
     end
+    _fill_absent_entries!(out, fn)
     # …and a run log (`logged`, stamped with every step's defaults) that names a time setting neither in
     # frames nor in minutes is from before it was in minutes: it ran the old default
     logged && merge!(out, _absent_frames(fn, out))
@@ -290,7 +305,8 @@ end
 # The image field a name in namespace `ns` lives in ("" = image versions). `nothing` = not checkable here.
 function _preflight_fields(ns::String)
     ns == ""       ? (:filepath,) :
-    ns == "labels" ? (:labels, :label_props) : nothing
+    ns == "labels" ? (:labels, :label_props) :
+    ns == "branch_labels" ? (:branch_labels,) : nothing
 end
 
 _preflight_has(img, name, ns) =

@@ -371,6 +371,9 @@ function stale_outputs_for(img::CciaImage)
         get!(reps, j) do
             rep = _rl_get(entries[j], "replaces", nothing)
             rep = rep isa AbstractDict ? rep : nothing
+            # a branch network's run logged before its output was told apart from the label set of its name
+            (rep !== nothing && haskey(ident, j) && ident[j][2] == "branch_labels") &&
+                return merge(Dict{String,Any}(String(k) => v for (k, v) in pairs(rep)), Dict{String,Any}("ns" => ident[j][2]))
             (haskey(ident, j) && ident[j][3] && corrects(j)) || return rep
             (name, ns, _) = ident[j]
             rep !== nothing && _stale_ref(rep) == (name, ns) && return rep
