@@ -267,6 +267,7 @@ Write AND run the matching category in the same change as the code. All four run
 | You changed… | Command |
 |---|---|
 | Julia package core (`app/`) — data model, persistence, task dispatch, param validation, scheduler/chain | `pixi run test-pkg` (add testsets to `app/test/suite.jl`) |
+| A tracking, behaviour, clustering or spatial task (`app/src/tasks/`) — also | `pixi run test-harness` (planted data; not in `test-pkg`) |
 | An API handler/adapter (`api/src/*.jl`) with logic worth pinning | `pixi run test-api` |
 | Frontend logic — **extract it out of the `.vue` SFC into `frontend/src/utils/*.ts` first** | `pixi run test-frontend` |
 | Python analysis-env code (`python/cecelia/**`) | `pixi run test-py` |
