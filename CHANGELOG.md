@@ -84,6 +84,8 @@ These change results when old work is re-run or re-opened:
 - **Shape measures with few values** (Euler number) plot as amounts also when the first image or segmentation was measured without them.
 - **Motif discovery** finds the HMM state when the first image has none.
 - **Find leads and the Methods report** take the "mostly" threshold into account: one that differs between images is an open question, and a changed one is stated.
+- **Claim checks on a crop, copy, bin, projection or registration** list the cleanup done on the image it was made from. They said none was done (#3355).
+- **Gate checks across a set** no longer warn about the populations *Detect aggregates* makes. The next check clears old warnings (#3357).
 
 ## [0.2.15] — 2026-12-23
 

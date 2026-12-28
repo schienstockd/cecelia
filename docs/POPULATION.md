@@ -923,7 +923,8 @@ Gating has no task run, so its QC is a **set check** (`app/src/qc_gating.jl`), r
 runs: the *Check cohort consistency* button on the Gating page (`gating.flow`) and the Tracking page
 (`gating.track`), and the end of every chain run (`chain_cohort_qc!`, docs/SCHEDULER.md → *Cohort QC at
 the end of a run*). Per included image and segmentation with a stored hand-drawn map, it evaluates the
-map (`computed_pop_tree`, `pop_stats`, `missing_gate_columns`) and the pure `gating_qc_findings` flags:
+map without the populations a task wrote into it (`_aggregated_…`; `is_user_made_pop`)
+(`computed_pop_tree`, `pop_stats`, `missing_gate_columns`) and the pure `gating_qc_findings` flags:
 
 | code | when |
 |---|---|
