@@ -18,6 +18,9 @@
 # docs stay as of the last check, the same as cohort findings (docs/POPULATION.md → *Gating QC*).
 
 gating_qc_fun(pop_type::AbstractString)::String = "gating." * String(pop_type)
+# the gating sidecar a gating QC record was made from
+_gating_qc_source(img, vn, pop_type) =
+    Dict{String,Any}("gating" => basename(gating_path(img._dir, vn; pop_type = pop_type)))
 is_gating_qc_fun(fun_name::AbstractString)::Bool =
     startswith(fun_name, "gating.") && fun_name[length("gating.")+1:end] in GATING_POP_TYPES
 gating_qc_pop_type(fun_name::AbstractString)::String = String(fun_name[length("gating.")+1:end])
@@ -159,7 +162,7 @@ function gating_qc!(set::CciaSet, pop_type::AbstractString; value_name::Abstract
                     isfile(qc_path(img, fun, vn)) && write_qc(img, fun, vn, Any[])
                 else
                     write_qc(img, fun, vn, r.findings; metrics = r.metrics,
-                             source = Dict{String,Any}("gating" => basename(gating_path(img._dir, vn; pop_type = pt))))
+                             source = _gating_qc_source(img, vn, pt))
                 end
             end
         end

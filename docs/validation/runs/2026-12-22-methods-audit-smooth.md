@@ -28,7 +28,7 @@ task: cleanupImages.smooth
 c577272d9c1d  app/src/tasks/cleanupImages/smooth.json#purpose
 8daa02d4f9ce  app/src/tasks/cleanupImages/smooth.json#useWhen
 4b649ad63cc6  app/src/tasks/cleanupImages/smooth.json#notWhen
-af1bbe9e1611  app/src/tasks/cleanupImages/smooth.json#citations
+8ef01baa6cad  app/src/tasks/cleanupImages/smooth.json#citations
 77beb5b18759  app/src/tasks/cleanupImages/smooth.json#params.label
 421163030685  app/src/tasks/cleanupImages/smooth.json#params.default
 73b7449b4fac  app/src/tasks/cleanupImages/smooth.json#params.options
@@ -89,7 +89,7 @@ Status: **match**, **drift**, **unstated**, **stated elsewhere**, as in the
 | 16 | Restore dynamic range: "one gain for all smoothed channels, so cross-channel ratios hold" | `su:estimate_gain`, `su:apply_gain` | match among smoothed channels | row 3's test |
 | 17 | Defaults: gaussian, 1.0, 10, 3, 0.6, 3 frames, median, 8, on | same in `smooth.json`, `parse_smooth_params`, `run`; the Julia fallback of 1 frame is the still-image case | match | `typed_params.jl`, `meta_and_branching.jl` |
 | 18 | Still image: the temporal settings don't apply | `sections.jl` `_apply_param_requires_by_axes` drops them | match; the text says "Time-lapse images", because the report fills a dropped setting with its default | `test_static_image_runs_the_spatial_engine_alone` |
-| 19 | Citations Tomasi & Manduchi 1998 (bilateral), Farnebäck 2003 (flow) | OpenCV `bilateralFilter`, `calcOpticalFlowFarneback` | match | DOIs checked against Crossref; Anscombe 1948 and Mäkitalo & Foi 2011, used but not cited, are added |
+| 19 | Citations Tomasi & Manduchi 1998 (bilateral), Farnebäck 2003 (flow) | OpenCV `bilateralFilter`, `calcOpticalFlowFarneback` | match | DOIs checked against Crossref; Anscombe 1948 and Mäkitalo & Foi 2011, used but not cited, are added. Re-read 2026-12-27: each is now cited only when its setting ran (#3383) |
 
 ### C2 — behaviour no text stated, now in the `methodsText`
 

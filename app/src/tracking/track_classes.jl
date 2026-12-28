@@ -246,12 +246,12 @@ track_class_pop_name(child::AbstractString) = "mostly " * pop_name(child)
 const POP_FRACTION_PREFIX = "popfrac:"
 is_pop_fraction(col::AbstractString) = startswith(col, POP_FRACTION_PREFIX)
 pop_fraction_token(path::AbstractString) = POP_FRACTION_PREFIX * String(path)
+pop_fraction_path(token::AbstractString) = String(chopprefix(token, POP_FRACTION_PREFIX))
 # a feature label for each token — its pop's display label among the picked ones (`pop_display_labels`:
 # the leaf name, climbing the path where two picked pops share it) + " share" — stored with the run
 function pop_fraction_labels(tokens)::Dict{String,String}
-    path(t) = t[ncodeunits(POP_FRACTION_PREFIX)+1:end]
-    lab = pop_display_labels([path(t) for t in tokens])
-    Dict{String,String}(t => lab[path(t)] * " share" for t in tokens)
+    lab = pop_display_labels([pop_fraction_path(t) for t in tokens])
+    Dict{String,String}(t => lab[pop_fraction_path(t)] * " share" for t in tokens)
 end
 
 """The `popfrac:` tokens a Cluster tracks run on segmentation `vn` can pick: one per stored flow pop."""
@@ -295,7 +295,7 @@ The `popfrac:<path>` column for these tracks of one segmentation — `nothing` w
 population. `_pop_df_tracks` (plots, the cluster heatmap), the behaviour cards and Cluster tracks read it.
 """
 function track_pop_fraction_column(img::CciaImage, vn::AbstractString, token::AbstractString, track_ids)
-    fr = track_pop_fractions(img; value_name = vn, pop = token[ncodeunits(POP_FRACTION_PREFIX)+1:end])
+    fr = track_pop_fractions(img; value_name = vn, pop = pop_fraction_path(token))
     fr === nothing ? nothing : Float64[get(fr, Int(t), NaN) for t in track_ids]
 end
 
@@ -331,7 +331,7 @@ function add_track_pop_fractions!(df, imgs, tokens)::Vector{String}
             uid, vn = string(first(g.uID)), string(first(g.value_name))
             img = get(by_uid, uid, nothing)
             v = img === nothing ? nothing : track_pop_fraction_column(img, vn, tok, g.label)
-            v === nothing && (push!(problems, "$uid/$vn has no $(tok[ncodeunits(POP_FRACTION_PREFIX)+1:end])"); continue)
+            v === nothing && (push!(problems, "$uid/$vn has no $(pop_fraction_path(tok))"); continue)
             col[parentindices(g)[1]] = v
         end
         df[!, tok] = col

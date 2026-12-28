@@ -233,6 +233,8 @@ function _tracks_delete!(img, run; on_log = _ -> nothing)
     ok || error("deleting track set '$(run.label)' failed — see the log")
     prune_stale_hmmfit!(props; on_log)   # the HMM state columns went with the track-derived `live.*`
     prune_stale_hmm_qc!(img, vn; on_log) # … and so did those runs: their QC goes too
+    prune_stale_contact_qc!(img, vn; on_log)      # contacts and aggregates of tracked cells are `live.*` too
+    prune_stale_aggregate_qc!(img, vn; on_log)
     _tracks_qc_after_delete!(img, vn, props, run.key; on_log)
     if isempty(label_track_sources(img, vn))
         _rm_if(img_track_props_path(img, vn); on_log)
@@ -253,10 +255,12 @@ end
 # When the deleted set was one of the sources the record's `run` describes, that run is recomputed for
 # its remaining sources; with none left, its counts and finding go. Advisory: never fails the delete.
 function _tracks_qc_after_delete!(img, vn, props, removed::AbstractString; on_log = _ -> nothing)
+    # no tracks left: nothing for any of the tracking steps' records to describe
+    isempty(label_track_sources(img, vn)) &&
+        return foreach(f -> drop_qc!(img, f, vn; on_log), _TRACKING_QC_FUNS)
     fun = "tracking.bayesian_tracking"
     doc = read_qc(img, fun, vn)
     doc === nothing && return
-    isempty(label_track_sources(img, vn)) && return _rm_if(qc_path(img, fun, vn); on_log)
     run  = get(doc, :run, nothing)
     srcs = run === nothing ? String[] : String.(collect(get(run, :trackSources, String[])))
     keep = filter(!=(removed), srcs)
@@ -317,31 +321,31 @@ _file_runs(kind, suffixes) =
 
 function _graph_delete!(img, run; on_log = _ -> nothing)
     _rm_if(img_spatial_graph_path(img, run.key); on_log)
-    _rm_if(qc_path(img, "spatialAnalysis.cellNeighbours", run.key); on_log)
+    drop_qc!(img, "spatialAnalysis.cellNeighbours", run.key; on_log)
 end
 
 function _stats_delete!(img, run; on_log = _ -> nothing)
     _rm_if(img_stats_path(img, run.key); on_log)
-    _rm_if(qc_path(img, "spatialAnalysis.neighbourStats", run.key); on_log)
+    drop_qc!(img, "spatialAnalysis.neighbourStats", run.key; on_log)
 end
 
 function _patterns_delete!(img, run; on_log = _ -> nothing)
     _rm_if(img_pattern_path(img, run.key); on_log)
-    _rm_if(qc_path(img, "spatialAnalysis.spatialPattern", run.key); on_log)
+    drop_qc!(img, "spatialAnalysis.spatialPattern", run.key; on_log)
 end
 
 # The ROI set only. Its reviews (`roiReviews/`) are user work, like gates (`ANALYSIS_KEEP`), and a
 # re-run under the same name re-attaches them by ROI id (ROI_TRIAGE_PLAN Decisions 5–6).
 function _proximity_delete!(img, run; on_log = _ -> nothing)
     _rm_if(img_proximity_path(img, run.key); on_log)
-    _rm_if(qc_path(img, "spatialAnalysis.proximityProfile", run.key); on_log)
+    drop_qc!(img, "spatialAnalysis.proximityProfile", run.key; on_log)
 end
 
 # A region-edge run: its boundary and shape files + QC, and its columns in whichever cell table carries them.
 function _region_edge_delete!(img, run; on_log = _ -> nothing)
     _rm_if(img_region_edge_path(img, run.key); on_log)
     _rm_if(img_region_edge_mask_path(img, run.key); on_log)
-    _rm_if(qc_path(img, "spatialAnalysis.regionEdge", run.key); on_log)
+    drop_qc!(img, "spatialAnalysis.regionEdge", run.key; on_log)
     for vn in _run_segs(img)
         p = img_label_props_path(img, vn)
         cols = region_edge_stale_cols(_run_obs_cols(p), run.key)
@@ -353,7 +357,7 @@ end
 
 function _rois_delete!(img, run; on_log = _ -> nothing)
     _rm_if(img_rois_path(img, run.key); on_log)
-    _rm_if(qc_path(img, "spatialAnalysis.roiDiscovery", run.key); on_log)
+    drop_qc!(img, "spatialAnalysis.roiDiscovery", run.key; on_log)
 end
 
 # `{pt}.cell.contact#{target}` (+ min_distance / contact_id, and the mesh route's optional
@@ -461,7 +465,7 @@ function _motifs_delete!(img, run; on_log = _ -> nothing)
     MOTIF_SEQUENCE_COL in _run_obs_cols(tp) && (label_props(tp) |> drop_obs([MOTIF_SEQUENCE_COL]) |> save!)
     sidecar = _motiffeatures_path(p)
     drop_props_sidecar_keys!(sidecar, read_props_sidecar(sidecar), [vn])
-    _rm_if(qc_path(img, "behaviour.motif_discovery", vn); on_log)
+    drop_qc!(img, "behaviour.motif_discovery", vn; on_log)
 end
 
 # ── branching: one run per output value_name (independent of its input segmentation) ───────────
@@ -479,7 +483,7 @@ function _branching_delete!(img, run; on_log = _ -> nothing)
         end
     end
     _rm_if(joinpath(img_label_props_dir(img), b * BRANCH_PROPS_SUFFIX * ".h5ad"); on_log)
-    _rm_if(qc_path(img, "segment.branching", b); on_log)
+    drop_qc!(img, "segment.branching", b; on_log)
     commit_state!(img) do raw
         entries = get(raw, "branch_labels", Dict{String,Any}())
         raw["branch_labels"] = Dict{String,Any}(String(k) => v for (k, v) in entries if string(k) != b)

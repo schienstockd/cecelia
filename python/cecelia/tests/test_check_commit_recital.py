@@ -489,6 +489,44 @@ class FiledTest(unittest.TestCase):
             self.assertIsNotNone(reason, file)
             self.assertIn("this branch changes", reason)
 
+    def _shown_older(self, older=True, **over):
+        append_event("base_check", {"slug": "fanout-aaaaaaaa", "file": "staged.py", "older": older},
+                     **{"commit": self.head, "branch": "feat/x", **over})
+
+    @staticmethod
+    def _night(value="true"):
+        """The environment git gives the hook when `git -c cecelia.nightFix=…` runs the commit."""
+        return mock.patch.dict(os.environ, {"GIT_CONFIG_PARAMETERS": f"'cecelia.nightfix'='{value}'"})
+
+    def test_an_interactive_commit_cannot_file_an_older_finding_in_a_changed_file(self):
+        self._shown_older()   # even with a night fix's row for it, or the setting left in a config file
+        self.assertIn("this branch changes", self._check("staged.py"))
+        self._git("config", "cecelia.nightFix", "true")
+        self.assertIn("this branch changes", self._check("staged.py"))
+
+    def test_a_night_fix_can_file_only_what_was_shown_to_be_older(self):
+        with self._night():
+            self.assertIn("this branch changes", self._check("staged.py"))
+            for over in ({"older": False}, {"branch": "feat/y"}, {"commit": "0" * 40}):
+                self._shown_older(**over)
+                self.assertIn("this branch changes", self._check("staged.py"), over)
+            self._shown_older()
+            self.assertIsNone(self._check("staged.py"))
+            self.assertIn("no issue number", self._check("staged.py", "later"))
+            self._shown_older(older=False)   # the last answer counts
+            self.assertIn("this branch changes", self._check("staged.py"))
+        with self._night("false"):
+            self._shown_older()
+            self.assertIn("this branch changes", self._check("staged.py"))
+
+    def test_git_passes_the_night_setting_to_its_hook(self):
+        hooks = self.repo.parent / "hooks"
+        hooks.mkdir()
+        (hooks / "commit-msg").write_text("#!/bin/sh\ngit config --show-scope --get cecelia.nightFix > ../seen || true\n", encoding="utf-8")
+        (hooks / "commit-msg").chmod(0o755)
+        self._git("-c", f"core.hooksPath={hooks}", "-c", "cecelia.nightFix=true", "commit", "-q", "-m", "x")
+        self.assertEqual((self.repo.parent / "seen").read_text(encoding="utf-8"), "command\ttrue\n")
+
     def test_it_needs_the_issue_number(self):
         for reason in ("later", "12", "issue #12"):
             self.assertIn("no issue number", self._check("untouched.py", reason))

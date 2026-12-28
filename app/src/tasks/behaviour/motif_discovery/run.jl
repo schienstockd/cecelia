@@ -37,12 +37,17 @@ function _run_task(task::MotifDiscovery, imgs::Vector{CciaImage}, params::Dict{S
     length(vn_groups) == 1 ||
         (on_log("[ERROR] Motif discovery: all populations must come from a single segmentation (got value_names $(sort(collect(keys(vn_groups)))))"); return nothing)
     suffix = first(keys(vn_groups))
-    vn0, tcol = _motif_temporal(imgs, p.pops, default_vn)
+    _, tcol = _motif_temporal(imgs, p.pops, default_vn)
     isnothing(tcol) &&
         (on_log("[ERROR] No temporal column in the selected segmentation(s) — motif discovery needs a timecourse"); return nothing)
 
-    hmm_col, err = _motif_hmm_col(p.hmmState,
-                                  col_names(label_props(img_label_props_path(imgs[1], vn0)); data_type = :obs))
+    # any image's columns: the first may have no states, and is then left out of the pool
+    obs = String[]
+    for (img, vn) in pop_segments(imgs, p.pops)
+        path = img_label_props_path(img, vn)
+        isfile(path) && union!(obs, col_names(label_props(path); data_type = :obs))
+    end
+    hmm_col, err = _motif_hmm_col(p.hmmState, obs)
     isnothing(hmm_col) && (on_log("[ERROR] Motif discovery: $err"); return nothing)
     on_log("[INFO] Motif discovery: HMM state column $(hmm_col)")
     feature_cols = vcat(_MOTIF_MOTION_COLS, [hmm_col])
