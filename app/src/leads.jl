@@ -440,14 +440,22 @@ function _lead_check_definition(t::LeadTable, c::LeadContrast)::Union{LeadCheck,
     how = Dict(d => _lead_any((a, b) -> lead_measures_related(a, b; channels = t.channels), src, [d]) for d in t.definition)
     hit = sort!([d for (d, r) in how if r === true])
     c.kind == LEAD_ATTR && !isempty(hit) && return LeadCheck(LEAD_DEFINITION, "", LEAD_NOT_RUN, Dict{String,Any}("definedBy" => sort(t.definition)),
-        "$(only(c.pops)) is cut on $(join(hit, ", ")), and not the same way on every image compared, which alone could make $(c.measure) differ")
+        "$(only(c.pops)) is cut on $(_lead_named(hit)), and not the same way on every image compared, which alone could make $(c.measure) differ")
     isempty(hit) || _lead_refuse("$(c.pops[1]) and $(c.pops[2]) are told apart by $(join(hit, ", ")), which $(c.measure) " *
         "is, is built from or shares its steps with: they differ by definition. Compare a measure that did not define them")
     unknown = sort!([d for (d, r) in how if r === nothing])
     numbers = Dict{String,Any}("definedBy" => sort(t.definition))
-    isempty(unknown) ? LeadCheck(LEAD_DEFINITION, "", LEAD_PASSED, numbers, "") :
-        LeadCheck(LEAD_DEFINITION, "", LEAD_NOT_RUN, numbers,
-                  "Not known whether $(c.measure) and $(join(unknown, ", ")), which $(c.kind == LEAD_ATTR ? "is gated differently between images" : "tells the populations apart"), are built from each other")
+    isempty(unknown) && return LeadCheck(LEAD_DEFINITION, "", LEAD_PASSED, numbers, "")
+    numbers["unknown"] = unknown
+    LeadCheck(LEAD_DEFINITION, "", LEAD_NOT_RUN, numbers, _lead_definition_note(c.measure, unknown; groups = c.kind == LEAD_ATTR))
+end
+
+# A cluster run or a gate can use dozens of measures: three are named, the rest counted.
+_lead_named(names)::String = join(names[1:min(3, end)], ", ") * (length(names) > 3 ? " and $(length(names) - 3) more" : "")
+
+# The open question of the definition check.
+function _lead_definition_note(measure::AbstractString, names; groups::Bool)::String
+    string("Not known whether ", measure, " is linked to what ", groups ? "the gate uses, which differs between images" : "tells the populations apart", ": ", _lead_named(names))
 end
 
 # What every entry point needs first: the rows, each side's replicate values, and which replicates count.

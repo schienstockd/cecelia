@@ -357,6 +357,7 @@ end
     r = lead_compare(with(["my.score"]), c)
     @test _lead_status(r, "definition") == "notRun" && _lead_check(r, "definition") in lead_open_questions(r)
     @test occursin("my.score", _lead_check(r, "definition").note)
+    @test _lead_check(r, "definition").numbers["unknown"] == ["my.score"]
     # by what the compared measure is made of
     @test occursin("differ by definition", _lead_reason(() -> lead_compare(with(["live.cell.angle"]; sources = ["live.cell.speed"]), c)))
     # one population between groups is gated the same way in both: nothing by definition

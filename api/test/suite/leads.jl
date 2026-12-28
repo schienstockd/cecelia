@@ -320,6 +320,11 @@ end
     @test [v["value"] for v in l["values"] if v["side"] == 2] == [9.0, 11.0] && l["checks"][1]["numbers"]["effects"]["A"] == 1.0
     @test leads_numbers_line(l, ("mouse", "mice")) == "speed · a 10.0, b 8.0 · 25 % higher · 2 of 2 mice agree · p = 0.001 (0.001 over all comparisons)"
     @test row["effect"] == -2.0 && row["values"][1]["side"] == 1          # the ledger's row is left as it was
+    # what tells the populations apart: in words, each once, and no more than three
+    push!(row["checks"], Dict{String,Any}("check" => "definition", "at" => "", "status" => "notRun", "note" => "raw", "numbers" => Dict{String,Any}("unknown" =>
+        ["live.cell.hmm.state.movement.1", "live.cell.hmm.state.movement.2", "live.cell.hmm.transitions.movement.1_2", "live.cell.speed", "live.track.speed", "spatial.comp.B_qc__tracked.default"])))
+    q = only(only(leads_judge([Dict{String,Any}("comparison" => "c1", "text" => "a is faster than b.", "why" => "")], [row], [row]).leads)["openQuestions"])
+    @test q["text"] == "Not known whether live.track.speed is linked to what tells the populations apart: HMM states (movement), HMM transitions (movement), speed and 1 more"
 end
 
 @testset "leads: a run that is stopped, fails, or was cut off" begin

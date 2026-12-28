@@ -43,10 +43,15 @@ function leads_measure_words(col::AbstractString)::String
     col == "centroid_z" && return "depth"
     endswith(col, ".mean") && return leads_measure_words(chopsuffix(col, ".mean")) * " (track mean)"
     m = match(r"^spatial\.[^.]+\.([^.]+)\.(.+)$", col)
-    m === nothing || return string(replace(m[1], "_" => " "), " (", m[2], ")")
+    m === nothing || return string(replace(m[1], r"_+" => " "), " (", m[2], ")")
     # a channel is a name: keep its spelling
     !occursin(r"^\w+\.", col) && occursin(r"[A-Z]", col) ? String(col) : Cecelia.methods_measure_phrase(col)
 end
+
+# The measures that tell two populations apart, in words, each once: a cluster run takes an HMM run's every state and
+# transition, and a cell's speed beside its track's.
+_leads_defining_words(cols)::Vector{String} =
+    unique(leads_measure_words(replace(col, r"^(live\.cell\.hmm\.(?:state|transitions)\..+)\.[^.]+$" => s"\1")) for col in cols)
 
 # An engine note for a reader: measures in words, replicates by the design's word.
 function _leads_reader_text(text::AbstractString, cols, noun)::String
@@ -82,6 +87,11 @@ end
 # One ledger row as an item. `claim` is the model's part (`leads_check_find`), nothing for a comparison it did not name.
 function _leads_item(id::AbstractString, row::AbstractDict, v::LeadVerdict, claim = nothing)::Dict{String,Any}
     row = _leads_oriented(row)
+    for ch in row["checks"]
+        cols = get(ch["numbers"], "unknown", nothing)
+        ch["check"] == "definition" && cols !== nothing || continue
+        ch["note"] = Cecelia._lead_definition_note(row["contrast"]["measure"], _leads_defining_words(String.(cols)); groups = !isempty(row["contrast"]["groups"]))
+    end
     item = Dict{String,Any}(k => row[k] for k in ("key", "contrast", "pairing", "values", "effect", "percent", "n",
                                                   "nAgree", "nReplicates", "p", "test", "replicatesLeftOut", "imagesDropped", "checks"))
     merge!(item, Dict{String,Any}(
