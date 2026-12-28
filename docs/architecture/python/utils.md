@@ -3,7 +3,7 @@
 > **Generated** by `scripts/architecture/python_extract.py` — do not edit; run `pixi run arch-diagrams`.
 
 
-`cecelia.utils` is 65 modules, 24.8k lines. Which ones carry the weight, and how they lean on each other.
+`cecelia.utils` is 65 modules, 24.9k lines. Which ones carry the weight, and how they lean on each other.
 
 ## The 20 most-imported modules
 

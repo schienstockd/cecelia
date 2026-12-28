@@ -11,6 +11,9 @@ follow motion in dim images, the data the step is for (#3263). Also filed: *Gate
 movie drifted (#3264), and the bilateral filter distorts floating-point images in 0–1 (#3266). None is fixed
 here (Decision 6), and no pixel changes in this PR. Behaviour below Methods resolution is in
 [`docs/CLEANUP.md`](../../CLEANUP.md) → *Smoothing*.
+**Re-read 2026-12-28**, when #3263 and #3264 were fixed: rows 14 and 30 describe the code before that. The
+text and the option help now say that dim images are scaled up for the flow estimate; the gate's noise and the
+factor for the brightness range come from the data area.
 
 An audit runs nothing on real data, so there is no command, data or numbers section: the planted checks it ran
 are named in the tables, and the ones worth keeping are tests.
@@ -24,14 +27,14 @@ under `task_output_effect`, the definition before it.
 
 ```methods-audit
 task: cleanupImages.smooth
-5b8e986404db  app/src/tasks/cleanupImages/smooth.json#methodsText
+cdb68c19f956  app/src/tasks/cleanupImages/smooth.json#methodsText
 c577272d9c1d  app/src/tasks/cleanupImages/smooth.json#purpose
 8daa02d4f9ce  app/src/tasks/cleanupImages/smooth.json#useWhen
 4b649ad63cc6  app/src/tasks/cleanupImages/smooth.json#notWhen
 8ef01baa6cad  app/src/tasks/cleanupImages/smooth.json#citations
 77beb5b18759  app/src/tasks/cleanupImages/smooth.json#params.label
 421163030685  app/src/tasks/cleanupImages/smooth.json#params.default
-73b7449b4fac  app/src/tasks/cleanupImages/smooth.json#params.options
+5a45cfab5e7c  app/src/tasks/cleanupImages/smooth.json#params.options
 6e596dc5b8ce  app/src/tasks/cleanupImages/smooth.json#params.tip
 9e051f57a580  app/src/tasks/cleanupImages/smooth.json#params.tips
 591eb4e9962b  app/src/tasks/cleanupImages/smooth.json#params.showIf
@@ -45,7 +48,7 @@ ccb35a463140  app/src/tasks/cleanupImages/smooth.jl:_smooth_metrics
 32c3a463adb6  app/src/tasks/cleanupImages/smooth.jl:_run_task
 dc63aee4a47a  app/src/model/image.jl:channel_indices
 b637809b1f88  app/src/tasks/task/sections.jl:_apply_param_requires_by_axes
-3904a8e5c1c9  app/src/tasks/cleanupImages/smooth_run.py:run
+6d5ca0d6b639  app/src/tasks/cleanupImages/smooth_run.py:run
 a0fbc233aa33  app/src/tasks/cleanupImages/smooth_run.py:_axis_len
 46a087e60f97  app/src/tasks/cleanupImages/smooth_run.py:_plane_slice
 a62916357ba5  python/cecelia/utils/smooth_utils.py:GAIN_SAMPLE_PLANES
@@ -53,9 +56,15 @@ a62916357ba5  python/cecelia/utils/smooth_utils.py:GAIN_SAMPLE_PLANES
 ed399c2503ec  python/cecelia/utils/smooth_utils.py:_inv_anscombe
 f633663bd9f7  python/cecelia/utils/smooth_utils.py:_bilateral_vst
 d47fe7e4806c  python/cecelia/utils/smooth_utils.py:build_spatial_fn
-14c4a9f024a1  python/cecelia/utils/smooth_utils.py:estimate_gain
-2f3e9c272d2e  python/cecelia/utils/smooth_utils.py:estimate_gate_sigma
-87090b71023c  python/cecelia/utils/smooth_utils.py:smooth_timepoint
+8ece95fd2b4a  python/cecelia/utils/smooth_utils.py:estimate_gain
+4b6818a20836  python/cecelia/utils/smooth_utils.py:_sample_planes
+ac1bcfbcca34  python/cecelia/utils/smooth_utils.py:FLOW_GUIDE_LEVEL
+d6bdd4457cd7  python/cecelia/utils/smooth_utils.py:_in_box
+81c88ab5c830  python/cecelia/utils/smooth_utils.py:_shared_box
+1447d99fbeda  python/cecelia/utils/smooth_utils.py:estimate_flow_scale
+241635cf1430  python/cecelia/utils/smooth_utils.py:estimate_gate_sigma
+406247d1bbc4  python/cecelia/utils/zarr_utils.py:read_valid_box
+ba016b1b257b  python/cecelia/utils/smooth_utils.py:smooth_timepoint
 90d5586f053f  python/cecelia/utils/smooth_utils.py:apply_gain
 31468babbdda  pixi.toml#pypi-dependencies.coastal
 ```
@@ -84,7 +93,7 @@ Status: **match**, **drift**, **unstated**, **stated elsewhere**, as in the
 | 11 | Mean "inflates masks ~34%" | the record behind it gives 19% (area 139 → 165) and, in an earlier pass, 45% at the default window; 34% was window 5 (`SMOOTHING_PLAN.md`) | **drift** | number dropped |
 | 12 | Gated: "averages only where frames agree, so moving cells stay sharp" | `cs:_match` | match | `test_gated_keeps_the_moving_feature_the_median_flattens` |
 | 13 | Gated: "Minutes per channel", and the figure's cost row | the match is computed once for all channels (`su:smooth_timepoint`); timed 81 ms for 1 channel, 88 ms for 4 | **drift** | help and cost row corrected; `smoothVis.test.ts` |
-| 14 | Farneback: warps neighbours onto the centre, then averages | `cs:flow_warped_frames`; on dim data the flow is ≈ 0 and nothing is warped | match on bright data, **drift** on dim | help corrected, stated in the text; **new:** `test_farneback_follows_bright_cells_and_is_a_plain_mean_on_dim_ones`; **filed #3263** |
+| 14 | Farneback: warps neighbours onto the centre, then averages | `cs:flow_warped_frames`; on dim data the flow is ≈ 0 and nothing is warped | match on bright data, **drift** on dim | help corrected, stated in the text; **new:** `test_farneback_follows_bright_and_dim_cells`; **filed #3263**, fixed 2026-12-28 |
 | 15 | Max shift: a "per-pixel flow clamp" | past it the pixel is averaged **unwarped**, not clamped (`cs:_warp_by_flow`) | **drift** | tip corrected; **new:** `test_a_shift_over_the_limit_is_averaged_unwarped` |
 | 16 | Restore dynamic range: "one gain for all smoothed channels, so cross-channel ratios hold" | `su:estimate_gain`, `su:apply_gain` | match among smoothed channels | row 3's test |
 | 17 | Defaults: gaussian, 1.0, 10, 3, 0.6, 3 frames, median, 8, on | same in `smooth.json`, `parse_smooth_params`, `run`; the Julia fallback of 1 frame is the still-image case | match | `typed_params.jl`, `meta_and_branching.jl` |
@@ -113,7 +122,7 @@ Which sentence each setting prints is pinned by *Methods report — smoothing st
 | 27 | How the factor is estimated; rounding and clipping at the data type's maximum | `su:estimate_gain`, `su:apply_gain` |
 | 28 | Bilateral neighbourhood cut at about 1.5σ; tolerance in shot-noise SDs | OpenCV, `d = -1` |
 | 29 | Gate: ±1 px match, 5 × 5 patch, noise from up to 3 planes and the first 8 timepoints, shared by all channels | `cs:_match`, `su:estimate_gate_sigma`; `test_gated_applies_ONE_gate_to_every_channel` |
-| 30 | Gate noise counts drift-correction padding, so more drift means less smoothing: **filed #3264** | `su:estimate_gate_sigma` |
+| 30 | Gate noise counts drift-correction padding, so more drift means less smoothing: **filed #3264**, fixed 2026-12-28 | `su:estimate_gate_sigma`; `test_padding_does_not_lower_the_gate_noise` |
 | 31 | The drift-correction warning goes by the version's name | `smooth.jl` `_run_task` |
 
 **Counts.** C1, 19 claims: 10 match, 9 drift (rows 2, 3, 5, 7, 10, 11, 13, 14, 15), all in tips, help and QC text.

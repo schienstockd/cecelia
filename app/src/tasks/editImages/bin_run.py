@@ -35,7 +35,7 @@ def _bin_frame(frame, y_pos, x_pos, fy, fx, reducer, out_dtype):
         block[y_pos] = fy
     if fx > 1:
         block[x_pos] = fx
-    return block_reduce(frame, block_size=tuple(block), func=reducer).astype(out_dtype, copy=False)
+    return zarr_utils.cast_to_store(block_reduce(frame, block_size=tuple(block), func=reducer), out_dtype)
 
 
 def run(params):

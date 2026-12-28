@@ -922,12 +922,13 @@ def _listed_in(have: _t.Iterable[dict], f: Finding, why: str) -> int | None:
 
 
 def file_tags(tags: _t.Mapping[str, str], found: _t.Mapping[str, Finding], older: _t.Mapping[str, _t.Mapping[str, _t.Any]],
-              branch: str, commit: str, gh: "_t.Any | None" = None, own: _t.Collection[int] = ()) -> tuple[dict[str, str], list[tuple[int, str]]]:
+              branch: str, commit: str, gh: "_t.Any | None" = None, own: _t.Collection[int] = (),
+              tree: pathlib.Path = _REPO) -> tuple[dict[str, str], list[tuple[int, str]]]:
     """`tags` (slug → tag) with an issue's `#N` in each `filed` one, and the issues, `[(number, title)]`. The findings (`found`)
     are ones shown to be older than the fix (`older`, `older.check`). One that an open issue, or one declined as not ordinary, lists already (`_listed_in`; never
     one of the fix's `own`, which its PR closes) goes to that one; the rest go into one new issue (`follow_up`). Raises `CantFile`, naming them, when GitHub or the public-text check
     refuses: the fix then stops rather than drop a wrong result. Each is logged with its number (`older.log`), so a later
-    run of the same fix files none twice."""
+    run of the same fix files none twice. `tree`: the fix's worktree, whose lines the findings name."""
     out = dict(tags)
     asked = {slug: m[2] for slug, t in tags.items() if (m := _FILED_TAG.match(t))}
     if not asked:
@@ -945,7 +946,7 @@ def file_tags(tags: _t.Mapping[str, str], found: _t.Mapping[str, Finding], older
         numbers |= {f.slug: n for f, why, _ in sites if (n := _listed_in(have, f, why))}
         if new := [site for site in sites if site[0].slug not in numbers]:
             one = follow_up(new, branch)
-            n, _ = af.file_issue(gh, **one, uids=_issues.known_uids(), new=True)
+            n, _ = af.file_issue(gh, **one, uids=_issues.known_uids(), new=True, commit_of=lambda w: af.pushed_commit(w, tree))
             if n is None:
                 raise CantFile("the follow-up issue has no number")
             issues.append((n, one["title"]))
@@ -1470,7 +1471,7 @@ def bug_job(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch: s
                handback=handback, normalise=lambda answer: _keyed(answer, bugs), rechecks=True,
                merges=lambda answer: merges_itself(bugs, answer),
                log_tokens=lambda counts: _log_tokens(record, bugs, counts, auto_log, mark),
-               file_found=file_found, cap_usd=session_cap(1 if mark else len(bugs)),
+               file_found=lambda answer: file_found(answer, tree=tree), cap_usd=session_cap(1 if mark else len(bugs)),
                goes_on=(mark or {}).get("resumes", 0) < _rv.MAX_RESUMES,
                about="\n\n".join("\n".join([b["title"], *_rv._bug_lines(b)]) for b in bugs),
                issues=frozenset(b["number"] for b in bugs))
@@ -1491,9 +1492,9 @@ def note_attempts(bugs: _t.Sequence[dict], auto_log: pathlib.Path | None, gh: "_
             print(f"  {b['id']}: the attempt isn't noted on its issue: {str(e)[:200]}", file=sys.stderr)
 
 
-def file_found(answer: dict, gh: "_t.Any | None" = None) -> list[tuple[int, str]]:
+def file_found(answer: dict, gh: "_t.Any | None" = None, tree: pathlib.Path = _REPO) -> list[tuple[int, str]]:
     """File each `found` defect of `answer` as an agent-found issue; `[(number, title)]`. One that
-    can't be filed (no evidence, the backstop, GitHub down) is printed and skipped: it must not stop the PR."""
+    can't be filed (no evidence, the backstop, GitHub down) is printed and skipped: it must not stop the PR. `tree`: the worktree it was found in."""
     found = answer.get("found") or []
     if not found:
         return []
@@ -1505,7 +1506,8 @@ def file_found(answer: dict, gh: "_t.Any | None" = None) -> list[tuple[int, str]
             n, _ = af.file_issue(gh, title=f["title"], where=(f.get("where") or "").strip() or None, uids=_issues.known_uids(),
                                  text=f"{f.get('kind')}: {af.clip(f.get('evidence') or '', 25)}"
                                  + (f"\n{af.WHO}: {af.clip(f['who_hits'], 20)}" if f.get("who_hits") else ""),
-                                 found=f"{f['what']}\n\n{f.get('evidence') or ''}")
+                                 found=f"{f['what']}\n\n{f.get('evidence') or ''}",
+                                 commit_of=lambda w: af.pushed_commit(w, tree))
         except (af.AgentFoundError, _issues.GhError) as e:
             print(f"  found, not filed ({f['title'][:60]}): {e}", file=sys.stderr)
             continue
@@ -2013,7 +2015,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             try:
                 if own := set_aside():
                     return stop("it left open what counts as its own fault: " + "; ".join(f"{s}: {w}" for s, w in own.items()))
-                tags, issues = file_tags(tags, found, older, branch, parent, own=job.issues)
+                tags, issues = file_tags(tags, found, older, branch, parent, own=job.issues, tree=tree)
             except RateLimited as e:
                 stop(f"usage limit while tagging again: {str(e)[:120]}", later=True)
                 raise

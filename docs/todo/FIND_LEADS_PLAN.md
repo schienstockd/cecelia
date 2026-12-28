@@ -1,7 +1,7 @@
 # Find leads: let Claude look for claims in a set
 
-**Status:** P1 (the engine) and P2 (the two turns, routes, entry) built (2026-12-26); the test that decides
-(below) passed for both contrasts. Next: P3, the interface. Source brief:
+**Status:** P1 (the engine), P2 (the two turns, routes, entry) and P3 (the interface) built (2026-12-26); the test that
+decides (below) passed for both contrasts. Next: P4, the handoff. Source brief:
 [`../archive/HYPOTHESIS_LOOP_PROMPT.md`](../archive/HYPOTHESIS_LOOP_PROMPT.md), cut down (see *What was cut*).
 
 ## Goal
@@ -197,8 +197,17 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
     No image with both → refused. A channel some images lack is not offered.
   - Between groups, a size in pixels needs one pixel size in all images, and depth a recorded one in all; otherwise refused, and
     as a check it could not run.
-- **The test below, on the built path: passed** (2026-12-26). P3's button is shown.
-- **P3 interface.** Button, popover (blocked, ready, running, done), leads and maybes with Claim and Drop.
+- **The test below, on the built path: passed** (2026-12-26). The button is shown.
+- **P3 interface.** Built: `components/FindLeadsButton.vue` (button and popover), `components/blackboard/LeadsEntry.vue` (the
+  entry), `stores/leads.ts`. Settled while building:
+  - The button shows whenever AI is on.
+  - Claim records the decision and nothing else. P4 adds the plot and the claim box in `LeadsEntry.vue` → `claim`,
+    and the same way in for a lead already marked to claim, which today shows only Undo.
+  - Every lead and maybe draws its own values, one dot per replicate; "no plot" on one means no board plot to open.
+  - A dropped lead stays in view, struck through, with Undo; chips filter by decision.
+  - Checks that held are under "Full text" only: the meta has no name for them that a reader would know.
+  - The end of a run is a toast that stays until closed and opens the entry; none when the user stopped it, or has that
+    set's popover open.
 - **P4 handoff.** Plot, claim box, `source`, the same-mice finding. The plot reader has to learn to keep a shared cell in
   both populations (`_targets_frame` reads them together, one row per cell); until then a pair that shares cells gets no plot. The same reader
   has to leave out movies with only one of the populations.

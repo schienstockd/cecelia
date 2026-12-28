@@ -5,6 +5,7 @@
 
 import { parseAuthorStamp, type AuthorStamp } from './authorStamp'
 import { getJson, postJson, tryApi } from './api'
+import { parseLeadsCounts, parseLeadsMeta, type LeadsCounts, type LeadsMeta } from './leadsApi'
 
 /** PROJECT_MEMORY_PLAN Decision 3 — `status ∈ (open | resolved | parked)` on every entry, missing
  *  backfills as "open" server-side; kept as a literal union so a bad enum value gets caught at compile
@@ -142,6 +143,7 @@ export interface BlackboardEntrySummary {
   sectionCount?: number          // on an entry with `### sNN ·` / `dNN` / `mNN` sections: how many
   sectionsMarked?: number        // … and how many of them a person has marked
   knowledge?: Knowledge          // P4 — lab knowledge, carried into run copies
+  leads?: LeadsCounts            // a Find leads entry: how many, and how many wait for a decision
 }
 
 /** One full entry — the shape returned by `GET /api/blackboard/entry`. `content` is the LIVE entry.md
@@ -166,6 +168,7 @@ export interface BlackboardEntry {
   agentRun?: AgentRun
   sectionOutcomes?: Record<string, SectionOutcome>
   knowledge?: Knowledge
+  leads?: LeadsMeta              // a Find leads entry: its findings and the decisions on them
 }
 
 interface ListResp    { entries?: unknown[] }
@@ -179,6 +182,7 @@ function parseSummary(raw: unknown): BlackboardEntrySummary | null {
   const outcome = parseOutcome(r.outcome)
   const agentRun = parseAgentRun(r.agentRun)
   const knowledge = parseKnowledge(r.knowledge)
+  const leads = parseLeadsCounts(r.leads)
   return {
     entryId,
     title:            typeof r.title === 'string' ? r.title : '',
@@ -192,6 +196,7 @@ function parseSummary(raw: unknown): BlackboardEntrySummary | null {
       ? { sectionCount: r.sectionCount, sectionsMarked: typeof r.sectionsMarked === 'number' ? r.sectionsMarked : 0 }
       : {}),
     ...(knowledge ? { knowledge } : {}),
+    ...(leads ? { leads } : {}),
   }
 }
 
@@ -214,6 +219,7 @@ function parseEntry(raw: unknown): BlackboardEntry | null {
   const agentRun = parseAgentRun(r.agentRun)
   const sectionOutcomes = parseSectionOutcomes(r.sectionOutcomes)
   const knowledge = parseKnowledge(r.knowledge)
+  const leads = parseLeadsMeta(r.leads)
   return {
     entryId,
     title:     typeof r.title === 'string' ? r.title : '',
@@ -230,6 +236,7 @@ function parseEntry(raw: unknown): BlackboardEntry | null {
     ...(agentRun ? { agentRun } : {}),
     ...(sectionOutcomes ? { sectionOutcomes } : {}),
     ...(knowledge ? { knowledge } : {}),
+    ...(leads ? { leads } : {}),
   }
 }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, computed, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useWsStore } from './stores/ws'
 import { useSettingsStore } from './stores/settings'
 import { useAppControlStore } from './stores/appControl'
@@ -16,6 +16,8 @@ import CorrectionCockpit from './components/correction/CorrectionCockpit.vue'
 import KiwiCockpit from './components/kiwi/KiwiCockpit.vue'
 import ToastHost from './components/ToastHost.vue'
 import { useToast } from './composables/useToast'
+import { useLeadsStore } from './stores/leads'
+import { leadsToast } from './utils/leads'
 import { useTaskStore } from './stores/tasks'
 import { useProjectStore } from './stores/project'
 import { useLogStore } from './stores/log'
@@ -139,6 +141,16 @@ watch(() => taskStore.lastStarted, (t) => {
   if (t) toast.add({ severity: 'success', summary: 'Started', life: 2500,
                      detail: `${t.label} — running in the background` })
 })
+// A Find leads run takes minutes, so it often ends while the user is on another page: say so, with the way to its entry.
+// Stays until closed. Not while its own popover is open, which shows the same.
+if (!popout) {
+  const leads = useLeadsStore()
+  const router = useRouter()
+  watch(() => leads.ended, e => {
+    const t = e && leads.openSet !== e.setUid ? leadsToast(e) : null
+    if (t) toast.add({ ...t, ...(e!.entryId ? { onClick: () => { void router.push({ path: '/blackboard', query: { entry: e!.entryId } }) } } : {}) })
+  })
+}
 // Cecelia's automatic activity summaries: fire capture_context! after a task/chain node finishes,
 // which upserts the rolling DAILY [Cecelia] digest (app-lifetime install, since the lab-log panel is
 // v-if'd). Firing per task is cheap — the backend regenerates today's one block. See stores/labCapture.ts.

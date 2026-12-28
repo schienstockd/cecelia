@@ -207,9 +207,9 @@ end
         @test l["plot"] == Dict("kind" => "proposedPlot", "plot" => "cell_properties", "measure" => "live.cell.speed",
                                 "pops" => ["B/left", "B/right"], "statUnit" => "replicate")
         @test (m["count"], m["countRun"], m["runs"], m["distinct"]) == (3, 3, 1, 2) && m["secondLook"]["done"] && m["model"] == "haiku"
-        @test m["sameReplicates"] == "Found and checked on the same 6 mice" && m["usage"]["output"] == 60
+        @test m["usage"]["output"] == 60
         md = _leads_md(uid, id)
-        for needle in ("# Leads · movies", "1 lead from 3 comparisons and checks", m["sameReplicates"], "## Leads", "**$(l["sentence"])**", "- speed · right ", " % higher · 6 of 6 mice agree", "without any one mouse",
+        for needle in ("# Leads · movies", "1 lead from 3 comparisons and checks", "- Found and checked on the same 6 mice", "## Leads", "**$(l["sentence"])**", "- speed · right ", " % higher · 6 of 6 mice agree", "without any one mouse",
                        "matched for size, depth, time, track duration, sphericity")
             @test occursin(needle, md)
         end
@@ -341,6 +341,13 @@ end
         # a turn is over for the run only when its slot is free, or the next one would be refused
         rec = Dict{String,Any}("turnId" => "kt-x", "status" => "done")
         ch = Channel{Any}(1); put!(ch, rec); _KIWI_RUNNING[uid] = rec
+        # a crash of the engine: the model and the ledger get its error, an open question does not
+        broken = LeadsRun("r-broken", uid, set.uid, "movies", "haiku", time(), "", ReentrantLock(), LEADS_CHECKING, "", false, 0, 0)
+        crash() = error("no table for img123")
+        @test occursin("img123", @test_logs (:warn,) _leads_compute(crash, broken, Dict{String,Any}())[2])
+        @test (@test_logs (:warn,) _leads_compute(crash, broken, Dict{String,Any}(); failed = "Not computed")) == (nothing, "Not computed")
+        @test _leads_compute(() -> Cecelia._lead_refuse("Too few"), broken, Dict{String,Any}(); failed = "Not computed") == (nothing, "Too few")
+        @test all(r -> r["row"] == "refused", _leads_rows(uid, "r-broken")) && occursin("img123", _leads_rows(uid, "r-broken")[2]["reason"])
         waiting = Threads.@spawn _leads_wait_turn(LeadsRun("r", uid, set.uid, "movies", "haiku", time(), "", ReentrantLock(), LEADS_FINDING, "kt-x", false, 0, 0), ch)
         try
             @test timedwait(() -> istaskdone(waiting), 0.5) == :timed_out

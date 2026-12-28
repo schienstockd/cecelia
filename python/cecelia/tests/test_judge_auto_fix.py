@@ -1963,7 +1963,7 @@ class ExpireTest(_AutoFixture):
         """`file_tags` for findings shown to be older, on a faked `agent_found.file_issue`: (tags, issues, what it filed)."""
         filed, real = [], self.rv._load_sibling("agent_found")
 
-        def file_issue(gh, *, title, text, where, uids, found, new):
+        def file_issue(gh, *, title, text, where, uids, found, new, commit_of):
             if create:
                 raise real.AgentFoundError(create)
             filed.append({"title": title, "where": where, "text": text, "found": found, "new": new})
@@ -2031,6 +2031,17 @@ class ExpireTest(_AutoFixture):
         self.assertEqual(issues, [])
         for tag in again.values():
             self.assertIn(f"filed: #{n} ", tag)
+
+    def test_what_a_fix_files_is_compared_in_its_own_worktree(self):   # its lines are not this checkout's
+        real, tree, asked = self.rv._load_sibling("agent_found"), self.tmp / "cecelia-fix-b1", []
+        found = {f.slug: f for f in self.af.slugged_findings(self.BODY)}
+        with mock.patch.object(self.af._issues, "known_uids", lambda: ()), \
+                mock.patch.object(real, "pushed_commit", lambda where, root: asked.append((where, root))):
+            self.af.file_tags({"fanout-aaaa0001": "[fanout-aaaa0001: filed: means skip the first frame]"}, found,
+                              {"fanout-aaaa0001": self.OLDER}, "fix-b1", self.head, gh=fake_gh(self.github), tree=tree)
+            self.af.file_found({"found": [{"title": "Other bug", "where": "b.py:1", "what": "w", "kind": "Wrong result",
+                                           "evidence": "e"}]}, gh=fake_gh(self.github), tree=tree)
+        self.assertEqual(asked, [("api/src/x.jl:12", tree), ("b.py:1", tree)])
 
     def test_a_neighbour_like_the_fixs_own_bug_is_not_put_under_the_issue_its_pr_closes(self):
         def add(place):
