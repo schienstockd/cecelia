@@ -30,7 +30,9 @@ import { orientGate } from '../../plots/gateGeometry'
 import { defaultTransformForCol } from '../../utils/gatingAxes'
 import { dotRadiusFor } from '../../plots/density'
 import { measureGroups } from '../../utils/measureGroups'
-import { measurePickGroups } from '../../utils/searchSelect'
+import { measurePickGroups, popPickGroups, type PopPickRow } from '../../utils/searchSelect'
+import { popPath, rootLabel } from '../../utils/popName'
+import { isTrackPopType } from '../../utils/measureGroups'
 import SearchSelect from '../SearchSelect.vue'
 import { measureColumnLabel } from '../../utils/trackAxis'
 import { pairTransform } from '../../plots/pairsMatrix'
@@ -156,14 +158,17 @@ async function loadTreeInner(isCurrent: () => boolean, signal: AbortSignal) {
   } catch { if (isCurrent()) tree.value = null }
 }
 
-// flat pop paths (for the "root population" selector)
-const flatPaths = computed<string[]>(() => {
-  const out: string[] = []
-  const walk = (nodes: PopNode[], parent: string) => {
-    for (const n of nodes) { const p = parent === 'root' ? `/${n.name}` : `${parent}/${n.name}`; out.push(p); walk(n.children ?? [], p) }
+// the "start from" population picker: the tree (`popPickGroups`, as every population dropdown)
+const startGroups = computed(() => {
+  const rows: PopPickRow[] = []
+  const walk = (nodes: PopNode[], parent: string, depth: number) => {
+    for (const n of nodes) {
+      const p = popPath(parent, n.name)
+      rows.push({ path: p, name: n.name, colour: n.colour, depth }); walk(n.children ?? [], p, depth + 1)
+    }
   }
-  walk(tree.value?.populations ?? [], 'root')
-  return out
+  walk(tree.value?.populations ?? [], 'root', 0)
+  return popPickGroups(rows, { root: { value: 'root', label: rootLabel(isTrackPopType(popType.value)) } })
 })
 
 // ── build the montage tiles: one per parent × gate channel-pair (utils/gateHierarchy, shared with the
@@ -300,10 +305,8 @@ useVisualPanel(
       <select v-if="valueNames.length" v-model="valueName" v-tooltip.bottom="'Segmentation'">
         <option v-for="v in valueNames" :key="v" :value="v">{{ v }}</option>
       </select>
-      <select v-model="rootPop" v-tooltip.bottom="'Start from this population'">
-        <option value="root">root</option>
-        <option v-for="p in flatPaths" :key="p" :value="p">{{ p }}</option>
-      </select>
+      <SearchSelect v-model="rootPop" :groups="startGroups" aria-label="Start from this population"
+                    v-tooltip.bottom="'Start from this population'" />
       <RenderModeToggle v-model="renderMode" :colour-by="!!zChan" />
       <div class="gs-opts">
         <button ref="gearBtn" class="gs-gear cc-btn cc-btn-ghost cc-btn-icon" :class="{ 'cc-btn-on': optsOpen }" @click="optsOpen = !optsOpen"

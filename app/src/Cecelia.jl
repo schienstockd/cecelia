@@ -191,6 +191,7 @@ export label_corrections_path, load_label_corrections, append_label_corrections!
 export LabelEdit, LabelEditRun, LabelEditState, label_edits_path, load_label_edits, fold_label_edits
 export label_store_checksum, label_edits_match, pending_label_edits, start_label_edits!, append_label_edit!, step_label_edits!
 export TrackEdit, TRACK_EDIT_KINDS, retire_track_edits!, load_track_frame, track_stamp, replay_track_edits, replay_outline
+export DrawnCell, redrawn_cells, cells_as_shown, new_cell_issues, waiting_touches, with_waiting_flags
 export track_net_changes, track_edit, track_join_new_cell, track_link_give_back, waiting_edits_refusal, track_task_running
 export finish_label_updates!, discard_dead_label_updates!, last_measure_settings, table_measured_as_is, table_intensity_measure
 export apply_label_edits!, label_edit_runs, rasterise_outline, shapes_overlap, draw_label
@@ -422,6 +423,7 @@ include("segmentation.jl")
 include("label_correction.jl")
 include("label_edits.jl")
 include("tracking/track_edits.jl")   # what the log's lines mean for the tracks: the track frame and its replay
+include("tracking/waiting_scan.jl")   # the cells the flags are looked for in while edits wait
 include("label_update.jl")     # swapping an *Update measures* in: mask + table + log, finishable after a kill
 # Enumerate downstream artefacts made stale by a label/track correction (P3 / Decision 5). Uses
 # `img_*` accessors (image.jl) + `gating_path` (gating/population_manager.jl); comes after both.
@@ -506,6 +508,7 @@ include("region_lens_query.jl")   # "find regions like this one" from a lens (LE
 include("tasks/clustRegions/lensQuery.jl")
 include("cell_cards.jl")   # docs/todo/CELL_CARDS_PLAN.md — pooled feature reader, medoid, bbox, stats
 include("storage.jl")
+include("segmentation_qc.jl")   # the QC records of one segmentation: moved by a rename, dropped by a delete
 include("rename_value_name.jl")   # rename_value_name! (jobs tier: calls gating, ROI sets, scheduler)
 include("figures.jl")         # paper figures from a spec (FIGURES_PLAN); the renderer is render_figure.py
 include("analysis_runs.jl")   # per-run delete registry (IMAGE_DELETE_PLAN Decision 14); after the task files it names

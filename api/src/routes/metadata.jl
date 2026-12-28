@@ -133,8 +133,12 @@ function api_images_delete_labels(body_bytes::Vector{UInt8})
     isdir(proj_dir) || return 404, JSON3.write((; error="Project not found"))
     isfile(ccid)    || return 404, JSON3.write((; error="Image not found"))
     # an update cut short would otherwise put its mask and table back later
+    # Its QC goes with it, before the tables that say which runs are its own.
     let img = init_object(project_uid, image_uid)
-        img isa CciaImage && finish_label_updates!(img)
+        if img isa CciaImage
+            finish_label_updates!(img)
+            Cecelia.drop_segmentation_qc!(img, value_name)
+        end
     end
 
     raw = read_ccid_raw(ccid)
@@ -185,6 +189,7 @@ function api_images_delete_labels(body_bytes::Vector{UInt8})
     let img = init_object(project_uid, image_uid)
         for suffix in roi_suffixes_on(img, value_name)
             rm(img_rois_path(img, suffix); force = true)
+            Cecelia.drop_qc!(img, "spatialAnalysis.roiDiscovery", suffix)
         end
     end
 

@@ -303,10 +303,27 @@ def _finding_count(message: str) -> int:
     return n
 
 
+def _older_than_night_fix(branch: str | None) -> set[str]:
+    """The slugs an unattended night fix may file in a file it changes: findings shown to be on main before the fix.
+    Empty for every other commit. It takes both: `cecelia.nightFix` on that one `git commit`, which only
+    `scripts/judge/auto_fix.py` passes (never set it in a config file: only the command line counts), and a `base_check`
+    row of the finding's check on the base commit, for this branch and parent (`scripts/judge/older.py`)."""
+    scope, _, on = (_git("config", "--show-scope", "--get", "cecelia.nightFix") or "").strip().partition("\t")
+    head = _current_head_sha()
+    if (scope, on) != ("command", "true") or not head:
+        return set()
+    older: dict[str, bool] = {}
+    for r in read_events():
+        if r.get("event") == "base_check" and r.get("branch") == branch and r.get("commit") == head:
+            p = r.get("payload") or {}
+            older[p.get("slug")] = p.get("older") is True
+    return {slug for slug, yes in older.items() if yes}
+
+
 def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str | None:
     """Why a `filed` tag can't stand, or None. It needs the issue's number, and its finding in a file this
     branch leaves alone: a wrong result in a file you touch is fixed, not filed. When git can't list the
-    branch's files, that half isn't checked."""
+    branch's files, that half isn't checked. A night fix has one exception (`_older_than_night_fix`)."""
     filed = [(s, r) for s, o, r in pairs if o == "filed"]
     if not filed:
         return None
@@ -320,10 +337,13 @@ def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str 
     try:
         files = {p["slug"]: p["file"] for r in read_events() if r.get("branch") == branch
                  and (p := r.get("payload") or {}).get("slug") and p.get("file")}
+        older = _older_than_night_fix(branch)
     except OSError:
         return None
     problems = []
     for slug, _ in filed:
+        if slug in older:
+            continue
         file = files.get(slug)
         if not file or file == "?":
             problems.append(f"`{slug}`: the log has no file for it, so nothing shows this branch leaves it alone")
@@ -615,7 +635,7 @@ def _assertions_kept(path: str) -> bool:
 def reviewer_test_gate(message: str) -> str | None:
     """Gate 4: the author may fix the code, never the result review's test. A commit that edits,
     renames or deletes a file carrying `RESULT-REVIEW: <slug>` needs `[<slug>: false_positive:
-    <reason>]` in its message, and the edit is filed for the owner (`agent_found.file_logged`) —
+    <reason>]` in its message, and the nightly verify then checks whether the wrong result is back (`agent_found.edited_repros`) —
     unless the commit moves the repro into a file of its own (`_relocated_slugs`), or leaves every
     assertion line it had in place, adding only new ones (`_assertions_kept`)."""
     pairs = {(s, o) for s, o, _ in _parse_pairs(message)}
@@ -629,15 +649,15 @@ def reviewer_test_gate(message: str) -> str | None:
     listed = "\n".join(f"  - `{path}` holds the repro for `{slug}`" for slug, path in held)
     return (f"This commit changes the result review's own test:\n{listed}\n"
             "Fix the code, not the repro. If the repro expects the wrong thing, say so with "
-            "`[<slug>: false_positive: <reason>]` — that sends it to the maintainer's decide queue. "
+            "`[<slug>: false_positive: <reason>]` — once it is merged, the nightly judge checks whether the wrong result is back. "
             "Bypass in emergencies with `CECELIA_SKIP_RECITAL_CHECK=1 git commit …`.")
 
 
 def log_reviewer_test_edits(message: str, *, pr: str | None, commit: str | None, branch: str | None) -> None:
     """One `result_review_test_edited` row per repro this commit changes under a `false_positive` tag.
     Its own event, not just the resolution row: a resolution counts only on the finding's branch, and
-    a repro is often edited on a later one. The nightly intake files each as an issue only the
-    owner closes (`agent_found.file_logged`)."""
+    a repro is often edited on a later one. Verify answers each once it is merged
+    (`agent_found.edited_repros`)."""
     reasons = {s: r for s, o, r in _parse_pairs(message) if o == "false_positive"}
     for path in _staged_changed_files():
         for slug in sorted(set(REPRO_MARKER.findall(_head_text(path)))):

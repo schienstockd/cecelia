@@ -84,7 +84,7 @@ FIX_UNTIL_SEC=$((CUTOFF_S - STARTED_S))
 # Verify only when the turn could run out of verified work: the most sessions a night has run since
 # December 2026 is 19.
 VERIFY_BELOW=20
-VERIFY_USD=5
+VERIFY_USD=5   # a night, not a run (`verify.spent_tonight`)
 
 log() { echo "$(date -Is) $*" | tee -a "$LOG_FILE" >&2; }
 

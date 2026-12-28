@@ -3,7 +3,11 @@
   "fun_name": "tracking.bayesian_tracking",
   "label": "Bayesian tracking",
   "citations": ["10.3389/fcomp.2021.734559"],
-  "methodsText": ["{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, matches fading over gaps of {maxGapMin} with at most 5 missed frames bridged, track ends joined if within {distThresh} and {timeThreshMin}, tracks of at least {minDurationMin})."],
+  "methodsText": [
+    "{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, matches fading over gaps of {maxGapMin} with at most 5 missed frames bridged, track ends joined if within {distThresh} and {timeThreshMin}, tracks of at least {minDurationMin}). ",
+    {"showIf": {"trackBranching": true}, "text": "Two later starts within those limits could be recorded as a division, whatever their distance or direction. "},
+    "Each population's centroids were linked with a constant-velocity motion model, so a cell far from its predicted position can be lost below the maximum speed. In 2D images only joining bridges a moving cell's missed frames."
+  ],
   "purpose": "Link segmented cells across frames into tracks",
   "useWhen": [
     "Time-lapse with cells segmented on every frame",
@@ -55,7 +59,7 @@
       "framesKey": "maxSearchRadius",
       "framesDefault": 20,
       "floorKey": "minSearchRadius",
-      "tip": "Fastest a cell moves; × the frame interval is the search radius"
+      "tip": "Fastest a cell moves; at default Accuracy tracks break past 17 µm per frame, 10 if turning"
     },
     {
       "key": "maxGapMin",
@@ -78,7 +82,7 @@
       "label": "Track branching",
       "type": "bool",
       "default": false,
-      "tip": "Allow cell division / branching hypotheses"
+      "tip": "Record divisions: any two starts near a track's end can count as one"
     },
     {
       "key": "minDurationMin",
@@ -103,7 +107,7 @@
       "max": 1,
       "step": 0.01,
       "default": 0.8,
-      "tip": "Match window around each predicted position: 0.8 = ±8 µm, at most 1"
+      "tip": "Window a match is scored over, 0.8 = ±8 µm; wider links longer steps"
     },
     {
       "key": "probToAssign",
@@ -113,7 +117,7 @@
       "max": 1.0,
       "step": 0.01,
       "default": 0.8,
-      "tip": "Probability of assigning a detection to an existing track"
+      "tip": "How readily a detection joins a track; higher links longer steps, 1 crashes btrack"
     },
     {
       "key": "advanced",
@@ -172,7 +176,7 @@
           "max": 50,
           "step": 0.2,
           "default": 10,
-          "tip": "Furthest apart two track ends may be joined (1 µm or more)"
+          "tip": "Furthest apart track ends may join (1 µm or more); Theta dist often limits joins first"
         },
         {
           "key": "timeThreshMin",
@@ -197,7 +201,7 @@
           "max": 0.2,
           "step": 0.001,
           "default": 0.1,
-          "tip": "Prior probability that a cell is undetected in a frame"
+          "tip": "Chance that a one-frame track is a false detection; removes nothing by itself"
         },
         {
           "key": "lambdaLink",
@@ -218,7 +222,7 @@
           "max": 100,
           "step": 1,
           "default": 50,
-          "tip": "Hypothesis-model branching-events rate"
+          "tip": "Higher makes divisions likelier; used only with Track branching on"
         },
         {
           "key": "lambdaTime",
@@ -228,7 +232,7 @@
           "max": 20,
           "step": 1,
           "default": 5,
-          "tip": "Hypothesis-model time factor"
+          "tip": "Frames from the movie's start or end over which a start or end becomes unlikely"
         },
         {
           "key": "lambdaDist",
@@ -249,7 +253,7 @@
           "max": 20,
           "step": 1,
           "default": 5,
-          "tip": "Hypothesis-model time threshold"
+          "tip": "Frames at the movie's start and end where Lambda time applies"
         },
         {
           "key": "thetaDist",
@@ -260,7 +264,7 @@
           "max": 50,
           "step": 0.2,
           "default": 5,
-          "tip": "Distance at which a join becomes unlikely; shapes the score, not a limit"
+          "tip": "Distance from the edge that counts in a join; higher joins more, except in thin stacks"
         }
       ]
     }

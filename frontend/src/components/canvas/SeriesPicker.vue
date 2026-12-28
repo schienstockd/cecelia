@@ -14,6 +14,7 @@ import { computed } from 'vue'
 import { tkey, pickedOrderChips, mergePickOrder, pickerRows, rowTarget, type PickerRow } from '../../plots/series'
 import { allSelected, bulkTurnsOn, toggleAllSelection } from '../../utils/tableSelection'
 import { useSettingsStore } from '../../stores/settings'
+import { listedDepth } from '../../utils/searchSelect'
 import ChipSelect from '../ChipSelect.vue'
 import type { VisProps } from '../../plots/plot'
 import type { SegmentationPops } from '../../plots/types'
@@ -101,6 +102,8 @@ const runChips = (all: string[]) => all.map(r => ({ value: r, label: r, tip: `Cl
 const rowGroups = computed(() => props.groups.map(g => ({ valueName: g.valueName,
   rows: pickerRows(g.populations.filter(p => popRunListed(g.valueName, p.popType, p.run)
                                              || isLit(g.valueName, p.path, p.popType)), !!props.tracks) })))
+// each segmentation's row indent: a child of a hidden run's population must not read as the row before's
+const indentOf = computed(() => new Map(rowGroups.value.map(g => [g.valueName, listedDepth(g.rows)])))
 const total = computed(() => rowGroups.value.reduce((n, g) => n + g.rows.filter(r => !r.inert).length, 0))
 const inertKeys = computed(() => new Set(rowGroups.value.flatMap(g => g.rows.filter(r => r.inert)
   .map(r => tkey(r.popType, g.valueName, r.path)))))
@@ -189,7 +192,7 @@ function reorderAttrs(v: string[]) { if (v.length === attrChips.value.length) em
       </div>
       <div v-for="p in grp.rows" :key="p.popType + grp.valueName + p.path"
            class="pick-row" :class="{ active: rowLit(grp.valueName, p), off: rowOff(grp.valueName, p) }"
-           :style="{ paddingLeft: 12 + p.depth * 14 + 'px' }"
+           :style="{ paddingLeft: 12 + (indentOf.get(grp.valueName)?.(p) ?? 0) * 14 + 'px' }"
            @click="pickRow(grp.valueName, p)">
         <span class="pick-swatch" :style="{ background: p.colour }" />
         <span class="pick-name">{{ p.name }}</span>

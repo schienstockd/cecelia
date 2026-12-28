@@ -49,7 +49,7 @@ function _lead_source_columns(img::CciaImage, vn::AbstractString, col::AbstractS
     end
     if is_pop_fraction(col)
         m = load_pop_tree(img; value_name = vn, pop_type = "flow", backfill_save = false)
-        return _lead_defining_columns(img, vn, m, col[ncodeunits(POP_FRACTION_PREFIX)+1:end]; seen)
+        return _lead_defining_columns(img, vn, m, pop_fraction_path(col); seen)
     end
     canonical_channel_columns([col], channel_names(img; value_name = vn); shadow = _props_real_cols(cell))
 end
@@ -145,7 +145,7 @@ _lead_pop_columns(m::PopulationTree, node::AbstractString)::Vector{String} =
 function _lead_same_cut(node, vn, (img, m), (other, n); track::Bool)::Bool
     has_pop(n, node) || return false
     p, q = pop_at(m, node), pop_at(n, node)
-    _gate_canon(_pop_own_defn(p)) == _gate_canon(_pop_own_defn(q)) || return false
+    _gate_canon(_pop_own_defn(m, p)) == _gate_canon(_pop_own_defn(n, q)) || return false
     (pop_has_spatial_gate(p) && m.spatial_unit != n.spatial_unit) && return false
     props(i) = track ? img_track_props_path(i, vn) : img_label_props_path(i, vn)
     all(_lead_pop_columns(m, node)) do col
@@ -171,6 +171,11 @@ function _lead_group_definition(imgs, c::LeadContrast, groups::AbstractDict)::Ve
     out = String[]
     for (img, m) in trees, node in _lead_defining_pops(m, path)
         all(x -> _lead_same_cut(node, vn, (img, m), x; track), trees) && continue
+        p = pop_at(m, node)
+        if p.track_class_of !== nothing      # another threshold or level: made of what its sub-populations are cut on
+            append!(out, _lead_defining_columns(img, vn, m, node; shared = _lead_pop_chain(p.parent)))
+            continue
+        end
         for col in _lead_pop_columns(m, node)
             append!(out, _lead_source_columns(img, vn, col; track))
         end
@@ -346,7 +351,7 @@ function lead_table(s::CciaSet, c::LeadContrast; extra = String[])
         col in names(df) || _lead_refuse("No measure \"$(col)\" on these $(c.granularity)s")
         # a code (a cluster, an HMM state, a handful of whole numbers) has no mean: the plot's own rule
         # (`_summary_agg`), with a yes/no measure's mean being its share
-        (_is_var_measure(_plot_quantity_set(of(vn1), vn1, col, c.granularity), col) ||
+        (any(vn -> _is_var_measure(_plot_quantity_set(of(vn), vn, col, c.granularity), col), unique(first.(targets))) ||
          !_is_categorical_col(df[!, col], col) || _is_boolean_measure(df[!, col])) ||
             _lead_refuse("\"$(col)\" holds codes, not amounts, so it has no mean to compare")
     end

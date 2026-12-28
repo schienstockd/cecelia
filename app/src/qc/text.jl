@@ -228,7 +228,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "Steps nearest the lower z boundary average {value}° to it against the 32.7° of unbiased 3D motion — crop the z range or exclude those tracks."),
     "tracking.duration_bias" => (
         short = "Speed depends on track length",
-        long  = "Per-track speed correlates with track duration (ρ = {value}) — fast cells leave the volume sooner, so compare tracks of similar length rather than dropping short ones."),
+        long  = "Per-track speed correlates with track duration (ρ = {value}) — fast cells leave the volume sooner and their tracks break more often, so compare tracks of similar length rather than dropping short ones."),
     "tracking.duplicate_tracks" => (
         short = "{count} track pair(s) look like one cell",
         long  = "Two tracks moved in near-parallel within a few µm of each other for several frames — review them in the correction worklist."),
@@ -446,7 +446,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "Population A resolved no cells — check its gate, or pick another population."),
     "contact.no_target_cells" => (
         short = "A contact target has no cells",
-        long  = "No contact columns were written for it — check that population's gate, or pick another target."),
+        long  = "Nothing was written for it, and an earlier run's columns stay — check that population's gate, or pick another target."),
 
     # region edge (spatialAnalysis.regionEdge `region_edge_qc_findings`)
     "regionEdge.no_boundary" => (
@@ -458,8 +458,8 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
 
     # proximity profile from a region edge (spatialAnalysis.proximityProfile `proximity_edge_findings`)
     "proximity.no_edge_distance" => (
-        short = "No cell has an edge distance",
-        long  = "Run Distance to region edge on the counted populations' segmentation, or pick another edge."),
+        short = "No counted cell is in a band",
+        long  = "Raise the maximum distances, or run Distance to region edge on the counted populations' segmentation."),
     # proximityProfile density per band (`proximity_band_areas`): why a run reports share only
     "proximity.band_area_noShape" => (
         short = "No density: edge run has no saved shape",

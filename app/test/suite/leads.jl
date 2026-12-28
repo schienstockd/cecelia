@@ -595,6 +595,11 @@ end
         add_pop!(cm, "mostly fast"; track_class_of = "/fast")
         @test issubset(["live.cell.speed", "area", "ch2", "centroid_x"], Cecelia._lead_defining_columns(imgs[1], "B", cm, "/mostly fast"))
         @test refused(lead_contrast(measure = "live.cell.speed", pops = ["B/quick", "B/calm"], pop_type = "track"))
+        # …and is cut differently where the majority a track needs is (stored on the parent)
+        add_pop!(cm, "mostly big"; parent = "/fast", track_class_of = "/fast/big")
+        stricter = deepcopy(cm); stricter.pops["/fast"].track_class = Dict{String,Any}("threshold" => 0.8)
+        same_cut(n) = Cecelia._lead_same_cut("/fast/mostly big", "B", (imgs[1], cm), (imgs[2], n); track = false)
+        @test same_cut(deepcopy(cm)) && !same_cut(stricter)
         # a run that recorded no features: not known, so an open question
         for img in imgs; rm(Cecelia._clustfeatures_path(img_track_props_path(img, "B"))); end
         @test _lead_status(lead_compare(set, clusters("live.track.asphericity")), "definition") == "notRun"

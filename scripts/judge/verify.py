@@ -40,10 +40,10 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(_REPO / "python"))
-from cecelia.effectiveness import agent_sandbox  # noqa: E402
+from cecelia.effectiveness import agent_sandbox, night  # noqa: E402
 from cecelia.effectiveness.claude_cli import LAST_MESSAGE_ENV, MEASURED_MODEL, resolve_claude_bin  # noqa: E402
 from cecelia.effectiveness.proc_tree import run_tree  # noqa: E402
-from cecelia.effectiveness.git_context import git_output  # noqa: E402
+from cecelia.effectiveness.git_context import git_output, merged_pr_heads  # noqa: E402
 from cecelia.effectiveness.log import read_events  # noqa: E402
 from cecelia.effectiveness.recital import is_result_path, repo_result_paths  # noqa: E402
 
@@ -197,32 +197,34 @@ def prompt_for(group: _t.Sequence[dict]) -> str:
 
 
 def default_agent(prompt: str, *, sha: str, repo: pathlib.Path = _REPO,
-                  budget_usd: float = GROUP_USD, timeout: float = TIMEOUT_SEC) -> tuple[dict, float, dict]:
-    """One sandboxed, read-only `claude -p` in a detached worktree at `sha`. (answer, cost, tokens).
+                  budget_usd: float = GROUP_USD, timeout: float = TIMEOUT_SEC, schema: dict = SCHEMA,
+                  name: str = "verify") -> tuple[dict, float, dict]:
+    """One sandboxed, read-only `claude -p` in a detached worktree at `sha`. (answer, cost, tokens). `name`: whose it is
+    (`older.py` asks another question, with its own `schema`).
     Raises `judge.RateLimited` when the seat is out of quota: no later agent could run either."""
     claude = resolve_claude_bin()
     if not claude:
         raise VerifyError("claude CLI not on PATH")
-    dest = agent_sandbox.make_detached_worktree(repo, agent_sandbox.WORKTREE_ROOT, "verify", ref=sha)
+    dest = agent_sandbox.make_detached_worktree(repo, agent_sandbox.WORKTREE_ROOT, name, ref=sha)
     try:
         proc = run_tree(   # a timeout kills the commands the agent's Bash started too, not claude alone
             [claude, "-p", "--model", MEASURED_MODEL, "--dangerously-skip-permissions",
              "--settings", json.dumps(agent_sandbox.SANDBOX_SETTINGS), "--tools", TOOLS,
              "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
-             "--max-budget-usd", str(budget_usd), "--json-schema", json.dumps(SCHEMA)],
+             "--max-budget-usd", str(budget_usd), "--json-schema", json.dumps(schema)],
             input=prompt, cwd=str(dest), env=agent_sandbox.agent_env(**LAST_MESSAGE_ENV),
             text=True, encoding="utf-8", timeout=timeout)
     except subprocess.TimeoutExpired as e:   # its text is the whole argv, which buries the reason
-        raise VerifyError(f"verify agent timed out after {timeout:.0f}s") from e
+        raise VerifyError(f"{name} agent timed out after {timeout:.0f}s") from e
     except OSError as e:
-        raise VerifyError(f"verify agent failed: {e}") from e
+        raise VerifyError(f"{name} agent failed: {e}") from e
     finally:
         agent_sandbox.remove_worktree(repo, dest)
     out = _judge.read_result(proc)
     answer = out.get("structured_output")
     cost = float(out.get("total_cost_usd") or 0.0)
     if proc.returncode != 0 or out.get("is_error") or not isinstance(answer, dict):
-        raise VerifyError(f"verify agent failed (exit {proc.returncode}, ${cost:.2f}): "
+        raise VerifyError(f"{name} agent failed (exit {proc.returncode}, ${cost:.2f}): "
                           f"{_judge.failure_text(proc, out)}", cost=cost if "total_cost_usd" in out else None)
     return answer, cost, _judge.usage(out)
 
@@ -291,29 +293,42 @@ def path_misses(answered: _t.Sequence[dict], globs: _t.Sequence[str]) -> list[st
             and b.get("file") and b["file"] != _record.NO_FILE and not is_result_path(b["file"], globs)]
 
 
+def spent_tonight(now: _dt.datetime, auto_log: pathlib.Path | None = None, by: str | None = None) -> float:
+    """What `nightly` (or `by`: `rejections`) spent since this night began (`night.night_start`): one night runs the fix
+    window more than once."""
+    since = night.night_start(now.astimezone())
+    return sum(r["usd"] for r in _load_sibling("backlog").read_events(auto_log or _load_sibling("backlog").auto_path())
+               if r.get("step") == "verify" and r.get("by") == by and "usd" in r and _dt.datetime.fromisoformat(r["ts"].replace("Z", "+00:00")) >= since)
+
+
 def nightly(gh: "_t.Any", *, sha: str, cap_usd: float, until: float | None = None, unless_queued: int | None = None,
             queued: _t.Callable[[dict], int] | None = None, agent: _t.Callable | None = None,
-            events: _t.Sequence[dict] | None = None, path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None, **intake: _t.Any) -> dict:
+            events: _t.Sequence[dict] | None = None, path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None,
+            heads: _t.Callable = merged_pr_heads, now: _dt.datetime | None = None, **intake: _t.Any) -> dict:
     """`--write`: file what only this machine knows, verify, put each answer on its issue, hold the cap. The
-    summary, with `said` (what became of each) and `declined` (what the cap closed). `queued(list)`: how many
-    fix sessions the list holds already (default `review.queue_size`)."""
+    summary, with `said` (what became of each), `repros` (`agent_found.edited_repros`, answered here and not on GitHub:
+    `back` with an issue, or `gone`) and `declined` (what the cap closed). `queued(list)`: how many fix sessions the
+    list holds already (default `review.queue_size`). `cap_usd` is the night's: what its earlier runs spent counts."""
     backlog = _load_sibling("backlog")
     events = backlog.intake(gh, sha=sha, events=list(read_events() if events is None else events), path=path, **intake)
     rec = backlog.load(gh, events=events, path=path)
-    held = {b["number"] for b in rec["bugs"] if gh.held(b["number"])}
-    todo = [b for b in eligible(rec["bugs"]) if b["number"] not in held]
-    for b in todo:   # the older issues a repeat could belong to
-        b["near"] = {o["number"]: o["title"] for o in rec["bugs"] if o["number"] < b["number"]
+    todo = eligible(rec["bugs"])
+    repros = backlog._agent_found.edited_repros(events, heads=heads)
+    for b in todo + repros:   # the older issues a repeat could belong to
+        b["near"] = {o["number"]: o["title"] for o in rec["bugs"] if ("rows" in b or o["number"] < b["number"])
                      and (o["file"] == b["file"] not in (None, _record.NO_FILE)
                           or o["area"] == b["area"] != backlog._issues._areas.OTHER)}
     if unless_queued is not None and (queued or _load_sibling("review").queue_size)(rec) >= unless_queued:
         todo = [b for b in todo if backlog.wrong(b)]
     backlog.forget_closed(rec["bugs"], path)
-    answered, summary = verify(todo, date=rec["date"], sha=sha, agent=agent, cap_usd=cap_usd, until=until)
-    if any(summary["tokens"].values()):   # what the effectiveness chart counts as the judge's
-        _load_sibling("review").append_auto({"step": "verify", "tokens": summary["tokens"]}, auto_log)
+    answered, summary = verify(todo + repros, date=rec["date"], sha=sha, agent=agent, until=until,   # the issues first
+                               cap_usd=cap_usd - spent_tonight(now or _dt.datetime.now().astimezone(), auto_log))
+    if any(summary["tokens"].values()) or summary["reserved_usd"]:   # what the effectiveness chart counts as the judge's
+        _load_sibling("review").append_auto({"step": "verify", "tokens": summary["tokens"], "usd": summary["reserved_usd"]}, auto_log)
     said: dict[str, int] = {}
     uids = backlog._issues.known_uids()
+    looked = [b for b in answered if "rows" in b]
+    answered = [b for b in answered if "rows" not in b]
     for b in sorted(answered, key=lambda b: b["number"]):   # the oldest first, so a repeat joins one that is settled
         try:
             what = backlog.settle_verdict(gh, b, uids, path, intake.get("log_path"))
@@ -321,9 +336,25 @@ def nightly(gh: "_t.Any", *, sha: str, cap_usd: float, until: float | None = Non
             print(f"verify: {b['id']} answered but not written: {str(e)[:200]}", file=sys.stderr)
             what = "not written"
         said[what] = said.get(what, 0) + 1
+    back = dict.fromkeys(("gone", "back"), 0)
+    for b in looked:
+        n, live = None, backlog.live_wrong(b)
+        try:
+            if live:
+                n = backlog.file_finding(gh, {**b, "desc": b["found"] or b["verify"]["effect"]}, uids, reproduced=b["key"], path=path,
+                                         log_path=intake.get("log_path"),
+                                         why="Its fix merged, a later commit changed its test, and verify found it live.")
+        except (backlog._agent_found.AgentFoundError, backlog._issues.GhError) as e:   # asked again another night
+            print(f"verify: {b['id']} is back but not filed: {str(e)[:200]}", file=sys.stderr)
+            continue
+        if not gh.dry:   # its answer with it: nobody else reads one that is gone
+            backlog._agent_found.settle_repro(b, n, intake.get("log_path"))
+        back["back" if live else "gone"] += 1
+        print(f"verify: {b['key']}, whose test was edited: {b['verify']['verdict']}" + (f", issue {n}" if n else "")
+              + f". {b['verify'].get('effect', '')}")
     if backlog.OTHERS_CAP is not None:
         summary["declined"] = backlog.enforce_cap(gh, backlog.load(gh, events=events, path=path)["bugs"])
-    return {**summary, "said": said, "open": len(rec["bugs"]), "held": len(held), "outside": path_misses(answered, repo_result_paths(_REPO))}
+    return {**summary, "said": said, "repros": back, "open": len(rec["bugs"]), "outside": path_misses(answered + looked, repo_result_paths(_REPO))}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -358,9 +389,8 @@ def main(argv: list[str] | None = None) -> int:
           + f", {done['failed']} failed, {done['waiting']} still waiting"
           + (f", {len(done['declined'])} declined over the cap" if done.get("declined") else "") + f" · ${done['usd']:.2f}",
           file=sys.stderr if args.only else sys.stdout)
-    if done.get("held"):
-        print(f"judge-verify: {done['held']} open issues held: from before {gh.held_before}, so not verified, closed, "
-              "labelled or commented on until the maintainer has gone through them (docs/todo/ISSUE_FILING_PLAN.md I4)")
+    if any((done.get("repros") or {}).values()):
+        print(f"judge-verify: {sum(done['repros'].values())} edited repro tests checked, {done['repros']['back']} wrong results back")
     if done.get("outside"):
         print("judge-verify: wrong results the result review never runs on (widen `result-paths` in "
               "docs/ai-assist/RESULT_REVIEW.md if the file computes results): " + ", ".join(done["outside"]))

@@ -6,7 +6,7 @@
 population, by all its cells, with six values for each per-cell measure and a share for each state. It also left
 out what *Cluster cells* did (pooling, scaling, graph) and the diffusion axes and path every run writes. It is
 rewritten from the code. One defect can make its list of measures untrue: the whole-track measures are dropped without a
-message when the first image has no track table (filed, #3430). No cluster changes in this PR. Behaviour below
+message when the first image has no track table (filed, #3430; fixed 2026-12-27, the hashes below are of the fix). No cluster changes in this PR. Behaviour below
 Methods resolution is in [`docs/CLUSTERING.md`](../../CLUSTERING.md) → *Cluster tracks*.
 
 The clustering engine is shared with `clustPops.cluster`, audited in
@@ -34,8 +34,8 @@ df8b2257cc4a  app/src/tasks/clustTracks/cluster.json#params.default
 e4ebeac63270  app/src/tasks/clustTracks/cluster.json#params.max
 0f9745c2b80b  app/src/tasks/clustTracks/cluster.jl:ClustTracks
 b3a0c3315973  app/src/tasks/clustTracks/cluster.jl:parse_clust_tracks_params
-9e71797e5437  app/src/tasks/clustTracks/cluster.jl:_run_task
-86960fb8c68e  app/src/tasks/clustTracks/cluster.jl:pops_value_name
+73ba52ed54d9  app/src/tasks/clustTracks/cluster.jl:_run_task
+e072c0782cb7  app/src/gating/popmanager/mixed_resolution.jl:pop_segments
 724cefc7eb41  app/src/tasks/clustTracks/cluster_run.py:run
 a6d9a8540634  app/src/tasks/clustPops/cluster.jl:_str_list
 c9618d433355  app/src/tasks/clustPops/cluster.jl:_int_param
@@ -79,7 +79,7 @@ aeb3f8187a57  app/src/tracking/track_props.jl:_is_var_measure
 1a4de78b2e65  app/src/tracking/track_props.jl:track_aggregate_base
 fa7cfe516eea  app/src/tracking/track_props.jl:fill_absent_level_shares!
 19668753804f  app/src/tracking/track_classes.jl:track_pop_fractions
-3603cc9fcef5  app/src/tracking/track_classes.jl:add_track_pop_fractions!
+ac9a9ef536d7  app/src/tracking/track_classes.jl:add_track_pop_fractions!
 e89534a56484  app/src/gating/popmanager/pop_df.jl:_pop_df_tracks
 52dd93e0bfde  app/src/gating/popmanager/pop_df.jl:_pop_df_track_gating
 68ec73896f0f  app/src/gating/popmanager/mixed_resolution.jl:pooled_channel_columns
@@ -101,7 +101,7 @@ Status: **match**, **drift**, **unstated**, **stated elsewhere**, as in the
 | 1 | "Tracks of {popsToCluster} cells" | `ct:118` | match | **new:** whole track |
 | 2 | "with at least {minTracklength} timepoints" | `ct:125`, on `tp:130`, the track's cells | match | **new:** `harness_behaviour.jl`, a track of exactly that length stays and one shorter goes |
 | 3 | "were clustered by Leiden (resolution {resolution})" | `cu` `find_populations`, same call as `clustPops` | match | engine 2, 3 |
-| 4 | "on {clusterMeasures}" | `ct:109`: the list of whole-track measures comes from the first image's track table. Without one they are all dropped, and a per-cell measure no image has is too | **drift** | planted: 8 values clustered with the tracked image first, 6 with the untracked one first; **filed #3430** |
+| 4 | "on {clusterMeasures}" | `ct:109`: the list of whole-track measures comes from the first image's track table. Without one they are all dropped, and a per-cell measure no image has is too | **drift** | planted: 8 values clustered with the tracked image first, 6 with the untracked one first; **filed #3430**, fixed 2026-12-27: every pick is clustered on or the run stops (`harness_behaviour.jl`) |
 | 5 | `purpose`: "Group whole tracks into behaviours by how they move" | `ct:118` | match | `harness_behaviour.jl` (three planted kinds of movement, three clusters) |
 | 6 | `useWhen`: "motility plus per-track cell measures" | `ct:133`–`142` | match | `harness_behaviour.jl` (*mixed-log-subset*) |
 | 7 | `useWhen`: "cluster on state and transition frequencies" | `tp:156` | match | **new:** whole track |
