@@ -81,7 +81,7 @@ export function taskOutput(
   for (const p of flatten(def.params)) {
     if (!isValueNameNamespace(p.namespace)) continue
     const v = str(savedValueFor(p, params ?? {})) ?? str(p.default)
-    if (v) return { name: v, namespace: p.namespace }
+    if (v) return { name: v, namespace: namespaceOfParam(p, p.namespace) }
   }
 
   // legacy spelling, no `namespace` declared
@@ -94,6 +94,12 @@ export function taskOutput(
   return null
 }
 
+/** Where the name typed into `p` lands. Branching picks its name like a label set's, but registers it under
+ *  `branch_labels`, where no step looks for a segmentation. */
+function namespaceOfParam(p: ParamDef, declared: ValueNameNamespace): ValueNameNamespace {
+  return p.outputRegistry === 'branch_labels' ? 'branches' : declared
+}
+
 /** The value of the param `key` names, else its spec default. */
 function namedInput(def: TaskDef, key: string | undefined, params: ParamValues | undefined | null): string | null {
   if (!key) return null
@@ -103,15 +109,15 @@ function namedInput(def: TaskDef, key: string | undefined, params: ParamValues |
 
 /**
  * What a downstream step should read after this task: its own output (`taskOutput`), or the label set
- * it corrected in place. For an edge in a chain; not a name the task's params are remembered under.
+ * it corrected in place. A branch network is no segmentation, so Branching hands on the one it read. For an edge in a chain; not a name the task's params are remembered under.
  */
 export function taskHandsOn(
   def: TaskDef | undefined | null,
   params: ParamValues | undefined | null,
 ): TaskOutput | null {
   const out = taskOutput(def, params)
-  if (out || !def) return out
-  const name = namedInput(def, def.rewritesInPlace, params)
+  if ((out && out.namespace !== 'branches') || !def) return out
+  const name = namedInput(def, out ? 'valueName' : def.rewritesInPlace, params)
   return name ? { name, namespace: 'labels' } : null
 }
 
