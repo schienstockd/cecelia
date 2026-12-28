@@ -41,8 +41,10 @@ import {
 } from '../utils/blackboardMd'
 import SectionVerdictControl from '../components/blackboard/SectionVerdict.vue'
 import MissedDecisionForm from '../components/blackboard/MissedDecisionForm.vue'
+import LeadsEntry from '../components/blackboard/LeadsEntry.vue'
 import AttachmentGallery from '../components/blackboard/AttachmentGallery.vue'
 import { formatAgo } from '../utils/formatAgo'
+import { leadsCountText } from '../utils/leads'
 import { authorLabel } from '../utils/authorStamp'
 import { fetchCaptureEnvelope, CAPTURE_ID_RE, type CaptureEnvelope } from '../utils/kiwiCaptures'
 import { useRoute } from 'vue-router'
@@ -315,6 +317,9 @@ async function toggleKnowledge() {
       await loadList()
     }
   } finally { savingKnowledge.value = false }
+}
+async function onLeadDecided() {
+  if (selected.value) await Promise.all([loadEntry(selected.value.entryId), loadList()])
 }
 const hasMermaid = computed(() => mermaidBlocks(paneContent.value).length > 0)
 
@@ -650,6 +655,8 @@ onUnmounted(() => { mermaidRenderSeq++ })
                    v-tooltip.top="'About this project — always at the top'" />
                 <i v-if="e.knowledge" class="pi pi-book bb-list-pin"
                    v-tooltip.top="'Lab knowledge — carried into agent runs on this project'" />
+                <i v-if="e.leads" class="pi pi-lightbulb bb-list-pin"
+                   v-tooltip.top="`${leadsCountText(e.leads.leads, e.leads.maybes)} — ${e.leads.undecided} to decide`" />
                 <i v-if="e.agentRun" class="pi pi-sparkles bb-list-pin bb-list-claude"
                    v-tooltip.top="`Agent run — ${e.sectionsMarked ?? 0} of ${e.sectionCount ?? 0} decisions marked`" />
                 <i v-else-if="e.sectionCount" class="pi pi-list-check bb-list-pin"
@@ -842,6 +849,11 @@ onUnmounted(() => { mermaidRenderSeq++ })
             </div>
 
             <div v-if="entryLoading" class="cc-muted cc-fs-xs bb-pane-loading">Loading…</div>
+            <!-- a Find leads entry: its findings, each to claim or drop; an earlier version shows as text -->
+            <LeadsEntry v-else-if="selected.leads && viewingVersion === null" class="bb-body" :project-uid="projectUid"
+                        :entry-id="selected.entryId" :leads="selected.leads" @decided="onLeadDecided">
+              <div ref="paneRef" v-html="paneHtml" @click="onPaneClick" />
+            </LeadsEntry>
             <div v-else-if="paneParts" ref="paneRef" class="bb-body" @click="onPaneClick">
               <template v-for="part in paneParts" :key="part.key">
                 <div v-if="!part.id" v-html="part.html" />

@@ -5,7 +5,6 @@
 #            replicate: {attrs, name, n, one, many}, group: {attrs, name},
 #            count, countRun, runs,        comparisons and checks: all runs on the set / this run / how many runs
 #            distinct,                     the comparisons the chance rule counted
-#            sameReplicates,               "Found and checked on the same …"
 #            secondLook: {done, error}, note,
 #            leads: [item], notHeld: [item]}
 #   item  = {id, comparison, key, sentence, why, verdict: lead|maybe|failed, contrast, measureLabel, sides, pairing, values,
@@ -187,7 +186,9 @@ function leads_plot(uid::AbstractString, set::CciaSet, contrast::AbstractDict)
     length(c.attr) > 2 && return nothing, "A plot can't be split by more than two attributes"
     isempty(c.attr) || (ref["compareBy"] = join(c.attr, ","))
     res = resolve_kiwi_ref(uid, ref)
-    res["ok"] ? (ref, "") : (nothing, "The plot can't be made: $(res["error"])")
+    res["ok"] && return ref, ""
+    @warn "Leads: a lead's plot can't be made" ref error = res["error"]
+    nothing, "The plot can't be made"
 end
 
 # ── The text ─────────────────────────────────────────────────────────────────────────────────────────
@@ -246,6 +247,7 @@ function _leads_item_md(io::IO, item::AbstractDict, noun)
         isempty(matched) || push!(held, "matched for " * join(matched, ", "))
         isempty(held) || println(io, "- Held: ", replace(join(held, " · "), "any one replicate" => "any one " * noun[1]))
         foreach(q -> println(io, "- Open: ", q["text"]), item["openQuestions"])
+        println(io, "- Found and checked on the same ", item["nReplicates"], " ", noun[2])
     end
     isempty(item["replicatesLeftOut"]) || println(io, "- Left out, one side only: ", join(item["replicatesLeftOut"], ", "))
     println(io)
@@ -268,7 +270,6 @@ function leads_entry_md(m::AbstractDict)::String
             " from ", _leads_plural(m["countRun"], "comparison or check", "comparisons and checks"),
             m["runs"] > 1 ? " ($(m["count"]) over $(m["runs"]) runs on this set)" : "",
             " · ", m["model"], " · ", max(1, round(Int, m["seconds"] / 60)), " min\n")
-    println(io, m["sameReplicates"], "\n")
     m["secondLook"]["done"] || isempty(m["leads"]) ||
         println(io, "Not looked at a second time: ", m["secondLook"]["error"], "\n")
     for (title, items) in (("Leads", found), ("Could be chance", maybes), ("Did not hold up", m["notHeld"]))

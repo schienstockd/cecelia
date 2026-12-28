@@ -106,7 +106,7 @@ The method is the task's `methodsText` (`smooth.json`). Below it:
   correction adds there is no such handling: the zeros are averaged in, so data within a few pixels of
   the padding is dimmed.
 - **Restore dynamic range** multiplies by one factor for all smoothed channels: the mean 99.99th percentile
-  of up to 24 sampled planes before spatial smoothing over the same after it, never below 1. The temporal
+  of up to 24 sampled planes (inside the data area) before spatial smoothing over the same after it, never below 1. The temporal
   statistic isn't in the estimate. The factor is in the QC record and differs per image; nothing divides it
   out, so intensities on the smoothed version aren't comparable between images (#3265). Values are rounded,
   and clipped at the largest value the data type holds; QC counts the clipped voxels. Off, integer images
@@ -121,12 +121,17 @@ The method is the task's `methodsText` (`smooth.json`). Below it:
 - **Gated.** The match and the weights come from the sum of the smoothed channels and are shared by all of
   them, so their ratios hold. A neighbour is matched within ±1 pixel and weighted by the mean squared difference over a 5 × 5 patch.
   The noise level is one per image, from up to 3 Z-planes and the first 8 timepoints. The Methods sentence's "local agreement" is relative to that level. Shot noise grows with
-  brightness, so a bright cell exceeds that level even when it doesn't move and is hardly averaged. Zero
-  padding from drift correction lowers the level, so a movie that drifted more is smoothed less (#3264). With
-  a noise level of zero the run stops.
-- **Farneback (flow-warped)** needs bright signal: at a peak of about 5 or less after spatial smoothing the
-  flow is close to zero and the result is a running mean, at 10–20 it follows part of the motion, and from about
-  30 nearly all of it (#3263). A pixel whose
+  brightness, so a bright cell exceeds that level even when it doesn't move and is hardly averaged. The level is
+  taken only where both frames of a difference have data, by the valid box drift correction records. A version
+  that lost the box (cropped or binned after drift correction) counts its zero padding, which lowers the level
+  and smooths less; so do the zero corners a rotation or a per-plane shift leaves inside the box. With a noise level of zero the run stops.
+- **Farneback (flow-warped).** OpenCV's flow is damped by a fixed term, so on raw dim counts it is close to
+  zero. The summed channels are therefore scaled up for the flow estimate, by one factor per image that brings
+  their contrast (99.99th percentile less the median, mean of up to 24 sampled planes, inside the data area) to 30, so
+  a camera offset doesn't count as signal, unless a version that lost its box is more than half padding; images with more contrast are not scaled. The factor is in the run's log. 30 is a balance: on synthetic spots with shot noise, from about 100 the flow
+  also follows the noise, and the background is denoised less. At a peak of about 3 counts, or in cells no brighter than the noise of
+  the background, little motion can be followed at any factor. Dim cells in an image with much brighter ones get the bright ones' factor.
+  *Flow-based registration* scales its reference channel the same way. A pixel whose
   shift exceeds the limit is averaged unwarped, not left out. The flow also comes from the summed channels.
 - **The QC note "Smoothing filled few empty pixels"** looks only at how far the share of zero pixels fell (under
   5 points in every channel). That happens on dense input, and on input so sparse that the smoothed values round
