@@ -517,6 +517,9 @@ function _plot_quantity_set(imgs::AbstractVector{<:CciaImage}, value_name, measu
 end
 _plot_quantity_set(img::CciaImage, value_name, measure, granularity::Symbol; pop_type = nothing) =
     _plot_quantity_set([img], value_name, measure, granularity; pop_type)
+# a plot of picked (segmentation, population) pairs: over every segmentation picked
+_targets_quantity_set(imgs, targets, measure, granularity::Symbol; pop_type = nothing)::Set{String} =
+    reduce(union!, (_plot_quantity_set(imgs, vn, measure, granularity; pop_type) for vn in unique(first.(targets))); init = Set{String}())
 
 # The branch tables' intensity columns, raw and by name. Not every `var` column as for cells: the skeleton
 # table keeps codes (`branch-type`) in `var` too, and those plot as categories.
@@ -2188,7 +2191,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
     df, named = _named_cluster_frame(df, [img], [""], first.(targets), measure, granularity, chart_type; matrix_mode=matrix_mode, category=category)
     _attach_shares_changed!(_attach_hmm_fit!(_summary_agg(df, chart_type; measure=measure, granularity=granularity,
                  nbins=nbins, normalize=normalize, by_image=false, group_by=group_by,
-                 var_cols=_plot_quantity_set(img, isempty(targets) ? nothing : first(targets)[1], measure, granularity; pop_type),
+                 var_cols=_targets_quantity_set(img, targets, measure, granularity; pop_type),
                  pop_order=targets, collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts([img], [""], pop_type, per),
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
@@ -2249,7 +2252,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     result = _summary_agg(df, chart_type; measure=measure, granularity=granularity,
                           nbins=nbins, normalize=normalize, by_image=(scope == :per_image),
                           group_by=group_by,
-                          var_cols=_plot_quantity_set(imgs, isempty(targets) ? nothing : first(targets)[1], measure, granularity; pop_type),
+                          var_cols=_targets_quantity_set(imgs, targets, measure, granularity; pop_type),
                           pop_order=targets, collapse_series=collapse_series,
                           raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map,
                           matrix_mode=matrix_mode, measures=measures, category=category,

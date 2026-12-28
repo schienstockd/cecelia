@@ -158,14 +158,15 @@ strategy and is overwritten in place; what a population or a run was made with i
   GUI gate edits are not tasks, so this file — not the run log — is their record.
 - **Content hash.** `pop_gate_hashes(m)` → 16 hex chars of a SHA-256 per population over its gate
   definition: its gate / filter / boolean record, its parent's hash (so moving a parent gate changes
-  every hash below it), the hashes of a boolean's terms, and — for a gate on a position axis — the map's
+  every hash below it), the hashes of a boolean's terms, for a "mostly <child>" population the hashes of
+  the sub-populations its tracks are called among and the threshold, and — for a gate on a position axis — the map's
   `spatial_unit`. Name, path, uid, colour and author stamps are not in it — a rename keeps the hash, a
   copy of the gate onto another image has the same hash. It names the GATE, not the data: a
   re-segmentation or a corrected pixel size changes the cells under the same hash.
 - **Runs record it.** The scheduler stamps the run-log entry's `gates` — `{valueName, path, hash,
   popType?}` for every gated population the run reads through any population picker (`run_gates`; a
   track analysis on `B/qc/_tracked` records the cell gate `/qc`, a track gate carries `popType:
-  "track"`) — so a run is tied to the exact gate. `gate_state_for_hash(task_dir, vn, hash)` finds that gate in the sidecar or
+  "track"`; a population whose share Cluster tracks uses, `popfrac:/qc/fast`, counts too) — so a run is tied to the exact gate. `gate_state_for_hash(task_dir, vn, hash)` finds that gate in the sidecar or
   its history.
 - Absent history (projects from before it) = unknown; readers that list `gating/*.json` never see the
   `.jsonl`. No UI browses the history yet.

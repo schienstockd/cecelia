@@ -5,6 +5,7 @@ Parameters (JSON written by Julia):
   phase      - 'apply': write the drawn edits into a copy of the mask
                'carry': bring over what only the old cell table has
   apply:  store, copy (paths), axes (used when the store names none), planes (`apply_edit_runs`),
+          newCells ([[id, id it was split from, 0 when drawn]], oldest first),
           logId, seq (the mark on the copy), siblings ([{store, copy, derived}]: the nucleus / halo
           masks, which follow), halo ({um, wholeCell, umPerPx} the halo was made with, or null),
           resultFile ({alsoTouched}: the cells whose sibling pixels changed)
@@ -34,6 +35,8 @@ def apply(params, log):
     levels, _ = zarr_utils.open_zarr(params['copy'], mode='r+')
     axes = zarr_utils.store_axes(params['copy'], levels[0].ndim, params['axes'])
     apply_edit_runs(levels, axes, params['planes'])
+    zarr_utils.write_label_passes(params['copy'], zarr_utils.with_new_cells(
+        zarr_utils.read_label_passes(params['copy']), params['newCells']))
     zarr_utils.write_label_edits_mark(params['copy'], params['logId'], params['seq'])
     log.log(f'>> edits written into the mask ({len(params["planes"])} plane(s), {len(levels)} level(s))')
 

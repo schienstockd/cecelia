@@ -44,7 +44,7 @@ export const AROUND: Poster = {
     { from: 'page', side: 'b', to: 'tasks', toSide: 't', label: 'after you press Run' },
     { from: 'tasks', side: 'r', to: 'viewer', toSide: 'l', label: 'done?|look' },
     { from: 'viewer', side: 'r', to: 'chain', toSide: 'l', label: 'looks|right', colour: 'good' },
-    { from: 'viewer', side: 't', at: 0.75, to: 'again', toSide: 'b', toAt: '=', label: 'doesn’t look right', colour: 'wrong' },
+    { from: 'viewer', side: 't', at: 0.966, to: 'again', toSide: 'b', toAt: '=', label: 'doesn’t look right', colour: 'wrong' },
   ],
   check: 'A finished run is not a good result. Look at a few images before you do them all.',
   foot: 'Screens: T cells in a mouse, two-photon movies.',

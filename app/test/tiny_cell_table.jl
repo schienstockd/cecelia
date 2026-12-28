@@ -3,12 +3,12 @@
 # numeric obs columns, and centroids. For anything measured, use a fixture (`fixture_for`).
 
 """
-    write_tiny_table(path, cells) -> path
+    write_tiny_table(path, cells; tracked, place) -> path
 
 An `.h5ad` with one row per `(label, t, track_id)` of `cells`, track 0 = untracked. `tracked = false` leaves the
-track columns out.
+track columns out. `place`: label → `(x, y, area)`; without it every cell is at 0 with area 1.
 """
-function write_tiny_table(path::AbstractString, cells; tracked::Bool = true)
+function write_tiny_table(path::AbstractString, cells; tracked::Bool = true, place = nothing)
     HDF5 = Cecelia.HDF5
     mkpath(dirname(path)); rm(path; force = true)
     n = length(cells)
@@ -20,8 +20,9 @@ function write_tiny_table(path::AbstractString, cells; tracked::Bool = true)
         for (k, v) in cols; f["obs/$k"] = v; end
         HDF5.attrs(f["obs"])["column-order"] = isempty(cols) ? ["none"] : first.(cols)
         f["var/_index"] = ["area"]
-        f["X"] = ones(Float32, 1, n)
-        f["obsm/spatial"] = zeros(Float32, 2, n)
+        at = [place === nothing ? (0, 0, 1) : place(c[1]) for c in cells]
+        f["X"] = Float32[a[3] for _ in 1:1, a in at]
+        f["obsm/spatial"] = Float32[a[i] for i in 1:2, a in at]
         f["obsm/temporal"] = Float32[c[2] for _ in 1:1, c in cells]
         f["uns/spatial_cols"] = ["centroid_x", "centroid_y"]
         f["uns/temporal_cols"] = ["centroid_t"]

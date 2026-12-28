@@ -169,6 +169,23 @@ creates a track by hand (see correction, below) must follow that convention; wri
     `python/cecelia/tests/test_tracking_max_lost.py` fails when btrack fixes it, which is when the
     sentence and the setting's tip change back.
 
+  **Steps over missed frames.** btrack moves a track with no detection along at its last speed, for up to 5
+  frames, and measures `maxSearchRadius` from that predicted position. A new cell near it was taken
+  even when it lay several radii from where the track was last seen: the long straight segments in
+  a track plot. `cut_long_steps` (`tracking_utils.py`) runs after the optimiser and splits a track at
+  every step over `max(maxSearchRadius, distThresh)`, before `minTimepoints` is applied; the log counts the
+  cuts. A step is kept when the cell is found within a quarter of that limit of where its mean velocity over
+  its last 5 detections puts it, so a steady cell missed for a frame or two stays one track.
+  The piece before a cut keeps the id and mother, each later piece is a new root, and daughters follow the
+  last one, or become roots when that piece is under `minTimepoints`.
+
+  Measured on three LTDB movies (six populations, stock settings): the longest step fell from 81 to 20 µm,
+  and identity against the expert tracks changed by 0.003 at most. Experts could judge 7 of the 289 long
+  steps in the stored tracks, and all 7 were wrong. The cost: real cells seldom move steadily enough to be recognised. In the two fastest
+  expert-tracked populations 15% of positions are more than 20 µm from the cell's position 5 frames
+  before, and a track that misses the frames between now usually splits. A wrong link shorter than the
+  limit is not caught.
+
   To diagnose "why is this linked", measure per-step displacement from the tracked
   `labelProps` (`LabelPropsView(...).view_centroid_cols()`, group by `track_id`, diff the
   centroids) rather than judging trail length by eye.
@@ -873,6 +890,16 @@ cases (39 of 76). If they did, first **Swap** K and C at the frame C starts (sel
 C's first frame), then join A and C as proposed. The join is the same either way. Some flags are one cell
 cut into pieces, so look before applying. Limits: `TRACK_TOUCH_*` in `track_correction.jl`; *touch frames* in *Flagging*, 0 turns it off.
 Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
+
+**While edits wait in the viewer's log, the flags are looked for in the cells as shown** (`pending=1`,
+`app/src/tracking/waiting_scan.jl`): the tracks of the replay, and centre and size counted from the pixels for every cell
+whose outline a waiting edit changed. *Update measures* will write the same numbers, so a flag fixed or called fine stays
+away after it. A cell drawn or split off that is in no track gets a flag of its own (kind `new`); which track it belongs to
+is for the user to say. Splitting two touching cells does not mend the track, so that flag stays while a track that went into the
+touch still ends before one that came out of it starts; it is marked `outlineFixed` once the shared object is put right in every frame. Both flags last
+until *Update measures*: afterwards the sizes are right and the cell is in the table, and the break is found again only if
+it is within the limits of a gap. All this is for two touching cells: in a cluster of three, the second flag can go
+once the first two tracks are joined, and is then not counted before the update. Joining before splitting avoids it. The timeline scans the stored tracks, since those are the ones it draws.
 
 **A flag with nothing to fix can be called fine** (`app/src/tracking/fine_flags.jl`). Selecting a flagged lane lists its
 flags; *Fine* takes one off the list, and *Flagging* lists those taken off. Track ids change with every edit, so a

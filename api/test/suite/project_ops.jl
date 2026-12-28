@@ -458,6 +458,12 @@ end
         save!(img)
 
         set_fine_flag!(img._dir, "B", "k", true); set_fine_flag!(img._dir, "B2", "k", true)
+        for vn in ("B", "B2")                                               # its QC describes cells that go
+            write_qc(img, "tracking.track_measures", vn, Any[])
+            write_qc(img, "clustPops.cluster", "$vn.k", Any[]; runSuffix = "k", labelSet = vn)
+        end
+        write_qc(img, "spatialAnalysis.cellNeighbours", "B", Any[])         # a graph named B, not the segmentation
+        foreach(s -> write_qc(img, "spatialAnalysis.roiDiscovery", s, Any[]), ("onB", "onB2"))   # goes with its ROI set
         st, body = _post(api_images_delete_labels,
                          Dict("projectUid"=>proj.uid, "imageUid"=>img.uid, "valueName"=>"B"))
         @test st == 200 && JSON3.read(body).ok == true
@@ -473,6 +479,9 @@ end
         @test isfile(img_roi_reviews_path(img, "onB"))                      # reviews are user work
         @test !isfile(label_edits_path(img._dir, "B")) && isfile(label_edits_path(img._dir, "B2"))
         @test isempty(load_fine_flags(img._dir, "B")) && !isempty(load_fine_flags(img._dir, "B2"))
+        @test sort(collect(keys(read_all_qc(img)))) ==
+              ["clustPops.cluster/B2.k", "spatialAnalysis.cellNeighbours/B",
+               "spatialAnalysis.roiDiscovery/onB2", "tracking.track_measures/B2"]
 
         ri = init_object(proj.uid, img.uid)
         @test !haskey(ri.labels, "B") && !haskey(ri.branch_labels, "B")     # registrations cleared
