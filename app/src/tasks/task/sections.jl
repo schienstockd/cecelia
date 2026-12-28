@@ -68,7 +68,7 @@ function _repeatable_group_keys(task::CciaTask)::Set{String}
         ps isa AbstractVector || return
         for p in ps
             p isa AbstractDict || continue
-            if string(get(p, "type", "")) == "group" && get(p, "repeatable", false) === true
+            if _is_repeatable_group(p)
                 k = string(get(p, "key", ""))
                 isempty(k) || push!(ks, k)
             end
@@ -160,6 +160,10 @@ default the way the form does (`_scaled_default`, `um_scale.jl`); a value the ca
 scaled. `um_scale = nothing` (no image in hand) leaves an omitted `unit` key out rather than state a
 ×1 value the image's own run will not use.
 
+A repeatable group's sub-params belong to its entries (`_apply_group_entry_defaults` fills them there), so
+they are never filled at the top level: no handler reads them there, and the run log would record
+settings nobody made.
+
 Only ABSENT keys are filled: an explicit `nothing` is a caller's choice, and `""` may be meaningful
 (an empty `valueNameSelection` means "the active version"). Sub-params of a section are filled too,
 since `_flatten_sections` has already lifted them.
@@ -181,7 +185,8 @@ function _apply_spec_defaults(task::CciaTask, params::Dict{String,Any};
             p isa AbstractDict || continue
             key = string(get(p, "key", ""))
             key in in_frames && continue
-            only(p) || (walk(get(p, "params", nothing)); continue)
+            inner = _is_repeatable_group(p) ? nothing : get(p, "params", nothing)
+            only(p) || (walk(inner); continue)
             # a renamed param: a value stored under a former key (old funParams, saved chains) wins
             # over the default — `formerKeys`, docs/MODULES.md → *Fields any param may carry*
             former = isempty(key) ? nothing : _stored_key(key, get(p, "formerKeys", nothing), out)
@@ -194,7 +199,7 @@ function _apply_spec_defaults(task::CciaTask, params::Dict{String,Any};
                 # a `unit` param's default at the image's µm factor (`um_scale.jl`), as the form fills it
                 out[key] = _spec_value(_scaled_spec_default(p, _spec_value(p["default"]), something(um_scale, 1.0)))
             end
-            walk(get(p, "params", nothing))
+            walk(inner)
         end
     end
     walk(get(spec, "params", nothing))
