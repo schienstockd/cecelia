@@ -623,7 +623,7 @@ section — *Image processing and segmentation*, *Populations*, *Tracking and be
 
 - **A step** is its task's `methodsText` (`docs/MODULES.md`), filled from what it ran with
   (`app/src/ai/methods_text.jl`): units from the param label, select option labels, channel and
-  population names, measure columns in words (`methods_measure_phrase`). Where the images disagree on a
+  population names, measure columns in words (`methods_measure_phrase`; a channel keeps its own name). Where the images disagree on a
   slot the spread is stated ("gBT-uGFP (9 images) or OTI-uGFP (7 images)"; a list per image points to
   the table), never one image's value as the method. A task with no template, or a slot the record
   cannot fill, gets a plain sentence from its changed parameters; so does a run from before a setting or
@@ -644,8 +644,8 @@ section — *Image processing and segmentation*, *Populations*, *Tracking and be
   those were among its training images; a model not trained in the record as "built-in, or from the
   vault", with the weights fingerprint when the run recorded one (`modelWeights`).
 - **Populations** (`app/src/ai/methods_populations.jl`): the gating tree from the stored sidecars — each
-  population, its parent and the two measures it was gated on, named through each image's own channels
-  (a gate stores the raw column, and channel order can differ between images); combinations as what
+  population, its parent and the measures it was gated or filtered on, named through each image's own channels
+  (a gate or filter stores the raw column, and channel order can differ between images); combinations as what
   they combine; cluster and region populations as the clusters of which run they group.
 - **Citations** are `[n]` into one numbered *References* list, in the order the text cites them. A DOI's
   line comes from `app/src/ai/references.toml` (generated from Crossref; every DOI a task spec cites must

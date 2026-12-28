@@ -318,8 +318,8 @@ end
 end
 
 @testset "leads: the entry's words and numbers" begin
-    @test leads_measure_words.(["live.track.meanTurningAngle", "area.mean", "centroid_z", "spatial.comp.cells_per_window.div", "OTI-CTV", "gBT-CTV.mean"]) ==
-          ["mean turning angle", "area (track mean)", "depth", "cells per window (div)", "OTI-CTV", "gBT-CTV (track mean)"]
+    @test leads_measure_words.(["live.track.meanTurningAngle", "area.mean", "centroid_z", "spatial.comp.cells_per_window.div", "OTI-CTV", "gBT-CTV.mean", "mem_tom"]) ==
+          ["mean turning angle", "area (track mean)", "depth", "cells per window (div)", "OTI-CTV", "gBT-CTV (track mean)", "mem_tom"]
     @test _leads_replicate_noun(["Date", "Mouse"]) == ("mouse", "mice") && _leads_replicate_noun(["Donor"]) == ("donor", "donors") &&
           _leads_replicate_noun(["Mouse ID"]) == _leads_replicate_noun(String[]) == ("replicate", "replicates")
     @test _leads_pair(2.6, 2.6949) == ("2.60", "2.69") && _leads_pair(0.0, 150.4) == ("0", "150") && _leads_pair(-0.0123, 0.001) == ("−0.0123", "0.0010")

@@ -71,9 +71,19 @@ function cell_measure_label(col)::Union{String,Nothing}
     nothing
 end
 
+# Is `s` a column whose words are ours to spell: a namespaced one (`live.track.speed`), a shape, position or
+# track-id column (`LEAD_MEASURE_RULES`), or one named by channel index? Anything else is a name someone gave,
+# a channel's above all (pickers hold an intensity by channel name: `CD4`, `nuc_CD4`, `CD4.mean`).
+const _MR_NAMESPACED = r"^(?:(?:live|clusters|regions|spatial|motif)\.|[A-Za-z]+\.cell\.)"
+function _mr_is_measure_column(s::AbstractString)::Bool
+    base = chopsuffix(s, _agg_suffix(s))
+    occursin(_MR_NAMESPACED, s) || _is_channel_indexed(s) || occursin(r"^(?:bbox|inertia_tensor)-", base) ||
+        haskey(_cell_measure_rules().measureWords, Symbol(base)) || any(r -> occursin(r.pattern, base), LEAD_MEASURE_RULES)
+end
+
 """A measure column as words: `live.track.meanTurningAngle` → "mean turning angle", an HMM column
 → "HMM states (movement_3)", a per-cell measure as the app names it (`cell_measure_label`), sentence
-case ("edge distance · tissue")."""
+case ("edge distance · tissue"). A channel keeps its own name (`CD4`, `nuc_CD4`)."""
 function methods_measure_phrase(col)::String
     s = string(col)
     m = match(r"^live\.cell\.hmm\.(state|transitions)\.(.+)$", s)
@@ -81,6 +91,7 @@ function methods_measure_phrase(col)::String
     l = cell_measure_label(s)
     # "Edge distance" → "edge distance", but "HMM …" stays
     l === nothing || return length(l) > 1 && islowercase(l[nextind(l, 1)]) ? lowercase(l[1:1]) * l[nextind(l, 1):end] : l
+    _mr_is_measure_column(s) || return s
     s = replace(s, r"^live\.(track|cell)\." => "", r"^live\." => "")
     w = get(_cell_measure_rules().measureWords, Symbol(s), nothing)
     w isa AbstractString && return String(w)

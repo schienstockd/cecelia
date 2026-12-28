@@ -61,6 +61,7 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Methods reports name channels properly**: a filter on clipped voxels or intensity names its channel, not the channel's number. A channel used as a measure keeps its capitals. Export again.
 - **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
 - **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.
 - **Dragging the Analysis board's column or row slider** down and back no longer loses plots.

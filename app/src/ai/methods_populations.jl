@@ -22,9 +22,15 @@ mutable struct _MrPop
     stamps::Vector{Any}; edited::Bool
 end
 
-# a gate axis by name: a channel's intensity column through this image's channels, else the measure
-_mr_axis(c, chans) = (n = only(canonical_channel_columns([string(c)], chans));
-                      n == string(c) ? methods_measure_phrase(n) : "$n intensity")
+# a gate axis or filter measure by name: a channel's intensity or clipped-voxel count through this image's
+# channels ("CD4 intensity", "CD4 clipped voxels", a count's per-track aggregate after it), else the measure
+function _mr_axis(c, chans)::String
+    col = _as_intensity_column(string(c))
+    n = only(canonical_channel_columns([col], chans))
+    n == col && return methods_measure_phrase(c)
+    cl = _split_clipped_column(string(c))
+    cl === nothing ? "$n intensity" : "$n clipped voxels$(cl.tail)"
+end
 # "A intensity vs B intensity" → "A vs B intensity"
 _mr_axes(x, y) = endswith(x, " intensity") && endswith(y, " intensity") ? "$(chopsuffix(x, " intensity")) vs $y" : "$x vs $y"
 
@@ -59,15 +65,15 @@ function _mr_pop_detail(p, chans, names::Dict{String,String}; m = nothing)::Tupl
     f = filter_spec(p)
     f === nothing && return :other, ""
     vals = something(f["values"], Any[])
-    cond(m, fun, vs) = "$(methods_measure_phrase(m)) $(something(fun, "")) $(join(string.(something(vs, Any[])), ", "))"
+    cond(m, fun, vs) = "$(_mr_axis(m, chans)) $(something(fun, "")) $(join(string.(something(vs, Any[])), ", "))"
     # a compound filter (AND-ed conditions — on a cluster map too, its cluster column need not come
     # first): every condition, never condition 1 standing in for the whole
     conds = get(f, "conditions", nothing)
     (conds !== nothing && length(conds) > 1) &&
         return :filter, join((cond(c["measure"], c["fun"], c["values"]) for c in conds), " and ")
-    if haskey(_MR_CLUSTER_NOUN, pt)
-        prefix = _cluster_measure_prefix(pt)
-        run = startswith(string(f["measure"]), prefix) ? string(f["measure"])[ncodeunits(prefix)+1:end] : string(f["measure"])
+    # `nothing` for a filter on another column of a cluster map: a filter, not clusters of a run
+    run = cluster_pop_suffix(p)
+    if run !== nothing
         word = pt == "region" ? "region" : "cluster"
         ids = join(string.(vals), ", ")
         return :cluster, "$run|$(word)$(length(vals) == 1 ? "" : "s") $ids"
