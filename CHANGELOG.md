@@ -21,6 +21,8 @@ These change results when old work is re-run or re-opened:
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
 - **Cluster tracks when the first image has no tracks** left out speed, straightness and other whole-track measures. A picked measure no image has now stops the run. Re-run such sets.
 - **Results on "mostly X" populations** go out of date when a gate or threshold behind them changes. Existing ones show so once; re-run them.
+- **t-tests and ANOVA on values with no spread** give p = 1 for equal groups, otherwise no p. They failed or gave p = 0.
+- **Track plots over images where some lack the population** now skip those images. They stopped with an error.
 
 ### Added
 
