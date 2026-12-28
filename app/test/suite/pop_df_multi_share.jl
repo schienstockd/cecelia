@@ -62,8 +62,8 @@ end
 # ── The track-population tasks' read: every pop their picker `accepts` resolves ───────────────────
 # hmm_states / hmm_transitions / motif_discovery (:cell) and clustTracks (:track) declare
 # accepts=["track","trackclust"], which offers per-track gates beside the `_tracked` sets. They used to
-# read `pop_df(…, "live", …)`, the flow map: a per-track gate came back EMPTY at :cell and THREW at
-# :track ("pop_membership: not found"). `pop_df_multi` resolves it — and must hand the task the same
+# read `pop_df(…, "live", …)`, the flow map, where a per-track gate is not a population: it comes back EMPTY.
+# `pop_df_multi` resolves it — and must hand the task the same
 # frame shape it gets for `_tracked`, or the widening is not safe.
 @testset "pop_df_multi resolves track gates for the track tasks (KDIeEm)" begin
     h5  = fixture_path("testpr", "1", "KDIeEm", "labelProps", "B.h5ad")
@@ -95,7 +95,7 @@ end
 
         # :track (clustTracks): one row per track, same columns as the `_tracked` read
         kw = (granularity=:track, cell_measures=["area"], pop_cols=String[])
-        @test_throws ErrorException pop_df(imgs, uids, "live", ["B/fast"]; kw...)               # the old read
+        @test nrow(pop_df(imgs, uids, "live", ["B/fast"]; kw...)) == 0                          # the old read
         tt = pop_df_multi(imgs, uids, ["B/_tracked"]; kw...)
         ft = pop_df_multi(imgs, uids, ["B/fast"]; kw...)
         @test count(>=(thr), spd) == nrow(ft) < nrow(tt)

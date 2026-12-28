@@ -86,6 +86,24 @@ end
     @test key(granularity = :track) == key(granularity = :track, pops = ["T/b/_tracked", "T/a"]) != key()
 end
 
+@testset "leads: whether a set can be searched" begin
+    movies(rows...) = (proj = create_project!(name = "leads-ready"); set = add_set!(proj; name = "s");
+        foreach(((m, p),) -> (i = add_image!(set; name = "$m-$p"); i.attr["Mouse"] = m; i.attr["Panel"] = p; save!(i)), rows); (proj, set))
+    design!(proj, set; kw...) = set_experiment_design!(proj, set, _lead_design_of(; parents = ["Mouse"], kw...))
+    ready(rows...; kw...) = ((proj, set) = movies(rows...); design!(proj, set; kw...); r = lead_readiness(set); rm(proj.root; recursive = true); r)
+    three = [("M1", "A"), ("M2", "A"), ("M3", "A")]
+    @test ready(three...).reason == :ok                                              # one group: populations can be compared
+    @test ready(three..., ("M4", "B"), ("M5", "B")).reason == :tooFewReplicates      # three against two
+    r = ready(three..., ("M4", "B"), ("M5", "B"), ("M6", "B"))
+    @test (r.reason, r.n, r.groups, r.replicate) == (:ok, 6, ["A" => 3, "B" => 3], ["Mouse"])
+    @test ready(three..., ("M1", "B"), ("M2", "B"), ("M4", "B")).reason == :tooFewReplicates     # two mice hold both
+    @test ready(three..., ("M1", "B"), ("M2", "B"), ("M3", "B")).reason == :ok
+    @test ready(three..., ("M4", "B"); group = String[]).reason == :ok               # no group in the design
+    @test ready(three...; status = "inferred").reason == :notConfirmed && ready(three...; status = "inferred", mode = "exploratory").reason == :ok
+    @test ready(three...; parents = String[]).reason == :noReplicate && ready().reason == :noImages
+    proj, set = movies(three...); @test lead_readiness(set).reason == :noDesign; rm(proj.root; recursive = true)
+end
+
 @testset "leads: the values are the replicate plot's" begin
     t = _lead_plant(1)
     pick(r, k) = Dict(v.replicate => v.value for v in r.values if v.side == k)
@@ -374,8 +392,10 @@ end
     @test lead_verdicts([row("a", 0.03), row("a", 0.03)])["a"].n_contrasts == 1
     @test lead_verdicts([row("a", 0.03), row("a", 0.03 + 1e-16)])["a"].n_contrasts == 1
     @test lead_verdicts([row("a", 0.3), row("a", 0.03)])["a"].p_adjusted ≈ 0.06 && v([row("a", 0.3), row("a", 0.03)], "a") == "maybe"
-    @test v([row("a", 0.3), row("a", 0.01)], "a") == "lead" && v([row("a", 0.01), row("a", 0.3)], "a") == "maybe"
-    @test v([row("a", nothing)], "a") == "maybe" && v([row("a", NaN)], "a") == "maybe"
+    @test v([row("a", 0.3), row("a", 0.01)], "a") == "lead" && v([row("a", 0.01), row("a", 0.3)], "a") == "failed"
+    # a maybe is clear alone and not after the count; not clear alone is no maybe, however few were made
+    @test v([row("a", 0.058)], "a") == "failed" && v([row("a", 0.05)], "a") == "failed" && v([row("a", 0.049), row("b", 0.9)], "a") == "maybe"
+    @test v([row("a", nothing)], "a") == "failed" && v([row("a", NaN)], "a") == "failed"
     # adding contrasts, strong or null, never promotes a maybe
     rng = MersenneTwister(11)
     for _ in 1:200
@@ -409,6 +429,7 @@ end
                 add_pop!(m, n; filter_measure = "live.cell.speed", filter_fun = fun, filter_values = quick)
                 add_pop!(m, "big"; parent = "/$n", filter_measure = "area", filter_fun = "gt", filter_values = 0.0)
             end
+            k > 1 && add_pop!(m, "some"; gate = gate("centroid_x", -1e6, mid))      # not drawn on the first movie
             add_pop!(m, "notfast"; boolean_op = "and", boolean_pops = String[], boolean_not = ["/fast"])
             add_pop!(m, "bright"; filter_measure = "mean_intensity_2", filter_fun = "gt", filter_values = bright)
             add_pop!(m, "dim"; filter_measure = "mean_intensity_2", filter_fun = "lte", filter_values = bright)
@@ -446,8 +467,68 @@ end
         end
         # the planted 40 % is found over six near-copies; depth, time and size don't carry it
         @test r.n == (6, 6) && r.effect > 0 && r.n_agree == 6 && r.p < 0.001
-        @test Set(ch.at for ch in r.checks if string(ch.check) == "matched") == Set(["size", "depth", "time", "track length"])
+        @test Set(ch.at for ch in r.checks if string(ch.check) == "matched") == Set(["size", "depth", "time", "track duration"])
         @test Set(ch.at for ch in r.checks if string(ch.check) == "otherLevels") == Set(["Panel", "Date"])
+        # a population not drawn on every movie: the mouse without it is left out, by name
+        rs = lead_compare(set, cells("live.cell.speed", "some", "qc/right"))
+        @test rs.n == (5, 5) && rs.pairing == :partial && rs.replicates_left_out == ["d1 × M1"]
+        @test lead_compare(set, lead_contrast(measure = "live.track.speed", pops = ["B/some/_tracked", "B/qc/right/_tracked"], granularity = :track)).n == (5, 5)
+        # two movies per mouse, the population drawn on one of them: both sides come from that movie alone, or the
+        # movies' own difference (each is 3 % faster than the one before) would be in the effect
+        for (k, img) in enumerate(set._images); img.attr["Pair"] = "P$(cld(k, 2))"; end
+        set_experiment_design!(proj, set, design(parents = ["Pair"], group = String[]))
+        two = lead_compare(set, cells("live.cell.speed", "some", "qc/right"))
+        alone = label_props(set._images[2]; value_name = "B") |> as_df
+        right = alone.centroid_x .> mid
+        @test two.n == (3, 3) && isempty(two.replicates_left_out)
+        @test only(v.value for v in two.values if v.side == 2 && v.replicate == "P1") ≈ sum(filter(isfinite, alone[right, "live.cell.speed"])) / count(isfinite, alone[right, "live.cell.speed"])
+        @test lead_pops_uneven(set, cells("live.cell.speed", "some", "qc/right")) && !lead_pops_uneven(set, cells("area", "qc/left", "qc/right"))
+        # the same with the population drawn, but no cell in it
+        m1 = load_pop_tree(set._images[1]; value_name = "B")
+        add_pop!(m1, "some"; gate = RectangleGate("centroid_x", "centroid_y", LinearTransform(), LinearTransform(), -9e6, -8e6, -1e6, 1e6))
+        save_pop_tree!(m1, set._images[1])
+        empty_too = lead_compare(set, cells("live.cell.speed", "some", "qc/right"))
+        @test [v.value for v in empty_too.values] == [v.value for v in two.values]
+        del_pop!(m1, "/some"); save_pop_tree!(m1, set._images[1])
+        set_experiment_design!(proj, set, design())
+        @test lead_pops_uneven(set, cells("live.cell.speed", "some", "qc/right"))      # M1 has one side: the plot would show it
+        # each on movies the other lacks: no comparison of different mice as if they were two groups
+        for (k, img) in enumerate(set._images)
+            t = load_pop_tree(img; value_name = "B")
+            add_pop!(t, k <= 3 ? "early" : "late"; gate = RectangleGate("centroid_x", "centroid_y", LinearTransform(), LinearTransform(), -1e6, 1e6, -1e6, 1e6)); save_pop_tree!(t, img)
+        end
+        @test occursin("No image has both", _lead_reason(() -> lead_compare(set, cells("area", "early", "late"))))
+        # between groups, sizes in pixels and depth need the same unit in every image
+        between(m) = lead_contrast(measure = m, pops = ["B/qc"], groups = ["A", "B"])
+        metas = [deepcopy(i.meta) for i in set._images]
+        @test lead_compare(set, between("area")) isa LeadComparison && lead_compare(set, between("centroid_z")) isa LeadComparison
+        set._images[6].meta["PhysicalSizeX"] = 0.5; set._images[6].meta["PhysicalSizeY"] = 0.5
+        @test occursin("differ in pixel size", _lead_reason(() -> lead_compare(set, between("area"))))
+        @test lead_compare(set, cells("area", "qc/left", "qc/right")) isa LeadComparison         # within a movie it is one unit
+        rv = lead_compare(set, between("live.cell.speed"))
+        @test _lead_status(rv, "matched", "size") == "notRun" && _lead_status(rv, "matched", "depth") != "notRun"
+        delete!(set._images[6].meta, "PhysicalSizeZ")
+        @test occursin("can't be compared between groups", _lead_reason(() -> lead_compare(set, between("centroid_z"))))
+        @test !("centroid_z" in only(o.measures for o in lead_measures(set) if o.segmentation == "B" && o.granularity == :cell))
+        for (i, m0) in zip(set._images, metas); i.meta = m0; end
+        # a track plot of it skips the movie without it
+        @test Set(pop_df(set._images, uids, "live", ["/some/_tracked"]; value_name = "B", granularity = :track).uID) == Set(uids[2:end])
+        # what can be asked at all: no code, no id, the channels by the names they are compared under
+        offers = Dict(o.granularity => o.measures for o in lead_measures(set) if o.segmentation == "B")
+        @test "live.cell.speed" in offers[:cell] && "centroid_z" in offers[:cell] && "live.track.speed" in offers[:track]
+        @test !any(m -> m in ("track_id", "label", "bbox-0") || startswith(m, "clusters.") || startswith(m, "live.cell.hmm."), vcat(values(offers)...))
+        # a channel one movie lacks can't be compared, so it isn't offered; the others are
+        chans = channel_names(set._images[end]; value_name = "B"); named = deepcopy(set._images[end].im_channel_names)
+        offered_channels() = intersect(only(o.measures for o in lead_measures(set) if o.segmentation == "B" && o.granularity == :cell), chans)
+        @test offered_channels() == chans
+        for (k, v) in set._images[end].im_channel_names; v isa AbstractVector && (v[1] = "Other"); end
+        try
+            @test offered_channels() == chans[2:end]
+            @test occursin("don't match across images", _lead_reason(() -> lead_compare(set, cells(chans[1], "qc/left", "qc/right"))))
+        finally
+            set._images[end].im_channel_names = named
+        end
+        @test lead_pops_share(set, cells("area", "qc", "qc/left")) && !lead_pops_share(set, cells("area", "qc/left", "qc/right"))
         # told apart by position, under a size gate both share
         @test _lead_check(r, "definition").numbers["definedBy"] == ["centroid_x", "centroid_y"]
         @test _lead_status(r, "definition") == "passed"
@@ -463,7 +544,7 @@ end
             @test sort(s["points"]) == sort(collect(values(side(ra, k)))) && length(s["points"]) == 3
         end
         @test ra.contrast.attr == ["Panel"]
-        @test Set(ch.at for ch in ra.checks if string(ch.check) == "matched") == Set(["size", "depth", "time", "track length"])
+        @test Set(ch.at for ch in ra.checks if string(ch.check) == "matched") == Set(["size", "depth", "time", "track duration"])
         @test [ch.at for ch in ra.checks if string(ch.check) == "otherLevels"] == ["Date"]
         @test occursin("No image has Panel \"C\"", _lead_reason(() -> lead_compare(set, lead_contrast(measure = "area", pops = ["B/qc"], groups = ["A", "C"]))))
         rc = lead_compare(set, cells("mean_intensity_1", "qc/left", "qc/right"))
@@ -473,9 +554,9 @@ end
         # populations that share cells: the same numbers whichever is named first
         ab, ba = lead_compare(set, cells("area", "fast", "bright")), lead_compare(set, cells("area", "bright", "fast"))
         @test ab.key == ba.key && isequal(ab.p, ba.p) && ab.effect == -ba.effect && side(ab, 1) == side(ba, 2)
-        # a position is compared in the plot's pixels
+        # a position is compared in µm where every image has a pixel size
         rx = lead_compare(set, cells("centroid_z", "fast", "slow"))
-        @test img_is_calibrated(imgs[1]) && side(rx, 1)[design_replicates(imgs, uids, ["Date", "Mouse"])[uids[1]]] ≈ mean(pop_df(imgs[1], "live", ["/fast"]; value_name = "B", pop_cols = ["area"], centroids = :pixel).centroid_z)
+        @test img_is_calibrated(imgs[1]) && side(rx, 1)[design_replicates(imgs, uids, ["Date", "Mouse"])[uids[1]]] ≈ mean(pop_df(imgs[1], "live", ["/fast"]; value_name = "B", pop_cols = ["area"], centroids = :physical).centroid_z)
 
         # one population gated differently per image, compared between panels on what the gate is on
         rg = lead_compare(set, lead_contrast(measure = "live.cell.angle", pops = ["B/fast"], groups = ["A", "B"]))
@@ -528,7 +609,7 @@ end
         @test lead_match(set, c, "sphericity") isa LeadCheck && haskey(lead_match(set, c, "sphericity").numbers, "kept")
         @test string(lead_match(set, c, "live.cell.angle").status) == "notRun"
         # names that match nothing
-        @test occursin("has no cells", _lead_reason(() -> lead_compare(set, cells("area", "qc/left", "nope"))))
+        @test occursin("No included image has a population \"B/nope\"", _lead_reason(() -> lead_compare(set, cells("area", "qc/left", "nope"))))
         @test occursin("No included image has a segmentation \"X\"", _lead_reason(() -> lead_compare(set, lead_contrast(measure = "area", pops = ["X/a", "X/b"]))))
         @test occursin("No measure", _lead_reason(() -> lead_compare(set, cells("nope", "qc/left", "qc/right"))))
         @test occursin("holds codes", _lead_reason(() -> lead_compare(set, cells("track_state", "qc/left", "qc/right"))))

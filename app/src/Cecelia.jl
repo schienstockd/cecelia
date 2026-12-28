@@ -102,7 +102,8 @@ export ClaimScope, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_
 export LeadContrast, LeadTable, LeadComparison, LeadCheck, LeadValue, LeadVerdict, LeadRefused, LeadStatus, LeadVerdictKind,
        lead_contrast, lead_contrast_from, lead_contrast_dict, lead_contrast_key, lead_table, lead_compare, lead_match,
        lead_holds, lead_open_questions, lead_check_dict, lead_comparison_dict, lead_verdicts,
-       lead_measure_family, lead_measures_related
+       lead_measure_family, lead_measures_related, lead_built_from,
+       lead_readiness, lead_measures, lead_pops_share, lead_pops_uneven
 export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_output_name, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates, applied_track_edits, run_track_edits
 export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, set_user_check!, checkable_runs, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env

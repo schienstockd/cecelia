@@ -61,7 +61,8 @@
                       "api/src/thumbnails_api.jl", "api/src/viewer_", "api/src/shader_constants.jl",
                       "api/src/captures_api.jl"]
 "api: claude+kiwi" = ["api/src/kiwi_", "api/src/review_turn.jl", "api/src/observer_api.jl",
-                      "api/src/blackboard_", "api/src/claim_review.jl", "api/src/repl_api.jl"]
+                      "api/src/blackboard_", "api/src/claim_review.jl", "api/src/repl_api.jl",
+                      "api/src/leads.jl", "api/src/leads/"]
 "api: routes"      = ["api/src/"]
 
 # Declared layer order, bottom tier first. A package area may call its own tier and the tiers below;
