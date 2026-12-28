@@ -14,7 +14,7 @@ flowchart LR
   components__other_["components (other)<br/><small>10 files · 2.3k lines</small>"]
   components_canvas["components/canvas<br/><small>30 files · 9.2k lines</small>"]
   components_lightPath["components/lightPath<br/><small>6 files · 0.3k lines</small>"]
-  components_plots["components/plots<br/><small>39 files · 10.8k lines</small>"]
+  components_plots["components/plots<br/><small>40 files · 10.9k lines</small>"]
   components_viewerWindow["components/viewerWindow<br/><small>25 files · 3.1k lines</small>"]
   composables["composables<br/><small>78 files · 8.4k lines</small>"]
   directives["directives<br/><small>2 files · 0.1k lines</small>"]
@@ -53,7 +53,7 @@ flowchart LR
   app_root -->|31| modules
   components_plots -->|31| stores
   components_canvas -->|30| composables
-  components_plots -->|28| components__flat_
+  components_plots -->|30| components__flat_
   composables -->|27| utils_viewer
   lib_webgpu -->|27| utils__flat_
   components__other_ -->|26| utils__flat_
@@ -68,7 +68,7 @@ flowchart LR
 | **components (other)** |  | 17 | · |  |  |  |  | 12 |  | 7 |  |  |  |  | 22 |  | 26 | 4 |
 | **components/canvas** |  | 49 | 2 | · |  | 21 |  | 30 |  | 4 |  |  | 2 | 51 | 37 |  | 108 | 2 |
 | **components/lightPath** |  |  |  |  | · |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| **components/plots** |  | 28 |  | 2 |  | · |  | 59 |  | 5 |  |  |  | 103 | 31 |  | 81 | 3 |
+| **components/plots** |  | 30 |  | 2 |  | · |  | 59 |  | 6 |  |  |  | 103 | 31 |  | 81 | 3 |
 | **components/viewerWindow** |  | 39 | 2 |  |  |  | · | 7 |  | 3 |  |  |  | 3 | 15 |  | 23 | 13 |
 | **composables** |  |  |  |  |  |  |  | · |  | 4 |  |  |  | 14 | 90 |  | 141 | 27 |
 | **directives** |  |  |  |  |  |  |  |  | · |  |  |  |  |  |  |  | 3 |  |
@@ -86,7 +86,7 @@ flowchart LR
 
 ## Where the backend is called
 
-Files that call the backend (a bare `fetch(` or a `utils/api.ts` shape), open a `WebSocket` or an `EventSource`: **121** of 935. HTTP calls go through `utils/api.ts` (status checked, failures logged); a bare `fetch(` is a call not moved onto it yet.
+Files that call the backend (a bare `fetch(` or a `utils/api.ts` shape), open a `WebSocket` or an `EventSource`: **121** of 936. HTTP calls go through `utils/api.ts` (status checked, failures logged); a bare `fetch(` is a call not moved onto it yet.
 
 | Group | Files |
 |---|---|

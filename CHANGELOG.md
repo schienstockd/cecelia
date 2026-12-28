@@ -18,7 +18,10 @@ stack. Per-tag notes are also on the
 These change results when old work is re-run or re-opened:
 
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
+- **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **Cluster tracks when the first image has no tracks** left out speed, straightness and other whole-track measures. A picked measure no image has now stops the run. Re-run such sets.
+- **Results on "mostly X" populations** go out of date when a gate or threshold behind them changes. Existing ones show so once; re-run them.
 
 ### Added
 
@@ -45,6 +48,7 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Splitting a cell after a multi-pass segmentation** keeps its `pass`: the new part no longer drops out of populations filtered on it. Cells split before this stay as they are.
 - **Correcting tracks that divide**: with Track branching on, daughters now follow the cell that divided when you join, split or remove it. They kept naming the old track.
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
@@ -57,6 +61,11 @@ These change results when old work is re-run or re-opened:
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
 - **Methods report counts only the corrections still in your data**: edits a later segmentation or tracking replaced were counted too. Export again (#3204).
 - **Methods report no longer describes old runs with today's method**: what has changed since is left out, or only the run's settings are listed. Export again (#3224).
+- **Methods parameter table** no longer lists untouched settings of a repeatable group (Cellpose models, AF correction channels) as changed. Export again to update an older report (#2980).
+- **Redrawing a gate marks Cluster tracks results out of date** when they used that population's share. Applies to runs made from now on.
+- **Shape measures with few values** (Euler number) plot as amounts also when the first image or segmentation was measured without them.
+- **Motif discovery** finds the HMM state when the first image has none.
+- **Find leads and the Methods report** take the "mostly" threshold into account: one that differs between images is an open question, and a changed one is stated.
 
 ## [0.2.15] — 2026-12-23
 

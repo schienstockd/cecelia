@@ -39,7 +39,7 @@ c4fb951ef433  app/src/tasks/behaviour/motif_discovery/translate.jl:_motif_window
 398e99ea4297  app/src/tasks/behaviour/motif_discovery/translate.jl:_motif_task_params
 fcd98b49c4c8  app/src/tasks/behaviour/motif_discovery/translate.jl:_motif_temporal
 31b4857130e8  app/src/tasks/behaviour/motif_discovery/run.jl:parse_motif_discovery_params
-ae2ae770ec41  app/src/tasks/behaviour/motif_discovery/run.jl:_run_task
+eef0d529b417  app/src/tasks/behaviour/motif_discovery/run.jl:_run_task
 6f11bb31467b  app/src/tasks/task/time_params.jl:time_param_frames
 ebafb7d0f4f2  app/src/ai/methods_text.jl:_mr_frame_bounds
 95dece1e5e73  app/src/tracking/motility/steps.jl:step_speeds

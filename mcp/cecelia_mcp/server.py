@@ -45,6 +45,7 @@ from cecelia_mcp.guidance import BRIEFING_GUIDANCE, SERVER_INSTRUCTIONS
 from cecelia_mcp import issue_report
 from cecelia_mcp.issue_report import failure_text
 from cecelia_mcp.landscape_slim import filter_landscape_tiles, slim_landscape_for_mcp
+from cecelia_mcp.leads_run import leads_run_id
 from cecelia_mcp.no_gui import no_gui_enabled
 from cecelia_mcp.tool_kinds import annotations_for
 from cecelia_mcp.monitor import SessionMonitor
@@ -156,6 +157,9 @@ def _tool_if(enabled: bool):
 # A tool that reads or drives the GUI (the viewer, a mounted plot, a capture, the push pairing): not
 # registered in no-GUI mode, where there is no GUI for it to reach (no_gui.py).
 _gui_tool = _tool_if(not no_gui_enabled())
+
+# The one tool of a leads run's first turn (leads_run.py): registered in no other session.
+_leads_tool = _tool_if(bool(leads_run_id()))
 
 
 def _noting_repairs(out, repaired: list[str]):
@@ -430,6 +434,21 @@ def state_claim(project_uid: str, set_uid: str, populations: list[str], measure:
     Returns {entryId, round, findings, ran, skipped}. Nothing is blocked or certified: say what the
     findings ask of the analysis, and which checks did not run."""
     return _client.state_claim(project_uid, set_uid, populations, measure, text, unit_attrs, entry_id, group_attrs)
+
+
+@_leads_tool
+def compare(measure: str, pops: list[str], groups: list[str] | None = None, granularity: str = "cell",
+            pop_type: str = "live") -> dict:
+    """Compare one measure between two groups of cells, with one value per replicate of the design.
+
+    Two `pops` ("<segmentation>/<path>") compare two populations of the same images. One population with two
+    `groups` compares it between two values of the design's group. `granularity`: "cell" or "track" (every
+    `live.track.*` measure is per track). `pop_type`: as listed with the population.
+
+    Returns {id, first, second, values, effect (second minus first), percent, nAgree, nReplicates, p, holds,
+    checks: [{check, at, status: passed | failed | notRun, note}], comparisonsSoFar}. Cite `id`. `{refused}` says
+    what to change; it is not counted. Every other call is, also a repeat."""
+    return _client.compare(leads_run_id(), measure, pops, groups, granularity, pop_type)
 
 
 # Observed task logs run to ~19 KB today; the cap keeps a log that keeps growing from crowding out

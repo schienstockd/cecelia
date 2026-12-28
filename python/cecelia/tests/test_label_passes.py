@@ -95,5 +95,28 @@ class LabelPassLookupTest(unittest.TestCase):
         self.assertIsNone(lookup(1))
 
 
+class NewCellsTest(unittest.TestCase):
+    """`with_new_cells`: hand edits after the segmentation."""
+
+    ENTRIES = [{'group': '0', 'from': 1, 'to': 3}, {'group': '1', 'from': 4, 'to': 9}]
+
+    def groups(self, new_cells, ids):
+        lookup = zarr_utils.label_pass_lookup(zarr_utils.with_new_cells(self.ENTRIES, new_cells))
+        return [lookup(i) for i in ids]
+
+    def test_a_split_off_cell_is_of_its_parents_pass(self):
+        self.assertEqual(self.groups([(10, 2), (11, 10), (12, 5)], [2, 5, 10, 11, 12]), ['0', '1', '0', '0', '1'])
+
+    def test_a_new_id_inside_a_range_does_not_take_its_pass(self):
+        # ids 7 to 9 were filtered out of the mask, so the next new cells are 7 and 8
+        self.assertEqual(self.groups([(7, 2), (8, 0)], [6, 7, 8, 9]), ['1', '0', None, '1'])
+
+    def test_a_part_of_a_cell_without_a_pass_has_none(self):
+        self.assertEqual(self.groups([(10, 0), (11, 10)], [10, 11]), [None, None])
+
+    def test_a_mask_without_passes_stays_without(self):
+        self.assertEqual(zarr_utils.with_new_cells([], [(10, 2)]), [])
+
+
 if __name__ == '__main__':
     unittest.main()

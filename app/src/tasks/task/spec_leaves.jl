@@ -118,7 +118,7 @@ function _spec_field_by_key(specs, field::AbstractString)::Dict{String,Any}
     walk!(d, ps) = for p in something(ps, Any[])
         p isa AbstractDict || continue
         t = string(get(p, "type", ""))
-        t == "group" && get(p, "repeatable", false) == true && continue
+        _is_repeatable_group(p) && continue
         t in ("section", "group") && (walk!(d, get(p, "params", nothing)); continue)
         k = string(get(p, "key", ""))
         (isempty(k) || !haskey(p, field) || haskey(d, k)) || (d[k] = p[field])
@@ -133,11 +133,47 @@ function _spec_field_by_key(specs, field::AbstractString)::Dict{String,Any}
     out
 end
 
+# A `group` whose value is a dict of entries, each holding its own sub-params (cellpose `models`).
+_is_repeatable_group(p::AbstractDict)::Bool =
+    string(get(p, "type", "")) == "group" && get(p, "repeatable", false) == true
+
+# Top-level keys of recorded `params` that only copy a repeatable group's sub-param defaults: runs used to
+# be logged with them, and nothing read them. Only beside the group itself: without it the key is a setting
+# from before the group existed.
+function _group_default_copies(specs, params::AbstractDict)::Vector{String}
+    any(v -> v isa AbstractDict, values(params)) || return String[]
+    top, inside = Set{String}(), Set{String}()
+    strs(p, f) = string.(vcat(something(get(p, f, nothing), String[])))
+    function walk(ps, in_group::Bool)
+        for p in something(ps, Any[])
+            p isa AbstractDict || continue
+            k = string(get(p, "key", ""))
+            if string(get(p, "type", "")) in ("section", "group")
+                rep = _is_repeatable_group(p)
+                (rep && !haskey(params, k)) || walk(get(p, "params", nothing), in_group || rep)
+            elseif in_group
+                push!(inside, k)
+            else
+                push!(top, k); union!(top, strs(p, "formerKeys"), strs(p, "framesKey"))
+            end
+        end
+    end
+    foreach(sp -> sp isa AbstractDict && walk(get(sp, "params", nothing), false), specs)
+    [k for k in keys(params) if k in inside && !(k in top)]
+end
+
+"""`params` without those copies. For a record not read through `run_params_as_ran`."""
+function without_group_copies(fn::AbstractString, params::AbstractDict)
+    ks = _group_default_copies(_fn_specs(fn), params)
+    isempty(ks) ? params : filter(kv -> !(string(first(kv)) in ks), params)
+end
+
 """
     run_params_as_ran(fn, params; logged = true) -> Dict
 
 A run-log entry's params (`run_log_row(e).params`) with each `absentDefault` the run did not log
-filled in — what the run ran with, as opposed to what a new run would get. Run-log params are
+filled in, and without the copies of a group's defaults older runs were logged with
+(`_group_default_copies`) — what the run ran with, as opposed to what a new run would get. Run-log params are
 stamped with every spec default at run time, so a key missing from them means the run predates the
 param. Params that are empty (a run logged before params were recorded) are returned as they are:
 unknown. For any record stamped with spec defaults: run-log params, a chain run's `node_params`
@@ -148,6 +184,7 @@ for a chain template's own node params or a "Queue after" node's recorded params
 function run_params_as_ran(fn::AbstractString, params::AbstractDict; logged::Bool = true)::Dict{String,Any}
     out = Dict{String,Any}(string(k) => v for (k, v) in params)
     isempty(out) && return out
+    foreach(k -> delete!(out, k), _group_default_copies(_fn_specs(fn), out))
     for (k, v) in _absent_param_defaults(fn)
         haskey(out, k) || (out[k] = deepcopy(v))
     end
@@ -224,23 +261,35 @@ function _keyed_strings(params::AbstractDict, key::String = "")::Vector{Tuple{St
     out
 end
 
+# A population's share picked as a measure (`popfrac:<path>`): it names no label set, and is read on each
+# one the run's population pickers name.
+_is_share_pick(l::_HistoryLeaf, v::AbstractString) = l.type == "labelPropsColsSelection" && is_pop_fraction(v)
+_picked_label_sets(params::AbstractDict, lv, own::AbstractString)::Vector{String} =
+    unique!(String[first(_split_pop_ref(v, own)) for (k, v) in _keyed_strings(params)
+                   if v != "NONE" && haskey(lv, k) && lv[k].type == "popSelection"])
+
 # (label set, population path) pairs a step reads through its population pickers — only pickers that
 # take gated cell populations (`accepts` has "live", or none declared). A bare path (`/qc/frags`) is on
 # the step's own `valueName`; `B/qc/_tracked` names its label set. System segments (`_tracked`, …) are
 # cut: what must exist is the gated population above them. A segment naming a run (`clusters.immune`)
 # is a population a task produces, not a gate, so that reference is skipped. `all_pickers = true` takes
 # every population picker, track pickers included (`run_gates`: a track analysis on `B/qc/_tracked`
-# reads the flow gate `/qc` too); the caller then resolves which sidecar each path lives in.
-
+# reads the flow gate `/qc` too), and the populations whose shares a run uses (`popfrac:/qc/fast` in a
+# measure picker) on each label set it reads; the caller then resolves which sidecar each path lives in.
 function gated_pop_refs(params::AbstractDict, lv; all_pickers::Bool = false)::Vector{Tuple{String,String}}
     refs = Tuple{String,String}[]
     own = string(get(params, "valueName", VERSIONED_DEFAULT_VAL))
+    picked = Tuple{String,String}[]
     for (k, str) in _keyed_strings(params)
         l = get(lv, k, nothing)
-        (l !== nothing && l.type == "popSelection" &&
-         (all_pickers || isempty(l.accepts) || "live" in l.accepts)) || continue
-        _whole_pop(str) && continue
-        ls, path = _split_pop_ref(str, own)
+        l === nothing && continue
+        if all_pickers && _is_share_pick(l, str)
+            append!(picked, [(ls, pop_fraction_path(str)) for ls in _picked_label_sets(params, lv, own)])
+        elseif l.type == "popSelection" && (all_pickers || isempty(l.accepts) || "live" in l.accepts) && !_whole_pop(str)
+            push!(picked, _split_pop_ref(str, own))
+        end
+    end
+    for (ls, path) in picked
         segs = String[]
         produced = false
         for seg in split(path, '/'; keepempty = false)

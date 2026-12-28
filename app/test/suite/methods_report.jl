@@ -297,6 +297,16 @@ end
     mp = (; gate = nothing, pop_type = "flow", parent = "/qc", boolean_op = nothing, track_class_of = "/qc/OTI")
     @test Cecelia._mr_pop_detail(mp, String[], names["Tcells"])[1] == :trackclass
     @test endswith(Cecelia._mr_pop_detail(mp, String[], names["Tcells"])[2], "mostly in qc/OTI")
+    # …and what share of its cells that takes, and how far down it chose, when those were changed on the parent
+    m = PopulationTree(pop_type = "flow", value_name = "Tcells")
+    add_pop!(m, "qc"); add_pop!(m, "OTI"; parent = "/qc"); add_pop!(m, "deep"; parent = "/qc/OTI")
+    add_pop!(m, "mostly OTI"; parent = "/qc", track_class_of = "/qc/OTI")
+    add_pop!(m, "mostly deep"; parent = "/qc", track_class_of = "/qc/OTI/deep")
+    said(n) = Cecelia._mr_pop_detail(m.pops["/qc/mostly $n"], String[], names["Tcells"]; m)[2]
+    @test said("OTI") == "the cells of tracks mostly in qc/OTI"
+    @test occursin("2 levels down", said("deep"))
+    m.pops["/qc"].track_class = Dict{String,Any}("threshold" => 0.8)
+    @test occursin("more than 80% of their cells in qc/OTI", said("OTI"))
 end
 
 @testset "Methods report — a compound filter is every condition, on a cluster map too" begin

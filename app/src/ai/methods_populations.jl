@@ -28,12 +28,24 @@ _mr_axis(c, chans) = (n = only(canonical_channel_columns([string(c)], chans));
 # "A intensity vs B intensity" → "A vs B intensity"
 _mr_axes(x, y) = endswith(x, " intensity") && endswith(y, " intensity") ? "$(chopsuffix(x, " intensity")) vs $y" : "$x vs $y"
 
-# `names`: path → the name a reader tells apart from the set's other populations (`_mr_pop_names`)
-function _mr_pop_detail(p, chans, names::Dict{String,String})::Tuple{Symbol,String}
+# Which tracks a "mostly <child>" pop takes: the threshold its parent stores (a plain majority unless
+# changed), and how far down the sub-populations it chooses between are when that isn't its children.
+function _mr_class_detail(m, p, child::AbstractString)::String
+    s = track_class_settings(m === nothing ? nothing : get(m.pops, p.parent, nothing))
+    lv = m === nothing ? s.level : something(_class_level_for(m, p.parent, p.track_class_of, s.level), 1)
+    pct = round(100 * s.threshold; digits = 1)
+    what = s.threshold == TRACK_CLASS_THRESHOLD ? "tracks mostly in $child" :
+        "tracks with more than $(isinteger(pct) ? Int(pct) : pct)% of their cells in $child, and more there than in any other sub-population"
+    "the cells of $what" * (lv == 1 ? "" : " (sub-populations $lv levels down)")
+end
+
+# `names`: path → the name a reader tells apart from the set's other populations (`_mr_pop_names`);
+# `m`: the map `p` is in
+function _mr_pop_detail(p, chans, names::Dict{String,String}; m = nothing)::Tuple{Symbol,String}
     pt = string(p.pop_type)
     name_of(path) = get(names, string(path), methods_pop_phrase(string(path)))
     tco = hasproperty(p, :track_class_of) ? p.track_class_of : nothing      # a "mostly <child>" pop
-    tco === nothing || return :trackclass, "the cells of tracks mostly in $(name_of(tco))"
+    tco === nothing || return :trackclass, _mr_class_detail(m, p, name_of(tco))
     if p.gate !== nothing
         g = gate_spec(p.gate)
         return :gate, _mr_axes(_mr_axis(g["x_channel"], chans), _mr_axis(g["y_channel"], chans))
@@ -78,11 +90,12 @@ end
 function _mr_population_index(proj::CciaProject, uids)::Vector{_MrPop}
     acc = Dict{Tuple{String,String,String},_MrPop}()
     per_image = Tuple{CciaImage,Vector{Any}}[]
+    trees = IdDict{Any,Any}()                    # each population → the map it is in
     for uid in uids
         img = try init_object(proj.uid, uid) catch; nothing end
         img isa CciaImage || continue
         pops = Any[]
-        _observer_each_population((p, _) -> push!(pops, p), img)
+        _observer_each_population((p, m) -> (push!(pops, p); trees[p] = m), img)
         push!(per_image, (img, pops))
     end
     names = _mr_pop_names(per_image)
@@ -90,7 +103,7 @@ function _mr_population_index(proj::CciaProject, uids)::Vector{_MrPop}
         for p in pops
             chans = something(channel_names(img; value_name = p.value_name), String[])
             ns = names[p.value_name]
-            kind, d = try _mr_pop_detail(p, chans, ns) catch; (:other, "") end
+            kind, d = try _mr_pop_detail(p, chans, ns; m = trees[p]) catch; (:other, "") end
             key = (string(p.pop_type), p.value_name, p.path)
             e = get!(acc, key) do
                 _MrPop(key..., get(ns, p.path, p.name), string(p.parent), kind, Dict{String,Int}(), 0, Any[], false)

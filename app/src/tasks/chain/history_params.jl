@@ -54,7 +54,7 @@ function _hp_defaults!(out, ps)
     for p in ps
         p isa AbstractDict || continue
         t = string(get(p, "type", "")); k = string(get(p, "key", ""))
-        if t == "group" && get(p, "repeatable", false) == true
+        if _is_repeatable_group(p)
             child = Dict{String,Any}()
             _hp_defaults!(child, get(p, "params", []))
             out[k] = (; child, first = get(p, "default", nothing), table = get(p, "entryDefaults", nothing))

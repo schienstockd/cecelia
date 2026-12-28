@@ -57,6 +57,7 @@ const KIWI_EXCLUDED_TOOLS = Dict(
     "suggest_chain" => "drafts a chain for create_chain — Kiwi builds no chains",
     "create_notebook" => "write", "revise_notebook" => "write", "set_notebook_description" => "write",
     "add_analysis_board" => "write", "add_to_canvas" => "write", "add_plot_note" => "write", "add_gate" => "write", "add_boolean_pop" => "write", "add_filter_pop" => "write", "add_cluster_pops" => "write", "set_cluster_pops" => "write", "set_gate" => "write", "delete_gate" => "write",
+    "compare" => "write — a row in a leads run's ledger; only that run's first turn has it (leads.jl)",
     "add_roi_set" => "write", "propose_roi_label" => "write",
     "add_figure" => "write", "set_figure" => "write", "delete_figure" => "write", "open_analysis_board_plot" => "drives the user's UI",
     "seek_viewer" => "drives the user's UI", "open_in_viewer" => "drives the user's UI", "seek_roi" => "drives the user's UI", "set_viewer_view" => "drives the user's UI", "set_plot_view" => "drives the user's UI", "arrange_plots" => "drives the user's UI", "point_at_ui" => "point-out — Kiwi points through refs",
@@ -543,7 +544,10 @@ that way. If nothing is left, abstain."""
                   on_progress = step -> …, on_process = proc -> …, prior_refs = []) -> Dict
 
 One Kiwi turn (see the top of this file). `system_prompt` / `allowed_tools` default to Kiwi's own; the
-claim review (`claim_review.jl`) passes its own, with the analyst's reasoning withheld. Returns
+claim review (`claim_review.jl`) passes its own, with the analyst's reasoning withheld. A turn whose
+answer isn't Kiwi claims (`leads.jl`) also passes `reply_schema` (a JSON Schema) with `validate`:
+`(reply; shape_out) -> (claims, errors)`, the claims it accepts and what the re-ask has to name, and
+`reask` (errors → the re-ask's text). Returns
 `{ok, abstain, claims, reasoning, errors, reasked, reaskErrors, sessionId, usage:{input,output}, toolCalls,
 seconds}` where `ok` means every claim passed validation, possibly after the one re-ask; `errors` lists
 what still failed and `reaskErrors` what the first attempt failed on (empty if no re-ask). Never
@@ -560,7 +564,10 @@ function run_kiwi_turn(project_uid::AbstractString, prompt::AbstractString;
                        on_process::Function = _ -> nothing, prior_refs = Any[],
                        prior_results = Dict{String,Any}(),
                        system_prompt::AbstractString = kiwi_system_prompt(project_uid),
-                       allowed_tools::AbstractVector = _kiwi_allowed_tools())::Dict{String,Any}
+                       allowed_tools::AbstractVector = _kiwi_allowed_tools(),
+                       reply_schema::AbstractString = kiwi_reply_schema(; reasoning),
+                       validate::Union{Nothing,Function} = nothing,
+                       reask::Function = _kiwi_reask_prompt)::Dict{String,Any}
     t0 = time()
     # resolved ONCE, when asked — validation reuses these (see `kiwi_validate_reply(; known)`)
     results = [resolve_kiwi_ref(project_uid, r) for r in refs]
@@ -576,9 +583,8 @@ function run_kiwi_turn(project_uid::AbstractString, prompt::AbstractString;
     prior_pack = _kiwi_prior_pack(prior_refs, prior_results)
     isempty(prior_pack) || (pack = isempty(pack) ? prior_pack : string(pack, "\n\n", prior_pack))
     full_prompt = isempty(pack) ? String(prompt) : string(prompt, "\n\n", pack)
-    schema = kiwi_reply_schema(; reasoning)
     opts = (; system_prompt = String(system_prompt), replace_system_prompt = true,
-              json_schema = schema, allowed_tools = String.(allowed_tools), strict_mcp = true,
+              json_schema = String(reply_schema), allowed_tools = String.(allowed_tools), strict_mcp = true,
               disallowed_tools = _kiwi_denied_tools(String.(allowed_tools)),
               builtin_tools = "", stream = true, timeout_s,
               settings_path = _write_observer_hook_settings())
@@ -600,7 +606,9 @@ function run_kiwi_turn(project_uid::AbstractString, prompt::AbstractString;
 
     step(x) = try on_progress(x) catch end
     step("checking refs")
-    claims, errors = kiwi_validate_reply(project_uid, res.structured, seen, attached; known)
+    check(reply, seen_text, shape_out) = validate === nothing ?
+        kiwi_validate_reply(project_uid, reply, seen_text, attached; known, shape_out) : validate(reply; shape_out)
+    claims, errors = check(res.structured, seen, String[])
     isempty(errors) && return out(true, claims, errors, false, res)
     # `ok` = every cited ref resolved and was seen; shape problems that survive the re-ask are kept
     # (`shapeErrors`) but don't fail the turn — they describe how Kiwi wrote, not what it cited
@@ -610,10 +618,10 @@ function run_kiwi_turn(project_uid::AbstractString, prompt::AbstractString;
     # ONE re-ask on the same session, naming what failed. Refs seen in the first attempt stay seen.
     append!(reask_errors, errors)
     step("re-asking: $(length(errors)) problem$(length(errors) == 1 ? "" : "s")")
-    res2 = turn(_kiwi_reask_prompt(errors), res.session_id)
+    res2 = turn(reask(errors), res.session_id)
     res2.ok || return out(false, claims, vcat(errors, [res2.error]), true, res)
     seen2 = string(seen, "\n", join(res2.tool_results, "\n"))
     shape2 = String[]
-    claims2, errors2 = kiwi_validate_reply(project_uid, res2.structured, seen2, attached; known, shape_out = shape2)
+    claims2, errors2 = check(res2.structured, seen2, shape2)
     final(claims2, errors2, shape2, res2)
 end

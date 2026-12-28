@@ -985,6 +985,21 @@ class RecitalCliMergeTest(unittest.TestCase):
             self.assertEqual(cli.main(), 0)
         run.assert_called_once()
 
+    def test_a_staged_diff_on_stdin_gets_repeat_rounds_and_any_other_does_not(self):
+        # the nightly fixes pass their staged diff on stdin: without its tree every round reviewed all of it
+        cli = self._cli()
+        for argv, tree in ((["recital"], "t1"), (["recital", "--stdin", "--staged"], "t1"),
+                           (["recital", "--stdin"], None)):
+            with self.subTest(argv=argv), \
+                 mock.patch.object(cli, "in_sequencer_commit", return_value=False), \
+                 mock.patch.object(cli, "_get_diff", return_value="diff --git a/x b/x\n"), \
+                 mock.patch.object(cli, "git_output", return_value="t1"), \
+                 mock.patch.object(cli, "run_recital", return_value="body") as run, \
+                 mock.patch.object(cli, "recital_body_path", return_value=None), \
+                 mock.patch.object(cli.sys, "argv", argv):
+                self.assertEqual(cli.main(), 0)
+                self.assertEqual(run.call_args.kwargs["staged_tree"], tree)
+
     def test_body_is_saved_to_the_worktree_git_dir(self):
         # Agents append this file instead of fishing a temp file back out of /tmp.
         cli = self._cli()

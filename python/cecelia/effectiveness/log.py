@@ -128,6 +128,10 @@ EVENT_TYPES = frozenset({
     #: The full finding behind an agent-found issue, whose text is at most 60 words (`agent_found.keep_evidence`);
     #: verify and the fix session read it (`backlog.load`). Payload: `number`, `text`.
     "issue_evidence",
+    #: A night fix's finding checked on the commit before the fix (`scripts/judge/older.py`). Payload: `slug`, `file`,
+    #: `line`, `marker`, `desc`, `older` (shown to predate the fix), `how`, `command`, `output`, `base`; `why` when it
+    #: isn't. A second row of an older one says where it went: `issue`, or `dropped` with the reason.
+    "base_check",
     #: Maintainability lint — mechanical fourth recital step: warns when the staged diff pushes a
     #: task file past 200 lines or adds incident history to a source comment. Payload:
     #: `files_checked`, `warnings_emitted`, `findings` (check / path / line / detail),
