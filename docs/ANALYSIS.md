@@ -138,6 +138,17 @@ layout (plots + their state + shared view-state); sidecar assets (filmstrip/imag
 to fresh ids via `/api/board-assets/copy` so the two boards are independent (deleting a frame in one
 can't orphan the other). Autosave persists the new board — no backend board change.
 
+**Undo** (Layout row buttons, Ctrl+Z / Ctrl+Shift+Z) covers the ARRANGEMENT: template, cols/rows, adding,
+removing and swapping plots. Not a plot's settings: a step holds references to the slot contents, so a
+plot that comes back has whatever was set in it since. The store records, not the callers, so every way
+to rearrange is covered. A cols/rows drag is one step, computed from the board as it was at the start, so
+passing through one column empties nothing. History is per board and per session; closing the tab,
+reloading the boards or changing project drops it. A change that walks a board's plots for a renamed
+population walks `contentsAndHistory`, or the undone plot returns naming the old one.
+
+**Clear selection · N** in the tab bar (`LinkedSelectionClear.vue`) drops the dots picked on the plots; so
+does Esc. A tab switch keeps them, leaving the page doesn't.
+
 ### A4 sheet lock + plates
 
 The board box is **locked to an A4 sheet** by default so it is WYSIWYG with the exported page — no more

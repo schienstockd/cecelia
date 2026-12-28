@@ -71,6 +71,8 @@ import type { PdfSlot } from '../../plots/pdf'
 import { useToast } from '../../composables/useToast'
 import { summaryLegend, viewLegend, panelLetters, type SummaryLegendFacts } from '../../utils/panelLegend'
 import { yieldToPage } from '../../utils/yieldToPage'
+import { undoKey } from '../../utils/undoKey'
+import { useWindowListener } from '../../composables/useKeepAlive'
 
 const props = defineProps<{ imageUids: string[]; module?: string | null; canvasKey: string }>()
 
@@ -310,6 +312,14 @@ function duplicateSlot(i: number) {
   layout.setActive(props.canvasKey, j)
 }
 
+// Undo / redo of the arrangement (`stores/analysisLayout.ts` keeps the steps; a plot's settings are not in them)
+useWindowListener('keydown', e => {
+  const step = e.defaultPrevented ? null : undoKey(e)
+  if (!step) return
+  e.preventDefault()
+  layout[step](props.canvasKey)
+})
+
 // drag reorder via the slot's GRIP handle only (so interacting with the plot itself never starts a
 // drag); drop swaps the two slots' contents.
 const dragFrom = { i: -1 }
@@ -427,7 +437,7 @@ const activeIsPrecomputed = computed(() => {
 watchPopRenames(() => clustG.flat, remap => {
   if (!clustG.flat.length) return
   clustHl.value = remapPopKeys(clustHl.value, remap)
-  for (const c of entry.value.contents) if (isClusterSlot(c) && Array.isArray(st(c!).hl)) st(c!).hl = remapPopKeys(clustHlOf(c!), remap)
+  for (const c of layout.contentsAndHistory(props.canvasKey)) if (isClusterSlot(c) && Array.isArray(st(c).hl)) st(c).hl = remapPopKeys(clustHlOf(c), remap)
 })
 function toggleClustHl(path: string) {
   if (scope.value === 'global') clustHl.value = toggle(clustHl.value, path)
@@ -447,8 +457,7 @@ const activeFlowModel = computed(() => scope.value === 'global' ? flowModel.valu
 // global → local keeps what's drawn: each slot's own copy starts from the global value it showed —
 // only the fields its rail reads (a self-contained view may own a same-named key for something else)
 const setScope = scopeSetter(scope, () => {
-  for (const c of entry.value.contents) {
-    if (!c) continue
+  for (const c of layout.contentsAndHistory(props.canvasKey)) {
     const s = st(c), rail = railOf(c)
     s.vis = scopeCopy(gVis.value)
     if (rail === DEFAULT_RAIL || rail === 'pops') s.sel = scopeCopy(gSel.value)
@@ -506,15 +515,15 @@ function clusterPanelProps(i: number) {
   }
 }
 
-// Remap vanished pops on every slot's LOCAL selection (the composable prunes the global one). Uses
-// the composable's shared `localSelRemap` so a rename carries a local highlight over to the pop's
-// new tkey with the same uid-aware semantics as the global prune. Guard on a non-empty segPops —
+// Remap vanished pops on every slot's LOCAL selection, those in the undo history included (the
+// composable prunes the global one). Uses the composable's shared `localSelRemap` so a rename carries a
+// local highlight over to the pop's new tkey with the same uid-aware semantics as the global prune. Guard on a non-empty segPops —
 // it's transiently [] during load/image-switch, and remapping then would wipe (and then
 // persist-empty) a restored per-slot selection.
 watch(segPops, () => {
   if (!segPops.value.length) return
   const remap = localSelRemap.value
-  for (const c of entry.value.contents) if (c && Array.isArray(st(c).sel)) st(c).sel = remap(st(c).sel)
+  for (const c of layout.contentsAndHistory(props.canvasKey)) if (Array.isArray(st(c).sel)) st(c).sel = remap(st(c).sel)
 })
 
 // ── PDF export: capture each filled slot to a PNG (hiding the drag grips), keyed by its grid-area ──
@@ -778,11 +787,13 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
               <div class="lc-pop">
                 <label class="lc-pop-row cc-muted" v-tooltip.top="'Number of plot columns on the board'"><span>cols</span>
                   <input type="range" min="1" max="6" :value="entry.cols"
-                         @input="layout.applyTemplate(canvasKey, uniform(+($event.target as HTMLInputElement).value, entry.rows))" />
+                         @input="layout.resizeLive(canvasKey, uniform(+($event.target as HTMLInputElement).value, entry.rows))"
+                         @change="layout.endResize(canvasKey)" />
                   <span class="lc-val">{{ entry.cols }}</span></label>
                 <label class="lc-pop-row cc-muted" v-tooltip.top="'Number of plot rows on the board'"><span>rows</span>
                   <input type="range" min="1" max="6" :value="entry.rows"
-                         @input="layout.applyTemplate(canvasKey, uniform(entry.cols, +($event.target as HTMLInputElement).value))" />
+                         @input="layout.resizeLive(canvasKey, uniform(entry.cols, +($event.target as HTMLInputElement).value))"
+                         @change="layout.endResize(canvasKey)" />
                   <span class="lc-val">{{ entry.rows }}</span></label>
                 <label class="lc-pop-row cc-muted" v-tooltip.top="'Height of each plot slot in pixels'"><span>height</span>
                   <input type="range" min="160" max="720" step="10" :value="rowHeight"
@@ -790,6 +801,12 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                   <span class="lc-val">{{ rowHeight }}</span></label>
               </div>
             </TeleportPopover>
+          </div>
+          <div class="cc-btn-group">
+            <button class="cc-btn cc-btn-bare cc-btn-icon" type="button" :disabled="!layout.canUndo(canvasKey)" aria-label="Undo"
+                    v-tooltip.bottom="'Undo (Ctrl+Z)'" @click="layout.undo(canvasKey)"><i class="pi pi-undo" /></button>
+            <button class="cc-btn cc-btn-bare cc-btn-icon" type="button" :disabled="!layout.canRedo(canvasKey)" aria-label="Redo"
+                    v-tooltip.bottom="'Redo (Ctrl+Shift+Z)'" @click="layout.redo(canvasKey)"><i class="pi pi-undo cc-icon-redo" /></button>
           </div>
           <!-- A4 sheet lock: keep the board at page proportions (WYSIWYG with the PDF) or let it fill -->
           <ChipSelect variant="segmented" :options="SHEET_OPTIONS" :model-value="sheet" aria-label="Sheet size"

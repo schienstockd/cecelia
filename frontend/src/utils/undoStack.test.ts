@@ -12,6 +12,13 @@ describe('createUndoStack', () => {
     expect(u.redo(1)).toBe(2)
     expect(u.canRedo).toBe(false)
   })
+  it('lists every snapshot it holds, undone ones included', () => {
+    const u = createUndoStack<number>()
+    u.push(0); u.push(1); u.undo(2)
+    expect(u.held().sort()).toEqual([0, 2])
+    u.clear()
+    expect(u.held()).toEqual([])
+  })
   it('folds a run of edits with one coalesce key into one step', () => {
     const u = createUndoStack<string>()
     u.push('a', 'n1:x'); u.push('ab', 'n1:x'); u.push('abc', 'n1:x')

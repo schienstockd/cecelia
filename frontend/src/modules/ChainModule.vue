@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 defineOptions({ name: 'ChainModule' })
 import {
   VueFlow, useVueFlow,
-  type Node, type Edge,
+  type Node, type Edge, type Connection,
   type NodeMouseEvent,
   type NodeTypesObject,
 } from '@vue-flow/core'
@@ -30,6 +30,7 @@ import CollapsiblePanel from '../components/CollapsiblePanel.vue'
 import SplitPage from '../components/SplitPage.vue'
 import SelectionTable, { type SelectionColumn } from '../components/SelectionTable.vue'
 import TeleportPopover from '../components/TeleportPopover.vue'
+import SearchSelect from '../components/SearchSelect.vue'
 import ChainFromHistoryModal from '../components/ChainFromHistoryModal.vue'
 import MethodsReportModal from '../components/MethodsReportModal.vue'
 import { downloadRoCrate } from '../utils/methodsReport'
@@ -43,18 +44,18 @@ import { tokenColour } from '../utils/colour'
 import { useTaskStore, type TaskStatus } from '../stores/tasks'
 import { useWsStore } from '../stores/ws'
 import { useLogStore } from '../stores/log'
-import type { TaskDef, ChainTemplate, ParamDef } from '../tasks/types'
+import type { TaskDef, ChainTemplate } from '../tasks/types'
 import { taskRequiresAxes } from '../utils/taskGating'
-import { taskPageLabel } from '../utils/kiwiTurn'
 import { assertNoAfterLive } from '../utils/queueAfter'
-import { runOutputLabel, taskHandsOn, taskOutput, consumerField, consumerAccepts, type ConsumerField } from '../utils/taskOutput'
+import { runOutputLabel, taskHandsOn, taskOutput, consumerField, acceptingParams, type ConsumerField } from '../utils/taskOutput'
 import { isExcluded, includedUids, excludedReason } from '../utils/inclusion'
 import type { CciaImage } from '../stores/project'
 import { START_ID, isStartId, startTargetsOf, touchesStart, buildStartGraph, startDotPosition, DEFAULT_START_POS, clearCanvas } from '../utils/startDot'
 import { layerLanes, layoutDag, LAYOUT_VARIANTS, EDITOR_GRID, ancestorsOf, type LayoutVariant } from '../utils/dagLayout'
 import { createUndoStack } from '../utils/undoStack'
 import { prospectivePops } from '../utils/chainProspective'
-import { isTypingTarget, nudgesSelection } from '../utils/typingTarget'
+import { nudgesSelection } from '../utils/typingTarget'
+import { undoKey } from '../utils/undoKey'
 import { useWindowListener } from '../composables/useKeepAlive'
 import { withChainProducedModels } from '../utils/chainModelOptions'
 import { waitingByNode, continueFrame } from '../utils/chainManual'
@@ -69,7 +70,7 @@ import InlineNote from '../components/InlineNote.vue'
 import { isLiveStatus } from '../lib/taskStatus'
 import { moduleRouteFor } from '../utils/moduleRoute'
 import { NAV_GROUPS, navItemFor } from '../lib/navGroups'
-import { groupTaskDefs, offeredTaskDefs, sortTaskDefs, type TaskGroup } from '../utils/taskGroups'
+import { stepPages, nextStepGroups } from '../utils/chainNextStep'
 import { fetchVersions } from '../utils/versions'
 import { parseAuthorStamp, authorSummary, profileLabel } from '../utils/authorStamp'
 import { NEUTRAL } from '../plots/fixedColours'
@@ -111,7 +112,7 @@ const {
   nodes, edges,
   addNodes, addEdges, removeNodes, removeEdges,
   findNode, updateNode, toObject,
-  onConnect, onEdgeDoubleClick, onNodeDragStart, onSelectionDragStart, getSelectedNodes, getSelectedEdges,
+  onConnect, onConnectStart, onConnectEnd, onEdgeDoubleClick, onNodeDragStart, onSelectionDragStart, getSelectedNodes, getSelectedEdges,
   screenToFlowCoordinate, setCenter, fitView, onNodesInitialized,
 } = useVueFlow({ id: 'chain-whiteboard' })
 
@@ -842,13 +843,14 @@ function onCanvasKeydownCapture(e: KeyboardEvent) {
 }
 const undoEdit = () => restore(undo.undo(snapshot()))
 const redoEdit = () => restore(undo.redo(snapshot()))
-// Ctrl/⌘+Z, Ctrl/⌘+Shift+Z (and Ctrl+Y) — on the window, so it works with focus on the canvas; not
-// while typing (a param field has its own text undo). useWindowListener: only while the page is shown.
+// The undo keys (`utils/undoKey.ts`) on the window, so they work with focus on the canvas.
+// useWindowListener: only while the page is shown.
 useWindowListener('keydown', (e: KeyboardEvent) => {
-  if (activeTab.value !== 'edit' || isTypingTarget(e) || !(e.ctrlKey || e.metaKey)) return
-  const k = e.key.toLowerCase()
-  if (k === 'z' && !e.shiftKey) { e.preventDefault(); if (undo.canUndo) void undoEdit() }
-  else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); if (undo.canRedo) void redoEdit() }
+  const step = activeTab.value === 'edit' ? undoKey(e) : null
+  if (!step) return
+  e.preventDefault()
+  if (step === 'undo') { if (undo.canUndo) void undoEdit() }
+  else if (undo.canRedo) void redoEdit()
 })
 
 // Frame each loaded chain once Vue Flow has MEASURED its nodes — fitting before that frames nothing.
@@ -1059,26 +1061,7 @@ function paletteTooltip(def: TaskDef): string {
   return axes.length ? `${base}\nRequires ${axes.join(', ')}` : base
 }
 
-const paletteCategories = computed(() => {
-  // One heading per PAGE, named and ordered as the sidebar names and orders it (two categories can
-  // share a page: import + export both run on Manage images).
-  const byPage = new Map<string, { order: number; defs: TaskDef[] }>()
-  for (const def of offeredTaskDefs(allTaskDefs.value)) {
-    const { label, order } = taskPageLabel(def.category || def.fun_name.split('.')[0])
-    const entry = byPage.get(label) ?? { order, defs: [] }
-    entry.defs.push(def)
-    byPage.set(label, entry)
-  }
-  // same sub-headings as the module page's Function picker; one untitled section when headings
-  // wouldn't help (fewer than two groups)
-  return [...byPage.entries()]
-    .sort(([a, x], [b, y]) => x.order - y.order || a.localeCompare(b))
-    .map(([name, { defs }]) => ({
-      name,
-      sections: groupTaskDefs(defs)
-        ?? [{ title: '', defs: sortTaskDefs(defs) }] as TaskGroup[],
-    }))
-})
+const paletteCategories = computed(() => stepPages(allTaskDefs.value))
 
 // ── Drag-and-drop from palette ─────────────────────────────────────────────
 
@@ -1093,16 +1076,16 @@ function onPaletteDragStart(event: DragEvent, def: TaskDef) {
 
 function onCanvasDrop(event: DragEvent) {
   event.preventDefault()
-  if (!dragDef || !canvasEl.value) return
-  const bounds = canvasEl.value.getBoundingClientRect()
-  const pos = screenToFlowCoordinate({
-    x: event.clientX - bounds.left,
-    y: event.clientY - bounds.top,
-  })
+  if (!dragDef) return
   const def = dragDef
   dragDef = null
-  const id = `${def.fun_name}.${Date.now()}`
   recordEdit()
+  addTaskNode(def, { x: event.clientX, y: event.clientY })
+}
+
+/** Add a step at a point on the SCREEN (client px); returns its node id. The caller records the edit. */
+function addTaskNode(def: TaskDef, at: { x: number; y: number }): string {
+  const id = `${def.fun_name}.${Date.now()}`
   // Scope defaults from the task spec: a set-scope task (behaviour.hmm, clustTracks.cluster)
   // drops in as a picnic node. The user can still change it in the config panel.
   const scope = def.scope ?? 'image'
@@ -1110,7 +1093,7 @@ function onCanvasDrop(event: DragEvent) {
   addNodes([{
     id,
     type: scope === 'set' ? 'picnic' : 'task',
-    position: pos,
+    position: screenToFlowCoordinate(at),
     data: {
       fn:             def.fun_name,
       scope,
@@ -1121,6 +1104,7 @@ function onCanvasDrop(event: DragEvent) {
       label:          def.label,
     },
   }])
+  return id
 }
 
 // ── Value-name propagation ────────────────────────────────────────────────────
@@ -1157,20 +1141,7 @@ function propagateValueName(sourceId: string, targetId: string) {
   if (!source || !target) return
   const out = nodeOutputValueName(source)
   if (!out) return
-  const def = taskDefFor(target.data.fn)
-  if (!def) return
-  // RECURSES into sections and groups: their sub-values are stored FLAT in the params dict, so a
-  // `valueNameSelection` inside an Advanced section is addressable here — it just was not reached,
-  // and so was never prefilled from an upstream edge while its top-level twin was.
-  const patch: Record<string, unknown> = {}
-  const walk = (ps: ParamDef[] | undefined) => {
-    for (const p of ps ?? []) {
-      if (p.type === 'valueNameSelection' && consumerAccepts(p.field, out.field))
-        patch[p.key] = out.name
-      walk(p.params)
-    }
-  }
-  walk(def.params)
+  const patch = Object.fromEntries(acceptingParams(taskDefFor(target.data.fn), out.field).map(p => [p.key, out.name]))
   if (Object.keys(patch).length) {
     updateNode(targetId, {
       data: { ...target.data, params: { ...target.data.params, ...patch } },
@@ -1180,9 +1151,9 @@ function propagateValueName(sourceId: string, targetId: string) {
 
 // ── Edge connections ─────────────────────────────────────────────────────────
 
-onConnect((params) => {
+/** Join two steps and prefill the target's input. The caller records the edit. */
+function connectSteps(params: Connection) {
   const fromStart = params.source === START_ID
-  recordEdit()
   addEdges([{
     ...params,
     id: `${params.source}->${params.target}`,
@@ -1191,7 +1162,49 @@ onConnect((params) => {
   }])
   // value-name propagation is a task→task concern; the start dot has no output, so skip it there
   if (params.source && params.target && !fromStart) propagateValueName(params.source, params.target)
+}
+
+onConnect((params) => {
+  connected = true
+  recordEdit()
+  connectSteps(params)
 })
+
+// ── Next step: a drag from an output dot onto empty canvas ───────────────────
+// The list opens where the drag ended; picking adds the step there, connected, as one undo step.
+let dragFrom: string | null = null       // the step an output drag started at
+let connected = false                    // Vue Flow ends every drag with `connectEnd`, joined or not
+const nextStep = ref<{ source: string; x: number; y: number } | null>(null)   // x / y: client px
+const nextStepOpen = ref(false)
+const nextStepAnchor = ref<HTMLElement | null>(null)
+const nextStepOptions = computed(() => {
+  const node = nextStep.value && findNode(nextStep.value.source)
+  return node ? nextStepGroups(allTaskDefs.value, taskHandsOn(taskDefFor(node.data.fn), node.data.params)) : []
+})
+const nextStepAnchorStyle = computed(() => {
+  const at = nextStep.value, box = canvasEl.value?.getBoundingClientRect()
+  return at && box ? { left: `${at.x - box.left}px`, top: `${at.y - box.top}px` } : {}
+})
+
+onConnectStart(({ nodeId, handleType }) => {
+  connected = false
+  dragFrom = handleType === 'source' ? nodeId ?? null : null
+})
+onConnectEnd((e) => {
+  const source = dragFrom
+  dragFrom = null
+  if (!e || !source || connected) return
+  const p = 'changedTouches' in e ? e.changedTouches[0] : e
+  if (!document.elementFromPoint(p.clientX, p.clientY)?.classList.contains('vue-flow__pane')) return
+  nextStep.value = { source, x: p.clientX, y: p.clientY }
+  nextStepOpen.value = true
+})
+function addNextStep(fun: string) {
+  const at = nextStep.value, def = taskDefFor(fun)
+  if (!at || !def || !findNode(at.source)) return
+  recordEdit()
+  connectSteps({ source: at.source, target: addTaskNode(def, at) })
+}
 
 // Double-click an edge to remove it.
 onEdgeDoubleClick(({ edge }) => {
@@ -1824,12 +1837,12 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
             <i class="pi pi-undo" />
           </button>
           <button
-            class="wb-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense wb-redo"
+            class="wb-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense"
             :disabled="!canRedo"
             @click="redoEdit"
             v-tooltip.right="'Redo (Ctrl+Shift+Z)'"
           >
-            <i class="pi pi-undo" />
+            <i class="pi pi-undo cc-icon-redo" />
           </button>
           <button
             class="wb-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense"
@@ -1955,6 +1968,12 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
 
       </VueFlow>
 
+      <!-- the next-step list, opened where a drag from an output dot ended -->
+      <div ref="nextStepAnchor" class="next-step-anchor" :style="nextStepAnchorStyle">
+        <SearchSelect v-model:open="nextStepOpen" :anchor="nextStepAnchor" model-value="" :groups="nextStepOptions"
+                      @update:model-value="addNextStep" />
+      </div>
+
       <!-- Empty state: the one next action (VueFlow has no #empty slot, so this sits over the canvas) -->
       <div v-if="!activeChain && projectMeta.hasProject" class="canvas-empty cc-empty cc-empty-overlay">
         <i class="pi pi-sitemap" />
@@ -1975,8 +1994,8 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
            gestures need a visible surface*) -->
       <div v-if="activeChain" class="canvas-hints cc-gesture-line">
         {{ nodes.some(n => n.type !== 'start')
-          ? 'Drag to pan · Scroll to zoom · Double-click edge to remove'
-          : 'Drag a step here from the left · drag between dots to connect' }}
+          ? 'Drag to pan · Scroll to zoom · Drag a dot to empty space to add a step · Double-click edge to remove'
+          : 'Drag a step here from the left · drag a dot to another to connect, or to empty space to add a step' }}
       </div>
     </div>
 
@@ -2321,7 +2340,6 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
 .wb-btn { transition: background 0.1s, color 0.1s; }   /* + cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense */
 .wb-btn:hover:not(:disabled) { background: var(--cc-surface-2); color: var(--cc-text); border-color: var(--cc-accent); }
 .wb-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.wb-redo i { transform: scaleX(-1); }   /* PrimeIcons has no redo glyph — the undo arrow, mirrored (as the gating panel) */
 
 .new-chain-form {
   display: flex;
@@ -2414,6 +2432,8 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
   width: 100%;
   height: 100%;
 }
+
+.next-step-anchor { position: absolute; display: flex; pointer-events: none; }   /* a point, no size */
 
 .canvas-empty i { font-size: var(--cc-fs-lg); opacity: 0.4; }   /* + .cc-empty .cc-empty-overlay */
 

@@ -63,6 +63,7 @@ import { rectFrame, type Frame, type FrameRect } from '../../plots/frame'
 import { useViewerStore } from '../../stores/viewer'
 import { useLinkedSelectionSource, useLinkedSelectionSubscriber } from '../../composables/useLinkedSelection'
 import { useLinkedSelectionStore, linkedSourceKey } from '../../stores/linkedSelection'
+import { clickDot, selectionOutline, sourcesSelection, type BrushDot, type BrushSource, type PerSource } from '../../utils/brushSelection'
 import { usePlotResize } from '../../composables/usePlotResize'
 import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
@@ -1354,15 +1355,14 @@ function linkedBrushTargetImage(): string | null {
 }
 
 // Mirror the linkedSelection bag into the shipped PickHighlight bag so the viewer's per-label
-// pick outline lights up (correction cockpit + cell-card halos are already subscribed). Empty
-// ids → clear the bag. `focusId: 0` = a bulk pick with no distinguished label.
+// pick outline lights up (correction cockpit + cell-card halos are already subscribed). A cleared
+// bag takes the outline with it (`selectionMirror.ts`). `focusId: 0` = a bulk pick with no
+// distinguished label.
 function mirrorPickHighlight(ids: number[]) {
   const s0 = ownSeries.value[0]
   const targetUid = linkedBrushTargetImage()
-  if (!s0 || !targetUid) return
-  viewer.setPickHighlight(ids.length
-    ? { imageUid: targetUid, valueName: s0.valueName, labels: [...ids], focusId: 0, origin: 'user' }
-    : null)
+  if (!s0 || !targetUid || !ids.length) return
+  viewer.setPickHighlight({ imageUid: targetUid, valueName: s0.valueName, labels: [...ids], focusId: 0, origin: 'user' })
 }
 
 // ChipSelect's `allowEmpty` (single-select variant) emits '' when the user re-clicks the active
@@ -1372,7 +1372,6 @@ function onLinkedBrushCategoryChange(v: string | string[]) {
   const cat = Array.isArray(v) ? (v[0] ?? '') : v
   if (!cat) {
     linkedBrushSource.clear()
-    mirrorPickHighlight([])
     linkedBrushActiveCategory.value = null
     return
   }
@@ -1390,7 +1389,7 @@ async function onLinkedBrushCategory(cat: string) {
   const at = result.value?.categoryMembers
   const mem = at?.[`${targetUid}|${s0.valueName}`] ?? at?.[`|${s0.valueName}`]
   const cats = mem?.[cat] ?? (mem && Object.values(mem).some(ids => ids.includes(cat)) ? [] : [cat])
-  if (!cats.length) { linkedBrushSource.clear(); mirrorPickHighlight([]); linkedBrushActiveCategory.value = null; return }
+  if (!cats.length) { linkedBrushSource.clear(); linkedBrushActiveCategory.value = null; return }
   linkedBrushBusy.value = true
   try {
     // a failure lands in the catch below (the busy flag clears in `finally`)
@@ -1405,7 +1404,7 @@ async function onLinkedBrushCategory(cat: string) {
       categories: cats,
     })
     const ids = body?.labelIds ?? []
-    linkedBrushSource.set(ids)
+    linkedBrushSource.set(ids, { [linkedSourceKey(targetUid, s0.valueName)]: ids })
     mirrorPickHighlight(ids)
     linkedBrushActiveCategory.value = ids.length ? cat : null
   } catch {
@@ -1445,87 +1444,28 @@ const linkedBrushChipOptions = computed<ChipOption[]>(() =>
     }
   }))
 
-// Point-source click handler (LINKED_BRUSHING_PLAN.md Option B write side). PlotChart emits this
-// when the user clicks a brushable jitter dot; payload carries the point identity + its source
-// (image, valueName, pop), so this mirrors into the SAME image the user pointed at rather than
-// guessing from the panel's scope. Shift-click adds to the selection; a bare click replaces.
-function onPlotPointClick(p: { id: number; kind: 'track' | 'cell'; imageUid: string; valueName: string; pop: string }) {
-  const scope: 'tracks' | 'cells' = p.kind === 'track' ? 'tracks' : 'cells'
-  const cur = linkedBrushStore.bag
-  const additive = false   // TODO: hook shift/cmd once we thread the event through
-  const nextIds = additive && cur && cur.scope === scope
-    ? Array.from(new Set([...cur.ids, p.id]))
-    : [p.id]
-  // Also carry perSource — a click knows exactly one (uid, vn, pop) — so subscribers with
-  // per-dot source tags scope the highlight correctly. Without this the bag falls back to a
-  // flat id Set and every dot with the same numeric id lights up across sources.
-  const key = linkedSourceKey(p.imageUid ?? '', p.valueName ?? '', p.pop ?? '')
-  linkedBrushStore.set({ scope, ids: nextIds, source: linkedBrushSourceId.value,
-                         sourcePlotId: linkedBrushSourceId.value,
-                         perSource: { [key]: nextIds } })
-  const uid = p.imageUid || props.imageUid || null
-  const vn = p.valueName
-  if (!uid || !vn) return
-  if (scope === 'cells') {
-    viewer.setPickHighlight({ imageUid: uid, valueName: vn, labels: nextIds, focusId: 0, origin: 'user' })
-  } else {
-    viewer.setTrackHighlight({ imageUid: uid, valueName: vn, trackIds: nextIds, origin: 'user' })
-  }
+// Dots picked on the chart (LINKED_BRUSHING_PLAN.md Option B write side): a click and a lasso /
+// rectangle both end here. The selection keeps the source of every id, so only the dots picked light
+// up; the viewer outlines one image of it (`selectionOutline`). An empty selection clears, and the
+// viewer's highlight follows (`selectionMirror.ts`).
+function selectDots(kind: 'track' | 'cell', perSource: PerSource) {
+  const scope = kind === 'track' ? 'tracks' : 'cells'
+  linkedBrushStore.set({ scope, ids: [...new Set(Object.values(perSource).flat())], source: linkedBrushSourceId.value,
+                         sourcePlotId: linkedBrushSourceId.value, perSource, pickedOnPlot: true })
+  const o = selectionOutline(perSource, projectStore.openImageUid ?? undefined)
+  if (!o) return
+  if (scope === 'cells')
+    viewer.setPickHighlight({ imageUid: o.imageUid, valueName: o.valueName, labels: o.ids, focusId: 0, origin: 'user' })
+  else
+    viewer.setTrackHighlight({ imageUid: o.imageUid, valueName: o.valueName, trackIds: o.ids, origin: 'user' })
 }
-
-// Rectangle brush handler (LINKED_BRUSHING_PLAN.md Option B — bulk write). PlotChart emits this
-// after a shift+drag; `sources` is ONE entry per hit `(uid, vn, pop)` — the finest source key
-// the renderer discriminates on. The shared linkedSelection bag gets the UNION of ids
-// (scope-appropriate). The viewer mirror is per-image, so pick whichever image has the largest
-// hit group AND is either the currently-open viewer image or the panel's own imageUid — no
-// silent guess to an unrelated image.
-function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid: string; valueName: string; pop: string; ids: number[] }> }) {
-  const scope: 'tracks' | 'cells' = p.kind === 'track' ? 'tracks' : 'cells'
-  if (!p.sources.length) return
-  const allIds = Array.from(new Set(p.sources.flatMap(s => s.ids)))
-  if (!allIds.length) return
-  // `perSource` carries the ((uid, vn, pop) → ids) shape so subscribing plots that have
-  // per-dot source tags only highlight the RIGHT series' dots. track_id / label are
-  // per-(image, seg) numeric spaces, and two POPULATIONS under the same segmentation share
-  // that space too — so a lasso on pop B under vn `live.tracks` used to bleed onto pop T.
-  // Keyed by `linkedSourceKey(uid, vn, pop)` so both sides construct it the same way.
-  // Consumers without source awareness (viewer mirror, Show button) still see the flat `ids`.
-  const perSource: Record<string, number[]> = {}
-  for (const s of p.sources) {
-    const key = linkedSourceKey(s.imageUid, s.valueName, s.pop)
-    perSource[key] = Array.from(new Set(s.ids))
-  }
-  linkedBrushStore.set({ scope, ids: allIds, source: linkedBrushSourceId.value,
-                         sourcePlotId: linkedBrushSourceId.value, perSource })
-  // For the viewer mirror (per-image, per-vn — pop is not a viewer axis), collapse `sources`
-  // to a per-(uid, vn) shape and pick a target the same way as before.
-  const byUidVn = new Map<string, { imageUid: string; valueName: string; ids: number[] }>()
-  for (const s of p.sources) {
-    const k = `${s.imageUid}\u0000${s.valueName}`
-    const g = byUidVn.get(k) ?? { imageUid: s.imageUid, valueName: s.valueName, ids: [] }
-    g.ids.push(...s.ids)
-    byUidVn.set(k, g)
-  }
-  const byImage = new Map<string, { valueName: string; ids: number[] }>()
-  for (const g of byUidVn.values()) {
-    const cur = byImage.get(g.imageUid)
-    // If two vns share the same image, prefer the group with the most hits — the mirror is
-    // single-vn and picking the smaller one would drop the majority of the user's selection.
-    if (!cur || g.ids.length > cur.ids.length) {
-      byImage.set(g.imageUid, { valueName: g.valueName, ids: Array.from(new Set(g.ids)) })
-    }
-  }
-  const openUid = projectStore.openImageUid
-  const preferred = (openUid && byImage.has(openUid)) ? openUid
-                  : (props.imageUid && byImage.has(props.imageUid)) ? props.imageUid
-                  : [...byImage.entries()].sort((a, b) => b[1].ids.length - a[1].ids.length)[0][0]
-  const gMirror = byImage.get(preferred)
-  if (!preferred || !gMirror?.valueName || !gMirror.ids.length) return
-  if (scope === 'cells') {
-    viewer.setPickHighlight({ imageUid: preferred, valueName: gMirror.valueName, labels: gMirror.ids, focusId: 0, origin: 'user' })
-  } else {
-    viewer.setTrackHighlight({ imageUid: preferred, valueName: gMirror.valueName, trackIds: gMirror.ids, origin: 'user' })
-  }
+function onPlotPointClick({ kind, additive, ...dot }: BrushDot & { kind: 'track' | 'cell'; additive: boolean }) {
+  const bag = linkedBrushStore.bag
+  const current = bag?.scope === (kind === 'track' ? 'tracks' : 'cells') ? bag.perSource ?? {} : {}
+  selectDots(kind, clickDot(current, dot, additive))
+}
+function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: BrushSource[] }) {
+  selectDots(p.kind, sourcesSelection(p.sources))
 }
 </script>
 

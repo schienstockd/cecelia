@@ -26,6 +26,7 @@ import { useLogStore } from '../../stores/log'
 import { getJson, postJson } from '../../utils/api'
 import { useSettingsStore } from '../../stores/settings'
 import LayoutCanvas from './LayoutCanvas.vue'
+import LinkedSelectionClear from './LinkedSelectionClear.vue'
 import BoardRecordModal from './BoardRecordModal.vue'
 import MethodsReportModal from '../MethodsReportModal.vue'
 import BoardLegendsModal from './BoardLegendsModal.vue'
@@ -95,10 +96,11 @@ async function remapAssets(state: unknown): Promise<void> {
 const plotCount = (id: number) => layoutStore.entries[canvasKey(id)]?.contents.filter(Boolean).length ?? 0
 // no native confirm — the close button is a ConfirmButton that arms only when the board has plots
 async function closeTab(id: number) {
-  // delete the board's own sidecar assets (duplicated boards own independent ones) so they don't orphan
+  // delete the board's own sidecar assets (duplicated boards own independent ones) so they don't orphan,
+  // those of a removed plot that undo could still bring back included
   const e = layoutStore.entries[canvasKey(id)]
   if (e && projectUid.value) {
-    const ids = e.contents.flatMap(c => c ? collectAssetIds(c.state) : [])
+    const ids = [...new Set(layoutStore.contentsAndHistory(canvasKey(id)).flatMap(c => collectAssetIds(c.state)))]
     await Promise.all(ids.map(aid =>
       postJson('/api/board-assets/delete', { projectUid: projectUid.value, assetId: aid }).catch(() => {})))
   }
@@ -296,6 +298,7 @@ async function exportParams() {
       <button class="tab-add" data-guide="board.newBoard" type="button" @click="addTab" v-tooltip.bottom="'New board'" aria-label="New board">
         <i class="pi pi-plus" />
       </button>
+      <LinkedSelectionClear class="tab-clear" />
       <!-- one export control: figure (PDF/SVG), data (CSV), or both in a single pass -->
       <CcToggle v-model="settings.csvIncludeAttrs" label="Attributes" class="tab-attrs cc-fs-xs"
                 v-tooltip.bottom="'Add image name + attributes to plot CSVs'" />
@@ -344,6 +347,8 @@ async function exportParams() {
   cursor: pointer; font-size: var(--cc-fs-sm); margin-left: 2px;
 }
 .tab-add:hover { color: var(--cc-text); }
+/* the strip stretches its children; a button keeps its height */
+.tab-clear { align-self: center; margin: 0 8px 2px; }
 /* CSV attribute toggle: pushed right with the export control it modifies */
 .tab-attrs { margin-left: auto; margin-bottom: 2px; margin-right: 8px; color: var(--cc-text-dim); }
 .tab-export { margin-bottom: 2px; }
