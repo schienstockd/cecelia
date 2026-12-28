@@ -35,10 +35,11 @@ export function leadsFix(reason: LeadsBlock | null): LeadsFix | null {
   }
 }
 
-/** The run's three steps. `judging` is code between the two turns, so it reads as the second. */
+/** The run's steps. `judging` is code between the two turns, so it reads as the second. */
 const STEPS: { stages: LeadsStage[]; label: string }[] = [
   { stages: ['finding'], label: 'Look through the set' },
   { stages: ['judging', 'checking'], label: 'Check what else could explain them' },
+  { stages: ['asking'], label: 'Ask what could not be tested' },
   { stages: ['writing'], label: 'Write the entry' },
 ]
 export function leadsSteps(stage: LeadsStage): { label: string; state: 'done' | 'now' | 'todo' }[] {

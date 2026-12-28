@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // A Find leads entry on the Blackboard (docs/todo/FIND_LEADS_PLAN.md): leads, then maybes ("could be chance"), then what
-// did not hold up, folded. The analyst claims or drops each lead and maybe; both can be undone. Numbers are the
+// did not hold up and what could not be tested, folded. The analyst claims or drops each lead and maybe; both can be undone. Numbers are the
 // server's, from the run's ledger (utils/leadsApi.ts); wording in utils/leads.ts. The slot is the entry's text, which
 // holds the same findings with every check that passed, and any edit made to it since.
 import { computed, ref, watch } from 'vue'
@@ -109,6 +109,7 @@ const numbers = (x: LeadItem) => leadNumbers(x, props.leads.replicate)
             <span v-if="x.why" class="cc-muted">{{ x.why }}</span>
             <InlineNote v-for="q in x.openQuestions" :key="q.source + q.at + q.text" icon="pi-question-circle" :short="q.text" />
             <span v-if="x.replicatesLeftOut.length" class="cc-muted">Left out, one side only: {{ x.replicatesLeftOut.join(', ') }}</span>
+            <span v-for="t in x.fewerImages" :key="t" class="cc-muted">{{ t }}</span>
             <InlineNote v-if="noPlotText(x)" :short="noPlotText(x)" />
             <span class="cc-muted">Found and checked on the same {{ x.nReplicates }} {{ leads.replicate.many }}</span>
           </div>
@@ -160,9 +161,18 @@ const numbers = (x: LeadItem) => leadNumbers(x, props.leads.replicate)
         <ul class="le-failed cc-fs-sm">
           <li v-for="x in leads.notHeld" :key="x.id">
             {{ x.sentence }}
-            <span class="cc-muted">{{ [numbers(x).agree, ...x.notHeldBecause].join(' · ') }}</span>
+            <span class="cc-muted">{{ [numbers(x).agree, ...x.notHeldBecause, ...(x.fewerImages ?? [])].join(' · ') }}</span>
           </li>
         </ul>
+      </CollapsibleSection>
+      <CollapsibleSection v-if="leads.couldNotTest" accordion="cc.blackboard.leadsSection" section="couldNotTest" max-height="none"
+                          :label="leads.couldNotTest.length ? `Couldn’t test · ${leads.couldNotTest.length}` : 'Couldn’t test'" tip="What this set has no data for">
+        <ul v-if="leads.couldNotTest.length" class="le-failed cc-fs-sm">
+          <li v-for="t in leads.couldNotTest" :key="t">{{ t }}</li>
+        </ul>
+        <div v-else class="cc-empty-inline">No missing data reported</div>
+        <InlineNote v-if="leads.gapsAsked && !leads.gapsAsked.done" severity="warn" short="Claude’s own list is missing"
+                    :detail="leads.gapsAsked.error || undefined" />
       </CollapsibleSection>
       <CollapsibleSection accordion="cc.blackboard.leadsSection" section="text" max-height="none" label="Full text"
                           tip="Every check on each finding, as written">

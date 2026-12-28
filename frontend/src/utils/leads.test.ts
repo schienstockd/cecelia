@@ -24,10 +24,11 @@ describe('Find leads popover state', () => {
   })
 
   it('has one step under way at every stage', () => {
-    expect(leadsSteps('finding').map(s => s.state)).toEqual(['now', 'todo', 'todo'])
-    expect(leadsSteps('judging').map(s => s.state)).toEqual(['done', 'now', 'todo'])
-    expect(leadsSteps('checking').map(s => s.state)).toEqual(['done', 'now', 'todo'])
-    expect(leadsSteps('writing').map(s => s.state)).toEqual(['done', 'done', 'now'])
+    expect(leadsSteps('finding').map(s => s.state)).toEqual(['now', 'todo', 'todo', 'todo'])
+    expect(leadsSteps('judging').map(s => s.state)).toEqual(['done', 'now', 'todo', 'todo'])
+    expect(leadsSteps('checking').map(s => s.state)).toEqual(['done', 'now', 'todo', 'todo'])
+    expect(leadsSteps('asking').map(s => s.state)).toEqual(['done', 'done', 'now', 'todo'])
+    expect(leadsSteps('writing').map(s => s.state)).toEqual(['done', 'done', 'done', 'now'])
   })
 
   it('writes counts and groups in words', () => {

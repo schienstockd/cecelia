@@ -28,7 +28,7 @@ flowchart LR
   gating["gating<br/><small>24 files · 7.0k lines</small>"]
   tracking_spatial["tracking+spatial<br/><small>23 files · 6.4k lines</small>"]
   qc_checks["qc+checks<br/><small>11 files · 4.8k lines</small>"]
-  plots_boards["plots+boards<br/><small>18 files · 7.8k lines</small>"]
+  plots_boards["plots+boards<br/><small>18 files · 7.9k lines</small>"]
   ai_lab_log["ai+lab log<br/><small>21 files · 5.5k lines</small>"]
   package_root["package root<br/><small>1 files · 0.6k lines</small>"]
   tasks -->|86| model
@@ -71,7 +71,7 @@ flowchart LR
   subgraph API["api/src"]
     api__server_ws["api: server+ws<br/><small>6 files · 3.3k lines</small>"]
     api__rendering["api: rendering<br/><small>16 files · 10.2k lines</small>"]
-    api__claude_kiwi["api: claude+kiwi<br/><small>15 files · 5.8k lines</small>"]
+    api__claude_kiwi["api: claude+kiwi<br/><small>16 files · 6.0k lines</small>"]
     api__routes["api: routes<br/><small>49 files · 19.8k lines</small>"]
   end
   subgraph PKG["app/src — Cecelia.jl"]
@@ -86,7 +86,7 @@ flowchart LR
     gating["gating<br/><small>24 files · 7.0k lines</small>"]
     tracking_spatial["tracking+spatial<br/><small>23 files · 6.4k lines</small>"]
     qc_checks["qc+checks<br/><small>11 files · 4.8k lines</small>"]
-    plots_boards["plots+boards<br/><small>18 files · 7.8k lines</small>"]
+    plots_boards["plots+boards<br/><small>18 files · 7.9k lines</small>"]
     hpc["hpc<br/><small>9 files · 2.5k lines</small>"]
     ai_lab_log["ai+lab log<br/><small>21 files · 5.5k lines</small>"]
   end
@@ -104,9 +104,9 @@ flowchart LR
   api__server_ws -->|30| config
   api__claude_kiwi -->|26| config
   api__rendering -->|26| gating
+  api__claude_kiwi -->|22| plots_boards
   api__rendering -->|22| config
   api__routes -->|21| ai_lab_log
-  api__claude_kiwi -->|20| plots_boards
   api__server_ws -->|17| runner
   api__server_ws -->|17| scheduler_chains
   api__rendering -->|16| tracking_spatial
@@ -171,7 +171,7 @@ The declared order, bottom first (`[layers]` in `julia_areas.toml`). An area may
 | **package root** | 4 | 1 | 5 | 1 | 4 | 12 | 3 | 44 | 1 |  | 5 | 17 | 7 | 1 | 10 | 10 | 2 | 1 | · |
 | **api: server+ws** | 8 | 5 | 30 | 2 | 2 | 17 | 3 | 2 | 17 |  |  |  |  |  |  |  | 2 | 6 |  |
 | **api: rendering** | 37 |  | 22 |  |  | 3 |  | 1 |  | 1 | 10 | 26 | 16 |  |  |  |  |  |  |
-| **api: claude+kiwi** | 11 |  | 26 | 5 | 1 |  | 3 |  |  |  | 4 | 9 | 1 | 6 | 20 |  | 48 |  |  |
+| **api: claude+kiwi** | 11 |  | 26 | 5 | 1 |  | 3 |  |  |  | 4 | 9 | 1 | 6 | 22 |  | 48 |  |  |
 | **api: routes** | 100 | 8 | 77 | 9 | 13 | 34 | 32 | 16 | 7 | 2 | 34 | 140 | 55 | 30 | 40 | 15 | 21 | 1 |  |
 
 </details>

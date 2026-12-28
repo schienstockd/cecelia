@@ -6,9 +6,11 @@
 #            count, countRun, runs,        comparisons and checks: all runs on the set / this run / how many runs
 #            distinct,                     the comparisons the chance rule counted
 #            secondLook: {done, error}, note,
+#            couldNotTest: [text], gapsAsked: {done, error},      what the data lacked (leads/gaps.jl)
 #            leads: [item], notHeld: [item]}
 #   item  = {id, comparison, key, sentence, why, verdict: lead|maybe|failed, contrast, measureLabel, sides, pairing, values,
 #            effect, percent, n, nAgree, nReplicates, p, pAdjusted, test, replicatesLeftOut, imagesDropped,
+#            fewerImages: [text],          a side whose population is on some images only
 #            checks, secondLook: [{id, measure, label, shows, status, numbers, note}],
 #            notHeldBecause: [text],       why a failed one failed; empty for a lead or maybe
 #            openQuestions: [{source: check|secondLook, at, text}],
@@ -73,6 +75,7 @@ function _leads_oriented(row::AbstractDict)::Dict{String,Any}
     of = isempty(r["contrast"]["groups"]) ? "pops" : "groups"
     r["contrast"][of] = reverse(r["contrast"][of])
     r["n"] = reverse(r["n"])
+    haskey(r, "imagesLacking") && (r["imagesLacking"] = reverse(r["imagesLacking"]))
     r["effect"] = -r["effect"]
     for v in r["values"]; v["side"] = 3 - v["side"]; end
     for ch in r["checks"]
@@ -82,6 +85,14 @@ function _leads_oriented(row::AbstractDict)::Dict{String,Any}
     end
     r["percent"] isa Real && (r["percent"] = 100 * r["effect"] / _leads_means(r)[1])
     r
+end
+
+# "low mix is on 9 of 16 images", for each side the engine skipped images on: it is not a refusal, so it has to be said.
+function _leads_fewer_images(row)::Vector{String}
+    c = row["contrast"]
+    names = isempty(c["groups"]) ? collect(_leads_sides(c)) : [string(_leads_pop_name(c), " in ", g) for g in c["groups"]]
+    String[string(n, " is on ", x["of"] - length(x["uids"]), " of ", x["of"], " images")
+           for (n, x) in zip(names, get(row, "imagesLacking", Any[])) if !isempty(x["uids"])]
 end
 
 # One ledger row as an item. `claim` is the model's part (`leads_check_find`), nothing for a comparison it did not name.
@@ -102,7 +113,7 @@ function _leads_item(id::AbstractString, row::AbstractDict, v::LeadVerdict, clai
         "notHeldBecause" => string(v.verdict) != "failed" ? Any[] :
             Any[(isempty(ch["note"]) ? "Not " * _leads_check_name(ch) : ch["note"] for ch in row["checks"] if ch["status"] == "failed")...,
                 (row["holds"] === false ? () : ("Could be chance even on its own ($(_leads_p(v.p)))",))...],
-        "verdict" => string(v.verdict), "pAdjusted" => v.p_adjusted, "secondLook" => Any[],
+        "fewerImages" => _leads_fewer_images(row), "verdict" => string(v.verdict), "pAdjusted" => v.p_adjusted, "secondLook" => Any[],
         "openQuestions" => Any[Dict{String,Any}("source" => "check", "at" => ch["at"], "text" => ch["note"])
                                for ch in row["checks"] if ch["status"] == "notRun"],
         "plot" => nothing, "plotReason" => "", "decision" => Dict{String,Any}("value" => "open")))
@@ -226,6 +237,7 @@ function _leads_item_md(io::IO, item::AbstractDict, noun)
         println(io, "- Found and checked on the same ", item["nReplicates"], " ", noun[2])
     end
     isempty(item["replicatesLeftOut"]) || println(io, "- Left out, one side only: ", join(item["replicatesLeftOut"], ", "))
+    isempty(item["fewerImages"]) || println(io, "- Fewer images: ", join(item["fewerImages"], ", "))
     println(io)
 end
 
@@ -253,6 +265,11 @@ function leads_entry_md(m::AbstractDict)::String
         println(io, "## ", title, "\n")
         foreach(it -> _leads_item_md(io, it, noun), items)
     end
+    println(io, "## Couldn't test\n")
+    foreach(t -> println(io, "- ", t), m["couldNotTest"])
+    isempty(m["couldNotTest"]) && println(io, "No missing data reported")
+    m["gapsAsked"]["done"] || println(io, "\nClaude's own list is missing: ", m["gapsAsked"]["error"])
+    println(io)
     isempty(m["note"]) || println(io, "Claude's note: ", m["note"])
     rstrip(String(take!(io))) * "\n"
 end

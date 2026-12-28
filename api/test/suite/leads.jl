@@ -16,6 +16,7 @@ function Cecelia._run_agent_once(a::_LeadsFake, prompt, cfg; session_id, kw...)
     popfirst!(a.script)(String(prompt), run)
 end
 _leads_says(reply) = Cecelia.AgentResult(true, "", 10, 20, "s1", "", JSON3.read(JSON3.write(reply)), String[])
+_leads_no_gaps(_, _) = _leads_says(Dict("gaps" => []))
 _leads_dies(why) = Cecelia.AgentResult(false, "", 0, 0, "", why)
 
 # Six copies of the committed tracked movie, mice M1–M6, three per panel. Cells right of the middle are 40 %
@@ -182,19 +183,25 @@ end
             function (_, run)
                 push!(replies, _leads_ask(run, _LEADS_SPEED), _leads_ask(run, merge(_LEADS_SPEED, Dict("pops" => ["B/left"], "groups" => ["A", "B"]))),
                       _leads_ask(run, merge(_LEADS_SPEED, Dict("measure" => "centroid_x"))), _leads_get(uid, set.uid))
+                _leads_ask(run, merge(_LEADS_SPEED, Dict("measure" => "track_length_in_frames")))
                 # a second start while this one runs
                 push!(replies, _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid)))
                 _leads_says(Dict("leads" => [_leads_named("c7")]))
             end,
             (_, _) -> _leads_says(Dict("leads" => [_leads_named("c1")], "note" => "Looked at speed")),
-            (_, _) -> _leads_says(Dict("checks" => [Dict("lead" => "L1", "measure" => "sphericity", "shows" => "Rounder cells would move faster.")]))])
+            (_, _) -> _leads_says(Dict("checks" => [Dict("lead" => "L1", "measure" => "sphericity", "shows" => "Rounder cells would move faster.")])),
+            function (_, run)
+                push!(replies, _leads_ask(run, _LEADS_AREA), _leads_get(uid, set.uid)["running"]["stage"])
+                _leads_says(Dict("gaps" => [Dict("question" => "Do cells slow down after they touch?", "missing" => "comparison", "kind" => "event", "lag" => "2 min"),
+                                            Dict("question" => "Do cells on the right carry more CD69?", "missing" => "measure", "kind" => "other", "measure" => "CD69")]))
+            end])
         s, r = _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid, "model" => "haiku"))
         @test s == 200 && r["running"]["stage"] == "finding" && r["running"]["setName"] == "movies"
         run1 = r["runId"]
         @test _leads_wait(uid)
 
         # the comparisons, as the tool gives them back
-        (s1, c1), (_, c2), (s3, c3), mid, again = replies
+        (s1, c1), (_, c2), (s3, c3), mid, again, late, asking = replies
         @test s1 == 200 && c1["id"] == "c1" && c1["holds"] && c1["percent"] > 0 && c1["nAgree"] == 6 && c1["comparisonsSoFar"] == 1
         @test (c1["first"], c1["second"]) == ("left", "right") && length(c1["values"]) == 12
         @test c2["id"] == "c2" && c2["pairing"] == "unpaired"
@@ -203,7 +210,7 @@ end
         @test again == (409, Dict{String,Any}("error" => "Claude is already looking for leads in this project", "reason" => "running"))
 
         # what each turn was given
-        find, reask, doubt = fake.seen
+        find, reask, doubt, gaps = fake.seen
         @test find.run == run1 && LEADS_COMPARE_TOOL in find.allowed_tools && !(LEADS_COMPARE_TOOL in find.disallowed_tools)
         @test find.timeout_s == LEADS_FIND_TIMEOUT_S && haskey(JSON3.read(find.json_schema).properties, :leads)
         for needle in ("Does the panel matter?", "Replicate: Mouse (6 in this set)", "A: 3 replicates", "- B/left (live)", "live.cell.speed", "Few cells here (movie-2)")
@@ -214,6 +221,8 @@ end
         # the second: the statement and its numbers, no reason, no tool, no run
         @test occursin("Cells on the right move faster", doubt.prompt) && !occursin("side by side", doubt.prompt)
         @test isempty(doubt.allowed_tools) && LEADS_COMPARE_TOOL in doubt.disallowed_tools && doubt.run == ""
+        # what it could not compare: the first turn's session, after the leads, with no tool, and `compare` closed
+        @test gaps.session_id == "s1" && isempty(gaps.allowed_tools) && gaps.run == "" && asking == "asking" && late[1] == 409
         # not the compared measure, nothing built from it, and none of the four already matched
         offered = split(only(match(r"- for L1: (.*)", doubt.prompt).captures), ", ")
         @test "sphericity" in offered && isdisjoint(offered, ["live.cell.speed", "live.cell.angle", "area", "centroid_z"])
@@ -221,9 +230,11 @@ end
 
         # the ledger: the refusal is there and not counted, the match is there and counted
         rows = _leads_rows(uid, run1)
-        @test [r["row"] for r in rows] == ["start", "compare", "compare", "refused", "match", "end"]
-        @test rows[5]["measure"] == "sphericity" && rows[5]["comparison"] == "c1" && rows[6]["state"] == "done"
-        @test rows[4]["asked"]["measure"] == "centroid_x"
+        @test [r["row"] for r in rows] == ["start", "compare", "compare", "refused", "refused", "match", "gap", "gap", "gap", "end"]
+        @test rows[6]["measure"] == "sphericity" && rows[6]["comparison"] == "c1" && rows[end]["state"] == "done"
+        @test rows[4]["asked"]["measure"] == "centroid_x" && [r["code"] for r in rows[4:5]] == ["definition", "measure"]
+        @test [(g["source"], g["missing"], g["kind"], g["lag"]) for g in rows[7:9]] ==
+              [("refused", "measure", "", ""), ("claude", "comparison", "event", "2 min"), ("claude", "measure", "other", "")]
 
         # the entry
         st = _leads_get(uid, set.uid)
@@ -238,13 +249,17 @@ end
         @test l["plot"] == Dict("plot" => "cell_properties", "chart" => "boxplot", "measure" => "live.cell.speed", "pops" => ["B/left", "B/right"],
                                 "statUnit" => "replicate", "imageAgg" => "mean", "compareBy" => "summarised")
         @test (m["count"], m["countRun"], m["runs"], m["distinct"]) == (3, 3, 1, 2) && m["secondLook"]["done"] && m["model"] == "haiku"
-        @test m["usage"]["output"] == 60
+        # what the data lacks is the analyst's to read; the kind of comparison there is none of stays in the ledger
+        @test length(m["couldNotTest"]) == 2 && occursin("track_length_in_frames", m["couldNotTest"][1]) &&
+              m["couldNotTest"][2] == "Do cells on the right carry more CD69?" && m["gapsAsked"] == Dict("done" => true, "error" => "")
+        @test m["usage"]["output"] == 80
         md = _leads_md(uid, id)
-        for needle in ("# Leads · movies", "1 lead from 3 comparisons and checks", "- Found and checked on the same 6 mice", "## Leads", "**$(l["sentence"])**", "- speed · right ", " % higher · 6 of 6 mice agree", "without any one mouse",
+        for needle in ("# Leads · movies", "1 lead from 3 comparisons and checks", "- Found and checked on the same 6 mice", "## Leads", "**$(l["sentence"])**", "- speed · right ", " % higher · 6 of 6 mice agree", "without any one mouse", "## Couldn't test", "- Do cells on the right carry more CD69?",
                        "matched for size, depth, time, track duration, sphericity")
             @test occursin(needle, md)
         end
         @test _read_bb_meta(uid, id)["createdBy"]["via"] == "kiwi"
+        @test !occursin("after they touch", md)
         entry = JSON3.read(api_blackboard_entry_get(HTTP.Request("GET", "/api/blackboard/entry?projectUid=$uid&entryId=$id"))[2])
         @test entry.entry.leads.leads[1].id == "L1"
 
@@ -261,14 +276,15 @@ end
         empty!(fake.seen)
         append!(fake.script, [
             (_, run) -> (_leads_ask(run, _LEADS_SPEED); _leads_ask(run, _LEADS_AREA); _leads_says(Dict("leads" => [_leads_named("c1")]))),
-            (_, _) -> _leads_says(Dict("leads" => [], "note" => "Nothing else"))])
+            (_, _) -> _leads_says(Dict("leads" => [], "note" => "Nothing else")), _leads_no_gaps])
         @test _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid))[1] == 200
-        @test _leads_wait(uid) && length(fake.seen) == 2                # nothing to doubt, so no second turn
+        @test _leads_wait(uid) && length(fake.seen) == 3                # nothing to doubt, so no second turn; the question comes all the same
         @test occursin("Cells on the right move faster than cells on the left. — already known: We gated them that way", fake.seen[1].prompt)
         @test occursin("was dropped by the analyst", fake.seen[2].prompt)
         st = _leads_get(uid, set.uid)
         m2 = _read_bb_meta(uid, st["lastEntry"]["entryId"])["leads"]
         @test isempty(m2["leads"]) && st["lastEntry"]["entryId"] != id && occursin("No leads from 2 comparisons", _leads_md(uid, st["lastEntry"]["entryId"]))
+        @test isempty(m2["couldNotTest"]) && occursin("No missing data reported", _leads_md(uid, st["lastEntry"]["entryId"]))
         # speed again on the same data is one comparison; area is the third
         @test (m2["count"], m2["countRun"], m2["runs"], m2["distinct"]) == (5, 2, 2, 3)
     end
@@ -327,6 +343,59 @@ end
     @test q["text"] == "Not known whether live.track.speed is linked to what tells the populations apart: HMM states (movement), HMM transitions (movement), speed and 1 more"
 end
 
+@testset "leads: what could not be tested" begin
+    asked(m; pops = ["T/a", "T/b/_tracked"]) = Dict{String,Any}("measure" => m, "pops" => pops)
+    refused(code, a, reason = "r") = Dict{String,Any}("row" => "refused", "code" => code, "asked" => a, "reason" => reason)
+    done(m) = Dict{String,Any}("row" => "compare", "contrast" => Dict{String,Any}("measure" => m, "pops" => ["T/b", "T/a"], "groups" => []))
+    # a request to correct, a difference by definition, a crash: nothing the analyst's data lacks
+    @test isempty(leads_refused_gaps([refused("request", asked("x")), refused("definition", asked("x")), refused("engine", asked("x")),
+                                      Dict{String,Any}("row" => "refused", "asked" => asked("x"), "reason" => "from before the codes")]))
+    # `area` on tracks, answered as `area.mean` for the same cells; not when the cells or the channel are others
+    rows = [refused("measure", asked("area")), refused("measure", asked("area"; pops = ["T/a", "T/c"])), refused("measure", asked("CD8")), done("area.mean"), done("CD4")]
+    @test [(g["missing"], g["measure"]) for g in leads_refused_gaps(rows)] == [("measure", "area"), ("measure", "CD8")]
+    # too few replicates is one however the same request came back, and names the populations as a plot does
+    g = only(leads_refused_gaps([refused("replicates", asked("area"), "Only 2 replicate(s) hold both T/a and T/b/_tracked") for _ in 1:3]))
+    @test g["times"] == 3 && g["missing"] == "data" && leads_gap_shown(g)
+    @test _leads_gap_line(g, ["area"], ("mouse", "mice")) == "Area: Only 2 mice hold both a and b"
+    codes = only(leads_refused_gaps([refused("unsupported", asked("clusters.x"))]))
+    @test codes["kind"] == "composition" && !leads_gap_shown(codes)
+    # the set has it at another level: not data the analyst lacks, and no gap once that level was compared
+    level = only(leads_refused_gaps([refused("level", asked("centroid_z.mean"))]))
+    @test level["missing"] == "comparison" && !leads_gap_shown(level) && isempty(leads_refused_gaps([refused("level", asked("centroid_z.mean")), done("centroid_z")]))
+    # a match the second turn asked for is on its lead already
+    second = only(leads_refused_gaps([refused("measure", Dict{String,Any}("contrast" => asked("area"), "matchFor" => "CD8"))]))
+    @test second["turn"] == 2 && second["measure"] == "CD8" && !leads_gap_shown(second)
+
+    ask(; kw...) = Dict("gaps" => [merge(Dict("question" => "Do cells in Population 1 slow down after a contact?", "missing" => "comparison", "kind" => "event"),
+                                         Dict(string(k) => v for (k, v) in kw))])
+    check(r) = leads_check_gaps(r, ["Population 1"])
+    ok, errs = check(ask(lag = "20 µm"))
+    @test isempty(errs) && only(ok)["text"] == only(ok)["gap"]["text"] && only(ok)["gap"]["lag"] == "20 µm"
+    for (needle, r) in (("is not a question", ask(question = "Cells slow down after a contact.")), ("asks why", ask(question = "Why do cells slow down after a contact?")),
+                        ("states an amount", ask(question = "Do cells stay 12 minutes longer near vessels?")), ("`missing` can't be", ask(missing = "time")),
+                        ("`kind` can't be", ask(kind = "lag")))
+        cs, es = check(r)
+        @test isempty(cs) && occursin(needle, only(es))
+    end
+    cs, es = check(ask(lag = "a while"))
+    @test only(cs)["gap"]["lag"] == "" && occursin("a time or a distance", only(es))
+    # a measure the set has is not missing data, whatever Claude calls it
+    cs, es = leads_check_gaps(ask(missing = "measure", measure = "speed"), ["Population 1", "live.cell.speed"])
+    @test !leads_gap_shown(only(cs)["gap"]) && occursin("the set has \"speed\"", only(es))
+    cs, es = leads_check_gaps(ask(missing = "measure", measure = "CD69"), ["Population 1", "live.cell.speed"])
+    @test leads_gap_shown(only(cs)["gap"]) && isempty(es)
+    @test length(check(Dict("gaps" => repeat(ask()["gaps"], 7)))[1]) == LEADS_GAPS_MAX && isempty(check(Dict("gaps" => []))[2]) && !isempty(check(Dict())[2])
+    # every value the model may use is explained to it
+    @test all(k -> occursin("  - $k: ", leads_gaps_prompt()), vcat(collect(first.(LEADS_GAP_MISSING)), collect(first.(LEADS_GAP_KINDS))))
+
+    # a side on some images only is said on the comparison, turned round with it
+    c(; kw...) = merge(Dict{String,Any}("kind" => "pops", "measure" => "area", "pops" => ["T/low mix", "T/b"], "groups" => []), Dict{String,Any}(string(k) => v for (k, v) in kw))
+    lacking = [Dict("of" => 16, "uids" => string.(1:7)), Dict("of" => 16, "uids" => [])]
+    @test _leads_fewer_images(Dict("contrast" => c(), "imagesLacking" => lacking)) == ["low mix is on 9 of 16 images"]
+    @test _leads_fewer_images(Dict("contrast" => c(kind = "attr", pops = ["T/low mix"], groups = ["A", "B"]), "imagesLacking" => lacking)) == ["low mix in A is on 9 of 16 images"]
+    @test isempty(_leads_fewer_images(Dict("contrast" => c())))
+end
+
 @testset "leads: a run that is stopped, fails, or was cut off" begin
     _leads_project() do proj, set
         uid = proj.uid
@@ -358,18 +427,25 @@ end
 
         # the second dies: the leads are written, marked
         append!(fake.script, [(_, run) -> (_leads_ask(run, _LEADS_SPEED); _leads_says(Dict("leads" => [_leads_named("c1")]))),
-                              (_, _) -> _leads_dies("You've hit your limit")])
+                              (_, _) -> _leads_dies("You've hit your limit"), (_, _) -> _leads_dies("You've hit your limit")])
         @test start()[1] == 200 && _leads_wait(uid)
         id = _leads_get(uid, set.uid)["lastEntry"]["entryId"]
         m = _read_bb_meta(uid, id)["leads"]
         @test length(m["leads"]) == 1 && !m["secondLook"]["done"] && occursin("Not looked at a second time: You've hit your limit", _leads_md(uid, id))
+        # so does the last question: said, and no reason to lose the leads
+        @test !m["gapsAsked"]["done"] && occursin("Claude's own list is missing: You've hit your limit", _leads_md(uid, id))
         @test m["count"] == 2 && m["distinct"] == 1               # the stopped run's comparison counts, and is the same one
 
         # populations that share cells: the plot is told to read each whole, and shows the comparison's values
         append!(fake.script, [(_, run) -> (_leads_ask(run, merge(_LEADS_SPEED, Dict("pops" => ["B/left", "B/most"])));
                                            _leads_says(Dict("leads" => [_leads_named("c1", "most", "Most cells are faster than those on the left.")]))),
-                              (_, _) -> _leads_says(Dict("checks" => []))])
+                              (_, _) -> _leads_says(Dict("checks" => [])), _leads_no_gaps])
         @test start()[1] == 200 && _leads_wait(uid)
+        # Stop during the last question: the ledger stays, nothing is written
+        before = entries()
+        append!(fake.script, [(_, run) -> (_leads_ask(run, _LEADS_SPEED); _leads_says(Dict("leads" => []))),
+                              (_, _) -> (_leads_post(api_leads_stop, Dict("projectUid" => uid)); _leads_no_gaps("", ""))])
+        @test start()[1] == 200 && _leads_wait(uid) && entries() == before && _leads_get(uid, set.uid)["lastRun"]["state"] == "stopped"
         m = _read_bb_meta(uid, _leads_get(uid, set.uid)["lastEntry"]["entryId"])["leads"]
         shared = vcat(m["leads"], m["notHeld"])[1]
         @test shared["plot"]["wholePops"] && shared["plotReason"] == ""
@@ -379,13 +455,13 @@ end
         rec = Dict{String,Any}("turnId" => "kt-x", "status" => "done")
         ch = Channel{Any}(1); put!(ch, rec); _KIWI_RUNNING[uid] = rec
         # a crash of the engine: the model and the ledger get its error, an open question does not
-        broken = LeadsRun("r-broken", uid, set.uid, "movies", "haiku", time(), "", ReentrantLock(), LEADS_CHECKING, "", false, 0, 0)
+        broken = LeadsRun("r-broken", uid, set.uid, "movies", "haiku", time(), "", ReentrantLock(), LEADS_CHECKING, "", "", false, 0, 0)
         crash() = error("no table for img123")
         @test occursin("img123", @test_logs (:warn,) _leads_compute(crash, broken, Dict{String,Any}())[2])
         @test (@test_logs (:warn,) _leads_compute(crash, broken, Dict{String,Any}(); failed = "Not computed")) == (nothing, "Not computed")
         @test _leads_compute(() -> Cecelia._lead_refuse("Too few"), broken, Dict{String,Any}(); failed = "Not computed") == (nothing, "Too few")
-        @test all(r -> r["row"] == "refused", _leads_rows(uid, "r-broken")) && occursin("img123", _leads_rows(uid, "r-broken")[2]["reason"])
-        waiting = Threads.@spawn _leads_wait_turn(LeadsRun("r", uid, set.uid, "movies", "haiku", time(), "", ReentrantLock(), LEADS_FINDING, "kt-x", false, 0, 0), ch)
+        @test all(r -> r["row"] == "refused", _leads_rows(uid, "r-broken")) && [r["code"] for r in _leads_rows(uid, "r-broken")] == ["engine", "engine", "request"] && occursin("img123", _leads_rows(uid, "r-broken")[2]["reason"])
+        waiting = Threads.@spawn _leads_wait_turn(LeadsRun("r", uid, set.uid, "movies", "haiku", time(), "", ReentrantLock(), LEADS_FINDING, "kt-x", "", false, 0, 0), ch)
         try
             @test timedwait(() -> istaskdone(waiting), 0.5) == :timed_out
             @test _leads_get(uid, set.uid)["reason"] == "busy" && start()[1] == 409
