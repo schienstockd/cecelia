@@ -150,8 +150,9 @@ export interface ParamDef {
             | 'clusters' | 'regions' | 'stats' | 'patterns' | 'proximity' | 'regionEdges' | 'rois' | 'models'
             | 'obsCols'
   // valueNameInput in the `labels` namespace: which ccid.json registry the written name lands in, when
-  // it is not `labels` (segment.branching → 'branch_labels'). One declaration read by BOTH the run's
-  // taken-name guard (`output_registry`, segmentation.jl) and the form's hint (`labelsTakenAdvisory`).
+  // it is not `labels` (segment.branching → 'branch_labels'). One declaration read by the run's
+  // taken-name guard (`output_registry`, segmentation.jl), the form's hint (`labelsTakenAdvisory`) and what a
+  // chain step hands on (`taskOutput`).
   outputRegistry?: 'labels' | 'branch_labels'
   popType?: string      // popSelection: which population type to list ('flow' | 'live' | 'clust')
   // group / section

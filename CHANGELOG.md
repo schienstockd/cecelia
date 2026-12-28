@@ -59,6 +59,7 @@ These change results when old work is re-run or re-opened:
 - **Splitting a cell after a multi-pass segmentation** keeps its `pass`: the new part no longer drops out of populations filtered on it. Cells split before this stay as they are.
 - **Correcting tracks that divide**: with Track branching on, daughters now follow the cell that divided when you join, split or remove it. They kept naming the old track.
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
+- **Chain: the step after Branching** gets the segmentation Branching read, not the branch network's name. Check that step in chains you already saved.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
 - **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).

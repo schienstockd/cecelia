@@ -5,6 +5,7 @@ import {
 import { previewValueName } from './taskPreview'
 import type { TaskDef } from '../tasks/types'
 import bayesianTracking from '../../../app/src/tasks/tracking/bayesian_tracking.json'
+import branching from '../../../app/src/tasks/segment/branching.json'
 import measureLabels from '../../../app/src/tasks/segment/measure_labels.json'
 import afCorrect from '../../../app/src/tasks/cleanupImages/af_correct.json'
 
@@ -49,6 +50,13 @@ describe('taskOutput', () => {
       ] }],
     })
     expect(taskOutput(d, { statsSuffix: 'contacts' })?.namespace).toBe('stats')
+  })
+
+  it('Branching hands on the segmentation it read, not its network', () => {
+    const d = branching as unknown as TaskDef
+    expect(taskOutput(d, { valueName: 'Tcells', outputValueName: 'skel' })).toEqual({ name: 'skel', namespace: 'branches' })
+    for (const outputValueName of ['skel', 'Tcells'])
+      expect(taskHandsOn(d, { valueName: 'Tcells', outputValueName })).toEqual({ name: 'Tcells', namespace: 'labels' })
   })
 
   it('still resolves a pre-registry `outputValueName` param as labels', () => {
