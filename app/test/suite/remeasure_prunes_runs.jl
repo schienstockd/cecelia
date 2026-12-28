@@ -36,7 +36,10 @@ end
                   q("spatialAnalysis.detectAggregates", "imp.single"), q("spatialAnalysis.detectAggregates", "imp"),
                   q("spatialAnalysis.aggregatesMeshes", "imp"), q("spatialAnalysis.cellContacts", "imp"),
                   q("spatialAnalysis.contactsMeshes", "imp"), q("clustRegions.lensQuery", "imp"),
-                  q("behaviour.motif_discovery", "imp")]
+                  q("behaviour.motif_discovery", "imp"),
+                  # … nor any tracks, and what a cohort check said of a dropped run
+                  q("tracking.bayesian_tracking", "imp"), q("tracking.track_measures", "imp"),
+                  q("cohort.clustPops.cluster", "imp.k1")]
         @test Cecelia._run_task(Cecelia.MeasureLabels(), img, measure; on_log = _ -> nothing) !== nothing
         @test !("live.cell.hmm.state.tc" in col_names(label_props(props); data_type = :obs))
         @test Cecelia.hmm_fit_entry(props, "tc") === nothing

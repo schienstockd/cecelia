@@ -503,7 +503,8 @@ _rename_active_task_on_vn(img::CciaImage, value_name::AbstractString)::Bool =
 Rename a segmentation's value_name (`labels[from]` → `labels[to]`) across every artifact keyed by it:
 `labels/{from}*.zarr`, `branchLabels/{from}*.zarr`, `labelProps/{from}{,__tracks,__branch}.h5ad` and
 `.clustfeatures.json` companions, `corrections/` journals and edit log, `gating/{from}{,__tracks,__clust,__trackclust,__region,__branch}.json`
-sidecars (loaded, `value_name` fields rewritten, saved under the new path), plus `ccid.json`'s
+sidecars (loaded, `value_name` fields rewritten, saved under the new path), its QC records
+(`rename_segmentation_qc!`), plus `ccid.json`'s
 `labels`/`label_props`/`branch_labels` keys, `label_props._active` when it named `from`, and
 `meta.funParamsByName[fun][from]`. Also rewrites every `runlog.json` entry with `valueName == from`, and
 `from` inside saved and logged params (a population picker's `from/…`, a label-set picker naming it).
@@ -558,6 +559,7 @@ function rename_value_name!(img::CciaImage, from::AbstractString, to::AbstractSt
 
     # IO outside the lock — the label store can be many GB.
     on_log("[INFO] Renaming value_name '$(from_s)' → '$(to_s)' on image $(img.uid)")
+    rename_segmentation_qc!(img, from_s, to_s; on_log)      # first: it reads the tables moved below
     _rename_labels_dir!(img, from_s, to_s, on_log)
     _rename_branch_labels_dir!(img, from_s, to_s, on_log)
     _rename_label_props_dir!(img, from_s, to_s, on_log)
