@@ -82,7 +82,8 @@ describe('Find leads button', () => {
 
   it('running: the button keeps time, and Stop stops it', async () => {
     const { btn, open } = await mount(leadsStatus({ canStart: false, reason: 'running', running: runningLeads({ count: 31 }) }))
-    expect(btn!.textContent).toContain('Finding leads')
+    expect(btn!.getAttribute('aria-label')).toBe('Finding leads')
+    expect(btn!.textContent).toMatch(/\d/)
     await open()
     expect(pop()!.textContent).toContain('31')
     expect(pop()!.textContent).toContain('Kiwi is busy until it ends')
@@ -92,7 +93,7 @@ describe('Find leads button', () => {
 
   it('a run on another set is named, and this set’s button does not claim it', async () => {
     const { btn, open } = await mount(leadsStatus({ canStart: false, reason: 'running', running: runningLeads({ setUid: 'S2', setName: 'Set 2' }) }))
-    expect(btn!.textContent!.trim()).toBe('Find leads')
+    expect(btn!.getAttribute('aria-label')).toBe('Find leads')
     await open()
     expect(pop()!.textContent).toContain('Finding leads in Set 2')
   })
