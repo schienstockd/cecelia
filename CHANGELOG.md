@@ -18,6 +18,7 @@ stack. Per-tag notes are also on the
 These change results when old work is re-run or re-opened:
 
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
+- **Tracks no longer jump while a cell is missed**: a step longer than the search radius (or *Distance threshold*, if larger) now splits the track, unless the cell was moving there steadily. Re-run tracking to drop old jumps. A fast cell that turns while it is missed can split too.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
 
 ### Added

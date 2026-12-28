@@ -41,6 +41,7 @@ from cecelia.utils.atomic_io import write_h5ad_atomic
 
 # btrack Track.to_dict() fields we keep (per-timepoint rows; ID == btrack track number)
 _TRACK_COLS = ("ID", "parent", "root", "state", "generation", "t", "label_id")
+_POS_COLS = ("x", "y", "z")
 
 # `track_source` sentinel written when tracking runs on the whole segmentation, not on a gated pop.
 # Bypasses the pop→pop conflict/attribution rules (whole-seg is the documented "prime everything"
@@ -63,6 +64,83 @@ _HEALTHY_JOINS_PER_TRACKLET = 2
 # dropping some joins between 1 and 1.5 µm (logged as a warning by `_check_join_load`). Rescaling the coordinates is no way round it: the motion
 # model's `accuracy` is a length too and btrack rejects it above 10 (src/tracker.cc).
 MIN_DIST_THRESH = 1.0
+
+
+# A cell that keeps moving steadily while it is missed makes a long step that is right. It counts as steady
+# when it is found within `limit / STEADY_FRACTION` of where its mean velocity over its last
+# `STEADY_DETECTIONS` detections puts it. Measured in docs/TRACKING.md, "Steps over missed frames".
+STEADY_DETECTIONS = 5
+STEADY_FRACTION = 4
+
+
+def _long_steps(df: pd.DataFrame, limit: float) -> np.ndarray:
+    """True on each row of `df` (sorted by track, then time) that lies over `limit` µm from the row before
+    it in the same track, unless the cell was moving there steadily."""
+    track, t = df["track_id"].to_numpy(), df["t"].to_numpy(dtype=float)
+    pos = df[list(_POS_COLS)].to_numpy(dtype=float)
+    same = np.r_[False, track[1:] == track[:-1]]
+    step = np.r_[0.0, np.linalg.norm(np.diff(pos, axis=0), axis=1)]
+    cut = np.zeros(len(df), dtype=bool)
+    starts = np.flatnonzero(~same)
+    # btrack compares in float32: a step exactly at the limit is not over it
+    for i in np.flatnonzero(same & (step > limit + 1e-3)):
+        last = i - 1
+        # only the detections since the track's start or its latest cut say how this cell moves
+        piece = max(starts[np.searchsorted(starts, last, side="right") - 1], np.flatnonzero(cut[:i]).max(initial=0))
+        first = max(piece, last - STEADY_DETECTIONS + 1)
+        if first < last:
+            expected = pos[last] + (pos[last] - pos[first]) / (t[last] - t[first]) * (t[i] - t[last])
+            if np.linalg.norm(pos[i] - expected) <= limit / STEADY_FRACTION:
+                continue
+        cut[i] = True
+    return cut
+
+
+def cut_long_steps(track_df: pd.DataFrame, limit: float, min_timepoints: int = 1) -> tuple[pd.DataFrame, int]:
+    """Cut every track at the steps `_long_steps` finds; returns the table and the number of cuts.
+
+    btrack moves a track with no detection along at its last speed and measures the search radius
+    from that predicted position, so after a few missed frames it can take a cell several radii from
+    where the track was last seen. The piece before a cut keeps the track's id and mother; each later
+    piece is a new root (its parent and root are itself, generation 0) and the last one keeps the daughters. When that one is shorter than `min_timepoints`,
+    so about to be dropped, its daughters become roots.
+    """
+    df = track_df.sort_values(["track_id", "t"], kind="stable").reset_index(drop=True)
+    cut = _long_steps(df, limit)
+    if not cut.any():
+        return track_df, 0
+
+    old = df["track_id"].to_numpy(copy=True)
+    first_new = int(old.max()) + 1
+    n_cuts = np.cumsum(cut)
+    # the cut that opened each row's piece, or 0 for rows before their track's first cut
+    before_track = pd.Series(n_cuts - cut).groupby(old).transform("first").to_numpy()
+    new = np.where(n_cuts > before_track, first_new + n_cuts - 1, old)
+    df["track_id"] = new
+    piece = new != old
+    df.loc[piece, "parent"] = df.loc[piece, "root"] = new[piece]
+    df.loc[piece, "generation"] = 0
+
+    # rows are in time order, so the last piece wins
+    last_piece = {o: n for o, n in zip(old[piece], new[piece])}
+    size = df["track_id"].value_counts()
+    up, moved = {}, set()
+    for tid, parent in df.drop_duplicates("track_id")[["track_id", "parent"]].itertuples(index=False):
+        up[tid] = parent
+        if parent != tid and parent in last_piece:
+            up[tid] = last_piece[parent] if size[last_piece[parent]] >= min_timepoints else tid
+            moved.add(tid)
+
+    def lineage(tid):
+        gen = 0
+        while up.get(tid, tid) != tid:
+            tid, gen = up[tid], gen + 1
+        return tid, gen
+
+    for tid, parent in up.items():
+        if parent != tid or tid in moved:
+            df.loc[df["track_id"] == tid, ["parent", "root", "generation"]] = (parent, *lineage(tid))
+    return df, int(cut.sum())
 
 
 class BayesianTrackingUtils:
@@ -265,10 +343,15 @@ class BayesianTrackingUtils:
             tracker.optimise(options={})
             tracks = tracker.tracks
 
-        frames = [pd.DataFrame(x.to_dict(), columns=_TRACK_COLS) for x in tracks]
-        track_df = pd.concat(frames, ignore_index=True) if frames else \
-            pd.DataFrame(columns=_TRACK_COLS)
-        return track_df.rename(columns={"ID": "track_id"})
+        cols = _TRACK_COLS + _POS_COLS
+        frames = [pd.DataFrame(x.to_dict(), columns=cols) for x in tracks]
+        track_df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=cols)
+        track_df = track_df.rename(columns={"ID": "track_id"}).dropna(axis=0)
+        limit = max(self.max_search_radius, self.dist_thresh)
+        track_df, n_cut = cut_long_steps(track_df, limit, self.min_timepoints)
+        if n_cut:
+            self.log.log(f">> Cut {n_cut} steps over {limit:g} µm, made while a cell was missed")
+        return track_df.drop(columns=list(_POS_COLS))
 
     def _check_join_load(self, tracklets):
         """Stop before the optimiser when `distThresh`/`timeThresh` hand it more joins than it can solve.
