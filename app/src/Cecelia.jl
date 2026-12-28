@@ -121,7 +121,7 @@ export channel_index, channel_indices, ccid_channel_names, inherited_channel_nam
 export with_transaction, commit_state!
 
 # ── LabelProps reader (H5AD via HDF5.jl) ──────────────────────────────────────
-export LabelProps, label_props, as_df, as_matrix, add_obs, drop_obs, drop_obsm, write_categorical_obs, n_obs
+export LabelProps, label_props, branch_props, as_df, as_matrix, add_obs, drop_obs, drop_obsm, write_categorical_obs, n_obs
 export select_cols, view_cols, view_channel_cols, view_centroid_cols, view_label_col, selectable_cols
 export filter_rows, sort_by, rename_channels!
 export col_names, channel_columns, centroid_columns, temporal_columns, axis_of, scale_centroids!

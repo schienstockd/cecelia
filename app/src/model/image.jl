@@ -1172,6 +1172,20 @@ function run_scale_used(img::CciaImage)::Dict{String,Any}
     Dict{String,Any}("x" => sx, "y" => sy, "z" => sz, "t" => ts)
 end
 
+"""
+    same_run_scale(was, now) -> Bool
+
+Whether the scale a run recorded (`run_scale_used`, back from JSON) is `now`, another `run_scale_used`.
+A record without one (written before it was stamped) never matches.
+"""
+function same_run_scale(was, now::AbstractDict)::Bool
+    was isa AbstractDict || return false
+    all(("x", "y", "z", "t")) do k
+        a, b = _rl_get(was, k, nothing), get(now, k, nothing)
+        a isa Real && b isa Real && isapprox(Float64(a), Float64(b); rtol = 1e-9)
+    end
+end
+
 """The `meta` keys that say which raw file an image came from: `ori_path` and its `oriFingerprint`
 (`source_fingerprint`, banked at import), and the image's own `data_source` (who published the data,
 `data_source.jl`). A derived image (crop, bin, projection, copy, registration) comes from the same

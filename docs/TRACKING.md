@@ -387,13 +387,17 @@ tracks of 4 positions or more:
 - **3D**, with the same QC finding, for anything else.
 
 `auto` decides per image, so one set can mix 2D and 3D numbers. The dimensions used are in QC as
-`motionDims`, which the cohort check compares across images. Four limits:
+`motionDims`, which the cohort check compares across images. Three limits:
 - `3D` on a segmentation without Z measures in 2D but records `motionDims` 3 (#3258).
-- The approach measures keep the contacts task's own distance, 3D on a Z-stack, when the tracks are
-  measured in 2D (#3259).
 - Applying track corrections re-measures the segmentation with `auto` and no window, whatever it was
   measured with before (#3342).
 - The diagnostics (*Track diagnostics*) always use every axis the segmentation has, whatever `dims` says.
+
+The approach measures (`track_approach.jl`) don't follow `dims`: the contacts task's distance is 3D on a
+Z-stack, so the approach index divides by the 3D path length, and the approach speed per cell is 3D too,
+also when speed and the other measures are in the XY plane. If the pixel size changed since the contacts run
+(its run-log `env.scale`; `old_scale_distances`), the approach columns are left out with a QC finding
+(`tracking.approach_old_scale`) until contacts are run again. A contacts run the log has no scale for is used as is.
 
 ### Track measure definitions
 
@@ -630,8 +634,10 @@ track; the member cells' `track_id`s select rows from the track table — see `d
 
 `track_measures` is a deterministic function of the track coordinates, so it caches: the sentinel
 is `live.cell.speed` present in the cell `obs` **and** the `{value_name}__tracks.h5ad` file
-existing. A cached run is skipped; `forceRecompute=true` (the default) overrides. The sentinel doesn't
-look at the settings, so with `forceRecompute=false` a changed `dims` or `windowMinutes` is ignored (#3257). **The tracking task owns
+existing, **and** the run's QC (`motionDims`, `windowMinutes`, `scale`) matching the resolved `dims`,
+the window asked for and the image's pixel size and frame interval, **and** the approach columns of every
+contacts target present. A cached run is skipped; `forceRecompute=true` (the default) overrides. Anything
+else recomputes, including measures from a version that banked no `scale`; a run removes the old record before it writes. **The tracking task owns
 invalidation** — when btrack writes new `track_id`s it drops any stale `live.cell.*` /
 `live.track.*` obs columns (`tracking_utils.py._write_back` via the `drop_obs` chain verb, see
 `docs/DATAMODEL.md`); `track_measures` likewise drops any leftover broadcast

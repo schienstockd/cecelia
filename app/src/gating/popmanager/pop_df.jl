@@ -382,7 +382,7 @@ function pop_membership_fetch(img::CciaImage, value_name::AbstractString, pop_ty
                                     numeric=track_numeric_bases(cols, cm), both=track_both_bases(cols, cm)))
     end
     kind == MEMBERSHIP_BRANCH &&
-        return cols -> (label_props(img_branch_props_path(img, vn); value_name=vn) |>
+        return cols -> (branch_props(img, vn) |>
                         lp -> select_cols(lp, cols) |> as_df)
     cols -> (label_props(img; value_name=vn, version=labels_version) |>
              lp -> select_cols(lp, cols) |> as_df)
@@ -417,12 +417,14 @@ function _map_digest(m::PopulationTree)::String
     bytes2hex(SHA.digest!(ctx))
 end
 
-# the file stamps of the table `pop_membership_fetch` reads for `pop_type` (`_membership_table`)
+# the file stamps of the table `pop_membership_fetch` reads for `pop_type` (`_membership_table`), and the
+# channel names it reads under: a filter may hold an intensity column by name
 function _membership_table_stamp(img::CciaImage, vn::AbstractString, pop_type;
                                  labels_version = nothing)::String
     kind = _membership_table(pop_type)
-    kind == MEMBERSHIP_BRANCH && return file_stamp(img_branch_props_path(img, vn))
-    cell = file_stamp(label_props(img; value_name = vn, version = labels_version).path)
+    named(lp) = file_stamp(lp.path) * "#" * join(something(lp.channel_names, String[]), "\u1f")
+    kind == MEMBERSHIP_BRANCH && return named(branch_props(img, vn))
+    cell = named(label_props(img; value_name = vn, version = labels_version))
     # the per-track table aggregates cell measures, so it moves with either file
     kind == MEMBERSHIP_TRACK ? string(file_stamp(img_track_props_path(img, vn)), "+", cell) : cell
 end
@@ -488,7 +490,7 @@ function pop_membership_cols(img::CciaImage, value_name::AbstractString, pop_typ
                                           track_aggregate_base(c, direct; cell_cols=cell) !== nothing]
     end
     kind == MEMBERSHIP_BRANCH &&
-        return selectable_cols(label_props(img_branch_props_path(img, vn); value_name=vn), want)
+        return selectable_cols(branch_props(img, vn), want)
     selectable_cols(label_props(img; value_name=vn, version=labels_version), want)
 end
 

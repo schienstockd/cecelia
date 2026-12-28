@@ -19,6 +19,7 @@ These change results when old work is re-run or re-opened:
 
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **Approach index**: too large where a Z-stack's tracks were measured in 2D; re-run Track measures. After a pixel size change it is left out until you re-run contacts.
 
 ### Added
 
@@ -45,6 +46,8 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
+- **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.
 - **Correcting tracks that divide**: with Track branching on, daughters now follow the cell that divided when you join, split or remove it. They kept naming the old track.
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.

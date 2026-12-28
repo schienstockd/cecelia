@@ -215,6 +215,10 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "Motion dimensionality uncertain ({dims}D)",
         long  = "z couldn't be classified as migration vs jitter — review whether tracking should be 2D or 3D and re-run with dims set."),
 
+    "tracking.approach_old_scale" => (
+        short = "Approach measures left out",
+        long  = "The contact distances were measured at an earlier pixel size — re-run contacts, then track measures."),
+
     # celltrackR diagnostics battery (track_diagnostic_findings) — advisory, and every one of them
     # can be correct biology, which is why none is an error and each long names the check to make.
     "tracking.field_drift" => (

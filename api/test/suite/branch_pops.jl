@@ -94,7 +94,8 @@
         bdf(pop) = pop_df(img, "branch", ["SHG" * pop]; value_name = "SHG",
                           pop_cols = ["mean_intensity_0", "branch-type"])
         @test size(bdf("/SHG"), 1) == 6                    # the parent: every branch, 3 × 2 timepoints
-        @test sort(unique(bdf("/SHG/endpoint-to-junction")[!, "mean_intensity_0"])) == [12.0, 21.0, 30.0]
+        # … returned under channel 0's name, as `pop_df` does for a cell table
+        @test sort(unique(bdf("/SHG/endpoint-to-junction")[!, first(Cecelia.channel_names(img))])) == [12.0, 21.0, 30.0]
         @test size(bdf("/SHG/junction-to-junction"), 1) == 0   # a T-junction has no such branch
 
         # ── the Analysis board's Cell properties panel on branches (`popType=branch`) ──

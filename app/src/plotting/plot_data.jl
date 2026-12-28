@@ -499,7 +499,8 @@ end
 # panel then narrowed the chart list or switched to composition. The same `built` rule as the track
 # colour (`_track_colour_reads`).
 function _plot_quantity_set(imgs::AbstractVector{<:CciaImage}, value_name, measure,
-                            granularity::Symbol)::Set{String}
+                            granularity::Symbol; pop_type = nothing)::Set{String}
+    (pop_type !== nothing && is_branch_grained(pop_type)) && return _branch_channel_set(imgs, value_name)
     s = _var_measure_set(imgs, value_name)
     (granularity == :track && measure !== nothing && !isempty(imgs)) || return s
     # ANY image that builds it: the column is a quantity wherever it exists, and the first image may lack
@@ -514,15 +515,40 @@ function _plot_quantity_set(imgs::AbstractVector{<:CciaImage}, value_name, measu
     built && push!(s, String(measure))
     s
 end
-_plot_quantity_set(img::CciaImage, value_name, measure, granularity::Symbol) =
-    _plot_quantity_set([img], value_name, measure, granularity)
+_plot_quantity_set(img::CciaImage, value_name, measure, granularity::Symbol; pop_type = nothing) =
+    _plot_quantity_set([img], value_name, measure, granularity; pop_type)
+
+# The branch tables' intensity columns, raw and by name. Not every `var` column as for cells: the skeleton
+# table keeps codes (`branch-type`) in `var` too, and those plot as categories.
+function _branch_channel_set(imgs, value_name)::Set{String}
+    s = Set{String}()
+    for (img, vn) in _branch_segments(imgs, value_name)
+        lp = branch_props(img, vn)
+        raw = channel_columns(lp)
+        union!(s, raw, canonical_channel_columns(raw, lp.channel_names;
+                                                 shadow = vcat(col_names(lp), col_names(lp; data_type = :obs))))
+    end
+    s
+end
+
+# `(image, skeleton)` for the images that have this skeleton's branch table. Without a value_name, the
+# image's first skeleton: the active CELL segmentation usually has none.
+function _branch_segments(imgs, value_name)
+    segs = Tuple{CciaImage,String}[]
+    for img in imgs
+        have = img_branch_value_names(img)
+        vn = value_name === nothing ? get(have, 1, nothing) : String(value_name)
+        vn in have && push!(segs, (img, vn))
+    end
+    segs
+end
 
 # The plotted measure with an intensity column as its channel NAME — what `pop_df` hands back (it renames
 # intensity columns), so a raw request (`mean_intensity_3`: a notebook, a saved panel) finds its column, and
 # on a multi-image plot each image reads the marker by name rather than by an index that may differ. A
 # channel an image lacks or holds twice throws, the same message a heatmap row gives.
-_named_measure(imgs, value_name, measure; pop_type = nothing) =
-    measure === nothing ? nothing : only(_named_plot_cols(imgs, value_name, [String(measure)]; pop_type))
+_named_measure(imgs, value_name, measure; kwargs...) =
+    measure === nothing ? nothing : only(_named_plot_cols(imgs, value_name, [String(measure)]; kwargs...))
 
 # POPULATION SUMMARY backbone: collapse a cell/track pop_df to ONE ROW PER (value_name, pop, uID),
 # whose value is the population's COUNT — or, when `normalize`, its FRACTION of that image's plotted
@@ -1866,7 +1892,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
     df, named = _named_cluster_frame(df, [img], [""], [eff_vn], measure, granularity, chart_type; matrix_mode=matrix_mode, category=category)
     _attach_shares_changed!(_attach_hmm_fit!(_summary_agg(df, chart_type; measure=measure, granularity=granularity,
                  nbins=nbins, normalize=normalize, by_image=false, group_by=group_by,
-                 var_cols=_plot_quantity_set(img, eff_vn, measure, granularity), pop_order=pops,
+                 var_cols=_plot_quantity_set(img, eff_vn, measure, granularity; pop_type), pop_order=pops,
                  collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts([img], [""], pop_type, per),
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
@@ -1894,12 +1920,16 @@ _attach_shares_changed!(result::Dict{String,Any}, changed::Bool) =
 # an image lacks, or holds twice, throws (the API turns it into a message on the plot). The matrix
 # functions name their `measures` once up front (row keys = names), and every multi-image read checks
 # its own segmentation again (a co-clustered run reads several).
-function _named_plot_cols(imgs, value_name, cols; pop_type = nothing)
+function _named_plot_cols(imgs, value_name, cols; pop_type = nothing, also = ())
     (cols === nothing || isempty(imgs)) && return cols
-    # A branch plot reads the SKELETON table (`{vn}__branch.h5ad`), whose value_name usually has no
-    # cell table to name channels against: its `mean_intensity_{i}` columns are requested raw.
-    (pop_type !== nothing && is_branch_grained(pop_type)) && return cols
-    r = resolve_segment_channel_columns([(img, resolve_value_name(img, value_name)) for img in imgs], cols)
+    # a branch plot reads the SKELETON table (`{vn}__branch.h5ad`), on the images that have one; `also`: the
+    # other skeletons on the plot, which may have been measured with fewer channels
+    r = if pop_type !== nothing && is_branch_grained(pop_type)
+        segs = reduce(vcat, (_branch_segments(imgs, vn) for vn in unique([value_name, also...])))
+        resolve_segment_channel_columns(segs, cols; branch = true)
+    else
+        resolve_segment_channel_columns([(img, resolve_value_name(img, value_name)) for img in imgs], cols)
+    end
     isempty(r.problems) ||
         throw(ArgumentError("channels don't match across images — " * join(r.problems, "; ")))
     r.names
@@ -1960,7 +1990,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                                      composition=composition)
     result = _summary_agg(df, chart_type; measure=measure, granularity=granularity,
                           nbins=nbins, normalize=normalize, by_image=(scope == :per_image),
-                          group_by=group_by, var_cols=_plot_quantity_set(imgs, eff_vn, measure, granularity), pop_order=pops,
+                          group_by=group_by, var_cols=_plot_quantity_set(imgs, eff_vn, measure, granularity; pop_type), pop_order=pops,
                           collapse_series=collapse_series,
                           raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map,
                           matrix_mode=matrix_mode, measures=measures, category=category,
@@ -2145,8 +2175,8 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
     chart_type == "elbow" && return hmm_fit_curve_data([img])
     fit = _hmm_profile_fit([img], unique(first.(targets)), chart_type, matrix_mode, category)
     measures = _hmm_profile_rows(measures, fit)
-    chart_type == "matrix" && !isempty(targets) && (measures = _named_plot_cols([img], first(targets)[1], measures; pop_type))
-    isempty(targets) || (measure = _named_measure([img], first(targets)[1], measure; pop_type))
+    chart_type == "matrix" && !isempty(targets) && (measures = _named_plot_cols([img], first(targets)[1], measures; pop_type, also = first.(targets)))
+    isempty(targets) || (measure = _named_measure([img], first(targets)[1], measure; pop_type, also = first.(targets)))
     pcols = _cols_for(chart_type, measure, group_by, measures, category)
     # expand_cluster_pops=false: each target IS a (segmentation, population) pair the user ticked in
     # the picker, so a bare cluster/region path must resolve under THAT segmentation only. With the
@@ -2158,7 +2188,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
     df, named = _named_cluster_frame(df, [img], [""], first.(targets), measure, granularity, chart_type; matrix_mode=matrix_mode, category=category)
     _attach_shares_changed!(_attach_hmm_fit!(_summary_agg(df, chart_type; measure=measure, granularity=granularity,
                  nbins=nbins, normalize=normalize, by_image=false, group_by=group_by,
-                 var_cols=_plot_quantity_set(img, isempty(targets) ? nothing : first(targets)[1], measure, granularity),
+                 var_cols=_plot_quantity_set(img, isempty(targets) ? nothing : first(targets)[1], measure, granularity; pop_type),
                  pop_order=targets, collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts([img], [""], pop_type, per),
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
@@ -2204,8 +2234,8 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     end
     fit = _hmm_profile_fit(imgs, unique(first.(targets)), chart_type, matrix_mode, category)
     measures = _hmm_profile_rows(measures, fit)
-    chart_type == "matrix" && !isempty(targets) && (measures = _named_plot_cols(imgs, first(targets)[1], measures; pop_type))
-    isempty(targets) || (measure = _named_measure(imgs, first(targets)[1], measure; pop_type))
+    chart_type == "matrix" && !isempty(targets) && (measures = _named_plot_cols(imgs, first(targets)[1], measures; pop_type, also = first.(targets)))
+    isempty(targets) || (measure = _named_measure(imgs, first(targets)[1], measure; pop_type, also = first.(targets)))
     pcols = _cols_for(chart_type, measure, group_by, measures, category)
     # see the single-image form above — a picked (segmentation, population) pair is explicit
     df = _targets_frame(targets, (vn, pops) -> chart_type == "matrix" ?
@@ -2219,7 +2249,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     result = _summary_agg(df, chart_type; measure=measure, granularity=granularity,
                           nbins=nbins, normalize=normalize, by_image=(scope == :per_image),
                           group_by=group_by,
-                          var_cols=_plot_quantity_set(imgs, isempty(targets) ? nothing : first(targets)[1], measure, granularity),
+                          var_cols=_plot_quantity_set(imgs, isempty(targets) ? nothing : first(targets)[1], measure, granularity; pop_type),
                           pop_order=targets, collapse_series=collapse_series,
                           raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map,
                           matrix_mode=matrix_mode, measures=measures, category=category,
