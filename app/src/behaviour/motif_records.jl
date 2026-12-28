@@ -10,6 +10,8 @@ const MOTIF_CLASS_COL       = "motif.class"
 const MOTIF_DISTANCE_COL    = "motif.distance"
 const MOTIF_INSTANCE_ID_COL = "motif.instance_id"
 const MOTIF_SEQUENCE_COL    = "motif.sequence"
+# the per-cell ones: what a run writes, and what deleting it drops (analysis_runs.jl)
+const _MOTIF_CELL_COLS = [MOTIF_CLASS_COL, MOTIF_DISTANCE_COL, MOTIF_INSTANCE_ID_COL]
 
 # Pre-2026-09-19 runs banked `motif.class.{vn}` etc. Anyone re-running on a vn whose h5ad still
 # carries those columns would end up with BOTH the new unsuffixed name and the stale suffixed

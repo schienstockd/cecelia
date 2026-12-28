@@ -409,8 +409,6 @@ end
 
 # ── motifs: singleton per segmentation ─────────────────────────────────────────────────────────
 
-const _MOTIF_CELL_COLS = [MOTIF_CLASS_COL, MOTIF_DISTANCE_COL, MOTIF_INSTANCE_ID_COL]
-
 _motifs_list(img) =
     [AnalysisRun(; kind = "motifs", key = vn, value_name = vn, label = vn, value_names = [vn])
      for vn in _run_segs(img) if MOTIF_CLASS_COL in _run_obs_cols(img_label_props_path(img, vn))]

@@ -35,6 +35,26 @@ function parse_lens_query_params(d::AbstractDict)::LensQueryParams
         outputName   = string(get(d, "outputName", "lens")))
 end
 
+# The images a query scores: those sent (the lens's own first), plus every image its region run recorded —
+# the composition basis is shared across them.
+function _lens_query_images(imgs::AbstractVector, p::LensQueryParams)::Vector{CciaImage}
+    src = first(imgs)
+    members = Dict{String,CciaImage}(img.uid => img for img in imgs)
+    for u in lens_run_images(src, p.valueName, p.regionSuffix)
+        haskey(members, u) && continue
+        mi = try init_object(img_project_uid(src), u) catch; nothing end
+        mi isa CciaImage && p.valueName in versioned_keys(mi.label_props) && (members[u] = mi)
+    end
+    vcat(CciaImage[src], CciaImage[m for (u, m) in members if u != src.uid])
+end
+
+# What a run writes (`run_write_check`): one score column in `valueName`, on every image it scores.
+task_written_columns(::LensQuery, img, params::AbstractDict) =
+    String[lens_score_col(parse_lens_query_params(params).outputName)]
+task_written_set(::LensQuery, img, params::AbstractDict) = parse_lens_query_params(params).valueName
+task_written_images(::LensQuery, imgs::AbstractVector, params::AbstractDict) =
+    isempty(imgs) ? imgs : _lens_query_images(imgs, parse_lens_query_params(params))
+
 # One image's cells as the query reads them: composition rows (+ usable flag), labels, x/y (+ t).
 function _lens_query_table(img::CciaImage, vn::AbstractString, feats::Vector{String})
     lp = label_props(img; value_name = vn)
@@ -58,18 +78,11 @@ function _run_task(::LensQuery, imgs::Vector{CciaImage}, params::Dict{String,Any
     src = imgs[1]
     col = lens_score_col(p.outputName)
 
-    # the run's images: those sent, plus every image the run recorded (its composition basis is shared)
     entry = _clustfeatures_entry(img_label_props_path(src, p.valueName), p.regionSuffix; family = "regions")
     entry === nothing &&
         (on_log("[ERROR] lensQuery: no region run \"$(p.regionSuffix)\" on $(p.valueName) — run Cluster regions first"); return nothing)
-    members = Dict{String,CciaImage}(img.uid => img for img in imgs)
-    for u in lens_run_images(src, p.valueName, p.regionSuffix)
-        haskey(members, u) && continue
-        mi = try init_object(img_project_uid(src), u) catch; nothing end
-        mi isa CciaImage && p.valueName in versioned_keys(mi.label_props) && (members[u] = mi)
-    end
     feats = region_lens_features(img_label_props_path(src, p.valueName), p.regionSuffix)
-    order = vcat([src], [m for (u, m) in members if u != src.uid])
+    order = _lens_query_images(imgs, p)
     on_progress(1, length(order) + 2)
 
     tabs = Any[]; imgs_ok = CciaImage[]
