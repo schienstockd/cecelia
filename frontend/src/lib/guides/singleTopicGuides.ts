@@ -16,9 +16,7 @@
 //                         list / new / edit + version / outcome tag / send to Kiwi. Captures arrive
 //                         INBOUND from Kiwi (no attach-a-capture button), so the guide teaches the
 //                         outbound counterpart (addToKiwi) instead.
-//   correct-a-mask      — Populations group. The correction cockpit floating panel — mode picker,
-//                         per-mode tools, picked-things chip strip, and Apply. Drops the tour's WIP
-//                         caveat now that the walkthrough exists.
+//   correct-a-mask      — Populations group. Where the Segment and Track pages open the viewer's Edit mode.
 //   assist-with-kiwi    — Analysis group. Walks the four Kiwi cockpit rows (help / pairing / chat /
 //                         share) plus the lab-log sibling that most users find first. Replaced the
 //                         earlier `lab-log-and-claude` two-step pointer in 2026-09 — see D13.
@@ -393,20 +391,16 @@ export const useTheBlackboardGuide: GuideDef = {
   ],
 }
 
-// ── Correction cockpit — the hand-tools panel for fixing what a run got wrong ────────────────────
-// The cockpit is a floating panel over the viewer, so the guide opens it from Track's "Correct tracks"
-// (cells are corrected in the viewer, a window it can't point into) and then walks the four anchor targets inside. The chip
-// strip only renders once something is picked — reveal covers that. The panel also needs an image
-// open in the viewer; the "Open an image in the viewer to begin" empty state is inside the panel
-// and covers that.
+// ── Correct by hand ──────────────────────────────────────────────────────────────────────────────
+// Cells and tracks are corrected in the viewer, a window the guide can't point into: it shows the way in.
 export const correctAMaskGuide: GuideDef = {
   id: 'correct-a-mask',
   maturity: GUIDE_MATURITY['correct-a-mask'],
   title: 'Correct a mask or a track',
   group: 'Populations',
   icon: 'pi-wrench',
-  summary: 'The hand-tools for fixing what an automated run got wrong — merge, split, redraw, delete.',
-  keywords: ['fix segmentation', 'edit labels', 'edit tracks', 'join', 'split'],
+  summary: 'The hand-tools for fixing what an automated run got wrong — redraw, split, merge, link, break.',
+  keywords: ['fix segmentation', 'edit labels', 'edit tracks', 'join', 'link', 'split'],
   prereqs: [PREREQ.projectOpen, PREREQ.segmented],
 
   steps: [
@@ -424,46 +418,10 @@ export const correctAMaskGuide: GuideDef = {
       route: '/track',
       placement: 'bottom',
       title: 'Correct a track',
-      text: 'Tracks are corrected in a floating panel over the app, so you keep looking at the image.',
-      clickAnchor: true,
-    },
-    {
-      anchor: 'correction.modePicker',
-      placement: 'bottom',
-      title: 'Pick a mode',
-      text: 'Tracks edits tracks. Review steps through the cells picked in the viewer, one at a time.',
-      reveal: {
-        needed: c => !c.anchorExists('correction.modePicker'),
-        anchor: 'tracking.correct',
-        text: 'Open the correction cockpit first — the mode chips are inside the panel.',
-        placement: 'bottom',
-      },
-    },
-    {
-      anchor: 'correction.tools',
-      placement: 'left',
-      title: 'Toolbar for this mode',
-      text: 'Each verb QUEUES an edit — nothing is applied until you press Apply below.',
-      bullets: ['Undo removes the last queued edit; Clear drops all of them.'],
-    },
-    {
-      anchor: 'correction.selection',
-      placement: 'left',
-      title: 'What is picked',
-      text: 'Chips show the tracks or cells picked — click a chip to drop it.',
-      bullets: ['No strip = nothing picked yet; the summary line below still names the state.'],
-      reveal: {
-        needed: c => !c.anchorExists('correction.selection'),
-        anchor: 'correction.tools',
-        text: 'Pick a track or a cell first, in the viewer or on the track timeline.',
-        placement: 'left',
-      },
-    },
-    {
-      anchor: 'correction.apply',
-      placement: 'left',
-      title: 'Apply',
-      text: 'Runs the queued edits as one task and measures the tracks again.',
+      text: 'With one image selected, this opens it in the viewer: click a cell to select its track, then link, break or draw a missed cell.',
+      bullets: ['Next steps through the tracks that look wrong. Fine takes one off the list.',
+                'A cell in no track can start one, or join the track selected before.',
+                'Update measures writes the edits and measures the tracks again.'],
     },
   ],
 }

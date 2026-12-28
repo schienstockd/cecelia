@@ -399,8 +399,8 @@ end
     @test g.op["op"] == "track.join" && g.op["trackIds"] == [1, 2]
     @test g.at_t == 2.0                              # where to look
     # `reason` is the terse WHAT (a row is scanned); `advice` is the instruction (its tooltip)
-    @test occursin("t=2", g.reason) && !occursin("join", g.reason)
-    @test occursin("join", g.advice)
+    @test occursin("t=2", g.reason) && !occursin("link", g.reason)
+    @test occursin("link", g.advice)
     @test length(g.reason) < length(g.advice)
 
     # too far away in space → not a candidate
@@ -428,7 +428,8 @@ end
     i = only(touch(_touch_df()))
     @test i.op == Dict{String,Any}("op" => "track.join", "trackIds" => [1, 3])
     @test i.track_ids == [1, 3, 2] && i.at_t == 5.0
-    @test occursin("t=8", i.reason) && occursin("swap 2 and 3 at t=8", i.advice)
+    @test occursin("t=8", i.reason) && occursin("link 1 to track 3", i.advice) &&
+          occursin("link 1 to track 2 at t=8 and 2 to track 3", i.advice)
 
     @test isempty(touch(_touch_df(merged = 140.0)))         # gains less than half the lost cell
     @test isempty(touch(_touch_df(apart = 15.0)))           # more than 1.25 diameters (14.1 µm) away
@@ -521,7 +522,7 @@ end
     @test j.op["op"] == "track.split" && j.op["trackId"] == 1
     @test j.op["atT"] == 5.0                         # split AT the far cell
     @test j.at_t == 5.0
-    @test occursin("split", j.advice) && !occursin("split", j.reason)
+    @test occursin("break", j.advice) && !occursin("break", j.reason)
 
     # a steady track is never a jump candidate, however fast it moves
     steady = _issue_df([(1, 0, 10, 0.0, 25.0)])

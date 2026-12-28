@@ -60,7 +60,7 @@ function new_cell_issues(df::DataFrame, spatial::Vector{String}, labels)::Vector
     [TrackIssue("new", Dict{String,Any}("op" => "points.add", "labels" => [Int(ids[r])]), Int[],
                 Float64(ts[r]), Float64[c[r] for c in coords], WAITING_SEVERITY,
                 "new cell without a track",
-                "Select the track it belongs to, then link it to this cell. If it belongs to none, call it fine.")
+                "Select its track and add the cell to it, or start a new track. If it needs neither, call it fine.")
      for r in eachindex(ids) if Int(ids[r]) in want && _is_untracked(tracks[r])]
 end
 

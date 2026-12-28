@@ -73,6 +73,58 @@ end
     end
 end
 
+@testset "track edits: a track from a cell in none, and such a cell into a track" begin
+    # 9 ends at 3 and is the mother of 2, found from 6 on, and of 3; 2 misses 8. 904, 905, 908 have no track
+    df = _te_frame((9, 0:3), (2, [6, 7, 9], 9), (3, 4:9, 9), (0, [4, 5, 8]))
+    df[!, :track_source] = Vector{Union{Missing,String}}([isnan(i) ? missing : "A" for i in df.track_id])
+    kin(d, id) = only(unique(Tuple.(eachrow(d[isequal.(d.track_id, Float64(id)), [:track_parent, :track_root, :track_generation]]))))
+    others(d, id) = d[.!isequal.(d.track_id, Float64(id)) .& (d.label .!= 904) .& (d.label .!= 905) .& (d.label .!= 908), :]
+
+    e = track_edit(df, "track_start"; label = 904)
+    new = only(setdiff(track_ids_present(e.frame), (2, 3, 9)))
+    @test _te_cells(e.frame, new) == Set(904) && kin(e.frame, new) == (new, new, 0)          # a track without a mother
+    @test (e.cell, e.t, e.track.cells) == (904, 4, Dict("label" => 904))
+    @test e.track.changes == [(label = 904, before = 0, after = new)] && _te_same(others(e.frame, new), others(df, new))
+
+    # before its first cell: the same track, the same mother, the same population; its sister as before
+    e = track_edit(df, "track_add"; track_id = 2, label = 904)
+    @test _te_cells(e.frame, 2) == Set([904; _te_label.(2, [6, 7, 9])]) && kin(e.frame, 2) == (9, 9, 1)
+    @test kin(e.frame, 3) == (9, 9, 1) && _te_same(others(e.frame, 2), others(df, 2))
+    @test only(e.frame.track_source[e.frame.label .== 904]) == "A"
+    @test (e.cell, e.t, e.track.cells) == (904, 4, Dict("from" => 206, "to" => 904))
+    @test e.track.changes == [(label = 904, before = 0, after = 2)]
+    # in a gap and after the end: nothing is cut off, unlike a link there
+    e = track_edit(df, "track_add"; track_id = 2, label = 908)
+    @test _te_cells(e.frame, 2) == Set([908; _te_label.(2, [6, 7, 9])]) && track_ids_present(e.frame) == [2, 3, 9]
+    @test _te_cells(track_edit(df, "track_add"; track_id = 9, label = 908).frame, 9) == Set([908; _te_label.(9, 0:3)])
+
+    said(kind; kw...) = try track_edit(df, kind; kw...); "" catch err; err isa ArgumentError ? err.msg : rethrow() end
+    @test occursin("already has a cell in this frame", said("track_add"; track_id = 3, label = 904))
+    @test occursin("already in track 3", said("track_add"; track_id = 2, label = 304))
+    @test occursin("already in track 3", said("track_start"; label = 304))
+    @test occursin("no cells", said("track_add"; track_id = 77, label = 904))
+    @test all(k -> occursin("not in the cell table", said(k; track_id = 2, label = 999)), ("track_start", "track_add"))
+
+    # through the log: a line and an undo step each, and no word an older line can hold
+    mktempdir() do dir
+        _te_store(dir); start_label_edits!(dir, "A", joinpath(dir, "labels", "A.zarr"); max_id = 999)
+        now() = replay_track_edits(df, _te_log(dir).edits).frame
+        _te_do!(dir, df, "track_start"; label = 904)
+        _te_do!(dir, df, "track_add"; track_id = new, label = 905)              # goes on with it
+        _te_do!(dir, df, "track_add"; track_id = 2, label = 908)
+        both = now()
+        @test _te_cells(both, new) == Set([904, 905]) && _te_cells(both, 2) == Set([908; _te_label.(2, [6, 7, 9])])
+        by_ops = copy(df); apply_track_ops!(by_ops, [op for x in _te_log(dir).edits for op in x.track.ops])
+        @test _te_same(both, by_ops)
+        @test [x["summary"] for x in Cecelia.track_edit_journal(_te_log(dir).edits)] ==
+              ["track started from cell 904", "cell 905 added to the track of cell 904", "cell 908 added to the track of cell 207"]
+        for n in (2, 1, 0); step_label_edits!(dir, "A", _te_log(dir), :undo); @test length(_te_log(dir).edits) == n; end
+        @test _te_same(now(), df)
+        for _ in 1:3; step_label_edits!(dir, "A", _te_log(dir), :redo); end
+        @test _te_same(now(), both)
+    end
+end
+
 @testset "track edits: the log holds outlines and tracks in one undo order" begin
     mktempdir() do dir
         _te_store(dir); start_label_edits!(dir, "A", joinpath(dir, "labels", "A.zarr"); max_id = 999)
@@ -242,6 +294,10 @@ function _te_model_track!(m, kind, a, b)
         _te_set!(m, [a, b], 0)
     elseif kind == "track_remove"
         _te_set!(m, _te_of(m, _te_group(m, a)), 0)
+    elseif kind == "track_start"
+        _te_set!(m, [a], _te_fresh(m))
+    elseif kind == "track_add"                    # b joins a's track
+        _te_set!(m, [b], _te_group(m, a))
     elseif kind == "draw"                         # the new cell a joins b's track
         _te_set!(m, [a], _te_group(m, b))
     end
@@ -253,6 +309,8 @@ function _te_model_can(m, kind, a, b)
     kind == "track_link" ? ga != 0 && ga != _te_group(m, b) && before(ga, m[b][1]) :
     kind == "track_break" ? ga != 0 && before(ga, m[a][1]) :
     kind == "track_points_remove" ? ga != 0 || _te_group(m, b) != 0 :
+    kind == "track_start" ? ga == 0 :
+    kind == "track_add" ? ga != 0 && _te_group(m, b) == 0 && !any(l -> m[l][1] == m[b][1], _te_of(m, ga)) :
     kind == "track_remove" ? ga != 0 : (g = _te_group(m, b)) != 0 && !any(l -> m[l][1] == m[a][1], _te_of(m, g))
 end
 _te_tracks(m) = (Set(Set(_te_of(m, g)) for g in unique(g for (_, g) in values(m)) if g != 0),
@@ -311,11 +369,13 @@ _te_tracks(df::DataFrame) = (Set(_te_cells(df, id) for id in track_ids_present(d
                     append_label_edit!(dir, "A", st; kind = "split", t, cell = c, planes = _te_run(a, c), gone = Int[])
                     push_edit!(m -> m[c] = (t, 0), nothing); done!("split")
                 elseif what == "track"
-                    kind = rand(rng, ("track_link", "track_link", "track_break", "track_points_remove", "track_remove"))
+                    kind = rand(rng, ("track_link", "track_link", "track_break", "track_points_remove", "track_remove", "track_start", "track_add"))
+                    loose = [l for l in ls if _te_group(m, l) == 0]
+                    kind == "track_add" && !isempty(loose) && (b = rand(rng, loose))
                     id(l) = _te_group(m, l) == 0 ? 0 : Int(only(now.frame.track_id[now.frame.label .== l]))
                     can = _te_model_can(m, kind, a, b)
                     e = try
-                        track_edit(now.frame, kind; track_id = id(a), label = kind == "track_link" ? b : a, labels = [a, b])
+                        track_edit(now.frame, kind; track_id = id(a), label = kind in ("track_link", "track_add") ? b : a, labels = [a, b])
                     catch err
                         err isa ArgumentError || rethrow()
                         # the one refusal the model has no notion of: a daughter that would take in her mother
@@ -323,7 +383,7 @@ _te_tracks(df::DataFrame) = (Set(_te_cells(df, id) for id in track_ids_present(d
                         continue
                     end
                     @test can
-                    kind == "track_link" && @test id(a) == Int(only(e.frame.track_id[e.frame.label .== b]))    # it keeps its id
+                    kind in ("track_link", "track_add") && @test id(a) == Int(only(e.frame.track_id[e.frame.label .== b]))    # it keeps its id
                     append_label_edit!(dir, "A", st; kind, e.t, e.cell, track = _te_stamp(e.track, stored))
                     push_edit!(m -> nothing, m -> _te_model_track!(m, kind, a, b)); done!(kind)
                 elseif what in ("undo", "redo")
@@ -367,7 +427,7 @@ _te_tracks(df::DataFrame) = (Set(_te_cells(df, id) for id in track_ids_present(d
     end
     # every action was reached often enough to mean something
     @test [k => get(n_done, k, 0) for k in ("drawn", "drawn into", "delete", "merge", "erase", "split", "track_link", "track_break",
-                                             "track_points_remove", "track_remove", "undo", "redo", "retired", "applied") if get(n_done, k, 0) < 30] == []
+                                             "track_points_remove", "track_remove", "track_start", "track_add", "undo", "redo", "retired", "applied") if get(n_done, k, 0) < 30] == []
 end
 
 @testset "track edits: a cell taken over by a track gets the source of that track" begin

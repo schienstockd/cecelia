@@ -102,7 +102,7 @@ export function useVwEditMode(d: VwEditModeDeps) {
   const measures = useVwMeasureUpdate({ projectUid: d.projectUid, imageUid: d.imageUid, imageName: d.imageName, edit, flags: track.flags,
                                         onRun: () => { void track.reread(); d.onTracks(true) } })
 
-  watch([edit.selected, track.here, track.flagged, track.on, d.on], () => d.redraw())
+  watch([edit.selected, track.here, track.loose, track.on, d.on], () => d.redraw())
   // a saved view or keyframe sets the mode itself, so leaving Edit hangs on the mode, not on the 2D / 3D buttons
   watch(d.mode, m => { if (m !== 'plane' && d.on.value) d.leave() })
 
@@ -134,7 +134,7 @@ export function useVwEditMode(d: VwEditModeDeps) {
   watch([track.on, track.tracks, d.changes.changes], () => d.onTracks())
 
   /** the cells outlined on the mask */
-  const outlined = computed(() => !track.on.value ? edit.selected.value : track.here.value ? [track.here.value.label] : track.flagged.value ? [track.flagged.value] : [])
+  const outlined = computed(() => !track.on.value ? edit.selected.value : track.here.value ? [track.here.value.label] : track.loose.value ? [track.loose.value.label] : [])
 
   /** The tool bar of the strip that is on: Link and Break need a track. */
   const tools = computed(() => !track.on.value ? { tools: EDIT_TOOLS, tool: settings.viewerEditTool as string, ready: edit.ready.value } : {

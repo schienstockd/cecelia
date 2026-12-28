@@ -27,6 +27,8 @@ export const net = {
   /** the answers to come, and those given: an undo takes one back */
   answers: [] as Answer[], given: [] as Answer[],
   tracks: {} as Body, state: {} as Body, mothers: { joined: 0, cut: 0 }, daughters: [] as number[],
+  /** what a cell put into a track leaves side by side (`link-preview` with a frame) */
+  family: { daughters: [] as number[], mother: 0 },
   /** the scan's flags now, and how many of them only the waiting edits show */
   flags: [] as Body[], fine: [] as Body[], calledFine: [] as Body[], unfinished: 0,
   /** overrides one reply; undefined = the usual one */
@@ -63,7 +65,7 @@ function answer(path: string, q: URLSearchParams, body: Body): Response {
     const hit = all.find(([l, f]) => f === t && x >= corner(l)[0] && x < corner(l)[0] + 4 && y >= corner(l)[1] && y < corner(l)[1] + 4)
     return json(cellReply(hit?.[0] ?? 0))
   }
-  if (path.endsWith('/link-preview')) return json({ seq: net.seq, mothers: net.mothers, daughters: net.daughters })
+  if (path.endsWith('/link-preview')) return json('t' in body ? { seq: net.seq, ...net.family } : { seq: net.seq, mothers: net.mothers, daughters: net.daughters })
   if (path.endsWith('/tracking/issues')) return json(issues())
   if (path.endsWith('/tracking/flag-fine')) { net.fine.push(body)
     if (body.fine) { net.calledFine.push(...net.flags.filter(f => f.key === body.key)); net.flags = net.flags.filter(f => f.key !== body.key) }
@@ -85,7 +87,7 @@ function answer(path: string, q: URLSearchParams, body: Body): Response {
 export function useTrackEditServer() {
   beforeEach(() => {
     Object.assign(net, { cells: [], stamp: 'S1', seq: 1, sent: [], asked: [], aborted: [], answers: [], given: [], tracks: {}, state: {},
-                         mothers: { joined: 0, cut: 0 }, daughters: [], flags: [], fine: [], calledFine: [], unfinished: 0, reply: () => undefined })
+                         mothers: { joined: 0, cut: 0 }, daughters: [], family: { daughters: [], mother: 0 }, flags: [], fine: [], calledFine: [], unfinished: 0, reply: () => undefined })
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       const u = new URL(url, 'http://x'), body = init?.body ? JSON.parse(String(init.body)) : {}
       net.asked.push(u.pathname.replace('/api/', ''))
@@ -132,7 +134,7 @@ export async function openTracks(over: { nZ?: number } = {}) {
             updating: e.updating.value, saving: e.waiting.value > 0, tracks: tk.on.value, drawing: tk.tool.value === 'draw', canRetire: tk.canRetire.value,
             onMerge: e.merge, onRetire: tk.retire, onUpdate: e.update,
             question: e.question.value, onUpdateAnyway: e.updateAnyway, onGoBack: e.goBack },
-            { default: () => [h(VwTrackFlags, { ...tk.flags.box.value, onGo: tk.flags.go, onAnswer: tk.flags.answerCurrent, onAgain: tk.flags.again }), h(VwTrackBox, { ...tk.box.value, onGiveBack: tk.giveBack, onTakeOut: tk.takeOut, onRemove: tk.removeTrack, onSplit: tk.splitOutline })] })]),
+            { default: () => [h(VwTrackFlags, { ...tk.flags.box.value, onGo: tk.flags.go, onAnswer: tk.flags.answerCurrent, onAgain: tk.flags.again }), h(VwTrackBox, { ...tk.box.value, onGiveBack: tk.giveBack, onTakeOut: tk.takeOut, onRemove: tk.removeTrack, onSplit: tk.splitOutline, onStart: tk.startTrack, onAdd: tk.addCell })] })]),
       ])])
   } })
   await vi.waitFor(() => { expect(e.ready.value).toBe(true); expect(e.waiting.value).toBe(0) })

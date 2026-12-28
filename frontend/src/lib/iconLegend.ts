@@ -229,7 +229,7 @@ export const ICON_LEGEND: IconFamily[] = [
       { icon: 'pi-box', lucide: 'package', means: 'Installed packages' },
       { icon: 'pi-desktop', lucide: 'square-terminal', means: 'The console' },
       { icon: 'pi-database', lucide: 'database', means: 'The model vault — a trained denoise or flow model' },
-      { icon: 'pi-wrench', lucide: 'wrench', means: 'A tool you reach for — the correction cockpit, or a module you dropped in' },
+      { icon: 'pi-wrench', lucide: 'wrench', means: 'Correct by hand, or a module you dropped in' },
       { icon: 'pi-book', lucide: 'book-open', means: 'The lab log, and knowledge kept on the blackboard' },
       { icon: 'pi-file-code', lucide: 'file-code', means: 'Notebooks — code and its output, in Pluto' },
       { icon: 'pi-align-left', lucide: 'text-align-start', means: 'The blackboard — shared Markdown notes for an analysis' },

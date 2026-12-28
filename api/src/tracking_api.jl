@@ -44,7 +44,7 @@ end
 # two different track sets. With `pops` given, the cells come from the same `track_plot_groups` resolution
 # the paths route uses (`track_group_frame`); without it, from `label_props` exactly as before.
 #
-# Read-only. Finding an issue never changes anything; applying the fix is `tracking.correct`, and
+# Read-only. Finding an issue never changes anything; the fix is made in the viewer (`/api/labels/edits`), and
 # `flag-fine` below records that there is nothing to fix.
 function api_track_issues(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
@@ -57,7 +57,7 @@ function api_track_issues(req::HTTP.Request)
     _num(key, default) = (v = get(q, key, ""); isempty(v) ? default : something(tryparse(Float64, v), default))
     pixel_res, time_step = img_physical_sizes(img)
     # `pending=1`: the cells with the edits that wait in the log (the viewer). Not for the timeline, which
-    # draws the stored tracks and sends its edits to them.
+    # draws the stored tracks.
     waiting = nothing
     if get(q, "pending", "") == "1"
         isempty(get(q, "pops", "")) || return _gerr(400, "pops can't be combined with pending")
@@ -500,22 +500,18 @@ end
 # ── GET /api/tracking/detections — per-frame untracked cells (P3) ─────────────
 # For the "untracked lane" on the timeline (docs/todo/TRACK_SCHEME_PLAN.md → Decision 6, P3): every
 # frame's cells that carry no track_id, with their labels and centroids so the lane can be drawn
-# and a detection can be dragged onto a track bar. This is the FIRST UI for `points.add` — the op
-# has no other authoring surface, so without a lane that shows the never-linked detections the op
-# is invisible.
+# against the holes in the tracks they might fill.
 #
-# Same `pops` scoping as `/api/tracking/issues`: an op naming a cell outside the picked population
-# would corrupt one that is inside it, so a POOLED group answers `tracked=false` + `pooled=true`
+# Same `pops` scoping as `/api/tracking/issues`: ids are unique only in one segmentation, so a POOLED group answers `tracked=false` + `pooled=true`
 # and empty frames rather than a wrong list. Cells come from `track_group_frame` (scoped path) or
 # `label_props` (whole segmentation), the same two-branch as the issues route.
 #
 # Response: `{ valueName, tracked, frames: [{ t, count, labels, x, y, [z] }] }`. Frames with no
 # untracked cells are omitted (a scheme draws NO rect for zero, not one of zero height). Labels are
-# integers — the vocabulary `points.add` takes; coordinates are µm via the shared
+# integers; coordinates are µm via the shared
 # `scale_centroids!`, so the lane and the picker agree with the paths route.
 #
-# Read-only. Adding a detection to a track is `tracking.correct` with a `points.add` op — this
-# route does not mutate.
+# Read-only. Adding a cell to a track is the viewer's (`track_add`, `/api/labels/edits`).
 function api_track_detections(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))

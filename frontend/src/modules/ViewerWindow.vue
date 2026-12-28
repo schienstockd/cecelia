@@ -988,8 +988,8 @@ function setInteractMode(v: string) {
   if (!measureMode.value) ruler.value = null
   if ((v === 'select') !== selectModeActive.value) toggleSelectMode()
 }
-// opened to edit (the Segment page's Correct labels): once there is a mask to edit
-watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) setInteractMode('edit') })
+// opened to edit (Correct labels, Correct tracks): once there is a mask to edit
+watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) { setInteractMode('edit'); edit.track.setStrip(v.startsWith('tracks') && (meta.value?.nT ?? 1) > 1 ? 'tracks' : 'cells') } })
 const MODES = [
   { value: 'plane', label: '2D', tip: 'One z plane — the only view that plays a whole timecourse' },
   { value: 'volume', label: '3D', tip: 'Max projection through the whole stack' },
@@ -5298,7 +5298,7 @@ onUnmounted(() => {
                      @clear="edit.clear" @discard="edit.discard" @retire="edit.track.retire" @update="edit.update" :question="edit.question.value" @update-anyway="edit.updateAnyway" @go-back="edit.goBack">
           <VwTrackFlags v-bind="edit.track.flags.box.value" @go="edit.track.flags.go" @answer="edit.track.flags.answerCurrent" @again="edit.track.flags.again" />
           <VwTrackBox v-bind="edit.track.box.value" @give-back="edit.track.giveBack" @take-out="edit.track.takeOut"
-                      @remove="edit.track.removeTrack" @split="edit.track.splitOutline" />
+                      @remove="edit.track.removeTrack" @split="edit.track.splitOutline" @start="edit.track.startTrack" @add="edit.track.addCell" />
         </VwEditPanel>
         <template v-else>
         <!-- Annotations sits with the viewport controls above rather than beside the layer sections

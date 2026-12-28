@@ -63,7 +63,7 @@ export function flagText({ flags, current: f, left }: FlagPlace): string {
   return f.outlineFixed ? `${what}. The outlines are right` : what
 }
 
-/** What to do about a flag with the strip's own tools; the server's advice names the timeline's (Join, Swap, Split). */
+/** What to do about a flag that Next has opened: its tool is on and its track selected, so it is shorter than the server's advice. */
 export function flagTip(f: TrackIssue): string {
   const { track } = flagTarget(f)
   if (f.kind === 'touch') return `Click the cell track ${track} goes on with. If the cells changed places, link the other track too.`

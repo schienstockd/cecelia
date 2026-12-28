@@ -60,6 +60,19 @@ describe('Tracks strip: the flags', () => {
     await u.scanned(); await next(u); u.key('b'); await u.settle()
     expect(net.sent[1]).toMatchObject({ action: 'track_break', label: 32 })
   })
+  it.each([['Start a track', 'track_start', async () => {}],
+    // its track is selected where that has a cell; back at the flag it can take this one
+    ['Add to track 1', 'track_add', async (u: Strip) => { await u.step(1); await u.click(11); await u.step(4) }],
+  ])('a new cell opens with its repair at hand: %s', async (name, action, first) => {
+    const u = await open([NEW])
+    await next(u); await first(u)
+    expect(u.text()).toContain('Cell 44 is in no track')
+    net.answers = [{ post: { outcome: action, cell: 44, undo: action }, tracks: { cells: [], changes: [{ label: 44, before: 0, after: action === 'track_add' ? 1 : 4, source: '' }] } }]
+    net.flags = []
+    u.button(name).click(); await u.settle()
+    expect(net.sent).toMatchObject([{ action, label: 44, trackStamp: 'S1' }])
+    await u.scanned(); expect(u.text()).toContain('Nothing left to check'); expect(u.button('Start a track')).toBeUndefined()
+  })
   it('opens the plane, and a cell outside the picture is brought into it', async () => {
     const u = await open([GAP], { nZ: 5 })
     net.reply = p => p.endsWith('/overlays') ? json({ nCells: 2, cells: { label: [11, 23], t: [1, 3], x: [8, 20], y: [12, 12], z: [0, 9], track: [1, 2] }, pops: [], values: null, trackStamp: 'S3' }) : undefined

@@ -5,7 +5,6 @@ import {
   labelChipOptions,
   trackChipOptions,
   parseLabelChipValues,
-  cockpitImage,
   editImage,
 } from './correctionSelections'
 
@@ -26,19 +25,9 @@ describe('labelSelectionSummary', () => {
 })
 
 describe('trackSelectionSummary', () => {
-  it('reports the empty state', () => {
-    expect(trackSelectionSummary([], null)).toBe('No track selected')
-  })
-
-  it('shows the armed frame for one track (Split) and for two (Swap)', () => {
-    expect(trackSelectionSummary(['42'], 7)).toBe('Track 42 @ frame 7')
-    expect(trackSelectionSummary(['42'], null)).toBe('Track 42')
-    expect(trackSelectionSummary(['1', '2'], 5)).toBe('Tracks 1 + 2 @ frame 5')
-    expect(trackSelectionSummary(['1', '2'], null)).toBe('Tracks 1 + 2')
-  })
-
-  it('collapses beyond two', () => {
-    expect(trackSelectionSummary(['1', '2', '3'], null)).toBe('3 tracks selected')
+  it('names up to two tracks, and counts more', () => {
+    expect([[], ['42'], ['42', '7'], ['1', '2', '3']].map(ids => trackSelectionSummary(ids))).toEqual(
+      ['No track selected', 'Track 42', 'Tracks 42 + 7', '3 tracks selected'])
   })
 })
 
@@ -77,15 +66,6 @@ describe('parseLabelChipValues', () => {
 
   it('floors decimals defensively', () => {
     expect(parseLabelChipValues(['3.7'])).toEqual([3])
-  })
-})
-
-describe('cockpitImage', () => {
-  it('is the one selected image, only when the viewer shows nothing', () => {
-    expect(cockpitImage(['a'], null)).toBe('a')
-    expect(cockpitImage(['a'], 'b')).toBeNull()
-    expect(cockpitImage(['a', 'c'], null)).toBeNull()
-    expect(cockpitImage([], null)).toBeNull()
   })
 })
 

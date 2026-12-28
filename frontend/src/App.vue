@@ -246,9 +246,7 @@ const bare = computed(() => popout || route.meta.bare === true)
                    @close="settings.labLogPanelOpen = false">
       <LabLogPanel />
     </FloatingPanel>
-    <!-- correction cockpit: mode radio (Tracks/Labels/Review), tool palette that reprograms the
-         viewer click, always-visible selection + fixed queue footer. One per app (not per popup)
-         so the queue survives popup close/reopen. -->
+    <!-- what is picked in the viewer: tracks for the timeline, cells to step through. One per app. -->
     <CorrectionCockpit v-if="settings.correctionCockpitOpen"
                        @close="settings.correctionCockpitOpen = false" />
     <!-- Kiwi (assist cockpit): assistant-adjacent controls (pairing, chat handoff, and — v2 —

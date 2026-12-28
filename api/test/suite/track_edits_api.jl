@@ -89,6 +89,17 @@
         @test tracks() == delete!(copy(as_stored), 4) && state().undo == "track_remove"
         act("undo")
 
+        # a cell in no track: one of its own, or into a track, also before its first cell. 4 starts at frame 2
+        st, r = act("track_start"; label = 95)
+        @test (st, r.outcome, r.cell, r.undo, r.tracks.pending) == (200, "track_start", 95, "track_start", 1)
+        @test only(l for (id, l) in tracks() if !(id in 1:4)) == [95]
+        act("undo")
+        act("track_points_remove"; labels = [21])
+        st, r = act("track_add"; trackId = 4, label = 21)
+        @test (st, r.outcome, r.cell, r.undo) == (200, "track_add", 21, "track_add") && !haskey(r, :giveBack)
+        @test tracks() == Dict(1 => t1, 2 => setdiff(t2, 21), 3 => t3, 4 => [21; t4])
+        act("undo"); act("undo"); @test tracks() == as_stored && state().undo === nothing
+
         # drawn where 1 has no cell, with 1 selected: it joins, in one step, and it can be linked to at once
         st, r = act("draw"; t = 3, z = 0, points = box(2, 20, 6, 23), trackId = 1)
         drawn = r.cell
@@ -131,6 +142,12 @@
         @test isempty(r.daughters)
         r = preview(1, 45)[2]                       # 1 goes on at 5, after its daughter 4 was born
         @test collect(r.daughters) == [4]
+        # a cell drawn or added at a frame, with 1 (0 to 5) the mother of 4 (from 2)
+        family(id, t) = (r = post(api_label_edits_link_preview, "A", (; trackId = id, t, trackStamp = state().tracks.stamp));
+                         (r[1], r[2].seq, collect(r[2].daughters), r[2].mother))
+        @test family(1, 3) == (200, seq[], [4], 0) && family(1, 1) == (200, seq[], [], 0)
+        @test family(4, 1) == (200, seq[], [], 1) && n_lines() == lines
+        @test post(api_label_edits_link_preview, "A", (; trackId = 1, t = 3, trackStamp = "others"))[1] == 409
         st, r = act("track_link"; trackId = 4, label = 34)
         @test (r.mothers.joined, r.mothers.cut) == (0, 1)
         act("undo")
@@ -143,7 +160,9 @@
                                   ("track_link", (;), "not in the cell table"), ("track_break", (; label = 20), "starts at this cell"),
                                   ("track_break", (; label = 95), "no track"), ("track_points_remove", (; labels = [95]), "has a track"),
                                   ("track_points_remove", (;), "has a track"), ("track_remove", (; trackId = 9), "no cells"),
-                                  ("track_give_back", (; trackId = 1, other = 2), "both have a cell"), ("track_retire", (;), "No track edit"))
+                                  ("track_give_back", (; trackId = 1, other = 2), "both have a cell"), ("track_start", (; label = 20), "already in track 2"),
+                                  ("track_add", (; trackId = 2, label = 95), "already has a cell in this frame"), ("track_add", (; trackId = 9, label = 95), "no cells"),
+                                  ("track_add", (; trackId = 1, label = 20), "already in track 2"), ("track_retire", (;), "No track edit"))
             st, r = act(action; kw...)
             @test st == 422 && occursin(why, r.error)
         end

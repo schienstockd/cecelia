@@ -66,6 +66,13 @@
         @test [(c.label, c.t) for c in f.cells] == [(cell, 3)]
         @test (f.atT, f.centroid, f.op.labels, f.trackIds) == (3, [0.5 * 6, 0.5 * 5], [cell], [])
         @test "gap" in kinds(r)
+        # it goes once the cell is in a track: one of its own, or the one it was drawn for
+        act("track_start"; label = cell); @test !("new" in kinds(scan())); act("undo")
+        act("track_add"; trackId = 2, label = cell)                # before the first cell of 2
+        r = scan(); @test !("new" in kinds(r)) && flag(r, "gap").atT == 2
+        act("track_link"; trackId = 1, label = cell)
+        @test kinds(scan()) == ["touch"]; act("undo"); act("undo")
+        @test "new" in kinds(scan())
         fine(key) = @test _post(api_track_flag_fine, Dict{String,Any}("projectUid" => pu, "imageUid" => iu,
                                 "valueName" => "A", "key" => key, "fine" => true))[1] == 200
         fine(f.key); @test !("new" in kinds(scan())) && only(scan().fine).kind == "new"

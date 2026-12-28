@@ -95,7 +95,7 @@ flowchart LR
   api__routes -->|140| gating
   api__routes -->|100| model
   api__routes -->|77| config
-  api__routes -->|56| tracking_spatial
+  api__routes -->|57| tracking_spatial
   api__claude_kiwi -->|47| ai_lab_log
   api__routes -->|40| plots_boards
   api__rendering -->|37| model
@@ -174,7 +174,7 @@ The declared order, bottom first (`[layers]` in `julia_areas.toml`). An area may
 | **api: server+ws** | 8 | 5 | 30 | 2 | 2 | 17 | 3 | 2 | 17 |  |  |  |  |  |  |  | 2 | 6 |  |
 | **api: rendering** | 37 |  | 22 |  |  | 3 |  | 1 |  | 1 | 10 | 26 | 18 |  |  |  |  |  |  |
 | **api: claude+kiwi** | 11 |  | 26 | 5 |  |  | 3 |  |  |  | 4 | 8 | 1 | 6 | 20 |  | 47 |  |  |
-| **api: routes** | 100 | 7 | 77 | 9 | 16 | 34 | 31 | 18 | 7 | 2 | 34 | 140 | 56 | 30 | 40 | 15 | 21 | 1 |  |
+| **api: routes** | 100 | 7 | 77 | 9 | 16 | 34 | 31 | 18 | 7 | 2 | 34 | 140 | 57 | 30 | 40 | 15 | 21 | 1 |  |
 
 </details>
 

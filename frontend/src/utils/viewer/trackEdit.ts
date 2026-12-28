@@ -157,11 +157,11 @@ export function trackCommand(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey
 
 // ── Wording ──────────────────────────────────────────────────────────────────────
 
-/** The one line on the image. `here`: the selected track has a cell in this frame. */
-export function trackHint(tool: TrackTool, track: number, here: boolean): string {
+/** The one line on the image. `here`: the selected track has a cell in this frame. `loose`: a cell in no track is on offer. */
+export function trackHint(tool: TrackTool, track: number, here: boolean, loose?: number): string {
   if (tool === 'link') return `Click the cell track ${track} should go on with`
   if (tool === 'draw') return track && !here ? `Draw round the cell: it joins track ${track}` : 'Draw round a cell to add it'
-  if (!track) return 'Click a cell to select its track'
+  if (!track) return loose ? 'To add this cell to a track, select the track first, then click the cell' : 'Click a cell to select its track'
   return here ? `Track ${track}. Step to the first wrong frame, then L or B` : `Track ${track} has no cell in this frame`
 }
 
@@ -170,8 +170,12 @@ export function trackHint(tool: TrackTool, track: number, here: boolean): string
 export function linkWarning(id: number, { mothers: m, daughters }: { mothers: { joined: number; cut: number }; daughters?: number[] }): string {
   return [m.joined ? `Track ${m.joined} loses a daughter` : '',
           m.cut ? `The end cut off is no daughter of track ${m.cut} any more` : '',
-          daughters?.length ? `Track ${id} stays beside its daughter${daughters.length > 1 ? 's' : ''} ${daughters.join(', ')}` : ''].filter(Boolean).join('. ')
+          besideDaughters(id, daughters)].filter(Boolean).join('. ')
 }
+const besideDaughters = (id: number, ds: number[] = []) => ds.length ? `Track ${id} stays beside its daughter${ds.length > 1 ? 's' : ''} ${ds.join(', ')}` : ''
+/** The same before a cell is drawn or added into track `id` (`link-preview` with a frame). `mother`: 0 for none. */
+export const familyWarning = (id: number, { daughters, mother }: { daughters: number[]; mother: number }): string =>
+  [besideDaughters(id, daughters), mother ? `Track ${mother} stays beside its daughter ${id}` : ''].filter(Boolean).join('. ')
 
 export const framesText = (cells: { t: number }[]): string => !cells.length ? '' :
   `Frames ${cells[0].t} to ${cells[cells.length - 1].t}, ${cells.length} cell${cells.length === 1 ? '' : 's'}`

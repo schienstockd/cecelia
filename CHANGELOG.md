@@ -31,14 +31,14 @@ These change results when old work is re-run or re-opened:
 ### Added
 
 - **Find leads**: Claude looks through a set for differences you have not asked about. Claim or drop them on the Blackboard. It is the light bulb beside Checks.
-- **Touching cells on the track timeline**: tracks broken where two cells merged are flagged, with a suggested join. New **Swap** edit for cells that changed places.
+- **Touching cells on the track timeline**: tracks broken where two cells merged are flagged, with a suggested join.
 - **Compare Cellpose models before a run**: tick models under Compare in preview to see their outlines side by side in the viewer, same region and settings.
 - **Cellpose-DINO models**: pick one in the Cellpose form and install it from there. The small one needs about a quarter of the GPU memory.
 - **Tracking again asks first** when it would replace track edits you made by hand, and says how many.
 - **Mark results as checked**: on Cleanup and Segment, Status names what you have not checked; click to tick it. The sidebar ticks a page that is all checked.
 - **Fine**: select a flagged track on the track timeline to see why it is flagged, and take a flag off the list. Take it back under *Flagging*.
 - **Correct a segmentation in the viewer**: Edit → draw, paint, split, merge or delete cells. *Update measures* keeps tracks and clusters.
-- **Correct tracks in the viewer**: Edit → Tracks, then link a track to the right cell, break it, or draw a missed cell into it. *Update measures* writes the edits.
+- **Correct tracks in the viewer**: Edit → Tracks, then link, break or start a track, or add a missed cell to one. *Update measures* writes the edits.
 - **Step through track flags in the viewer**: Previous / Next in Edit → Tracks opens each with the right tool. *Update measures* says how many it would lose.
 
 ### Changed
@@ -52,6 +52,7 @@ These change results when old work is re-run or re-opened:
 
 ### Removed
 
+- **Editing on the track timeline**: its *Correct* opens the viewer instead. The timeline still shows tracks and flags. Edits queued there but not applied are lost.
 - **Correcting labels in the correction cockpit**: use Edit in the viewer. A saved chain with *Correct labels* stops with that message; old runs still show.
 
 ### Fixed

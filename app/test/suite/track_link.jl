@@ -188,6 +188,15 @@ end
     @test track_link_daughters(df, 9, 106) == [2] && isequal(df, before)
 end
 
+@testset "a cell put into a track: who it leaves side by side in the family" begin
+    # 9 ends at 3; her daughters 2 (from 5) and 3 (from 4)
+    df = _link_df((9, 0:3), (2, 5:9, 9, 9, 1), (3, 4:9, 9, 9, 1), (1, 0:9))
+    family(id, t) = values(track_add_family(df, id, t))
+    @test [family(9, t) for t in 3:6] == [(Int[], 0), ([3], 0), ([2, 3], 0), ([2, 3], 0)]
+    @test [family(2, t) for t in (5, 4, 3, 1)] == [(Int[], 0), (Int[], 0), (Int[], 9), (Int[], 9)]     # her last cell is at 3
+    @test family(2, 12) == family(1, 12) == family(77, 0) == (Int[], 0)
+end
+
 @testset "track_changes: what ops changed, enough to undo track_id" begin
     df = _link_df((2, 0:1), (1, 0:3), (0, 2:2))                    # rows are not in label order
     before = copy(df.track_id)

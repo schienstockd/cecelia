@@ -20,18 +20,10 @@ export function labelSelectionSummary(ids: readonly number[], t: number | null):
   return `${n} labels picked @ frame ${t}`
 }
 
-/** One-line footer summary for the picked TRACKS. `splitFrame` is the frame a Split (one
- *  track) or Swap (two) would act from; null when none has been armed. */
-export function trackSelectionSummary(ids: readonly string[], splitFrame: number | null): string {
+/** One-line footer summary for the picked TRACKS. */
+export function trackSelectionSummary(ids: readonly string[]): string {
   if (!ids.length) return 'No track selected'
-  if (ids.length === 1) {
-    return splitFrame !== null
-      ? `Track ${ids[0]} @ frame ${splitFrame}`
-      : `Track ${ids[0]}`
-  }
-  if (ids.length === 2)
-    return `Tracks ${ids.join(' + ')}${splitFrame !== null ? ` @ frame ${splitFrame}` : ''}`
-  return `${ids.length} tracks selected`
+  return ids.length === 1 ? `Track ${ids[0]}` : ids.length === 2 ? `Tracks ${ids.join(' + ')}` : `${ids.length} tracks selected`
 }
 
 /** Build the ChipSelect options for a picked-label strip. Chip label is the id; clicking removes.
@@ -69,13 +61,7 @@ export function parseLabelChipValues(vals: readonly string[]): number[] {
   return out
 }
 
-/** The image the Track page's "Correct tracks" opens in the viewer: the one selected, and only when the
- *  viewer shows nothing yet — the cockpit can't do anything without an image there. */
-export function cockpitImage(selectedUids: readonly string[], openImageUid: string | null): string | null {
-  return !openImageUid && selectedUids.length === 1 ? selectedUids[0] : null
-}
-
-/** The image the Segment page's "Correct labels" edits: the one selected, else the one in the viewer. */
+/** The image "Correct labels" and "Correct tracks" edit: the one selected, else the one in the viewer. */
 export function editImage(selectedUids: readonly string[], openImageUid: string | null): string | null {
   return selectedUids.length === 1 ? selectedUids[0] : selectedUids.length ? null : openImageUid
 }

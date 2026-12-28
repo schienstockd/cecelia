@@ -138,7 +138,7 @@ Status: **match**, **drift**, **unstated**, **stated elsewhere**, as in the
 | 25 | Approach measures use the contacts task's 3D distance even in 2D (#3259) | `app/src/tracking/track_approach.jl:133` |
 | 26 | One frame interval for the whole movie; a Z-stack with no Z spacing runs at 1 µm per plane, with a warning | `tm:69`, `app/src/model/image.jl:986` |
 | 27 | The track's windowed value is the median over its positions | `tw:83` |
-| 28 | Applying track corrections re-measures with auto and no window (#3342) | `frontend/src/lib/trackOpsRun.ts:51` |
+| 28 | Applying track corrections re-measures with auto and no window (#3342) | `trackOpsRun.ts:51`, since removed |
 | 29 | The diagnostics use every axis, whatever `dims` says | `app/src/tracking/track_diagnostics.jl` `track_diagnostics_for` |
 
 ### Drift in docs, comments and messages — fixed here (no output changes)

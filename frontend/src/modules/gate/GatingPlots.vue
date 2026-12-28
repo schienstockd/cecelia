@@ -194,10 +194,7 @@ function addPairs() { const id = add(); const p = panels.value.find(x => x.id ==
 // through the template's `v-if` chain and renders as a GATING PLOT carrying someone else's state.
 for (const p of pagePanels()) migrateViewKey(p.state as { kind: string })
 
-// TRACK ONLY. The correction workspace is a panel on this canvas rather than a page of its own: it is
-// read beside the track gating it will change, and a canvas panel already collapses, persists, zooms
-// and exports. It is the one panel here that MUTATES — see TrackSchemeView's header.
-// the correction worklist needs the project it is correcting; the gating canvas otherwise never has
+// the track timeline needs the project it shows; the gating canvas otherwise never has
 // to name it (every gating call is keyed by image + value name).
 const projectMeta = useProjectMetaStore()
 const projectUid = computed(() => projectMeta.current?.uid ?? '')

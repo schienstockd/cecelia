@@ -1,13 +1,11 @@
 <!--
-  Correction cockpit — one panel for correcting tracks, and for stepping through picked cells.
+  What is picked in the viewer, in the main window: tracks and cells.
 
-  Tracks mode is the only authoring surface for track edits (Show / Add / Join / Split / Remove): they queue
-  here and run as one `tracking.correct_measures`. `useCorrectionCockpitStore` holds the `(image, valueName)`-keyed
-  state it shares with TrackSchemeView (selected tracks, split frame, the computed ops): the timeline publishes
-  on selection changes, the cockpit reads.
+  Tracks selects the tracks drawn around in the viewer (Draw, Read) on the track timeline, and shows the selected ones
+  there (Show). The selection is `useCorrectionCockpitStore`'s, shared with TrackSchemeView. Nothing here edits:
+  tracks and outlines are corrected in the viewer's Edit mode (docs/UI.md → *Edit*).
 
-  Review pages over the cells picked in the viewer and flies to each. It changes nothing: cell outlines are
-  corrected in the viewer's Edit mode (`composables/useVwLabelEdit.ts`). The viewer writes its picks into the
+  Review pages over the cells picked in the viewer and flies to each. The viewer writes its picks into the
   transient pop `/Pick selection`; the cockpit watches that pop's membership.
 
   Scope: `openImageUid` (viewer's currently-focused image) + a valueName picked here or defaulted
@@ -20,19 +18,13 @@ import FloatingPanel from '../FloatingPanel.vue'
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import { useProjectStore } from '../../stores/project'
 import { useSettingsStore } from '../../stores/settings'
-import { useTrackOpsQueueStore, trackOpsKey } from '../../stores/trackOpsQueue'
-import { useCorrectionCockpitStore } from '../../stores/correctionCockpit'
+import { useCorrectionCockpitStore, trackSetKey } from '../../stores/correctionCockpit'
 import { useViewerStore } from '../../stores/viewer'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
-import { undoLast as undoTrack, opDescription as trackOpDescription,
-         type TrackOp } from '../../lib/trackCorrection'
-import { submitTrackOps } from '../../lib/trackOpsRun'
-import { useWaitingEdits } from '../../composables/useWaitingEdits'
 import { showTracksInViewer } from '../../utils/viewer/showTracksInViewer'
 import { showTracksDeps } from '../../utils/viewerAppDeps'
 import { armViewerSelectMode, readTrackSelection } from '../../utils/viewer/trackSelectionFromViewer'
-import { selectedTracks as resolvedTracks, withOp } from '../../lib/trackCorrection'
-import { KEY_HINT, type TrackSchemeAction } from '../../utils/trackSchemeKeymap'
+import { selectedTracks as resolvedTracks } from '../../lib/trackCorrection'
 import { buildFocusViewState } from '../../utils/viewer/focusOnCell'
 import { fetchPickLabels } from '../../utils/viewer/pickSelection'
 import { overlaysUrl, type OverlayPayload } from '../../utils/viewerOverlays'
@@ -50,13 +42,11 @@ const emit = defineEmits<{ close: [] }>()
 
 const project = useProjectStore()
 const settings = useSettingsStore()
-const trackQueueStore = useTrackOpsQueueStore()
 const cockpit = useCorrectionCockpitStore()
 const viewerStore = useViewerStore()
 
 const projectUid = computed(() => project.loadedProjectUid ?? '')
 const imageUid = computed(() => project.openImageUid ?? '')
-const setUid = computed(() => imageUid.value ? (project.setUidOfImage(imageUid.value) ?? null) : null)
 
 // Picker state — persisted; useTrackValueNames.resolved() picks the fallback (active segmentation
 // if tracked, else first tracked, else first-of-anything). Review wants a broader picker
@@ -74,12 +64,12 @@ const mode = computed<CockpitMode>({
 })
 
 const MODES: ChipOption[] = [
-  { value: 'tracks', label: 'Tracks', tip: 'Join, split, swap, remove, points' },
+  { value: 'tracks', label: 'Tracks', tip: 'Select tracks from the viewer, or show them there' },
   { value: 'review', label: 'Review', tip: 'Step through the picked cells one at a time' },
 ]
 
 const valueNameOptions = computed<ChipOption[]>(() => {
-  // Tracks mode: tracked names first (the ones you can author against), others afterwards but
+  // Tracks mode: tracked names first, others afterwards but
   // labelled "Not tracked" so a user doesn't wonder where their segmentation went.
   // Review: every label set, tracked or not.
   const tracked = new Set(trackedNames.value)
@@ -94,15 +84,8 @@ const valueNameOptions = computed<ChipOption[]>(() => {
   return valueNames.value.map(n => ({ value: n, label: n }))
 })
 
-// ── Keys + pending queue ─────────────────────────────────────────
-
-const trackKey = computed(() => trackOpsKey(projectUid.value, imageUid.value, valueName.value))
+const trackKey = computed(() => trackSetKey(projectUid.value, imageUid.value, valueName.value))
 const trackScope = computed(() => cockpit.state(trackKey.value))
-
-const pending = computed<readonly TrackOp[]>(() => trackQueueStore.get(trackKey.value))
-const pendingCount = computed(() => pending.value.length)
-/** Edits made in the viewer that wait: the server refuses Apply until they are written or undone. */
-const { refusal } = useWaitingEdits(projectUid, imageUid, valueName)
 
 // ── Review: viewer timepoint + picked labels ────────────────────────────────
 
@@ -295,7 +278,7 @@ const stripKind = computed(() => mode.value === 'review' ? 'labels' : 'tracks')
 const selectedSummary = computed(() =>
   stripKind.value === 'labels'
     ? labelSelectionSummary(pickedLabels.value, currentT.value)
-    : trackSelectionSummary(trackScope.value.selectedTracks, trackScope.value.splitFrame))
+    : trackSelectionSummary(trackScope.value.selectedTracks))
 
 const chipOptions = computed(() =>
   stripKind.value === 'labels'
@@ -334,7 +317,7 @@ async function onStripUpdate(next: string[] | string): Promise<void> {
 
 /**
  * Write a new tracks-selection through the same convention `TrackSchemeView.setSelected` uses:
- * cockpit store + viewer highlight + split cursor stay in lock-step. Bypassing this via
+ * cockpit store + viewer highlight stay in lock-step. Bypassing this via
  * `cockpit.setSelectedTracks` alone was the "I can't get rid of the selected tracks" bug —
  * clearing the store leaves `viewerStore.trackHighlight` (persisted to localStorage) still
  * highlighting the last set, so the viewer keeps drawing them even after every UI count is 0.
@@ -343,8 +326,6 @@ function writeSelectedTracks(ids: string[]): void {
   if (!trackKey.value) return
   cockpit.setSelectedTracks(trackKey.value, ids)
   if (!ids.length && viewerStore.trackHighlight) viewerStore.setTrackHighlight(null)
-  // the armed frame belongs to the timeline click that made the old selection
-  if (trackScope.value.splitFrame !== null) cockpit.setSplitFrame(trackKey.value, null)
 }
 
 /** Clear the whole selection for the current mode. Review calls `/api/viewer/pick-clear`
@@ -380,20 +361,6 @@ const canClear = computed(() =>
     ? pickedLabels.value.length > 0
     : (trackScope.value.selectedTracks.length > 0 || viewerStore.trackHighlight !== null))
 
-const detSummary = computed(() => {
-  if (mode.value !== 'tracks') return ''
-  const d = trackScope.value.detSelection
-  if (!d) return ''
-  return `Untracked frame ${d.frame} · ${d.labels.length} label${d.labels.length === 1 ? '' : 's'}`
-})
-
-// ── Op-queue helpers ─────────────────────────────────────────────────────────────
-
-function queueTrackOp(op: TrackOp | null): void {
-  if (!op || !trackKey.value) return
-  trackQueueStore.set(trackKey.value, withOp(trackQueueStore.get(trackKey.value), op))
-}
-
 async function showInViewer(): Promise<void> {
   const ids = trackScope.value.selectedTracks.map(Number).filter(Number.isFinite)
   if (!ids.length) return
@@ -401,14 +368,8 @@ async function showInViewer(): Promise<void> {
 }
 
 /**
- * Draw / Read — the viewer→tracks bridge. The COCKPIT is the sole authoring surface: Draw arms
- * the viewer rectangle mode, Read resolves the pick to tracks and writes them to the shared
- * cockpit store, Show reads back from the same store. The timeline (TrackSchemeView) reads AND
- * writes the same store too, so a Cockpit Read immediately lights the TSV lanes and a TSV lane
- * click immediately updates the cockpit summary. That symmetry is why Draw / Read are NOT
- * duplicated on the timeline — a second copy running against a divergent selection state was
- * the exact "Cockpit Read is a no-op" / "Show highlights different tracks" bug that had been
- * reported.
+ * Draw / Read — the viewer→tracks bridge. Draw arms the viewer rectangle mode, Read resolves the pick to tracks and
+ * writes them to the shared store, so the timeline's lanes light up; Show reads back from it.
  */
 async function drawInViewer(): Promise<void> {
   if (!imageUid.value) return
@@ -429,40 +390,16 @@ async function readFromViewer(): Promise<void> {
   writeSelectedTracks(ids)
 }
 
-function onUndo(): void {
-  if (!pendingCount.value) return
-  trackQueueStore.set(trackKey.value, undoTrack(trackQueueStore.get(trackKey.value)))
-}
-function onClear(): void {
-  trackQueueStore.clear(trackKey.value)
-}
-function onApply(): void {
-  if (!pendingCount.value || refusal.value) return
-  const ok = submitTrackOps({
-    projectUid: projectUid.value, setUid: setUid.value, imageUid: imageUid.value,
-    valueName: valueName.value, ops: trackQueueStore.get(trackKey.value), source: 'cockpit',
-  })
-  if (ok) trackQueueStore.clear(trackKey.value)
-}
-
 function shortId(uid: string): string { return uid.length > 8 ? uid.slice(0, 6) + '…' : uid }
 
 // ── Tools per mode ───────────────────────────────────────────────────────────────
 
 type ToolRow = {
   key: string; label: string; icon?: string
-  blocked: string; tooltip: string; danger?: boolean; run: () => void
+  blocked: string; tooltip: string; run: () => void
 }
 
-// the track timeline's key for a verb, in its tooltip — `Join (l)` (utils/trackSchemeKeymap.ts)
-const withKey = (key: string, tip: string) =>
-  key in KEY_HINT ? `${tip} (${KEY_HINT[key as TrackSchemeAction]})` : tip
-
-const tracksTools = computed<ToolRow[]>(() => {
-  // Draw + Read + Show are the viewer-brush trio — kept first, in flow order (arm → read →
-  // highlight). The mutating verbs (Add / Join / Split / Remove) come after; they operate on the
-  // selection this trio populates.
-  const rows: ToolRow[] = [{
+const tracksTools = computed<ToolRow[]>(() => [{
     key: 'draw', label: 'Draw', icon: 'pi-pencil',
     blocked: imageUid.value ? '' : 'Open an image in the viewer first',
     tooltip: 'Select tracks by dragging a rectangle in the viewer',
@@ -478,39 +415,20 @@ const tracksTools = computed<ToolRow[]>(() => {
     blocked: trackScope.value.selectedTracks.length ? '' : 'Pick at least one track first',
     tooltip: 'Show the selected tracks in the viewer',
     run: showInViewer,
-  }]
-  const add = trackScope.value.addAction
-  rows.push({
-    key: 'add', label: add.label, icon: 'pi-plus',
-    blocked: add.blocked || '',
-    tooltip: add.blocked || withKey('add', add.op ? trackOpDescription(add.op) : 'Add'),
-    run: () => queueTrackOp(add.op),
-  })
-  for (const a of trackScope.value.actions) {
-    rows.push({
-      key: a.key, label: a.label,
-      icon: a.key === 'remove' ? 'pi-trash' : undefined,
-      blocked: a.blocked || '',
-      tooltip: a.blocked || withKey(a.key, a.op ? trackOpDescription(a.op) : a.label),
-      danger: a.key === 'remove',
-      run: () => queueTrackOp(a.op),
-    })
-  }
-  return rows
-})
+  }])
 </script>
 
 <template>
   <FloatingPanel
-    title="Correction"
-    icon="pi-wrench"
+    title="Viewer picks"
+    icon="pi-pencil"
     storage-key="correction-cockpit"
     accent="var(--cc-accent)"
     :default-x="620" :default-y="120" :default-w="340" :default-h="440"
     @close="emit('close')"
   >
     <div class="cockpit">
-      <div class="cockpit-mode" data-guide="correction.modePicker">
+      <div class="cockpit-mode">
         <ChipSelect variant="pill" :options="MODES" :model-value="mode"
                     @update:model-value="v => mode = (v as CockpitMode)" />
       </div>
@@ -527,15 +445,15 @@ const tracksTools = computed<ToolRow[]>(() => {
         </template>
       </div>
 
-      <div class="cockpit-tools" data-guide="correction.tools">
+      <div class="cockpit-tools">
         <template v-if="mode === 'tracks'">
           <div v-if="!trackKey" class="cockpit-placeholder cc-fs-sm cc-muted">
-            Pick a tracked segmentation to enable the verbs.
+            Pick a tracked segmentation first.
           </div>
           <div v-else class="cc-btn-group cockpit-toolbar">
             <button v-for="t in tracksTools" :key="t.key"
                     class="cc-btn cc-btn-dense"
-                    :class="[t.blocked ? 'cc-btn-bare' : (t.danger ? 'cc-btn-danger-ghost' : 'cc-btn-primary')]"
+                    :class="t.blocked ? 'cc-btn-bare' : 'cc-btn-primary'"
                     :disabled="!!t.blocked"
                     v-tooltip.top="t.tooltip"
                     @click="t.run()">
@@ -605,7 +523,7 @@ const tracksTools = computed<ToolRow[]>(() => {
              mechanic ChipSelect exposes everywhere else. Empty = no strip; the summary line
              below still names the state. Review's focused label gets the accent so the pager's
              cursor is visible in the strip too. -->
-        <div v-if="chipOptions.length" class="cockpit-chip-strip" data-guide="correction.selection"
+        <div v-if="chipOptions.length" class="cockpit-chip-strip"
              v-tooltip.top="stripKind === 'labels'
                ? 'Picked labels — click one to drop it'
                : 'Selected tracks — click one to drop it'">
@@ -625,29 +543,8 @@ const tracksTools = computed<ToolRow[]>(() => {
             <i class="pi pi-times" />
           </button>
         </div>
-        <div v-if="detSummary" class="cc-muted">{{ detSummary }}</div>
       </div>
 
-      <div v-if="mode === 'tracks'" class="cockpit-queue cc-row">
-        <span class="cc-fs-2xs cc-muted">
-          {{ pendingCount ? `${pendingCount} queued` : 'Nothing queued' }}
-        </span>
-        <span class="cockpit-spring" />
-        <button class="cc-btn cc-btn-bare cc-btn-icon cc-btn-dense" :disabled="!pendingCount"
-                v-tooltip.top="'Undo the last queued edit'" @click="onUndo">
-          <i class="pi pi-undo" />
-        </button>
-        <button class="cc-btn cc-btn-bare cc-btn-icon cc-btn-dense" :disabled="!pendingCount"
-                v-tooltip.top="'Clear all queued edits'" @click="onClear">
-          <i class="pi pi-times" />
-        </button>
-        <button class="cc-btn cc-btn-primary cc-btn-dense" data-guide="correction.apply"
-                :disabled="!pendingCount || !!refusal"
-                :class="{ 'cc-btn-bare': !pendingCount || refusal }"
-                v-tooltip.top="refusal || 'Apply all queued edits as one correction'" @click="onApply">
-          {{ pendingCount ? `Apply ${pendingCount}` : 'Apply' }}
-        </button>
-      </div>
     </div>
   </FloatingPanel>
 </template>
@@ -668,7 +565,6 @@ const tracksTools = computed<ToolRow[]>(() => {
 .cockpit-selection { padding: 4px 0; border-top: 1px solid var(--cc-border);
                      border-bottom: 1px solid var(--cc-border); display: flex; flex-direction: column;
                      gap: 2px; }
-.cockpit-queue { align-items: center; gap: 0.3rem; padding-top: 2px; }
 .cockpit-spring { flex: 1; }
 .cockpit-review { display: flex; flex-direction: column; gap: 6px; }
 .cockpit-review-counter { min-width: 5.5rem; text-align: center; }

@@ -63,7 +63,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/tracking/bayesian_tracking_run.py` | `app/src/tasks/tracking/bayesian_tracking_steps.jl:37` | — |
 | `tasks/tracking/delete_track_source_run.py` | `app/src/analysis_runs.jl:192` | `propsPath`, `trackSource` |
 | `tasks/tracking/track_props_run.py` | `app/src/tasks/tracking/track_measures.jl:142` | — |
-| `tasks/tracking/update_tracks_run.py` | `app/src/tasks/tracking/update_tracks.jl:108`, `app/src/tasks/tracking/update_tracks.jl:146` | `axes`, `newTable`, `oldTable`, `phase`, `resultFile`, `store`, `table`, `timepoints` |
+| `tasks/tracking/update_tracks_run.py` | `app/src/tasks/tracking/update_tracks.jl:108`, `app/src/tasks/tracking/update_tracks.jl:148` | `axes`, `newTable`, `oldTable`, `phase`, `resultFile`, `store`, `table`, `timepoints` |
 | `utils/model_weights.py` | `api/src/system_api.jl:195` | `models` |
 | `utils/store_sweep.py` | `app/src/maintenance.jl:57` | `apply`, `resultPath`, `root` |
 | `writers/render_animation_run.py` | `api/src/movie_render.jl:220`, `api/src/movie_render.jl:290` +1 | `canvasH`, `canvasW`, `fps`, `labelColouring`, `labelColours`, `labelContourPx`, `labelFiles`, `labelOpacity`, `labelsPath`, `outPath`, `outPaths`, `overlaySizeUnit` +10 |
@@ -92,10 +92,10 @@ Caller files per side; matching rules from `scripts/judge/coherence.py`, comment
 | `/api/sets` | 8 | `api/src/routes.jl`, `api/src/routes/experiment_design.jl` +1 | 4 | 2 |  |  |  |
 | `/api/storage` | 8 | `api/src/routes.jl`, `api/src/storage_api.jl` | 1 |  |  |  |  |
 | `/api/hpc` | 7 | `api/src/hpc_api.jl` | 1 |  |  |  |  |
-| `/api/tracking` | 7 | `api/src/tracking_api.jl` | 6 |  |  |  |  |
+| `/api/tracking` | 7 | `api/src/tracking_api.jl` | 8 |  |  |  |  |
 | `/api/config` | 6 | `api/src/routes.jl` | 2 |  |  |  |  |
 | `/api/import` | 6 | `api/src/routes/image.jl`, `api/src/routes/immunemap.jl` | 4 |  |  |  |  |
-| `/api/labels` | 6 | `api/src/label_edits_api.jl`, `api/src/labels_api.jl` +2 | 5 | 1 |  |  |  |
+| `/api/labels` | 6 | `api/src/label_edits_api.jl`, `api/src/labels_api.jl` +2 | 6 | 1 |  |  |  |
 | `/api/observer` | 6 | `api/src/observer_api.jl`, `api/src/routes/image.jl` | 2 | 1 |  |  |  |
 | `/api/claim` | 5 | `api/src/claim_review.jl`, `api/src/routes/claim.jl` | 1 | 1 |  |  |  |
 | `/api/leads` | 5 | `api/src/leads.jl` | 1 | 1 |  |  |  |
@@ -166,7 +166,7 @@ Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 | `project:import` | `frontend/src/components/ProjectPanel.vue` | `api/src/sockets.jl` |
 | `task:cancel` | `frontend/src/components/ProjectPanel.vue`, `frontend/src/modules/TasksModule.vue`, `frontend/src/tasks/TaskList.vue` | `api/src/sockets.jl` |
 | `task:restart` | `frontend/src/modules/TasksModule.vue`, `frontend/src/tasks/TaskList.vue` | `api/src/sockets.jl` |
-| `task:run` | `frontend/src/components/CopyDialog.vue`, `frontend/src/composables/useVwLensQuery.ts`, `frontend/src/composables/useVwMeasureUpdate.ts` +3 | `api/src/sockets.jl` |
+| `task:run` | `frontend/src/components/CopyDialog.vue`, `frontend/src/composables/useVwLensQuery.ts`, `frontend/src/composables/useVwMeasureUpdate.ts` +2 | `api/src/sockets.jl` |
 | `viewer:hello` | — | `api/src/sockets.jl` |
 
 ### Julia → browser

@@ -3,23 +3,20 @@ import ModuleLayout from '../components/ModuleLayout.vue'
 import TaskRunner from '../tasks/TaskRunner.vue'
 import GatingPlots from './gate/GatingPlots.vue'
 import { useTaskDefs } from '../composables/useTaskDefs'
-import { useSettingsStore } from '../stores/settings'
 import { useProjectStore } from '../stores/project'
 import { useProjectMetaStore } from '../stores/projectMeta'
-import { cockpitImage } from '../utils/correctionSelections'
+import { editImage } from '../utils/correctionSelections'
 import { openViewerWindow } from '../utils/viewerWindow'
 
 const { defs: trackingDefs, reload: reloadDefs } = useTaskDefs('tracking')
-const settings = useSettingsStore()
 const project = useProjectStore()
 const projectMeta = useProjectMetaStore()
 
-// The correction cockpit, reachable from the page whose results it fixes
+// The viewer's Edit mode, reachable from the page whose results it fixes
+const toEdit = (selectedUids: string[]) => editImage(selectedUids, project.openImageUid)
 function openCorrection(selectedUids: string[]) {
-  const imageUid = cockpitImage(selectedUids, project.openImageUid)
-  settings.correctionCockpitMode = 'tracks'
-  settings.correctionCockpitOpen = true
-  if (imageUid) openViewerWindow({ projectUid: projectMeta.current?.uid ?? '', imageUid })
+  const imageUid = toEdit(selectedUids)
+  if (imageUid) openViewerWindow({ projectUid: projectMeta.current?.uid ?? '', imageUid, edit: 'tracks' })
 }
 </script>
 
@@ -27,7 +24,9 @@ function openCorrection(selectedUids: string[]) {
   <ModuleLayout module="tracking" :show-attrs="true" :show-filter="true" plots-label="Track gating">
     <template #actions="{ selectedUids }">
       <button class="cc-btn cc-btn-ghost cc-btn-dense" data-guide="tracking.correct"
-              v-tooltip.bottom="'Fix tracks by hand: join, split, swap or remove them in the viewer'" @click="openCorrection(selectedUids)">
+              :disabled="!toEdit(selectedUids)"
+              v-tooltip.bottom="toEdit(selectedUids) ? 'Fix tracks by hand in the viewer' : 'Select one image first'"
+              @click="openCorrection(selectedUids)">
         <i class="pi pi-wrench" /> Correct tracks
       </button>
     </template>
