@@ -34,6 +34,7 @@
 #
 #   motif_discovery/translate.jl — `MotifDiscoveryParams`, the HMM-state column pick, the
 #                                  temporal-column lookup and the params handed to Python.
+#   motif_discovery/outputs.jl   — which segmentation and columns a run writes (`task_written_columns`).
 #   motif_discovery/run.jl       — `parse_motif_discovery_params` and `_run_task`.
 #
 # The obs column names (`MOTIF_*_COL`) and the `{props}.motiffeatures.json` record: behaviour/motif_records.jl.
@@ -45,4 +46,5 @@ struct MotifDiscovery <: CciaTask end
 register_builtin_task!("behaviour.motif_discovery", MotifDiscovery(); spec = joinpath(@__DIR__, "motif_discovery.json"))
 
 include(joinpath(@__DIR__, "motif_discovery", "translate.jl"))
+include(joinpath(@__DIR__, "motif_discovery", "outputs.jl"))
 include(joinpath(@__DIR__, "motif_discovery", "run.jl"))

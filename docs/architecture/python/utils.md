@@ -3,7 +3,7 @@
 > **Generated** by `scripts/architecture/python_extract.py` — do not edit; run `pixi run arch-diagrams`.
 
 
-`cecelia.utils` is 65 modules, 25.2k lines. Which ones carry the weight, and how they lean on each other.
+`cecelia.utils` is 66 modules, 25.3k lines. Which ones carry the weight, and how they lean on each other.
 
 ## The 20 most-imported modules
 
@@ -12,7 +12,7 @@ Box: module and how many repo files import it. Arrow `a → b`: a imports b. Onl
 ```mermaid
 flowchart TB
   script_utils["script_utils<br/><small>imported by 65</small>"]
-  atomic_io["atomic_io<br/><small>imported by 62</small>"]
+  atomic_io["atomic_io<br/><small>imported by 63</small>"]
   zarr_utils["zarr_utils<br/><small>imported by 46</small>"]
   ome_xml_utils["ome_xml_utils<br/><small>imported by 33</small>"]
   dim_utils["dim_utils<br/><small>imported by 28</small>"]
@@ -94,8 +94,8 @@ None.
 | `write_h5ad_atomic` | `cecelia.utils.atomic_io` | 6 |
 | `store_axes` | `cecelia.utils.zarr_utils` | 6 |
 | `atomic_path` | `cecelia.utils.atomic_io` | 5 |
+| `write_atomic` | `cecelia.utils.atomic_io` | 5 |
 | `torch_device` | `cecelia.utils.gpu_utils` | 5 |
-| `write_atomic` | `cecelia.utils.atomic_io` | 4 |
 | `scale_centroids` | `cecelia.utils.label_props_utils` | 4 |
 | `default_base_url` | `cecelia.utils.loopback` | 4 |
 | `channel_index` | `cecelia.utils.script_utils` | 4 |

@@ -18,7 +18,7 @@ names shows nothing). How to add a task end to end: [`docs/MODULES.md`](../../MO
 
 ## `CciaTask`
 
-Defined in `app/src/tasks/task.jl:9` · 60 subtypes · 0 required, 22 with a default, 2 subtype-specific
+Defined in `app/src/tasks/task.jl:9` · 60 subtypes · 0 required, 24 with a default, 2 subtype-specific
 
 **To add a subtype** — implement the required and expected functions; override an optional one only to change its default.
 
@@ -43,7 +43,9 @@ Defined in `app/src/tasks/task.jl:9` · 60 subtypes · 0 required, 22 with a def
 | `task_requires_axes` | optional | CompositeTask (1 of 60) |
 | `task_requires_scale` | optional | CompositeTask (1 of 60) |
 | `task_writes_into_key` | optional | CompositeTask (1 of 60) |
-| `task_written_columns` | optional | CellContacts, ContactsMeshes (2 of 60) |
+| `task_written_columns` | optional | CellContacts, ContactsMeshes, LensQuery, MotifDiscovery, TrackMeasures (5 of 60) |
+| `task_written_images` | optional | LensQuery (1 of 60) |
+| `task_written_set` | optional | CellContacts, ContactsMeshes, LensQuery, MotifDiscovery (4 of 60) |
 | `validate_params` | optional | CompositeTask, TrackCorrect, TrainFlowModel (3 of 60) |
 | `with_step_defaults` | optional | CompositeTask (1 of 60) |
 

@@ -20,8 +20,8 @@ flowchart LR
   config["config<br/><small>18 files · 4.3k lines</small>"]
   run_history["run history<br/><small>8 files · 3.0k lines</small>"]
   scheduler_chains["scheduler+chains<br/><small>22 files · 6.1k lines</small>"]
-  task_framework["task framework<br/><small>16 files · 5.1k lines</small>"]
-  tasks["tasks<br/><small>98 files · 14.4k lines</small>"]
+  task_framework["task framework<br/><small>16 files · 5.2k lines</small>"]
+  tasks["tasks<br/><small>99 files · 14.4k lines</small>"]
   runner["runner<br/><small>4 files · 1.2k lines</small>"]
   cell_data["cell data<br/><small>4 files · 2.1k lines</small>"]
   gating["gating<br/><small>24 files · 7.0k lines</small>"]
@@ -31,8 +31,8 @@ flowchart LR
   ai_lab_log["ai+lab log<br/><small>21 files · 5.6k lines</small>"]
   package_root["package root<br/><small>1 files · 0.6k lines</small>"]
   tasks -->|88| model
-  scheduler_chains -->|66| task_framework
-  tasks -->|57| tracking_spatial
+  scheduler_chains -->|67| task_framework
+  tasks -->|59| tracking_spatial
   plots_boards -->|48| gating
   package_root -->|44| tasks
   plots_boards -->|43| model
@@ -74,8 +74,8 @@ flowchart LR
     config["config<br/><small>18 files · 4.3k lines</small>"]
     run_history["run history<br/><small>8 files · 3.0k lines</small>"]
     scheduler_chains["scheduler+chains<br/><small>22 files · 6.1k lines</small>"]
-    task_framework["task framework<br/><small>16 files · 5.1k lines</small>"]
-    tasks["tasks<br/><small>98 files · 14.4k lines</small>"]
+    task_framework["task framework<br/><small>16 files · 5.2k lines</small>"]
+    tasks["tasks<br/><small>99 files · 14.4k lines</small>"]
     runner["runner<br/><small>4 files · 1.2k lines</small>"]
     cell_data["cell data<br/><small>4 files · 2.1k lines</small>"]
     gating["gating<br/><small>24 files · 7.0k lines</small>"]
@@ -150,9 +150,9 @@ The declared order, bottom first (`[layers]` in `julia_areas.toml`). An area may
 | **config** |  |  | · |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **run records** |  |  | 5 | · |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **run history** | 35 |  | 3 | 17 | · |  | 27 |  |  |  | 9 | 16 | 7 | 13 |  |  |  |  |  |
-| **scheduler+chains** | 21 |  | 18 | 17 | 13 | · | 66 | 5 |  | 2 | 2 | 6 |  | 2 |  | 3 |  | 1 |  |
+| **scheduler+chains** | 21 |  | 18 | 17 | 13 | · | 67 | 6 |  | 2 | 2 | 6 | 1 | 2 |  | 3 |  | 1 |  |
 | **task framework** | 22 |  | 21 | 4 | 1 |  | · |  |  |  | 4 | 2 | 2 | 3 |  |  |  |  |  |
-| **tasks** | 88 |  | 43 | 15 | 12 |  | 15 | · |  | 2 | 29 | 29 | 57 | 32 |  |  |  |  |  |
+| **tasks** | 88 |  | 43 | 15 | 12 |  | 15 | · |  | 2 | 29 | 29 | 59 | 32 |  |  |  |  |  |
 | **runner** | 1 |  | 15 |  |  | 21 | 3 |  | · |  |  |  |  |  |  |  |  | 6 |  |
 | **python bridge** |  |  | 10 | 2 |  |  |  |  |  | · |  |  |  |  |  |  |  |  |  |
 | **cell data** | 19 |  | 11 |  |  |  |  |  |  | 2 | · |  |  |  |  |  |  |  |  |

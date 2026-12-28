@@ -48,7 +48,8 @@ GUI_INSTRUCTIONS = (
     "run_chain what you designed together (the observer's create_chain), then wait_for_tasks / "
     "wait_for_chain. The run shows in their Task Manager, where they can cancel it. Refused here, and "
     "for the user to run instead: anything that changes their results or what their images open on "
-    "(measuring or tracking into a label set THEY made, a new image version such as denoising), a run "
+    "(measuring or tracking into a label set THEY made, except track measures on tracks that have none; a "
+    "new image version such as denoising), a run "
     "whose output can't be checked, and any run that would replace an existing output — the refusal "
     "names a free name to use instead. A new segmentation (measured or not: your runs never become the "
     "set their images open on; a measure is refused on an image whose default is unclear), measuring or tracking into a set you made, a new image (bin, crop, "
@@ -151,7 +152,9 @@ def run_task(project_uid: str, fun_name: str, params: dict, image_uids: list[str
     outputs). In a GUI session, a run that measures or tracks into a label set the user made, mints an
     image version or declares no output it can be checked by is refused, and so is any run that would
     replace an existing output — that refusal also names a free one. A run that only adds new cell-table
-    columns it declares (HMM states, cell contacts) runs. Whether a run is allowed is this server's
+    columns it declares (HMM states, cell contacts, motifs, lens scores, a first track_measures on the
+    user's tracks) runs. A lens query scores every image of its region run, not only `image_uids`: tell the
+    user so before you start one. Whether a run is allowed is this server's
     call: try it, rather than tell the user it would be refused. A new segmentation, measured or
     not, runs: a run you start never becomes the set the user's images open on. A measure is refused
     on an image whose default segmentation is unclear (no default recorded, pages disagree).
@@ -177,7 +180,8 @@ def run_chain(project_uid: str, chain_name: str, image_uids: list[str]) -> dict:
     same `chain:run` the Chains page's Run button sends. Every node's params are checked against the
     lock first. A node's file or folder param outside the project fails that node, as in run_task.
     With the GUI open, a step may write into a label set an upstream step of the chain creates (segment →
-    track); any other set the user made is refused, as in run_task.
+    track). Any other set the user made is refused, as in run_task, except a first track_measures on its
+    tracks. A lens query step also scores the other images of its region run: tell the user first.
     Returns `{runId}`; then wait_for_chain. To change a chain, create a new one under a
     new name (create_chain never overwrites) and run that — both stay on the Chains page as the record."""
     return _client.run_chain(project_uid, chain_name, image_uids)
