@@ -290,6 +290,11 @@ end
         cc = "flow.cell.contact#flow.B_c"
         label_props(lp.path) |> v -> add_obs(v, DataFrame("label" => lab, cc => fill(1.0, length(lab)))) |> save!
         @test run_write_check("spatialAnalysis.contactsMeshes", [img], cp_)["columnsTaken"][img.uid] == [cc]
+        # contacts write into A's segmentation only: the column on `B` is no bar to a run from another set
+        for f in ("spatialAnalysis.contactsMeshes", "spatialAnalysis.cellContacts")
+            c = run_write_check(f, [img], Dict{String,Any}("popsA" => ["other/a"], "popsB" => ["B/c"]))
+            @test cc in c["columns"] && !haskey(c, "columnsTaken")
+        end
         # no populations: nothing declared, so an AI run stays refused
         @test !haskey(run_write_check("spatialAnalysis.contactsMeshes", [img], Dict{String,Any}()), "columns")
         # deleting a contacts run (Analysis runs) takes the containment columns too, which a past mesh run
@@ -319,6 +324,81 @@ end
         @test !haskey(run_write_check("segment.cellpose", [img],
                           Dict{String,Any}("valueName" => "default", "outputValueName" => "aiSet")), "aiMade")
         @test !haskey(run_write_check("tracking.bayesian_tracking", CciaImage[], Dict{String,Any}("valueName" => "aiSet")), "aiMade")   # no images: nothing to vouch for
+
+        # track measures write INTO the user's tracked set `B`, and say all they write: taken while the set
+        # or its per-track table has any of it, clean on tracks nobody has measured
+        tm = Dict{String,Any}("valueName" => "B")
+        tpath = Cecelia.img_track_props_path(img, "B")
+        c = run_write_check("tracking.track_measures", [img], tm)
+        @test c["output"]["into"] == true && !haskey(c, "aiMade")
+        @test "live.cell.speed" in c["columnsTaken"][img.uid] && "live.track.speed" in c["columnsTaken"][img.uid]
+        @test "clusters.movement" in c["columnsTaken"][img.uid]      # a clustering on the table goes with it
+        label_props(lp.path) |> drop_obs(["live.cell.speed", "live.cell.angle"]) |> save!
+        @test "live.track.speed" in run_write_check("tracking.track_measures", [img], tm)["columnsTaken"][img.uid]
+        rm(tpath)
+        c = run_write_check("tracking.track_measures", [img], tm)
+        @test "live.cell.speed" in c["columns"] && !haskey(c, "columnsTaken")
+        # the declared list is ALL the run writes: a real run, window on, adds nothing outside it
+        before = Set(col_names(label_props(lp.path); data_type = :obs))
+        @test Cecelia._run_task(Cecelia.TrackMeasures(), img, merge(tm, Dict{String,Any}("windowMinutes" => 5.0));
+                                on_log = _ -> nothing) !== nothing
+        wrote = union(setdiff(Set(col_names(label_props(lp.path); data_type = :obs)), before),
+                      filter(startswith("live."), Cecelia.track_table_cols(img, "B")))
+        @test "live.cell.speed" in wrote && "live.track.speed" in wrote && wrote ⊆ Set(c["columns"])
+        label_props(lp.path) |> drop_obs(collect(setdiff(Set(col_names(label_props(lp.path); data_type = :obs)), before))) |> save!
+        rm(tpath)
+        # an earlier measure run in the log whose columns are gone (a re-track drops them) replaces nothing,
+        # in the write check or the chain pre-flight; with a column still there it does. Tracking declares
+        # nothing, so its logged run still counts.
+        # (time axis and scale on the copy: the pre-flight skips the step on an image without them)
+        merge!(img.meta, Dict{String,Any}("SizeT" => 5, "TimeIncrement" => 15, "TimeIncrementUnit" => "second",
+            "PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5, "PhysicalSizeZ" => 2, "PhysicalSizeUnit" => "micrometer"))
+        save!(img)
+        msgs() = [q["message"] for q in chain_preflight(load_project("testpr"),   # MAINT-EXEMPT: the testpr copy this testset set up above
+                  ChainTemplate("tm", [chain_node("tracking.track_measures"; id = "m", params = tm)], ChainEdge[], String[]), [img.uid])]
+        for f in ("tracking.track_measures", "tracking.bayesian_tracking")
+            t = "rwc-tm-$(rand(1000:9999))"
+            Cecelia.open_run_log!(img, f, "B", tm; task_id = t); close_run_log!(img, t, "done")
+        end
+        @test run_replaces("tracking.track_measures", img, tm) !== nothing
+        @test !haskey(run_write_check("tracking.track_measures", [img], tm), "replaces")
+        @test !any(contains("replaces the existing"), msgs())
+        @test haskey(run_write_check("tracking.bayesian_tracking", [img], tm)["replaces"], img.uid)
+        label_props(lp.path) |> v -> add_obs(v, DataFrame("label" => lab, "live.cell.speed" => fill(1.0, length(lab)))) |> save!
+        @test haskey(run_write_check("tracking.track_measures", [img], tm)["replaces"], img.uid)
+        @test any(contains("replaces the existing 'B'"), msgs())
+        label_props(lp.path) |> drop_obs(["live.cell.speed"]) |> save!
+        # a windowed column an earlier run left is dropped when the window is off: taken too
+        wc = first(Cecelia.WINDOW_CELL_COLS)
+        label_props(lp.path) |> v -> add_obs(v, DataFrame("label" => lab, wc => fill(1.0, length(lab)))) |> save!
+        @test run_write_check("tracking.track_measures", [img], tm)["columnsTaken"][img.uid] == [wc]
+        # tracking itself renumbers tracks, alone or in the composite: it declares nothing here
+        for f in ("tracking.bayesian_tracking", "tracking.bayesian_track_measures")
+            @test !haskey(run_write_check(f, [img], tm), "columns")
+        end
+
+        # motifs: fixed names, so only the set the populations name counts, its per-track table included
+        img2 = init_object("testpr", "KDIeEx")   # MAINT-EXEMPT: the second image of the testpr copy this testset set up above
+        mp_ = Dict{String,Any}("pops" => ["B/_tracked"])
+        c = run_write_check("behaviour.motif_discovery", [img, img2], mp_)
+        @test "motif.class" in c["columns"] && !haskey(c, "columnsTaken")
+        label_props(lp.path) |> v -> add_obs(v, DataFrame("label" => lab, "motif.distance" => fill(1.0, length(lab)))) |> save!
+        @test run_write_check("behaviour.motif_discovery", [img2, img], mp_)["columnsTaken"] == Dict(img.uid => ["motif.distance"])
+        @test !haskey(run_write_check("behaviour.motif_discovery", [img], Dict{String,Any}("pops" => ["other/_tracked"])), "columnsTaken")
+        # a population named without its set: which set is unknown, so any set counts
+        @test haskey(run_write_check("behaviour.motif_discovery", [img], Dict{String,Any}("pops" => ["_tracked"])), "columnsTaken")
+        @test !haskey(run_write_check("behaviour.motif_discovery", [img], Dict{String,Any}()), "columns")
+
+        # a lens query scores every image of its region run, so a name taken on one NOT sent is taken
+        Cecelia._write_clust_features!(lp.path, "default", ["spatial.comp.B.default"], [img.uid, img2.uid]; family = "regions")
+        lq = Dict{String,Any}("valueName" => "B", "regionSuffix" => "default", "lensX" => 1.0, "lensY" => 1.0,
+                              "lensR" => 5.0, "outputName" => "crypt")
+        c = run_write_check("clustRegions.lensQuery", [img], lq)
+        @test c["columns"] == ["spatial.lens.crypt"] && !haskey(c, "columnsTaken")
+        lp2 = label_props(img2; value_name = "B"); lab2 = (lp2 |> as_df).label
+        label_props(lp2.path) |> v -> add_obs(v, DataFrame("label" => lab2, "spatial.lens.crypt" => fill(1.0, length(lab2)))) |> save!
+        @test run_write_check("clustRegions.lensQuery", [img], lq)["columnsTaken"] == Dict(img2.uid => ["spatial.lens.crypt"])
+        @test !haskey(run_write_check("clustRegions.lensQuery", [img], merge(lq, Dict{String,Any}("outputName" => "other"))), "columnsTaken")
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
         had_kpv ? (zarr["keepPreviousVersion"] = old_kpv) : delete!(zarr, "keepPreviousVersion")

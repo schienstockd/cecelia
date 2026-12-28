@@ -38,6 +38,7 @@ function parse_cell_contacts_params(d::AbstractDict)::CellContactsParams
         combineTargets = Bool(get(d, "combineTargets", false)))
 end
 
+task_written_set(::CellContacts, img, params::AbstractDict) = pops_value_name(parse_cell_contacts_params(params).popsA)
 task_written_columns(::CellContacts, img, params::AbstractDict) =
     (p = parse_cell_contacts_params(params); _contact_columns(img, p.popsA, p.popsB; combine = p.combineTargets))
 

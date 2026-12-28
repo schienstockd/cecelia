@@ -400,8 +400,28 @@ The cell-table columns a run of `task` on `img` writes, for a task whose column 
 and so cannot be a spec `producesColumns` template (the contact routes: `<A kind>.cell.contact#<target>`).
 `nothing` (the default) = the spec's `producesColumns` answer. Read by `run_write_check`: a run that names
 no output may start from an AI session only when it declares its columns and none is taken.
+
+A task that writes INTO a label set (`writesInto`) and answers here says these are ALL it writes or drops,
+in the cell table and the per-track table: an AI session may then run it on the user's own set when none
+is there yet (track measures). Tracking must not answer: it rewrites `track_id` and drops what hangs on it.
 """
 task_written_columns(::CciaTask, img, params::AbstractDict)::Union{Vector{String}, Nothing} = nothing
+
+"""
+    task_written_set(task, img, params) -> Union{String, Nothing}
+
+The one label set whose tables a run of `task` writes its columns into, when the params name it.
+`nothing` (the default) = not known, so `run_write_check` counts a column on ANY of the image's sets as taken.
+"""
+task_written_set(::CciaTask, img, params::AbstractDict)::Union{String, Nothing} = nothing
+
+"""
+    task_written_images(task, imgs, params) -> Vector
+
+The images a run of `task` started on `imgs` writes to. Default `imgs`; a lens query also scores every
+other image of its region run, so `run_write_check` must look at those too.
+"""
+task_written_images(::CciaTask, imgs::AbstractVector, params::AbstractDict)::AbstractVector = imgs
 
 """
     preview_params(task, params, img) -> Dict

@@ -16,7 +16,7 @@
 
 # The params a run of `task` will execute with: `resolve_run_params`, as `run_task` prepares every run,
 # plus a composite's step defaults (`with_step_defaults`, tasks/task/composite.jl) — the same params the
-# scheduler stamps the run log with at open, so a warning here and the record of the run agree.
+# scheduler stamps the run log with at open, so both name the same output.
 _will_run_params(task::CciaTask, params::AbstractDict, scope)::Dict{String,Any} =
     with_step_defaults(task, resolve_run_params(task, params, scope))
 
@@ -74,13 +74,26 @@ function chain_preflight(proj::CciaProject, t::ChainTemplate, image_uids::Vector
             # write-intos, and keepPreviousVersion (image versions are kept; a label set never is)
             # …asked with the params the step will RUN with (`resolve_run_params`, as `run_task` prepares
             # every run): an output name the node leaves out is the spec default it will write
-            r = try run_replaces(n.fn, img, _will_run_params(task, n.params, img)) catch; nothing end
+            r = try _write_replaces(n.fn, img, _will_run_params(task, n.params, img)) catch; nothing end
             r === nothing || add!(uid, n, "warn", "replaces the existing '$(r["name"])'")
             edits = run_track_edits(n.fn, img, _will_run_params(task, n.params, img))
             edits > 0 && add!(uid, n, "warn", "replaces $edits track edit$(edits == 1 ? "" : "s") made by hand")
         end
     end
     problems
+end
+
+# `run_replaces`, less a write-into the run log still names although nothing of it is left: a task that says
+# everything it writes (`task_written_columns`), none of it in the table (track measures after a re-track
+# dropped the earlier ones). A task that declares nothing keeps the log's answer.
+function _write_replaces(fn::AbstractString, img::CciaImage, p::AbstractDict)
+    r = run_replaces(fn, img, p)
+    r === nothing && return nothing
+    leaves = _history_leaves(String(fn))
+    name, _, into = _run_output_identity(fn, p, leaves)
+    into || return r
+    c = _run_column_check!(Dict{String,Any}(), _task_from_fun_name(fn), Dict{String,Any}(p), leaves, [img]; into_set = name)
+    haskey(c, "columns") && !haskey(c, "columnsTaken") ? nothing : r
 end
 
 # ── One run, before it is submitted: what it writes, and what that replaces ─────────────────────
@@ -96,7 +109,8 @@ same question — what a run will hit, before it starts — for one run, from th
 
   output   — `{name, ns, into, key?}`: what the run writes (`_run_output_identity`) and the param that
              names it. Absent = the run names no output.
-  replaces — `{imageUid => run_replaces(…)}` for each image where that output already exists.
+  replaces — `{imageUid => run_replaces(…)}` for each image where that output already exists
+             (`_write_replaces`: for a write-into, while the table still holds any of it).
   trackEdits — `{imageUid => n}`: hand edits to the tracks this run would replace (`run_track_edits`).
   free     — when something is replaced and a param names the output (not a write-into): the first of
              `<name>_2`, `<name>_3`, … that replaces nothing on any of `imgs` (`free_label_name`'s naming).
@@ -111,9 +125,11 @@ same question — what a run will hit, before it starts — for one run, from th
              would be refused by the measure step, after any segmentation before it had run.
 
 A run that names no output reports instead, when its spec declares them (`producesColumns`, HMM's
-`colName`) or its task does (`task_written_columns`: the contact routes), the cell-table columns it
-writes — `columns` — and `columnsTaken`, `{imageUid => [col…]}` for each image where any label set
-already has one (`add_obs` overwrites a column in place).
+`colName`) or its task does (`task_written_columns`: the contact routes, motifs, lens scores), the columns
+it writes — `columns` — and `columnsTaken`, `{imageUid => [col…]}` for each image (`task_written_images`)
+where the set it writes (`task_written_set`, else any label set) already has one, in the cell table or the
+per-track table (`add_obs` overwrites a column in place). A write INTO a label set reports both as well
+when its task answers `task_written_columns` (track measures).
 """
 function run_write_check(fun_name::AbstractString, imgs::AbstractVector, params::AbstractDict)
     fn = String(fun_name)
@@ -134,6 +150,8 @@ function run_write_check(fun_name::AbstractString, imgs::AbstractVector, params:
     (ns == "labels" && !into && !isempty(task_writes_into_key(fn))) && (out["measures"] = true)
     (ns == "labels" && into && !isempty(imgs) && all(img -> output_made_by_ai(img, name, ns), imgs)) &&
         (out["aiMade"] = true)
+    # a write-into that says everything it writes: on the user's set it only adds when none is there yet
+    (ns == "labels" && into) && _run_column_check!(out, task, p, leaves, imgs; into_set = name)
     if "segment.measureLabels" in _run_step_funs(fn)
         unclear = [img.uid for img in imgs if last(label_props_active_pin(loaded_label_props(img)))]
         isempty(unclear) || (out["defaultUnclear"] = unclear)
@@ -143,7 +161,7 @@ function run_write_check(fun_name::AbstractString, imgs::AbstractVector, params:
     isempty(edits) || (out["trackEdits"] = edits)
     reps = Dict{String,Any}()
     for img in imgs
-        r = run_replaces(fn, img, p)
+        r = _write_replaces(fn, img, p)
         r === nothing || (reps[img.uid] = r)
     end
     isempty(reps) && return out
@@ -161,13 +179,16 @@ function run_write_check(fun_name::AbstractString, imgs::AbstractVector, params:
     out
 end
 
-# `run_write_check` for a run that names no output: the cell-table columns it writes (`_history_products`,
-# or the task's own `task_written_columns` where the names depend on the image) and, per image, those ANY
-# of its label sets already has. Any set, not the one the run will pick: a task without a `valueName` (HMM)
-# resolves its populations against image 1's active set, which a per-image read cannot mirror — so a name
-# taken anywhere on the image counts as taken.
-function _run_column_check!(out::Dict{String,Any}, task, p::Dict{String,Any}, leaves, imgs)
-    spec_cols = sort!(unique(last.(first(_history_products(p, leaves)))))
+# `run_write_check`'s columns: those a run writes (`_history_products`, or the task's own
+# `task_written_columns` where the names depend on the image) and, per image, those already in the tables of
+# the set it writes. Where the params do not name that set (`task_written_set` = nothing), ANY set counts: a
+# task without a `valueName` (HMM) resolves its populations against image 1's active set, which a per-image
+# read cannot mirror. `into_set` = the set a write-into names; there only the task's own answer counts, since
+# a spec's `producesColumns` does not claim to be all it writes.
+function _run_column_check!(out::Dict{String,Any}, task, p::Dict{String,Any}, leaves, imgs;
+                            into_set::Union{String,Nothing} = nothing)
+    spec_cols = into_set === nothing ? sort!(unique(last.(first(_history_products(p, leaves))))) : String[]
+    imgs = try task_written_images(task, imgs, p) catch; return out end   # unknown reach: declares nothing
     per_img = Dict{String,Vector{String}}()
     for img in imgs
         # an answer that cannot be computed (a population the image lacks) declares nothing: refused
@@ -180,9 +201,11 @@ function _run_column_check!(out::Dict{String,Any}, task, p::Dict{String,Any}, le
     taken = Dict{String,Any}()
     for img in imgs
         have = Set{String}()
-        for vn in img_value_names(img)
+        vn1 = into_set === nothing ? task_written_set(task, img, p) : into_set
+        for vn in (vn1 === nothing ? img_value_names(img) : [vn1])
             # a label set whose table is missing or unreadable has no columns to overwrite
             union!(have, try col_names(label_props(img; value_name = vn); data_type = :obs) catch; String[] end)
+            union!(have, try track_table_cols(img, vn) catch; String[] end)
         end
         hit = filter(in(have), per_img[img.uid])
         isempty(hit) || (taken[img.uid] = hit)
