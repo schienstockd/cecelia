@@ -38,6 +38,8 @@ export interface SummaryLegendFacts {
   unitNoun: { one: string; many: string }
   /** The test the plot drew (`comparisons.methodNote`), or '' — none drawn. */
   test: string
+  /** The plot keeps a cell (or track) in every population that holds it. */
+  whole?: 'cells' | 'tracks'
 }
 
 const CHART_WORDS: Record<string, string> = {
@@ -104,6 +106,7 @@ export function summaryLegend(letter: string, f: SummaryLegendFacts): string {
     : `${one} is the ${IMAGE_AGG_WORD[f.imageAgg].one} of ${a(noun.one)}`
   // a composition (stacked bars) carries no per-series n: say nothing rather than "n = 0"
   if (f.series.some(s => s.n > 0)) parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
+  if (f.whole) parts.push(`Shared ${f.whole} count in each population.`)
   parts.push(f.test ? `${f.test}.` : 'No statistical test.')
   return parts.join(' ')
 }

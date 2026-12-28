@@ -3,7 +3,7 @@
 > **Generated** by `scripts/architecture/python_extract.py` — do not edit; run `pixi run arch-diagrams`.
 
 
-`cecelia.utils` is 65 modules, 24.9k lines. Which ones carry the weight, and how they lean on each other.
+`cecelia.utils` is 65 modules, 25.0k lines. Which ones carry the weight, and how they lean on each other.
 
 ## The 20 most-imported modules
 
@@ -13,7 +13,7 @@ Box: module and how many repo files import it. Arrow `a → b`: a imports b. Onl
 flowchart TB
   script_utils["script_utils<br/><small>imported by 64</small>"]
   atomic_io["atomic_io<br/><small>imported by 61</small>"]
-  zarr_utils["zarr_utils<br/><small>imported by 44</small>"]
+  zarr_utils["zarr_utils<br/><small>imported by 45</small>"]
   ome_xml_utils["ome_xml_utils<br/><small>imported by 33</small>"]
   dim_utils["dim_utils<br/><small>imported by 28</small>"]
   label_props_utils["label_props_utils<br/><small>imported by 17</small>"]
@@ -89,6 +89,7 @@ None.
 | `LabelPropsView` | `cecelia.utils.label_props_utils` | 14 |
 | `read_timepoint` | `cecelia.utils.zarr_utils` | 12 |
 | `channel_indices` | `cecelia.utils.script_utils` | 9 |
+| `cast_to_store` | `cecelia.utils.zarr_utils` | 9 |
 | `carry_valid_box` | `cecelia.utils.zarr_utils` | 8 |
 | `write_h5ad_atomic` | `cecelia.utils.atomic_io` | 6 |
 | `atomic_path` | `cecelia.utils.atomic_io` | 5 |
@@ -100,9 +101,8 @@ None.
 | `channel_index` | `cecelia.utils.script_utils` | 4 |
 | `fortify` | `cecelia.utils.zarr_utils` | 4 |
 | `native_dtype` | `cecelia.utils.zarr_utils` | 4 |
+| `read_valid_box` | `cecelia.utils.zarr_utils` | 4 |
 | `write_label_pyramid` | `cecelia.utils.zarr_utils` | 4 |
-| `split_back_and_write` | `cecelia.utils.clustering_utils` | 3 |
-| `task_workers` | `cecelia.utils.cpu_utils` | 3 |
 
 ## Class hierarchies
 

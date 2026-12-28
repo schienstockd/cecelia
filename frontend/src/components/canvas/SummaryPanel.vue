@@ -67,6 +67,7 @@ import { clickDot, selectionOutline, sourcesSelection, type BrushDot, type Brush
 import { usePlotResize } from '../../composables/usePlotResize'
 import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
+import type { PlotLead } from '../../utils/leadsApi'
 import { DEFAULT_STAT_UNIT, plotCaption, statUnitApplies, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
 import { canDividePerPopulation, imageTotalOffered, perKey, splitPerTarget } from '../../utils/perPopulation'
 import type { SummaryLegendFacts } from '../../utils/panelLegend'
@@ -105,6 +106,8 @@ const props = defineProps<{
         createdBy?: unknown   // set on a plot Claude added (the Workbench), shown as ✦
         heading?: unknown     // the header Claude gave it (a Workbench unit's title), over the spec's label
         statUnit?: StatUnit; imageAgg?: ImageAgg   // datapoint = each cell/track, or each image's mean/median/total (one dot per image)
+        wholePops?: boolean   // a cell two of the populations share counts in each (a lead's plot asks for it)
+        lead?: PlotLead       // the lead this plot was opened for (find leads), for its claim
         perPop?: string       // one of the picked populations, dividing the others per image (utils/perPopulation.ts)
         bandWidth?: number; maxDist?: number; edgeWeight?: EdgeWeight   // measure along the edge (utils/edgeProfile.ts)
         metricPop?: string    // per-image metric: which of the run's populations (or pairs) to plot
@@ -314,7 +317,11 @@ const nLabel = computed(() => !canStatUnit.value || statUnit.value === 'individu
   : unitCountLabel((result.value?.series ?? []).map(s => s.n ?? s.points?.length ?? 0), unitNoun.value))
 // the line every export of this plot carries under it: n, what a point is, what the test ran on
 const exportCaption = computed(() => plotCaption({ nLabel: nLabel.value, statUnit: statUnit.value,
-  imageAgg: imageAgg.value, noun: unitNoun.value, test: result.value?.comparisons?.methodNote, cellsBeneath: cellsDrawn.value }))
+  imageAgg: imageAgg.value, noun: unitNoun.value, test: result.value?.comparisons?.methodNote, cellsBeneath: cellsDrawn.value,
+  whole: whole.value }))
+// one read gives a shared cell to one population; the server ignores this where the populations are pooled
+const wholePopsBody = () => props.ui.wholePops && !props.collapseSeries && ownSeries.value.length > 1 ? { wholePops: true } : {}
+const whole = computed(() => !Object.keys(wholePopsBody()).length ? undefined : granularity.value === 'track' ? 'tracks' as const : 'cells' as const)
 // what the request sends for the unit: a design level needs its attributes — a unit pools exactly as a
 // replicate does, keyed by the parents and then the unit (plot_data.jl `_replicate_frame`)
 const designAttrsOf = (u: StatUnit) => u === 'unit' ? unitAttrs.value : u === 'replicate' ? replicateAttrs.value : []
@@ -830,7 +837,7 @@ async function fetchData(isCurrent: () => boolean, signal?: AbortSignal) {
         rawPoints: be.rawPoints ?? false,
         ...(maxPoints.value != null ? { maxPoints: maxPoints.value } : {}),
         ...(groupBy.value ? { groupBy: groupBy.value } : {}),
-        ...statUnitBody(),
+        ...statUnitBody(), ...wholePopsBody(),
         ...perBody(),
         ...(composition.value ? { composition: true } : {}),
         ...(props.collapseSeries ? { collapseSeries: true } : {}),
@@ -867,7 +874,7 @@ const fetchToken = computed(() => clusterAwareFetchToken(props.reloadToken ?? 0,
   [measure.value, matrixCategory.value, groupBy.value]))
 watch([() => ownSeries.value.map(t => `${t.popType}:${t.valueName}${t.pop}`).join('|'), popType,
        measure, chartType, bins, normalize, groupBy, timeSeries, () => props.collapseSeries,
-       statUnit, imageAgg, () => perSplit.value.per ? perKey(perSplit.value.per) : '', matrixMode, statsSuffix, zscore, matrixNormalize, tissueEdge, matrixCategory, colsReady,
+       statUnit, imageAgg, () => props.ui.wholePops, () => perSplit.value.per ? perKey(perSplit.value.per) : '', matrixMode, statsSuffix, zscore, matrixNormalize, tissueEdge, matrixCategory, colsReady,
        () => props.imageUid, () => props.setUid, () => (props.groupAttr ?? []).join(','), () => (props.groupOrder ?? []).join('\u0000'),
        () => (props.imageUids ?? []).join(','), () => props.scope, fetchToken,
        () => !!props.vis?.statsEnabled, () => props.vis?.statsTest ?? 'auto', () => !!props.vis?.statsPaired,
@@ -1108,7 +1115,7 @@ async function fetchRawCsv(): Promise<string | null> {
       series: targets.map(t => ({ valueName: t.valueName, pop: t.pop })),
       normalize: normalize.value,
       ...(groupBy.value ? { groupBy: groupBy.value } : {}),
-      ...statUnitBody(),
+      ...statUnitBody(), ...wholePopsBody(),
       ...perBody(),
       ...(composition.value ? { composition: true } : {}),
       ...groupAttrBody(),
@@ -1168,7 +1175,7 @@ function legendFacts(): SummaryLegendFacts | null {
     chart: chartType.value,
     series: r.series.map(s => ({ pop: s.pop, uID: s.uID, n: s.n ?? s.points?.length ?? 0 })),
     pointKind: r.pointIdKind, tracks: r.granularity === 'track' || isTrackFamily(popType.value), statUnit: canStatUnit.value ? statUnit.value : 'individual', imageAgg: imageAgg.value,
-    unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '',
+    unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '', whole: whole.value,
   }
 }
 defineExpose({ getCsv, getStatsCsv, csvName, exportImage, exportSvg, legendFacts,

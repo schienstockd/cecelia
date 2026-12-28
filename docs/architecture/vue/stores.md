@@ -13,7 +13,7 @@ uses instead. Box also shows how many files import the store.
 flowchart LR
   subgraph BASE["base stores"]
     log["log<br/><small>52 importers</small>"]
-    project["project<br/><small>79 importers</small>"]
+    project["project<br/><small>80 importers</small>"]
     projectMeta["projectMeta<br/><small>65 importers</small>"]
     settings["settings<br/><small>82 importers</small>"]
     ws["ws<br/><small>37 importers</small>"]
@@ -34,7 +34,7 @@ flowchart LR
   kiwi["kiwi<br/><small>13 importers</small><br/><small>uses projectMeta, settings, ws</small>"]
   labCapture["labCapture<br/><small>4 importers</small><br/><small>uses projectMeta, settings</small>"]
   layoutFold["layoutFold<br/><small>4 importers</small><br/><small>uses settings</small>"]
-  leads["leads<br/><small>2 importers</small><br/><small>uses project, projectMeta, ws</small>"]
+  leads["leads<br/><small>4 importers</small><br/><small>uses project, projectMeta, ws</small>"]
   linkedSelection["linkedSelection<br/><small>6 importers</small>"]
   observer["observer<br/><small>26 importers</small>"]
   paramHandoff["paramHandoff<br/><small>2 importers</small>"]
@@ -93,7 +93,7 @@ flowchart LR
 | Store | Importers | By group |
 |---|---|---|
 | `settings` | 82 | components (flat) 20, composables 18, components/viewerWindow 12, modules 10, components/canvas 6, stores 6, components (other) 3, tasks 3, app root 2, components/plots 1, utils (flat) 1 |
-| `project` | 79 | components (flat) 23, modules 19, components/plots 11, composables 7, stores 6, components/canvas 5, components (other) 2, tasks 2, utils (flat) 2, app root 1, lib (flat) 1 |
+| `project` | 80 | components (flat) 23, modules 19, components/plots 11, composables 7, stores 6, components/canvas 5, components (other) 3, tasks 2, utils (flat) 2, app root 1, lib (flat) 1 |
 | `projectMeta` | 65 | modules 19, components (flat) 18, stores 12, composables 6, components/canvas 3, tasks 3, components (other) 2, app root 1, utils (flat) 1 |
 | `log` | 52 | modules 16, components (flat) 13, composables 6, stores 6, app root 2, components/canvas 2, tasks 2, utils/viewer 2, components/plots 1, lib (flat) 1, utils (flat) 1 |
 | `viewer` | 46 | composables 10, modules 10, components/plots 9, components (flat) 5, utils/viewer 3, components/viewerWindow 2, stores 2, app root 1, components (other) 1, components/canvas 1, tasks 1, utils (flat) 1 |
@@ -117,13 +117,13 @@ flowchart LR
 | `viewProfiles` | 5 | components (flat) 4, stores 1 |
 | `labCapture` | 4 | components (flat) 2, app root 1, stores 1 |
 | `layoutFold` | 4 | components (flat) 3, stores 1 |
+| `leads` | 4 | app root 1, components (flat) 1, components (other) 1, components/canvas 1 |
 | `plotRegistry` | 4 | composables 2, components (other) 1, components/canvas 1 |
 | `animation` | 3 | modules 2, stores 1 |
 | `blackboard` | 3 | stores 2, components/canvas 1 |
 | `shareTarget` | 3 | composables 2, components (other) 1 |
 | `correctionCockpit` | 2 | components (other) 1, components/plots 1 |
 | `guideMirror` | 2 | app root 1, components (flat) 1 |
-| `leads` | 2 | app root 1, components (flat) 1 |
 | `paramHandoff` | 2 | modules 1, tasks 1 |
 | `plotNotes` | 2 | components/canvas 2 |
 | `trackOpsQueue` | 2 | components (other) 1, components/plots 1 |

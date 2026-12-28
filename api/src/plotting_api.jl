@@ -299,6 +299,8 @@ function api_plot_data(body_bytes::Vector{UInt8})
     per_v     = get(body, "perPop", nothing)
     per = per_v isa AbstractDict && !isempty(string(get(per_v, "valueName", ""))) && !isempty(string(get(per_v, "pop", ""))) ?
           (string(per_v["valueName"]), string(per_v["pop"])) : nothing
+    # a cell two of the `series` share counts in each of them, not in one (plot_data.jl `_targets_frame`)
+    whole_pops = _wbool(body, "wholePops", false)
     composition = _wbool(body, "composition", false)  # categorical measure → per-image category fractions
     gb_v      = get(body, "groupBy", nothing)
     group_by  = (gb_v === nothing || isempty(string(gb_v))) ? nothing : string(gb_v)
@@ -469,7 +471,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                                   attr_map = attr_map, attr_order = group_order,
                                   # `suffix` names WHICH RUN — a clustering run for a cluster plot, a
                                   # neighbourStats run for the interaction matrix. Same field, same meaning.
-                                  stats_suffix = something(cluster_suffix, ""),
+                                  stats_suffix = something(cluster_suffix, ""), whole_pops = whole_pops,
                                   stats_enabled = stats_enabled, stats_test = stats_test, stats_paired = stats_paired)
             stats_enabled && _record_stats_event(proj, result)
             return 200, JSON3.write(_json_safe(result))
@@ -494,7 +496,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                               normalize = normalize, group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = (stat_unit == :replicate ? :image : stat_unit), image_agg = image_agg, composition = composition, per = per,
                               matrix_mode = matrix_mode, measures = measures, category = category,
                               separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
-                              stats_suffix = something(cluster_suffix, ""),
+                              stats_suffix = something(cluster_suffix, ""), whole_pops = whole_pops,
                               stats_enabled = stats_enabled, stats_test = stats_test, stats_paired = stats_paired)
         stats_enabled && _record_stats_event(proj, result)
         return 200, JSON3.write(_json_safe(result))

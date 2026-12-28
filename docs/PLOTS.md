@@ -790,6 +790,11 @@ not in a plot setting. Two additions to the per-image collapse answer it:
   nuclei/nuc", which is the axis title. A count divided per a population offers no *Total* (a ratio summed is no longer one); a stored Per that no longer applies — its population unpicked, one target left, another chart — divides nothing, so *Total* is offered again (`imageTotalOffered`). Population summary: pick the specks and the nuclei, Per = the
   nuclei. Cell properties: measure area, Datapoint image, Per image total, Per = the nuclei.
 
+**Populations that share cells (`wholePops`).** A plot reads its populations together, one row per cell, so a
+shared cell is drawn in one of them: the deeper, or the first listed. With `wholePops` on the slot (the request's
+`wholePops`, `_targets_frame`) each is read on its own and the cell counts in both; the line under the plot says so.
+There is no control for it: only the plot of a lead sets it, to show the values the lead was found on.
+
 **The replicate from the set's experiment design** (`statUnit:"replicate"` + `replicateAttrs`, the
 design's parents outermost first; `docs/todo/EXPERIMENT_DESIGN_PLAN.md` → T2). `design_replicates`
 names each image's replicate (every parent needed — Mouse 1 with no date is no replicate), and

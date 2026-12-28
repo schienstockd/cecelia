@@ -2108,7 +2108,13 @@ end
 # `neighbourStats` (app/src/plotting/image_metrics.jl).
 
 # group `(value_name, pop)` targets → ordered [(value_name, [pop…])]; vcat per-vn frames (cols union).
-function _targets_frame(targets, fetch_vn)::DataFrame
+# One read holds each cell once, so a cell two of its populations share goes to one of them (the deeper, or
+# the first listed). `whole_pops`: each population is read on its own and keeps all its cells.
+function _targets_frame(targets, fetch_vn; whole_pops::Bool = false)::DataFrame
+    if whole_pops
+        frames = [fetch_vn(String(vn), [String(pop)]) for (vn, pop) in unique(targets)]
+        return reduce((a, b) -> vcat(a, b; cols=:union), filter!(d -> nrow(d) > 0, frames); init = DataFrame())
+    end
     order = String[]; byvn = Dict{String,Vector{String}}()
     for (vn, pop) in targets
         v = String(vn)
@@ -2123,6 +2129,10 @@ function _targets_frame(targets, fetch_vn)::DataFrame
     isempty(frames) ? DataFrame() : reduce((a, b) -> vcat(a, b; cols=:union), frames)
 end
 
+# Whole populations are for series side by side. Where the plot pools its populations (one grid, one series),
+# a shared cell would count twice.
+_reads_whole_pops(whole_pops, chart_type, collapse_series) = whole_pops && !collapse_series && chart_type != "matrix"
+
 # single image, multiple segmentations (one series per (value_name, pop)).
 function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
                            targets::AbstractVector{<:Tuple}, chart_type::AbstractString;
@@ -2136,7 +2146,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
                            category::Union{AbstractString,Nothing}=nothing,
                            separator::AbstractString="_", zscore::Bool=false,
                            matrix_normalize::Symbol=:none, tissue_edge::AbstractString="tissue",
-                           stats_suffix::AbstractString="",
+                           stats_suffix::AbstractString="", whole_pops::Bool=false,
                            stats_enabled::Bool=false, stats_test::Symbol=:auto, stats_paired::Bool=false)::Dict{String,Any}
     # A PRECOMPUTED per-population-PAIR statistic has no pop_df frame — it comes from the
     # `spatialStats/{suffix}.json` sidecar. Intercept before any membership work (see _interaction_matrix).
@@ -2156,7 +2166,8 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
     # run-wide expansion on, ticking 3 region pops under `B` also plotted `T`'s (see pop_df).
     df = _targets_frame(targets, (vn, pops) ->
         pop_df(img, pop_type, pops; value_name=vn, granularity=granularity,
-               pop_cols=pcols, raw_channel_names=(chart_type == "matrix"), expand_cluster_pops=false))
+               pop_cols=pcols, raw_channel_names=(chart_type == "matrix"), expand_cluster_pops=false);
+        whole_pops = _reads_whole_pops(whole_pops, chart_type, collapse_series))
     shares_changed = _freeze_cluster_shares!(df, [img], pop_type, _cluster_matrix_suffix(chart_type, category, matrix_mode))
     df, named = _named_cluster_frame(df, [img], [""], first.(targets), measure, granularity, chart_type; matrix_mode=matrix_mode, category=category)
     _attach_shares_changed!(_attach_hmm_fit!(_summary_agg(df, chart_type; measure=measure, granularity=granularity,
@@ -2188,7 +2199,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                            separator::AbstractString="_", zscore::Bool=false,
                            matrix_normalize::Symbol=:none, tissue_edge::AbstractString="tissue",
                            attr_map::Union{Nothing,AbstractDict}=nothing, attr_order=nothing,
-                           stats_suffix::AbstractString="",
+                           stats_suffix::AbstractString="", whole_pops::Bool=false,
                            stats_enabled::Bool=false, stats_test::Symbol=:auto, stats_paired::Bool=false)::Dict{String,Any}
     # The interaction matrix belongs to ONE image's sidecar (it is a per-image statistic), so a
     # cross-image request shows the first selected image's — never a silent pool of incomparable runs.
@@ -2215,7 +2226,8 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
         _pop_df_by_channel_name(imgs, uids, pop_type, pops; value_name=vn, granularity=granularity,
                                 pop_cols=pcols, expand_cluster_pops=false) :
         pop_df(imgs, uids, pop_type, pops; value_name=vn, granularity=granularity, pop_cols=pcols,
-               expand_cluster_pops=false))
+               expand_cluster_pops=false);
+        whole_pops = _reads_whole_pops(whole_pops, chart_type, collapse_series))
     shares_changed = _freeze_cluster_shares!(df, imgs, pop_type, _cluster_matrix_suffix(chart_type, category, matrix_mode))
     df, named = _named_cluster_frame(df, imgs, uids, first.(targets), measure, granularity, chart_type; matrix_mode=matrix_mode, category=category,
                                      composition=composition)
