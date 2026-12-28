@@ -45,6 +45,7 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Splitting a cell after a multi-pass segmentation** keeps its `pass`: the new part no longer drops out of populations filtered on it. Cells split before this stay as they are.
 - **Correcting tracks that divide**: with Track branching on, daughters now follow the cell that divided when you join, split or remove it. They kept naming the old track.
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
