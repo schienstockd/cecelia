@@ -191,7 +191,7 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
             f"Claude Code (the nightly fix window's `judge-deps`), not by a person."], main)
 
     return _af.Job(brief=brief, log=log, log_failed=log_failed, commit_message=commit_message, pr_body=pr_body,
-                   handback=handback, on_green=on_green, file_found=_af.file_found, tool="judge-deps",
+                   handback=handback, on_green=on_green, file_found=lambda answer: _af.file_found(answer, tree=tree), tool="judge-deps",
                    about=f"Make the failing checks of a dependency update pass: {pr['title']}")
 
 

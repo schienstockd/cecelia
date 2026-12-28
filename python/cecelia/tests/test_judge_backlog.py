@@ -240,9 +240,35 @@ class VerdictTest(_Backlog):
         self.assertEqual(self.settle(n, verdict(wrong_result=True, same_as=older)), "merged")
         self.assertEqual(self.state(n), ("closed", "not_planned"))
         self.assertIn(f"issue {older}", self.github.comments[n][-1])
-        for line in ("- Also: `a/b.py:9`: Newer", "- Also: `c.py:1`: too"):
+        for line in ("- Also: `a/b.py:9` (line may differ on main): Newer", "- Also: `c.py:1` (line may differ on main): too"):
             self.assertIn(line, self.github.rows[older]["body"])
         self.assertNotIn("verify", next(b for b in self.load()["bugs"] if b["number"] == older))   # verified again
+
+    def test_a_merged_repeat_keeps_the_commit_each_place_links_to(self):
+        older, n = self.issue("Older"), self.issue("Newer")
+        where, also = (bl._agent_found.place(w, "o/r", sha * 40) for w, sha in (("a/b.py:9", "a"), ("c.py:1", "b")))
+        self.github.rows[n]["body"] = f"**Where:** {where}\n\nWrong result: y\n\n- Also: {also}: too\n\n---\nfooter"
+        self.settle(older, verdict(wrong_result=True))
+        self.assertEqual(self.settle(n, verdict(wrong_result=True, same_as=older)), "merged")
+        for w, sha in (("a/b.py", "a"), ("c.py", "b")):
+            self.assertIn(f"/blob/{sha * 40}/{w}#L", self.github.rows[older]["body"])
+
+    def test_a_merged_repeat_links_an_unlinked_place_verify_names(self):
+        older, n = self.issue("Older"), self.issue("Newer")
+        self.github.rows[n]["body"] = "**Where:** `a/b.py:9`\n\nWrong result: y\n\n- Also: `c.py:1`: too\n\n---\nfooter"
+        b = next(b for b in self.load()["bugs"] if b["number"] == n)
+        v = {**verdict(wrong_result=True, same_as=older, evidence="a/b.py:9 the mean"), "sha": "a" * 40}
+        self.assertEqual(bl.settle_verdict(self.gh, {**b, "verify": v}), "merged")
+        self.assertIn("/blob/" + "a" * 40 + "/a/b.py#L9", self.github.rows[older]["body"])
+        self.assertIn("- Also: `c.py:1` (line may differ on main): too", self.github.rows[older]["body"])
+
+    def test_a_filed_finding_links_to_verifys_commit_only_when_its_evidence_names_the_line(self):
+        for evidence, linked in (("a/b.py:3 the mean", True), ("b.py:3", True), ("a/b.py:1,3 x", True), ("a/b.py:1-4", False), ("a/b.py:30", False),
+                                 ("c/b.py:3", False), ("a/b.py:1,30-40", False), ("", False)):
+            with self.subTest(evidence):
+                v = {**verdict(wrong_result=True, evidence=evidence), "sha": "a" * 40}
+                n = bl.file_finding(self.gh, {"file": "a/b.py", "line": 3, "desc": f"Off by one {evidence}", "verify": v}, (), why="w")
+                self.assertEqual("/blob/" + "a" * 40 + "/a/b.py#L3" in self.github.rows[n]["body"], linked)
 
     def test_a_merged_repeat_leaves_its_evidence_label_and_its_log_key_with_the_older_issue(self):
         older, n = self.issue("Older"), self.issue("Newer", labels=("agent-found", "hit"))

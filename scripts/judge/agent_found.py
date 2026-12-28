@@ -46,11 +46,12 @@ import pathlib
 import re
 import sys
 import typing as _t
+import urllib.parse
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import auto_run  # noqa: E402
-from cecelia.effectiveness.git_context import merged_pr_heads  # noqa: E402
+from cecelia.effectiveness.git_context import git_output, merged_pr_heads  # noqa: E402
 from cecelia.effectiveness.log import append_event  # noqa: E402
 from cecelia.effectiveness.public_text import defuse, leaks, show_tags  # noqa: E402
 
@@ -69,9 +70,12 @@ _run_reviews = _load_sibling("run_reviews")
 LABEL = _issues.AGENT_FOUND_LABEL
 #: The last line of every agent-found issue.
 FOOTER = "🤖 Filed by Claude Code (`agent-found`): the nightly judge verifies it, then a fix run or the maintainer takes it."
-#: Where a defect is, as the body states it: one line, read back without prose parsing. The weekly judge's
-#: issues linked it.
-WHERE = re.compile(r"^\*\*Where:\*\* \[?`([^`:\s]+):(\d+)`", re.M)
+#: Said of a place with no link: nothing shows that main has that line there.
+UNLINKED = "(line may differ on main)"
+#: What follows a place's path and line (`place`): the rest of its link, or `UNLINKED`.
+_TAIL = rf"(?:\]\([^)\s]*\))?(?: {re.escape(UNLINKED)})?"
+#: Where a defect is, as the body states it: one line, read back without prose parsing.
+WHERE = re.compile(rf"^\*\*Where:\*\* \[?`([^`:\s]+):(\d+)`{_TAIL}", re.M)
 _WHERE_ARG = re.compile(r"^([^:\s]+):(\d+)$")
 #: What makes it worth an issue, as the text states it: one line each, first word fixed.
 _EVIDENCE = re.compile(r"^(?:[-*] )?(?:\*\*)?(Wrong result|Hit):(?:\*\*)?[ \t]*\S", re.M | re.I)
@@ -83,7 +87,10 @@ _WHO = re.compile(rf"^(?:[-*] )?(?:\*\*)?{WHO}:(?:\*\*)?[ \t]*\S", re.M | re.I)
 #: The most words of an issue, title included, and of each place added to it.
 MAX_WORDS, SITE_WORDS = 60, 20
 #: A place added to an issue: one more site of its cause.
-ALSO = re.compile(r"^- Also: `([^`:\s]+):(\d+)`: (.+)$", re.M)
+ALSO = re.compile(rf"^- Also: \[?`([^`:\s]+):(\d+)`{_TAIL}: (.+)$", re.M)
+_LINKED_AT = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/blob/([0-9a-f]{40})/")
+#: `path:line` → the full SHA of a commit on main that has the line as it was read, or None when nobody knows one.
+CommitOf = _t.Callable[[str], "str | None"]
 #: Our own tooling: what goes wrong there is filed only when it broke a real night, commit or score.
 OWN_TOOLS = re.compile(r"^(?:scripts|\.claude|\.githooks|\.github|docs/ai-assist|python/cecelia/effectiveness)/")
 #: The full finding behind an issue, which stays in the local log: `{number, text}`.
@@ -114,9 +121,40 @@ class AgentFoundError(RuntimeError):
     pass
 
 
-def body(text: str, where: str | None, uids: _t.Collection[str] = ()) -> str:
-    lines = [f"**Where:** `{where}`", ""] if where else []
-    return "\n".join([*lines, show_tags(defuse(text.strip(), uids)), "", "---", FOOTER]) + "\n"
+def pushed_commit(where: str, root: pathlib.Path = _REPO) -> str | None:
+    """The commit of main that checkout `root` is based on, when its file at `where` is as that commit has it, uncommitted
+    changes included; else None. On main, so the link outlives the branch."""
+    file, _, line = where.rpartition(":")
+    base = git_output("merge-base", "HEAD", "origin/main", cwd=str(root))
+    text = git_output("show", f"{base}:{file}", cwd=str(root), errors="replace") if base else None
+    if text is None or not 1 <= int(line) <= len(text.splitlines()):
+        return None
+    return base if git_output("diff", "--quiet", base, "--", file, cwd=str(root)) is not None else None
+
+
+def unknown_commit(where: str) -> None:
+    """`CommitOf` a place whose text nobody can compare any more."""
+    return None
+
+
+def linked_commit(said: str) -> str | None:
+    """The commit a place's line in an issue links to."""
+    return m[1] if (m := _LINKED_AT.search(said)) else None
+
+
+def place(where: str, repo: str, commit: str | None) -> str:
+    """`where` as an issue shows it: a link to the line at `commit`, or plain and marked `UNLINKED`."""
+    file, _, line = where.rpartition(":")
+    return (f"[`{where}`](https://github.com/{repo}/blob/{commit}/{urllib.parse.quote(file)}#L{line})" if commit
+            else f"`{where}` {UNLINKED}")
+
+
+def body(text: str, where: str | None, uids: _t.Collection[str] = (), *, repo: str, commit_of: CommitOf = pushed_commit) -> str:
+    def shown(at: str) -> str:
+        return place(at, repo, commit_of(at))
+    lines = [f"**Where:** {shown(where)}", ""] if where else []
+    said = ALSO.sub(lambda m: f"- Also: {shown(f'{m[1]}:{m[2]}')}: {m[3]}", show_tags(defuse(text.strip(), uids)))
+    return "\n".join([*lines, said, "", "---", FOOTER]) + "\n"
 
 
 def evidence(text: str) -> list[str]:
@@ -202,13 +240,13 @@ def match(have: _t.Iterable[dict], title: str, where: str | None) -> dict | None
 
 def file_issue(gh: "_issues.Gh", *, title: str, text: str, where: str | None = None,
                uids: _t.Collection[str] = (), new: bool = False, labels: _t.Sequence[str] = (), found: str = "",
-               log_path: pathlib.Path | None = None) -> tuple[int | None, str]:
+               log_path: pathlib.Path | None = None, commit_of: CommitOf = pushed_commit) -> tuple[int | None, str]:
     """File one agent-found issue, locked; (number, what was done). `filed` a new one; or, for one that
     `match`es: `open` already; `noted` on a declined one that stays closed; `reopened`, one of the same title
     that was fixed and is seen again, or was declined and has a new claim (`_new_claim`). `new` files whatever matches; `labels`: more of them.
-    `found`: the full finding, for the local log. None in a dry run. Refuses a text with no evidence line, and a body
+    `found`: the full finding, for the local log. `commit_of`: where the places were read, this checkout unless said. None in a dry run. Refuses a text with no evidence line, and a body
     the public-text backstop flags; the rest of the rule is the command's (`refusal`), so a script's isn't lost."""
-    n, done = _file(gh, title=title, text=text, where=where, uids=uids, new=new, labels=labels)
+    n, done = _file(gh, title=title, text=text, where=where, uids=uids, new=new, labels=labels, commit_of=commit_of)
     if n is not None:
         keep_evidence(n, found, log_path)
     return n, done
@@ -222,7 +260,7 @@ def _new_claim(had: dict, why: _t.Sequence[str]) -> bool:
 
 
 def _file(gh: "_issues.Gh", *, title: str, text: str, where: str | None, uids: _t.Collection[str], new: bool,
-          labels: _t.Sequence[str]) -> tuple[int | None, str]:
+          labels: _t.Sequence[str], commit_of: CommitOf) -> tuple[int | None, str]:
     if where and not _WHERE_ARG.match(where):
         raise AgentFoundError(f"--where {where!r}: give a repo-relative path:line, e.g. app/src/qc.jl:694")
     title = " ".join(title.split())
@@ -231,7 +269,7 @@ def _file(gh: "_issues.Gh", *, title: str, text: str, where: str | None, uids: _
     why = evidence(text)
     if not why:
         raise AgentFoundError(NO_EVIDENCE)
-    text_out = body(text, where, uids)
+    text_out = body(text, where, uids, repo=gh.repo, commit_of=commit_of)
     hits = leaks(title + "\n" + text_out, uids)
     if hits:
         raise AgentFoundError("not filed, the body still carries: " + "; ".join(hits))
@@ -270,7 +308,8 @@ def _being_fixed(n: int) -> bool:
 
 
 def add_sites(gh: "_issues.Gh", n: int, sites: _t.Sequence[tuple[str, str]], *, found: str = "", labels: _t.Sequence[str] = (),
-              uids: _t.Collection[str] = (), path: pathlib.Path | None = None, log_path: pathlib.Path | None = None) -> None:
+              uids: _t.Collection[str] = (), path: pathlib.Path | None = None, log_path: pathlib.Path | None = None,
+              commit_of: CommitOf = pushed_commit) -> None:
     """Add places (`path:line`, what goes wrong there) to open issue `n`'s text, and have it verified again (D3).
     `labels`: what they add to its evidence. Not to one being fixed, whose PR would close it without them, nor to the maintainer's own."""
     backlog = _load_sibling("backlog")
@@ -286,7 +325,7 @@ def add_sites(gh: "_issues.Gh", n: int, sites: _t.Sequence[tuple[str, str]], *, 
             raise AgentFoundError(f"an added place gets at most {SITE_WORDS} words, this has {len(said.split())}: {said[:80]}")
     old = next(i for i in gh.issues(gh.login(), state="open") if i["number"] == n)["body"].replace("\r\n", "\n")
     listed = {f"{m[1]}:{m[2]}" for rx in (WHERE, ALSO) for m in rx.finditer(old)}
-    more = [f"- Also: `{where}`: {show_tags(defuse(' '.join(said.split()), uids))}" for where, said in sites if where not in listed]
+    more = [f"- Also: {place(where, gh.repo, commit_of(where))}: {show_tags(defuse(' '.join(said.split()), uids))}" for where, said in sites if where not in listed]
     add = [x for x in labels if x not in b["labels"]]
     if more:
         text, rule, foot = old.partition("\n---\n")
@@ -320,7 +359,8 @@ def _run_issue(row: dict) -> dict:
     commit = f" The app was on `{row['commit'][:8]}`." if row.get("commit") else ""
     return {"title": f"{title.replace('`', '')} [{p['key']}]",
             "text": f"{HIT}: {hit}{commit}\n\nLog key: `{p['key']}` (the message is in the maintainer's local log).",
-            "where": f"{p['file']}:{p['line']}" if p.get("file") and p.get("line") else None}
+            "where": f"{p['file']}:{p['line']}" if p.get("file") and p.get("line") else None,
+            "commit_of": unknown_commit}   # the app that ran may have had uncommitted changes
 
 
 def _answer(p: dict, have: dict | None, issue: dict) -> str:
@@ -517,7 +557,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"agent-found: {e}", file=sys.stderr)
         return 1
     if args.dry_run:
-        print(f"[{', '.join([LABEL, *evidence(text)])}] {title}\n\n{body(text, args.where)}")
+        print(f"[{', '.join([LABEL, *evidence(text)])}] {title}\n\n{body(text, args.where, uids, repo=gh.repo)}")
         return 0
     said = {"filed": "filed", "open": "already open", "reopened": "seen before, reopened",
             "noted": "declined before: noted there, still closed (`--new-cause` if it is another defect)"}[done]

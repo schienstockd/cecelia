@@ -35,7 +35,7 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(_REPO / "python"))
-from cecelia.effectiveness.git_context import git_output  # noqa: E402
+from cecelia.effectiveness.git_context import git_output, is_changed_file  # noqa: E402
 from cecelia.effectiveness.log import append_event, read_events  # noqa: E402
 from cecelia.effectiveness.public_text import closes, defuse, show_tags  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
@@ -202,6 +202,7 @@ def bug_of(issue: dict, kept: dict, logged: _t.Mapping[str, dict] = {}, reproduc
             "kind": "agent_found", "marker": "agent found", "status": "open", "labels": labels,
             "file": where[1] if where else None if own_error or n in reproduced else _record.NO_FILE,
             "line": int(where[2]) if where else 0, "desc": desc,
+            "where_at": _agent_found.linked_commit(where[0]) if where else None,
             "first_seen": issue["created_at"][:10], "logged": issue["created_at"],
             "area": next((_issues._areas.LABELS[x] for x in labels if x in _issues._areas.LABELS),
                          _issues._areas.issue_area(where[1] if where else None, title)),
@@ -310,6 +311,17 @@ def _say(b: dict, lead: str, text: str, uids: _t.Collection[str]) -> str:
     return _issues.safe(f"{lead} {show_tags(defuse(text, uids))}".strip(), lead, uids)
 
 
+#: Places in verify's evidence: `path:12`, `path:12-20`, `path:12,31-40`.
+_CITED = re.compile(r"([\w./-]+\.\w+):(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)")
+
+
+def verified_commit(v: dict, file: str, line: int) -> str | None:
+    """The commit verify read, when its evidence names exactly this line. A range round it is no proof: a finding's line
+    comes from the change it reviewed, and may be another one there."""
+    named = any(is_changed_file(m[1], {file}) and str(line) in m[2].split(",") for m in _CITED.finditer(v.get("evidence") or ""))
+    return v.get("sha") if named else None
+
+
 def merge_repeat(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), path: pathlib.Path | None = None,
                  log_path: pathlib.Path | None = None) -> bool:
     """Close `b` into the older issue verify says has its cause (`same_as`), its places added there; False when that
@@ -320,8 +332,11 @@ def merge_repeat(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), path:
     short = _agent_found.clip
     sites = [(f"{b['file']}:{b['line']}", short(b["title"], _agent_found.SITE_WORDS)),
              *((f"{m[1]}:{m[2]}", short(m[3], _agent_found.SITE_WORDS)) for m in _agent_found.ALSO.finditer(b["desc"]))]
+    had = [(b["file"], b["line"], b.get("where_at")),   # each keeps the link it had
+           *((m[1], int(m[2]), _agent_found.linked_commit(m[0])) for m in _agent_found.ALSO.finditer(b["desc"]))]
+    at = {f"{file}:{line}": commit or verified_commit(b["verify"], file, line) for file, line, commit in had}
     try:
-        _agent_found.add_sites(gh, older, sites, found=b["desc"], uids=uids, path=path, log_path=log_path,
+        _agent_found.add_sites(gh, older, sites, commit_of=at.get, found=b["desc"], uids=uids, path=path, log_path=log_path,
                                labels=[label for label, on in ((_issues.WRONG_RESULT_LABEL, b["verify"].get("wrong_result")),
                                                                (_issues.HIT_LABEL, b["hit"])) if on])
     except _agent_found.AgentFoundError as e:
@@ -429,7 +444,8 @@ def file_finding(gh: "_issues.Gh", f: dict, uids: _t.Collection[str], *, why: st
             what = "reopened"
     else:
         n, what = _agent_found.file_issue(gh, title=finding_title(f), text=text, where=where, uids=uids, new=bool(reproduced),
-                                          found=f"{f['desc']}\n\n{why}", log_path=log_path)
+                                          found=f"{f['desc']}\n\n{why}", log_path=log_path,
+                                          commit_of=lambda _: verified_commit(v, f["file"], f["line"]))
     if v and n is not None and what in ("filed", "reopened"):
         settle_verdict(gh, {"number": n, "id": f"#{n}", "verify": v, "wrong_result": True, "hit": False, "own": False,
                             "owner_only": bool(reproduced)}, uids, path, log_path)
