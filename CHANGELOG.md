@@ -25,9 +25,12 @@ These change results when old work is re-run or re-opened:
 - **Flow-based registration, Within-stack alignment, Bin, Resample Z, Bit depth, projections and staining-cycle registration** round to whole counts instead of cutting the fraction off. Too-large sums clip. Re-run dim images.
 - **Cluster tracks when the first image has no tracks** left out speed, straightness and other whole-track measures. A picked measure no image has now stops the run. Re-run such sets.
 - **Results on "mostly X" populations** go out of date when a gate or threshold behind them changes. Existing ones show so once; re-run them.
+- **t-tests and ANOVA on values with no spread** give p = 1 for equal groups, otherwise no p. They failed or gave p = 0.
+- **Track plots over images where some lack the population** now skip those images. They stopped with an error.
 
 ### Added
 
+- **Find leads**: Claude looks through a set for differences you have not asked about. Claim or drop them on the Blackboard. It is the light bulb beside Checks.
 - **Touching cells on the track timeline**: tracks broken where two cells merged are flagged, with a suggested join. New **Swap** edit for cells that changed places.
 - **Compare Cellpose models before a run**: tick models under Compare in preview to see their outlines side by side in the viewer, same region and settings.
 - **Cellpose-DINO models**: pick one in the Cellpose form and install it from there. The small one needs about a quarter of the GPU memory.
