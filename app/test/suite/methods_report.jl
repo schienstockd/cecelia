@@ -286,6 +286,16 @@ end
     mp = (; gate = nothing, pop_type = "flow", parent = "/qc", boolean_op = nothing, track_class_of = "/qc/OTI")
     @test Cecelia._mr_pop_detail(mp, String[], names["Tcells"])[1] == :trackclass
     @test endswith(Cecelia._mr_pop_detail(mp, String[], names["Tcells"])[2], "mostly in qc/OTI")
+    # …and what share of its cells that takes, and how far down it chose, when those were changed on the parent
+    m = PopulationTree(pop_type = "flow", value_name = "Tcells")
+    add_pop!(m, "qc"); add_pop!(m, "OTI"; parent = "/qc"); add_pop!(m, "deep"; parent = "/qc/OTI")
+    add_pop!(m, "mostly OTI"; parent = "/qc", track_class_of = "/qc/OTI")
+    add_pop!(m, "mostly deep"; parent = "/qc", track_class_of = "/qc/OTI/deep")
+    said(n) = Cecelia._mr_pop_detail(m.pops["/qc/mostly $n"], String[], names["Tcells"]; m)[2]
+    @test said("OTI") == "the cells of tracks mostly in qc/OTI"
+    @test occursin("2 levels down", said("deep"))
+    m.pops["/qc"].track_class = Dict{String,Any}("threshold" => 0.8)
+    @test occursin("more than 80% of their cells in qc/OTI", said("OTI"))
 end
 
 @testset "Methods report — a compound filter is every condition, on a cluster map too" begin
@@ -472,7 +482,21 @@ end
     # the composite states its measures in the same words as the step on its own
     for ps in ((), ("dims" => "2D", "windowMinutes" => 5.0))
         t = txt(both, pops, ps...)
-        @test startswith(t, "OTI cells were tracked with btrack") && endswith(t, "). " * txt(tm, ps...))
+        @test startswith(t, "OTI cells were tracked with btrack") && endswith(t, ". " * txt(tm, ps...))
+    end
+end
+
+@testset "Methods report — tracking states divisions only when they were on, in both tasks" begin
+    # docs/validation/runs/2026-12-25-methods-audit-bayesian-tracking.md
+    txt(fn, ps...) = Cecelia._mr_methods_text(fn, Any[Dict{String,Any}("taskId" => "x", "fun" => fn, "status" => "done",
+        "at" => "2026-12-25T12:00:00", "params" => Dict{String,Any}("popsToTrack" => ["T/qc"], "maxSpeed" => 80, ps...))])
+    one, both = "tracking.bayesian_tracking", "tracking.bayesian_track_measures"
+    for on in (false, true)
+        t = txt(one, "trackBranching" => on)
+        @test occursin("could be recorded as a division", t) == on
+        @test occursin("can be lost below the maximum speed. In 2D images only joining bridges", t)
+        # the composite says the same about the linking, then its measures
+        @test startswith(txt(both, "trackBranching" => on), t * " ")
     end
 end
 

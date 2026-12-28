@@ -92,6 +92,6 @@ P1 as built:
 **P3:**
 - Built: the Decision 6 guard. A committed repro carries `RESULT-REVIEW: <slug>`. The commit hook
   (gate 4) blocks a commit that edits, renames or deletes it unless the message tags the slug
-  `false_positive`. That commit logs `result_review_test_edited`, which the nightly intake
-  files as an issue only the owner closes.
+  `false_positive`. That commit logs `result_review_test_edited`, and the nightly verify
+  checks whether the wrong result is back (`agent_found.edited_repros`).
 - Open: golden-fixture parameters, so `pipeline_golden.jl` variants become the cheap repro path.

@@ -20,7 +20,7 @@ export interface TrackOp {
 
 /** A candidate from the detector. `op` is submittable as-is — nothing translates it. */
 export interface TrackIssue {
-  kind: 'gap' | 'touch' | 'jump' | 'short' | 'duplicate'
+  kind: 'gap' | 'touch' | 'jump' | 'short' | 'duplicate' | 'new'
   op: TrackOp
   trackIds: number[]
   atT: number
@@ -32,6 +32,8 @@ export interface TrackIssue {
   advice?: string
   /** the cells it asks about, as the server knows them: what `flag-fine` takes. Empty = can't be answered. */
   key?: string
+  /** touching cells whose outline is put right in every shared frame; the tracks are still apart */
+  outlineFixed?: boolean
 }
 
 export interface IssuesResponse {
@@ -47,6 +49,11 @@ export interface IssuesResponse {
   issues: TrackIssue[]
   /** flags called fine: off the list, kept to be flagged again */
   fine?: TrackIssue[]
+  /** with `pending=1`: the edit log's number and the stored tracks (`trackStamp`) this was scanned on */
+  seq?: number
+  stamp?: string
+  /** … and how many flags no scan finds again once *Update measures* has run */
+  unfinished?: number
   paths: Record<string, { t: number[]; x: number[]; y: number[]; label: number[] }>
 }
 
@@ -112,6 +119,7 @@ export const KIND_LABEL: Record<string, string> = {
   jump:      'Jump',
   short:     'Too short',
   duplicate: 'Duplicate',
+  new:       'New cell',
 }
 
 /**

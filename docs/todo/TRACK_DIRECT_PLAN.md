@@ -144,13 +144,23 @@ Outline and track edits are always applied together, because `applied` retires e
 - Track edits are applied to the scan, so a fixed break leaves the list at once.
 - A cell drawn a moment ago has no centre in the table. The scan takes it from the pixels of its line: one missing
   position would make the whole list of flags fail.
-- Outline edits have no measured size yet, so their flags are marked "fixed, waiting" until *Update measures*.
+- A redrawn cell's size is counted from its pixels too; the table's `area` is that count. A split ends the touch but
+  not the break in the track. So the touches come from the table as stored, and each stays while a track that went in
+  (A or K) still ends before one that came out (C, or K after the split) starts, whichever cells were linked in between.
+  So case 3 keeps a flag after the first of its two links. Two cells only:
+  in a cluster of three the second break can lose its flag once the first is joined, and `unfinished` leaves it out.
+  Joining before splitting avoids that. It is marked `outlineFixed` once every shared frame is put right.
+- Limit: after *Update measures* neither that flag nor `new` can be found again, and a break outside the limits of a gap
+  (*gap frames*, *gap steps*) is then named by nothing. So the viewer says how many are left (`unfinished`) before it
+  starts the update. Until T4 is done the update starts without saying so.
 - "This one is fine" is stored by the cells of a flag (frame, label, position in µm), not by track ids, since ids change
   with every edit (`fine_flags.jl`, #3450). So the scan takes the position from the pixels for
   every cell whose outline a waiting edit changed, as *Update measures* will, and from the table for the rest: a
   flag dismissed on a cell just redrawn would otherwise return after the update.
 
-A drawn or split-off cell has no track. The scan has no such flag yet; T4 adds it.
+A drawn or split-off cell that is in no track gets a flag of its own (kind `new`). Its op names the cell and no track.
+
+Built: the scan (`GET /api/tracking/issues?pending=1`, `app/src/tracking/waiting_scan.jl`). To do: the viewer's list, and the question before the update.
 
 ## Slices
 
@@ -160,7 +170,7 @@ A drawn or split-off cell has no track. The scan has no such flag yet; T4 adds i
 | T1b (built) | Track lines in the log: reader, track frame, vanished cells, undo, track stamp, refusals | Replaying a log gives the tracks the viewer showed; undoing everything gives the original; outline and track edits in any order replay without an error; tracks that changed meanwhile get no edit made on the old ones; retiring, undo and redo in any order |
 | T2 (built) | Tracks strip: Select, Link, Break, take out, remove, Draw into a track. The stored tracks (`/api/viewer/overlays`) come with their stamp, and the changes (`/api/labels/edits/tracks`, which has it) are laid on them only when both are the same. While edits wait the timeline says so and that it shows the tracks before them, and its queue can't be applied (`useWaitingEdits`) | Browser tests of each action; tracks replaced while the old ones are drawn: the next click changes none and the new ones appear; matches the mock; cases 1–7 can each be repaired by hand |
 | T3 | *Update measures* for tracks. A table of another mask that got past the first check: the refusal offers to remove the track edits, outlines stay. That needs retiring track parts that still fit, and a field in the state to offer it by (else *Measure labels* and *Update measures* each send the user to the other). Journal entry per edit: the action with its `ops` nested; `docs/TRACKING.md` and the Methods text follow: `_mr_entries` reads the track journal for both tasks, and an update with both kinds of edits gets a second sentence | Kill tests of the swap with the per-track file; result equals `tracking.correct_measures` for the same ops; a track-only update leaves the mask untouched and runs as its own task and is not taken for a measurement; a table of another mask stops it, the track edits can then be removed, *Measure labels* runs, and the outlines still wait; Methods names both kinds of edits; the `applied` line names its run and the mask, and `applied_track_edits` counts it |
-| T4 | Previous / Next through the flags; each opens the right tool on the right cell and frame; "fixed, waiting"; "this one is fine"; a flag for a cell without a track | A flag that was fixed or dismissed does not return; the scan works with a cell just drawn into a track |
+| T4 | The scan with the waiting edits, a flag for a new cell without a track (both built); Previous / Next through the flags, each opening the right tool on the right cell and frame; "this one is fine" in the viewer | A flag that was fixed or dismissed does not return; the scan works with a cell just drawn into a track; the update says how many flags it would lose, and starts at once when there are none |
 | T5 | In the strip, what the timeline's two Adds do: start a track from a cell without one, and attach such a cell to the selected track, also before the track's first cell. Link refuses that, and linking a new track onto the old one instead would cost a daughter her mother: the track keeps its lineage. Then delete the timeline's edit queue; the timeline stays as an overview. Draw into a mother past her division says that she stays beside her daughters | Every track action the timeline had works in the viewer |
 
 T2 is released together with T3: edits that can't reach the measures are a dead end.

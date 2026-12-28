@@ -32,6 +32,9 @@ function prune_stale_hmmfit!(props_path::AbstractString; on_log = _ -> nothing):
 end
 
 const _HMM_QC_FUNS = ("behaviour.hmm_states", "behaviour.hmm_transitions")
+const _HMM_QC_FAMILY = (; table_path = img_label_props_path,
+    live = (cols, k) -> (_HMM_STATE_PREFIX * k) in cols || (_HMM_TRANS_PREFIX * k) in cols,
+    any_live = cols -> any(c -> startswith(c, _HMM_STATE_PREFIX) || startswith(c, _HMM_TRANS_PREFIX), cols))
 
 """
     prune_stale_hmm_qc!(img, vn; on_log) -> nothing
@@ -44,12 +47,8 @@ drops HMM columns for good calls both — an HMM run delete, a track-set delete,
 track correction, a standalone re-measure, the correction composite's restore. A record another
 segmentation's live run could own stays (`prune_stale_run_qc!`).
 """
-function prune_stale_hmm_qc!(img, vn::AbstractString; on_log = _ -> nothing)
-    live(cols, k) = (_HMM_STATE_PREFIX * k) in cols || (_HMM_TRANS_PREFIX * k) in cols
-    any_live(cols) = any(c -> startswith(c, _HMM_STATE_PREFIX) || startswith(c, _HMM_TRANS_PREFIX), cols)
-    prune_stale_run_qc!(img, vn, _HMM_QC_FUNS; table_path = s -> img_label_props_path(img, s),
-                        live, any_live, on_log)
-end
+prune_stale_hmm_qc!(img, vn::AbstractString; on_log = _ -> nothing) =
+    prune_stale_run_qc!(img, vn, _HMM_QC_FUNS, _HMM_QC_FAMILY; on_log)
 
 """
     hmm_fit_entry(props_path, col_name) -> Union{Nothing,Dict{String,Any}}

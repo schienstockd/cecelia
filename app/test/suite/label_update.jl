@@ -287,6 +287,42 @@ end
     end
 end
 
+const _PASSES_PY = """
+from cecelia.utils import script_utils, zarr_utils
+p = script_utils.script_params()
+assert zarr_utils.write_label_passes(p['mask'], p['passes'])
+"""
+
+@testset "update measures — a new cell's segmentation pass" begin
+    mktempdir() do dir
+        c = _update_project(dir)
+        before, new = c.table(), maximum(c.ids) + 1
+        a = c.at(before, 0, 6.5)
+        # `a` is of pass 1, the later ids of pass 2, whose range runs past the last id left in the mask
+        script = joinpath(dir, "passes.py"); write(script, _PASSES_PY)
+        Cecelia.run_py(script, (; mask = c.mask, passes = [(; group = "0", from = 1, to = a),
+            (; group = "1", from = a + 1, to = new + 10)]), joinpath(dir, "passes_run")) || error("no passes written")
+        c.measure!()
+        passes() = Dict(Int(r.label) => string(r.pass) for r in eachrow(c.table()))
+        want = Dict(Int(i) => i <= a ? "1" : "2" for i in c.ids)
+        @test passes() == want
+
+        c.edit!("split", new, [LabelEditRun(8, y, 4, a, new) for y in 2:11])            # right part of `a`
+        c.edit!("split", new + 1, [LabelEditRun(10, y, 2, new, new + 1) for y in 2:11]) # and that one again
+        c.edit!("draw", new + 2, [LabelEditRun(37, y, 3, 0, new + 2) for y in 5:7])
+        c.ok(c.update!())
+        merge!(want, Dict(new => "1", new + 1 => "1", new + 2 => "unknown"))
+        @test passes() == want
+
+        c.edit!("split", new + 3, [LabelEditRun(10, y, 2, new + 1, new + 3) for y in 2:5])   # a later update
+        c.ok(c.update!())
+        want[new + 3] = "1"
+        @test passes() == want
+        c.measure!()                                       # a plain re-measure reads it off the mask
+        @test passes() == want
+    end
+end
+
 const _SIBLINGS_PY = """
 import shutil
 import numpy as np

@@ -42,8 +42,8 @@ const TRACK_CORRECTION_OBS = vcat(["track_id"], TRACK_LINEAGE_OBS)
 # it with the rest of the track instead of leaving it behind as an unowned 1-cell track.
 const TRACK_SOURCE_OBS = "track_source"
 
-# `track_state` is btrack's per-object classification and is NOT derived from the track's identity —
-# in real data it is constant within a track and carries no lineage meaning. A correction therefore
+# `track_state` is btrack's object label and is NOT derived from the track's identity — Cecelia sets none,
+# so it is always 5 (btrack's null) and carries no lineage meaning. A correction therefore
 # leaves it alone. Writing NaN over it (an earlier draft of the plan) would invent a value rather
 # than repair one.
 const _TRACK_STATE_COL = "track_state"
@@ -683,7 +683,7 @@ end
 
 """One suspicious thing found in a tracking result, with the op that would fix it."""
 struct TrackIssue
-    kind::String                    # "gap" | "touch" | "jump" | "short"
+    kind::String                    # "gap" | "touch" | "jump" | "short" | "new" (`new_cell_issues`)
     op::Dict{String,Any}            # a ready-to-submit op (TRACK_OP_KINDS)
     track_ids::Vector{Int}
     at_t::Float64                   # the timepoint to show
@@ -798,17 +798,20 @@ function _track_path_dicts(tids::AbstractVector, ts::AbstractVector, xs::Union{N
 end
 
 """
-    add_cell_volumes!(df, props_path, pixel_res) -> DataFrame
+    add_cell_volumes!(df, props_path, pixel_res; counts) -> DataFrame
 
-Add `volume` (µm³, or µm² in 2D; `area` is a voxel count on disk) for each of `df`'s labels. A cell table
+Add `volume` (µm³, or µm² in 2D; `area` is a voxel count on disk) for each of `df`'s labels. `counts` (label →
+voxels) goes before the table, for cells redrawn since it was measured. A cell table
 without `area` leaves `df` unchanged, and `find_track_issues` then has no touching cells to report.
 """
-function add_cell_volumes!(df::DataFrame, props_path::AbstractString, pixel_res::AbstractVector{<:Real})::DataFrame
+function add_cell_volumes!(df::DataFrame, props_path::AbstractString, pixel_res::AbstractVector{<:Real};
+                           counts::AbstractDict{Int,Int} = Dict{Int,Int}())::DataFrame
     lp = label_props(props_path)
     "area" in col_names(lp; data_type = :vars) || return df
     voxel = prod(physical_size_for_axis(pixel_res, axis_of(c)) for c in centroid_columns(lp); init = 1.0)
     cells = as_df(select_cols(lp, ["area"]); include_x = false, include_obs = false)
     by_label = Dict(Int(l) => Float64(a) * voxel for (l, a) in zip(cells.label, cells.area))
+    for (l, n) in counts; by_label[l] = n * voxel; end
     df[!, :volume] = Float64[get(by_label, Int(round(Float64(l))), NaN) for l in df.label]
     df
 end

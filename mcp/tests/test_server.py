@@ -486,7 +486,8 @@ class ToolListTest(unittest.TestCase):
 
     def test_observer_registers_exactly_the_listed_tools(self):
         # Default arms (a GUI, discovery on) register every observer tool; a gated arm only drops some.
-        self.assertEqual(sorted(self.kinds.OBSERVER), sorted(self.tools))
+        # `compare` is the exception: only a leads run's own session has it (LeadsRunTest).
+        self.assertEqual(sorted(set(self.kinds.OBSERVER) - {"compare"}), sorted(self.tools))
 
     def test_every_kind_is_defined(self):
         self.assertEqual(set(), set(self.kinds.TOOL_KINDS.values()) - set(self.kinds.KINDS))
@@ -536,7 +537,7 @@ class GuidanceTest(unittest.TestCase):
         self.assertTrue(self.UNMENTIONED <= self.names)
 
     # Words in the prose that look like a tool name but are not one (fields, ids, internal helpers).
-    NOT_TOOLS = {"set_uid", "run_id"}
+    NOT_TOOLS = {"set_uid", "run_id", "compare_by"}
 
     def test_model_facing_text_cites_no_internal_plan(self):
         # "Decision 9", "BIDIR_CONTEXT_PLAN", "PR #2" mean nothing to a session using these tools — it
@@ -1239,6 +1240,34 @@ class NoGuiSurfaceTest(unittest.TestCase):
             self.assertIn(phrase, briefing)
         self.assertIn("no GUI", instructions)
         self.assertLess(len(instructions.split()), 300)
+
+
+class LeadsRunTest(unittest.TestCase):
+    """`compare` exists only in the session of a leads run's first turn (CECELIA_LEADS_RUN), and its calls
+    carry that run's id from the environment, not from anything the model passes."""
+
+    def _load(self, run: str):
+        import importlib
+        import os
+        with unittest.mock.patch.dict(os.environ, {"CECELIA_LEADS_RUN": run}):
+            s = importlib.reload(server)
+            tools = {t.name: t for t in asyncio.run(s.mcp.list_tools())}
+            sent = []
+            with unittest.mock.patch.object(s._client, "_request", lambda m, p, params=None, body=None: sent.append((m, p, body)) or {"id": "c1"}):
+                s.compare("live.track.speed", ["T/a", "T/b"], granularity="track")
+        importlib.reload(server)
+        return tools, sent
+
+    def test_no_run_no_tool(self):
+        self.assertNotIn("compare", self._load("")[0])
+
+    def test_a_run_has_it_and_its_id_comes_from_the_environment(self):
+        tools, sent = self._load("20260101T000000000-abcd")
+        self.assertIn("compare", tools)
+        self.assertNotIn("run", " ".join(tools["compare"].input_schema["properties"]))
+        self.assertEqual([("POST", "/api/leads/compare",
+                           {"runId": "20260101T000000000-abcd", "measure": "live.track.speed", "pops": ["T/a", "T/b"],
+                            "granularity": "track", "popType": "live"})], sent)
 
 
 class PopulationsNarrowTest(unittest.TestCase):

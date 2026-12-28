@@ -22,6 +22,9 @@
 #   acqCheck         — a set's acquisition plan: the plan, its rounds and the last check
 #                      (`api/src/routes/acq_check.jl`, test-acquisition check). The checks are plain
 #                      lines; the model review's points (api/src/acq_review.jl) are `### sNN` sections.
+#   leads            — a leads run's result: the leads with their numbers, what did not hold up, and the
+#                      user's decision on each (`api/src/leads/entry.jl`, find leads). Written by the
+#                      run; only a lead's `decision` changes after that (`/api/leads/decide`).
 #   backfill         — the session id of a transcript backfill's entry (`backfill:<sessionId>` source
 #                      key, `scripts/agent_eval/workbench_backfill.py`, WORKBENCH_ROUNDS Decision 11). A
 #                      Claude session's add naming the entry, or revise of it, is refused.
@@ -37,7 +40,7 @@
 # not counted; the page lists it under the entry, where a person can clear it. The revise reply
 # names the person-marked sections it removed (`removedMarked`) so a Claude caller can say so.
 
-const _BB_PASSTHROUGH_KEYS = ("agentRun", "sectionOutcomes", "knowledge", "claim", "acqCheck", "plotNote", "backfill")
+const _BB_PASSTHROUGH_KEYS = ("agentRun", "sectionOutcomes", "knowledge", "claim", "acqCheck", "leads", "plotNote", "backfill")
 const _BB_SECTION_VERDICTS = ("good", "bad", "unsure")
 const _BB_SECTION_CAUSES = ("guide", "platform", "agent")
 const _BB_SECTION_ID_RE = r"^[dms][0-9]{2,3}$"
@@ -98,12 +101,15 @@ end
 
 # Put the section-review fields on a reply. A list row of an entry with sections gets the section
 # count and how many of them a person has marked (the "3 of 15" in the list); the entry read gets
-# the verdicts whole. Both get the run and knowledge markers.
+# the verdicts whole. Both get the run and knowledge markers. A leads entry's row says how many it holds
+# and how many still wait for a decision; the entry read gets them whole.
 function _bb_put_run_review!(row::AbstractDict, meta; list_row::Bool = false)
     ar = get(meta, "agentRun", nothing)
     ar isa AbstractDict && (row["agentRun"] = ar)
     kn = get(meta, "knowledge", nothing)
     kn isa AbstractDict && (row["knowledge"] = kn)
+    ld = get(meta, "leads", nothing)
+    ld isa AbstractDict && (row["leads"] = list_row ? _leads_list_row(ld) : ld)
     bf = get(meta, "backfill", nothing)
     bf isa AbstractString && (row["backfill"] = bf)   # a transcript backfill's session (WORKBENCH_ROUNDS Decision 11)
     so = _section_outcomes(meta)

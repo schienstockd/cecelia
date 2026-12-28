@@ -52,7 +52,11 @@ end
         _stamp_sources!(props, _ -> "popA")
         _seed_hmm_run!(props)
         tqc = _seed_track_cluster_qc!(img)
+        # contacts and aggregates of tracked cells: `live.cell.*` columns, so they went with the tracks
+        lqc = ("spatialAnalysis.cellContacts" => "B", "spatialAnalysis.detectAggregates" => "B.single")
+        foreach(((f, k),) -> write_qc(img, f, k, Any[]), lqc)
         @test delete_analysis_run!(img, "tracks", "popA", "B")
+        @test all(((f, k),) -> Cecelia.read_qc(img, f, k) === nothing, lqc)
         @test isempty(Cecelia.label_track_sources(img, "B"))
         @test _hmm_run_gone(props)
         @test !isfile(img_track_props_path(img, "B")) && !any(isfile, tqc)
@@ -144,8 +148,11 @@ end
         img = _kdieem_b_img(); props = img_label_props_path(img, "B")
         _stamp_sources!(props, _ -> "popA")
         Cecelia._tracking_qc!(img, "B", props, "popA")
+        others = ("tracking.track_measures", "tracking.correct", "cohort.tracking.track_measures",
+                  "calibration.tracking.bayesian_track_measures")
+        foreach(f -> write_qc(img, f, "B", Any[]), others)
         @test delete_analysis_run!(img, "tracks", "popA", "B")
-        @test Cecelia.read_qc(img, fun, "B") === nothing
+        @test all(f -> Cecelia.read_qc(img, f, "B") === nothing, (fun, others...))
     end
 end
 

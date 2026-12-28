@@ -93,9 +93,8 @@ The method is the task's `methodsText` (`cluster.json`). Below it:
   state included: the first frames of a track have no HMM state, so a short track's shares sum to less. A state that
   never occurs on an image is a share of 0 there. Contact and aggregate flags count as numbers.
 - **Population shares.** A picked population that is missing on an image stops the run.
-- **Missing measures.** A measure that one image lacks leaves out all its tracks; the log gives the count. A measure that
-  no image has is dropped without a message, and so are all whole-track measures when the first image has no
-  track table (#3430). The log's feature count shows it.
+- **Missing measures.** A measure that one image lacks leaves out all its tracks; the log gives the count. A picked
+  measure that no image has stops the run, and the log names it.
 - **Images without the segmentation.** An image whose tracks aren't in the picked populations is skipped with a
   `[WARN]`; one that lacks the picked segmentation altogether stops the run.
 - **Diffusion axes and path.** Computed in every run, from the graph the clusters use (ten components, two are kept). With

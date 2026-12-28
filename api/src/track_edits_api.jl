@@ -161,21 +161,21 @@ function api_label_edits_tracks(req::HTTP.Request)
     seq = st === nothing ? 0 : st.seq
     shown === nothing && return 200, JSON3.write((; seq, stamp = nothing, changes = (), cells = ()))
     net = track_net_changes(shown.stored, shown.frame)
-    at = isempty(net.added) ? Dict{Int,NTuple{3,Float64}}() : _cell_centres(_open_mask(zp), st, net.added)
-    200, JSON3.write((; seq, shown.stamp, net.changes, cells = [(; c.label, c.t, c.track, c.source, x = at[c.label][1], y = at[c.label][2],
-                                                    z = at[c.label][3]) for c in net.added if haskey(at, c.label)]))
+    at = isempty(net.added) ? Dict{Int,DrawnCell}() : _drawn_cells(_open_mask(zp), st, net.added)
+    200, JSON3.write((; seq, shown.stamp, net.changes, cells = [(; c.label, c.t, c.track, c.source, at[c.label].x, at[c.label].y,
+                                                    at[c.label].z) for c in net.added if haskey(at, c.label)]))
 end
 
-# label → the mean pixel of each of `cells` (`(; label, t)`), as shown
-function _cell_centres(s, st, cells)::Dict{Int,NTuple{3,Float64}}
-    out = Dict{Int,NTuple{3,Float64}}()
+# label → place and size of each of `cells` (`(; label, t)`), as shown
+function _drawn_cells(s, st, cells)::Dict{Int,DrawnCell}
+    out = Dict{Int,DrawnCell}()
     for t in unique(c.t for c in cells)
         sums = Dict{Int,NTuple{4,Float64}}()
         for (z, runs) in _find_cells(s, st, t, [c.label for c in cells if c.t == t]), r in runs
             sums[r.before] = get(sums, Int(r.before), (0.0, 0.0, 0.0, 0.0)) .+
                              r.len .* (r.x + (r.len - 1) / 2, r.y, z, 1)
         end
-        for (id, v) in sums; out[id] = v[1:3] ./ v[4]; end
+        for (id, v) in sums; out[id] = (x = v[1] / v[4], y = v[2] / v[4], z = v[3] / v[4], n = Int(v[4])); end
     end
     out
 end

@@ -19,7 +19,7 @@ it can't say, verify answers.
 
 An agent that finds such a defect outside its change files it with `pixi run agent-found` instead of
 leaving it in a PR description. What only the local log knows is filed the same way (`file_logged`, each
-night): an error agent runs hit, a person's review of a run, an edited repro test. The issue is authored by
+night): an error agent runs hit, a person's review of a run. The issue is authored by
 the owner's `gh`, labelled `agent-found` and with its evidence, signed and locked. `backlog.py` reads the open
 ones: each is verified once, then fixed, and the fix PR closes it (D7).
 
@@ -46,10 +46,12 @@ import pathlib
 import re
 import sys
 import typing as _t
+import urllib.parse
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import auto_run  # noqa: E402
+from cecelia.effectiveness.git_context import git_output, merged_pr_heads  # noqa: E402
 from cecelia.effectiveness.log import append_event  # noqa: E402
 from cecelia.effectiveness.public_text import defuse, leaks, show_tags  # noqa: E402
 
@@ -68,9 +70,12 @@ _run_reviews = _load_sibling("run_reviews")
 LABEL = _issues.AGENT_FOUND_LABEL
 #: The last line of every agent-found issue.
 FOOTER = "🤖 Filed by Claude Code (`agent-found`): the nightly judge verifies it, then a fix run or the maintainer takes it."
-#: Where a defect is, as the body states it: one line, read back without prose parsing. The weekly judge's
-#: issues linked it.
-WHERE = re.compile(r"^\*\*Where:\*\* \[?`([^`:\s]+):(\d+)`", re.M)
+#: Said of a place with no link: nothing shows that main has that line there.
+UNLINKED = "(line may differ on main)"
+#: What follows a place's path and line (`place`): the rest of its link, or `UNLINKED`.
+_TAIL = rf"(?:\]\([^)\s]*\))?(?: {re.escape(UNLINKED)})?"
+#: Where a defect is, as the body states it: one line, read back without prose parsing.
+WHERE = re.compile(rf"^\*\*Where:\*\* \[?`([^`:\s]+):(\d+)`{_TAIL}", re.M)
 _WHERE_ARG = re.compile(r"^([^:\s]+):(\d+)$")
 #: What makes it worth an issue, as the text states it: one line each, first word fixed.
 _EVIDENCE = re.compile(r"^(?:[-*] )?(?:\*\*)?(Wrong result|Hit):(?:\*\*)?[ \t]*\S", re.M | re.I)
@@ -82,7 +87,10 @@ _WHO = re.compile(rf"^(?:[-*] )?(?:\*\*)?{WHO}:(?:\*\*)?[ \t]*\S", re.M | re.I)
 #: The most words of an issue, title included, and of each place added to it.
 MAX_WORDS, SITE_WORDS = 60, 20
 #: A place added to an issue: one more site of its cause.
-ALSO = re.compile(r"^- Also: `([^`:\s]+):(\d+)`: (.+)$", re.M)
+ALSO = re.compile(rf"^- Also: \[?`([^`:\s]+):(\d+)`{_TAIL}: (.+)$", re.M)
+_LINKED_AT = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/blob/([0-9a-f]{40})/")
+#: `path:line` → the full SHA of a commit on main that has the line as it was read, or None when nobody knows one.
+CommitOf = _t.Callable[[str], "str | None"]
 #: Our own tooling: what goes wrong there is filed only when it broke a real night, commit or score.
 OWN_TOOLS = re.compile(r"^(?:scripts|\.claude|\.githooks|\.github|docs/ai-assist|python/cecelia/effectiveness)/")
 #: The full finding behind an issue, which stays in the local log: `{number, text}`.
@@ -93,10 +101,11 @@ NO_EVIDENCE = (f"not filed: the text has no `{WRONG_RESULT}: …` line (a wrong 
                f"that someone would use) and no `{HIT}: …` line (the run, log or report where it was met; a case "
                "built to check the code doesn't count). A defect that is neither isn't filed: fix it, or call it "
                "minor in the PR description")
-#: With `run_reviews.EVENT`, the rows of the local log that become issues (`file_logged`).
+#: A commit changed the test of a reproduced finding (`edited_repros`).
 TEST_EDITED_EVENT = "result_review_test_edited"
-#: Logged when one did, or was seen again while its issue is open: `{key, row_ts, number, runs}`. `number` is
-#: None for one the weekly judge had dismissed without an issue (`settle_swept`).
+#: Logged when a `run_reviews.EVENT` row became an issue (`file_logged`) or was seen again while its issue is open, and
+#: when an edited repro was answered (`settle_repro`): `{key, row_ts, number, runs}`. `number` is None for one that
+#: needed no issue, or that the weekly judge had dismissed (`settle_swept`).
 FILED_EVENT = "issue_filed"
 #: How such an issue names its row, so the judge can add what the log says, which stays off GitHub.
 LOG_KEY = re.compile(r"^Log key: `([\w-]+)`", re.M)
@@ -112,9 +121,40 @@ class AgentFoundError(RuntimeError):
     pass
 
 
-def body(text: str, where: str | None, uids: _t.Collection[str] = ()) -> str:
-    lines = [f"**Where:** `{where}`", ""] if where else []
-    return "\n".join([*lines, show_tags(defuse(text.strip(), uids)), "", "---", FOOTER]) + "\n"
+def pushed_commit(where: str, root: pathlib.Path = _REPO) -> str | None:
+    """The commit of main that checkout `root` is based on, when its file at `where` is as that commit has it, uncommitted
+    changes included; else None. On main, so the link outlives the branch."""
+    file, _, line = where.rpartition(":")
+    base = git_output("merge-base", "HEAD", "origin/main", cwd=str(root))
+    text = git_output("show", f"{base}:{file}", cwd=str(root), errors="replace") if base else None
+    if text is None or not 1 <= int(line) <= len(text.splitlines()):
+        return None
+    return base if git_output("diff", "--quiet", base, "--", file, cwd=str(root)) is not None else None
+
+
+def unknown_commit(where: str) -> None:
+    """`CommitOf` a place whose text nobody can compare any more."""
+    return None
+
+
+def linked_commit(said: str) -> str | None:
+    """The commit a place's line in an issue links to."""
+    return m[1] if (m := _LINKED_AT.search(said)) else None
+
+
+def place(where: str, repo: str, commit: str | None) -> str:
+    """`where` as an issue shows it: a link to the line at `commit`, or plain and marked `UNLINKED`."""
+    file, _, line = where.rpartition(":")
+    return (f"[`{where}`](https://github.com/{repo}/blob/{commit}/{urllib.parse.quote(file)}#L{line})" if commit
+            else f"`{where}` {UNLINKED}")
+
+
+def body(text: str, where: str | None, uids: _t.Collection[str] = (), *, repo: str, commit_of: CommitOf = pushed_commit) -> str:
+    def shown(at: str) -> str:
+        return place(at, repo, commit_of(at))
+    lines = [f"**Where:** {shown(where)}", ""] if where else []
+    said = ALSO.sub(lambda m: f"- Also: {shown(f'{m[1]}:{m[2]}')}: {m[3]}", show_tags(defuse(text.strip(), uids)))
+    return "\n".join([*lines, said, "", "---", FOOTER]) + "\n"
 
 
 def evidence(text: str) -> list[str]:
@@ -200,13 +240,13 @@ def match(have: _t.Iterable[dict], title: str, where: str | None) -> dict | None
 
 def file_issue(gh: "_issues.Gh", *, title: str, text: str, where: str | None = None,
                uids: _t.Collection[str] = (), new: bool = False, labels: _t.Sequence[str] = (), found: str = "",
-               log_path: pathlib.Path | None = None) -> tuple[int | None, str]:
+               log_path: pathlib.Path | None = None, commit_of: CommitOf = pushed_commit) -> tuple[int | None, str]:
     """File one agent-found issue, locked; (number, what was done). `filed` a new one; or, for one that
     `match`es: `open` already; `noted` on a declined one that stays closed; `reopened`, one of the same title
     that was fixed and is seen again, or was declined and has a new claim (`_new_claim`). `new` files whatever matches; `labels`: more of them.
-    `found`: the full finding, for the local log. None in a dry run. Refuses a text with no evidence line, and a body
+    `found`: the full finding, for the local log. `commit_of`: where the places were read, this checkout unless said. None in a dry run. Refuses a text with no evidence line, and a body
     the public-text backstop flags; the rest of the rule is the command's (`refusal`), so a script's isn't lost."""
-    n, done = _file(gh, title=title, text=text, where=where, uids=uids, new=new, labels=labels)
+    n, done = _file(gh, title=title, text=text, where=where, uids=uids, new=new, labels=labels, commit_of=commit_of)
     if n is not None:
         keep_evidence(n, found, log_path)
     return n, done
@@ -220,7 +260,7 @@ def _new_claim(had: dict, why: _t.Sequence[str]) -> bool:
 
 
 def _file(gh: "_issues.Gh", *, title: str, text: str, where: str | None, uids: _t.Collection[str], new: bool,
-          labels: _t.Sequence[str]) -> tuple[int | None, str]:
+          labels: _t.Sequence[str], commit_of: CommitOf) -> tuple[int | None, str]:
     if where and not _WHERE_ARG.match(where):
         raise AgentFoundError(f"--where {where!r}: give a repo-relative path:line, e.g. app/src/qc.jl:694")
     title = " ".join(title.split())
@@ -229,16 +269,13 @@ def _file(gh: "_issues.Gh", *, title: str, text: str, where: str | None, uids: _
     why = evidence(text)
     if not why:
         raise AgentFoundError(NO_EVIDENCE)
-    text_out = body(text, where, uids)
+    text_out = body(text, where, uids, repo=gh.repo, commit_of=commit_of)
     hits = leaks(title + "\n" + text_out, uids)
     if hits:
         raise AgentFoundError("not filed, the body still carries: " + "; ".join(hits))
     had = None if new else match(
         # and the weekly judge's own that are still open: a place can have been added to one
         [*gh.issues(gh.login(), label=LABEL), *gh.issues(gh.login(), label=_issues.LEGACY_LABEL, state="open")], title, where)
-    if had and had["state"] != "open" and gh.held(had["number"]):   # nothing may be written there yet
-        text_out = body(f"{text.strip()}\n\nSeen before as issue {had['number']}.", where, uids)
-        had = None
     declined = had is not None and had.get("state_reason") == "not_planned"
     if had and had["state"] == "open":
         return had["number"], "open"
@@ -271,7 +308,8 @@ def _being_fixed(n: int) -> bool:
 
 
 def add_sites(gh: "_issues.Gh", n: int, sites: _t.Sequence[tuple[str, str]], *, found: str = "", labels: _t.Sequence[str] = (),
-              uids: _t.Collection[str] = (), path: pathlib.Path | None = None, log_path: pathlib.Path | None = None) -> None:
+              uids: _t.Collection[str] = (), path: pathlib.Path | None = None, log_path: pathlib.Path | None = None,
+              commit_of: CommitOf = pushed_commit) -> None:
     """Add places (`path:line`, what goes wrong there) to open issue `n`'s text, and have it verified again (D3).
     `labels`: what they add to its evidence. Not to one being fixed, whose PR would close it without them, nor to the maintainer's own."""
     backlog = _load_sibling("backlog")
@@ -287,7 +325,7 @@ def add_sites(gh: "_issues.Gh", n: int, sites: _t.Sequence[tuple[str, str]], *, 
             raise AgentFoundError(f"an added place gets at most {SITE_WORDS} words, this has {len(said.split())}: {said[:80]}")
     old = next(i for i in gh.issues(gh.login(), state="open") if i["number"] == n)["body"].replace("\r\n", "\n")
     listed = {f"{m[1]}:{m[2]}" for rx in (WHERE, ALSO) for m in rx.finditer(old)}
-    more = [f"- Also: `{where}`: {show_tags(defuse(' '.join(said.split()), uids))}" for where, said in sites if where not in listed]
+    more = [f"- Also: {place(where, gh.repo, commit_of(where))}: {show_tags(defuse(' '.join(said.split()), uids))}" for where, said in sites if where not in listed]
     add = [x for x in labels if x not in b["labels"]]
     if more:
         text, rule, foot = old.partition("\n---\n")
@@ -321,17 +359,8 @@ def _run_issue(row: dict) -> dict:
     commit = f" The app was on `{row['commit'][:8]}`." if row.get("commit") else ""
     return {"title": f"{title.replace('`', '')} [{p['key']}]",
             "text": f"{HIT}: {hit}{commit}\n\nLog key: `{p['key']}` (the message is in the maintainer's local log).",
-            "where": f"{p['file']}:{p['line']}" if p.get("file") and p.get("line") else None}
-
-
-def _test_edited_issue(row: dict) -> dict:
-    p, at = row["payload"], (row.get("commit") or "?")[:8]
-    return {"title": f"A reproduced finding's test was changed after {at}: {p.get('file')} [{p['slug']}]",
-            "text": f"{HIT}: the commit after `{at}` on `{row.get('branch') or '?'}` changed the repro of `{p['slug']}`. "
-                    f"Its reason: {clip(p.get('reason') or 'none given', 20)}\n\n"
-                    f"Is the wrong result it showed gone, or was it never one?\n\nLog key: `{p['slug']}`.",
-            "found": f"The reason given for changing the repro: {p.get('reason') or 'none given'}",
-            "where": f"{p['file']}:1" if p.get("file") else None}
+            "where": f"{p['file']}:{p['line']}" if p.get("file") and p.get("line") else None,
+            "commit_of": unknown_commit}   # the app that ran may have had uncommitted changes
 
 
 def _answer(p: dict, have: dict | None, issue: dict) -> str:
@@ -354,8 +383,8 @@ def label_names(issue: dict) -> list[str]:
     return [x["name"] if isinstance(x, dict) else x for x in issue.get("labels") or []]
 
 
-def _filed(k: str, row: dict, number: int | None, runs: int, log_path: pathlib.Path | None) -> dict:
-    return append_event(FILED_EVENT, {"key": k, "row_ts": row["ts"], "number": number, "runs": runs},
+def _filed(k: str, row: dict, number: int | None, runs: int, log_path: pathlib.Path | None, **more: _t.Any) -> dict:
+    return append_event(FILED_EVENT, {"key": k, "row_ts": row["ts"], "number": number, "runs": runs, **more},
                         session="judge", commit=None, branch=None, log_path=log_path)
 
 
@@ -384,34 +413,72 @@ def settle_swept(gh: "_issues.Gh", events: _t.Sequence[dict], bugs: _t.Iterable[
     return out
 
 
+def edited_repros(events: _t.Sequence[dict], *, heads: _t.Callable = merged_pr_heads) -> list[dict]:
+    """The reproduced findings whose test a merged commit changed since, each a bug for verify (`verify.nightly`): is
+    its wrong result back? Asked locally (`rows`: the log rows it answers), not on GitHub: only a wrong result that is
+    back is an issue. An edit whose branch hasn't merged, or that GitHub can't say it of, waits."""
+    done = {(r["payload"]["key"], r["payload"]["row_ts"]) for r in events if r.get("event") == FILED_EVENT}
+    findings, edits, merged = {}, {}, {}
+    for r in events:
+        p = r.get("payload") or {}
+        if r.get("event") == "result_review_finding" and p.get("slug"):
+            findings[p["slug"]] = p
+        elif r.get("event") == TEST_EDITED_EVENT and r["ts"] > SWEPT and (p["slug"], r["ts"]) not in done:
+            edits.setdefault(p["slug"], []).append(r)
+
+    def on_main(r: dict) -> bool:
+        if r.get("branch") not in merged:
+            merged[r["branch"]] = heads(r["branch"], cwd=str(_REPO)) if r.get("branch") else None
+        return any((pr.get("mergedAt") or "") >= r["ts"] for pr in merged[r["branch"]] or ())
+    out = []
+    for slug, rows in edits.items():
+        rows, f = [r for r in rows if on_main(r)], findings.get(slug) or {}
+        if rows:
+            p = rows[-1]["payload"]
+            out.append({"id": slug, "key": slug, "kind": "result", "marker": "reproduced finding, its test changed since",
+                        "rows": rows, "file": f.get("file") or p.get("file"), "line": f.get("line") or 1,
+                        "area": _issues._areas.issue_area(f.get("file") or p.get("file"), ""), "found": f.get("desc") or "",
+                        "desc": "Does this code give the wrong result below? Its fix merged, and later a commit changed the "
+                                f"test that showed it, `{p.get('file')}`. The reason given: {p.get('reason') or 'none'}. That "
+                                "edit is no defect in itself, and neither is a test that checks less now: `fix` or `decide` "
+                                "only when the wrong result is there, `fixed` when it is gone, `dismiss` when it never was "
+                                f"one.\n\nThe finding: {f.get('desc') or 'not in the log; read the test'}"})
+    return out
+
+
+def settle_repro(b: dict, number: int | None, log_path: pathlib.Path | None = None) -> None:
+    """Log verify's answer to an `edited_repros` bug, with the issue when its wrong result is back."""
+    for row in b["rows"]:
+        _filed(b["key"], row, number, 1, log_path, verify=b["verify"])
+
+
 def file_logged(gh: "_issues.Gh", events: _t.Sequence[dict], *, uids: _t.Collection[str] = (),
                 log_path: pathlib.Path | None = None) -> list[dict]:
-    """An issue for each agent-run error, run review and edited repro test logged since `SWEPT`; the
-    `FILED_EVENT` rows written. One key is one issue, found by the key, since a repeated error's count grows
-    (`_answer`); each edit of a repro is its own. One that can't be filed is printed and tried again the next
-    night."""
+    """An issue for each agent-run error and run review logged since `SWEPT`; the `FILED_EVENT` rows written. One key
+    is one issue, found by the key, since a repeated error's count grows (`_answer`). One that can't be filed is
+    printed and tried again the next night."""
     last, done, issues, out = {}, set(), None, []
     for r in events:
         if r.get("event") == FILED_EVENT:
             last[r["payload"]["key"]] = r["payload"]
             done.add((r["payload"]["key"], r["payload"]["row_ts"]))
     for row in events:
-        p, edited = row.get("payload") or {}, row.get("event") == TEST_EDITED_EVENT
-        k = p.get("slug") if edited else p.get("key") if row.get("event") == _run_reviews.EVENT else None
+        p = row.get("payload") or {}
+        k = p.get("key") if row.get("event") == _run_reviews.EVENT else None
         if not k or row.get("ts", "") <= SWEPT or (k, row["ts"]) in done:
             continue
         if issues is None:
             issues = {i["number"]: i for i in gh.issues(gh.login(), label=LABEL)}
             # the weekly judge's own issues for older keys
             issues |= {i["number"]: i for i in gh.issues(gh.login(), label=_issues.LEGACY_LABEL)}
-        have = None if edited else last.get(k)
+        have = last.get(k)
         issue = issues.get(have["number"], {}) if have else {}
-        what = "file" if edited else _answer({**p, "_ts": row["ts"]}, have, issue)
+        what = _answer({**p, "_ts": row["ts"]}, have, issue)
         if what == "skip":
             continue
         try:
             if what == "file":   # `new`: the key decides, so a title close to a declined one's mustn't
-                new = (_test_edited_issue if edited else _run_issue)(row)
+                new = _run_issue(row)
                 # filed on a night that failed before its row was written: the title names the key
                 n = next((i for i, x in issues.items() if x["state"] == "open" and x.get("title") == new["title"]), None)
                 if n is None:
@@ -469,16 +536,14 @@ def main(argv: list[str] | None = None) -> int:
     text, found = split_evidence(text)
     gh, uids = _issues.unattended(dry=args.dry_run), _issues.known_uids()
     try:
-        if args.add_to and not gh.held(args.add_to):
+        if args.add_to:
             add_sites(gh, args.add_to, [(args.where or "", title)], found="\n\n".join(x for x in (text, found) if x),
                       labels=evidence(text), uids=uids)
             print(f"{'would add' if args.dry_run else 'added'}: {_issues.issue_url(gh.repo, args.add_to)}")
             return 0
         if why := refusal(title, text, args.where):
             raise AgentFoundError(why)
-        if args.add_to:   # nothing may be written there yet
-            text += f"\n\nSame cause as issue {args.add_to}."
-        elif not args.new_cause:
+        if not args.new_cause:
             like = near(gh.issues(gh.login(), state="open"), title, args.where)
             if like and not any(" ".join(i["title"].split()) == title for i in like):
                 print("agent-found: not filed yet. Open already, on this file or with a like title:", file=sys.stderr)
@@ -486,13 +551,13 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  #{i['number']}  {i['title']}", file=sys.stderr)
                 print("The same cause as one of them: `--add-to N`. None of them: `--new-cause`.", file=sys.stderr)
                 return 1
-        n, done = file_issue(gh, title=title, text=text, where=args.where, uids=uids, new=bool(args.new_cause or args.add_to),
+        n, done = file_issue(gh, title=title, text=text, where=args.where, uids=uids, new=bool(args.new_cause),
                              found=found)
     except (AgentFoundError, _issues.GhError) as e:
         print(f"agent-found: {e}", file=sys.stderr)
         return 1
     if args.dry_run:
-        print(f"[{', '.join([LABEL, *evidence(text)])}] {title}\n\n{body(text, args.where)}")
+        print(f"[{', '.join([LABEL, *evidence(text)])}] {title}\n\n{body(text, args.where, uids, repo=gh.repo)}")
         return 0
     said = {"filed": "filed", "open": "already open", "reopened": "seen before, reopened",
             "noted": "declined before: noted there, still closed (`--new-cause` if it is another defect)"}[done]

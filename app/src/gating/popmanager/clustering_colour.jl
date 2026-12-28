@@ -85,6 +85,12 @@ end
 const _CLUSTER_QC_FUNS = Dict(:cell  => ("clustPops.cluster" => "clust", "clustRegions.cluster" => "region"),
                               :track => ("clustTracks.cluster" => "trackclust",))
 
+function _cluster_qc_family(pop_type::AbstractString, table::Symbol)
+    prefix = _cluster_measure_prefix(pop_type)
+    (; table_path = table === :track ? img_track_props_path : img_label_props_path,
+       live = (cols, k) -> prefix * k in cols, any_live = cols -> any(c -> startswith(c, prefix), cols))
+end
+
 """
     prune_stale_cluster_qc!(img, vn; table=:cell, on_log) -> nothing
 
@@ -96,12 +102,8 @@ left (`prune_stale_run_qc!`). Every path that drops cluster columns calls it: a 
 the correction composite's restore, a track-measures rebuild, a re-track, a track-set delete.
 """
 function prune_stale_cluster_qc!(img, vn::AbstractString; table::Symbol = :cell, on_log = _ -> nothing)
-    tpath = table === :track ? (s -> img_track_props_path(img, s)) : (s -> img_label_props_path(img, s))
     for (fun, pop_type) in _CLUSTER_QC_FUNS[table]
-        prefix = _cluster_measure_prefix(pop_type)
-        prune_stale_run_qc!(img, vn, (fun,); table_path = tpath, on_log,
-                            live = (cols, k) -> prefix * k in cols,
-                            any_live = cols -> any(c -> startswith(c, prefix), cols))
+        prune_stale_run_qc!(img, vn, (fun,), _cluster_qc_family(pop_type, table); on_log)
     end
     nothing
 end

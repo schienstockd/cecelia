@@ -325,6 +325,9 @@ export function drawArrows(arrows: Arrow[], ink: Record<string, string>, look: t
     const upright = r.side === 't' || r.side === 'b', gap = 4, head = 20, colour = ink[r.colour ?? 'step']
     const a = at(from, r.side, r.at ?? 0.5), z = at(to, r.toSide, r.toAt === '=' ? 0 : r.toAt ?? 0.5)
     if (r.toAt === '=') z[upright ? 0 : 1] = a[upright ? 0 : 1]
+    // `=` runs straight on, whether or not the block is still there
+    const [lo, hi] = upright ? [to.left, to.right] : [to.top, to.bottom], end = z[upright ? 0 : 1]
+    if (end < lo + 8 || end > hi - 8) problems.push(`arrow ${r.from} → ${r.to} misses ${r.to} by its ${upright ? 'left or right' : 'top or bottom'} edge`)
     const n = out[r.toSide]
     const [ax, ay] = [a[0] + out[r.side][0] * gap, a[1] + out[r.side][1] * gap], [zx, zy] = [z[0] + n[0] * gap, z[1] + n[1] * gap]
     const pts = [[ax, ay]]
