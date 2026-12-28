@@ -272,7 +272,7 @@ judge the result. The audits filed 45 issues. Among the open ones that can chang
 - **Behaviour:** HMM states depend on the order the measures are picked in (#3395); motif classes follow
   turning angle almost alone (#3401).
 - **Clustering:** rare states can merge at the default resolution (#3387); cells without neighbours join the
-  most mixed region (#3431); whole-track measures can be dropped without a word (#3430).
+  most mixed region (#3431).
 - **Spatial:** frames with few cells get no neighbours (#3388); the image border can count as a region edge
   (#3432, #3433); a rare population can read as enriched where it has no cell (#3441); a cell in both
   contact populations touches itself (#3440); padding from drift correction dilutes a

@@ -5,8 +5,9 @@
 #
 #   • `pop_gate_hashes(m)` — one short content hash per population over its whole GATE DEFINITION: its
 #     own gate/filter/boolean record, its parent's hash (membership is ∩ parent, so a moved parent gate
-#     changes every hash under it), the hashes of the pops a boolean combines, and — for a gate on a
-#     position axis — the map's `spatial_unit`. Name, path, uid, colour, show and author stamps are NOT
+#     changes every hash under it), the hashes of the pops a boolean combines, for a "mostly <child>" pop
+#     the hashes of the sub-populations its tracks are called among and the threshold, and — for a gate on
+#     a position axis — the map's `spatial_unit`. Name, path, uid, colour, show and author stamps are NOT
 #     in it: a rename or recolour keeps the hash. It names the gate, not the data it is applied to: a
 #     re-segmentation or a corrected pixel size changes the cells under the same hash (the run log's
 #     `inputs` / `replaces` record those). The scheduler stamps the hashes of the pops a
@@ -42,8 +43,9 @@ _gate_canon(x::AbstractDict) =
 _gate_canon(x::AbstractVector) = "[" * join((_gate_canon(v) for v in x), ",") * "]"
 _gate_canon(x) = JSON3.write(x)
 
-# What a population's OWN record says about its cells (no parent, no identity, no ornaments).
-function _pop_own_defn(p::Population)::Dict{String,Any}
+# What a population's OWN record says about its cells (no parent, no identity, no ornaments). `m` is the
+# map `p` is in: a "mostly <child>" pop's threshold and level are stored on its parent.
+function _pop_own_defn(m::PopulationTree, p::Population)::Dict{String,Any}
     d = Dict{String,Any}()
     p.gate === nothing || (d["gate"] = gate_shape_spec(p.gate))   # a split gate's `group` id is not its shape
     if p.filter_measure !== nothing || p.filter_conditions !== nothing
@@ -58,7 +60,12 @@ function _pop_own_defn(p::Population)::Dict{String,Any}
     p.boolean_op === nothing || (d["boolean"] = boolean_spec(p))
     p.is_track && (d["is_track"] = true)
     p.explicit_labels === nothing || (d["labels"] = sort(p.explicit_labels))
-    p.track_class_of === nothing || (d["trackClassOf"] = p.track_class_of)
+    if p.track_class_of !== nothing         # what `_track_class_mask` calls a track by
+        s = track_class_settings(get(m.pops, p.parent, nothing))
+        lv = _class_level_for(m, p.parent, p.track_class_of, s.level)
+        d["trackClass"] = Dict{String,Any}("of" => p.track_class_of, "threshold" => s.threshold,
+            "among" => lv === nothing ? String[] : sort(track_class_children(m, p.parent; level = lv)))
+    end
     d
 end
 
@@ -84,10 +91,15 @@ function _pop_gate_hash!(memo::Dict{String,String}, m::PopulationTree, path::Abs
     path in visiting && return "cycle"      # only reachable by hand-editing a sidecar
     push!(visiting, path)
     p = m.pops[path]
-    d = _pop_own_defn(p)
+    d = _pop_own_defn(m, p)
     if haskey(d, "boolean")                 # a combination's cells are its terms' cells: hash those
         d["boolean"]["pops"] = [_pop_gate_hash!(memo, m, r, visiting) for r in d["boolean"]["pops"]]
         d["boolean"]["not"]  = [_pop_gate_hash!(memo, m, r, visiting) for r in d["boolean"]["not"]]
+    end
+    if haskey(d, "trackClass")              # …and a track's class turns on every sub-population it could be in
+        c = d["trackClass"]
+        c["of"] = _pop_gate_hash!(memo, m, c["of"], visiting)
+        c["among"] = sort!([_pop_gate_hash!(memo, m, r, visiting) for r in c["among"]])
     end
     d["parent"] = _pop_gate_hash!(memo, m, p.parent, visiting)
     pop_has_spatial_gate(p) && (d["spatial_unit"] = m.spatial_unit)
@@ -118,7 +130,10 @@ function _gating_changes(prev::Union{PopulationTree,Nothing}, new::PopulationTre
             push!(out, Dict{String,Any}("kind" => "delete", "path" => o.path, "previousHash" => oh[o.path]))
         else
             moved = o.path != n.path
-            changed = (unit_changed && pop_has_spatial_gate(n)) || _gate_canon(_pop_own_defn(o)) != _gate_canon(_pop_own_defn(n))
+            # an equal hash under a changed record is a renamed term: the same cells, no change
+            changed = nh[n.path] != oh[o.path] &&
+                ((unit_changed && pop_has_spatial_gate(n)) ||
+                 _gate_canon(_pop_own_defn(prev, o)) != _gate_canon(_pop_own_defn(new, n)))
             (moved || changed) || continue
             c = Dict{String,Any}("kind" => changed ? "change" : "move", "path" => n.path,
                                  "hash" => nh[n.path], "previousHash" => oh[o.path])
@@ -169,13 +184,13 @@ function gate_state_for_hash(task_dir::AbstractString, value_name::AbstractStrin
     find(m) = (for (p, h) in pop_gate_hashes(m); h == hash && return p; end; nothing)
     cur = load_pop_tree(task_dir, value_name; pop_type = pop_type, backfill_save = false)
     p = find(cur)
-    p === nothing || return (; path = p, definition = _pop_own_defn(cur.pops[p]), at = nothing, current = true)
+    p === nothing || return (; path = p, definition = _pop_own_defn(cur, cur.pops[p]), at = nothing, current = true)
     for e in Iterators.reverse(read_gating_history(task_dir, value_name; pop_type = pop_type))
         prev = get(e, :previous, get(e, "previous", nothing))
         prev isa AbstractDict || continue
         m = try from_tree(json_native(prev)) catch; continue end
         p = find(m)
-        p === nothing || return (; path = p, definition = _pop_own_defn(m.pops[p]),
+        p === nothing || return (; path = p, definition = _pop_own_defn(m, m.pops[p]),
                                    at = string(get(e, :at, get(e, "at", ""))), current = false)
     end
     nothing

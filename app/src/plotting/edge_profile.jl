@@ -190,7 +190,7 @@ function edge_profile_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
         cols = isempty(chosen) ? nothing : region_edge_columns(obs, chosen; prefer_ns = (i = findfirst(==('.'), m)) === nothing ? nothing : m[1:prevind(m, i)])
         cols === nothing && (push!(skipped, String(uid)); continue)
         mm = _named_measure([img], vn, m)
-        isempty(var_cols) && (var_cols = _var_measure_set(img, vn))
+        union!(var_cols, _var_measure_set(img, vn))
         want = filter(!isempty, unique(String[mm, cols[1], something(cols[2], ""), ("track_id" in obs ? "track_id" : "")]))
         pops = String[String(t[2]) for t in targets if String(t[1]) == vn]
         d = pop_df(img, pop_type, pops; value_name = vn, granularity = :cell,
