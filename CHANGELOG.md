@@ -20,11 +20,17 @@ These change results when old work is re-run or re-opened:
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **Smoothing with *Gated*** no longer counts the empty border of a drift-corrected movie as noise-free, so movies that drifted are smoothed as much as those that didn't. Re-run those.
+- **Smoothing with *Farneback*, and Flow-based registration,** now follow motion in dim images, and in images with values in 0–1. Both left them almost unmoved before. Re-run those.
+- **Flow-based registration, Within-stack alignment, Bin, Resample Z, Bit depth, projections and staining-cycle registration** round to whole counts instead of cutting the fraction off. Too-large sums clip. Re-run dim images.
 - **Cluster tracks when the first image has no tracks** left out speed, straightness and other whole-track measures. A picked measure no image has now stops the run. Re-run such sets.
 - **Results on "mostly X" populations** go out of date when a gate or threshold behind them changes. Existing ones show so once; re-run them.
+- **t-tests and ANOVA on values with no spread** give p = 1 for equal groups, otherwise no p. They failed or gave p = 0.
+- **Track plots over images where some lack the population** now skip those images. They stopped with an error.
 
 ### Added
 
+- **Find leads**: Claude looks through a set for differences you have not asked about. Claim or drop them on the Blackboard. It is the light bulb beside Checks.
 - **Touching cells on the track timeline**: tracks broken where two cells merged are flagged, with a suggested join. New **Swap** edit for cells that changed places.
 - **Compare Cellpose models before a run**: tick models under Compare in preview to see their outlines side by side in the viewer, same region and settings.
 - **Cellpose-DINO models**: pick one in the Cellpose form and install it from there. The small one needs about a quarter of the GPU memory.

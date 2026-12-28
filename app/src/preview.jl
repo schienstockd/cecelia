@@ -103,7 +103,9 @@ _is_probe_code_bug(e) = e isa MethodError || e isa UndefVarError
 # answers "no preview backend" for it.
 # 25: `compare` on a segmentation preview (several models, one region); a protocol-24 worker ignores it,
 # so each compared model would overwrite the form's mask and send no outlines.
-const PREVIEW_PROTOCOL = 25
+# 26: the smoothing preview takes the gate's noise from the data area and scales the flow guide, as the run
+# does; a protocol-25 worker would show the old smoothing.
+const PREVIEW_PROTOCOL = 26
 const PREVIEW_WORKER = joinpath(@__DIR__, "..", "..", "preview", "preview_worker.py")
 
 # `env` is the pixi env the worker runs in — `nothing` for the default (cellpose 4), `:cellpose_v3` for
