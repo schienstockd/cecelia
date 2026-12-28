@@ -40,6 +40,7 @@ The full workflow — branching, commits, PRs, and releases — is documented in
   `docs/`, `chore/`, `refactor/`). **Never commit or push to `main` directly** —
   everything lands via a pull request.
 - Keep a branch scoped to one logical change.
+- Every change is checked against [`docs/MAINTAINABILITY.md`](docs/MAINTAINABILITY.md).
 - **Every change ships with tests and docs.** The package must stay verifiable
   headlessly from the Julia REPL, without the GUI.
 
