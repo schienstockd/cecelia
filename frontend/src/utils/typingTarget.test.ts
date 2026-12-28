@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isTypingTarget, escapeClearsSelection, nudgesSelection } from './typingTarget'
+import { isTypingTarget, escapeClearsSelection, nudgesSelection, takesText } from './typingTarget'
 
 const ev = (target: unknown) => ({ target }) as unknown as Event
 
@@ -13,6 +13,17 @@ describe('isTypingTarget', () => {
     expect(isTypingTarget(ev({ tagName: 'DIV', isContentEditable: false }))).toBe(false)
     expect(isTypingTarget(ev({ tagName: 'BUTTON', isContentEditable: false }))).toBe(false)
     expect(isTypingTarget(ev(null))).toBe(false)
+  })
+})
+
+describe('takesText', () => {
+  it('is true in a text field, not on a toggle, a slider or a canvas', () => {
+    expect(takesText({ tagName: 'INPUT', type: 'text' })).toBe(true)
+    expect(takesText({ tagName: 'TEXTAREA' })).toBe(true)
+    expect(takesText({ tagName: 'INPUT', type: 'checkbox' })).toBe(false)
+    expect(takesText({ tagName: 'INPUT', type: 'range' })).toBe(false)
+    expect(takesText({ tagName: 'INPUT', type: 'color' })).toBe(false)
+    expect(takesText({ tagName: 'CANVAS' })).toBe(false)
   })
 })
 

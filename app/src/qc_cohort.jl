@@ -35,8 +35,9 @@ const COHORT_METRICS = Dict{String,Vector{String}}(
     # the image whose registration disagreed with itself (`residualPx`) or whose canvas had to grow
     # far more than its peers (`canvasExpansion`) is exactly what a cohort check should surface —
     # neither is visible from the image alone without knowing what normal looks like for that set.
+    # `smoothedAwayPx`: motion left in by the trajectory smoothing, absent when it was off.
     "cleanupImages.driftCorrect" => ["residualPx", "canvasExpansion", "maxDriftPx",
-                                     "maxAngleDeg"],
+                                     "maxAngleDeg", "smoothedAwayPx"],
     # flow-based per-pixel registration: peakFlowPx / meanFlowPx are directly
     # cohort-comparable — a movie whose per-pixel deformation the aligner
     # measured much larger than its peers is unusual (worth a second look at

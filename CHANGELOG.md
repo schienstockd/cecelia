@@ -20,6 +20,7 @@ These change results when old work is re-run or re-opened:
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **AF correction, bleedthrough** is looked for in the whole stack; it could miss leaks in the last planes of large ones, and counted the border drift correction adds. Re-run those.
 - **Smoothing with *Gated*** no longer counts the empty border of a drift-corrected movie as noise-free, so movies that drifted are smoothed as much as those that didn't. Re-run those.
 - **Smoothing with *Farneback*, and Flow-based registration,** now follow motion in dim images, and in images with values in 0–1. Both left them almost unmoved before. Re-run those.
 - **Flow-based registration, Within-stack alignment, Bin, Resample Z, Bit depth, projections and staining-cycle registration** round to whole counts instead of cutting the fraction off. Too-large sums clip. Re-run dim images.
@@ -30,7 +31,10 @@ These change results when old work is re-run or re-opened:
 
 ### Added
 
-- **Find leads**: Claude looks through a set for differences you have not asked about. Claim or drop them on the Blackboard. It is the light bulb beside Checks.
+- **Undo on the Analysis board**: take back a layout change, or a plot you added, removed or moved, with the buttons or Ctrl+Z.
+- **Clear a selection made on a plot**, with the button or Esc, on every page with summary plots and the Analysis board. Shift-click adds or removes a dot.
+- **Add the next chain step from a dot**: drag it to empty space and pick a step, connected and filled in. Steps that use the output come first.
+- **Find leads** (the light bulb beside Checks): Claude looks through a set for differences you have not asked about. Claim or drop each one.
 - **Touching cells on the track timeline**: tracks broken where two cells merged are flagged, with a suggested join. New **Swap** edit for cells that changed places.
 - **Compare Cellpose models before a run**: tick models under Compare in preview to see their outlines side by side in the viewer, same region and settings.
 - **Cellpose-DINO models**: pick one in the Cellpose form and install it from there. The small one needs about a quarter of the GPU memory.
@@ -39,6 +43,7 @@ These change results when old work is re-run or re-opened:
 - **Fine**: select a flagged track on the track timeline to see why it is flagged, and take a flag off the list. Take it back under *Flagging*.
 - **Correct a segmentation in the viewer**: Edit → draw, paint, split, merge or delete cells. *Update measures* keeps tracks and clusters.
 - **Correct tracks in the viewer**: Edit → Tracks, then link a track to the right cell, break it, or draw a missed cell into it. *Update measures* writes the edits.
+- **Drift correction warns** when Trajectory smoothing left fast motion, such as breathing, in the movie.
 
 ### Changed
 
@@ -55,10 +60,13 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Dragging the Analysis board's column or row slider** down and back no longer loses plots.
+- **A step dragged into a chain** lands under the pointer, not to the left of it.
 - **Splitting a cell after a multi-pass segmentation** keeps its `pass`: the new part no longer drops out of populations filtered on it. Cells split before this stay as they are.
 - **Correcting tracks removes motifs found on the old ones**, as it does HMM states. Motif plots mixed old and new tracks; run Motif discovery again after a correction.
 - **Correcting tracks that divide**: with Track branching on, daughters now follow the cell that divided when you join, split or remove it. They kept naming the old track.
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
+- **Chain: the step after Branching** gets the segmentation Branching read, not the branch network's name. Check that step in chains you already saved.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
 - **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
@@ -67,6 +75,8 @@ These change results when old work is re-run or re-opened:
 - **Methods text for Distance to region edge** says when the image border counts as an edge: sparse cells or drift padding. Check text written from it (#3432).
 - **Methods describes tracking of a whole segmentation**: with no population picked, the report only said the step was run.
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
+- **Methods report counts only the corrections still in your data**: edits a later segmentation or tracking replaced were counted too. Export again (#3204).
+- **Methods report no longer describes old runs with today's method**: what has changed since is left out, or only the run's settings are listed. Export again (#3224).
 - **Methods parameter table** no longer lists untouched settings of a repeatable group (Cellpose models, AF correction channels) as changed. Export again to update an older report (#2980).
 - **Redrawing a gate marks Cluster tracks results out of date** when they used that population's share. Applies to runs made from now on.
 - **Shape measures with few values** (Euler number) plot as amounts also when the first image or segmentation was measured without them.

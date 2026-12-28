@@ -24,6 +24,10 @@ describe('summaryLegend', () => {
     expect(l.startsWith('**A — Straightness.**')).toBe(true)
     expect(l.endsWith('Kruskal-Wallis.')).toBe(true)
   })
+  it('says when a shared cell counts in each population', () => {
+    expect(summaryLegend('A', facts({ whole: 'tracks' }))).toContain(' Shared tracks count in each population. No statistical test.')
+    expect(summaryLegend('A', facts())).not.toContain('Shared')
+  })
   it('at the image level a point is an image mean, n is images', () => {
     const l = summaryLegend('A', facts({ statUnit: 'image', series: [{ pop: 'Tcells/slow', n: 16 }] }))
     expect(l).toContain('Each point is the mean of an image (n = slow 16 images).')

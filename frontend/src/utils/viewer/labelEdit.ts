@@ -2,6 +2,8 @@
 // outlines and the wording. State and requests are `composables/useVwLabelEdit.ts`; the pixels change
 // on the server (`api/src/label_edits_api.jl`, docs/todo/CORRECTION_DIRECT_PLAN.md → P2).
 
+import { undoKey } from '../undoKey'
+
 /** GET `/api/labels/edits`, and what every POST answers with. */
 export interface LabelEditState {
   valueName: string
@@ -88,10 +90,13 @@ export type EditCommand =
 
 /** What a key press means while Edit is on, or null when it isn't Edit's. */
 export function editCommand(
-  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>,
+  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'> & { target?: EventTarget | null },
 ): EditCommand | null {
   const k = e.key.toLowerCase()
-  if (e.ctrlKey || e.metaKey) return k === 'z' && !e.altKey ? { do: e.shiftKey ? 'redo' : 'undo' } : null
+  if (e.ctrlKey || e.metaKey) {
+    const history = undoKey(e)
+    return history && { do: history }
+  }
   if (e.altKey) return null
   if (k === 'escape') return { do: 'escape' }
   if (k === 'delete' || k === 'backspace') return { do: 'delete' }
@@ -100,14 +105,6 @@ export function editCommand(
   if (k === '[' || k === ']') return { do: 'brush', by: k === ']' ? 1 : -1 }
   const tool = EDIT_TOOLS.find(t => t.key.toLowerCase() === k)
   return tool ? { do: 'tool', tool: tool.value } : null
-}
-
-/** Does this element take typed text? Edit's letters stay off there, but not on a toggle or a slider. */
-export function takesText(el: { tagName?: string; type?: string; isContentEditable?: boolean } | null): boolean {
-  if (!el) return false
-  if (el.isContentEditable) return true
-  if (/^(TEXTAREA|SELECT)$/.test(el.tagName ?? '')) return true
-  return el.tagName === 'INPUT' && !/^(checkbox|radio|range|button)$/.test(el.type ?? 'text')
 }
 
 /** The plane to trace against: the cell's nearest plane, when it isn't on plane `z` (ties: the lower). */

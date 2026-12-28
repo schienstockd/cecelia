@@ -4,7 +4,9 @@
   "label": "HMM states",
   "citations": ["10.1109/5.18626", "10.21105/joss.06436"],
   "methodsText": [
-    "Behaviour states were fitted with a {numStates}-state hidden Markov model on {modelMeasurements} of {pops} cells, pooled over all images with each track as its own sequence. Cells missing a value for any of these measures were left out and have no state (speed and turning angle are missing at the start of a track, turning angle also after a missing frame and where a cell didn't move); the cells on either side were treated as consecutive.",
+    "Behaviour states were fitted with a {numStates}-state hidden Markov model on {modelMeasurements} of {pops} cells, pooled over all images with each track as its own sequence. Cells missing a value for any of these measures were left out and have no state (speed and turning angle are missing at the start of a track",
+    { "from": "0.2.15", "fromRun": "tracking.track_measures", "showIf": {}, "text": ", turning angle also after a missing frame and where a cell didn't move" },
+    "); the cells on either side were treated as consecutive.",
     { "showIf": { "noiseFilterMeasurements": { "above": 1 } }, "text": " The measures were first averaged along each track over a centred window of {noiseFilterMeasurements} cells (an even number counts one more)." },
     { "showIf": { "normaliseMeasurements": { "minItems": 1 }, "normaliseTo": ["min", "max", "median", "mean"] }, "text": " Before the fit, each value of {normaliseMeasurements} was divided by the {normaliseTo} over all pooled cells, if it was among these measures and the {normaliseTo} was not 0." },
     { "showIf": { "scaleMeasurements": { "minItems": 1 } }, "text": " Before the fit, each value of {scaleMeasurements} was divided by its standard deviation over all pooled cells, if it was among these measures and varied." },

@@ -35,7 +35,7 @@ Solid: a call or a message. Dotted: a data file both sides read (a schema, a sha
 | Boundary | Julia end | Other end | Contract kept by | Size | Gaps |
 |---|---|---|---|---|---|
 | Julia → Python | `app/src/py_runner.jl` `run_py` | `script_params()` in `python/cecelia/utils/script_utils.py` | params JSON keys; `[PROGRESS] n/total`; exit code | 59 scripts (53 task runners) | none |
-| Vue → Julia, HTTP | route table in `api/src/server.jl`, handlers across `api/src` | `frontend/src/utils/api.ts` (the client), routes named in 146 files | `docs/API.md` → *Route index* | 366 routes in 61 areas | none |
+| Vue → Julia, HTTP | route table in `api/src/server.jl`, handlers across `api/src` | `frontend/src/utils/api.ts` (the client), routes named in 146 files | `docs/API.md` → *Route index* | 367 routes in 61 areas | none |
 | MCP → Julia, HTTP | same routes | `mcp/cecelia_mcp/autonomous.py`, `mcp/cecelia_mcp/client.py` +3 | `mcp/cecelia_mcp` tool specs | 5 files | — |
 | Python → Julia, HTTP | same routes | `python/cecelia/cecelia_client.py`, `python/cecelia/scratch/layers.py` | — | 2 file | — |
 | Vue ↔ Julia, WebSocket | `api/src/sockets.jl` `handle_message` (in), `api/src/server.jl` `broadcast_ws` (out) | `frontend/src/stores/ws.ts` | `WsMsgType` table (in); type strings (out) | 14 in, 48 out | none, none, none |
@@ -66,5 +66,5 @@ Data files named from two or more languages. The 75 task specs (`app/src/tasks/<
 | `popTypeRegistry.json` | Julia, TS/Vue | `app/test/suite/pop_type_registry.jl` +1 |
 | `scratchPlotSpec.json` | Python, TS/Vue | `frontend/src/plots/scratchPlot.browser.test.ts` +1 |
 | `tools.json` | Julia, Python, TS/Vue | `api/test/suite/kiwi_turn.jl` +4 |
-| `track_measures.json` | Julia, TS/Vue | `app/test/suite.jl` +3 |
+| `track_measures.json` | Julia, TS/Vue | `app/test/suite.jl` +5 |
 | `uniforms.json` | Python, TS/Vue | `frontend/src/lib/webgpu/shaderSource.test.ts` |

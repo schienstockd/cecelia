@@ -97,15 +97,19 @@ export function unitCountLabel(ns: number[], noun: { one: string; many: string }
  * SuperPlots, J Cell Biol 219(6):e202001064, doi:10.1083/jcb.202001064): the n, what each point is, and
  * what the test ran on — "n = 5 vs 3 mice · mouse means, cells beneath · Mann-Whitney U (two-sided) on
  * the mouse means". '' when each point is a cell or track (`nLabel` is '' then): no unit to state.
+ * `whole`: the plot keeps a cell (or track) in every population that holds it (`ui.wholePops`), said for any unit.
  * `cellsBeneath`: the SuperPlot cell layer is drawn (box/strip, toggle on) — not whenever the unit is a replicate.
  */
 export function plotCaption(o: {
   nLabel: string; statUnit: StatUnit; imageAgg: ImageAgg; noun: { one: string; many: string }; test?: string
   cellsBeneath?: boolean
+  whole?: 'cells' | 'tracks'
 }): string {
-  if (!o.nLabel || o.statUnit === 'individual') return ''
+  const whole = o.whole ? `shared ${o.whole} in each population` : ''
+  if (!o.nLabel || o.statUnit === 'individual') return whole
   const points = `${o.noun.one} ${IMAGE_AGG_WORD[o.imageAgg].many}`
   const parts = [o.nLabel, o.cellsBeneath ? `${points}, cells beneath` : points]
   if (o.test) parts.push(`${o.test} on the ${points}`)
+  if (whole) parts.push(whole)
   return parts.join(' · ')
 }

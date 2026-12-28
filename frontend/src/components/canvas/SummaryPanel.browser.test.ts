@@ -93,3 +93,31 @@ describe('SummaryPanel Show series picker', () => {
     expect(show.contains(document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2))).toBe(true)
   })
 })
+
+describe('SummaryPanel populations that share cells', () => {
+  const bodies = async (ui: Record<string, unknown>, two = true) => {
+    const sent: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const plot = String(url).includes('/api/plot_data')
+      if (plot) sent.push(JSON.parse(String(init!.body)))
+      return new Response(JSON.stringify(plot ? { chartType: 'boxplot', measure: 'live.track.speed', series: [] } : {}), { headers: { 'Content-Type': 'application/json' } })
+    }))
+    const host = mountInto({ setup() { provide(routeLocationKey, reactive({ path: '/analysis', query: {}, params: {} }) as never) },
+      render: () => h('div', { style: 'width:560px;height:480px;display:flex;flex-direction:column' }, [h(SummaryPanel, {
+        index: 0, active: true, spec: trackSpec as unknown as PlotSpec, projectUid: 'p', imageUid: 'A',
+        series: ['a', 'b'].slice(0, two ? 2 : 1).map(p => ({ valueName: 'T', pop: `/${p}`, popType: 'live' })),
+        seriesColor: () => '#888', ui: { chartType: 'boxplot', ...ui }, docked: true })]) })
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0))
+    await frames(4)
+    return { sent, host }
+  }
+  it('asks to keep a shared cell in each only when the plot says so, and says it under the plot', async () => {
+    const whole = await bodies({ wholePops: true })
+    expect(whole.sent.every(b => b.wholePops === true)).toBe(true)
+    expect(whole.host.textContent).toContain('shared tracks in each population')
+    const plain = await bodies({})
+    expect(plain.sent.some(b => 'wholePops' in b)).toBe(false)
+    expect(plain.host.textContent).not.toContain('shared tracks')
+    expect((await bodies({ wholePops: true }, false)).sent.some(b => 'wholePops' in b)).toBe(false)
+  })
+})

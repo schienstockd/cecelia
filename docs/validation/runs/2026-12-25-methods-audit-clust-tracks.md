@@ -20,11 +20,11 @@ definition before it. scanpy 1.12.6 runs the diffusion map and the pseudotime.
 
 ```methods-audit
 task: clustTracks.cluster
-a7963e44e060  app/src/tasks/clustTracks/cluster.json#methodsText
+847d5c503f68  app/src/tasks/clustTracks/cluster.json#methodsText
 03f88fc9e36d  app/src/tasks/clustTracks/cluster.json#purpose
 7c43c6af8f15  app/src/tasks/clustTracks/cluster.json#useWhen
 94433e82cb74  app/src/tasks/clustTracks/cluster.json#notWhen
-f8900dfd6016  app/src/tasks/clustTracks/cluster.json#citations
+a4535f7e07ea  app/src/tasks/clustTracks/cluster.json#citations
 ffa7b2e3fbc0  app/src/tasks/clustTracks/cluster.json#params.label
 df8b2257cc4a  app/src/tasks/clustTracks/cluster.json#params.default
 3743a96c916e  app/src/tasks/clustTracks/cluster.json#params.options
@@ -116,7 +116,7 @@ Status: **match**, **drift**, **unstated**, **stated elsewhere**, as in the
 
 Citations: scanpy, Leiden, UMAP and PAGA **match** (engine). The diffusion map and pseudotime were **unstated**: added as
 10.1093/bioinformatics/btv325 (Haghverdi 2015) and 10.1038/nmeth.3971 (Haghverdi 2016), the variant scanpy
-implements. Both checked on Crossref 2026-12-25.
+implements. Both checked on Crossref 2026-12-25, and stated for runs since 0.2.12, the first release that computed them.
 
 ### C2 — behaviour no text stated, now in the `methodsText`
 

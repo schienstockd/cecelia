@@ -1,10 +1,11 @@
 import { defineStore, acceptHMRUpdate } from 'pinia'
-import { ref, watch } from 'vue'
+import { reactive, ref, toRaw, watch } from 'vue'
 import { uniform, type LayoutTemplate } from '../plots/layoutTemplates'
 import { useAnalysisTabsStore } from './analysisTabs'
 import { relBoardKey, rekeyBoards } from '../utils/boardKeys'
 import { boardsPayload, tabGroupOf, shouldReloadBoards, type BoardsDoc } from '../utils/boardDoc'
 import { shortId } from '../utils/id'
+import { createUndoStack, type UndoStack } from '../utils/undoStack'
 import { debouncedSave } from '../utils/debouncedSave'
 import { ApiError, getJson, postJson, tryApi } from '../utils/api'
 import type { ParamsSnapshot } from '../utils/boardProvenance'
@@ -42,6 +43,20 @@ interface LayoutEntry {
   paramsSnapshot?: ParamsSnapshot
 }
 
+// One step of a board's undo history: the grid, the active slot and REFERENCES to the slot contents, so a
+// plot that comes back keeps whatever was changed in it since. The references are raw objects: the proxy
+// Vue makes for one is the same wherever it sits.
+interface Arrangement {
+  cols: number; rows: number; slotAreas: string[]; rowTracks?: string; colTracks?: string
+  activeIndex: number
+  contents: (SlotContent | null)[]
+}
+const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((v, i) => v === b[i])
+// the active slot is not compared: picking a slot is not a change to undo
+const sameArrangement = (a: Arrangement, b: Arrangement) =>
+  a.cols === b.cols && a.rows === b.rows && a.rowTracks === b.rowTracks && a.colTracks === b.colTracks
+  && sameList(a.slotAreas, b.slotAreas) && sameList(a.contents, b.contents)
+
 export const useAnalysisLayoutStore = defineStore('analysisLayout', () => {
   const entries = ref<Record<string, LayoutEntry>>({})
 
@@ -53,21 +68,87 @@ export const useAnalysisLayoutStore = defineStore('analysisLayout', () => {
     return entries.value[key]
   }
 
-  // Switch template, preserving slot CONTENTS by index (extra new slots empty; dropped slots discarded).
-  function applyTemplate(key: string, t: LayoutTemplate) {
+  // ── Undo history: per board, this session only ────────────────────────────
+  // Recorded here, not by the callers, so every way to rearrange a board is covered.
+  const histories = new Map<string, UndoStack<Arrangement>>()
+  const historyTick = ref(0)                              // the stacks are plain; this makes `canUndo` react
+  const resizeStart = new Map<string, Arrangement>()      // a slider drag in progress: the board before it
+
+  function arrangementOf(key: string): Arrangement {
     const e = ensure(key)
-    const old = e.contents
-    e.cols = t.cols; e.rows = t.rows; e.slotAreas = t.slots
-    e.rowTracks = t.rowTracks; e.colTracks = t.colTracks   // undefined for uniform templates → clears any prior
-    e.contents = t.slots.map((_, i) => old[i] ?? null)
-    if (e.activeIndex >= e.contents.length) e.activeIndex = 0
+    return { cols: e.cols, rows: e.rows, slotAreas: [...e.slotAreas], rowTracks: e.rowTracks, colTracks: e.colTracks,
+             activeIndex: e.activeIndex, contents: e.contents.map(c => toRaw(c)) }
+  }
+  function arrange(key: string, a: Arrangement) {
+    Object.assign(ensure(key), { ...a, slotAreas: [...a.slotAreas], contents: [...a.contents] })
+  }
+  // Slot CONTENTS are kept by index: extra new slots are empty, dropped slots leave the board.
+  function withTemplate(from: Arrangement, t: LayoutTemplate): Arrangement {
+    return { cols: t.cols, rows: t.rows, slotAreas: t.slots, rowTracks: t.rowTracks, colTracks: t.colTracks,
+             activeIndex: from.activeIndex < t.slots.length ? from.activeIndex : 0,
+             contents: t.slots.map((_, i) => from.contents[i] ?? null) }
+  }
+  function recordFrom(key: string, before: Arrangement) {
+    if (sameArrangement(before, arrangementOf(key))) return
+    let h = histories.get(key)
+    if (!h) histories.set(key, h = createUndoStack<Arrangement>())
+    h.push(before)
+    historyTick.value++
+  }
+  function rearrange(key: string, change: () => void) {
+    endResize(key)
+    const before = arrangementOf(key)
+    change()
+    recordFrom(key, before)
+  }
+
+  // A size slider while it moves: always from the board as it was when the drag started, so passing
+  // through a smaller grid empties no slot. `endResize` (on release) makes the drag one step.
+  function resizeLive(key: string, t: LayoutTemplate) {
+    let start = resizeStart.get(key)
+    if (!start) resizeStart.set(key, start = arrangementOf(key))
+    arrange(key, withTemplate(start, t))
+  }
+  function endResize(key: string) {
+    const start = resizeStart.get(key)
+    if (!start) return
+    resizeStart.delete(key)
+    recordFrom(key, start)
+  }
+
+  const canUndo = (key: string) => (historyTick.value, histories.get(key)?.canUndo ?? false)
+  const canRedo = (key: string) => (historyTick.value, histories.get(key)?.canRedo ?? false)
+  function step(key: string, dir: 'undo' | 'redo') {
+    endResize(key)
+    const to = histories.get(key)?.[dir](arrangementOf(key))
+    if (!to) return
+    arrange(key, to)
+    historyTick.value++
+  }
+  const undo = (key: string) => step(key, 'undo')
+  const redo = (key: string) => step(key, 'redo')
+  function clearHistory(key?: string) {
+    if (key === undefined) { histories.clear(); resizeStart.clear() }
+    else { histories.delete(key); resizeStart.delete(key) }
+    historyTick.value++
+  }
+  /** The board's plots AND those its history can bring back: what a population rename has to reach. */
+  function contentsAndHistory(key: string): SlotContent[] {
+    const start = resizeStart.get(key)
+    const held = [arrangementOf(key), ...(start ? [start] : []), ...(histories.get(key)?.held() ?? [])]
+    return [...new Set(held.flatMap(a => a.contents))].filter(c => c !== null).map(c => reactive(c))
+  }
+
+  function applyTemplate(key: string, t: LayoutTemplate) {
+    rearrange(key, () => arrange(key, withTemplate(arrangementOf(key), t)))
   }
 
   function setContent(key: string, i: number, c: SlotContent | null) {
     const e = ensure(key)
-    if (i >= 0 && i < e.contents.length) e.contents[i] = c
+    if (i >= 0 && i < e.contents.length) rearrange(key, () => { e.contents[i] = c })
   }
   function setActive(key: string, i: number) {
+    endResize(key)
     const e = ensure(key)
     if (i >= 0 && i < e.contents.length) e.activeIndex = i
   }
@@ -75,7 +156,7 @@ export const useAnalysisLayoutStore = defineStore('analysisLayout', () => {
   function swap(key: string, a: number, b: number) {
     const e = ensure(key)
     if (a === b || a < 0 || b < 0 || a >= e.contents.length || b >= e.contents.length) return
-    const t = e.contents[a]; e.contents[a] = e.contents[b]; e.contents[b] = t
+    rearrange(key, () => { const t = e.contents[a]; e.contents[a] = e.contents[b]; e.contents[b] = t })
   }
 
   // Deep-clone a board's whole layout (template, slot contents incl. their state, shared view-state)
@@ -90,9 +171,9 @@ export const useAnalysisLayoutStore = defineStore('analysisLayout', () => {
   }
 
   // Drop ONE board's layout (e.g. closing a tab) so it doesn't linger in the store / autosaved JSON.
-  function drop(key: string) { delete entries.value[key] }
+  function drop(key: string) { delete entries.value[key]; clearHistory(key) }
 
-  function clear() { entries.value = {} }
+  function clear() { entries.value = {}; clearHistory() }
 
   // persistence with the project (analysisBoards.json): dump the tab layouts for a project, keyed
   // PROJECT-RELATIVE (`tab:<id>`, stripped of the `analysis:<uid>:` prefix) so the file never embeds the
@@ -177,6 +258,7 @@ export const useAnalysisLayoutStore = defineStore('analysisLayout', () => {
   // new relative form (`tab:<id>`) and a legacy baked-in `analysis:<oldUid>:tab:<id>` — so a project's
   // boards survive a uid change (import-as-copy / rename) instead of orphaning. See utils/boardKeys.
   function load(groupKey: string, map: Record<string, LayoutEntry> | null | undefined) {
+    clearHistory()   // its steps point at the contents being replaced
     // don't echo the just-loaded board straight back to disk. The suppression window is derived from
     // the autosave's own debounce (utils/debouncedSave), so the two can't drift apart.
     _autosave.duringRestore(() => {
@@ -200,7 +282,8 @@ export const useAnalysisLayoutStore = defineStore('analysisLayout', () => {
     })
   })
 
-  return { entries, ensure, applyTemplate, setContent, setActive, swap, duplicateEntry, drop, clear,
+  return { entries, ensure, applyTemplate, resizeLive, endResize, setContent, setActive, swap,
+           canUndo, canRedo, undo, redo, clearHistory, contentsAndHistory, duplicateEntry, drop, clear,
            serialize, load, setVersion, reloadBoards, setReadOnly }
 })
 

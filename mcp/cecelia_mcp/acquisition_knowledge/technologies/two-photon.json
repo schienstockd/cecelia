@@ -105,6 +105,7 @@
             "drift.unreliable",
             "drift.jump",
             "drift.unregistered_frames",
+            "drift.motion_smoothed",
             "tracking.field_drift"
           ]
         }

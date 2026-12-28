@@ -916,6 +916,8 @@ end
                      # an interval read from an irregular series' steady part
                      # (metadata.frame_interval_irregular) — the interval, the deviating timepoints
                      "interval", "frames",
+                     # a claim made from a lead (claim.lead_same_replicates) — which replicates it shares with it
+                     "which",
                      # segmentation sizes (seg.diameter_mismatch) — the Diameter the run was given
                      "given",
                      # a paired test on part of the units (stats.partly_paired) — the units in the plot
@@ -1077,7 +1079,7 @@ end
         # absence here is the "not measured" discipline `residualPx` follows too. The rigid case
         # is exercised in the "drift rigid findings" testset below.
         for k in Cecelia.COHORT_METRICS["cleanupImages.driftCorrect"]
-            k == "maxAngleDeg" && continue
+            k in ("maxAngleDeg", "smoothedAwayPx") && continue   # the latter: drift_motion_smoothed.jl
             @test haskey(m, k)
         end
     end

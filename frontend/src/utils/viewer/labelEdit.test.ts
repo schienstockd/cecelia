@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampBrush, editCommand, ghostPlane, planesText, runsOutline, stepBrush, takesText, type CellRun, type EditCell } from './labelEdit'
+import { clampBrush, editCommand, ghostPlane, planesText, runsOutline, stepBrush, type CellRun, type EditCell } from './labelEdit'
 
 /** Total length of the drawn edges, and whether every vertex has an even number of them (closed). */
 function edges(d: string) {
@@ -56,16 +56,11 @@ describe('editCommand', () => {
     expect(key('D')).toEqual({ do: 'tool', tool: 'draw' })
     expect(key('z', { ctrlKey: true })).toEqual({ do: 'undo' })
     expect(key('Z', { metaKey: true, shiftKey: true })).toEqual({ do: 'redo' })
+    expect(key('y', { ctrlKey: true })).toEqual({ do: 'redo' })
     expect(key('Backspace')).toEqual({ do: 'delete' })
   })
   it("leaves the browser's and the viewer's keys alone", () => {
     for (const k of [key('d', { ctrlKey: true }), key(' '), key('ArrowLeft'), key('1'), key('z')]) expect(k).toBeNull()
-  })
-  it('stays off in a text field but not on a toggle or slider', () => {
-    expect(takesText({ tagName: 'INPUT', type: 'text' })).toBe(true)
-    expect(takesText({ tagName: 'TEXTAREA' })).toBe(true)
-    expect(takesText({ tagName: 'INPUT', type: 'checkbox' })).toBe(false)
-    expect(takesText({ tagName: 'CANVAS' })).toBe(false)
   })
 })
 

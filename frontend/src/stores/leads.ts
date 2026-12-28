@@ -25,6 +25,8 @@ export const useLeadsStore = defineStore('leads', () => {
   /** the set whose popover is open ('' = none) */
   const openSet = ref('')
   const ended = ref<LeadsEnded | null>(null)
+  /** the lead whose plot was just opened to claim it: its claim box opens by itself, once (ClaimStrip.vue) */
+  const claiming = ref<{ entryId: string; leadId: string } | null>(null)
   const latest = new Map<string, number>()     // per set, so a slow reply can't undo a newer one
   let asked = 0
 
@@ -50,7 +52,7 @@ export const useLeadsStore = defineStore('leads', () => {
     try { await stopLeads(projectUid.value) } finally { await reloadAll() }
   }
 
-  watch(projectUid, () => { statuses.value = {}; latest.clear(); ended.value = null })
+  watch(projectUid, () => { statuses.value = {}; latest.clear(); ended.value = null; claiming.value = null })
   // an event sent while the socket was down is lost
   watch(() => ws.status, s => { if (s === 'connected') void reloadAll() })
   ws.on('leads:run', (d: Record<string, unknown>) => {
@@ -71,7 +73,7 @@ export const useLeadsStore = defineStore('leads', () => {
     if (d.projectUid === projectUid.value && openSet.value && statuses.value[openSet.value]?.running) loadSoon.schedule(openSet.value)
   })
 
-  return { statuses, startedMs, openSet, ended, load, start, stop }
+  return { statuses, startedMs, openSet, ended, claiming, load, start, stop }
 })
 
 if (import.meta.hot) import.meta.hot.accept(acceptHMRUpdate(useLeadsStore, import.meta.hot))

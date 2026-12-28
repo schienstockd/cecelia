@@ -11,13 +11,13 @@ this one records what the composite adds.
 
 ```methods-audit
 task: behaviour.hmm
-7802571be6e3  app/src/tasks/behaviour/hmm.json#methodsText
+955da0ff05e8  app/src/tasks/behaviour/hmm.json#methodsText
 cc4caa5dbf4f  app/src/tasks/behaviour/hmm.json#purpose
 a99b1cf7952f  app/src/tasks/behaviour/hmm.json#useWhen
 1ee7b6723d31  app/src/tasks/behaviour/hmm.json#notWhen
 4f53cda18c2b  app/src/tasks/behaviour/hmm.json#citations
 3a80efad5e01  app/src/tasks/behaviour/hmm.json#composite
-090bd97432dd  app/src/tasks/behaviour/hmm_states.json#methodsText
+f2329370a702  app/src/tasks/behaviour/hmm_states.json#methodsText
 a530af5dd51a  app/src/tasks/behaviour/hmm_transitions.json#methodsText
 de4d6ae6d756  app/src/tasks/task/composite.jl:_run_task
 ```

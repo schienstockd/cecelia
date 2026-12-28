@@ -1037,7 +1037,8 @@ to reuse, as it is to the staleness walk.
 **Which nodes.** Image-scope task nodes whose every chain predecessor was itself reused (a
 predecessor that ran wrote its output anew). Never: set-scope or incremental nodes, "Queue after"
 steps, manual steps, a node whose output namespace the image cannot check (only image versions and
-label sets are — `_preflight_fields`; clusters, graphs, stats… always run), a fixed `default` output (a
+label sets are; clusters, graphs, stats… always run), Branching (it reads the pixels of the active image
+version, which its recorded `inputs` don't name), a fixed `default` output (a
 new image's), a task with a model picker (a model retrained under the same name changes nothing the
 key sees), a run that assumed a missing scale or would now (`env.scaleDefaulted`, `run_scale_defaults`),
 or anything after a node that ran. A calibration corrected from one recorded value to another changes

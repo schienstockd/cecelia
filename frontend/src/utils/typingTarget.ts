@@ -15,10 +15,19 @@ export function isTypingTarget(e: Event): boolean {
   return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
 }
 
+/** Does this element take typed text? Single-letter keys stay off there, but not on a toggle or a
+ *  slider. A dropdown counts: typing a letter in one selects an option. */
+export function takesText(el: { tagName?: string; type?: string; isContentEditable?: boolean } | null): boolean {
+  if (!el) return false
+  if (el.isContentEditable) return true
+  if (/^(TEXTAREA|SELECT)$/.test(el.tagName ?? '')) return true
+  return el.tagName === 'INPUT' && !/^(checkbox|radio|range|button|color)$/.test(el.type ?? 'text')
+}
+
 /**
  * Does this keydown clear the page's selection? Escape, not while typing, and not when something
  * nearer already claimed it (a gate being drawn, a popover closing — they `preventDefault`).
- * Shared by every page with an Escape-to-clear selection (Behaviour, Gating) so the guards match.
+ * Shared by every Escape-to-clear selection (plots, Gating) so the guards match.
  */
 export function escapeClearsSelection(e: KeyboardEvent, hasSelection: boolean): boolean {
   return e.key === 'Escape' && hasSelection && !e.defaultPrevented && !isTypingTarget(e)

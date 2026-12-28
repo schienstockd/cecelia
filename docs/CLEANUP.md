@@ -24,9 +24,11 @@ The method is the task's `methodsText` (`af_correct.json`). Below it:
   combination, and shared by all combinations: one background per channel, one bleedthrough
   coefficient per ordered pair. A coefficient is applied only between a corrected channel and its own
   competitors. The coefficients and the reference levels are fitted on at most 2 million voxels,
-  at the same positions in every channel and spread over all timepoints. Within a frame the
-  bleedthrough sample's step is rounded down, so a frame holding 1–2× its share of the 2 million is
-  sampled from its start only (about its first half of Z planes at 2×) — a defect: #3246.
+  at the same positions in every channel and spread evenly over all timepoints
+  and over the whole of each frame. The empty border around a drift-corrected frame is left out of the
+  bleedthrough fit (rows and columns of a plane beyond the last non-zero voxel of both channels of a pair): counted
+  in, it raised the fitted coefficient, on a synthetic scene from 0.053 to 0.071 at half the canvas.
+  Zeros inside the image count, because a photon-counted background is mostly zeros.
 - **"Different cell types" is read per receiving channel.** It picks the estimator for a leak INTO
   the corrected channel. A leak into a competitor that is not itself corrected in the run uses the
   default (total least squares).
@@ -49,13 +51,15 @@ Pinned by `python/cecelia/tests/test_correction_utils.py` (the `Af*Test` classes
 
 The method is the task's `methodsText` (`drift_correct.json`). Below it:
 
-- **Fast back-and-forth motion mostly stays in the movie.** Two causes, both filed as defects:
-  - *Trajectory smoothing* (#3249). At the default σ = 6, a sample that moves back and forth with a
-    period under about 20 frames is measured and then smoothed out of the shifts. QC doesn't show it,
-    because the consistency number is taken before this smoothing.
-  - *Multi-lag at a period of 2–3 frames* (#3250), at any σ. Its fit prefers a smooth trajectory and
-    sets the correct measurements aside. QC then reports "Frames did not register". *Chain* follows
-    this motion.
+- **Fast back-and-forth motion mostly stays in the movie.** Two causes:
+  - *Trajectory smoothing*. At the default σ = 6, a sample that moves back and forth with a period under
+    about 20 frames is measured and then smoothed out of the shifts. The consistency number is taken before
+    this smoothing and stays low, so QC reports the motion smoothed away on its own (`smoothedAwayPx`, RMS)
+    and warns above 2 px.
+  - *Multi-lag at a period of 2–3 frames* (#3250, a defect), at any σ. Its fit prefers a smooth trajectory
+    and sets the correct measurements aside. QC then reports "Frames did not register", or nothing for a
+    small motion (about ±3–4 px), which ends up partly in each of the two numbers and under both limits.
+    *Chain* follows this motion.
 
   For breathing at every frame or two, use *Chain* with smoothing at 0.
 - **The smoothing σ is not a gaussian σ.** It sets a Savitzky–Golay window of 4σ + 1 frames, at least 5.
@@ -64,7 +68,7 @@ The method is the task's `methodsText` (`drift_correct.json`). Below it:
   of frames), and one under 5 frames is not smoothed. A jump is a move above 3 pixels
   that also stands out from the movie's other moves (median + 6 robust SD). For the rigid estimator the
   shifts are smoothed and the angles are not. Runs from before the Savitzky–Golay smoother used a gaussian;
-  the Methods report describes them with today's sentence (#3224).
+  the Methods report only lists their parameters.
 - **No reference channel picked** → channel 0 is used, with a `[WARN]` in the run log. The Methods report
   then lists the step's parameters instead of the sentence.
 - **Frames that could not be registered.** Multi-lag sets a pair aside when its correlation is under half

@@ -7,7 +7,9 @@ import { drawsTracksOf, labelRows, SEG_STRIDE, trackIdHex, zPlaneOf, type Overla
 import type { MaskPopLayer } from '../maskPopTable'
 import { MEDIA_BG, WHITE } from '../../plots/fixedColours'
 import { readableOn, tokenColour } from '../colour'
-import { takesText, type LabelEditState } from './labelEdit'
+import type { LabelEditState } from './labelEdit'
+import { undoKey } from '../undoKey'
+import { takesText } from '../typingTarget'
 
 /** GET `/api/labels/edits/tracks`: what the waiting edits do to the tracks of `stamp` (null: nothing to lay on). */
 export interface TrackChanges {
@@ -144,10 +146,9 @@ export const TRACK_SHORTCUTS: { keys: string; what: string }[] = [
 export type TrackCommand = { do: 'tool'; tool: TrackTool } | { do: 'break' | 'undo' | 'redo' | 'escape' }
 /** What a key press means while the Tracks strip is on, or null when it isn't its. */
 export function trackCommand(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'target'>): TrackCommand | null {
-  if (takesText(e.target as HTMLElement | null)) return null
-  const k = e.key.toLowerCase()
-  if (e.ctrlKey || e.metaKey) return k === 'z' && !e.altKey ? { do: e.shiftKey ? 'redo' : 'undo' } : null
-  if (e.altKey) return null
+  const history = undoKey(e), k = e.key.toLowerCase()
+  if (history) return { do: history }
+  if (takesText(e.target as HTMLElement | null) || e.ctrlKey || e.metaKey || e.altKey) return null
   if (k === 'escape') return { do: 'escape' }
   const v = TRACK_TOOLS.find(t => t.key.toLowerCase() === k)?.value
   return !v ? null : v === 'break' ? { do: 'break' } : { do: 'tool', tool: v }

@@ -61,6 +61,24 @@ export function clearsLinkedSelection(
   return bag.source.startsWith('claude:')
 }
 
+/**
+ * The other way round: does the viewer's `scope` highlight go when the selection `gone` does? Only the
+ * outline of that selection: a track outline outlives a cell lasso. Claude's goes only with Claude's own
+ * selection, so a lasso made after a mark leaves it standing.
+ * `next`: what replaced the selection. One of the same scope brings its own outline; one of the other
+ * scope takes along only what was picked on a plot (a mark or a *Show* stays beside it).
+ */
+export function dropsHighlight(
+  scope: 'tracks' | 'cells',
+  highlight: { origin?: 'user' | 'claude' } | null | undefined,
+  gone: { scope: string; source: string; pickedOnPlot?: boolean } | null | undefined,
+  next: { scope: string } | null,
+): boolean {
+  if (!highlight || gone?.scope !== scope) return false
+  if (next && (next.scope === scope || !gone.pickedOnPlot)) return false
+  return highlight.origin !== 'claude' || gone.source.startsWith('claude:')
+}
+
 /** The assistant's highlight when it is on `imageUid` — what a page painting Claude's rings (the
  *  gating plots) offers to clear. A user's own highlight, or one on another image, is not its to clear. */
 export function assistantMarkOn<T extends { imageUid: string; origin?: 'user' | 'claude' }>(

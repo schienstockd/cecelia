@@ -8,8 +8,8 @@ import { computed, ref } from 'vue'
 //
 // Session-only — no localStorage bridge (same discipline as `viewer.ts`'s TrackHighlight /
 // PickHighlight, which this bag GENERALISES; PR #1165 already fans those to 10 subscribing plot
-// families, and the migration path is Follow-up 1 of the plan). Clears on project swap and on
-// page navigation (the module page calls `clear()` in `onBeforeUnmount`).
+// families, and the migration path is Follow-up 1 of the plan). Clears on project swap;
+// leaving a page clears what was picked on a plot there (`components/canvas/LinkedSelectionClear.vue`).
 //
 // Additive with the shipped `TrackHighlight` / `PickHighlight`: nothing renamed, nothing
 // removed — MVP writers write here AND (during the transition) to the existing bags so the
@@ -45,6 +45,9 @@ export interface LinkedSelectionBag {
    *  `linkedSourceKey(uid, vn, pop?)` so both sides construct it the same way. Absent when
    *  the producer is per-source by construction — subscribers fall back to the flat `ids`. */
   perSource?: Record<string, number[]>
+  /** Picked by hand on a plot (a dot, a lasso, a category chip), so leaving the page drops it. Absent
+   *  for every other writer: a *Show* button, Claude's marks. */
+  pickedOnPlot?: boolean
 }
 
 /** Compound key format for `perSource`. Exported so producers/consumers build the same key.
@@ -92,6 +95,7 @@ export const useLinkedSelectionStore = defineStore('linkedSelection', () => {
       ...(next.perSource ? { perSource: Object.fromEntries(
         Object.entries(next.perSource).map(([k, v]) => [k, [...v]])
       ) } : {}),
+      ...(next.pickedOnPlot ? { pickedOnPlot: true } : {}),
     }
   }
 

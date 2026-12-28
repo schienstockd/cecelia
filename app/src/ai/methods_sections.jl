@@ -84,7 +84,8 @@ _mr_count(n, word) = "$n $(word)$(n == 1 ? "" : "s")"
 The run-log task ids a parameter-table row stands for. The table keeps one run per image (the newest),
 but each correction session edits the same label set in place, so for a hand-correction task every
 done run of that task on the same image and value name counts: their ids are added to the row's own.
-Any other task: the row's `taskIds` unchanged. `ents` is `_mr_entries`' index (archive included).
+Any other task: the row's `taskIds` unchanged. `ents` is `_mr_entries`' index (archive included), which
+marks a session whose edits a later run overwrote; `_mr_row_entries` leaves those out.
 """
 function _mr_correction_sessions(row, ents)::Vector{String}
     own = String.(get(row, "taskIds", String[]))

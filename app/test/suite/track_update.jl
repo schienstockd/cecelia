@@ -248,7 +248,7 @@ end
 @testset "update tracks — how the run log is read" begin
     mktempdir() do dir
         img = CciaImage(; uid = "s", name = "s", dir = mkpath(joinpath(dir, "1", "s")))
-        write(state_file(img), JSON3.write(Dict("uid" => "s", "name" => "s", "labels" => Dict("A" => ["A.zarr"], "br" => ["br.zarr"]),
+        write(state_file(img), JSON3.write(Dict("uid" => "s", "name" => "s", "labels" => Dict("A" => ["A.zarr"]), "branch_labels" => Dict("br" => ["br.zarr"]),
                                                 "label_props" => Dict("A" => "A.h5ad"), "filepath" => Dict("default" => "a.zarr"))))
         mkpath(joinpath(dir, "0", "s", "a.zarr")); mkpath(joinpath(img._dir, "labels", "A.zarr"))
         write_tiny_table(joinpath(img._dir, "labelProps", "A.h5ad"), [(1, 0, 1), (2, 1, 1)])

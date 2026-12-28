@@ -3131,6 +3131,13 @@ The action row is **two `.cc-btn-group` strips** — chain-file actions (New / R
 
 `ChainModule` is kept alive (`App.vue` → `KEPT_ALIVE_PAGES`, see *Kept-alive pages*), so navigating to other pages and back does **not** reset unsaved edits. Edits clear only on an explicit reload (↻ button), a chain switch, or a project switch.
 
+**Next step from a drag.** Dragging from an output dot onto empty canvas opens a `SearchSelect` there:
+steps with an input for that output first (*Uses …*), then every other by page, because an edge can also
+carry order alone (`utils/chainNextStep.ts`). A pick adds the step, the edge and the prefilled input as one
+undo step. Vue Flow ends EVERY connection drag with `connectEnd`, joined or not, so the handler checks
+that nothing connected and that the release was on the empty pane. `screenToFlowCoordinate` takes client
+coordinates: it subtracts the canvas's own offset.
+
 ### Layout — Edit tab
 
 The Edit tab is built from the module-page shells (GUI clarity slice 9): both side panes are
@@ -3323,6 +3330,12 @@ aggregation is a PACKAGE function, the route is thin, rendering is frontend-only
   width/height, and appends the node. Resize is trivial (no Vega signal graph): a `ResizeObserver` on
   the host just re-renders with the new size. Exposes `toImageURL('png'|'svg')` — SVG serialises the
   node (native), PNG rasterises it at the DPR-aware `EXPORT_SCALE`. The summaries counterpart of the 2D-canvas dot plots.
+
+  Dots with an identity select: click one (again to clear), Shift/Ctrl/⌘-click adds or removes, drag
+  lassoes, Shift-drag a rectangle; around no dots clears, under 4 px does nothing. The chart only emits;
+  `SummaryPanel.selectDots` writes the linked selection and the viewer's outline, and *Clear selection · N*
+  / Esc / leaving the page are `LinkedSelectionClear.vue`, in the toolbar of `SummaryCanvas` and
+  `TabbedCanvas`. Leaving spares a mark from Claude.
 
 > **The Analysis board itself is documented in `docs/ANALYSIS.md`** — tabs, the three stores
 > (`analysisTabs` / `analysisLayout` / `canvasPanels`), plate layout, persistence keys, and export. A

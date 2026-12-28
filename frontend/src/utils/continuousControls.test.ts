@@ -74,8 +74,6 @@ describe('rangeControls', () => {
 const DECLARED_SINKS: Record<string, string> = {
   'components/canvas/PlotOptions.vue':
     'emits a vis patch into panel state; the plots it restyles rebuild at most once per frame (PlotChart)',
-  'components/canvas/LayoutCanvas.vue':
-    'applyTemplate mutates the board layout store — debounced autosave, and the slot re-renders coalesce in PlotChart',
   'components/TitleCardControls.vue':
     'patches the local title-card config object; the card is only rendered at record time',
   'modules/MoviesModule.vue':

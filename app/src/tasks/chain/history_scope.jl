@@ -14,7 +14,7 @@
 # a cluster pop type → the task that writes its column (the column family itself is
 # `_cluster_measure_prefix`'s; `RUN_KINDS` maps run kinds, not pop types, to tasks)
 const _HP_CLUSTER_TASK = Dict("clust" => "clustPops.", "trackclust" => "clustTracks.", "region" => "clustRegions.")
-const _HP_RUN_NS = ("clusters", "regions", "rois", "labels", "models", "spatialGraphs", "stats")
+const _HP_RUN_NS = ("clusters", "regions", "rois", "labels", "branch_labels", "models", "spatialGraphs", "stats")
 
 """
 Cluster runs `(namespace, name, task prefix)` the board draws: each cluster population's own and its

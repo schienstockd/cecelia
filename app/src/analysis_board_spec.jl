@@ -374,6 +374,9 @@ function _expand_plot(specs::AbstractDict, pops::AbstractDict, raw, i::Int; reso
         state["perPop"] = per
     end
 
+    # a cell two of the populations share counts in each of them (plot_data.jl `_targets_frame`)
+    get(d, "wholePops", false) === true && (state["wholePops"] = true)
+
     title = _bs_str(get(d, "title", nothing))
     isempty(title) || (state["title"] = title)
     Dict{String,Any}("kind" => "summary", "ref" => id, "state" => state)

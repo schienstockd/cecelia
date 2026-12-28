@@ -19,7 +19,7 @@ value; what they measure is the track-measures audit's.
 
 ```methods-audit
 task: behaviour.hmm_states
-090bd97432dd  app/src/tasks/behaviour/hmm_states.json#methodsText
+f2329370a702  app/src/tasks/behaviour/hmm_states.json#methodsText
 ed37a6043817  app/src/tasks/behaviour/hmm_states.json#purpose
 f4fde1bc12c9  app/src/tasks/behaviour/hmm_states.json#useWhen
 8b48e8d0b129  app/src/tasks/behaviour/hmm_states.json#notWhen
@@ -81,7 +81,7 @@ says* in `tracking_hmm.jl`.
 
 | # | Behaviour | Code | Status | Test (C3) |
 |---|---|---|---|---|
-| 12 | A cell missing any measure is left out and has no state; the cells either side are read as consecutive, so a gap doesn't split a track. That includes a cell that didn't move at all, which has no turning angle | `hmm_fit_states`, `step_turning_angles` | unstated → text | **new test** (same states and log-likelihood as with the row removed); `result_review_hmm_still_cell.jl` (H9) |
+| 12 | A cell missing any measure is left out and has no state; the cells either side are read as consecutive, so a gap doesn't split a track. That includes a cell that didn't move at all, which has no turning angle | `hmm_fit_states`, `step_turning_angles` | unstated → text | **new test** (same states and log-likelihood as with the row removed); `result_review_hmm_still_cell.jl` (H9). Said only for tracks measured since 0.2.15, whose turning angles have those gaps (`result_review_hmm_old_tracks.jl`) |
 | 13 | Each track is its own sequence; a normal distribution per measure and state | `hmm_fit_states` (`seq_ends`) | unstated → text | **new test** (log-likelihood of tracks that never switch, from its formula) |
 | 14 | Baum–Welch, up to 200 iterations, one start: equal groups of cells ranked by the first measure | `_init_hmm`, `hmm_fit_states` | unstated → text; **filed #3395** | **new test** |
 | 15 | States are the most likely sequence per track (Viterbi) | `hmm_fit_states` | unstated → text | `harness_behaviour.jl` |

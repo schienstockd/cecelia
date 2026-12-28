@@ -235,8 +235,8 @@ end
 # answer for a name that no longer exists, or for a new set that reuses the old name.
 function _rename_run_log!(img::CciaImage, from::String, to::String)
     leaves = Dict{String,Any}()
-    # an `inputs` / `replaces` record naming the label set (`ns: "labels"`)
-    ren_ref(r) = r isa AbstractDict && _rl_str(r, "ns") == "labels" && _rl_str(r, "name") == from ?
+    # an `inputs` / `replaces` record naming the label set or its branch network (`LABEL_REGISTRIES`)
+    ren_ref(r) = r isa AbstractDict && haskey(LABEL_REGISTRIES, _rl_str(r, "ns")) && _rl_str(r, "name") == from ?
         merge(Dict{String,Any}(String(k) => v for (k, v) in pairs(r)), Dict{String,Any}("name" => to)) : r
     function ren(e)
         e isa AbstractDict || return e
@@ -247,8 +247,9 @@ function _rename_run_log!(img::CciaImage, from::String, to::String)
         # deleted since (`outputGone`, run_log.jl); one still running has yet to write it
         if lv !== nothing && get(d, "params", nothing) isa AbstractDict && run_entry_status(e) != RUN_LOG_RUNNING
             params = run_log_row(e).params
+            name, ns, _ = _run_output_identity(fn, params, lv)
             (run_writes_pixels(fn, params, lv) == (to, "labels") ||
-             _run_output_identity(fn, params, lv)[1:2] == (to, "labels")) && (d["outputGone"] = true)
+             (name == to && haskey(LABEL_REGISTRIES, ns))) && (d["outputGone"] = true)
         end
         _rl_str(e, "valueName") == from && (d["valueName"] = to)
         p = get(d, "params", nothing)
