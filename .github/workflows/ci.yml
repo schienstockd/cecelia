@@ -19,7 +19,7 @@ name: CI
 # TEMPORARY (#3453): no macOS on PRs or pushes. GitHub's macOS arm64 runners often never take a job.
 # The nightly run is macOS only; a manual run covers all three OSes.
 #
-# ── THREE JOBS PER OS, NOT ONE ────────────────────────────────────────────────────────────────
+# ── FOUR JOBS PER OS, NOT ONE ─────────────────────────────────────────────────────────────────
 # The work after setup used to run in series — package tests, API tests, Python tests, frontend
 # build, server health — so wall-clock was their SUM even though nothing depended on anything else.
 # Jobs run concurrently (the OS matrix already proved that), so splitting turns the sum into the
@@ -29,12 +29,14 @@ name: CI
 # setup, so more jobs is not automatically faster:
 #
 #   julia   — pixi + Julia + depot cache.  The package suite (the long pole, ~324s on Windows).
+#   harness — as julia, and on its depot cache. The downstream harness: real tasks on planted data.
 #   server  — pixi + Julia + Node.         Everything that needs the api env or a built frontend.
 #   python  — pixi ONLY.                   Python + MCP suites; no Julia, so no depot cache either.
 #
 # Keeping `python` Julia-free is deliberate and load-bearing for the cache budget: `julia-actions/cache`
 # keys on the job name, so every Julia-using job adds one ~100 MB depot cache PER RUN per OS. Two
-# Julia jobs × 3 OSes = 6/run; adding a third would be 9/run against a 10 GB repo cap that the pixi
+# Julia keys × 3 OSes = 6/run (`harness` instantiates the same env as `julia` and names that job's
+# cache, so it adds none); a third key would be 9/run against a 10 GB repo cap that the pixi
 # caches already fill to ~6.4 GB. Evictions there land on the depot caches (pixi's are touched every
 # run and survive), which would silently bring back the 200s precompile that #430 removed.
 #
@@ -157,6 +159,55 @@ jobs:
 
       - name: Dev-script tests
         run: pixi run test-scripts
+
+  # ── Downstream harness ────────────────────────────────────────────────────────────────────────
+  # app/test/runtests_harness.jl — ~100 real tasks on planted tracks and cells. Beside the package
+  # suite, not in it: there it added ~4.5 min to the critical path. The matrix and steps repeat the
+  # julia job's (see its comments); the matrix values must stay identical, they are part of the cache key.
+  harness:
+    name: ${{ matrix.os }} — Downstream harness
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["macos-latest"]' || github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        cpu_target: ["generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)", "native"]
+        exclude:
+          - { os: ubuntu-latest, cpu_target: "native" }
+          - { os: windows-latest, cpu_target: "native" }
+          - { os: macos-latest, cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)" }
+    env:
+      JULIA_CPU_TARGET: ${{ matrix.cpu_target }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Pixi + Python env
+        uses: prefix-dev/setup-pixi@v0
+        with:
+          pixi-version: v0.71.1
+          cache: true
+
+      - name: Install Julia
+        uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+
+      # The julia job's key, not one of its own: same env, same depot. Whichever job ends first saves the
+      # entry; the other finds the key taken and saves nothing.
+      - name: Cache Julia depot
+        uses: julia-actions/cache@v3
+        with:
+          cache-name: julia-cache;workflow=${{ github.workflow }};job=julia
+
+      - name: Ensure the General registry
+        run: julia -e 'using Pkg; isempty(Pkg.Registry.reachable_registries()) && Pkg.Registry.add("General")'
+
+      - name: Instantiate Julia (package env)
+        run: pixi run julia-instantiate
+
+      - name: Harness tests
+        run: pixi run test-harness
 
   # ── API tests + frontend + the server actually booting ────────────────────────────────────────
   # Everything that needs the *server* env (api/, which path-sources Cecelia from app/) or a built

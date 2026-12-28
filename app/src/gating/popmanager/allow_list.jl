@@ -187,8 +187,9 @@ function _pop_df_cache_key(img::CciaImage, pop_type, value_name, pops, pop_cols,
         # so a re-run (or a saved track gate) auto-invalidates.
         (granularity === :track || is_track) &&
             (s *= "/" * file_stamp(img_track_props_path(img, vn)))
-        # branch pop_type reads the per-branch sidecar; fold its mtime for cache invalidation.
-        is_branch && (s *= "/" * file_stamp(img_branch_props_path(img, vn)))
+        # branch pop_type reads the per-branch sidecar, named by the active channel names (`branch_props`)
+        is_branch && (s *= "/" * file_stamp(img_branch_props_path(img, vn)) * "#" *
+                           join(something(channel_names(img), String[]), "\u1f"))
         push!(stamps, s)
     end
     # populations in the order asked: at equal depth a cell two of them share goes to the first listed
@@ -429,7 +430,7 @@ const _POP_DF_CACHE = BoundedCache(64; max_bytes = 1 << 30, nbytes = _df_nbytes)
 
 # Everything a segmentation's gate evaluation depends on, for a cache that outlives a request
 # (`_RESOLVE_POPS_CACHE`, `_TRACKED_PARENTS_CACHE`). A gating-map mtime alone was enough for a cache
-# that died with the request; across requests it misses three things, so the stamp is:
+# that died with the request; across requests it misses four things, so the stamp is:
 #   • the SHA-256 of every gating map of the image — a cluster pop type with no map of its own borrows
 #     a sibling segmentation's (`_borrow_cluster_pop_tree`), and a second save inside one mtime tick
 #     (1 s on HFS+/FAT/some network mounts) leaves the mtime unchanged. A real digest, not `hash`: Julia
@@ -439,6 +440,7 @@ const _POP_DF_CACHE = BoundedCache(64; max_bytes = 1 << 30, nbytes = _df_nbytes)
 #     checks), digested the same way, and the h5ad by mtime + size (too big to digest per request).
 #   • the image's µm/px — `load_pop_tree` scales spatial gates by it, and a calibration edit touches
 #     only ccid.json.
+#   • the channel names, also only in ccid.json: a filter may hold an intensity column by name.
 function _gating_inputs_stamp(img::CciaImage, vn::AbstractString)::String
     io = IOBuffer()
     # the sizes `load_pop_tree` may scale by — incl. an assumed unit under a µm map — and the mark
@@ -457,7 +459,8 @@ function _gating_inputs_stamp(img::CciaImage, vn::AbstractString)::String
             (startswith(f, vn) && endswith(f, ".json")) && print(io, "|", f, "=", _file_sha256(joinpath(ld, f)))
         end
     end
-    print(io, "|h5ad=", file_stamp(lpp))
+    print(io, "|h5ad=", file_stamp(lpp), "|",
+          join(something(channel_names(img; value_name = vn), String[]), "\u1f"))
     String(take!(io))
 end
 
@@ -735,7 +738,7 @@ function pop_df(img::CciaImage, pop_type::PopTypeArg, pops;
     if string(pop_type) == "branch"
         branch_load = vn -> load_pop_tree(img; value_name=vn, pop_type="branch")
         branch_fetch = function (vn, cols)
-            lp = label_props(img_branch_props_path(img, vn); value_name=vn)
+            lp = branch_props(img, vn) |> v -> rename_channels!(v, !raw_channel_names)
             isempty(cols) || select_cols(lp, cols)
             as_df(lp; include_x=(isempty(cols) ? include_x : true), include_obs=include_obs)
         end

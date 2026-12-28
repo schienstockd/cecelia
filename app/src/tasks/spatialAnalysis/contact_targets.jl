@@ -15,6 +15,42 @@ const CONTAINMENT_COLS = ("contained_by", "contains_n")
 const _CONTACT_RE = contact_col_regex("contact")
 const _CONTACT_QC_FUNS = ("spatialAnalysis.cellContacts", "spatialAnalysis.contactsMeshes")
 
+"""
+    old_scale_distances(img, value_name) -> Vector{String}
+
+The `min_distance#` columns of this cell table that hold µm at another pixel size than the image has now:
+the last finished contacts run that wrote the column logged another `env.scale`. What a run wrote is its
+`env.distanceColumns` (a target without cells is skipped and keeps its old column), or, before that was
+logged, what its params name. A column whose run or scale the log doesn't have is left out (unknown).
+The frame interval is not compared: a distance has none.
+"""
+function old_scale_distances(img::CciaImage, value_name::AbstractString)::Vector{String}
+    obs = col_names(label_props(img_label_props_path(img, value_name)); data_type = :obs)
+    left = String[c.src for c in approach_columns(obs)]
+    out = String[]; now = run_scale_used(img)
+    isempty(left) && return out
+    for e in Iterators.reverse(read_run_log_history(img._dir))      # newest first
+        isempty(left) && break
+        r = run_log_row(e)
+        (r.fn in _CONTACT_QC_FUNS && r.status == "done") || continue
+        pops_value_name(_str_list(r.params, "popsA")) == value_name || continue
+        task = _task_from_fun_name(r.fn)
+        env = _rl_get(e, "env", Dict{String,Any}())
+        cols = _rl_get(env, "distanceColumns", nothing)
+        wrote = intersect(left, cols !== nothing ? String.(cols) :
+                                try task_written_columns(task, img, r.params) catch; String[] end)
+        setdiff!(left, wrote)
+        was = _rl_get(env, "scale", nothing)
+        was isa AbstractDict && !same_run_scale(was, merge(now, Dict{String,Any}("t" => _rl_get(was, "t", nothing)))) &&
+            append!(out, wrote)
+    end
+    sort!(out)
+end
+
+# What a contacts run reports for its run-log `env`: the distance columns it really wrote.
+_contact_run_env(pt, targets) =
+    Dict{String,Any}("distanceColumns" => String["$(pt).cell.min_distance#$(t)" for t in targets])
+
 _contact_target(pop_type_b, popsB) =
     replace(string(pop_type_b, ".", join(sort(collect(String, popsB)), "+")), "/" => "_")
 

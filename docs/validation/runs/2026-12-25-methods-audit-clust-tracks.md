@@ -46,7 +46,7 @@ b056bf2226ff  app/src/qc.jl:_CLUSTER_DOMINANT_FRAC
 581b1bc29eba  app/src/qc.jl:_cluster_run_env
 e1943fd7d4b2  app/src/qc.jl:unclustered_images
 89b9b73edcb5  app/src/qc.jl:write_cluster_qc!
-e4485063416f  app/src/label_props.jl:resolve_segment_channel_columns
+78b633df2b22  app/src/label_props.jl:resolve_segment_channel_columns
 9756d6e0073d  app/src/gating/popmanager/mixed_resolution.jl:resolve_pop_type
 eadfccaea7ce  app/src/gating/popmanager/mixed_resolution.jl:_group_pops_by_type
 cf4fd3fc0ab1  app/src/gating/popmanager/mixed_resolution.jl:pop_df_multi
