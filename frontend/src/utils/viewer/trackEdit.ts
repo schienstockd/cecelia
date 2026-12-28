@@ -93,7 +93,7 @@ export function trackCells(s: ShownTracks, id: number, voxelUm: ViewerMeta['voxe
   const c = s.payload.cells
   return (s.byTrack.get(id) ?? []).map(r => cellAt(c, r, voxelUm))
 }
-const cellAt = (c: OverlayPayload['cells'], r: number, [vx, vy, vz]: ViewerMeta['voxelUm']): TrackCell => ({
+export const cellAt = (c: OverlayPayload['cells'], r: number, [vx, vy, vz]: ViewerMeta['voxelUm']): TrackCell => ({
   label: c.label![r], t: Math.round(c.t?.[r] ?? 0), x: (c.x?.[r] ?? 0) / (vx || 1) + 0.5, y: (c.y?.[r] ?? 0) / (vy || 1) + 0.5,
   z: zPlaneOf(c.z?.[r] ?? 0, vz) })
 
@@ -138,10 +138,11 @@ export const TRACK_TOOLS: { value: TrackTool | 'break'; name: string; key: strin
 /** The strip's rows in the viewer's shortcuts popover. */
 export const TRACK_SHORTCUTS: { keys: string; what: string }[] = [
   ...TRACK_TOOLS.map(t => ({ keys: t.key, what: `${t.name}: ${t.tip.toLowerCase()}` })),
+  { keys: ', / .', what: 'Previous / next flag' },
   { keys: 'Esc', what: 'Back to Select, then clear the selection' },
 ]
 
-export type TrackCommand = { do: 'tool'; tool: TrackTool } | { do: 'break' | 'undo' | 'redo' | 'escape' }
+export type TrackCommand = { do: 'tool'; tool: TrackTool } | { do: 'break' | 'undo' | 'redo' | 'escape' } | { do: 'flag'; by: 1 | -1 }
 /** What a key press means while the Tracks strip is on, or null when it isn't its. */
 export function trackCommand(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'target'>): TrackCommand | null {
   if (takesText(e.target as HTMLElement | null)) return null
@@ -149,6 +150,7 @@ export function trackCommand(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey
   if (e.ctrlKey || e.metaKey) return k === 'z' && !e.altKey ? { do: e.shiftKey ? 'redo' : 'undo' } : null
   if (e.altKey) return null
   if (k === 'escape') return { do: 'escape' }
+  if (k === ',' || k === '.') return { do: 'flag', by: k === '.' ? 1 : -1 }
   const v = TRACK_TOOLS.find(t => t.key.toLowerCase() === k)?.value
   return !v ? null : v === 'break' ? { do: 'break' } : { do: 'tool', tool: v }
 }

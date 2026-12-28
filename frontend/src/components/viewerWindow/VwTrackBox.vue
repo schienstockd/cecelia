@@ -17,13 +17,13 @@ defineEmits<{ giveBack: []; takeOut: []; remove: []; split: [] }>()
 </script>
 
 <template>
-  <div class="cc-card cc-card-2 vw-edit-box">
+  <div class="cc-card cc-card-2 cc-card-stack">
     <template v-if="track">
       <b :style="{ color: trackNameColour(colour) }">Track {{ track }}</b>
       <span class="cc-muted cc-fs-xs">{{ framesText(cells) }}</span>
       <button v-if="offer" class="cc-btn cc-btn-ghost" v-tooltip.bottom="'The two tracks then trade cells from the link on'"
               @click="$emit('giveBack')">Give track {{ offer.trackId }} to track {{ offer.other }}</button>
-      <div class="cc-row cc-row-tight vw-track-row">
+      <div class="cc-row cc-row-tight">
         <button class="cc-btn cc-btn-ghost" :disabled="!here" v-tooltip.bottom="'The cell stays, without a track'"
                 @click="$emit('takeOut')">Take out cell</button>
         <button class="cc-btn cc-btn-ghost" v-tooltip.bottom="'Its cells stay, without a track'"
@@ -35,9 +35,3 @@ defineEmits<{ giveBack: []; takeOut: []; remove: []; split: [] }>()
     <b v-else>No track selected</b>
   </div>
 </template>
-
-<style scoped>
-.vw-edit-box { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.5rem; }
-.vw-edit-box > .cc-btn { align-self: flex-start; }
-.vw-track-row { flex-wrap: wrap; }
-</style>

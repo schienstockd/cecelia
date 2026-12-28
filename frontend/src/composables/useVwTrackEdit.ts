@@ -12,11 +12,14 @@ import { overlaysUrl, trackIdHex, type OverlayPayload } from '../utils/viewerOve
 import type { ViewerMeta } from '../utils/volumeViewer'
 import { outcomeText, type EditCell } from '../utils/viewer/labelEdit'
 import {
-  linkWarning, numberedCells, shownTracks, trackCells, trackCommand, trackHint, trackOf, withTrackChanges, TRACKS_MOVED,
+  cellAt, linkWarning, numberedCells, shownTracks, trackCells, trackCommand, trackHint, trackOf, withTrackChanges, TRACKS_MOVED,
   type EditStrip, type ShownTracks, type TrackCell, type TrackTool,
 } from '../utils/viewer/trackEdit'
 import type { EditReply, EditStripHooks, useVwLabelEdit } from './useVwLabelEdit'
 import type { useVwTrackChanges } from './useVwTrackChanges'
+import { useVwTrackFlags } from './useVwTrackFlags'
+import type { TrackIssue } from '../lib/trackCorrection'
+import { flagTarget } from '../utils/viewer/trackFlags'
 
 type LabelEdit = Pick<ReturnType<typeof useVwLabelEdit>,
   'state' | 'ready' | 'note' | 'hover' | 'waiting' | 'selected' | 'canUndo' | 'undo' | 'redo' | 'clear' | 'refresh'
@@ -31,6 +34,9 @@ export function useVwTrackEdit(d: {
   t: Ref<number>
   z: Ref<number>
   setZ: (z: number) => void
+  setT: (t: number) => void
+  /** move the picture when this point (level-0 pixels) is outside it */
+  reveal: (x: number, y: number) => void
   /** called when used, not here: the two are made together */
   edit: () => LabelEdit
   changes: ReturnType<typeof useVwTrackChanges>
@@ -64,10 +70,11 @@ export function useVwTrackEdit(d: {
   // ── The tracks on screen ──────────────────────────────────────────────────────
   let stored: { valueName: string; payload: OverlayPayload } | null = null
   let job: { key: string; ac: AbortController; done: Promise<void> } | null = null
-  const named = computed(() => {
+  const stated = computed(() => {
     const s = d.edit().state.value
-    return on.value && s && s.valueName === d.valueName() && s.tracks?.stamp ? { valueName: s.valueName, stamp: s.tracks.stamp, seq: s.seq } : null
+    return s && s.valueName === d.valueName() && s.tracks?.stamp ? { valueName: s.valueName, stamp: s.tracks.stamp, seq: s.seq } : null
   })
+  const named = computed(() => on.value ? stated.value : null)
   type Named = NonNullable<typeof named.value>
   /** tracks to read again although nothing names others (`reread`) */
   let old: ShownTracks | null = null
@@ -113,6 +120,7 @@ export function useVwTrackEdit(d: {
   /** A run on this image ended: the cells may be where they were not, in the same tracks (no new stamp). */
   function reread(): Promise<boolean> {
     job?.ac.abort(); job = null; stored = null; old = tracks.value
+    flags.reread()
     return fresh()
   }
   /** Every press that names a track starts here, and gets the tracks it may name, with the stamp to send, from nowhere else.
@@ -252,13 +260,41 @@ export function useVwTrackEdit(d: {
   })
   watch([d.t, d.z], () => { look.cancel(); target.value = null })
 
+  // ── The flags ─────────────────────────────────────────────────────────────────
+  /** counts the flags opened: a click before one, answered after it, must not act on the flag's track */
+  let opened = 0
+  function openFlag(f: TrackIssue) {
+    const { track, cell, tool: next } = flagTarget(f), s = tracks.value, row = s?.rowOf(cell.label) ?? -1
+    opened++
+    d.edit().dropPress(); d.edit().note.value = null
+    clear()
+    select(track)
+    const c = s && row >= 0 ? cellAt(s.payload.cells, row, voxel()) : null, nZ = d.meta()?.nZ ?? 1
+    if (c) d.reveal(c.x, c.y)
+    d.setT(cell.t)
+    if (c && nZ > 1) d.setZ(Math.min(Math.max(c.z, 0), nZ - 1))
+    tool.value = next === 'link' && !picked.value ? 'select' : next
+  }
+  const flags = useVwTrackFlags({
+    projectUid: d.projectUid, imageUid: d.imageUid, on: () => on.value && !blocked.value,
+    // not while a task writes the edits, nor for edits of an older mask
+    named: () => { const s = d.edit().state.value; return s?.updating || s?.foreign ? null : stated.value },
+    tracks: () => tracks.value, edit: d.edit, open: openFlag,
+  })
+  /** The new cell a flag is about: it is in no track, so it is outlined by itself. */
+  const flagged = computed(() => {
+    const f = flags.current.value, c = f?.kind === 'new' ? f.cells?.[0] : undefined
+    return on.value && c?.t === frame() ? c.label : 0
+  })
+
   // ── What the outline edits hand over ──────────────────────────────────────────
   const hooks: EditStripHooks = {
     on: () => on.value, ready: () => ready.value, drawing: () => tool.value === 'draw',
     conflict: () => { clear(); void fresh() },
     pick: () => {
-      const at = { t: frame(), z: Math.round(d.z.value) }, linking = tool.value === 'link' ? pressed() : null
+      const at = { t: frame(), z: Math.round(d.z.value) }, linking = tool.value === 'link' ? pressed() : null, was = opened
       return async cell => {
+        if (was !== opened) return
         if (linking) {
           const s = await linking()
           if (s && cell?.cell) await link(s, cell, at)
@@ -295,6 +331,7 @@ export function useVwTrackEdit(d: {
       if (!c) return false
       if (c.do === 'tool') setTool(c.tool)
       else if (c.do === 'break') void breakHere()
+      else if (c.do === 'flag') flags.go(c.by)
       else if (c.do === 'undo') d.edit().undo()
       else if (c.do === 'redo') d.edit().redo()
       else if (!d.edit().dropPress()) { if (tool.value !== 'select') tool.value = 'select'; else clear() }
@@ -352,7 +389,7 @@ export function useVwTrackEdit(d: {
   const drawn = computed(() => ({ line: line.value, joining: joining.value, numbers: numbers.value, track: picked.value?.id ?? 0 }))
 
   return {
-    strip, on, tool, tracks, picked, cells, here, colour, blocked, ready, canRetire, hint, box, drawn, target,
+    strip, on, tool, tracks, picked, cells, here, colour, blocked, ready, canRetire, hint, box, drawn, target, flags, flagged,
     setStrip, setTool, breakHere, takeOut, removeTrack, giveBack, retire, splitOutline, clear, fresh, reread, hooks,
   }
 }

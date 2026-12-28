@@ -18,6 +18,9 @@ export interface TrackOp {
   atT?: number
 }
 
+/** A cell of a flag: its id and frame. */
+export interface FlagCell { label: number; t: number }
+
 /** A candidate from the detector. `op` is submittable as-is — nothing translates it. */
 export interface TrackIssue {
   kind: 'gap' | 'touch' | 'jump' | 'short' | 'duplicate' | 'new'
@@ -32,6 +35,8 @@ export interface TrackIssue {
   advice?: string
   /** the cells it asks about, as the server knows them: what `flag-fine` takes. Empty = can't be answered. */
   key?: string
+  /** those cells: of a join the first track's last and the second's first, of a split the two beside the step */
+  cells?: FlagCell[]
   /** touching cells whose outline is put right in every shared frame; the tracks are still apart */
   outlineFixed?: boolean
 }

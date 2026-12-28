@@ -40,7 +40,7 @@ import InlineNote from '../InlineNote.vue'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import { useFieldDraft } from '../../composables/useFieldDraft'
 import { useViewerStore } from '../../stores/viewer'
-import { getJson, postJson, tryApi } from '../../utils/api'
+import { getJson, tryApi } from '../../utils/api'
 import { debouncedLatest } from '../../utils/debouncedLatest'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { usePlotResize } from '../../composables/usePlotResize'
@@ -58,6 +58,7 @@ import {
   thresholdQuery, thresholdsChanged, THRESHOLD_FIELDS, withOp,
   type TrackIssue, type TrackOp, type TrackThresholds,
 } from '../../lib/trackCorrection'
+import { answerTrackFlag } from '../../lib/trackFlagAnswer'
 import { submitTrackOps } from '../../lib/trackOpsRun'
 import { useWaitingEdits } from '../../composables/useWaitingEdits'
 import { useTrackOpsQueueStore, trackOpsKey } from '../../stores/trackOpsQueue'
@@ -191,8 +192,7 @@ const answerError = ref('')
 async function answerFlag(flag: TrackIssue, fine: boolean) {
   const key = opsKey.value
   answering.value = true
-  const r = await tryApi(postJson('/api/tracking/flag-fine', {
-    projectUid: props.projectUid, imageUid: imageUid.value, valueName: valueName.value, key: flag.key, fine }))
+  const r = await tryApi(answerTrackFlag({ projectUid: props.projectUid, imageUid: imageUid.value, valueName: valueName.value }, flag, fine))
   answering.value = false
   answerError.value = r.ok ? '' : r.error
   if (!r.ok || key !== opsKey.value) return
@@ -200,6 +200,7 @@ async function answerFlag(flag: TrackIssue, fine: boolean) {
   const moved = from.value.filter(i => i.key === flag.key)
   from.value = from.value.filter(i => i.key !== flag.key)
   to.value = [...to.value, ...moved]
+  if (loading.value) load()     // a scan begun before the answer has the list as it was
 }
 // The untracked-detections strip (P3). Empty lane while loading — the render draws nothing then, so
 // the strip only appears when there is something in it. Kept as its own ref because the wire is a

@@ -104,6 +104,30 @@ it('a flag of the selected track is called fine, and can be taken back', async (
   expect(host.textContent).toContain('2 flagged')
 })
 
+it('a scan begun before Fine does not bring the flag back', async () => {
+  const flag = (key: string, id: number) => ({ kind: 'jump', op: { op: 'track.split', trackId: id, atT: 4 }, trackIds: [id],
+    atT: 4, centroid: [0, 0], severity: 1, reason: `jumps on ${id}`, key })
+  flags = [flag('k1', 1), flag('k2', 2)]
+  const sel = reactive({ poolGroups: false }), imageUids = ['img1'], state = reactive({})
+  const host = mountInto({ render: () => h('div', { style: 'width:600px;height:400px;display:flex;flex-direction:column' }, [
+    h(TrackSchemeView, { projectUid: 'p', imageUids, setUid: null, state, ...sel })]) })
+  await vi.waitFor(() => { expect(host.textContent).toContain('2 flagged'); expect(host.querySelectorAll('.tsv-host rect[rx="2"]')).toHaveLength(3) })
+  const b = host.querySelector('.tsv-host rect[rx="2"]')!.getBoundingClientRect()
+  host.querySelector('.tsv-host')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: b.left + 5, clientY: b.top + b.height / 2 }))
+  const usual = globalThis.fetch, before = json({ issues: flags, fine: [], thresholds: {} })
+  let release: (() => void) | undefined
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => String(url).includes('/api/tracking/issues') && !release
+    ? new Promise<Response>(r => { release = () => r(before) }) : usual(url, init))
+  sel.poolGroups = true                                  // another load, held at its scan
+  await vi.waitFor(() => expect(release).toBeTruthy())
+  flags = [flag('k2', 2)]
+  ;[...host.querySelectorAll('button')].find(x => x.textContent?.trim() === 'Fine')!.click()
+  await vi.waitFor(() => expect(host.textContent).toContain('1 flagged'))
+  release!(); await wait(200); await frames(4)
+  expect(host.textContent).toContain('1 flagged')
+  expect(host.textContent).not.toContain('jumps on 1')
+})
+
 it('an untracked cell picked on one segmentation is not offered on another', async () => {
   detections = [{ t: 4, count: 1, labels: [7], x: [0], y: [0] }]
   const pick = { frame: 4, labels: [7] }

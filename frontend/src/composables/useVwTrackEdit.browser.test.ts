@@ -294,6 +294,7 @@ describe('Tracks strip', () => {
     await u.e.refresh(); await u.settle()
     expect(asked()).toEqual(asks)
     u.button('Update measures').click()
+    await vi.waitFor(() => expect(u.ran).toHaveLength(1))
     const run = u.ran.at(-1)!
     expect(run).toMatchObject({ type: 'task:run', funName: fun, params: { valueName: 'A', ...sends } })
     expect('dims' in run.params).toBe(asks.includes('tracks')); expect('intensityMeasure' in run.params).toBe(asks.includes('cells'))
@@ -304,6 +305,7 @@ describe('Tracks strip', () => {
     u.push({ seq: ++net.seq }); await u.e.refresh(); await u.settle()
     expect(u.text()).not.toContain('No record of')
     u.button('Update measures').click()
+    await vi.waitFor(() => expect(u.ran).toHaveLength(1))
     expect(u.ran.at(-1)!.params).toEqual({ valueName: 'A' })
   })
   it('nothing is wider than its place, with every tool and action up', async () => {

@@ -39,6 +39,7 @@ These change results when old work is re-run or re-opened:
 - **Fine**: select a flagged track on the track timeline to see why it is flagged, and take a flag off the list. Take it back under *Flagging*.
 - **Correct a segmentation in the viewer**: Edit → draw, paint, split, merge or delete cells. *Update measures* keeps tracks and clusters.
 - **Correct tracks in the viewer**: Edit → Tracks, then link a track to the right cell, break it, or draw a missed cell into it. *Update measures* writes the edits.
+- **Step through track flags in the viewer**: Previous / Next in Edit → Tracks opens each with the right tool. *Update measures* says how many it would lose.
 
 ### Changed
 

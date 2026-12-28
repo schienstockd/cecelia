@@ -897,7 +897,9 @@ is for the user to say. Splitting two touching cells does not mend the track, so
 touch still ends before one that came out of it starts; it is marked `outlineFixed` once the shared object is put right in every frame. Both flags last
 until *Update measures*: afterwards the sizes are right and the cell is in the table, and the break is found again only if
 it is within the limits of a gap. All this is for two touching cells: in a cluster of three, the second flag can go
-once the first two tracks are joined, and is then not counted before the update. Joining before splitting avoids it. The timeline scans the stored tracks, since those are the ones it draws.
+once the first two tracks are joined, and is then not counted before the update. Joining before splitting avoids it. The viewer's
+Tracks strip steps through these flags and says how many are left before *Update measures* starts (`docs/UI.md` → *Edit*),
+always with the default limits; those under *Flagging* are the timeline panel's own. The timeline scans the stored tracks, since those are the ones it draws.
 
 **A flag with nothing to fix can be called fine** (`app/src/tracking/fine_flags.jl`). Selecting a flagged lane lists its
 flags; *Fine* takes one off the list, and *Flagging* lists those taken off. Track ids change with every edit, so a

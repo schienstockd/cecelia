@@ -2976,6 +2976,12 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
   cells (`storedTrack`). The timeline draws the stored tracks: while edits wait it says so and its queue can't be applied
   (`composables/useWaitingEdits.ts`). Edits made on tracks since replaced can only be removed (*Remove track edits*). Which task
   *Update measures* starts comes with the state (`updateFun`, `utils/viewer/trackEdit.ts`).
+  Above the selected track: how many **flags** are left, Previous / Next (`,` / `.`) and *Fine*, which *Flag again* takes back until the next step or edit (`composables/useVwTrackFlags.ts`,
+  `VwTrackFlags.vue`). A gap or touch opens on the second track's first cell with Link from the first, a jump on the first frame
+  after it (then `B`), a new cell with its outline. After each edit the flags are looked for again beside the edit queue; an answer counts only
+  for the `seq` and `stamp` the state names, and Previous / Next wait for it. The place in the list is kept by the flag's cells
+  or tracks (`movePlace`, `utils/viewer/trackFlags.ts`). *Update measures* first says how many flags would be lost
+  (`unfinished`), with *Update anyway* and *Go back*; with none it starts at once, and a scan that fails or hangs can be passed over.
 - **⚙ Advanced** — Remember (`viewerAutoSaveLayerProps`) and Re-read from disk.
 - **Auto-update on task results** — `composables/useViewerAutoUpdate.ts`, mounted once in `App.vue`
   (main window), so it runs whether or not the viewer is open.

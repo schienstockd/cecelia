@@ -49,6 +49,9 @@
         @test kinds(plain) == ["gap", "touch"] && Set(flag(plain, "gap").trackIds) == Set([1, 2])
         @test flag(plain, "touch").op.trackIds == [4, 5]
         r = scan()
+        # the cells a flag is about: the last of track 1 and the first of track 2
+        @test [(c.label, c.t) for c in flag(r, "gap").cells] == [(12, 2), (24, 4)]
+        @test isempty(r.paths) && !isempty(plain.paths)
         @test r.issues == plain.issues && (r.seq, r.stamp) == (0, state().tracks.stamp) && !haskey(plain, :seq)
 
         # linked: the gap is gone for the scan with the edits only
@@ -60,6 +63,7 @@
         # drawn into the gap without a track: a flag of its own, where it was drawn (µm)
         cell = act("draw"; t = 3, z = 0, points = corners(5, 4, 3, 3)).cell
         r = scan(); f = flag(r, "new")
+        @test [(c.label, c.t) for c in f.cells] == [(cell, 3)]
         @test (f.atT, f.centroid, f.op.labels, f.trackIds) == (3, [0.5 * 6, 0.5 * 5], [cell], [])
         @test "gap" in kinds(r)
         fine(key) = @test _post(api_track_flag_fine, Dict{String,Any}("projectUid" => pu, "imageUid" => iu,
@@ -110,6 +114,12 @@
         write_tiny_table(table, cells; place)                      # the replay is kept until the table or the log moves
         st, r = ask()
         @test st == 422 && occursin("no longer fits", r.error)
+
+        # segmented again: the edits are of another mask and left out, and the scan still names the state's number
+        rm(joinpath(p, "0"); recursive = true)
+        level = zcreate(UInt32, g, "0", size(vol)...; chunks = (32, 32, 1, 1)); vol[1, 1, 1, 1] = 99; level[:, :, :, :] = vol
+        s = state(); r = scan()
+        @test s.foreign == 2 && s.seq > 0 && (r.seq, r.stamp) == (s.seq, s.tracks.stamp)
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
     end

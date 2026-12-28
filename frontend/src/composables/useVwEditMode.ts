@@ -5,7 +5,7 @@ import { computed, onMounted, onUnmounted, toRef, watch, type Ref } from 'vue'
 import { useSettingsStore } from '../stores/settings'
 import { useWsStore } from '../stores/ws'
 import { screenToImagePx, screenToL0, l0RectToScreen } from '../utils/viewerPick'
-import { labelDimsMismatch, newerEditSeqs, type OrbitCamera, type ViewerMeta } from '../utils/volumeViewer'
+import { labelDimsMismatch, newerEditSeqs, panDrag, type OrbitCamera, type ViewerMeta } from '../utils/volumeViewer'
 import { EDIT_TOOLS, editHint, type EditTool, type LabelEditState } from '../utils/viewer/labelEdit'
 import { maskPopTable } from '../utils/maskPopTable'
 import { trackMaskLayer, TRACK_TOOLS, type TrackTool } from '../utils/viewer/trackEdit'
@@ -30,6 +30,8 @@ export interface VwEditModeDeps extends Pick<VwLabelEditDeps, 'projectUid' | 'im
   slabLevel: Ref<number>
   /** move to a plane, as the z slider does */
   setZ: (z: number) => void
+  /** move to a timepoint, as the time slider does */
+  setT: (t: number) => void
   /** the size of the level the canvas shows */
   renderNX: Ref<number>
   renderNY: Ref<number>
@@ -86,14 +88,21 @@ export function useVwEditMode(d: VwEditModeDeps) {
     },
     onSeq: setSeq,
   })
+  /** Centre a point (level-0 pixels) that is outside the canvas. */
+  function reveal(x: number, y: number) {
+    const m = d.meta.value, { w, h } = d.canvasSize.value
+    if (!m || h <= 0) return
+    const p = l0RectToScreen({ x0: x, y0: y, x1: x, y1: y }, d.cam.value, m, w, h)
+    if (p.x < 0 || p.y < 0 || p.x > w || p.y > h) d.cam.value = panDrag(d.cam.value, w / 2 - p.x, h / 2 - p.y, h)
+  }
   const track = useVwTrackEdit({
     projectUid: d.projectUid, imageUid: d.imageUid, editing: d.on, valueName: () => d.labelName.value,
-    meta: () => d.meta.value, t: d.t, z: d.z, setZ: d.setZ, edit: () => edit, changes: d.changes,
+    meta: () => d.meta.value, t: d.t, z: d.z, setZ: d.setZ, setT: d.setT, reveal, edit: () => edit, changes: d.changes,
   })
-  const measures = useVwMeasureUpdate({ projectUid: d.projectUid, imageUid: d.imageUid, imageName: d.imageName, edit,
+  const measures = useVwMeasureUpdate({ projectUid: d.projectUid, imageUid: d.imageUid, imageName: d.imageName, edit, flags: track.flags,
                                         onRun: () => { void track.reread(); d.onTracks(true) } })
 
-  watch([edit.selected, track.here, track.on, d.on], () => d.redraw())
+  watch([edit.selected, track.here, track.flagged, track.on, d.on], () => d.redraw())
   // a saved view or keyframe sets the mode itself, so leaving Edit hangs on the mode, not on the 2D / 3D buttons
   watch(d.mode, m => { if (m !== 'plane' && d.on.value) d.leave() })
 
@@ -125,7 +134,7 @@ export function useVwEditMode(d: VwEditModeDeps) {
   watch([track.on, track.tracks, d.changes.changes], () => d.onTracks())
 
   /** the cells outlined on the mask */
-  const outlined = computed(() => !track.on.value ? edit.selected.value : track.here.value ? [track.here.value.label] : [])
+  const outlined = computed(() => !track.on.value ? edit.selected.value : track.here.value ? [track.here.value.label] : track.flagged.value ? [track.flagged.value] : [])
 
   /** The tool bar of the strip that is on: Link and Break need a track. */
   const tools = computed(() => !track.on.value ? { tools: EDIT_TOOLS, tool: settings.viewerEditTool as string, ready: edit.ready.value } : {

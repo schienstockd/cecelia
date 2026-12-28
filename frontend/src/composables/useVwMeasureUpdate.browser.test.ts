@@ -1,6 +1,6 @@
 // *Update measures* against a stand-in server: what is sent, and what Edit knows once the task has ended.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope } from 'vue'
+import { effectScope, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWsStore } from '../stores/ws'
 import { circle, json, settle, setup, srv, state, useLabelEditServer } from '../test/browser/labelEditServer'
@@ -18,7 +18,7 @@ describe('Update measures', () => {
   })
   async function open() {
     const { e } = await setup()
-    const u = effectScope().run(() => useVwMeasureUpdate({ projectUid: 'p', imageUid: 'i', imageName: () => 'movie', edit: e, onRun: () => {} }))!
+    const u = effectScope().run(() => useVwMeasureUpdate({ projectUid: 'p', imageUid: 'i', imageName: () => 'movie', edit: e, flags: { key: ref(''), lost: ref(0), check: () => {} } as never, onRun: () => {} }))!
     return { e, u }
   }
 
