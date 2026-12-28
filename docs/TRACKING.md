@@ -169,6 +169,23 @@ creates a track by hand (see correction, below) must follow that convention; wri
     `python/cecelia/tests/test_tracking_max_lost.py` fails when btrack fixes it, which is when the
     sentence and the setting's tip change back.
 
+  **Steps over missed frames.** btrack moves a track with no detection along at its last speed, for up to 5
+  frames, and measures `maxSearchRadius` from that predicted position. A new cell near it was taken
+  even when it lay several radii from where the track was last seen: the long straight segments in
+  a track plot. `cut_long_steps` (`tracking_utils.py`) runs after the optimiser and splits a track at
+  every step over `max(maxSearchRadius, distThresh)`, before `minTimepoints` is applied; the log counts the
+  cuts. A step is kept when the cell is found within a quarter of that limit of where its mean velocity over
+  its last 5 detections puts it, so a steady cell missed for a frame or two stays one track.
+  The piece before a cut keeps the id and mother, each later piece is a new root, and daughters follow the
+  last one, or become roots when that piece is under `minTimepoints`.
+
+  Measured on three LTDB movies (six populations, stock settings): the longest step fell from 81 to 20 µm,
+  and identity against the expert tracks changed by 0.003 at most. Experts could judge 7 of the 289 long
+  steps in the stored tracks, and all 7 were wrong. The cost: real cells seldom move steadily enough to be recognised. In the two fastest
+  expert-tracked populations 15% of positions are more than 20 µm from the cell's position 5 frames
+  before, and a track that misses the frames between now usually splits. A wrong link shorter than the
+  limit is not caught.
+
   To diagnose "why is this linked", measure per-step displacement from the tracked
   `labelProps` (`LabelPropsView(...).view_centroid_cols()`, group by `track_id`, diff the
   centroids) rather than judging trail length by eye.
