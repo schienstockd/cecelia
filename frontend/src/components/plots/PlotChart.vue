@@ -21,6 +21,7 @@ import PlotSpinner from './PlotSpinner.vue'
 import { usePlotDark } from '../../composables/usePlotDark'
 import { pointInPoly } from '../../utils/drawGeometry'
 import type { PlotDataResponse } from '../../plots/types'
+import type { BrushDot, BrushSource } from '../../utils/brushSelection'
 import { clientAxisRectOf } from '../../plots/plotAxisRect'
 import type { FrameRect } from '../../plots/frame'
 
@@ -32,18 +33,20 @@ const plotDark = usePlotDark()
 // See plots/autoOverride.ts.
 // `point-click` — a jitter/scatter dot was clicked. Payload carries the point identity + the
 // source (image, valueName) so the host can mirror into PickHighlight / TrackHighlight for the
-// RIGHT image without guessing (LINKED_BRUSHING_PLAN.md Option B write side).
+// RIGHT image without guessing (LINKED_BRUSHING_PLAN.md Option B write side). `additive`: Shift, Ctrl
+// or ⌘ was held.
 // `point-brush` — user drag-selected a region over brushable dots. Plain drag = freeform lasso
 // (polygon), shift+drag = axis-aligned rect. Payload is one entry per hit SERIES `(uid, vn,
 // pop)` — not per (uid, vn) — because two populations under the same segmentation collide on
 // the shorter key, and a lasso on one would silently drop into a bag that the renderer then
 // hit-tests against the other. Same delivery model as point-click (host writes the shared bag +
-// mirrors) but a whole set at once.
+// mirrors) but a whole set at once. No sources = drawn around no dots.
 const emit = defineEmits<{
   'auto-override': [AutoOverride[]]
-  'point-click': [{ id: number; kind: 'track' | 'cell'; imageUid: string; valueName: string; pop: string }]
-  'point-brush': [{ kind: 'track' | 'cell'; sources: Array<{ imageUid: string; valueName: string; pop: string; ids: number[] }> }]
+  'point-click': [BrushDot & { kind: 'track' | 'cell'; additive: boolean }]
+  'point-brush': [{ kind: 'track' | 'cell'; sources: BrushSource[] }]
 }>()
+const BRUSH_MIN_PX = 4   // a shorter drag selects nothing and clears nothing
 const host = useTemplateRef<HTMLElement>('host')
 // @observablehq/plot is loosely typed for our purposes; keep it as any (its types are large).
 let Plot: any = null                                   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -109,7 +112,7 @@ async function render(pass = 0) {
       const pid = target.getAttribute('data-pid')
       if (pid == null || pid === '') return
       emit('point-click', {
-        id: Number(pid), kind,
+        id: Number(pid), kind, additive: e.shiftKey || e.ctrlKey || e.metaKey,
         imageUid: target.getAttribute('data-uid') ?? '',
         valueName: target.getAttribute('data-vn') ?? '',
         pop: target.getAttribute('data-pop') ?? '',
@@ -151,6 +154,7 @@ async function render(pass = 0) {
     type Svg = { x: number; y: number }        // svg-root user-space (for the overlay path)
     let brushMode: 'rect' | 'lasso' | null = null
     let brushStartClient: Pt | null = null
+    let brushTravel = 0                        // farthest the drag got from its start, client px
     let brushRect: SVGRectElement | null = null
     let brushStartSvg: Svg | null = null       // for drawing the rect overlay
     let lassoPath: SVGPathElement | null = null
@@ -166,11 +170,20 @@ async function render(pass = 0) {
       return { x: p.x, y: p.y }
     }
 
+    const trackTravel = (e: MouseEvent) => {
+      if (brushStartClient)
+        brushTravel = Math.max(brushTravel, Math.hypot(e.clientX - brushStartClient.x, e.clientY - brushStartClient.y))
+    }
+
     svg.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return
-      if ((e.target as Element).closest('.cc-brush-dot circle')) return  // click on dot handles itself
+      if ((e.target as Element).closest('.cc-brush-dot circle')) {   // click on dot handles itself
+        if (e.shiftKey) e.preventDefault()                           // Shift+click would select page text
+        return
+      }
       const s = toSvg(e); if (!s) return
       brushStartClient = { x: e.clientX, y: e.clientY }
+      brushTravel = 0
       brushStartSvg = s
       brushMode = e.shiftKey ? 'rect' : 'lasso'
       if (brushMode === 'rect') {
@@ -193,6 +206,7 @@ async function render(pass = 0) {
 
     svg.addEventListener('mousemove', (e) => {
       if (!brushMode || !brushStartSvg) return
+      trackTravel(e)
       const s = toSvg(e); if (!s) return
       if (brushMode === 'rect' && brushRect) {
         const x = Math.min(brushStartSvg.x, s.x), y = Math.min(brushStartSvg.y, s.y)
@@ -245,12 +259,14 @@ async function render(pass = 0) {
         imageUid: g.imageUid, valueName: g.valueName, pop: g.pop,
         ids: Array.from(new Set(g.ids)),
       }))
-      if (sources.length) emit('point-brush', { kind, sources })
+      emit('point-brush', { kind, sources })
     }
 
     const finishBrush = (e: MouseEvent) => {
       if (!brushMode || !brushStartClient) return
       const mode = brushMode
+      trackTravel(e)
+      const drawn = brushTravel >= BRUSH_MIN_PX      // less is a click that slipped
       if (mode === 'rect' && brushRect) {
         const startC = brushStartClient
         const cx0 = Math.min(startC.x, e.clientX), cx1 = Math.max(startC.x, e.clientX)
@@ -258,17 +274,13 @@ async function render(pass = 0) {
         brushRect.remove(); brushRect = null
         // Reset mode BEFORE emitting so a downstream re-render can't re-enter mid-teardown.
         brushMode = null; brushStartClient = null; brushStartSvg = null; svg.classList.remove('cc-brushing')
-        // A degenerate rect (a click, not a drag) is dropped — the click handler already fires.
-        if ((cx1 - cx0) < 2 && (cy1 - cy0) < 2) return
-        emitHits((cx, cy) => cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1)
+        if (drawn) emitHits((cx, cy) => cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1)
       } else if (mode === 'lasso' && lassoPath) {
         const pts = lassoClient
         lassoPath.remove(); lassoPath = null; lassoClient = []; lassoSvg = []
         brushMode = null; brushStartClient = null; brushStartSvg = null; svg.classList.remove('cc-brushing')
-        // Need at least a triangle for a meaningful polygon; anything less was a stray drag.
-        if (pts.length < 3) return
         const poly = pts.map(q => [q.x, q.y] as [number, number])
-        emitHits((cx, cy) => pointInPoly([cx, cy], poly))
+        if (drawn) emitHits((cx, cy) => pointInPoly([cx, cy], poly))
       }
     }
     svg.addEventListener('mouseup', finishBrush)
@@ -392,7 +404,7 @@ onBeforeUnmount(() => { frame.cancel(); ro?.disconnect(); ro = null; node?.remov
     <PlotSpinner v-if="redrawing && !hostBusy" label="Redrawing…" />
     <!-- brushable dots: name the brush gestures on hover (docs/UI.md → *Hidden gestures need a
          visible surface*); not part of the SVG, so exports never carry it -->
-    <span v-if="data?.pointIdKind" class="pc-gestures cc-gesture-line cc-gesture-line-overlay">drag lassoes · <kbd>Shift</kbd>-drag a rectangle</span>
+    <span v-if="data?.pointIdKind" class="pc-gestures cc-gesture-line cc-gesture-line-overlay">drag lassoes · <kbd>Shift</kbd>-drag a rectangle · <kbd>Shift</kbd>-click adds</span>
   </div>
 </template>
 

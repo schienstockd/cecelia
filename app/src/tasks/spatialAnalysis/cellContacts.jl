@@ -180,5 +180,6 @@ function _run_task(::CellContacts, img::CciaImage, params::Dict{String,Any};
     on_progress(3, 3)
 
     Dict{String,Any}("valueName" => value_name, "targets" => targets,
-                     "nContacts" => n_contact, "fracInContact" => frac)
+                     "nContacts" => n_contact, "fracInContact" => frac,
+                     "runEnv" => _contact_run_env(pop_type, targets))
 end

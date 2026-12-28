@@ -11,7 +11,7 @@ describe('useLinkedSelection composables', () => {
     src.set([1, 2, 3])
     const s = useLinkedSelectionStore()
     expect(s.bag).toEqual({
-      scope: 'tracks', ids: [1, 2, 3], source: 'umap-1', sourcePlotId: 'umap-1',
+      scope: 'tracks', ids: [1, 2, 3], source: 'umap-1', sourcePlotId: 'umap-1', pickedOnPlot: true,
     })
   })
 

@@ -69,7 +69,7 @@ function run_task_logged!(task, img::CciaImage, fun_name::AbstractString, value_
     catch
         close_run_log!(img, tid, "failed"; env); rethrow()
     end
-    close_run_log!(img, tid, res === nothing ? "failed" : "done"; env)
+    close_run_log!(img, tid, res === nothing ? "failed" : "done"; env = merge(run_env_of(res), env))
     res
 end
 

@@ -5,7 +5,7 @@
   "citations": [
     { "doi": "10.1016/j.cell.2018.07.010", "showIf": { "pooling": ["frame", "track"] } },
     { "doi": "10.1016/j.celrep.2020.107523", "showIf": { "pooling": ["frame", "movie"] } },
-    "10.2307/1934352",
+    { "doi": "10.2307/1934352", "from": "0.2.14", "showIf": {} },
     { "doi": "10.1038/s41598-019-41695-z", "showIf": { "clusterMethod": "leiden" } },
     { "doi": "10.1186/s13059-017-1382-0", "showIf": { "clusterMethod": "leiden" } },
     { "doi": "10.21105/joss.00861", "showIf": { "clusterMethod": "leiden" } },
@@ -19,7 +19,11 @@
     { "showIf": { "pooling": "frame" }, "text": " among the cells linked to each in the neighbour graph." },
     { "showIf": { "pooling": "track" }, "text": " among the cells linked to each in the neighbour graph, added up over the frames in which its track was in these populations. Each track entered once, and cells not on a track got no region." },
     { "showIf": { "pooling": "movie" }, "text": " in each window of the neighbour graph, counted over the whole movie, together with the window's cell number." },
-    { "showIf": { "clusterMethod": "leiden" }, "text": " The distinct neighbourhoods, each entered once however often it occurred, were clustered by the Leiden algorithm (modularity, resolution {resolution}) on a nearest-neighbour graph from scanpy (Euclidean distance, n_neighbors = 15, UMAP edge weights)." },
+    { "showIf": { "clusterMethod": "leiden" }, "text": " The" },
+    { "from": "0.2.14", "showIf": { "clusterMethod": "leiden" }, "text": " distinct" },
+    { "showIf": { "clusterMethod": "leiden" }, "text": " neighbourhoods" },
+    { "from": "0.2.14", "showIf": { "clusterMethod": "leiden" }, "text": ", each entered once however often it occurred," },
+    { "showIf": { "clusterMethod": "leiden" }, "text": " were clustered by the Leiden algorithm (modularity, resolution {resolution}) on a nearest-neighbour graph from scanpy (Euclidean distance, n_neighbors = 15, UMAP edge weights)." },
     { "showIf": { "clusterMethod": "kmeans" }, "text": " The neighbourhoods were clustered by k-means into {numClusters} regions." },
     { "showIf": { "pooling": "frame", "cellRegion": ["blended", "nearest"] }, "text": " On a window graph, the windows of each frame were clustered instead, by these shares and their cell number. Each" },
     { "showIf": { "pooling": "movie", "cellRegion": ["blended", "nearest"] }, "text": " Each" },
@@ -33,9 +37,9 @@
     { "showIf": { "pooling": "track" }, "text": " with every share at 0, which can place them in the region of evenly mixed neighbourhoods." },
     { "showIf": { "clusterMethod": "leiden", "createUmap": true }, "text": " A UMAP of the same graph was computed for display." },
     { "showIf": { "clusterMethod": "kmeans", "createUmap": true }, "text": " A UMAP of the neighbourhoods was computed for display." },
-    " Local diversity was the effective number of these populations in each cell's neighbourhood (Hill number of order 1)",
-    { "showIf": { "includeOther": true }, "text": ", other cells left out" },
-    "."
+    { "from": "0.2.14", "showIf": {}, "text": " Local diversity was the effective number of these populations in each cell's neighbourhood (Hill number of order 1)" },
+    { "from": "0.2.14", "showIf": { "includeOther": true }, "text": ", other cells left out" },
+    { "from": "0.2.14", "showIf": {}, "text": "." }
   ],
   "purpose": "Group cells into regions by the mix of cell types around them",
   "useWhen": [
@@ -92,6 +96,7 @@
       "label": "Neighbourhood over",
       "type": "select",
       "default": "frame",
+      "absentDefault": "frame",
       "options": [
         { "value": "frame", "label": "Each frame" },
         { "value": "track", "label": "Whole track (cell graphs)" },

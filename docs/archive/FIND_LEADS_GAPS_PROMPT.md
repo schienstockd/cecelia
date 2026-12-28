@@ -2,7 +2,7 @@
 > time. It is not a description of how the code works now, and not instructions to re-run. Current
 > design lives in `docs/<AREA>.md` and `docs/todo/*_PLAN.md`.
 >
-> **State at archiving (2026-12-26):** go ahead, reduced: [`../todo/FIND_LEADS_GAPS_PLAN.md`](../todo/FIND_LEADS_GAPS_PLAN.md). "Nothing built" was already
+> **State at archiving (2026-12-26):** go ahead, reduced, and built: [`../todo/FIND_LEADS_GAPS_PLAN.md`](../todo/FIND_LEADS_GAPS_PLAN.md). "Nothing built" was already
 > out of date: the engine is in PR #3451 and the two turns are being built on `feat/find-leads-turns`.
 
 # Follow-up: gap reporting in Find leads

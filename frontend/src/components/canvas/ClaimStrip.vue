@@ -6,7 +6,7 @@
 // attributes it compares by (Panel); the replicate picker starts from the set's design.
 // The findings live on a Blackboard entry, marked there Good / Bad / Unsure; the entry id is kept in
 // the panel's persisted `ui`, so restating is a new round on the SAME entry, not a second entry.
-import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import TeleportPopover from '../TeleportPopover.vue'
 import ChipSelect from '../ChipSelect.vue'
@@ -17,6 +17,9 @@ import { useToast } from '../../composables/useToast'
 import { useKiwiStore } from '../../stores/kiwi'
 import { useObserverStore } from '../../stores/observer'
 import { useSettingsStore } from '../../stores/settings'
+import { useLeadsStore } from '../../stores/leads'
+import { plotLeadCount, plotLeadText } from '../../utils/leads'
+import type { PlotLead } from '../../utils/leadsApi'
 import { fetchImageAttrs } from '../../composables/useImageAttrs'
 import type { SeriesTarget } from '../../plots/types'
 import {
@@ -33,17 +36,25 @@ const props = defineProps<{
   replicateAttrs?: string[]  // the set's design replicate, the picker's default; [] = no design
   // the panel's persisted bag — the claim's entry, text and replicate attributes (`claimUnit`: the
   // single attribute a panel kept before a replicate could combine several)
-  ui: { claimEntryId?: string; claimText?: string; claimUnits?: string[]; claimUnit?: string }
+  ui: { claimEntryId?: string; claimText?: string; claimUnits?: string[]; claimUnit?: string
+        lead?: PlotLead }   // the lead this plot was opened for (find leads): a claim stated here is made from it
 }>()
 
 const toast = useToast()
 const router = useRouter()
 const kiwi = useKiwiStore()
 const observer = useObserverStore()   // the AI switch: the model review is a Kiwi turn, hidden while AI is off
+const leads = useLeadsStore()
 const settings = useSettingsStore()   // the review runs on the model picked for Kiwi
 
 const scope = computed(() => claimScopeOf({ setUid: props.setUid, series: props.series, measure: props.measure,
                                             groupAttrs: props.groupAttrs }))
+// the plot can be switched to something else: a claim about that is not from the lead (the server's rule too, leads/plot.jl)
+const same = (a: string[], b: string[]) => a.length === b.length && a.every(x => b.includes(x))
+const lead = computed(() => {
+  const l = props.ui.lead, sc = scope.value
+  return l && sc && l.measure === sc.measure && same(l.populations, sc.populations) && same(l.groupAttrs, sc.groupAttrs) ? l : undefined
+})
 const result = ref<ClaimResult | null>(null)
 const checking = ref(false)
 const reviewTurn = ref('')     // the review turn running for this claim ('' = none)
@@ -61,8 +72,29 @@ async function openPopover() {
   editing.value = !props.ui.claimEntryId
   draftText.value = props.ui.claimText ?? ''
   attrs.value = (await fetchImageAttrs(props.projectUid, props.setUid ?? null, [])).map(a => a.name)
-  draftUnits.value = claimUnitsDefault(claimUnitsOf(props.ui), props.replicateAttrs ?? [], attrs.value)
+  draftUnits.value = claimUnitsDefault(claimUnitsOf(props.ui), lead.value?.attrs ?? props.replicateAttrs ?? [], attrs.value)
 }
+
+// The box is placed by its button, and a board just opened is still being laid out: wait until the button stays put.
+async function showBox() {
+  let at = ''
+  for (let i = 0; i < 60; i++) {
+    await nextTick()
+    btn.value?.scrollIntoView({ block: 'nearest' })
+    await new Promise(r => setTimeout(r, 50))
+    const r = btn.value?.getBoundingClientRect()
+    const now = r?.width ? `${r.left} ${r.top}` : ''
+    if (now && now === at) break
+    at = now
+  }
+  if (!open.value) void openPopover()
+}
+// opened from a lead's Claim: the box is ready as soon as the plot has something to claim about
+watch([() => leads.claiming, lead], ([c, l]) => {
+  if (!c || !l || l.entryId !== c.entryId || l.leadId !== c.leadId) return
+  leads.claiming = null
+  void showBox()
+}, { immediate: true, flush: 'post' })
 
 async function submit() {
   const sc = scope.value
@@ -70,7 +102,8 @@ async function submit() {
   if (!sc || !text || checking.value) return
   checking.value = true
   const r = await stateClaim({ projectUid: props.projectUid, ...sc, unitAttrs: draftUnits.value, text,
-                               ...(props.ui.claimEntryId ? { entryId: props.ui.claimEntryId } : {}) })
+                               ...(props.ui.claimEntryId ? { entryId: props.ui.claimEntryId } : {}),
+                               ...(props.ui.lead ? { source: { kind: 'lead', entryId: props.ui.lead.entryId, leadId: props.ui.lead.leadId } } : {}) })
   checking.value = false
   if (!r) { toast.add({ severity: 'error', life: 5000, summary: 'Couldn’t check the claim' }); return }
   props.ui.claimEntryId = r.entryId; props.ui.claimText = text; props.ui.claimUnits = [...draftUnits.value]
@@ -137,7 +170,11 @@ watch(() => props.projectUid, () => { reviewTurn.value = ''; result.value = null
                 v-tooltip.top="'Open on the Blackboard, to mark each finding'" @click="openEntry"><i class="pi pi-align-left" /></button>
       </div>
       <template v-else>
-        <input v-model="draftText" class="claim-text" type="text" placeholder="T cells move faster than B cells"
+        <div v-if="lead" class="claim-lead">
+          <InlineNote icon="pi-lightbulb" :short="plotLeadText(lead)" />
+          <span class="claim-lead-count cc-muted cc-fs-2xs">{{ plotLeadCount(lead) }}</span>
+        </div>
+        <input v-model="draftText" class="claim-text" type="text" :placeholder="lead ? 'Your claim, in your words' : 'T cells move faster than B cells'"
                aria-label="The claim" v-tooltip.top="'The claim, in your words'" @keydown.enter="submit" />
         <div class="cc-row cc-row-tight cc-muted claim-replicate">
           <span v-tooltip.top="'What counts as one independent sample (n) — select several to combine'">Replicate</span>
@@ -199,6 +236,11 @@ watch(() => props.projectUid, () => { reviewTurn.value = ''; result.value = null
 .claim-pop { display: flex; flex-direction: column; gap: 6px; width: 26rem; max-height: 70vh; overflow-y: auto; }
 .claim-title { flex: 1; }
 .claim-text { width: 100%; }
+.claim-lead { display: flex; flex-direction: column; gap: 2px; }
+.claim-lead-count { padding-left: 1.2rem; }
+/* the sentence can run over two lines: its icon stays by the first */
+.claim-lead :deep(.inline-note) { align-items: flex-start; }
+.claim-lead :deep(.inline-note > .pi) { margin-top: 0.4em; }
 .claim-replicate { flex-wrap: wrap; }
 .claim-actions { justify-content: flex-end; }
 .claim-head { margin-top: 4px; font-weight: 600; }

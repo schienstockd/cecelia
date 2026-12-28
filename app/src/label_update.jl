@@ -162,7 +162,8 @@ function _finish_label_update!(img::CciaImage, folder::AbstractString, on_step::
         on_step("track journal")
     end
     for q in m["qc"]
-        write_qc(img, q["fun"], vn, q["findings"]; metrics = q["metrics"])
+        scale = get(q, "scale", nothing)                # which measures it is about (`_track_measures_cached`)
+        write_qc(img, q["fun"], vn, q["findings"]; metrics = q["metrics"], (scale === nothing ? (;) : (; scale))...)
     end
     on_step("qc")
     get(m, "afParams", nothing) === nothing || _log_af_run!(img, vn, m["afParams"], "afCells-$task_id", by)
@@ -269,7 +270,6 @@ How the halo beside the mask of `value_name` was grown, from the last finished r
 is today's: the store has the last word (`label_sibling_utils.halo_settings`).
 """
 function last_halo_settings(img::CciaImage, value_name::AbstractString)
-    # not `_run_maker`: it takes a `segment.branching` run for the maker of the mask of the same name
     for e in Iterators.reverse(read_run_log_history(img))
         (e isa AbstractDict && run_entry_status(e) == "done" && run_entry_can_be_maker(e)) || continue
         fn = _rl_str(e, "fun")
@@ -310,7 +310,7 @@ function table_measured_as_is(img::CciaImage, value_name::AbstractString, settin
         w = run_writes_pixels(fn, params, leaves)
         w === nothing || push!(later, w)
         name, ns, into = try _run_output_identity(fn, params, leaves) catch; ("", "", false) end
-        into || isempty(name) || ns == "labels" || push!(later, (name, ns))   # a mask is `w`: branch labels aren't one
+        into || isempty(name) || ns == "labels" || push!(later, (name, ns))   # a mask is `w`
     end
     (; mask = false, values = false)
 end

@@ -16,7 +16,8 @@ function _run_qc_families()
 end
 
 # Is `fun`'s QC keyed by the bare name of a segmentation? Gating QC is, and so is a task whose name param
-# holds a label set, unless it names its output in another namespace (a graph, a model, an image version).
+# holds a label set, unless it names its output in another namespace (a graph, a model, an image version). A branch
+# network counts: a rename or delete of a segmentation takes the network under its name along.
 # A run's assumed-scale warning (`calibration.{fun}`) is keyed by its `valueName` param, whatever it writes.
 function _qc_keyed_by_segmentation(fun::AbstractString)::Bool
     (is_gating_qc_fun(fun) || fun in _picked_segmentation_qc_funs()) && return true
@@ -25,7 +26,7 @@ function _qc_keyed_by_segmentation(fun::AbstractString)::Bool
     scale && return leaves !== nothing && haskey(leaves, "valueName") && leaves["valueName"].ns == "labels"
     (leaves === nothing || !isempty(task_fixed_output(String(fun)))) && return false
     written = [l.ns for l in values(leaves) if l.writes]
-    isempty(written) || return all(==("labels"), written)
+    isempty(written) || return all(in(("labels", "branch_labels")), written)
     any(k -> haskey(leaves, k) && leaves[k].ns == "labels", ("valueName", "outputValueName"))
 end
 

@@ -105,7 +105,9 @@ _is_probe_code_bug(e) = e isa MethodError || e isa UndefVarError
 # so each compared model would overwrite the form's mask and send no outlines.
 # 26: the smoothing preview takes the gate's noise from the data area and scales the flow guide, as the run
 # does; a protocol-25 worker would show the old smoothing.
-const PREVIEW_PROTOCOL = 26
+# 27: AF correction inside the worker samples bleedthrough over the whole frame; an older worker previews a
+# different correction from the one the run writes.
+const PREVIEW_PROTOCOL = 27
 const PREVIEW_WORKER = joinpath(@__DIR__, "..", "..", "preview", "preview_worker.py")
 
 # `env` is the pixi env the worker runs in — `nothing` for the default (cellpose 4), `:cellpose_v3` for

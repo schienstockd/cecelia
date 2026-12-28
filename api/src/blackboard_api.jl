@@ -609,7 +609,7 @@ function api_blackboard_list(req::HTTP.Request)
         # pass score the whole project without a per-entry fetch.
         fp = _fingerprint_from_meta(meta)
         fp !== nothing && (row["fingerprint"] = fp)
-        _bb_put_run_review!(row, meta; list_row = true)
+        _bb_put_run_review!(uid, id, row, meta; list_row = true)
         _bb_put_authors!(row, meta)
         push!(entries, row)
     end
@@ -677,7 +677,7 @@ function api_blackboard_entry_get(req::HTTP.Request)
     # discipline — a normal Blackboard entry has none; a saved Kiwi turn carries a map.
     kr = _kiwi_refs_from_meta(meta)
     kr !== nothing && (entry_out["kiwiRefs"] = kr)
-    _bb_put_run_review!(entry_out, meta)
+    _bb_put_run_review!(uid, id, entry_out, meta)
     _bb_put_authors!(entry_out, meta)
     200, JSON3.write((; entry = entry_out))
 end

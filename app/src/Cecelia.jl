@@ -98,12 +98,12 @@ export cohort_value_names, cohort_runs, cohort_qc_for_all, cohort_qc_for_all!
 export cohort_qc_summary_lines, cohort_has_outliers
 export cohort_has_answer, cohort_reply, cohort_check!, chain_cohort_qc!, cohort_state, stamp_cohort_check!
 export gating_qc!, gating_qc_findings, gating_value_names, gating_qc_summary_lines
-export ClaimScope, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_min_p_paired, claim_min_p_unpaired, claim_unit_attrs
-export LeadContrast, LeadTable, LeadComparison, LeadCheck, LeadValue, LeadVerdict, LeadRefused, LeadStatus, LeadVerdictKind,
+export ClaimScope, ClaimLead, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_min_p_paired, claim_min_p_unpaired, claim_unit_attrs
+export LeadContrast, LeadTable, LeadComparison, LeadCheck, LeadValue, LeadVerdict, LeadRefused, LeadRefusal, LeadStatus, LeadVerdictKind,
        lead_contrast, lead_contrast_from, lead_contrast_dict, lead_contrast_key, lead_table, lead_compare, lead_match,
        lead_holds, lead_open_questions, lead_check_dict, lead_comparison_dict, lead_verdicts,
        lead_measure_family, lead_measures_related, lead_built_from,
-       lead_readiness, lead_measures, lead_pops_share, lead_pops_uneven
+       lead_readiness, lead_measures, lead_plot_limits
 export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_output_name, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates, applied_track_edits, run_track_edits
 export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, set_user_check!, checkable_runs, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env
@@ -122,7 +122,7 @@ export channel_index, channel_indices, ccid_channel_names, inherited_channel_nam
 export with_transaction, commit_state!
 
 # ── LabelProps reader (H5AD via HDF5.jl) ──────────────────────────────────────
-export LabelProps, label_props, as_df, as_matrix, add_obs, drop_obs, drop_obsm, write_categorical_obs, n_obs
+export LabelProps, label_props, branch_props, as_df, as_matrix, add_obs, drop_obs, drop_obsm, write_categorical_obs, n_obs
 export select_cols, view_cols, view_channel_cols, view_centroid_cols, view_label_col, selectable_cols
 export filter_rows, sort_by, rename_channels!
 export col_names, channel_columns, centroid_columns, temporal_columns, axis_of, scale_centroids!
@@ -595,7 +595,7 @@ include("ai/chains.jl")
 include("ai/repl_api.jl")
 include("ai/labarchives.jl")   # before briefing.jl — session_briefing calls la_briefing
 include("ai/briefing.jl")
-export analysis_lineage, board_summaries, populations_summary, measure_summary, behaviour_summary, cluster_summary
+export analysis_lineage, board_summaries, board_layout_summary, populations_summary, measure_summary, behaviour_summary, cluster_summary
 export BoardsDoc, boards_doc_path, normalise_boards, read_boards_doc, write_boards_doc, boards_doc_payload
 export BoardSpecError, expand_board, board_pop_ref, append_board, plot_specs, plot_spec_index, spec_on_page, board_template_grid,
        BOARD_VIEWS, BOARD_VIEWS_UNSUPPORTED, board_spec_cluster_suffixes,

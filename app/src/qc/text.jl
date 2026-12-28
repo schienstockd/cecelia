@@ -215,6 +215,10 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "Motion dimensionality uncertain ({dims}D)",
         long  = "z couldn't be classified as migration vs jitter — review whether tracking should be 2D or 3D and re-run with dims set."),
 
+    "tracking.approach_old_scale" => (
+        short = "Approach measures left out",
+        long  = "The contact distances were measured at an earlier pixel size — re-run contacts, then track measures."),
+
     # celltrackR diagnostics battery (track_diagnostic_findings) — advisory, and every one of them
     # can be correct biology, which is why none is an error and each long names the check to make.
     "tracking.field_drift" => (
@@ -382,6 +386,9 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "drift.unreliable" => (
         short = "Frames did not register ({value} px disagreement)",
         long  = "Pick a structural reference channel and re-run — nothing downstream of this store is aligned."),
+    "drift.motion_smoothed" => (
+        short = "Fast motion left in the movie ({value} px)",
+        long  = "It was measured, then smoothed out of the shifts — lower Trajectory smoothing (0 = off) and re-run if the sample moves back and forth, such as with breathing."),
     "drift.jump" => (
         short = "Drift jumped sharply at T={value}",
         long  = "The reference channel likely lost tracking — re-run drift with a clearer/structural channel."),
@@ -615,6 +622,9 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "claim.design_unit_differs" => (
         short = "Replicate {attr}; the design's is {design}",
         long  = "Allowed, and noted: say why the claim counts otherwise than the design."),
+    "claim.lead_same_replicates" => (
+        short = "Found and checked on {which}",
+        long  = "Test it on new {unit}."),
     "claim.confounded" => (
         short = "{variable} splits the compared groups",
         long  = "Match it before comparing — every value of one group differs from every value of the other."),
@@ -845,6 +855,9 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "claim.ok.S2.design" => (
         short = "Follows the set's design",
         long  = "Compares the claim's groups and replicate with the set's confirmed experiment design."),
+    "claim.ok.S2.lead" => (
+        short = "Not on the replicates of the lead it came from",
+        long  = "Looks for replicates that the lead behind this claim was already found and checked on."),
     "claim.ok.S2.calibration" => (
         short = "Calibrated in physical units on every image",
         long  = "Looks for images whose pixel size or frame interval has no unit."),

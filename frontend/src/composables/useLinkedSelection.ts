@@ -13,9 +13,10 @@ import { useLinkedSelectionStore, type LinkedSelectionScope } from '../stores/li
 // namespaces (per-vn, but scope is a coarser cut that catches the common case cheaply).
 
 export interface LinkedSelectionSource {
-  /** Publish a new selection under this producer's identity. An empty ids list clears the bag
-   *  — same "brush selected nothing" idempotency the store guarantees. */
-  set(ids: number[]): void
+  /** Publish a new selection under this producer's identity, as one picked on a plot. An empty ids
+   *  list clears the bag — same "brush selected nothing" idempotency the store guarantees.
+   *  `perSource`: which image and segmentation the ids belong to, when the producer knows. */
+  set(ids: number[], perSource?: Record<string, number[]>): void
   /** Drop the selection unconditionally. Producers rarely need this — the "Clear selection"
    *  affordance on the page calls the store's `clear()` directly. Kept here so a producer that
    *  owns a specific gesture (a right-click "clear only my selection") has a symmetric handle. */
@@ -26,8 +27,8 @@ export function useLinkedSelectionSource(plotId: string,
                                         scope: LinkedSelectionScope): LinkedSelectionSource {
   const store = useLinkedSelectionStore()
   return {
-    set(ids: number[]) {
-      store.set({ scope, ids, source: plotId, sourcePlotId: plotId })
+    set(ids: number[], perSource?: Record<string, number[]>) {
+      store.set({ scope, ids, source: plotId, sourcePlotId: plotId, pickedOnPlot: true, ...(perSource ? { perSource } : {}) })
     },
     clear() { store.clear() },
   }

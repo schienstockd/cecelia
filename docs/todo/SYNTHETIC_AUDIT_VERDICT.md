@@ -268,7 +268,7 @@ Chains, Tasks, Manage images, Metadata).
 
 Each phase is one PR adding rows to the recipe × step coverage matrix (section 10).
 
-**Progress.** Phases 1–6 built (`app/test/suite/harness_*.jl`, marked ¹ in §10). What they found:
+**Progress.** Phases 1–6 built (`app/test/suite/harness_*.jl`, run by `pixi run test-harness`, marked ¹ in §10). What they found:
 - the example *Import tracks* plugin's frame-base default overrode the TrackMate template, so every
   TrackMate import started at frame −1 (fixed, phase 2); the same shape for `skipRows` on Imaris is #3053;
 - motif discovery cannot find a pattern each track shows once (per-track self-join, #3052, pinned

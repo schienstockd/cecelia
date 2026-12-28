@@ -517,8 +517,8 @@ Returns a `DataFrame` with a `pop` column (+ `value_name`, requested cols). Capa
   the active CELL segmentation), and `/api/gating/channels?popType=branch`, which answers from the
   branch table (skan measures + the per-branch `mean_intensity_{i}` columns, `docs/SEGMENTATION.md` →
   *Per-branch channel intensities*). The picker tags each pop's grain with `pop_granularity`
-  (`cell`/`track`/`branch`). A plot reads branch measures RAW (`_named_plot_cols` skips the
-  cell-table channel naming for a branch pop type); the Analysis board's *Cell properties* plot offers
+  (`cell`/`track`/`branch`). Branch intensities are matched across images by channel NAME, as on cell
+  tables: every read opens the table with `branch_props` (the active channel names). The Analysis board's *Cell properties* plot offers
   **Branches**. No gating page draws gates on branches — they are plotted, not gated by hand.
 - **Completion join**: membership + label-props columns per value_name; `include_x`
   pulls the intensity matrix, `include_obs` pulls obs columns (read via `label_props`).

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { DEFAULT_MARK_TTL_S, markTtlSeconds, expiresAtFrom, msUntil, isLive, liveOrNull,
-         clearsLinkedSelection, assistantMarkOn } from './markLifetime'
+         clearsLinkedSelection, dropsHighlight, assistantMarkOn } from './markLifetime'
 
 describe('markTtlSeconds', () => {
   it('takes the frame TTL, else the server default', () => {
@@ -43,6 +43,31 @@ describe('isLive / liveOrNull', () => {
   it('passes null through', () => {
     expect(liveOrNull(null, 0)).toBeNull()
     expect(isLive(undefined, 0)).toBe(false)
+  })
+})
+
+describe('dropsHighlight', () => {
+  const lasso = { scope: 'tracks', source: 'panel-1', pickedOnPlot: true }
+  const marked = { scope: 'tracks', source: 'claude:mark_tracks' }
+  const show = { scope: 'tracks', source: 'cockpit' }
+  it("clearing a selection takes the user's highlight, and Claude's only with Claude's selection", () => {
+    expect(dropsHighlight('tracks', { origin: 'user' }, lasso, null)).toBe(true)
+    expect(dropsHighlight('tracks', {}, show, null)).toBe(true)              // a Show button's carries no origin
+    expect(dropsHighlight('tracks', { origin: 'claude' }, marked, null)).toBe(true)
+    expect(dropsHighlight('tracks', { origin: 'claude' }, lasso, null)).toBe(false)
+    expect(dropsHighlight('tracks', null, lasso, null)).toBe(false)
+  })
+  it('a cleared track selection leaves the cell outline, which is not its own', () => {
+    expect(dropsHighlight('cells', { origin: 'user' }, lasso, null)).toBe(false)
+  })
+  it('a selection of the other kind takes the outline of a plot pick, not of a mark or a Show', () => {
+    const cells = { scope: 'cells' }
+    expect(dropsHighlight('tracks', { origin: 'user' }, lasso, cells)).toBe(true)
+    expect(dropsHighlight('tracks', {}, show, cells)).toBe(false)
+    expect(dropsHighlight('tracks', { origin: 'claude' }, marked, cells)).toBe(false)
+  })
+  it('a new selection of the same kind brings its own outline', () => {
+    expect(dropsHighlight('tracks', { origin: 'user' }, lasso, { scope: 'tracks' })).toBe(false)
   })
 })
 

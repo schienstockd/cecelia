@@ -503,6 +503,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/leads/stop" => (req, body_bytes) -> (api_leads_stop(body_bytes)),
     "/api/leads/compare" => (req, body_bytes) -> (api_leads_compare(body_bytes)),   # the MCP tool `compare`, only while a run is finding
     "/api/leads/decide" => (req, body_bytes) -> (api_leads_decide(body_bytes)),
+    "/api/leads/plot" => (req, body_bytes) -> (api_leads_plot(body_bytes)),
     "/api/lablog/append" => (req, body_bytes) -> (api_lablog_append(body_bytes)),
     "/api/lablog/capture" => (req, body_bytes) -> (api_lablog_capture(body_bytes)),
     "/api/observer/register" => _ai_gated((req, body_bytes) -> (api_observer_register(body_bytes))),

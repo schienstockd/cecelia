@@ -209,8 +209,9 @@ end
 function _mr_pop_runs(proj::CciaProject, uids, pops::Vector{_MrPop})
     runs = _hp_cluster_runs(proj, uids, [_parse_tkey("$(e.pop_type)::$(e.value_name)$(e.path)")
                                          for e in pops if _is_cluster_pop_type(e.pop_type)], String[])
-    for vn in sort!(unique(String[e.value_name for e in pops if !isempty(e.value_name)]))
-        r = ("labels", vn, "segment.")
+    on(e) = (e.pop_type == "branch" ? "branch_labels" : "labels", e.value_name)
+    for (ns, vn) in sort!(unique(Tuple{String,String}[on(e) for e in pops if !isempty(e.value_name)]))
+        r = (ns, vn, "segment.")
         r in runs || push!(runs, r)
     end
     runs

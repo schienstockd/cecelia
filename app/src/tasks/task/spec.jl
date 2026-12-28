@@ -64,21 +64,23 @@ _task_spec(task::CciaTask) = _task_spec(task, Dict{String,Any}())
 const _DOI_RE = r"^10\.\d{4,9}/\S+$"
 
 """
-    task_citations(spec, params = nothing) -> Vector{String}
-    task_citations(task::CciaTask, params = nothing) -> Vector{String}
+    task_citations(spec, params = nothing; logged = false, version = nothing) -> Vector{String}
+    task_citations(task::CciaTask, params = nothing; logged = false, version = nothing) -> Vector{String}
 
 The DOIs a task spec declares under `"citations"` (the published methods it runs), for a Methods
 table: the `cite` column of `history_params_table`. An entry is a bare DOI, or
 `{"doi": "...", "showIf": {"<param>": <value>}}` for a method only one setting runs (region clustering
 cites Leiden only when `clusterMethod` is `"leiden"`). The condition is a param's `showIf`, read by the
 same evaluator (`_show_if_satisfied`, with the spec defaults for a param the run did not record); with
-no params at all a conditional entry is left out rather than guessed. A `"<group>.<param>"` key reads a
+no params at all a conditional entry is left out rather than guessed. `"from": "<version>"` = the release that
+first ran the method: left out for a run of an older `version` (`nothing` = not known). `logged` = the params are a run's
+record, stamped with every default at run time: one it lacks was added since, so no default stands in for it. A `"<group>.<param>"` key reads a
 repeatable group and holds when ANY of its entries does (cellpose cites by each pass's `models.model`). Entries that are not a
 bare DOI are dropped, so a plugin spec's typo shows as no citation rather than a broken one. The task
 form adds a composite's steps' citations after its own (a segment + measure run cites the segmenter).
 `docs/MODULES.md` → *citations*; `docs/todo/GALAXY_LESSONS_PLAN.md` (L0).
 """
-function task_citations(spec, params = nothing)::Vector{String}
+function task_citations(spec, params = nothing; logged::Bool = false, version::Union{VersionNumber,Nothing} = nothing)::Vector{String}
     spec isa AbstractDict || return String[]
     c = get(spec, "citations", nothing)
     c isa AbstractVector || return String[]
@@ -86,12 +88,14 @@ function task_citations(spec, params = nothing)::Vector{String}
     defaults = nothing
     for d in c
         if d isa AbstractDict
-            get(d, "showIf", nothing) isa AbstractDict || continue
-            params isa AbstractDict || continue
+            (version !== nothing && haskey(d, "from") && version < VersionNumber(string(d["from"]))) && continue
+            cond = get(d, "showIf", nothing)                 # empty = cited whatever the params
+            cond isa AbstractDict || continue
+            (params isa AbstractDict || isempty(cond)) || continue
             sp = get(spec, "params", nothing)
-            defaults === nothing && (defaults = sp isa AbstractVector ? _spec_defaults(collect(sp)) : Dict{String,Any}())
-            p = Dict{String,Any}(String(k) => v for (k, v) in params)
-            _citation_applies(d["showIf"], p, defaults) || continue
+            defaults === nothing && (defaults = sp isa AbstractVector && !logged ? _spec_defaults(collect(sp)) : Dict{String,Any}())
+            p = Dict{String,Any}(String(k) => v for (k, v) in something(params, Dict{String,Any}()))
+            _citation_applies(cond, p, defaults) || continue
             d = get(d, "doi", nothing)
         end
         d isa AbstractString && occursin(_DOI_RE, strip(d)) && push!(out, String(strip(d)))
@@ -116,14 +120,14 @@ function _citation_applies(cond::AbstractDict, params::AbstractDict, defaults::D
     end
 end
 
-function task_citations(task::CciaTask, params = nothing)::Vector{String}
+function task_citations(task::CciaTask, params = nothing; logged::Bool = false, version::Union{VersionNumber,Nothing} = nothing)::Vector{String}
     # a pass switched off in the order chips did not run, so it is not cited
     params isa AbstractDict &&
         (params = _apply_group_order(task, Dict{String,Any}(String(k) => v for (k, v) in params)))
-    out = task_citations(try _task_spec(task) catch; nothing end, params)
+    out = task_citations(try _task_spec(task) catch; nothing end, params; logged, version)
     if task isa CompositeTask
         for sub in _composite_steps(task)
-            append!(out, task_citations(sub, params))
+            append!(out, task_citations(sub, params; logged, version))
         end
     end
     unique!(out)

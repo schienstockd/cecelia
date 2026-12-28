@@ -20,11 +20,11 @@ definition before it. scanpy 1.12.6 runs the diffusion map and the pseudotime.
 
 ```methods-audit
 task: clustTracks.cluster
-a7963e44e060  app/src/tasks/clustTracks/cluster.json#methodsText
+847d5c503f68  app/src/tasks/clustTracks/cluster.json#methodsText
 03f88fc9e36d  app/src/tasks/clustTracks/cluster.json#purpose
 7c43c6af8f15  app/src/tasks/clustTracks/cluster.json#useWhen
 94433e82cb74  app/src/tasks/clustTracks/cluster.json#notWhen
-f8900dfd6016  app/src/tasks/clustTracks/cluster.json#citations
+a4535f7e07ea  app/src/tasks/clustTracks/cluster.json#citations
 ffa7b2e3fbc0  app/src/tasks/clustTracks/cluster.json#params.label
 df8b2257cc4a  app/src/tasks/clustTracks/cluster.json#params.default
 3743a96c916e  app/src/tasks/clustTracks/cluster.json#params.options
@@ -46,7 +46,7 @@ b056bf2226ff  app/src/qc.jl:_CLUSTER_DOMINANT_FRAC
 581b1bc29eba  app/src/qc.jl:_cluster_run_env
 e1943fd7d4b2  app/src/qc.jl:unclustered_images
 89b9b73edcb5  app/src/qc.jl:write_cluster_qc!
-e4485063416f  app/src/label_props.jl:resolve_segment_channel_columns
+78b633df2b22  app/src/label_props.jl:resolve_segment_channel_columns
 9756d6e0073d  app/src/gating/popmanager/mixed_resolution.jl:resolve_pop_type
 eadfccaea7ce  app/src/gating/popmanager/mixed_resolution.jl:_group_pops_by_type
 cf4fd3fc0ab1  app/src/gating/popmanager/mixed_resolution.jl:pop_df_multi
@@ -116,7 +116,7 @@ Status: **match**, **drift**, **unstated**, **stated elsewhere**, as in the
 
 Citations: scanpy, Leiden, UMAP and PAGA **match** (engine). The diffusion map and pseudotime were **unstated**: added as
 10.1093/bioinformatics/btv325 (Haghverdi 2015) and 10.1038/nmeth.3971 (Haghverdi 2016), the variant scanpy
-implements. Both checked on Crossref 2026-12-25.
+implements. Both checked on Crossref 2026-12-25, and stated for runs since 0.2.12, the first release that computed them.
 
 ### C2 — behaviour no text stated, now in the `methodsText`
 

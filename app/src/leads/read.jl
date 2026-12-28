@@ -103,6 +103,24 @@ function _lead_has_pop(img::CciaImage, vn::AbstractString, path::AbstractString,
     has_pop(load_pop_tree(img; value_name = vn, pop_type = tree_type, backfill_save = false), own)
 end
 
+# A column these cells or tracks don't have: does the measure exist at another level (`area` on tracks is `area.mean`), or not
+# at all? Read from the tables of the images compared, since `lead_measures` leaves out what it doesn't offer (a position, a time).
+function _lead_no_column(imgs, c::LeadContrast, col, segmentations)
+    alike = String[]
+    for vn in segmentations, i in imgs
+        img_has_value_name(i, vn) || continue
+        for (gran, path) in ((:cell, img_label_props_path(i, vn)), (:track, img_track_props_path(i, vn)))
+            isfile(path) || continue
+            lp = label_props(path)
+            have = vcat(col_names(lp), col_names(lp; data_type = :obs), gran == :cell ? centroid_columns(lp) : String[])
+            gran == :cell && (have = canonical_channel_columns(have, channel_names(i; value_name = vn)))
+            append!(alike, "$m on $(gran)s" for m in have if _lead_measure_base(m) == _lead_measure_base(col) && (m, gran) != (col, c.granularity))
+        end
+    end
+    isempty(alike) && _lead_refuse(LEAD_NO_MEASURE, "No measure \"$(col)\" on these $(c.granularity)s")
+    _lead_refuse(LEAD_WRONG_LEVEL, "No measure \"$(col)\" on these $(c.granularity)s; the set has $(join(unique(alike), ", "))")
+end
+
 # Two populations are compared within the same movies: where a replicate has a movie with values on both sides, one with
 # values on a single side would put a difference between movies into the effect, so its rows go. A replicate that has no
 # movie with both keeps one side only, so it is left out by name. → which rows stay, and whether any movie has one side only.
@@ -113,18 +131,16 @@ function _lead_same_movies(df, c::LeadContrast, rep)::Tuple{BitVector,Bool}
     of(u) = get(rep, u, "")
     both = intersect(ids...)
     # without this, populations of different mice would be compared as two groups
-    any(!isempty ∘ of, both) || _lead_refuse("No image has both populations, so they can't be compared within one")
+    if !any(!isempty ∘ of, both)
+        cells = [Set(uid[i] for i in eachindex(uid) if side[i] == k) for k in 1:2]
+        held = setdiff(Set(of.(collect(intersect(cells...)))), [""])
+        length(held) >= LEAD_MIN_REPLICATES && _lead_refuse(LEAD_NO_MEASURE, "No image has $(c.measure) for both populations, so they can't be compared within one")
+        _lead_refuse(LEAD_TOO_FEW, isempty(held) ? "No image has both populations, so they can't be compared within one" :
+            "Only $(length(held)) replicate(s) hold both $(c.pops[1]) and $(c.pops[2]); a comparison needs $(LEAD_MIN_REPLICATES)")
+    end
     paired, first_side = Set(of.(collect(both))), Set(of.(collect(ids[1])))
     BitVector(uid[i] in ids[3-side[i]] || !(of(uid[i]) in paired || (side[i] == 2 && of(uid[i]) in first_side)) for i in eachindex(uid)), ids[1] != ids[2]
 end
-
-"""
-    lead_pops_uneven(set, c) -> Bool
-
-Whether some movie has only one of the two populations, which the comparison leaves out (`_lead_same_movies`). A
-plot reads each population from every movie that has it, so it can't show the comparison's values.
-"""
-lead_pops_uneven(s::CciaSet, c::LeadContrast)::Bool = lead_table(s, c).uneven
 
 # Sizes that count pixels or voxels (docs/DATAMODEL.md): the same cell gives another number at another pixel size.
 const _LEAD_PIXEL_SIZE = r"^(?:area|convex_area|perimeter|equivalent_diameter(?:_area)?|feret_diameter_max)(?:\.mean)?$"
@@ -320,7 +336,7 @@ function lead_table(s::CciaSet, c::LeadContrast; extra = String[])
         e isa ArgumentError || rethrow()
         # the plot's reason lists image ids; this one ends up in front of the analyst
         reads(m) = try named([m]); true catch err; err isa ArgumentError ? false : rethrow() end
-        _lead_refuse(join(filter(!reads, asked), " and "), " is not on every image, or is there twice, so it can't be used")
+        _lead_refuse(LEAD_NO_MEASURE, join(filter(!reads, asked), " and "), " is not on every image, or is there twice, so it can't be used")
     end
     c = LeadContrast(c.kind, cols[1], c.granularity, c.pop_type, c.pops, c.attr, c.groups)
 
@@ -329,31 +345,34 @@ function lead_table(s::CciaSet, c::LeadContrast; extra = String[])
     centroids = all(img_is_calibrated, imgs) ? :physical : :pixel
     units = c.kind == LEAD_ATTR ? _lead_shared_units(imgs) : (; size = true, depth = true)
     !units.depth && cols[1] in ("centroid_x", "centroid_y", "centroid_z") &&
-        _lead_refuse("Not every image has a pixel size, so a position can't be compared between groups")
+        _lead_refuse(LEAD_NO_MEASURE, "Not every image has a pixel size, so a position can't be compared between groups")
     !units.size && occursin(_LEAD_PIXEL_SIZE, cols[1]) &&
-        _lead_refuse("\"$(cols[1])\" counts pixels and the images differ in pixel size, so it can't be compared between groups")
+        _lead_refuse(LEAD_NO_MEASURE, "\"$(cols[1])\" counts pixels and the images differ in pixel size, so it can't be compared between groups")
     # each population read on its own: read together, a cell both hold would go to one of them, and the
     # other's value would be of its remaining cells
+    lacking = Dict{String,Vector{String}}()      # no cell of it: empty there, not drawn, or not even its segmentation
     frames = map(targets) do (vn, path)
         ims = filter(i -> _lead_has_pop(i, vn, path, c.pop_type), of(vn))
         isempty(ims) && _lead_refuse("No included image has a population \"$(vn)$(path)\"")
         size_cols = on_tracks ? ["area.mean", LEAD_DURATION_COL] :
                     any(i -> is_tracked(i; value_name = vn), ims) ? ["area", "track_id"] : ["area"]
-        pop_df(ims, [i.uid for i in ims], c.pop_type, [path]; value_name = vn, granularity = c.granularity,
-               pop_cols = unique(vcat(cols, size_cols)), expand_cluster_pops = false, centroids = on_tracks ? false : centroids)
+        cells = pop_df(ims, [i.uid for i in ims], c.pop_type, [path]; value_name = vn, granularity = c.granularity,
+                       pop_cols = unique(vcat(cols, size_cols)), expand_cluster_pops = false, centroids = on_tracks ? false : centroids)
+        lacking[vn * path] = nrow(cells) == 0 ? uids : setdiff(uids, string.(cells.uID))
+        cells
     end
     df = reduce((a, b) -> vcat(a, b; cols = :union), filter!(d -> nrow(d) > 0, frames); init = DataFrame())
     have = nrow(df) == 0 ? Set{String}() : Set(string.(df.value_name, df.pop))
     for p in c.pops
-        p in have || _lead_refuse("Population \"$(p)\" has no $(c.granularity)s on the included images")
+        p in have || _lead_refuse(LEAD_TOO_FEW, "Population \"$(p)\" has no $(c.granularity)s on the included images")
     end
     for col in cols
-        col in names(df) || _lead_refuse("No measure \"$(col)\" on these $(c.granularity)s")
+        col in names(df) || _lead_no_column(filter(i -> any(p -> !(i.uid in lacking[p]), c.pops), imgs), c, col, unique(first.(targets)))
         # a code (a cluster, an HMM state, a handful of whole numbers) has no mean: the plot's own rule
         # (`_summary_agg`), with a yes/no measure's mean being its share
         (any(vn -> _is_var_measure(_plot_quantity_set(of(vn), vn, col, c.granularity), col), unique(first.(targets))) ||
          !_is_categorical_col(df[!, col], col) || _is_boolean_measure(df[!, col])) ||
-            _lead_refuse("\"$(col)\" holds codes, not amounts, so it has no mean to compare")
+            _lead_refuse(LEAD_UNSUPPORTED, "\"$(col)\" holds codes, not amounts, so it has no mean to compare")
     end
     replicates = design_replicates(imgs, uids, d.parents)
     uneven = false
@@ -375,7 +394,7 @@ function lead_table(s::CciaSet, c::LeadContrast; extra = String[])
         union!(sources, _lead_source_columns(i, vn, c.measure; track = on_tracks))
     end
     table = LeadTable(df; replicates, groups,
-                      levels = _lead_levels(imgs, d, c), nuisances, channels, sources,
+                      levels = _lead_levels(imgs, d, c), nuisances, channels, sources, images = uids, lacking,
                       definition = c.kind == LEAD_POPS ? _lead_definition(imgs, c) : _lead_group_definition(imgs, c, groups))
     (; contrast = c, table, extra = cols[2:end], uneven)
 end
@@ -477,15 +496,20 @@ function lead_measures(s::CciaSet)
 end
 
 """
-    lead_pops_share(set, c) -> Bool
+    lead_plot_limits(set, c) -> (; uneven, unplaced, share)
 
-Whether the two populations of a contrast have cells (or tracks) in common. A plot of both gives a shared one
-to one of them only, so it can't show the comparison's values, which read each population whole.
+What a replicate plot has to be told, or can't show, to draw a comparison's own values. `uneven`: some movie has only
+one of the two populations; the comparison leaves it out, a plot reads it. `unplaced`: a compared image has no
+replicate; the comparison drops it, a plot draws it as a point of its own. `share`: the populations have cells (or
+tracks) in common, so the plot has to keep them in both (`whole_pops`).
 """
-function lead_pops_share(s::CciaSet, c::LeadContrast)::Bool
-    c.kind == LEAD_POPS || return false
-    cells = lead_table(s, c).table.cells
-    of(p) = Set((String(cells.uID[i]), String(cells.value_name[i]), Int(cells.label[i]))
-                for i in 1:nrow(cells) if string(cells.value_name[i], cells.pop[i]) == p)
-    !isdisjoint(of(c.pops[1]), of(c.pops[2]))
+function lead_plot_limits(s::CciaSet, c::LeadContrast)
+    r = lead_table(s, c)
+    c, t = r.contrast, r.table
+    uids = String.(t.cells.uID)
+    compared(u) = c.kind == LEAD_POPS || get(t.groups, u, "") in c.groups
+    of(p) = Set((uids[i], String(t.cells.value_name[i]), Int(t.cells.label[i]))
+                for i in eachindex(uids) if string(t.cells.value_name[i], t.cells.pop[i]) == p)
+    (; uneven = r.uneven, unplaced = any(u -> compared(u) && !haskey(t.replicates, u), unique(uids)),
+       share = c.kind == LEAD_POPS && !isdisjoint(of(c.pops[1]), of(c.pops[2])))
 end

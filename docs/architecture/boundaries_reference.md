@@ -14,7 +14,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/behaviour/motif_discovery_run.py` | `app/src/tasks/behaviour/motif_discovery/run.jl:74` | `angle`, `hmmState`, `labels`, `numClasses`, `randomState`, `resolution`, `resultsOutPath`, `speed`, `suffix`, `topK`, `trackIds`, `ts` +3 |
 | `tasks/cleanupImages/af_correct_run.py` | `app/src/tasks/cleanupImages/af_correct/run.jl:83` | `afCombinations`, `backgroundMethod`, `imCorrectionPath`, `imPath`, `qcOutPath` |
 | `tasks/cleanupImages/denoise_run.py` | `app/src/tasks/cleanupImages/denoise.jl:210` | `batchSize`, `channels`, `channelsSkipped`, `imOutputPath`, `imPath`, `inputFrames`, `manifest`, `mode`, `modelPath`, `perChannelModels`, `qcOutPath` |
-| `tasks/cleanupImages/drift_correct_run.py` | `app/src/tasks/cleanupImages/drift_correct.jl:245` | `driftChannel`, `driftEstimator`, `driftMaxAngle`, `driftMaxLag`, `driftNormalisation`, `driftPerPlane`, `driftSmoothSigma`, `driftZSmoothness`, `imCorrectionPath`, `imPath`, `partialTimepoint`, `qcOutPath` |
+| `tasks/cleanupImages/drift_correct_run.py` | `app/src/tasks/cleanupImages/drift_correct.jl:264` | `driftChannel`, `driftEstimator`, `driftMaxAngle`, `driftMaxLag`, `driftNormalisation`, `driftPerPlane`, `driftSmoothSigma`, `driftZSmoothness`, `imCorrectionPath`, `imPath`, `partialTimepoint`, `qcOutPath` |
 | `tasks/cleanupImages/flow_register_run.py` | `app/src/tasks/cleanupImages/flow_register.jl:139` | `imOutPath`, `imPath`, `maxShiftPx`, `pyrLevels`, `qcOutPath`, `referenceMode`, `registerChannel`, `structuralChannels`, `winsize` |
 | `tasks/cleanupImages/smooth_run.py` | `app/src/tasks/cleanupImages/smooth.jl:192` | `bilateralColor`, `bilateralPolish`, `bilateralReach`, `channels`, `farnebackMaxShiftPx`, `imOutputPath`, `imPath`, `qcOutPath`, `restoreGain`, `spatialMethod`, `spatialSigma`, `temporalFrames` +1 |
 | `tasks/cleanupImages/stack_align_run.py` | `app/src/tasks/cleanupImages/stack_align.jl:154` | `alignChannel`, `imAlignedPath`, `imPath`, `maxShiftPx`, `minConfidence`, `qcOutPath`, `referenceMode` |
@@ -62,14 +62,14 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/spatialAnalysis/spatial_pattern_run.py` | `app/src/tasks/spatialAnalysis/spatialPattern.jl:123` | `graphPath`, `graphSuffix`, `nPermutations`, `nRadii`, `outPath`, `propsPaths`, `qcOutPath`, `rMax`, `randomState`, `stratify`, `targets` |
 | `tasks/tracking/bayesian_tracking_run.py` | `app/src/tasks/tracking/bayesian_tracking_steps.jl:37` | — |
 | `tasks/tracking/delete_track_source_run.py` | `app/src/analysis_runs.jl:192` | `propsPath`, `trackSource` |
-| `tasks/tracking/track_props_run.py` | `app/src/tasks/tracking/track_measures.jl:142` | — |
+| `tasks/tracking/track_props_run.py` | `app/src/tasks/tracking/track_measures.jl:166` | — |
 | `tasks/tracking/update_tracks_run.py` | `app/src/tasks/tracking/update_tracks.jl:108`, `app/src/tasks/tracking/update_tracks.jl:148` | `axes`, `newTable`, `oldTable`, `phase`, `resultFile`, `store`, `table`, `timepoints` |
 | `utils/model_weights.py` | `api/src/system_api.jl:195` | `models` |
 | `utils/store_sweep.py` | `app/src/maintenance.jl:57` | `apply`, `resultPath`, `root` |
 | `writers/render_animation_run.py` | `api/src/movie_render.jl:220`, `api/src/movie_render.jl:290` +1 | `canvasH`, `canvasW`, `fps`, `labelColouring`, `labelColours`, `labelContourPx`, `labelFiles`, `labelOpacity`, `labelsPath`, `outPath`, `outPaths`, `overlaySizeUnit` +10 |
 | `writers/render_figure.py` | `app/src/figures.jl:103` | `states` |
 | `writers/stitch_movies_run.py` | `api/src/movie_rail.jl:860` | `fps`, `labels`, `layout`, `outPath`, `sources`, `titleCard` |
-| `writers/write_categorical_obs_run.py` | `app/src/label_props.jl:1233` | — |
+| `writers/write_categorical_obs_run.py` | `app/src/label_props.jl:1251` | — |
 
 Call sites with a computed script name (not resolved): `app/src/maintenance.jl:88`, `app/src/model/project.jl:453`, `app/src/py_runner.jl:188`, `app/src/tasks/kept_analysis.jl:71`
 
@@ -96,9 +96,9 @@ Caller files per side; matching rules from `scripts/judge/coherence.py`, comment
 | `/api/config` | 6 | `api/src/routes.jl` | 2 |  |  |  |  |
 | `/api/import` | 6 | `api/src/routes/image.jl`, `api/src/routes/immunemap.jl` | 4 |  |  |  |  |
 | `/api/labels` | 6 | `api/src/label_edits_api.jl`, `api/src/labels_api.jl` +2 | 6 | 1 |  |  |  |
+| `/api/leads` | 6 | `api/src/leads.jl` | 1 | 1 |  |  |  |
 | `/api/observer` | 6 | `api/src/observer_api.jl`, `api/src/routes/image.jl` | 2 | 1 |  |  |  |
 | `/api/claim` | 5 | `api/src/claim_review.jl`, `api/src/routes/claim.jl` | 1 | 1 |  |  |  |
-| `/api/leads` | 5 | `api/src/leads.jl` | 1 | 1 |  |  |  |
 | `/api/plots` | 5 | `api/src/gating_api.jl`, `api/src/plotting_api.jl` | 7 | 1 |  |  |  |
 | `/api/app` | 4 | `api/src/app_api.jl` | 1 |  |  |  |  |
 | `/api/board-assets` | 4 | `api/src/routes/project.jl`, `api/src/server.jl` | 6 |  |  |  |  |
@@ -188,7 +188,7 @@ Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 | `chain:run:failed` | `api/src/sockets.jl`, `app/src/runner/server.jl` | `frontend/src/stores/ws.ts` |
 | `chain:run:started` | `api/src/sockets.jl` | `frontend/src/stores/ws.ts` |
 | `chains_updated` | `api/src/routes.jl` | `frontend/src/modules/ChainModule.vue` |
-| `error` | `api/src/acq_review.jl`, `api/src/claim_review.jl` +23 | `frontend/src/lib/webgpu/compileShader.ts`, `frontend/src/stores/ws.ts`, `frontend/src/utils/webgpuProbe.ts` |
+| `error` | `api/src/acq_review.jl`, `api/src/claim_review.jl` +24 | `frontend/src/lib/webgpu/compileShader.ts`, `frontend/src/stores/ws.ts`, `frontend/src/utils/webgpuProbe.ts` |
 | `gating:pop-tree` | `api/src/gating_api.jl` | `frontend/src/components/plots/GatingStrategyView.vue`, `frontend/src/composables/useSummaryData.ts`, `frontend/src/composables/useViewerPickSelection.ts` +2 |
 | `gpu:lend` | `api/src/gpu_lend.jl` | `frontend/src/composables/useGpuLend.ts` |
 | `gpu:return` | `api/src/gpu_lend.jl` | `frontend/src/composables/useGpuLend.ts` |
@@ -259,4 +259,4 @@ Files per language that name each kind of project file (a reference, not necessa
 | OME-ZARR (.zarr) | 36 | 37 | 11 |
 | .h5ad (cell data) | 38 | 22 | 6 |
 | gating JSON | 25 | 1 | 6 |
-| run log | 52 | 8 | 26 |
+| run log | 53 | 8 | 26 |

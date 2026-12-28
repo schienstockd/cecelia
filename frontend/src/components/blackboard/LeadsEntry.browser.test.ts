@@ -2,28 +2,36 @@
 // and that nothing runs out of a narrow panel.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { userEvent } from 'vitest/browser'
 import { frames, mountInto } from '../../test/browser/mount'
 import { leadItem, leadsMeta } from '../../test/leadsFixtures'
 import { profileStorage } from '../../utils/profileStorage'
 import type { LeadsMeta } from '../../utils/leadsApi'
 
-const api = vi.hoisted(() => ({ decide: vi.fn() }))
-vi.mock('../../utils/leadsApi', async orig => ({ ...await orig<object>(), decideLead: api.decide }))
+const api = vi.hoisted(() => ({ decide: vi.fn(), open: vi.fn(), pick: vi.fn() }))
+vi.mock('../../utils/leadsApi', async orig => ({ ...await orig<object>(), decideLead: api.decide, openLeadPlot: api.open }))
+vi.mock('../../utils/boardNav', () => ({ pickBoardTab: api.pick }))
 
 import LeadsEntry from './LeadsEntry.vue'
+import { useLeadsStore } from '../../stores/leads'
+import { useProjectStore } from '../../stores/project'
+
+let router: ReturnType<typeof createRouter>
 
 const onDecided = vi.fn()
 async function mount(leads: LeadsMeta = leadsMeta(), width = 800) {
+  router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { render: () => null } }] })
   const host = mountInto({ render: () => h('div', { style: `width:${width}px` },
-    h(LeadsEntry, { projectUid: 'P1', entryId: 'bb-1', leads, onDecided }, { default: () => 'every check, as written' })) })
+    h(LeadsEntry, { projectUid: 'P1', entryId: 'bb-1', leads, onDecided }, { default: () => 'every check, as written' })) }, app => app.use(router))
   await frames(3)
   return host
 }
 const item = (host: HTMLElement, id: string) => host.querySelector<HTMLElement>(`[data-lead="${id}"]`)!
 const button = (el: HTMLElement, label: string) => [...el.querySelectorAll('button')].find(b => b.textContent!.trim() === label)
 
-beforeEach(() => { api.decide.mockReset().mockResolvedValue({ ok: true }); onDecided.mockReset() })
+beforeEach(() => { api.decide.mockReset().mockResolvedValue({ ok: true }); api.pick.mockReset().mockResolvedValue(true)
+  api.open.mockReset().mockResolvedValue({ ok: true, board: 'Lead · speed', created: true }); onDecided.mockReset() })
 afterEach(() => { profileStorage.removeItem('cc.blackboard.leadsFilter'); profileStorage.removeItem('cc.blackboard.leadsSection') })
 
 describe('Find leads entry', () => {
@@ -44,11 +52,84 @@ describe('Find leads entry', () => {
     expect(failed().textContent).toContain('only near the edge')
   })
 
-  it('claims at once', async () => {
+  const section = (host: HTMLElement, label: string) => [...host.querySelectorAll('button')].find(b => b.textContent!.includes(label))
+  it('what could not be tested is folded away, a line each, with nothing to claim', async () => {
+    const host = await mount(leadsMeta({ couldNotTest: ['Do cells on the right carry more CD69?'], gapsAsked: { done: true, error: '' },
+      leads: [leadItem({ fewerImages: ['low mix is on 9 of 16 images'] })] }))
+    expect(item(host, 'L1').textContent).toContain('low mix is on 9 of 16 images')
+    const line = () => [...host.querySelectorAll('li')].find(li => li.textContent!.includes('CD69'))!
+    expect(line().checkVisibility()).toBe(false)
+    await userEvent.click(section(host, 'Couldn’t test · 1')!)
+    await frames(3)
+    expect(line().checkVisibility()).toBe(true)
+    expect(line().querySelector('button')).toBeNull()          // a question, not a finding: nothing to claim
+  })
+  it('says so when no missing data was reported, and when Claude could not be asked', async () => {
+    const host = await mount(leadsMeta({ couldNotTest: [], gapsAsked: { done: false, error: 'You’ve hit your limit' } }))
+    await userEvent.click(section(host, 'Couldn’t test')!)
+    await frames(3)
+    expect(host.textContent).toContain('No missing data reported')
+    expect(host.textContent).toContain('Claude’s own list is missing')
+  })
+  it('has no such section on an entry from before it was asked', async () => {
+    expect(section(await mount(), 'Couldn’t test')).toBeUndefined()
+  })
+
+  const plot = { plot: 'track_measures' }
+  const withSet = () => {
+    const project = useProjectStore()
+    project.sets = [{ uid: 'S1', name: 'Set 1', images: [{ uid: 'a' }, { uid: 'b', included: false }, { uid: 'c' }] }] as never
+    return project
+  }
+
+  it('claims, then opens the lead’s own plot over its set, claim box due', async () => {
+    const host = await mount(leadsMeta({ leads: [leadItem({ plot })] }))
+    const project = withSet()
+    await userEvent.click(button(item(host, 'L1'), 'Claim')!)
+    await vi.waitFor(() => expect(api.pick).toHaveBeenCalledWith('P1', 'Lead · speed'))
+    expect(api.decide).toHaveBeenCalledWith('P1', 'bb-1', 'L1', { value: 'claim' })
+    expect(api.open).toHaveBeenCalledWith('P1', 'bb-1', 'L1')
+    expect(router.currentRoute.value.path).toBe('/analysis')
+    expect(useLeadsStore().claiming).toEqual({ entryId: 'bb-1', leadId: 'L1' })
+    await vi.waitFor(() => expect(project.getImageSelection('analysis', 'S1')).toEqual(['a', 'c']))
+  })
+
+  it('has a way back to the plot of one already marked, and to its claim', async () => {
+    const claim = { entryId: 'bb-9', title: 'Mine' }
+    const host = await mount(leadsMeta({ leads: [leadItem({ plot, claim, decision: { value: 'claim' } }), leadItem({ id: 'L2', decision: { value: 'claim' } })] }))
+    withSet()
+    expect(button(item(host, 'L2'), 'Open plot')).toBeUndefined()          // it has none
+    expect(item(host, 'L2').querySelector('.le-claim')).toBeNull()
+    expect(item(host, 'L2').textContent).toContain('To claim')
+    expect(item(host, 'L1').textContent).toContain('Claimed')
+    await userEvent.click(button(item(host, 'L1'), 'Open plot')!)
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/analysis'))
+    expect(api.decide).not.toHaveBeenCalled()
+    await userEvent.click(button(item(host, 'L1'), 'Your claim: Mine')!)
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/blackboard?entry=bb-9'))
+  })
+
+  it('stays here when the decision is not saved or the plot does not open', async () => {
+    const host = await mount(leadsMeta({ leads: [leadItem({ plot })] }))
+    withSet()
+    api.decide.mockRejectedValueOnce(new Error('offline'))
+    await userEvent.click(button(item(host, 'L1'), 'Claim')!)
+    await frames()
+    expect(api.open).not.toHaveBeenCalled()
+    api.open.mockRejectedValue(new Error('gone'))
+    await userEvent.click(button(item(host, 'L1'), 'Claim')!)
+    await vi.waitFor(() => expect(api.open).toHaveBeenCalled())
+    await frames()
+    expect(router.currentRoute.value.path).not.toBe('/analysis')
+    expect(useLeadsStore().claiming).toBeNull()
+  })
+
+  it('claims at once, with no plot to open', async () => {
     const host = await mount()
     await userEvent.click(button(item(host, 'L1'), 'Claim')!)
     expect(api.decide).toHaveBeenCalledWith('P1', 'bb-1', 'L1', { value: 'claim' })
     await vi.waitFor(() => expect(onDecided).toHaveBeenCalledTimes(1))
+    expect(api.open).not.toHaveBeenCalled()
   })
 
   it('drops only with a reason, and sends the note', async () => {
@@ -89,7 +170,9 @@ describe('Find leads entry', () => {
   })
 
   it('fits a 320 px panel, also while dropping', async () => {
-    const host = await mount(leadsMeta(), 320)
+    const claim = { entryId: 'bb-9', title: 'Type 2 cells are faster than type 1 cells wherever they are in the tissue' }
+    const meta = leadsMeta()
+    const host = await mount({ ...meta, leads: [...meta.leads, leadItem({ id: 'L3', plot, claim, decision: { value: 'claim' } })] }, 320)
     await userEvent.click(button(item(host, 'L1'), 'Drop')!)
     await frames()
     const right = host.firstElementChild!.getBoundingClientRect().right

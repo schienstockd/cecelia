@@ -2,11 +2,10 @@
 // The shapes and clients of `/api/leads/*` (api/src/leads.jl; the `leads` meta of an entry: api/src/leads/entry.jl).
 // Every number here comes from the server's ledger: show it, don't compute another. View logic: utils/leads.ts.
 import { getJson, postJson, tryApi } from './api'
-import type { KiwiRef } from './kiwiRef'
 
 export type LeadsBlock = 'aiOff' | 'noAgent' | 'noImages' | 'noDesign' | 'notConfirmed' | 'noReplicate'
   | 'tooFewReplicates' | 'running' | 'busy'
-export type LeadsStage = 'finding' | 'judging' | 'checking' | 'writing'
+export type LeadsStage = 'finding' | 'judging' | 'checking' | 'asking' | 'writing'
 export type LeadsEnd = 'done' | 'stopped' | 'failed' | 'interrupted'
 
 /** What one replicate is: the design's attributes, how many, and the word for one and for many. */
@@ -55,13 +54,23 @@ export interface LeadItem {
   p: number | null
   pAdjusted: number | null
   replicatesLeftOut: string[]
+  /** a side whose population is on some images only; absent on an entry from before it was recorded */
+  fewerImages?: string[]
   notHeldBecause: string[]
   openQuestions: { source: string; at: string; text: string }[]
-  /** the plot that shows these numbers; null when none can, with why in `plotReason` */
-  plot: KiwiRef | null
+  /** the plot that shows these numbers, one entry of a board (`openLeadPlot`); null when none can, with why in `plotReason` */
+  plot: Record<string, unknown> | null
   plotReason: string
   decision: LeadDecision
+  /** the newest claim made from it; absent when there is none */
+  claim?: { entryId: string; title: string }
 }
+/** The lead a board's plot was opened for, on the panel's saved state: what the claim box shows and sends as the claim's source. */
+export interface PlotLead { entryId: string; leadId: string; verdict: 'lead' | 'maybe'; sentence: string; leads: number; maybes: number; count: number
+  /** what the lead is about, as a claim's scope has it */
+  measure: string; populations: string[]; groupAttrs: string[]
+  /** the replicate it was counted by */
+  attrs: string[] }
 export interface LeadsMeta {
   runId: string
   setUid: string
@@ -75,6 +84,9 @@ export interface LeadsMeta {
   runs: number
   distinct: number
   secondLook: { done: boolean; error: string }
+  /** what the data lacked, a line each; both absent on an entry from before Claude was asked */
+  couldNotTest?: string[]
+  gapsAsked?: { done: boolean; error: string }
   note: string
   leads: LeadItem[]
   notHeld: LeadItem[]
@@ -98,7 +110,7 @@ export async function fetchLeadsStatus(projectUid: string, setUid: string, signa
   const r = await tryApi(getJson<LeadsStatus>('/api/leads/status', { query: { projectUid, setUid }, signal }))
   return r.ok ? r.data : null
 }
-/** The three below throw an `ApiError` with the server's reason. */
+/** The four below throw an `ApiError` with the server's reason. */
 export const startLeads = (projectUid: string, setUid: string, model: string) =>
   postJson<{ runId: string; turnId: string; running: LeadsRunning }>('/api/leads/start', { projectUid, setUid, ...(model ? { model } : {}) })
 export const stopLeads = (projectUid: string) => postJson<{ ok: boolean }>('/api/leads/stop', { projectUid })
@@ -106,3 +118,6 @@ export const stopLeads = (projectUid: string) => postJson<{ ok: boolean }>('/api
 export const decideLead = (projectUid: string, entryId: string, leadId: string, d: Pick<LeadDecision, 'value' | 'reason' | 'note'>) =>
   postJson<{ ok: boolean; lead: LeadItem }>('/api/leads/decide', {
     projectUid, entryId, leadId, decision: d.value, ...(d.reason ? { reason: d.reason } : {}), ...(d.note ? { note: d.note } : {}) })
+/** The board with a lead's own plot: the one an earlier click made while it still shows the lead's values, or a new one. */
+export const openLeadPlot = (projectUid: string, entryId: string, leadId: string) =>
+  postJson<{ ok: boolean; board: string; created: boolean }>('/api/leads/plot', { projectUid, entryId, leadId })

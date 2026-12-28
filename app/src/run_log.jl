@@ -258,6 +258,9 @@ end
 
 _run_log_now() = Dates.format(Dates.now(), "yyyy-mm-ddTHH:MM:SS")
 
+# Was a file last written at `t` (its mtime; 0 = no file) before run `e` started? `at` is local time (`_run_log_now`).
+_written_before_run(t::Real, e)::Bool = t > 0 && Libc.strftime("%Y-%m-%dT%H:%M:%S", t) < _rl_str(e, "at")
+
 # read → mutate → persist under the lock. `f` takes the entry vector and returns the one to write.
 # Never throws on a log write: a task must not fail because its provenance line could not be saved.
 function _update_run_log!(f::Function, img::CciaImage)
@@ -293,6 +296,17 @@ run_entry_ran(e)::Bool = run_entry_status(e) != RUN_LOG_SKIPPED
 
 # An entry's format number (see *Format* in the header): absent → 0, written before formats were numbered.
 run_entry_format(e)::Int = (v = _rl_get(e, "format", 0); v isa Integer ? Int(v) : something(tryparse(Int, string(v)), 0))
+
+# The Cecelia version a run was made with. Releases stamp it since 0.2.13 (`_VERSION_STAMPED_SINCE`, its date), so a run
+# without one is older than every stamped version: by its date, or, as an older install can still be in use, by an
+# entry the run log wrote (`pool`) before it stamped (`format`). Any other entry is unknown (`nothing`).
+const _VERSION_STAMPED_SINCE = "2026-11-17"
+function run_entry_version(e)::Union{VersionNumber,Nothing}
+    v = tryparse(VersionNumber, _rl_str(e, "ceceliaVersion"))
+    v === nothing || return v
+    old = _rl_get(e, "pool", nothing) !== nothing && run_entry_format(e) == 0
+    _rl_str(e, "at") < _VERSION_STAMPED_SINCE || old ? v"0" : nothing
+end
 
 """
     run_author(by, caller) -> Dict{String,Any}

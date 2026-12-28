@@ -1,7 +1,7 @@
 # Find leads: let Claude look for claims in a set
 
-**Status:** P1 (the engine), P2 (the two turns, routes, entry) and P3 (the interface) built (2026-12-26); the test that
-decides (below) passed for both contrasts. Next: P4, the handoff. Source brief:
+**Status:** P1 (the engine), P2 (the two turns, routes, entry) and P3 (the interface) built (2026-12-26), P4 (the
+handoff) built (2026-12-27); the test that decides (below) passed for both contrasts. Next: P5. Source brief:
 [`../archive/HYPOTHESIS_LOOP_PROMPT.md`](../archive/HYPOTHESIS_LOOP_PROMPT.md), cut down (see *What was cut*).
 
 ## Goal
@@ -69,7 +69,7 @@ What it says about the design:
 | Findings as marked sections on an entry | `api/src/review_turn.jl`, Blackboard entries with a passthrough meta field | the leads entry |
 | Cells to one value per replicate | `_replicate_frame`, then `_image_agg_frame` (`app/src/plotting/plot_data.jl`) | the numbers of a lead are the plot's |
 | Append-only log | `append_jsonl!`, `read_jsonl` (`app/src/utils.jl`) | the ledger |
-| A proposed plot becomes a board | `kiwi_open_proposed_plot` (`api/src/kiwi_api.jl`) | "Make it a claim" opens the plot |
+| A proposed plot becomes a board | `_add_board_numbered` (`api/src/kiwi_api.jl`) | "Make it a claim" opens the plot |
 | A claim on a plot, with a free-form `source` | `ClaimStrip.vue`, `POST /api/claim/state` | the handoff |
 | MCP tool kinds | `mcp/cecelia_mcp/tools.json` | registering the new tool |
 
@@ -91,7 +91,7 @@ What it says about the design:
    replicates that hold both groups, and the lead names the ones left out. An image with no replicate value is dropped and
    named (`_replicate_frame` would keep it as a replicate of its own).
    Two populations that share cells are each read whole. A plot of both gives a shared cell to one of them only (the deeper,
-   or the first listed), so for such a pair P4 has to plot each population from its own cells.
+   or the first listed), so the plot of such a pair asks for each population from its own cells (`wholePops`).
 4. **The app keeps the ledger.** Every `compare` call is appended (`append_jsonl!`) with its spec, per-replicate values,
    effect, how many replicates agree and p, and gets an id. The count shown to the user is the ledger's length,
    checks and the second session included, summed over all runs on the set. A model reply cites ids; every number on a
@@ -146,7 +146,7 @@ What it says about the design:
 11. **One entry per run**, on the Blackboard, titled `Leads · <set>`. Each has **Make it a claim** and **Drop**,
     with a reason: already known, artefact, not interesting. This is a separate state from Good / Bad / Unsure,
     because "already known" is not Bad. Later runs read the dropped ones and their reasons and do not repeat them.
-12. **Make it a claim** opens the lead's plot through the proposed-plot path, with the claim box open, empty, and
+12. **Make it a claim** opens the lead's plot on a board of its own, with the claim box open, empty, and
     the lead's sentence above it. The proposal sets `statUnit: "replicate"`, so a changed canvas
     setting cannot show other numbers. `kiwi_slot_holds` reuses a board without looking at its `imageAgg` or `compareBy`; for a
     lead both have to match, or a new board is made. A test holds the plot's values equal to the lead's. The claim's `source` holds the entry, the lead and the count.
@@ -180,7 +180,7 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
   *matched*; one odd mouse fails *one out*; the values equal the replicate plot's
   for populations that share no cells.
 - **P2 turns: built** (2026-12-26). `api/src/leads.jl` (run, ledger, routes), `leads/turns.jl` (what each turn may read, is told
-  and has to answer), `leads/entry.jl` (verdicts, entry, plot, decisions), MCP tool `compare`. Settled while building:
+  and has to answer), `leads/entry.jl` (verdicts, entry, decisions), MCP tool `compare`. Settled while building:
   - `compare` exists only in the session of a run's first turn: its MCP config carries the run id, which registers the tool and
     is sent with every call. Kiwi, the two reviews and the second turn are also denied it by name.
   - The model says which side is higher; code checks that against the comparison. A sentence with an amount in it, or that does
@@ -189,8 +189,8 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
   - The second turn has no tools. It picks from a list without the measures built from the compared one.
   - A comparison that nobody named but that looked different and failed a check is listed under "Did not hold up" (at most five).
   - Dropping needs a reason. The decision is on the entry's meta; the text does not change.
-  - A lead whose populations share cells, whose measure no plot offers, or whose comparison leaves out movies with only one of
-    the populations has no plot and says why.
+  - A lead whose measure no plot offers, or whose comparison leaves out movies (they hold only one of the populations, or have
+    no replicate), has no plot and says why.
   - Everything on a lead is turned so that its second side is the higher one, as the sentence reads. The text names measures in
     words and counts mice, not "replicates"; column names stay in the meta.
   - Two populations are compared on the images where both have values; a replicate with no such image is left out by name.
@@ -201,16 +201,29 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
 - **P3 interface.** Built: `components/FindLeadsButton.vue` (button and popover), `components/blackboard/LeadsEntry.vue` (the
   entry), `stores/leads.ts`. Settled while building:
   - The button shows whenever AI is on.
-  - Claim records the decision and nothing else. P4 adds the plot and the claim box in `LeadsEntry.vue` → `claim`,
-    and the same way in for a lead already marked to claim, which today shows only Undo.
   - Every lead and maybe draws its own values, one dot per replicate; "no plot" on one means no board plot to open.
   - A dropped lead stays in view, struck through, with Undo; chips filter by decision.
   - Checks that held are under "Full text" only: the meta has no name for them that a reader would know.
   - The end of a run is a toast that stays until closed and opens the entry; none when the user stopped it, or has that
     set's popover open.
-- **P4 handoff.** Plot, claim box, `source`, the same-mice finding. The plot reader has to learn to keep a shared cell in
-  both populations (`_targets_frame` reads them together, one row per cell); until then a pair that shares cells gets no plot. The same reader
-  has to leave out movies with only one of the populations.
+- **P4 handoff: built** (2026-12-27). `api/src/leads/plot.jl` (the plot, its board, what a claim keeps of the lead),
+  `LeadsEntry.vue` → `claim`, `ClaimStrip.vue`, `claim_checks.jl` → `S2.lead`. Settled while building:
+  - Claim saves the decision, then opens the lead's plot on a board of its own, over the set's included images, claim box
+    open and empty. The lead's sentence and the number of comparisons stand above it. "To claim" has the same way back.
+  - The board's slot carries the lead (`state.lead`). A click opens that board again only while its plot still shows the
+    compared settings (measure, populations, unit, average, a chart with a point or bar per unit, what the board compares by);
+    otherwise it makes a new one. The plot draws today's data: a gate redrawn or a movie excluded since the run moves the
+    points, and nothing says so yet.
+  - The plot names everything a canvas would fill in itself: the chart (Track measures starts as a histogram, which has no
+    point per replicate), the mean, and pooled images (a new board splits by the design's group).
+  - `wholePops` on a plot reads each population on its own, so a shared cell counts in both. No other plot asks for it.
+  - A claim is made from the lead while it is about the lead's measure and populations and compares by the same attribute. On
+    the plot switched to something else it is not. A claim says no group values, so with three groups or more another pair of
+    them still counts.
+  - A lead without a plot gets the "To claim" mark only: no claim box, so no finding and no link.
+  - A claim keeps the lead's replicates by name, so its check still works when the leads entry is deleted. The finding shows
+    while the claim's set has one of them, and says how many when not all. By name (Decision 8): a mouse of the same name in a new set counts, one renamed since does not. A claim that is not from a lead has no such line.
+  - The entry's link to a claim is looked up when the entry is read, from the claims' own `source`. Nothing to keep in step.
 - **P5 later.** `split`, with its own shuffled and planted test; a claim from it creates the two populations on the
   user's click. Poster 8 with real screens; the guide.
 

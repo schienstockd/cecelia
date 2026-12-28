@@ -10,12 +10,20 @@
 
 include("leads/measures.jl")
 
-"""A comparison that can't be made, with the reason in words a model can act on."""
+# Why a comparison can't be made. A request to correct and a difference true by definition say nothing about the
+# data. LEAD_NO_MEASURE and LEAD_TOO_FEW do: a measure without values, too few replicates with the cells. The last two are
+# limits of the comparison: the set has the measure at another level only, or it has no mean to compare.
+@enum LeadRefusal LEAD_REQUEST LEAD_BY_DEFINITION LEAD_NO_MEASURE LEAD_TOO_FEW LEAD_WRONG_LEVEL LEAD_UNSUPPORTED
+
+"""A comparison that can't be made: which kind of refusal, and the reason in words a model can act on."""
 struct LeadRefused <: Exception
+    code::LeadRefusal
     reason::String
 end
+LeadRefused(reason::AbstractString) = LeadRefused(LEAD_REQUEST, reason)
 Base.showerror(io::IO, e::LeadRefused) = print(io, e.reason)
-_lead_refuse(parts...) = throw(LeadRefused(string(parts...)))
+_lead_refuse(code::LeadRefusal, parts...) = throw(LeadRefused(code, string(parts...)))
+_lead_refuse(parts...) = _lead_refuse(LEAD_REQUEST, parts...)
 
 @enum LeadContrastKind LEAD_POPS LEAD_ATTR
 @enum LeadCheckKind LEAD_DEFINITION LEAD_AGREE LEAD_ONE_OUT LEAD_MATCHED LEAD_OTHER_LEVELS
@@ -26,11 +34,14 @@ const _LEAD_KIND_STR    = Dict(LEAD_POPS => "pops", LEAD_ATTR => "attr")
 const _LEAD_CHECK_STR   = Dict(LEAD_DEFINITION => "definition", LEAD_AGREE => "agree", LEAD_ONE_OUT => "oneOut",
                                LEAD_MATCHED => "matched", LEAD_OTHER_LEVELS => "otherLevels")
 const _LEAD_STATUS_STR  = Dict(LEAD_PASSED => "passed", LEAD_FAILED => "failed", LEAD_NOT_RUN => "notRun")
+const _LEAD_REFUSAL_STR = Dict(LEAD_REQUEST => "request", LEAD_BY_DEFINITION => "definition", LEAD_NO_MEASURE => "measure",
+                               LEAD_TOO_FEW => "replicates", LEAD_WRONG_LEVEL => "level", LEAD_UNSUPPORTED => "unsupported")
 const _LEAD_VERDICT_STR = Dict(LEAD_FOUND => "lead", LEAD_MAYBE => "maybe", LEAD_REJECTED => "failed")
 Base.string(x::LeadContrastKind) = _LEAD_KIND_STR[x]
 Base.string(x::LeadCheckKind)    = _LEAD_CHECK_STR[x]
 Base.string(x::LeadStatus)       = _LEAD_STATUS_STR[x]
 Base.string(x::LeadVerdictKind)  = _LEAD_VERDICT_STR[x]
+Base.string(x::LeadRefusal)      = _LEAD_REFUSAL_STR[x]
 
 """Replicates a comparison needs: holding both groups when paired, per group when not (Decision 9)."""
 const LEAD_MIN_REPLICATES = 3
@@ -154,7 +165,8 @@ and the nuisance columns (`pop_df`'s shape). `replicates` / `groups`: image uID 
 value. `levels`: per other attribute of the design, image uID → value. `nuisances`: name => column, what
 *matched* matches for. `channels`: the images' channel names. `definition`: the measures that tell the two
 populations apart (for groups: that define the population, the measures of those of its gates that are not the same on every image), `sources`: the columns the compared measure is made of when it is not one of its own (an
-HMM state's share comes from the measures the model was fitted on); empty = the measure itself.
+HMM state's share comes from the measures the model was fitted on); empty = the measure itself. `images`: every
+image looked at, `lacking`: population → those of them with no cell of it, whether or not it is drawn there.
 """
 Base.@kwdef struct LeadTable
     cells::DataFrame
@@ -165,6 +177,8 @@ Base.@kwdef struct LeadTable
     channels::Vector{String} = String[]
     definition::Vector{String} = String[]
     sources::Vector{String} = String[]
+    images::Vector{String} = String[]
+    lacking::Dict{String,Vector{String}} = Dict{String,Vector{String}}()
 end
 LeadTable(cells::DataFrame; kw...) = LeadTable(; cells, kw...)
 
@@ -191,7 +205,8 @@ end
 One comparison's result. `effect` = second minus first over the replicates used; `percent` = the effect as
 a share of the first, `nothing` where a percentage means nothing. `n_agree` of `n_replicates` replicates
 agree (`LEAD_AGREE`). `values` hold every replicate, also those `replicates_left_out` (partly paired: they
-hold one side only); `images_dropped` are image uIDs with no replicate in the design.
+hold one side only); `images_dropped` are image uIDs with no replicate in the design. `images_of` is how many
+images each side was looked for in, `images_lacking` those of them with no cell of its population.
 """
 struct LeadComparison
     contrast::LeadContrast
@@ -207,6 +222,8 @@ struct LeadComparison
     test::String
     replicates_left_out::Vector{String}
     images_dropped::Vector{String}
+    images_of::Tuple{Int,Int}
+    images_lacking::Tuple{Vector{String},Vector{String}}
     checks::Vector{LeadCheck}
 end
 
@@ -227,6 +244,7 @@ lead_comparison_dict(r::LeadComparison)::Dict{String,Any} = Dict{String,Any}(
     "n" => collect(r.n), "effect" => r.effect, "percent" => _lead_num(r.percent), "nAgree" => r.n_agree,
     "nReplicates" => r.n_replicates, "p" => _lead_num(r.p), "test" => r.test, "holds" => lead_holds(r),
     "replicatesLeftOut" => r.replicates_left_out, "imagesDropped" => r.images_dropped,
+    "imagesLacking" => [Dict{String,Any}("of" => n, "uids" => u) for (n, u) in zip(r.images_of, r.images_lacking)],
     "checks" => lead_check_dict.(r.checks))
 
 # ── Cells to replicates ────────────────────────────────────────────────────────────────────────────
@@ -244,7 +262,7 @@ _lead_float(v)::Float64 = (v isa Real && !ismissing(v)) ? Float64(v) : NaN
 
 function _lead_rows(t::LeadTable, c::LeadContrast)
     for col in ("uID", "value_name", "pop", c.measure)
-        col in names(t.cells) || _lead_refuse("No measure \"$(col)\" on these $(c.granularity)s")
+        col in names(t.cells) || _lead_refuse(LEAD_NO_MEASURE, "No measure \"$(col)\" on these $(c.granularity)s")
     end
     uids, vns, pops, xs = t.cells.uID, t.cells.value_name, t.cells.pop, t.cells[!, c.measure]
     rows = _LeadRows(Int[], Int[], String[], String[], Float64[])
@@ -440,14 +458,22 @@ function _lead_check_definition(t::LeadTable, c::LeadContrast)::Union{LeadCheck,
     how = Dict(d => _lead_any((a, b) -> lead_measures_related(a, b; channels = t.channels), src, [d]) for d in t.definition)
     hit = sort!([d for (d, r) in how if r === true])
     c.kind == LEAD_ATTR && !isempty(hit) && return LeadCheck(LEAD_DEFINITION, "", LEAD_NOT_RUN, Dict{String,Any}("definedBy" => sort(t.definition)),
-        "$(only(c.pops)) is cut on $(join(hit, ", ")), and not the same way on every image compared, which alone could make $(c.measure) differ")
-    isempty(hit) || _lead_refuse("$(c.pops[1]) and $(c.pops[2]) are told apart by $(join(hit, ", ")), which $(c.measure) " *
+        "$(only(c.pops)) is cut on $(_lead_named(hit)), and not the same way on every image compared, which alone could make $(c.measure) differ")
+    isempty(hit) || _lead_refuse(LEAD_BY_DEFINITION, "$(c.pops[1]) and $(c.pops[2]) are told apart by $(join(hit, ", ")), which $(c.measure) " *
         "is, is built from or shares its steps with: they differ by definition. Compare a measure that did not define them")
     unknown = sort!([d for (d, r) in how if r === nothing])
     numbers = Dict{String,Any}("definedBy" => sort(t.definition))
-    isempty(unknown) ? LeadCheck(LEAD_DEFINITION, "", LEAD_PASSED, numbers, "") :
-        LeadCheck(LEAD_DEFINITION, "", LEAD_NOT_RUN, numbers,
-                  "Not known whether $(c.measure) and $(join(unknown, ", ")), which $(c.kind == LEAD_ATTR ? "is gated differently between images" : "tells the populations apart"), are built from each other")
+    isempty(unknown) && return LeadCheck(LEAD_DEFINITION, "", LEAD_PASSED, numbers, "")
+    numbers["unknown"] = unknown
+    LeadCheck(LEAD_DEFINITION, "", LEAD_NOT_RUN, numbers, _lead_definition_note(c.measure, unknown; groups = c.kind == LEAD_ATTR))
+end
+
+# A cluster run or a gate can use dozens of measures: three are named, the rest counted.
+_lead_named(names)::String = join(names[1:min(3, end)], ", ") * (length(names) > 3 ? " and $(length(names) - 3) more" : "")
+
+# The open question of the definition check.
+function _lead_definition_note(measure::AbstractString, names; groups::Bool)::String
+    string("Not known whether ", measure, " is linked to what ", groups ? "the gate uses, which differs between images" : "tells the populations apart", ": ", _lead_named(names))
 end
 
 # What every entry point needs first: the rows, each side's replicate values, and which replicates count.
@@ -455,22 +481,44 @@ function _lead_setup(t::LeadTable, c::LeadContrast)
     rows, dropped = _lead_rows(t, c)
     v = _lead_values(t, c, rows)
     side(k) = c.kind == LEAD_ATTR ? c.groups[k] : c.pops[k]
+    # enough replicates hold the cells: then it is the measure that is short, and more replicates wouldn't help
+    held = _lead_replicates_holding(t, c)
+    short = held >= LEAD_MIN_REPLICATES ? LEAD_NO_MEASURE : LEAD_TOO_FEW
     for k in 1:2
-        isempty(v[k]) && _lead_refuse("No replicate has a value of $(c.measure) for $(side(k))")
+        isempty(v[k]) && _lead_refuse(short, "No replicate has a value of $(c.measure) for $(side(k))")
     end
     pairing, shared = replicate_pairing(Dict(k => collect(keys(v[k])) for k in 1:2))
     paired = pairing != :unpaired
     used = paired ? (s = sort!(collect(shared)); (s, s)) : Tuple(sort!(collect(keys(v[k]))) for k in 1:2)
     if paired
-        length(used[1]) >= LEAD_MIN_REPLICATES || _lead_refuse("Only $(length(used[1])) replicate(s) hold both " *
-            "$(side(1)) and $(side(2)); a comparison needs $(LEAD_MIN_REPLICATES)")
+        length(used[1]) >= LEAD_MIN_REPLICATES || _lead_refuse(short, short == LEAD_NO_MEASURE ?
+            "Only $(length(used[1])) of the $(held) replicates with both $(side(1)) and $(side(2)) have $(c.measure) for both" :
+            "Only $(length(used[1])) replicate(s) hold both $(side(1)) and $(side(2))", "; a comparison needs $(LEAD_MIN_REPLICATES)")
     else
         k = argmin(length.(used))
-        length(used[k]) >= LEAD_MIN_REPLICATES || _lead_refuse("$(side(k)) has $(length(used[k])) replicate(s); " *
-            "a comparison needs $(LEAD_MIN_REPLICATES) in each group")
+        length(used[k]) >= LEAD_MIN_REPLICATES || _lead_refuse(short, "$(side(k)) has $(length(used[k])) replicate(s)",
+            short == LEAD_NO_MEASURE ? " with $(c.measure)" : "", "; a comparison needs $(LEAD_MIN_REPLICATES) in each group")
     end
     left_out = sort!(setdiff(collect(union(keys(v[1]), keys(v[2]))), used[1], used[2]))
     (; rows, dropped, v, pairing, paired, used, left_out)
+end
+
+# How many replicates could be compared going by their cells alone, whatever the measure: those with both sides (two
+# populations: in one image), or those of the smaller group. 0 for a table that doesn't say which images it is from.
+function _lead_replicates_holding(t::LeadTable, c::LeadContrast)::Int
+    has(u, p) = haskey(t.replicates, u) && !(u in get(t.lacking, p, String[]))
+    of(us) = Set(t.replicates[u] for u in us)
+    c.kind == LEAD_POPS && return length(of(filter(u -> all(p -> has(u, p), c.pops), t.images)))
+    sides = Dict(g => of(filter(u -> get(t.groups, u, "") == g && has(u, only(c.pops)), t.images)) for g in c.groups)
+    pairing, shared = replicate_pairing(sides)
+    pairing == :unpaired ? minimum(length, values(sides)) : length(shared)
+end
+
+# Per side, the images it was looked for in and those without its population: a group's side is its own images.
+function _lead_images(t::LeadTable, c::LeadContrast)
+    of(k) = c.kind == LEAD_ATTR ? filter(u -> get(t.groups, u, "") == c.groups[k], t.images) : t.images
+    pop(k) = c.kind == LEAD_ATTR ? only(c.pops) : c.pops[k]
+    (length(of(1)), length(of(2))), Tuple(sort!(intersect(of(k), get(t.lacking, pop(k), String[]))) for k in 1:2)
 end
 
 # The effect as a percentage of the first side. Only where zero means none: no negative value anywhere,
@@ -524,7 +572,7 @@ function lead_compare(t::LeadTable, c::LeadContrast)::LeadComparison
     end
     values = [LeadValue(k, r, v[k][r], counts[(k, r)]) for k in 1:2 for r in sort!(collect(keys(v[k])))]
     LeadComparison(c, lead_contrast_key(c), s.pairing, values, n, effect, _lead_percent(t, c, s, effect),
-                   n_agree, n_replicates, st.p_value, st.method_note, s.left_out, s.dropped, checks)
+                   n_agree, n_replicates, st.p_value, st.method_note, s.left_out, s.dropped, _lead_images(t, c)..., checks)
 end
 
 """
@@ -536,7 +584,7 @@ The *matched* check on one further measure: what a second reader thinks could fa
 user, never a demotion, so it is not part of `lead_compare`.
 """
 function lead_match(t::LeadTable, c::LeadContrast, column::AbstractString; name::AbstractString = column)::LeadCheck
-    column in names(t.cells) || _lead_refuse("No measure \"$(column)\" on these $(c.granularity)s")
+    column in names(t.cells) || _lead_refuse(LEAD_NO_MEASURE, "No measure \"$(column)\" on these $(c.granularity)s")
     s = _lead_setup(t, c)
     _lead_check_matched(t, c, s.rows, s.v, s.used, s.paired, name, column)
 end

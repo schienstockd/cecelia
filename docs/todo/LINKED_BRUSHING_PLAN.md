@@ -65,14 +65,14 @@ refuses to take. Track-scope brushing is only safe where the plot glyph IS a tra
   - Scope inferred from data granularity: `granularity == :track` → track_id → 'tracks'
     scope; `granularity == :cell` → label → 'cells' scope. No plot-side scope guessing.
   - Only boxplot today — strip / violin / points scatter apply the same pattern, mechanical.
-  - Shift-click (additive) is a TODO — every click replaces today.
+  - A click replaces the selection; Shift, Ctrl or ⌘ + click adds or removes one dot.
   - **Drag = freeform lasso**, **shift+drag = axis-aligned rectangle** (bulk selection). Lasso
     is the default gesture because a freeform loop is how "select this cluster" reads on a
     jitter cloud; rect stays for axis-aligned pulls (e.g. everything above y=X). Both draw a
     dashed SVG overlay; on release, every `.cc-brush-dot circle` whose center falls inside is
     collected (rect: bounding-box test; lasso: even-odd point-in-polygon), grouped by
     (imageUid, valueName), and dropped into the bag. Viewer mirror picks the preferred image
-    (open viewer image if in scope, else the panel's own, else the largest hit group).
+    (open viewer image if in scope, else the largest hit group).
 
 - **C. Predicate-source (parked).** Brush a range on any chart → emits
   `{measure, min, max, categoryEq?}` → *other panels re-aggregate under that filter* (Plotly
@@ -124,8 +124,10 @@ Numbered so code and other docs can cite them (`Decision 5`).
    already write to `TrackHighlight` / `PickHighlight`. During MVP, the linkedSelection store
    is a NEW writer; the shipped bags stay as-is. Migration = Follow-up 1 below.
 
-8. **Selection clears on page navigation.** Selection is per-page, not global. `onBeforeUnmount`
-   in the page module clears the store. Cross-page persistence is out of scope.
+8. **A selection picked on a plot clears on page navigation.** It is per-page, not global. A mark from
+   Claude or a *Show* stays. `LinkedSelectionClear.vue` does it, with the Clear button and Esc, in
+   `SummaryCanvas` and `TabbedCanvas`, so every page on them has it. Cross-page persistence is out of
+   scope.
 
 9. **Selection does NOT survive a full reload.** Ephemeral, session-only. Same discipline as
    `TrackHighlight` / `PickHighlight` — no localStorage bridge.
@@ -185,7 +187,8 @@ outline lights up those cells — no track extrapolation, no per-panel dim resol
   when `!isEmpty`. Uses the shipped `.cc-btn` family per `docs/ui/PRIMITIVES.md`.
 - Global `keydown` listener clears on Escape (ignored while typing in an input/textarea/
   contenteditable so form dismiss semantics still work).
-- `onBeforeUnmount` clears both bags — Decision 8 (per-page selection).
+- Leaving the page clears a selection picked on a plot, with its own outline — Decision 8. All three now
+  live in `LinkedSelectionClear.vue`.
 
 ### P6 (parked) — Family sweep + MCP migration + producer variants
 

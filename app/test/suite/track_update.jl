@@ -90,6 +90,10 @@ _tu_same(a, b) = isequal(a[!, sort(names(a))], b[!, sort(names(b))])
         @test isempty(load_label_corrections(c.img._dir, "A")["entries"])
         @test read_qc(c.img, "tracking.update_tracks", "A")["metrics"]["nOps"] == 6
         @test read_qc(c.img, "tracking.track_measures", "A")["metrics"]["motionDims"] == 2
+        # its record says what it measured with, so those measures are not computed a second time
+        again = Cecelia._run_task(Cecelia.TrackMeasures(), c.img, Dict{String,Any}("valueName" => "A", "dims" => "2D",
+                                  "forceRecompute" => false); on_log = _ -> nothing)
+        @test get(again, "cached", false)
         @test !any(startswith("update_"), readdir(corrections_dir(c.img._dir)))
         # the per-track table is from this run: not reported as older than it
         @test isempty(read_qc(c.img, "tracking.staleness_report", "A")["findings"])
@@ -252,7 +256,7 @@ end
 @testset "update tracks — how the run log is read" begin
     mktempdir() do dir
         img = CciaImage(; uid = "s", name = "s", dir = mkpath(joinpath(dir, "1", "s")))
-        write(state_file(img), JSON3.write(Dict("uid" => "s", "name" => "s", "labels" => Dict("A" => ["A.zarr"], "br" => ["br.zarr"]),
+        write(state_file(img), JSON3.write(Dict("uid" => "s", "name" => "s", "labels" => Dict("A" => ["A.zarr"]), "branch_labels" => Dict("br" => ["br.zarr"]),
                                                 "label_props" => Dict("A" => "A.h5ad"), "filepath" => Dict("default" => "a.zarr"))))
         mkpath(joinpath(dir, "0", "s", "a.zarr")); mkpath(joinpath(img._dir, "labels", "A.zarr"))
         write_tiny_table(joinpath(img._dir, "labelProps", "A.h5ad"), [(1, 0, 1), (2, 1, 1)])

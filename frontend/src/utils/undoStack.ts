@@ -8,6 +8,8 @@ export interface UndoStack<T> {
   undo(current: T): T | null
   redo(current: T): T | null
   clear(): void
+  /** Every snapshot held, for a change that must reach them too (a rename). */
+  held(): T[]
   readonly canUndo: boolean
   readonly canRedo: boolean
 }
@@ -37,6 +39,7 @@ export function createUndoStack<T>(limit = 100): UndoStack<T> {
       return next
     },
     clear() { past = []; future = []; lastKey = null },
+    held() { return [...past, ...future] },
     get canUndo() { return past.length > 0 },
     get canRedo() { return future.length > 0 },
   }

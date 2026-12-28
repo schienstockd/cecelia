@@ -610,6 +610,10 @@ body {
 .cc-muted-error { color: var(--cc-sev-fail); font-size: var(--cc-fs-sm); }
 /* The visible surface for a hidden gesture (docs/UI.md → *Hidden gestures need a visible surface*):
    one muted line, keys in <kbd>, shown only in the state it applies to. */
+/* Redo is `pi-undo` mirrored: the set has no redo glyph, `pi-replay` draws the same arrow as `pi-undo`
+   and `pi-refresh` means reload. */
+.cc-icon-redo { transform: scaleX(-1); }
+
 .cc-gesture-line { color: var(--cc-text-dim); font-size: var(--cc-fs-2xs); display: inline-flex;
   align-items: center; gap: 4px; flex-wrap: wrap; pointer-events: none; }
 .cc-gesture-line kbd { font: inherit; background: var(--cc-surface-2); border: 1px solid var(--cc-border);
