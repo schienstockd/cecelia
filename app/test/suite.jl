@@ -414,6 +414,11 @@ include(joinpath(@__DIR__, "suite", "gating_stamp_large_map.jl"))   # RESULT-REV
 # defined earlier in suite.jl are still in scope for the extracted fragments (Julia
 # includes are lexical).
 include(joinpath(@__DIR__, "suite", "summary_motion.jl"))
+include(joinpath(@__DIR__, "suite", "track_measures_settings.jl"))   # reuse, approach in 2D
+include(joinpath(@__DIR__, "suite", "result_review_approach_old_record.jl"))   # uses its fixture copy
+include(joinpath(@__DIR__, "suite", "result_review_measures_recalibrated.jl"))   # uses its fixture copy
+include(joinpath(@__DIR__, "suite", "result_review_approach_recalibrated.jl"))   # uses its fixture copy
+include(joinpath(@__DIR__, "suite", "result_review_approach_skipped_target.jl"))   # uses its fixture copy
 include(joinpath(@__DIR__, "suite", "result_review_track_dims_text.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_track_dims_short_tracks.jl"))
 include(joinpath(@__DIR__, "suite", "spatial_graph_knn.jl"))   # RESULT-REVIEW result-be985135: directed kNN edges
@@ -442,6 +447,8 @@ include(joinpath(@__DIR__, "suite", "run_qualified_legacy.jl"))   # a legacy ima
 include(joinpath(@__DIR__, "suite", "non_ascii_value_name.jl"))   # value-name prefixes strip by bytes
 include(joinpath(@__DIR__, "suite", "region_area.jl"))   # region composition per mm² of region
 include(joinpath(@__DIR__, "suite", "summary_channel_measure.jl"))   # a marker per population, by name
+include(joinpath(@__DIR__, "suite", "branch_channel_names.jl"))   # the same on branch (skeleton) tables
+include(joinpath(@__DIR__, "suite", "result_review_branch_default_name.jl"))
 include(joinpath(@__DIR__, "suite", "pop_positions.jl"))   # the population positions plot read
 
 # ── track_props: per-track aggregation (ports tracksInfo; cell→track properties) ──

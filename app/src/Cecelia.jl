@@ -99,7 +99,7 @@ export cohort_qc_summary_lines, cohort_has_outliers
 export cohort_has_answer, cohort_reply, cohort_check!, chain_cohort_qc!, cohort_state, stamp_cohort_check!
 export gating_qc!, gating_qc_findings, gating_value_names, gating_qc_summary_lines
 export ClaimScope, ClaimLead, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_min_p_paired, claim_min_p_unpaired, claim_unit_attrs
-export LeadContrast, LeadTable, LeadComparison, LeadCheck, LeadValue, LeadVerdict, LeadRefused, LeadStatus, LeadVerdictKind,
+export LeadContrast, LeadTable, LeadComparison, LeadCheck, LeadValue, LeadVerdict, LeadRefused, LeadRefusal, LeadStatus, LeadVerdictKind,
        lead_contrast, lead_contrast_from, lead_contrast_dict, lead_contrast_key, lead_table, lead_compare, lead_match,
        lead_holds, lead_open_questions, lead_check_dict, lead_comparison_dict, lead_verdicts,
        lead_measure_family, lead_measures_related, lead_built_from,
@@ -122,7 +122,7 @@ export channel_index, channel_indices, ccid_channel_names, inherited_channel_nam
 export with_transaction, commit_state!
 
 # ── LabelProps reader (H5AD via HDF5.jl) ──────────────────────────────────────
-export LabelProps, label_props, as_df, as_matrix, add_obs, drop_obs, drop_obsm, write_categorical_obs, n_obs
+export LabelProps, label_props, branch_props, as_df, as_matrix, add_obs, drop_obs, drop_obsm, write_categorical_obs, n_obs
 export select_cols, view_cols, view_channel_cols, view_centroid_cols, view_label_col, selectable_cols
 export filter_rows, sort_by, rename_channels!
 export col_names, channel_columns, centroid_columns, temporal_columns, axis_of, scale_centroids!

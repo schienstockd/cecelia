@@ -46,16 +46,6 @@ function _reuse_source_same(was, now)::Bool
     _reuse_record(was, _REUSE_SOURCE_FIELDS) == _reuse_record(now, _REUSE_SOURCE_FIELDS)
 end
 
-# The scale a run computed with (`env.scale`) against the one a run would use now (`run_scale_used`).
-# An entry without one (written before it was stamped) never matches.
-function _reuse_scale_same(was, now::AbstractDict)::Bool
-    was isa AbstractDict || return false
-    all(("x", "y", "z", "t")) do k
-        a, b = _rl_get(was, k, nothing), get(now, k, nothing)
-        a isa Real && b isa Real && isapprox(Float64(a), Float64(b); rtol = 1e-9)
-    end
-end
-
 # One recorded `{…}` (an input or a gate) as a comparable tuple of the named fields.
 _reuse_record(d, fields) = Tuple(_rl_str(d, f) for f in fields)
 _reuse_records(xs, fields) =
@@ -105,7 +95,7 @@ function _reusable_run(img::CciaImage, task, fn::String, run_params::Dict{String
     env = _rl_get(e, "env", nothing)
     env isa AbstractDict || return nothing
     _rl_get(env, "scaleDefaulted", nothing) === nothing || return nothing
-    _reuse_scale_same(_rl_get(env, "scale", nothing), run_scale_used(fresh)) || return nothing
+    same_run_scale(_rl_get(env, "scale", nothing), run_scale_used(fresh)) || return nothing
     isempty(run_scale_defaults(fresh, task_requires_scale(task))) || return nothing
     _reuse_params_key(Dict{String,Any}(String(k) => x for (k, x) in _rl_get(e, "params", Dict{String,Any}())),
                       _rl_str(e, "valueName")) == _reuse_params_key(p, vn) || return nothing

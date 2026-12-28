@@ -21,16 +21,16 @@ flowchart LR
   run_history["run history<br/><small>8 files · 3.0k lines</small>"]
   scheduler_chains["scheduler+chains<br/><small>22 files · 6.1k lines</small>"]
   task_framework["task framework<br/><small>16 files · 5.1k lines</small>"]
-  tasks["tasks<br/><small>98 files · 14.3k lines</small>"]
+  tasks["tasks<br/><small>98 files · 14.4k lines</small>"]
   runner["runner<br/><small>4 files · 1.2k lines</small>"]
   cell_data["cell data<br/><small>4 files · 2.1k lines</small>"]
   gating["gating<br/><small>24 files · 7.0k lines</small>"]
   tracking_spatial["tracking+spatial<br/><small>26 files · 6.6k lines</small>"]
-  qc_checks["qc+checks<br/><small>11 files · 4.8k lines</small>"]
-  plots_boards["plots+boards<br/><small>18 files · 7.8k lines</small>"]
+  qc_checks["qc+checks<br/><small>11 files · 4.9k lines</small>"]
+  plots_boards["plots+boards<br/><small>18 files · 7.9k lines</small>"]
   ai_lab_log["ai+lab log<br/><small>21 files · 5.6k lines</small>"]
   package_root["package root<br/><small>1 files · 0.6k lines</small>"]
-  tasks -->|86| model
+  tasks -->|88| model
   scheduler_chains -->|66| task_framework
   tasks -->|57| tracking_spatial
   plots_boards -->|48| gating
@@ -39,7 +39,7 @@ flowchart LR
   tasks -->|43| config
   run_history -->|35| model
   ai_lab_log -->|32| model
-  tasks -->|30| qc_checks
+  tasks -->|32| qc_checks
   tasks -->|29| cell_data
   tasks -->|29| gating
   run_history -->|27| task_framework
@@ -49,8 +49,8 @@ flowchart LR
   plots_boards -->|23| tracking_spatial
   task_framework -->|22| model
   runner -->|21| scheduler_chains
+  scheduler_chains -->|21| model
   task_framework -->|21| config
-  scheduler_chains -->|20| model
   ai_lab_log -->|19| scheduler_chains
   cell_data -->|19| model
   gating -->|19| model
@@ -66,7 +66,7 @@ flowchart LR
   subgraph API["api/src"]
     api__server_ws["api: server+ws<br/><small>6 files · 3.3k lines</small>"]
     api__rendering["api: rendering<br/><small>16 files · 10.2k lines</small>"]
-    api__claude_kiwi["api: claude+kiwi<br/><small>15 files · 5.8k lines</small>"]
+    api__claude_kiwi["api: claude+kiwi<br/><small>16 files · 6.0k lines</small>"]
     api__routes["api: routes<br/><small>49 files · 19.8k lines</small>"]
   end
   subgraph PKG["app/src — Cecelia.jl"]
@@ -75,13 +75,13 @@ flowchart LR
     run_history["run history<br/><small>8 files · 3.0k lines</small>"]
     scheduler_chains["scheduler+chains<br/><small>22 files · 6.1k lines</small>"]
     task_framework["task framework<br/><small>16 files · 5.1k lines</small>"]
-    tasks["tasks<br/><small>98 files · 14.3k lines</small>"]
+    tasks["tasks<br/><small>98 files · 14.4k lines</small>"]
     runner["runner<br/><small>4 files · 1.2k lines</small>"]
     cell_data["cell data<br/><small>4 files · 2.1k lines</small>"]
     gating["gating<br/><small>24 files · 7.0k lines</small>"]
     tracking_spatial["tracking+spatial<br/><small>26 files · 6.6k lines</small>"]
-    qc_checks["qc+checks<br/><small>11 files · 4.8k lines</small>"]
-    plots_boards["plots+boards<br/><small>18 files · 7.8k lines</small>"]
+    qc_checks["qc+checks<br/><small>11 files · 4.9k lines</small>"]
+    plots_boards["plots+boards<br/><small>18 files · 7.9k lines</small>"]
     hpc["hpc<br/><small>9 files · 2.5k lines</small>"]
     ai_lab_log["ai+lab log<br/><small>21 files · 5.6k lines</small>"]
   end
@@ -99,9 +99,9 @@ flowchart LR
   api__server_ws -->|30| config
   api__claude_kiwi -->|26| config
   api__rendering -->|26| gating
+  api__claude_kiwi -->|22| plots_boards
   api__rendering -->|22| config
   api__routes -->|21| ai_lab_log
-  api__claude_kiwi -->|20| plots_boards
   api__rendering -->|18| tracking_spatial
   api__routes -->|18| tasks
   api__server_ws -->|17| runner
@@ -145,28 +145,28 @@ The declared order, bottom first (`[layers]` in `julia_areas.toml`). An area may
 
 | | model | jobs (export, import, maintenance) | config | run records | run history | scheduler+chains | task framework | tasks | runner | python bridge | cell data | gating | tracking+spatial | qc+checks | plots+boards | hpc | ai+lab log | logging | package root |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **model** | · |  | 11 | 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **model** | · |  | 11 | 2 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **jobs (export, import, maintenance)** | 18 | · | 18 | 9 | 7 | 1 | 5 |  |  | 2 | 4 | 11 | 4 | 7 |  |  |  |  |  |
 | **config** |  |  | · |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **run records** |  |  | 5 | · |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **run history** | 35 |  | 3 | 17 | · |  | 27 |  |  |  | 9 | 16 | 7 | 13 |  |  |  |  |  |
-| **scheduler+chains** | 20 |  | 18 | 17 | 13 | · | 66 | 5 |  | 2 | 2 | 6 |  | 2 |  | 3 |  | 1 |  |
+| **scheduler+chains** | 21 |  | 18 | 17 | 13 | · | 66 | 5 |  | 2 | 2 | 6 |  | 2 |  | 3 |  | 1 |  |
 | **task framework** | 22 |  | 21 | 4 | 1 |  | · |  |  |  | 4 | 2 | 2 | 3 |  |  |  |  |  |
-| **tasks** | 86 |  | 43 | 14 | 12 |  | 14 | · |  | 2 | 29 | 29 | 57 | 30 |  |  |  |  |  |
+| **tasks** | 88 |  | 43 | 15 | 12 |  | 15 | · |  | 2 | 29 | 29 | 57 | 32 |  |  |  |  |  |
 | **runner** | 1 |  | 15 |  |  | 21 | 3 |  | · |  |  |  |  |  |  |  |  | 6 |  |
 | **python bridge** |  |  | 10 | 2 |  |  |  |  |  | · |  |  |  |  |  |  |  |  |  |
 | **cell data** | 19 |  | 11 |  |  |  |  |  |  | 2 | · |  |  |  |  |  |  |  |  |
-| **gating** | 19 |  | 16 | 9 |  |  |  |  |  |  | 17 | · | 13 | 7 |  |  |  |  |  |
+| **gating** | 19 |  | 16 | 9 |  |  |  |  |  |  | 18 | · | 13 | 7 |  |  |  |  |  |
 | **tracking+spatial** | 19 |  | 10 | 6 |  |  |  |  |  |  | 24 | 18 | · | 3 |  |  |  |  |  |
 | **qc+checks** | 24 |  | 7 | 2 |  |  |  |  |  |  | 4 | 7 | 1 | · |  |  |  |  |  |
-| **plots+boards** | 43 |  | 11 | 9 | 6 | 3 | 3 | 18 |  | 2 | 16 | 48 | 23 | 12 | · |  | 5 |  |  |
+| **plots+boards** | 43 |  | 11 | 9 | 6 | 3 | 3 | 18 |  | 2 | 18 | 48 | 23 | 12 | · |  | 5 |  |  |
 | **hpc** | 3 |  | 16 | 1 |  | 3 | 2 | 1 |  | 2 |  |  |  |  |  | · |  |  |  |
 | **ai+lab log** | 32 | 1 | 18 | 13 | 6 | 19 | 15 |  |  |  | 5 | 25 | 6 | 8 | 4 | 1 | · |  |  |
 | **logging** |  |  | 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | · |  |
 | **package root** | 4 | 1 | 5 | 1 | 4 | 12 | 3 | 44 | 1 |  | 5 | 17 | 7 | 1 | 10 | 10 | 2 | 1 | · |
 | **api: server+ws** | 8 | 5 | 30 | 2 | 2 | 17 | 3 | 2 | 17 |  |  |  |  |  |  |  | 2 | 6 |  |
 | **api: rendering** | 37 |  | 22 |  |  | 3 |  | 1 |  | 1 | 10 | 26 | 18 |  |  |  |  |  |  |
-| **api: claude+kiwi** | 11 |  | 26 | 5 | 1 |  | 3 |  |  |  | 4 | 9 | 1 | 6 | 20 |  | 48 |  |  |
+| **api: claude+kiwi** | 11 |  | 26 | 5 | 1 |  | 3 |  |  |  | 4 | 9 | 1 | 6 | 22 |  | 48 |  |  |
 | **api: routes** | 100 | 7 | 77 | 9 | 16 | 34 | 31 | 18 | 7 | 2 | 34 | 140 | 56 | 30 | 40 | 15 | 21 | 1 |  |
 
 </details>

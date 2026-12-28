@@ -570,6 +570,9 @@ bootstrap-worktree = "julia --startup-file=no scripts/bootstrap_worktree.jl"
 # See docs/DEV.md → Removing worktrees.
 prune-worktrees = "python scripts/prune_worktrees.py"
 
+# What Find leads could not test in a project, over every run (docs/todo/FIND_LEADS_GAPS_PLAN.md). Reads the ledgers only.
+leads-gaps = "python scripts/leads_gaps.py"
+
 # Activate the tracked git hooks (`.githooks/commit-msg` — recital outcome-tag gates + log
 # resolution rows). Once per clone: `core.hooksPath` lives in the shared `.git/config`, so every
 # worktree picks it up and runs its own checkout's copy. The Claude Code Bash guard blocks

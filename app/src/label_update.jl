@@ -162,7 +162,8 @@ function _finish_label_update!(img::CciaImage, folder::AbstractString, on_step::
         on_step("track journal")
     end
     for q in m["qc"]
-        write_qc(img, q["fun"], vn, q["findings"]; metrics = q["metrics"])
+        scale = get(q, "scale", nothing)                # which measures it is about (`_track_measures_cached`)
+        write_qc(img, q["fun"], vn, q["findings"]; metrics = q["metrics"], (scale === nothing ? (;) : (; scale))...)
     end
     on_step("qc")
     get(m, "afParams", nothing) === nothing || _log_af_run!(img, vn, m["afParams"], "afCells-$task_id", by)

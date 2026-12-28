@@ -62,14 +62,14 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/spatialAnalysis/spatial_pattern_run.py` | `app/src/tasks/spatialAnalysis/spatialPattern.jl:123` | `graphPath`, `graphSuffix`, `nPermutations`, `nRadii`, `outPath`, `propsPaths`, `qcOutPath`, `rMax`, `randomState`, `stratify`, `targets` |
 | `tasks/tracking/bayesian_tracking_run.py` | `app/src/tasks/tracking/bayesian_tracking_steps.jl:37` | — |
 | `tasks/tracking/delete_track_source_run.py` | `app/src/analysis_runs.jl:192` | `propsPath`, `trackSource` |
-| `tasks/tracking/track_props_run.py` | `app/src/tasks/tracking/track_measures.jl:142` | — |
+| `tasks/tracking/track_props_run.py` | `app/src/tasks/tracking/track_measures.jl:166` | — |
 | `tasks/tracking/update_tracks_run.py` | `app/src/tasks/tracking/update_tracks.jl:108`, `app/src/tasks/tracking/update_tracks.jl:146` | `axes`, `newTable`, `oldTable`, `phase`, `resultFile`, `store`, `table`, `timepoints` |
 | `utils/model_weights.py` | `api/src/system_api.jl:195` | `models` |
 | `utils/store_sweep.py` | `app/src/maintenance.jl:57` | `apply`, `resultPath`, `root` |
 | `writers/render_animation_run.py` | `api/src/movie_render.jl:220`, `api/src/movie_render.jl:290` +1 | `canvasH`, `canvasW`, `fps`, `labelColouring`, `labelColours`, `labelContourPx`, `labelFiles`, `labelOpacity`, `labelsPath`, `outPath`, `outPaths`, `overlaySizeUnit` +10 |
 | `writers/render_figure.py` | `app/src/figures.jl:103` | `states` |
 | `writers/stitch_movies_run.py` | `api/src/movie_rail.jl:860` | `fps`, `labels`, `layout`, `outPath`, `sources`, `titleCard` |
-| `writers/write_categorical_obs_run.py` | `app/src/label_props.jl:1233` | — |
+| `writers/write_categorical_obs_run.py` | `app/src/label_props.jl:1251` | — |
 
 Call sites with a computed script name (not resolved): `app/src/maintenance.jl:88`, `app/src/model/project.jl:453`, `app/src/py_runner.jl:188`, `app/src/tasks/kept_analysis.jl:71`
 
@@ -259,4 +259,4 @@ Files per language that name each kind of project file (a reference, not necessa
 | OME-ZARR (.zarr) | 36 | 37 | 11 |
 | .h5ad (cell data) | 38 | 22 | 6 |
 | gating JSON | 25 | 1 | 6 |
-| run log | 52 | 8 | 26 |
+| run log | 53 | 8 | 26 |

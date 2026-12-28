@@ -112,17 +112,19 @@ function drop_stale_approach!(img, value_name::AbstractString, pop_type::Abstrac
 end
 
 """
-    approach_measures(props_path, tracks_with_labels) -> (cells, tracks)
+    approach_measures(props_path, tracks_with_labels; skip = String[]) -> (cells, tracks)
 
 Every approach column for one segmentation, for each `min_distance#` target present in its obs NOW
-(run contacts first, then track measures). `cells[name]` is aligned to the tracks' cells in
+(run contacts first, then track measures) but the `skip` ones (`old_scale_distances`). `cells[name]` is aligned to the tracks' cells in
 `tracks_with_labels` order — the order `trackMeasures` writes its per-cell rows in; `tracks[name]` is
-one value per track, same order, written to the track table's obs. Both empty when no contacts target has been measured.
+one value per track, same order, written to the track table's obs. Pass the tracks with EVERY axis the
+segmentation has, also when motility is measured in 2D: the contacts distance is 3D on a Z-stack, so the
+path length it is divided by must be too. Both empty when no contacts target has been measured.
 """
-function approach_measures(props_path::AbstractString, tracks_with_labels)
+function approach_measures(props_path::AbstractString, tracks_with_labels; skip = String[])
     cells  = Dict{String,Vector{Float64}}()
     tracks = Dict{String,Vector{Float64}}()
-    cols = approach_columns(col_names(label_props(props_path); data_type = :obs))
+    cols = filter(c -> !(c.src in skip), approach_columns(col_names(label_props(props_path); data_type = :obs)))
     isempty(cols) && return (cells = cells, tracks = tracks)
     dist = label_props(props_path) |> select_cols(vcat("label", [c.src for c in cols])) |> as_df
     row_of = Dict(Int(l) => i for (i, l) in enumerate(dist.label))

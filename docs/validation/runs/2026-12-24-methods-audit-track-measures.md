@@ -13,6 +13,12 @@ No measure changes in this PR. Behaviour below Methods resolution is in
 
 The btrack linking is out of scope. Two defects in its half of the shared sentence are filed: #3260, #3261.
 
+**Since then (2026-12-27):** #3257 and #3259 are fixed, and the tips and the hashes below were re-read
+against the new code. Force recompute off reuses only measures made with the same settings and calibration,
+with every approach column present; the approach index divides by the 3D path, and is left out when the
+contact distances were measured at an earlier pixel size.
+Rows 10 and 25 describe the code as audited.
+
 An audit runs nothing, so there is no command, data or numbers section: the planted checks it ran are
 named in the tables, and the ones worth keeping are tests.
 
@@ -31,7 +37,7 @@ d75fffb3ce25  app/src/tasks/tracking/track_measures.json#notWhen
 35a42fd6c473  app/src/tasks/tracking/track_measures.json#params.label
 646a82c4f98b  app/src/tasks/tracking/track_measures.json#params.default
 f53014c3e773  app/src/tasks/tracking/track_measures.json#params.unit
-f885ef64f92a  app/src/tasks/tracking/track_measures.json#params.tip
+5c6a1d55a264  app/src/tasks/tracking/track_measures.json#params.tip
 fbfd303ed95a  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
 eddab9eae2ab  app/src/tasks/tracking/bayesian_track_measures.json#purpose
 f3d8028e3109  app/src/tasks/tracking/bayesian_track_measures.json#useWhen
@@ -40,14 +46,14 @@ f3d8028e3109  app/src/tasks/tracking/bayesian_track_measures.json#useWhen
 86672b0e058c  app/src/tasks/tracking/track_measures.jl:parse_track_measures_params
 ec9c315a0a8e  app/src/tasks/tracking/track_measures.jl:_load_tracks_with_labels
 58ebec6c1d87  app/src/tasks/tracking/track_measures.jl:_TRACK_AGG_COLS
-c8b8d7ddf2d2  app/src/tracking/track_props.jl:_track_measures_cached
+ce67f6ebe7c1  app/src/tasks/tracking/track_measures.jl:_track_measures_cached
 f985d2e95d89  app/src/tasks/tracking/track_measures.jl:_collapse_to_2d
 8a072a72b631  app/src/tasks/tracking/track_measures.jl:_lag1
 8ccd3d342f78  app/src/tasks/tracking/track_measures.jl:_detect_motion_dims
 7a5f0e1eb96a  app/src/tasks/tracking/track_measures.jl:detect_motion_dims
 6a3bf983461a  app/src/tasks/tracking/track_measures.jl:_motion_dims_from_axes
-06d9803fc475  app/src/tasks/tracking/track_measures.jl:_run_task
-b50b04d69fa7  app/src/tasks/tracking/track_measures.jl:measure_track_files
+ebd79255c25d  app/src/tasks/tracking/track_measures.jl:_run_task
+59c4b7b7d8f0  app/src/tasks/tracking/track_measures.jl:measure_track_files
 5fd1521e89b5  app/src/tracking/track_types.jl:Track
 3b9d93b0cf31  app/src/tracking/track_types.jl:TRACK_AXES
 149744f93df6  app/src/tracking/track_types.jl:_track_axis_cols
@@ -76,7 +82,7 @@ e05077498550  app/src/tracking/motility/steps.jl:step_turning_angles
 62f7a56c4520  app/src/tracking/track_windows.jl:track_window_measures
 eb12a400e0c5  app/src/tracking/track_approach.jl:step_approach
 c331f076a5dd  app/src/tracking/track_approach.jl:approach_index
-eb734d6bf0c4  app/src/tracking/track_approach.jl:approach_measures
+61f39644dce9  app/src/tracking/track_approach.jl:approach_measures
 6eab25f08f1d  app/src/model/image.jl:img_physical_sizes
 132aeabaf0f7  app/src/model/image.jl:frames_in
 5190db024f04  app/src/model/image.jl:length_unit_um

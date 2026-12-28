@@ -67,7 +67,7 @@ export interface KiwiTurn {
   acqReview?: { entryId: string; setUid: string; round: number }
   claimReview?: { entryId: string; round: number }
   /** set on a leads run's two turns: looking for leads, then looking for what could fake them */
-  leadsRun?: { runId: string; setUid: string; setName: string; stage: 'find' | 'doubt' }
+  leadsRun?: { runId: string; setUid: string; setName: string; stage: 'find' | 'doubt' | 'gaps' }
 }
 
 // ── Identity + labels ──────────────────────────────────────────────────────────────────────────────
@@ -321,7 +321,7 @@ export function stepLabel(step: string): string {
  *  as typed. */
 export function turnHeading(t: KiwiTurn): { title: string; asked: string } {
   if (t.leadsRun) {
-    const what = t.leadsRun.stage === 'doubt' ? 'Find leads: what could fake them' : 'Find leads'
+    const what = { find: 'Find leads', doubt: 'Find leads: what could fake them', gaps: 'Find leads: what could not be tested' }[t.leadsRun.stage]
     return { title: `${what} · ${t.leadsRun.setName}`, asked: t.prompt }
   }
   const review = t.acqReview ? { what: 'Acquisition check review', label: 'Plan', round: t.acqReview.round }
