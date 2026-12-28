@@ -48,9 +48,11 @@ drew its own and compared the text with the changed files, and for about half wi
    name the file still pass unread. No recorded command does either.
    *Not a wrapper script:* the ledger finds PRs by `gh pr create` in transcripts, so a wrapper would need a second path there.
 2. **D2 — What a description says.** What changes for the user; then only the lines that apply: `Results:` (required when a value,
-   a saved population or a default changes), `Look at:`, `Not checked:`, `Left:` (`#N`, or why it is minor), `Fixes #N`. No test counts,
+   a saved population or a default changes), `Look at:`, `Not checked:`, `Left:` (`#N`, or why it is minor). Each fixed issue gets one line first,
+   `- Fixes #N: **fixed** — <what now works>`; the guard refuses a bare `Fixes #N` (added 2026-12-29). No test counts,
    function lists or review rounds, and nothing that is only true until the merge, except the order to merge in.
-3. **D3 — Aim for 120 words; the guard refuses more than 150.** The footer, `Fixes #N` lines and code blocks don't count.
+3. **D3 — Aim for 120 words; the guard refuses more than 150.** The footer, code blocks and the first 40 words of each fixed issue's line
+   (D5's cap) don't count, so a bundle of eight keeps room for `Not checked:`.
    PRs that scripts open don't pass the guard. The ledger, rule proposals and the dependency bot keep their form; night fixes, `judge-deps` ones included, follow D5.
 4. **D4 — One change per PR.** A fix that changes results gets its own PR. A small extra gets one `Also:` line. Steps of one change
    opened the same day are one PR. It is a rule for the author; no script can check it.
@@ -98,6 +100,8 @@ The first 40 PRs opened by sessions after P1 merges, against the 200 above:
   would show none about 45% of the time anyway. The replay in P1 is the real test.
 - **Model id missing: none** (127 of 200 before). Any is a command shape the guard still can't read: add it to the tests.
 - **Over 150 words: none.** Read ten for something the maintainer needed and didn't get. Two or more: raise the limit.
+- **A bare `Fixes #N`: none** in the next 20 PRs that fix an issue, from 2026-12-29 (8 of the 61 since P1, reworded that day). Any is a
+  form the guard misses: add it to the tests. PRs opened before then were counted under the old rule.
 - **Mixed changes:** count them, but 40 PRs can't show whether one in six has improved.
 
 ## Commit messages

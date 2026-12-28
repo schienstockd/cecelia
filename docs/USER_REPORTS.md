@@ -67,7 +67,7 @@ One issue per item, following [`bug_report.yml`](../.github/ISSUE_TEMPLATE/bug_r
 
 ## 4. Fix
 
-- One worktree and one PR per issue; the PR says `Fixes #N`. Blockers first.
+- One worktree and one PR per issue; the PR says `- Fixes #N: **fixed** — <what now works>`. Blockers first.
 - **Reproduce before fixing.** The fix lands with a regression test that fails without it.
 - A platform-only bug that can't be reproduced locally still gets a test that pins the behaviour
   (e.g. stub the library call to return the shape the platform returns), and the reporter is asked
