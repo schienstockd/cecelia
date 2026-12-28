@@ -21,7 +21,7 @@ Functions by span, callees included; spec fields by value. `DriftCorrectParams` 
 
 ```methods-audit
 task: cleanupImages.driftCorrect
-90481539c8bb  app/src/tasks/cleanupImages/drift_correct.json#methodsText
+f8d477bebb28  app/src/tasks/cleanupImages/drift_correct.json#methodsText
 ce5d3860e02a  app/src/tasks/cleanupImages/drift_correct.json#purpose
 0cb52cbac51a  app/src/tasks/cleanupImages/drift_correct.json#useWhen
 750153933e6d  app/src/tasks/cleanupImages/drift_correct.json#notWhen

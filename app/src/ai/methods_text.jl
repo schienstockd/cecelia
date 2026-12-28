@@ -15,7 +15,8 @@
 #
 # The template describes today's code, so a run states only what its log supports: one that logged no value
 # for a param the text reads (it predates the param, `_mr_logged_slots`) gets the plain sentence, as does one
-# from before the spec's `methodsTextFrom` version. A fragment's `from` leaves out that fragment only.
+# from before the spec's `methodsTextFrom` version. A fragment's `from` leaves out that fragment only;
+# `until` = what the older runs say instead.
 
 # Units a param label may end with — "Max search radius (µm)" → 10 µm. Anything else in brackets is
 # not a unit ("Number of regions (k-means)").
@@ -354,7 +355,8 @@ _mr_template(spec) = (t = spec isa AbstractDict ? get(spec, "methodsText", nothi
 Task `fn`'s `methodsText`, filled from what its run log `entries` ran with; `nothing` when the spec
 has none or starts at a later version (`methodsTextFrom`), a slot or a `showIf` reads a param some run
 logged no value for, or a fragment's `showIf` reads a param the images disagree on. A fragment with a
-`from` version is left out for older runs; with `fromRun` (a step), for runs that read an older run of that step.
+`from` version is left out for older runs, one with an `until` version is there only for them; with `fromRun` (a step),
+the version of the run of that step each one read counts.
 `spread` = `history_params_table`'s row `spread` (flat key → `[(value, n images)]`).
 """
 function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Dict{String,Any}())
@@ -376,6 +378,7 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
             part
         elseif part isa AbstractDict
             haskey(part, "from") && !_mr_since(done, part["from"], get(part, "fromRun", nothing)) && continue
+            haskey(part, "until") && _mr_since(done, part["until"], get(part, "fromRun", nothing)) && continue
             cond = get(part, "showIf", nothing)
             if cond isa AbstractDict
                 any(k -> haskey(disputed, string(k)), keys(cond)) && return nothing

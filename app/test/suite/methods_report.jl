@@ -388,7 +388,7 @@ end
         idx = Cecelia._mr_param_index(fn)
         parts = Cecelia._mr_template(s)
         @test parts !== nothing
-        froms = [string(p["from"]) for p in parts if p isa AbstractDict && haskey(p, "from")]
+        froms = [string(p[k]) for p in parts if p isa AbstractDict for k in ("from", "until") if haskey(p, k)]
         haskey(s, "methodsTextFrom") && push!(froms, string(s["methodsTextFrom"]))
         @test (fn, all(v -> tryparse(VersionNumber, v) !== nothing, froms)) == (fn, true)
         for part in parts

@@ -606,7 +606,8 @@ the text reads gets the plain sentence, unless the param has an `absentDefault` 
 0.2.15 logged no step defaults, so there a missing param ran at its default). A change of method that leaves the
 params alone has to be in the spec: `"methodsTextFrom": "0.2.13"` beside `methodsText` gives runs from before that
 release the plain sentence, `"from": "0.2.15"` on a fragment leaves out only that fragment (a fragment always has a `showIf`; `{}` = every run),
-and on a citation (`{"doi": …, "from": …, "showIf": {}}`) leaves it out of the parameter table and the report. When an earlier step wrote what the fragment
+`"until": "0.2.13"` on another fragment is what those older runs say instead,
+and `"from"` on a citation (`{"doi": …, "from": …, "showIf": {}}`) leaves it out of the parameter table and the report. When an earlier step wrote what the fragment
 describes, add `"fromRun": "tracking.track_measures"`: the version of the run it read then counts, not its own. Name the release that
 first ships the change. A run the log wrote without a version stamp (releases before 0.2.13) counts as older.
 
