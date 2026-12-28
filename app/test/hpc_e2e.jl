@@ -8,12 +8,7 @@ using Cecelia
 using JSON3
 
 # Hermetic, exactly as `runtests.jl` does it: never the user's config dir.
-if !haskey(ENV, "CECELIA_DEV_DIR")
-    let cfg = mktempdir(), proj = mktempdir()
-        write(joinpath(cfg, "custom.toml"), "[dirs]\nprojects = '" * proj * "'\n")
-        ENV["CECELIA_DEV_DIR"] = cfg
-    end
-end
+include(joinpath(@__DIR__, "hermetic_config.jl"))
 init_cecelia!()
 
 @testset "HPC" begin
