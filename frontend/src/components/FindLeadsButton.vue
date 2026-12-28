@@ -73,11 +73,11 @@ function openEntry(entryId: string) {
 
 <template>
   <template v-if="observer.ai.enabled">
-    <button ref="btn" class="cc-btn cc-btn-ghost cc-btn-dense cc-fs-sm leads-btn" type="button" :class="{ 'cc-btn-on': open }"
-            data-guide="set.findLeads" :aria-expanded="open" aria-haspopup="dialog"
-            v-tooltip.bottom="'Claude looks for differences you haven’t asked about'" @click="open = !open">
-      <template v-if="view === 'running'"><i class="pi pi-spin pi-spinner" /> Finding leads · {{ elapsed }}</template>
-      <template v-else><i class="pi pi-lightbulb" /> Find leads</template>
+    <button ref="btn" class="cc-btn cc-btn-ghost leads-btn" type="button" :class="[view === 'running' ? 'cc-btn-dense cc-fs-sm' : 'cc-btn-icon', { 'cc-btn-on': open }]"
+            data-guide="set.findLeads" :aria-expanded="open" aria-haspopup="dialog" :aria-label="view === 'running' ? 'Finding leads' : 'Find leads'"
+            v-tooltip.bottom="view === 'running' ? 'Finding leads' : 'Find leads: differences you haven’t asked about'" @click="open = !open">
+      <template v-if="view === 'running'"><i class="pi pi-spin pi-spinner" /> {{ elapsed }}</template>
+      <i v-else class="pi pi-lightbulb" />
     </button>
     <TeleportPopover v-model="open" :anchor="btn" placement="bottom-end">
       <div class="leads-pop cc-fs-sm" role="dialog" aria-label="Find leads">
