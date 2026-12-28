@@ -1,7 +1,7 @@
 // Find leads, what its popover, its toast and its Blackboard entry say — pure, from the shapes in utils/leadsApi.ts.
 // A lead is something Claude noticed, a maybe could be chance: no line here may read as a proven finding.
 // Views: components/FindLeadsButton.vue, components/blackboard/LeadsEntry.vue.
-import type { LeadDecisionValue, LeadDropReason, LeadItem, LeadsBlock, LeadsEnd, LeadsMeta, LeadsRunning, LeadsStage, LeadsStatus } from './leadsApi'
+import type { LeadDecisionValue, LeadDropReason, LeadItem, PlotLead, LeadsBlock, LeadsEnd, LeadsMeta, LeadsRunning, LeadsStage, LeadsStatus } from './leadsApi'
 import type { ScratchPlotSpec } from '../plots/scratchPlot'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -117,6 +117,12 @@ export function noPlotText(x: LeadItem): string {
   if (x.plot || !x.plotReason) return ''
   return /^No plot\b/.test(x.plotReason) ? x.plotReason : `No plot to open: ${x.plotReason}`
 }
+
+/** Beside an empty claim box: what the plot was opened for. Not the user's claim. */
+export const plotLeadText = (l: PlotLead): string => `From a ${l.verdict}: ${l.sentence}`
+/** "1 lead, 4 maybes from 69 comparisons and checks" */
+export const plotLeadCount = (l: PlotLead): string =>
+  `${leadsCountText(l.leads, l.maybes)} from ${plural(l.count, 'comparison or check', 'comparisons and checks')}`
 
 /** "37 comparisons and checks (69 over 3 runs on this set) · sonnet · 2 min" */
 export function leadsRunLine(m: LeadsMeta): string {

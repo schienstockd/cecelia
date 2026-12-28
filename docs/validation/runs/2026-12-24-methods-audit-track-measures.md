@@ -28,7 +28,7 @@ Functions by span, callees included; spec fields by value.
 
 ```methods-audit
 task: tracking.track_measures
-d0b02fc0f54b  app/src/tasks/tracking/track_measures.json#methodsText
+6be2af3a22a5  app/src/tasks/tracking/track_measures.json#methodsText
 e7d0f593728a  app/src/tasks/tracking/track_measures.json#purpose
 a22b18f7aef4  app/src/tasks/tracking/track_measures.json#useWhen
 d75fffb3ce25  app/src/tasks/tracking/track_measures.json#notWhen
@@ -38,7 +38,7 @@ d75fffb3ce25  app/src/tasks/tracking/track_measures.json#notWhen
 646a82c4f98b  app/src/tasks/tracking/track_measures.json#params.default
 f53014c3e773  app/src/tasks/tracking/track_measures.json#params.unit
 5c6a1d55a264  app/src/tasks/tracking/track_measures.json#params.tip
-75e3ab3ef693  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
+fbfd303ed95a  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
 eddab9eae2ab  app/src/tasks/tracking/bayesian_track_measures.json#purpose
 f3d8028e3109  app/src/tasks/tracking/bayesian_track_measures.json#useWhen
 19783c9030f9  app/src/tasks/tracking/bayesian_track_measures.json#notWhen

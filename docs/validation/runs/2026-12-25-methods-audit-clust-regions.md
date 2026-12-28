@@ -22,11 +22,11 @@ it has no hash.
 
 ```methods-audit
 task: clustRegions.cluster
-c57a79d65071  app/src/tasks/clustRegions/cluster.json#methodsText
+e7f0f03857f9  app/src/tasks/clustRegions/cluster.json#methodsText
 b9c9d4e7e021  app/src/tasks/clustRegions/cluster.json#purpose
 0bfa6b455e09  app/src/tasks/clustRegions/cluster.json#useWhen
 2f7399598267  app/src/tasks/clustRegions/cluster.json#notWhen
-a84c55b81db7  app/src/tasks/clustRegions/cluster.json#citations
+5b581a1094f6  app/src/tasks/clustRegions/cluster.json#citations
 bc9378a8da60  app/src/tasks/clustRegions/cluster.json#params.label
 28f9996bdb84  app/src/tasks/clustRegions/cluster.json#params.default
 fca482ade4b3  app/src/tasks/clustRegions/cluster.json#params.options
@@ -123,7 +123,7 @@ Status: **match**, **drift**, **unstated**, **stated elsewhere**, as in the
 
 Citations: Hill 1973, Leiden and scanpy **match**. UMAP was **unstated**: its edge weights are in every Leiden run and it
 draws the k-means UMAP; added. All DOIs checked on Crossref 2026-12-25, and both neighbourhood definitions against
-the papers' full text.
+the papers' full text. Local diversity and Hill 1973 are stated for runs since 0.2.14, the first release that wrote it.
 
 ### C2 — behaviour no text stated, now in the `methodsText`
 

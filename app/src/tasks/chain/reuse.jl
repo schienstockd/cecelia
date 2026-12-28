@@ -80,6 +80,8 @@ function _reusable_run(img::CciaImage, task, fn::String, run_params::Dict{String
     name, ns, into = _run_output_identity(fn, Dict{String,Any}(p), leaves)
     isempty(name) && return nothing                      # writes no named output: nothing to find
     (ns == "" && !into && name == VERSIONED_DEFAULT_VAL) && return nothing   # a NEW image's `default`
+    # Branching reads the pixels of whichever image version is active, which its `inputs` don't name
+    ns == "branch_labels" && return nothing
     _run_has_output(fresh, name, ns) === true || return nothing   # gone, or not checkable here
     e = _run_maker(read_run_log_history(fresh), fn, name, ns, into, Dict{String,Any}())
     e === nothing && return nothing

@@ -15,7 +15,7 @@ defineEmits<{ undo: []; redo: []; close: [] }>()
     <button class="cc-btn cc-btn-ghost cc-btn-dense" :disabled="!canUndo" v-tooltip.bottom="'Ctrl+Z'" @click="$emit('undo')">
       <i class="pi pi-undo" /> Undo</button>
     <button class="cc-btn cc-btn-ghost cc-btn-dense" :disabled="!canRedo" v-tooltip.bottom="'Ctrl+Shift+Z'" @click="$emit('redo')">
-      <i class="pi pi-undo vw-edit-redo" /> Redo</button>
+      <i class="pi pi-undo cc-icon-redo" /> Redo</button>
     <button class="cc-btn cc-btn-ghost cc-btn-dense" @click="$emit('close')">Back to View</button>
   </div>
 </template>
@@ -26,5 +26,4 @@ defineEmits<{ undo: []; redo: []; close: [] }>()
   background: var(--cc-tint-amber); border-bottom: 1px solid var(--cc-border);
 }
 .vw-edit-bar-end { margin-left: auto; }
-.vw-edit-redo { transform: scaleX(-1); }
 </style>

@@ -11,6 +11,9 @@
 
   `variant="text"`: the closed control is plain text with a chevron (the gating plot's breadcrumb).
 
+  With `anchor`, the host opens it (`v-model:open`) at that element, with no control drawn: the chain
+  editor's next-step list.
+
   Use a plain `<select>` for a short, fixed list (a transform, a mode): a filter box there is noise.
 -->
 <script setup lang="ts">
@@ -28,13 +31,15 @@ const props = defineProps<{
   /** shown closed when `modelValue` is none of the options — an "add one" picker */
   placeholder?: string
   variant?: 'select' | 'text'
+  /** the host opens the list (`v-model:open`) at this element; no control of its own is drawn */
+  anchor?: HTMLElement | null
 }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
 
 const trigger = ref<HTMLButtonElement | null>(null)
 const filterEl = ref<HTMLInputElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)
-const open = ref(false)
+const open = defineModel<boolean>('open', { default: false })
 const query = ref('')
 const highlight = ref(-1)
 // the folded branches of a tree list, by value — how the list was left, while this control lives
@@ -98,13 +103,13 @@ function onKeydown(e: KeyboardEvent) {
 
 <template>
   <span class="ss">
-    <button ref="trigger" type="button" :disabled="disabled"
+    <button v-if="anchor === undefined" ref="trigger" type="button" :disabled="disabled"
             :class="variant === 'text' ? 'cc-btn cc-btn-bare ss-text' : 'cc-select ss-trigger'"
             :aria-label="ariaLabel" aria-haspopup="listbox" :aria-expanded="open"
             @click="open = !open"
             @keydown.down.prevent="open = true"><span class="ss-tlabel">{{ label || placeholder }}</span><i
               v-if="variant === 'text'" class="pi pi-chevron-down ss-chev cc-muted cc-fs-3xs" /></button>
-    <TeleportPopover v-model="open" :anchor="trigger" placement="bottom-start" flush>
+    <TeleportPopover v-model="open" :anchor="anchor ?? trigger" placement="bottom-start" flush>
       <div class="ss-menu" :style="{ minWidth }">
         <input ref="filterEl" v-model="query" type="search" class="cc-input-xs ss-filter"
                placeholder="Search" aria-label="Search the list"

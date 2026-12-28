@@ -118,14 +118,6 @@ function _lead_same_movies(df, c::LeadContrast, rep)::Tuple{BitVector,Bool}
     BitVector(uid[i] in ids[3-side[i]] || !(of(uid[i]) in paired || (side[i] == 2 && of(uid[i]) in first_side)) for i in eachindex(uid)), ids[1] != ids[2]
 end
 
-"""
-    lead_pops_uneven(set, c) -> Bool
-
-Whether some movie has only one of the two populations, which the comparison leaves out (`_lead_same_movies`). A
-plot reads each population from every movie that has it, so it can't show the comparison's values.
-"""
-lead_pops_uneven(s::CciaSet, c::LeadContrast)::Bool = lead_table(s, c).uneven
-
 # Sizes that count pixels or voxels (docs/DATAMODEL.md): the same cell gives another number at another pixel size.
 const _LEAD_PIXEL_SIZE = r"^(?:area|convex_area|perimeter|equivalent_diameter(?:_area)?|feret_diameter_max)(?:\.mean)?$"
 
@@ -477,15 +469,20 @@ function lead_measures(s::CciaSet)
 end
 
 """
-    lead_pops_share(set, c) -> Bool
+    lead_plot_limits(set, c) -> (; uneven, unplaced, share)
 
-Whether the two populations of a contrast have cells (or tracks) in common. A plot of both gives a shared one
-to one of them only, so it can't show the comparison's values, which read each population whole.
+What a replicate plot has to be told, or can't show, to draw a comparison's own values. `uneven`: some movie has only
+one of the two populations; the comparison leaves it out, a plot reads it. `unplaced`: a compared image has no
+replicate; the comparison drops it, a plot draws it as a point of its own. `share`: the populations have cells (or
+tracks) in common, so the plot has to keep them in both (`whole_pops`).
 """
-function lead_pops_share(s::CciaSet, c::LeadContrast)::Bool
-    c.kind == LEAD_POPS || return false
-    cells = lead_table(s, c).table.cells
-    of(p) = Set((String(cells.uID[i]), String(cells.value_name[i]), Int(cells.label[i]))
-                for i in 1:nrow(cells) if string(cells.value_name[i], cells.pop[i]) == p)
-    !isdisjoint(of(c.pops[1]), of(c.pops[2]))
+function lead_plot_limits(s::CciaSet, c::LeadContrast)
+    r = lead_table(s, c)
+    c, t = r.contrast, r.table
+    uids = String.(t.cells.uID)
+    compared(u) = c.kind == LEAD_POPS || get(t.groups, u, "") in c.groups
+    of(p) = Set((uids[i], String(t.cells.value_name[i]), Int(t.cells.label[i]))
+                for i in eachindex(uids) if string(t.cells.value_name[i], t.cells.pop[i]) == p)
+    (; uneven = r.uneven, unplaced = any(u -> compared(u) && !haskey(t.replicates, u), unique(uids)),
+       share = c.kind == LEAD_POPS && !isdisjoint(of(c.pops[1]), of(c.pops[2])))
 end

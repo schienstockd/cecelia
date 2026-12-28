@@ -289,6 +289,24 @@ end
     end
 end
 
+# Branching measures channels on the active image version, which no param names, so its record can't show that
+# another version was made active since.
+@testset "Reuse: a branch network is made again, not reused" begin
+    _with_reuse_project() do proj, uid, img, _
+        for out in ("br", "seg")                                    # a name of its own, and the label set's
+            commit_state!(raw -> raw["branch_labels"] = Dict{String,Any}(out => ["$out.zarr"]), img)
+            now_ = init_object(proj.uid, uid)
+            task = Cecelia._task_from_fun_name("segment.branching")
+            asked = Dict{String,Any}("valueName" => "seg", "outputValueName" => out)
+            p = Cecelia._will_run_params(task, asked, now_)
+            prov = run_provenance("segment.branching", now_, p)
+            Cecelia.open_run_log!(now_, "segment.branching", "seg", p; task_id = "net-$out", inputs = prov.inputs, gates = prov.gates)
+            close_run_log!(now_, "net-$out", "done"; env = Dict{String,Any}("scale" => Cecelia.run_scale_used(now_)))
+            @test Cecelia.reusable_run(now_, task, "segment.branching", asked) === nothing
+        end
+    end
+end
+
 @testset "Reuse: a plugin or hand-dropped module's code is part of the key" begin
     same = Cecelia._reuse_source_same
     @test same(nothing, nothing)                                    # built-in both times

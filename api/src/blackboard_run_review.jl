@@ -103,13 +103,13 @@ end
 # count and how many of them a person has marked (the "3 of 15" in the list); the entry read gets
 # the verdicts whole. Both get the run and knowledge markers. A leads entry's row says how many it holds
 # and how many still wait for a decision; the entry read gets them whole.
-function _bb_put_run_review!(row::AbstractDict, meta; list_row::Bool = false)
+function _bb_put_run_review!(uid::AbstractString, id::AbstractString, row::AbstractDict, meta; list_row::Bool = false)
     ar = get(meta, "agentRun", nothing)
     ar isa AbstractDict && (row["agentRun"] = ar)
     kn = get(meta, "knowledge", nothing)
     kn isa AbstractDict && (row["knowledge"] = kn)
     ld = get(meta, "leads", nothing)
-    ld isa AbstractDict && (row["leads"] = list_row ? _leads_list_row(ld) : ld)
+    ld isa AbstractDict && (row["leads"] = list_row ? _leads_list_row(ld) : leads_with_claims(uid, id, ld))
     bf = get(meta, "backfill", nothing)
     bf isa AbstractString && (row["backfill"] = bf)   # a transcript backfill's session (WORKBENCH_ROUNDS Decision 11)
     so = _section_outcomes(meta)

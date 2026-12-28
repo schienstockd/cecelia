@@ -46,8 +46,7 @@
         # image). Conservative: the record names a label set, not its pixels vs its measures, so a reader
         # of the pixels only (branching) is flagged too — docs/SCHEDULER.md → *What is stale downstream*.
         commit_state!(img) do raw
-            l = Dict{String,Any}(String(k) => v for (k, v) in raw["labels"])
-            l["br"] = ["br.zarr"]; raw["labels"] = l
+            raw["branch_labels"] = Dict{String,Any}("br" => ["br.zarr"])
         end
         img = init_object("testpr", "KDIeEm")
         br = run!("segment.branching", Dict{String,Any}("valueName" => "B", "outputValueName" => "br"))
@@ -132,8 +131,7 @@
         # rebuilt the table. A re-measure stale on its own intensity image stays flagged, but tracks
         # made after it read clean — they link on label-geometry centroids, not intensities.
         add_br!(img) = commit_state!(img) do raw
-            l = Dict{String,Any}(String(k) => v for (k, v) in raw["labels"])
-            l["br"] = ["br.zarr"]; raw["labels"] = l
+            raw["branch_labels"] = Dict{String,Any}("br" => ["br.zarr"])
         end
         Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
         img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read

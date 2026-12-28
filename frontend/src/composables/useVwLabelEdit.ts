@@ -8,9 +8,11 @@ import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { ApiError, errorMessage, getJson, postJson } from '../utils/api'
 import { extendStroke, finishStroke, isClickNotDrag } from '../utils/drawGeometry'
 import {
-  editCommand, ghostPlane, isBrush, outcomeText, stepBrush, takesText,
+  editCommand, ghostPlane, isBrush, outcomeText, stepBrush,
   type EditCell, type EditStroke, type EditTool, type LabelEditState,
 } from '../utils/viewer/labelEdit'
+import { undoKey } from '../utils/undoKey'
+import { takesText } from '../utils/typingTarget'
 
 export interface VwLabelEditDeps {
   projectUid: string
@@ -181,7 +183,8 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   function setTool(v: EditTool) { dropPress(); d.tool.value = v }
 
   function onKey(e: KeyboardEvent): boolean {
-    if (!d.on.value || e.defaultPrevented || takesText(e.target as HTMLElement | null)) return false
+    if (!d.on.value || e.defaultPrevented) return false
+    if (!undoKey(e) && takesText(e.target as HTMLElement | null)) return false
     // kept from the browser, which opens its menu bar on Alt
     if (e.key === 'Alt' && d.tool.value === 'paint') { alt.value = true; return true }
     const c = editCommand(e)

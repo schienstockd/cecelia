@@ -162,4 +162,4 @@ old-run description (#3224).
 | H9 | The audit's own row 26 "sampled on a regular grid": a frame of 1–2× the quota is sampled from its start only | commit result review (`result-7cd4845c`, reproduced) | **audit wrong** — row 26 now drift; #3246 |
 
 Also raised at commit, not a drift of this step's text: an old-algorithm run is described with the new
-template (`result-f5830d64`, inferred) — filed as #3224.
+template (`result-f5830d64`, inferred) — filed as #3224, since fixed (`methodsTextFrom`).

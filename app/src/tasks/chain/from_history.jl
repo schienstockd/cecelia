@@ -257,8 +257,9 @@ end
 # ── collection ──
 
 function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bool = false)
-    rows = NamedTuple{(:fn, :params, :at, :uid, :legacy, :taskId, :group_keys),
-                      Tuple{String,Dict{String,Any},String,String,Bool,String,Dict{String,Vector{String}}}}[]
+    # `logged` = the params are a run log's, stamped with every default; a chain record holds only what its node set
+    rows = NamedTuple{(:fn, :params, :at, :uid, :legacy, :taskId, :group_keys, :logged, :version),
+                      Tuple{String,Dict{String,Any},String,String,Bool,String,Dict{String,Vector{String}},Bool,Union{VersionNumber,Nothing}}}[]
     want = Set(exemplars)
     # chain run records: a run's frozen template + per-image status, from before the run log existed.
     # Pushed BEFORE the run-log rows: a run's record is stamped when it starts, often in the same second
@@ -281,6 +282,8 @@ function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bo
             for sp in _fn_specs(node.fn)   # an old default a node left out (`OLD_DEFAULT`), as this image ran it
                 params, _ = _fill_old_frames(sp, params; um_scale = _history_um_scale(proj, uid, scales))
             end
+            # an entry's setting a run log's rows are filled with (`run_params_as_ran`): left out here, it ran its default
+            task === nothing || (params = _apply_group_entry_defaults(task, params; only = p -> haskey(p, "absentDefault")))
             # the order chips, as the run resolved them: a pass switched off there is no setting that ran.
             # A renumbered pass is filled first, by its stored key, as the run filled it: its start goes
             # by that key, and the new number would fill what the node left out from another pass's
@@ -294,7 +297,8 @@ function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bo
             params = without_group_copies(node.fn, filter(kv -> first(kv) != GROUP_KEYS_PARAM, params))
             # a chain record holds no task id
             push!(rows, (; fn = node.fn, params, at, uid, legacy = false, taskId = "",
-                           group_keys = Dict{String,Vector{String}}(string(k) => string.(v) for (k, v) in note)))
+                           group_keys = Dict{String,Vector{String}}(string(k) => string.(v) for (k, v) in note),
+                           logged = false, version = run_entry_version(Dict("at" => at))))
         end
     end
     for uid in exemplars
@@ -305,7 +309,8 @@ function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bo
             r.status == "done" || continue
             # a deleted set's run is not how the set now under its name was made; runs asked for by id stay
             archive || _rl_get(e, "outputGone", false) !== true || continue
-            push!(rows, (; r.fn, params = run_params_as_ran(r.fn, r.params), r.at, uid, r.legacy, r.taskId, r.group_keys))
+            push!(rows, (; r.fn, params = run_params_as_ran(r.fn, r.params), r.at, uid, r.legacy, r.taskId, r.group_keys,
+                           logged = true, version = run_entry_version(e)))
         end
     end
     rows
@@ -495,14 +500,14 @@ function chain_from_history(proj::CciaProject, exemplars::Vector{String};
 end
 
 # A run's params with label set `from` renamed to `to`: a population picker's `from/…` prefix, and a
-# label-set name picker (`labels` namespace) holding exactly `from`. Walks the keys as `_keyed_strings`
+# label-set or branch-set name (`LABEL_REGISTRIES`) that is exactly `from`. Walks the keys as `_keyed_strings`
 # does, so a nested group is matched by its own keys. A key the task's spec doesn't declare is left alone.
 function rename_label_set_in_params(v, lv, from::String, to::String, key::String = "")
     if v isa AbstractString
         l = get(lv, key, nothing)
         l === nothing && return v
         l.type == "popSelection" && startswith(v, from * "/") && return to * v[ncodeunits(from)+1:end]
-        (l.ns == "labels" && v == from) && return to
+        (haskey(LABEL_REGISTRIES, l.ns) && v == from) && return to
         return v
     elseif v isa AbstractDict
         return Dict{String,Any}(string(k) => rename_label_set_in_params(x, lv, from, to, string(k)) for (k, x) in v)
@@ -544,6 +549,6 @@ end
 # (two segmentations), or runs per population (tracking frags and cells). Otherwise the versions are
 # alternatives — two region clusterings, two stats runs — and the user keeps one.
 _history_forks(s::HistoryStep, lv)::Bool =
-    s.output_ns == "labels" ||
+    haskey(LABEL_REGISTRIES, s.output_ns) ||
     (isempty(s.output) && isempty(s.columns) && any(l -> l.type == "popSelection" && !l.writes, values(lv)) &&
      !isempty(_history_detail(s, lv)))

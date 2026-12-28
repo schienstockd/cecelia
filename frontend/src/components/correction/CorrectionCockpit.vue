@@ -237,12 +237,11 @@ const reviewSummary = computed(() => pageSummary(reviewIndex.value, reviewList.v
 //
 // Scope guard: only publish when we have (imageUid, valueName) — a null/loading state should
 // clear any prior highlight rather than leave it on an unrelated image.
+// The cockpit drops only the outline it wrote (it sets no `origin`): one from Claude, a plot or an ROI stays.
+const dropPickOutline = () => { if (!viewerStore.pickHighlight?.origin) viewerStore.setPickHighlight(null) }
 watch([pickedLabels, reviewFocused, mode, imageUid, valueName], () => {
-  if (!imageUid.value || !valueName.value) {
-    viewerStore.setPickHighlight(null)
-    return
-  }
   const focusId = mode.value === 'review' ? (reviewFocused.value?.label ?? 0) : 0
+  if (!imageUid.value || !valueName.value || (!pickedLabels.value.length && !focusId)) { dropPickOutline(); return }
   viewerStore.setPickHighlight({
     imageUid: imageUid.value, valueName: valueName.value,
     labels: pickedLabels.value.slice(), focusId,
@@ -251,7 +250,7 @@ watch([pickedLabels, reviewFocused, mode, imageUid, valueName], () => {
 
 // A cockpit close should NOT leave the outline hanging — the shader keeps drawing the last state
 // otherwise. Symmetric with the ViewerWindow-side clear on image swap.
-onBeforeUnmount(() => { viewerStore.setPickHighlight(null) })
+onBeforeUnmount(dropPickOutline)
 
 /**
  * Fly the viewer to the focused label — pans (never zooms in), sets t to the label's first
