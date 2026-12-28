@@ -36,6 +36,7 @@ import { showCanvasView, workbenchView, VIEW_KEY } from '../../utils/workbenchRo
 import { useSummaryData } from '../../composables/useSummaryData'
 import SeriesPicker from './SeriesPicker.vue'
 import SummaryPanel from './SummaryPanel.vue'
+import LinkedSelectionClear from './LinkedSelectionClear.vue'
 import InteractivePanel from './InteractivePanel.vue'
 import { INTERACTIVE_VIEWS, familiesElsewhere, isPluginView, railFor, viewControls, popTypesFor, popTypeSpecFor, singlePopFor, viewOption, moduleViewKeys, pageViews as surfaceViews } from './interactiveViews'
 import PlotPicker from './PlotPicker.vue'
@@ -774,6 +775,7 @@ watch(segPops, () => {
           <span v-if="!specs.length && !declaredViews.length && !pageViews.length" class="sc-hint cc-muted cc-fs-xs">No plot types available for this module yet.</span>
           <span v-else-if="specs.length" class="sc-hint cc-muted cc-fs-xs">eye-select populations to plot · drag plots by their title</span>
         </template>
+        <LinkedSelectionClear />
       </div>
       <WorkbenchRounds v-if="wbView === 'rounds'" :units="agentUnits" :project-uid="projectUid" :shared="shared"
                        :pinned="pinnedUnits" @patch="patchShared" @pin="pinUnit" />

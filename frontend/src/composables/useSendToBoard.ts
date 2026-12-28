@@ -34,6 +34,7 @@ export function useSendToBoard() {
     const key = `${group}:tab:${tabs.addTab(group, name)}`
     boards.applyTemplate(key, { id: 'canvas', label: page, cols: b.cols, rows: b.rows, slots: b.slotAreas })
     b.contents.forEach((c, i) => boards.setContent(key, i, c))
+    boards.clearHistory(key)   // filling the board is not something to undo on it
     const entry = boards.ensure(key)
     entry.shared = b.shared
     entry.sheet = b.cols > b.rows ? 'a4-landscape' : 'a4-portrait'

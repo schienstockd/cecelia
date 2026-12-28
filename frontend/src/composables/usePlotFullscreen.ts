@@ -1,6 +1,7 @@
 import { computed, ref, watch, onActivated, onDeactivated, onBeforeUnmount,
          type Ref, type WritableComputedRef } from 'vue'
 import { useSettingsStore } from '../stores/settings'
+import { takesText } from '../utils/typingTarget'
 
 // Whether the current module page's image panel (ModuleLayout's set row + result line + filters +
 // Images + #plots) is expanded to fill the browser window (covering AppHeader, AppSidebar and the
@@ -23,6 +24,7 @@ function ensureEsc(settings: ReturnType<typeof useSettingsStore>) {
     // `canvasMaximised`, not the flag: on a page that isn't showing the maximised layout (Settings, no
     // active set) Esc must not silently forget the layout the next module page would restore.
     if (e.key !== 'Escape' || !canvasMaximised.value) return
+    if (takesText(e.target as HTMLElement | null)) return   // there Esc cancels the edit (a rename, a note)
     setTimeout(() => { if (!e.defaultPrevented) settings.plotsMaximised = false })
   })
   escInstalled = true

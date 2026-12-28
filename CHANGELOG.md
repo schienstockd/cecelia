@@ -25,6 +25,9 @@ These change results when old work is re-run or re-opened:
 
 ### Added
 
+- **Undo on the Analysis board**: take back a layout change, or a plot you added, removed or moved, with the buttons or Ctrl+Z.
+- **Clear a selection made on a plot**, with the button or Esc, on every page with summary plots and the Analysis board. Shift-click adds or removes a dot.
+- **Add the next chain step from a dot**: drag it to empty space and pick a step, connected and filled in. Steps that use the output come first.
 - **Touching cells on the track timeline**: tracks broken where two cells merged are flagged, with a suggested join. New **Swap** edit for cells that changed places.
 - **Compare Cellpose models before a run**: tick models under Compare in preview to see their outlines side by side in the viewer, same region and settings.
 - **Cellpose-DINO models**: pick one in the Cellpose form and install it from there. The small one needs about a quarter of the GPU memory.
@@ -48,6 +51,8 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Dragging the Analysis board's column or row slider** down and back no longer loses plots.
+- **A step dragged into a chain** lands under the pointer, not to the left of it.
 - **Splitting a cell after a multi-pass segmentation** keeps its `pass`: the new part no longer drops out of populations filtered on it. Cells split before this stay as they are.
 - **Correcting tracks that divide**: with Track branching on, daughters now follow the cell that divided when you join, split or remove it. They kept naming the old track.
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.

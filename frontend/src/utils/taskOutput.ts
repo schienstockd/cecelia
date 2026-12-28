@@ -243,6 +243,12 @@ export function consumerAccepts(field: string | undefined | null, produced: Cons
   return f === produced || (f === 'labelPropsNames' && produced === 'labels')
 }
 
+/** The params of `def` an upstream output in `produced` can go into, those in sections and groups
+ *  included (a section's values are stored flat, so each is addressable by its key). */
+export function acceptingParams(def: TaskDef | undefined | null, produced: ConsumerField): ParamDef[] {
+  return [...flatten(def?.params)].filter(p => p.type === 'valueNameSelection' && consumerAccepts(p.field, produced))
+}
+
 /**
  * The names a run of this task READS — one `{name, ns}` per non-writing `valueNameSelection` value
  * (sections, repeatable groups and multi-selects included). ns "" = an image version, "labels" = a

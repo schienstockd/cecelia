@@ -1,4 +1,4 @@
-import { createApp, watch } from 'vue'
+import { createApp } from 'vue'
 import { installAppPlugins } from './appPlugins'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
@@ -11,7 +11,7 @@ import { useSettingsStore } from './stores/settings'
 import { useLogStore } from './stores/log'
 import { useLinkedSelectionStore } from './stores/linkedSelection'
 import { useViewerStore } from './stores/viewer'
-import { clearsLinkedSelection } from './utils/viewer/markLifetime'
+import { mirrorSelectionClears } from './utils/viewer/selectionMirror'
 import { installRoLoopTrace } from './utils/roLoopTrace'
 import { popoutRouteOfWindow } from './lib/popout'
 import { applyColourScheme, parseColourScheme, COLOUR_SCHEME_KEY } from './utils/colourScheme'
@@ -176,30 +176,6 @@ if (import.meta.env.DEV) {
   installRoLoopTrace((message, detail) => bootLog.warn(message, { source: 'frontend', detail }))
 }
 
-// Linked-brushing bag sync (LINKED_BRUSHING_PLAN.md, Follow-up 1 precursor). During MVP the
-// shared `linkedSelection` bag shadows the shipped `TrackHighlight` / `PickHighlight` bags — one
-// is written, the other is mirrored. A CLEAR from either side must clear the other, otherwise a
-// stale selection lingers on whichever bag was not touched. Bidirectional to catch both paths:
-// user hits × on the viewer's highlight indicator (clears TrackHighlight, we clear the linked
-// bag), or a page-level Clear/Escape clears the linked bag (we drop the viewer bags). The
-// mirror is scope-aware — clearing linkedSelection('cells') only drops PickHighlight, and vice
-// versa — so a track-scope selection isn't wiped by a cell-side clear.
-{
-  const linkedSel = useLinkedSelectionStore(pinia)
-  const viewer = useViewerStore(pinia)
-  // An assistant mark lapsing (or cleared) takes only an assistant selection with it, never a brush
-  // the user made since — `clearsLinkedSelection`.
-  watch(() => viewer.trackHighlight, (v, old) => {
-    if (v === null && linkedSel.bag?.scope === 'tracks' && clearsLinkedSelection(old, linkedSel.bag)) linkedSel.clear()
-  })
-  watch(() => viewer.pickHighlight, (v, old) => {
-    if (v === null && linkedSel.bag?.scope === 'cells' && clearsLinkedSelection(old, linkedSel.bag)) linkedSel.clear()
-  })
-  watch(() => linkedSel.bag, v => {
-    if (v !== null) return
-    if (viewer.trackHighlight) viewer.setTrackHighlight(null)
-    if (viewer.pickHighlight)  viewer.setPickHighlight(null)
-  })
-}
+mirrorSelectionClears(useLinkedSelectionStore(pinia), useViewerStore(pinia))
 
 app.mount('#app')

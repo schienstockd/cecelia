@@ -51,7 +51,8 @@ import { DOT_R } from '../../plots/density'
 import { assignHistoryFor, recordStep, takeStep, toggleStep, writePlan, type Assign } from '../../utils/clusterAssignHistory'
 import { clusterMeasure, clusterRunOf, isClusterPopType, isGatingPopType, clusterPopStale, clusterPopRunsMoved, claimsClusterIds, clusterPopIds } from '../../utils/clusterMeasure'
 import { eyeKey, offPaths, popEyeOn, popTypeSwitch } from '../../utils/viewer/popEyes'
-import { isTypingTarget } from '../../utils/typingTarget'
+import { escapeClearsSelection } from '../../utils/typingTarget'
+import { undoKey } from '../../utils/undoKey'
 import { missingColumnsReason } from '../../utils/gatingCopyWarnings'
 import { SEVERITY } from '../../lib/severity'
 import { measureGroups, groupedCols, isTrackPopType } from '../../utils/measureGroups'
@@ -225,15 +226,14 @@ const canUndo = computed(() => clusterMode.value ? assignHistory.value.undo.leng
 const canRedo = computed(() => clusterMode.value ? assignHistory.value.redo.length > 0 && !assignBusy.value : g.canRedo)
 const undo = () => clusterMode.value ? stepAssign('undo') : g.undo()
 const redo = () => clusterMode.value ? stepAssign('redo') : g.redo()
-// Ctrl/⌘+Z and Ctrl/⌘+Shift+Z, the bindings every user already has in their fingers. Bound to the
-// WINDOW, so it works with focus on the plot canvas where the gate was just dragged — hence the
-// typing guard, or "z" in a rename field would undo the rename you are in the middle of typing.
+// The undo keys (`utils/undoKey.ts`), bound to the WINDOW so they work with focus on the plot canvas
+// where the gate was just dragged.
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && multiCount.value > 1 && !isTypingTarget(e)) { clearMulti(); return }
-  if (!historyMode.value || isTypingTarget(e)) return
-  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return
+  if (escapeClearsSelection(e, multiCount.value > 1)) { clearMulti(); e.preventDefault(); return }
+  const step = historyMode.value ? undoKey(e) : null
+  if (!step) return
   e.preventDefault()
-  if (e.shiftKey) { if (canRedo.value) redo() }
+  if (step === 'redo') { if (canRedo.value) redo() }
   else if (canUndo.value) undo()
 }
 // only while the page is visible: a hidden kept-alive page would undo on a tree you can't see
@@ -666,9 +666,9 @@ function addMenuPopsToKiwi() {
                   v-tooltip.bottom="'Undo (Ctrl+Z)'" @click="undo()">
             <i class="pi pi-undo" />
           </button>
-          <button class="pm-icon pm-redo cc-btn cc-btn-bare cc-btn-icon" :disabled="!canRedo"
+          <button class="pm-icon cc-btn cc-btn-bare cc-btn-icon" :disabled="!canRedo"
                   v-tooltip.bottom="'Redo (Ctrl+Shift+Z)'" @click="redo()">
-            <i class="pi pi-undo" />
+            <i class="pi pi-undo cc-icon-redo" />
           </button>
       </div>
 
@@ -699,9 +699,9 @@ function addMenuPopsToKiwi() {
                   v-tooltip.bottom="'Undo (Ctrl+Z)'" @click="undo()">
             <i class="pi pi-undo" />
           </button>
-          <button class="pm-icon pm-redo cc-btn cc-btn-bare cc-btn-icon" :disabled="!canRedo"
+          <button class="pm-icon cc-btn cc-btn-bare cc-btn-icon" :disabled="!canRedo"
                   v-tooltip.bottom="'Redo (Ctrl+Shift+Z)'" @click="redo()">
-            <i class="pi pi-undo" />
+            <i class="pi pi-undo cc-icon-redo" />
           </button>
         </template>
       </div>
@@ -1144,12 +1144,6 @@ function addMenuPopsToKiwi() {
    for). Only the bar's own chrome stays here. */
 .pm-add { padding: 6px 8px; border-bottom: 1px solid var(--cc-border); }
 .pm-add-spacer { flex: 1; }
-/* Redo is `pi-undo` MIRRORED, the way every icon set draws the pair — the set had no redo glyph,
-   and the two nearest candidates are both wrong: `pi-replay` is pixel-identical to `pi-undo` (same
-   counter-clockwise arrow, so the two buttons looked the same), and `pi-refresh` already means
-   "reload / restart a service". Mirroring keeps ONE glyph for stepping through history and lets the
-   direction carry the difference. See docs/UI.md → Icons. */
-.pm-redo i { transform: scaleX(-1); }
 .pm-add-btn { display: inline-flex; align-items: center; gap: 5px; font-size: var(--cc-fs-xs); padding: 4px 9px;
   border: 1px solid var(--cc-border); border-radius: var(--cc-radius-xs); background: var(--cc-surface-2);
   color: var(--cc-text); cursor: pointer; }
