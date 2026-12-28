@@ -207,6 +207,7 @@ include(joinpath(@__DIR__, "suite", "stale_module_older_mtime.jl"))   # RESULT-R
 include(joinpath(@__DIR__, "suite", "image_model.jl"))
 # ── Per-run delete — run-kind coverage ratchet, drop_obsm, list → delete round trip ──
 include(joinpath(@__DIR__, "suite", "analysis_runs.jl"))
+include(joinpath(@__DIR__, "suite", "segmentation_qc.jl"))   # a segmentation's QC records follow its rename
 # ── Scheduler + task-execution testsets ────────────────────────────────
 # 10 testsets covering: TaskJob target sum type, task crash tee'd into per-image log,
 # cancelled run banking, submitter-release on error-path throw, terminal task-rail replay,
