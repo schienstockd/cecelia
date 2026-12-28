@@ -39,15 +39,14 @@ end
     leads_measure_words(col) -> String
 
 A measure as the entry names it: the words of the Methods report (`methods_measure_phrase`), and for what those don't
-know a channel's own name, a neighbourhood measure with its run, depth, a cell measure's mean over a track.
+know a neighbourhood measure with its run, depth, a cell measure's mean over a track.
 """
 function leads_measure_words(col::AbstractString)::String
     col == "centroid_z" && return "depth"
     endswith(col, ".mean") && return leads_measure_words(chopsuffix(col, ".mean")) * " (track mean)"
     m = match(r"^spatial\.[^.]+\.([^.]+)\.(.+)$", col)
     m === nothing || return string(replace(m[1], r"_+" => " "), " (", m[2], ")")
-    # a channel is a name: keep its spelling
-    !occursin(r"^\w+\.", col) && occursin(r"[A-Z]", col) ? String(col) : Cecelia.methods_measure_phrase(col)
+    Cecelia.methods_measure_phrase(col)
 end
 
 # The measures that tell two populations apart, in words, each once: a cluster run takes an HMM run's every state and

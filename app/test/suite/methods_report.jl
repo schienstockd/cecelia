@@ -324,6 +324,48 @@ end
     @test startswith(d, "speed gt 2 and ") && occursin("movement", d) && occursin(" in 0", d)
 end
 
+@testset "Methods report — a filter names its channel, through each image's own channels" begin
+    # `clipped_voxels_1` counts CD8's voxels on image a and CD4's on image b
+    a, b = ["CD4", "CD8"], ["CD8", "CD4"]
+    function said(chans, cols...; pop_type = "flow")
+        m = PopulationTree(; pop_type, value_name = "Tcells")
+        add_pop!(m, "f"; filter_conditions = [Dict("measure" => c, "fun" => "lt", "values" => 1) for c in cols])
+        Cecelia._mr_pop_detail(m.pops["/f"], chans, Dict{String,String}())
+    end
+    @test said(a, "clipped_voxels_1") == (:filter, "CD8 clipped voxels lt 1")
+    @test said(b, "clipped_voxels_1") == (:filter, "CD4 clipped voxels lt 1")      # one index, two channels
+    @test said(a, "clipped_voxels_1") == said(b, "clipped_voxels_0")               # one channel, two indices
+    @test said(a, "clipped_voxels_0", "mean_intensity_1")[2] == "CD4 clipped voxels lt 1 and CD8 intensity lt 1"
+    @test said(b, "nuc_median_intensity_1")[2] == "nuc_CD4 intensity lt 1"
+    @test said(a, "clipped_voxels_1.mean")[2] == "CD8 clipped voxels.mean lt 1"
+    # on a cluster map it is a filter too, not clusters of a run called `clipped_voxels_1`
+    @test said(a, "clipped_voxels_1"; pop_type = "clust") == (:filter, "CD8 clipped voxels lt 1")
+    # nothing to name it by: no channel names, or one name on two channels
+    @test said(String[], "clipped_voxels_1")[2] == "clipped voxels 1 lt 1"
+    @test said(["CD4", "CD4"], "clipped_voxels_1")[2] == "clipped voxels 1 lt 1"
+    @test said(a, "live.cell.speed", "area")[2] == "speed lt 1 and area lt 1"
+    # a gate axis on the count
+    @test Cecelia._mr_axis("clipped_voxels_1", a) == "CD8 clipped voxels"
+end
+
+@testset "Methods report — a channel picked as a measure keeps its own name" begin
+    for c in ["CD4", "nuc_CD4", "gBT-uGFP", "CD4.mean", "mem_tom", "af_CD169-Kat", "CD45.2"]
+        @test methods_measure_phrase(c) == c
+    end
+    # a measure's column still reads in words
+    for (col, words) in ["area" => "area", "major_axis_length" => "major axis length",
+                         "euler_number_mesh" => "euler number mesh", "track_generation" => "track generation",
+                         "mean_intensity_1" => "mean intensity 1", "clipped_voxels_1" => "clipped voxels 1",
+                         "displacementRatio" => "displacement ratio", "live.track.trackLength" => "track length",
+                         "inertia_tensor-0-0" => "inertia tensor-0-0"]
+        @test methods_measure_phrase(col) == words
+    end
+    e = _mr_run("behaviour.hmm_states", Dict{String,Any}("modelMeasurements" => ["CD4", "nuc_gBT-uGFP", "live.cell.speed"],
+                                                         "pops" => ["Tcells/_tracked"]))
+    @test occursin("hidden Markov model on CD4, nuc_gBT-uGFP and speed of all",
+                   Cecelia._mr_methods_text("behaviour.hmm_states", [e]))
+end
+
 @testset "Methods report — what a population is, and what Claude did to make it" begin
     mk(kind, pt, detail) = Cecelia._MrPop(pt, "Tcells", "/x", "x", "root", kind, Dict(detail => 1), 1,
                                           Any[Dict("via" => "claude", "model" => "m")], false)
