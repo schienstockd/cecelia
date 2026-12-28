@@ -118,7 +118,7 @@ export const RECITAL: Poster = {
           term: '{dim ── question ──}\nDrop the old lens scores,\nor flag them stale?\n{amber [o]} follow recommendation\n{amber [a]} answer {amber [w]} won’t fix',
           lines: ['**The maintainer also** merges a nightly fix that changes a result or the screen.'] }] },
         { widths: [1], fit: true, blocks: [{ kind: 'card', name: 'fix', kicker: 'Every night', colour: 'claude', title: 'Nightly fix',
-          text: 'One sandboxed session per bug or group of bugs. Its fix goes through recital and the hook like any other change.',
+          text: 'One sandboxed session per bug or group of bugs. It fixes only those: similar older bugs go into one issue. Recital and the hook check it.',
           term: '{blue ✓} agent fixing · 2m 23s\n{blue ✓} recital · 1m 22s\n{blue ✓} recital · round 2 · 58s\n→ PR #2934' }] },
       ] },
     ] },

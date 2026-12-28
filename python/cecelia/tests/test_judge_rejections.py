@@ -165,6 +165,16 @@ class RejectionsTest(_Fixture):
         with self.assertRaises(rej._agent_found.AgentFoundError):
             rej.disown(fake_gh(self.github), "nope", events=events)
 
+    def test_a_drop_the_night_fix_made_by_rule_is_no_authors_rejection(self):
+        why = "older than this fix, and ordinary use doesn't hit it"
+        row = {"event": "base_check", "ts": at(0.5), "branch": "b", "payload": {"slug": "old", "older": True, "dropped": why}}
+        events = [*finding("old", outcome="dropped_no_action", reason=why), row]
+        self.night(events, days=7.1)
+        self.assertEqual(self.sample(), [[]])
+        later = {**row, "payload": {"slug": "old", "older": False}}   # checked again: the fix's own after all
+        self.assertEqual([f["slug"] for f in rej.rejected([*events, later])], ["old"])
+        self.assertEqual([f["slug"] for f in rej.rejected([*events, *finding("old", branch="c")])], ["old"])   # another branch's own
+
     def test_an_unreadable_state_stops_the_run_instead_of_drawing_again(self):
         rej.state_path().write_text("{", encoding="utf-8")
         with self.assertRaises(json.JSONDecodeError):

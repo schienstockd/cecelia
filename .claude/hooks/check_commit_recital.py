@@ -303,10 +303,27 @@ def _finding_count(message: str) -> int:
     return n
 
 
+def _older_than_night_fix(branch: str | None) -> set[str]:
+    """The slugs an unattended night fix may file in a file it changes: findings shown to be on main before the fix.
+    Empty for every other commit. It takes both: `cecelia.nightFix` on that one `git commit`, which only
+    `scripts/judge/auto_fix.py` passes (never set it in a config file: only the command line counts), and a `base_check`
+    row of the finding's check on the base commit, for this branch and parent (`scripts/judge/older.py`)."""
+    scope, _, on = (_git("config", "--show-scope", "--get", "cecelia.nightFix") or "").strip().partition("\t")
+    head = _current_head_sha()
+    if (scope, on) != ("command", "true") or not head:
+        return set()
+    older: dict[str, bool] = {}
+    for r in read_events():
+        if r.get("event") == "base_check" and r.get("branch") == branch and r.get("commit") == head:
+            p = r.get("payload") or {}
+            older[p.get("slug")] = p.get("older") is True
+    return {slug for slug, yes in older.items() if yes}
+
+
 def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str | None:
     """Why a `filed` tag can't stand, or None. It needs the issue's number, and its finding in a file this
     branch leaves alone: a wrong result in a file you touch is fixed, not filed. When git can't list the
-    branch's files, that half isn't checked."""
+    branch's files, that half isn't checked. A night fix has one exception (`_older_than_night_fix`)."""
     filed = [(s, r) for s, o, r in pairs if o == "filed"]
     if not filed:
         return None
@@ -320,10 +337,13 @@ def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str 
     try:
         files = {p["slug"]: p["file"] for r in read_events() if r.get("branch") == branch
                  and (p := r.get("payload") or {}).get("slug") and p.get("file")}
+        older = _older_than_night_fix(branch)
     except OSError:
         return None
     problems = []
     for slug, _ in filed:
+        if slug in older:
+            continue
         file = files.get(slug)
         if not file or file == "?":
             problems.append(f"`{slug}`: the log has no file for it, so nothing shows this branch leaves it alone")
