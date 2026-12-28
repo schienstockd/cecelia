@@ -45,7 +45,9 @@ class OlderTest(unittest.TestCase):
             return self.o.check(findings, "BUG one", changed or {}, base="a" * 40, main=self.tmp, **AT)
 
     def test_what_shows_a_finding_to_be_older(self):
-        inside, beside = {"a.py": [(1, 5)]}, {"a.py": [(10, 20)]}
+        def fix(functions, *lines, file="a.py"):
+            return {file: self.o.Changed(functions, frozenset(lines))}
+        inside, beside = fix([(1, 50)], 40), fix([(10, 20)], 15)   # the finding is at line 3
         for name, f, said, changed, older in (
                 ("read, in code the fix leaves alone", finding(), YES, beside, True),
                 ("read, in a function the fix changes", finding(), YES, inside, False),
@@ -55,8 +57,11 @@ class OlderTest(unittest.TestCase):
                 ("not on the base", finding(), {**RAN, "on_base": False}, {}, False),
                 ("a part of the fix's own bug", finding(), {**RAN, "part_of_bug": True}, {}, False),
                 ("no answer", finding(), None, {}, False),
+                ("in a line the fix changes, and wrong on the base too", finding(), RAN, fix([(1, 50)], 3), False),
+                ("right beside one", finding(line=12), RAN, fix([(1, 50)], 15), False),
+                ("further off in the same function", finding(line=11), RAN, fix([(1, 50)], 15), True),
                 ("in a file the fix adds", finding(), RAN, {"a.py": None}, False),
-                ("the review gives a short path", finding(file="a.py"), YES, {"src/a.py": [(1, 5)]}, False),
+                ("the review gives a short path", finding(file="a.py"), YES, fix([(1, 50)], 40, file="src/a.py"), False),
                 ("no place", finding(file="?", line=None), RAN, {}, False)):
             with self.subTest(name=name):
                 self.assertEqual(self.o.why_own(f, said, changed) is None, older)
@@ -78,9 +83,15 @@ class OlderTest(unittest.TestCase):
         git("add", "-A", "a.py", "gone.py", "new.py")
         got = self.o.changed_lines(git("diff", "--cached", "-W", "--no-renames", "--no-ext-diff"))
         self.assertIsNone(got["new.py"])
-        [(start, end)] = got["a.py"]
+        [(start, end)] = got["a.py"].functions
+        self.assertEqual(got["a.py"].lines, {18})
         self.assertTrue(11 < start <= 13 and end >= 23, (start, end))   # b, not a
         self.assertNotIn("gone.py", got)
+
+    def test_a_removed_line_counts_as_the_one_now_in_its_place(self):
+        got = self.o.changed_lines("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,4 +1,3 @@\n one\n-two\n three\n four\n"
+                                   "@@ -9,2 +8,1 @@\n nine\n-ten\n")
+        self.assertEqual(got["a.py"].lines, {2, 8})
 
     def test_the_agent_is_told_what_it_must_run_and_never_that_a_fix_agent_calls_it_older(self):
         older, own, cost, _ = self.check([finding(), finding("result-bbbb0002", line=40, marker="reproduced")],
@@ -103,6 +114,12 @@ class OlderTest(unittest.TestCase):
         self.o.log(finding(), older=True, issue=41, **AT)
         older, _, cost, _ = self.check([finding()], {})
         self.assertEqual((older["fanout-aaaa0001"]["issue"], older["fanout-aaaa0001"]["who_hits"], cost), (41, "any image", 0.0))
+        far = {"a.py": self.o.Changed([(1, 50)], frozenset({40}))}   # it changes that function now: reading isn't enough
+        self.assertEqual(list(self.check([finding()], {"fanout-aaaa0001": YES}, far)[1]), ["fanout-aaaa0001"])
+        self.check([finding()], {"fanout-aaaa0001": YES})
+        near = {"a.py": self.o.Changed([(1, 50)], frozenset({4}))}   # the fix has changed beside it since
+        self.assertEqual(list(self.check([finding()], {}, near)[1]), ["fanout-aaaa0001"])
+        self.assertEqual(self.o.shown(**{"branch": AT["branch"], "commit": AT["commit"]}), {})
         self.assertEqual(self.check([finding(desc="another fault on that line")], {})[0], {})
         self.assertEqual(self.o.shown("fix-b1", "d" * 40), {})
         self.assertEqual(self.o.shown("fix-b2", "c" * 40), {})

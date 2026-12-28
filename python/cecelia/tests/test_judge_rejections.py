@@ -171,6 +171,8 @@ class RejectionsTest(_Fixture):
         events = [*finding("old", outcome="dropped_no_action", reason=why), row]
         self.night(events, days=7.1)
         self.assertEqual(self.sample(), [[]])
+        later = {**row, "payload": {"slug": "old", "older": False}}   # checked again: the fix's own after all
+        self.assertEqual([f["slug"] for f in rej.rejected([*events, later])], ["old"])
         self.assertEqual([f["slug"] for f in rej.rejected([*events, *finding("old", branch="c")])], ["old"])   # another branch's own
 
     def test_an_unreadable_state_stops_the_run_instead_of_drawing_again(self):

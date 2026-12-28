@@ -3,7 +3,8 @@ a similar bug already on main is set aside, not fixed there. The fix agent only 
 
 A finding is older only when all of this holds, and the fix's own fault otherwise (`why_own`):
 
-- the review names a file and line, and the file is there on the base commit;
+- the review names a file and line, the file is there on the base commit, and the line isn't one the fix changed, nor within
+  `BESIDE` lines of one: the bug it was started for often gives a wrong result there on the base too, so a run can't tell;
 - an agent that never saw the fix finds the same fault on the base commit, in a checkout of its own (`BRIEF`);
 - it says the fault is no part of a bug the fix was started for (a half-closed bug is the fix's own);
 - for a `reproduced` finding, and for any in a function the fix changed (`changed_lines`), it ran something there that
@@ -63,14 +64,34 @@ KEPT = 600
 SAID = ("how", "command", "output", "who_hits")
 
 
-def changed_lines(diff: str) -> dict[str, list[tuple[int, int]] | None]:
-    """The functions a diff made with whole functions as context (`git diff -W --no-renames`) touches: file → line ranges
-    after the change; None for a file it adds."""
-    out: dict[str, list[tuple[int, int]] | None] = {}
+#: How near a line the fix changed a finding counts as in the fix's own lines. Reviewers cite the start of a statement or its
+#: comment. In the reviews of the seven fixes stopped on 27 December it took in every reproduced fault of a fix's own code.
+BESIDE = 3
+
+
+class Changed(_t.NamedTuple):
+    """What a fix changed in one file: the line ranges of the functions it touched, and the lines themselves (for a removed
+    one, the line now in its place)."""
+    functions: list[tuple[int, int]]
+    lines: frozenset[int]
+
+
+def changed_lines(diff: str) -> dict[str, Changed | None]:
+    """What a diff made with whole functions as context (`git diff -W --no-renames`) changes, by file; None for one it adds."""
+    out: dict[str, Changed | None] = {}
     for f in parse_diff(diff):
-        if not f.is_deleted:
-            lines = [[ln.lineno for ln in hunk if ln.lineno is not None] for hunk in f.hunks]
-            out[f.path] = None if f.is_new else [(at[0], at[-1]) for at in lines if at]
+        if f.is_deleted:
+            continue
+        functions, lines = [], set()
+        for hunk in f.hunks:
+            at = [ln.lineno for ln in hunk if ln.lineno is not None]
+            functions += [(at[0], at[-1])] if at else []
+            below = at[-1] if at else 1   # the line after one it removed; the last, for a removed end
+            for ln in reversed(hunk):
+                below = ln.lineno or below
+                if ln.kind != " ":
+                    lines.add(below)
+        out[f.path] = None if f.is_new else Changed(functions, frozenset(lines))
     return out
 
 
@@ -79,19 +100,22 @@ def _path(name: str, changed: _t.Mapping[str, _t.Any]) -> str:
     return next((c for c in changed if is_changed_file(name, {c})), name)
 
 
-def must_run(f: Finding, changed: _t.Mapping[str, list[tuple[int, int]] | None]) -> bool:
+def must_run(f: Finding, changed: _t.Mapping[str, Changed | None]) -> bool:
     """Whether reading the base isn't enough for `f`: a review reproduced it, or the fix changed that function."""
-    spans = changed.get(_path(f.file, changed)) or []
-    return f.marker == "reproduced" or any(a <= f.line <= b for a, b in spans)
+    at = changed.get(_path(f.file, changed))
+    return f.marker == "reproduced" or at is not None and any(a <= f.line <= b for a, b in at.functions)
 
 
-def why_own(f: Finding, said: _t.Mapping[str, _t.Any] | None, changed: _t.Mapping[str, list[tuple[int, int]] | None]
+def why_own(f: Finding, said: _t.Mapping[str, _t.Any] | None, changed: _t.Mapping[str, Changed | None]
             ) -> str | None:
     """Why `f` counts as the fix's own fault; None when it is shown to be older. `said`: the base check's item."""
     if not f.line or f.file in ("", "?"):
         return "the review names no place for it, so nothing shows it is older"
-    if changed.get(_path(f.file, changed), ()) is None:
+    at = changed.get(_path(f.file, changed), Changed([], frozenset()))
+    if at is None:
         return "its file is new in this fix"
+    if any(abs(f.line - n) <= BESIDE for n in at.lines):
+        return "it is in the lines this fix changes, or right beside them"
     if said is None:
         return "the check on the base commit gave no answer for it"
     if said.get("part_of_bug"):
@@ -173,7 +197,7 @@ def _verify():
     return mod
 
 
-def check(findings: _t.Sequence[Finding], about: str, changed: _t.Mapping[str, list[tuple[int, int]] | None], *, base: str,
+def check(findings: _t.Sequence[Finding], about: str, changed: _t.Mapping[str, Changed | None], *, base: str,
           commit: str, branch: str, main: pathlib.Path) -> tuple[dict[str, dict], dict[str, str], float, dict]:
     """The `findings` shown to be older than the fix (slug → the check's item), the others (slug → why they count as its own),
     the cost and the tokens. One answered before on this change, in the same words, isn't asked again. Raises
@@ -181,11 +205,11 @@ def check(findings: _t.Sequence[Finding], about: str, changed: _t.Mapping[str, l
     done, older, own, ask = shown(branch, commit), {}, {}, []
     yes = {"on_base": True, "part_of_bug": False, "command": "-", "output": "-"}
     for f in findings:
-        if (had := done.get(f.slug)) and had.get("desc") == f.desc:
-            older[f.slug] = had
-        elif why := why_own(f, yes, changed):   # no answer could show it
+        if why := why_own(f, yes, changed):   # no answer could show it; also when an earlier one did, before the fix changed there
             own[f.slug] = why
             log(f, commit=commit, branch=branch, older=False, base=base, why=why)
+        elif (had := done.get(f.slug)) and had.get("desc") == f.desc and not why_own(f, {**had, "on_base": True}, changed):
+            older[f.slug] = had
         else:
             ask.append(f)
     if not ask:

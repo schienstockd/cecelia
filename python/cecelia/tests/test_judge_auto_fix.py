@@ -2154,6 +2154,41 @@ class ExpireTest(_AutoFixture):
         self.assertEqual(len(self.base_asked), 1)   # settled in round 1, not checked again
         self.assertIn("[result-bbbb0002: fixed_pre_commit]", self.messages[0])
 
+    def test_a_finding_shown_older_is_its_own_once_the_fix_changes_beside_it(self):
+        self.filing()
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        for who, again in (("any image", self.TWO_TAGS), ("", {"tags": []})):   # filed, or dropped by the script and not tagged again
+            with self.subTest(who=who):
+                shutil.rmtree(tree, ignore_errors=True)
+                (self.tmp / "events.jsonl").unlink(missing_ok=True)
+                self.wide, self.base_asked[:] = "", []
+                self.diffs = ["d1", "d2", "d2"]
+                self.base_says = {s: {**self.OLDER, "who_hits": who} for s in ("fanout-aaaa0001", "result-bbbb0002")}
+                sh = self.rounds(self.TWO + self.STAMP, self.TWO + self.STAMP)
+
+                def widened(argv, cwd, **kw):   # round 2 reviews a diff that changes line 12
+                    if self.base_asked and "-W" in argv:
+                        self.wide = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -11,2 +11,3 @@\n x\n+y\n z\n"
+                    return sh(argv, cwd, **kw)
+                self.ship(widened, _answer(), self.TWO_TAGS, again, {"tags": []})
+                self.assertEqual((self.messages, self.filed), ([], []))
+                self.assertRegex(self.last_tried()["fanout-b1"]["reason"], "its own fault: fanout-aaaa0001: it is in the lines")
+
+    def test_a_dropped_finding_a_new_check_says_somebody_hits_is_filed(self):
+        self.filing()
+        one = self.TWO.splitlines(True)[0]
+        self.diffs, self.base_says = ["d1", "d2", "d2"], {"fanout-aaaa0001": {**self.OLDER, "command": "", "output": "", "who_hits": ""}}
+        sh = self.rounds(one + self.STAMP, one + self.STAMP)
+
+        def widened(argv, cwd, **kw):   # round 2's diff changes that function, far from line 12: it takes a run now
+            if self.base_asked and "-W" in argv:
+                self.base_says = {"fanout-aaaa0001": self.OLDER}
+                self.wide = ("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -10,12 +10,13 @@\n" + " x\n" * 12 + "+y\n")
+            return sh(argv, cwd, **kw)
+        self.ship(widened, _answer(), {"tags": [self.TWO_TAGS["tags"][0]]}, {"tags": []})
+        self.assertEqual((len(self.base_asked), len(self.filed)), (2, 1))
+        self.assertIn("[fanout-aaaa0001: filed: #41 the mean skips frame 0]", self.messages[0])
+
     def test_an_own_fault_called_fixed_with_no_change_blocks(self):
         self.diffs, self.base_says = "d1", {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": {**self.OLDER, "on_base": False}}
         self.ship(self.rounds(self.TWO + self.STAMP), _answer(), self.TWO_TAGS, {"tags": ["[result-bbbb0002: fixed_pre_commit]"]})
@@ -2300,7 +2335,6 @@ class ExpireTest(_AutoFixture):
                 self.assertEqual(bool(self.rv.stopped({**self.record, "tried": self.last_tried()})), taken)
 
     def test_every_round_is_limited_to_the_fixs_own_bug(self):
-        # sessions that took in each similar site a review named never settled
         for n in range(1, self.af.RECITAL_ROUNDS + 1):
             self.assertIn(self.af.OWN_BRIEF, self.af.tags_brief("body", n))
         self.assertNotIn("sibling", self.af.fix_brief(self.record, self.record["bugs"][:1], self.main, "b"))

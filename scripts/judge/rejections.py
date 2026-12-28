@@ -90,8 +90,9 @@ def rejected(events: _t.Iterable[dict]) -> list[dict]:
     events = list(events)
     findings: dict[str, list[dict]] = {}
     # a night fix's script dropped these by rule, with the check that shows them older: no author's rejection
-    by_rule = {(r.get("branch"), r["payload"].get("slug")) for r in events
-               if r.get("event") == "base_check" and (r.get("payload") or {}).get("dropped")}
+    last = {(r.get("branch"), r["payload"].get("slug")): r["payload"].get("dropped") for r in events
+            if r.get("event") == "base_check" and r.get("payload")}
+    by_rule = {key for key, dropped in last.items() if dropped}
     for r in events:
         if r.get("event") in _FINDINGS and (r.get("payload") or {}).get("slug"):
             findings.setdefault(r["payload"]["slug"], []).append(r)

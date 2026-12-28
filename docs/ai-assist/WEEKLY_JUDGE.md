@@ -190,6 +190,8 @@ their own, so their PR, which waits for you, holds up no other fix.
 open, or anything worse than on main. That blocks until it is fixed. A similar bug that was on main before is an *older neighbour*: it neither
 changes the diff nor blocks, even in a file the fix changes. Commits you or an interactive session make keep the old rule.
 
+- **Its own lines are its own.** A finding in a line the fix changed, or within 3 lines of one (`older.BESIDE`), counts as its own whatever
+  an agent says: main often gives a wrong result there too, because that is the bug being fixed.
 - **Shown, not claimed** (`scripts/judge/older.py`). The fix agent tags it `filed: <what goes wrong>`. A second sandboxed agent, on the commit
   the branch shares with main, looks for the same fault there ($3 at most). For a `reproduced` finding, and any in a function the
   fix changes, it must give a command and the output that shows it; else the cited code there is enough. It also says whether the fault is

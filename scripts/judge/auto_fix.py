@@ -302,8 +302,8 @@ FOUND_BRIEF = (
     "verifies and a later run fixes. Leave out anything lesser.")
 
 
-#: What a night fix may change for a finding, in every round: only its own faults. The fixes used to take in each similar site
-#: the review named, whose new code the next round reviewed in turn, and they rarely settled.
+#: What a night fix may change for a finding, in every round: only its own faults. A similar site taken in from the review is new
+#: code for the next round to review.
 OWN_BRIEF = (
     "\n\nThis fix is limited to its own bug. Decide for each finding, the `**plausible**` and `**inferred**` notes included:\n"
     "- **Its own fault**: a fault in the lines you changed, a part or a case of the bug this session was started for "
@@ -313,7 +313,7 @@ OWN_BRIEF = (
     "- **An older neighbour**: a similar bug that was there before your fix. Don't change the diff for it, even in a file "
     "you changed: `filed: <what goes wrong, one line>`. The script checks it on the commit you started from, puts all of "
     "them in one follow-up issue, and drops one that ordinary use doesn't hit. What it can't show to be older counts as "
-    "your own fault.\n"
+    "your own fault, and so does anything in the lines you changed or right beside them.\n"
     "- **Wrong**: `false_positive: <why, citing the code>`.\n"
     "- **A nit** in your own change that gives no wrong result, such as a mutant that no test needs to kill: "
     "`dropped_no_action: <why it is minor>`. Not for a `**confirmed**` or `**reproduced**` finding: the script checks a drop of one "
@@ -341,11 +341,15 @@ def retag_brief(refusal: str, owed: _t.Mapping[str, Finding]) -> str:
 _SETTLES_OWN = frozenset({"fixed_pre_commit", "false_positive"})   # MAINT-EXEMPT: a rule of its own, not the vocabulary
 
 
+def _filed_tag(f: Finding) -> str:
+    """A `filed` tag for `f` in the review's own words, when the agent gave none."""
+    return f"[{f.slug}: filed: {_rv._load_sibling('agent_found').clip(f.desc.replace(']', ')'), 20)}]"
+
+
 def _checkable(tags: _t.Mapping[str, str], found: _t.Mapping[str, Finding]) -> dict[str, str]:
     """`tags`, where a drop of a wrong result the review showed (`confirmed`, `reproduced`) reads `filed`: the agent can't
     wave one through as minor or as on main already. The base check then says whether it is older, and who hits it."""
-    return {slug: f"[{slug}: filed: {_rv._load_sibling('agent_found').clip(found[slug].desc.replace(']', ')'), 20)}]"
-            if _outcome(t) == "dropped_no_action" and slug in found and found[slug].marker in ("confirmed", "reproduced") else t
+    return {slug: _filed_tag(found[slug]) if _outcome(t) == "dropped_no_action" and slug in found and found[slug].marker in ("confirmed", "reproduced") else t
             for slug, t in tags.items()}
 
 
@@ -1885,9 +1889,10 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             """Check the findings tagged `filed` that aren't settled yet on the commit the fix started from. Returns those that
             count as the fix's own and have no answer for that: slug → why. An older one nobody hits is dropped."""
             nonlocal spent
-            filed = [s for s, t in tags.items() if _FILED_TAG.match(t)]
+            filed = [s for s, t in tags.items() if _FILED_TAG.match(t) or s in older and _outcome(t) == "dropped_no_action"]
             mine.update({s: "the review doesn't list this finding" for s in filed if s not in found})
-            if ask := [found[s] for s in filed if s in found and checked.get(s) != found[s].desc]:
+            # one shown to be older is asked about again each round, as the fix may have changed there since: its answer is in the log
+            if ask := [found[s] for s in filed if s in found and (s in older or checked.get(s) != found[s].desc)]:
                 if not base:
                     raise _older.CheckFailed("git names no commit this branch shares with main")
                 with Progress(f"checking {len(ask)} finding(s) on the commit before the fix", out=out):
@@ -1910,6 +1915,8 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                         if older[s].get("dropped") != why:
                             older[s] = {**older[s], "older": True, "dropped": why}
                             _older.log(found[s], commit=parent, branch=branch, **older[s])
+                    elif not _FILED_TAG.match(tags[s]):   # dropped before, but the check says now who hits it
+                        tags[s] = _filed_tag(found[s])
             return {s: why for s, why in mine.items() if _outcome(tags.get(s, "")) not in _SETTLES_OWN}
 
         why, diff, trusted = guard(tree, before, hooks, sh)
