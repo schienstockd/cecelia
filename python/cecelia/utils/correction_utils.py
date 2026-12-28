@@ -76,7 +76,7 @@ DRIFT_DEFAULT_MAX_ANGLE = 5.0
 # deltas: a per-delta threshold amplifies drift when noise partially cancels
 # real deltas, verified in the same audit) at σ=6 collapses that to 11
 # transitions on 2h06xA, and is nearly transparent on movies with slow real motion
-# (back-and-forth motion faster than the window is smoothed away: #3249) — on `d5vw7z/ttRMjQ` (peak drift 168 px, real ~2 px/frame) it changes the
+# (back-and-forth motion faster than the window is smoothed away, which QC reports) — on `d5vw7z/ttRMjQ` (peak drift 168 px, real ~2 px/frame) it changes the
 # peak by 3% and reduces transitions by 1%.
 #
 # API default is 0 so direct callers keep the strict "recover the input drift"
@@ -349,9 +349,13 @@ DriftEstimate = collections.namedtuple('DriftEstimate', [
     # `per_plane` kwarg. Consumers use this to pick the per-plane writer/geometry helpers instead of
     # the whole-volume ones, and to interpret `shifts`/`positions` at the right rank.
     'per_plane',
+    # px, RMS of measured minus smoothed position over every frame (and plane): the motion the
+    # trajectory smoothing left in the movie. `residual_rms` is taken before the smoothing and cannot
+    # show it. None when nothing was smoothed.
+    'smoothed_away_rms',
 ])
-# Default `per_plane=False` so callers that only pass the whole-volume fields keep working.
-DriftEstimate.__new__.__defaults__ = (False,)
+# Defaults so callers that only pass the whole-volume fields keep working.
+DriftEstimate.__new__.__defaults__ = (False, None)
 
 
 def _drift_frame(image_array, dim_utils, phase_shift_channel, t,
@@ -713,7 +717,8 @@ def _smooth_positions(positions, sigma):
     with a symmetric kernel commutes with the writer's rounding in a
     predictable way and has the property we want: it collapses to zero when
     the trajectory is dominated by noise, and is nearly transparent when it
-    is dominated by slow real motion — no per-movie tuning (faster than the window: #3249).
+    is dominated by slow real motion — no per-movie tuning. Motion that reverses faster than the
+    window is smoothed away too, and reported (`_smoothed_away_rms`).
 
     Two things make that last claim hold on movies that really move (on a set of two-photon movies
     with stage bumps, a plain σ=6 gaussian left 5–25 px of misalignment):
@@ -738,6 +743,14 @@ def _smooth_positions(positions, sigma):
             continue
         out[a:z] = scipy.signal.savgol_filter(out[a:z], w, 2, axis=0, mode="interp")
     return out
+
+
+def _smoothed_away_rms(measured, smoothed, sigma):
+    """RMS distance (px) between the measured and the smoothed positions; None with smoothing off."""
+    if sigma <= 0 or not len(measured):
+        return None
+    d = np.asarray(measured, dtype=np.float64) - np.asarray(smoothed, dtype=np.float64)
+    return float(np.sqrt(np.mean((d ** 2).sum(axis=-1))))
 
 
 def _trajectory_steps(positions, k=6.0, floor_px=3.0):
@@ -839,6 +852,7 @@ def _estimate_drift_per_plane(image_array, phase_shift_channel, dim_utils, n_t,
         positions[:, z, :] = _hold_unmeasured_ends(positions[:, z, :], measured)
 
     # Smooth each plane's T-trajectory independently, with the same smoother the volume path uses.
+    measured_positions = positions.copy()
     if trajectory_smooth_sigma > 0 and n_t > 2:
         for z in range(n_z):
             positions[:, z, :] = _smooth_positions(positions[:, z, :], trajectory_smooth_sigma)
@@ -858,6 +872,7 @@ def _estimate_drift_per_plane(image_array, phase_shift_channel, dim_utils, n_t,
         residual_p90=float(np.percentile(res_all, 90)) if len(res_all) else None,
         angles=None,
         per_plane=True,
+        smoothed_away_rms=_smoothed_away_rms(measured_positions, positions, trajectory_smooth_sigma),
     )
 
 
@@ -974,6 +989,7 @@ def _estimate_drift(image_array, phase_shift_channel, dim_utils, n_t,
         # Same jitter mechanism as the translation path — direct-to-t=0 fits still float around a
         # sub-pixel noise floor and the writer still rounds. Smooth positions only; angles keep
         # their own contract (a cap-and-interpolate policy, not a low-pass one).
+        measured_positions = positions
         positions = _smooth_positions(positions, trajectory_smooth_sigma)
         n_dim = positions.shape[1]
         return DriftEstimate(
@@ -988,6 +1004,7 @@ def _estimate_drift(image_array, phase_shift_channel, dim_utils, n_t,
             residual_rms=None,            # direct-to-reference fits have no redundancy — see Decision 4
             residual_p90=None,
             angles=angles,
+            smoothed_away_rms=_smoothed_away_rms(measured_positions, positions, trajectory_smooth_sigma),
         )
 
     lag = 1 if estimator == 'chain' else max(1, int(max_lag))
@@ -1028,7 +1045,8 @@ def _estimate_drift(image_array, phase_shift_channel, dim_utils, n_t,
     # when the trajectory is dominated by noise and is nearly transparent
     # when it is dominated by slow real motion, without a per-movie threshold.
     # Residuals are computed on the *unsmoothed* solution so the QC metric
-    # still measures the estimator's self-consistency, not the smoother's.
+    # still measures the estimator's self-consistency, not the smoother's;
+    # what the smoother took out is `smoothed_away_rms`.
     res = drift_residuals(pairs, positions) if lag > 1 else np.zeros(0)
     rejected = weights < 0.5
     # A frame nothing survived for is placed where its neighbours say it should be — flagged so a
@@ -1041,6 +1059,7 @@ def _estimate_drift(image_array, phase_shift_channel, dim_utils, n_t,
     interpolated = sorted(set(t for t in range(n_t) if t not in measured)
                           | set(_unbridged_frames(pairs, rejected, n_t)))
     positions = _hold_unmeasured_ends(positions, measured)
+    measured_positions = positions
     positions = _smooth_positions(positions, trajectory_smooth_sigma)
 
     return DriftEstimate(
@@ -1055,6 +1074,7 @@ def _estimate_drift(image_array, phase_shift_channel, dim_utils, n_t,
         residual_rms=float(np.sqrt(np.mean(res ** 2))) if len(res) else None,
         residual_p90=float(np.percentile(res, 90)) if len(res) else None,
         angles=None,
+        smoothed_away_rms=_smoothed_away_rms(measured_positions, positions, trajectory_smooth_sigma),
     )
 
 
@@ -1990,6 +2010,18 @@ AfWeightStats = collections.namedtuple('AfWeightStats',
 #: every caller that builds the tuple without an AF channel unchanged. ``af_leaks`` maps a reference to
 #: ``{source: alpha}`` — how much of each non-reference channel leaks INTO it (`af_reference_field`).
 
+
+def _between_ends(filled, axis):
+    """True from the first to the last True of ``filled`` along ``axis``."""
+    back = np.flip(np.logical_or.accumulate(np.flip(filled, axis), axis=axis), axis)
+    return np.logical_or.accumulate(filled, axis=axis) & back
+
+
+def _even_positions(size, n):
+    """Up to ``n`` positions spread evenly over ``range(size)``, first and last included."""
+    return np.linspace(0, size - 1, min(n, size)).astype(np.int64)
+
+
 #: Paired voxels sampled for the bleedthrough fit, across the whole derivation. `alpha` is ONE SCALAR
 #: PER CHANNEL PAIR over the entire movie, so this is a statistical question and not a per-voxel one:
 #: measured on `WIaUjL/p6t4mC`, 3.1M pooled voxels gave 0.0231 and the per-plane estimates over the same
@@ -2233,9 +2265,11 @@ def af_weight_stats(
     # cannot answer a joint question, so the pairs have to be carried out of this loop — the alternative
     # is a second full pass over the movie for one scalar per channel pair.
     quota = max(1, int(AF_ALPHA_MAX_SAMPLES) // max(1, len(ts))) if len(channels) > 1 else 0
+    y_ax, x_ax = dim_utils.dim_idx('Y'), dim_utils.dim_idx('X')
 
     hists = {ch: np.zeros(nbins, np.int64) for ch in channels}
     pairs = {ch: [] for ch in channels}
+    inside = {ch: [] for ch in channels}
     # `on_progress(n, total)` per TIMEPOINT, not per channel-slab: this pass is one of the two
     # minutes-long spans in the task and it used to report nothing at all. The unit matches the
     # correction loop's below so a single scale can span both — see `af_progress_total`.
@@ -2255,12 +2289,16 @@ def af_weight_stats(
                 flat = a.ravel()
                 # the SAME positions in every channel, or the samples are not pairs at all. Evenly
                 # spaced rather than random: no seed to carry, and a fluorescence frame has no
-                # structure at the sampling period that a regular grid could alias with.
+                # structure at the sampling period that a regular grid could alias with. Over the
+                # WHOLE frame: a leak in the last Z planes has to reach the fit too.
                 if take is None:
-                    take = (np.arange(min(quota, flat.size), dtype=np.int64) *
-                            max(1, flat.size // max(1, min(quota, flat.size))))
-                    take = take[take < flat.size]
+                    take = _even_positions(flat.size, quota)
                 pairs[ch].append(flat[take].astype(np.float64))
+                # the rows and columns of each plane between the channel's outermost values: beyond them
+                # is the empty border drift correction adds
+                rows = _between_ends((a != 0).any(axis=x_ax, keepdims=True), y_ax)
+                cols = _between_ends((a != 0).any(axis=y_ax, keepdims=True), x_ax)
+                inside[ch].append((rows & cols).ravel()[take])
         if on_progress is not None:
             on_progress(n_done, len(ts))
 
@@ -2271,7 +2309,8 @@ def af_weight_stats(
     samples = ({ch: np.concatenate(v) for ch, v in pairs.items() if v}
                if quota and any(pairs.values()) else {})
     fit_samples = {ch: v for ch, v in samples.items() if ch in fit_channels}
-    alphas = (af_bleedthrough_alphas(fit_samples, backgrounds, exclusive)
+    alphas = (af_bleedthrough_alphas(fit_samples, backgrounds, exclusive,
+                                     {ch: np.concatenate(inside[ch]) for ch in fit_samples})
               if len(fit_samples) > 1 else {})
     af_levels = af_leaks = None
     if af_channels:
@@ -2326,13 +2365,18 @@ def af_reference_leaks(fields, ref, sources):
     return out
 
 
-def af_bleedthrough_alphas(samples, backgrounds, exclusive=None):
+def af_bleedthrough_alphas(samples, backgrounds, exclusive=None, inside=None):
     """Bleedthrough coefficient per ORDERED channel pair, from paired background-subtracted samples.
 
     ``samples`` maps a channel index to a flat array of voxel values, all arrays sampled at the SAME
     positions. Returns ``{(src, dst): alpha}`` for every ordered pair whose fit clears `AF_ALPHA_MIN`;
     a pair with no detectable leak is simply absent, which is the honest way to say "nothing to
     subtract" and is what makes an all-zero result cost nothing downstream.
+
+    ``inside`` marks, per channel, the samples within its image area. A pair is fitted without those
+    outside both: "both are empty here" is not evidence of a leak, and the fitted line follows it. Per
+    pair, so a coefficient doesn't depend on which other channels were passed. Zeros inside the area
+    stay in: a photon-counted background is mostly zeros.
 
     **``exclusive`` maps a TARGET channel to whether a voxel can carry both markers, and it chooses the
     estimator — because that is a question about the experiment, not about the data.**
@@ -2385,14 +2429,18 @@ def af_bleedthrough_alphas(samples, backgrounds, exclusive=None):
         for dst in sorted(b):
             if src == dst:
                 continue
+            x, y = b[src], b[dst]
+            if inside is not None:
+                keep = inside[src] | inside[dst]
+                x, y = x[keep], y[keep]
             if bool(exclusive.get(dst, True)):
                 # symmetric by construction: fitting the other way round returns 1/a. The physical
                 # bound below is what picks the direction — a leak cannot exceed 100% of its source,
                 # so of the two reciprocals only the one from the brighter channel can survive.
-                alpha, _intercept = coloc_utils.tls_slope(b[src], b[dst])
+                alpha, _intercept = coloc_utils.tls_slope(x, y)
                 r2 = 1.0        # no separate fit quality; the direction rule below decides instead
             else:
-                alpha, r2, _bins = coloc_utils.envelope_slope(b[src], b[dst])
+                alpha, r2, _bins = coloc_utils.envelope_slope(x, y)
             if np.isfinite(alpha) and AF_ALPHA_MIN <= alpha < AF_ALPHA_MAX:
                 fits[(src, dst)] = (float(alpha), float(r2) if np.isfinite(r2) else 0.0)
 

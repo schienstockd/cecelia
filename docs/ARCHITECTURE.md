@@ -190,7 +190,8 @@ emit **advisory** findings about the output it produced.
   whiteboard are later phases).
 - **First producer:** `cleanupImages.driftCorrect` — persists the applied per-frame drift and flags a
   registration whose own measurements contradict each other (`drift.unreliable`), frames it could not
-  register at all (`drift.unregistered_frames`), a large inter-frame jump (`drift.jump`) or abnormal
+  register at all (`drift.unregistered_frames`), fast motion the trajectory smoothing left in the
+  movie (`drift.motion_smoothed`), a large inter-frame jump (`drift.jump`) or abnormal
   XY canvas growth (`drift.canvas_expansion`).
 - **A finding is worth more when it can't be fooled by the thing it is checking.** The first three
   drift findings above read the *trajectory*, so they can only compare it against an expectation of

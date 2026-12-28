@@ -11,6 +11,9 @@ the default smoothing, back-and-forth motion stays in the movie and QC doesn't s
 multi-lag doesn't follow motion that reverses every frame or two (#3250). No pixel changes in this PR.
 Behaviour below Methods resolution is in [`docs/CLEANUP.md`](../../CLEANUP.md) → *Drift correction*.
 
+**Fixed 2026-12-28:** #3249 (motion smoothed away is reported in QC; the default smoothing is unchanged).
+#3250 is still open. The hashes are of that change; line numbers below are the original audit's.
+
 An audit runs nothing, so there is no command, data or numbers section: the planted checks it ran are
 named in the tables, and the ones worth keeping are tests.
 
@@ -31,14 +34,14 @@ ce5d3860e02a  app/src/tasks/cleanupImages/drift_correct.json#purpose
 40bdc679b455  app/src/tasks/cleanupImages/drift_correct.json#params.options
 cf9d9eb3d03d  app/src/tasks/cleanupImages/drift_correct.json#params.tip
 aa4638508789  app/src/tasks/cleanupImages/drift_correct.json#params.showIf
-c02d03f44526  app/src/tasks/cleanupImages/drift_correct.jl:DRIFT_RESIDUAL_WARN_PX
+b9cf9adcabc5  app/src/tasks/cleanupImages/drift_correct.jl:DRIFT_RESIDUAL_WARN_PX
 3c7e3469c951  app/src/tasks/cleanupImages/drift_correct.jl:parse_drift_correct_params
-bab61a782ab7  app/src/tasks/cleanupImages/drift_correct.jl:_drift_qc_findings
-01c8a4038071  app/src/tasks/cleanupImages/drift_correct.jl:_drift_qc_metrics
+fc6170dbd233  app/src/tasks/cleanupImages/drift_correct.jl:_drift_qc_findings
+ef16e90c3a9e  app/src/tasks/cleanupImages/drift_correct.jl:_drift_qc_metrics
 3c2df333cbd0  app/src/tasks/cleanupImages/drift_correct.jl:_run_task
 dc63aee4a47a  app/src/model/image.jl:channel_indices
 e3d4e312469d  app/src/tasks/importImages/omezarr/partial_timepoint.jl:kept_partial_timepoint
-77e237e7255f  app/src/tasks/cleanupImages/drift_correct_run.py:run
+21f7fe005610  app/src/tasks/cleanupImages/drift_correct_run.py:run
 06ad0cd4e49b  app/src/tasks/cleanupImages/drift_correct_run.py:_held_timepoint
 5279374b8e6f  python/cecelia/utils/correction_utils.py:DRIFT_DEFAULT_MAX_LAG
 9ec1e9569215  python/cecelia/utils/correction_utils.py:DRIFT_DEFAULT_SMOOTHNESS
@@ -55,13 +58,13 @@ e88f834c12f8  python/cecelia/utils/correction_utils.py:_unbridged_frames
 aa344a85208b  python/cecelia/utils/correction_utils.py:_solve_drift_trajectory_per_plane
 4d51c953edc1  python/cecelia/utils/correction_utils.py:_solve_drift_trajectory
 8c14cb08de02  python/cecelia/utils/correction_utils.py:drift_residuals
-796e3b231f4b  python/cecelia/utils/correction_utils.py:_smooth_positions
+dc290f204211  python/cecelia/utils/correction_utils.py:_smooth_positions
 d37da016419c  python/cecelia/utils/correction_utils.py:_trajectory_steps
-b5dd64510332  python/cecelia/utils/correction_utils.py:_estimate_drift_per_plane
+fae86571653f  python/cecelia/utils/correction_utils.py:_estimate_drift_per_plane
 14f0545ba6b0  python/cecelia/utils/correction_utils.py:estimate_drift
 73fa12a67fa6  python/cecelia/utils/correction_utils.py:_hold_unmeasured_ends
 c742938e0782  python/cecelia/utils/correction_utils.py:_hold_last_position
-5da00a2fd7a6  python/cecelia/utils/correction_utils.py:_estimate_drift
+8d60e8457cd0  python/cecelia/utils/correction_utils.py:_estimate_drift
 c2cc1f079088  python/cecelia/utils/correction_utils.py:_rigid_pyramid
 6b3ce65ae80e  python/cecelia/utils/correction_utils.py:_rigid_centre
 c666ca8778cf  python/cecelia/utils/correction_utils.py:_interpolate_rigid_gaps

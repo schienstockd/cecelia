@@ -276,7 +276,9 @@ def _cellpose_imports():
 #: 25: `compare` on a segmentation preview — several models on one region (`_labels_reply`). A
 #:     protocol-24 worker ignores it: no outlines come back, and every compared model overwrites the
 #:     form's own mask on screen.
-PROTOCOL = 25
+#: 27: AF correction samples bleedthrough over the whole frame (`correction_utils.af_weight_stats`). An older
+#:     worker previews a different correction from the one the run writes.
+PROTOCOL = 27
 
 #: Named in the error a channel NAME raises, so the message points at the Julia function that should
 #: have resolved it — see `script_utils.channel_indices`.
