@@ -68,6 +68,9 @@ end
 # the same column, whatever per-track aggregate each side names
 _lead_same_column(a, b) = lowercase(chopsuffix(a, _agg_suffix(a))) == lowercase(chopsuffix(b, _agg_suffix(b)))
 
+# A measure without where it was read: a cell's, a track's, or a cell measure's mean over its track.
+_lead_measure_base(m)::String = lowercase(replace(strip(string(m)), r"^live\.(?:cell|track)\." => "", r"\.mean$" => ""))
+
 """
     lead_measures_related(a, b; channels = ()) -> true | false | nothing
 

@@ -99,7 +99,7 @@ export cohort_qc_summary_lines, cohort_has_outliers
 export cohort_has_answer, cohort_reply, cohort_check!, chain_cohort_qc!, cohort_state, stamp_cohort_check!
 export gating_qc!, gating_qc_findings, gating_value_names, gating_qc_summary_lines
 export ClaimScope, ClaimLead, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_min_p_paired, claim_min_p_unpaired, claim_unit_attrs
-export LeadContrast, LeadTable, LeadComparison, LeadCheck, LeadValue, LeadVerdict, LeadRefused, LeadStatus, LeadVerdictKind,
+export LeadContrast, LeadTable, LeadComparison, LeadCheck, LeadValue, LeadVerdict, LeadRefused, LeadRefusal, LeadStatus, LeadVerdictKind,
        lead_contrast, lead_contrast_from, lead_contrast_dict, lead_contrast_key, lead_table, lead_compare, lead_match,
        lead_holds, lead_open_questions, lead_check_dict, lead_comparison_dict, lead_verdicts,
        lead_measure_family, lead_measures_related, lead_built_from,
