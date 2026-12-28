@@ -13,6 +13,10 @@ text/comment drifts that change no output are fixed here. A Methods-report gap t
 raised is filed too (#3224: an old-algorithm run is described with today's text).
 Behaviour below Methods resolution is stated in [`docs/CLEANUP.md`](../../CLEANUP.md) → *AF correction*.
 
+**Fixed 2026-12-28:** #3246 (partial-frame sampling), so its row now matches. The hashes are of that change;
+line numbers below are the original audit's. #3220 (gain), #3221 (floating-point images) and #3312 (AF
+reference with empty regions) are still open.
+
 An audit runs nothing, so there is no command, data or numbers section: the planted checks it ran are
 named in the table, and the ones worth keeping are tests.
 
@@ -59,9 +63,9 @@ df8935234bf9  python/cecelia/utils/correction_utils.py:af_mask_field
 a2a241abe4ea  python/cecelia/utils/correction_utils.py:af_mask_levels
 557827b4d827  python/cecelia/utils/correction_utils.py:af_mask
 e8bd72bb84cf  python/cecelia/utils/correction_utils.py:af_reference_field
-ff9ffbc0287c  python/cecelia/utils/correction_utils.py:af_weight_stats
+366f8da2f1a0  python/cecelia/utils/correction_utils.py:af_weight_stats
 7708b559b2c6  python/cecelia/utils/correction_utils.py:af_reference_leaks
-cbf8f628e18a  python/cecelia/utils/correction_utils.py:af_bleedthrough_alphas
+7ec902777a69  python/cecelia/utils/correction_utils.py:af_bleedthrough_alphas
 541f738ad7c8  python/cecelia/utils/correction_utils.py:af_correct_frame
 ca593ded1f66  python/cecelia/utils/correction_utils.py:_stream_corrected_channel
 a1cb190951a2  python/cecelia/utils/correction_utils.py:af_correction_output_shape

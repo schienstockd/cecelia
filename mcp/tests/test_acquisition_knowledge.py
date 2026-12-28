@@ -121,8 +121,9 @@ class AcquisitionKnowledgeFilesTest(unittest.TestCase):
             for code in mapped:
                 with self.subTest(technology=name, code=code):
                     self.assertIn(code, known)
-        self.assertIn("drift.unreliable",   # the pilot's own finding on a real crop
-                      [c for st in TECHS["two-photon"]["stages"] for s in st["symptoms"] for c in s["qcCodes"]])
+        two_photon = [c for st in TECHS["two-photon"]["stages"] for s in st["symptoms"] for c in s["qcCodes"]]
+        self.assertIn("drift.unreliable", two_photon)       # the pilot's own finding on a real crop
+        self.assertIn("drift.motion_smoothed", two_photon)  # breathing is this symptom's explanation
 
 
 class GetAcquisitionKnowledgeTest(unittest.TestCase):

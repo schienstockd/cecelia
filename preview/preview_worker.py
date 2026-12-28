@@ -278,7 +278,9 @@ def _cellpose_imports():
 #:     form's own mask on screen.
 #: 26: the smoothing preview takes the gate's noise from the data area and scales the flow guide, as the
 #:     run does. A protocol-25 worker would show the old smoothing.
-PROTOCOL = 26
+#: 27: AF correction samples bleedthrough over the whole frame (`correction_utils.af_weight_stats`). An older
+#:     worker previews a different correction from the one the run writes.
+PROTOCOL = 27
 
 #: Named in the error a channel NAME raises, so the message points at the Julia function that should
 #: have resolved it — see `script_utils.channel_indices`.

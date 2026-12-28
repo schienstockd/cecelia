@@ -382,6 +382,9 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "drift.unreliable" => (
         short = "Frames did not register ({value} px disagreement)",
         long  = "Pick a structural reference channel and re-run — nothing downstream of this store is aligned."),
+    "drift.motion_smoothed" => (
+        short = "Fast motion left in the movie ({value} px)",
+        long  = "It was measured, then smoothed out of the shifts — lower Trajectory smoothing (0 = off) and re-run if the sample moves back and forth, such as with breathing."),
     "drift.jump" => (
         short = "Drift jumped sharply at T={value}",
         long  = "The reference channel likely lost tracking — re-run drift with a clearer/structural channel."),
