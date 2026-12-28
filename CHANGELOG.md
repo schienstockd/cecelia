@@ -47,6 +47,7 @@ These change results when old work is re-run or re-opened:
 
 ### Changed
 
+- **Clustering and Motif discovery start about 10 seconds sooner** from the second run on. Results are unchanged.
 - **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
 - **Methods reports cite the right Cellpose paper**: each run cites the paper for the model it used. Export again to update an older report.
 - **Methods text for Track measures** defines each measure and says 2D or 3D.

@@ -24,6 +24,7 @@ import pandas as pd
 import scanpy as sc
 
 from cecelia.utils.label_props_utils import LabelPropsView
+from cecelia.utils.numba_cache import import_compiled
 
 
 # kNN size of the graph Leiden and the UMAP run on. scanpy counts the row itself, so this many identical
@@ -278,6 +279,7 @@ def _cluster_rows(adata, resolution, create_umap, use_paga, paga_threshold, back
             _log(f">> GPU clustering failed ({e}); falling back to CPU")
 
     _log(">> clustering on CPU (scanpy + leidenalg)")
+    import_compiled("umap.umap_")            # scanpy's kNN graph and UMAP run on it
     sc.pp.neighbors(adata, use_rep=use_rep, n_neighbors=N_NEIGHBORS)
     # flavor='leidenalg' keeps parity with the old engine (scanpy's default flavor is migrating to
     # 'igraph', which would change labels); random_state pins reproducibility.
@@ -372,6 +374,7 @@ def umap_rows(adata, random_state: int = 0):
     if sub.n_obs < _MIN_GRAPH_ROWS:
         adata.obsm["X_umap"] = np.full((adata.n_obs, 2), np.nan)
         return
+    import_compiled("umap.umap_")
     sc.pp.neighbors(sub, use_rep="X", n_neighbors=N_NEIGHBORS)
     sc.tl.umap(sub, random_state=random_state)
     if rows is not None:
