@@ -15,6 +15,8 @@
 // reader could not tell a real setting from a leftover. Presence now means "this slot has a summary
 // level, and it is this one"; absence means "this slot has no summary level".
 
+import type { UnevenImages } from '../plots/types'
+
 // replicate: the set's design names it (its parents); unit: the design's unit within them (e.g. location)
 // — utils/experimentDesign.ts. The test always runs on the drawn points, whichever level they are.
 export type StatUnit = 'individual' | 'image' | 'replicate' | 'unit'
@@ -98,12 +100,14 @@ export function unitCountLabel(ns: number[], noun: { one: string; many: string }
  * what the test ran on — "n = 5 vs 3 mice · mouse means, cells beneath · Mann-Whitney U (two-sided) on
  * the mouse means". '' when each point is a cell or track (`nLabel` is '' then): no unit to state.
  * `whole`: the plot keeps a cell (or track) in every population that holds it (`ui.wholePops`), said for any unit.
+ * `leftOut`: how many images are left out for holding only some of a replicate's populations.
  * `cellsBeneath`: the SuperPlot cell layer is drawn (box/strip, toggle on) — not whenever the unit is a replicate.
  */
 export function plotCaption(o: {
   nLabel: string; statUnit: StatUnit; imageAgg: ImageAgg; noun: { one: string; many: string }; test?: string
   cellsBeneath?: boolean
   whole?: 'cells' | 'tracks'
+  leftOut?: number
 }): string {
   const whole = o.whole ? `shared ${o.whole} in each population` : ''
   if (!o.nLabel || o.statUnit === 'individual') return whole
@@ -111,5 +115,23 @@ export function plotCaption(o: {
   const parts = [o.nLabel, o.cellsBeneath ? `${points}, cells beneath` : points]
   if (o.test) parts.push(`${o.test} on the ${points}`)
   if (whole) parts.push(whole)
+  if (o.leftOut) parts.push(leftOutWords(o.leftOut))
   return parts.join(' · ')
+}
+
+/** What the caption and the figure legend say of images left out for not holding every compared series. */
+export const leftOutWords = (n: number): string => `${n} ${n === 1 ? 'image' : 'images'} without every group left out`
+
+/** Images that hold only some of a replicate's populations (or "Split by" levels) and are still drawn, as a footer notice. */
+export function unevenImagesNote(u: UnevenImages | null, noun: { one: string }, split = false): { text: string; tip: string } | null {
+  if (!u || u.leftOut) return null
+  const n = u.images.length, what = split ? 'a population or category' : 'a population'
+  return { text: n === 1 ? `1 image lacks ${what}` : `${n} images lack ${what}`,
+           tip: `The groups of a ${noun.one} are averaged over different images; Shared images only leaves these out` }
+}
+
+/** A plot asks once per population type: the images any of the answers names. */
+export function mergeUnevenImages(us: (UnevenImages | undefined)[]): UnevenImages | undefined {
+  const some = us.filter(u => u !== undefined)
+  return some.length ? { images: [...new Set(some.flatMap(u => u.images))], leftOut: some[0]!.leftOut } : undefined
 }
