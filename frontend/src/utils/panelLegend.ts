@@ -7,7 +7,7 @@ import { isClusterColumn } from './clusterMeasure'
 import { POINT_CHARTS } from '../plots/plot'
 import { listWords } from './acqCheck'
 import { parseCellMeasure } from './cellMeasureLabel'
-import { IMAGE_AGG_WORD, type StatUnit, type ImageAgg } from './statUnitState'
+import { leftOutWords, IMAGE_AGG_WORD, type StatUnit, type ImageAgg } from './statUnitState'
 import cellMeasureRules from '../lib/cellMeasureRules.json'
 import { columnLetters } from './gridOverlay'
 
@@ -40,6 +40,8 @@ export interface SummaryLegendFacts {
   test: string
   /** The plot keeps a cell (or track) in every population that holds it. */
   whole?: 'cells' | 'tracks'
+  /** Images left out for holding only some of a replicate's populations. */
+  leftOut?: number
 }
 
 const CHART_WORDS: Record<string, string> = {
@@ -107,6 +109,7 @@ export function summaryLegend(letter: string, f: SummaryLegendFacts): string {
   // a composition (stacked bars) carries no per-series n: say nothing rather than "n = 0"
   if (f.series.some(s => s.n > 0)) parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
   if (f.whole) parts.push(`Shared ${f.whole} count in each population.`)
+  if (f.leftOut) parts.push(`${leftOutWords(f.leftOut)}.`)
   parts.push(f.test ? `${f.test}.` : 'No statistical test.')
   return parts.join(' ')
 }

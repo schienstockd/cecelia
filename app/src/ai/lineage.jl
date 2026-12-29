@@ -174,6 +174,7 @@ function _board_slot(i::Int, c)
         _nonempty(v) && (out[key] = string(v))
     end
     get(st, :wholePops, false) === true && (out["wholePops"] = true)
+    get(st, :sharedImages, false) === true && (out["sharedImages"] = true)
     # the lead a claim on this plot is about (api/src/leads/plot.jl)
     lead = get(st, :lead, nothing)
     lead isa AbstractDict && (out["lead"] = Dict{String,Any}(k => string(get(lead, Symbol(k), "")) for k in ("entryId", "leadId")))
@@ -243,7 +244,7 @@ end
     board_summaries(proj) -> Vector
 
 Every Analysis board in the project and what it shows: `[{name, cols, rows, compareBy?, poolGroups?, plots: [{slot, kind, ref,
-measure?, chart?, popType?, groupBy?, statUnit?, imageAgg?, perPop?, wholePops?, lead?, pops?, highlight?, features?, title?}]}]`.
+measure?, chart?, popType?, groupBy?, statUnit?, imageAgg?, perPop?, wholePops?, sharedImages?, lead?, pops?, highlight?, features?, title?}]}]`.
 Empty slots are omitted. Read-only, summary-level — never the stored layout geometry. Returns `[]`
 when the project has no boards.
 

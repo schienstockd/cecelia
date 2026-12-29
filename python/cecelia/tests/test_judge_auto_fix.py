@@ -19,6 +19,7 @@ from unittest import mock
 
 from cecelia.effectiveness import public_text
 from cecelia.effectiveness.console import _ANSI_RE
+from cecelia.effectiveness.log import append_event
 from cecelia.tests.test_judge_backlog import legacy, the_list
 from cecelia.tests.test_judge_issues import FakeGitHub, fake_gh, load_judge
 from cecelia.tests.test_judge_record import _Fixture
@@ -78,6 +79,7 @@ class _AutoFixture(_Fixture):
         self.views, self.conflicted, self.unstaged, self.changed = [GREEN], "", "", ""
         self.porcelain, self.head = " M a.py\n", "b" * 40
         self.branches, self.ahead = "", "0\n"   # `git branch --list` (none left over) · its commits
+        self.pr_files, self.protected, self.held_asked, self.reviewer_usd = "docs/UI.md\n", [""], 0, 0.0
         self.blob, self.create_down, self.made = False, 0, ""   # job logs lost · `gh pr create` 5xx count · its PR
         slept = mock.patch.object(self.af, "_sleep", lambda s: None)
         slept.start()
@@ -120,8 +122,14 @@ class _AutoFixture(_Fixture):
                 while argv[1] == "-c":
                     self.git_c.add(argv[2].split("=")[0])
                     del argv[1:3]
+            elif argv[1].endswith("check_commit_recital.py"):   # `held_tests`: the hook's answers in turn, the last one from then on
+                self.held_asked += 1
+                lines = self.protected[0] if len(self.protected) == 1 else self.protected.pop(0)
+                return subprocess.CompletedProcess(argv, 1 if lines else 0, lines, "")
             elif argv[1].endswith("recital.py"):
                 argv = ["pixi", "run", "recital"] + argv[2:]
+                if self.reviewer_usd:
+                    append_event("fanout_audit_run", {"cost_usd": self.reviewer_usd}, branch=cwd.name.removeprefix("cecelia-"), commit=None)
                 self.recital_input = input
             self.calls.append(argv)
             if argv[:2] == ["git", "merge-base"]:
@@ -136,6 +144,10 @@ class _AutoFixture(_Fixture):
                 return subprocess.CompletedProcess(argv, 0, out, "")
             if argv[:2] == ["git", "diff"] and "--diff-filter=U" in argv:
                 return subprocess.CompletedProcess(argv, 0, self.conflicted, "")
+            if argv[:2] == ["git", "diff"] and argv[-1] == "origin/main...HEAD":   # all the branch changes
+                return subprocess.CompletedProcess(argv, 1 if self.pr_files is None else 0, (self.pr_files or "").replace("\n", "\0"), "")
+            if argv[:2] == ["gh", "api"] and "/files" in argv[2]:   # the PR's, as GitHub lists them
+                return subprocess.CompletedProcess(argv, 1 if self.pr_files is None else 0, self.pr_files or "", "")
             if argv == ["git", "diff", "--name-only"]:   # what the agent changed during a merge
                 return subprocess.CompletedProcess(argv, 0, self.unstaged, "")
             if argv == ["git", "diff", "--name-only", "HEAD"]:   # what a left-behind worktree holds
@@ -1008,7 +1020,7 @@ class WorkTest(_AutoFixture):
 
         def sh(argv, cwd, **kw):
             done = inner(argv, cwd, **kw)
-            if len(argv) > 1 and str(argv[1]).endswith("recital.py"):
+            if len(argv) > 1 and pathlib.Path(argv[1]).name == "recital.py":
                 done = subprocess.CompletedProcess(argv, 0, next(bodies), "")
             return done
         out = io.StringIO()
@@ -1027,7 +1039,7 @@ class WorkTest(_AutoFixture):
 
         def sh(argv, cwd, **kw):
             done = inner(argv, cwd, **kw)
-            if len(argv) > 1 and str(argv[1]).endswith("recital.py"):
+            if len(argv) > 1 and pathlib.Path(argv[1]).name == "recital.py":
                 done = subprocess.CompletedProcess(argv, 0, next(bodies), "")
             return done
         with mock.patch.object(self.af, "_sleep", slept.append):
@@ -1043,7 +1055,7 @@ class WorkTest(_AutoFixture):
 
         def sh(argv, cwd, **kw):
             done = inner(argv, cwd, **kw)
-            if len(argv) > 1 and str(argv[1]).endswith("recital.py"):
+            if len(argv) > 1 and pathlib.Path(argv[1]).name == "recital.py":
                 runs.append(argv)
                 if len(runs) > self.af.MAX_LIMIT_WAITS + 1:
                     raise AssertionError("recital run again past MAX_LIMIT_WAITS")
@@ -1287,7 +1299,7 @@ class WorkTest(_AutoFixture):
 
         def sh(argv, cwd, **kw):
             done = inner(argv, cwd, **kw)
-            if len(argv) > 1 and str(argv[1]).endswith("recital.py"):
+            if len(argv) > 1 and pathlib.Path(argv[1]).name == "recital.py":
                 done = subprocess.CompletedProcess(argv, 0, next(bodies, errored), "")
             return done
         self.views = [self.RED]
@@ -1618,10 +1630,9 @@ class ResumeTest(_AutoFixture):
     def test_a_stopped_bundle_taken_on_is_reviewed_whole_and_opens_its_pr(self):
         tree = self.main.parent / "cecelia-fix-bundle-fanout-b1"
         tree.mkdir()
-        cap = "Stopped before the PR: its diff still changed after recital round 1, and the session has spent $10.39 (cap $10)."
-        for b, reason in zip(self.record["bugs"], (cap, "The maintainer's choice.")):   # rows from before stage `recital`
+        for b, reason in zip(self.record["bugs"], ("Stopped before the PR: x.", "The maintainer's choice.")):
             self.rv.append_auto({"ref": b["id"], "key": b["key"], "outcome": "left", "reason": reason, "pr_url": "",
-                                 "tree": str(tree), "stage": "staged"}, self.auto)
+                                 "tree": str(tree), "stage": "recital"}, self.auto)
         record = {**self.record, "tried": self.last_tried()}
         (item,) = self.rv.stopped(record)
         self.assertEqual((item["refs"], item["tree"]), (["#1", "#2"], str(tree)))
@@ -1796,7 +1807,46 @@ class AutoMergeTest(_AutoFixture):
                                        ("result", False, False), (None, False, False)):
             with self.subTest(impact=impact, visual=visual):
                 self.impact(impact)
-                self.assertEqual(self.af.merges_itself([self.record["bugs"][0]], _answer(visual=visual)), merges)
+                self.assertEqual(self.af.merges_itself([self.record["bugs"][0]], {**_answer(visual=visual), self.af.KEPT_KEY: ""}), merges)
+        self.impact("user")
+        self.assertFalse(self.af.merges_itself([self.record["bugs"][0]], _answer()))   # nobody read its diff
+
+    def test_the_files_decide_too_by_the_result_reviews_own_list(self):
+        for path, why in (("app/src/tasks/track/x.jl", "can change results"), ("python/cecelia/utils/measure.py", "can change results"),
+                          *((f, "the judge's own tooling") for f in (
+                              "scripts/judge/older.py", "scripts/judge/backlog.py", "scripts/recital.py", "scripts/judge/verify.py",
+                              "python/cecelia/effectiveness/recital.py", "python/cecelia/effectiveness/night.py",
+                              ".claude/hooks/check_commit_recital.py", ".githooks/commit-msg", "docs/ai-assist/RESULT_REVIEW.md"))):
+            with self.subTest(path=path):
+                self.assertEqual(self.rv._backlog.kept_for_owner(["docs/UI.md", path]), f"it touches {path} ({why})")
+        self.assertEqual(self.rv._backlog.kept_for_owner(["frontend/src/components/A.vue", "app/test/suite/x.jl"]), "")
+        self.assertIn("can't be read", self.rv._backlog.kept_for_owner([]))
+        with mock.patch.object(self.rv._backlog, "repo_result_paths", lambda root: []):
+            self.assertIn("can't be read", self.rv._backlog.kept_for_owner(["docs/UI.md"]))
+
+    def test_a_user_impact_pr_that_touches_a_result_path_or_cannot_be_read_waits(self):
+        self.impact("user")
+        for files, said in (("docs/UI.md\napp/src/tasks/x.jl\n", "it touches app/src/tasks/x.jl (can change results)"),
+                            ("scripts/judge/older.py\n", "the judge's own tooling"), (None, "its changed files can't be read"),
+                            ("", "its changed files can't be read")):
+            with self.subTest(files=files):
+                self.pr_files, self.calls, self.bodies, self.notes = files, [], [], []
+                self.auto.unlink(missing_ok=True)
+                WorkTest.work(self, _answer(), {"tags": []})
+                self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
+                self.assertIn(said, self.notes[0])
+                self.assertIn("Nothing here is merged until you merge it", self.notes[0])
+                self.assertNotIn("Changes what an analysis reports", self.notes[0])   # its label says it doesn't
+                self.assertNotIn("merge", self.bodies[0])
+                self.assertNotIn("merges", self.last_tried()["fanout-b1"])
+                shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
+
+    def test_a_row_that_says_merges_does_not_outvote_the_prs_files_on_github(self):
+        for files in ("app/src/tasks/x.jl\n", None):
+            with self.subTest(files=files):
+                self.pr_files, self.calls = files, []
+                self.assertTrue(self.af.arm_merge("https://github.com/o/r/pull/9", self.main, self.sh()))
+                self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
 
     def test_a_green_user_impact_pr_is_set_to_merge_and_its_comment_says_so(self):
         self.impact("user")
@@ -2112,7 +2162,7 @@ class ExpireTest(_AutoFixture):
 
         def sh(argv, cwd, **kw):
             done = inner(argv, cwd, **kw)
-            if str(argv[1]).endswith("recital.py"):
+            if pathlib.Path(argv[1]).name == "recital.py":
                 return subprocess.CompletedProcess(argv, 0, next(bodies), "")
             if self.calls[-1][:2] == ["git", "commit"] and (why := next(refuse, None)):
                 return subprocess.CompletedProcess(argv, 1, "", f"check_commit_recital: BLOCKED — {why}")
@@ -2200,7 +2250,103 @@ class ExpireTest(_AutoFixture):
         row = self.last_tried()["fanout-b1"]
         self.assertEqual(row["outcome"], "left")
         self.assertRegex(row["reason"], "its own fault: result-bbbb0002")
-        self.assertEqual((self.messages, self.filed), ([], []))
+        self.assertEqual(self.messages, [])
+        self.assertEqual([(f["title"], f["where"]) for f in self.filed], [("means skip the first frame", "a.py:12")])   # the older one isn't lost with the fix
+
+    def test_older_findings_of_a_stopped_fix_are_filed_once(self):
+        """A fix whose diff never settles, taken on again, then worked afresh from another commit."""
+        self.diffs = [f"d{i}" for i in range(20)]
+        self.base_says = {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": self.OLDER}
+        for slug, line in (("fanout-aaaa0001", 12), ("result-bbbb0002", 30)):
+            self.logged(slug, file="a.py", line=line)
+        with mock.patch.object(self.af._issues, "known_uids", lambda: ()):   # the real `file_issue`, on the faked GitHub
+            had = set(self.github.rows)
+            out = self.ship(self.rounds(*[self.TWO + self.STAMP] * 4), _answer(), *[self.TWO_TAGS] * 4)
+            self.assertIn("still changed after 4 recital rounds", self.last_tried()["fanout-b1"]["reason"])
+            [n] = set(self.github.rows) - had
+            self.assertIn(f"2 finding(s) older than the fix are in #{n}", out)
+            self.assertIn("areas are in pixels", self.github.rows[n]["body"])
+            self.assertEqual(self.af.file_unfiled(self.main, out=io.StringIO(), auto_log=self.auto), [])   # settled in the log
+            shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
+            self.diffs = "d1"
+            self.ship(self.rounds(self.TWO + self.STAMP), _answer(), self.TWO_TAGS)   # again, on the same commit
+            self.assertIn(f"[fanout-aaaa0001: filed: #{n} means skip the first frame]", self.messages[0])
+            shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
+            self.head = "c" * 40
+            self.ship(self.rounds(self.TWO + self.STAMP), _answer(), self.TWO_TAGS)   # and on a later one
+        self.assertEqual(set(self.github.rows) - had, {n})
+        self.assertIn(f"[fanout-aaaa0001: filed: #{n} means skip the first frame]", self.messages[1])
+
+    def test_a_usage_limit_that_ends_the_run_does_not_lose_them(self):
+        self.filing()
+        self.diffs, self.base_says = ["d1", "d2"], {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": self.OLDER}
+        inner = self.session(_answer(), self.TWO_TAGS)
+
+        def session(*a, **kw):
+            if len(self.prompts) == 2:
+                raise self.af.RateLimited("weekly limit")
+            return inner(*a, **kw)
+        with self.assertRaises(self.af.RateLimited):
+            self.af.work_one(self.record, self.record["bugs"][:1], main=self.main, out=io.StringIO(), session=session,
+                             sh=self.rounds(*[self.TWO + self.STAMP] * 2), auto_log=self.auto, gh=fake_gh(self.github))
+        self.assertEqual(self.last_tried()["fanout-b1"]["stage"], "recital")
+        self.assertEqual(len(self.filed), 1)
+
+    def test_one_answered_another_way_before_the_stop_is_not_filed(self):
+        self.filing()
+        self.diffs, self.base_says = [f"d{i}" for i in range(9)], {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": self.OLDER}
+        wrong = {"tags": ["[fanout-aaaa0001: false_positive: a.py:9 starts at frame 0]"]}
+        self.ship(self.rounds(*[self.TWO + self.STAMP] * 4), _answer(), self.TWO_TAGS, wrong, wrong, wrong)
+        self.assertEqual([f["where"] for f in self.filed], ["a.py:30"])
+        self.assertEqual({r["slug"]: r.get("dropped") for r in self.base_rows()}["fanout-aaaa0001"], "tagged false_positive after that")
+
+    def test_what_an_earlier_run_left_only_in_the_log_is_filed_by_the_next(self):
+        self.filing()
+        log = self.af._older.log
+        found = {f.slug: f for f in self.af.slugged_findings(self.TWO)}
+        found["fanout-dddd0004"] = found["fanout-aaaa0001"]._replace(slug="fanout-dddd0004")
+        for slug, f in found.items():
+            self.logged(slug, file="a.py", line=f.line)
+            log(f, commit=self.head, branch="fix-fanout-b1", older=True, **self.OLDER)
+        self.logged("fanout-cccc0003")   # a finding nobody checked
+        # one whose fix committed: the hook logged its outcome
+        append_event("fanout_audit_finding_resolved", {"slug": "fanout-dddd0004", "outcome": "false_positive"}, commit=self.head,
+                     branch="fix-fanout-b1")
+        self.assertEqual(self.af.file_unfiled(self.main, out=io.StringIO(), auto_log=self.auto), [41])
+        self.assertEqual(len(self.filed), 1)
+        self.assertIn("a.py:12", self.filed[0]["where"])
+        self.assertIn("a.py:30", self.filed[0]["text"])
+        self.assertNotIn("dddd0004", self.filed[0]["found"])
+        self.assertEqual(self.af.file_unfiled(self.main, out=io.StringIO(), auto_log=self.auto), [])
+
+    HELD = "`app/test/suite/x.jl` holds the repro for `result-aaaa1111`\n"
+
+    def test_a_changed_protected_test_is_put_back_before_a_round_is_spent(self):
+        self.diffs, self.protected = ["d1", "d2"], [self.HELD, ""]
+        self.ship(self.rounds(self.PLAIN), _answer(), {"outcome": "fixed", "title": "t", "summary": "put back"}, {"tags": []})
+        self.assertIn("result-aaaa1111", self.prompts[1][0])
+        self.assertEqual(self.prompts[1][1], "sid-1")
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")
+        self.assertEqual(self.recital_input, "d2")
+
+    def test_a_protected_test_it_has_to_change_stops_the_fix_unreviewed_whatever_it_tags(self):
+        self.diffs, self.protected = "d1", [self.HELD]
+        self.ship(self.rounds(), _answer(), {"outcome": "stuck", "title": "t", "summary": "It expects 0; 1 is right. "
+                                             "[result-aaaa1111: false_positive: wrong]"})
+        row = self.last_tried()["fanout-b1"]
+        self.assertEqual((row["outcome"], row["stage"]), ("left", "staged"))
+        self.assertIn("needs the maintainer: changes a protected test: " + self.HELD.strip(), row["reason"])
+        self.assertIn("It expects 0; 1 is right.", row["reason"])
+        self.assertEqual(self.messages, [])
+        self.assertFalse(any(c[:3] == ["pixi", "run", "recital"] for c in self.calls))
+
+    def test_the_reviewers_cost_is_shown_and_ends_no_session(self):
+        self.reviewer_usd, self.diffs = 50.0, ["d1", "d2", "d2"]
+        with mock.patch.dict(self.af._reviewed, clear=True):
+            out = self.ship(self.rounds(self.PLAIN, self.PLAIN), _answer(), {"tags": []}, {"tags": []})
+            self.assertEqual(self.af.reviewers_usd(), 100.0)
+        self.assertEqual(self.last_tried()["fanout-b1"]["outcome"], "fixed")   # far over the cap, had they counted
+        self.assertIn("$4.50 + $100.00 reviewers", out)
 
     def test_an_own_fault_fixed_when_asked_again_is_reviewed_and_ships(self):
         self.filing()
@@ -2219,7 +2365,7 @@ class ExpireTest(_AutoFixture):
             with self.subTest(who=who):
                 shutil.rmtree(tree, ignore_errors=True)
                 (self.tmp / "events.jsonl").unlink(missing_ok=True)
-                self.wide, self.base_asked[:] = "", []
+                self.wide, self.base_asked[:], self.filed[:] = "", [], []
                 self.diffs = ["d1", "d2", "d2"]
                 self.base_says = {s: {**self.OLDER, "who_hits": who} for s in ("fanout-aaaa0001", "result-bbbb0002")}
                 sh = self.rounds(self.TWO + self.STAMP, self.TWO + self.STAMP)
@@ -2229,7 +2375,7 @@ class ExpireTest(_AutoFixture):
                         self.wide = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -11,2 +11,3 @@\n x\n+y\n z\n"
                     return sh(argv, cwd, **kw)
                 self.ship(widened, _answer(), self.TWO_TAGS, again, {"tags": []})
-                self.assertEqual((self.messages, self.filed), ([], []))
+                self.assertEqual((self.messages, [f["where"] for f in self.filed]), ([], ["a.py:30"] if who else []))   # the other one
                 self.assertRegex(self.last_tried()["fanout-b1"]["reason"], "its own fault: fanout-aaaa0001: it is in the lines")
 
     def test_a_dropped_finding_a_new_check_says_somebody_hits_is_filed(self):
@@ -2377,21 +2523,6 @@ class ExpireTest(_AutoFixture):
         self.assertEqual(len(self.messages), 1)   # the refused one
         self.assertEqual(self.last_tried()["fanout-b1"]["stage"], "recital")
 
-    def test_reviewed_fixes_the_script_lost_are_taken_on_again(self):
-        tree = self.main.parent / "cecelia-fix-fanout-b1"
-        tree.mkdir()
-        hook = ("Stopped before the PR: `git commit` failed:  one `[<slug>: fixed_pre_commit]` if you fixed it, else …. "
-                "The agent had fixed it: x")
-        for reason, resumes, taken in (
-                ("Stopped before the PR: fanout-1 can't be filed: the review names no file for it. The agent", 0, True),
-                (hook, 1, True), (hook, self.rv.MAX_RESUMES, False),
-                ("Stopped before the PR: fanout-1 can't be filed: this branch changes a.py. The agent", 0, False),
-                ("Stopped before the PR: its diff still changed after 4 recital rounds. The agent", 0, False)):
-            with self.subTest(reason=reason, resumes=resumes):
-                self.rv.append_auto({"ref": "#1", "key": "fanout-b1", "outcome": "left", "reason": reason, "pr_url": "",
-                                     "tree": str(tree), "stage": "staged", "resumes": resumes}, self.auto)
-                self.assertEqual(bool(self.rv.stopped({**self.record, "tried": self.last_tried()})), taken)
-
     def test_every_round_is_limited_to_the_fixs_own_bug(self):
         for n in range(1, self.af.RECITAL_ROUNDS + 1):
             self.assertIn(self.af.OWN_BRIEF, self.af.tags_brief("body", n))
@@ -2497,6 +2628,8 @@ class UpkeepTest(_AutoFixture):
             self.graphql += 1
             data = {"data": {"repository": {"pullRequests": {"nodes": self.nodes}}}}
             return subprocess.CompletedProcess(argv, 0, json.dumps(data), "")
+        if argv[:2] == ["gh", "api"] and argv[2].endswith("/files"):
+            return subprocess.CompletedProcess(argv, 0, "docs/UI.md\n", "")
         if argv[:2] == ["gh", "api"]:
             return subprocess.CompletedProcess(argv, 0, self.runs.get(argv[2].rsplit("/", 1)[1], "") + "\n", "")
         return subprocess.CompletedProcess(argv, 0, "", "")

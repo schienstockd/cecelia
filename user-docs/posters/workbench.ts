@@ -49,7 +49,7 @@ export const WORKBENCH: Poster = {
     { from: 'canvas', side: 'r', to: 'figure', toSide: 'l', label: 'it holds:|Send to|board', colour: 'blue' },
     { from: 'figure', side: 'r', to: 'before', toSide: 'l', label: 'check', colour: 'yellow' },
   ],
-  checkOn: 'figure',
+  checkOn: 'the figure',
   check: '**Pooled?** The movie with the most cells counts most.  ·  **A small gap?** Two movies of one cell type can differ more.  ·  **A picture Claude drew itself?** It can’t go on a board: ask for a real plot.',
   foot: 'Screens: T cells in mice, four two-photon movies. Drawings: the talk, the three answers, the cells and mice. The Workbench and movement states are Experimental in the app.',
 }

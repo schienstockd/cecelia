@@ -301,6 +301,8 @@ function api_plot_data(body_bytes::Vector{UInt8})
           (string(per_v["valueName"]), string(per_v["pop"])) : nothing
     # a cell two of the `series` share counts in each of them, not in one (plot_data.jl `_targets_frame`)
     whole_pops = _wbool(body, "wholePops", false)
+    # replicate as the unit: leave out images that hold only some of its populations (plot_data.jl `_uneven_images`)
+    shared_images = _wbool(body, "sharedImages", false)
     composition = _wbool(body, "composition", false)  # categorical measure → per-image category fractions
     gb_v      = get(body, "groupBy", nothing)
     group_by  = (gb_v === nothing || isempty(string(gb_v))) ? nothing : string(gb_v)
@@ -457,7 +459,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                                   [string(p) for p in get(body, "pops", String[])], chart;
                                   scope = scope, value_name = isempty(vn_req) ? nothing : vn_req,
                                   granularity = gran, measure = measure, nbins = nbins,
-                                  normalize = normalize, group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = agg_unit, image_agg = image_agg, composition = composition, per = per, unit_map = unit_map,
+                                  normalize = normalize, group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = agg_unit, image_agg = image_agg, composition = composition, per = per, unit_map = unit_map, shared_images = shared_images,
                                   matrix_mode = matrix_mode, measures = measures, category = category,
                                   separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                                   attr_map = attr_map, attr_order = group_order, cluster_suffix = cluster_suffix,
@@ -465,7 +467,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                 plot_summary_data(first.(pairs), last.(pairs), pop_type, targets, chart;
                                   scope = scope, granularity = gran, measure = measure,
                                   nbins = nbins, normalize = normalize, group_by = group_by,
-                                  collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = agg_unit, image_agg = image_agg, composition = composition, per = per, unit_map = unit_map,
+                                  collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = agg_unit, image_agg = image_agg, composition = composition, per = per, unit_map = unit_map, shared_images = shared_images,
                                   matrix_mode = matrix_mode, measures = measures, category = category,
                                   separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                                   attr_map = attr_map, attr_order = group_order,

@@ -8,6 +8,7 @@ import { POSTER_AROUND_SHOTS } from './poster-around.ts'
 import { POSTER_BEHAVIOUR_SHOTS } from './poster-behaviour.ts'
 import { POSTER_FIND_FOLLOW_SHOTS } from './poster-find-follow.ts'
 import { POSTER_GATING_SHOTS } from './poster-gating.ts'
+import { POSTER_LEADS_SHOTS } from './poster-leads.ts'
 import { POSTER_OVERVIEW_SHOTS } from './poster-overview.ts'
 import { POSTER_PAPER_SHOTS } from './poster-paper.ts'
 import { POSTER_SPATIAL_SHOTS } from './poster-spatial.ts'
@@ -29,4 +30,5 @@ export const SHOT_SETS: ShotSet[] = [
   POSTER_WORKBENCH_SHOTS,
   POSTER_PAPER_SHOTS,
   POSTER_OVERVIEW_SHOTS,
+  POSTER_LEADS_SHOTS,
 ]

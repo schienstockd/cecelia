@@ -245,7 +245,7 @@ def run(*, limit: int | None = None, dry_run: bool = False, out: _t.TextIO = sys
         if fetched.returncode != 0:
             print(f"  {_col(VERMILLION, '✗', use_colour=colour)} git fetch failed: {_af._tail(fetched)}", file=out)
             return 0
-    ran, spent = 0, 0.0
+    ran, spent, reviewed_before = 0, 0.0, _af.reviewers_usd()
     for pr in todo[:len(todo) if limit is None else limit]:
         if until is not None and not dry_run and clock() >= until:
             print(_col(_DIM, "  past the deadline: the rest wait for next week", use_colour=colour), file=out)
@@ -258,7 +258,7 @@ def run(*, limit: int | None = None, dry_run: bool = False, out: _t.TextIO = sys
         if cost is not None:
             ran, spent = ran + 1, spent + cost
     if ran:
-        print("\n" + _col(SKY_BLUE, f"{ran} session(s) · ${spent:.2f}", use_colour=colour), file=out)
+        print("\n" + _col(SKY_BLUE, f"{ran} session(s) · {_af.costs(spent, _af.reviewers_usd() - reviewed_before)}", use_colour=colour), file=out)
     return ran
 
 

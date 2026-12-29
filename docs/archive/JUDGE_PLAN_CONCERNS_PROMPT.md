@@ -1,10 +1,10 @@
 > **ARCHIVED — not authoritative, do not act on this.** A frozen record of what was asked at the
 > time. It is not a description of how the code works now, and not instructions to re-run. Current
-> design lives in `docs/todo/JUDGE_WORKFLOW_PLAN.md`.
+> design lives in `docs/todo/JUDGE_BACKLOG_PLAN.md`.
 >
 > **Outcome:** not run as a brief. Written in a chat on 2026-10-09 while P1 (drain and park) was
 > shipping, then read against the plan, `scripts/judge/` and the run records. Accepted concerns are
-> folded into `docs/todo/JUDGE_WORKFLOW_PLAN.md`; the rest are listed under its "Rejected".
+> folded into `docs/archive/JUDGE_WORKFLOW_PLAN.md`; the rest are listed under its "Rejected".
 
 # Task: test the judge workflow plan against six concerns, then revise it
 
