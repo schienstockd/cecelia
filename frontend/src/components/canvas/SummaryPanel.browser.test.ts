@@ -146,7 +146,7 @@ describe('SummaryPanel cluster populations picked before a re-run', () => {
       render: () => h('div', { style: 'width:560px;height:480px;display:flex;flex-direction:column' }, [h(SummaryPanel, {
         index: 0, active: true, spec: trackSpec as unknown as PlotSpec, projectUid: 'p', imageUid: 'A',
         series: [{ valueName: 'T', pop: '/a', popType: 'trackclust' }],
-        seriesColor: () => '#888', ui: { chartType: 'boxplot' }, docked: true })]) })
+        seriesColor: () => '#888', ui: { chartType: 'boxplot', popType: 'trackclust' }, docked: true })]) })
     await vi.waitFor(() => expect(asked).toBeGreaterThan(0))
     await frames(4)
     return host
