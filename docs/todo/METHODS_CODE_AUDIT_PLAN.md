@@ -267,7 +267,6 @@ The formulas and units the old sentences stated mostly held. What was missing wa
 judge the result. The audits filed 45 issues. Among the open ones that can change a published number:
 
 - **Tracking:** cells are lost well below the maximum speed (#3405), and in 2D after one missed frame (#3403).
-  Speeds can read low when Z is dropped for cells moving at random (#3340).
   The same cells can give different tracks on a Mac than on Linux or Windows (#3462).
 - **Behaviour:** HMM states depend on the order the measures are picked in (#3395); motif classes follow
   turning angle almost alone (#3401).

@@ -609,7 +609,10 @@ end
     pops = "popsToTrack" => ["/qc/OTI"]
     d = txt(tm)
     @test startswith(d, "Motility measures were computed for each track in 3D, or in the XY plane for images") &&
-          occursin("cells that move at random in 3D can be misjudged), among them speed (path length over duration, µm/min", d)
+          occursin("localisation jitter (at least half of the variance of its steps; decided per image; unclear images stay in 3D), among them speed (path length over duration, µm/min", d)
+    # runs from before the check could tell random Z motion from jitter keep the caveat
+    old = Cecelia._mr_methods_text(tm, Any[_mr_run(tm; version = "0.2.15")])
+    @test occursin("cells that move at random in 3D can be misjudged)", old) && !occursin("at least half", old)
     @test !occursin("ending at each position", d) && endswith(d, "computed for each step.")
     # the form sends "2D"; the task lower-cases it, so a caller may send either
     @test all(v -> occursin("each track in the XY plane, among them", txt(tm, "dims" => v)), ("2D", "2d"))

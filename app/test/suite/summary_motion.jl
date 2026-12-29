@@ -124,6 +124,32 @@ end
     @test few.dims == 3 && few.confidence == "low" && few.metrics["nSteps"] < 50
 end
 
+# #3340: random 3D motion was called Z jitter at high confidence
+@testset "motion dimensionality: Z jitter is told from random Z motion (#3340)" begin
+    # each step keeps `keep` of the last; error SD (in steps) per axis; `arrested` cells do not move
+    walks(rng, keep, err; n = 200, arrested = 0, push = zeros(3)) = map(1:n) do id
+        v = randn(rng, 3); P = zeros(16, 3)
+        for k in 2:16
+            v = keep .* v .+ sqrt(1 - keep^2) .* randn(rng, 3)
+            P[k, :] = P[k-1, :] .+ (id <= arrested ? 0.0 : 1.0) .* (v .+ push)
+        end
+        Cecelia.Track(id, Float64.(0:15), P .+ randn(rng, 16, 3) .* reshape(err, 1, 3))
+    end
+    for seed in 1:10
+        dims(args...; kw...) = Cecelia._detect_motion_dims(walks(Xoshiro(seed), args...; kw...))
+        for d in (dims(0.0, [0.5, 0.5, 0.5]), dims(0.0, [0.3, 0.3, 0.3]; arrested = 100, push = [0.3, 0.2, 0.0]),
+                  dims(0.0, [0.5, 0.5, 0.5]; n = 10))
+            @test d.dims == 3 && d.confidence == "low"
+        end
+        noisy = dims(0.6, [0.2, 0.2, 1.5])
+        @test noisy.dims == 2 && noisy.confidence == "high"
+        # step variance 1, error variance 2.25: a true share of 4.5 / 5.5 = 0.82. In-plane error and the
+        # 2 standard errors lower the estimate, to about 0.67 here; it must not come out above the truth
+        @test 0.5 < noisy.metrics["zJitterShare"] < 4.5 / 5.5
+        @test dims(0.6, [0.2, 0.2, 0.2]).confidence == "high" && dims(0.6, [0.2, 0.2, 0.2]).dims == 3
+    end
+end
+
 @testset "track measures: auto measures in the plane it detected, per image" begin
     fx = fixture_for(:cells, :tracked, :real, Symbol("3d"))
     if fx === nothing
