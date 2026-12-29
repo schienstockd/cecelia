@@ -69,6 +69,7 @@ _style = _load_sibling("figure_style")
 _week = _load_sibling("week_chart")
 _backlog = _load_sibling("backlog")
 _issues = _load_sibling("issues")
+_review = _load_sibling("review")
 
 BRANCH = "judge-assets"
 REF = f"refs/heads/{BRANCH}"
@@ -110,29 +111,36 @@ _RUN_OF = {"fanout_audit_run": "fanout", "convention_check_run": "convention", "
            "plan_review_run": "plan"}
 #: Merged PRs, beside the changes reviewed: how many checks went into each PR.
 PR_SWATCH = "reddish_purple"
-#: Legend names: four full names overrun a panel's width, so the legends use these; the footer glosses
+#: Legend names: four full names overrun a panel's width, so the legends use these; `_key` glosses
 #: each reviewer by its full name.
 _SHORT = {"fanout": "Fan-out", "convention": "Convention", "result": "Result", "plan": "Plan"}
 _REVIEWER_OF = {"fanout_audit_finding": "fanout", "convention_check_finding": "convention",
                 "result_review_finding": "result", "plan_review_finding": "plan"}
-#: A weekly pass's spend stages (its records end in December 2026), summed into the judge's share of panel f.
+#: A weekly pass's spend stages (its records end in December 2026), summed into the judge's share of panel g.
 STAGES = ("verify", "sweep", "rules")
-#: Panel c, the judge's issues open at each week's end: key, legend name, fill, bottom-up in the stack.
-ISSUE_KINDS = (("wrong", "wrong results", "vermillion"), ("other", "others", _style.NEUTRAL))
-#: Panel d, fix sessions (`auto_fix.jsonl`) per week: key, legend name, swatch, and the logged
+#: Panel b, how the week's findings were answered: legend name, fill, the outcomes it sums, bottom-up. The reviewer
+#: hues stay the reviewers'; blue is fixed, vermillion still to fix, in e and f too.
+ANSWERS = (("fixed", "sky_blue", ("fixed_pre_commit",)), ("filed", "vermillion", ("filed",)),
+           ("wrong or minor", _style.NEUTRAL, ("false_positive", "dropped_no_action")),   # MAINT-EXEMPT: a grouping, test-pinned to cover OUTCOMES
+           ("shipped", _style.DIM, ("shipped_with_finding",)), ("no answer", _style.NEUTRAL_LIGHT, ("none",)))
+#: Panel e, the judge's issues per week: key, legend name, fill. Opened is one bar; the two ways to close stack beside it.
+ISSUE_FLOW = (("opened", "opened", "vermillion"), ("fixed", "fixed", "sky_blue"),
+              ("unfixed", "closed without a fix", _style.NEUTRAL))
+#: Panel f, fix sessions (`auto_fix.jsonl`) per week: key, legend name, swatch, and the logged
 #: outcomes it counts. `landed` (a fix already on main when the session came for it) counts as
-#: fixed; a `failed` session is tried again, so it isn't an outcome.
+#: fixed; a `failed` session is tried again, so it isn't an outcome, nor is a stop a later night goes on from (`_goes_on`).
 FIX_OUTCOMES = (("fixed", "fixed", "sky_blue", ("fixed", "landed")),
                 ("left", "handed back", "vermillion", ("left",)),
                 ("not_real", "not real / expired", _style.NEUTRAL, ("not_real", "expired")))
-#: Panel f's sources besides the reviewers, stacked above them in this order: week key, legend name,
+#: Panel g's sources besides the reviewers, stacked above them in this order: week key, legend name,
 #: fill. Neutrals, as the reviewer hues are the reviewers' alone: the fix sessions dark, the judge light.
 OTHER_TOKENS = (("fix_tokens", "fix sessions", _style.DIM), ("judge_tokens", "judge", _style.NEUTRAL))
-#: Events the week panels mark with a numbered dotted rule, the footer saying what each was: a
+#: Events the week panels mark with a numbered dotted rule, `_key` saying what each was: a
 #: closed list, like the reviewers. (day, what changed)
 EVENTS = ((_dt.date(2026, 11, 4), "fix sessions run unattended"),
           (_dt.date(2026, 11, 23), "plan review starts"),
-          (_dt.date(2026, 12, 2), "impact gate + nightly fix window"))
+          (_dt.date(2026, 12, 2), "fix sessions run every night"),
+          (_dt.date(2026, 12, 24), "every finding answered at its commit"))
 
 
 # ── 1. aggregate ───────────────────────────────────────────────────────────────────────────────
@@ -180,18 +188,30 @@ def _token_sum(counts: _t.Any) -> int:
 
 
 def open_issues(rows: _t.Iterable[dict], at: _dt.date) -> dict[str, int]:
-    """How many of the judge's issues (GitHub's rows) were open at the end of day `at` (UTC), and how many it closed
-    in the 7 days to then. By today's labels and last close: an issue reopened since counts as open all along."""
-    out = {"wrong": 0, "other": 0, "closed": 0}
+    """How many of the judge's issues (GitHub's rows) were open at the end of day `at` (UTC), the wrong results among
+    them, and how many were opened, closed as fixed and closed without a fix in the 7 days to then. By today's labels
+    and last close: an issue reopened since counts as open all along."""
+    out = {"open": 0, "wrong": 0, "opened": 0, "fixed": 0, "unfixed": 0}
+    week = at - _dt.timedelta(days=7)
     for i in rows:
         names = _backlog._agent_found.label_names(i)
         if "pull_request" in i or not {*_backlog.AGENT_LABELS} & {*names} or _backlog.is_test_gap(i["title"], names):
             continue
         opened, closed = _day(i.get("created_at")), _day(i.get("closed_at"))
         if opened and opened <= at and not (closed and closed <= at):
-            out["wrong" if _issues.WRONG_RESULT_LABEL in names else "other"] += 1
-        out["closed"] += bool(closed and at - _dt.timedelta(days=7) < closed <= at)
+            out["open"] += 1
+            out["wrong"] += _issues.WRONG_RESULT_LABEL in names
+        out["opened"] += bool(opened and week < opened <= at)
+        if closed and week < closed <= at:
+            out["fixed" if i.get("state_reason") == "completed" else "unfixed"] += 1
     return out
+
+
+def _goes_on(row: dict) -> bool:
+    """A `left` row that is no outcome yet: a later night goes on from it, so nothing was handed back. The older
+    `staged` stops `review.stopped` also resumes aren't here: they did go to the owner's queue."""
+    return _review.waits_at_pr(row) or (row.get("outcome") == "left" and row.get("stage") == "recital"
+                                        and row.get("resumes", 0) < _review.MAX_RESUMES)
 
 
 def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
@@ -208,7 +228,8 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
     the runs that logged them (None before any did). A week is *partial* if logging began inside
     it, or it hasn't ended by `as_of` (default: the last logged day). Its *issues*: `open_issues` at its
     end, None without `issues`.
-    A week's *fix sessions*: the `auto_fix.jsonl` rows (`fix_rows`) logged in it, by `FIX_OUTCOMES`;
+    A week's *fix sessions*: the bugs with an `auto_fix.jsonl` row (`fix_rows`) in it, each once, by its last outcome
+    there (`FIX_OUTCOMES`; not a stop a later night goes on from);
     its *fix tokens*: the sessions' token rows logged in it (one per session, no `key`; None when none);
     its *judge tokens*: verify's token rows logged in it (`step`), and those of the weekly passes dated in
     it (None when none logged any)."""
@@ -256,15 +277,18 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
     fix_tokens_from: _dt.date | None = None
     judge_tok: dict[_dt.date, int] = collections.defaultdict(int)
     bucket = {o: k for k, _, _, outcomes in FIX_OUTCOMES for o in outcomes}
+    last_fix: dict[tuple, str] = {}   # (week, bug) → its last outcome: a bug tried twice in a week is one bug
     for row in fix_rows:
         day = _day(row.get("ts"))
-        if day and row.get("outcome") in bucket:
-            fixes[week_of(day)][bucket[row["outcome"]]] += 1
+        if day and row.get("outcome") in bucket and not _goes_on(row):
+            last_fix[week_of(day), row.get("key")] = bucket[row["outcome"]]
         if day and row.get("step") == "verify":   # `verify.nightly`
             judge_tok[week_of(day)] += _token_sum(row.get("tokens"))
         elif day and not row.get("key") and isinstance(row.get("tokens"), dict):   # `auto_fix._log_tokens`
             fix_tok[week_of(day)] += _token_sum(row["tokens"])
             fix_tokens_from = min(fix_tokens_from or day, day)
+    for (week, _), kind in last_fix.items():
+        fixes[week][kind] += 1
     for r in records:
         spent = ((r.get("run") or {}).get("spend") or {}).get("tokens") or {}
         if (n := sum(_token_sum(spent.get(k)) for k in STAGES)) and _day(r.get("date")):
@@ -357,8 +381,8 @@ def describe(data: dict) -> str:
                      f"{w['changes']} changes reviewed across {w['sessions']} sessions, {w['prs']} PRs merged; "
                      f"{sum(f.values())} findings, "
                      + ", ".join(f"{f[k]} {label}" for k, label, _ in OUTCOMES) + f" ({split})."
-                     + (f" Issues open at its end: {w['issues']['wrong']} wrong results, {w['issues']['other']} "
-                        f"others; {w['issues']['closed']} closed." if w.get("issues") else "")
+                     + (" Issues: " + ", ".join(f"{w['issues'][k]} {name}" for k, name, _ in ISSUE_FLOW)
+                        + f"; {w['issues']['open']} open at its end." if w.get("issues") else "")
                      + fixing + judging)
     return " ".join(parts)
 
@@ -383,7 +407,7 @@ def drawn_weeks(data: dict) -> list[dict]:
 
 
 def drawn_span(data: dict) -> tuple[_dt.date, _dt.date] | None:
-    """The first drawn week's Monday to the last one's Sunday: the dates the header, footer and push message give."""
+    """The first drawn week's Monday to the last one's Sunday: the dates the header, `_key` and the push message give."""
     weeks = drawn_weeks(data)
     return (_dt.date.fromisoformat(weeks[0]["week"]),
             _dt.date.fromisoformat(weeks[-1]["week"]) + _dt.timedelta(days=6)) if weeks else None
@@ -412,7 +436,7 @@ class _Axes:
 
     def __init__(self, add, *, x: float, y: float, w: float, letter: str, title: str, ylabel: str,
                  labels: list[str], peak: float, legend: list[tuple[str, str, str]] = (),
-                 legend_title: str | None = None, xlabel: str | None = None, percent: bool = False):
+                 legend_title: str | None = None, percent: bool = False):
         self.add, self.n = add, len(labels)
         self.top, self.bot = y + _TOP, y + _BOT
         self.ax, x1 = x + 52, x + w - 6
@@ -457,9 +481,6 @@ class _Axes:
             add(f'<line x1="{px:.1f}" x2="{px:.1f}" y1="{self.bot:.1f}" y2="{self.bot + 4:.1f}" stroke="{_style.DIM}"/>')
             if (self.n - 1 - i) % every == 0:
                 add(f'<text x="{px:.1f}" y="{self.bot + 17:.1f}" font-size="11" text-anchor="middle">{esc(label)}</text>')
-        if xlabel:
-            add(f'<text x="{(self.ax + x1) / 2:.1f}" y="{self.bot + 34:.1f}" font-size="11" '
-                f'text-anchor="middle">{esc(xlabel)}</text>')
 
     def px(self, i: int) -> float:
         return self.x0 + self.slot * (i + 0.5)
@@ -513,14 +534,15 @@ def _lines(axes: _Axes, series: list[tuple[str, list, list]]) -> None:
 
 
 def _bars(axes: _Axes, stacks: list[list[tuple[float, str]] | None], *, hollow: list[bool] | None = None,
-          above: list[tuple[tuple[str, ...], str | tuple[str, ...]] | None] | None = None) -> None:
+          above: list[tuple[tuple[str, ...], str | tuple[str, ...]] | None] | None = None, side: int = 0) -> None:
     """Stacked bars: per slot, (value, fill) bottom-up, or None for no data (a `*` at the baseline).
     Segments are split by a 1.5 px gap of surface. A hollow slot's segments are outlines with a `*`.
-    `above`: lines of text, in a colour (or one per line), printed over a slot's stack."""
+    `above`: lines of text, in a colour (or one per line), printed over a slot's stack. `side`: -1 or 1 for the left or
+    right bar of a pair."""
     add = axes.add
-    bw = min(30.0, axes.slot * 0.62)
+    bw = min(30.0, axes.slot * 0.62) / (2 if side else 1)
     for i, stack in enumerate(stacks):
-        px = axes.px(i)
+        px = axes.px(i) + side * bw / 2
         if stack is None:
             axes.star(px - 4, axes.bot - 3, _style.DIM)
             continue
@@ -546,7 +568,8 @@ def _bars(axes: _Axes, stacks: list[list[tuple[float, str]] | None], *, hollow: 
 def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
     """The chart. Same `data`, same bytes: no clock, no random ids, fixed number formatting."""
     pal = palette or load_hex()
-    W, H = 1280, 708
+    # two columns, 900 wide like the findings figure above it on the page: GitHub shows both near full size
+    W, H = 900, 1230
     left = 20
     # the week still running is in the JSON, not the picture. The thin
     # weeks before logging got going stay out too: they'd only stretch the axis. A thin week after
@@ -554,7 +577,7 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
     weeks = drawn_weeks(data)
     out: list[str] = []
     add = out.append
-    title = "Agent pre-commit reviews"
+    title = "Findings, issues and fixes, week by week"
     add(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" '
         f'aria-labelledby="t d" font-family="{_style.FONT}" fill="{INK}">')
     add(f'<title id="t">{esc(title)}</title>')
@@ -562,21 +585,24 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
     add(_style.surface(W, H))
     add(f'<text x="{left}" y="30" font-size="17" font-weight="700">{esc(title)}</text>')
     span = drawn_span(data)
-    since = (f"Since {_fmt_day(span[0].isoformat())}, {span[0].year} · the reviewer prompts still change most weeks"
-             if span else "Nothing logged yet")
+    since = (f"Since {_fmt_day(span[0].isoformat())}, {span[0].year} · a date is the week's Monday · the reviewer prompts "
+             "still change most weeks" if span else "Nothing logged yet")
     add(f'<text x="{left}" y="50" font-size="12">{esc(since)}</text>')
 
     if not weeks:
         empty = "The first week is still running." if data["weeks"] else "No reviews logged yet."
         add(f'<text x="{W // 2}" y="{H // 2}" font-size="15" text-anchor="middle">{esc(empty)}</text>')
-        add(_footer(None, 0, left, H))
         add("</svg>")
         return "\n".join(out) + "\n"
 
     gap = 40
-    col = (W - 2 * left - 2 * gap) / 3
-    xs = [left + k * (col + gap) for k in range(3)]
-    row = (96, 376)
+    col = (W - 2 * left - gap) / 2
+    xs = (left, left + col + gap)
+    for y, n, name, what in ((84, "1 · ", "At the commit", "recital's reviewers read every change"),
+                             (606, "2, 3 · ", "On the list, and at night", "GitHub issues, and the sessions that fix them"),
+                             (892, "", "What it costs", "")):
+        _stage(add, left, y, W - 2 * left, n, name, what)
+    row = (120, 358, 642, 928)
     hollow = [thin(w) for w in weeks]
     days = [_fmt_day(w["week"]) for w in weeks]
     reviewer_legend = [("line", _SHORT[r], pal[swatch]) for r, _, swatch in REVIEWERS]
@@ -589,52 +615,61 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
 
     # a: counts
     counts = [(INK, [w["changes"] for w in weeks], hollow), (pal[PR_SWATCH], [w["prs"] for w in weeks], hollow)]
-    a = _Axes(add, x=xs[0], y=row[0], w=col, letter="a", title="Changes reviewed and PRs merged, per week",
+    a = _Axes(add, x=xs[0], y=row[0], w=col, letter="a", title="Changes reviewed and PRs merged",
               ylabel="Count per week", labels=days, peak=peak(counts),
               legend=[("line", "changes reviewed", INK), ("line", "PRs merged", pal[PR_SWATCH])])
     a.events(weeks)
     _lines(a, counts)
-    # b: fixed before commit
-    b = _Axes(add, x=xs[1], y=row[0], w=col, letter="b", title="Fixed before commit, per week",
+    # b: how the findings were answered, as shares; the number of findings on top
+    found = [_total(w["findings"]) for w in weeks]
+    b = _Axes(add, x=xs[1], y=row[0], w=col, letter="b", title="How the findings were answered",
+              ylabel="Share of findings (%)", labels=days, peak=100, percent=True,
+              legend=[("box", name, pal.get(fill, fill)) for name, fill, _ in ANSWERS])
+    _bars(b, [[(100 * sum(w["findings"][o] for o in outcomes) / n, pal.get(fill, fill)) for _, fill, outcomes in ANSWERS]
+              if n else [] for w, n in zip(weeks, found)],
+          hollow=hollow, above=[((f"{n:,}",), _style.DIM) if n else None for n in found])
+    # c: fixed before commit, by reviewer
+    c = _Axes(add, x=xs[0], y=row[1], w=col, letter="c", title="Fixed before commit, by reviewer",
               ylabel="Fixed before commit (%)", labels=days, peak=100, percent=True, legend=reviewer_legend)
-    b.events(weeks)
-    _lines(b, by_reviewer(_fixed))
-    # c: the judge's issues open at each week's end
+    c.events(weeks)
+    _lines(c, by_reviewer(_fixed))
+    # d: review wait
+    wait = by_reviewer(lambda w, r: w["wait_s"][r])
+    d = _Axes(add, x=xs[1], y=row[1], w=col, letter="d", title="Wait for a review",
+              ylabel="Median wait (s)", labels=days, peak=peak(wait), legend=reviewer_legend)
+    d.events(weeks)
+    _lines(d, wait)
+    # e: the judge's issues opened and closed per week, the number still open on top
     kept = [w.get("issues") for w in weeks]
-    title_c = "Judge issues open at the week's end"
+    title_e = "Issues opened and closed"
     if any(kept):
-        fill = {k: pal.get(f, f) for k, _, f in ISSUE_KINDS}
-        c = _Axes(add, x=xs[2], y=row[0], w=col, letter="c", title=title_c, ylabel="Open (label: closed)", labels=days,
-                  peak=max(n["wrong"] + n["other"] for n in kept if n) * 1.12 or 1,
-                  legend=[("box", name, fill[k]) for k, name, _ in ISSUE_KINDS])
-        c.events(weeks)
-        _bars(c, [n and [(n[k], fill[k]) for k, _, _ in ISSUE_KINDS] for n in kept],
-              above=[((str(n["closed"]),), pal["blue"]) if n and (n["closed"] or n["wrong"] or n["other"]) else None
-                     for n in kept])
+        flow = [n or dict.fromkeys(("open", *(k for k, _, _ in ISSUE_FLOW)), 0) for n in kept]
+        fill = {k: pal.get(f, f) for k, _, f in ISSUE_FLOW}
+        tall = [max(n["opened"], n["fixed"] + n["unfixed"]) for n in flow]
+        e = _Axes(add, x=xs[0], y=row[2], w=col, letter="e", title=title_e, ylabel="Issues (label: still open)",
+                  labels=days, peak=max(tall) * 1.12 or 1, legend=[("box", name, fill[k]) for k, name, _ in ISSUE_FLOW])
+        e.events(weeks)
+        _bars(e, [[(n["opened"], fill["opened"])] for n in flow], side=-1)
+        _bars(e, [[(n[k], fill[k]) for k in ("fixed", "unfixed")] for n in flow], side=1)
+        # an empty stack as tall as the pair's higher bar carries the label, centred
+        _bars(e, [[(t, "none")] for t in tall], above=[((str(n["open"]),), _style.DIM) for n in flow])
     else:
-        _note(add, xs[2], row[0], "c", title_c, "GitHub couldn't be read for this render.")
-    # d: fix sessions per week
+        _note(add, xs[0], row[2], "e", title_e, "GitHub couldn't be read for this render.")
+    # f: fix sessions per week
     fx = [w.get("fix_sessions") or {} for w in weeks]
+    title_f = "Bugs the fix sessions took"
     if any(sum(f.values()) for f in fx):
         totals = [sum(f.values()) for f in fx]
-        d = _Axes(add, x=xs[0], y=row[1], w=col, letter="d", title="Fix sessions: bugs taken, per week",
-                  ylabel="Bugs (label: share fixed)", labels=days, peak=max(totals) * 1.12 or 1,
-                  xlabel="Week starting",
-                  legend=[("box", name, pal.get(sw, sw)) for _, name, sw, _ in FIX_OUTCOMES])
-        d.events(weeks)
-        _bars(d, [[(f.get(k, 0), pal.get(sw, sw)) for k, _, sw, _ in FIX_OUTCOMES] for f in fx],
+        f_ = _Axes(add, x=xs[1], y=row[2], w=col, letter="f", title=title_f,
+                   ylabel="Bugs (label: share fixed)", labels=days, peak=max(totals) * 1.12 or 1,
+                   legend=[("box", name, pal.get(sw, sw)) for _, name, sw, _ in FIX_OUTCOMES])
+        f_.events(weeks)
+        _bars(f_, [[(f.get(k, 0), pal.get(sw, sw)) for k, _, sw, _ in FIX_OUTCOMES] for f in fx],
               above=[((f"{round(100 * f.get('fixed', 0) / t)}%",), _style.DIM) if t else None
                      for f, t in zip(fx, totals)])
     else:
-        _note(add, xs[0], row[1], "d", "Fix sessions: bugs taken, per week", "No fix session in these weeks.")
-    # e: review wait
-    wait = by_reviewer(lambda w, r: w["wait_s"][r])
-    e = _Axes(add, x=xs[1], y=row[1], w=col, letter="e", title="Pre-commit review wait, per week",
-              ylabel="Median wait (s)", labels=days, peak=peak(wait), xlabel="Week starting",
-              legend=reviewer_legend)
-    e.events(weeks)
-    _lines(e, wait)
-    # f: tokens per week, the reviewers', the fix sessions' and the judge's, once a whole week of the
+        _note(add, xs[1], row[2], "f", title_f, "No fix session in these weeks.")
+    # g: tokens per week, the reviewers', the fix sessions' and the judge's, once a whole week of the
     # reviewers' is logged
     if any(w["reviewer_tokens"] for w in weeks):
         def stack(w):
@@ -644,24 +679,31 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
             return parts + rest if parts or any(v for v, _ in rest) else None
         tt = [sum(v for v, _ in stack(w) or []) for w in weeks]
         began = week_of(_dt.date.fromisoformat(data["tokens_from"])).isoformat()
-        f = _Axes(add, x=xs[2], y=row[1], w=col, letter="f", title="Tokens per week",
-                  ylabel="Million tokens", labels=days, peak=max(tt) * 1.12 or 1, xlabel="Week starting",
+        g = _Axes(add, x=xs[0], y=row[3], w=col, letter="g", title="Tokens",
+                  ylabel="Million tokens", labels=days, peak=max(tt) * 1.12 or 1,
                   legend=[("box", _SHORT[r], pal[swatch]) for r, _, swatch in REVIEWERS]
                   + [("box", name, fill) for _, name, fill in OTHER_TOKENS])
-        f.events(weeks)
-        _bars(f, [stack(w) for w in weeks],
+        g.events(weeks)
+        _bars(g, [stack(w) for w in weeks],
               hollow=[h or w["week"] == began for h, w in zip(hollow, weeks)],
               above=[((f"{t:.0f}M" if t >= 10 else _mtok(t * 1e6),), _style.DIM) if t else None for t in tt])
     else:
         since = (f"logged since {_fmt_day(data['tokens_from'])} (#1807)" if data.get("tokens_from")
                  else "not logged yet (#1807)")
-        _note(add, xs[2], row[1], "f", f"Reviewer tokens: {since}",
+        _note(add, xs[0], row[3], "g", f"Reviewer tokens: {since}",
               "Each review now logs its tokens and cost. Once a whole",
               "week is logged, this panel plots the reviewers',",
               "the fix sessions' and the judge's tokens per week.")
-    add(_footer(span, weeks[0].get("sessions_since", 0), left, H, fix_tokens_from=data.get("fix_tokens_from")))
+    _key(add, xs[1], row[3], span, weeks[0].get("sessions_since", 0), fix_tokens_from=data.get("fix_tokens_from"))
     add("</svg>")
     return "\n".join(out) + "\n"
+
+
+def _stage(add, x: float, y: float, w: float, n: str, name: str, what: str) -> None:
+    """A stage's heading over its panels. `n`: its number in `readme-findings.svg`, the figure above on the page."""
+    add(f'<path d="M{x:.1f},{y + 10:.1f} H{x + w:.1f}" fill="none" stroke="{_style.NEUTRAL}" stroke-width="1"/>')
+    add(f'<text x="{x:.1f}" y="{y:.1f}" font-size="14"><tspan font-weight="700">{n}{esc(name)}</tspan>'
+        + (f'<tspan fill="{_style.DIM}" font-size="12" dx="10">{esc(what)}</tspan>' if what else "") + "</text>")
 
 
 def _note(add, x: float, y: float, letter: str, title: str, *lines: str) -> None:
@@ -672,27 +714,36 @@ def _note(add, x: float, y: float, letter: str, title: str, *lines: str) -> None
         add(f'<text x="{x + 18:.1f}" y="{y + 30 + 17 * k:.1f}" font-size="12" fill="{_style.DIM}">{esc(line)}</text>')
 
 
-def _footer(span: tuple[_dt.date, _dt.date] | None, sessions: int, x: int, H: int, *,
-            fix_tokens_from: str | None = None) -> str:
-    """`span`: `drawn_span`; `sessions`: distinct ones in the drawn weeks; `fix_tokens_from`: the first day
-    a fix session logged its tokens (the weeks before it lack them)."""
+def _key(add, x: float, y: float, span: tuple[_dt.date, _dt.date], sessions: int, *,
+         fix_tokens_from: str | None = None) -> None:
+    """How to read the panels, in the slot beside the last one. `span`: `drawn_span`; `sessions`: distinct ones in the
+    drawn weeks; `fix_tokens_from`: the first day a fix session logged its tokens (the weeks before it lack them)."""
     fixes = (f"fix sessions' from {_fmt_day(fix_tokens_from)}" if fix_tokens_from
              else "fix sessions' not logged yet")
-    through = (f"Data through {_fmt_day(span[1].isoformat())} · {sessions} sessions"
-               if span else "No data yet")
-    lines = (
-        "Fan-out audit: does a fix need making elsewhere too · Convention check: does new code copy a helper or "
-        "sit in the wrong place",
-        "Result review: does a change make a result wrong · Plan review: does a parked plan hold up against the code",
-        f"* beside a hollow point or bar: a week only partly logged, or under {LOW_SESSIONS} sessions · * on its own: "
-        "no tokens logged · tokens include cache reads; " + fixes,
-        "c: issues agents or the judge filed, open when the week ended, by today's labels · above each bar: closed "
-        "that week, fixed or not",
-        "Dotted rules: " + " · ".join(f"{k} {_fmt_day(day.isoformat())} {what}" for k, (day, what) in enumerate(EVENTS, 1)),
-        f"{through} · how it is counted: docs/ai-assist/AGENT_RECORD.md",
-    )
-    return "\n".join(f'<text x="{x}" y="{H - 12 - 16 * (len(lines) - 1 - k)}" font-size="11">{esc(t)}</text>'
-                     for k, t in enumerate(lines))
+    y = _keyed(add, x, y, "The reviewers", (
+        ("Fan-out", "does a fix need making elsewhere too"),
+        ("Convention", "does new code copy a helper, or sit in the wrong place"),
+        ("Result", "does a change make a result wrong"),
+        ("Plan", "does a parked plan hold up against the code")))
+    y = _keyed(add, x, y + 9, "Dotted rules", tuple(
+        (f"{k}  {_fmt_day(day.isoformat())}", what) for k, (day, what) in enumerate(EVENTS, 1)))
+    y = _keyed(add, x, y + 9, "Reading it", (
+        ("b", "on top: findings raised that week"),
+        ("e", "on top: still open · until 4, the weekly judge's list"),
+        ("g", f"cache reads included; {fixes}"),
+        ("hollow, *", f"a week partly logged, or under {LOW_SESSIONS} sessions"),
+        ("* alone", "no tokens logged")))
+    add(f'<text x="{x:.1f}" y="{y + 9:.1f}" font-size="11" fill="{_style.DIM}">'
+        f'{esc(f"Data through {_fmt_day(span[1].isoformat())} · {sessions} sessions")}</text>')
+
+
+def _keyed(add, x: float, y: float, title: str, rows: _t.Sequence[tuple[str, str]]) -> float:
+    """A titled list, each line's first word in bold; returns the baseline after it."""
+    add(f'<text x="{x:.1f}" y="{y:.1f}" font-size="13">{esc(title)}</text>')
+    for k, (word, text) in enumerate(rows, 1):
+        add(f'<text x="{x:.1f}" y="{y + 16 * k:.1f}" font-size="11" font-weight="700">{esc(word)}</text>')
+        add(f'<text x="{x + 66:.1f}" y="{y + 16 * k:.1f}" font-size="11">{esc(text)}</text>')
+    return y + 16 * (len(rows) + 1)
 
 
 # ── 3. publish ─────────────────────────────────────────────────────────────────────────────────
@@ -796,7 +847,7 @@ def publish(svg: str, data: dict, *, git: Git, state_path: pathlib.Path,
         blob = git("hash-object", "-w", "--stdin", input=files[name]).strip()
         entries.append(f"100644 blob {blob}\t{name}\n")
     tree = git("mktree", input="".join(entries)).strip()
-    span = drawn_span(data)   # the footer's date, not the log's last day (that includes the running week)
+    span = drawn_span(data)   # the date `_key` gives, not the log's last day (that includes the running week)
     message = f"chart: data through {span[1].isoformat()}" if span else "chart: no data yet"
     commit = git("commit-tree", tree, "-m", message).strip()
     git("push", "--force", "origin", f"{commit}:{REF}")
@@ -863,7 +914,7 @@ def update(*, push: bool, repo: pathlib.Path = _REPO, git: Git | None = None, dr
         try:
             gh = gh or _issues.Gh(_issues.repo_slug())
             issues = gh.issues(gh.login())
-        except _issues.GhError as e:   # panel c says so
+        except _issues.GhError as e:   # panel e says so
             print(f"chart: issues not read: {str(e)[:200]}", file=sys.stderr)
             issues = None
         data = aggregate(events, records, issues=issues,

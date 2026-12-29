@@ -436,20 +436,21 @@ and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` build
   (merge and `(#n)` squash subjects on the pinned SHA's first-parent line), findings by
   their latest outcome (the `_finding` / `_finding_resolved` rows, joined on slug the way the rollup
   does), and how many first-parent commits on the pinned SHA touched the reviewer prompts or
-  `CLAUDE.md`, the fix sessions' outcomes (`auto_fix.jsonl`), the judge's tokens, and its issues open at
-  the week's end, wrong results apart, by today's labels (`open_issues`, read from GitHub). Numbers only.
-- **Render.** A hand-written SVG, deterministic: same numbers, same bytes. Six slots, 2 × 3, drawn
-  like a paper figure (lettered, y axes with round ticks): a changes reviewed and PRs merged; b share
-  fixed before commit, one line per reviewer; c the judge's issues open at each week's
-  end, wrong results and others, with how many closed that week over each bar (a note when GitHub couldn't be read); d fix sessions per week by outcome;
-  e median review wait, per reviewer; f tokens per week, the reviewers' and the judge's, once a whole
-  week is logged, until then a note. Numbered dotted rules on the week panels mark `EVENTS`. What
+  `CLAUDE.md`, the fix sessions' outcomes (`auto_fix.jsonl`), the judge's tokens, and its issues opened,
+  fixed and closed without a fix in the week and open at its end, by today's labels (`open_issues`, read from GitHub). Numbers only.
+- **Render.** A hand-written SVG, deterministic: same numbers, same bytes. Seven panels in two columns,
+  under the stages of the findings figure, drawn like a paper figure (lettered, y axes with round ticks). At the commit:
+  a changes reviewed and PRs merged; b how the findings were answered, as shares; c share fixed before commit, one line
+  per reviewer; d median review wait, per reviewer. On the list and at night: e the judge's issues opened and closed, with
+  how many were still open (a note when GitHub couldn't be read); f the bugs fix sessions took, by outcome. Cost: g
+  tokens, the reviewers', the fix sessions' and the judge's, once a whole week is logged, until then a note. How to
+  read it is listed beside g (`_key`). Numbered dotted rules on the week panels mark `EVENTS`. What
   each counts: [`AGENT_RECORD.md`](AGENT_RECORD.md). The week still running isn't drawn (it's
   in the JSON). Partial and
   low-session weeks are hollow points on dashed segments with a `*` (leading low-session ones aren't
-  drawn); a week with no token data gets a `*` at f's baseline. Fixed is sky blue, what waits on
-  the maintainer and wrong results vermillion, other issues a figure
-  neutral (`chart.ISSUE_KINDS`, `FIX_OUTCOMES`), the reviewers Okabe-Ito swatches from
+  drawn); a week with no token data gets a `*` at g's baseline. Fixed is sky blue, what is filed,
+  opened or handed back vermillion, what ended without a fix a figure
+  neutral (`chart.ANSWERS`, `ISSUE_FLOW`, `FIX_OUTCOMES`), the reviewers Okabe-Ito swatches from
   `share/console_palette.json` on the public figures' shared light surface and dark ink
   (`figure_style.py`), so it reads the same on GitHub's light and dark themes; the numbers are in its
   `<desc>` too. Every label is fixed text or a
