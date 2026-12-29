@@ -2954,7 +2954,7 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
   *Colour* and *Cell ids*.
 - **HOW it looks** — the right sidebar sections (`components/viewerWindow/Vw*Section.vue`).
 - **Version** — the provenance chip in `VwHeader.vue` (a picker when the image has several).
-- **Share ▾** (`VwHeader.vue`) — Save image, Save as figure (one click, the frame on screen, `utils/viewFigure.ts`), Record movie… (`QuickMovie.vue` in a popover), Draw and
+- **Share ▾** (`VwHeader.vue`) — Save image, Save as figure (one click, the frame on screen, turned as the view is, `utils/viewFigure.ts`), Record movie… (`QuickMovie.vue` in a popover), Draw and
   note (AI on only).
 - **Edit** (interaction mode, one plane) — two strips, **Cells** and **Tracks**, with one log, one undo / redo and one *Update measures*.
   *Cells* corrects the shown mask: Select, Draw, Paint, Erase, Split, Fill planes between, Merge, Delete.
