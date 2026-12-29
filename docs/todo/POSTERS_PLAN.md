@@ -107,7 +107,7 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
 - Colours come from `frontend/src/plots/palettes.json`: Okabe-Ito for made-up cell groups, the app's own population colours for its populations, states and clusters.
   Magnitudes in one hue; above/below chance in red/blue, as the app draws it. The shell does not check colours; look.
 - An arrow says what happens next, in words. Cards that are alternatives join with a dotted *or*.
-- Each poster about using the app ends with the green strip that starts **Check it on the image** (or **on the movie**, **on the figure**; poster 8, whose lead can't be settled on the image, **on new mice**).
+- Each poster about using the app ends with the green strip that starts **Check it on the image** (or **on the movie**, **on the figure**; poster 8, whose lead can't be settled on the image, **on new samples**).
 - Where an arrow's colour means something its label does not say, the poster has a legend, top right (poster B: who acts; dashed is Claude changing code; poster A: dashed is AI, green Kiwi and rust Claude Code).
 - No screen is used on two posters unless it is the point of both. The viewer window belongs to poster 1. Poster A's Workbench crop is one panel of poster 6's screen, as it stands for the Workbench in both.
 

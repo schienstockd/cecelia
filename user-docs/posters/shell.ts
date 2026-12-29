@@ -121,7 +121,7 @@ export interface Poster {
   /** The strip a poster ends on: how to see on the image whether it is right. None on one that is not about using the app. */
   check?: string
   /** What to check on, in the strip's first words (`the image`). */
-  checkOn?: 'the image' | 'the movie' | 'the figure' | 'new mice'
+  checkOn?: 'the image' | 'the movie' | 'the figure' | 'new samples'
   /** For one with no screens to date it: the day its text was last checked (`23 Dec 2026`). `foot` dates its numbers. */
   asOf?: string
   /** Credits and what the screens show, before the version stamp. */
