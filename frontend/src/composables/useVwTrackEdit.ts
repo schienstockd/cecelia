@@ -12,15 +12,19 @@ import { overlaysUrl, trackIdHex, type OverlayPayload } from '../utils/viewerOve
 import type { ViewerMeta } from '../utils/volumeViewer'
 import { outcomeText, type EditCell } from '../utils/viewer/labelEdit'
 import {
-  linkWarning, numberedCells, shownTracks, trackCells, trackCommand, trackHint, trackOf, withTrackChanges, TRACKS_MOVED,
+  cellAt, linkWarning, numberedCells, shownTracks, trackCells, trackCommand, trackHint, trackOf, withTrackChanges, TRACKS_MOVED,
   type EditStrip, type ShownTracks, type TrackCell, type TrackTool,
 } from '../utils/viewer/trackEdit'
 import type { EditReply, EditStripHooks, useVwLabelEdit } from './useVwLabelEdit'
 import type { useVwTrackChanges } from './useVwTrackChanges'
+import { useVwTrackAdd, type PickedTrack } from './useVwTrackAdd'
+import { useVwTrackFlags } from './useVwTrackFlags'
+import type { TrackIssue } from '../lib/trackCorrection'
+import { flagTarget, isJointOutline } from '../utils/viewer/trackFlags'
 
 type LabelEdit = Pick<ReturnType<typeof useVwLabelEdit>,
-  'state' | 'ready' | 'note' | 'hover' | 'waiting' | 'selected' | 'canUndo' | 'undo' | 'redo' | 'clear' | 'refresh'
-  | 'enqueue' | 'send' | 'post' | 'onlyMine' | 'selectCell' | 'setTool' | 'dropPress' | 'fail'>
+  'state' | 'ready' | 'busy' | 'note' | 'hover' | 'waiting' | 'selected' | 'canUndo' | 'undo' | 'redo' | 'clear' | 'refresh'
+  | 'enqueue' | 'send' | 'post' | 'opened' | 'onlyMine' | 'selectCell' | 'setTool' | 'dropPress' | 'fail'>
 
 export function useVwTrackEdit(d: {
   projectUid: string; imageUid: string
@@ -31,6 +35,9 @@ export function useVwTrackEdit(d: {
   t: Ref<number>
   z: Ref<number>
   setZ: (z: number) => void
+  setT: (t: number) => void
+  /** move the picture when this point (level-0 pixels) is outside it */
+  reveal: (x: number, y: number) => void
   /** called when used, not here: the two are made together */
   edit: () => LabelEdit
   changes: ReturnType<typeof useVwTrackChanges>
@@ -39,8 +46,8 @@ export function useVwTrackEdit(d: {
   const on = computed(() => d.editing.value && strip.value === 'tracks')
   const tool = ref<TrackTool>('select')
   const tracks = shallowRef<ShownTracks | null>(null)
-  /** The selected track. Its cells too: an id that comes back on other cells is another track. */
-  const picked = shallowRef<{ id: number; cells: ReadonlySet<number> } | null>(null)
+  /** The selected track. */
+  const picked = shallowRef<PickedTrack | null>(null)
   /** After a Link: the end it cut off, and the track it was taken from. Good until the next edit. */
   const offer = ref<{ seq: number; trackId: number; other: number } | null>(null)
   /** The cell under the pointer while linking: what to know before the link is made, or why it can't be. */
@@ -53,38 +60,42 @@ export function useVwTrackEdit(d: {
   const before = computed(() => cells.value.filter(c => c.t < frame()).at(-1) ?? null)
   const colour = computed(() => picked.value ? trackIdHex(picked.value.id) : '')
 
-  function clear() { picked.value = null; offer.value = null; target.value = null; if (tool.value === 'link') tool.value = 'select' }
+  function clear() { picked.value = null; add.clicked.value = null; offer.value = null; target.value = null; if (tool.value === 'link') tool.value = 'select' }
   function select(id: number) {
     const s = tracks.value, rows = id > 0 ? s?.byTrack.get(id) : undefined
     if (!s || !rows) { clear(); return }
     if (picked.value?.id !== id) { offer.value = null; target.value = null }
+    add.clicked.value = null
     picked.value = { id, cells: new Set(rows.map(r => s.payload.cells.label![r])) }
   }
 
   // ── The tracks on screen ──────────────────────────────────────────────────────
   let stored: { valueName: string; payload: OverlayPayload } | null = null
   let job: { key: string; ac: AbortController; done: Promise<void> } | null = null
-  const named = computed(() => {
+  const stated = computed(() => {
     const s = d.edit().state.value
-    return on.value && s && s.valueName === d.valueName() && s.tracks?.stamp ? { valueName: s.valueName, stamp: s.tracks.stamp, seq: s.seq } : null
+    return s && s.valueName === d.valueName() && s.tracks?.stamp ? { valueName: s.valueName, stamp: s.tracks.stamp, seq: s.seq } : null
   })
+  const named = computed(() => on.value ? stated.value : null)
   type Named = NonNullable<typeof named.value>
   /** tracks to read again although nothing names others (`reread`) */
   let old: ShownTracks | null = null
+  /** a load is on its way */
+  const busy = ref(false)
   const isShown = (n: Named, s = tracks.value) => !!s && s !== old && s.valueName === n.valueName && s.stamp === n.stamp && s.seq >= n.seq
 
   /** Settles once the tracks on screen are those the state names; true when they are. The newest call wins. */
   async function fresh(): Promise<boolean> {
     const n = named.value
-    if (!n) { job?.ac.abort(); job = null; tracks.value = null; clear(); return false }
+    if (!n) { job?.ac.abort(); job = null; busy.value = false; tracks.value = null; clear(); return false }
     if (!isShown(n)) {
       const key = `${n.valueName}|${n.stamp}|${n.seq}`
       if (job?.key !== key) {
         job?.ac.abort()
         const ac = new AbortController()
         const mine = { key, ac, done: load(n, ac.signal).catch(e => { if (!isAbort(e)) d.edit().fail(e) }) }
-        job = mine
-        void mine.done.then(() => { if (job === mine) job = null })
+        job = mine; busy.value = true
+        void mine.done.then(() => { if (job === mine) { job = null; busy.value = false } })
       }
       await job!.done
     }
@@ -113,6 +124,7 @@ export function useVwTrackEdit(d: {
   /** A run on this image ended: the cells may be where they were not, in the same tracks (no new stamp). */
   function reread(): Promise<boolean> {
     job?.ac.abort(); job = null; stored = null; old = tracks.value
+    flags.reread()
     return fresh()
   }
   /** Every press that names a track starts here, and gets the tracks it may name, with the stamp to send, from nowhere else.
@@ -121,6 +133,7 @@ export function useVwTrackEdit(d: {
   function pressed(): () => Promise<ShownTracks | null> {
     const was = tracks.value
     return async () => {
+      await d.edit().opened()
       const ok = await fresh(), s = tracks.value
       if (ok && was && s && s.valueName === was.valueName && s.stamp === was.stamp && d.edit().onlyMine(was.seq, s.seq)) return s
       say(TRACKS_MOVED, true)
@@ -133,22 +146,27 @@ export function useVwTrackEdit(d: {
   // ── What can be done ──────────────────────────────────────────────────────────
   const blocked = computed(() => d.edit().state.value?.tracks?.blocked ?? '')
   const ready = computed(() => on.value && d.edit().ready.value && !blocked.value && !!tracks.value)
+  /** nothing on screen yet, and it is coming */
+  const loading = computed(() => on.value && !blocked.value && !tracks.value && busy.value)
   const say = (text: string, bad = false) => { d.edit().note.value = { text, bad } }
 
-  /** One edit of the selected track, when its turn in the queue comes. `make` gets the track as it is then. */
-  function act(action: string, make: (s: ShownTracks, id: number, cells: TrackCell[]) => Record<string, unknown> | string,
-               done: (r: EditReply) => Promise<void> | void): Promise<void> {
+  /** One edit, when its turn in the queue comes. `make` gets the tracks as they are then; a text says why not. */
+  function sendOn(action: string, make: (s: ShownTracks) => Record<string, unknown> | string | Promise<Record<string, unknown> | string>,
+                  done: (r: EditReply) => Promise<void> | void): Promise<void> {
     if (!ready.value) return Promise.resolve()
     const theirs = pressed()
     return d.edit().send(action, async () => {
-      const s = await theirs(), p = picked.value
+      const s = await theirs()
       if (!s) return null
-      if (!p) { say('Select a track first', true); return null }
-      const what = make(s, p.id, trackCells(s, p.id, voxel()))
+      const what = await make(s)
       if (typeof what === 'string') { say(what, true); return null }
       return { ...what, trackStamp: s.stamp }
     }, async r => { target.value = null; offer.value = null; await fresh(); await done(r) })
   }
+  /** … of the selected track. */
+  const act = (action: string, make: (s: ShownTracks, id: number, cells: TrackCell[]) => Record<string, unknown> | string,
+               done: (r: EditReply) => Promise<void> | void) =>
+    sendOn(action, s => { const p = picked.value; return p ? make(s, p.id, trackCells(s, p.id, voxel())) : 'Select a track first' }, done)
   const nowOf = (label: number) => tracks.value ? trackOf(tracks.value, label) : 0
 
   function breakHere(): Promise<void> {
@@ -189,7 +207,8 @@ export function useVwTrackEdit(d: {
     if (!s || !p) return null
     const known = { cell, ...at, track: p.id, seq: s.seq, stamp: s.stamp, warns: '', error: '' }
     if (trackOf(s, cell.cell) === p.id) return { ...known, error: 'That cell is already in this track' }
-    if (!trackCells(s, p.id, voxel()).some(c => c.t < at.t)) return { ...known, error: `Track ${p.id} has no earlier cell to link from` }
+    if (!trackCells(s, p.id, voxel()).some(c => c.t < at.t)) return { ...known, error: `Track ${p.id} has no earlier cell to link from` +
+      (trackOf(s, cell.cell) ? '' : '. To add this cell to it, press V and click the cell') }
     try {
       const r = await postJson<{ seq: number; mothers: { joined: number; cut: number }; daughters?: number[] }>('/api/labels/edits/link-preview',
         { projectUid: d.projectUid, imageUid: d.imageUid, valueName: s.valueName, trackId: p.id, label: cell.cell, trackStamp: s.stamp },
@@ -231,7 +250,7 @@ export function useVwTrackEdit(d: {
     tool.value = 'select'
     await fresh()
     offer.value = r.giveBack ? { seq: r.seq, ...r.giveBack } : null
-    say(`Track ${id} goes on with this cell.` + (tail ? ` The end it had is now track ${nowOf(tail)}.` : ''))
+    if (frame() === at.t) say(`Track ${id} goes on with this cell.` + (tail ? ` The end it had is now track ${nowOf(tail)}.` : ''))
   }
   const inCell = (c: EditCell, z: number, x: number, y: number) =>
     !!c.planes.find(p => p.z === z)?.runs.some(([rx, ry, n]) => ry === y && x >= rx && x < rx + n)
@@ -252,13 +271,47 @@ export function useVwTrackEdit(d: {
   })
   watch([d.t, d.z], () => { look.cancel(); target.value = null })
 
+  const toPlane = (z: number) => { const nZ = d.meta()?.nZ ?? 1; if (nZ > 1) d.setZ(Math.min(Math.max(z, 0), nZ - 1)) }
+  /** Frame `t`, and the cell in view on its plane. */
+  function goTo(c: TrackCell | null, t: number) {
+    if (c) d.reveal(c.x, c.y)
+    d.setT(t)
+    if (c) toPlane(c.z)
+  }
+
+  // ── The flags ─────────────────────────────────────────────────────────────────
+  /** counts the flags opened: a click before one, answered after it, must not act on the flag's track */
+  let opened = 0
+  function openFlag(f: TrackIssue) {
+    const { track, cell, tool: next } = flagTarget(f), s = tracks.value, row = s?.rowOf(cell.label) ?? -1
+    opened++
+    d.edit().dropPress(); d.edit().note.value = null
+    clear()
+    select(track)
+    const c = s && row >= 0 ? cellAt(s.payload.cells, row, voxel()) : null
+    goTo(c, cell.t)
+    tool.value = next === 'link' && !picked.value ? 'select' : next
+  }
+  const flags = useVwTrackFlags({
+    projectUid: d.projectUid, imageUid: d.imageUid, on: () => on.value && !blocked.value,
+    // not while a task writes the edits, nor for edits of an older mask
+    named: () => { const s = d.edit().state.value; return s && (d.edit().busy.value || s.foreign) ? null : stated.value },
+    tracks: () => tracks.value, edit: d.edit, open: openFlag,
+  })
+  const add = useVwTrackAdd({
+    projectUid: d.projectUid, imageUid: d.imageUid, ready: () => ready.value, frame, tool, tracks, picked,
+    flagged: () => { const f = flags.current.value; return on.value && f?.kind === 'new' ? f.cells?.[0] : undefined },
+    edit: d.edit, send: sendOn, select, say,
+  })
+
   // ── What the outline edits hand over ──────────────────────────────────────────
   const hooks: EditStripHooks = {
-    on: () => on.value, ready: () => ready.value, drawing: () => tool.value === 'draw',
+    on: () => on.value, ready: () => ready.value, loading: () => loading.value, drawing: () => tool.value === 'draw',
     conflict: () => { clear(); void fresh() },
     pick: () => {
-      const at = { t: frame(), z: Math.round(d.z.value) }, linking = tool.value === 'link' ? pressed() : null
+      const at = { t: frame(), z: Math.round(d.z.value) }, linking = tool.value === 'link' ? pressed() : null, was = opened
       return async cell => {
+        if (was !== opened) return
         if (linking) {
           const s = await linking()
           if (s && cell?.cell) await link(s, cell, at)
@@ -267,8 +320,11 @@ export function useVwTrackEdit(d: {
         if (!await fresh()) { say(TRACKS_MOVED, true); return }
         if (!cell) { clear(); return }     // the next key must not act on the track before
         const id = cell.cell ? nowOf(cell.cell) : 0
-        select(id)
-        if (cell.cell && !id) say('This cell is in no track')
+        if (id || !cell.cell) { select(id); return }
+        const from = picked.value ?? add.clicked.value?.from ?? null
+        clear()
+        add.clicked.value = { label: cell.cell, t: at.t, from }
+        if (frame() === at.t && !add.loose.value) say('This cell is in no track')
       }
     },
     draw: () => {
@@ -280,6 +336,8 @@ export function useVwTrackEdit(d: {
           if (!s) return null       // drawn again it is sent right: without the track's own cell it would be a second one
           const own = p ? trackCells(s, p.id, voxel()).find(c => c.t === t) : undefined
           track = p && !own ? p.id : 0
+          const why = track ? await add.hold(s, track, t, 'Draw it again to add it anyway') : ''
+          if (why) { say(why, true); return null }
           // round the track's own cell it is redrawn, as in the Cells strip
           return { selected: own?.label ?? 0, ...(track ? { trackId: track, trackStamp: s.stamp } : {}) }
         },
@@ -295,13 +353,21 @@ export function useVwTrackEdit(d: {
       if (!c) return false
       if (c.do === 'tool') setTool(c.tool)
       else if (c.do === 'break') void breakHere()
-      else if (c.do === 'undo') d.edit().undo()
+      else if (c.do === 'flag') flags.go(c.by)
+      else if (c.do === 'undo') undo()
       else if (c.do === 'redo') d.edit().redo()
       else if (!d.edit().dropPress()) { if (tool.value !== 'select') tool.value = 'select'; else clear() }
       return true
     },
   }
 
+  /** A *Fine* is not in the log: right after it, Undo takes that back, and then is the log's again. */
+  const canUndo = computed(() => flags.canTakeBack.value && !d.edit().waiting.value || d.edit().canUndo.value)
+  function undo() {
+    if (flags.answering.value) return           // still being saved: the edit before it must not go instead
+    if (flags.canTakeBack.value && !d.edit().waiting.value) { d.edit().note.value = null; void flags.answerCurrent().then(() => { if (!d.edit().note.value) say('Undone: Fine') }) }
+    else d.edit().undo()
+  }
   function setTool(v: TrackTool | 'break') {
     if (v === 'break') { void breakHere(); return }
     if (v === 'link' && !picked.value && !d.edit().waiting.value) return
@@ -316,15 +382,27 @@ export function useVwTrackEdit(d: {
     strip.value = v; tool.value = 'select'
     if (v === 'cells') { if (cell) void e.selectCell(cell); return }
     e.clear()
-    void e.enqueue(async () => { if (await fresh() && ids.length === 1) select(nowOf(ids[0])) })
+    // waits for a log being started, which loads the tracks anew; with no cell to carry over nothing has to
+    if (ids.length === 1) void e.enqueue(async () => { await e.opened(); if (await fresh()) select(nowOf(ids[0])) })
   }
+  /** Opened on this track (the timeline's *Correct*): select it once the tracks are here, and go to its cell nearest in time. */
+  const wanted = ref(0)
+  watch([wanted, ready], () => {
+    const id = wanted.value
+    if (!id || !ready.value) return
+    wanted.value = 0
+    select(id)
+    const c = cells.value.reduce<TrackCell | null>((a, x) => a && Math.abs(a.t - frame()) <= Math.abs(x.t - frame()) ? a : x, null)
+    if (!c) { say(`Track ${id} is not there any more`, true); return }
+    goTo(c, c.t)
+  })
+  watch(on, v => { if (!v) wanted.value = 0 })
   /** Splitting the outline first is offered, never needed. */
   function splitOutline() { setStrip('cells'); d.edit().setTool('split') }
 
   // the plane follows the selected cell through time
   watch(d.t, () => {
-    const c = here.value, m = d.meta()
-    if (on.value && c && m && m.nZ > 1) d.setZ(Math.min(Math.max(c.z, 0), m.nZ - 1))
+    if (on.value && here.value) toPlane(here.value.z)
   })
 
   // ── What is drawn ─────────────────────────────────────────────────────────────
@@ -343,16 +421,30 @@ export function useVwTrackEdit(d: {
     const x = tool.value === 'link' ? target.value : null
     if (x?.error) return x.error
     if (x?.warns) return `${x.warns}. Click to link anyway`
-    return trackHint(tool.value, picked.value?.id ?? 0, !!here.value)
+    const free = add.loose.value
+    if (tool.value !== 'draw') {
+      if (free?.taken) return `Track ${free.track} already has a cell in this frame. Take that one out first`
+      if (free && add.warns.value) return add.warns.value
+      if (flagHint.value && (tool.value === 'select' || flags.current.value)) return flagHint.value
+    }
+    const text = trackHint(tool.value, picked.value?.id ?? 0, !!here.value, free?.label)
+    return tool.value === 'draw' && add.warns.value ? `${text}. ${add.warns.value}` : text
+  })
+  /** the flag's own words, while it is what is on screen */
+  const flagHint = computed(() => {
+    const f = flags.says.value
+    return f && Math.round(f.cell.t) === frame() && (f.left || f.track === (picked.value?.id ?? 0)) ? f.text : ''
   })
   const offered = computed(() => offer.value && offer.value.seq === d.edit().state.value?.seq ? offer.value : null)
 
-  /** What the panel's box and the lines on the image show. */
-  const box = computed(() => ({ track: picked.value?.id ?? 0, colour: colour.value, cells: cells.value, here: !!here.value, offer: offered.value }))
+  /** What the row under the Edit bar and the lines on the image show. */
+  const box = computed(() => ({ track: picked.value?.id ?? 0, colour: colour.value, cells: cells.value, here: !!here.value, offer: offered.value,
+    loose: add.loose.value,
+    touching: isJointOutline(flags.current.value, here.value), flags: flags.box.value }))
   const drawn = computed(() => ({ line: line.value, joining: joining.value, numbers: numbers.value, track: picked.value?.id ?? 0 }))
 
   return {
-    strip, on, tool, tracks, picked, cells, here, colour, blocked, ready, canRetire, hint, box, drawn, target,
-    setStrip, setTool, breakHere, takeOut, removeTrack, giveBack, retire, splitOutline, clear, fresh, reread, hooks,
+    strip, on, tool, tracks, picked, cells, here, colour, blocked, ready, canRetire, hint, box, drawn, target, flags, loose: add.loose, startTrack: add.start, addCell: add.add,
+    wanted, canUndo, undo, setStrip, setTool, breakHere, takeOut, removeTrack, giveBack, retire, splitOutline, clear, fresh, reread, hooks,
   }
 }

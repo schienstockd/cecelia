@@ -14,6 +14,7 @@
 // when it was cut. Pure ⇒ tested.
 
 import type { PlotDataResponse, PlotSeries } from '../plots/types'
+import { stalePopsWords } from './statUnitState'
 
 export const SUMMARY_MAX_CHARS = 12_000
 
@@ -42,6 +43,9 @@ export function plotSummaryText(r: PlotDataResponse, imageName: (uid: string) =>
     const pop = s.pop.startsWith(s.value_name) ? s.pop : `${s.value_name}${s.pop}`   // `pop` is manager-form (vn + path)
     lines.push(`${pop} | ${img} | ${s.group || '-'} | ${statOf(s, r.categories)}`)
   }
+  const u = r.unevenImages
+  if (u) lines.push(`${u.images.length} images hold only some of a replicate's series (${u.leftOut ? 'left out' : 'still averaged in'})`)
+  if (r.stalePops) lines.push(`${stalePopsWords(r.stalePops)}: the values may be of other cells`)
   const c = r.comparisons
   if (c) {
     lines.push(`stats: ${c.methodNote || c.test} across ${c.groups.join(', ')} → p=${num(c.pValue)} (${c.significance})`)

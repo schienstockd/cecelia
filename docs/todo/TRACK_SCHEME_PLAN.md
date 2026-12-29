@@ -1,6 +1,7 @@
 # Track scheme — a timeline-first correction workspace
 
-**Status:** Phases 1–2 built (+ P2b, the rail audit); the worklist is deleted · branch `feat/track-scheme`. **P6 (keybindings) shipped 2026-09-06** on `review/vizsla-track-editing` (PR #830). **P3 (untracked lane + `points.add`) shipped 2026-09-06** on the same branch — click-based Add, not drag; multi-cell frames attach the first label only for now (engine safety). **P5 unblocked**, same day: earlier note claimed the viewer had no label-picking; wrong — `pickCellAt` in `ViewerWindow.vue` reads segmentation labels from `/api/viewer/pick-cell`, and the two-click Read gesture already works via `/api/tracking/selection`. P5 is now the auto-subscription pass.
+**Status:** the edit queue (P2, P3, the P6 keys) was removed by [`TRACK_DIRECT_PLAN.md`](TRACK_DIRECT_PLAN.md) T5; tracks
+are corrected in the viewer and the timeline stays as an overview. History: Phases 1–2 built (+ P2b, the rail audit); the worklist is deleted · branch `feat/track-scheme`. **P6 (keybindings) shipped 2026-09-06** on `review/vizsla-track-editing` (PR #830). **P3 (untracked lane + `points.add`) shipped 2026-09-06** on the same branch — click-based Add, not drag; multi-cell frames attach the first label only for now (engine safety). **P5 unblocked**, same day: earlier note claimed the viewer had no label-picking; wrong — `pickCellAt` in `ViewerWindow.vue` reads segmentation labels from `/api/viewer/pick-cell`, and the two-click Read gesture already works via `/api/tracking/selection`. P5 is now the auto-subscription pass.
 
 Successor to the correction UI that shipped in #590. The **engine** from that PR stands
 (`app/src/tracking/track_correction.jl`, `tracking.correct`, the detector, the journal, the QC); this

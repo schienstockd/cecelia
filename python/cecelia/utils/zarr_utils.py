@@ -1334,6 +1334,48 @@ def read_valid_box(path, level=0, timepoint=None):
     return out
 
 
+# ── Intensity gain: the factor a channel's stored values were multiplied by ───────────────────
+# Smoothing scales an integer image up to keep its precision, by a factor estimated from that image.
+# Whatever MEASURES intensities divides it out again, or images would differ by their factors.
+
+def write_intensity_gain(path, gains, unknown=()):
+    """Record on ``path`` that its channels were multiplied by ``gains`` (``{channel index: factor}``).
+    A factor of 1 is recorded too: a store without the record says nothing about how it was scaled.
+    ``unknown``: channels that may also hold a factor nobody recorded, so measuring them warns
+    (`smooth_gain_findings`, Julia)."""
+    g = zarr.open_group(series_base(path), mode='a')
+    ns = dict(g.attrs.get(CECELIA_ATTR, {}))
+    ns['intensityGain'] = {str(int(c)): float(v) for c, v in gains.items()}
+    ns['intensityGainUnknown'] = sorted(int(c) for c in unknown)
+    g.attrs[CECELIA_ATTR] = ns
+
+
+def read_intensity_gain(path):
+    """``write_intensity_gain``'s ``{channel index: factor}``; ``{}`` for a store without one. A channel
+    not in it was not scaled."""
+    g = zarr.open_group(series_base(path), mode='r')
+    return {int(c): float(v) for c, v in
+            ((g.attrs.get(CECELIA_ATTR) or {}).get('intensityGain') or {}).items()}
+
+
+def read_unknown_gain(path, unrecorded=()):
+    """The channels of ``path`` that may hold a factor nobody recorded. A store without any record can't say:
+    ``unrecorded`` is then the answer, from the caller that knows how the image was made."""
+    g = zarr.open_group(series_base(path), mode='r')
+    ns = g.attrs.get(CECELIA_ATTR) or {}
+    return {int(c) for c in ((ns.get('intensityGainUnknown') or []) if 'intensityGain' in ns else unrecorded)}
+
+
+def carry_intensity_gain(src, dst):
+    """Carry ``src``'s intensity gain onto a derived store whose channels are ``src``'s, in its order and
+    units. Returns whether there was one. A task that rescales each channel to its own range must not:
+    the factor is gone from those values."""
+    gains = read_intensity_gain(src)
+    if gains:
+        write_intensity_gain(dst, gains, read_unknown_gain(src))
+    return bool(gains)
+
+
 def multiscales_metadata(axes, nscales, scale_for_axis=None, keyword='datasets',
                          unit_for_axis=None):
     """Build the NGFF ``multiscales`` attr value (a 1-element list) shared by every multiscale

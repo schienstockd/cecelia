@@ -8,6 +8,7 @@ import { calibratedPixelSizesUm } from '../utils/physicalSize'
 import { autoTimeScale } from './timeParams'
 import { isUmParam, isUnitParam, umSliderRange, formUmScale, badLength, scaledDefault, umScaleLabel } from './umRange'
 import { useFieldDraft } from '../composables/useFieldDraft'
+import { usePopTreeRefresh } from '../composables/usePopTreeRefresh'
 import { computed, ref, watch, onUnmounted, onDeactivated } from 'vue'
 import type { ParamDef, ParamValues } from './types'
 import { useProjectStore, type CciaImage } from '../stores/project'
@@ -342,7 +343,7 @@ const pickerSummary = computed(() => {
 //    Source: /api/plots/populations (popType=live) — the same cross-segmentation picker the summary
 //    canvas uses, which injects the DERIVED `/_tracked` pop (track_id>0, not stored in a gating file)
 //    alongside the stored gates. The flat pop tree endpoint would miss `_tracked`.
-interface PopNode { name: string; children?: PopNode[] }
+interface PopNode { name: string; children?: PopNode[]; transient?: boolean }
 const popOptions = ref<{ label: string; value: string }[]>([{ label: 'NONE (whole segmentation)', value: 'NONE' }])
 // grouped chip list (Decision 14): [{ title: "Cells · Gated", opts: [...] }]. Legacy/ungrouped
 // callers get a single untitled group. `popMultiOptions` is the flat union, for the count guard.
@@ -354,6 +355,7 @@ const popAcross = computed(() => props.param.type === 'popSelection'
 
 function flattenPopTree(nodes: PopNode[] | undefined, parent: string, out: string[]) {
   for (const n of nodes ?? []) {
+    if (n.transient) continue                // the viewer's pick selection: not saved, no run can read it
     const path = parent === '' ? `/${n.name}` : `${parent}/${n.name}`
     out.push(path)
     flattenPopTree(n.children, path, out)
@@ -361,19 +363,20 @@ function flattenPopTree(nodes: PopNode[] | undefined, parent: string, out: strin
 }
 
 async function fetchPopPaths(img: CciaImage, projectUid: string, vn: string, popType: string,
-                             signal?: AbortSignal): Promise<string[]> {
+                             signal?: AbortSignal): Promise<string[] | null> {
   try {
     const d = await getJson<{ tree?: { populations?: PopNode[] } }>('/api/gating/pop-tree',
       { query: { projectUid, imageUid: img.uid, valueName: vn, popType }, signal })
     const paths: string[] = []
     flattenPopTree(d?.tree?.populations, '', paths)
     return paths
-  } catch { return [] }
+  } catch { return null }
 }
 
 interface PopGroup { valueName: string; populations: { path: string; name: string; colour?: string; popType?: string; granularity?: string; category?: string }[] }
 
-async function readPops(isCurrent: () => boolean, signal: AbortSignal) {
+// `inPlace`: the same image and segmentation read again — the list stays up until a reply replaces it
+async function readPops(inPlace: boolean, isCurrent: () => boolean, signal: AbortSignal) {
   if (props.param.type !== 'popSelection') return
   const img = props.context?.images?.[0]
   const projectUid = props.context?.projectUid
@@ -386,7 +389,7 @@ async function readPops(isCurrent: () => boolean, signal: AbortSignal) {
   if (popAcross.value) {
     // populations across every segmentation, value_name-prefixed (incl. the derived /_tracked),
     // grouped by "<granularity> · <category>" (the tags the backend now sends).
-    popMultiGroups.value = []
+    if (!inPlace) popMultiGroups.value = []
     if (!img || !projectUid) return
     try {
       const query: Record<string, string> = { projectUid, imageUid: img.uid }
@@ -420,16 +423,16 @@ async function readPops(isCurrent: () => boolean, signal: AbortSignal) {
   // single mode — scoped to the sibling segmentation, found by TYPE (a spec may call it anything)
   const valueName = scopeValueName(props.context?.params, props.context?.values,
                                    Object.keys(img?.labels ?? {}))
-  popOptions.value = [{ label: 'NONE (whole segmentation)', value: 'NONE' }]
+  if (!inPlace) popOptions.value = [{ label: 'NONE (whole segmentation)', value: 'NONE' }]
   if (!img || !projectUid) return
   const paths = await fetchPopPaths(img, projectUid, valueName, popType, signal)
-  if (!isCurrent()) return
+  if (!isCurrent() || !paths) return
   popOptions.value = [{ label: 'NONE (whole segmentation)', value: 'NONE' }, ...paths.map(p => ({ label: p, value: p }))]
 }
 // latest-wins: an image or segmentation switch whose earlier reply lands last must not list the
 // previous image's populations
-const popsLoader = latestRun<void>((_a, isCurrent, signal) => readPops(isCurrent, signal))
-function loadPops() { void popsLoader.run() }
+const popsLoader = latestRun<boolean>((inPlace, isCurrent, signal) => readPops(inPlace, isCurrent, signal))
+function loadPops() { void popsLoader.run(false) }
 // The image's populations + what upstream chain steps will make + the saved value(s) — so a chain
 // run on images not gated yet still shows (and keeps) the population it was built with.
 const popOptionsShown = computed(() => singlePopOptions(popOptions.value, props.context?.extraPops ?? [],
@@ -457,6 +460,12 @@ const popRunChips = (all: string[]) => all.map(r => ({ value: r, label: r, tip: 
 
 // reload when the image or the chosen segmentation changes — `popReloadSources` says why it's per source
 watch(popReloadSources(() => props.context), () => { loadPops() }, { immediate: true })
+// …and when a population of it is added, renamed or deleted elsewhere (Gate page, another tab, an agent)
+usePopTreeRefresh(() => props.param.type !== 'popSelection' ? null : {
+  imageUid: props.context?.images?.[0]?.uid,
+  valueName: popAcross.value ? undefined
+    : scopeValueName(props.context?.params, props.context?.values, Object.keys(props.context?.images?.[0]?.labels ?? {})),
+}, () => { void popsLoader.run(true) })
 
 // Multi-select chip lists (pops / measure cols / channels) all edit the same flat string[] `val`.
 // A GROUPED list edits only its own slice, so on update merge the group's new selection back with the

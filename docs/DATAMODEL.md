@@ -46,7 +46,7 @@ Each measured label set produces one AnnData file:
 > (PR #491). Physical sizes come from `img_physical_sizes`, which defaults a missing axis to `1.0`, so
 > a consumer that *reports* µm must check `img_is_calibrated` first — "uncalibrated" and "calibrated at
 > 1.0 µm/px" are otherwise the same number.
-| `uns["intensity_measure"]` | `"mean"` or `"median"` — which statistic was used for channel intensities. |
+| `uns["intensity_measure"]` | `"mean"` or `"median"` — which statistic was used for channel intensities. Values are in the measured image's units, less the factor smoothing scaled it by (`docs/CLEANUP.md` → *Smoothing*). |
 
 ### Companion per-track table — `{value_name}__tracks.h5ad`
 

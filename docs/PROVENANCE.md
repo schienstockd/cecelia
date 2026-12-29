@@ -65,6 +65,23 @@ architecture invariants in [`ARCHITECTURE.md`](ARCHITECTURE.md) — the
 package/API/GUI separation, `Cecelia.jl` as a REPL-runnable standalone package, `run_py` as the one
 Python launcher — were written down the same way, learned in flight rather than designed up front.
 
+## How the agents' work is checked
+
+**Claude checks its own drift.** Before each commit, `pixi run recital` has fresh reviewer agents
+read the diff. They look for a fix that missed sibling call sites, code that duplicates a helper or
+breaks a convention, a change that makes a result silently wrong, and a design plan whose claims
+don't hold. A git hook blocks the commit until every finding is answered (fixed, wrong, minor, or a wrong result
+elsewhere filed as an issue), and each answer is logged. Wrong results that ordinary use hits, and defects a real
+run hit, become issues, and each night unattended sessions fix some. The
+setup is recent and is still being measured ([`docs/ai-assist/`](ai-assist/GOVERNANCE_INDEX.md)).
+How the agents' work is checked, with a chart redrawn each week:
+[`docs/ai-assist/AGENT_RECORD.md`](ai-assist/AGENT_RECORD.md).
+
+**The architecture is checked, not just drawn.** [`docs/architecture/`](architecture/README.md)
+maps processes, cross-language boundaries and key flows, mostly generated from the code. Three
+declared rules turn the maps into a list of gaps. A test holds each gap count as a ceiling, so a
+change that adds a gap fails CI.
+
 ## Validation record — subsystem by subsystem
 
 ### Ported subsystems — validated by matching the R reference
@@ -133,7 +150,10 @@ data often enough that they weren't a substitute for looking.
 
 ## Attribution position
 
-Claude wrote essentially all of the code. The maintainer directed it, made every scientific and design
+Claude wrote essentially all of the code, both the port of the R/Shiny `cecelia` and the subsystems
+with no predecessor (the WebGPU viewer, the offline renderer, the analysis board, notebooks, the
+chain executor). On engineering it was consulted like a colleague; on science it was the
+implementer, not the judge. The maintainer directed it, made every scientific and design
 decision, and reviewed as much as was practical. Neither of them is the sole author in the
 pre-2024 sense of the word. The one convention every surveyed disclosure agrees on is that AI is
 not listed as an author, and Cecelia follows that. On the rest — how loudly to name the AI role,
@@ -157,3 +177,4 @@ future reader can see whether the position has drifted from the one first writte
   detail.
 - **2026-12-10** — the request ledger (`docs/requests/`) linked here and from the README.
 - **2026-12-25** — the ledger is read before its PR opens, not in it; prompts that only move a session on are left out.
+- **2026-12-29** — how the agents' work is checked moved here from the README, which keeps one paragraph.

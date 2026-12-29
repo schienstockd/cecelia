@@ -189,8 +189,11 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
   - The second turn has no tools. It picks from a list without the measures built from the compared one.
   - A comparison that nobody named but that looked different and failed a check is listed under "Did not hold up" (at most five).
   - Dropping needs a reason. The decision is on the entry's meta; the text does not change.
-  - A lead whose measure no plot offers, or whose comparison leaves out movies (they hold only one of the populations, or have
-    no replicate), has no plot and says why.
+  - A cell measure has the Cell properties plot for speed, turning angle, markers, size and shape. A size or shape measure
+    needn't be on every image: a lead's panel keeps its measure. Boards an agent makes take the plot's own list only.
+  - A lead whose measure no plot offers (such as depth, a measure's mean over its track, a windowed speed), whose populations it doesn't
+    take (all cells of a segmentation), or whose comparison leaves out a replicate (no movie of it holds both populations) or
+    movies with no replicate, has no plot and says why.
   - Everything on a lead is turned so that its second side is the higher one, as the sentence reads. The text names measures in
     words and counts mice, not "replicates"; column names stay in the meta.
   - Two populations are compared on the images where both have values; a replicate with no such image is left out by name.
@@ -211,12 +214,16 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
   - Claim saves the decision, then opens the lead's plot on a board of its own, over the set's included images, claim box
     open and empty. The lead's sentence and the number of comparisons stand above it. "To claim" has the same way back.
   - The board's slot carries the lead (`state.lead`). A click opens that board again only while its plot still shows the
-    compared settings (measure, populations, unit, average, a chart with a point or bar per unit, what the board compares by);
+    compared settings (measure, populations, unit, average, which movies and shared cells count, a chart with a point or bar per unit,
+    what the board compares by);
     otherwise it makes a new one. The plot draws today's data: a gate redrawn or a movie excluded since the run moves the
     points, and nothing says so yet.
   - The plot names everything a canvas would fill in itself: the chart (Track measures starts as a histogram, which has no
     point per replicate), the mean, and pooled images (a new board splits by the design's group).
   - `wholePops` on a plot reads each population on its own, so a shared cell counts in both. No other plot asks for it.
+  - `sharedImages` leaves out the movies that hold only one of the two populations, as the comparison does. With a
+    replicate that has no movie with both there is still no plot: the comparison drops it, and a plot draws it when all its
+    movies hold the same one.
   - A claim is made from the lead while it is about the lead's measure and populations and compares by the same attribute. On
     the plot switched to something else it is not. A claim says no group values, so with three groups or more another pair of
     them still counts.
@@ -225,7 +232,7 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
     while the claim's set has one of them, and says how many when not all. By name (Decision 8): a mouse of the same name in a new set counts, one renamed since does not. A claim that is not from a lead has no such line.
   - The entry's link to a claim is looked up when the entry is read, from the claims' own `source`. Nothing to keep in step.
 - **P5 later.** `split`, with its own shuffled and planted test; a claim from it creates the two populations on the
-  user's click. Poster 8 with real screens; the guide.
+  user's click. The guide.
 
 ## Does it work: the test that decides
 

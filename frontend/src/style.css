@@ -717,6 +717,9 @@ body {
    scale, so -sm/-md are the only two steps worth having. */
 .cc-card { background: var(--cc-surface-1); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-md); }
 .cc-card-2 { background: var(--cc-surface-2); }
+/* `-stack`: a small card of lines and controls under one another (the viewer's Edit panel). */
+.cc-card-stack { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.5rem; }
+.cc-card-stack > .cc-btn { align-self: flex-start; }
 
 /* An EXCLUDED image's row in a SelectionTable picker (`rowClass`): dimmed, not hidden — the image table and
    the Chains run picker. The table already refuses the click via `disabledIds`. */

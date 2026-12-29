@@ -1,6 +1,7 @@
 // The Tracks strip: what each action sends, what is said before and after it, and that no edit is ever made on
 // tracks other than those on screen. The repairs themselves are `trackCases.browser.test.ts`.
 import { describe, expect, it, vi } from 'vitest'
+import { trackNumberColour } from '../utils/viewer/trackEdit'
 import { json, net, openTracks, useTrackEditServer, type Answer, type CaseCell } from '../test/browser/trackEditServer'
 
 const TWO: CaseCell[] = [[10, 0, 1], [11, 1, 1], [12, 2, 1], [13, 3, 1], [20, 0, 2], [21, 1, 2], [22, 2, 2], [23, 3, 2], [35, 1, 0]]
@@ -11,7 +12,7 @@ describe('Tracks strip', () => {
   useTrackEditServer()
   const open = (over = {}) => { net.cells = TWO; return openTracks(over) }
 
-  it('a click selects a cell\'s track, which stays selected through time; one in no track clears it', async () => {
+  it('a click selects a cell\'s track, which stays selected through time; one in no track takes its place', async () => {
     const u = await open()
     expect(u.hint()).toBe('Click a cell to select its track')
     expect([u.tool('Link').disabled, u.tool('Break here').disabled, u.tool('Draw cell').disabled]).toEqual([true, true, false])
@@ -24,19 +25,25 @@ describe('Tracks strip', () => {
     await u.step(4); expect(u.hint()).toBe('Track 1 has no cell in this frame')
     expect(u.button('Take out cell').disabled).toBe(true)
     await u.step(1); await u.click(35)
-    expect(u.text()).toContain('No track selected'); expect(u.text()).toContain('This cell is in no track')
+    expect(u.text()).toContain('Cell 35 is in no track'); expect(u.text()).not.toContain('Frames 0 to 3')
+    expect([u.tool('Link').disabled, u.tool('Break here').disabled]).toEqual([true, true])
     expect(net.sent).toEqual([])
   })
-  it('past solid, future dashed, a dot per cell in the track\'s colour', async () => {
+  it('past solid in the track\'s colour, future dashed, both edged so they show on any cell, a dot per cell', async () => {
     const u = await open()
     await u.click(10); await u.step(1)
-    const [future, past] = [...u.host.querySelectorAll<SVGPathElement>('.vw-track-line')]
+    const one = (c: string) => u.host.querySelector<SVGPathElement>(`.${c}`)!, wide = (c: string) => parseFloat(getComputedStyle(one(c)).strokeWidth)
+    const future = one('vw-track-future'), past = one('vw-track-line')
     expect(getComputedStyle(past).strokeDasharray).toBe('none')
     expect(getComputedStyle(future).strokeDasharray).not.toBe('none')
     // cells 0, 1 | 1, 2, 3: a point at the middle of the cell's 4 pixels
     expect([past, future].map(p => p.getAttribute('d')!.split('L').length)).toEqual([2, 3])
     expect(past.getAttribute('d')).toBe('M4 6L4 6')
-    expect(past.getAttribute('stroke')).toBe(u.e.track.colour.value)
+    expect(past.getAttribute('stroke')).toBe(trackNumberColour(u.e.track.colour.value))
+    expect(one('vw-track-dot').getAttribute('d')!.split('M').length - 1).toBe(4)
+    // colour in white in dark, and the line wider than the other tracks at their width in Edit
+    expect(wide('vw-track-edge')).toBeGreaterThan(wide('vw-track-white')); expect(wide('vw-track-white')).toBeGreaterThan(wide('vw-track-line'))
+    expect(u.e.overlayStyle({ tailPx: 4 } as never).tailPx).toBeLessThan(4)
     expect([...u.host.querySelectorAll('.vw-track-no')].map(n => n.textContent)).toEqual(['1', '2'])
   })
   it('B ends the track before this frame; Undo and Redo are the shared ones', async () => {
@@ -241,6 +248,17 @@ describe('Tracks strip', () => {
     expect(u.tracks()).toEqual({ 1: [10], 2: [12, 13], 3: [11] })
     expect(u.e.note.value?.bad).toBeFalsy()
   })
+  it('a cell in no track, looked up after its frame was left, says nothing about the new frame', async () => {
+    const u = await open()
+    let answer = () => {}
+    const late = new Promise<void>(r => { answer = r })
+    net.reply = p => p.endsWith('/edits/cell') ? late.then(() => json({ cell: 35, planes: [], n: 9 })) : undefined
+    await u.step(1)
+    const click = u.click(35)
+    await vi.waitFor(() => expect(net.asked.some(a => a.endsWith('edits/cell'))).toBe(true))
+    u.t.value = 2; answer(); await click; await u.settle()
+    expect(u.text()).not.toContain('in no track')
+  })
   it('its keys are its own: Delete and M do nothing, B breaks here and paints in Cells', async () => {
     const u = await open()
     await u.click(10)
@@ -252,7 +270,14 @@ describe('Tracks strip', () => {
   })
   it('splitting the outline is offered: the Cells strip opens on that cell with Split', async () => {
     const u = await open()
-    await u.click(10); await u.step(1)
+    // track 8 ends in frame 0, track 9 starts in frame 3, and between them track 1 is round both cells
+    net.flags = [{ kind: 'touch', key: 'k', op: { op: 'track.join', trackIds: [8, 9] }, trackIds: [8, 9, 1], atT: 1, centroid: [], severity: 1, reason: 'one object', cells: [{ label: 80, t: 0 }, { label: 90, t: 3 }], joint: [{ label: 11, t: 1 }, { label: 12, t: 2 }] }] as never
+    u.e.track.flags.again(); await u.scanned()
+    expect(u.button('Split outline')).toBeUndefined()        // only at a flag about it
+    u.key('.'); await u.settle(); u.key('v')
+    await u.click(13); expect(u.button('Split outline')).toBeUndefined()
+    await u.step(1); await u.click(21); expect(u.button('Split outline')).toBeUndefined()
+    await u.click(11)
     u.button('Split outline').click(); await u.settle()
     expect([u.e.track.strip.value, u.e.selected.value]).toEqual(['cells', [11]])
     await u.strip('Tracks'); expect(u.e.track.picked.value?.id).toBe(1)      // and back
@@ -292,8 +317,11 @@ describe('Tracks strip', () => {
     net.given = [cut]; net.state = { updateWith: fun, measured: null, trackMeasured: null }; net.tracks = { toMeasure }
     u.push({ seq: ++net.seq }); await u.settle()
     await u.e.refresh(); await u.settle()
-    expect(asked()).toEqual(asks)
-    u.button('Update measures').click()
+    expect(asked()).toEqual([])
+    u.button('Update measures').click(); await u.settle()
+    expect(asked()).toEqual(asks); expect(u.ran).toEqual([])
+    u.button('Update now').click()
+    await vi.waitFor(() => expect(u.ran).toHaveLength(1))
     const run = u.ran.at(-1)!
     expect(run).toMatchObject({ type: 'task:run', funName: fun, params: { valueName: 'A', ...sends } })
     expect('dims' in run.params).toBe(asks.includes('tracks')); expect('intensityMeasure' in run.params).toBe(asks.includes('cells'))
@@ -304,12 +332,36 @@ describe('Tracks strip', () => {
     u.push({ seq: ++net.seq }); await u.e.refresh(); await u.settle()
     expect(u.text()).not.toContain('No record of')
     u.button('Update measures').click()
+    await vi.waitFor(() => expect(u.ran).toHaveLength(1))
     expect(u.ran.at(-1)!.params).toEqual({ valueName: 'A' })
+  })
+  it('Link and Draw cell go off by a second press, and what was said goes with its frame', async () => {
+    const u = await open()
+    await u.click(10); u.tool('Link').click(); expect(u.e.track.tool.value).toBe('link')
+    await u.settle(); u.tool('Link').click(); expect(u.e.track.tool.value).toBe('select')
+    u.key('b'); await u.settle(); expect(u.text()).toContain('Go to a frame inside the track')
+    await u.step(2); expect(u.text()).not.toContain('Go to a frame inside the track')
+  })
+  it('what an edit did is not said on a frame it is not about', async () => {
+    const u = await open()
+    await u.click(10); await u.step(2); net.answers = [cut]
+    let answer = () => {}
+    net.reply = (p, b) => { if (!p.endsWith('/labels/edits') || !b.action) return undefined; net.reply = () => undefined
+      return new Promise<Response>(r => { answer = () => { void fetch('/api/labels/edits', { method: 'POST', body: JSON.stringify(b) }).then(r) } }) }
+    u.key('b'); await new Promise(r => setTimeout(r, 30)); u.t.value = 0; answer(); await u.settle()
+    expect(u.tracks()[1]).toEqual([10, 11]); expect(u.e.note.value).toBeNull()
+  })
+  it('the tools are off from the press of Update measures until the run ends', async () => {
+    const u = await open()
+    net.given = [cut]; net.state = { updateWith: 'tracking.update_tracks', trackMeasured: { dims: '2D', windowMinutes: 3 } }
+    u.push({ seq: ++net.seq }); await u.e.refresh(); await u.settle(); await u.click(10); await u.step(1)
+    u.button('Update measures').click(); await vi.waitFor(() => expect(u.ran).toHaveLength(1)); await u.settle()
+    expect(u.tool('Break here').disabled).toBe(true); expect(u.button('Next')).toBeUndefined(); u.key('b'); await u.settle()
+    expect(net.sent).toEqual([])
   })
   it('nothing is wider than its place, with every tool and action up', async () => {
     const u = await open()
     await u.click(10); await u.step(1)
-    const bar = u.host.querySelector('.vw-edit-tools') ?? u.tool('Link').parentElement!
-    for (const el of [bar, u.host.querySelector('.vw-edit')!, u.host.querySelector('.track-strip') ?? u.host]) expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1)
+    for (const el of u.host.querySelectorAll('.vw-edit-bar, .vw-edit-row-in, .track-strip')) expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1)
   })
 })

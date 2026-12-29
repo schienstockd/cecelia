@@ -107,7 +107,9 @@ _is_probe_code_bug(e) = e isa MethodError || e isa UndefVarError
 # does; a protocol-25 worker would show the old smoothing.
 # 27: AF correction inside the worker samples bleedthrough over the whole frame; an older worker previews a
 # different correction from the one the run writes.
-const PREVIEW_PROTOCOL = 27
+# 28: AF correction handles floating-point images and leaves the empty part of an AF reference out of its
+# threshold; an older worker previews a different correction from the one the run writes.
+const PREVIEW_PROTOCOL = 28
 const PREVIEW_WORKER = joinpath(@__DIR__, "..", "..", "preview", "preview_worker.py")
 
 # `env` is the pixi env the worker runs in — `nothing` for the default (cellpose 4), `:cellpose_v3` for

@@ -6,6 +6,7 @@
   "purpose": "Join, split, swap or remove tracks by hand",
   "useWhen": ["A few tracks are wrong after tracking"],
   "notWhen": [
+    "Correcting by eye: use the viewer, Edit, Tracks",
     "Many tracks wrong: change the tracking settings and re-track",
     "Measures needed afterwards: use Correct tracks + measures"
   ],
@@ -29,7 +30,7 @@
       "type": "text",
       "default": "[]",
       "oneOff": true,
-      "tip": "Supplied by the correction page — a JSON list of edit ops"
+      "tip": "A JSON list of edits; to correct by hand, use Edit in the viewer"
     }
   ]
 }

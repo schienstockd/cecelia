@@ -45,15 +45,17 @@ _tu_same(a, b) = isequal(a[!, sort(names(a))], b[!, sort(names(b))])
         c = _tracked_project(dir)
         mask, rev = c.pixels(), store_rev(c.mask)
         a, b = c.first_, c.second
-        # 1 goes on with 2's cell; 2 gets 1's end; 3 is cut; 4 is removed; 5 loses its last cell
+        # 1 goes on with 2's cell; 2 gets 1's end; 3 is cut; 4 is removed: its first cell starts a track, its second joins 3
         link = c.track!("track_link"; track_id = 1, label = b[2])
         gb = track_link_give_back(c.stored(), link.frame, 1, b[2])
         c.track!("track_give_back"; track_id = gb.trackId, other = gb.other)
         c.track!("track_break"; label = b[3])
         c.track!("track_remove"; track_id = 4)
+        c.track!("track_start"; label = a[4])
+        c.track!("track_add"; track_id = 3, label = b[4])
         st = load_label_edits(c.img._dir, "A")
         ops = [op for e in st.edits for op in e.track.ops]
-        @test length(ops) > length(st.edits) == 4
+        @test length(ops) > length(st.edits) == 6
 
         ref = mktempdir()
         for f in (c.h5, c.tracks); cp(f, joinpath(ref, basename(f))); end
@@ -63,7 +65,9 @@ _tu_same(a, b) = isequal(a[!, sort(names(a))], b[!, sort(names(b))])
         @test res !== nothing || error(join(log, "\n"))
         got, got_tracks = c.table(), c.per_track()
         @test _tu_track(got, 1) == Set([a[1], b[2]]) && _tu_track(got, 2) == Set([a[2], b[1]]) && isempty(_tu_track(got, 4))
-        @test _tu_track(got, 3) == Set([a[3]])
+        @test _tu_track(got, 3) == Set([a[3], b[4]])
+        started = only(got.track_id[got.label .== a[4]])
+        @test started > c.n && _tu_track(got, started) == Set([a[4]])
         @test only(got.track_source[got.label .== b[2]]) == "popA"
         # the settings of the run before, found again: 2D, though the default is auto
         run = last(read_run_log(c.img))
@@ -81,10 +85,10 @@ _tu_same(a, b) = isequal(a[!, sort(names(a))], b[!, sort(names(b))])
         @test isempty(st.edits) && label_edits_match(st, c.mask)
         # one entry per edit, however many ops it took
         entries = load_corrections(c.img._dir, "A")["entries"]
-        @test [e["op"] for e in entries] == ["track_link", "track_give_back", "track_break", "track_remove"]
+        @test [e["op"] for e in entries] == ["track_link", "track_give_back", "track_break", "track_remove", "track_start", "track_add"]
         @test all(e -> e["runId"] == run["taskId"], entries) && reduce(vcat, [collect(e["ops"]) for e in entries]) |> length == length(ops)
         @test isempty(load_label_corrections(c.img._dir, "A")["entries"])
-        @test read_qc(c.img, "tracking.update_tracks", "A")["metrics"]["nOps"] == 4
+        @test read_qc(c.img, "tracking.update_tracks", "A")["metrics"]["nOps"] == 6
         @test read_qc(c.img, "tracking.track_measures", "A")["metrics"]["motionDims"] == 2
         # its record says what it measured with, so those measures are not computed a second time
         again = Cecelia._run_task(Cecelia.TrackMeasures(), c.img, Dict{String,Any}("valueName" => "A", "dims" => "2D",

@@ -3,7 +3,7 @@
 
 `backlog.py` reads the one list of open issues and closes, labels and comments on them; `agent_found.py`
 files them. Both go through `Gh`, which allows only the issue subcommands they need and GETs on this
-repo's issues and pull requests (docs/todo/JUDGE_WORKFLOW_PLAN.md, D14). Texts reach `gh` on stdin
+repo's issues and pull requests (docs/archive/JUDGE_WORKFLOW_PLAN.md, D14). Texts reach `gh` on stdin
 (`--body-file -`), never argv, except a close or reopen comment, which `safe` has checked.
 """
 from __future__ import annotations

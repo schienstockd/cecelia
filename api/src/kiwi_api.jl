@@ -205,7 +205,8 @@ end
 # Build `resolve` with `kiwi_pop_resolver`.
 function kiwi_slot_holds(s::AbstractDict, ref; resolve::Function = identity)::Bool
     string(get(s, "kind", "")) == "summary" || return false
-    get(s, "wholePops", false) === true && return false        # a proposal can't ask for it, and it draws other values
+    # a proposal can't ask for these, and they draw other values
+    any(k -> get(s, k, false) === true, ("wholePops", "sharedImages")) && return false
     g(k) = string(something(_kiwi_get(ref, k), ""))
     string(get(s, "ref", "")) == g("plot") || return false
     want_m = g("measure")
@@ -245,12 +246,12 @@ function kiwi_open_proposed_plot(puid::AbstractString, ref)
 end
 
 # One new board holding the proposed plot `ref`, named `name`; a taken name gets a number. → (status, `{ok, board, created}`)
-function _add_board_numbered(puid::AbstractString, name::AbstractString, ref; on_layout::Function = identity)
+function _add_board_numbered(puid::AbstractString, name::AbstractString, ref; kw...)
     entry = Dict{String,Any}(String(k) => v for (k, v) in pairs(ref) if !(String(k) in ("kind", "compareBy")))
     base = String(first(name, _KIWI_BOARD_NAME_MAX))
     compare = string(something(_kiwi_get(ref, "compareBy"), ""))
     for n in 1:20
-        st, out = _add_board(puid, n == 1 ? base : "$base ($n)", Any[entry]; compare_by = compare, on_layout)
+        st, out = _add_board(puid, n == 1 ? base : "$base ($n)", Any[entry]; compare_by = compare, kw...)
         st == 409 && occursin("duplicate_board_name", out) && continue
         st == 200 || return st, Dict{String,Any}("error" => string(get(JSON3.read(out), :error, "could not add the board")))
         return 200, Dict{String,Any}("ok" => true, "board" => string(JSON3.read(out).name), "created" => true)

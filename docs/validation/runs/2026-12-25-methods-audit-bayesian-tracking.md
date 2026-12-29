@@ -36,7 +36,7 @@ bc20f9fd929a  app/src/tasks/tracking/bayesian_tracking.json#params.minFrames
 12be114e41a1  app/src/tasks/tracking/bayesian_tracking.json#params.maxFrames
 d8e19e26977b  app/src/tasks/tracking/bayesian_tracking.json#params.floorKey
 940d6c5d63e8  app/src/tasks/tracking/bayesian_tracking.json#params.emptyText
-fbfd303ed95a  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
+8b1246332c9e  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
 4f53cda18c2b  app/src/tasks/tracking/bayesian_track_measures.json#citations
 bf32a34df042  app/src/tasks/tracking/cell_config.json#TrackerConfig
 7d051f210e63  pixi.toml#pypi-dependencies.btrack

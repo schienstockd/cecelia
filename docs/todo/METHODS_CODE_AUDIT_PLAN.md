@@ -267,7 +267,6 @@ The formulas and units the old sentences stated mostly held. What was missing wa
 judge the result. The audits filed 45 issues. Among the open ones that can change a published number:
 
 - **Tracking:** cells are lost well below the maximum speed (#3405), and in 2D after one missed frame (#3403).
-  Speeds can read low when Z is dropped for cells moving at random (#3340).
   The same cells can give different tracks on a Mac than on Linux or Windows (#3462).
 - **Behaviour:** HMM states depend on the order the measures are picked in (#3395); motif classes follow
   turning angle almost alone (#3401).
@@ -276,8 +275,7 @@ judge the result. The audits filed 45 issues. Among the open ones that can chang
   between sparse cells (#3432). A documented limit, with no open issue: drift padding still counts as an edge
   and as area after an *Edit image* step that doesn't carry the valid box, or inside that box after rigid or
   per-plane correction (`docs/SPATIAL.md` → *Drift padding*).
-- **Cleanup:** drift correction can leave fast or reversing motion in (#3249, #3250); intensities on a
-  smoothed version aren't comparable between images (#3265), and AF correction depends on detector gain (#3220) and caps floating-point images at 255 (#3221).
+- **Cleanup:** drift correction leaves fast motion in at its default smoothing, which is kept (QC warns above 2 px RMS); AF correction depends on detector gain (#3220).
 
 ## What is left
 

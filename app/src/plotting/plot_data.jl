@@ -731,6 +731,33 @@ function _replicate_key(uid::AbstractString, unit_map::AbstractDict, attr_map)
     (grp === nothing ? string(rep) : string(rep, " | ", grp), grp)
 end
 
+# The images that hold some of their replicate's series but not all: a series is a population, split by the
+# `group_col` level when there is one (`pooled`: the level alone). The replicate's value of each is then taken
+# over different images, so a difference between images reads as one between the series (Find leads drops such
+# movies: `_lead_same_movies`). Within one unit key, so a population a whole attribute group lacks flags nothing.
+function _uneven_images(df::DataFrame, col::AbstractString, unit_map::AbstractDict, attr_map;
+                        group_col::Union{Nothing,AbstractString}=nothing, pooled::Bool=false)::Set{String}
+    out = Set{String}()
+    issubset((:uID, :pop), propertynames(df)) || return out
+    held = Dict{String,Dict{NTuple{3,String},Set{String}}}()   # unit → series → its images
+    v = df[!, col]; pop = df.pop; uid = df.uID
+    vn = :value_name in propertynames(df) ? df.value_name : nothing
+    lv = group_col !== nothing && String(group_col) in names(df) ? df[!, String(group_col)] : nothing
+    for i in 1:nrow(df)
+        (v[i] isa Real && isfinite(v[i])) || continue
+        l = lv === nothing ? "" : lv[i]
+        (ismissing(l) || (l isa Real && !isfinite(l))) && continue
+        u = String(uid[i])
+        k = (pooled || vn === nothing ? "" : String(vn[i]), pooled ? "" : String(pop[i]), lv === nothing ? "" : _catkey(l))
+        unit = get!(() -> valtype(held)(), held, first(_replicate_key(u, unit_map, attr_map)))
+        push!(get!(() -> Set{String}(), unit, k), u)
+    end
+    for series in values(held)
+        union!(out, setdiff(union(values(series)...), intersect(values(series)...)))
+    end
+    out
+end
+
 # PER ANOTHER POPULATION: divide each unit's value by the size of a population in that same unit —
 # "specks in contact per nucleus", "contact area per nucleus". `per_counts` maps a unit key (the frame's
 # `uID`: an image, or a replicate after `_replicate_frame`) to that population's count there; it may be
@@ -806,6 +833,35 @@ function _attach_per!(result::Dict{String,Any}, per::Tuple)
     m isa AbstractString && (result["measure"] = string(m, " per ", per[1], per[2]))
     result
 end
+
+# The plotted cluster populations (`refs`: `"vn/path"`, or a bare path read as `pop_df` reads it) whose
+# clusters were picked before their run was re-run (`cluster_pop_stale_in`), so the values drawn may be of
+# other cells: `stalePops = {pops, images}`, absent when none is. `per` is read too — it divides them.
+# `expand`: a bare path means every segmentation of its run, as in `pop_df`.
+function _attach_stale_pops!(result::Dict{String,Any}, imgs, pop_type::PopTypeArg, refs;
+                             default_vn = nothing, per = nothing, expand::Bool = false)
+    _is_cluster_pop_type(pop_type) || return result
+    refs = String[String(r) for r in refs]
+    per === nothing || push!(refs, string(per[1], per[2]))
+    pops = Set{String}(); images = Set{String}()
+    for img in imgs
+        vn0 = resolve_value_name(img, default_vn)
+        read = expand ? _expand_cluster_pops(img, refs, pop_type, vn0) : refs
+        for (vn, paths) in _group_pops_by_value_name(read, vn0)
+            img_has_value_name(img, vn) || continue
+            m = stored_pop_tree(img, vn, string(pop_type); backfill_save = false)
+            m === nothing && continue
+            for path in paths
+                cluster_pop_stale_in(m, path, img) === nothing && continue
+                push!(pops, string(vn, path)); push!(images, img.uid)
+            end
+        end
+    end
+    isempty(pops) || (result["stalePops"] = Dict{String,Any}("pops" => sort!(collect(pops)),
+                                                             "images" => sort!(collect(images))))
+    result
+end
+_target_refs(targets) = String[string(t[1], t[2]) for t in targets]
 
 # The SuperPlot layer (Lord et al. 2020, SuperPlots, J Cell Biol 219(6):e202001064,
 # doi:10.1083/jcb.202001064): with the replicate as the unit, a dot is a replicate's mean, and the cells
@@ -984,7 +1040,7 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
                       group_by::Union{AbstractString,Nothing}=nothing, collapse_series::Bool=false,
                       raw_points::Bool=false, max_points::Int=1500, raw::Bool=false,
                       stat_unit::Symbol=:individual, image_agg::Symbol=:mean, composition::Bool=false,
-                      unit_map::Union{Nothing,AbstractDict}=nothing,
+                      unit_map::Union{Nothing,AbstractDict}=nothing, shared_images::Bool=false,
                       per_counts::Union{Nothing,AbstractDict}=nothing,
                       matrix_mode::Union{AbstractString,Nothing}=nothing,
                       measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
@@ -1005,6 +1061,10 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
     # each point is an image or a design unit/replicate: series carry `unitKeys`, and each dot its unit
     # (`pointUnits`, `_superplot!`) — what a paired test pairs and the plot links
     unit_points = false
+    # replicate as the unit: the images that hold only some of its series, left out with `shared_images`
+    uneven = Set{String}()
+    share_images(d, col; group_col = nothing) = (uneven = _uneven_images(d, col, unit_map, attr_map; group_col, pooled = collapse_series);
+                            shared_images && !isempty(uneven) ? d[.!in.(String.(d.uID), Ref(uneven)), :] : d)
     # matrix/heatmap pools the whole frame into one grid — handled before the per-series charts below.
     if chart_type == "matrix"
         matrix_mode === nothing && error("plot_summary_data: matrix needs a `matrix_mode` (profile | crosstab)")
@@ -1063,6 +1123,7 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         # nucleus, summed is no longer one, so those take the mean. Per nucleus this is the mean of the
         # images' ratios, where the measure branch below divides the replicate's totals.
         if stat_unit == :image && unit_map !== nothing
+            df = share_images(df, metric_label)
             (df, attr_map, rep_units) = _replicate_frame(df, unit_map, attr_map)
             ratio = metric_label == "proportion" || per_counts !== nothing
             df = _image_agg_frame(df, metric_label; agg = (image_agg == :sum && ratio) ? :mean : image_agg)
@@ -1074,6 +1135,8 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         # REPLICATE as the unit (`unit_map`: uID → the experiment design's replicate, e.g. date × mouse;
         # `_replicate_frame`): the images of one replicate pool into one unit before the collapse below,
         # so each dot is a mouse and n counts mice.
+        # not under a total: an image without a population adds nothing to it
+        (unit_map === nothing || image_agg == :sum) || (df = share_images(df, String(measure); group_col = group_by))
         # a replicate's denominator sums its images' counts — keyed before `attr_map` takes the unit keys
         (per_counts !== nothing && unit_map !== nothing) &&
             (per_counts = _per_counts_by_unit(per_counts, unit_map, attr_map))
@@ -1101,7 +1164,8 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
     # "% positive" chart without a second probe (it learns the measure TYPE the same way).
     mbool = !composed && asked_for_measure && measure !== nothing && String(measure) in names(df) &&
             _is_boolean_measure(df[!, String(measure)])
-    withgb(r) = (r["groupBy"] = (gb === nothing ? nothing : gb); r["measureBoolean"] = mbool; r)
+    withgb(r) = (r["groupBy"] = (gb === nothing ? nothing : gb); r["measureBoolean"] = mbool;
+                 isempty(uneven) || (r["unevenImages"] = Dict("images" => sort!(collect(uneven)), "leftOut" => shared_images)); r)
     # detected measure type (numeric vs categorical) so the panel can offer only the applicable
     # chart types (docs/PLOTS.md §2). Auto-detection is shared with track_props (`_is_categorical_col`).
     #
@@ -1902,6 +1966,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
                  stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired), fit), shares_changed) |>
         r -> _attach_cluster_names!(r, named) |>
         r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, [eff_vn]) |>
+        r -> _attach_stale_pops!(r, [img], pop_type, pops; default_vn = eff_vn, per, expand = true) |>
         r -> _attach_per!(r, per)
 end
 
@@ -1953,7 +2018,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                            group_by::Union{AbstractString,Nothing}=nothing, collapse_series::Bool=false,
                            raw_points::Bool=false, max_points::Int=1500, raw::Bool=false, stat_unit::Symbol=:individual, image_agg::Symbol=:mean, composition::Bool=false,
                            per::Union{Nothing,Tuple{<:AbstractString,<:AbstractString}}=nothing,
-                           unit_map::Union{Nothing,AbstractDict}=nothing,
+                           unit_map::Union{Nothing,AbstractDict}=nothing, shared_images::Bool=false,
                            matrix_mode::Union{AbstractString,Nothing}=nothing,
                            measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
                            category::Union{AbstractString,Nothing}=nothing,
@@ -1995,7 +2060,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                           nbins=nbins, normalize=normalize, by_image=(scope == :per_image),
                           group_by=group_by, var_cols=_plot_quantity_set(imgs, eff_vn, measure, granularity; pop_type), pop_order=pops,
                           collapse_series=collapse_series,
-                          raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map,
+                          raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map, shared_images=shared_images,
                           matrix_mode=matrix_mode, measures=measures, category=category,
                           separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                           attr_map=attr_map, attr_order=attr_order,
@@ -2006,6 +2071,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     _attach_hmm_fit!(result, fit)
     _attach_shares_changed!(result, shares_changed)
     _attach_cluster_names!(result, named)
+    _attach_stale_pops!(result, imgs, pop_type, pops; default_vn = eff_vn, per, expand = true)
     _maybe_region_density!(result, imgs, uids, matrix_mode, category, matrix_normalize, tissue_edge, granularity, [eff_vn])
 end
 
@@ -2209,6 +2275,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
                  stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired), fit), shares_changed) |>
         r -> _attach_cluster_names!(r, named) |>
         r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, first.(targets)) |>
+        r -> _attach_stale_pops!(r, [img], pop_type, _target_refs(targets); per) |>
         r -> _attach_per!(r, per)
 end
 
@@ -2222,7 +2289,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                            group_by::Union{AbstractString,Nothing}=nothing, collapse_series::Bool=false,
                            raw_points::Bool=false, max_points::Int=1500, raw::Bool=false, stat_unit::Symbol=:individual, image_agg::Symbol=:mean, composition::Bool=false,
                            per::Union{Nothing,Tuple{<:AbstractString,<:AbstractString}}=nothing,
-                           unit_map::Union{Nothing,AbstractDict}=nothing,
+                           unit_map::Union{Nothing,AbstractDict}=nothing, shared_images::Bool=false,
                            matrix_mode::Union{AbstractString,Nothing}=nothing,
                            measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
                            category::Union{AbstractString,Nothing}=nothing,
@@ -2266,7 +2333,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                           group_by=group_by,
                           var_cols=_targets_quantity_set(imgs, targets, measure, granularity; pop_type),
                           pop_order=targets, collapse_series=collapse_series,
-                          raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map,
+                          raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map, shared_images=shared_images,
                           matrix_mode=matrix_mode, measures=measures, category=category,
                           separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                           attr_map=attr_map, attr_order=attr_order,
@@ -2277,5 +2344,6 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     _attach_hmm_fit!(result, fit)
     _attach_shares_changed!(result, shares_changed)
     _attach_cluster_names!(result, named)
+    _attach_stale_pops!(result, imgs, pop_type, _target_refs(targets); per)
     _maybe_region_density!(result, imgs, uids, matrix_mode, category, matrix_normalize, tissue_edge, granularity, first.(targets))
 end

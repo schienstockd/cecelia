@@ -338,10 +338,22 @@ class LengthTest(unittest.TestCase):
         self.assertIsNone(self.length.problem(None))
 
     def test_footer_issue_lines_and_code_do_not_count(self):
-        body = ("one two\n\nFixes #12, #13\nCloses #4.\n```\n" + "code " * 200 + "\n```\n<!-- a comment -->\n- | —\n"
+        body = ("one two\n\nRefs #12, #13\n```\n" + "code " * 200 + "\n```\n<!-- a comment -->\n- | —\n"
                 + footer({"model": "claude-opus-5-5"}))
         self.assertEqual(self.length.words(body), 2)
         self.assertEqual(self.length.words("Fixes the plot for #12"), 5)
+
+    def test_an_issue_is_not_fixed_without_saying_what_was(self):
+        for bare in ("Fixes #12", "- Closes #12, #13.", "Fixes #12 and #13", "**Resolves #12**", "- Fixes #12: **fixed**", "Fixes #12 —",
+                     "Fixes #12, fixes #13", "Fixes GH-12", "Closes o/r#12"):
+            self.assertIn("one line per issue", self.length.problem(f"Plots load.\n\n{bare}\n"), bare)
+        for said in ("- Fixes #12: **fixed** — Plots load again.", "Fixes the plot for #12", "Refs #12", "Left: #12", "> Fixes #12", "`Fixes #12`", "```\nFixes #12\n```"):
+            self.assertIsNone(self.length.problem(said), said)
+
+    def test_a_bundle_of_fixes_keeps_room_for_the_rest(self):
+        line = "- Fixes #12: **fixed** — " + "word " * 30
+        self.assertIsNone(self.length.problem("\n".join([line] * 8 + ["Not checked: " + "word " * 100])))
+        self.assertEqual(self.length.words("- Fixes #12: **fixed** — " + "word " * 47), 10)   # 3 words before the sentence
 
     def test_the_hook_runs_it(self):
         hook = _load("_recital_len_test", _REPO / ".claude" / "hooks" / "check_commit_recital.py")

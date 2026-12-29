@@ -50,10 +50,10 @@ Functions taking each object as their first argument, by area — where the code
 |---|---|---|---|
 | model | 33 | 11 | 79 |
 | plots+boards | 14 | 15 | 38 |
+| gating |  | 2 | 63 |
 | ai+lab log | 40 |  | 24 |
-| gating |  | 2 | 62 |
 | qc+checks | 4 | 33 | 17 |
-| run history |  |  | 39 |
+| run history |  |  | 41 |
 | tracking+spatial |  |  | 35 |
 | tasks |  |  | 34 |
 | scheduler+chains | 19 |  | 4 |

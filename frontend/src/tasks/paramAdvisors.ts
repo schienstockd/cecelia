@@ -315,7 +315,8 @@ export interface MotionDims {
   confidence: string
   reason: string
   metrics?: { nSteps?: number; autocorrX?: number; autocorrY?: number; autocorrZ?: number
-              persist2D?: number; persist3D?: number }
+              persist2D?: number; persist3D?: number
+              zJitterShare?: number; zJitterAdded?: number }
 }
 
 /** Pure shaping of a fetched z-assessment into an advisory. Split out so it is testable without a fetch. */
@@ -351,13 +352,12 @@ export function motionDimsAdvisory(value: unknown, m: MotionDims | null): ParamA
       + `${f(mt.persist3D)} once z is included.` : ''
 
   // The Z-AXIS QUALITY flag — a separate signal from the recommendation. ok = real 3D motion,
-  // warn = borderline/uncertain, fail = z reads as jitter (anti-persistent, i.e. reversing).
-  const reversing = typeof aZ === 'number' && aZ <= 0
+  // warn = borderline/uncertain, fail = the detector judged z to be mostly jitter (the only measured 2D).
   const flagSev: Severity = m.dims === 3
     ? (m.confidence === 'high' ? 'ok' : 'warn')
-    : (reversing ? 'fail' : 'warn')
+    : (m.confidence === 'high' ? 'fail' : 'warn')
   const flagTip = flagSev === 'ok' ? 'z carries real migration'
-    : flagSev === 'fail' ? 'z reads as jitter — check, if cells move at random'
+    : flagSev === 'fail' ? 'z reads as jitter'
     : 'borderline — only just decided'
   const flag: DataFlag = { severity: flagSev, tip: flagTip }
 
@@ -372,10 +372,9 @@ export function motionDimsAdvisory(value: unknown, m: MotionDims | null): ParamA
     severity: 'warn',                     // the RECOMMENDATION is a mild note; severity of the DATA
     flag,                                 // is what `flag` carries — do not merge them
     message: `2D recommended${m.confidence === 'low' ? ' — uncertain' : ''}`,
-    tip: reversing
-      ? `z reverses direction step to step (autocorrelation ${f(aZ)}), which reads as jitter. `
-        + `Cells that move at random can look the same; for those, select 2D or 3D yourself.${persistence}`
-      : `z did not clear the migration cutoff (autocorrelation ${f(aZ)}).${persistence}`,
+    tip: typeof mt.zJitterShare === 'number'
+      ? `At least ${Math.round(100 * mt.zJitterShare)}% of the z step variance is jitter.${persistence}`
+      : `${m.reason}${persistence}`,
   }
 }
 

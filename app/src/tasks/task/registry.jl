@@ -72,6 +72,47 @@ end
 const _CUSTOM_TASK_SOURCE = Dict{String, @NamedTuple{path::String, tier::Int,
                                                      plugin::Union{String,Nothing}}}()
 
+# Which module files registered each concrete task type, and the types two of them did. Every module is
+# `include`d into the one `Cecelia` module and Julia accepts an identical struct twice, so a fork that
+# kept the struct name shares the TYPE: the file loaded last supplies the methods, whichever file holds
+# the `fun_name`. Losing registrations count: their methods are loaded too. A conflict stays until
+# restart even when a file is deleted (its methods stay loaded), unless every other file is gone when
+# the type is registered again.
+const _CUSTOM_TYPE_FILES     = Dict{DataType, Vector{String}}()
+const _CUSTOM_TYPE_CONFLICTS = Dict{DataType, Vector{String}}()
+
+# Note that module file `path` registers `task`'s type. Not a `CompositeTask`: one type for every composite.
+function _note_task_type_file!(task::CciaTask, path::String)
+    task isa CompositeTask && return
+    T = typeof(task)
+    lock(_CUSTOM_TASK_LOCK) do
+        files = filter(p -> p == path || isfile(p), get(_CUSTOM_TYPE_FILES, T, String[]))
+        path in files || push!(files, path)
+        _CUSTOM_TYPE_FILES[T] = files
+        length(files) > 1 ? (_CUSTOM_TYPE_CONFLICTS[T] = sort(files; by = splitpath)) :
+                            delete!(_CUSTOM_TYPE_CONFLICTS, T)
+    end
+    nothing
+end
+
+# The files that share the type behind `fun_name` — `(type name, files)`, no files when only one defines
+# it. A module may register a built-in's type under its own name and define nothing, so a built-in's
+# counts only when the module's file replaced its `_run_task`.
+function _task_type_conflict(fun_name::AbstractString)::Tuple{String, Vector{String}}
+    fn = String(fun_name)
+    lock(_CUSTOM_TASK_LOCK) do
+        task = @something(get(_BUILTIN_TASKS, fn, nothing), get(_CUSTOM_TASKS, fn, nothing), Some(nothing))
+        task === nothing && return ("", String[])
+        T = typeof(task)
+        haskey(_BUILTIN_SPEC_PATHS, T) || return (string(nameof(T)), copy(get(_CUSTOM_TYPE_CONFLICTS, T, String[])))
+        noted = get(_CUSTOM_TYPE_FILES, T, String[])
+        isempty(noted) && return (string(nameof(T)), String[])
+        ran = Set(String(m.file) for m in methods(_run_task, Tuple{T, Vararg}))
+        files = filter(in(ran), noted)
+        (string(nameof(T)), isempty(files) ? files : ["(built-in)"; files])
+    end
+end
+
 # Set by `load_custom_modules!` around each `Base.include` so `register_task!` can tell WHICH file is
 # registering without changing its signature — a dropped module's `.jl` calls `register_task!` exactly
 # as documented, and stays unaware that tiers exist.
@@ -135,10 +176,15 @@ The loser is recorded in [`custom_task_clashes`](@ref) and surfaced in Settings;
 dropped. This is what stops an installed plugin quietly taking over a name the user's own drop-in
 module already uses.
 
+A second file registering the same task TYPE makes every name of that type refuse to run
+(`custom_task_conflict_error`): the two files share its methods.
+
 Always returns `task`, registered or not: a module's `.jl` must not fail to load merely because it
 lost a name — its other tasks may be fine, and the clash is reported rather than thrown.
 """
 function register_task!(fun_name::AbstractString, task::CciaTask; spec::AbstractString)
+    # first: a registration that fails or loses the name below still has its methods loaded
+    _LOADING_SOURCE[] === nothing || _note_task_type_file!(task, String(_LOADING_SOURCE[].path))
     isfile(spec) ||
         throw(ArgumentError("register_task!(\"$fun_name\"): spec file not found: $spec"))
     fn  = String(fun_name)

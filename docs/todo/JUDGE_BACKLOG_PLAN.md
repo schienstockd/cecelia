@@ -2,10 +2,10 @@
 
 **Status:** in progress (2026-12-23), approved by the maintainer. Night repair merged (#3274); S1 (#3289), S2 (#3350),
 S3 (#3351), S4 (#3353), S5, S6 and S7 built; the open issues cleaned up
-([`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4). Left: the cap (D5), off until the maintainer decides, and S6's four weekly
+([`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4). The cap (D5) was never on and its code was removed on 29 December; whether to have one is the maintainer's decision. Left: S6's four weekly
 samples (`judge-rejections`: the first on 31 December).
 **Replaces:** this file's earlier plan (reserve a window, queue less, honest count), and the open parts of
-[`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](JUDGE_DECIDE_TRIAGE_PLAN.md).
+[`JUDGE_WORKFLOW_PLAN.md`](../archive/JUDGE_WORKFLOW_PLAN.md) and [`JUDGE_DECIDE_TRIAGE_PLAN.md`](../archive/JUDGE_DECIDE_TRIAGE_PLAN.md).
 **Changes:** [`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md) D2 and D9 (S2).
 
 ## Goal
@@ -72,6 +72,8 @@ and 78. That assumes authors comply.
    with the label `declined`. The cap never closes a wrong result, the maintainer's own issue or a user's
    report. A filing that matches a declined issue is noted there and the issue stays closed, unless it now
    shows a wrong result. One declined because ordinary use doesn't hit it comes back only when a real run did.
+   *The cap was never on, and its code was removed on 29 December (`ISSUE_FILING_PLAN.md` I4); whether to have one is the
+   maintainer's decision. The rest, a filing that matches a declined issue, holds.*
 6. **D6 — An audit fixes what it finds in its own PR**, and files only what D3 allows.
 7. **D7 — The fix PR closes its issue.** No scheduled re-check. The night's fix of a wrong result is checked
    before it merges, by a test that fails without it and by the maintainer (D9). A session the maintainer
@@ -144,9 +146,9 @@ makes wrong.
     maintainer answering again.
   - 172 of the record's bugs that could be wrong results had no issue. Most were answered already, a duplicate, fixed
     on main or minor; 14 were filed (#3354–#3367).
-  - The cap is in the code but off (`OTHERS_CAP`) until the clean-up has labelled the older issues: before that it
-    would close wrong results nobody labelled. It is still off after it, for the maintainer to decide
-    ([`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4).
+  - The cap was in the code but off until the clean-up had labelled the older issues: before that it
+    would close wrong results nobody labelled. It stayed off after it, and its code was removed on
+    29 December ([`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) I4).
   - *Held until the clean-up* (24 to 26 December, asked for with [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md)): nothing
     unattended wrote to an issue opened before S5 merged, but for a merged fix PR closing its own. Removed after the
     maintainer went through them; every unattended step still goes through `issues.unattended()`.
@@ -157,7 +159,7 @@ makes wrong.
   - The nights skip missing tests (`tv-…`) and leave their issues as they are, for good (D3). One night before S5 they were 7 of the 12 bugs worked.
   - A question for the maintainer stays a label (`decide`). One of the maintainer's own issues joins with the label
     `bug`, and is never closed by an answer of verify's: it asks instead.
-  - The findings-flow chart is gone: it was drawn from the bug records. The weekly chart's panel c counts the open
+  - The findings-flow chart is gone: it was drawn from the bug records. The weekly chart's issue panel counts the
     issues instead.
   - A stranded commit is an issue labelled `decide`, not a bug record; it closes itself once landed or deleted. No
     agent verifies or fixes it.

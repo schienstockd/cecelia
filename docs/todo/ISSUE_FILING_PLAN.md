@@ -1,9 +1,9 @@
 # Fewer, shorter issues — file what ordinary use hits, one issue per cause
 
-**Status:** approved by the maintainer (2026-12-24). I1–I4 done; the cap is off and the *Check* below is left. As built: *The list* in
+**Status:** approved by the maintainer (2026-12-24). I1–I4 done; the *Check* below is left. As built: *The list* in
 [`WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md). Comes after S5 of [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) and before its clean-up of the open issues.
 **Changes there:** D3 (what may be filed), D4 (what verify closes), sentence 5, and what S6 reports.
-**Picks up:** pooling by root cause, proposed in [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) Part 4 and not built.
+**Picks up:** pooling by root cause, proposed in [`JUDGE_WORKFLOW_PLAN.md`](../archive/JUDGE_WORKFLOW_PLAN.md) Part 4 and not built.
 
 ## Goal
 
@@ -120,8 +120,9 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
   issue with the same cause. 92 kept, 4 of those
   reopened after an accidental closing, all shortened and labelled. That is more than the 60 expected, as only true
   repeats were merged: issues to fix together stay apart, and share an area. 65 are wrong results and 27 count towards
-  the cap, so 25 would close two the maintainer had just chosen to keep. It stays off until they decide, when
-  the first two weeks are counted (about 8 January 2027; see *Check*). The kept ones are open to verify like any other: it
+  the cap, so 25 would close two the maintainer had just chosen to keep. It never went on, and its unused code was
+  removed on 29 December. Whether to have one is the maintainer's decision, on the number of open issues that aren't
+  wrong results (27 here) at the two-week count, about 8 January 2027; it is built then if so. The kept ones are open to verify like any other: it
   reads the code, so it may still close one (JUDGE_BACKLOG_PLAN D4), and one it finds outside ordinary use (D7 here).
 
 I1 and I2 are one PR: scripts leave questions open that only I2's verify answers. I3 follows. I4 needs both.
@@ -146,4 +147,5 @@ fewer, the cut-offs below miss a rule that does nothing. Before the rule, 25% of
 - **8 or more that belonged with others:** the same for D3.
 
 Separately, every two weeks from I1, count filed against closed **by a merged fix**. Clean-up, merged repeats and `declined` don't
-count. More filed than fixed: filing is still too cheap, and audits pause until the list shrinks.
+count. More filed than fixed: filing is still too cheap, and audits pause until the list shrinks. The first count also
+gives the maintainer the number of open issues that aren't wrong results (27 on 26 December), to decide on a cap (I4).

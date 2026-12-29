@@ -4,13 +4,19 @@
 # A lead's plot is a board of its own: the slot carries the lead (`state.lead`), which the claim box shows and sends back
 # as the claim's `source`. It is opened again only while it still shows what the engine compared; changed, a new one is made.
 
-# Whether a plot spec's panel offers the measure. `expand_board` checks a fixed list of measures; a spec that finds
-# its measures in the data (`obsMeasurePatterns`) accepts any name there and would draw an empty panel.
-function _leads_spec_offers(spec, measure::AbstractString)::Bool
+# The table columns the panel's picker hides (`STRUCTURAL_COL`, frontend utils/measureGroups.ts).
+const _LEADS_STRUCTURAL_COL = r"^(?:label$|bbox[-_]|centroid[-_]|inertia_tensor)"
+
+# Whether a plot spec's panel can draw the measure: it is in the spec's list, matches a name the spec looks for in the data,
+# or is a size, shape or marker column of the images, for a spec that takes those (`channelMeasures`).
+function _leads_spec_offers(spec, measure::AbstractString, set::CciaSet, pops)::Bool
     ds = something(_kiwi_get(spec, "dataSource", nothing), Dict{String,Any}())
     fixed = something(_kiwi_get(ds, "measureOptions", nothing), Any[])
     patterns = something(_kiwi_get(ds, "obsMeasurePatterns", nothing), Any[])
-    any(==(measure), fixed) || any(p -> occursin(string(_kiwi_get(p, "match", "\0")), measure), patterns)
+    any(==(measure), fixed) && return true
+    any(p -> occursin(string(_kiwi_get(p, "match", "\0")), measure), patterns) && return true
+    _kiwi_get(ds, "channelMeasures", false) === true && !occursin(_LEADS_STRUCTURAL_COL, measure) || return false
+    any(measure in Cecelia._var_measure_set(img, first(Cecelia._split_pop_ref(p, ""))) for img in images(set), p in pops)
 end
 
 """
@@ -22,11 +28,12 @@ The plot that shows a lead's own numbers, one point per replicate: one entry of 
 function leads_plot(uid::AbstractString, set::CciaSet, contrast::AbstractDict)
     c = lead_contrast_from(contrast)
     limits = lead_plot_limits(set, c)
-    limits.uneven && return nothing, "Some movies have only one of the two populations: the comparison leaves them out, a plot can't"
+    limits.one_sided && return nothing, "Some replicates have no movie with both populations: the comparison leaves them out, a plot can't"
     limits.unplaced && return nothing, "Some movies have no replicate in the design: the comparison leaves them out, a plot can't"
     specs = plot_spec_index()
+    c.pop_type == "labels" && return nothing, "No plot shows all cells of a segmentation yet"
     ids = c.granularity == :track ? ("track_measures",) : ("cell_properties", "spatial_cell_properties")
-    k = findfirst(id -> haskey(specs, id) && _leads_spec_offers(specs[id], c.measure), ids)
+    k = findfirst(id -> haskey(specs, id) && _leads_spec_offers(specs[id], c.measure, set, c.pops), ids)
     k === nothing && return nothing, "No plot shows $(leads_measure_words(c.measure)) yet"
     # a canvas compares by up to two attributes
     length(c.attr) > 2 && return nothing, "A plot can't be split by more than two attributes"
@@ -36,6 +43,7 @@ function leads_plot(uid::AbstractString, set::CciaSet, contrast::AbstractDict)
                             "statUnit" => "replicate", "imageAgg" => "mean",
                             "compareBy" => isempty(c.attr) ? "summarised" : join(c.attr, ","))
     limits.share && (plot["wholePops"] = true)
+    limits.uneven && (plot["sharedImages"] = true)
     want = try _leads_board(load_project(String(uid)), plot) catch e
         e isa BoardSpecError || rethrow()
         @warn "Leads: a lead's plot can't be made" plot error = e.msg
@@ -49,12 +57,13 @@ function leads_plot(uid::AbstractString, set::CciaSet, contrast::AbstractDict)
     plot, ""
 end
 
-_leads_board(proj, plot) = expand_board(proj, "lead", Any[filter(kv -> first(kv) != "compareBy", plot)]; compare_by = plot["compareBy"])
+_leads_board(proj, plot) = expand_board(proj, "lead", Any[filter(kv -> first(kv) != "compareBy", plot)]; compare_by = plot["compareBy"], measure_checked = true)
 
 # The charts whose points are replicates: either still shows the lead's values.
 const _LEADS_UNIT_CHARTS = ("boxplot", "strip", "violin", "points", "bar")
 # What of a slot decides the values it draws (`board_layout_summary`), its populations and chart apart.
-const _LEADS_SLOT_KEYS = ("kind", "ref", "measure", "popType", "groupBy", "statUnit", "imageAgg", "perPop", "wholePops")
+const _LEADS_SLOT_KEYS = ("kind", "ref", "measure", "popType", "groupBy", "statUnit", "imageAgg", "perPop", "wholePops",
+                          "sharedImages")
 
 # Does slot `s` of board `b` hold this lead's plot, still showing what the engine compared? `want`: the same
 # summary of the board a click would make. PURE → tested.
@@ -92,7 +101,7 @@ function leads_open_plot(uid::AbstractString, id::AbstractString, lead_id::Abstr
                             "leads" => n("lead"), "maybes" => n("maybe"), "count" => m["count"],
                             _leads_scope(item)..., "attrs" => m["replicate"]["attrs"])
     name = join([item["verdict"] == "lead" ? "Lead" : "Maybe", item["measureLabel"], join(item["sides"], ", ")], " · ")
-    _add_board_numbered(uid, name, plot; on_layout = l -> (l["contents"][1]["state"]["lead"] = lead))
+    _add_board_numbered(uid, name, plot; measure_checked = true, on_layout = l -> (l["contents"][1]["state"]["lead"] = lead))
 end
 
 # ── The claim ────────────────────────────────────────────────────────────────────────────────────────

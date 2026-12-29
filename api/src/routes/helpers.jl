@@ -201,10 +201,13 @@ function _enriched_run_log(img::CciaImage)
     for (i, e) in pairs(entries)
         d = Dict{String,Any}(String(k) => v for (k, v) in pairs(e))
         fun = String(get(d, "fun", ""))
+        # as the run ran them, like task history: a param added since reads as its `absentDefault`
+        # rather than being absent, which an agent would fill with today's default
+        p = get(d, "params", nothing)
+        p isa AbstractDict && (d["params"] = Cecelia.run_params_as_ran(fun, p))
         try
             task = Cecelia._task_from_fun_name(fun)
             if _fun_writes_image_version(task)
-                p = get(d, "params", nothing)
                 params = p isa AbstractDict ? Dict{String,Any}(String(k) => v for (k, v) in p) : Dict{String,Any}()
                 name = Cecelia.task_output_name(fun, params)
                 isempty(name) && (name = Cecelia._spec_output_value_name(task, ""))

@@ -5,7 +5,7 @@
 import type { ViewerMeta } from '../volumeViewer'
 import { drawsTracksOf, labelRows, SEG_STRIDE, trackIdHex, zPlaneOf, type OverlayPayload, type SegmentBuffer } from '../viewerOverlays'
 import type { MaskPopLayer } from '../maskPopTable'
-import { MEDIA_BG, WHITE } from '../../plots/fixedColours'
+import { MEDIA_BG, OVERLAY_GREY, WHITE } from '../../plots/fixedColours'
 import { readableOn, tokenColour } from '../colour'
 import type { LabelEditState } from './labelEdit'
 import { undoKey } from '../undoKey'
@@ -95,7 +95,7 @@ export function trackCells(s: ShownTracks, id: number, voxelUm: ViewerMeta['voxe
   const c = s.payload.cells
   return (s.byTrack.get(id) ?? []).map(r => cellAt(c, r, voxelUm))
 }
-const cellAt = (c: OverlayPayload['cells'], r: number, [vx, vy, vz]: ViewerMeta['voxelUm']): TrackCell => ({
+export const cellAt = (c: OverlayPayload['cells'], r: number, [vx, vy, vz]: ViewerMeta['voxelUm']): TrackCell => ({
   label: c.label![r], t: Math.round(c.t?.[r] ?? 0), x: (c.x?.[r] ?? 0) / (vx || 1) + 0.5, y: (c.y?.[r] ?? 0) / (vy || 1) + 0.5,
   z: zPlaneOf(c.z?.[r] ?? 0, vz) })
 
@@ -106,7 +106,7 @@ export function numberedCells(s: ShownTracks, t: number, voxelUm: ViewerMeta['vo
   return out
 }
 
-/** The mask coloured by track: a cell its track's colour, one in no track white (`maskPopTable`). */
+/** The mask coloured by track: a cell its track's colour, one in no track grey (`maskPopTable`): white is the selected one. */
 export function trackMaskLayer(s: ShownTracks): MaskPopLayer {
   const { label = [] } = s.payload.cells
   const by = new Map<string, number[]>()
@@ -115,10 +115,11 @@ export function trackMaskLayer(s: ShownTracks): MaskPopLayer {
     for (const r of rows) g.push(label[r])
     by.set(hex, g)
   }
-  return { payload: { cells: { label }, pops: [...by].map(([colour, labels], i) => ({ path: `/${i}`, colour, labels })) }, rest: WHITE }
+  return { payload: { cells: { label }, pops: [...by].map(([colour, labels], i) => ({ path: `/${i}`, colour, labels })) }, rest: OVERLAY_GREY }
 }
 
-/** How far the lines of the tracks that are not selected are darkened. */
+/** The tracks that are not selected: how wide their lines are (image pixels), and how far they are darkened. */
+export const OTHER_TRACKS_PX = 1
 export const OTHER_TRACKS_DIM = 0.5
 export function dimSegments(s: SegmentBuffer, by = OTHER_TRACKS_DIM): SegmentBuffer {
   const data = new Float32Array(s.data)
@@ -130,7 +131,7 @@ export function dimSegments(s: SegmentBuffer, by = OTHER_TRACKS_DIM): SegmentBuf
 
 export type EditStrip = 'cells' | 'tracks'
 export type TrackTool = 'select' | 'link' | 'draw'
-/** The strip's buttons; Break is not a tool, it acts at once. */
+/** The strip's keys; its buttons are all but Select, which is on when none is. Break is not a tool, it acts at once. */
 export const TRACK_TOOLS: { value: TrackTool | 'break'; name: string; key: string; tip: string }[] = [
   { value: 'select', name: 'Select', key: 'V', tip: 'Click a cell to select its track' },
   { value: 'link', name: 'Link', key: 'L', tip: 'Click the cell the selected track goes on with' },
@@ -140,27 +141,29 @@ export const TRACK_TOOLS: { value: TrackTool | 'break'; name: string; key: strin
 /** The strip's rows in the viewer's shortcuts popover. */
 export const TRACK_SHORTCUTS: { keys: string; what: string }[] = [
   ...TRACK_TOOLS.map(t => ({ keys: t.key, what: `${t.name}: ${t.tip.toLowerCase()}` })),
+  { keys: ', / .', what: 'Previous / next flag' },
   { keys: 'Esc', what: 'Back to Select, then clear the selection' },
 ]
 
-export type TrackCommand = { do: 'tool'; tool: TrackTool } | { do: 'break' | 'undo' | 'redo' | 'escape' }
+export type TrackCommand = { do: 'tool'; tool: TrackTool } | { do: 'break' | 'undo' | 'redo' | 'escape' } | { do: 'flag'; by: 1 | -1 }
 /** What a key press means while the Tracks strip is on, or null when it isn't its. */
 export function trackCommand(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'target'>): TrackCommand | null {
   const history = undoKey(e), k = e.key.toLowerCase()
   if (history) return { do: history }
   if (takesText(e.target as HTMLElement | null) || e.ctrlKey || e.metaKey || e.altKey) return null
   if (k === 'escape') return { do: 'escape' }
+  if (k === ',' || k === '.') return { do: 'flag', by: k === '.' ? 1 : -1 }
   const v = TRACK_TOOLS.find(t => t.key.toLowerCase() === k)?.value
   return !v ? null : v === 'break' ? { do: 'break' } : { do: 'tool', tool: v }
 }
 
 // ── Wording ──────────────────────────────────────────────────────────────────────
 
-/** The one line on the image. `here`: the selected track has a cell in this frame. */
-export function trackHint(tool: TrackTool, track: number, here: boolean): string {
+/** The one line on the image. `here`: the selected track has a cell in this frame. `loose`: a cell in no track is on offer. */
+export function trackHint(tool: TrackTool, track: number, here: boolean, loose?: number): string {
   if (tool === 'link') return `Click the cell track ${track} should go on with`
   if (tool === 'draw') return track && !here ? `Draw round the cell: it joins track ${track}` : 'Draw round a cell to add it'
-  if (!track) return 'Click a cell to select its track'
+  if (!track) return loose ? 'To add this cell to a track, select the track first, then click the cell' : 'Click a cell to select its track'
   return here ? `Track ${track}. Step to the first wrong frame, then L or B` : `Track ${track} has no cell in this frame`
 }
 
@@ -169,8 +172,12 @@ export function trackHint(tool: TrackTool, track: number, here: boolean): string
 export function linkWarning(id: number, { mothers: m, daughters }: { mothers: { joined: number; cut: number }; daughters?: number[] }): string {
   return [m.joined ? `Track ${m.joined} loses a daughter` : '',
           m.cut ? `The end cut off is no daughter of track ${m.cut} any more` : '',
-          daughters?.length ? `Track ${id} stays beside its daughter${daughters.length > 1 ? 's' : ''} ${daughters.join(', ')}` : ''].filter(Boolean).join('. ')
+          besideDaughters(id, daughters)].filter(Boolean).join('. ')
 }
+const besideDaughters = (id: number, ds: number[] = []) => ds.length ? `Track ${id} stays beside its daughter${ds.length > 1 ? 's' : ''} ${ds.join(', ')}` : ''
+/** The same before a cell is drawn or added into track `id` (`link-preview` with a frame). `mother`: 0 for none. */
+export const familyWarning = (id: number, { daughters, mother }: { daughters: number[]; mother: number }): string =>
+  [besideDaughters(id, daughters), mother ? `Track ${mother} stays beside its daughter ${id}` : ''].filter(Boolean).join('. ')
 
 export const framesText = (cells: { t: number }[]): string => !cells.length ? '' :
   `Frames ${cells[0].t} to ${cells[cells.length - 1].t}, ${cells.length} cell${cells.length === 1 ? '' : 's'}`

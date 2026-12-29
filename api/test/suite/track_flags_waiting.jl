@@ -49,7 +49,14 @@
         @test kinds(plain) == ["gap", "touch"] && Set(flag(plain, "gap").trackIds) == Set([1, 2])
         @test flag(plain, "touch").op.trackIds == [4, 5]
         r = scan()
-        @test r.issues == plain.issues && (r.seq, r.stamp) == (0, state().tracks.stamp) && !haskey(plain, :seq)
+        # the cells a flag is about: the last of track 1 and the first of track 2
+        @test [(c.label, c.t) for c in flag(r, "gap").cells] == [(12, 2), (24, 4)]
+        @test isempty(r.paths) && !isempty(plain.paths)
+        # the scan with the edits also names the cells still in one outline
+        joint(r) = [(c.label, c.t) for c in flag(r, "touch").joint]
+        alike(a, b) = (bare(r) = [delete!(copy(i), :joint) for i in r.issues]; bare(a) == bare(b))
+        @test joint(r) == [(32, 2), (33, 3), (34, 4), (35, 5)] && !haskey(flag(plain, "touch"), :joint)
+        @test alike(r, plain) && (r.seq, r.stamp) == (0, state().tracks.stamp) && !haskey(plain, :seq)
 
         # linked: the gap is gone for the scan with the edits only
         act("track_link"; trackId = 1, label = 24)
@@ -60,8 +67,16 @@
         # drawn into the gap without a track: a flag of its own, where it was drawn (µm)
         cell = act("draw"; t = 3, z = 0, points = corners(5, 4, 3, 3)).cell
         r = scan(); f = flag(r, "new")
+        @test [(c.label, c.t) for c in f.cells] == [(cell, 3)]
         @test (f.atT, f.centroid, f.op.labels, f.trackIds) == (3, [0.5 * 6, 0.5 * 5], [cell], [])
         @test "gap" in kinds(r)
+        # it goes once the cell is in a track: one of its own, or the one it was drawn for
+        act("track_start"; label = cell); @test !("new" in kinds(scan())); act("undo")
+        act("track_add"; trackId = 2, label = cell)                # before the first cell of 2
+        r = scan(); @test !("new" in kinds(r)) && flag(r, "gap").atT == 2
+        act("track_link"; trackId = 1, label = cell)
+        @test kinds(scan()) == ["touch"]; act("undo"); act("undo")
+        @test "new" in kinds(scan())
         fine(key) = @test _post(api_track_flag_fine, Dict{String,Any}("projectUid" => pu, "imageUid" => iu,
                                 "valueName" => "A", "key" => key, "fine" => true))[1] == 200
         fine(f.key); @test !("new" in kinds(scan())) && only(scan().fine).kind == "new"
@@ -77,6 +92,7 @@
         for t in 2:5
             act("erase"; t, z = 0, size = 5, points = [[3 + t, 25]])
             t < 5 && @test !haskey(flag(scan(), "touch"), :outlineFixed)
+            @test joint(scan()) == [(30 + u, u) for u in t+1:5]
         end
         r = scan()
         @test r.unfinished == 1
@@ -85,7 +101,12 @@
         act("track_link"; trackId = 4, label = 56)
         @test !("touch" in kinds(scan())) && "touch" in kinds(scan(""))
         for _ in 1:5; act("undo"); end
-        @test scan().issues == plain.issues
+        @test alike(scan(), plain)
+
+        # the cells changed places, half linked: 4 goes on as 3, and what is left is between 3 and 5. The outlines are as before
+        act("track_link"; trackId = 4, label = 36)
+        r = scan(); @test flag(r, "touch").op.trackIds[2] == 5 && joint(r) == [(32, 2), (33, 3), (34, 4), (35, 5)]
+        act("undo")
 
         # a flag called fine on a redrawn cell: still fine once the cell is measured as drawn
         before = flag(scan(), "gap").key
@@ -110,6 +131,12 @@
         write_tiny_table(table, cells; place)                      # the replay is kept until the table or the log moves
         st, r = ask()
         @test st == 422 && occursin("no longer fits", r.error)
+
+        # segmented again: the edits are of another mask and left out, and the scan still names the state's number
+        rm(joinpath(p, "0"); recursive = true)
+        level = zcreate(UInt32, g, "0", size(vol)...; chunks = (32, 32, 1, 1)); vol[1, 1, 1, 1] = 99; level[:, :, :, :] = vol
+        s = state(); r = scan()
+        @test s.foreign == 2 && s.seq > 0 && (r.seq, r.stamp) == (s.seq, s.tracks.stamp)
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
     end

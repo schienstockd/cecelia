@@ -18,7 +18,7 @@ Containment: read-only tools, a detached worktree at the pinned SHA under `agent
 session persisted. The issue text is data in the prompt; the answer is schema-validated.
 
 `--write` is the nightly fix window's: it files what only the local log knows (`backlog.intake`), verifies against
-origin/main up to `--cap`, puts the answers on the issues, then holds the list to its cap (`backlog.enforce_cap`).
+origin/main up to `--cap`, and puts the answers on the issues.
 Issues that aren't wrong results wait while `--unless-queued` fix sessions wait already: the fix comes first.
 
 Usage:
@@ -305,9 +305,9 @@ def nightly(gh: "_t.Any", *, sha: str, cap_usd: float, until: float | None = Non
             queued: _t.Callable[[dict], int] | None = None, agent: _t.Callable | None = None,
             events: _t.Sequence[dict] | None = None, path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None,
             heads: _t.Callable = merged_pr_heads, now: _dt.datetime | None = None, **intake: _t.Any) -> dict:
-    """`--write`: file what only this machine knows, verify, put each answer on its issue, hold the cap. The
+    """`--write`: file what only this machine knows, verify, and put each answer on its issue. The
     summary, with `said` (what became of each), `repros` (`agent_found.edited_repros`, answered here and not on GitHub:
-    `back` with an issue, or `gone`) and `declined` (what the cap closed). `queued(list)`: how many fix sessions the
+    `back` with an issue, or `gone`). `queued(list)`: how many fix sessions the
     list holds already (default `review.queue_size`). `cap_usd` is the night's: what its earlier runs spent counts."""
     backlog = _load_sibling("backlog")
     events = backlog.intake(gh, sha=sha, events=list(read_events() if events is None else events), path=path, **intake)
@@ -352,8 +352,6 @@ def nightly(gh: "_t.Any", *, sha: str, cap_usd: float, until: float | None = Non
         back["back" if live else "gone"] += 1
         print(f"verify: {b['key']}, whose test was edited: {b['verify']['verdict']}" + (f", issue {n}" if n else "")
               + f". {b['verify'].get('effect', '')}")
-    if backlog.OTHERS_CAP is not None:
-        summary["declined"] = backlog.enforce_cap(gh, backlog.load(gh, events=events, path=path)["bugs"])
     return {**summary, "said": said, "repros": back, "open": len(rec["bugs"]), "outside": path_misses(answered + looked, repo_result_paths(_REPO))}
 
 
@@ -386,8 +384,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"judge-verify at {sha[:8]}: {done['verified']} verified"
           + (" (" + ", ".join(f"{n} {k}" for k, n in sorted(done["said"].items())) + ")" if done.get("said") else "")
-          + f", {done['failed']} failed, {done['waiting']} still waiting"
-          + (f", {len(done['declined'])} declined over the cap" if done.get("declined") else "") + f" · ${done['usd']:.2f}",
+          + f", {done['failed']} failed, {done['waiting']} still waiting · ${done['usd']:.2f}",
           file=sys.stderr if args.only else sys.stdout)
     if any((done.get("repros") or {}).values()):
         print(f"judge-verify: {sum(done['repros'].values())} edited repro tests checked, {done['repros']['back']} wrong results back")

@@ -138,7 +138,7 @@ extracting it into a shared `GestureLine` (muted, 2xs, `<kbd>` for keys) with a 
 |---|---|---|
 | 37 | **Wrong copy:** the channel-name tooltip promises a click that does nothing. Make the name toggle visibility or drop the tip | `VwChannelsSection.vue:174-175` |
 | 38 | **Silent no-op:** Duplicate with a full board. Disable it with "No free slot — add a row in ⚙" | `LayoutCanvas.vue:296-297` |
-| 13 | Render `KEY_HINT` in the Join/Split/Remove/Add tooltips ("Join (l)"), and have a blocked Join say "Shift-click a second lane" | `trackSchemeKeymap.ts:81`; `lib/trackCorrection.ts:289` |
+| 13 | Dropped: the timeline's edits and their keys are gone (`TRACK_DIRECT_PLAN.md` T5) | – |
 | 17, 29 | Add the missing rows to the viewer `SHORTCUTS` table: Alt+wheel (lens size), click (pin lens), Esc (clear ruler), Shift+drag in Measure, Shift+wheel in 3D with a z-window, the ROI keys | `ViewerWindow.vue:3887-3899` |
 | — | Check the Shortcuts popover when the side panel is folded: it anchors to `keysBtn` inside `VwLookBox` (inferred, not run) | `ViewerWindow.vue:7217` |
 | 4 | Cockpit empty state names the gesture: "Select mode in the viewer; Shift-click adds a cell." | `CorrectionCockpit.vue:658-659` |

@@ -4,8 +4,7 @@ Opened from the icon row in the sidebar; they stay open while you change pages.
 
 | Panel | What it's for |
 |---|---|
-| Viewer | Your image in 2D/3D with cells, tracks and populations. Opens in its own window; its controls panel stays in the main one |
-| Correction cockpit | Fix tracks by hand: join, split, remove. Masks are corrected in the viewer: Edit. *In progress* |
+| Viewer | Your image in 2D/3D with cells, tracks and populations. Its Edit corrects cells and tracks by hand. Opens in its own window; its controls panel stays in the main one |
 | Lab log | A dated diary per project, written by you, Claude and Cecelia's activity summary |
 | Kiwi | Opened with **Ask Kiwi** at the top right. Ask about your project and get answers you can check; connect your own Claude session |
 | Console | Docked at the bottom: the app's messages. Look here when something fails |

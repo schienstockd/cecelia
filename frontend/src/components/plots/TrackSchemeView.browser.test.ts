@@ -1,10 +1,10 @@
-// The track timeline in a real browser: a click arms the frame a Split or a Swap uses, and the frame
-// never outlives the selection it was clicked for. Hit-testing needs real layout, so not jsdom.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { h, reactive } from 'vue'
+// The track timeline in a real browser: what a click on a lane shows, its flags, and the way into the viewer.
+// Hit-testing needs real layout, so not jsdom.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { h, nextTick, reactive } from 'vue'
 import TrackSchemeView from './TrackSchemeView.vue'
-import { useCorrectionCockpitStore } from '../../stores/correctionCockpit'
-import { trackOpsKey } from '../../stores/trackOpsQueue'
+import { useSettingsStore } from '../../stores/settings'
+import { trackSetKey, useCorrectionCockpitStore } from '../../stores/correctionCockpit'
 import type { DetectionFrame } from '../../plots/trackScheme'
 import { frames, mountInto } from '../../test/browser/mount'
 
@@ -35,9 +35,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 async function timeline() {
-  const state = reactive<{ splitAt?: number | null }>({})
+  const state = reactive({})
   const imageUids = ['img1']
+  let cockpit!: ReturnType<typeof useCorrectionCockpitStore>
   const host = mountInto({
+    setup: () => { cockpit = useCorrectionCockpitStore() },
     render: () => h('div', { style: 'width:600px;height:400px;display:flex;flex-direction:column' }, [
       h(TrackSchemeView, { projectUid: 'p', imageUids, setUid: null, state }),
     ]),
@@ -51,35 +53,50 @@ async function timeline() {
       bubbles: true, shiftKey, clientX: b.left + b.width * (frame + 0.5) / 10, clientY: b.top + b.height / 2 }))
     await frames(4)
   }
-  const cursors = () => [...host.querySelectorAll('.tsv-host line title')].map(e => e.textContent)
-  return { host, state, click, cursors }
+  return { host, click, cockpit }
 }
 
-describe('TrackSchemeView armed frame', () => {
-  it('one lane arms a Split, a second arms the Swap on both, a third arms nothing', async () => {
-    const { state, click, cursors } = await timeline()
-    await click(0, 3)
-    expect(state.splitAt).toBe(3)
-    expect(cursors()).toEqual(['Split track 1 at frame 3'])
-    await click(1, 6, true)
-    expect(state.splitAt).toBe(6)
-    expect(cursors().sort()).toEqual(['Swap track 1 at frame 6', 'Swap track 2 at frame 6'])
-    await click(2, 4, true)
-    expect(state.splitAt).toBeNull()
-    expect(cursors()).toEqual([])
-  })
-
-  it('shift-click on a selected lane moves the Swap frame; a plain click clears it with the lanes', async () => {
-    const { state, click, cursors } = await timeline()
-    await click(0, 3)
-    await click(1, 6, true)
-    await click(1, 8, true)
-    expect(state.splitAt).toBe(8)
-    expect(cursors().sort()).toEqual(['Swap track 1 at frame 8', 'Swap track 2 at frame 8'])
-    await click(0, 2)
-    expect(state.splitAt).toBeNull()
-    expect(cursors()).toEqual([])
-  })
+it('selects lanes, says which frames two share, and Escape clears them; no key or click edits', async () => {
+  const { host, click, cockpit } = await timeline()
+  const picked = () => cockpit.state(trackSetKey('p', 'img1', 'B')).selectedTracks
+  const key = async (k: string) => { host.querySelector('.tsv')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await frames(2) }
+  await click(0, 3); await click(1, 6, true)
+  expect(picked()).toEqual(['1', '2'])
+  expect(host.textContent).toContain('1 and 2 both exist at frames 0–9')
+  for (const k of ['l', 'b', 's', 'r', 'a', 'Enter', 'Backspace']) await key(k)
+  expect(picked()).toEqual(['1', '2']); expect(posted).toEqual([])
+  await key('Escape')
+  expect(picked()).toEqual([])
+})
+it('Correct opens the viewer on this image, in Edit on its tracks', async () => {
+  const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+  const { host, cockpit } = await timeline()
+  const correct = () => [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Correct')!.click()
+  correct()
+  expect(String(opened.mock.calls[0][0])).toMatch(/viewer-window\?project=p&image=img1&edit=tracks-\d+$/)
+  // … and on the track picked here
+  cockpit.setSelectedTracks(trackSetKey('p', 'img1', 'B'), ['3'])
+  await nextTick(); correct()
+  expect(String(opened.mock.calls[1][0])).toMatch(/&edit=tracks-\d+&track=3$/)
+  opened.mockRestore()
+})
+it('RESULT-REVIEW result-2286e150: Correct has the viewer show, and so edit, the segmentation of the timeline', async () => {
+  const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+  const { host } = await timeline()
+  const settings = useSettingsStore()
+  settings.setLabelVisibility('img1', { A: true, B: false })
+  ;[...host.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Correct')!.click()
+  expect(settings.getLabelVisibility('img1', ['A', 'B'])).toEqual({ A: false, B: true })
+  opened.mockRestore()
+})
+it('the untracked cells are shown per frame, and are nothing to click', async () => {
+  detections = [{ t: 4, count: 2, labels: [7, 8], x: [0, 0], y: [0, 0] }]
+  const { host, cockpit } = await timeline()
+  await vi.waitFor(() => expect(host.textContent).toContain('2 untracked at frame 4'))
+  const r = [...host.querySelectorAll('.tsv-host rect')].find(x => x.textContent === '2 untracked at frame 4')!.getBoundingClientRect()
+  host.querySelector('.tsv-host')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }))
+  await frames(2)
+  expect(cockpit.state(trackSetKey('p', 'img1', 'B')).selectedTracks).toEqual([])
 })
 
 it('a flag of the selected track is called fine, and can be taken back', async () => {
@@ -104,21 +121,26 @@ it('a flag of the selected track is called fine, and can be taken back', async (
   expect(host.textContent).toContain('2 flagged')
 })
 
-it('an untracked cell picked on one segmentation is not offered on another', async () => {
-  detections = [{ t: 4, count: 1, labels: [7], x: [0], y: [0] }]
-  const pick = { frame: 4, labels: [7] }
-  const shown = async (vn: string) => {
-    const state = reactive({ detSel: pick, detFor: trackOpsKey('p', 'img1', vn) })
-    const imageUids = ['img1']
-    let cockpit!: ReturnType<typeof useCorrectionCockpitStore>
-    const host = mountInto({
-      setup: () => { cockpit = useCorrectionCockpitStore() },
-      render: () => h(TrackSchemeView, { projectUid: 'p', imageUids, setUid: null, state }),
-    })
-    await vi.waitUntil(() => host.querySelectorAll('.tsv-host rect[rx="2"]').length >= 3)
-    await frames(2)
-    return cockpit.state(trackOpsKey('p', 'img1', 'B')).detSelection
-  }
-  expect(await shown('B')).toEqual(pick)
-  expect(await shown('other')).toBeNull()
+it('a scan begun before Fine does not bring the flag back', async () => {
+  const flag = (key: string, id: number) => ({ kind: 'jump', op: { op: 'track.split', trackId: id, atT: 4 }, trackIds: [id],
+    atT: 4, centroid: [0, 0], severity: 1, reason: `jumps on ${id}`, key })
+  flags = [flag('k1', 1), flag('k2', 2)]
+  const sel = reactive({ poolGroups: false }), imageUids = ['img1'], state = reactive({})
+  const host = mountInto({ render: () => h('div', { style: 'width:600px;height:400px;display:flex;flex-direction:column' }, [
+    h(TrackSchemeView, { projectUid: 'p', imageUids, setUid: null, state, ...sel })]) })
+  await vi.waitFor(() => { expect(host.textContent).toContain('2 flagged'); expect(host.querySelectorAll('.tsv-host rect[rx="2"]')).toHaveLength(3) })
+  const b = host.querySelector('.tsv-host rect[rx="2"]')!.getBoundingClientRect()
+  host.querySelector('.tsv-host')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: b.left + 5, clientY: b.top + b.height / 2 }))
+  const usual = globalThis.fetch, before = json({ issues: flags, fine: [], thresholds: {} })
+  let release: (() => void) | undefined
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => String(url).includes('/api/tracking/issues') && !release
+    ? new Promise<Response>(r => { release = () => r(before) }) : usual(url, init))
+  sel.poolGroups = true                                  // another load, held at its scan
+  await vi.waitFor(() => expect(release).toBeTruthy())
+  flags = [flag('k2', 2)]
+  ;[...host.querySelectorAll('button')].find(x => x.textContent?.trim() === 'Fine')!.click()
+  await vi.waitFor(() => expect(host.textContent).toContain('1 flagged'))
+  release!(); await wait(200); await frames(4)
+  expect(host.textContent).toContain('1 flagged')
+  expect(host.textContent).not.toContain('jumps on 1')
 })

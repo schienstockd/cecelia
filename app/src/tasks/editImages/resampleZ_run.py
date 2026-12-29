@@ -123,6 +123,7 @@ def run(params):
             dim_utils=dim_utils,
         )
         zarr_utils.write_calibration(staging, dim_utils)
+        zarr_utils.carry_intensity_gain(im_path, staging)
 
         # VALID-BOX-EXEMPT: Z is RESAMPLED (SizeZ changes), so a source box in level-0 Z coords does
         # not describe this store. Rescaling Z bounds by `ratio` is doable but unneeded — no box

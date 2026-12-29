@@ -80,15 +80,14 @@ function _leads_points(uid, set, board; images = String[])
         "series" => [Dict("valueName" => String(first(split(p, "/"))), "pop" => "/" * split(p, "/"; limit = 2)[2]) for p in s["pops"]],
         "scope" => attrs === nothing ? "summarised" : "per_image", "statUnit" => s["statUnit"], "imageAgg" => s["imageAgg"], "replicateAttrs" => ["Mouse"])
     attrs === nothing || (body["groupAttr"] = attrs)
-    get(s, "wholePops", false) && (body["wholePops"] = true)
+    for k in ("wholePops", "sharedImages"); get(s, k, false) && (body[k] = true); end
     st, d = _leads_post(api_plot_data, body)
     @test st == 200
     Dict((attrs === nothing ? x["pop"] : x["uID"]) => Dict(zip(x["pointUnits"], x["points"])) for x in d["series"])
 end
 # The plot a lead opens has the comparison's own value for every replicate, exactly.
 function _leads_plot_shows(uid, set, item)
-    (st, _) = _leads_post(api_boards_add, merge(Dict{String,Any}("projectUid" => uid, "name" => "check $(item["id"]) $(rand(UInt16))", "plots" => [filter(kv -> first(kv) != "compareBy", item["plot"])]),
-                                                Dict("compareBy" => item["plot"]["compareBy"])))
+    st, _ = _add_board_numbered(uid, "check $(item["id"]) $(rand(UInt16))", item["plot"]; measure_checked = true)
     @test st == 200
     got = _leads_points(uid, set, board_summaries(load_project(uid))[end]["name"])
     c = item["contrast"]
@@ -230,7 +229,7 @@ end
 
         # the ledger: the refusal is there and not counted, the match is there and counted
         rows = _leads_rows(uid, run1)
-        @test [r["row"] for r in rows] == ["start", "compare", "compare", "refused", "refused", "match", "gap", "gap", "gap", "end"]
+        @test [r["row"] for r in rows] == ["start", "compare", "compare", "refused", "refused", "match", "gap", "gap", "gap", "gapsAsked", "end"]
         @test rows[6]["measure"] == "sphericity" && rows[6]["comparison"] == "c1" && rows[end]["state"] == "done"
         @test rows[4]["asked"]["measure"] == "centroid_x" && [r["code"] for r in rows[4:5]] == ["definition", "measure"]
         @test [(g["source"], g["missing"], g["kind"], g["lag"]) for g in rows[7:9]] ==
@@ -285,6 +284,17 @@ end
         m2 = _read_bb_meta(uid, st["lastEntry"]["entryId"])["leads"]
         @test isempty(m2["leads"]) && st["lastEntry"]["entryId"] != id && occursin("No leads from 2 comparisons", _leads_md(uid, st["lastEntry"]["entryId"]))
         @test isempty(m2["couldNotTest"]) && occursin("No missing data reported", _leads_md(uid, st["lastEntry"]["entryId"]))
+        # a size measure opens a plot too: the cell plot offers what the images' tables hold
+        area = Cecelia.lead_comparison_dict(Cecelia.lead_compare(set, lead_contrast_from(_LEADS_AREA)))
+        plot, reason = leads_plot(uid, set, area["contrast"])
+        @test reason == "" && (plot["plot"], plot["measure"]) == ("cell_properties", "area")
+        _leads_plot_shows(uid, set, merge(area, Dict("id" => "area", "plot" => plot)))
+        @test leads_plot(uid, set, merge(area["contrast"], Dict("measure" => "centroid_z"))) == (nothing, "No plot shows depth yet")
+        @test leads_plot(uid, set, Dict("measure" => "area", "pops" => ["B/labels"], "popType" => "labels", "groups" => ["A", "B"], "attr" => ["Panel"])) ==
+              (nothing, "No plot shows all cells of a segmentation yet")
+        # what the picker hides is the frontend's list
+        fe = only(filter(contains("const STRUCTURAL_COL = /"), readlines(joinpath(@__DIR__, "..", "..", "..", "frontend", "src", "utils", "measureGroups.ts"))))
+        @test occursin("/" * replace(_LEADS_STRUCTURAL_COL.pattern, "(?:" => "(") * "/", fe)
         # speed again on the same data is one comparison; area is the third
         @test (m2["count"], m2["countRun"], m2["runs"], m2["distinct"]) == (5, 2, 2, 3)
     end
@@ -529,10 +539,10 @@ end
         # Kiwi's proposals don't take a plot that keeps shared cells in both for theirs
         kiwi = Dict("plot" => "cell_properties", "measure" => "live.cell.speed", "pops" => ["B/left", "B/right"])
         held = only(b for b in board_summaries(load_project(uid)) if b["name"] == first_["board"])["plots"][1]
-        @test kiwi_slot_holds(held, kiwi) && !kiwi_slot_holds(merge(held, Dict("wholePops" => true)), kiwi)
+        @test kiwi_slot_holds(held, kiwi) && !any(k -> kiwi_slot_holds(merge(held, Dict(k => true)), kiwi), ("wholePops", "sharedImages"))
         # changed so that it shows other values, it is left alone and a new one is made
         for f in (lay -> slot(lay)["imageAgg"] = "median", lay -> lay["shared"]["compareMode"] = "per_image", lay -> slot(lay)["statUnit"] = "image",
-                  lay -> slot(lay)["wholePops"] = true, lay -> slot(lay)["measure"] = "area", lay -> pop!(slot(lay)["sel"]))
+                  lay -> slot(lay)["wholePops"] = true, lay -> slot(lay)["sharedImages"] = true, lay -> slot(lay)["measure"] = "area", lay -> pop!(slot(lay)["sel"]))
             edit(f)
             again = open_()[2]
             @test again["created"] && again["board"] != first_["board"]

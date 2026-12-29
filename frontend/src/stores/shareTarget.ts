@@ -23,6 +23,7 @@
 import { defineStore, acceptHMRUpdate } from 'pinia'
 import { computed, ref, onActivated, onDeactivated, onScopeDispose } from 'vue'
 import { getOpenPopoutWindow } from '../lib/popout'
+import { insideHiddenPage } from '../composables/useKeepAlive'
 
 /** Contract a canvas host registers when it can be shared. */
 export interface CanvasShareHost {
@@ -113,7 +114,8 @@ export const useShareTargetStore = defineStore('shareTarget', () => {
  *  KeepAlive those two hooks never fire and this is the plain mount/dispose lifecycle. */
 export function useCanvasShareHost(host: CanvasShareHost): void {
   const store = useShareTargetStore()
-  store.registerCanvasHost(host)
+  // Created inside a hidden page, it registers when that page is next activated.
+  if (!insideHiddenPage()) store.registerCanvasHost(host)
   onActivated(() => store.registerCanvasHost(host))
   onDeactivated(() => store.unregisterCanvasHost(host))
   onScopeDispose(() => store.unregisterCanvasHost(host))

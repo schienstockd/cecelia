@@ -16,7 +16,7 @@ const projectMeta = useProjectMetaStore()
 const toEdit = (selectedUids: string[]) => editImage(selectedUids, project.openImageUid)
 function openCorrection(selectedUids: string[]) {
   const imageUid = toEdit(selectedUids)
-  if (imageUid) openViewerWindow({ projectUid: projectMeta.current?.uid ?? '', imageUid, edit: true })
+  if (imageUid) openViewerWindow({ projectUid: projectMeta.current?.uid ?? '', imageUid, edit: 'cells' })
 }
 </script>
 

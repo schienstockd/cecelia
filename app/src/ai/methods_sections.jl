@@ -72,7 +72,8 @@ _MR_CORRECTIONS["segment.update_measures"] = ("labelOps", "Segmentation errors w
 _MR_CORRECTIONS["tracking.correct_measures"] = _MR_CORRECTIONS["tracking.correct"]
 _MR_CORRECTIONS["tracking.update_tracks"] = ("trackOps", "Tracks were corrected by hand",
     ["track_link" => "link", "track_give_back" => "exchanged track end", "track_break" => "break",
-     "track_remove" => "removal", "track_points_remove" => "track-point removal", "draw" => "drawn-in cell"])
+     "track_remove" => "removal", "track_points_remove" => "track-point removal", "track_start" => "new track",
+     "track_add" => "track-point addition", "draw" => "drawn-in cell"])
 # what else a run may hold, said in a sentence of its own when it does
 const _MR_CORRECTIONS_TOO = Dict("segment.update_measures" => "tracking.update_tracks")
 

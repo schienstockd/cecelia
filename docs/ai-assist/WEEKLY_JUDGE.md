@@ -54,9 +54,6 @@ verify answers what it left open.
   open isn't worked by anyone else.
 - **A failed attempt** is a comment on the issue; after two, or one that left it with a reason, it is the maintainer's.
 - **Seen again** after its fix, it reopens and is verified and worked afresh.
-- **The cap.** At most 25 open issues that aren't wrong results: over that the least important close as `declined`
-  (`backlog.enforce_cap`). Never a wrong result, one of the maintainer's own, or a user's report (`user-report`).
-  *Off (`OTHERS_CAP`) until the maintainer decides on it.*
 - **Filed again.** A filing that matches an issue opens no second one (`agent_found.file_issue`): on an open one
   nothing changes, a fixed one reopens, and a declined one gets a note and stays closed unless the filing shows a
   wrong result; one declined because ordinary use doesn't hit it, unless a real run did. One closed into another
@@ -149,7 +146,7 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 
 1. **The request ledger** (`requests --nightly`, `requests-*.log`, below): plain code.
 2. **Intake and verify** (`judge-verify --write`, `verify-*.log`): file what only this machine knows (above), verify up
-   to $5 a night of what nobody has checked (all of a night's runs together, `spent_tonight`; a weekend is one night) and put each answer on its issue, then hold the cap. While 20 or more verified fix
+   to $5 a night of what nobody has checked (all of a night's runs together, `spent_tonight`; a weekend is one night) and put each answer on its issue. While 20 or more verified fix
    sessions wait (`--unless-queued`), only issues labelled wrong results are verified: the turn is for fixing. An answer
    GitHub refuses is verified again another night.
 3. **Red dependency PRs** (`judge-deps`, below).
@@ -183,7 +180,7 @@ The script and its step go when the four weeks are over.
 uses too, with finer rows for AF correction, drift, smoothing, tissue detection, behaviour states,
 spatial analysis and the methods text).
 A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 8 issues of one area and looks
-for a cause they share first; in `other`, only those on one file. Issues whose fix changes a result go in a session of
+for a cause they share first; in `other`, only those on one file. Issues whose fix changes a result, by their label or their file, go in a session of
 their own, so their PR, which waits for you, holds up no other fix.
 
 **A night fix's own bug.** An unattended fix changes its diff only for its own fault: one in its own lines, a part of its bug still
@@ -199,6 +196,8 @@ changes the diff nor blocks, even in a file the fix changes. Commits you or an i
 - **Not shown is its own.** The fix agent gets it back once, to fix it or show it is wrong; left open, the fix is yours.
 - **One follow-up issue** for all older ones of a fix, on the usual filing rules (`file_tags`); one that another open issue, or one declined as not ordinary, lists at that very place gets its number instead; one whose issue was fixed is filed anew. One that ordinary use doesn't hit, or
   in our own tools, is dropped with the reason, and left out of the weekly sample of rejections. If the issue can't be opened, the fix waits at stage `recital` for the next run, and the log names each finding.
+- **Filed even when the fix stops** (`file_aside`), whatever stopped it, as the fix may never land. The log then holds their number, so a resume or a
+  new try files none twice. What only the log holds (a run that died, a refusal by GitHub) the next run files first (`file_unfiled`).
 - **The commit hook** lets `filed` stand in a changed file only with both `git -c cecelia.nightFix=true`, which only `auto_fix.py` passes, and a
   `base_check` row in the events log that shows that finding older, for this branch and parent commit.
 - **To check it later:** the `base_check` rows hold each finding's slug, file, evidence, and issue number or drop reason. Weigh them, per
@@ -216,16 +215,19 @@ holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<k
 `fix-bundle-<key>`), runs it under the verify sandbox (no network, no `~/.config/gh`) with
 `acceptEdits` keeping edits in the worktree, then stages the diff, runs recital, resumes the agent
 to act on the findings and tag them, and runs recital again while that changed the diff. Each fix is limited to its own bug in every round (`OWN_BRIEF`, see *A night fix's
-own bug* below). Up to
+own bug* above). Before each
+round the commit hook's own check says whether the diff changes a test an earlier result review left (`held_tests`): the agent is told to put it
+back, or to undo that one bug's fix. If it can't, the fix stops there, unreviewed, as *needs the maintainer: changes a protected test*, and no tag of the agent's changes that. Up to
 `RECITAL_ROUNDS`, then it goes back to you, or until the session's agent has spent its cap (`session_cap`: $10 for one bug, $2 more
-for each further one, at most $20). A fix that the cap, the usage limit or a failed call stops here, before its PR, stays uncommitted in its
+for each further one, at most $20). Recital's reviewers cost more than the fix itself (in the 17 sessions from 26 to 28 December, 1.5 times as much). No cap counts them; each
+session's line and the night's total show them apart: `$8.55 + $12.59 reviewers`. A fix that the cap, the usage limit or a failed call stops here, before its PR, stays uncommitted in its
 worktree at stage `recital`, off your queue: the next run takes it on before any new session (`review.stopped`, `resume_one`).
 A recap session (a cap of $10) reports the fix, then recital reviews what changed since its last round (the whole diff if none finished) before anything is committed. After
-two such runs (`MAX_RESUMES`), or when the worktree can't be used, it is yours; nor does a run take one you started a session
-on. The same goes for a reviewed fix that its tags stop: a `filed` finding whose issue couldn't be opened, a base check that didn't run, or a commit the recital hook refused twice over a tag. The hook wants a tag for every finding logged on the branch and its parent commit, so each round
+two such runs (`MAX_RESUMES`), or when the worktree can't be used, it is yours. Opening it with `[f]` doesn't keep the runs off a fix at stage
+`recital`: finish it, or commit there, before the night (a worktree with a commit of its own isn't resumed). The same goes for a reviewed fix that its tags stop: a `filed` finding whose issue couldn't be opened, a base check that didn't run, or a commit the recital hook refused twice over a tag. The hook wants a tag for every finding logged on the branch and its parent commit, so each round
 also lists the earlier ones with none (`owed_findings`): a resumed fix has those of the session before it, whose tags went
 with it. On a refusal the same agent is asked once more for tags (`retag_brief`), without changing a file. On 26 December eight finished fixes sat uncommitted because a flat $10 cap stopped two bundles after round 1. An agent that reverts its whole fix on a finding leaves
-the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
+the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, with a comment
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main
 as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. The macOS
@@ -243,8 +245,9 @@ red for a real reason, conflicting or closed, it is yours. A `gh pr create` that
 GraphQL's *Something went wrong*) is tried again, after checking the branch's PR wasn't opened anyway. A bug
 counts as fixed only once its PR is green and mergeable. Then it sets the PR to merge on its own
 (`arm_merge`: `gh pr merge --auto --squash`, so GitHub merges once `main`'s required checks pass, macOS's
-too once #3453 restores them), unless the fix changes what is drawn (`visual`) or a bug of it is a wrong result or has no
-impact tag (`merges_itself`): those wait for you, their PR body says why. A `ci-infra` PR that turns green later
+too once #3453 restores them), unless the fix changes what is drawn (`visual`), a bug of it is a wrong result or has no
+impact tag (`merges_itself`), or its diff touches a file that can change results (the list in [`RESULT_REVIEW.md`](RESULT_REVIEW.md)) or our own tooling (the judge, recital, the
+night, their hooks and prompts), or can't be read (`kept_for_owner`, asked of GitHub again before it is set): those wait for you, a comment on the PR says why. A `ci-infra` PR that turns green later
 (`recheck_infra`) is set the same way. Every tick sets any green, mergeable fix PR whose bugs are all
 `fixed` with `merges` on their `auto_fix.jsonl` rows and isn't set yet (`arm_green`): one that went
 green after its session, or whose `gh pr merge` failed. Never one whose auto-merge was ever turned off
@@ -325,7 +328,33 @@ What stops the known gaps in `docs/architecture/gaps.md` from growing is their o
 `pixi run park-finish` (stops the parked sessions released at 20:00 whose PR merged, or that are done with none open:
 [`../todo/PARK_RELEASE_PLAN.md`](../todo/PARK_RELEASE_PLAN.md)) and then
 `pixi run prune-worktrees --remove`, which takes the merged, clean, unused worktrees, the fix agent's
-included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/tidy-*.log`.
+included, and those with unsaved work nobody touched for 14 days, saved as patches first. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/tidy-*.log`.
+
+### A fix stopped because…
+
+"Yours" is the maintainer's queue: the card gives the reason, and `[f]` opens a session on the work in its worktree. Older bugs that the review found are filed
+whatever the reason. "Next run" is the next fix window.
+
+| Stopped because | What happens next |
+|---|---|
+| Not a real bug, or the agent can't finish it (it needs a decision) | Yours, with why. No worktree is kept |
+| The fix session failed or ran out of time | The next run starts afresh. After 2 failures, yours |
+| The usage limit, during the fix itself | The next run starts afresh. Not counted as a failure |
+| It undid its fix, because the review showed it wrong | Yours, with what the review found. No worktree is kept |
+| Before the PR: the session's cap, the usage limit, a failed call or recital, a base check that didn't run, an issue GitHub refused, tags the hook refused twice | The next run goes on from the finished fix, twice at most. Then yours |
+| Its diff still changed after 4 review rounds | Yours |
+| It left a fault of its own open | Yours |
+| Needs the maintainer: it changes a protected test | Yours: say in `[f]` whether the test is wrong. Only you may tag it so |
+| It touches CI, hooks, `CLAUDE.md`, the environment or the fence, or holds what looks like a credential | Yours; nothing was pushed |
+| It changed what runs outside its sandbox | Yours, but `[f]` starts afresh; the worktree is only for a look |
+| `git commit` refused for another reason, `git push` or `gh pr create` failed | Yours; the work is in the worktree |
+| At its open PR: the usage limit, or a failed call | The next run goes on from the PR, once. Then yours |
+| At its open PR: CI still red or a conflict left after 2 rounds, or CI didn't finish in 75 min | Yours, with the PR open |
+| At its open PR: a later change undid a bug's fix | Yours: read the PR before you merge it |
+| GitHub couldn't run the PR's CI | Each later run looks again and re-runs it, 3 times. Then yours |
+| Green, but it can change results, what is drawn or our own tooling | Not a stop: the PR waits for you to merge it |
+| The run itself died | Work left in the worktree is yours; an empty one is removed and the bug worked afresh |
+| Nobody touched a stopped fix for 14 days | Its worktree goes, its diff is kept as a patch, and the next run starts afresh |
 
 ## The maintainer's queue
 
@@ -349,12 +378,12 @@ once.
    start sessions (the folder holding the main checkout and its worktrees, `~/cc-workspace/cecelia`),
    briefed on that bug: where it is, its text, what verify found, your answer or the recommendation, and how to
    work it (confirm on `origin/main`, its own worktree from `pixi run bootstrap-worktree fix-<key>`,
-   sibling call sites, a failing test, recital, `Fixes #N` in the PR). The queue comes back when
+   sibling call sites, a failing test, recital, the PR's line per fixed issue). The queue comes back when
    you exit it. `[w] won't fix` closes the issue. A bug you started a session for isn't offered again for 7 days, or
    while its PR is open.
 
    Bugs of one area come as one card, up to 8 (`review.bundles`; *Areas*, below). `[f]` starts one session on all of them, in one
-   worktree (`fix-bundle-<first key>`): it fixes the real ones, one `Fixes #N` line each, and ends by saying which it
+   worktree (`fix-bundle-<first key>`): it fixes the real ones, one `- Fixes #N: **fixed** — <what now works>` line each, and ends by saying which it
    left and why. `[s] one by one` splits the bundle for this session. The bugs an `--auto` session called `not_real`
    come as one card too: `[w]` closes them all.
 
@@ -436,20 +465,21 @@ and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` build
   (merge and `(#n)` squash subjects on the pinned SHA's first-parent line), findings by
   their latest outcome (the `_finding` / `_finding_resolved` rows, joined on slug the way the rollup
   does), and how many first-parent commits on the pinned SHA touched the reviewer prompts or
-  `CLAUDE.md`, the fix sessions' outcomes (`auto_fix.jsonl`), the judge's tokens, and its issues open at
-  the week's end, wrong results apart, by today's labels (`open_issues`, read from GitHub). Numbers only.
-- **Render.** A hand-written SVG, deterministic: same numbers, same bytes. Six slots, 2 × 3, drawn
-  like a paper figure (lettered, y axes with round ticks): a changes reviewed and PRs merged; b share
-  fixed before commit, one line per reviewer; c the judge's issues open at each week's
-  end, wrong results and others, with how many closed that week over each bar (a note when GitHub couldn't be read); d fix sessions per week by outcome;
-  e median review wait, per reviewer; f tokens per week, the reviewers' and the judge's, once a whole
-  week is logged, until then a note. Numbered dotted rules on the week panels mark `EVENTS`. What
+  `CLAUDE.md`, the fix sessions' outcomes (`auto_fix.jsonl`), the judge's tokens, and its issues opened,
+  fixed and closed without a fix in the week and open at its end, by today's labels (`open_issues`, read from GitHub). Numbers only.
+- **Render.** A hand-written SVG, deterministic: same numbers, same bytes. Seven panels in two columns,
+  under the stages of the findings figure, drawn like a paper figure (lettered, y axes with round ticks). At the commit:
+  a changes reviewed and PRs merged; b how the findings were answered, as shares; c share fixed before commit, one line
+  per reviewer; d median review wait, per reviewer. On the list and at night: e the judge's issues opened and closed, with
+  how many were still open (a note when GitHub couldn't be read); f the bugs fix sessions took, by outcome. Cost: g
+  tokens, the reviewers', the fix sessions' and the judge's, once a whole week is logged, until then a note. How to
+  read it is listed beside g (`_key`). Numbered dotted rules on the week panels mark `EVENTS`. What
   each counts: [`AGENT_RECORD.md`](AGENT_RECORD.md). The week still running isn't drawn (it's
   in the JSON). Partial and
   low-session weeks are hollow points on dashed segments with a `*` (leading low-session ones aren't
-  drawn); a week with no token data gets a `*` at f's baseline. Fixed is sky blue, what waits on
-  the maintainer and wrong results vermillion, other issues a figure
-  neutral (`chart.ISSUE_KINDS`, `FIX_OUTCOMES`), the reviewers Okabe-Ito swatches from
+  drawn); a week with no token data gets a `*` at g's baseline. Fixed is sky blue, what is filed,
+  opened or handed back vermillion, what ended without a fix a figure
+  neutral (`chart.ANSWERS`, `ISSUE_FLOW`, `FIX_OUTCOMES`), the reviewers Okabe-Ito swatches from
   `share/console_palette.json` on the public figures' shared light surface and dark ink
   (`figure_style.py`), so it reads the same on GitHub's light and dark themes; the numbers are in its
   `<desc>` too. Every label is fixed text or a

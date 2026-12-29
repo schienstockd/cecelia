@@ -280,7 +280,9 @@ def _cellpose_imports():
 #:     run does. A protocol-25 worker would show the old smoothing.
 #: 27: AF correction samples bleedthrough over the whole frame (`correction_utils.af_weight_stats`). An older
 #:     worker previews a different correction from the one the run writes.
-PROTOCOL = 27
+#: 28: AF correction handles floating-point images and leaves the empty part of an AF reference out of its
+#:     threshold. A protocol-27 worker previews a different correction from the one the run writes.
+PROTOCOL = 28
 
 #: Named in the error a channel NAME raises, so the message points at the Julia function that should
 #: have resolved it — see `script_utils.channel_indices`.
@@ -441,7 +443,8 @@ class PreviewState:
                 # carrying them here keeps this to ONE cache — a second one keyed by image would have to
                 # be invalidated in step with this, for nothing
                 self._af[(im_path, ch, method)] = (
-                    derived.backgrounds[ch], derived.saturated[ch], derived.nbins, derived.exponent)
+                    derived.backgrounds[ch], derived.saturated[ch], derived.nbins, derived.exponent,
+                    None if derived.bins is None else derived.bins[ch])
             for s in needed:
                 for d in needed:
                     # ABSENT means "no leak detected", and that has to be cached as 0.0 — leaving the key
@@ -467,6 +470,7 @@ class PreviewState:
                     if self._af_alpha.get((im_path, p[0], p[1], method, _mode(p[1])), 0.0) > 0.0},
             saturated={ch: entries[i][1] for i, ch in enumerate(channels)},
             nbins=entries[0][2], exponent=entries[0][3],
+            bins=None if entries[0][4] is None else {ch: e[4] for ch, e in zip(channels, entries)},
             **(self.af_levels(im_path, dim_utils, af_channels, af_sources, method)
                if af_channels else {}))
 

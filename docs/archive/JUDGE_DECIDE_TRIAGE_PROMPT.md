@@ -2,7 +2,7 @@
 > time. It is not a description of how the code works now, and not instructions to re-run. Current
 > design lives in `docs/<AREA>.md` and `docs/todo/*_PLAN.md`.
 >
-> **Outcome:** answered 2026-11-25 by `docs/todo/JUDGE_DECIDE_TRIAGE_PLAN.md` (the design lives
+> **Outcome:** answered 2026-11-25 by `docs/archive/JUDGE_DECIDE_TRIAGE_PLAN.md` (the design lives
 > there, with the counts question 1 asked for). Checked against `origin/main` (`96a2a2fc`) and the 2026-11-24 record:
 >
 > 1. **The overrides and constants are as stated.** `verify.py:271` rewrites a duplicate's `guard`

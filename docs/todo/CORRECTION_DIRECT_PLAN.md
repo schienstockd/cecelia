@@ -1,7 +1,7 @@
 # Correction — direct manipulation (paint + vizsla, no queue)
 
 **Status:** P1 shipped 2026-09-10 (PR #895); **P2 (drawing) redesigned 2026-12-24 and in progress**
-(the slices table says which are built); P3 replaced by `TRACK_DIRECT_PLAN.md`; P4–P6 planning.
+(the slices table says which are built); P3 replaced by `TRACK_DIRECT_PLAN.md`, built; P4–P6 planning.
 Supersedes `COCKPIT_INTERACTIVITY_PLAN.md`. Retires the queue-and-apply half of
 `CORRECTION_PLAN.md` §Phase 4. A companion `CORRECTION_BRUSH_PLAN.md` was drafted on
 2026-09-09 for a queue-and-apply brush pipeline but never committed to `main` — the queue
@@ -338,16 +338,16 @@ a separate cockpit mode:
 
 ### P6 — Retire the old surface. **~0.5 day.**
 
-- Delete `CorrectionCockpit.vue` mode picker, chip strip, ✕-clear, WIP badge (its Labels mode
-  went in P2 S7).
+- Delete `CorrectionCockpit.vue` mode picker, chip strip, ✕-clear (its Labels mode
+  went in P2 S7, its track edits in `TRACK_DIRECT_PLAN.md` T5: what is left is Draw / Read / Show and Review, shown as
+  *Viewer picks*).
 - Rename `settings.correctionCockpitOpen` to `settings.correctionPanelOpen` — the
   panel remains as the *worklist + recompute* home. Delete `settings.correctionCockpitMode`.
 - Update `docs/UI.md`, `docs/inventory/FRONTEND.md`, `docs/todo/README.md`.
 - Promote the durable parts of this plan into `docs/CORRECTION.md` (new area doc) once
   P1–P4 have shipped.
 
-**Net LoC:** ~500–700 deletion (queue infra, chip strip, correctionSelections, mode
-picker). The additions were estimated for the old P2 and have not been redone.
+**Net LoC:** a deletion (chip strip, correctionSelections, mode picker); the queue went with `TRACK_DIRECT_PLAN.md` T5. The additions were estimated for the old P2 and have not been redone.
 
 ---
 
@@ -365,7 +365,7 @@ picker). The additions were estimated for the old P2 and have not been redone.
 - Current code:
   - `frontend/src/components/correction/CorrectionCockpit.vue` (to be shrunk)
   - `frontend/src/composables/useVwEditMode.ts` — the viewer's Edit mode, where P2 lands
-  - `frontend/src/lib/trackCorrection.ts` — the cockpit's queue-side code
+  - `frontend/src/lib/trackCorrection.ts` — flag shapes, scan limits, the viewer selection
   - `app/src/tasks/segment/update_measures_run.py`, `measure_labels_run.py` — the rewrite and re-measure (P2, D6)
   - `python/cecelia/utils/label_sibling_utils.py` — nucleus / halo carry-over (P2 S6)
   - `api/src/viewer_api.jl` — `try_serve_slab` (labels branch), `pick-cell`, `pick-rect`, `peek`: the

@@ -28,6 +28,14 @@ describe('summaryLegend', () => {
     expect(summaryLegend('A', facts({ whole: 'tracks' }))).toContain(' Shared tracks count in each population. No statistical test.')
     expect(summaryLegend('A', facts())).not.toContain('Shared')
   })
+  it('says how many images were left out for lacking a population', () => {
+    expect(summaryLegend('A', facts({ leftOut: 2 }))).toContain(' 2 images without every group left out. No statistical test.')
+    expect(summaryLegend('A', facts({ leftOut: 0 }))).not.toContain('left out')
+  })
+  it('says which populations were picked before their clustering was re-run', () => {
+    expect(summaryLegend('A', facts({ stale: { pops: ['B/T'], images: ['x'] } }))).toContain(' Clusters of B/T picked before a re-run. No statistical test.')
+    expect(summaryLegend('A', facts())).not.toContain('re-run')
+  })
   it('at the image level a point is an image mean, n is images', () => {
     const l = summaryLegend('A', facts({ statUnit: 'image', series: [{ pop: 'Tcells/slow', n: 16 }] }))
     expect(l).toContain('Each point is the mean of an image (n = slow 16 images).')
@@ -76,6 +84,10 @@ describe('viewLegend', () => {
   it('names the whole tracked set as the axis does, and two segmentations apart', () => {
     expect(viewLegend('B', { label: 'Tracks', pops: ['Tcells/_tracked'], tracks: true })).toContain('Tracks of All tracks.')
     expect(viewLegend('B', { label: 'Cells', pops: ['A/qc', 'B/qc'] })).toContain('Cells of A qc and B qc.')
+  })
+  it('says which populations were picked before their clustering was re-run', () => {
+    expect(viewLegend('A', { label: 'Heatmap', stale: { pops: ['B/T'], images: ['x'] } }))
+      .toBe('**A — Heatmap.** Clusters of B/T picked before a re-run.')
   })
   it('a view with nothing to name is just its label', () => {
     expect(viewLegend('C', { label: 'Viewer' })).toBe('**C — Viewer.**')

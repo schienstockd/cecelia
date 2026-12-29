@@ -68,7 +68,7 @@ import { usePlotResize } from '../../composables/usePlotResize'
 import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
 import type { PlotLead } from '../../utils/leadsApi'
-import { DEFAULT_STAT_UNIT, plotCaption, statUnitApplies, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
+import { DEFAULT_STAT_UNIT, plotCaption, mergeStalePops, mergeUnevenImages, stalePopsNote, statUnitApplies, unevenImagesNote, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
 import { canDividePerPopulation, imageTotalOffered, perKey, splitPerTarget } from '../../utils/perPopulation'
 import type { SummaryLegendFacts } from '../../utils/panelLegend'
 import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../../utils/experimentDesign'
@@ -107,6 +107,7 @@ const props = defineProps<{
         heading?: unknown     // the header Claude gave it (a Workbench unit's title), over the spec's label
         statUnit?: StatUnit; imageAgg?: ImageAgg   // datapoint = each cell/track, or each image's mean/median/total (one dot per image)
         wholePops?: boolean   // a cell two of the populations share counts in each (a lead's plot asks for it)
+        sharedImages?: boolean   // leave out images that hold only some of a replicate's populations
         lead?: PlotLead       // the lead this plot was opened for (find leads), for its claim
         perPop?: string       // one of the picked populations, dividing the others per image (utils/perPopulation.ts)
         bandWidth?: number; maxDist?: number; edgeWeight?: EdgeWeight   // measure along the edge (utils/edgeProfile.ts)
@@ -216,11 +217,13 @@ const groupByLabel = (g: string) => (centroidLabel(g) !== g ? centroidLabel(g) :
 // A DISCOVERED measure has no spec default, so fall back to the first option — and drop a persisted
 // pick that is no longer present (a contact run against a different target population renames the
 // column, and requesting the old one would 400 "column not found").
+// a lead's plot keeps the lead's measure: this picker reads one image, which may lack what the others have
+const keepMeasure = () => props.keepMissingPicks || !!props.ui.lead
 const measure = computed<string>({
   get: () => {
     const want = props.ui.measure ?? props.spec.dataSource.measure
     if (want && measureOpts.value.includes(want)) return want
-    if (props.keepMissingPicks && props.ui.measure) return props.ui.measure
+    if (keepMeasure() && props.ui.measure) return props.ui.measure
     return want && !props.spec.dataSource.obsMeasurePatterns?.length ? want : (measureOpts.value[0] ?? '')
   },
   set: v => (props.ui.measure = v) })
@@ -233,7 +236,7 @@ const measure = computed<string>({
 // population-count view rather than offering a measure that would 400 — the honest empty state, and the
 // reason it must be computed from the discovered columns and not from the spec alone.
 const hasMeasure = computed(() =>
-  !!props.spec.dataSource.measure || (!!props.keepMissingPicks && !!props.ui.measure) ||
+  !!props.spec.dataSource.measure || (keepMeasure() && !!props.ui.measure) ||
   (!!props.spec.dataSource.obsMeasurePatterns?.length && measureOpts.value.length > 0))
 
 // ── population family (pop type) ───────────────────────────────────────────────────────────────────
@@ -257,7 +260,7 @@ const ownSeries = computed(() => filterSeriesToPopType(props.series, popType.val
 // list would reset the user's pick mid-load and it'd "cycle"). No-op writes are skipped by the guard.
 const colsLoaded = computed(() => varCols.value.length > 0 || obsCols.value.length > 0)
 watch([measureOpts, colsLoaded], () => {
-  if (!props.keepMissingPicks && colsLoaded.value && measureOpts.value.length && !measureOpts.value.includes(measure.value))
+  if (!keepMeasure() && colsLoaded.value && measureOpts.value.length && !measureOpts.value.includes(measure.value))
     measure.value = measureOpts.value[0]
 })
 const chartType = computed<ChartType>({ get: () => props.ui.chartType ?? props.spec.chartTypes[0], set: v => (props.ui.chartType = v) })
@@ -318,16 +321,26 @@ const nLabel = computed(() => !canStatUnit.value || statUnit.value === 'individu
 // the line every export of this plot carries under it: n, what a point is, what the test ran on
 const exportCaption = computed(() => plotCaption({ nLabel: nLabel.value, statUnit: statUnit.value,
   imageAgg: imageAgg.value, noun: unitNoun.value, test: result.value?.comparisons?.methodNote, cellsBeneath: cellsDrawn.value,
-  whole: whole.value }))
+  whole: whole.value, leftOut: leftOut.value, stale: result.value?.stalePops }))
 // one read gives a shared cell to one population; the server ignores this where the populations are pooled
 const wholePopsBody = () => props.ui.wholePops && !props.collapseSeries && ownSeries.value.length > 1 ? { wholePops: true } : {}
 const whole = computed(() => !Object.keys(wholePopsBody()).length ? undefined : granularity.value === 'track' ? 'tracks' as const : 'cells' as const)
+// a replicate's means of its populations should cover the same images: the server counts those that hold only
+// some of them, and leaves them out when asked (plot_data.jl `_uneven_images`)
+const sharedImages = computed<boolean>({ get: () => !!props.ui.sharedImages,
+  set: v => { if (v) props.ui.sharedImages = true; else delete props.ui.sharedImages } })
+const uneven = computed(() => result.value?.unevenImages ?? null)
+const leftOut = computed(() => (uneven.value?.leftOut ? uneven.value.images.length : 0))
+const unevenNote = computed(() => unevenImagesNote(uneven.value, unitNoun.value, !!groupBy.value))
+// a plotted cluster population whose clustering was re-run since its clusters were picked
+const staleNote = computed(() => stalePopsNote(result.value?.stalePops))
 // what the request sends for the unit: a design level needs its attributes — a unit pools exactly as a
 // replicate does, keyed by the parents and then the unit (plot_data.jl `_replicate_frame`)
 const designAttrsOf = (u: StatUnit) => u === 'unit' ? unitAttrs.value : u === 'replicate' ? replicateAttrs.value : []
 const statUnitBody = () => !canStatUnit.value || statUnit.value === 'individual' ? {}
   : statUnit.value === 'image' ? { statUnit: 'image', imageAgg: imageAgg.value }
-  : { statUnit: 'replicate', replicateAttrs: designAttrsOf(statUnit.value), imageAgg: imageAgg.value }
+  : { statUnit: 'replicate', replicateAttrs: designAttrsOf(statUnit.value), imageAgg: imageAgg.value,
+      ...(sharedImages.value ? { sharedImages: true } : {}) }
 // the line under the plot: n, what a point is, what the test ran on — always, not only on export —
 // marked when this plot overrides the canvas's dots
 const footLine = computed(() => {
@@ -850,7 +863,8 @@ async function fetchData(isCurrent: () => boolean, signal?: AbortSignal) {
 
     const parts = await Promise.all(requests)
     if (!isCurrent()) return                               // superseded by a newer request — discard
-    result.value = { ...parts[0], series: parts.flatMap(p => p.series) }
+    result.value = { ...parts[0], series: parts.flatMap(p => p.series), unevenImages: mergeUnevenImages(parts.map(p => p.unevenImages)),
+                     stalePops: mergeStalePops(parts.map(p => p.stalePops)) }
   } catch (e) {
     if (!isCurrent()) return
     error.value = e instanceof Error ? e.message : String(e); result.value = null
@@ -874,7 +888,7 @@ const fetchToken = computed(() => clusterAwareFetchToken(props.reloadToken ?? 0,
   [measure.value, matrixCategory.value, groupBy.value]))
 watch([() => ownSeries.value.map(t => `${t.popType}:${t.valueName}${t.pop}`).join('|'), popType,
        measure, chartType, bins, normalize, groupBy, timeSeries, () => props.collapseSeries,
-       statUnit, imageAgg, () => props.ui.wholePops, () => perSplit.value.per ? perKey(perSplit.value.per) : '', matrixMode, statsSuffix, zscore, matrixNormalize, tissueEdge, matrixCategory, colsReady,
+       statUnit, imageAgg, () => props.ui.wholePops, sharedImages, () => perSplit.value.per ? perKey(perSplit.value.per) : '', matrixMode, statsSuffix, zscore, matrixNormalize, tissueEdge, matrixCategory, colsReady,
        () => props.imageUid, () => props.setUid, () => (props.groupAttr ?? []).join(','), () => (props.groupOrder ?? []).join('\u0000'),
        () => (props.imageUids ?? []).join(','), () => props.scope, fetchToken,
        () => !!props.vis?.statsEnabled, () => props.vis?.statsTest ?? 'auto', () => !!props.vis?.statsPaired,
@@ -1118,6 +1132,7 @@ async function fetchRawCsv(): Promise<string | null> {
       ...statUnitBody(), ...wholePopsBody(),
       ...perBody(),
       ...(composition.value ? { composition: true } : {}),
+      ...(props.collapseSeries ? { collapseSeries: true } : {}),
       ...groupAttrBody(),
     }
     applyImageSelector(body)
@@ -1175,7 +1190,7 @@ function legendFacts(): SummaryLegendFacts | null {
     chart: chartType.value,
     series: r.series.map(s => ({ pop: s.pop, uID: s.uID, n: s.n ?? s.points?.length ?? 0 })),
     pointKind: r.pointIdKind, tracks: r.granularity === 'track' || isTrackFamily(popType.value), statUnit: canStatUnit.value ? statUnit.value : 'individual', imageAgg: imageAgg.value,
-    unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '', whole: whole.value,
+    unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '', whole: whole.value, leftOut: leftOut.value, stale: r.stalePops,
   }
 }
 defineExpose({ getCsv, getStatsCsv, csvName, exportImage, exportSvg, legendFacts,
@@ -1193,6 +1208,7 @@ const plotSettings = (): PlotSettings => ({
   ...(showPopTypePicker.value ? { popType: setting(popType, () => popTypeOpts.value.map(o => o.popType)) } : {}),
   statUnit: setting(statUnit, () => levels.value.map(l => l.value)),
   imageAgg: setting(imageAgg, () => (sumOffered.value ? ['mean', 'median', 'sum'] : ['mean', 'median'])),
+  ...(designAttrsOf(statUnit.value).length ? { sharedImages: setting(sharedImages) } : {}),
   errorMetric: setting(errorMetric, () => ['sd', 'sem', 'ci95']),
   normalize: setting(normalize),
   bins: setting(bins),
@@ -1549,6 +1565,11 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: BrushSource[] })
               <option v-if="sumOffered" value="sum">total</option>
             </select>
           </label>
+          <div v-if="canStatUnit && (uneven || (sharedImages && imageAgg !== 'sum'))" class="sp-pop-row cc-muted"
+               v-tooltip.top="`Leave out images that lack a population${groupBy ? ' or category' : ''} their ${unitNoun.one} has elsewhere`">
+            <span>Shared images only</span>
+            <CcToggle aria-label="Shared images only" v-model="sharedImages" />
+          </div>
           <label v-if="perOffered" class="sp-pop-row cc-muted"
                  v-tooltip.top="'Divide by this population\'s count in each image'">
             <span>Per</span>
@@ -1737,6 +1758,8 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: BrushSource[] })
       <span v-if="isEdge && edgeUnitNote(result)" class="sp-n cc-muted cc-fs-xs">{{ edgeUnitNote(result) }}</span>
       <span v-if="footLine" class="sp-n cc-muted cc-fs-xs" v-tooltip.top="cellsDrawn ? `${footLine} — cells beneath in their ${unitNoun.one}'s colour` : footLine">{{ footLine }}</span>
       <PlotNotice v-if="belowReplicate" class="sp-foot-note" icon-only :text="belowReplicate.text" :tip="belowReplicate.tip" />
+      <PlotNotice v-if="unevenNote" class="sp-foot-note" icon-only :text="unevenNote.text" :tip="unevenNote.tip" />
+      <PlotNotice v-if="staleNote" class="sp-foot-note" icon-only :text="staleNote.text" :tip="staleNote.tip" />
       <!-- a claim stated from this plot, and what the record checks found (claim recital) -->
       <ClaimStrip v-if="setUid && !isPrecomputed" :project-uid="projectUid" :set-uid="setUid" :series="ownSeries"
                   :measure="hasMeasure ? measure : ''" :group-attrs="crossImage ? (groupAttr ?? []) : []"

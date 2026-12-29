@@ -110,19 +110,23 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   say `gh` was absent and that the agent should hand over the `pull/new/<branch>` link for the maintainer to
   open and paste a body into — that stopped being true, and the stale instruction had agents doing
   the manual dance for no reason.)
-- **Keep the PR body short: aim for 120 words, at most 150** (the Bash guard refuses more; the footer, `Fixes #N` lines and
-  code blocks don't count). Say what changes for the user, then only the lines that apply:
+- **Keep the PR body short: aim for 120 words, at most 150** (the Bash guard refuses more; the footer,
+  code blocks and up to 40 words per fixed issue don't count). A PR that fixes issues starts with one line per issue. Then say what else changes for the user, and
+  only the lines that apply:
 
   ```
+  - Fixes #N: **fixed** — <what now works, in one sentence>
+
   Results: <what changes in a value, a saved population or a default>   (required when one does)
   Look at: <what to check in the app, or in the diff>
   Not checked: <what wasn't run or seen>
   Left: #N, or <what> is minor because <why>
-  Fixes #N
   ```
 
+  The guard refuses a bare `Fixes #N`: the reader would have to open the issue. The night's fix PRs use the same line.
+
   No test counts, function lists or review rounds: the branch's commit messages have them. Nothing that is only true until
-  the merge, except the order to merge in.
+  the merge, except the order to merge in: the body stays on main, so "read before merging" or "merges by itself" goes in a comment on the PR.
 - **Merge with `--squash`: the title and description become main's commit** (the repository's squash setting). The branch's commit messages, with the
   recital, stay on the PR's Commits tab, so a reservation that should outlive the PR goes in the description.
 - **One change per PR.** A fix that changes results gets its own PR. A small extra gets one `Also:` line. Steps of one change
@@ -135,7 +139,9 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   change under the child's title.
 - **Write the body to a file named after the branch, in its own Bash call; open the PR in the next one, with literal paths**
   (`gh pr create --body-file <path>`). The guard runs before the command, so it refuses a body it can't read as it will be sent: a path
-  with a variable, stdin, `--fill`, or a file the same command may still write. Comments and issues are read the same way. Why: [`todo/PR_BODY_PLAN.md`](todo/PR_BODY_PLAN.md).
+  with a variable, stdin, `--fill`, or a file the same command may still write. Comments and issues are read the same way.
+  A session started in the folder above the checkouts runs the guard from the checkout that folder's `.claude/settings.json` names:
+  pull that one after the guard changes. Why: [`todo/PR_BODY_PLAN.md`](todo/PR_BODY_PLAN.md).
 - End PR bodies (when an agent drafts one) with the footer **naming the model id and Claude Code
   version writing it**:
 
@@ -580,18 +586,22 @@ every time.
 
 ```bash
 pixi run prune-worktrees            # report: every worktree in one bucket, with the reason
-pixi run prune-worktrees --remove   # remove the SAFE ones, prune dead entries
+pixi run prune-worktrees --remove   # remove the SAFE ones, STALE ones once saved as a patch, prune dead entries
 ```
 
-Only **SAFE** worktrees are removed: merged (in `origin/main`, or a merged PR at the same head — so
-squash merges count and commits pushed after the merge don't), clean, nothing running from them
-(`/proc`, Linux only) and no Claude Code session working in them, no stash, and created more than
+**SAFE** worktrees are removed: merged (in `origin/main`, or a merged or closed PR that has the local
+head — so squash merges and a local copy behind its PR count, commits made after it don't), clean, nothing running from them
+(`/proc`, Linux only) and no Claude Code session working in them, no unfinished parked session, no stash, and created more than
 24 h ago. A session counts by its current folder — the last `cwd` in its transcript — because
 sessions are launched from the workspace root and `cd` into a worktree. **Dead** entries (folder already
-gone) are pruned. Everything else is listed for a person to decide — the tool never uses `--force`,
-`git branch -D` or `kill`, and prints the command where one would be needed. Each SAFE worktree is
+gone) are pruned. **STALE** — changes or commits nobody touched for 14 days, and none of the holds above, no
+open PR — is removed too: its uncommitted changes go to `~/.cecelia-effectiveness/expired/<name>-old-<date>.patch`
+first (its first lines name the commit to apply it to), checked to restore the same files. Its branch stays unless
+it is in `origin/main`, and the recital console names those the night removed the next morning. Files git ignores aren't saved. A stopped night fix is left to the night's own clean-up. To keep a worktree longer, lock it:
+`git worktree lock --reason "<why>" <path>`. Everything else is listed for a person to decide: the tool never uses
+`git branch -D` or `kill`, and prints the command where one would be needed. Each is
 re-checked just before it is removed, and its branch is deleted only if it is still at the commit
-judged SAFE and checked out nowhere else (not `git branch -d`, which checks the primary checkout's own
+judged landed and checked out nowhere else (not `git branch -d`, which checks the primary checkout's own
 `main` and so kept every branch merged since its last pull). Design: `docs/todo/WORKTREE_CLEANUP_PLAN.md`.
 
 Branches on GitHub are listed below the worktrees (`--local-only` skips them). **GONE** — in
@@ -617,8 +627,8 @@ allow one (`cecelia/effectiveness/repo_images.py`), anything over 2 MB but the l
 and deleted again on the branch still counts. A person who has looked at the file lets it through with
 `CECELIA_PUSH_ALLOW="<path> <dir>/" git push …`; an agent stops and asks. `scripts/pre_push_check.py`.
 
-`bootstrap-worktree` ends with `prune-worktrees --summary` — one line, `N removable, M dead
-worktrees — …`, or nothing when none can go; agents relay it.
+`bootstrap-worktree` ends with `prune-worktrees --summary` — one line, `N removable, M dead, K with old
+unsaved work (saved as patches) worktrees — …`, or nothing when none can go; agents relay it.
 
 `pixi run agents` lists every live Claude Code session with its worktree, branch, PR + CI and
 recital state (→: Claude Code's recap of each session, then its findings with their outcomes — open,

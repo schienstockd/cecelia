@@ -92,7 +92,7 @@ class BriefTest(_ReviewFixture):
         brief = self.rv.fix_brief(self.record, self.record["bugs"][2])
         self.assertIn("Finding: desc 3", brief)
         self.assertIn("don't read the issue", brief)
-        self.assertIn("Say `Fixes #3` in the PR's description", brief)
+        self.assertIn("Start the PR's description with `- Fixes #3: **fixed** — <what now works, in one sentence>`", brief)
 
     def test_a_reproduced_findings_brief_says_who_closes_it(self):
         self.assertIn("only I close it", self.rv.fix_brief(self.record, {**self.record["bugs"][2], "owner_only": True}))
@@ -318,13 +318,18 @@ class BundleTest(_ReviewFixture):
 
     def test_an_area_is_one_bundle_and_fixes_that_change_results_go_apart(self):   # ISSUE_FILING_PLAN D5
         small = {**FIX, "impact": "user"}
-        self.list(listed(1, file="python/cecelia/utils/smooth_utils.py", verify=small),
-                  listed(2, file="app/src/tasks/cleanupImages/smooth.jl", verify=small),
+        smooth = ("agent-found", "hit", "area: Smoothing")
+        self.list(listed(1, file="frontend/src/modules/A.vue", labels=smooth, verify=small),
+                  listed(2, file="frontend/src/modules/B.vue", labels=smooth, verify=small),
                   listed(3, file="python/cecelia/utils/smooth_utils.py", verify={**FIX, "impact": "result"}),
                   listed(4, file="app/src/tasks/cleanupImages/smooth.jl", labels=("agent-found", "wrong-result"), verify=small),
                   listed(5, file="frontend/src/modules/ViewerWindow.vue", verify=small))
         self.assertEqual(self.items(), [("bundle", "#3", ["#3", "#4"]), ("bundle", "#1", ["#1", "#2"]), ("work", "#5", None)])
         self.assertEqual(self.rv.area_lines(self.record["bugs"]), ["  Smoothing: 4, 2 wrong results", "  Viewer: 1"])
+        # one in a file that can change results, or in our tools, waits for the maintainer too, whatever its impact
+        self.record["bugs"][2]["file"] = "app/src/tasks/cleanupImages/smooth.jl"
+        self.record["bugs"][3]["file"] = "scripts/judge/older.py"
+        self.assertEqual([refs for _, _, refs in self.items()], [["#3", "#4", "#1", "#2"], None])
 
     def test_an_area_label_set_on_github_wins(self):
         b = listed(1, file="python/cecelia/utils/smooth_utils.py", labels=("agent-found", "hit", "area: Viewer"))
@@ -356,7 +361,7 @@ class BundleTest(_ReviewFixture):
         self.assertIn("## #2\n", brief)
         self.assertIn("Evidence: b.py:9", brief)
         self.assertIn("pixi run bootstrap-worktree fix-bundle-issue-1", brief)
-        self.assertIn("one `Fixes #N` line in the PR's description for each bug it fixes, and none for the others", brief)
+        self.assertIn("one line for each bug it fixes, `- Fixes #N: **fixed** — <what now works, in one sentence>`, and none for the others", brief)
         self.assertTrue(self.kept(1)["fix_session"] and self.kept(2)["fix_session"])
 
     def test_one_undo_takes_the_whole_bundle_back(self):

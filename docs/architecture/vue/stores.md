@@ -3,7 +3,7 @@
 > **Generated** by `scripts/architecture/vue_extract.py` — do not edit; run `pixi run arch-diagrams`.
 
 
-The 37 Pinia stores in `frontend/src/stores/`. Arrow `a → b`: store a imports store b.
+The 36 Pinia stores in `frontend/src/stores/`. Arrow `a → b`: store a imports store b.
 
 **Base stores** — imported by 5 or more other stores: `log`, `project`, `projectMeta`, `settings`, `ws`.
 Arrows into them are not drawn (they would hide everything else); each box says which base stores it
@@ -12,11 +12,11 @@ uses instead. Box also shows how many files import the store.
 ```mermaid
 flowchart LR
   subgraph BASE["base stores"]
-    log["log<br/><small>52 importers</small>"]
-    project["project<br/><small>80 importers</small>"]
+    log["log<br/><small>51 importers</small>"]
+    project["project<br/><small>79 importers</small>"]
     projectMeta["projectMeta<br/><small>65 importers</small>"]
     settings["settings<br/><small>82 importers</small>"]
-    ws["ws<br/><small>38 importers</small>"]
+    ws["ws<br/><small>37 importers</small>"]
   end
   analysisLayout["analysisLayout<br/><small>6 importers</small><br/><small>uses log, projectMeta, ws</small>"]
   analysisTabs["analysisTabs<br/><small>7 importers</small>"]
@@ -46,8 +46,7 @@ flowchart LR
   taskDefs["taskDefs<br/><small>16 importers</small>"]
   taskDrafts["taskDrafts<br/><small>1 importers</small>"]
   taskPreview["taskPreview<br/><small>1 importers</small><br/><small>uses log</small>"]
-  tasks["tasks<br/><small>28 importers</small>"]
-  trackOpsQueue["trackOpsQueue<br/><small>2 importers</small>"]
+  tasks["tasks<br/><small>27 importers</small>"]
   viewProfiles["viewProfiles<br/><small>5 importers</small><br/><small>uses settings</small>"]
   viewer["viewer<br/><small>45 importers</small>"]
   analysisLayout --> analysisTabs
@@ -92,13 +91,13 @@ flowchart LR
 
 | Store | Importers | By group |
 |---|---|---|
-| `settings` | 82 | components (flat) 20, composables 18, components/viewerWindow 12, modules 10, components/canvas 6, stores 6, components (other) 3, tasks 3, app root 2, components/plots 1, utils (flat) 1 |
-| `project` | 80 | components (flat) 23, modules 19, components/plots 11, composables 7, stores 6, components/canvas 5, components (other) 3, tasks 2, utils (flat) 2, app root 1, lib (flat) 1 |
+| `settings` | 82 | components (flat) 20, composables 18, components/viewerWindow 12, modules 9, components/canvas 6, stores 6, components (other) 3, tasks 3, app root 2, components/plots 2, utils (flat) 1 |
+| `project` | 79 | components (flat) 23, modules 19, components/plots 11, composables 7, stores 6, components/canvas 5, components (other) 3, tasks 2, utils (flat) 2, app root 1 |
 | `projectMeta` | 65 | modules 19, components (flat) 18, stores 12, composables 6, components/canvas 3, tasks 3, components (other) 2, app root 1, utils (flat) 1 |
-| `log` | 52 | modules 16, components (flat) 13, composables 6, stores 6, app root 2, components/canvas 2, tasks 2, utils/viewer 2, components/plots 1, lib (flat) 1, utils (flat) 1 |
+| `log` | 51 | modules 16, components (flat) 13, composables 6, stores 6, app root 2, components/canvas 2, tasks 2, utils/viewer 2, components/plots 1, utils (flat) 1 |
 | `viewer` | 45 | composables 10, components/plots 9, modules 9, components (flat) 5, utils/viewer 3, components/viewerWindow 2, stores 2, app root 1, components (other) 1, components/canvas 1, tasks 1, utils (flat) 1 |
-| `ws` | 38 | composables 12, components (flat) 8, modules 6, stores 5, tasks 2, app root 1, components/canvas 1, components/plots 1, lib (flat) 1, utils (flat) 1 |
-| `tasks` | 28 | components (flat) 9, modules 5, composables 3, stores 3, tasks 3, utils (flat) 2, app root 1, components/plots 1, lib (flat) 1 |
+| `ws` | 37 | composables 12, components (flat) 8, modules 6, stores 5, tasks 2, app root 1, components/canvas 1, components/plots 1, utils (flat) 1 |
+| `tasks` | 27 | components (flat) 9, modules 5, composables 3, stores 3, tasks 3, utils (flat) 2, app root 1, components/plots 1 |
 | `observer` | 26 | components (flat) 14, components (other) 4, components/canvas 2, composables 2, stores 2, app root 1, components/viewerWindow 1 |
 | `appControl` | 22 | components (flat) 8, stores 4, composables 3, modules 3, app root 2, components (other) 1, lib (flat) 1 |
 | `taskDefs` | 16 | components (flat) 7, components/plots 2, composables 2, modules 2, components (other) 1, stores 1, tasks 1 |
@@ -126,6 +125,5 @@ flowchart LR
 | `guideMirror` | 2 | app root 1, components (flat) 1 |
 | `paramHandoff` | 2 | modules 1, tasks 1 |
 | `plotNotes` | 2 | components/canvas 2 |
-| `trackOpsQueue` | 2 | components (other) 1, components/plots 1 |
 | `taskDrafts` | 1 | tasks 1 |
 | `taskPreview` | 1 | components (flat) 1 |

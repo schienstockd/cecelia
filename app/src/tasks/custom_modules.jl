@@ -133,6 +133,7 @@ function load_custom_modules!(; dev_dir::Union{String,Nothing} = nothing)
                     Base.include(Cecelia, path)   # runs the file's register_task! in the Cecelia module
                 finally
                     _LOADING_SOURCE[] = nothing
+                    _note_module_definitions!(path, pname)
                 end
                 _CUSTOM_MODULES_LOADED[path] = :ok
                 _CUSTOM_MODULES_MTIME[path]  = mtime(path)
@@ -225,15 +226,48 @@ function custom_task_stale_error(fun_name::AbstractString)::Union{Nothing,String
 end
 
 """
+    custom_task_conflict_error(fun_name) -> Union{Nothing,String}
+
+Why this process must not RUN `fun_name`, or `nothing` when it may: a second module file defines the
+same task struct (a fork that kept the name). They share one type, so the file loaded last supplies
+the code whichever one the form and the run record name (`_task_type_conflict`, registry.jl). Or
+another file defines a helper or constant this task's code uses, differently (`_definition_conflict`).
+"""
+function custom_task_conflict_error(fun_name::AbstractString)::Union{Nothing,String}
+    type, files = _task_type_conflict(fun_name)
+    if isempty(files)
+        src = lock(() -> get(_CUSTOM_TASK_SOURCE, String(fun_name), nothing), _CUSTOM_TASK_LOCK)
+        hit = src === nothing ? nothing : lock(() -> _definition_conflict(src), _CUSTOM_MODULES_LOCK)
+        hit === nothing && return nothing
+        file, name, other = hit
+        return "Task $(fun_name) can't run: `$(name)` is defined differently in $(file) and $(other), so one " *
+               "module's code would run under another's name — rename `$(name)` in one of them, or remove one, then restart " *
+               "(with the task runner on: Restart, then Restart on the runner row)"
+    end
+    "Task $(fun_name) can't run: its struct `$(type)` is defined more than once ($(join(files, ", "))), " *
+    "so one module's code would run under another's name — rename the struct in one of them, or remove " *
+    "one, then restart (with the task runner on: Restart, then Restart on the runner row)"
+end
+
+"""
+    custom_task_refusal(fun_name) -> Union{Nothing,String}
+
+Why this process must not RUN `fun_name` — two files define its struct or a helper it uses (`custom_task_conflict_error`) or
+its file changed since it was loaded (`custom_task_stale_error`) — or `nothing` when it may.
+"""
+custom_task_refusal(fun_name::AbstractString)::Union{Nothing,String} =
+    @something(custom_task_conflict_error(fun_name), custom_task_stale_error(fun_name), Some(nothing))
+
+"""
     _task_to_run(fun_name) -> CciaTask
 
-`_task_from_fun_name` for a site about to EXECUTE the task: also throws when the handler is stale
-(`custom_task_stale_error`). Resolving a task for its spec, pool or params stays `_task_from_fun_name`
+`_task_from_fun_name` for a site about to EXECUTE the task: also throws when this process must not run
+it (`custom_task_refusal`). Resolving a task for its spec, pool or params stays `_task_from_fun_name`
 — only running the old handler against the new form is the wrong-result case.
 """
 function _task_to_run(fun_name::AbstractString)::CciaTask
     task = _task_from_fun_name(String(fun_name))
-    msg  = custom_task_stale_error(fun_name)
+    msg  = custom_task_refusal(fun_name)
     isnothing(msg) || error(msg)
     task
 end

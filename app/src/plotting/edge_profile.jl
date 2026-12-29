@@ -207,5 +207,5 @@ function edge_profile_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                              var_cols)
     r["scope"] = String(scope); r["suffix"] = chosen; r["suffixes"] = runs
     r["nSkipped"] = length(skipped)
-    r
+    _attach_stale_pops!(r, imgs, pop_type, _target_refs(targets))
 end

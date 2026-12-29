@@ -1,8 +1,9 @@
-"""`pixi run leads-gaps -- <project uid>` — what Find leads could not test in a project, over every run, grouped.
+"""`pixi run leads-gaps` — what Find leads could not test, over every run of every project, grouped.
 
-Reads the runs' ledgers (`<project>/leads/*.jsonl`; the rows are described in api/src/leads.jl and api/src/leads/gaps.jl)
-and prints the `gap` rows by what is missing, the kind of comparison and the measure, most frequent first. Then what
-the engine crashed on, which is a bug and not a gap. No model, and nothing is written.
+`-- <project uid> …` looks at those projects only. Reads the runs' ledgers (`<project>/leads/*.jsonl`; the rows are
+described in api/src/leads.jl and api/src/leads/gaps.jl) and prints the `gap` rows by what is missing, the kind of
+comparison and the measure, those in most projects first. Then the runs that were never asked, and what the engine
+crashed on, which is a bug and not a gap. No model, and nothing is written.
 """
 from __future__ import annotations
 
@@ -25,8 +26,8 @@ def _base(measure: str) -> str:
 
 
 def group(ledgers: dict[str, list[dict]]) -> tuple[list[dict], list[dict]]:
-    """`(groups, crashes)` over `run id -> rows`. A group: `missing`, `kind`, `measure`, the `runs` it came in, `times`,
-    and each distinct wording. Most runs first, then most times."""
+    """`(groups, crashes)` over `project/run id -> rows`. A group: `missing`, `kind`, `measure`, the `runs` it came in, `times`,
+    and each distinct wording. Most projects first, then most runs, then most times."""
     groups: dict[tuple, dict] = {}
     crashes: list[dict] = []
     for run, rows in ledgers.items():
@@ -43,16 +44,25 @@ def group(ledgers: dict[str, list[dict]]) -> tuple[list[dict], list[dict]]:
             text = r["text"] + (f" ({r['lag']})" if r.get("lag") else "")
             if text not in g["texts"]:
                 g["texts"].append(text)
-    return sorted(groups.values(), key=lambda g: (-len(g["runs"]), -g["times"], g["missing"], g["kind"], g["measure"])), crashes
+    return sorted(groups.values(), key=lambda g: (-len(_projects(g["runs"])), -len(g["runs"]), -g["times"], g["missing"], g["kind"], g["measure"])), crashes
+
+
+def _projects(runs) -> list[str]:
+    return sorted({r.split("/")[0] for r in runs})
 
 
 def report(ledgers: dict[str, list[dict]]) -> str:
     groups, crashes = group(ledgers)
-    out = [f"{len(ledgers)} run(s), {len(groups)} kind(s) of gap"]
+    out = [f"{len(ledgers)} run(s) in {len(_projects(ledgers))} project(s), {len(groups)} kind(s) of gap"]
     for g in groups:
         what = " · ".join(x for x in (g["missing"], g["kind"], g["measure"]) if x)
-        out.append(f"\n{what}  [{len(g['runs'])} run(s), {g['times']}x]")
+        out.append(f"\n{what}  [{len(g['runs'])} run(s), {g['times']}x: {', '.join(_projects(g['runs']))}]")
         out += [f"  - {t}" for t in g["texts"]]
+    silent = [r for r, rows in ledgers.items() if not any((x.get("row") == "gapsAsked" and not x.get("error"))
+                                                           or (x.get("row") == "gap" and x.get("source") == "claude") for x in rows)]
+    if silent:
+        out.append(f"\n{len(silent)} run(s) were not asked what they could not test (older, stopped or failed), so no gap there means nothing: "
+                   + ", ".join(silent))
     if crashes:
         out.append("\nCrashed (a bug, not a gap):")
         out += [f"  - {c['run']}: {c['reason']}" for c in crashes]
@@ -61,16 +71,20 @@ def report(ledgers: dict[str, list[dict]]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("project", help="project uid")
+    ap.add_argument("projects", nargs="*", metavar="project", help="project uid (default: every project)")
     ap.add_argument("--projects-dir", type=pathlib.Path, help="default: the one this checkout's Cecelia config names")
     a = ap.parse_args(argv)
     root = a.projects_dir or configured_projects(pathlib.Path(config_dir(_REPO)))
-    folder = root.expanduser() / a.project / "leads" if root else None
-    files = sorted(folder.glob("*.jsonl")) if folder and folder.is_dir() else []
-    if not files:
-        print(f"No Find leads runs in {folder or 'an unknown projects folder: pass --projects-dir'}", file=sys.stderr)
+    if not root:
+        print("Unknown projects folder: pass --projects-dir", file=sys.stderr)
         return 1
-    print(report({f.stem: list(read_events(f)) for f in files}))
+    files = sorted(f for p in a.projects or ["*"] for f in root.expanduser().glob(f"{p}/leads/*.jsonl"))
+    without = [p for p in a.projects if not any(f.parts[-3] == p for f in files)]
+    if without or not files:
+        print(f"No Find leads runs in {', '.join(without) or root}", file=sys.stderr)
+    if not files:
+        return 1
+    print(report({f"{f.parts[-3]}/{f.stem}": list(read_events(f)) for f in files}))
     return 0
 
 

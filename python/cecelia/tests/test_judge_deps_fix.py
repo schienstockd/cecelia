@@ -85,9 +85,8 @@ class WorkTest(_DepsFixture):
                                     "origin/dependabot/npm_and_yarn/frontend/npm-minor-patch-3a84c0aadd"])
         self.assertIn("Unattended fix for #1879 (Dependabot)", self.messages[0])
         self.assertIn("_Recital stamp:", self.messages[0])
-        self.assertIn("Dependabot closes its own PR", self.bodies[0])
-        comment = next(c for c in self.calls if c[:3] == ["gh", "pr", "comment"])
-        self.assertEqual(comment[3], "1879")
+        self.assertIn("Dependabot closes its own PR", self.notes[0])
+        comment = next(c for c in self.calls if c[:4] == ["gh", "pr", "comment", "1879"])
         self.assertIn("https://github.com/o/r/pull/9", comment[-1])
         self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
         row = json.loads(self.tried.read_text(encoding="utf-8").splitlines()[-1])
@@ -106,7 +105,7 @@ class WorkTest(_DepsFixture):
     def test_an_update_deps_pr_is_closed_by_hand(self):
         self.prs = [_pr(1890, branch="update-deps")]
         self.run_deps(_answer(key="deps-1890"), {"tags": []})
-        self.assertIn("#1890 is closed by hand", self.bodies[0])
+        self.assertIn("#1890 is closed by hand", self.notes[0])
 
     def test_a_pr_is_tried_once_per_head_commit(self):
         self.run_deps(_answer("left"))

@@ -16,7 +16,7 @@ and of the PRs from the maintainer's asks, and the PRs merged (by who started th
 
 ## Where the findings go
 
-<p align="center"><img src="../../frontend/public/readme-findings.svg" alt="Where a reviewer finding goes. Every finding is answered in its commit. A wrong result in a file the change doesn't touch can be filed: it becomes a GitHub issue, on the same list as wrong results that ordinary use hits and defects a real run hit. An agent traces each issue, a fix PR follows, and the issue closes. Every other finding ends at its commit; potential duplicate and display notes, a plan review's advisories and the mechanical checks are listed only." width="100%"></p>
+<p align="center"><img src="../../frontend/public/readme-findings.svg" alt="Where a reviewer finding goes, in three stages. 1, at the commit: up to four reviewer agents (fan-out, convention, result, plan) read the change, and no commit lands until every finding has an answer: fixed, wrong, minor, or filed. The first three end there; filed is for a wrong result in a file the change doesn't touch. 2, on the list: a filed finding is a GitHub issue, beside wrong results ordinary use gives and defects a run hit. An agent verifies it once: closed with the reason, a question for the maintainer, or real. 3, at night: a session fixes a real one, recital reads the fix too, and merging its PR closes the issue. The maintainer answers the questions, takes over fixes the night gave up on, and merges those that change a result or the screen." width="100%"></p>
 
 A finding answered *wrong* or *minor* ends there too: that is the agent's own call, and only a weekly
 sample is checked again, until late January 2027.
@@ -29,9 +29,9 @@ unsure calls. The result review's *reproduced* finding ran something that shows 
 *inferred* was read from the code only. All four have to be answered before commit. The issue of a
 reproduced one can only be closed by its fix or the maintainer, not by an agent.
 
-Week by week:
+Week by week, in the same stages:
 
-<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/effectiveness.svg" alt="Chart of the agents' pre-commit reviews since the week of 28 September 2026, six panels: changes reviewed and PRs merged per week; the share of findings fixed before commit per week, for each reviewer (fan-out audit, convention check, result review and plan review); the issues agents or the judge filed that were open at each week's end, wrong results and others, with how many were closed that week; the bugs fix sessions took per week, by outcome (fixed, handed back, not real or expired), with the share fixed; the median wait for each reviewer per week; and the tokens per week, each reviewer's and the weekly judge's, once a whole week is logged. Dotted rules mark three changes to the process, named in the footer. The week still running isn't drawn; a hollow point with an asterisk is a week only partly logged or under 10 sessions. Early data: no trend fitted; the numbers are in the image description and in effectiveness.json on the judge-assets branch." width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/effectiveness.svg" alt="Weekly chart in the same stages, seven panels. At the commit: changes reviewed and PRs merged; how the findings were answered, as shares; the share fixed before commit, by reviewer; the median wait for each reviewer. On the list and at night: the issues opened and closed, with how many were still open; the bugs fix sessions took, by outcome, with the share fixed. What it costs: tokens, each reviewer's, the fix sessions' and the judge's. Dotted rules mark changes to the process, named beside the last panel. The week still running isn't drawn; a hollow point or bar with an asterisk is a week only partly logged or under 10 sessions. No trend fitted; the numbers are in the image description and in effectiveness.json on the judge-assets branch." width="100%"></p>
 
 The chart is redrawn every week; what it counts and what it can't tell you follows.
 
@@ -47,40 +47,41 @@ when the change adds to a parked plan, one for a plan whose claims or design don
 commit message, and a git hook blocks the commit until it is. All of it is logged to the
 effectiveness log ([`EFFECTIVENESS_METHODOLOGY.md`](EFFECTIVENESS_METHODOLOGY.md)).
 
-The weekly chart (`effectiveness.svg`) has six slots in two rows, with one point or bar per ISO week (Monday–Sunday,
+The weekly chart (`effectiveness.svg`) has seven panels under the stages of the figure above it, with one point or bar per ISO week (Monday–Sunday,
 UTC). Numbered dotted rules mark changes to the process (`chart.EVENTS`, a
-closed list), the footer saying what each was:
+closed list), the list beside panel g saying what each was; b has none:
 
 - **a. Changes reviewed and PRs merged.** A change reviewed is one branch + parent commit a recital
   reviewed. Running recital again on the same change counts once; a reviewer that errored counts
   none. PRs merged counts merge and squash commits on `main` (`git log --first-parent`) beside it:
   a PR usually carries more than one reviewed change.
-- **b. Findings fixed before commit**, one line per reviewer (fan-out audit, convention check, result review, plan review; the legends
-  use the short names): the
-  share of the week's findings whose latest logged outcome is *fixed before commit*. Each finding
-  counts once, in the week it was first raised. The rest were filed as an issue, called a false
-  positive, dropped, shipped knowingly (until 23 December 2026), or have no outcome logged (mostly from
-  before the hook required one); that
-  split is in `effectiveness.json` and the image's description, not drawn.
-- **c. Judge issues open at the week's end.** GitHub issues agents or the judge filed
-  ([`WEEKLY_JUDGE.md`](WEEKLY_JUDGE.md)), wrong results apart, open when the week ended on Sunday. By
-  today's labels and last close: one reopened since counts as open all along. Above the bar, how many were closed in
-  that week, fixed or not. Issues labelled `test-gap` and the maintainer's own aren't in it.
-- **d. Fix sessions**: the bugs `judge-review --auto` sessions took per week (`auto_fix.jsonl`), by
-  outcome: fixed (a green PR, or the fix already on main), handed back to the maintainer (`left`), not
-  real or expired. A failed session is tried again, so it isn't counted. Above the bar, the share fixed.
-- **e. Pre-commit review wait**: per reviewer, the median `duration_s` of the week's clean runs (an
+- **b. How the findings were answered**: the week's findings by their latest logged outcome, as shares, their number on
+  top. Each finding counts once, in the week it was first raised. *Wrong or minor* sums false positives and dropped
+  ones; *shipped* (knowingly) was an answer until 23 December 2026; *no answer* has no outcome logged: from before the
+  hook required one, or on a change that hasn't been committed.
+- **c. Fixed before commit, by reviewer**: *fixed*'s share in b, one line per reviewer (fan-out audit, convention check,
+  result review, plan review; the legends use the short names).
+- **d. Wait for a review**: per reviewer, the median `duration_s` of the week's clean runs (an
   errored run, mostly a timeout, isn't a wait anyone sat through to a result).
-- **f. Tokens per week**: each reviewer's, from the `_run` rows (#1807 on; errored runs count: they
-  spent the tokens); the `judge-review --auto` fix sessions', one keyless `auto_fix.jsonl` row per
+- **e. Issues opened and closed.** GitHub issues agents or the judge filed ([`WEEKLY_JUDGE.md`](WEEKLY_JUDGE.md)):
+  opened in the week, and beside it closed, as fixed or without a fix. On top, how many were still open on
+  Sunday. By today's labels and last close: one reopened since counts as open all along. Until 24 December
+  2026 (rule 4) they mirrored the weekly judge's list, for most of that time at most 20 new ones a pass, so the two
+  sides of the rule don't compare; many of the closings in its week were the clean-up of older issues. Issues labelled
+  `test-gap` and the maintainer's own aren't in it.
+- **f. Bugs the fix sessions took** (`judge-review --auto`, `auto_fix.jsonl`), each once a week, by its last outcome in
+  it: fixed (a green PR, or the fix already on main), handed back to the maintainer (`left`), not
+  real or expired. A failed session, or a stop a later night goes on from, isn't an outcome yet. On top, the share fixed.
+- **g. Tokens**: each reviewer's, from the `_run` rows (#1807 on; errored runs count: they
+  spent the tokens); the fix sessions', one keyless `auto_fix.jsonl` row per
   session with all its calls summed (fix, recap, recital rounds, CI rounds, resumes after a usage
   limit), in the week it ended; and the judge's: verify's each night (and the weekly pass's stages, until December 2026). Cache reads included. Until a whole week of reviewer rows exists this slot says when logging
-  began; weeks before it get a `*`, the week it began is drawn as outlines. The footer says when the
+  began; weeks before it get a `*`, the week it began is drawn as outlines. The note beside it says when the
   fix sessions began logging; weeks before that lack their share. The `judge-deps`
   sessions log none.
 - **The week still running isn't drawn**: a week
   appears once it ends on Sunday (the Monday timer redraws it then). It's in `effectiveness.json`.
-  The header's *Since*, the footer's *Data through* and its session count cover the same drawn span.
+  The header's *Since*, *Data through* at the bottom and its session count cover the same drawn span.
 - **Hollow points, dashed lines and a `*`** mark a week that is partial (logging began inside it)
   or had under 10 sessions: its numbers are drawn, but lean on few findings.
   Leading weeks under 10 sessions, from before logging got going, aren't drawn; they're in
