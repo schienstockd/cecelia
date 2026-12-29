@@ -168,6 +168,11 @@ def run(params):
         # shape unchanged — no changed_shape override needed
         ome_xml_utils.save_meta_in_zarr(staging, im_path, dim_utils=dim_utils)
         zarr_utils.write_calibration(staging, dim_utils)
+        # a rescale to each channel's own range drops the smoothing factor from the values; a cast keeps it
+        if rescale == 'none':
+            zarr_utils.carry_intensity_gain(im_path, staging)
+        elif gains := zarr_utils.read_intensity_gain(im_path):
+            zarr_utils.write_intensity_gain(staging, {c: 1.0 for c in gains})
 
         # dtype is a per-pixel value transform — pixel COORDINATES are unchanged, so the source's
         # valid box still describes the same data region and carries verbatim.

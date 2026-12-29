@@ -341,6 +341,10 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "smooth.gain_clipped" => (
         short = "Dynamic-range gain clipped {value} voxels",
         long  = "Turn 'Restore dynamic range' off and re-run — the bright end of every smoothed channel is flat."),
+    # smooth_gain_findings, at measure time
+    "measure.smooth_gain_unknown" => (
+        short = "Intensities may not compare between images",
+        long  = "This image, or one it was made from, may have been smoothed before the brightness factor was recorded. Re-run Smoothing, the steps after it and this one, or measure the unsmoothed version."),
     "smooth.no_effect" => (
         short = "Smoothing filled few empty pixels",
         long  = "Either the input had few, so it was not photon-limited and smoothing mostly blurred it, or it is too sparse for these settings — compare it with the unsmoothed version."),

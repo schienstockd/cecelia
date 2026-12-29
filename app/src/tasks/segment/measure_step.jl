@@ -66,7 +66,7 @@ end
     measured_cells_qc(img, raw, p, h5ad_path) -> (; findings, metrics)
 
 What `segment.measureLabels` banks about a table it wrote: the cell count, so cohort stats can flag an
-image that stands out, and the clipped cells. A count of 0 is the one unambiguous problem.
+image that stands out, the clipped cells, and intensities still scaled by smoothing. A count of 0 is the one unambiguous problem.
 """
 function measured_cells_qc(img::CciaImage, raw, p, h5ad_path::AbstractString)
     lp = label_props(h5ad_path)
@@ -79,5 +79,6 @@ function measured_cells_qc(img::CciaImage, raw, p, h5ad_path::AbstractString)
     clip_findings, clip_metrics = clipped_cells_qc(count_clipped_cells(lp), n,
         something(channel_names(img; value_name = p.intensityValueName), String[]);
         checked = clip_check_applies(raw, im_filename))
+    append!(findings, smooth_gain_findings(img, p.intensityValueName, joinpath(img_zero_dir(img), string(im_filename))))
     (; findings = append!(findings, clip_findings), metrics = merge(Dict{String,Any}("nCells" => n), clip_metrics))
 end

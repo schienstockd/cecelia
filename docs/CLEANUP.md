@@ -114,8 +114,12 @@ The method is the task's `methodsText` (`smooth.json`). Below it:
   the padding is dimmed.
 - **Restore dynamic range** multiplies by one factor for all smoothed channels: the mean 99.99th percentile
   of up to 24 sampled planes (inside the data area) before spatial smoothing over the same after it, never below 1. The temporal
-  statistic isn't in the estimate. The factor is in the QC record and differs per image; nothing divides it
-  out, so intensities on the smoothed version aren't comparable between images (#3265). Values are rounded,
+  statistic isn't in the estimate. The factor differs per image. It is recorded on the store (`zarr_utils.write_intensity_gain`), passed on to
+  every image made from it, and divided out when cells or branches are measured, so those intensities compare between
+  images and with channels left out. The pixels themselves, and so the viewer and exports, keep it. *Bit depth* with a
+  rescale to the full range drops it: those values are relative to each channel's own range. An image smoothed before
+  0.2.16 has no record, and measuring it warns (`measure.smooth_gain_unknown`). So does measuring an image made
+  from it later, by a second smoothing or a registration, or one whose making the run log no longer shows. Values are rounded,
   and clipped at the largest value the data type holds; QC counts the clipped voxels. Off, integer images
   are still rounded, which costs precision in dim channels: at σ = 0 a lone count averaged over 3 frames is stored as 0, so on sparse
   data every temporal statistic but *Gated* then loses signal. A floating-point image is never rescaled.

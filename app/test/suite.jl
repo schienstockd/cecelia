@@ -641,6 +641,9 @@ include(joinpath(@__DIR__, "suite", "label_import.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_dispatch.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_job.jl"))
 include(joinpath(@__DIR__, "suite", "clipped_cells_measure.jl"))   # after label_import.jl: its fixture project
+include(joinpath(@__DIR__, "suite", "smooth_gain.jl"))   # after label_import.jl too
+include(joinpath(@__DIR__, "suite", "result_review_unrecorded_gain.jl"))   # after smooth_gain.jl
+include(joinpath(@__DIR__, "suite", "result_review_gain_source_gone.jl"))
 include(joinpath(@__DIR__, "suite", "label_update.jl"))   # drawn edits into mask + table: the swap, and end to end
 include(joinpath(@__DIR__, "suite", "remeasure_prunes_runs.jl"))   # after label_import.jl too
 include(joinpath(@__DIR__, "suite", "agent_keeps_default.jl"))
