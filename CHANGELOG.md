@@ -64,6 +64,7 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Chains page** says when a run or the chain list is loading or failed. After *Run chain*, Live shows the new run starting, not the previous one.
 - **Methods reports name channels properly**: a filter on clipped voxels or intensity names its channel, not the channel's number. A channel used as a measure keeps its capitals. Export again.
 - **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
 - **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.

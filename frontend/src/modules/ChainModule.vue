@@ -16,6 +16,8 @@ import ChainStartNode from '../components/ChainStartNode.vue'
 import ChainPicnicNode from '../components/ChainPicnicNode.vue'
 import { useCopyFlash } from '../composables/useCopyFlash'
 import ChainLiveNode from '../components/ChainLiveNode.vue'
+import PlotSpinner from '../components/plots/PlotSpinner.vue'
+import { useDelayedLoading } from '../composables/useDelayedLoading'
 import ChainLiveLabel from '../components/ChainLiveLabel.vue'
 import ChainQcNode from '../components/ChainQcNode.vue'
 import ComingSoonBadge from '../components/ComingSoonBadge.vue'
@@ -156,14 +158,24 @@ interface RunMeta { runId: string; chainName: string; createdAt: number; imageCo
 interface LoadedRun { chainName: string; createdAt: number; nodes: LiveTemplateNode[]; edges: { from: string; to: string }[]; tasks: LiveTaskLike[] }
 const persistedRuns = ref<RunMeta[]>([])
 const loadedRuns = ref<Map<string, LoadedRun>>(new Map())
+// What the Live view is waiting for, so an empty view can tell "loading" and "failed" from "nothing here"
+const runListLoading = ref(false)
+const runListFailed = ref(false)
+const loadingRunId = ref('')
+const failedRunId = ref('')
+// A new run between Run and its first event. No run is selected meanwhile, so the view can't pass off the
+// previous one as the one just started. `error` set = it never started; that stays until a run is picked.
+const startingRun = ref<{ chain: string; known: Set<string>; error?: string } | null>(null)
 
 async function loadRunList() {
   const uid = projectMeta.current?.uid
   if (!uid) { persistedRuns.value = []; return }
+  runListLoading.value = true
   try {
     const res = await tryApi(getJson<{ runs?: RunMeta[] } | null>('/api/chains/runs', { query: { projectUid: uid } }))
+    runListFailed.value = !res.ok
     if (res.ok) persistedRuns.value = res.data?.runs ?? []
-  } catch { /* non-critical */ }
+  } catch { runListFailed.value = true } finally { runListLoading.value = false }
 }
 
 // Load a persisted run's frozen template + per-node status, synthesising task-like entries.
@@ -171,11 +183,13 @@ async function loadRun(runId: string) {
   if (loadedRuns.value.has(runId)) return
   const uid = projectMeta.current?.uid
   if (!uid) return
+  loadingRunId.value = runId
+  failedRunId.value = ''
   try {
     const res = await tryApi(getJson<PastChainRun & { chainName: string; createdAt: number
       nodes: LiveTemplateNode[]; edges: { from: string; to: string }[]
       reused?: Record<string, Record<string, string>> }>('/api/chains/run', { query: { projectUid: uid, runId } }))
-    if (!res.ok) return
+    if (!res.ok) { failedRunId.value = runId; return }
     const r = res.data
     const nodeFn = new Map(r.nodes.map(n => [n.id, n.fn]))
     const labelOf = (fn: string) => allTaskDefs.value.find(d => d.fun_name === fn)?.label ?? fn.split('.').pop() ?? fn
@@ -191,7 +205,9 @@ async function loadRun(runId: string) {
     const m = new Map(loadedRuns.value)
     m.set(runId, { chainName: r.chainName, createdAt: r.createdAt, nodes: r.nodes, edges: r.edges, tasks })
     loadedRuns.value = m
-  } catch { /* non-critical */ }
+  } catch { failedRunId.value = runId } finally {
+    if (loadingRunId.value === runId) loadingRunId.value = ''     // a later pick may be loading by now
+  }
 }
 
 // Dropdown options: persisted runs ∪ live runs, newest first, each with a timestamp for context.
@@ -252,10 +268,34 @@ const selectedRunTasks = computed<LiveTaskLike[]>(() => {
 // Auto-select: focus a newly-appeared live run; else keep a valid selection, else newest.
 watch(runOptions, (opts, old) => {
   if (!opts.length) return
+  const starting = startingRun.value
+  if (starting) {
+    const mine = opts.find(o => o.live && !starting.known.has(o.runId) && o.chainName === starting.chain)
+    if (mine) { startingRun.value = null; selectedRunId.value = mine.runId }
+    return
+  }
   const fresh = opts.find(o => o.live && !(old ?? []).some(p => p.runId === o.runId))
   if (fresh) { selectedRunId.value = fresh.runId; return }
   if (!opts.some(o => o.runId === selectedRunId.value)) selectedRunId.value = opts[0].runId
 }, { immediate: true })
+
+// Call before sending `chain:run` for a NEW run (a resume keeps its run). Offline, `ws.send` drops the message.
+function awaitNewRun(chain: string) {
+  startingRun.value = { chain, known: new Set(runOptions.value.map(o => o.runId)),
+                        error: ws.status === 'connected' ? undefined : 'not connected to Cecelia' }
+  selectedRunId.value = ''
+}
+function pickRun(runId: string) { startingRun.value = null; selectedRunId.value = runId }
+
+// A refusal before the run exists names no chain. `done` with no run seen = nothing was left to run.
+function onNewRunEnded(data: Record<string, unknown>) {
+  const s = startingRun.value
+  if (!s || (data.chain && data.chain !== s.chain)) return
+  if (data.type === 'chain:run:failed') startingRun.value = { ...s, error: String(data.error || 'unknown error') }
+  else { startingRun.value = null; void loadRunList() }
+}
+const offNewRun = ['chain:run:failed', 'chain:run:done'].map(t => { ws.on(t, onNewRunEnded); return () => ws.off(t, onNewRunEnded) })
+onUnmounted(() => offNewRun.forEach(off => off()))
 
 // ── Live-run layout: rows = images, columns = tasks in execution order ──────────
 // The run reads left→right along the chain (import → … → segment), one row per image, with edges
@@ -397,6 +437,17 @@ const liveNodes = computed<Node[]>(() => {
   }
   return nodes
 })
+
+// Nothing drawn yet and a request is out: the wheel, after the usual delay (docs/UI.md → Plot loading state)
+const liveLoading = computed(() => activeTab.value === 'live' && !liveNodes.value.length
+  && !startingRun.value?.error
+  && (!!startingRun.value || runListLoading.value || (!!selectedRunId.value && loadingRunId.value === selectedRunId.value)))
+const showLiveSpinner = useDelayedLoading(liveLoading)
+const liveEmptyText = computed(() =>
+  startingRun.value?.error ? `${startingRun.value.chain} did not start: ${startingRun.value.error}`
+    : !selectedRunId.value ? (runListFailed.value ? 'The run history could not be loaded.' : 'No runs yet — start a chain run to see progress.')
+    : failedRunId.value === selectedRunId.value ? 'This run could not be loaded.'
+      : 'No nodes for this run yet.')
 
 // Edges: each DAG edge replicated per image band, linking that band's task nodes. A fan-out node
 // (driftCorrect → two segmentations) has two outgoing edges to two lanes → a visible split.
@@ -612,12 +663,17 @@ async function replayRun() {
   const uid = projectMeta.current?.uid
   const rid = selectedRunId.value
   if (!uid || !rid || !await okToRepeat(uid, rid, () => () => true)) return
+  awaitNewRun(runOptions.value.find(o => o.runId === rid)?.chainName ?? '')
   ws.send({ type: 'chain:run', projectUid: uid, fromRun: rid })
 }
 
 // ── Chain list & selection ───────────────────────────────────────────────────
 
 const chainNames   = ref<string[]>([])
+const chainListLoading = ref(false)
+const chainListFailed = ref(false)
+const showChainListSpinner = useDelayedLoading(chainListLoading)
+const noChainsText = computed(() => chainListFailed.value ? 'Chains could not be loaded' : 'No chains yet')
 const activeChain  = ref<string>('')
 const newChainName = ref<string>('')
 const showNewInput = ref(false)
@@ -657,6 +713,8 @@ const saving       = ref(false)
 async function loadChainList() {
   const uid = projectMeta.current?.uid
   if (!uid) { chainNames.value = []; return }
+  chainListLoading.value = true
+  chainListFailed.value = false
   try {
     // quiet: the catch below logs the failure itself
     const data = await getJson<{ chains: string[] }>('/api/chains', { query: { projectUid: uid }, quiet: true })
@@ -665,8 +723,9 @@ async function loadChainList() {
       await switchChain(chainNames.value[0])
     }
   } catch (e) {
+    chainListFailed.value = true
     log.warn(`Could not load chain list: ${e}`, { source: 'chains' })
-  }
+  } finally { chainListLoading.value = false }
 }
 
 async function switchChain(name: string) {
@@ -1448,6 +1507,7 @@ watch(reuseUnchanged, v => profileStorage.setItem(REUSE_PREF_KEY, String(v)))
 
 function startRun(uid: string) {
   chainRunning.value = true
+  awaitNewRun(activeChain.value)
   ws.send(withReuse({
     type:       'chain:run',
     projectUid: uid,
@@ -1462,7 +1522,7 @@ function startRun(uid: string) {
 
 // Project switch: reload templates AND persisted run history (clear the loaded-run cache so a stale
 // project's runs don't linger).
-watch(() => projectMeta.current?.uid, () => { loadedRuns.value = new Map(); loadChainList(); loadRunList() }, { immediate: true })
+watch(() => projectMeta.current?.uid, () => { loadedRuns.value = new Map(); startingRun.value = null; loadChainList(); loadRunList() }, { immediate: true })
 
 // Refresh the run list when opening the Live tab (a run may have finished since last look).
 watch(activeTab, tab => { if (tab === 'live') loadRunList() })
@@ -1604,8 +1664,9 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
           class="chain-select live-run-select"
           v-tooltip.bottom="'Which run to show progress for'"
           :value="selectedRunId"
-          @change="selectedRunId = ($event.target as HTMLSelectElement).value"
+          @change="pickRun(($event.target as HTMLSelectElement).value)"
         >
+          <option v-if="startingRun" value="">{{ startingRun.chain }} · {{ startingRun.error ? 'not started' : 'starting…' }}</option>
           <option v-for="o in runOptions" :key="o.runId" :value="o.runId">{{ runLabel(o) }}</option>
         </select>
         <button
@@ -1693,7 +1754,6 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
         <TeleportPopover v-model="throttleOpen" :anchor="throttleBtn" placement="bottom-end">
           <PoolThrottle />
         </TeleportPopover>
-        <span v-if="!runOptions.length" class="live-hint cc-muted">No runs yet — start a chain run to see progress.</span>
       </div>
       </template>
 
@@ -1731,8 +1791,11 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
         </div>
       </div>
       <div v-else class="live-empty cc-empty">
-        <i class="pi pi-hourglass" style="font-size:2rem; opacity:0.2" />
-        <p>No nodes for this run yet.</p>
+        <PlotSpinner v-if="showLiveSpinner" :label="startingRun ? `Starting ${startingRun.chain}…` : 'Loading run…'" />
+        <template v-else-if="!liveLoading">
+          <i class="pi pi-hourglass" style="font-size:2rem; opacity:0.2" />
+          <p>{{ liveEmptyText }}</p>
+        </template>
       </div>
     </SplitPage>
 
@@ -1755,7 +1818,7 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
           >
             <option v-for="name in chainNames" :key="name" :value="name">{{ name }}</option>
           </select>
-          <span v-else class="no-chains-hint cc-muted">No chains yet</span>
+          <span v-else-if="!chainListLoading" class="no-chains-hint cc-muted">{{ noChainsText }}</span>
         </div>
         <span v-if="activeChain && chainAuthor" class="chain-author cc-muted cc-fs-2xs">{{ chainAuthor }}</span>
         <!-- One joined group for acting on the chain FILE (new / rename / delete)… -->
@@ -1975,9 +2038,10 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
       </div>
 
       <!-- Empty state: the one next action (VueFlow has no #empty slot, so this sits over the canvas) -->
-      <div v-if="!activeChain && projectMeta.hasProject" class="canvas-empty cc-empty cc-empty-overlay">
+      <PlotSpinner v-if="showChainListSpinner && !activeChain" label="Loading chains…" />
+      <div v-if="!activeChain && !chainListLoading && projectMeta.hasProject" class="canvas-empty cc-empty cc-empty-overlay">
         <i class="pi pi-sitemap" />
-        <span>{{ chainNames.length ? 'Pick a chain on the left, or start a new one' : 'No chains yet' }}</span>
+        <span>{{ chainNames.length ? 'Pick a chain on the left, or start a new one' : noChainsText }}</span>
         <div class="cc-row">
           <button class="cc-btn cc-btn-primary" @click="openNameInput('create')"
                   v-tooltip.bottom="'Name a new, empty chain'">
@@ -2253,7 +2317,6 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
 }
 .qc-expand-body { flex: 1; min-height: 0; overflow: auto; }
 
-.live-hint { font-style: italic; }
 
 .live-canvas-wrap {
   flex: 1;
@@ -2261,7 +2324,7 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
   position: relative;
 }
 
-.live-empty { flex: 1; font-style: italic; }
+.live-empty { flex: 1; font-style: italic; position: relative; }
 
 /* Edit tab: flex row layout ─────────────────────────────────────────────── */
 .edit-content {
