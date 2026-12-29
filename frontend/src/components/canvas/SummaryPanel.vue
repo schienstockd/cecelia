@@ -68,7 +68,7 @@ import { usePlotResize } from '../../composables/usePlotResize'
 import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
 import type { PlotLead } from '../../utils/leadsApi'
-import { DEFAULT_STAT_UNIT, plotCaption, mergeUnevenImages, statUnitApplies, unevenImagesNote, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
+import { DEFAULT_STAT_UNIT, plotCaption, mergeStalePops, mergeUnevenImages, stalePopsNote, statUnitApplies, unevenImagesNote, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
 import { canDividePerPopulation, imageTotalOffered, perKey, splitPerTarget } from '../../utils/perPopulation'
 import type { SummaryLegendFacts } from '../../utils/panelLegend'
 import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../../utils/experimentDesign'
@@ -321,7 +321,7 @@ const nLabel = computed(() => !canStatUnit.value || statUnit.value === 'individu
 // the line every export of this plot carries under it: n, what a point is, what the test ran on
 const exportCaption = computed(() => plotCaption({ nLabel: nLabel.value, statUnit: statUnit.value,
   imageAgg: imageAgg.value, noun: unitNoun.value, test: result.value?.comparisons?.methodNote, cellsBeneath: cellsDrawn.value,
-  whole: whole.value, leftOut: leftOut.value }))
+  whole: whole.value, leftOut: leftOut.value, stale: result.value?.stalePops }))
 // one read gives a shared cell to one population; the server ignores this where the populations are pooled
 const wholePopsBody = () => props.ui.wholePops && !props.collapseSeries && ownSeries.value.length > 1 ? { wholePops: true } : {}
 const whole = computed(() => !Object.keys(wholePopsBody()).length ? undefined : granularity.value === 'track' ? 'tracks' as const : 'cells' as const)
@@ -332,6 +332,8 @@ const sharedImages = computed<boolean>({ get: () => !!props.ui.sharedImages,
 const uneven = computed(() => result.value?.unevenImages ?? null)
 const leftOut = computed(() => (uneven.value?.leftOut ? uneven.value.images.length : 0))
 const unevenNote = computed(() => unevenImagesNote(uneven.value, unitNoun.value, !!groupBy.value))
+// a plotted cluster population whose clustering was re-run since its clusters were picked
+const staleNote = computed(() => stalePopsNote(result.value?.stalePops))
 // what the request sends for the unit: a design level needs its attributes — a unit pools exactly as a
 // replicate does, keyed by the parents and then the unit (plot_data.jl `_replicate_frame`)
 const designAttrsOf = (u: StatUnit) => u === 'unit' ? unitAttrs.value : u === 'replicate' ? replicateAttrs.value : []
@@ -861,7 +863,8 @@ async function fetchData(isCurrent: () => boolean, signal?: AbortSignal) {
 
     const parts = await Promise.all(requests)
     if (!isCurrent()) return                               // superseded by a newer request — discard
-    result.value = { ...parts[0], series: parts.flatMap(p => p.series), unevenImages: mergeUnevenImages(parts.map(p => p.unevenImages)) }
+    result.value = { ...parts[0], series: parts.flatMap(p => p.series), unevenImages: mergeUnevenImages(parts.map(p => p.unevenImages)),
+                     stalePops: mergeStalePops(parts.map(p => p.stalePops)) }
   } catch (e) {
     if (!isCurrent()) return
     error.value = e instanceof Error ? e.message : String(e); result.value = null
@@ -1187,7 +1190,7 @@ function legendFacts(): SummaryLegendFacts | null {
     chart: chartType.value,
     series: r.series.map(s => ({ pop: s.pop, uID: s.uID, n: s.n ?? s.points?.length ?? 0 })),
     pointKind: r.pointIdKind, tracks: r.granularity === 'track' || isTrackFamily(popType.value), statUnit: canStatUnit.value ? statUnit.value : 'individual', imageAgg: imageAgg.value,
-    unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '', whole: whole.value, leftOut: leftOut.value,
+    unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '', whole: whole.value, leftOut: leftOut.value, stale: r.stalePops,
   }
 }
 defineExpose({ getCsv, getStatsCsv, csvName, exportImage, exportSvg, legendFacts,
@@ -1756,6 +1759,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: BrushSource[] })
       <span v-if="footLine" class="sp-n cc-muted cc-fs-xs" v-tooltip.top="cellsDrawn ? `${footLine} — cells beneath in their ${unitNoun.one}'s colour` : footLine">{{ footLine }}</span>
       <PlotNotice v-if="belowReplicate" class="sp-foot-note" icon-only :text="belowReplicate.text" :tip="belowReplicate.tip" />
       <PlotNotice v-if="unevenNote" class="sp-foot-note" icon-only :text="unevenNote.text" :tip="unevenNote.tip" />
+      <PlotNotice v-if="staleNote" class="sp-foot-note" icon-only :text="staleNote.text" :tip="staleNote.tip" />
       <!-- a claim stated from this plot, and what the record checks found (claim recital) -->
       <ClaimStrip v-if="setUid && !isPrecomputed" :project-uid="projectUid" :set-uid="setUid" :series="ownSeries"
                   :measure="hasMeasure ? measure : ''" :group-attrs="crossImage ? (groupAttr ?? []) : []"

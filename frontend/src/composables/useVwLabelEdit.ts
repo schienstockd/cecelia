@@ -35,6 +35,8 @@ export interface VwLabelEditDeps {
   toL0: (e: PointerEvent) => [number, number] | null
   shownPixel: (e: PointerEvent) => [number, number] | null
   onSeq: (valueName: string, seq: number) => void
+  /** a task is putting the edits into the mask */
+  updating?: () => boolean
   /** the Tracks strip (`useVwTrackEdit`), which takes the clicks, keys and drawn cells while it is on */
   strip?: EditStripHooks
 }
@@ -106,7 +108,9 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
 
   const blocked = computed(() =>
     !d.valueName() ? 'Show a segmentation to edit it' : d.notHere() || state.value?.blocked || '')
-  const ready = computed(() => d.on.value && !!state.value && !blocked.value && !state.value.foreign && !state.value.updating)
+  /** a task is writing the mask, or was just sent off to: the state says so later */
+  const busy = computed(() => !!state.value && (!!state.value.updating || !!d.updating?.()))
+  const ready = computed(() => d.on.value && !!state.value && !blocked.value && !state.value.foreign && !busy.value)
   const ghost = computed(() => d.on.value ? ghostPlane(cell.value, Math.round(d.z.value)) : null)
   const strip = () => d.strip?.on() ? d.strip : null
   const loading = computed(() => d.on.value && !blocked.value && (starting.value || (ready.value && !!strip()?.loading())))
@@ -171,10 +175,14 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     return enqueue(async () => {
       const what = await body(on.ids)
       if (!what) return
+      const of = action === 'undo' ? state.value?.undo : action === 'redo' ? state.value?.redo : null
       const r = await post(action, { t, ...what })
-      if (done) { if (r) await done(r); return }
+      // what is said is about that frame, which may be left by now
+      const late = () => { if (Math.round(d.t.value) !== t && !note.value?.bad) note.value = null }
+      if (done) { if (r) { await done(r); late() } return }
       if (r) {
-        note.value = { text: outcomeText(r.outcome, r.cell) }
+        note.value = { text: outcomeText(r.outcome, r.cell, of) }
+        late()
         if (action === 'draw' || action === 'paint' || action === 'merge') select(on, [r.cell])
         else if (action === 'split') select(on, [r.from ?? 0, r.cell].filter(i => i > 0))
         // the part split off is no cell any more
@@ -372,7 +380,7 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     if (!on && ready.value) for (const e of made) if (e.t === Math.round(d.t.value) && e.z === Math.round(d.z.value)) void pickAt(e.p, e.add)
   })
   watch([d.t, d.z], forget)     // they were drawn on the plane left
-  watch(d.t, clear)
+  watch(d.t, () => { clear(); note.value = null })     // what was said was about that frame
   watch([d.on, d.valueName], async ([on, vn]) => {
     clear(); forget(); note.value = null; state.value = null; began = null
     starting.value = on && !!vn
@@ -386,7 +394,7 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   }, { immediate: true })
 
   return {
-    state, selected, cell, note, stroke, strokes, brushAt, hover, alt, waiting, blocked, ready, loading, early, ghost, onPlane, gone, canUndo, canRedo,
+    state, selected, cell, note, stroke, strokes, brushAt, hover, alt, waiting, blocked, busy, ready, loading, early, ghost, onPlane, gone, canUndo, canRedo,
     setTool, undo, redo, fill, merge, remove, discard, clear, onKey, down, move, up, shiftClick, onEdited, refresh,
     enqueue, send, post, opened, onlyMine, selectCell, dropPress, fail,
   }

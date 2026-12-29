@@ -65,10 +65,11 @@ function new_cell_issues(df::DataFrame, spatial::Vector{String}, labels)::Vector
 end
 
 """
-One break a touch left in the tracks (`waiting_touches`). `fixed`: its outline is put right in every shared frame.
+One break a touch left in the tracks (`waiting_touches`). `joint`: the cells whose outline is still round both, one a
+shared frame. `fixed`: there are none left.
 `relinked`: it is between other tracks than the touch in the cell table.
 """
-const WaitingTouch = @NamedTuple{issue::TrackIssue, fixed::Bool, relinked::Bool}
+const WaitingTouch = @NamedTuple{issue::TrackIssue, joint::Vector{@NamedTuple{label::Int, t::Int}}, fixed::Bool, relinked::Bool}
 
 """
     waiting_touches(stored, shown, spatial; touch_frames) -> Vector{WaitingTouch}
@@ -105,7 +106,8 @@ function waiting_touches(stored::DataFrame, shown::DataFrame, spatial::Vector{St
         a, k = track_of(reverse(rows[x.a])), track_of(reverse(filter(r -> t_stored[r] <= x.t_end, k_rows)))
         c, l = track_of(rows[x.c]), track_of(filter(r -> t_stored[r] >= x.t_split, k_rows))
         share = TRACK_TOUCH_VOLUME * volume[only(r for r in rows[x.a] if t_stored[r] == x.t_end)]
-        two   = count(r -> x.t_end < t_stored[r] < x.t_split && now(r) != 0 && volume[r] - volume_now[now(r)] < share, k_rows)
+        joint = [(label = Int(labels[r]), t = Int(t_stored[r])) for r in k_rows
+                 if x.t_end < t_stored[r] < x.t_split && now(r) != 0 && volume[r] - volume_now[now(r)] < share]
         used  = Set{Int}()
         for (i, o) in Iterators.filter(apart, ((a, c), (k, l), (a, l), (k, c)))
             (i in used || o in used) && continue
@@ -114,22 +116,23 @@ function waiting_touches(stored::DataFrame, shown::DataFrame, spatial::Vector{St
             any(w -> w.issue.op == op, out) && continue
             issue = TrackIssue("touch", op, [i, o], Float64(t_now[ends(i)]), Float64[v[ends(i)] for v in coords], WAITING_SEVERITY,
                 "touched another cell: track $i still ends before track $o starts at t=$(Int(t_now[starts(o)]))" *
-                (two == 0 ? "" : ", $two frame(s) still hold two cells in one outline"),
+                (isempty(joint) ? "" : ", $(length(joint)) frame(s) still hold two cells in one outline"),
                 "Check which cell track $i goes on with, then link it.")
-            push!(out, (; issue, fixed = two == 0, relinked = (i, o) != (x.a, x.c)))
+            push!(out, (; issue, joint, fixed = isempty(joint), relinked = (i, o) != (x.a, x.c)))
         end
     end
     out
 end
 
 """
-    with_waiting_flags(issues, new, touches) -> (; issues, unfinished, outline_fixed)
+    with_waiting_flags(issues, new, touches) -> (; issues, unfinished, outline_fixed, joint)
 
 The flags of a scan (`issues`) with those only the waiting edits show: `new` (`new_cell_issues`) and `touches`
 (`waiting_touches`). A touch goes before a gap that proposes the same join, as in `find_track_issues`, and, when it is
 `relinked`, before the scan's touch, whose advice is for tracks nobody has changed. `unfinished`: the flags no scan finds
 again once *Update measures* has run. `outline_fixed`: the touches that are `fixed` and that
-the scan, with the sizes as drawn, no longer sees as one object.
+the scan, with the sizes as drawn, no longer sees as one object. `joint`: op → the cells still round two, for each of
+`touches`.
 """
 function with_waiting_flags(issues::AbstractVector{TrackIssue}, new::AbstractVector{TrackIssue},
                             touches::AbstractVector{WaitingTouch})
@@ -140,7 +143,8 @@ function with_waiting_flags(issues::AbstractVector{TrackIssue}, new::AbstractVec
     rest = filter(i -> !(i.kind in ("gap", "touch") && i.op in ops), issues)
     (; issues = sort!(TrackIssue[new; [w.issue for w in kept]; rest]; by = i -> -i.severity, alg = MergeSort),
        unfinished = TrackIssue[new; [w.issue for w in kept if !(w.issue.op in scan_any)]],
-       outline_fixed = TrackIssue[w.issue for w in kept if w.fixed && !(w.issue.op in scan_touch)])
+       outline_fixed = TrackIssue[w.issue for w in kept if w.fixed && !(w.issue.op in scan_touch)],
+       joint = Dict(w.issue.op => w.joint for w in touches))
 end
 
 # track → its rows, by time

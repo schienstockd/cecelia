@@ -15,7 +15,7 @@
 // reader could not tell a real setting from a leftover. Presence now means "this slot has a summary
 // level, and it is this one"; absence means "this slot has no summary level".
 
-import type { UnevenImages } from '../plots/types'
+import type { StalePops, UnevenImages } from '../plots/types'
 
 // replicate: the set's design names it (its parents); unit: the design's unit within them (e.g. location)
 // — utils/experimentDesign.ts. The test always runs on the drawn points, whichever level they are.
@@ -100,6 +100,7 @@ export function unitCountLabel(ns: number[], noun: { one: string; many: string }
  * what the test ran on — "n = 5 vs 3 mice · mouse means, cells beneath · Mann-Whitney U (two-sided) on
  * the mouse means". '' when each point is a cell or track (`nLabel` is '' then): no unit to state.
  * `whole`: the plot keeps a cell (or track) in every population that holds it (`ui.wholePops`), said for any unit.
+ * `stale`: plotted populations whose clusters were picked before a re-run, said for any unit.
  * `leftOut`: how many images are left out for holding only some of a replicate's populations.
  * `cellsBeneath`: the SuperPlot cell layer is drawn (box/strip, toggle on) — not whenever the unit is a replicate.
  */
@@ -108,15 +109,33 @@ export function plotCaption(o: {
   cellsBeneath?: boolean
   whole?: 'cells' | 'tracks'
   leftOut?: number
+  stale?: StalePops
 }): string {
   const whole = o.whole ? `shared ${o.whole} in each population` : ''
-  if (!o.nLabel || o.statUnit === 'individual') return whole
+  const stale = o.stale ? stalePopsWords(o.stale) : ''
+  if (!o.nLabel || o.statUnit === 'individual') return [whole, stale].filter(Boolean).join(' · ')
   const points = `${o.noun.one} ${IMAGE_AGG_WORD[o.imageAgg].many}`
   const parts = [o.nLabel, o.cellsBeneath ? `${points}, cells beneath` : points]
   if (o.test) parts.push(`${o.test} on the ${points}`)
   if (whole) parts.push(whole)
   if (o.leftOut) parts.push(leftOutWords(o.leftOut))
+  if (stale) parts.push(stale)
   return parts.join(' · ')
+}
+
+/** What the caption, the figure legend and Kiwi's text say of populations picked before their clustering was re-run. */
+export const stalePopsWords = (s: StalePops): string => `clusters of ${s.pops.join(', ')} picked before a re-run`
+
+/** The same, as a footer notice. */
+export function stalePopsNote(s: StalePops | null | undefined): { text: string; tip: string } | null {
+  if (!s?.pops.length) return null
+  return { text: 'Clustering re-run since', tip: `Check the clusters of ${s.pops.join(', ')}: they may now be other groups` }
+}
+
+/** A plot asks once per population type: every population any of the answers names. */
+export function mergeStalePops(ss: (StalePops | undefined)[]): StalePops | undefined {
+  const some = ss.filter(s => s !== undefined)
+  return some.length ? { pops: [...new Set(some.flatMap(s => s.pops))], images: [...new Set(some.flatMap(s => s.images))] } : undefined
 }
 
 /** What the caption and the figure legend say of images left out for not holding every compared series. */

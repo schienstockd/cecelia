@@ -368,12 +368,57 @@ end
 
 @testset "Methods report — what a population is, and what Claude did to make it" begin
     mk(kind, pt, detail) = Cecelia._MrPop(pt, "Tcells", "/x", "x", "root", kind, Dict(detail => 1), 1,
-                                          Any[Dict("via" => "claude", "model" => "m")], false)
+                                          Any[Dict("via" => "claude", "model" => "m")], false, 0)
     _, ai = Cecelia._mr_populations([mk(:gate, "flow", "volume vs surface-to-volume ratio"),
                                      mk(:cluster, "trackclust", "movement|clusters 4, 5")], 1)
     @test "- *x* — cell gate (volume vs surface-to-volume ratio): gate drawn by Claude (m)." in ai
     @test "- *x* — track-cluster population (clusters 4, 5 of run movement): clusters assigned by Claude (m)." in ai
     @test !any(l -> occursin("drawn", l) && occursin("cluster", l), ai)
+end
+
+# Cluster ids are only meaningful within the run they were picked on: after a re-run under the same name
+# the ids may be other groups, so the text must not state them as the assignment without saying so.
+@testset "Methods report — cluster ids picked before a re-run are flagged (cluster_pop_stale_in)" begin
+    proj, s, imgs = _mr_project("RFtn9f_TKufLV", 2)
+    old, new = "2026-11-16T10:00:00.000", "2026-11-17T09:30:00.000"
+    ran(img, at) = Cecelia._write_clust_features!(img_label_props_path(img, "Tcells"), "immune", ["area"], [img.uid]; at)
+    for img in imgs
+        img.label_props = Dict{String,Any}("Tcells" => "Tcells.h5ad", "_active" => "Tcells"); save!(img)
+        mkpath(dirname(img_label_props_path(img, "Tcells")))
+        ran(img, old)
+        m = PopulationTree(pop_type = "clust", value_name = "Tcells")
+        pick(name, ids) = add_pop!(m, name; filter_measure = "clusters.immune", filter_fun = "in", filter_values = ids)
+        pick("OTI", [1, 2]); pick("Bcell", [3]); pick("legacy", [4])
+        add_pop!(m, "rest"; boolean_op = "not", boolean_pops = ["/OTI"])
+        add_pop!(m, "other"; boolean_op = "not", boolean_pops = ["/Bcell"])
+        m.pops["/OTI"].run_at = old; m.pops["/Bcell"].run_at = old
+        m.pops["/OTI"].created_by = Dict{String,Any}("via" => "claude", "model" => "m")
+        save_pop_tree!(m, img)
+    end
+    uids = [i.uid for i in imgs]
+    text() = join.(Cecelia._mr_populations(Cecelia._mr_population_index(proj, uids), 2), "\n")
+    note = "clusters picked before their run was re-run"
+
+    txt, ai = text()                                   # picked on the run as it is
+    @test occursin("OTI (clusters 1, 2)", txt) && !occursin("re-run", txt) && !occursin("re-run", ai)
+
+    # re-run on the first image only; Bcell is re-picked there, OTI is not
+    ran(imgs[1], new)
+    m = load_pop_tree(imgs[1]; value_name = "Tcells", pop_type = "clust")
+    m.pops["/Bcell"].run_at = new; save_pop_tree!(m, imgs[1])
+    txt, ai = text()
+    tail = "$note in 1 of 2 images; the ids may now be other groups"
+    @test occursin("OTI (clusters 1, 2; $tail)", txt)
+    @test occursin("Bcell (cluster 3)", txt) && occursin("legacy (cluster 4)", txt)   # current / no stamp
+    @test occursin(Regex("rest = [^;(]*OTI \\($tail\\)"), txt)                      # built on the stale one
+    @test occursin(r"other = [^;(]*Bcell[;.]", txt)
+    @test occursin("clusters assigned by Claude (m) ($tail).", ai)
+
+    # re-run on both: no count to state; the whole report carries it
+    ran(imgs[2], new)
+    @test occursin("OTI (clusters 1, 2; $note; the ids may now be other groups)",
+                   methods_report(proj; set_uid = s.uid)["markdown"])
+    rm(proj.root; recursive = true)
 end
 
 @testset "Methods report — values read as a reader says them" begin
@@ -1042,12 +1087,12 @@ end
     seg(runs) = only(row["usage"] for row in history_params_table(proj, uids; usage_runs = runs)
                      if "xuTaCr" in row["taskIds"])
     @test seg(_mr_none) == "trial"
-    gated = Cecelia._MrPop("flow", "Tcells", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false)
+    gated = Cecelia._MrPop("flow", "Tcells", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false, 0)
     runs = Cecelia._mr_pop_runs(proj, uids, [gated])
     @test ("labels", "Tcells", "segment.") in runs
     @test seg(runs) == ""
     # a population on another label set does not keep this segmentation
-    other = Cecelia._MrPop("flow", "nuclei", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false)
+    other = Cecelia._MrPop("flow", "nuclei", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false, 0)
     @test seg(Cecelia._mr_pop_runs(proj, uids, [other])) == "trial"
     rm(proj.root; recursive = true)
 end

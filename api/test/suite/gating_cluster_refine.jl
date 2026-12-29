@@ -139,7 +139,39 @@ end
         @test gui(api_gating_pop_update, Dict("path" => "/AB",
                   "filter" => Dict("conditions" => [cond("ra", 1), cond("rb", 2)])))[1] == 200
         @test stale() === nothing
+        # a plot of the population says so too: every request form, single image and set, an export's rows
+        # and a population built on it; never one of a population whose picks are current
+        @test gui(api_gating_pop_add, Dict("name" => "A", "filter" => cond("ra", 2)))[1] == 200
+        @test gui(api_gating_pop_add, Dict("name" => "not AB", "boolean" => Dict("op" => "not", "pops" => ["/AB"])))[1] == 200
+        plotted(extra) = begin
+            st, body = _post(api_plot_data, merge(Dict{String,Any}("projectUid" => puid, "popType" => "clust",
+                "chartType" => "boxplot", "measure" => "area"), extra))
+            @test st == 200
+            r = JSON3.read(body, Dict{String,Any})
+            get(r, "stalePops", nothing)
+        end
+        image = Dict("imageUid" => uid)
+        series(ps...) = Dict("series" => [Dict("valueName" => vn, "pop" => p) for p in ps])
+        bare(ps...) = Dict("valueName" => vn, "pops" => collect(ps))
+        # across images, as the route calls it for a set
+        pooled(series::Bool, ps...) = get(series ?
+            plot_summary_data([a], [uid], "clust", [(vn, p) for p in ps], "boxplot"; measure = "area") :
+            plot_summary_data([a], [uid], "clust", collect(ps), "boxplot"; measure = "area", value_name = vn), "stalePops", nothing)
+        @test all(f -> plotted(merge(image, f("/AB", "/A"))) === nothing, (series, bare))
+        @test all(s -> pooled(s, "/AB", "/A") === nothing, (true, false))
         run!("rb", "2026-11-25T09:00:00.000")                        # the second condition's run re-runs
+        ab = Dict("pops" => ["$(vn)/AB"], "images" => [uid])
+        for form in (series, bare)
+            @test plotted(merge(image, form("/AB", "/A"))) == ab && plotted(merge(image, form("/A"))) === nothing
+        end
+        for s in (true, false)
+            @test pooled(s, "/AB", "/A") == ab && pooled(s, "/A") === nothing
+        end
+        @test plotted(merge(image, series("/not AB"), Dict("raw" => true)))["pops"] == ["$(vn)/not AB"]
+        @test edge_profile_data([a], [uid], "clust", [(vn, "/AB"), (vn, "/A")]; measure = "area", band_width = 10)["stalePops"] == ab
+        # the population each count is divided by counts the same old clusters
+        @test plotted(merge(image, series("/A"), Dict("measure" => nothing,
+                      "perPop" => Dict("valueName" => vn, "pop" => "/AB"))))["pops"] == ["$(vn)/AB"]
         @test occursin("clustering run rb was re-run", something(stale(), ""))
         @test gui(api_gating_pop_update, Dict("path" => "/AB", "runChecked" => true))[1] == 200
         @test stale() === nothing

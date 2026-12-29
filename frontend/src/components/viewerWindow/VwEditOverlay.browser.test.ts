@@ -1,13 +1,12 @@
 // What Edit draws on the image: the width of a brush stroke is the pixels it covers, at any zoom.
 import { describe, expect, it } from 'vitest'
-import { h, ref } from 'vue'
+import { h } from 'vue'
 import { mountInto } from '../../test/browser/mount'
 import VwEditOverlay from './VwEditOverlay.vue'
-import { EDIT_TOOLS } from '../../utils/viewer/labelEdit'
 
 const ZOOM = 5
 const mount = (over: object) => mountInto({ render: () => h('div', { style: 'position:relative;width:400px;height:300px' },
-  [h(VwEditOverlay, { matrix: [ZOOM, 0, 0, ZOOM, 0, 0], strokes: [], brush: null, ghost: null, hint: '', tools: EDIT_TOOLS, tool: 'paint', ready: true, ...over } as never)]) })
+  [h(VwEditOverlay, { matrix: [ZOOM, 0, 0, ZOOM, 0, 0], strokes: [], brush: null, ghost: null, hint: '', note: null, ...over } as never)]) })
 const stroke = (over: object) => ({ id: 1, tool: 'paint', size: 6, pts: [[10, 20], [40, 20]], ...over })
 
 describe('VwEditOverlay', () => {
@@ -31,17 +30,12 @@ describe('VwEditOverlay', () => {
     const box = host.querySelector('path')!.getBBox()
     expect([box.x, box.y, box.width, box.height]).toEqual([10, 10, 40, 0])
   })
-  it('the tools stay clear of the box at the top left, however far it reaches down', async () => {
-    const box = ref<HTMLElement | null>(null), tall = ref(false)
-    const host = mountInto({ render: () => h('div', { style: 'position:relative;width:600px;height:400px' }, [
-      h(VwEditOverlay, { matrix: null, strokes: [], brush: null, ghost: null, hint: '', tools: EDIT_TOOLS, tool: 'draw', ready: true, beside: box.value } as never),
-      h('div', { ref: box, style: `position:absolute;z-index:2;top:10px;left:10px;width:200px;height:${tall.value ? 300 : 25}px` })]) })
-    const tool = () => host.querySelector('.vw-edit-tool')!.getBoundingClientRect()
-    const right = () => box.value!.getBoundingClientRect().right
-    await expect.poll(() => box.value && tool().left < right()).toBe(true)
-    tall.value = true
-    await expect.poll(() => tool().left > right()).toBe(true)
-    tall.value = false
-    await expect.poll(() => tool().left < right()).toBe(true)
+  it('what an edit did stands under the hint, and long lines stay off the boxes at the sides', () => {
+    const long = 'Track 1 ends, and track 2 starts close by. '.repeat(4)
+    const host = mount({ hint: long, note: { text: 'Undone: link' } })
+    const [hint, note] = ['.vw-edit-hint', '.vw-edit-note'].map(c => host.querySelector(c)!.getBoundingClientRect())
+    expect(note.top).toBeGreaterThanOrEqual(hint.bottom)
+    expect(hint.width).toBeLessThan(host.firstElementChild!.getBoundingClientRect().width * 0.8)
+    expect(mount({}).querySelector('.cc-hud-chip')).toBeNull()
   })
 })

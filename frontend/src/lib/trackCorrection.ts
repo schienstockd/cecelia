@@ -33,6 +33,8 @@ export interface TrackIssue {
   cells?: FlagCell[]
   /** touching cells whose outline is put right in every shared frame; the tracks are still apart */
   outlineFixed?: boolean
+  /** of a touch: the cells whose outline is still round both, one a shared frame */
+  joint?: FlagCell[]
 }
 
 export interface IssuesResponse {
