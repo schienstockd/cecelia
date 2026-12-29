@@ -358,12 +358,16 @@ function metadata_qc_findings(meta::AbstractDict)
     elseif size_t > 1 && t_incr !== nothing &&
            (irr = get(meta, "TimeIncrementIrregular", nothing)) isa AbstractDict
         # Read from an irregular series' steady part (`_recover_ims_time_increment!`): say which
-        # timepoints don't run at it. Cleared when a human re-enters the interval.
+        # timepoints don't run at it. No steady part left: it holds for none of them. Cleared when a
+        # human re-enters the interval.
+        steady = something(get(irr, "steadyFrames", nothing), [])
         push!(fs, qc_finding("warn", "metadata.frame_interval_irregular";
+                             key = isempty(steady) ? "metadata.frame_interval_irregular_throughout" :
+                                                     "metadata.frame_interval_irregular",
                              interval = string(round(t_incr * time_unit_seconds(t_unit); sigdigits = 3), " s"),
                              frames = _frame_ranges_text(something(get(irr, "frames", nothing), [])),
                              detail = Dict{String,Any}("field" => "t", "frames" => get(irr, "frames", []),
-                                                       "steadyFrames" => get(irr, "steadyFrames", []))))
+                                                       "steadyFrames" => steady)))
     end
 
     # spatial unit — one PhysicalSizeUnit covers x/y/z; flag whichever axes carry a value. A unit the

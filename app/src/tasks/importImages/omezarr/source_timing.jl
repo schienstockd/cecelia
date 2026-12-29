@@ -14,7 +14,8 @@ a declared MEASURED one (`_declared_measured`), else the file's nominal step, el
 rate — unless the file's timestamps exist and are irregular, in which case there is no single interval
 and none is invented. A no-op for a single timepoint or a store that already has one. `recover` is the
 file tier, injectable so the decision is tested without a real `.ims`; it reports a nominal value
-through `nominal` (and stamps `TimeIncrementNominal`), which a measured declaration then replaces.
+through `nominal` (and stamps `TimeIncrementNominal`), which a measured declaration then replaces — or,
+when the declared timestamps have no steady interval, keeps with every timepoint marked irregular.
 
 `declared = false` on the resync path: a declared interval applied at import was written into the
 store (`sync_zarr_calibration!`), so resync reads it back from there. Resync must not apply one fresh:
@@ -29,6 +30,15 @@ function _fill_source_time_increment!(zarr_meta::Dict{String,Any}, img_meta::Abs
     needs() || return false
     irregular, nominal = Ref(false), Ref(false)
     if !isempty(src_path) && recover(zarr_meta, src_path, run_dir; on_log, irregular, nominal)
+        # Measured stamps with no steady part contradict any single interval: keep the requested step, but
+        # mark every timepoint as deviating from it, so the calibration QC warns. Resync too: the file is here.
+        if nominal[] && _declared_irregular_throughout(img_meta)
+            zarr_meta["TimeIncrementIrregular"] =
+                _irregular_marker(Dict("irregularFrames" => [[0, zarr_meta["SizeT"] - 1]]))
+            on_log("[WARN] Frame interval irregular throughout: the nominal $(zarr_meta["TimeIncrement"]) s is " *
+                   "kept, but the measured timestamps have no steady interval")
+            return true
+        end
         # A nominal file step (what was requested) yields to an interval measured from timestamps —
         # unless the two agree within what the stamps can resolve, when the step is the finer number.
         (nominal[] && declared && _declared_measured(img_meta)) || return true
@@ -47,7 +57,7 @@ function _fill_source_time_increment!(zarr_meta::Dict{String,Any}, img_meta::Abs
         return true
     end
     if irregular[]
-        haskey(img_meta, "declaredTimeIncrement") &&
+        haskey(img_meta, "declaredTimeIncrement") && !_declared_irregular_throughout(img_meta) &&
             on_log("[WARN] Declared frame interval not applied: the file's own timestamps are irregular")
         return false
     end
@@ -61,7 +71,7 @@ The `TimeIncrementIrregular` marker — `{"frames": [[first, last], …], "stead
 "spread"}`, 0-based — from a `gap_timing`-shaped result read off an irregular series' steady part
 (`steadyFrames`, `irregularFrames`, `spread`; String or Symbol keys): the Imaris runner's JSON
 (`ims_meta.gap_timing`), the OME `DeltaT` reader (`_gap_timing`), an Immunemap declaration's
-`irregular`. The one builder of the shape the calibration QC (`metadata.frame_interval_irregular`),
+`irregular`. An empty `steadyFrames` = no steady part. The one builder of the shape the calibration QC (`metadata.frame_interval_irregular`),
 the T-crop re-index (`crop_irregular_frames`) and the metadata dialog's clear read. `nothing` when it
 carries no deviating frames (a uniform series). Pure.
 """

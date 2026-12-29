@@ -69,6 +69,9 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Population lists in task forms and Batch movies** follow populations added, renamed or deleted elsewhere while they are open.
+- **A plugin beside its fork** no longer runs the other's Julia code: tasks whose struct, helper or constant another module defines differently are refused. Rename it in one.
+- **Import from Immunemap** warns when timestamps are irregular throughout; speeds took the file's nominal step silently. To flag imported ones, add the video to a new set.
 - **Methods reports name channels properly**: a filter on clipped voxels or intensity names its channel, not the channel's number. A channel used as a measure keeps its capitals. Export again.
 - **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
 - **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.
