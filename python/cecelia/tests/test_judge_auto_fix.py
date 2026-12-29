@@ -1014,7 +1014,7 @@ class WorkTest(_AutoFixture):
 
         def sh(argv, cwd, **kw):
             done = inner(argv, cwd, **kw)
-            if len(argv) > 1 and str(argv[1]).endswith("/recital.py"):
+            if len(argv) > 1 and pathlib.Path(argv[1]).name == "recital.py":
                 done = subprocess.CompletedProcess(argv, 0, next(bodies), "")
             return done
         out = io.StringIO()
@@ -1033,7 +1033,7 @@ class WorkTest(_AutoFixture):
 
         def sh(argv, cwd, **kw):
             done = inner(argv, cwd, **kw)
-            if len(argv) > 1 and str(argv[1]).endswith("/recital.py"):
+            if len(argv) > 1 and pathlib.Path(argv[1]).name == "recital.py":
                 done = subprocess.CompletedProcess(argv, 0, next(bodies), "")
             return done
         with mock.patch.object(self.af, "_sleep", slept.append):
@@ -1049,7 +1049,7 @@ class WorkTest(_AutoFixture):
 
         def sh(argv, cwd, **kw):
             done = inner(argv, cwd, **kw)
-            if len(argv) > 1 and str(argv[1]).endswith("/recital.py"):
+            if len(argv) > 1 and pathlib.Path(argv[1]).name == "recital.py":
                 runs.append(argv)
                 if len(runs) > self.af.MAX_LIMIT_WAITS + 1:
                     raise AssertionError("recital run again past MAX_LIMIT_WAITS")
@@ -1292,7 +1292,7 @@ class WorkTest(_AutoFixture):
 
         def sh(argv, cwd, **kw):
             done = inner(argv, cwd, **kw)
-            if len(argv) > 1 and str(argv[1]).endswith("/recital.py"):
+            if len(argv) > 1 and pathlib.Path(argv[1]).name == "recital.py":
                 done = subprocess.CompletedProcess(argv, 0, next(bodies, errored), "")
             return done
         self.views = [self.RED]
@@ -2114,7 +2114,7 @@ class ExpireTest(_AutoFixture):
 
         def sh(argv, cwd, **kw):
             done = inner(argv, cwd, **kw)
-            if str(argv[1]).endswith("/recital.py"):
+            if pathlib.Path(argv[1]).name == "recital.py":
                 return subprocess.CompletedProcess(argv, 0, next(bodies), "")
             if self.calls[-1][:2] == ["git", "commit"] and (why := next(refuse, None)):
                 return subprocess.CompletedProcess(argv, 1, "", f"check_commit_recital: BLOCKED — {why}")
