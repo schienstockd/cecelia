@@ -14,7 +14,7 @@ Before them, the fixture cuts staged for `test-data/NEEDS.toml` (`fixture_reques
 data), `discard` drops it and the next `pixi run judge-fixtures -- --cut` cuts the next candidate.
 
 `--auto` works the bugs verify called `fix` without the owner, one sandboxed session per bundle,
-each ending in a PR; never a merge (`auto_fix.py`).
+each ending in a PR, which GitHub merges on its own once green unless it is one for the maintainer to read (`auto_fix.merges_itself`).
 
 Usage:
     pixi run judge-review                       # the open issues
@@ -376,10 +376,6 @@ AUTO_ATTEMPTS = 2
 #: Times a later run goes on in the worktree of a fix stopped in its recital rounds (`stopped`), then it is the
 #: owner's.
 MAX_RESUMES = 2
-#: The same stops in rows that went to the owner's queue (to 2026-12-28): over the cap, or with a reviewed diff whose
-#: `filed` finding the script couldn't place or whose tags the commit hook refused.
-_GOES_ON = re.compile(r"recital round \d, and the session has spent \$|can't be filed: the review names no file"
-                      r"|`git commit` failed: .*\[<slug>: fixed_pre_commit\]", re.S)
 
 
 def append_auto(row: dict, path: pathlib.Path | None = None) -> None:
@@ -405,8 +401,7 @@ def stopped(record: dict) -> list[dict]:
     return [{"kind": "bundle" if len(rows) > 1 else "work", "ref": open_[rows[0]["key"]]["id"], "tree": tree,
              **({"refs": [open_[r["key"]]["id"] for r in rows]} if len(rows) > 1 else {})}
             for tree, rows in by_tree.items()
-            if any(r.get("stage") == "recital" or r.get("stage") == "staged" and _GOES_ON.search(r.get("reason", ""))
-                   for r in rows)
+            if any(r.get("stage") == "recital" for r in rows)
             and all(r.get("resumes", 0) < MAX_RESUMES for r in rows)
             and not any(open_[r["key"]].get("in_hand") or open_[r["key"]].get("pr") for r in rows)]
 

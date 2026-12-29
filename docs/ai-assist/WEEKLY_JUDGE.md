@@ -54,9 +54,6 @@ verify answers what it left open.
   open isn't worked by anyone else.
 - **A failed attempt** is a comment on the issue; after two, or one that left it with a reason, it is the maintainer's.
 - **Seen again** after its fix, it reopens and is verified and worked afresh.
-- **The cap.** At most 25 open issues that aren't wrong results: over that the least important close as `declined`
-  (`backlog.enforce_cap`). Never a wrong result, one of the maintainer's own, or a user's report (`user-report`).
-  *Off (`OTHERS_CAP`) until the maintainer decides on it.*
 - **Filed again.** A filing that matches an issue opens no second one (`agent_found.file_issue`): on an open one
   nothing changes, a fixed one reopens, and a declined one gets a note and stays closed unless the filing shows a
   wrong result; one declined because ordinary use doesn't hit it, unless a real run did. One closed into another
@@ -149,7 +146,7 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 
 1. **The request ledger** (`requests --nightly`, `requests-*.log`, below): plain code.
 2. **Intake and verify** (`judge-verify --write`, `verify-*.log`): file what only this machine knows (above), verify up
-   to $5 a night of what nobody has checked (all of a night's runs together, `spent_tonight`; a weekend is one night) and put each answer on its issue, then hold the cap. While 20 or more verified fix
+   to $5 a night of what nobody has checked (all of a night's runs together, `spent_tonight`; a weekend is one night) and put each answer on its issue. While 20 or more verified fix
    sessions wait (`--unless-queued`), only issues labelled wrong results are verified: the turn is for fixing. An answer
    GitHub refuses is verified again another night.
 3. **Red dependency PRs** (`judge-deps`, below).

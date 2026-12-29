@@ -1611,10 +1611,9 @@ class ResumeTest(_AutoFixture):
     def test_a_stopped_bundle_taken_on_is_reviewed_whole_and_opens_its_pr(self):
         tree = self.main.parent / "cecelia-fix-bundle-fanout-b1"
         tree.mkdir()
-        cap = "Stopped before the PR: its diff still changed after recital round 1, and the session has spent $10.39 (cap $10)."
-        for b, reason in zip(self.record["bugs"], (cap, "The maintainer's choice.")):   # rows from before stage `recital`
+        for b, reason in zip(self.record["bugs"], ("Stopped before the PR: x.", "The maintainer's choice.")):
             self.rv.append_auto({"ref": b["id"], "key": b["key"], "outcome": "left", "reason": reason, "pr_url": "",
-                                 "tree": str(tree), "stage": "staged"}, self.auto)
+                                 "tree": str(tree), "stage": "recital"}, self.auto)
         record = {**self.record, "tried": self.last_tried()}
         (item,) = self.rv.stopped(record)
         self.assertEqual((item["refs"], item["tree"]), (["#1", "#2"], str(tree)))
@@ -2329,21 +2328,6 @@ class ExpireTest(_AutoFixture):
                   {"tags": ["[result-97cc9ad2: fixed_pre_commit]"]})
         self.assertEqual(len(self.messages), 1)   # the refused one
         self.assertEqual(self.last_tried()["fanout-b1"]["stage"], "recital")
-
-    def test_reviewed_fixes_the_script_lost_are_taken_on_again(self):
-        tree = self.main.parent / "cecelia-fix-fanout-b1"
-        tree.mkdir()
-        hook = ("Stopped before the PR: `git commit` failed:  one `[<slug>: fixed_pre_commit]` if you fixed it, else …. "
-                "The agent had fixed it: x")
-        for reason, resumes, taken in (
-                ("Stopped before the PR: fanout-1 can't be filed: the review names no file for it. The agent", 0, True),
-                (hook, 1, True), (hook, self.rv.MAX_RESUMES, False),
-                ("Stopped before the PR: fanout-1 can't be filed: this branch changes a.py. The agent", 0, False),
-                ("Stopped before the PR: its diff still changed after 4 recital rounds. The agent", 0, False)):
-            with self.subTest(reason=reason, resumes=resumes):
-                self.rv.append_auto({"ref": "#1", "key": "fanout-b1", "outcome": "left", "reason": reason, "pr_url": "",
-                                     "tree": str(tree), "stage": "staged", "resumes": resumes}, self.auto)
-                self.assertEqual(bool(self.rv.stopped({**self.record, "tried": self.last_tried()})), taken)
 
     def test_every_round_is_limited_to_the_fixs_own_bug(self):
         for n in range(1, self.af.RECITAL_ROUNDS + 1):

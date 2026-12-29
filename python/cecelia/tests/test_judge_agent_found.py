@@ -19,7 +19,7 @@ from unittest import mock
 
 from cecelia.effectiveness import append_event, read_events
 from cecelia.tests.test_judge_issues import FakeGitHub, fake_gh, load_judge
-from cecelia.tests.test_judge_record import _bug, _Fixture
+from cecelia.tests.test_judge_record import _Fixture
 
 _ROOT = pathlib.Path(__file__).resolve().parents[3]
 
@@ -320,11 +320,9 @@ class FileLoggedTest(_Fixture):
     def close(self, n, reason, day):
         self.github.rows[n].update(state="closed", state_reason=reason, closed_at=f"2026-12-{day}T12:00:00Z")
 
-    def night(self, bugs=()):
-        """What the night files: `settle_swept` over the last sweep's `bugs`, then the log. The keys it wrote."""
-        gh = fake_gh(self.github)
-        rows = af.settle_swept(gh, list(read_events(self.log)), bugs, log_path=self.log)
-        return [r["payload"]["key"] for r in rows + af.file_logged(gh, list(read_events(self.log)), log_path=self.log)]
+    def night(self):
+        """The keys of what the night files from the log."""
+        return [r["payload"]["key"] for r in af.file_logged(fake_gh(self.github), list(read_events(self.log)), log_path=self.log)]
 
     def state(self, n=1):
         return self.github.rows[n]["state"]
@@ -345,27 +343,6 @@ class FileLoggedTest(_Fixture):
     def test_what_the_last_sweep_read_is_not_filed_again(self):
         self.error(day=22)
         self.assertEqual((self.night(), self.github.rows), ([], {}))
-
-    def test_what_the_last_sweep_knew_goes_on_from_what_became_of_it(self):
-        for key in ("run-open", "run-done", "run-said-no"):
-            self.error(key=key, day=22)
-        n = self.github.add("[run-open] fix: x", labels=("judge-bug",))
-        bugs = [_bug("B1", key="run-open", kind="agent_run", issue={"number": n}),
-                _bug("B2", key="run-done", kind="agent_run", status="gone"),
-                _bug("B3", key="run-said-no", kind="agent_run", status="dismissed")]
-        self.night(bugs)
-        self.assertEqual(len(self.github.rows), 1)
-        for key in ("run-open", "run-done", "run-said-no"):
-            self.error(key=key, day=25)
-        self.night(bugs)
-        self.assertEqual([r["title"].rsplit("[")[-1] for i, r in self.github.rows.items() if i != n], ["run-done]"])
-
-    def test_one_the_last_sweep_left_open_without_an_issue_is_filed_once(self):
-        self.error(day=22)
-        bugs = [_bug("B1", key="run-0123456789", kind="agent_run")]
-        self.night(bugs)
-        self.night(bugs)
-        self.assertEqual(len(self.github.rows), 1)
 
     def test_a_reviewers_note_stays_local(self):
         self.log_row("agent_run_finding", 24, key="rev-1", kind="review", tool=None, error=None, cause="guide",
@@ -407,12 +384,12 @@ class FileLoggedTest(_Fixture):
 
     def test_a_repeat_the_sweep_dismissed_is_filed_once_its_count_doubles(self):
         self.repeat(2, 22)
-        bugs = [_bug("B1", key="rep-0123456789", kind="agent_run", status="dismissed", runs=2, repeat=True)]
+        af._filed("rep-0123456789", list(read_events(self.log))[-1], None, 2, self.log)   # what the sweep's last night logged
         self.repeat(3, 24)
-        self.night(bugs)
+        self.night()
         self.assertEqual(self.github.rows, {})
         self.repeat(4, 25)
-        self.night(bugs)
+        self.night()
         self.assertEqual(len(self.github.rows), 1)
 
     def test_a_declined_error_stays_closed_but_one_that_could_not_happen_reopens(self):

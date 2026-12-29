@@ -27,7 +27,7 @@ A filing that matches an issue already there opens no second one (`file_issue`):
 one, which stays closed unless the filing shows a wrong result, or, for one ordinary use doesn't hit, a run that
 did (D5), and it reopens a fixed one (D7).
 
-Trust (docs/todo/JUDGE_WORKFLOW_PLAN.md → D7, D8, D14): only an issue the owner authored is read. Every one is
+Trust (docs/archive/JUDGE_WORKFLOW_PLAN.md → D7, D8, D14): only an issue the owner authored is read. Every one is
 locked when it's filed, so only the owner and collaborators can comment, and comments are never read. The
 body can still be edited by a collaborator: collaborators are trusted, as they are for the code.
 
@@ -105,7 +105,7 @@ NO_EVIDENCE = (f"not filed: the text has no `{WRONG_RESULT}: …` line (a wrong 
 TEST_EDITED_EVENT = "result_review_test_edited"
 #: Logged when a `run_reviews.EVENT` row became an issue (`file_logged`) or was seen again while its issue is open, and
 #: when an edited repro was answered (`settle_repro`): `{key, row_ts, number, runs}`. `number` is None for one that
-#: needed no issue, or that the weekly judge had dismissed (`settle_swept`).
+#: needed no issue, or that the weekly judge had dismissed.
 FILED_EVENT = "issue_filed"
 #: How such an issue names its row, so the judge can add what the log says, which stays off GitHub.
 LOG_KEY = re.compile(r"^Log key: `([\w-]+)`", re.M)
@@ -386,31 +386,6 @@ def label_names(issue: dict) -> list[str]:
 def _filed(k: str, row: dict, number: int | None, runs: int, log_path: pathlib.Path | None, **more: _t.Any) -> dict:
     return append_event(FILED_EVENT, {"key": k, "row_ts": row["ts"], "number": number, "runs": runs, **more},
                         session="judge", commit=None, branch=None, log_path=log_path)
-
-
-def settle_swept(gh: "_issues.Gh", events: _t.Sequence[dict], bugs: _t.Iterable[dict], *,
-                 uids: _t.Collection[str] = (), log_path: pathlib.Path | None = None) -> list[dict]:
-    """Once: a `FILED_EVENT` row for each agent-run key the weekly judge took from the log before `SWEPT` and
-    still knew (`bugs`: its last record's), so `file_logged` goes on from what became of it. One it had left
-    open with no issue is filed now."""
-    done = {r["payload"]["key"] for r in events if r.get("event") == FILED_EVENT}
-    rows = {r["payload"].get("key"): r for r in events if r.get("event") == _run_reviews.EVENT}
-    out = []
-    for b in bugs:
-        k = b.get("key")
-        if b.get("kind") != "agent_run" or k not in rows or k in done:
-            continue
-        n = (b.get("issue") or {}).get("number")
-        if n is None and b.get("status") == "open":
-            try:
-                n = file_issue(gh, uids=uids, **_run_issue(rows[k]))[0]
-            except (AgentFoundError, _issues.GhError, KeyError) as e:
-                print(f"agent-found: {k} not filed: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
-                continue
-        if n is None and b.get("status") == "gone":   # fixed: the next sighting is a new issue
-            continue
-        out.append(_filed(k, rows[k], n, int(b.get("runs") or 1), log_path))
-    return out
 
 
 def edited_repros(events: _t.Sequence[dict], *, heads: _t.Callable = merged_pr_heads) -> list[dict]:
