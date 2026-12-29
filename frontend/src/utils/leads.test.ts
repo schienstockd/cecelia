@@ -108,6 +108,16 @@ describe('Find leads entry', () => {
     expect(paired.marks.map(m => m.mark)).toEqual(['line', 'dot'])
     expect(leadPlotSpec(leadItem({ pairing: 'unpaired' })).marks.map(m => m.mark)).toEqual(['dot'])
   })
+
+  it('breaks long names onto a second line, with the room for it, and keeps two alike ones apart', () => {
+    const spec = leadPlotSpec(leadItem({ sides: ['slow', 'long migrating'], measureLabel: 'ellipticity prolate (track mean)' }))
+    expect(spec.x).toMatchObject({ domain: ['slow', 'long\nmigrating'] })
+    expect(spec.y).toMatchObject({ label: 'ellipticity prolate\n(track mean)' })
+    const short = leadPlotSpec(leadItem())
+    expect([Number(spec.marginBottom) > Number(short.marginBottom), Number(spec.marginLeft) > Number(short.marginLeft)]).toEqual([true, true])
+    const alike: [string, string] = ['CD4_naive_Aa_tracked', 'CD4_naive_Bb_tracked']
+    expect(leadPlotSpec(leadItem({ sides: alike })).x).toMatchObject({ domain: alike })
+  })
 })
 
 describe('the leads meta of an entry', () => {

@@ -203,7 +203,7 @@ end
 # The add itself. `on_layout(layout)` may write into the expanded board before it is saved: what the app puts on a
 # slot and no caller of the route may (a lead's id, leads/plot.jl).
 function _add_board(uid::AbstractString, name::AbstractString, plots; template::AbstractString = "",
-                    compare_by::AbstractString = "", on_layout::Function = identity)
+                    compare_by::AbstractString = "", measure_checked::Bool = false, on_layout::Function = identity)
     isempty(uid) && return 400, JSON3.write((; error="projectUid required"))
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error="Project not found: $uid"))
     proj = try load_project(uid) catch e
@@ -230,7 +230,7 @@ function _add_board(uid::AbstractString, name::AbstractString, plots; template::
         end
         resolved = Any[]
         layout = expand_board(proj, name, plots; template = template,
-                              compare_by, resolved_pops = resolved)
+                              compare_by, resolved_pops = resolved, measure_checked)
         on_layout(layout)
         updated, id = append_board(doc, name, layout; created_by = author_stamp())
         version = write_boards_doc(path, updated; version = doc.version + 1)

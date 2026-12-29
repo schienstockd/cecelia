@@ -197,7 +197,7 @@ const numbers = (x: LeadItem) => leadNumbers(x, props.leads.replicate)
 .le-sentence { font-size: var(--cc-fs-md); font-weight: 600; }
 .le-numbers { column-gap: var(--cc-space-md); font-variant-numeric: tabular-nums; }
 .le-body { align-items: flex-start; gap: var(--cc-space-md); }
-.le-plot { flex: 0 0 13rem; height: 9rem; display: flex; }
+.le-plot { flex: 0 0 15rem; height: 9.5rem; display: flex; }
 .le-notes { flex: 1 1 14rem; min-width: 0; display: flex; flex-direction: column; gap: var(--cc-space-2xs); overflow-wrap: anywhere; }
 /* a question can run over several lines: its icon stays by the first */
 .le-notes :deep(.inline-note) { align-items: flex-start; }
