@@ -52,7 +52,11 @@
         # the cells a flag is about: the last of track 1 and the first of track 2
         @test [(c.label, c.t) for c in flag(r, "gap").cells] == [(12, 2), (24, 4)]
         @test isempty(r.paths) && !isempty(plain.paths)
-        @test r.issues == plain.issues && (r.seq, r.stamp) == (0, state().tracks.stamp) && !haskey(plain, :seq)
+        # the scan with the edits also names the cells still in one outline
+        joint(r) = [(c.label, c.t) for c in flag(r, "touch").joint]
+        alike(a, b) = (bare(r) = [delete!(copy(i), :joint) for i in r.issues]; bare(a) == bare(b))
+        @test joint(r) == [(32, 2), (33, 3), (34, 4), (35, 5)] && !haskey(flag(plain, "touch"), :joint)
+        @test alike(r, plain) && (r.seq, r.stamp) == (0, state().tracks.stamp) && !haskey(plain, :seq)
 
         # linked: the gap is gone for the scan with the edits only
         act("track_link"; trackId = 1, label = 24)
@@ -88,6 +92,7 @@
         for t in 2:5
             act("erase"; t, z = 0, size = 5, points = [[3 + t, 25]])
             t < 5 && @test !haskey(flag(scan(), "touch"), :outlineFixed)
+            @test joint(scan()) == [(30 + u, u) for u in t+1:5]
         end
         r = scan()
         @test r.unfinished == 1
@@ -96,7 +101,12 @@
         act("track_link"; trackId = 4, label = 56)
         @test !("touch" in kinds(scan())) && "touch" in kinds(scan(""))
         for _ in 1:5; act("undo"); end
-        @test scan().issues == plain.issues
+        @test alike(scan(), plain)
+
+        # the cells changed places, half linked: 4 goes on as 3, and what is left is between 3 and 5. The outlines are as before
+        act("track_link"; trackId = 4, label = 36)
+        r = scan(); @test flag(r, "touch").op.trackIds[2] == 5 && joint(r) == [(32, 2), (33, 3), (34, 4), (35, 5)]
+        act("undo")
 
         # a flag called fine on a redrawn cell: still fine once the cell is measured as drawn
         before = flag(scan(), "gap").key

@@ -6,7 +6,7 @@ import { getJson } from '../utils/api'
 import { debouncedLatest } from '../utils/debouncedLatest'
 import type { IssuesResponse, TrackIssue } from '../lib/trackCorrection'
 import { answerTrackFlag } from '../lib/trackFlagAnswer'
-import { flagText, flagTip, movePlace, noPlace, stepPlace, type FlagPlace, type FlagsLost } from '../utils/viewer/trackFlags'
+import { flagTarget, flagText, flagTip, movePlace, noPlace, stepPlace, type FlagPlace, type FlagsLost } from '../utils/viewer/trackFlags'
 import type { ShownTracks } from '../utils/viewer/trackEdit'
 import type { useVwLabelEdit } from './useVwLabelEdit'
 
@@ -105,8 +105,13 @@ export function useVwTrackFlags(d: {
   const current = computed(() => known.value && !place.value.left ? place.value.current : null)
   const box = computed(() => ({
     state: failed.value && failed.value === key.value ? 'failed' as const : known.value ? 'known' as const : 'checking' as const,
-    left: place.value.flags.length, text: known.value ? flagText(place.value) : '', tip: current.value ? flagTip(current.value) : '',
+    left: place.value.flags.length, at: current.value ? place.value.at + 1 : 0,
     canStep: ready.value && place.value.flags.length > 0, canFine: !!current.value?.key, canTakeBack: canTakeBack.value, answering: answering.value,
   }))
-  return { key, lost, check, reread, again, go, answerCurrent, current, box }
+  /** What to say on the image, and in which frame: the flag gone to last, also once it is off the list. */
+  const says = computed(() => {
+    const f = known.value ? place.value.current : null, text = f && flagText(place.value)
+    return f && text ? { ...flagTarget(f), left: !!place.value.left, text: current.value ? `${text}. ${flagTip(f)}` : text } : null
+  })
+  return { key, lost, check, reread, again, go, answerCurrent, current, box, says, canTakeBack, answering }
 }

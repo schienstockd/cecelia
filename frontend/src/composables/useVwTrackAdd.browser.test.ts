@@ -52,7 +52,7 @@ describe('Tracks strip: a cell in no track', () => {
   it('not where the track has a cell already, and says so', async () => {
     const u = await open()
     await u.click(10); await u.step(1); await u.click(35)
-    expect(u.text()).toContain('Track 1 already has a cell in this frame. Take that one out first.')
+    expect(u.text()).toContain('Track 1 already has a cell in this frame. Take that one out first')
     expect(u.button('Add to track')).toBeUndefined(); expect(u.button('Start a track')).toBeTruthy()
   })
   it('Link before the track\'s first cell says how to add it', async () => {

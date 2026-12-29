@@ -40,15 +40,15 @@ describe('Tracks strip: the flags', () => {
     expect(u.text()).toContain('3 to check')
     await next(u)
     expect([u.t.value, u.e.track.picked.value?.id, u.e.track.tool.value]).toEqual([3, 1, 'link'])
-    expect(u.text()).toContain('Track 1: ends t=1')
+    expect(u.hint()).toBe('Track 1 ends, and track 2 starts close by. If it is the same cell, click it to link it'); expect(u.text()).toContain('1 of 3')
     u.button('Next').click(); await u.settle()
     expect([u.t.value, u.e.track.picked.value?.id, u.e.track.tool.value]).toEqual([2, 3, 'select'])
     await next(u)
     expect([u.t.value, u.e.track.picked.value, u.e.track.tool.value]).toEqual([4, null, 'select'])
-    expect(u.e.outlined.value).toEqual([44]); expect(u.text()).toContain('New cell without a track')
+    expect(u.e.outlined.value).toEqual([44]); expect(u.hint()).toContain('This cell is in no track')
     await u.step(3); expect(u.e.outlined.value).toEqual([])
     await next(u, ','); expect(u.e.track.picked.value?.id).toBe(3)
-    u.button('‹ Previous').click(); await u.settle(); expect(u.e.track.picked.value?.id).toBe(1)
+    u.button('Previous').click(); await u.settle(); expect(u.e.track.picked.value?.id).toBe(1)
     await next(u, ','); expect(u.t.value).toBe(4)
     expect(net.sent).toEqual([])
   })
@@ -100,7 +100,7 @@ describe('Tracks strip: the flags', () => {
     await next(u)
     const old = hold()                                       // scans before the edit, answers after it
     u.push({ seq: ++net.seq }); await vi.waitFor(() => expect(old.asked).toBe(1))
-    expect(u.text()).toContain('Checking the tracks'); expect(u.text()).not.toContain('3 to check')
+    expect(u.text()).toContain('Checking…'); expect(u.text()).not.toContain('of 3')
     net.answers = [linked]; net.flags = [JUMP] as never
     await u.click(23); expect(net.sent.map(b => b.action)).toEqual(['track_link'])
     await u.click(31); await u.step(1); await u.click(31); expect(u.e.track.picked.value?.id).toBe(3)
@@ -113,7 +113,7 @@ describe('Tracks strip: the flags', () => {
     u.push({ seq: ++net.seq }); await vi.waitFor(() => expect(u.text()).toContain('Couldn\'t look for flags'))
     expect(u.text()).not.toContain('to check')
     net.reply = p => p.endsWith('/tracking/issues') ? json({ ...issues(), stamp: 'S0' }) : undefined
-    u.button('Try again').click(); await vi.waitFor(() => expect(u.text()).toContain('Checking')); await vi.waitFor(() => expect(u.text()).toContain('Couldn\'t look'))
+    u.button('Try again').click(); await vi.waitFor(() => expect(u.text()).toContain('Checking…')); await vi.waitFor(() => expect(u.text()).toContain('Couldn\'t look'))
     expect(u.text()).not.toContain('to check')
   })
 
@@ -138,9 +138,9 @@ describe('Tracks strip: the flags', () => {
     u.button('Fine').click(); await vi.waitFor(() => expect(u.button('Flag again')).toBeTruthy())
     expect(u.text()).toContain('Off the list. Go to the next one.'); expect(u.text()).toContain('2 to check')
     net.unfinished = 1
-    u.button('Flag again').click(); await vi.waitFor(() => expect(u.text()).toContain('3 to check'))
+    u.button('Flag again').click(); await vi.waitFor(() => expect(u.text()).toContain('of 3'))
     expect(net.fine.map(b => [b.key, b.fine])).toEqual([['n', true], ['n', false]])
-    expect(u.text()).toContain('New cell without a track'); expect(u.e.outlined.value).toEqual([44])
+    expect(u.hint()).toContain('This cell is in no track'); expect(u.e.outlined.value).toEqual([44])
     expect(u.button('Fine')).toBeTruthy(); expect(u.button('Flag again')).toBeUndefined()
     u.button('Update measures').click(); await u.settle()
     expect(u.text()).toContain('1 track flag will be lost'); expect(u.ran).toEqual([])
@@ -156,12 +156,30 @@ describe('Tracks strip: the flags', () => {
     await leave(u)
     expect(u.button('Flag again')).toBeUndefined(); expect(net.fine).toHaveLength(1)
   })
+  it('Undo right after Fine takes that back, and is the log\'s again after it', async () => {
+    const u = await open()
+    net.given = [linked]; u.push({ seq: ++net.seq }); await u.settle(); await u.scanned()
+    await next(u); u.button('Fine').click(); u.key('z', { ctrlKey: true })      // before it is saved: nothing else is undone instead
+    await vi.waitFor(() => expect(u.button('Flag again')).toBeTruthy()); await u.settle()
+    expect(net.sent).toEqual([])
+    u.key('z', { ctrlKey: true }); await vi.waitFor(() => expect(u.button('Fine')).toBeTruthy())
+    expect(net.fine.map(b => b.fine)).toEqual([true, false]); expect(net.sent).toEqual([])
+    await u.scanned(); u.button('Undo').click(); await u.settle()
+    expect(net.sent.map(b => b.action)).toEqual(['undo']); expect(u.e.note.value?.text).toBe('Undone: link')
+  })
+  it('Undo takes a Fine back with nothing in the log', async () => {
+    const u = await open()
+    await next(u); expect(u.button('Undo').disabled).toBe(true)
+    u.button('Fine').click(); await vi.waitFor(() => expect(u.button('Undo').disabled).toBe(false))
+    u.button('Undo').click(); await vi.waitFor(() => expect(net.fine).toHaveLength(2))
+    expect(net.sent).toEqual([])
+  })
   it('a Fine that was not saved says so and keeps the flag', async () => {
     const u = await open()
     await next(u)
     net.reply = p => p.endsWith('/flag-fine') ? json({ error: 'Disk full' }, 500) : undefined
     u.button('Fine').click(); await vi.waitFor(() => expect(u.text()).toContain('Disk full'))
-    expect(u.text()).toContain('3 to check')
+    expect(u.text()).toContain('1 of 3')
   })
   it('a click answered after Next does not act on the flag\'s track', async () => {
     const u = await open()
@@ -256,7 +274,6 @@ describe('Tracks strip: the flags', () => {
     const u = await waiting(12)
     await edited(u); await u.scanned(); await next(u)
     u.button('Update measures').click(); await u.settle()
-    const panel = u.host.querySelector('.vw-edit')!
-    expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1)
+    for (const el of [document.querySelector('.cc-popover')!, u.host.querySelector('.vw-edit-row-in')!]) expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1)
   })
 })

@@ -125,9 +125,10 @@ function api_track_issues(req::HTTP.Request)
             jump_quantile = thr.jumpQuantile,
             min_len       = thr.minLen)
         unfinished = outline_fixed = TrackIssue[]
+        joint = Dict()                      # op of a touch → the cells whose outline is still round both
         if waiting !== nothing
             add_cell_volumes!(stored, img_label_props_path(img, vn), pixel_res)
-            (; issues, unfinished, outline_fixed) = with_waiting_flags(issues, new_cell_issues(df, spatial, waiting.added),
+            (; issues, unfinished, outline_fixed, joint) = with_waiting_flags(issues, new_cell_issues(df, spatial, waiting.added),
                 waiting_touches(stored, df, spatial; touch_frames = thr.touchFrames))
         end
 
@@ -137,7 +138,8 @@ function api_track_issues(req::HTTP.Request)
         called = load_fine_flags(img._dir, vn)
         is_fine = [k in called for k in asks]
         as_dict(i, k, c) = (d = merge(issue_to_dict(i), Dict{String,Any}("key" => k, "cells" => [(; x.label, x.t) for x in c]));
-                         any(f -> f === i, outline_fixed) ? merge(d, Dict{String,Any}("outlineFixed" => true)) : d)
+                         any(f -> f === i, outline_fixed) && (d["outlineFixed"] = true);
+                         i.kind == "touch" && haskey(joint, i.op) && (d["joint"] = joint[i.op]); d)
         fine = [as_dict(i, k, c) for (i, k, c, f) in zip(issues, asks, cells_of, is_fine) if f]
         issues, asks, cells_of = issues[.!is_fine], asks[.!is_fine], cells_of[.!is_fine]
         n_unfinished = count(i -> any(u -> u === i, unfinished), issues)

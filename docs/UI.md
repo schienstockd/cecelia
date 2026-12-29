@@ -2957,6 +2957,10 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
 - **Share ▾** (`VwHeader.vue`) — Save image, Save as figure (one click, the frame on screen, `utils/viewFigure.ts`), Record movie… (`QuickMovie.vue` in a popover), Draw and
   note (AI on only).
 - **Edit** (interaction mode, one plane) — two strips, **Cells** and **Tracks**, with one log, one undo / redo and one *Update measures*.
+  Two bars under the header: `VwEditBar.vue` (strip, Undo / Redo, `VwUpdateMeasures.vue` with its questions in a popover at the button, *Done*) and
+  `VwEditRow.vue` (what is selected, its tools and actions, the flags), one row down to a 900 px window (`VwEditRow.browser.test.ts`). The image has the hint line and under
+  it what the last edit did, until the frame changes. The side panel keeps *Fill cells*, *Keep neighbours intact* and the channels. `useVwEditMode.ts` puts
+  the bars' values together (`bar`, `row`, `updateBox`). Tools are off from the press of *Update measures* until its run ends.
   *Cells* corrects the shown mask: Select, Draw, Paint, Erase, Split, Fill planes between, Merge, Delete.
   Each edit is saved to the mask's log and drawn at once; the mask store is not rewritten
   (`api/src/label_edits_api.jl`). Edit's letter keys work only while it is on, and leaving the single plane
@@ -2968,13 +2972,13 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
   and stills keep the view's own setting). Until the mask or its tracks have arrived the hint line says *Loading…*, and a click made meanwhile is kept
   and picks when they are there, unless the frame was changed since or a brush is the tool. The first read of the whole mask (`open`) holds up edits, not clicks. The server compiles the routes this
   needs in the background when it starts (`_compile_viewer_routes`, `api/src/server.jl`).
-  *Tracks* (movies only; `composables/useVwTrackEdit.ts`, layout `docs/todo/track-direct/mock.html`): click a cell to select
-  its track, then Link (`L`), Break here (`B`), Draw cell (`D`, joins the track where it has no cell), Take out cell, Remove track.
+  *Tracks* (movies only; `composables/useVwTrackEdit.ts`, keys and behaviour `docs/todo/track-direct/mock.html`): click a cell to select
+  its track (Select, on when no tool is; Link and Draw cell go off once used, or by a second press), then Link (`L`), Break here (`B`), Draw cell (`D`, joins the track where it has no cell), Take out cell, Remove track.
   A click on a cell in no track offers *Start a track*, and *Add to track N* for the track selected before the click; it says why not when that
   track has a cell in this frame. It works before the track's first cell too, where Link refuses, and the track keeps its id and mother
   (`composables/useVwTrackAdd.ts`).
   It is drawn past solid, future dashed, white with a dark edge; the other tracks are thin and dimmed. Before a Link that takes a mother away, or leaves
-  the track beside its own daughters, is saved the hint line says so (Draw and *Add to track* too, for a mother past her division), and after one that cut off an end the panel offers it to the other track. Every request sends the stamp of
+  the track beside its own daughters, is saved the hint line says so (Draw and *Add to track* too, for a mother past her division), and after one that cut off an end the row offers it to the other track (`isJointOutline`: *Split outline* is there at a touch flag, on the frames where both cells are in one outline). Every request sends the stamp of
   the tracks drawn. When the server names others, the selection is dropped and the new ones are loaded first, and an edit
   (a drawn outline too) pressed while another window's was still loading is refused, so no click acts on tracks nobody has seen. Outside the strip the waiting edits lie on everything drawn or counted from the tracks (dots,
   ribbons, colour by track, *tracked* counts: `storedLayers` in `composables/useVwOverlayLook.ts`). Measured values stay as stored until *Update measures*: the
@@ -2983,8 +2987,8 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
   cells (`storedTrack`). The timeline draws the stored tracks and says so while edits wait
   (`composables/useWaitingEdits.ts`). Edits made on tracks since replaced can only be removed (*Remove track edits*). Which task
   *Update measures* starts comes with the state (`updateFun`, `utils/viewer/trackEdit.ts`).
-  Above the selected track: how many **flags** are left, Previous / Next (`,` / `.`) and *Fine*, which *Flag again* takes back until the next step or edit (`composables/useVwTrackFlags.ts`,
-  `VwTrackFlags.vue`). A gap or touch opens on the second track's first cell with Link from the first, a jump on the first frame
+  At the row's end: how many **flags** are left, Previous / Next (`,` / `.`) and *Fine*, which *Flag again* or Undo takes back until the next step or edit (`composables/useVwTrackFlags.ts`;
+  it is not in the log). What a flag is about stands on the image, in the viewer's own words (`flagText`, `flagTip`); the timeline has the server's. A gap or touch opens on the second track's first cell with Link from the first, a jump on the first frame
   after it (then `B`), a new cell with its outline and the two buttons above. The Track page's *Correct tracks* and the
   timeline's *Correct* open the window on this strip (`edit` in `utils/viewerWindow.ts`), *Correct* on the picked track at its cell nearest in time (`track`). After each edit the flags are looked for again beside the edit queue; an answer counts only
   for the `seq` and `stamp` the state names, and Previous / Next wait for it. The place in the list is kept by the flag's cells

@@ -54,15 +54,17 @@ describe('the place in the list', () => {
 
 it('the tip names the strip\'s tools, not the timeline\'s', () => {
   const touch = join(4, 5, [41, 1], [56, 6], 'touch')
-  expect(flagTip({ ...touch, advice: 'swap 3 and 5, then join 4 and 5' })).toBe('Click the cell track 4 goes on with. If the cells changed places, link the other track too.')
+  expect(flagTip({ ...touch, advice: 'swap 3 and 5, then join 4 and 5' })).toBe('Click the cell it goes on with. If the cells changed places, link the other track too.')
+  expect(flagTip({ ...touch, joint: [{ label: 32, t: 2 }, { label: 34, t: 4 }] })).toMatch(/link the other track too\. To split their outline, go to frame 4 and select it \(V\)\.$/)
+  expect(flagTip({ ...touch, joint: [] })).not.toContain('split')
   for (const f of [A, B, flag('short', { op: 'track.remove', trackIds: [6] }, [[60, 1]])]) expect(flagTip({ ...f, advice: 'x' })).not.toMatch(/swap|join|split|^x$/i)
-  expect(flagTip(flag('new', { op: 'points.add', labels: [9] }, [[9, 3]], { advice: 'Link it' }))).toBe('Link it')
+  expect(flagTip(flag('new', { op: 'points.add', labels: [9] }, [[9, 3]], { advice: 'Link it' }))).toBe('Start a track with it, or link a track to it')
 })
 it('says what is wrong with which track', () => {
   const text = (f: TrackIssue) => flagText(stepPlace(noPlace([f]), 1))
-  expect(text(A)).toBe('Track 1: ends')
-  expect(text(flag('new', { op: 'points.add', labels: [9] }, [[9, 3]], { reason: 'new cell without a track' }))).toBe('New cell without a track')
-  expect(text({ ...A, outlineFixed: true })).toBe('Track 1: ends. The outlines are right')
+  expect(text(A)).toBe('Track 1 ends, and track 2 starts close by')
+  expect(text(flag('new', { op: 'points.add', labels: [9] }, [[9, 3]], { reason: 'new cell without a track' }))).toBe('This cell is in no track')
+  expect(text({ ...A, outlineFixed: true })).toBe('Track 1 ends, and track 2 starts close by. The outlines are right')
   expect([lostText(1), lostText(3)]).toEqual(['1 track flag will be lost. Check it under Tracks first, or update anyway.',
                                              '3 track flags will be lost. Check them under Tracks first, or update anyway.'])
 })

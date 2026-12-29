@@ -1,14 +1,15 @@
 <!--
-  The strip under the viewer's header while Edit is on: what is being edited, whether it is saved,
-  Cells or Tracks, Undo / Redo and the way out.
-  Layout: docs/todo/correction-draw/mock.html, docs/todo/track-direct/mock.html.
+  The strip under the viewer's header while Edit is on: Cells or Tracks, Undo / Redo, *Update measures* (the default
+  slot, `VwUpdateMeasures.vue`) and the way out. What can be done to the selection is the row under it (`VwEditRow.vue`).
 -->
 <script setup lang="ts">
 import ChipSelect from '../ChipSelect.vue'
 import type { EditStrip } from '../../utils/viewer/trackEdit'
 
 defineProps<{
-  pending: number; saving: boolean; canUndo: boolean; canRedo: boolean
+  canUndo: boolean; canRedo: boolean
+  /** what they would take back or do again, '' when that isn't known */
+  undoes: string; redoes: string
   strip: EditStrip
   /** a movie: a still has no tracks to edit */
   timed: boolean
@@ -22,13 +23,12 @@ defineEmits<{ 'update:strip': [EditStrip]; undo: []; redo: []; close: [] }>()
     <b>Edit</b>
     <ChipSelect v-if="timed" variant="segmented" :options="STRIPS" :model-value="strip" aria-label="What to edit"
                 @update:model-value="v => $emit('update:strip', v as EditStrip)" />
-    <span class="cc-muted">Update measures puts your edits into the {{ strip === 'tracks' ? 'tracks' : 'mask' }}</span>
-    <span class="vw-edit-bar-end cc-muted cc-fs-2xs" role="status">{{ saving ? 'Saving…' : pending ? 'Saved' : '' }}</span>
-    <button class="cc-btn cc-btn-ghost cc-btn-dense" :disabled="!canUndo" v-tooltip.bottom="'Ctrl+Z'" @click="$emit('undo')">
+    <button class="cc-btn cc-btn-ghost cc-btn-dense" :disabled="!canUndo" v-tooltip.bottom="`${undoes || 'Undo'} (Ctrl+Z)`" @click="$emit('undo')">
       <i class="pi pi-undo" /> Undo</button>
-    <button class="cc-btn cc-btn-ghost cc-btn-dense" :disabled="!canRedo" v-tooltip.bottom="'Ctrl+Shift+Z'" @click="$emit('redo')">
+    <button class="cc-btn cc-btn-ghost cc-btn-dense" :disabled="!canRedo" v-tooltip.bottom="`${redoes || 'Redo'} (Ctrl+Shift+Z)`" @click="$emit('redo')">
       <i class="pi pi-undo cc-icon-redo" /> Redo</button>
-    <button class="cc-btn cc-btn-ghost cc-btn-dense" @click="$emit('close')">Back to View</button>
+    <span class="vw-edit-bar-end cc-row-group"><slot /></span>
+    <button class="cc-btn cc-btn-ghost cc-btn-dense" v-tooltip.left="'Back to viewing; your edits stay'" @click="$emit('close')">Done</button>
   </div>
 </template>
 

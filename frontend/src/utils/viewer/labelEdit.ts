@@ -163,8 +163,17 @@ export function editHint(tool: EditTool, selected: number, onPlane: boolean, gon
   return 'Drag around a cell to add it'
 }
 
-/** What an edit did, in the panel. */
-export function outcomeText(outcome: string, cell: number): string {
+/** The logged actions by name, for Undo and Redo. */
+const ACTION_NAMES: Record<string, string> = {
+  draw: 'draw', paint: 'paint', erase: 'erase', split: 'split', fill: 'fill planes', merge: 'merge', delete: 'delete',
+  track_link: 'link', track_break: 'break', track_points_remove: 'take out cell', track_remove: 'remove track',
+  track_give_back: 'give track', track_start: 'start a track', track_add: 'add to track',
+}
+export const actionName = (action: string | null | undefined): string => ACTION_NAMES[action ?? ''] ?? ''
+
+/** What an edit did, on the image. `action`: what an undo or redo was of. */
+export function outcomeText(outcome: string, cell: number, action?: string | null): string {
+  const name = actionName(action)
   switch (outcome) {
     case 'replaced': return `Redrew cell ${cell}`
     case 'added': return `Added cell ${cell} to this plane`
@@ -176,8 +185,8 @@ export function outcomeText(outcome: string, cell: number): string {
     case 'fill_part': return `Filled cell ${cell}, except where other cells are in the way`
     case 'merge': return `Merged into cell ${cell}`
     case 'delete': return 'Deleted'
-    case 'undo': return 'Undone'
-    case 'redo': return 'Redone'
+    case 'undo': return name ? `Undone: ${name}` : 'Undone'
+    case 'redo': return name ? `Redone: ${name}` : 'Redone'
     case 'discarded': return 'Old edits discarded'
     default: return ''
   }

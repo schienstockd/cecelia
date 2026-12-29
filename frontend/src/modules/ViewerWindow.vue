@@ -59,7 +59,6 @@ import { useVwChannels } from '../composables/useVwChannels'
 import { useVwBoxTools } from '../composables/useVwBoxTools'
 import { useVwTrackChanges } from '../composables/useVwTrackChanges'
 import { useVwEditMode } from '../composables/useVwEditMode'
-import { isBrush } from '../utils/viewer/labelEdit'
 import { dimSegments } from '../utils/viewer/trackEdit'
 import { useVwRendererConfig } from '../composables/useVwRendererConfig'
 import { useVwReadout } from '../composables/useVwReadout'
@@ -176,8 +175,8 @@ import VwDebugSection from '../components/viewerWindow/VwDebugSection.vue'
 import VwEditBar from '../components/viewerWindow/VwEditBar.vue'
 import VwEditOverlay from '../components/viewerWindow/VwEditOverlay.vue'
 import VwEditPanel from '../components/viewerWindow/VwEditPanel.vue'
-import VwTrackBox from '../components/viewerWindow/VwTrackBox.vue'
-import VwTrackFlags from '../components/viewerWindow/VwTrackFlags.vue'
+import VwEditRow from '../components/viewerWindow/VwEditRow.vue'
+import VwUpdateMeasures from '../components/viewerWindow/VwUpdateMeasures.vue'
 import VwTrackOverlay from '../components/viewerWindow/VwTrackOverlay.vue'
 import VwAdvanced from '../components/viewerWindow/VwAdvanced.vue'
 import VwTracksSection from '../components/viewerWindow/VwTracksSection.vue'
@@ -3246,7 +3245,6 @@ const debugShown = ref(profileStorage.getItem('cc.vw.debug') === 'true')
  *  under the timestamp (left) or the overview / axes (right), whichever reaches lower. The widget's
  *  height is measured: the overview's follows the image aspect, the axes carry a readout row. */
 const navEl = ref<HTMLElement | null>(null)
-const onImageBox = ref<InstanceType<typeof VwOnImageOverlay> | null>(null)
 const navH = ref(0)
 let navRo: ResizeObserver | null = null
 watch(navEl, el => {
@@ -4850,11 +4848,13 @@ onUnmounted(() => {
             :versions="meta?.valueNames ?? []" :active-version="meta?.activeValueName ?? ''"
             @version="vn => { if (imageUid) settings.setImageVersion(imageUid, vn) }"
             @save-image="saveViewImage" @draw="beginDraw" />
-  <!-- Edit is on (GUI_LAYOUT_PLAN V5). The badge goes once edits can reach the measures (S3). -->
-  <VwEditBar v-if="editMode" :pending="edit.state.value?.pending ?? 0" :saving="edit.waiting.value > 0"
-             :can-undo="edit.canUndo.value" :can-redo="edit.canRedo.value"
-             :strip="edit.track.strip.value" :timed="(meta?.nT ?? 1) > 1" @update:strip="edit.track.setStrip"
-             @undo="edit.undo" @redo="edit.redo" @close="setInteractMode('view')" />
+  <!-- Edit is on (GUI_LAYOUT_PLAN V5): the bar, and the row with what can be done to the selection -->
+  <template v-if="editMode">
+    <VwEditBar v-bind="edit.bar.value" v-on="edit.barOn" @close="setInteractMode('view')">
+      <VwUpdateMeasures v-bind="edit.updateBox.value" v-on="edit.updateOn" />
+    </VwEditBar>
+    <VwEditRow v-bind="edit.row.value" v-on="edit.rowOn" />
+  </template>
   <VwCompareBar v-if="compare" :compare="compare" :side="compareSide" :colours="COMPARE_COLOURS"
                 v-model:layout="settings.viewerCompareLayout" v-model:diff="settings.viewerCompareDiff"
                 @use="m => viewerStore.sendCompareAction('use', m)" @close="viewerStore.sendCompareAction('close')" />
@@ -4882,8 +4882,7 @@ onUnmounted(() => {
                       v-bind="edit.track.drawn.value" :plane="zPlane" :z-tol="spec.pointZTol" />
       <VwEditOverlay v-if="editMode && mode === 'plane'" :matrix="edit.matrix.value" :strokes="edit.strokes.value"
                      :brush="edit.brushAt.value"
-                     :ghost="edit.ghost.value?.runs ?? null" v-bind="edit.tools.value"
-                     @tool="edit.pickTool" :hint="edit.hint.value" :beside="onImageBox?.root" />
+                     :ghost="edit.ghost.value?.runs ?? null" :hint="edit.hint.value" :note="edit.note.value" />
       <div v-if="measureMode && !ruler && mode === 'plane'" class="cc-hud-chip vw-status-chip vw-pbox-hint">Drag to measure</div>
       <!-- Cursor readout (Annotations → Readout): beside the pointer, never over it -->
       <VwLensChip v-if="lensChip" :chip="lensChip" :at="lensAt" :radius-px="lensRadiusPx"
@@ -5182,7 +5181,7 @@ onUnmounted(() => {
           <i class="pi pi-chevron-down" />
         </button>
       </div>
-      <VwOnImageOverlay v-if="meta && !compareSide" ref="onImageBox" :set-uid="setUid" :clear-top="overlayClearTop"
+      <VwOnImageOverlay v-if="meta && !compareSide" :set-uid="setUid" :clear-top="overlayClearTop"
                         :channel-names="meta.channels.map(ch => ch.name)"
                         :image-uid="imageUid ?? ''" :label-names="meta.labelNames ?? []" :track-names="cellTableNames()"
                         :branch-names="meta.branchNames ?? []"
@@ -5285,21 +5284,8 @@ onUnmounted(() => {
         </div>
         </template>
         <div class="vw-side">
-        <VwEditPanel v-if="editMode" :value-name="labelName"
-                     v-model:keep-neighbours="settings.viewerEditKeepNeighbours" v-model:filled="settings.viewerEditFill"
-                     :brush="isBrush(settings.viewerEditTool) ? settings.viewerEditBrush : null"
-                     @update:brush="v => settings.viewerEditBrush = v"
-                     :state="edit.state.value" :blocked="edit.blocked.value"
-                     :selected="edit.selected.value" :cell="edit.cell.value" :stack="(meta?.nZ ?? 1) > 1"
-                     :images="meta?.valueNames ?? []" :image="meta?.valueName ?? ''"
-                     :updating="edit.updating.value" :saving="edit.waiting.value > 0"
-                     :note="edit.note.value" @fill="edit.fill" @merge="edit.merge" @remove="edit.remove"
-                     :tracks="edit.track.on.value" :drawing="edit.track.tool.value === 'draw'" :can-retire="edit.track.canRetire.value"
-                     @clear="edit.clear" @discard="edit.discard" @retire="edit.track.retire" @update="edit.update" :question="edit.question.value" @update-anyway="edit.updateAnyway" @go-back="edit.goBack">
-          <VwTrackFlags v-bind="edit.track.flags.box.value" @go="edit.track.flags.go" @answer="edit.track.flags.answerCurrent" @again="edit.track.flags.again" />
-          <VwTrackBox v-bind="edit.track.box.value" @give-back="edit.track.giveBack" @take-out="edit.track.takeOut"
-                      @remove="edit.track.removeTrack" @split="edit.track.splitOutline" @start="edit.track.startTrack" @add="edit.track.addCell" />
-        </VwEditPanel>
+        <VwEditPanel v-if="editMode" :value-name="labelName" :drawing="!edit.track.on.value || edit.track.tool.value === 'draw'"
+                     v-model:keep-neighbours="settings.viewerEditKeepNeighbours" v-model:filled="settings.viewerEditFill" />
         <template v-else>
         <!-- Annotations sits with the viewport controls above rather than beside the layer sections
              below: scale bar, timestamp, grid and landscape are overlays on the view (never baked
@@ -5313,6 +5299,8 @@ onUnmounted(() => {
                          :shown-column="lensQuery.shownScores.value" :image-uid="imageUid" :error="lensQuery.error.value"
                          @show-scores="lensQuery.setShowScores" @go-to="lensQuery.goToLens" @rename="lensQuery.renameLens" @remove="lensQuery.deleteLens" />
 
+        </template>
+        <!-- in Edit too: which channel shows the cells is what a correction is made against -->
         <VwChannelsSection :channels="meta!.channels.slice(0, MAX_CHANNELS)" :n-c="meta!.nC" :clipped="clipped" :lens-on="lensOn"
                            :all-visible="allChannelsVisible" :turns-on="channelsTurnOn" v-model:distinct="distinctChannelColours" v-model:solo="soloChannel"
                            :compact="channelsCompact" :flips="channelFlips" :all-compact="allCardsCompact"
@@ -5323,6 +5311,7 @@ onUnmounted(() => {
                            @af-toggle="toggleAfSuspended" @colour="setChannelColour" @visible="setChannelVisible" @lens="setChannelLens" @lens-all="setAllChannelsLens"
                            @auto="autoContrast" @reset="resetContrast" @range="setChannelRange" />
 
+        <template v-if="!editMode">
         <VwSegmentationSection :mask-name="maskName" :mask-state="maskStoreOf(maskName).store ?? ''"
                                v-model:hidden="maskHidden" :shown-label-count="shownLabelCount"
                                :label-name="labelName" :colour-note="maskColourNote"
