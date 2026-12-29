@@ -1,4 +1,4 @@
-import { nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted,
+import { getCurrentInstance, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted,
          type App, type ComponentInternalInstance, type EffectScope } from 'vue'
 
 // Module pages with plots live under `<KeepAlive>` in App.vue, so switching pages does not throw their
@@ -27,6 +27,15 @@ type Instance = ComponentInternalInstance & { scope: EffectScope }
 // Components hidden right now. NOT `instance.isDeactivated`: Vue sets that on the kept page's ROOT
 // only — every plot inside it would read false and never pause.
 const hidden = new WeakSet<Instance>()
+
+/** Is the component being set up inside a hidden page? A hot reload re-creates every instance of a
+ *  component, hidden ones included, so whatever it claims at setup (a share target) would be taken from
+ *  the visible page. `hidden` can't say: the new instance was never deactivated. Vue marks the kept
+ *  page's root, so walk the ancestors. */
+export function insideHiddenPage(): boolean {
+  for (let i = getCurrentInstance(); i; i = i.parent) if (i.isDeactivated) return true
+  return false
+}
 
 /** App plugin: pause a kept-alive component's effects while it is hidden, resume on return. */
 export const keepAlivePause = {
