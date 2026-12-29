@@ -62,6 +62,7 @@ _leads_running(uid) = lock(() -> get(_LEADS_RUNS, String(uid), nothing), _LEADS_
 #   compare {id: "c7", at} + lead_comparison_dict     what the chance rule counts
 #   refused {at, asked, code, reason}                 kept, never counted. `code`: `LeadRefusal`, or `engine` for a crash
 #   gap     {at} + leads/gaps.jl                      what could not be tested, never counted
+#   gapsAsked {at, error}                          Claude was asked for gaps; `error` when it gave no answer
 #   match   {id: "m2", of: "L1", comparison, measure, shows, at} + lead_check_dict     counted, never fed to the chance rule
 #   end     {state: done | stopped | failed, at, entryId, error}
 
@@ -408,6 +409,8 @@ function _leads_finish!(run::LeadsRun, set::CciaSet, measures, claims, reply, us
     end
     gaps = vcat(leads_refused_gaps(rows()), asked.gaps)
     foreach(g -> _leads_log!(uid, run.id, merge(g, Dict{String,Any}("row" => "gap"))), gaps)
+    # so that a run with no gaps can be told from one that never asked
+    _leads_log!(uid, run.id, Dict{String,Any}("row" => "gapsAsked", "error" => asked.error))
     n = _leads_count(rows())
     note = string(get(reply, "note", ""))
     meta = Dict{String,Any}("runId" => run.id, "setUid" => run.set, "setName" => run.set_name, "at" => string(Dates.now()),

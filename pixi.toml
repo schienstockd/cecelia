@@ -572,7 +572,7 @@ bootstrap-worktree = "julia --startup-file=no scripts/bootstrap_worktree.jl"
 # See docs/DEV.md → Removing worktrees.
 prune-worktrees = "python scripts/prune_worktrees.py"
 
-# What Find leads could not test in a project, over every run (docs/todo/FIND_LEADS_GAPS_PLAN.md). Reads the ledgers only.
+# What Find leads could not test, over every run of every project (`-- <uid>` for one) (docs/todo/FIND_LEADS_GAPS_PLAN.md). Reads the ledgers only.
 leads-gaps = "python scripts/leads_gaps.py"
 
 # Activate the tracked git hooks (`.githooks/commit-msg` — recital outcome-tag gates + log

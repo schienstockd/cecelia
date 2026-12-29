@@ -230,7 +230,7 @@ end
 
         # the ledger: the refusal is there and not counted, the match is there and counted
         rows = _leads_rows(uid, run1)
-        @test [r["row"] for r in rows] == ["start", "compare", "compare", "refused", "refused", "match", "gap", "gap", "gap", "end"]
+        @test [r["row"] for r in rows] == ["start", "compare", "compare", "refused", "refused", "match", "gap", "gap", "gap", "gapsAsked", "end"]
         @test rows[6]["measure"] == "sphericity" && rows[6]["comparison"] == "c1" && rows[end]["state"] == "done"
         @test rows[4]["asked"]["measure"] == "centroid_x" && [r["code"] for r in rows[4:5]] == ["definition", "measure"]
         @test [(g["source"], g["missing"], g["kind"], g["lag"]) for g in rows[7:9]] ==
