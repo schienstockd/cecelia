@@ -18,7 +18,7 @@ holds the behaviour a methods audit found that a user debugging a result might n
 | Julia: `unclustered_images`, `write_cluster_qc!`, `cluster_qc_findings`, `_CLUSTER_SEED`, `_write_clust_features!` | yes | yes | yes |
 | Julia: `cluster_transform_cols` | yes | yes | no |
 
-Motif discovery uses the seed only. "Row" below is a cell or a track.
+Motif discovery uses only the seed and the split note (*One large group*, below). "Row" below is a cell or a track.
 
 - **Rows left out.** A row with NaN or infinity in any clustered measure gets no cluster and no UMAP
   position; the log gives the count. Percentiles come from the remaining rows. The run stops when no row
@@ -50,6 +50,13 @@ Motif discovery uses the seed only. "Row" below is a cell or a track.
     cluster at resolution 1; with 15 cells each they don't (#3387).
   - *Close values can stay apart.* Sets held by 15 rows or more each tend to form their own cluster at resolution 1. A
     lower resolution merges them.
+- **One large group can split into several**, in cells, tracks and regions, and the forms say so. With three planted
+  groups, one holding 90%, resolution 1 gave 6 to 8 regions, 15 to 17 clusters of cells on continuous measures and about 50 of tracks on state shares.
+  k-means cut the large region too, even with the right number. A lower resolution often helps for regions (0.3 gave 3 back), but not always, and too low
+  a one merges real groups. Motif classes split too, more often with more windows: one pattern in 90% of them split in 1 of 6 runs
+  with 100 windows and 4 of 4 with 1000. The heatmap can't settle which clusters are one
+  group: its colours and printed values are scaled across the run's clusters, so a dim rare group can look like the large one, and
+  pieces of one group can look different (#2834).
 - **Too few rows.** With one to three distinct rows each is its own cluster, without a UMAP position.
 - **State and cluster codes** picked as a measure are read as numbers: state 3 is further from 1 than 2 is.
 - **Leiden** runs in `leidenalg` (`RBConfigurationVertexPartition`, edge weights on) until it stops
@@ -120,8 +127,9 @@ The method is the task's `methodsText` (`cluster.json`). The graph it reads: [`S
 - **Cells without neighbours** have every share at 0. That lies closest to an even mix, so Leiden and k-means both tend to put
   them in that region (#3431). Their local diversity is 0, which tells them apart. Cells of small frames are among
   them (#3388).
-- **Each distinct neighbourhood enters Leiden once.** A region that holds most of the cells can split
-  into several (#2834). k-means counts every cell, track or window.
+- **Each distinct neighbourhood enters Leiden once**, so the rare mixes at the edge of a region weigh as much as its
+  common ones, and a region that holds most cells can split (*Shared engine*). Keeping the cell counts in the graph split
+  it more at resolution 1, in each of the five weightings tried. k-means counts every cell, track or window.
 - **k-means** is the best of 10 starts, with seed 0.
 - **Whole track.** Only the frames in which the track's cell is in a picked population count, and only those cells carry
   the track's region and shares. Neighbours are counted over these frames before the shares are taken, so a

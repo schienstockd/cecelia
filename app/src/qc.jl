@@ -1163,7 +1163,7 @@ function track_measures_qc_findings(n_tracks::Integer, dims_param::AbstractStrin
 end
 
 # QC thresholds for a clustering run (clustPops/clustTracks). A single dominant cluster holding this
-# fraction of an image's points suggests under-clustering (resolution too low / features don't
+# fraction of an image's points is one large group, or hides a rare one (resolution too low / features don't
 # separate). See cluster_qc_findings.
 const _CLUSTER_DOMINANT_FRAC = 0.9
 
@@ -1177,8 +1177,8 @@ most-severe first:
   • run collapsed to ≤ 1 cluster ⇒ warn (resolution too low / features don't separate).
   • this image's points all fell into one cluster while the run found several ⇒ warn (the image
     separated from the cohort — a batch/normalisation outlier).
-  • one cluster holds ≥ `_CLUSTER_DOMINANT_FRAC` of this image's points ⇒ info (check it's really
-    that uniform, or raise resolution).
+  • one cluster holds ≥ `_CLUSTER_DOMINANT_FRAC` of this image's points ⇒ info (they may be that
+    uniform, or a rare group is hidden in it: compare a run that gives more clusters).
 `unit` is "cells" (clustPops) or "tracks" (clustTracks) for the message. Returns a findings vector.
 """
 function cluster_qc_findings(n_clusters_total::Integer, n_here::Integer, n_clusters_here::Integer,
