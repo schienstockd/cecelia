@@ -19,7 +19,7 @@ defineEmits<{ 'update:strip': [EditStrip]; undo: []; redo: []; close: [] }>()
 </script>
 
 <template>
-  <div class="vw-edit-bar cc-row cc-row-tight">
+  <div class="vw-edit-bar cc-row cc-row-tight" data-guide="viewer.editBar">
     <b>Edit</b>
     <ChipSelect v-if="timed" variant="segmented" :options="STRIPS" :model-value="strip" aria-label="What to edit"
                 @update:model-value="v => $emit('update:strip', v as EditStrip)" />

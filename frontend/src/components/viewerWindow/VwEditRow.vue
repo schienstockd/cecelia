@@ -56,7 +56,7 @@ const edits = (n: number) => `${n} edit${n === 1 ? '' : 's'}`
 </script>
 
 <template>
-  <div class="vw-edit-row"><div class="vw-edit-row-in cc-row cc-row-tight" role="toolbar" aria-label="Edit tools">
+  <div class="vw-edit-row" data-guide="viewer.editRow"><div class="vw-edit-row-in cc-row cc-row-tight" role="toolbar" aria-label="Edit tools">
     <span v-if="blocked" class="cc-muted-warn cc-fs-xs">{{ blocked }}</span>
     <template v-else-if="foreign">
       <span class="cc-muted-warn cc-fs-xs">{{ edits(foreign) }} drawn on an older mask</span>
@@ -135,7 +135,7 @@ const edits = (n: number) => `${n} edit${n === 1 ? '' : 's'}`
           <i class="pi" :class="armed ? 'pi-exclamation-triangle' : 'pi-trash'" /> Remove track edits</button>
       </ConfirmButton>
     </span>
-    <span v-else-if="tracks && !blocked && !foreign && !updating" class="vw-edit-row-end cc-row-group">
+    <span v-else-if="tracks && !blocked && !foreign && !updating" class="vw-edit-row-end cc-row-group" data-guide="viewer.trackFlags">
       <template v-if="flags.state === 'failed'">
         <span class="cc-muted-warn cc-fs-xs">Couldn't look for flags</span>
         <button class="cc-btn cc-btn-ghost cc-btn-dense" v-tooltip.bottom="'Look for tracks that may be wrong'" @click="$emit('again')">Try again</button>
