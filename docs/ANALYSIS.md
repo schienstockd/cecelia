@@ -646,7 +646,9 @@ section — *Image processing and segmentation*, *Populations*, *Tracking and be
 - **Populations** (`app/src/ai/methods_populations.jl`): the gating tree from the stored sidecars — each
   population, its parent and the measures it was gated or filtered on, named through each image's own channels
   (a gate or filter stores the raw column, and channel order can differ between images); combinations as what
-  they combine; cluster and region populations as the clusters of which run they group.
+  they combine; cluster and region populations as the clusters of which run they group. One that reads cluster ids picked
+  before their run was re-run, itself or through a population it is built on, says so and in how many
+  images (`cluster_pop_stale_in`).
 - **Citations** are `[n]` into one numbered *References* list, in the order the text cites them. A DOI's
   line comes from `app/src/ai/references.toml` (generated from Crossref; every DOI a task spec cites must
   have an entry — a testset fails otherwise).

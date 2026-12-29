@@ -69,6 +69,8 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Summary plots and the cluster heatmap flag clusters picked before a re-run**, exported images and legends too: the values may be of other cells. Pick them again.
+- **Methods report flags clusters picked before a re-run**: the cluster numbers may now be other groups. Pick them again, then export again (#3027).
 - **Methods reports name channels properly**: a filter on clipped voxels or intensity names its channel, not the channel's number. A channel used as a measure keeps its capitals. Export again.
 - **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
 - **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.

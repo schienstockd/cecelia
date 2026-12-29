@@ -20,6 +20,7 @@ mutable struct _MrPop
     detail::Dict{String,Int}                    # what defines it, as text → images it reads so
     images::Int
     stamps::Vector{Any}; edited::Bool
+    stale::Int                                  # images where it reads cluster ids picked before a re-run
 end
 
 # a gate axis or filter measure by name: a channel's intensity or clipped-voxel count through this image's
@@ -112,9 +113,10 @@ function _mr_population_index(proj::CciaProject, uids)::Vector{_MrPop}
             kind, d = try _mr_pop_detail(p, chans, ns; m = trees[p]) catch; (:other, "") end
             key = (string(p.pop_type), p.value_name, p.path)
             e = get!(acc, key) do
-                _MrPop(key..., get(ns, p.path, p.name), string(p.parent), kind, Dict{String,Int}(), 0, Any[], false)
+                _MrPop(key..., get(ns, p.path, p.name), string(p.parent), kind, Dict{String,Int}(), 0, Any[], false, 0)
             end
             e.images += 1
+            cluster_pop_stale_in(trees[p], p.path, img) === nothing || (e.stale += 1)
             isempty(d) || (e.detail[d] = get(e.detail, d, 0) + 1)
             p.created_by === nothing || push!(e.stamps, p.created_by)
             u = p.updated_by
@@ -147,6 +149,16 @@ end
 
 _mr_partial(e::_MrPop, n::Int) = e.images < n ? " ($(e.images) of $n images)" : ""
 
+# The caveat on a population that reads cluster ids picked before their run was re-run — its own, or
+# those of a population it is built on (`cluster_pop_stale_in`): the stored ids may name other groups now.
+# Counted over the images that have the population; "" when it reads none.
+function _mr_stale_note(e::_MrPop)::String
+    e.stale == 0 && return ""
+    spread = e.stale == e.images ? "" : " in $(e.stale) of $(e.images) images"
+    "clusters picked before their run was re-run$spread; the ids may now be other groups"
+end
+_mr_stale_suffix(e::_MrPop) = e.stale == 0 ? "" : " ($(_mr_stale_note(e)))"
+
 """
     _mr_populations(pops, n) -> (lines, ai_lines)
 
@@ -171,12 +183,12 @@ function _mr_populations(pops::Vector{_MrPop}, n::Int)
             e.path in done && continue
             d = _mr_detail_text(e)
             sibs = [s for s in gated if s.parent == e.parent && s.kind == e.kind && _mr_detail_text(s) == d &&
-                                     !(s.path in done) && s.images == e.images]
+                                     !(s.path in done) && s.images == e.images && s.stale == e.stale]
             foreach(s -> push!(done, s.path), sibs)
             who = _mr_join([s.name for s in sibs])
             within = is_root(e.parent) ? "" : " within $(get(name_of, e.parent, methods_pop_phrase(e.parent)))"
-            push!(clauses, e.kind in (:boolean, :trackclass) ? "$who = $d$(_mr_partial(e, n))" :
-                           "$who$within on $d$(_mr_partial(e, n))")
+            push!(clauses, e.kind in (:boolean, :trackclass) ? "$who = $d$(_mr_partial(e, n))$(_mr_stale_suffix(e))" :
+                           "$who$within on $d$(_mr_partial(e, n))$(_mr_stale_suffix(e))")
         end
         prefix = multi ? "In the $vn segmentation, cells" : "Cells"
         isempty(clauses) || push!(lines, "$prefix were gated per image: $(join(clauses, "; ")).")
@@ -192,7 +204,8 @@ function _mr_populations(pops::Vector{_MrPop}, n::Int)
         for ((pt, run), members) in sort!(collect(runs); by = first)
             # how many images, once for the run when its populations agree
             same = allequal(e.images for (e, _) in members)
-            parts = ["$(e.name) ($ids$(same ? "" : "; $(e.images) of $n images"))" for (e, ids) in members]
+            parts = ["$(e.name) ($ids$(same ? "" : "; $(e.images) of $n images")" *
+                     "$(e.stale == 0 ? "" : "; $(_mr_stale_note(e))"))" for (e, ids) in members]
             push!(lines, "$(_MR_CLUSTER_NOUN[pt]) of run *$run*$(same ? _mr_partial(first(members)[1], n) : "") " *
                          "were grouped into $(_mr_join(parts)).")
         end
@@ -203,7 +216,7 @@ function _mr_populations(pops::Vector{_MrPop}, n::Int)
             d = _mr_detail_text(e)
             e.kind == :cluster && (d = replace(d, r"^([^|]*)\|(.*)$" => s"\2 of run \1"))
             push!(ai, "- *$(e.name)* — $what$(isempty(d) ? "" : " ($d)"): $did by $phrase" *
-                      (e.edited ? ", then edited by hand." : "."))
+                      (e.edited ? ", then edited by hand" : "") * _mr_stale_suffix(e) * ".")
         end
     end
     lines, ai
