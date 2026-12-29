@@ -56,7 +56,7 @@ Flags are statistical, not interpretive. Claude says "this gate produced 23 cell
 *Clustering* (`clustPops.cluster` / `clustTracks.cluster`, set-scope): implemented — banked per image (how that image's points landed in the set-wide clustering) via `write_cluster_qc!` (`app/src/qc.jl`).
 - Run collapsed to ≤1 cluster — resolution too low / features don't separate (warn)
 - One image's points all fell into a single cluster while the run found several — batch/normalisation outlier (warn)
-- One cluster holds ≥90% of an image's points — under-clustering (info)
+- One cluster holds ≥90% of an image's points — that uniform, or hiding a rare group (info)
 - Cohort: per-image `nClusters` / `largestClusterFrac` / point count vs. the set (`COHORT_METRICS`)
 
 **Cohort statistics**: computed after all images complete a stage. Per-image flags that depend on cohort context are deferred until the cohort is complete — Claude needs the full set to know what's an outlier.

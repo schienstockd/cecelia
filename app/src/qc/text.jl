@@ -262,7 +262,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "This image separated from the cohort — check it's the same acquisition and normalisation, then re-run."),
     "clustering.dominant_cluster" => (
         short = "One cluster holds {pct}% of {unit}",
-        long  = "Check the population is really this uniform, or raise resolution to split it."),
+        long  = "The image can be this uniform, or a rare group is hidden in it: compare a run that gives more clusters."),
 
     # segmentation shape (seg_object_qc_findings, qc/segment.jl) — TASK_DISCOVERY_PLAN P4. Info
     # level, and every one points BACK a step: the `long` names the Cleanup step to check before the

@@ -80,6 +80,7 @@ These change results when old work is re-run or re-opened:
 - **Chain: the step after Branching** gets the segmentation Branching read, not the branch network's name. Check that step in chains you already saved.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
+- **Cluster cells, tracks and regions, and Motif discovery, say that one large group can split into several**, which is likely when it holds most of the data. Results are unchanged.
 - **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
 - **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division. Keep *Prob. to assign track* under 1, which crashes the run (#3437).
 - **Methods text for Cell contacts (points) and Proximity profile** states two limits: a cell in both populations touches itself (#3440), and rare cells can look enriched in small bands (#3441).

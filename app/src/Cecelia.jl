@@ -417,6 +417,7 @@ include("tasks/task.jl")
 # registration sites in tasks/**/ are all beneath the task registry) and before any task file that
 # registers a validator.
 include("tasks/param_validators.jl")
+include("tasks/cluster_split_advisory.jl")   # "one large group can split", on every clustering form
 include("tasks/channel_advisory.jl")
 # algorithm-agnostic segmentation label-store conventions shared by every segmentation task —
 # after task.jl (uses the `LiveOutput` trait type), before the segment/ tasks that call it
