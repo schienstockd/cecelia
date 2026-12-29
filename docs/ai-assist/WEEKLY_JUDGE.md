@@ -349,12 +349,12 @@ once.
    start sessions (the folder holding the main checkout and its worktrees, `~/cc-workspace/cecelia`),
    briefed on that bug: where it is, its text, what verify found, your answer or the recommendation, and how to
    work it (confirm on `origin/main`, its own worktree from `pixi run bootstrap-worktree fix-<key>`,
-   sibling call sites, a failing test, recital, `Fixes #N` in the PR). The queue comes back when
+   sibling call sites, a failing test, recital, the PR's line per fixed issue). The queue comes back when
    you exit it. `[w] won't fix` closes the issue. A bug you started a session for isn't offered again for 7 days, or
    while its PR is open.
 
    Bugs of one area come as one card, up to 8 (`review.bundles`; *Areas*, below). `[f]` starts one session on all of them, in one
-   worktree (`fix-bundle-<first key>`): it fixes the real ones, one `Fixes #N` line each, and ends by saying which it
+   worktree (`fix-bundle-<first key>`): it fixes the real ones, one `- Fixes #N: **fixed** — <what now works>` line each, and ends by saying which it
    left and why. `[s] one by one` splits the bundle for this session. The bugs an `--auto` session called `not_real`
    come as one card too: `[w]` closes them all.
 

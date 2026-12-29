@@ -110,16 +110,20 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   say `gh` was absent and that the agent should hand over the `pull/new/<branch>` link for the maintainer to
   open and paste a body into — that stopped being true, and the stale instruction had agents doing
   the manual dance for no reason.)
-- **Keep the PR body short: aim for 120 words, at most 150** (the Bash guard refuses more; the footer, `Fixes #N` lines and
-  code blocks don't count). Say what changes for the user, then only the lines that apply:
+- **Keep the PR body short: aim for 120 words, at most 150** (the Bash guard refuses more; the footer,
+  code blocks and up to 40 words per fixed issue don't count). A PR that fixes issues starts with one line per issue. Then say what else changes for the user, and
+  only the lines that apply:
 
   ```
+  - Fixes #N: **fixed** — <what now works, in one sentence>
+
   Results: <what changes in a value, a saved population or a default>   (required when one does)
   Look at: <what to check in the app, or in the diff>
   Not checked: <what wasn't run or seen>
   Left: #N, or <what> is minor because <why>
-  Fixes #N
   ```
+
+  The guard refuses a bare `Fixes #N`: the reader would have to open the issue. The night's fix PRs use the same line.
 
   No test counts, function lists or review rounds: the branch's commit messages have them. Nothing that is only true until
   the merge, except the order to merge in.

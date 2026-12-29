@@ -1,30 +1,59 @@
-"""A PR description is short: `MAX_WORDS` at most, `AIM_WORDS` to aim for (docs/DEV.md → Pull requests).
+"""A PR description is short: `MAX_WORDS` at most, `AIM_WORDS` to aim for, and each issue it fixes has a line saying
+what now works (docs/DEV.md → Pull requests).
 
 Wired into the Bash guard in `check_commit_recital.py` (`length_guard`). Not counted: the attribution
-footer, lines that only name issues (`Fixes #12`), code blocks and HTML comments."""
+footer, lines that only name issues (`Refs #12`), the first `FIX_WORDS` words on a fixed issue's line, code blocks and
+HTML comments."""
 from __future__ import annotations
 
 import re
 
 from cecelia.effectiveness.attribution import FOOTER   # on the path: `check_commit_recital.py` loads this
+from cecelia.effectiveness.public_text import CLOSES, CODE_SPAN, ISSUE_REF
 
 AIM_WORDS, MAX_WORDS = 120, 150
+#: Free words on each fixed issue's line, so a PR fixing eight still has room for `Not checked:`. As `auto_fix.SAID_WORDS`.
+FIX_WORDS = 40
 _NOT_COUNTED = re.compile(r"```.*?(?:```|\Z)|<!--.*?-->", re.S)
-_ISSUE_LINE = re.compile(r"^\W*(?:fix(?:es|ed)?|clos(?:es|ed|e)|resolv(?:es|ed|e)|refs?)\b[\s:]*(?:#\d+(?:,|\s|and|\.)*)+$", re.I)
-_WORD = re.compile(r"\w")
+_ISSUE_LINE = re.compile(r"^\W*refs?\b[\s:]*(?:#\d+(?:,|\s|and|\.)*)+$", re.I)
+#: The line to write instead, one per issue; `auto_fix.pr_body` writes the same.
+FIX_LINE = "- Fixes #N: **fixed** — <what now works, in one sentence>"
+_FIX_START = re.compile(rf"\W*{CLOSES.pattern}", re.I)
+_WORD, _WORDS = re.compile(r"\w"), re.compile(r"\w+")
+
+
+def _said(line: str) -> list[str] | None:
+    """What a line that closes an issue says besides that (`fixed` and `and` say nothing); None when it closes none."""
+    line = "" if line.lstrip().startswith(">") else CODE_SPAN.sub(lambda m: m[0].replace("#", ""), line)
+    if not CLOSES.search(line):
+        return None
+    rest = _WORDS.findall(ISSUE_REF.sub(" ", CLOSES.sub(" ", line)))
+    return [w for w in rest if w.lower() not in ("fixed", "and")]
 
 
 def words(body: str) -> int:
-    lines = _NOT_COUNTED.sub("", body).splitlines()
-    kept = [ln for ln in lines if not ln.strip().startswith(FOOTER) and not _ISSUE_LINE.match(ln)]
-    return sum(1 for w in " ".join(kept).split() if _WORD.search(w))
+    n = 0
+    for ln in _NOT_COUNTED.sub("", body).splitlines():
+        if ln.strip().startswith(FOOTER) or _ISSUE_LINE.match(ln):
+            continue
+        counted = sum(1 for w in ln.split() if _WORD.search(w))
+        n += max(0, counted - FIX_WORDS) if _FIX_START.match(ln) else counted
+    return n
+
+
+def bare_fixes(body: str) -> list[str]:
+    """The lines that say `Fixes #N` and not what was fixed."""
+    return [ln.strip() for ln in _NOT_COUNTED.sub("", body).splitlines() if _said(ln) == []]
 
 
 def problem(body: str | None) -> str | None:
-    """None when `body` is short enough, else what to cut."""
+    """None when `body` is short enough and says what each fixed issue was, else what to change."""
+    if bare := bare_fixes(body or ""):
+        return (f"this PR description says {', '.join(f'`{ln}`' for ln in bare)} and not what was fixed. Write one line per issue: "
+                f"`{FIX_LINE}`, and don't say it again below. docs/DEV.md → Pull requests.")
     n = words(body or "")
     if n <= MAX_WORDS:
         return None
     return (f"this PR description has {n} words, at most {MAX_WORDS} (aim for {AIM_WORDS}). Say what changes for the user, then "
-            "only the lines that apply: `Results:`, `Look at:`, `Not checked:`, `Left: #N`, `Fixes #N`. Cut test counts, function "
+            "only the lines that apply: `Results:`, `Look at:`, `Not checked:`, `Left: #N`. Cut test counts, function "
             "names and review rounds: the commit message has them. Two changes in it: open two PRs. docs/DEV.md → Pull requests.")
