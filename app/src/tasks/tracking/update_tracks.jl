@@ -120,6 +120,8 @@ track_edit_journal(edits::AbstractVector{LabelEdit})::Vector{Dict{String,Any}} =
               e.kind == "track_break" ? "track cut before cell $(c["label"])" :
               e.kind == "track_points_remove" ? "$(length(c["labels"])) cell(s) taken out of their track" :
               e.kind == "track_remove" ? "track of cell $(c["label"]) removed" :
+              e.kind == "track_start" ? "track started from cell $(c["label"])" :
+              e.kind == "track_add" ? "cell $(c["to"]) added to the track of cell $(c["from"])" :
               "cell $(c["to"]) drawn into the track of cell $(c["from"])"
     Dict{String,Any}("op" => e.kind, "t" => e.t, "cells" => c, "ops" => e.track.ops, "summary" => summary)
 end

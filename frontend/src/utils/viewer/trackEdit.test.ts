@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { filterPayloadByLabels, filterPayloadByTracks, filterPayloadByTrackSource, SEG_STRIDE, trackIdHex, type OverlayPayload } from '../viewerOverlays'
-import { dimSegments, linkWarning, shownTracks, trackCells, trackCommand, trackMaskLayer, trackOf, trackPaths, updateFun, withTrackChanges, type TrackChanges } from './trackEdit'
+import { dimSegments, familyWarning, linkWarning, shownTracks, trackCells, trackCommand, trackMaskLayer, trackOf, trackPaths, updateFun, withTrackChanges, type TrackChanges } from './trackEdit'
 
 const payload = (over: Partial<OverlayPayload> = {}): OverlayPayload => ({
   nCells: 3, nDropped: 0, axes: ['x', 'y'], hasT: true, pops: [], colourColumns: [], colourBy: null, values: [1, 2, 3], trackStamp: 'S',
@@ -78,6 +78,10 @@ it('names each mother a link takes away, and the daughters left beside theirs', 
   expect([linkWarning(1, { mothers: none, daughters: [] }), linkWarning(1, { mothers: none }), linkWarning(1, { mothers: { joined: 4, cut: 0 } })]).toEqual(['', '', 'Track 4 loses a daughter'])
   expect(linkWarning(1, { mothers: none, daughters: [3] })).toBe('Track 1 stays beside its daughter 3')
   expect(linkWarning(1, { mothers: { joined: 4, cut: 0 }, daughters: [2, 3] })).toBe('Track 4 loses a daughter. Track 1 stays beside its daughters 2, 3')
+})
+it('what a cell put into a track leaves side by side', () => {
+  expect([familyWarning(2, { daughters: [], mother: 0 }), familyWarning(2, { daughters: [], mother: 9 }), familyWarning(2, { daughters: [5, 6], mother: 9 })]).toEqual(
+    ['', 'Track 9 stays beside its daughter 2', 'Track 2 stays beside its daughters 5, 6. Track 9 stays beside its daughter 2'])
 })
 it('the server says which task writes the edits', () => {
   expect([updateFun({ updateWith: 'tracking.update_tracks' }), updateFun({ updateWith: 'segment.update_measures' }), updateFun({})]).toEqual(

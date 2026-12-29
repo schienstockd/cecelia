@@ -177,6 +177,7 @@ import VwEditBar from '../components/viewerWindow/VwEditBar.vue'
 import VwEditOverlay from '../components/viewerWindow/VwEditOverlay.vue'
 import VwEditPanel from '../components/viewerWindow/VwEditPanel.vue'
 import VwTrackBox from '../components/viewerWindow/VwTrackBox.vue'
+import VwTrackFlags from '../components/viewerWindow/VwTrackFlags.vue'
 import VwTrackOverlay from '../components/viewerWindow/VwTrackOverlay.vue'
 import VwAdvanced from '../components/viewerWindow/VwAdvanced.vue'
 import VwTracksSection from '../components/viewerWindow/VwTracksSection.vue'
@@ -987,8 +988,8 @@ function setInteractMode(v: string) {
   if (!measureMode.value) ruler.value = null
   if ((v === 'select') !== selectModeActive.value) toggleSelectMode()
 }
-// opened to edit (the Segment page's Correct labels): once there is a mask to edit
-watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) setInteractMode('edit') })
+// opened to edit (Correct labels, Correct tracks): once there is a mask to edit
+watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) { setInteractMode('edit'); edit.track.setStrip(v.startsWith('tracks') && (meta.value?.nT ?? 1) > 1 ? 'tracks' : 'cells') } })
 const MODES = [
   { value: 'plane', label: '2D', tip: 'One z plane — the only view that plays a whole timecourse' },
   { value: 'volume', label: '3D', tip: 'Max projection through the whole stack' },
@@ -3376,7 +3377,7 @@ const {
 // ── Edit ─────────────────────────────────────────────────────────────────────────
 const edit = useVwEditMode({
   projectUid, imageUid, on: editMode, t, z: zPlane, shown: frameIsCurrent,
-  meta, cam, canvas, canvasSize, mode, labelName, zWindowActive, slabLevel, renderNX, renderNY, setZ: stepZ, imageName: () => meta.value?.name ?? imageUid,
+  meta, cam, canvas, canvasSize, mode, labelName, zWindowActive, slabLevel, renderNX, renderNY, setZ: stepZ, setT: tp => { stopPlay(); gotoT(tp) }, imageName: () => meta.value?.name ?? imageUid,
   otherMask: () => !!(previewVn.value || liveVn.value || scratchVn.value || viewerStore.modelCompare),
   redraw: () => frame.redraw(), leave: () => setInteractMode('view'),
   changes: trackChanges, onTracks: ended => { if (dropReplacedTracks(ended)) void loadOverlays().then(loadTracks); else rebuildOverlays() },
@@ -5294,9 +5295,10 @@ onUnmounted(() => {
                      :updating="edit.updating.value" :saving="edit.waiting.value > 0"
                      :note="edit.note.value" @fill="edit.fill" @merge="edit.merge" @remove="edit.remove"
                      :tracks="edit.track.on.value" :drawing="edit.track.tool.value === 'draw'" :can-retire="edit.track.canRetire.value"
-                     @clear="edit.clear" @discard="edit.discard" @retire="edit.track.retire" @update="edit.update">
+                     @clear="edit.clear" @discard="edit.discard" @retire="edit.track.retire" @update="edit.update" :question="edit.question.value" @update-anyway="edit.updateAnyway" @go-back="edit.goBack">
+          <VwTrackFlags v-bind="edit.track.flags.box.value" @go="edit.track.flags.go" @answer="edit.track.flags.answerCurrent" @again="edit.track.flags.again" />
           <VwTrackBox v-bind="edit.track.box.value" @give-back="edit.track.giveBack" @take-out="edit.track.takeOut"
-                      @remove="edit.track.removeTrack" @split="edit.track.splitOutline" />
+                      @remove="edit.track.removeTrack" @split="edit.track.splitOutline" @start="edit.track.startTrack" @add="edit.track.addCell" />
         </VwEditPanel>
         <template v-else>
         <!-- Annotations sits with the viewport controls above rather than beside the layer sections

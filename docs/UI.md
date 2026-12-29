@@ -2966,16 +2966,26 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
   `docs/todo/correction-draw/mock.html`.
   *Tracks* (movies only; `composables/useVwTrackEdit.ts`, layout `docs/todo/track-direct/mock.html`): click a cell to select
   its track, then Link (`L`), Break here (`B`), Draw cell (`D`, joins the track where it has no cell), Take out cell, Remove track.
+  A click on a cell in no track offers *Start a track*, and *Add to track N* for the track selected before the click; it says why not when that
+  track has a cell in this frame. It works before the track's first cell too, where Link refuses, and the track keeps its id and mother
+  (`composables/useVwTrackAdd.ts`).
   It is drawn past solid, future dashed; the other tracks are dimmed. Before a Link that takes a mother away, or leaves
-  the track beside its own daughters, is saved the hint line says so, and after one that cut off an end the panel offers it to the other track. Every request sends the stamp of
+  the track beside its own daughters, is saved the hint line says so (Draw and *Add to track* too, for a mother past her division), and after one that cut off an end the panel offers it to the other track. Every request sends the stamp of
   the tracks drawn. When the server names others, the selection is dropped and the new ones are loaded first, and an edit
   (a drawn outline too) pressed while another window's was still loading is refused, so no click acts on tracks nobody has seen. Outside the strip the waiting edits lie on everything drawn or counted from the tracks (dots,
   ribbons, colour by track, *tracked* counts: `storedLayers` in `composables/useVwOverlayLook.ts`). Measured values stay as stored until *Update measures*: the
   classes tracks are coloured by (dominant sub-population) and the landscape tiles' track counts; a movie shows neither
   outline nor track edits before it. Track ids shown from the timeline or a plot are of the stored tracks and light those
-  cells (`storedTrack`). The timeline draws the stored tracks: while edits wait it says so and its queue can't be applied
+  cells (`storedTrack`). The timeline draws the stored tracks and says so while edits wait
   (`composables/useWaitingEdits.ts`). Edits made on tracks since replaced can only be removed (*Remove track edits*). Which task
   *Update measures* starts comes with the state (`updateFun`, `utils/viewer/trackEdit.ts`).
+  Above the selected track: how many **flags** are left, Previous / Next (`,` / `.`) and *Fine*, which *Flag again* takes back until the next step or edit (`composables/useVwTrackFlags.ts`,
+  `VwTrackFlags.vue`). A gap or touch opens on the second track's first cell with Link from the first, a jump on the first frame
+  after it (then `B`), a new cell with its outline and the two buttons above. The Track page's *Correct tracks* and the
+  timeline's *Correct* open the window on this strip (`edit` in `utils/viewerWindow.ts`). After each edit the flags are looked for again beside the edit queue; an answer counts only
+  for the `seq` and `stamp` the state names, and Previous / Next wait for it. The place in the list is kept by the flag's cells
+  or tracks (`movePlace`, `utils/viewer/trackFlags.ts`). *Update measures* first says how many flags would be lost
+  (`unfinished`), with *Update anyway* and *Go back*; with none it starts at once, and a scan that fails or hangs can be passed over.
 - **⚙ Advanced** — Remember (`viewerAutoSaveLayerProps`) and Re-read from disk.
 - **Auto-update on task results** — `composables/useViewerAutoUpdate.ts`, mounted once in `App.vue`
   (main window), so it runs whether or not the viewer is open.

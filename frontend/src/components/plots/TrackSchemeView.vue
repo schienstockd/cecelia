@@ -11,8 +11,7 @@
   not a marker drawn over one — which is what makes the picture load-bearing rather than decorative:
   two tracks that can be joined read as two bars that do not overlap in x, and two that cannot read as
   two bars side by side over the same frames. The overlap that will block a join in P2 is drawn in red
-  the moment both tracks are selected, so a refusal is visible BEFORE any button is pressed
-  (Decision 4).
+  the moment both tracks are selected.
 
   **One workspace, no modes** (Decision 2). "Work the ranked candidates" and "browse and spot it
   yourself" are this same screen with a different FILTER — there is no mode switch, and no branch in
@@ -20,14 +19,13 @@
   the idea of working through the candidates. but some other might prefer to just look at the tracks
   and immediately see, aah, that's wrong."
 
-  **Read-only, for now.** Phase 1 draws and selects; nothing here mutates. That also means it carries
-  no `analysisBoard` flag: P2 makes it an editor, and the board is read-only (docs/ANALYSIS.md).
+  **An overview.** Tracks are corrected in the viewer's Edit mode (docs/UI.md → *Edit*), which *Correct* opens.
+  Here a flag can be called fine and the scan's limits set.
 
   **Why hand-rolled SVG rather than Observable Plot.** docs/PLOTS.md already draws this line — the
   gating scatter is a 2D canvas rather than a Plot because "gate drawing is the only interaction". The
-  same applies: this is an authoring surface, not a chart. Every pixel has to map back to a (track,
-  frame) the user will click to author an edit, and that mapping lives in `plots/trackScheme.ts` where
-  it is unit-tested. Rendering through Plot would mean a second coordinate system — Plot's scales —
+  same applies: every pixel has to map back to a (track, frame) the user points at, and that mapping lives in
+  `plots/trackScheme.ts` where it is unit-tested. Rendering through Plot would mean a second coordinate system
   that hit-testing would have to agree with. SVG also gives the board's vector export for free.
 -->
 <script setup lang="ts">
@@ -40,7 +38,7 @@ import InlineNote from '../InlineNote.vue'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import { useFieldDraft } from '../../composables/useFieldDraft'
 import { useViewerStore } from '../../stores/viewer'
-import { getJson, postJson, tryApi } from '../../utils/api'
+import { getJson, tryApi } from '../../utils/api'
 import { debouncedLatest } from '../../utils/debouncedLatest'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { usePlotResize } from '../../composables/usePlotResize'
@@ -54,16 +52,16 @@ import PopFamilySelect from './PopFamilySelect.vue'
 import type { SeriesTarget } from '../../plots/types'
 import type { CanvasTrackSelection } from '../../lib/trackSelection'
 import {
-  issueKey, KIND_LABEL, trackRows, manualActions, undoLast, opDescription,
-  thresholdQuery, thresholdsChanged, THRESHOLD_FIELDS, withOp,
-  type TrackIssue, type TrackOp, type TrackThresholds,
+  issueKey, KIND_LABEL, thresholdQuery, thresholdsChanged, THRESHOLD_FIELDS,
+  type TrackIssue, type TrackThresholds,
 } from '../../lib/trackCorrection'
-import { submitTrackOps } from '../../lib/trackOpsRun'
+import { answerTrackFlag } from '../../lib/trackFlagAnswer'
 import { useWaitingEdits } from '../../composables/useWaitingEdits'
-import { useTrackOpsQueueStore, trackOpsKey } from '../../stores/trackOpsQueue'
-import { useCorrectionCockpitStore } from '../../stores/correctionCockpit'
+import { useCorrectionCockpitStore, trackSetKey } from '../../stores/correctionCockpit'
+import { useSettingsStore } from '../../stores/settings'
 import type { TrackPathMap } from '../../plots/trackPaths'
-import { keyToAction, type TrackSchemeAction } from '../../utils/trackSchemeKeymap'
+import { escapeClearsSelection } from '../../utils/typingTarget'
+import { openViewerWindow } from '../../utils/viewerWindow'
 
 /** One entry of the grouped paths response — the timeline uses its own image's group. */
 interface PathsGroup {
@@ -78,7 +76,7 @@ import { TRACK_TONE, NEUTRAL, PAPER_INK_DIM, PAPER_BORDER, WHITE } from '../../p
 import {
   buildLanes, frameDomain, orderLanes, filterLanes, laneWindow, windowNote,
   issueMarkers, laneSeverity, candidateTracks, selectionOverlaps,
-  joinPairs, orderLanesByPair, joinLinks, sharedFrames,
+  joinPairs, orderLanesByPair, joinLinks,
   frameToX, laneY, runRects, hitTest, frameTicks, laneSummary, schemeCsvRows,
   buildDetectionsLane, detectionRects, detectionHit,
   ORDER_LABEL, DEFAULT_LANE_H, DEFAULT_BAR_H,
@@ -88,7 +86,7 @@ import {
 const props = defineProps<{
   projectUid: string; imageUids: string[]; setUid: string | null
   // LEGACY WIRING kept only so canvas hosts that still pass these props do not throw.
-  // Selection is authoritative in `useCorrectionCockpitStore.state(trackOpsKey).selectedTracks`,
+  // Selection is authoritative in `useCorrectionCockpitStore.state(trackSetKey).selectedTracks`,
   // not in a prop — see the note by `selected` / `setSelected` in the setup below. Both fields
   // are ignored here; GatingPlots' `trackLink` continues to write its own canvas view-state
   // fossil, harmless. Remove once the canvas wiring drops.
@@ -106,19 +104,9 @@ const props = defineProps<{
     imageUid?: string; valueName?: string; order?: string
     candidatesOnly?: boolean; gapsOnly?: boolean; offset?: number; sel?: string[]
     popType?: string
-    // `pending` is LEGACY ONLY — the uncommitted queue moved to `stores/trackOpsQueue.ts`, keyed by the
-    // (image, segmentation) the ops edit rather than by the canvas the panel sits on. Read once, to
-    // adopt what a canvas persisted mid-edit, then cleared. Do not write it.
-    // `splitFor` names the image, segmentation and lanes `splitAt` was clicked on (`armedFor`)
-    pending?: TrackOp[]; splitAt?: number | null; splitFor?: string
     thr?: TrackThresholds
-    // P3: show the untracked-detections strip at the top of the panel. On by default because the
-    // op it feeds (`points.add`) has no other UI — hiding it by default would hide the affordance.
+    // show the untracked-detections strip at the top of the panel (on by default)
     showUntracked?: boolean
-    // P3: the untracked FRAME the user picked in the strip — the source of a queued `points.add`.
-    // Persisted for the same reason as `sel`: a canvas rebind must not discard an authoring gesture.
-    // `detFor` names the image and segmentation its labels belong to
-    detSel?: { frame: number; labels: number[] } | null; detFor?: string
   }
 }>()
 
@@ -150,11 +138,9 @@ const { options: familyOptions, popType } =
 const order = computed<LaneOrder>(() => (props.state.order as LaneOrder) ?? 'pair')
 const candidatesOnly = computed(() => !!props.state.candidatesOnly)
 const gapsOnly = computed(() => !!props.state.gapsOnly)
-// TRACK-LANE SELECTION LIVES IN THE COCKPIT STORE, keyed by `trackOpsKey(project, image,
-// valueName)` — the SAME key the ops queue uses. Both TSV (this timeline) and the cockpit floating
-// panel read AND write this one place, so `Cockpit.Read → TSV lanes light up` and `TSV lane click
-// → cockpit summary updates` compose without a mirror-watcher. Two-way by design; the timeline's
-// action row is retired for correction verbs (Phase 1c), so the cockpit is the authoring surface.
+// TRACK-LANE SELECTION LIVES IN THE COCKPIT STORE, keyed by `trackSetKey(project, image, valueName)`. Both this
+// timeline and the cockpit floating panel read AND write this one place, so `Cockpit.Read → lanes light up` and
+// `lane click → cockpit summary updates` compose without a mirror-watcher.
 //
 // The `trackSel` / `setTrackSel` props are kept for backward compat with GatingPlots' wiring but
 // no longer consulted by TSV — see the comment on the props' declaration. `state.sel` (the local
@@ -162,14 +148,15 @@ const gapsOnly = computed(() => !!props.state.gapsOnly)
 // Was: TSV owned `selected` off the canvas view-state and published to the cockpit via a watcher;
 // a cockpit-authored Read would set the store, TSV would then re-mount and its `immediate: true`
 // publisher would clobber the store with `[]` — "Read is a no-op in the cockpit". .
-const cockpitSelKey = computed(() => trackOpsKey(props.projectUid, imageUid.value, valueName.value))
+const cockpit = useCorrectionCockpitStore()
+const setKey = computed(() => trackSetKey(props.projectUid, imageUid.value, valueName.value))
 const selected = computed(() => {
-  const k = cockpitSelKey.value
+  const k = setKey.value
   if (!k) return new Set<string>()
   return new Set(cockpit.state(k).selectedTracks)
 })
 function setSelected(ids: string[]) {
-  const k = cockpitSelKey.value
+  const k = setKey.value
   if (k) cockpit.setSelectedTracks(k, ids)
   // Clearing the LANE selection releases the viewer highlight too. A user's mental model here is
   // "these lanes ↔ what the viewer is showing" — leaving the highlight alone after Clear made the
@@ -177,7 +164,6 @@ function setSelected(ids: string[]) {
   // The footer × still exists for the rare "keep highlight, clear lanes" case (users who want it
   // will pick a different lane first; Show then replaces the highlight).
   if (!ids.length && viewerStore.trackHighlight) viewerStore.setTrackHighlight(null)
-  splitAt.value = null   // `onClick` arms the new selection's frame after this
 }
 
 const paths = ref<TrackPathMap>({})
@@ -189,17 +175,17 @@ const selectedFlags = computed(() => issues.value.filter(i => i.trackIds.some(id
 const answering = ref(false)
 const answerError = ref('')
 async function answerFlag(flag: TrackIssue, fine: boolean) {
-  const key = opsKey.value
+  const key = setKey.value
   answering.value = true
-  const r = await tryApi(postJson('/api/tracking/flag-fine', {
-    projectUid: props.projectUid, imageUid: imageUid.value, valueName: valueName.value, key: flag.key, fine }))
+  const r = await tryApi(answerTrackFlag({ projectUid: props.projectUid, imageUid: imageUid.value, valueName: valueName.value }, flag, fine))
   answering.value = false
   answerError.value = r.ok ? '' : r.error
-  if (!r.ok || key !== opsKey.value) return
+  if (!r.ok || key !== setKey.value) return
   const [from, to] = fine ? [issues, fineFlags] : [fineFlags, issues]
   const moved = from.value.filter(i => i.key === flag.key)
   from.value = from.value.filter(i => i.key !== flag.key)
   to.value = [...to.value, ...moved]
+  if (loading.value) load()     // a scan begun before the answer has the list as it was
 }
 // The untracked-detections strip (P3). Empty lane while loading — the render draws nothing then, so
 // the strip only appears when there is something in it. Kept as its own ref because the wire is a
@@ -208,10 +194,6 @@ const detFrames = ref<DetectionFrame[]>([])
 const detLane = computed<DetectionsLane>(() => buildDetectionsLane(detFrames.value))
 const showUntracked = computed(() => props.state.showUntracked !== false)
 const untrackedVisible = computed(() => showUntracked.value && detLane.value.frames.length > 0)
-const detSel = computed<{ frame: number; labels: number[] } | null>({
-  get: () => (props.state.detFor === cockpitSelKey.value ? props.state.detSel ?? null : null),
-  set: v => { props.state.detSel = v; props.state.detFor = cockpitSelKey.value },
-})
 const loading = ref(false)
 const error = ref('')
 
@@ -279,8 +261,7 @@ const summary = computed(() => {
   // different things and a user will assume they are the same, which is what `summaryTip` spells out. A
   // FLAGGED gap is two track ids the scan thinks are one cell; a gap in a LANE is a frame inside one
   // track where the cell was never detected. On the reference image (zolIMa/fXgbTl, memTom) that is 23 candidates against 306 of 396
-  // tracks — so the majority of what a user might want to fix is invisible to the detector, which is
-  // the whole reason the untracked lane and `points.add` are Phase 3.
+  // tracks — so the majority of what a user might want to fix is invisible to the detector.
   const gappy = allLanes.value.filter(l => l.nGaps > 0).length
   if (gappy) parts.push(`${gappy} with gaps`)
   if (detLane.value.nDetections) parts.push(`${detLane.value.nDetections} untracked`)
@@ -401,8 +382,7 @@ watch(filtered, () => { if (win.value.offset !== (props.state.offset ?? 0)) prop
 // the knob of that detector." The DEFAULTS are never copied into TypeScript — the server reports what
 // it used and the panel seeds from that, so the measured numbers stay on the Julia constants where
 // they belong. Only what the user moved is sent.
-// Timeline no longer opens the viewer itself (all "act on viewer" verbs moved to the correction
-// cockpit); the viewer store is only read here for the highlight-summary readout in the footer.
+// read for the highlight-summary readout in the footer
 const viewerStore = useViewerStore()
 const serverThresholds = ref<TrackThresholds>({})
 const thr = computed<TrackThresholds>({
@@ -424,11 +404,7 @@ const knobDrafts = Object.fromEntries(
 
 // ── from viewer ───────────────────────────────────────────────────────────────
 //
-// Draw / Read (arm the viewer's rectangle mode, resolve the pick to tracks) now live in the
-// Correction cockpit — the timeline is the diagnostic surface, the cockpit is the authoring one.
-// This block keeps only the READOUT the timeline draws in its footer: which tracks the viewer is
-// currently narrowing to, so the user sees the cross-panel link without having to look up at the
-// cockpit while their eyes are on the lanes.
+// The READOUT the timeline draws in its footer: which tracks the viewer is currently narrowing to.
 const viewerHighlightSummary = computed(() => {
   const hl = viewerStore.trackHighlight
   if (!hl || !hl.trackIds.length) return ''
@@ -447,205 +423,20 @@ const claudeHighlightTracks = computed<Set<string>>(() => {
   return new Set(hl.trackIds.map(String))
 })
 
-// ── editing (Phase 2) ─────────────────────────────────────────────────────────
-//
-// The ops and the queue are the SAME ones the worklist used (`lib/trackCorrection.ts`): nothing
-// downstream knows this surface exists, and a hand-authored edit is indistinguishable from a
-// suggested one — one queue, one `tracking.correct_measures` run, one journal (Decision 5).
-
-// THE QUEUE LIVES IN A STORE, keyed by what the ops edit (project, image, segmentation) — not in this
-// panel's state, which is keyed by the CANVAS. The Track canvas keys itself on the page-level
-// segmentation select, so changing it rebound the canvas and took this panel and its queued edits out of
-// view: an un-run task draft was being stored as a view option (`stores/trackOpsQueue.ts`).
-const opsQueue = useTrackOpsQueueStore()
-const cockpit = useCorrectionCockpitStore()
-const opsKey = computed(() => trackOpsKey(props.projectUid, imageUid.value, valueName.value))
-const pending = computed<TrackOp[]>({
-  get: () => opsQueue.get(opsKey.value),
-  set: v => opsQueue.set(opsKey.value, v),
-})
-// Ops queued against the OLD storage, so a canvas persisted mid-edit does not drop them on this upgrade.
-// Waits for a REAL key rather than running on mount: `valueName` resolves through `resolveTrackValueName`,
-// which needs the tracked-names fetch, so at mount the key can still be empty — and filing carried ops
-// under the wrong segmentation would be worse than the bug being fixed. One-shot, then the panel state's
-// copy is dropped so the store is the only one.
-const carriedDone = ref(false)
-watch(opsKey, k => {
-  if (carriedDone.value || !k) return
-  carriedDone.value = true
-  const carried = props.state.pending
-  if (carried?.length) opsQueue.set(k, [...opsQueue.get(k), ...carried])
-  props.state.pending = undefined
-}, { immediate: true })
-
-// Publish this panel's split-frame / untracked-detection pick to the shared correction cockpit
-// store, so the app-global cockpit floating panel can act on what the timeline sees. Selection
-// itself is no longer PUBLISHED here — TSV reads AND writes it via `cockpit.state(cockpitSelKey)`
-// directly (see the note by `selected` / `setSelected`), so a publisher watcher would be a mirror
-// of a mirror. Split + detSelection stay TSV-local for now (Phase 1c did not migrate them; they
-// are viewport concerns that only make sense while the timeline is visible), so publishing them
-// TSV → cockpit is the one-way link the cockpit needs to read them.
-watch([opsKey, detSel], ([k, d]) => {
-  if (k) cockpit.setDetSelection(k, d as { frame: number; labels: number[] } | null)
-}, { immediate: true })
-// Actions + addAction are declared later in the file; wire their watchers there so the reference
-// order stays clean. See "Cockpit action-publish" below.
-
-const armedFor = computed(() => `${opsKey.value}|${[...selected.value].sort().join(',')}`)
-/** The frame the user last clicked: where a Split (one lane) or a Swap (two) would cut. Only for the
- *  lanes it was clicked on: the cockpit changes the selection too, and a segmentation switch brings
- *  back another one, neither through this panel. */
-const splitAt = computed<number | null>({
-  get: () => (props.state.splitFor === armedFor.value ? props.state.splitAt ?? null : null),
-  set: v => { props.state.splitAt = v; props.state.splitFor = armedFor.value },
-})
-watch([opsKey, () => splitAt.value], ([k, f]) => {
-  if (k) cockpit.setSplitFrame(k, f)
-}, { immediate: true })
-
-const rows = computed(() => trackRows(paths.value))
-const laneByTrack = computed(() => new Map(allLanes.value.map(l => [l.track, l])))
-
-/**
- * Which edits the selection allows, and why the others do not.
- *
- * The fourth argument is the point: it hands `manualActions` the EXACT frames two tracks share, from
- * the runs this panel already drew. Without it the lib falls back to comparing t0/t1 ranges, which is
- * conservative — on the reference image that refuses 395 pairs the engine would happily join. The red
- * band on screen and the disabled Join button are now the same fact, computed once.
- */
-const actions = computed(() => manualActions(
-  [...selected.value].map(Number).filter(Number.isFinite),
-  rows.value, splitAt.value,
-  (a, b) => {
-    const la = laneByTrack.value.get(String(a))
-    const lb = laneByTrack.value.get(String(b))
-    return la && lb ? sharedFrames(la, lb) : []
-  },
-))
-
-/**
- * The queued edits, by track — so the PICTURE says an edit is pending.
- *
- * Clicking Join appeared to do nothing: the op went on the queue, the selection cleared, and the only
- * evidence was the words "1 queued" in the far corner. A correction is deliberately submitted as ONE
- * task run rather than one per click (CORRECTION_PLAN.md → Decision 3b), so the gap between "I said
- * join" and "the bars moved" is by design — which makes showing that intermediate state the surface's
- * job, not an extra.
- */
-const pendingTracks = computed(() => {
-  const m = new Map<string, string>()
-  for (const op of pending.value) {
-    for (const id of [...(op.trackIds ?? []), ...(op.trackId !== undefined ? [op.trackId] : [])])
-      m.set(String(id), op.op)
-  }
-  return m
-})
-
-/** What was queued last, in the user's words — kept until the next action rather than timed out. */
-const lastQueued = ref('')
-
-function queue(op: TrackOp | null) {
-  if (!op) return
-  pending.value = withOp(pending.value, op)
-  lastQueued.value = opDescription(op)
-  setSelected([])
-  splitAt.value = null
-  detSel.value = null   // a queued points.add "uses up" the picked untracked cell — clear the strip
-}
-
-// Fix (queue the detector's suggested ops for all selected) moved out with the action row —
-// re-add in the cockpit when Phase 2 introduces a "suggested fixes" verb; the underlying
-// `suggestedOps` and `manualActions` helpers stay in lib/trackCorrection so the cockpit can
-// import them without a second copy.
-
 // what this draws is the stored table; edits made in the viewer are not in it until *Update measures*
 const waiting = useWaitingEdits(toRef(props, 'projectUid'), imageUid, valueName)
 
-function apply() {
-  if (waiting.refusal.value) { lastQueued.value = waiting.refusal.value; return }
-  if (submitTrackOps({
-    projectUid: props.projectUid, setUid: props.setUid, imageUid: imageUid.value,
-    valueName: valueName.value, ops: pending.value, source: 'tracks',
-  })) { pending.value = []; lastQueued.value = 'Applying — the timeline refreshes when it finishes' }
+const settings = useSettingsStore()
+/** The viewer edits the mask it shows, so it has to show this one: track numbers exist in every segmentation. */
+function correct() {
+  if (valueName.value) settings.setLabelVisibility(imageUid.value, { [valueName.value]: true })
+  openViewerWindow({ projectUid: props.projectUid, imageUid: imageUid.value, edit: 'tracks' })
 }
 
-// ── keybindings (P6, docs/todo/TRACK_SCHEME_PLAN.md; utils/trackSchemeKeymap.ts) ─────────────────
-// Scoped to the panel — the listener sits on the .tsv root (tabindex=0), so a key only fires when
-// the panel or one of its children has focus. Nothing at page scope: `l` also means Q in the
-// animation timeline, and we do not want two panels racing for the same letter. `preventDefault`
-// only where the browser has its own binding for the key (Backspace on a page = navigate back on
-// old browsers, Enter = form submit if we ever land inside one) — plain letters we leave alone.
-function dispatchAction(a: TrackSchemeAction) {
-  const act = actions.value.find(x => x.key === a)
-  if (act && act.op) queue(act.op)
-  else if (a === 'add' && addAction.value.op) queue(addAction.value.op)
-  else if (a === 'undo' && pending.value.length) pending.value = undoLast(pending.value)
-  else if (a === 'apply' && pending.value.length) apply()
-  else if (a === 'clearSel' && selected.value.size) { setSelected([]); detSel.value = null }
-}
-
-// ── the Add action (P3, points.add) ────────────────────────────────────────────
-//
-// Not part of `manualActions` in `lib/trackCorrection.ts` because it is driven by a DIFFERENT
-// selection (an untracked frame, not two track lanes). Its own tiny state machine, mirrored on the
-// Join/Split/Remove ones so the button behaves identically: `blocked` names why, `op` is the
-// submittable op, `label` is the button text.
-//
-// Multi-cell frames: attaches ONLY the first label. The engine `_add_points!` refuses more than
-// one cell at the target's existing time, but two untracked cells at the SAME frame going into a
-// track that has a HOLE there would succeed — and give the target two cells at one timepoint,
-// which makes `dt` in track_measures zero and its speeds infinite. So the safe rule is one-per-op,
-// and the multi-cell picker is a follow-up (called out in the tooltip so the choice is honest).
-const addAction = computed(() => {
-  const d = detSel.value
-  if (!d) return { blocked: 'Pick a frame in the Untracked strip first',
-                   op: null as TrackOp | null, label: 'Add' }
-  if (selected.value.size > 1)
-    return { blocked: 'Select at most one track to attach to (or none to create a new track)',
-             op: null as TrackOp | null, label: 'Add' }
-  if (!d.labels.length) return { blocked: 'This frame has no untracked cell',
-                                 op: null as TrackOp | null, label: 'Add' }
-  const trackId = selected.value.size === 1 ? Number([...selected.value][0]) : undefined
-  const op: TrackOp = trackId !== undefined && Number.isFinite(trackId)
-    ? { op: 'points.add', labels: [d.labels[0]], trackId }
-    : { op: 'points.add', labels: [d.labels[0]] }
-  const suffix = d.labels.length > 1 ? ` (first of ${d.labels.length} at this frame)` : ''
-  return { blocked: '', op,
-           label: trackId !== undefined ? `Add${suffix}` : `Add as new track${suffix}` }
-})
-
-// Cockpit action-publish. Timeline computes the Join/Split/Remove/Add ops with their `blocked`
-// reasons; the app-global correction cockpit renders the same set as buttons without refetching
-// the paths. Behind opsKey so a partly-resolved (image, valueName) never publishes.
-watch([opsKey, actions], ([k, as]) => {
-  if (k) cockpit.setActions(k, [...as])
-}, { immediate: true })
-watch([opsKey, addAction], ([k, a]) => {
-  if (!k) return
-  cockpit.setAddAction(k, { label: a.label, blocked: a.blocked || null, op: a.op })
-}, { immediate: true })
 function onKey(e: KeyboardEvent) {
-  const a = keyToAction(e)
-  if (!a) return
-  if (a === 'undo' || a === 'apply' || a === 'clearSel') e.preventDefault()
-  dispatchAction(a)
+  if (!escapeClearsSelection(e, selected.value.size > 0)) return
+  e.preventDefault(); setSelected([])
 }
-
-// Hover-to-focus: the panel under the cursor gets keys. Mirrors napari-vizsla's mental model
-// (`bind_key` on the layer that's active) and matches what the user already assumes when they
-// wheel-zoom over a panel — the mouse position IS the focus. Skipped if a text field is focused
-// (they're typing), so moving the mouse across a plot does not eat someone's typing in another
-// panel. `pointerenter` rather than `mouseenter` so a stylus/touch also focuses.
-function onPointerEnter() {
-  const el = tsvRoot.value
-  if (!el || el.contains(document.activeElement)) return
-  const active = document.activeElement as { tagName?: string; isContentEditable?: boolean } | null
-  const tag = active?.tagName?.toUpperCase()
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || active?.isContentEditable === true) return
-  el.focus({ preventScroll: true })
-}
-const tsvRoot = useTemplateRef<HTMLElement>('tsvRoot')
 
 // ── drawing ───────────────────────────────────────────────────────────────────
 const host = useTemplateRef<HTMLElement>('host')
@@ -710,9 +501,8 @@ function render() {
 
   // ── the untracked-detections strip, pinned above the lanes (P3) ──
   //
-  // One rect per frame with any untracked cell, sized to that frame and shaded by count. Same
-  // frameToX as the track bars, so a busy untracked frame lines up EXACTLY with the tracks' hole
-  // that might absorb it — that visual alignment IS the affordance for `points.add`.
+  // One rect per frame with any untracked cell, sized to that frame and shaded by count. Same frameToX as the
+  // track bars, so an untracked frame lines up with the hole in a track it might fill.
   //
   // Colour: `--cc-sev-warn` orange to say "this is unlinked", never blue (that reads as a tracked
   // bar). Opacity carries the count so a lone stray reads as light and a burst reads as saturated.
@@ -723,17 +513,12 @@ function render() {
     parts.push(`<line x1="${g.x0}" y1="${stripY + UNTRACKED_BAR_H / 2}" x2="${g.x1}" ` +
                `y2="${stripY + UNTRACKED_BAR_H / 2}" stroke="${grid}" stroke-width="1" ` +
                `stroke-dasharray="2,2"/>`)
-    const pickedFrame = detSel.value?.frame ?? null
     for (const r of detectionRects(detLane.value, g, stripY, UNTRACKED_BAR_H)) {
       // opacity floor of 0.35 so a single detection is still visible; ceiling implicit at 1
       const op = 0.35 + 0.6 * r.intensity
-      const s = r.count === 1 ? `1 untracked at frame ${r.frame} — pick a track and Add`
-                              : `${r.count} untracked at frame ${r.frame} — Add attaches the first`
-      const picked = pickedFrame === r.frame
       parts.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="1.5" ` +
                  `fill="${TRACK_TONE.expected}" fill-opacity="${op.toFixed(2)}"` +
-                 (picked ? ` stroke="${fg}" stroke-width="1.4"` : '') +
-                 `><title>${esc(s)}</title></rect>`)
+                 `><title>${r.count} untracked at frame ${r.frame}</title></rect>`)
     }
     // a thin separator between the strip and the scrolling lanes, so the pinning is visible
     parts.push(`<line x1="0" y1="${stripY + UNTRACKED_STRIP_H - 1}" x2="${w}" ` +
@@ -749,7 +534,7 @@ function render() {
   parts.push(`<line x1="${g.x0}" y1="${laneBottom}" x2="${g.x1}" y2="${laneBottom}" stroke="${grid}"/>`)
   parts.push(`<text x="2" y="${h - 5}" fill="${muted}" font-size="9">frame</text>`)
 
-  // ── the overlap bands, UNDER the bars: the reason a join is refused, drawn before it is asked ──
+  // ── the overlap bands, UNDER the bars: where two tracks cannot be one cell ──
   const laneIndex = new Map(lanes.map((l, i) => [l.track, i]))
   for (const o of overlaps.value) {
     for (const s of o.spans) {
@@ -767,7 +552,7 @@ function render() {
   // ── Claude's mark_tracks backdrop (BIDIR PR #4b, Decision 19) ──
   // Painted BEFORE the runs so bars sit on top — a lane background band + magenta baseline. Palette
   // per Decision 8 amendment (`magenta | cyan | yellow | white`); magenta is CVD-safe and distinct
-  // from the amber selection outline (user origin) and green queued outline (edit pending).
+  // from the selection outline (user origin).
   const claude = claudeHighlightTracks.value
   if (claude.size) {
     for (let i = 0; i < lanes.length; i++) {
@@ -805,24 +590,18 @@ function render() {
 
   for (const r of runRects(lanes, g)) {
     const on = selected.value.has(r.track)
-    // a QUEUED lane is green and outlined: the edit is decided but not yet run, and that state has to
-    // be visible or clicking Join reads as nothing having happened. SELECTED is the ink, like every
-    // selection in the app — amber here meant "needs attention" (the untracked strip, candidate ticks).
-    const q = pendingTracks.value.get(r.track)
-    const fill = q ? TRACK_TONE.queued : on ? fg : TRACK_TONE.measured
+    // SELECTED is the ink, like every selection in the app — amber means "needs attention"
     parts.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="2" ` +
-               `fill="${fill}" fill-opacity="${q ? 0.9 : on ? 0.95 : 0.75}"` +
-               (q ? ` stroke="${TRACK_TONE.queuedEdge}" stroke-width="1" stroke-dasharray="3,2"`
-                  : on ? ` stroke="${fg}" stroke-width="1"` : '') +
-               (q ? `><title>Queued: ${esc(q)}</title></rect>` : '/>'))
+               `fill="${on ? fg : TRACK_TONE.measured}" fill-opacity="${on ? 0.95 : 0.75}"` +
+               (on ? ` stroke="${fg}" stroke-width="1"` : '') + '/>')
   }
 
   // ── the PROPOSED JOIN, drawn as a link between the two lanes ──
   //
   // This is what makes the panel readable rather than merely informative. Two bars and an amber tick
   // say "something is odd here"; a line from the end of one bar to the start of the other says "these
-  // two are one cell, and this is the hole". Solid amber when the join is possible, red and crossed
-  // when the two tracks share frames — the engine's own refusal, drawn before there is a button.
+  // two are one cell, and this is the hole". Solid amber where that is possible, red and dashed where the two
+  // tracks share frames.
   for (const k of links.value) {
     const x1 = frameToX(g, k.fromT + 1)
     const x2 = frameToX(g, k.toT)
@@ -833,27 +612,11 @@ function render() {
     parts.push(`<path d="M${x1} ${y1} L${mx} ${y1} L${mx} ${y2} L${x2} ${y2}" fill="none" ` +
                `stroke="${col}" stroke-width="1.2"${k.blocked ? ' stroke-dasharray="3,2"' : ''}>` +
                `<title>${esc(k.blocked
-                 ? `Tracks ${k.a} and ${k.b} exist at the same frames — cannot be joined`
-                 : `Join track ${k.b} into ${k.a} across frames ${k.fromT + 1}\u2013${k.toT - 1}`)}` +
+                 ? `Tracks ${k.a} and ${k.b} exist at the same frames, so they are not one cell`
+                 : `One cell? Track ${k.b} starts after track ${k.a} ends`)}` +
                `</title></path>`)
     if (!k.blocked)
       parts.push(`<circle cx="${mx}" cy="${(y1 + y2) / 2}" r="2.4" fill="${col}"/>`)
-  }
-
-  // ── the split cursor: WHERE the cut would land ──
-  // The one thing a timeline can show that a worklist cannot. The worklist made you read the frame out
-  // of a sentence and type it into a number box; here you click the bar and the cut is drawn on it.
-  if (splitAt.value !== null && selected.value.size <= 2) {
-    const verb = selected.value.size === 1 ? 'Split' : 'Swap'
-    for (const track of selected.value) {
-      const i = laneIndex.get(track)
-      if (i === undefined) continue
-      const x = frameToX(g, splitAt.value)
-      const y = laneY(g, i)
-      parts.push(`<line x1="${x}" y1="${y - 2}" x2="${x}" y2="${y + g.barH + 2}" ` +
-                 `stroke="${bg}" stroke-width="1.5"><title>${verb} track ${esc(track)} at frame ` +
-                 `${splitAt.value}</title></line>`)
-    }
   }
 
   // ── candidate marks: a tick UNDER the bar at the frame the detector is talking about ──
@@ -879,54 +642,26 @@ const esc = svgEsc
 // loops and what stops it
 const plotBox = usePlotResize(host, render)
 onBeforeUnmount(() => { if (host.value) host.value.innerHTML = '' })
-watch([win, markers, links, overlaps, selected, splitAt, pendingTracks, detLane, untrackedVisible, detSel,
+watch([win, markers, links, overlaps, selected, detLane, untrackedVisible,
        claudeHighlightTracks],
       () => nextTick(() => plotBox.redraw()))
-// If a reload lost the frame the user had picked (a `points.add` was applied and that frame's
-// only untracked cell became tracked, or a `pops` change shrank the scope), clear the selection.
-// A ghost `detSel` naming a frame that no longer has an untracked cell would enable the Add
-// button against nothing, and the queued op would fail server-side.
-watch(detLane, l => {
-  if (!detSel.value) return
-  if (!l.frames.some(f => f.t === detSel.value!.frame)) detSel.value = null
-})
-
 // ── interaction ───────────────────────────────────────────────────────────────
 /**
  * Click a lane to select it; shift-click to add.
  *
- * Selecting is the whole of Phase 1's interaction, and it is not idle: two selected lanes draw their
- * shared frames in red, which is the answer to "are they both from the same timepoints?" — asked and
- * unanswered by the surface this replaces. Phase 2 turns the same selection into Join / Split /
- * Remove.
+ * Two selected lanes draw their shared frames in red, which is the answer to "are they both from the same
+ * timepoints?"; one lane lists its flags.
  */
 function onClick(ev: MouseEvent) {
   if (!geom || !host.value) return
   const box = host.value.getBoundingClientRect()
   const px = ev.clientX - box.left, py = ev.clientY - box.top
-  // The untracked strip sits above `geom.y0`; test it first so a click there never falls through to
-  // the lane hit-tester (which would return `null` for that Y band and quietly do nothing).
-  if (untrackedVisible.value) {
-    const dh = detectionHit(detLane.value, geom, 2, UNTRACKED_BAR_H, px, py)
-    if (dh) {
-      // Toggle: click the same frame to clear the selection. Multi-select is deliberately NOT
-      // offered — one `points.add` op names one target track, so picking two source frames is
-      // ambiguous. A user who wants both queues one Add, then picks the second.
-      detSel.value = (detSel.value?.frame === dh.frame) ? null
-                                                        : { frame: dh.frame, labels: [...dh.labels] }
-      return
-    }
-  }
   const hit = hitTest(win.value.lanes, geom, px, py)
   if (!hit) return
   const next = new Set(ev.shiftKey ? selected.value : [])
   if (selected.value.has(hit.track) && (!ev.shiftKey || selected.value.size === 1)) next.delete(hit.track)
   else next.add(hit.track)
   setSelected([...next])
-  // The clicked frame IS the split point — the worklist made you read it out of a sentence and type
-  // it into a box, which is the single clearest thing a timeline removes. With two lanes it is the
-  // Swap frame; Split needs exactly one lane, so it cannot fire against it.
-  if (hit.occupied && next.size <= 2 && next.has(hit.track)) splitAt.value = hit.frame
 }
 
 /** Hover readout — which track, which frame, and whether the cell is even there. */
@@ -1001,12 +736,8 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
 </script>
 
 <template>
-  <!-- tabindex=0 so the panel can receive focus and @keydown fires. Focus is only visible in
-       the outline the browser draws for keyboard users (:focus-visible), never on mouse click,
-       so the panel does not gain a permanent ring when clicked. `@pointerenter` claims focus so
-       the panel under the cursor is the one that receives shortcuts — same mental model as
-       napari-vizsla and matches how wheel-zoom already scopes to the panel under the mouse. -->
-  <div ref="tsvRoot" class="tsv" tabindex="0" @keydown="onKey" @pointerenter="onPointerEnter">
+  <!-- tabindex=0 so a click in the panel gives it focus and Escape reaches it -->
+  <div class="tsv" tabindex="0" @keydown="onKey">
     <div class="tsv-ctrl cc-panel-controls">
       <div class="cc-row">
         <ChipSelect :options="orderOptions" :model-value="order" variant="segmented" aria-label="Lane order"
@@ -1021,14 +752,20 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
         <button class="cc-btn cc-btn-bare cc-btn-dense" :class="{ 'cc-btn-on': gapsOnly }"
                 v-tooltip.top="'Tracks missing a detection in some frame'"
                 @click="state.gapsOnly = !gapsOnly">Gaps</button>
-        <!-- P3: the untracked-detections strip. On by default because its op (`points.add`) has
-             no other authoring surface; hiding it is a display-only choice, so the button is
-             `cc-btn-bare` and does not refetch. -->
         <button class="cc-btn cc-btn-bare cc-btn-dense" :class="{ 'cc-btn-on': showUntracked }"
-                v-tooltip.top="'Show untracked detections along the top — the source for Add'"
+                v-tooltip.top="'Show the cells in no track, per frame, along the top'"
                 :disabled="!detLane.frames.length"
                 @click="state.showUntracked = !showUntracked">Untracked</button>
         <PopFamilySelect :options="familyOptions" v-model="popType" />
+        <button class="cc-btn cc-btn-ghost cc-btn-dense" :disabled="!imageUid"
+                v-tooltip.top="'Fix tracks by hand in the viewer'" @click="correct">
+          <i class="pi pi-wrench" /> Correct
+        </button>
+        <button class="cc-btn cc-btn-bare cc-btn-icon"
+                v-tooltip.top="'Select the tracks picked in the viewer'"
+                @click="settings.correctionCockpitMode = 'tracks'; settings.correctionCockpitOpen = true">
+          <i class="pi pi-pencil" />
+        </button>
         <button class="cc-btn cc-btn-bare cc-btn-icon" v-tooltip.left="'Reload the tracks'"
                 :disabled="loading" @click="load">
           <i class="pi pi-refresh" :class="{ 'pi-spin': loading }" />
@@ -1066,29 +803,15 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
     <div ref="host" class="tsv-host" @click="onClick" @mousemove="onMove"
          @mouseleave="hover = ''" @wheel="onWheel" />
     <PlotSpinner v-if="loading" label="Loading tracks" />
-    <InlineNote v-if="waiting.note.value" severity="warn" :short="waiting.note.value" :detail="waiting.refusal.value" />
+    <InlineNote v-if="waiting.note.value" severity="warn" :short="waiting.note.value" />
     <InlineNote v-if="answerError" severity="warn" short="Not saved" :detail="answerError" />
     <TrackFlagList v-if="selectedFlags.length" class="tsv-flags" :flags="selectedFlags" :busy="answering"
                    @answer="f => answerFlag(f, true)" />
 
-    <!-- Timeline is a DIAGNOSTIC surface (see the tracks, spot the issues); every AUTHORING verb
-         — Draw / Read (viewer-brush), Show (highlight in viewer), Clear, and the corrections
-         (Join / Split / Remove / Add) — lives in the Correction cockpit floating panel. One
-         authoring surface for tracks and (Phase 2) labels, so the two cannot disagree about what
-         is Joinable OR about which tracks are picked. Hotkeys (Join / Split / Remove / Add /
-         Undo / Apply / Clear) still work from here — the keydown handler drives the same
-         functions the cockpit does. the previous row put Draw/Read on both
-         surfaces which forced the user to run Read TWICE (once here to light the lanes, once in
-         the cockpit to feed Show), and then Show highlighted the wrong tracks because each
-         surface had its own idea of the current selection. -->
-
     <div class="tsv-foot cc-row">
-      <!-- Persistent state slot: the answer to "did my click do anything". Hover no longer
-           overwrites this — the transient hover readout lives in its own slot to the right. -->
-      <span class="cc-muted cc-fs-2xs tsv-foot-state">{{ lastQueued || selSummary }}</span>
+      <!-- hover has its own slot, so it never overwrites the selection's line -->
+      <span class="cc-muted cc-fs-2xs tsv-foot-state">{{ selSummary }}</span>
       <span v-if="hover" class="cc-muted cc-fs-2xs tsv-foot-hover">{{ hover }}</span>
-      <!-- When the viewer highlight is active, show it here — the release path is the Clear
-           Selection X in the row above (which also clears the highlight). -->
       <span v-if="viewerHighlightSummary" class="cc-muted cc-fs-2xs">{{ viewerHighlightSummary }}</span>
       <span class="tsv-spacer" />
       <span v-if="note" class="cc-muted cc-fs-2xs">{{ note }}</span>
@@ -1126,7 +849,6 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
 .tsv-foot-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tsv-foot-hover { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
                   flex-shrink: 2; font-style: italic; }
-.tsv-act { padding: 2px 6px; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
 .tsv-knobs { padding: 0 6px 4px; flex-wrap: wrap; gap: 0.4rem; }
 .tsv-knobs input { width: 4.5rem; }
 /* a few rows, then it scrolls: the lanes keep the room */

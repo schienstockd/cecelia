@@ -134,6 +134,9 @@ stamp is left empty for the caller, who knows the stored table. Kinds, and the c
 - `track_break` (`label`): the cell's track ends before it; `label`
 - `track_points_remove` (`labels`): those cells lose their track; `labels`
 - `track_remove` (`track_id`): all its cells do; `label` = its first cell
+- `track_start` (`label`): a cell in no track gets one of its own; `label`
+- `track_add` (`track_id`, `label`): a cell in no track joins that track, also before its first cell, in a frame where
+  it has none. The track keeps its lineage and its other cells. `from` = its cell nearest in time, `to` = `label`
 
 Throws `ArgumentError`, worded for the user, when it can't be done.
 """
@@ -167,6 +170,15 @@ function track_edit(frame::DataFrame, kind::AbstractString; track_id::Integer = 
             cell, t = first(cells_of(track_id))
             return _track_edit(frame, [op("track.remove", "trackIds" => [Int(track_id)])], cell, t,
                                Dict{String,Any}("label" => cell))
+        elseif kind in ("track_start", "track_add")
+            _, t, x = _frame_cell(frame, label)
+            x == 0 || _track_refuse("This cell is already in track $x")
+            kind == "track_start" && return _track_edit(frame, [op("points.add", "labels" => [Int(label)])], label, t,
+                                                        Dict{String,Any}("label" => Int(label)))
+            cells_of(track_id)
+            joined = track_join_new_cell(frame, label, track_id)
+            joined === nothing && _track_refuse("Track $track_id already has a cell in this frame. Take that one out first")
+            return joined
         end
         _track_refuse("unknown track edit: $kind")
     catch e
@@ -184,7 +196,7 @@ end
 """
     track_join_new_cell(frame, label, track_id) -> as `track_edit`, or `nothing`
 
-Put cell `label`, drawn a moment ago (`replay_outline`), into a track. `nothing` when that track is gone or has a cell
+Put cell `label`, which is in none (`track_add`, or drawn a moment ago: `replay_outline`), into a track. `nothing` when that track is gone or has a cell
 in its frame. `cells`: the cell (`to`) and the track's one nearest in time (`from`).
 """
 function track_join_new_cell(frame::DataFrame, label::Integer, track_id::Integer)

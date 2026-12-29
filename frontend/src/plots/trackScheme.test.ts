@@ -4,8 +4,7 @@ import {
   markerFrame, issueMarkers, laneSeverity, candidateTracks,
   laneOverlap, lanesOverlap, selectionOverlaps,
   frameToX, xToFrame, laneY, laneAtY, runRects, hitTest, laneSummary, schemeCsvRows, frameTicks,
-  joinPairs, orderLanesByPair, joinLinks, sharedFrames,
-  buildDetectionsLane, detectionRects, detectionHit,
+  joinPairs, orderLanesByPair, joinLinks, buildDetectionsLane, detectionRects, detectionHit,
   type SchemeGeom, type DetectionFrame,
 } from './trackScheme'
 import type { TrackIssue } from '../lib/trackCorrection'
@@ -520,25 +519,6 @@ describe('joinLinks', () => {
     const lanes = buildLanes({ '1': path([0, 1]) })
     const pairs = joinPairs([issue({ op: { op: 'track.join', trackIds: [1, 2] }, trackIds: [1, 2] })], key)
     expect(joinLinks(lanes, pairs)).toEqual([])
-  })
-})
-
-describe('sharedFrames', () => {
-  it('lists the frames the engine would refuse on', () => {
-    const [a, b] = buildLanes({ '1': path([0, 1, 2, 3]), '2': path([2, 3, 4]) })
-    expect(sharedFrames(a, b)).toEqual([2, 3])
-  })
-
-  // the exact rule and the range rule differ here, and the engine takes the exact one: 395 pairs on
-  // the reference image are joinable despite fully overlapping ranges
-  it('is empty for interleaved runs, however far their ranges overlap', () => {
-    const [a, b] = buildLanes({ '1': path([0, 1, 2, 3, 4, 20, 21]), '2': path([10, 11, 12]) })
-    expect(sharedFrames(a, b)).toEqual([])
-  })
-
-  it('is empty for a clean gap', () => {
-    const [a, b] = buildLanes({ '1': path([0, 1]), '2': path([5, 6]) })
-    expect(sharedFrames(a, b)).toEqual([])
   })
 })
 

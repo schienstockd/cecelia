@@ -184,8 +184,9 @@ maintainer drops P1.
 **P3 — the swap choice. Built with P2,** because the trigger (more than 1 in 10 swapped) was met before release: of
 76 flags where the two cells have different colours, the plain join was right in 35 and the cells had changed
 places in 39. No list of ops was needed: a `track.swap` edit (two tracks trade their cells from a frame on),
-applied to the two tracks that separate, makes the same join right. It is a button of its own beside Join
-and Split, and the flag's hover text names the tracks and the frame.
+applied to the two tracks that separate, makes the same join right. It was a button of its own beside Join
+and Split; since `TRACK_DIRECT_PLAN.md` T5 it is Link and *Give the end back* in the viewer. The flag's hover text names the
+tracks and the frame.
 
 ## Open
 

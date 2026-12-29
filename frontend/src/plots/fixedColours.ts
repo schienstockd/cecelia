@@ -33,9 +33,7 @@ export const UNASSIGNED_POP = '#7c93b8'
 export const TRACK_TONE = {
   measured: '#5aa9e6',   // a track's own bars / the measurement series
   expected: '#e8a33d',   // the expectation / fit, and "needs attention" marks
-  alert:    '#d9534f',   // a blocked join, an overlap, a reference line
-  queued:   '#4a9d5f',   // an edit decided but not yet run
-  queuedEdge: '#8fe0a3',
+  alert:    '#d9534f',   // an overlap, a reference line
 } as const
 
 // ── cluster map (UMAP) — the unclustered grey and the whole-cloud backdrop ─────────────────────────────

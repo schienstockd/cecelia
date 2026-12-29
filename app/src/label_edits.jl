@@ -76,7 +76,7 @@ struct LabelEditState
 end
 
 const LABEL_EDIT_KINDS = ("draw", "paint", "erase", "split", "fill", "merge", "delete")
-const TRACK_EDIT_KINDS = ("track_link", "track_give_back", "track_break", "track_points_remove", "track_remove")
+const TRACK_EDIT_KINDS = ("track_link", "track_give_back", "track_break", "track_points_remove", "track_remove", "track_start", "track_add")
 
 # `top`: the highest id before this edit. A new cell always got the next one, so older lines tell it too.
 function _parse_edit(e, top::Int)

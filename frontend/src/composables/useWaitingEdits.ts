@@ -1,6 +1,5 @@
 // How many edits made in the viewer wait for *Update measures* on one segmentation (GET `/api/labels/edits`, then each
-// `labels:edited`). Until then the stored tables don't have them, and the server starts no run that replaces its tracks
-// (`waiting_edits_refusal`, app/src/waiting_edits.jl). Outline edits count too, as there.
+// `labels:edited`). Until then the stored tables don't have them. Outline edits count too.
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { useWsStore } from '../stores/ws'
 import { isTerminalStatus } from '../lib/taskStatus'
@@ -42,7 +41,5 @@ export function useWaitingEdits(projectUid: Ref<string>, imageUid: Ref<string>, 
   const one = computed(() => count.value === 1)
   /** what a view of the stored tracks says while they wait, '' for none */
   const note = computed(() => !count.value ? '' : `${count.value} edit${one.value ? ' waits' : 's wait'} in the viewer. Shown: tracks before ${one.value ? 'it' : 'them'}.`)
-  /** why a queue of track edits can't be applied, '' when it can */
-  const refusal = computed(() => !count.value ? '' : `Press Update measures or undo ${one.value ? 'it' : 'them'} in the viewer first`)
-  return { count, note, refusal }
+  return { count, note }
 }
