@@ -94,6 +94,43 @@ describe('SummaryPanel Show series picker', () => {
   })
 })
 
+describe('SummaryPanel images that lack a population', () => {
+  // a mouse with two images, one of them without /b: the server counts it, and leaves it out when asked
+  const mounted = async (ui: Record<string, unknown>) => {
+    const sent: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const plot = String(url).includes('/api/plot_data')
+      const body = plot ? JSON.parse(String(init!.body)) : {}
+      if (plot) sent.push(body)
+      return new Response(JSON.stringify(plot ? { chartType: 'boxplot', measure: 'live.track.speed',
+        unevenImages: { images: ['B'], leftOut: !!body.sharedImages },
+        series: ['/a', '/b'].map(p => ({ pop: `T${p}`, value_name: 'T', uID: '', group: '', q1: 1, median: 2, q3: 3, lower: 0, upper: 4, mean: 2, n: 5, points: [] })) } : {}),
+        { headers: { 'Content-Type': 'application/json' } })
+    }))
+    const host = mountInto({ setup() { provide(routeLocationKey, reactive({ path: '/analysis', query: {}, params: {} }) as never) },
+      render: () => h('div', { style: 'width:560px;height:480px;display:flex;flex-direction:column' }, [h(SummaryPanel, {
+        index: 0, active: true, spec: trackSpec as unknown as PlotSpec, projectUid: 'p', imageUid: null, setUid: 'S', imageUids: ['A', 'B'],
+        replicateAttrs: ['Mouse'], scope: 'summarised',
+        series: ['a', 'b'].map(p => ({ valueName: 'T', pop: `/${p}`, popType: 'live' })),
+        seriesColor: () => '#888', ui: { chartType: 'boxplot', ...ui }, docked: true })]) })
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0))
+    await frames(4)
+    return { sent, host }
+  }
+  it('warns while such an image is averaged in', async () => {
+    const { sent, host } = await mounted({})
+    expect(sent.some(b => 'sharedImages' in b)).toBe(false)
+    expect(host.innerHTML).toContain('1 image lacks a population')
+    expect(host.textContent).not.toContain('left out')
+  })
+  it('leaves it out when set, and says so under the plot', async () => {
+    const { sent, host } = await mounted({ sharedImages: true })
+    expect(sent.every(b => b.sharedImages === true && b.statUnit === 'replicate')).toBe(true)
+    expect(host.textContent).toContain('1 image without every group left out')
+    expect(host.innerHTML).not.toContain('1 image lacks a population')
+  })
+})
+
 describe('SummaryPanel populations that share cells', () => {
   const bodies = async (ui: Record<string, unknown>, two = true) => {
     const sent: Record<string, unknown>[] = []
