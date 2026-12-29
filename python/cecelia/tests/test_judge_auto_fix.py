@@ -78,7 +78,7 @@ class _AutoFixture(_Fixture):
         self.views, self.conflicted, self.unstaged, self.changed = [GREEN], "", "", ""
         self.porcelain, self.head = " M a.py\n", "b" * 40
         self.branches, self.ahead = "", "0\n"   # `git branch --list` (none left over) · its commits
-        self.pr_files, self.protected, self.held_asked, self.reviewer_usd = "docs/a.md\n", [""], 0, 0.0
+        self.pr_files, self.protected, self.held_asked, self.reviewer_usd = "docs/UI.md\n", [""], 0, 0.0
         self.blob, self.create_down, self.made = False, 0, ""   # job logs lost · `gh pr create` 5xx count · its PR
         slept = mock.patch.object(self.af, "_sleep", lambda s: None)
         slept.start()
@@ -1812,15 +1812,15 @@ class AutoMergeTest(_AutoFixture):
                               "python/cecelia/effectiveness/recital.py", "python/cecelia/effectiveness/night.py",
                               ".claude/hooks/check_commit_recital.py", ".githooks/commit-msg", "docs/ai-assist/RESULT_REVIEW.md"))):
             with self.subTest(path=path):
-                self.assertEqual(self.rv._backlog.kept_for_owner(["docs/a.md", path]), f"it touches {path} ({why})")
+                self.assertEqual(self.rv._backlog.kept_for_owner(["docs/UI.md", path]), f"it touches {path} ({why})")
         self.assertEqual(self.rv._backlog.kept_for_owner(["frontend/src/components/A.vue", "app/test/suite/x.jl"]), "")
         self.assertIn("can't be read", self.rv._backlog.kept_for_owner([]))
         with mock.patch.object(self.rv._backlog, "repo_result_paths", lambda root: []):
-            self.assertIn("can't be read", self.rv._backlog.kept_for_owner(["docs/a.md"]))
+            self.assertIn("can't be read", self.rv._backlog.kept_for_owner(["docs/UI.md"]))
 
     def test_a_user_impact_pr_that_touches_a_result_path_or_cannot_be_read_waits(self):
         self.impact("user")
-        for files, said in (("docs/a.md\napp/src/tasks/x.jl\n", "it touches app/src/tasks/x.jl (can change results)"),
+        for files, said in (("docs/UI.md\napp/src/tasks/x.jl\n", "it touches app/src/tasks/x.jl (can change results)"),
                             ("scripts/judge/older.py\n", "the judge's own tooling"), (None, "its changed files can't be read"),
                             ("", "its changed files can't be read")):
             with self.subTest(files=files):
@@ -2596,7 +2596,7 @@ class UpkeepTest(_AutoFixture):
             data = {"data": {"repository": {"pullRequests": {"nodes": self.nodes}}}}
             return subprocess.CompletedProcess(argv, 0, json.dumps(data), "")
         if argv[:2] == ["gh", "api"] and argv[2].endswith("/files"):
-            return subprocess.CompletedProcess(argv, 0, "docs/a.md\n", "")
+            return subprocess.CompletedProcess(argv, 0, "docs/UI.md\n", "")
         if argv[:2] == ["gh", "api"]:
             return subprocess.CompletedProcess(argv, 0, self.runs.get(argv[2].rsplit("/", 1)[1], "") + "\n", "")
         return subprocess.CompletedProcess(argv, 0, "", "")
