@@ -1,9 +1,9 @@
 > **ARCHIVED — not authoritative, do not act on this.** A frozen record of what was asked at the
 > time. It is not a description of how the code works now, and not instructions to re-run. Current
-> design lives in `docs/todo/JUDGE_WORKFLOW_PLAN.md`.
+> design lives in `docs/todo/JUDGE_BACKLOG_PLAN.md`.
 >
 > **Outcome:** not run as a brief. Written in a chat with Sonnet on 2026-10-07, then read against the
-> code and the run records and folded into `docs/todo/JUDGE_WORKFLOW_PLAN.md`. One premise was
+> code and the run records and folded into `docs/archive/JUDGE_WORKFLOW_PLAN.md`. One premise was
 > wrong: "committed JSON stays the source of truth". No judge record PR has ever merged and
 > `docs/ai-assist/judge-runs/` doesn't exist on main. The records live in the local store
 > (`~/.cecelia-effectiveness/judge-runs/`), and the weekly PR is a notification that the next pass

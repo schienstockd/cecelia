@@ -28,6 +28,10 @@ describe('summaryLegend', () => {
     expect(summaryLegend('A', facts({ whole: 'tracks' }))).toContain(' Shared tracks count in each population. No statistical test.')
     expect(summaryLegend('A', facts())).not.toContain('Shared')
   })
+  it('says how many images were left out for lacking a population', () => {
+    expect(summaryLegend('A', facts({ leftOut: 2 }))).toContain(' 2 images without every group left out. No statistical test.')
+    expect(summaryLegend('A', facts({ leftOut: 0 }))).not.toContain('left out')
+  })
   it('at the image level a point is an image mean, n is images', () => {
     const l = summaryLegend('A', facts({ statUnit: 'image', series: [{ pop: 'Tcells/slow', n: 16 }] }))
     expect(l).toContain('Each point is the mean of an image (n = slow 16 images).')

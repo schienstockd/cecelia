@@ -14,7 +14,7 @@ Before them, the fixture cuts staged for `test-data/NEEDS.toml` (`fixture_reques
 data), `discard` drops it and the next `pixi run judge-fixtures -- --cut` cuts the next candidate.
 
 `--auto` works the bugs verify called `fix` without the owner, one sandboxed session per bundle,
-each ending in a PR; never a merge (`auto_fix.py`).
+each ending in a PR, which GitHub merges on its own once green unless it is one for the maintainer to read (`auto_fix.merges_itself`).
 
 Usage:
     pixi run judge-review                       # the open issues
@@ -204,15 +204,17 @@ def pending(record: dict) -> list[dict]:
 def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = ()) -> list[dict]:
     """`items` with work items joined into one `bundle` per fix session: bugs of one area (`areas.issue_area`), at
     most `verify.GROUP_MAX`, those on one file side by side; in no area, only those that share a file. Bugs whose fix
-    waits for the owner (not `backlog.merges_alone`) go in bundles of their own, so their PR holds up no other fix.
+    waits for the owner (not `backlog.merges_alone`, or in a file `kept_for_owner` names) go in bundles of their own, so their PR holds up no other fix.
     A bundle sits where its first bug was and keeps the work list's order inside; `apart` (bug ids the
     owner split) stay single."""
     by_id = {b["id"]: b for b in record.get("bugs", [])}
     order = [by_id[it["ref"]] for it in items if it["kind"] == "work" and it["ref"] not in apart]
     taken: list[list[dict]] = []
     room: dict[tuple, list[dict]] = {}   # (area, merges alone) → the bundle that still takes more
+    waits = {b["id"]: not _backlog.merges_alone(b) or b["file"] not in (None, _backlog._record.NO_FILE)
+             and bool(_backlog.kept_for_owner([b["file"]])) for b in order}
     for alone in (True, False):
-        for g in _verify.groups([b for b in order if _backlog.merges_alone(b) is alone]):
+        for g in _verify.groups([b for b in order if waits[b["id"]] is not alone]):
             area = next((b["area"] for b in g if b["area"] != _backlog._issues._areas.OTHER), None)
             had = room.get((area, alone)) if area else None
             if had is None or len(had) + len(g) > _verify.GROUP_MAX:
@@ -383,10 +385,6 @@ AUTO_ATTEMPTS = 2
 #: Times a later run goes on in the worktree of a fix stopped in its recital rounds (`stopped`), then it is the
 #: owner's.
 MAX_RESUMES = 2
-#: The same stops in rows that went to the owner's queue (to 2026-12-28): over the cap, or with a reviewed diff whose
-#: `filed` finding the script couldn't place or whose tags the commit hook refused.
-_GOES_ON = re.compile(r"recital round \d, and the session has spent \$|can't be filed: the review names no file"
-                      r"|`git commit` failed: .*\[<slug>: fixed_pre_commit\]", re.S)
 
 
 def append_auto(row: dict, path: pathlib.Path | None = None) -> None:
@@ -412,8 +410,7 @@ def stopped(record: dict) -> list[dict]:
     return [{"kind": "bundle" if len(rows) > 1 else "work", "ref": open_[rows[0]["key"]]["id"], "tree": tree,
              **({"refs": [open_[r["key"]]["id"] for r in rows]} if len(rows) > 1 else {})}
             for tree, rows in by_tree.items()
-            if any(r.get("stage") == "recital" or r.get("stage") == "staged" and _GOES_ON.search(r.get("reason", ""))
-                   for r in rows)
+            if any(r.get("stage") == "recital" for r in rows)
             and all(r.get("resumes", 0) < MAX_RESUMES for r in rows)
             and not any(open_[r["key"]].get("in_hand") or open_[r["key"]].get("pr") for r in rows)]
 

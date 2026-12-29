@@ -205,7 +205,8 @@ end
 # Build `resolve` with `kiwi_pop_resolver`.
 function kiwi_slot_holds(s::AbstractDict, ref; resolve::Function = identity)::Bool
     string(get(s, "kind", "")) == "summary" || return false
-    get(s, "wholePops", false) === true && return false        # a proposal can't ask for it, and it draws other values
+    # a proposal can't ask for these, and they draw other values
+    any(k -> get(s, k, false) === true, ("wholePops", "sharedImages")) && return false
     g(k) = string(something(_kiwi_get(ref, k), ""))
     string(get(s, "ref", "")) == g("plot") || return false
     want_m = g("measure")

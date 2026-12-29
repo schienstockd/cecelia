@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { applyStatUnitState, resolveStatUnitState, statUnitApplies, unitCountLabel, plotCaption, type StatUnitState } from './statUnitState'
+import { applyStatUnitState, resolveStatUnitState, mergeUnevenImages, statUnitApplies, unevenImagesNote, unitCountLabel, plotCaption, type StatUnitState } from './statUnitState'
 
 describe('statUnitState', () => {
   it('fills BOTH fields when the level is settable, so nothing has to infer the default', () => {
@@ -87,6 +87,24 @@ describe('plotCaption — the line under an exported summary plot', () => {
     expect(plotCaption({ nLabel: 'n = 5 mice', statUnit: 'replicate', imageAgg: 'mean', noun: mice, whole: 'cells' }))
       .toBe('n = 5 mice · mouse means · shared cells in each population')
     expect(plotCaption({ nLabel: '', statUnit: 'individual', imageAgg: 'mean', noun: mice, whole: 'tracks' })).toBe('shared tracks in each population')
+  })
+  it('says how many images are left out for lacking a population', () => {
+    const c = (leftOut: number) => plotCaption({ nLabel: 'n = 5 mice', statUnit: 'replicate', imageAgg: 'mean', noun: mice, leftOut })
+    expect(c(1)).toBe('n = 5 mice · mouse means · 1 image without every group left out')
+    expect(c(3)).toBe('n = 5 mice · mouse means · 3 images without every group left out')
+    expect(c(0)).toBe('n = 5 mice · mouse means')
+  })
+  it('warns about such images only while they are drawn', () => {
+    expect(unevenImagesNote({ images: ['x', 'y'], leftOut: false }, mice)?.text).toBe('2 images lack a population')
+    expect(unevenImagesNote({ images: ['x'], leftOut: false }, mice)?.text).toBe('1 image lacks a population')
+    expect(unevenImagesNote({ images: ['x', 'y'], leftOut: true }, mice)).toBeNull()
+    expect(unevenImagesNote(null, mice)).toBeNull()
+    expect(unevenImagesNote({ images: ['x'], leftOut: false }, mice, true)?.text).toBe('1 image lacks a population or category')
+  })
+  it('counts an image once when two population types name it, whichever answer comes first', () => {
+    const a = { images: ['x', 'y'], leftOut: true }, b = { images: ['y', 'z'], leftOut: true }
+    expect(mergeUnevenImages([undefined, a, b])).toEqual({ images: ['x', 'y', 'z'], leftOut: true })
+    expect(mergeUnevenImages([undefined, undefined])).toBeUndefined()
   })
   it('nothing when each point is a cell or track', () => {
     expect(plotCaption({ nLabel: '', statUnit: 'individual', imageAgg: 'mean', noun: mice, test: 'Welch t' })).toBe('')
