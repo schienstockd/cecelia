@@ -17,6 +17,7 @@
 //   off the copy through the app — planes and channels from the image's geometry, each gate's count
 //   and % of parent from the population manager's stats — and recorded with the uids, so a caption
 //   and the screenshot beside it cite one measurement, never a typed number.
+// - A made-up project (`made`) comes from its own script in this folder instead (leads_study.jl).
 // - The record — fixture key → the copy's uids, and the facts — goes to <config-dir>/docshot-fixtures.json, which
 //   capture.mjs reads to resolve a shot's `project` and `image`.
 //
@@ -70,6 +71,13 @@ function copyProject(src, spec, into, owners, scratch) {
   const copy = { uid: info.projectUid, images: Object.fromEntries(info.images.map(im => [im.sourceImageUid, im.imageUid])) }
   applyNames(into, copy, spec, owners)
   return copy
+}
+
+/** A made-up project, by its own script: the app's code run beside the instance, on its projects folder. */
+function makeProject(spec, configDir) {
+  const out = execFileSync('julia', ['-O0', '--project=api', join('scripts', 'docshots', spec.made[0]), spec.made[1], spec.name],
+    { cwd: repo, encoding: 'utf-8', env: { ...process.env, CECELIA_DEV_DIR: resolve(configDir) } })
+  return { uid: JSON.parse(out.trim().split('\n').pop()).projectUid, images: {} }
 }
 
 /** The spec's display names and the fixture owners, on a copy — re-applied on every run, so renaming
@@ -207,7 +215,9 @@ async function main() {
           console.log(`· ${b.id}: project ${key} shares the copy ${twin.copy.uid}`)
           continue
         }
-        rec.projects[key] = copyProject(resolve(a.sourceProjects), spec, into, owners, join(a.configDir, '.fixture-copy.json'))
+        rec.projects[key] = spec.made ? makeProject(spec, a.configDir)
+          : copyProject(resolve(a.sourceProjects), spec, into, owners, join(a.configDir, '.fixture-copy.json'))
+        if (spec.made) applyNames(into, rec.projects[key], spec, owners)
         console.log(`✓ ${b.id}: project ${key} → ${rec.projects[key].uid}`)
       }
       record[b.id] = rec

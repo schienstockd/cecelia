@@ -34,13 +34,16 @@ describe('posters', () => {
   })
 
   // poster 7: a number on a menu entry stands for the card that shows what the entry makes
+  // poster 8: the cards are numbered in the order they are done
   it('a number on a card\'s picture has a card with that number, and the other way round', () => {
     const numbered = POSTERS.filter(p => JSON.stringify(p.rows).includes('"n":') && !JSON.stringify(p.rows).includes('"steps"'))
     expect(numbered.map(p => p.id)).toContain('paper')
     for (const p of numbered) {
       const html = posterHtml(p, Object.fromEntries(posterShots(p).map(s => [s, { src: `${s}.png`, cap: caps[s] }])))
       const pins = [...html.matchAll(/class="n pin"[^>]*>(\d+)</g)].map(m => m[1]).sort()
-      expect([...html.matchAll(/<h2><span class="n">(\d+)</g)].map(m => m[1]).sort(), p.id).toEqual(pins)
+      const cards = [...html.matchAll(/<h2><span class="n">(\d+)</g)].map(m => m[1])
+      if (p.ordered) expect([cards, pins], p.id).toEqual([cards.map((_, i) => String(i + 1)), []])
+      else expect(cards.sort(), p.id).toEqual(pins)
     }
   })
 
@@ -79,6 +82,14 @@ describe('posters', () => {
     const html = posterHtml(p, { s1: { src: 's1.png', cap: cap() } })
     expect(html).toContain('data-name="g/title"')
     expect(html).toContain('<div class="draw two"><svg id="d"/><svg/></div>')
+  })
+
+  it('shows a card\'s second picture in its own frame, both at one scale', () => {
+    const p: Poster = { id: 'g', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', arrows: [], rows: [{ widths: [1], blocks: [
+      { kind: 'card', name: 'one', title: 'One', shot: 's1', also: 's2' }] }] }
+    expect(posterShots(p)).toEqual(['s1', 's2'])
+    const html = posterHtml(p, { s1: { src: 's1.png', cap: { ...cap(), width: 400 } }, s2: { src: 's2.png', cap: { ...cap(), width: 900 } } })
+    expect(html).toContain('<div class="pic pair"><img src="s1.png" style="flex:400 1 0"><img src="s2.png" style="flex:900 1 0"></div>')
   })
 
   it('nests boxes: each level inside the one before, the outermost first', () => {
