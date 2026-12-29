@@ -376,6 +376,8 @@ function _expand_plot(specs::AbstractDict, pops::AbstractDict, raw, i::Int; reso
 
     # a cell two of the populations share counts in each of them (plot_data.jl `_targets_frame`)
     get(d, "wholePops", false) === true && (state["wholePops"] = true)
+    # images that hold only some of a replicate's populations are left out (plot_data.jl `_uneven_images`)
+    get(d, "sharedImages", false) === true && (state["sharedImages"] = true)
 
     title = _bs_str(get(d, "title", nothing))
     isempty(title) || (state["title"] = title)

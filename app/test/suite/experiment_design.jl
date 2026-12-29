@@ -237,6 +237,60 @@ end
     @test !any(s -> haskey(s, "unitKeys"), r0["series"])
 end
 
+@testset "Replicate means — images that hold only some of the populations" begin
+    # two mice, two movies each. In a movie, /a and /b move alike; /b is missing from the fast movie of
+    # each mouse (x2, y2). Shared movies only: no difference. All movies: /a reads faster in both mice.
+    df = DataFrame("value_name" => fill("A", 6), "pop" => ["/a", "/b", "/a", "/a", "/b", "/a"],
+                   "uID" => ["x1", "x1", "x2", "y1", "y1", "y2"], "m" => [10.0, 10.0, 14.0, 20.0, 20.0, 24.0])
+    mice = Dict("x1" => "X", "x2" => "X", "y1" => "Y", "y2" => "Y")
+    plot(d; chart = "boxplot", measure = "m", kw...) = Cecelia._summary_agg(d, chart; measure, granularity = :cell,
+        nbins = 10, normalize = :none, by_image = false, stat_unit = :image, unit_map = mice, raw_points = true, kw...)
+    pts(r) = Dict(s["pop"] => s["points"] for s in r["series"])
+    flag(r) = get(r, "unevenImages", nothing)
+    for chart in ("boxplot", "points")
+        r = plot(df; chart)
+        @test pts(r) == Dict("A/a" => [12.0, 22.0], "A/b" => [10.0, 20.0])
+        @test flag(r) == Dict("images" => ["x2", "y2"], "leftOut" => false)
+        r = plot(df; chart, shared_images = true)
+        @test pts(r) == Dict("A/a" => [10.0, 20.0], "A/b" => [10.0, 20.0])
+        @test flag(r) == Dict("images" => ["x2", "y2"], "leftOut" => true)
+        @test all(s -> length(s["cellPoints"]) == 2, r["series"])        # the cells beneath go with them
+    end
+    # the export holds the plotted values
+    @test sort([rw["value"] for rw in plot(df; raw = true, shared_images = true)["rows"]]) == [10.0, 10.0, 20.0, 20.0]
+    # a value that is missing counts as absent
+    nan = copy(df); push!(nan, ("A", "/b", "x2", NaN))
+    @test flag(plot(nan))["images"] == ["x2", "y2"]
+
+    # nothing to flag: one population, the populations pooled, a total (an absent population adds nothing), or
+    # a population a whole mouse lacks, which has no second mean there to compare
+    @test flag(plot(df[df.pop .== "/a", :])) === nothing
+    @test flag(plot(df; collapse_series = true)) === nothing
+    @test flag(plot(df; image_agg = :sum)) === nothing
+    @test length(plot(df; collapse_series = true, shared_images = true, raw = true)["rows"]) == 4     # so the export keeps every image
+    @test 12.0 in [rw["value"] for rw in plot(df; collapse_series = true, shared_images = true, raw = true)["rows"]]
+    @test flag(plot(df[df.uID .!= "x1", :]))["images"] == ["y2"]                # only Y still mixes
+    # split by a level, a series is the population AT that level: x2 has no cell in state 2, so state 1 alone
+    # would read the fast movie. Pooled populations leave the levels, compared the same way.
+    st = DataFrame("value_name" => fill("A", 3), "pop" => fill("/a", 3), "uID" => ["x1", "x1", "x2"],
+                   "m" => [10.0, 10.0, 14.0], "state" => [1.0, 2.0, 1.0])
+    for pooled in (false, true)
+        @test flag(plot(st; group_by = "state", collapse_series = pooled)) == Dict("images" => ["x2"], "leftOut" => false)
+        r = plot(st; group_by = "state", collapse_series = pooled, shared_images = true)
+        @test sort([(s["group"], s["points"]) for s in r["series"]]) == [("1", [10.0]), ("2", [10.0])]
+    end
+    # by attribute the unit is the mouse within its group: one movie each, so nothing is mixed
+    split = Dict("x1" => "s", "y1" => "s", "x2" => "f", "y2" => "f")
+    @test flag(plot(df; attr_map = split)) === nothing
+
+    # the population summary: a movie without /b's segmentation has no count of it, not a zero
+    seg = DataFrame("value_name" => ["A", "B", "A", "A"], "pop" => fill("/p", 4), "uID" => ["x1", "x1", "x2", "x2"])
+    @test flag(plot(seg; measure = nothing)) == Dict("images" => ["x2"], "leftOut" => false)
+    r = plot(seg; measure = nothing, shared_images = true)
+    @test Dict(s["value_name"] => s["points"] for s in r["series"]) == Dict("A" => [1.0], "B" => [1.0])
+    @test flag(plot(df; measure = nothing)) === nothing                  # one segmentation: absent is a real 0
+end
+
 @testset "Experiment design — what an exported figure records" begin
     proj = create_project!(name = "xd-fig-$(rand(1000:9999))")
     s  = add_set!(proj; name = "T cell types")

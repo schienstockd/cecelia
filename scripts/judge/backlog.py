@@ -38,6 +38,7 @@ sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.git_context import git_output, is_changed_file  # noqa: E402
 from cecelia.effectiveness.log import append_event, read_events  # noqa: E402
 from cecelia.effectiveness.public_text import closes, defuse, show_tags  # noqa: E402
+from cecelia.effectiveness.recital import is_result_path, repo_result_paths  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 
@@ -236,9 +237,28 @@ def wrong(b: dict) -> bool:
 
 
 def merges_alone(b: dict) -> bool:
-    """Its fix may merge with no one looking (`auto_fix.merges_itself`): it changes no result, by its label or its
-    impact, and its impact is known."""
+    """Its fix may merge with no one looking, unless the files it changes say otherwise (`kept_for_owner`): it changes no result, by
+    its label or its impact, and its impact is known."""
     return _record.impact(b) in _record.AUTO_MERGE_IMPACTS and not wrong(b)
+
+
+UNREAD = "its changed files can't be read"
+
+
+def kept_for_owner(files: _t.Iterable[str]) -> str:
+    """Why a fix that changes `files` isn't merged unread, whatever its bugs are labelled; "" when it may be. A file can change
+    a result (`is_result_path`, the result review's own list), or is the judge's, recital's or the night's (`agent_found.OWN_TOOLS`).
+    With no file, or no list, nothing shows that it is harmless."""
+    files = sorted(set(filter(None, files)))
+    if not files:
+        return UNREAD
+    if not (globs := repo_result_paths(_REPO)):
+        return "the list of result paths can't be read"
+    for what, held in (("can change results", [f for f in files if is_result_path(f, globs)]),
+                       ("the judge's own tooling", [f for f in files if _agent_found.OWN_TOOLS.match(f)])):
+        if held:
+            return f"it touches {held[0]}" + (f" and {len(held) - 1} more" if len(held) > 1 else "") + f" ({what})"
+    return ""
 
 
 def rank(b: dict) -> tuple:

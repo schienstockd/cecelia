@@ -80,7 +80,7 @@ function _leads_points(uid, set, board; images = String[])
         "series" => [Dict("valueName" => String(first(split(p, "/"))), "pop" => "/" * split(p, "/"; limit = 2)[2]) for p in s["pops"]],
         "scope" => attrs === nothing ? "summarised" : "per_image", "statUnit" => s["statUnit"], "imageAgg" => s["imageAgg"], "replicateAttrs" => ["Mouse"])
     attrs === nothing || (body["groupAttr"] = attrs)
-    get(s, "wholePops", false) && (body["wholePops"] = true)
+    for k in ("wholePops", "sharedImages"); get(s, k, false) && (body[k] = true); end
     st, d = _leads_post(api_plot_data, body)
     @test st == 200
     Dict((attrs === nothing ? x["pop"] : x["uID"]) => Dict(zip(x["pointUnits"], x["points"])) for x in d["series"])
@@ -539,10 +539,10 @@ end
         # Kiwi's proposals don't take a plot that keeps shared cells in both for theirs
         kiwi = Dict("plot" => "cell_properties", "measure" => "live.cell.speed", "pops" => ["B/left", "B/right"])
         held = only(b for b in board_summaries(load_project(uid)) if b["name"] == first_["board"])["plots"][1]
-        @test kiwi_slot_holds(held, kiwi) && !kiwi_slot_holds(merge(held, Dict("wholePops" => true)), kiwi)
+        @test kiwi_slot_holds(held, kiwi) && !any(k -> kiwi_slot_holds(merge(held, Dict(k => true)), kiwi), ("wholePops", "sharedImages"))
         # changed so that it shows other values, it is left alone and a new one is made
         for f in (lay -> slot(lay)["imageAgg"] = "median", lay -> lay["shared"]["compareMode"] = "per_image", lay -> slot(lay)["statUnit"] = "image",
-                  lay -> slot(lay)["wholePops"] = true, lay -> slot(lay)["measure"] = "area", lay -> pop!(slot(lay)["sel"]))
+                  lay -> slot(lay)["wholePops"] = true, lay -> slot(lay)["sharedImages"] = true, lay -> slot(lay)["measure"] = "area", lay -> pop!(slot(lay)["sel"]))
             edit(f)
             again = open_()[2]
             @test again["created"] && again["board"] != first_["board"]

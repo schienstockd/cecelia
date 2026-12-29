@@ -184,8 +184,10 @@ export const FIXTURE_RECORD = 'docshot-fixtures.json'
  *  profiles. Shots name these by key, never by the copy's random uid. */
 export interface Fixture {
   projects?: Record<string, {
-    /** Source project uid in the lab's projects dir. */
+    /** Source project uid in the lab's projects dir; '' for a made-up one. */
     source: string
+    /** A made-up project instead of a copy: the script in scripts/docshots/ that makes it, and its argument. Its poster says what is made up. */
+    made?: [script: string, arg: string]
     /** Source image uid → the name the copy shows (no sample ids in the pixels). */
     images: Record<string, string>
     name: string

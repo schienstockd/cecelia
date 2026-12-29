@@ -68,6 +68,62 @@
   "height": 780,
   "marks": {}
  },
+ "p10-checked": {
+  "version": "0.2.15+",
+  "commit": "33197427d",
+  "capturedAt": "2026-12-29",
+  "width": 432,
+  "height": 497,
+  "marks": {}
+ },
+ "p10-claim": {
+  "version": "0.2.15+",
+  "commit": "dae4da327",
+  "capturedAt": "2026-12-29",
+  "width": 222,
+  "height": 316,
+  "marks": {}
+ },
+ "p10-claim-box": {
+  "version": "0.2.15+",
+  "commit": "dae4da327",
+  "capturedAt": "2026-12-29",
+  "width": 432,
+  "height": 159,
+  "marks": {}
+ },
+ "p10-design": {
+  "version": "0.2.15+",
+  "commit": "dae4da327",
+  "capturedAt": "2026-12-29",
+  "width": 590,
+  "height": 247,
+  "marks": {}
+ },
+ "p10-drop": {
+  "version": "0.2.15+",
+  "commit": "33197427d",
+  "capturedAt": "2026-12-29",
+  "width": 513,
+  "height": 69,
+  "marks": {}
+ },
+ "p10-lead": {
+  "version": "0.2.15+",
+  "commit": "33197427d",
+  "capturedAt": "2026-12-29",
+  "width": 534,
+  "height": 534,
+  "marks": {}
+ },
+ "p10-start": {
+  "version": "0.2.15+",
+  "commit": "33197427d",
+  "capturedAt": "2026-12-29",
+  "width": 447,
+  "height": 198,
+  "marks": {}
+ },
  "p2-check": {
   "version": "0.2.15",
   "commit": "9112645f1",

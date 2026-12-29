@@ -62,7 +62,7 @@ export const BEHAVIOUR: Poster = {
     { from: 'kind-meaning', side: 'b', to: 'kind-time', toSide: 't', colour: 'yellow' },
     { from: 'kind-time', side: 'l', to: 'typical', toSide: 'r', label: 'show|me one', colour: 'yellow' },
   ],
-  checkOn: 'movie',
+  checkOn: 'the movie',
   check: 'Colour the tracks by state or cluster, press play, and see if you agree with the name.\n**Check the tracking first:** broken tracks and drift turn into “behaviour” too.',
   foot: 'Screens: T cells in mice, two-photon. Drawings: “How many states?”, “Which one do I use?”, “Meet a typical one”. States and cell cards are Experimental in the app.',
 }
