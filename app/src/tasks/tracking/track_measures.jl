@@ -175,10 +175,9 @@ end
 # decision. A coarse/anisotropic z (thin stacks, few slices) often carries only segmentation jitter
 # rather than real migration — and feeding it corrupts turning angle + speed (a fast cell appears to
 # reverse; see the diagnostics that motivated this). We detect whether z carries genuine directional
-# MOTION: a migratory axis has a positive lag-1 velocity autocorrelation and preserves directional
-# persistence (mean cos of the turning angle); a jitter axis is anti-persistent (autocorr ≤ 0) and
-# flattens 3D persistence toward random (mean angle → 90°). The resolved choice feeds step_speeds,
-# step_turning_angles AND every _TRACK_AGG_COLS aggregate.
+# MOTION (positive lag-1 velocity autocorrelation, 3D turning as persistent as in-plane) and, if not, how
+# much of its steps is jitter (`_z_jitter`). The resolved choice feeds step_speeds, step_turning_angles AND
+# every _TRACK_AGG_COLS aggregate.
 
 struct MotionDims
     dims::Int            # 2 or 3
@@ -196,9 +195,29 @@ _collapse_to_2d(tr::Track)::Track =
 _lag1(prev::Vector{Float64}, next::Vector{Float64})::Float64 =
     length(prev) < 3 ? NaN : cor(prev, next)
 
-# Pure detector over loaded tracks (physical coords). 2D needs Z steps without persistence AND much less
-# persistence in 3D than in plane: jitter, but also cells moving at random in 3D (#3340). Ambiguous or few
-# steps → 3D at low confidence. No track of 4 positions → 2D at high confidence, Z not assessed (#3262).
+# How much of the Z steps is localisation jitter, as a lower bound. Each axis is given as its
+# autocorrelations at lag 1 and 2. Independent position error of variance s adds 2s to an axis's step
+# variance, -s to the covariance of consecutive steps, and nothing at lag 2 (Berglund 2010,
+# doi:10.1103/PhysRevE.82.011917). So of the Z step variance, a part p persists like the in-plane motion, a
+# part j is jitter, and the rest is real motion with no direction kept:
+#   lag 1: a_z = p*a_xy - j/2        lag 2: a_z = p*a_xy
+# Lag 2 gives p, lag 1 then gives j. With p unknown, p = 0 is the lowest it can be. Both estimates are
+# lowered by 2 standard errors, and the larger counts. `added` is the jitter over the rest of the squared
+# 3D step.
+function _z_jitter(xy::NTuple{2,Float64}, z::NTuple{2,Float64}, var_xy, var_z, n_steps)
+    se    = 1 / sqrt(n_steps)
+    share = 2 * (-z[1] - 2se)
+    if xy[1] > 0 && xy[2] > 0 && z[2] > 0
+        r     = xy[1] / xy[2]
+        share = max(share, 2 * (min(z[2] * r, xy[1]) - z[1] - 2se * hypot(1, r)))
+    end
+    share = clamp(share, 0.0, 1.0)
+    (share = share, added = share * var_z / (var_xy + (1 - share) * var_z))
+end
+
+# Pure detector over loaded tracks (physical coords). 2D needs at least half of the Z step variance to
+# be jitter AND that jitter to add a fifth to the squared 3D step. Ambiguous or few steps → 3D at low
+# confidence. No track of 4 positions → 2D at high confidence, Z not assessed (#3262).
 function _detect_motion_dims(tracks)::MotionDims
     isempty(tracks) && return MotionDims(3, true, "low", "no tracks — defaulting to 3D", Dict{String,Float64}())
     d = size(first(tracks).coords, 2)
@@ -207,10 +226,14 @@ function _detect_motion_dims(tracks)::MotionDims
     ix, iy, iz = (only(_track_axis_cols(d, a)) for a in (:x, :y, :z))
     zp=Float64[]; zn=Float64[]; yp=Float64[]; yn=Float64[]; xp=Float64[]; xn=Float64[]
     c3=Float64[]; c2=Float64[]; zvals=Float64[]
+    lag2 = [(Float64[], Float64[]) for _ in 1:3]      # steps two apart, as x, y, z
     for tr in tracks
         P = tr.coords; n = size(P, 1); n < 4 && continue
         append!(zvals, P[:, iz])
         D = [P[k+1, :] .- P[k, :] for k in 1:n-1]
+        for k in 1:length(D)-2, (ax, i) in enumerate((ix, iy, iz))
+            push!(lag2[ax][1], D[k][i]); push!(lag2[ax][2], D[k+2][i])
+        end
         for k in 1:length(D)-1
             a = D[k]; b = D[k+1]
             push!(zp, a[iz]); push!(zn, b[iz]); push!(yp, a[iy]); push!(yn, b[iy]); push!(xp, a[ix]); push!(xn, b[ix])
@@ -228,16 +251,20 @@ function _detect_motion_dims(tracks)::MotionDims
     p3 = isempty(c3) ? NaN : mean(c3); p2 = isempty(c2) ? NaN : mean(c2)
     metrics = Dict("nSteps"=>Float64(n_steps), "autocorrX"=>a_x, "autocorrY"=>a_y, "autocorrZ"=>a_z,
                    "persist3D"=>p3, "persist2D"=>p2)
+    b_x, b_y, b_z = (_lag1(p, n) for (p, n) in lag2)
+    jit = _z_jitter((a_xy, mean(filter(!isnan, [b_x, b_y]))), (a_z, b_z),
+                    std(xp)^2 + std(yp)^2, std(zp)^2, length(first(lag2[3])))
+    metrics["zJitterShare"] = jit.share; metrics["zJitterAdded"] = jit.added
     n_steps < 50 &&
         return MotionDims(3, true, "low", "too few steps ($n_steps) to assess z — kept 3D; review", metrics)
     if a_z > 0.1 && a_z >= 0.5 * a_xy && !isnan(p3) && !isnan(p2) && p3 >= 0.6 * p2
         return MotionDims(3, true, "high",
             "z shows directional persistence (Δz autocorr $(round(a_z,digits=2)) ≈ in-plane) — full 3D", metrics)
     end
-    if a_z <= 0.1 && !isnan(p3) && !isnan(p2) && p3 <= 0.5 * p2
+    if jit.share >= 0.5 && jit.added >= 0.2
         return MotionDims(2, false, "high",
-            "z reads as jitter (Δz autocorr $(round(a_z,digits=2)) ≤ 0.1; in-plane persistence " *
-            "$(round(p2,digits=2)) against $(round(p3,digits=2)) in 3D) — recommend in-plane (2D)", metrics)
+            "z reads as jitter (at least $(round(Int, 100 * jit.share))% of its step variance; Δz autocorr " *
+            "$(round(a_z,digits=2)), in plane $(round(a_xy,digits=2))) — recommend in-plane (2D)", metrics)
     end
     MotionDims(3, true, "low",
         "z signal ambiguous — kept 3D; review (Δz autocorr $(round(a_z,digits=2)))", metrics)
