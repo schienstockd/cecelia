@@ -1935,11 +1935,40 @@ class ExpireTest(_AutoFixture):
                        check=True, capture_output=True)
         self.assertEqual(self.expire()[0], [])
 
+    def test_a_file_added_but_not_staged_is_in_the_patch_and_one_that_cannot_be_kept_keeps_the_tree(self):
+        tree = self.stranded()
+        (tree / "mine.py").write_text("mine = 1\n", encoding="utf-8")
+        then = self.NOW - 40 * 86400
+        os.utime(tree / "mine.py", (then, then))
+        with mock.patch.object(self.af._prune(), "save_patch", return_value="its patch didn't restore the same files"):
+            gone, out = self.expire()
+        self.assertEqual((gone, self.last_tried()["fanout-b1"]["outcome"]), ([], "left"))
+        self.assertIn("didn't restore", out)
+        self.assertEqual(self.expire()[0], [tree.name])
+        [patch] = (self.tmp / "expired").glob("*.patch")
+        self.assertIn("+mine = 1", patch.read_text(encoding="utf-8"))
+
+    def test_a_locked_tree_and_a_parked_sessions_are_in_use(self):
+        tree = self.git_tree()
+        root = os.path.normpath(str(tree))
+        prune = self.af._prune()
+        with mock.patch.object(prune, "scan_processes", lambda: []), \
+                mock.patch.object(self.af, "live_sessions", lambda: []), \
+                mock.patch.object(prune, "parked_records", lambda: parked):
+            parked = []
+            self.assertFalse(self.af._in_use(tree))
+            parked = [{"session": "0123456789", "worktree": root}]
+            self.assertTrue(self.af._in_use(tree))
+            parked = []
+            git_dir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=str(tree), capture_output=True,
+                                     text=True, encoding="utf-8", check=True).stdout.strip()
+            (pathlib.Path(git_dir) / "locked").write_text("mine\n", encoding="utf-8")   # what `git worktree lock` writes
+            self.assertTrue(self.af._in_use(tree))
+
     def test_a_fenced_fix_is_removed_but_stays_the_owners(self):
         tree = self.stranded()
         (tree / ".github").mkdir()
-        (tree / ".github" / "ci.yml").write_text("x\n", encoding="utf-8")
-        subprocess.run(["git", "add", "-A"], cwd=str(tree), check=True, capture_output=True)
+        (tree / ".github" / "ci.yml").write_text("x\n", encoding="utf-8")   # not staged: fenced all the same
         then = self.NOW - 40 * 86400
         os.utime(tree / ".github" / "ci.yml", (then, then))
         gone, out = self.expire()

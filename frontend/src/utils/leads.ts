@@ -3,6 +3,7 @@
 // Views: components/FindLeadsButton.vue, components/blackboard/LeadsEntry.vue.
 import type { LeadDecisionValue, LeadDropReason, LeadItem, PlotLead, LeadsBlock, LeadsEnd, LeadsMeta, LeadsRunning, LeadsStage, LeadsStatus } from './leadsApi'
 import type { ScratchPlotSpec } from '../plots/scratchPlot'
+import { wrapLabel } from '../plots/axisLabelFit'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -134,16 +135,21 @@ export function leadsRunLine(m: LeadsMeta): string {
 /** One dot per replicate and side, the lower side first, a line between the two of a paired one. */
 export function leadPlotSpec(x: LeadItem): ScratchPlotSpec {
   const left = new Set(x.replicatesLeftOut)
+  // side by side in a small plot, names run into each other: on two lines, and in full where the short forms are alike
+  const short = x.sides.map(s => wrapLabel(s, 13)), sides = new Set(short).size === short.length ? short : [...x.sides]
+  const measure = wrapLabel(x.measureLabel, 22)
+  const extra = (text: string) => 13 * (text.split('\n').length - 1)          // px, for each line after the first
   const data = x.values.filter(v => !left.has(v.replicate))
-    .map(v => ({ side: x.sides[v.side - 1], replicate: v.replicate, value: v.value, tip: `${v.replicate}: ${Number(v.value.toPrecision(3))}` }))
+    .map(v => ({ side: sides[v.side - 1], replicate: v.replicate, value: v.value, tip: `${v.replicate}: ${Number(v.value.toPrecision(3))}` }))
   return {
     version: 1, data,
     marks: [
       ...(x.pairing === 'unpaired' ? [] : [{ mark: 'line', options: { x: 'side', y: 'value', z: 'replicate', strokeOpacity: 0.35 } }]),
       { mark: 'dot', options: { x: 'side', y: 'value', fill: 'side', r: 3.5, fillOpacity: 0.85, title: 'tip', tip: true } },
     ],
-    x: { domain: [...x.sides], label: null, padding: 0.6 },
-    y: { label: x.measureLabel, inset: 6, ticks: 4 },
-    color: { domain: [...x.sides] },
+    marginLeft: 38 + extra(measure), marginRight: 8, marginBottom: 28 + Math.max(...sides.map(extra)),
+    x: { domain: [...sides], label: null, padding: 0.5 },
+    y: { label: measure, inset: 6, ticks: 4 },
+    color: { domain: [...sides] },
   }
 }

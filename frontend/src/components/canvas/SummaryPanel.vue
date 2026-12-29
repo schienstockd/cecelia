@@ -216,11 +216,13 @@ const groupByLabel = (g: string) => (centroidLabel(g) !== g ? centroidLabel(g) :
 // A DISCOVERED measure has no spec default, so fall back to the first option — and drop a persisted
 // pick that is no longer present (a contact run against a different target population renames the
 // column, and requesting the old one would 400 "column not found").
+// a lead's plot keeps the lead's measure: this picker reads one image, which may lack what the others have
+const keepMeasure = () => props.keepMissingPicks || !!props.ui.lead
 const measure = computed<string>({
   get: () => {
     const want = props.ui.measure ?? props.spec.dataSource.measure
     if (want && measureOpts.value.includes(want)) return want
-    if (props.keepMissingPicks && props.ui.measure) return props.ui.measure
+    if (keepMeasure() && props.ui.measure) return props.ui.measure
     return want && !props.spec.dataSource.obsMeasurePatterns?.length ? want : (measureOpts.value[0] ?? '')
   },
   set: v => (props.ui.measure = v) })
@@ -233,7 +235,7 @@ const measure = computed<string>({
 // population-count view rather than offering a measure that would 400 — the honest empty state, and the
 // reason it must be computed from the discovered columns and not from the spec alone.
 const hasMeasure = computed(() =>
-  !!props.spec.dataSource.measure || (!!props.keepMissingPicks && !!props.ui.measure) ||
+  !!props.spec.dataSource.measure || (keepMeasure() && !!props.ui.measure) ||
   (!!props.spec.dataSource.obsMeasurePatterns?.length && measureOpts.value.length > 0))
 
 // ── population family (pop type) ───────────────────────────────────────────────────────────────────
@@ -257,7 +259,7 @@ const ownSeries = computed(() => filterSeriesToPopType(props.series, popType.val
 // list would reset the user's pick mid-load and it'd "cycle"). No-op writes are skipped by the guard.
 const colsLoaded = computed(() => varCols.value.length > 0 || obsCols.value.length > 0)
 watch([measureOpts, colsLoaded], () => {
-  if (!props.keepMissingPicks && colsLoaded.value && measureOpts.value.length && !measureOpts.value.includes(measure.value))
+  if (!keepMeasure() && colsLoaded.value && measureOpts.value.length && !measureOpts.value.includes(measure.value))
     measure.value = measureOpts.value[0]
 })
 const chartType = computed<ChartType>({ get: () => props.ui.chartType ?? props.spec.chartTypes[0], set: v => (props.ui.chartType = v) })

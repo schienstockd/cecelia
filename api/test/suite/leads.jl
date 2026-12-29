@@ -87,8 +87,7 @@ function _leads_points(uid, set, board; images = String[])
 end
 # The plot a lead opens has the comparison's own value for every replicate, exactly.
 function _leads_plot_shows(uid, set, item)
-    (st, _) = _leads_post(api_boards_add, merge(Dict{String,Any}("projectUid" => uid, "name" => "check $(item["id"]) $(rand(UInt16))", "plots" => [filter(kv -> first(kv) != "compareBy", item["plot"])]),
-                                                Dict("compareBy" => item["plot"]["compareBy"])))
+    st, _ = _add_board_numbered(uid, "check $(item["id"]) $(rand(UInt16))", item["plot"]; measure_checked = true)
     @test st == 200
     got = _leads_points(uid, set, board_summaries(load_project(uid))[end]["name"])
     c = item["contrast"]
@@ -285,6 +284,17 @@ end
         m2 = _read_bb_meta(uid, st["lastEntry"]["entryId"])["leads"]
         @test isempty(m2["leads"]) && st["lastEntry"]["entryId"] != id && occursin("No leads from 2 comparisons", _leads_md(uid, st["lastEntry"]["entryId"]))
         @test isempty(m2["couldNotTest"]) && occursin("No missing data reported", _leads_md(uid, st["lastEntry"]["entryId"]))
+        # a size measure opens a plot too: the cell plot offers what the images' tables hold
+        area = Cecelia.lead_comparison_dict(Cecelia.lead_compare(set, lead_contrast_from(_LEADS_AREA)))
+        plot, reason = leads_plot(uid, set, area["contrast"])
+        @test reason == "" && (plot["plot"], plot["measure"]) == ("cell_properties", "area")
+        _leads_plot_shows(uid, set, merge(area, Dict("id" => "area", "plot" => plot)))
+        @test leads_plot(uid, set, merge(area["contrast"], Dict("measure" => "centroid_z"))) == (nothing, "No plot shows depth yet")
+        @test leads_plot(uid, set, Dict("measure" => "area", "pops" => ["B/labels"], "popType" => "labels", "groups" => ["A", "B"], "attr" => ["Panel"])) ==
+              (nothing, "No plot shows all cells of a segmentation yet")
+        # what the picker hides is the frontend's list
+        fe = only(filter(contains("const STRUCTURAL_COL = /"), readlines(joinpath(@__DIR__, "..", "..", "..", "frontend", "src", "utils", "measureGroups.ts"))))
+        @test occursin("/" * replace(_LEADS_STRUCTURAL_COL.pattern, "(?:" => "(") * "/", fe)
         # speed again on the same data is one comparison; area is the third
         @test (m2["count"], m2["countRun"], m2["runs"], m2["distinct"]) == (5, 2, 2, 3)
     end

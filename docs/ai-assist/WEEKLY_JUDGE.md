@@ -322,7 +322,7 @@ What stops the known gaps in `docs/architecture/gaps.md` from growing is their o
 `pixi run park-finish` (stops the parked sessions released at 20:00 whose PR merged, or that are done with none open:
 [`../todo/PARK_RELEASE_PLAN.md`](../todo/PARK_RELEASE_PLAN.md)) and then
 `pixi run prune-worktrees --remove`, which takes the merged, clean, unused worktrees, the fix agent's
-included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/tidy-*.log`.
+included, and those with unsaved work nobody touched for 14 days, saved as patches first. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/tidy-*.log`.
 
 ## The maintainer's queue
 

@@ -7,12 +7,15 @@ real repo or GitHub.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -83,6 +86,31 @@ class ClassifyTest(unittest.TestCase):
 
     def test_junk_mixed_with_real_work_is_dirty(self):
         self.assertEqual(self.bucket(status=["?? frontend/src/A.vue.js", "?? notes/draft.md"]), P.DIRTY)
+
+    def test_a_local_copy_behind_its_merged_or_closed_pr_is_safe(self):
+        self.assertEqual(self.bucket(in_main=False, merged_heads=["h9"], behind_pr=True), P.SAFE)
+
+    def test_an_open_pr_keeps_it_whatever_an_earlier_one_did(self):
+        bucket, why = P.classify(_facts(in_main=False, merged_heads=["h1"], open_pr=True, untouched_seconds=9e9))
+        self.assertEqual((bucket, why), (P.UNMERGED, "its PR is open"))
+
+    def test_an_unfinished_parked_session_keeps_its_worktree(self):
+        bucket, why = P.classify(_facts(parked=["Module chain"], untouched_seconds=9e9))
+        self.assertEqual((bucket, why), (P.IN_USE, "parked session Module chain"))
+
+    def test_unsaved_work_is_stale_from_fourteen_days_untouched(self):
+        day = 86400
+        for work in ({"status": [" M app/src/x.jl"]}, {"in_main": False}, {"status": ["?? frontend/src/A.vue.js"]}):
+            self.assertNotEqual(self.bucket(**work, untouched_seconds=14 * day - 1), P.STALE)
+            self.assertEqual(self.bucket(**work, untouched_seconds=14 * day), P.STALE)
+
+    def test_old_work_stays_when_someone_or_something_else_holds_it(self):
+        work = {"status": [" M app/src/x.jl"], "untouched_seconds": 9e9}
+        for held in ({"night_fix": True}, {"stashes": 1}, {"sessions": [("a", "idle")]}, {"pids": [(4, "vite")]},
+                     {"pids": None}, {"locked": True}, {"age_seconds": 60},
+                     {"in_main": False, "merged_heads": None},      # gh failed: its PR could be open
+                     {"in_main": False, "branch": None}):           # its commits are on no branch
+            self.assertNotIn(self.bucket(**work, **held), (P.STALE, P.SAFE), held)
 
     def test_primary_dead_locked_and_outside_are_never_safe(self):
         self.assertEqual(self.bucket(primary=True), P.PRIMARY)
@@ -189,6 +217,8 @@ class HelpersTest(unittest.TestCase):
                          "1 removable worktree — pixi run prune-worktrees --remove")
         self.assertEqual(P.summary([row(P.SAFE), row(P.SAFE), row(P.DEAD)]),
                          "2 removable, 1 dead worktrees — pixi run prune-worktrees --remove")
+        self.assertEqual(P.summary([row(P.STALE)]), "1 with old unsaved work (saved as patches) worktree"
+                         " — pixi run prune-worktrees --remove")
         unreadable = [P.Session(9, "9", "?", None, readable=False)]
         self.assertIn("couldn't read Claude session 9", P.summary([row(P.SAFE)], unreadable))
 
@@ -230,9 +260,14 @@ class EndToEndTest(unittest.TestCase):
         for p in (self.merged, self.ahead, self.dirty):
             os.utime(p / ".git", (old, old))
 
+        self.parked, self.night_trees = [], set()
+        env = mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": str(self.tmp / "state" / "events.jsonl")})
+        env.start()
+        self.addCleanup(env.stop)
         self.sessions = []   # what `live_sessions` reports during `remove`'s re-check
         for name, value in (("merged_pr_heads", lambda *a, **k: []), ("scan_processes", lambda: []),
-                            ("live_sessions", lambda: self.sessions)):
+                            ("live_sessions", lambda: self.sessions), ("parked_records", lambda: self.parked),
+                            ("night_fix_trees", lambda: self.night_trees)):
             patcher = mock.patch.object(P, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -302,6 +337,91 @@ class EndToEndTest(unittest.TestCase):
         self.assertIn("merged", self.branches())
         self.assertEqual(P.delete_branch("merged", head, str(self.primary)), " + branch deleted")
 
+    def head(self, tree):
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(tree), capture_output=True, text=True,
+                              encoding="utf-8").stdout.strip()
+
+    def test_a_local_copy_behind_its_pr_goes_once_the_prs_commits_are_fetched(self):
+        # Main was merged into the PR on GitHub, so its head is a commit this repo has never seen.
+        other = self.tmp / "other"
+        _git("push", "-q", "origin", "ahead", cwd=self.ahead)
+        _git("clone", "-q", "-b", "ahead", str(self.tmp / "origin.git"), str(other), cwd=self.tmp)
+        _git("commit", "-q", "--allow-empty", "-m", "Merge branch 'main'", cwd=other)
+        _git("push", "-q", "origin", "HEAD:refs/pull/5/head", cwd=other)
+        pr = {"number": 5, "state": "MERGED", "headRefOid": self.head(other)}
+        with mock.patch.object(P, "merged_pr_heads", lambda *a, **k: [pr]):
+            self.assertEqual(self.buckets()["cecelia-ahead"], P.UNMERGED)   # no fetch: unknown, so kept
+            log = P.remove(P.survey(str(self.primary), [], fetch=True), str(self.primary))
+        self.assertFalse(self.ahead.exists(), log)
+        self.assertNotIn("ahead", self.branches())
+
+    def make_old(self, tree):
+        """Everything `last_touched` reads, set to 30 days ago."""
+        past = time.time() - 30 * 86400
+        git_dir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=str(tree), capture_output=True,
+                                 text=True, encoding="utf-8").stdout.strip()
+        log = pathlib.Path(git_dir) / "logs" / "HEAD"   # its own mtime stays now, as after a `git gc`
+        log.write_text(re.sub(r"> \d+ ", f"> {int(past)} ", log.read_text(encoding="utf-8")), encoding="utf-8")
+        for p in (*tree.rglob("*"), tree):
+            os.utime(p, (past, past))
+
+    def test_old_unsaved_work_is_kept_as_a_patch_that_restores_it(self):
+        (self.dirty / "new").mkdir()
+        (self.dirty / "new" / "ü pic.bin").write_bytes(bytes(range(256)))
+        (self.dirty / "staged.txt").write_text("staged\n", encoding="utf-8")
+        _git("add", "staged.txt", cwd=self.dirty)
+        self.make_old(self.dirty)
+        self.assertEqual(self.buckets()["cecelia-dirty"], P.STALE)
+
+        log = P.remove(P.survey(str(self.primary), []), str(self.primary))
+
+        self.assertFalse(self.dirty.exists(), log)
+        [patch] = (self.tmp / "state" / "expired").glob("cecelia-dirty-old-*.patch")
+        self.assertIn(self.head(self.primary), patch.read_bytes().split(b"diff --git")[0].decode())   # where it applies
+        again = self.tmp / "again"
+        _git("worktree", "add", "-q", "--detach", str(again), "origin/main", cwd=self.primary)
+        _git("apply", "--whitespace=nowarn", str(patch), cwd=again)
+        self.assertEqual((again / "f.txt").read_text(encoding="utf-8"), "edited\n")
+        self.assertEqual((again / "staged.txt").read_text(encoding="utf-8"), "staged\n")
+        self.assertEqual((again / "new" / "ü pic.bin").read_bytes(), bytes(range(256)))
+
+    def test_old_commits_stay_on_their_branch(self):
+        self.make_old(self.ahead)
+        head = self.head(self.ahead)
+        log = P.remove(P.survey(str(self.primary), []), str(self.primary))
+        self.assertFalse(self.ahead.exists(), log)
+        kept = subprocess.run(["git", "rev-parse", "ahead"], cwd=str(self.primary), capture_output=True, text=True,
+                              encoding="utf-8").stdout.strip()
+        self.assertEqual(kept, head)
+        [patch] = (self.tmp / "state" / "expired").glob("cecelia-ahead-old-*.patch")   # so the console names it
+        self.assertIn("No uncommitted changes", patch.read_text(encoding="utf-8"))
+
+    def test_old_work_a_patch_cannot_hold_stays(self):
+        nested = self.dirty / "clone"
+        _git("clone", "-q", str(self.tmp / "origin.git"), str(nested), cwd=self.tmp)
+        self.make_old(self.dirty)
+        rows = [(f, P.STALE, "") for f, _, _ in P.survey(str(self.primary), []) if f.path == str(self.dirty)]
+        log = P.remove(rows, str(self.primary))
+        self.assertTrue(self.dirty.exists())
+        self.assertTrue(any("git repository of its own" in line for line in log), log)
+        nested.rename(self.tmp / "clone")   # Windows can't delete git's read-only objects
+        self.make_old(self.dirty)
+        with mock.patch.object(P, "SAVE_MAX_BYTES", 2):
+            (self.dirty / "data.bin").write_bytes(b"123")
+            self.make_old(self.dirty)
+            log = P.remove(rows, str(self.primary))
+        self.assertTrue((self.dirty / "data.bin").exists())
+        self.assertTrue(any("too much for a patch" in line for line in log), log)
+
+    def test_a_stopped_night_fix_and_a_parked_session_keep_theirs(self):
+        self.make_old(self.dirty)
+        self.make_old(self.ahead)
+        self.night_trees = {str(self.dirty), str(self.ahead)}
+        self.assertEqual(self.buckets()["cecelia-dirty"], P.DIRTY)
+        self.assertEqual(self.buckets()["cecelia-ahead"], P.STALE)   # commits of its own: the night never ends it
+        self.parked = [{"session": "0123456789", "worktree": str(self.merged)}]
+        self.assertEqual(self.buckets()["cecelia-merged"], P.IN_USE)
+
     def test_a_worktree_that_changed_since_the_survey_is_skipped(self):
         rows = P.survey(str(self.primary), self.sessions)
         (self.merged / "late.txt").write_text("written after the survey\n", encoding="utf-8")
@@ -319,6 +439,18 @@ class EndToEndTest(unittest.TestCase):
         log = P.remove(rows, str(self.primary))
         self.assertTrue(self.merged.exists())
         self.assertTrue(any("skipped" in line and "session cecelia-56" in line for line in log), log)
+
+
+class NightFixTreesTest(unittest.TestCase):
+    def test_only_the_stops_the_night_ends_itself(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = [{"key": "a", "outcome": "left", "stage": "recital", "tree": f"{os.sep}ws{os.sep}a"},
+                    {"key": "b", "outcome": "left", "stage": "pr", "tree": f"{os.sep}ws{os.sep}b"},
+                    {"key": "c", "outcome": "left", "stage": "staged", "tree": f"{os.sep}ws{os.sep}c"},
+                    {"key": "c", "outcome": "expired"}]
+            (pathlib.Path(tmp) / "auto_fix.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            with mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": str(pathlib.Path(tmp) / "events.jsonl")}):
+                self.assertEqual(P.night_fix_trees(), {f"{os.sep}ws{os.sep}a"})
 
 
 class RemoteEndToEndTest(unittest.TestCase):
