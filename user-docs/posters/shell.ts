@@ -42,7 +42,7 @@ export interface Arrow {
 /** Text takes `**bold**`; a new line is a new line. */
 export type Block =
   | { kind: 'card'; name: string; title: string; text?: string; lines?: string[]; shot?: string
-      /** Its number, before the title: the one a pin elsewhere on the poster carries. */
+      /** Its number, before the title: the one a pin elsewhere on the poster carries, or its place in the order (`ordered`). */
       n?: number
       /** Numbers on the picture, as on a `screen` but smaller: they stand beside rows. */
       pins?: Pin[]
@@ -112,12 +112,14 @@ export interface Poster {
   /** The same below them, page px from the bottom (78). */
   bottom?: number
   arrows: Arrow[]
+  /** The cards' numbers are the order they are done in, not pins on a picture. */
+  ordered?: boolean
   /** What the kinds of arrow mean, top right: for a poster that has more than one kind. Four lines fit. */
   legend?: LegendItem[]
   /** The strip a poster ends on: how to see on the image whether it is right. None on one that is not about using the app. */
   check?: string
-  /** What to check on, in the strip's first words (`image`). */
-  checkOn?: 'image' | 'movie' | 'figure'
+  /** What to check on, in the strip's first words (`the image`). */
+  checkOn?: 'the image' | 'the movie' | 'the figure' | 'new mice'
   /** For one with no screens to date it: the day its text was last checked (`23 Dec 2026`). `foot` dates its numbers. */
   asOf?: string
   /** Credits and what the screens show, before the version stamp. */
@@ -292,7 +294,7 @@ export function posterHtml(p: Poster, images: Record<string, { src: string; cap:
   const rows = p.rows.map(r => rowHtml(r, img, 44)).join('')
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(plainTitle(p.title))}</title><style>${CSS}</style></head><body>
 <header><div class="area">Cecelia · ${escapeHtml(p.area)}</div><h1>${markedTitle(p.title)}</h1><div class="sub">${rich(p.sub)}</div></header>${p.legend ? legendHtml(p.legend) : ''}
-<main${p.lanes ? ` class="lanes"` : ''} style="--lane:${p.lanes ?? 0}px${p.top ? `;top:${p.top}px` : ''}${p.bottom ? `;bottom:${p.bottom}px` : ''}${p.gap ? `;gap:${p.gap}px;--gap:${p.gap}px` : ''}">${rows}${p.check ? `<div class="tip" data-name="check"><b>Check it on the ${p.checkOn ?? 'image'}.</b> ${rich(p.check)}</div>` : ''}</main>
+<main${p.lanes ? ` class="lanes"` : ''} style="--lane:${p.lanes ?? 0}px${p.top ? `;top:${p.top}px` : ''}${p.bottom ? `;bottom:${p.bottom}px` : ''}${p.gap ? `;gap:${p.gap}px;--gap:${p.gap}px` : ''}">${rows}${p.check ? `<div class="tip" data-name="check"><b>Check it on ${p.checkOn ?? 'the image'}.</b> ${rich(p.check)}</div>` : ''}</main>
 <footer><span>${rich(p.foot ?? '')}</span><span>${escapeHtml(captureStamp(posterShots(p).map(s => img(s).cap), p.asOf))}</span></footer>
 <script>window.drawPoster=()=>{document.getElementById('arrows')?.remove();return (${drawArrows.toString()})(${JSON.stringify(p.arrows)},${JSON.stringify(INK)},${JSON.stringify(LINE)}).concat((${layoutProblems.toString()})())};addEventListener('load',window.drawPoster)</script></body></html>`
 }

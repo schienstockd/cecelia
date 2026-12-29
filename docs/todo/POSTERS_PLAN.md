@@ -1,6 +1,6 @@
 # Posters — one look, one build, one page that holds them all
 
-**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2–7 built (2026-12-22; 3, 6 and 7 come out with the next release), and P3, the Posters page. P4: posters A and B built (2026-12-23); A comes out with 0.2.15. Their older
+**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2–7 built (2026-12-22; 3, 6 and 7 come out with 0.2.15), and P3, the Posters page. Poster 8 built (2026-12-29); it comes out with 0.2.16. P4: posters A and B built (2026-12-23); A comes out with 0.2.15. Their older
 versions and six mock-ups exist on the maintainer's machine (`~/Downloads/TMP/training-directions/`).
 Poster 6 needed the Workbench rounds (#3234), merged.
 
@@ -24,6 +24,7 @@ works we could produce more posters going forward and have them all in one place
 | 5 | How do they behave? | Movement states or track clusters? | built: `user-docs/posters/behaviour.ts` |
 | 6 | How does a question become a figure? | Workbench (working something through, discussion) or analysis board (the final figures)? | built: `user-docs/posters/workbench.ts`; out from 0.2.15 |
 | 7 | What goes in the paper? | What does the board give me: figure, legend, methods, tables? | built: `user-docs/posters/paper.ts`; out from 0.2.15 |
+| 8 | Did I miss something? | Is there something in my data I haven't thought of? | built: `user-docs/posters/leads.ts`; out from 0.2.16. A made-up study (`scripts/docshots/leads_study.jl`) checked by the app's own Find leads; Claude's part is scripted and the seed chosen (Decision 3) |
 | A | One record in the middle | How do the parts of the app connect? | built: `user-docs/posters/overview.ts`; out from 0.2.15 |
 | B | How is a change to Cecelia checked? | Who checks what Claude writes, and what happens to what they find? | built: `user-docs/posters/recital.ts`; under *How it is built* |
 
@@ -53,7 +54,7 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
 ## Decisions (2026-12-22; 1, 9 and 11–13 are the maintainer's answers, the rest proposed)
 
 1. **Home: a Posters page on the project site**, `https://schienstockd.github.io/cecelia/posters/`, in two groups:
-   **Using Cecelia** (1–7 and A) and **How it is built** (B). It explains the principles of both use and
+   **Using Cecelia** (1–8 and A) and **How it is built** (B). It explains the principles of both use and
    development. One tile per poster: a thumbnail, the question it answers, A1 and A3 PDF. Linked from the site's nav, from
    `user-docs/README.md`, and from the app's **Help → Learn → Posters**. Not a second help system: the in-app
    guides stay the place for step-by-step, and a poster may name a guide.
@@ -64,6 +65,8 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
    idea (what a gate does, what "neighbour" means, how to read a kind of plot, a typical cell), and where no good screen exists (maintainer, 2026-12-22), in the shared strokes of `drawings.ts`. Never for app UI, and never presented as data: the footer names them. What a state in the app means may be drawn (poster 6's three verdicts, as the badge a judged round shows). Mock-ups
    may use stand-ins; a published poster may not. Poster B is not about the app and has no screens and no `ShotSet`: its terminal output is
    set as text, real, shortened and dated. Poster A's Claude Code card is a drawing of a terminal, which is not the app: the card and the footer say so.
+   Poster 8's screens show a made-up study, as no lab result was one to teach with: allowed when the app itself computed what is shown, and the
+   footer says what is made up, what was scripted, and that the study was picked for its outcome.
 4. **No control is cut in half.** A shot shows the whole window, or is cropped so that every control in it is
    whole. The capture records the box of every visible button, input and tab, and whether its scroll container
    or panel clips it. Compose, which knows the final crop, then fails a poster shot when the crop edge passes through a
@@ -93,7 +96,7 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
     post. No posting schedule; the maintainer writes the posts.
 13. **Posters 3 and 6 are captured last**, once gate overlays (PRs #3225, #3229) and the Workbench rounds (#3227 and its
     follow-ups on threads and kept figures) have merged. A poster that shows something no
-    release has yet names the first version that ships it (`Poster.from`; 3, 6, 7 and A: `0.2.15`, the next tag off `main`; poster 7's Export menu looks different before it). It can merge any time: the site shows it once that
+    release has yet names the first version that ships it (`Poster.from`; 3, 6, 7 and A: `0.2.15`; 8: `0.2.16`; poster 7's Export menu looks different before it). It can merge any time: the site shows it once that
     version is released, and the release zip has it from that version on. That is for a poster about the new thing; one that only shows it in passing (poster 1's sidebar)
     says so in its footer. `from` holds the whole poster back, so do not retake a published one with something unreleased before that release.
 
@@ -104,7 +107,7 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
 - Colours come from `frontend/src/plots/palettes.json`: Okabe-Ito for made-up cell groups, the app's own population colours for its populations, states and clusters.
   Magnitudes in one hue; above/below chance in red/blue, as the app draws it. The shell does not check colours; look.
 - An arrow says what happens next, in words. Cards that are alternatives join with a dotted *or*.
-- Each poster about using the app ends with the green strip that starts **Check it on the image** (or **on the movie**, **on the figure**).
+- Each poster about using the app ends with the green strip that starts **Check it on the image** (or **on the movie**, **on the figure**; poster 8, whose lead can't be settled on the image, **on new mice**).
 - Where an arrow's colour means something its label does not say, the poster has a legend, top right (poster B: who acts; dashed is Claude changing code; poster A: dashed is AI, green Kiwi and rust Claude Code).
 - No screen is used on two posters unless it is the point of both. The viewer window belongs to poster 1. Poster A's Workbench crop is one panel of poster 6's screen, as it stands for the Workbench in both.
 
@@ -161,12 +164,12 @@ P1 is the test, and it can fail in two ways:
 - **The poster fails:** the layout holds, but the maintainer would not hang it. That is content or screens; go back to
   the mock-up. It says nothing about the shell. If poster 1 is turned down twice, 2–6 are not built.
 
-**The cost limit (D8).** Posters 1, 6, 7 and A are mostly app screens and go out of date fastest; 2–5 are mostly about choosing a
+**The cost limit (D8).** Posters 1, 6, 7, 8 and A are mostly app screens and go out of date fastest; 2–5 are mostly about choosing a
 method. No poster waits for this test; it decides what is kept up afterwards. Which cards become screens and which stay drawings is
 agreed with the maintainer per poster, before capture. Before the first release tag after poster 1
 is accepted, its shots are rerun (a step in `docs/RELEASING.md`, added in P1 and repeated at every release: a poster found stale is left out of that release's zip). If the release changed nothing inside them, the test moves to the next
 one. If repairing the shots takes more than one hour of session time, or any of the maintainer's beyond looking at
-the result, posters 1, 6, 7 and A are cut down to fewer screens, and
+the result, posters 1, 6, 7, 8 and A are cut down to fewer screens, and
 in 2–5 a screen that breaks is not repaired: a plot that explains how to read something may become a drawing, and any other card is
 dropped (the exception to Decision 10).
 

@@ -228,7 +228,7 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
     while the claim's set has one of them, and says how many when not all. By name (Decision 8): a mouse of the same name in a new set counts, one renamed since does not. A claim that is not from a lead has no such line.
   - The entry's link to a claim is looked up when the entry is read, from the claims' own `source`. Nothing to keep in step.
 - **P5 later.** `split`, with its own shuffled and planted test; a claim from it creates the two populations on the
-  user's click. Poster 8 with real screens; the guide.
+  user's click. The guide.
 
 ## Does it work: the test that decides
 
