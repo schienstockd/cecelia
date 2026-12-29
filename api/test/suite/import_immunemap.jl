@@ -70,9 +70,17 @@ end
     @test !haskey(immunemap_declared_interval(Dict("acquisitionId" => 1, "intervalFromTimeStepsSec" => 29.9)),
                   "uncertainty")
     @test immunemap_declared_interval(Dict("acquisitionId" => 1)) === nothing
-    # irregular stamps with no steady part: no interval, and no fallback to the frame rate
-    @test immunemap_declared_interval(Dict("acquisitionId" => 1, "timeStepsIrregular" => true,
-                                           "intervalSec" => 30.0)) === nothing
+    # irregular stamps with no steady part: no interval, and no fallback to the frame rate — but the
+    # import is told, so a nominal step it keeps from the file is marked irregular
+    none = something(immunemap_declared_interval(Dict("acquisitionId" => 1, "timeStepsIrregular" => true,
+                                                      "intervalSec" => 30.0)), Dict{String,Any}())
+    @test !haskey(none, "value") && get(none, "irregular", false) === true
+    zm = Dict{String,Any}("SizeT" => 10)
+    nominal_step = (m, src, dir; nominal, kw...) -> (m["TimeIncrement"] = 30.0; nominal[] = true; true)
+    @test Cecelia._fill_source_time_increment!(zm, Dict{String,Any}("declaredTimeIncrement" => none), "/a.ims",
+                                               tempdir(); recover = nominal_step)
+    @test zm["TimeIncrement"] == 30.0
+    @test get(get(zm, "TimeIncrementIrregular", Dict()), "frames", nothing) == [[0, 9]]
     # irregular with a steady part (a pause): its interval, carrying the steady part for the import to flag
     steady = Dict("steadyFrames" => [0, 9], "irregularFrames" => [[9, 10]], "spread" => 19.0)
     d = immunemap_declared_interval(Dict("acquisitionId" => 1, "timeStepsIrregular" => true,
