@@ -453,7 +453,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "Population A resolved no cells — check its gate, or pick another population."),
     "contact.no_target_cells" => (
         short = "A contact target has no cells",
-        long  = "Nothing was written for it, and an earlier run's columns stay — check that population's gate, or pick another target."),
+        long  = "No contacts were measured for it, and an earlier run's are emptied — check that population's gate, or pick another target."),
 
     # region edge (spatialAnalysis.regionEdge `region_edge_qc_findings`)
     "regionEdge.no_boundary" => (
@@ -474,6 +474,12 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "proximity.band_area_notTissue" => (
         short = "No density: outline is not the tissue",
         long  = "Pick a Distance to region edge run on all cells as the tissue outline."),
+    "proximity.band_area_severalOutlines" => (
+        short = "No density: more than one outline fits",
+        long  = "Segmentations share this outline's name — run it under a name of its own on one of them."),
+    "proximity.band_area_oldOutline" => (
+        short = "No density: edge run is from an older version",
+        long  = "It may count the padding of a drift-corrected movie as image — re-run Distance to region edge."),
     "proximity.band_area_extent" => (
         short = "No density: image size unknown",
         long  = "Re-run Distance to region edge with the image available."),

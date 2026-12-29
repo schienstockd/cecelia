@@ -9,6 +9,10 @@ contacts within one population read 100% (#3440), and a target that has become e
 columns (#3442). Behaviour below Methods resolution is in [`docs/SPATIAL.md`](../../SPATIAL.md) → *Cell contacts,
 points*.
 
+**Re-read after #3440 and #3442 were fixed** (the text versioned at 0.2.16; the hashes are of that code): a cell in both
+populations is matched to its nearest other cell, and an emptied target's columns are emptied on a re-run. Rows 8 and 9
+describe older runs. An empty Population A still stops the step before it writes.
+
 *Cell contacts (meshes)* is not covered: it shares only the target names and columns (`contact_targets.jl`). Its
 distances come from meshes in Python (`mesh_utils.py`). #3440 holds there too, checked on two planted squares.
 
@@ -18,7 +22,7 @@ distances come from meshes in Python (`mesh_utils.py`). #3440 holds there too, c
 
 ```methods-audit
 task: spatialAnalysis.cellContacts
-636221682ce6  app/src/tasks/spatialAnalysis/cellContacts.json#methodsText
+7328d0504461  app/src/tasks/spatialAnalysis/cellContacts.json#methodsText
 577edaded54a  app/src/tasks/spatialAnalysis/cellContacts.json#purpose
 d9a949ee3dec  app/src/tasks/spatialAnalysis/cellContacts.json#useWhen
 3be8ba4fc808  app/src/tasks/spatialAnalysis/cellContacts.json#notWhen
@@ -27,15 +31,15 @@ d9a949ee3dec  app/src/tasks/spatialAnalysis/cellContacts.json#useWhen
 b0a3826b4e87  app/src/tasks/spatialAnalysis/cellContacts.json#params.label
 3ec49da98ec7  app/src/tasks/spatialAnalysis/cellContacts.json#params.default
 44136fa355b3  app/src/tasks/spatialAnalysis/cellContacts.json#params.options
-ea01f98c148b  app/src/tasks/spatialAnalysis/cellContacts.json#params.tip
+b85e94f09b86  app/src/tasks/spatialAnalysis/cellContacts.json#params.tip
 44136fa355b3  app/src/tasks/spatialAnalysis/cellContacts.json#params.showIf
 a319401ef39a  app/src/tasks/spatialAnalysis/cellContacts.json#params.min
 75c565ada70a  app/src/tasks/spatialAnalysis/cellContacts.jl:CellContacts
 1698f082d296  app/src/tasks/spatialAnalysis/cellContacts.jl:parse_cell_contacts_params
 619aec5871fc  app/src/tasks/spatialAnalysis/cellContacts.jl:_centroid_matrix
-14d52f8eeafb  app/src/tasks/spatialAnalysis/cellContacts.jl:_nearest_contacts
-3bfe0ef2fb3f  app/src/tasks/spatialAnalysis/cellContacts.jl:_target_cloud
-441f3be050fa  app/src/tasks/spatialAnalysis/cellContacts.jl:_run_task
+638cebd37b39  app/src/tasks/spatialAnalysis/cellContacts.jl:_nearest_contacts
+648baf7ecd18  app/src/tasks/spatialAnalysis/cellContacts.jl:_target_cloud
+69c17a7a5bf6  app/src/tasks/spatialAnalysis/cellContacts.jl:_run_task
 9b4571fa4e2c  app/src/tasks/spatialAnalysis/contact_targets.jl:_contact_target
 f3067cf52932  app/src/tasks/spatialAnalysis/contact_targets.jl:_contact_target_groups
 e6bd512271af  app/src/tasks/spatialAnalysis/contact_targets.jl:_log_stale_combined

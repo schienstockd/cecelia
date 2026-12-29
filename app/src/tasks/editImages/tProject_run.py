@@ -185,7 +185,7 @@ def run(params):
 
         # VALID-BOX-EXEMPT: T is COLLAPSED to a single frame. A per-frame box is keyed by frame
         # index and would have no frames to key on; the frame-wise union would over-report validity.
-        # No box means "all valid" — a consumer skips nothing and is merely slower, never wrong.
+        # No box means "all valid" — a consumer reads the padding as image.
 
     done += 1
     log.progress(done, total)

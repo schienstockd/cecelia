@@ -143,6 +143,11 @@ def run(params):
         return
 
     # ── cluster the pooled composition vectors (comparable region IDs across the set) ──
+    # a cell or track without a counted neighbour has no composition: `cluster_composition` gives it no region
+    if not Xc.any():
+        log.log("[ERROR] clustRegions: no cell has a counted neighbour in the graph — nothing to cluster. "
+                "Raise the graph's radius, or switch Count other cells on.")
+        raise SystemExit(1)
     run_env = {}   # → run log `env` (Leiden names the device that ran; Julia adds the seed)
     clustered = spatial_utils.cluster_composition(
         Xc, comp_cols + ([density_col] if windows else []), method=script_utils.get_param(params, "clusterMethod", default="leiden"),

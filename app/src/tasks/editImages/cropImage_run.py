@@ -115,8 +115,8 @@ def run(params):
 
         # VALID-BOX-EXEMPT: a crop MOVES the coordinates, so the parent's box would be a
         # precise-looking lie about this store. Translating it by the crop offset and clamping is
-        # doable but unneeded — no box means "all valid", so a consumer skips nothing and is merely
-        # slower, never wrong. (`carry_valid_box` would refuse anyway: the shapes differ.)
+        # doable but unneeded — no box means "all valid", so a consumer reads any
+        # padding left as image. (`carry_valid_box` would refuse anyway: the shapes differ.)
 
     done += 1
     log.progress(done, total)

@@ -5,6 +5,7 @@
 const WHY: Record<string, string> = {
   noShape: 'no tissue outline of this name, or one saved before shapes were: run Distance to region edge on all cells',
   notTissue: 'the outline is around a population, not all cells: pick a run on all cells',
+  severalOutlines: 'the plotted segmentations have different outlines of this name: plot one at a time',
   extent: 'the outline could not read the image size: re-run it with the image available',
   axes: 'the outline is 2D vs 3D',
   frames: 'the outline misses frames of the movie',

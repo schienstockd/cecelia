@@ -90,9 +90,10 @@ def run(params):
             continue
         a_meshes = mesh_utils.build_label_meshes(a_vol, a_labels, scale)
         b_meshes = mesh_utils.build_label_meshes(b_vol, b_labels, scale)
-        # an A cell lying inside a B cell is placed on it — only across two segmentations: within one,
-        # an A label that is also a B label would overlap itself
-        overlap = dict(a_vol=a_vol, b_vol=b_vol) if params["aLabelPath"] != params["bLabelPath"] else {}
+        # an A cell lying inside a B cell is placed on it — only across two segmentations: within one, no
+        # two cells overlap, and a label in both A and B is one cell, never its own contact
+        same = params["aLabelPath"] == params["bLabelPath"]
+        overlap = dict(same_labels=True) if same else dict(a_vol=a_vol, b_vol=b_vol)
         meshed |= {name for name, labs in targets if any(bl in labs for bl in b_meshes)}
         for name, nearest in mesh_utils.nearest_surface_per_target(
                 a_meshes, b_meshes, targets, **overlap).items():

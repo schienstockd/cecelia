@@ -86,7 +86,24 @@ class ClusterRegionsRunnerQcTest(unittest.TestCase):
             d = LabelPropsView(props_path).as_df()
         self.assertNotIn('regions.reg', d.columns)       # nothing written
 
-    def _run_tracks(self, td, per_timepoint=True):
+    def test_a_cell_without_neighbours_gets_no_region(self):
+        """#3431: cell 9 has no link, so no neighbourhood: no region, shares 0; the linked cells keep theirs."""
+        from cecelia.utils.label_props_utils import LabelPropsView
+        with tempfile.TemporaryDirectory() as td:
+            props_path = self._run_tracks(td, pooling='frame', links=[(1, 3), (2, 4), (5, 7), (6, 8)])
+            d = LabelPropsView(props_path).view_cols(['regions.reg', 'spatial.comp.A.reg']).as_df().set_index('label')
+        self.assertTrue(np.isnan(d.loc[9, 'regions.reg']))
+        self.assertEqual(d.loc[9, 'spatial.comp.A.reg'], 0)
+        self.assertEqual(d.loc[1:4, 'regions.reg'].nunique(), 1)
+        self.assertEqual(d.loc[5:8, 'regions.reg'].nunique(), 1)
+        self.assertNotEqual(d.loc[1, 'regions.reg'], d.loc[5, 'regions.reg'])
+
+    def test_a_graph_without_any_link_stops_the_run(self):
+        with tempfile.TemporaryDirectory() as td, self.assertRaises(SystemExit) as stop:
+            self._run_tracks(td, pooling='frame', links=[])
+        self.assertNotEqual(stop.exception.code, 0)
+
+    def _run_tracks(self, td, per_timepoint=True, pooling='track', links=((1, 3), (2, 4), (5, 7), (6, 8), (9, 3))):
         """Cells 1,2 = track 1 (frames 0,1); 5,6 = track 2; 3,4 neighbours of track 1 (pop A),
         7,8 neighbours of track 2 (pop C); 9 untracked, beside track 1. Basis codes: tracked cells
         and their neighbours are in the basis; the graph links each cell to its frame's neighbours."""
@@ -96,7 +113,7 @@ class ClusterRegionsRunnerQcTest(unittest.TestCase):
         from cecelia.utils.spatial_utils import save_graph
         labels = [1, 2, 3, 4, 5, 6, 7, 8, 9]
         t      = [0, 1, 0, 1, 0, 1, 0, 1, 0]
-        edges = [(1, 3), (2, 4), (5, 7), (6, 8), (9, 3)]
+        edges = links
         idx = {l: i for i, l in enumerate(labels)}
         rows = [idx[a] for a, b in edges] + [idx[b] for a, b in edges]
         cols = [idx[b] for a, b in edges] + [idx[a] for a, b in edges]
@@ -118,7 +135,7 @@ class ClusterRegionsRunnerQcTest(unittest.TestCase):
         codes = [0, 0, 0, 0, 1, 1, 1, 1, 0]
         _load_runner().run({
             'suffix': 'reg', 'basis': ['A', 'C'], 'graphPaths': {'img1': graph_path},
-            'graphSuffix': 'default', 'pooling': 'track',
+            'graphSuffix': 'default', 'pooling': pooling,
             'segments': [{'uID': 'img1', 'valueName': 'T', 'propsPath': props_path,
                           'labels': labels, 'popCodes': codes}],
             'compCols': ['spatial.comp.A.reg', 'spatial.comp.C.reg'], 'includeOther': False,

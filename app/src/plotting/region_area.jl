@@ -26,7 +26,7 @@ function region_areas(tissue, coords::AbstractMatrix, regions::AbstractVector, f
     tissue.extent_from_image || return areas, "extent"
     nd = length(tissue.axes)
     size(coords, 2) == nd || return areas, "axes"
-    s = tissue.step; frac = region_edge_cell_fractions(tissue)
+    s = tissue.step
     grid = size(tissue.inside)[2:end]
     still = tissue.t == [-1]
     tframe = Dict(t => k for (k, t) in enumerate(tissue.t))
@@ -37,6 +37,7 @@ function region_areas(tissue, coords::AbstractMatrix, regions::AbstractVector, f
         isempty(rows) && continue
         tree = KDTree(permutedims(Float64.(coords[rows, :])))
         cells = CartesianIndex{nd}[]; w = Float64[]
+        frac = region_edge_cell_fractions(tissue, k)
         for I in CartesianIndices(grid)
             tissue.inside[k, I] || continue
             f = prod(frac[a][I[a]] for a in 1:nd)
@@ -65,12 +66,14 @@ function _region_run_segmentations(img::CciaImage, cat::AbstractString, plotted:
     sig(vn) = (e = _clustfeatures_entry(img_label_props_path(img, vn), suffix; family = family);
                e === nothing ? nothing : (sort(String[string(x) for x in get(e, "features", [])]),
                                           sort(_clustfeatures_part_of(e, img.uid))))
-    # a plotted name may be `nothing` (the active segmentation)
-    mine = [String(resolve_value_name(img, v === nothing ? nothing : String(v))) for v in plotted]
-    mine = filter(has, unique(mine))
+    mine = filter(has, _plotted_segmentations(img, plotted))
     refs = Set(s for s in (sig(v) for v in mine) if s !== nothing)
     String[vn for vn in img_value_names(img) if has(vn) && (vn in mine || (!isempty(refs) && sig(vn) in refs))]
 end
+
+# A plotted name may be `nothing` (the active segmentation).
+_plotted_segmentations(img::CciaImage, plotted::AbstractVector) =
+    unique(String[String(resolve_value_name(img, v === nothing ? nothing : String(v))) for v in plotted])
 
 # One image's cells of the run's segmentations: µm centroids (`scale_centroids!`) in the outline's axis
 # order, the level each reads as on the plot (`name_of(vn, raw)`), and the frame.
@@ -100,7 +103,7 @@ Turns a composition heatmap's counts into cells per mm² (mm³) of each region (
 over images: the summed count over the summed area. The levels are named as on the plot (named regions
 pool their IDs, `_row_cluster_name`). Adds `tissueEdge`, `densityUnit` and, per column, `xAreas` (mm² /
 mm³). `plotted` = the plot's segmentations (`_region_run_segmentations`). Every image needs a usable tissue
-outline — the counts cover every image — so one without (`noShape`,
+outline (`region_edge_outline`, the plotted segmentations' own) — the counts cover every image — so one without (`noShape`, `severalOutlines`,
 or a `region_areas` problem) leaves every value `nothing`, and `densityProblems` (problem → images)
 says which and why.
 """
@@ -113,10 +116,12 @@ function _attach_region_density!(result::Dict{String,Any}, imgs, keys, cat::Abst
     area = Dict{String,Float64}()
     problems = Dict{String,Vector{String}}(); nd = 0
     for (img, key, vns) in zip(imgs, keys, run_vns)
-        tissue = region_edge_shape(img, tissue_edge)
-        tissue === nothing && (push!(get!(problems, "noShape", String[]), img.uid); continue)
+        # the plotted segmentations' own outline: another's covers other cells
+        prefer = _plotted_segmentations(img, plotted)
+        tissue, none = region_edge_outline(img, tissue_edge; prefer)
+        tissue === nothing && (push!(get!(problems, none, String[]), img.uid); continue)
         # an outline around a population would cut every region to it while the counts stay whole
-        is_tissue_edge(img, tissue_edge) || (push!(get!(problems, "notTissue", String[]), img.uid); continue)
+        is_tissue_edge(img, tissue_edge; prefer) || (push!(get!(problems, "notTissue", String[]), img.uid); continue)
         name_of(vn, v) = (k = _val_key(v);
                           nm = named === nothing ? nothing : _row_cluster_name(named, String(key), vn, k);
                           nm === nothing ? (v isa AbstractString ? String(v) : _catkey(v)) : nm)
@@ -137,7 +142,7 @@ function _attach_region_density!(result::Dict{String,Any}, imgs, keys, cat::Abst
     result["tissueEdge"] = String(tissue_edge)
     # the outlines every image has — what the panel's Tissue picker offers
     result["tissueEdges"] = isempty(imgs) ? String[] :
-        sort!(filter(e -> all(img -> is_tissue_edge(img, e), imgs),
+        sort!(filter(e -> all(img -> is_tissue_edge(img, e; prefer = _plotted_segmentations(img, plotted)), imgs),
                      collect(reduce(intersect, (Set(img_region_edge_suffixes(img)) for img in imgs)))))
     result["densityUnit"] = !ok ? nothing : nd == 3 ? "cells/mm³" : "cells/mm²"
     result["xAreas"] = Any[(ok && get(area, l, 0.0) > 0) ? area[l] / per : nothing for l in levels]

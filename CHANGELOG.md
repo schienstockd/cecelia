@@ -20,6 +20,13 @@ These change results when old work is re-run or re-opened:
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **Cluster regions** gives cells without neighbours no region. They were put with the evenly mixed neighbourhoods. Re-run it.
+- **Distance to region edge** no longer counts the empty border of a drift-corrected movie as an edge, and fills tears that run through a whole stack. Re-run it on those.
+- **One region edge name on two segmentations** keeps two outlines. Proximity profile divided one's cells by the other's areas. Re-run both edges, then the profile.
+- **Proximity profile density over the image** leaves out the empty border of a drift-corrected movie. The outer bands read too low. Re-run the edge, then the profile.
+- **Proximity profile enrichment** no longer reads above 0 where a rare population is absent, nor shifts when another population is empty. Values change slightly: re-run profiles you compare.
+- **Contacts within one population** measure the nearest other cell. Each cell touched itself, so all read as in contact. Re-run both contact steps.
+- **Contacts to a population that is now empty** are emptied when you re-run. The old ones stayed.
 - **Approach index**: too large where a Z-stack's tracks were measured in 2D; re-run Track measures. After a pixel size change it is left out until you re-run contacts.
 - **AF correction, bleedthrough** is looked for in the whole stack; it could miss leaks in the last planes of large ones, and counted the border drift correction adds. Re-run those.
 - **Smoothing with *Gated*** no longer counts the empty border of a drift-corrected movie as noise-free, so movies that drifted are smoothed as much as those that didn't. Re-run those.
@@ -76,8 +83,8 @@ These change results when old work is re-run or re-opened:
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
 - **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
 - **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division. Keep *Prob. to assign track* under 1, which crashes the run (#3437).
-- **Methods text for Cell contacts (points) and Proximity profile** states two limits: a cell in both populations touches itself (#3440), and rare cells can look enriched in small bands (#3441).
-- **Methods text for Distance to region edge** says when the image border counts as an edge: sparse cells or drift padding. Check text written from it (#3432).
+- **Methods text for Cell contacts (points) and Proximity profile** states two limits of older runs: a cell in both populations touches itself, and rare cells can look enriched.
+- **Methods text for Distance to region edge** says when the image border counts as an edge: sparse cells and, in older runs, drift padding. Check text written from it (#3432).
 - **Methods describes tracking of a whole segmentation**: with no population picked, the report only said the step was run.
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
 - **Methods report counts only the corrections still in your data**: edits a later segmentation or tracking replaced were counted too. Export again (#3204).

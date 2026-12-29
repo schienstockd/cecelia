@@ -126,7 +126,7 @@ def run(params):
 
         # VALID-BOX-EXEMPT: Z is RESAMPLED (SizeZ changes), so a source box in level-0 Z coords does
         # not describe this store. Rescaling Z bounds by `ratio` is doable but unneeded — no box
-        # means "all valid", so a consumer skips nothing and is merely slower, never wrong.
+        # means "all valid", so a consumer reads the padding as image.
         # (`carry_valid_box` would refuse anyway: Z shapes differ.)
 
     done += 1

@@ -51,13 +51,15 @@ The method is the task's `methodsText` (`cellContacts.json`). Below it:
   pixel size. Two touching cells are about one cell diameter apart, so the threshold is a centre distance, not a
   gap. A distance equal to the threshold counts. A stack with no Z spacing runs at 1 µm per plane.
 - **Only the nearest target cell** is recorded, however far it is. The columns don't say how many are in reach.
-- **A cell in both populations** finds itself: 0 µm, in contact, its own label as `contact_id` (#3440). Contacts
-  within one population therefore read 100%. *Cell contacts (meshes)* does the same.
+- **A cell in both populations** never finds itself: it gets its nearest other cell of that target, or no distance
+  when it is the only one in its frame. The same label number in another segmentation is another cell. *Cell
+  contacts (meshes)* does the same.
 - **Targets.** Each picked population gets its own columns. The same population path in several segmentations is
   one target, and `contact_id` doesn't say which segmentation the label is from.
 - **No target cell in a frame:** the distance is empty, `contact_id` 0 and `contact` 0, so the cell counts as not
   in contact in a share. Cells outside Population A are empty in every column.
-- **A target without any cells** is skipped with a QC warning, and columns from an earlier run stay (#3442).
+- **A target without any cells** is skipped with a QC warning, also when it is the only one. Columns an earlier run
+  wrote for it are emptied: no distance, not in contact. Its approach measures are removed.
 - **Frame numbers on one side only:** all frames are searched together, and the log says so.
 - **A 2D and a 3D segmentation** can't be compared: the run fails.
 - **Image border.** Nothing is corrected: a cell near the border can have a nearer partner outside the image.
@@ -72,23 +74,25 @@ The method is the task's `methodsText` (`proximityProfile.json`); the arithmetic
 - **Bands** include their outer edge. A maximum that isn't a multiple of the width shortens the last band.
 - **Distance to a structure** is to the centre of its nearest cell, not to its surface. A vessel or follicle
   segmented as one large object is a single point; use a region edge for those.
-- **Reference.** With none picked it is every cell of the segmentations that hold counted cells. An image where
-  one population is empty can so lose a whole segmentation from it (#3447): pick the reference to avoid that. Counted cells are always added, so a share never exceeds 1. Structure cells are in neither the counts nor the reference.
+- **Reference.** With none picked it is every cell of the segmentations the counted populations are in, also where
+  one of them is empty in an image. Counted cells are always added, so a share never exceeds 1. Structure cells are
+  in neither the counts nor the reference.
 - **Cells in no band** are in neither share: those without a distance, and those past a maximum. So a maximum
   changes the enrichment of the bands that stay.
-- **Enrichment** is log2 of `((n + 0.5) / (band + 0.5)) / ((population + 0.5) / (all + 0.5))`. In a small band this
-  lifts rare populations: one with no cell there reads above 0 when the band has fewer than about 0.5 divided by its
-  image share, so 50 cells for a 1% population (#3441). Read the cell counts beside it. An empty band has no value.
+- **Enrichment** is log2 of `(n + 0.5) / (expected + 0.5)`, with expected = the population's share over all bands
+  times the band's cells. It is 0 at that share and below 0 in a band with fewer. The 0.5 pulls bands
+  with few expected cells towards 0. Read the cell counts beside it. An empty band has no value.
 - **No test.** There is no permutation and no p-value. The image is the unit: a movie's cells are pooled over
   frames within it, and the plots compare images.
 - **Peak and the rest** weigh every closed band alike, whatever its cell count. An empty band counts as 0. Onset is
   where 10% of the summed values, from the innermost band out, is reached. Order is by centroid.
-- **Density** (region edge only) is cells per band area, summed over frames on a movie. The area of the image
-  includes the padding of a drift-corrected movie, which makes the outer bands read low (#3433, was #3436): with half of a
-  planted canvas empty, 1,100 instead of 11,100 cells/mm². A tissue outline avoids this. It is drawn from
-  the cells, though, so where they are sparse the gaps are not area and the density reads high. Counts are not cut to it.
-- **Region edge** distances come from *Distance to region edge*, with its limits. Re-using a region name on a
-  second segmentation pairs one outline's areas with another's distances (#3435).
+- **Density** (region edge only) is cells per band area, summed over frames on a movie. The area of the image is
+  that of each frame's image, without the padding drift correction added. A tissue outline also leaves out empty
+  slide. It is drawn from the cells, though, so where they are sparse the gaps are not area and the density reads
+  high. Counts are not cut to it.
+- **Region edge** distances come from *Distance to region edge*, with its limits. Each population is divided by the
+  areas around its own segmentation's outline. One that spans several segmentations gets no density, and a movie's
+  edge run from before outlines held each frame's image gets none over the image. QC says why.
 - **Image border.** Nothing is corrected: a cell near the border can be closer to a structure outside the image.
 - **QC** warns on bands under 20 reference cells and on a population with no cell in any band.
 
@@ -111,12 +115,16 @@ The method is the task's `methodsText` (`regionEdge.json`); the geometry is in
   130 µm at 1000 µm. From inside distances read that much longer, from outside that much shorter.
 - **Image border.** The outline is extended to a border it comes within 20 µm of, or within one grid step if
   that is larger. In a stack this includes the first and last plane, so tissue that starts deeper than that has
-  its top surface as an edge. Two cases count the border as an edge although the tissue goes on: cells further
-  apart than about 15 µm, more often the sparser they are (#3432), and the padding around a drift-corrected
-  frame (#3433).
+  its top surface as an edge. Cells further apart than about 15 µm can count the border as an edge although the
+  tissue goes on, more often the sparser they are (#3432).
+- **Drift padding.** The border is that of each frame's image, from the valid box drift correction saves with the
+  image. The *Edit image* steps that move or combine pixels drop that box (Bin, Crop, Flip, the projections,
+  Register, Resample Z, Split into tissues), so a drift-corrected movie then counts its whole canvas again, as an
+  edge here and as area in *Proximity profile*. The box is one rectangle per frame: the empty corners a rigid
+  correction leaves inside it, and the strips a per-plane one does, count as image too.
 - **Next to the border** the distance is an upper limit: a nearer edge can lie outside the image.
-- **Holes.** Only a hole closed on every side is filled. A tear that reaches the image border stays open, and so
-  does one that runs through a whole stack (#3434).
+- **Holes.** A stack is filled plane by plane, so a tear through all planes is filled as in 2D. A tear that reaches
+  the image border in X or Y stays open.
 - **No distance.** A frame without region cells gives no distance, and all its cells count as outside. A frame
   the region fills gives no distance, and all its cells count as inside. QC warns only when no cell in the whole
   image has one.
@@ -126,8 +134,10 @@ The method is the task's `methodsText` (`regionEdge.json`); the geometry is in
 - **Piece numbers** count the separate parts of the region in one frame. Part 1 in one frame need not be part 1
   in the next.
 - **QC, scattered region**, looks at the worst frame. One frame with fewer than 10 region cells is enough.
-- **One name, one outline.** The outline is saved per image and name. Running the same name on a second
-  segmentation replaces it, but the first segmentation keeps its distances to the old outline (#3435).
+- **One name on several segmentations.** Each keeps its own outline (`regionEdges/<segmentation>/<name>`). The viewer
+  and movies draw them all. Outlines saved before that don't say whose they are: they are used
+  for the segmentation whose distances they give at its cells, and for no other.
 
 Pinned by `python/cecelia/tests/test_region_edge_definition.py` (planted regions), `test_region_edge_utils.py`,
-`test_region_edge_frame_gap.py`, `test_region_edge_frame_snap.py` and `app/test/suite/region_edge.jl`.
+`test_region_edge_frame_gap.py`, `test_region_edge_frame_snap.py`,
+`app/test/suite/region_edge.jl` and `region_edge_segmentations.jl`.

@@ -9,6 +9,10 @@ from the code. The citations named CytoMAP for a neighbourhood that is CODEX's. 
 without any neighbour land in the region of the most mixed neighbourhoods (#3431). No region changes in this
 PR. Behaviour below Methods resolution is in [`docs/CLUSTERING.md`](../../CLUSTERING.md) → *Cluster regions*.
 
+**Re-read after #3431 was fixed** (the text versioned at 0.2.16; the hashes are of that code): a cell or track without
+counted neighbours now gets no region, and the text says so for new runs. Rows 25 and 31 describe older runs.
+Everything else in the changed functions reads as audited.
+
 The graph is `spatialAnalysis.cellNeighbours`' ([entry](2026-12-25-methods-audit-cell-neighbours.md)) and the Leiden engine is
 shared with `clustPops.cluster` ([entry](2026-12-24-methods-audit-clust-pops.md)). Their claims are re-checked here only
 where this step uses them differently. The planted checks this audit ran are named in the tables; the ones worth
@@ -22,7 +26,7 @@ it has no hash.
 
 ```methods-audit
 task: clustRegions.cluster
-e7f0f03857f9  app/src/tasks/clustRegions/cluster.json#methodsText
+8b35a3622549  app/src/tasks/clustRegions/cluster.json#methodsText
 b9c9d4e7e021  app/src/tasks/clustRegions/cluster.json#purpose
 0bfa6b455e09  app/src/tasks/clustRegions/cluster.json#useWhen
 2f7399598267  app/src/tasks/clustRegions/cluster.json#notWhen
@@ -40,7 +44,7 @@ b99cb613ca8a  app/src/tasks/clustRegions/cluster.jl:parse_clust_regions_params
 fe3b7045412b  app/src/tasks/clustRegions/cluster.jl:_run_task
 903dc961bba3  app/src/tasks/clustRegions/graph.jl:region_pooling_problem
 80b38b874a3e  app/src/tasks/clustRegions/cluster_run.py:MAX_REGIONS
-ad2e44fefa36  app/src/tasks/clustRegions/cluster_run.py:run
+245760fd9404  app/src/tasks/clustRegions/cluster_run.py:run
 3dbc93fc72f8  app/src/spatial.jl:_basis_segments
 0ecfe21feadd  python/cecelia/utils/spatial_utils.py:pop_codes_for
 7bb69e850727  python/cecelia/utils/spatial_utils.py:neighbourhood_counts
@@ -62,8 +66,8 @@ f4549a84762f  python/cecelia/utils/spatial_utils.py:window_density_scale
 3e3045e54bbb  python/cecelia/utils/spatial_utils.py:BLEND_VOTE_K
 29a5ca4b28b3  python/cecelia/utils/spatial_utils.py:vote_regions
 42ad49e3cb0d  python/cecelia/utils/spatial_utils.py:blended_cell_regions
-40ae42f62c4d  python/cecelia/utils/spatial_utils.py:cluster_composition
-c39056045510  python/cecelia/utils/spatial_utils.py:broadcast_clusters
+aa28244bccb9  python/cecelia/utils/spatial_utils.py:cluster_composition
+c962cf716a98  python/cecelia/utils/spatial_utils.py:broadcast_clusters
 9756d6e0073d  app/src/gating/popmanager/mixed_resolution.jl:resolve_pop_type
 eadfccaea7ce  app/src/gating/popmanager/mixed_resolution.jl:_group_pops_by_type
 cf4fd3fc0ab1  app/src/gating/popmanager/mixed_resolution.jl:pop_df_multi

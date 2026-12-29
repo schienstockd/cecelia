@@ -57,18 +57,27 @@ end
 
 # Nearest B for each A — `(min_dist, contact_id)`, one per A row. With frames for both sides the
 # search is per frame (A at t only sees B at t); an A row with no B in its frame gets (NaN, 0).
-# Without frames on either side (still image) it is one pooled search, as before.
-function _nearest_contacts(aCoords::AbstractMatrix, aT, bCoords::AbstractMatrix, bLabels::AbstractVector{Int}, bT)
+# Without frames on either side (still image) it is one pooled search, as before. `keys = (aKeys, bKeys)`,
+# each row's `(value_name, label)`, leaves the cell itself out: a cell in both gets its nearest OTHER cell.
+function _nearest_contacts(aCoords::AbstractMatrix, aT, bCoords::AbstractMatrix, bLabels::AbstractVector{Int}, bT;
+                           keys::Union{Nothing,Tuple} = nothing)
     nA = size(aCoords, 1)
     min_dist  = fill(NaN, nA)
     contactid = zeros(Float64, nA)
     query!(aRows, bRows) = begin
         (isempty(aRows) || isempty(bRows)) && return
         tree = KDTree(permutedims(bCoords[bRows, :]))
-        idxs, dists = knn(tree, permutedims(aCoords[aRows, :]), 1)
-        for (k, r) in enumerate(aRows)
-            min_dist[r]  = dists[k][1]
-            contactid[r] = Float64(bLabels[bRows[idxs[k][1]]])
+        inB = keys === nothing ? Set() : Set(keys[2][bRows])
+        for r in aRows
+            own = keys === nothing ? nothing : keys[1][r]
+            if own in inB
+                any(j -> keys[2][j] != own, bRows) || continue      # no other target cell in this frame
+                i, d = knn(tree, aCoords[r, :], 1, false, j -> keys[2][bRows[j]] == own)
+            else
+                i, d = knn(tree, aCoords[r, :], 1)
+            end
+            min_dist[r]  = d[1]
+            contactid[r] = Float64(bLabels[bRows[i[1]]])
         end
     end
     if aT === nothing || bT === nothing
@@ -88,18 +97,18 @@ end
 # One target group's µm point cloud: `(coords, labels, frames, keys)` over every segmentation the group
 # spans, or `nothing` when it resolves no cells. Each segmentation's rows are scaled with ITS OWN image
 # resolution by `pop_df` before they pool here; frames only if EVERY segmentation carries them. `keys`
-# holds each member's `(value_name, label)` — a label alone is ambiguous once segmentations pool.
+# holds each row's `(value_name, label)` — a label alone is ambiguous once segmentations pool.
 function _target_cloud(img::CciaImage, refs::Vector{String})
     bMem = pop_df_multi([img], [img.uid], refs; granularity = :cell, centroids = :physical)
     nrow(bMem) == 0 && return nothing
     coordsList = Matrix{Float64}[]; labels = Int[]; tList = Union{Nothing,Vector{Float64}}[]
-    keys = Set{Tuple{String,Int}}()
+    keys = Tuple{String,Int}[]
     for g in groupby(bMem, :value_name)
         vn = string(first(g.value_name))
         c, l, ft = _centroid_matrix(img, vn, DataFrame(g))
         isempty(l) && continue
         push!(coordsList, c); append!(labels, l); push!(tList, ft)
-        for x in l; push!(keys, (vn, x)); end
+        append!(keys, ((vn, x) for x in l))
     end
     isempty(labels) && return nothing
     (vcat(coordsList...), labels, any(isnothing, tList) ? nothing : vcat(tList...), keys)
@@ -141,7 +150,7 @@ function _run_task(::CellContacts, img::CciaImage, params::Dict{String,Any};
 
     out = DataFrame("label" => aLabels)
     findings = Dict{String,Any}[]
-    targets = String[]
+    targets = String[]; skipped = String[]
     in_any = falses(length(aLabels))            # within the threshold of ANY target = the pooled answer
     for refs in groups
         target = _contact_target(pop_namespace(img, refs), refs)
@@ -150,13 +159,15 @@ function _run_task(::CellContacts, img::CciaImage, params::Dict{String,Any};
             on_log("[WARN] cellContacts: no B cells for $(refs) — skipped")
             push!(findings, qc_finding("warn", "contact.no_target_cells";
                                        detail = Dict{String,Any}("target" => refs)))
+            push!(skipped, target)
             continue
         end
-        bCoords, bLabels, bT, _ = cloud
+        bCoords, bLabels, bT, bKeys = cloud
         # nearest B for each A (KDTree over B, query A), per frame on a timecourse — distances in µm
         (aT === nothing) == (bT === nothing) || on_log("[WARN] cellContacts: only one side has " *
             "timepoints for $(target) — searching across all frames")
-        min_dist, contactid = _nearest_contacts(aCoords, aT, bCoords, bLabels, bT)
+        min_dist, contactid = _nearest_contacts(aCoords, aT, bCoords, bLabels, bT;
+                                                keys = ([(value_name, l) for l in aLabels], bKeys))
         contact = Float64.(min_dist .<= p.maxContactDist)
         out[!, "$(pop_type).cell.contact#$(target)"]      = contact
         out[!, "$(pop_type).cell.min_distance#$(target)"] = min_dist
@@ -166,6 +177,7 @@ function _run_task(::CellContacts, img::CciaImage, params::Dict{String,Any};
         on_log("[INFO] cellContacts: $(Int(sum(contact)))/$(length(aLabels)) A cells in contact with " *
                "$(target) (≤$(p.maxContactDist)µm).")
     end
+    _clear_contacts!(img, value_name, pop_type, skipped, aLabels; on_log)
     isempty(targets) && (on_log("[ERROR] cellContacts: no B cells for $(p.popsB)"); return nothing)
     # containment is a mesh-route measure on the same column set (CONTAINMENT_COLS, contact_targets.jl)
     stale = ["$(pop_type).cell.$(k)#$(t)" for t in targets for k in CONTAINMENT_COLS]

@@ -1257,8 +1257,8 @@ def carry_valid_box(src, dst):
     So a caller does not branch on any of this — `carry_valid_box(im_path, staging)` is correct
     unconditionally, and self-refuses in the modes where carrying would be a precise-looking lie
     (e.g. `segment.branching` keeps Z in 3D and drops it when flattening; the same call is right
-    both ways). Absent is always SAFE — a consumer reads None as "all valid" and merely does more
-    work, never the wrong work.
+    both ways). Absent, a consumer reads None as "all valid": one that skips padding merely does
+    more work, one that measures the frame counts the padding as image (`docs/ARCHITECTURE.md`).
     """
     try:
         gs = zarr.open_group(series_base(src), mode='r')

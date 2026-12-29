@@ -20,7 +20,7 @@ const _CONTACT_QC_FUNS = ("spatialAnalysis.cellContacts", "spatialAnalysis.conta
 
 The `min_distance#` columns of this cell table that hold µm at another pixel size than the image has now:
 the last finished contacts run that wrote the column logged another `env.scale`. What a run wrote is its
-`env.distanceColumns` (a target without cells is skipped and keeps its old column), or, before that was
+`env.distanceColumns` (a target without cells is skipped, and its old column emptied), or, before that was
 logged, what its params name. A column whose run or scale the log doesn't have is left out (unknown).
 The frame interval is not compared: a distance has none.
 """
@@ -89,6 +89,26 @@ end
 # analysis-runs listing deletes (`_contact_cols`, with containment always, as a past run may have it).
 _contact_col_names(pt, t; contained::Bool = true) =
     String["$(pt).cell.$(k)#$(t)" for k in ("contact", "min_distance", "contact_id", (contained ? CONTAINMENT_COLS : ())...)]
+
+# A target the run skipped (no cells left, or none that could be meshed) keeps nothing of an earlier run: its
+# contacts would go on describing cells it no longer holds. Its columns read as a frame without a target cell
+# does: for each A cell (`labels`) no distance and not in contact. Containment and approach measures go.
+function _clear_contacts!(img, value_name, pop_type, targets, labels; on_log = _ -> nothing)
+    path = img_label_props_path(img, value_name)
+    obs = col_names(label_props(path); data_type = :obs)
+    old = filter(t -> "$(pop_type).cell.contact#$(t)" in obs, targets)
+    isempty(old) && return
+    n = length(labels)
+    out = DataFrame("label" => labels)
+    for t in old, (kind, v) in ("contact" => 0.0, "min_distance" => NaN, "contact_id" => 0.0)
+        out[!, "$(pop_type).cell.$(kind)#$(t)"] = fill(v, n)
+    end
+    label_props(path) |> drop_obs(["$(pop_type).cell.$(k)#$(t)" for t in old for k in CONTAINMENT_COLS]) |>
+        add_obs(out) |> save!
+    drop_stale_approach!(img, value_name, pop_type, old; on_log)
+    on_log("[INFO] Emptied the earlier run's contact columns of $(join(old, ", "))")
+    nothing
+end
 
 # The cell-table columns a contact run writes on `img`, named as the runs name them: what
 # `task_written_columns` answers for both routes, so `run_write_check` can tell new columns from taken
