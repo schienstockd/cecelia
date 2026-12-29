@@ -179,4 +179,17 @@ describe('Find leads entry', () => {
     const out = [...host.querySelectorAll<HTMLElement>('button, input, h4, .le-plot, .le-notes > *')].filter(e => e.getBoundingClientRect().right > right + 1)
     expect(out.map(e => e.outerHTML.slice(0, 80))).toEqual([])
   })
+
+  it('group names under the small plot stay apart, and the measure’s name fits beside it', async () => {
+    const cases = [{ sides: ['slow', 'long migrating'] as [string, string], measureLabel: 'ellipticity prolate (track mean)' }, { sides: ['Meandering', 'Directed'] as [string, string] },
+                   { sides: ['Population 2', 'Population 1'] as [string, string] }]
+    for (const c of cases) {
+      const host = await mount(leadsMeta({ leads: [leadItem(c)] }), 420)
+      const box = (e: Element) => e.getBoundingClientRect(), plot = box(host.querySelector('.le-plot')!)
+      const [a, b] = [...host.querySelectorAll('.le-plot [aria-label="x-axis tick label"] text')].map(box)
+      expect(a.right, c.sides.join()).toBeLessThan(b.left)
+      const title = box(host.querySelector('.le-plot [aria-label="y-axis label"] text')!)
+      expect([title.top >= plot.top, title.bottom <= plot.bottom, title.left >= plot.left - 1]).toEqual([true, true, true])
+    }
+  })
 })

@@ -237,7 +237,7 @@ const _IMAGE_AGGS = ("mean", "median", "sum")   # sum = each image's total
 
 # One entry of `plots` → a `SlotContent`. Every rejection names the offending value AND what was
 # available, because the caller is an agent that can correct itself if told what the options are.
-function _expand_plot(specs::AbstractDict, pops::AbstractDict, raw, i::Int; resolved = nothing)
+function _expand_plot(specs::AbstractDict, pops::AbstractDict, raw, i::Int; resolved = nothing, measure_checked::Bool = false)
     raw isa AbstractDict || throw(BoardSpecError("plots[$i] must be an object"))
     d = Dict{String,Any}(string(k) => v for (k, v) in pairs(raw))
 
@@ -263,7 +263,7 @@ function _expand_plot(specs::AbstractDict, pops::AbstractDict, raw, i::Int; reso
     measure = _bs_str(get(d, "measure", nothing))
     if isempty(measure)
         measure = _bs_str(get(ds, "measure", nothing))
-    elseif !isempty(opts) && !(measure in opts)
+    elseif !measure_checked && !isempty(opts) && !(measure in opts)
         throw(BoardSpecError(
             "plots[$i]: \"$id\" does not carry measure \"$measure\". Offers: $(join(opts, ", "))"))
     end
@@ -669,6 +669,9 @@ the track plots, HMM/motif cards, a rendered figure by file name, and the cluste
 same run (`popType` + `suffix`), which becomes the board's `shared.clustPopType`/`clustSuffix`. Any plot
 may carry a `title` (the slot caption).
 
+`measure_checked`: the caller knows the panel can draw the measure, so the plot's own list isn't asked. For a lead's plot, whose
+measure is a column of the images (`leads_plot`).
+
 `resolved_pops` (a vector, optional) collects every population stored under a different path than the
 spec named — `{plot, asked, stored}`, see `board_pop_ref` — so the caller can report the substitution.
 
@@ -692,6 +695,7 @@ function expand_board(proj::CciaProject, name::AbstractString, plots; template::
                       image_uids::Union{Vector{String},Nothing} = nothing,
                       figures::Union{Vector{String},Nothing} = nothing,
                       analyses = nothing,
+                      measure_checked::Bool = false,
                       resolved_pops::Union{AbstractVector,Nothing} = nothing)
     isempty(strip(String(name))) && throw(BoardSpecError("the board needs a name"))
     plots isa AbstractVector || throw(BoardSpecError("`plots` must be a list"))
@@ -733,7 +737,7 @@ function expand_board(proj::CciaProject, name::AbstractString, plots; template::
         elseif haskey(BOARD_VIEWS_UNSUPPORTED, key)
             throw(BoardSpecError("plots[$i]: \"$key\" cannot be authored — $(BOARD_VIEWS_UNSUPPORTED[key])"))
         else
-            contents[i] = _expand_plot(specs, available, d, i; resolved = resolved_pops)
+            contents[i] = _expand_plot(specs, available, d, i; resolved = resolved_pops, measure_checked)
         end
     end
 

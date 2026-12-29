@@ -85,6 +85,21 @@ export function fitTickLabels(labels: readonly unknown[], maxPx: number, measure
   return { format: fit, titles: Object.keys(titles).length ? titles : null }
 }
 
+/**
+ * A label broken between words onto lines of at most `chars` letters, for a chart whose labels stay
+ * level. What doesn't fit on `lines` of them is shortened in the middle (`fitLabel`).
+ */
+export function wrapLabel(label: string, chars: number, lines = 2): string {
+  const short = (s: string) => fitLabel(s, chars, t => t.length, 'middle')
+  const out: string[] = []
+  for (const word of label.split(/\s+/)) {
+    const last = out.length - 1
+    if (last >= 0 && `${out[last]} ${word}`.length <= chars) out[last] += ` ${word}`
+    else out.push(word)
+  }
+  return [...out.slice(0, lines - 1), ...(out.length >= lines ? [out.slice(lines - 1).join(' ')] : [])].map(short).join('\n')
+}
+
 /** Observable Plot's facet (`fx`) band: inner padding 0.1, no outer padding. */
 export const FACET_PADDING_INNER = 0.1
 /** Clear space kept between neighbouring facet headers, px. */

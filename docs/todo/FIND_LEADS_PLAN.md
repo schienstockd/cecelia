@@ -189,7 +189,10 @@ FindLeadsButton ─ POST /api/leads/start ─ turn 1 (find)      ─ MCP `compar
   - The second turn has no tools. It picks from a list without the measures built from the compared one.
   - A comparison that nobody named but that looked different and failed a check is listed under "Did not hold up" (at most five).
   - Dropping needs a reason. The decision is on the entry's meta; the text does not change.
-  - A lead whose measure no plot offers, or whose comparison leaves out movies (they hold only one of the populations, or have
+  - A cell measure has the Cell properties plot for speed, turning angle, markers, size and shape. A size or shape measure
+    needn't be on every image: a lead's panel keeps its measure. Boards an agent makes take the plot's own list only.
+  - A lead whose measure no plot offers (such as depth, a measure's mean over its track, a windowed speed), whose populations it doesn't
+    take (all cells of a segmentation), or whose comparison leaves out movies (they hold only one of the populations, or have
     no replicate), has no plot and says why.
   - Everything on a lead is turned so that its second side is the higher one, as the sentence reads. The text names measures in
     words and counts mice, not "replicates"; column names stay in the meta.
