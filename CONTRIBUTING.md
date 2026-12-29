@@ -12,6 +12,17 @@ first.
 - **Larger changes** → open an issue to discuss the design *before* writing code,
   so effort isn't wasted on something that doesn't fit the architecture.
 
+## How a request gets in
+
+What Cecelia covers is in [README → Scope](README.md#scope). Within that:
+
+1. A real user with data and a question.
+2. A recipe or preset first.
+3. Core code only if it serves at least two recipes.
+4. One lab's format or method goes in a plugin.
+5. What a maintained tool already does, Cecelia imports its output.
+6. Otherwise no, dated in [`docs/FUTURE.md`](docs/FUTURE.md).
+
 ## Architecture is non-negotiable
 
 The layer boundaries are deliberate and enforced: analysis logic lives only in
@@ -29,6 +40,7 @@ The full workflow — branching, commits, PRs, and releases — is documented in
   `docs/`, `chore/`, `refactor/`). **Never commit or push to `main` directly** —
   everything lands via a pull request.
 - Keep a branch scoped to one logical change.
+- Every change is checked against [`docs/MAINTAINABILITY.md`](docs/MAINTAINABILITY.md).
 - **Every change ships with tests and docs.** The package must stay verifiable
   headlessly from the Julia REPL, without the GUI.
 
