@@ -7,12 +7,12 @@ tissues a run would cut.
 The detection runs on a low-resolution pyramid level (~10 µm/px): tissue outlines are millimetres
 across, so full resolution would only cost time. Steps:
 
-1. **Tissue signal** (fluorescence): every picked channel measured above its own glass level,
-   scaled to its tissue's typical level (dust cannot set it), then averaged — a tissue
+1. **Tissue signal** (fluorescence): every picked channel, its glass flattened, measured above that
+   level, scaled to its tissue's typical level (dust cannot set it), then averaged — a tissue
    that is dim in DAPI but bright in another marker still counts; a channel with no contrast is left
    out. Z is max-projected.
-2. **Foreground**: smoothed, thresholded at a fraction of Otsu, gaps closed, holes filled, specks
-   dropped.
+2. **Foreground**: smoothed, thresholded at a fraction of Otsu but never inside the glass noise, gaps
+   closed, holes filled, specks dropped.
 3. **Pieces**: an over-seeded watershed on the foreground's distance transform.
 4. **Merge pieces into tissues** (`_agglomerate`): touching pieces stay together unless the neck
    between them is narrow compared with both sides (`neck < splitNeck × either half-width` —
@@ -27,9 +27,15 @@ lie closer than that along their whole shared edge read as one — the neck test
 Sections that touch only in places (the usual case) still come apart. A higher threshold tightens the
 foreground and opens such gaps.
 
-**Limit:** each channel's glass is one level, read from the slide edge. Glass whose brightness ramps
-across the scan (uneven illumination, not flat-field corrected) reads its ramp as noise, and its
-bright side can come out as a tissue; flat-field correct such a scan first.
+**Limit:** uneven illumination is taken off each channel as one smooth surface (a plane or a quadratic,
+fitted to the glass along the slide edge: `_flat_glass`). Light of another shape (a bright spot inside
+the scan, a bright corner) is left as it is, and its bright side can come out as a tissue; flat-field
+correct such a scan first.
+
+**Limit:** a section dimmed to nothing by saturated debris or an overexposed section in the same channel is
+found only when it lies clear of it and is at least 1.75× as bright as the glass, camera offset included
+(`_hidden_section`). One under the debris cannot be told from the debris's glow, nor a dimmer one from a
+brighter camera tile.
 
 Tissues are numbered in reading order (rows top to bottom, left to right within a row), so the
 preview's numbers are the output images' numbers.
@@ -113,20 +119,103 @@ DUST_MAX_PX = int(round(SPECK_MM2 / (DETECT_TARGET_UM / 1000.0) ** 2))
 _GROW = np.ones((3, 3), bool)
 
 
-def _tissue_level(c, scanned, cut):
-    """A channel's typical tissue level: the median of its pixels above `cut` that belong to a region
-    of at least `DUST_MAX_PX` once grown by one pixel — a section, solid or speckled (its bright pixels
-    are a pixel or two apart), not dust (isolated specks and small clumps). How much of the slide is
-    tissue does not matter, nor how much is dust. No such region (no tissue, or all of it tiny): the
-    99.5th percentile of the scanned pixels."""
+def _sections(px):
+    """The pixels of `px` that belong to a region of at least `DUST_MAX_PX` once grown by one pixel —
+    a section, solid or speckled (its bright pixels are a pixel or two apart), not dust (isolated
+    specks and small clumps)."""
     from scipy import ndimage as ndi
-    above = (c > cut) & scanned
-    lab, n = ndi.label(ndi.binary_dilation(above, _GROW))
-    if n:
-        tissue = above & (np.bincount(lab.ravel()) >= DUST_MAX_PX)[lab]   # above is never label 0
-        if tissue.any():
-            return float(np.median(c[tissue]))
-    return float(np.percentile(c[scanned], 99.5))
+    lab, n = ndi.label(ndi.binary_dilation(px, _GROW))
+    if not n:
+        return np.zeros_like(px)
+    return px & (np.bincount(lab.ravel()) >= DUST_MAX_PX)[lab]   # px is never label 0
+
+
+def _tissue_level(c, scanned, cut):
+    """A channel's typical tissue level: the median of its pixels above `cut` that belong to a section
+    (`_sections`) — how much of the slide is tissue does not matter, nor how much is dust. No section
+    above `cut` (no tissue, or all of it tiny): the 99.5th percentile of the scanned pixels."""
+    tissue = _sections((c > cut) & scanned)
+    return float(np.median(c[tissue])) if tissue.any() else float(np.percentile(c[scanned], 99.5))
+
+
+#: Cuts tried for a section a saturated speck hides (`_channel_cut`).
+RECUT_ROUNDS = 5
+
+
+#: A section hidden by a saturated speck stands at least this share of the glass level above the glass:
+#: uneven light (a brighter camera tile or corner) scales the glass by less (`_hidden_section`).
+HIDDEN_MIN_GLASS_FRAC = 0.75
+
+
+def _log_otsu_cut(vals, lo):
+    """Otsu's cut on `log1p(vals - lo)` of the values above the floor `lo` (`lo` when there are none)."""
+    from skimage.filters import threshold_otsu
+    off = vals[vals > lo] - lo
+    return lo + (float(np.expm1(threshold_otsu(np.log1p(off)))) if off.size else 0.0)
+
+
+def _channel_cut(c, scanned, rim, raw=None):
+    """`(cut, bg, sd, level, hidden)` for one channel: Otsu's cut on log values, floored by the glass
+    (`_glass_cut`), the tissue level above it (`_tissue_level`), and the sections a saturated speck
+    hid: a list of `(mask, level, bg)`.
+
+    Otsu on log values, so bright specks (dust, precipitate) cannot drag the cut above the tissue — on
+    a linear scale a few percent of dust 20× brighter than the tissue is the class Otsu splits off; on a
+    log scale the tissue is. Not clipped first: a clip at a high percentile is the glass on a slide whose
+    tissue covers less than the clipped share. Pixels AT the channel's floor were clipped there (a
+    background-subtracted channel's glass) and say nothing about where glass ends: on a log scale they
+    are a class of their own, so they are left out.
+
+    A saturated speck big enough to count as a section (a clump of debris) is several log units above
+    a dim section, so Otsu can split the speck off and leave the section below the cut, where the
+    speck alone sets the level and the section scales to ~0. So when what is above the cut is saturated
+    (its median ties with the maximum of `raw`, the channel before `_flat_glass`; `c` when None), a
+    section it hides is looked for above the cut, then above Otsu's (glass-floored) cut of the pixels
+    below, and so on down (`_hidden_section`), clear of what is saturated or already found. Each gets its
+    own level; the rest of the channel keeps its own, so a glow round what is saturated is not taken for
+    tissue."""
+    vals = c[scanned]
+    lo = float(vals.min())
+    cut, bg, sd = _glass_cut(rim, _log_otsu_cut(vals, lo))
+    level = _tissue_level(c, scanned, cut)
+    raw = c if raw is None else raw
+    ceiling = float(raw[scanned].max())
+    above = raw[_sections((c > cut) & scanned)]
+    if above.size == 0 or float(np.median(above)) < ceiling:
+        return cut, bg, sd, level, []
+    taken = _sections((raw >= ceiling) & scanned)
+    found = []
+    lower, lower_bg = cut, bg
+    for _ in range(RECUT_ROUNDS):
+        hidden = _hidden_section(c, scanned, lower, taken, lower_bg)
+        if hidden is not None:
+            found.append((*hidden, lower_bg))
+            taken = taken | hidden[0]
+        vals = vals[vals <= lower]
+        if vals.size == 0:
+            break
+        trial, lower_bg, _ = _glass_cut(rim, _log_otsu_cut(vals, lo))
+        if trial >= lower:
+            break
+        lower = trial
+    return cut, bg, sd, level, found
+
+
+def _hidden_section(c, scanned, cut, taken, bg):
+    """`(mask, level)`: the sections (`_sections`) above `cut` clear of the `taken` pixels (saturated, or
+    a section already found), grown by one pixel, and their median; None when there is none. One that
+    touches them is left out: it may be their rim or glow. So is one under `HIDDEN_MIN_GLASS_FRAC` × the glass level `bg` above the glass: it
+    may be a brighter patch of glass."""
+    from scipy import ndimage as ndi
+    px = _sections((c > cut) & scanned)
+    lab, n = ndi.label(ndi.binary_dilation(px, _GROW))
+    clear = np.ones(n + 1, bool)
+    clear[0] = False
+    clear[np.unique(lab[taken])] = False
+    for t in np.flatnonzero(clear):
+        clear[t] = float(np.median(c[px & (lab == t)])) - bg >= HIDDEN_MIN_GLASS_FRAC * bg
+    px &= clear[lab]
+    return (clear[lab], float(np.median(c[px]))) if px.any() else None
 
 
 #: The glass/tissue cut is never below the glass level plus this many of its noise SDs.
@@ -177,15 +266,106 @@ def _glass_cut(rim, cut):
     return cut, bg, sd
 
 
+#: The slide's edge is read in stretches, this many a side (`_flat_glass`).
+SURFACE_STRETCHES = 16
+#: A stretch follows the glass surface when its level lies within this many pixel-noise SDs of it.
+SURFACE_MAX_OFF_SD = 0.5
+#: At least this share of the stretches must follow the surface, else it is not used.
+SURFACE_MIN_SHARE = 0.5
+#: A stretch this many pixel-noise SDs above the surface is tissue; at most this share may be neither
+#: that nor glass (a stretch half under a section).
+SURFACE_TISSUE_SD = 2.0
+SURFACE_UNCLEAR_SHARE = 0.1
+#: Surfaces tried (`_surface_coef`).
+SURFACE_TRIALS = 500
+#: The pixel noise is read from pixels this far apart.
+SURFACE_NOISE_LAG = 3
+
+
+def _surface_coef(a, med, noise):
+    """`(coef, glass)` of the surface `a @ coef` most of the stretch levels `med` agree on: surfaces
+    through random few stretches (a fixed seed), the one the most stretches follow
+    (`SURFACE_MAX_OFF_SD`), refitted to those. A least-squares fit to all of them would lean towards a
+    section covering part of the edge. None when it does not describe the glass: under
+    `SURFACE_MIN_SHARE` of the stretches follow it, or more than `SURFACE_UNCLEAR_SHARE` of them neither
+    follow it nor stand `SURFACE_TISSUE_SD` noise SDs above it, as tissue does."""
+    n, terms = a.shape
+    rng = np.random.default_rng(0)
+    picks = rng.permuted(np.tile(np.arange(n), (SURFACE_TRIALS, 1)), axis=1)[:, :terms]
+    glass = np.zeros(n, bool)
+    for pick in picks:
+        coef = np.linalg.lstsq(a[pick], med[pick], rcond=None)[0]
+        follow = np.abs(med - a @ coef) <= SURFACE_MAX_OFF_SD * noise
+        if follow.sum() > glass.sum():
+            glass = follow
+    if glass.sum() < terms:
+        return None
+    coef = np.linalg.lstsq(a[glass], med[glass], rcond=None)[0]
+    off = med - a @ coef
+    glass = np.abs(off) <= SURFACE_MAX_OFF_SD * noise
+    unclear = ~glass & (off < SURFACE_TISSUE_SD * noise)
+    if glass.mean() < SURFACE_MIN_SHARE or unclear.mean() > SURFACE_UNCLEAR_SHARE:
+        return None
+    return coef, glass
+
+
+def _flat_glass(c, frame):
+    """Channel `c` with uneven illumination taken off its glass: the simplest of a plane (a ramp across
+    the scan) and a quadratic (field-wide vignetting) in Y and X that describes the levels of stretches
+    of the slide-edge `frame` (`_surface_coef`), subtracted so the glass is level at its median.
+
+    `c` itself when level glass, or neither surface, describes them. Simplest first, because a quadratic
+    can also bend to follow a section that covers much of the edge.
+    The surface goes at most its own range on that glass above or below it: the scan's centre lies that
+    far out under a vignette, and where a section covers the frame an unbounded fit would run away."""
+    ny, nx = c.shape
+    vals = c[frame]
+    if vals.size == 0:
+        return c
+    n = SURFACE_STRETCHES
+    yi, xi = np.nonzero(frame)
+    _, stretch = np.unique((yi * n // ny) * n + xi * n // nx, return_inverse=True)
+    order = np.split(np.argsort(stretch, kind='stable'), np.cumsum(np.bincount(stretch))[:-1])
+
+    def terms(y, x):
+        y, x = 2.0 * y / max(ny - 1, 1) - 1, 2.0 * x / max(nx - 1, 1) - 1
+        return [np.ones_like(y * x), y, x, y * y, x * x, x * y]
+    a = np.stack(terms(np.array([yi[o].mean() for o in order]),
+                       np.array([xi[o].mean() for o in order])), axis=1)
+
+    k = SURFACE_NOISE_LAG
+    d = np.concatenate([(c[:, k:] - c[:, :-k])[frame[:, k:] & frame[:, :-k]],
+                        (c[k:] - c[:-k])[frame[k:] & frame[:-k]]])
+    noise = _glass_stats(d, np.inf)[1] / np.sqrt(2.0) if d.size else 0.0
+    if noise == 0:
+        return c                                                       # nothing to judge a fit by
+
+    def level(v):                    # the mean near the median: a median of whole counts is a whole count
+        m = np.median(v)
+        return float(v[np.abs(v - m) <= 3 * noise].mean())
+    med = np.array([level(vals[o]) for o in order])
+    if _surface_coef(a[:, :1], med, noise) is not None:
+        return c                                                       # level glass
+    found = _surface_coef(a[:, :3], med, noise) or _surface_coef(a, med, noise)
+    if found is None:
+        return c
+    coef, glass = found
+    fit = (a[:, :len(coef)] @ coef)[glass]
+    lo, hi = float(fit.min()), float(fit.max())
+    surface = sum(w * t for w, t in zip(coef, terms(np.arange(ny)[:, None], np.arange(nx)[None, :])))
+    return (c - (np.clip(surface, 2 * lo - hi, 2 * hi - lo) - float(np.median(fit)))).astype(c.dtype)
+
+
 def tissue_signal(planes):
     """`planes` [C, Y, X] → one [Y, X] float map, 0 on glass, towards 1 on tissue. Fluorescence:
     tissue is brighter than the glass.
 
     Each channel is measured above its own glass level — the median of the slide-edge frame's pixels
-    below the channel's cut (`_glass_cut`: Otsu's, never inside the glass noise), so a section that
+    below the channel's cut (`_channel_cut`: Otsu's, never inside the glass noise), so a section that
     runs along the edge cannot pass for glass —
     scaled to its tissue's typical level (`_tissue_level`: dust cannot set it, however much of the
-    slide it covers), clipped to 1, and averaged over the channels. A channel whose contrast is under
+    slide it covers; a section hidden by a saturated speck to its own), clipped to 1, and averaged over
+    the channels. A channel whose contrast is under
     `MIN_CONTRAST_SD` noise SDs of the edge is left out, so a blank or offset channel cannot lift the
     glass into the foreground (when every channel is, all are used). Pixels the
     scanner skipped (exact zero in every channel, while most of the slide edge is not) are 0."""
@@ -200,26 +380,19 @@ def tissue_signal(planes):
     if scanned[edge].mean() < 0.5:
         scanned = np.ones_like(scanned)
     frame = edge & scanned
-    from skimage.filters import threshold_otsu
     scaled, flat = [], []
     for c in planes:
-        rim, vals = c[frame], c[scanned]
-        # the edge's glass: its pixels below the channel's own Otsu cut, so a section running along the
+        raw, c = c, _flat_glass(c, frame)
+        # the edge's glass: its pixels below the channel's own cut, so a section running along the
         # edge is not taken for glass
-        # Otsu on log values: bright specks (dust, precipitate) cannot drag the cut above the tissue —
-        # on a linear scale a few percent of dust 20× brighter than the tissue is the class Otsu splits
-        # off; on a log scale the tissue is. Not clipped first: a clip at a high percentile is the
-        # glass on a slide whose tissue covers less than the clipped share
-        # pixels AT the channel's floor were clipped there (a background-subtracted channel's glass)
-        # and say nothing about where glass ends: on a log scale they are a class of their own
-        lo = float(vals.min())
-        off = vals[vals > lo] - lo
-        cut = lo + (float(np.expm1(threshold_otsu(np.log1p(off)))) if off.size else 0.0)
-        cut, bg, sd = _glass_cut(rim, cut)
-        hi = _tissue_level(c, scanned, cut) - bg
+        _, bg, sd, level, hidden = _channel_cut(c, scanned, c[frame], raw)
+        hi = level - bg
         if hi <= 0:
             continue
-        (flat if hi < MIN_CONTRAST_SD * sd else scaled).append(np.clip((c - bg) / hi, 0, 1))
+        x = np.clip((c - bg) / hi, 0, 1)
+        for mask, own_level, own_bg in hidden:
+            x[mask] = np.clip((c[mask] - own_bg) / (own_level - own_bg), 0, 1)
+        (flat if hi < MIN_CONTRAST_SD * sd else scaled).append(x)
     use = scaled or flat
     for x in use:
         out += x
@@ -390,18 +563,42 @@ def _reading_order(props):
     return [p.label for p in order]
 
 
+def _foreground(signal, px_um, threshold_adjust):
+    """Boolean foreground of a tissue signal, before gaps are closed: the smoothed signal above
+    `threshold_adjust` × Otsu's cut, raised out of the glass noise at the slide edge (`_glass_cut`): a
+    section of a fraction of a percent of the slide is too small a class for Otsu, whose better split
+    is then the noise, and the whole slide came out as one tissue. Floored after the adjustment: a lower
+    threshold picks up fainter tissue, never the noise.
+
+    Glass is what lies under 1 / `MIN_CONTRAST_SD` of the tissue level there: a channel counts only when
+    its noise SD is less than that, so a dim section at the edge is not read as glass. An edge that is
+    mostly exact zeros (a background-subtracted image) has no noise to read."""
+    from skimage import filters
+    sig = filters.gaussian(signal, SMOOTH_UM / px_um)
+    if not np.any(sig > 0):
+        return np.zeros(signal.shape, bool)
+    otsu = float(filters.threshold_otsu(sig))
+    cut = otsu * threshold_adjust
+    rim = sig[_glass_frame(sig.shape)]
+    top = min(otsu, 1.0 / MIN_CONTRAST_SD)
+    lit = rim[rim > 0]
+    if lit.size >= 0.5 * rim.size and np.mean(lit <= top) >= GLASS_FRAME_MIN_SHARE:
+        floor, bg, sd = _glass_cut(lit, top)
+        # a raised cut is the floor; one already above it says only where the glass is
+        cut = max(cut, floor if floor > top else bg + GLASS_CUT_SD * sd)
+    return sig > cut
+
+
 def split_tissue_labels(signal, px_um, params: SplitParams):
     """Tissue labels on the detection level: `(labels uint16 [Y, X], areas_mm2 {label: mm²})`,
     numbered 1..N in reading order. 0 = background. Pure — no I/O."""
     from scipy import ndimage as ndi
-    from skimage import filters, measure, morphology, segmentation
+    from skimage import measure, morphology, segmentation
 
     px2_mm2 = (px_um / 1000.0) ** 2
-    sig = filters.gaussian(signal, SMOOTH_UM / px_um)
-    if not np.any(sig > 0):
+    fg = _foreground(signal, px_um, params.thresholdAdjust)
+    if not fg.any():
         return np.zeros(signal.shape, np.uint16), {}
-    th = filters.threshold_otsu(sig) * params.thresholdAdjust
-    fg = sig > th
     # closed on an edge-padded copy: past the image border is unknown, not glass — closing against a
     # glass border would shave the closing radius off a tissue that runs off the edge
     r = max(int(round(CLOSE_UM / px_um)), 1)
