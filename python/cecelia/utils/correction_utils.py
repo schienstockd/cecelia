@@ -57,6 +57,15 @@ _FFT_WORKERS = max(1, min(8, os.cpu_count() or 1))
 DRIFT_DEFAULT_MAX_LAG = 3
 DRIFT_DEFAULT_SMOOTHNESS = 0.5
 
+# A sample that reverses every 2-3 frames is the one thing that prior gets wrong: the flattened fit
+# rejects the correct pairs as outliers (#3250). So where the fit misses its pairs by more than
+# DRIFT_REFIT_PX on average, the pairs are fitted again with the prior at DRIFT_REFIT_SMOOTHNESS (it then
+# only places frames no pair reaches), and that fit is used if it misses them by under half as much.
+# Not used outright: on real movies whose pairs contradict each other it misses them by 0.6-0.95 times
+# as much and can land 27 px away (4kS67f/3w4IY5), and nothing says it is the better one.
+DRIFT_REFIT_PX = 0.25
+DRIFT_REFIT_SMOOTHNESS = 0.01
+
 # Default cap on |angle| from the FIRST frame for the `sitkRigid` estimator (see `sitk_estimate_rigid`):
 # every fit is against frame 0, so a slow steady rotation reaches the cap too.
 # Above this, the frame is marked interpolated and its (angle, translation) is predicted from its
@@ -589,8 +598,31 @@ def _solve_drift_trajectory_per_plane(pairs_by_z, n_t, n_z,
     return positions, weights_by_z
 
 
+def _pair_misfit(pairs, positions, quality=None):
+    """Mean disagreement (px) of the pairs above the quality gate with ``positions``, each counted as at
+    most 1 px: how much of the measurements a fit follows, not how far off its outliers are."""
+    res = drift_residuals(pairs, positions)
+    if quality is not None:
+        res = res[_quality_gate(quality) > 0]
+    return float(np.minimum(res, 1.0).mean()) if len(res) else 0.0
+
+
 def _solve_drift_trajectory(pairs, n_t, n_dim, smoothness=DRIFT_DEFAULT_SMOOTHNESS,
                             robust=True, n_iter=8, quality=None):
+    """`_fit_drift_trajectory`, repeated almost without its prior where the prior overruled pairs that
+    agree with each other (`DRIFT_REFIT_PX`). Returns ``(positions, weights)``."""
+    fit = _fit_drift_trajectory(pairs, n_t, n_dim, smoothness, robust, n_iter, quality)
+    if not robust or smoothness <= DRIFT_REFIT_SMOOTHNESS:
+        return fit
+    misfit = _pair_misfit(pairs, fit[0], quality)
+    if misfit <= DRIFT_REFIT_PX:
+        return fit
+    refit = _fit_drift_trajectory(pairs, n_t, n_dim, DRIFT_REFIT_SMOOTHNESS, robust, n_iter, quality)
+    return refit if _pair_misfit(pairs, refit[0], quality) < misfit / 2 else fit
+
+
+def _fit_drift_trajectory(pairs, n_t, n_dim, smoothness=DRIFT_DEFAULT_SMOOTHNESS,
+                          robust=True, n_iter=8, quality=None):
     """Absolute per-frame positions from redundant pairwise measurements.
 
     Each measurement is one linear equation, ``pos[j] - pos[i] = shift``, and with more than one lag
@@ -1999,18 +2031,123 @@ def _af_subtract(slab, subtract_val):
 #: rides along because the same pass already has the histograms, and input saturation is the one thing
 #: about this correction worth warning about.
 AfWeightStats = collections.namedtuple('AfWeightStats',
-                                       'backgrounds alphas saturated exponent nbins af_levels af_leaks',
-                                       defaults=(None, None))
+                                       'backgrounds alphas saturated exponent nbins af_levels af_leaks bins',
+                                       defaults=(None, None, None))
 #: ``af_levels`` maps an AF-REFERENCE channel to one ``(level, sigma)`` per `AF_MASK_SCALES_UM` scale —
 #: the median and robust noise of its smoothed field at that scale (`af_mask_levels`). ``None`` / absent when no combination names one; the default keeps
 #: every caller that builds the tuple without an AF channel unchanged. ``af_leaks`` maps a reference to
 #: ``{source: alpha}`` — how much of each non-reference channel leaks INTO it (`af_reference_field`).
+#: ``bins`` maps a channel of a FLOATING-POINT image to its histogram's ``(lowest value, bin width, bins,
+#: continuous)`` (`_float_bins`); ``None`` for an integer image, whose bins are its counts.
+
+
+#: Fine bins of a floating-point channel whose values are neither counts nor levels, and the coarsest they
+#: are read at (`_float_background`).
+AF_FLOAT_BINS = 1 << 16
+AF_FLOAT_COARSE_BINS = 1 << 8
+
+#: The bins are fine enough once the darkest `AF_FLOAT_DARK_PCT` of the voxels reach over this many of
+#: them. A fifth: less than the background's share of most frames, and more than the share of the rim that
+#: smoothing leaves around a drift border (about 3% of a 512 px frame, up to 20% of a 256 px one at sigma 4).
+AF_FLOAT_RESOLVED = 16
+AF_FLOAT_DARK_PCT = 20.0
+
+
+def _level_count(values, lo, hi):
+    """Steps between ``lo`` and ``hi`` when ``values`` are evenly spaced levels (an integer image that
+    *Bit depth* rescaled to 0-1), else None. The first estimate is the lowest gap of one step, where a
+    float32 is most precise; it is refined over ever longer spans, because the rounding of one gap,
+    multiplied over 65535 levels, is itself many levels."""
+    u = np.unique(np.append(values, (lo, hi)))
+    if u.size < 3:
+        return None
+    gaps, d = np.diff(u), u - u[0]
+    step = gaps[np.argmax(gaps < 1.5 * gaps.min())]
+    if d[-1] / step > 2 * 65535:
+        return None
+    span = 8.0
+    while span < 2 * d[-1] / step:
+        near = d[d <= span * step]
+        k = np.rint(near / step)
+        if k[-1] > 0:
+            step = float((near * k).sum() / (k * k).sum())
+        span *= 2
+    n = int(np.rint(d[-1] / step))
+    at = d / d[-1] * n
+    return n if 0 < n <= 65535 and np.abs(at - np.rint(at)).max() < 0.1 else None
+
+
+def _float_bins(data, dim_utils, channels, timepoints):
+    """``{channel: (lowest value, bin width, bins, continuous)}`` for the histograms of a floating-point image.
+
+    One bin per level where the values are levels: whole counts, or an integer image rescaled. Finer bins
+    would leave some empty, which the triangle threshold takes for the end of the background. Also one per
+    count where the values reach 255, so an image in counts is corrected as its integer version is.
+    Otherwise `AF_FLOAT_BINS` across the range, which `_float_background` reads coarser."""
+    out = {}
+    per_frame = max(1, 200_000 // max(1, len(timepoints)))
+    for ch in channels:
+        lo, hi, sample, whole = np.inf, -np.inf, [], True
+        for t in timepoints:
+            v = _af_slab(data, dim_utils, ch, t).ravel()
+            v = v[np.isfinite(v)].astype(np.float64)
+            if v.size:
+                lo, hi = min(lo, float(v.min())), max(hi, float(v.max()))
+                whole = whole and bool((v == np.rint(v)).all())
+                sample.append(v[_even_positions(v.size, per_frame)])
+        if not hi > lo:
+            out[ch] = (lo if sample else 0.0, 1.0, 1, False)
+        elif whole or hi >= 255:
+            lo = np.floor(lo)
+            width = max(1.0, (hi - lo) / 65535)
+            out[ch] = (float(lo), width, int(np.rint((hi - lo) / width)) + 1, False)
+        else:
+            n = _level_count(np.concatenate(sample), lo, hi)
+            out[ch] = ((lo, (hi - lo) / n, n + 1, False) if n
+                       else (lo, (hi - lo) / (AF_FLOAT_BINS - 1), AF_FLOAT_BINS, True))
+    return out
+
+
+def _float_hist(values, lo, width, nbins):
+    """Counts of ``values`` in ``nbins`` bins centred on ``lo + i * width``. What rounds to zero is left
+    out, as `background_threshold` leaves out an integer image's zero bin; so is anything non-finite."""
+    v = np.asarray(values, dtype=np.float64).ravel()
+    v = v[np.isfinite(v)]
+    v = v[np.rint(v / width) != 0]
+    return np.bincount(np.clip(np.rint((v - lo) / width), 0, nbins - 1).astype(np.int64), minlength=nbins)
+
+
+def _float_background(hist, lo, width, continuous, method):
+    """The background level of a `_float_hist`, in the image's units.
+
+    A ``continuous`` channel has no natural bin. The histogram is read at 256 bins across the range, as an
+    8-bit image is, and four times finer until its darkest voxels are resolved: a voxel thousands of times
+    brighter than the background otherwise puts the background in one bin, whatever share of the image
+    it fills. Not finest at once: bins much finer than the noise spread the background so thinly that any
+    small group at one value outnumbers it, such as the rim smoothing leaves around a drift-corrected
+    frame."""
+    if method == 'none' or not hist.any():
+        return 0.0
+    n = AF_FLOAT_COARSE_BINS if continuous else hist.size
+    dark = intensity_utils.hist_percentile(hist, AF_FLOAT_DARK_PCT)
+    while n < hist.size and dark * n // hist.size < AF_FLOAT_RESOLVED:
+        n *= 4
+    per = hist.size // n
+    level = intensity_utils.background_threshold(hist.reshape(n, per).sum(axis=1), method, ignore_zero=False)
+    return float(lo + (level * per + (per - 1) / 2) * width)
 
 
 def _between_ends(filled, axis):
     """True from the first to the last True of ``filled`` along ``axis``."""
     back = np.flip(np.logical_or.accumulate(np.flip(filled, axis), axis=axis), axis)
     return np.logical_or.accumulate(filled, axis=axis) & back
+
+
+def _image_area(a, y_ax, x_ax):
+    """The rows and columns of each plane between the channel's outermost values, as a mask over ``a``:
+    beyond them is the empty border drift correction adds."""
+    rows = _between_ends((a != 0).any(axis=x_ax, keepdims=True), y_ax)
+    return np.broadcast_to(rows & _between_ends((a != 0).any(axis=y_ax, keepdims=True), x_ax), a.shape)
 
 
 def _even_positions(size, n):
@@ -2126,9 +2263,9 @@ def af_mask_levels(values):
     """``(level, sigma)`` of a sample of ONE scale's smoothed-reference values: median and MAD-sigma.
 
     Robust on purpose — the AF structures ARE the tail, and a mean/std would move with how much AF the
-    tissue happens to contain. Falls back to the plain std when the MAD is zero (a reference that is
-    flat over more than half the image), and to 0 when that is zero too, which `af_mask` reads as
-    "nothing to mask"."""
+    tissue happens to contain. The empty border of an image is left out before this (`_image_area`). Falls
+    back to the plain std when the MAD is still zero (single photons on an otherwise zero reference), and
+    to 0 when that is zero too, which `af_mask` reads as "nothing to mask"."""
     v = np.asarray(values, dtype=np.float64).ravel()
     if v.size == 0:
         return 0.0, 0.0
@@ -2213,7 +2350,8 @@ def af_weight_stats(
 
     ``saturated`` is the fraction of each channel's voxels sitting at the dtype maximum, i.e. clipped
     on acquisition. It is free here (the histograms are already built) and it is the honest QC signal
-    for this task: a clipped voxel's true value is gone, and no correction recovers it.
+    for this task: a clipped voxel's true value is gone, and no correction recovers it. 0 for a
+    floating-point image, which has no such maximum. Its backgrounds are in its own units (`_float_bins`).
 
     ``af_channels`` are AF-REFERENCE channels (`af_correct_frame`'s mask). For each one the same pass
     smooths every frame it reads (`af_mask_field`, on the FULL frame — the stride is applied after, so
@@ -2230,7 +2368,6 @@ def af_weight_stats(
 
     dt = data.dtype
     integer = np.issubdtype(dt, np.integer)
-    nbins = (int(np.iinfo(dt).max) + 1) if integer else 256
 
     # dict.fromkeys dedupes while keeping order: a channel named twice must not be counted twice, and
     # a target listed inside its own competitors would otherwise square that term into the denominator
@@ -2256,6 +2393,10 @@ def af_weight_stats(
     # every channel's smoothed field is sampled when there is a reference: the sources' fields are what
     # the leak correction subtracts, so the levels need them at the same positions
     mask_samples = {ch: [] for ch in channels} if af_channels else {}
+    # Each reference's image area at those positions: the border drift correction adds would pull its level
+    # and noise to 0. By position and not by value: where few photons are counted most of the background is
+    # 0, in every channel, and without those zeros the threshold lands on the AF structures.
+    mask_area = {ch: [] for ch in af_channels}
 
     # Per-frame quota for the PAIRED sample the bleedthrough fit needs. A histogram is a marginal and
     # cannot answer a joint question, so the pairs have to be carried out of this loop — the alternative
@@ -2263,7 +2404,9 @@ def af_weight_stats(
     quota = max(1, int(AF_ALPHA_MAX_SAMPLES) // max(1, len(ts))) if len(channels) > 1 else 0
     y_ax, x_ax = dim_utils.dim_idx('Y'), dim_utils.dim_idx('X')
 
-    hists = {ch: np.zeros(nbins, np.int64) for ch in channels}
+    bins = None if integer else _float_bins(data, dim_utils, channels, ts)
+    nbins = (int(np.iinfo(dt).max) + 1) if integer else max(b[2] for b in bins.values())
+    hists = {ch: np.zeros(nbins if integer else bins[ch][2], np.int64) for ch in channels}
     pairs = {ch: [] for ch in channels}
     inside = {ch: [] for ch in channels}
     # `on_progress(n, total)` per TIMEPOINT, not per channel-slab: this pass is one of the two
@@ -2274,13 +2417,16 @@ def af_weight_stats(
         for ch in channels:
             full = _af_slab(data, dim_utils, ch, t)
             a = _stride(full)
-            hists[ch] += np.bincount(np.clip(a, 0, nbins - 1).astype(np.int64).ravel(),
-                                     minlength=nbins)[:nbins]
+            hists[ch] += (np.bincount(np.clip(a, 0, nbins - 1).astype(np.int64).ravel(),
+                                      minlength=nbins)[:nbins] if integer
+                          else _float_hist(a, *bins[ch][:3]))
             if ch in mask_samples:
                 for i, f in enumerate(af_mask_field(full, sigmas)):
                     f = _stride(f).ravel()
                     step = max(1, f.size // max(1, min(mask_quota, f.size)))
                     mask_samples[ch].append((i, f[::step].astype(np.float64)))
+                if ch in mask_area:
+                    mask_area[ch].append(_image_area(a, y_ax, x_ax).ravel()[::step])
             if quota:
                 flat = a.ravel()
                 # the SAME positions in every channel, or the samples are not pairs at all. Evenly
@@ -2290,18 +2436,19 @@ def af_weight_stats(
                 if take is None:
                     take = _even_positions(flat.size, quota)
                 pairs[ch].append(flat[take].astype(np.float64))
-                # the rows and columns of each plane between the channel's outermost values: beyond them
-                # is the empty border drift correction adds
-                rows = _between_ends((a != 0).any(axis=x_ax, keepdims=True), y_ax)
-                cols = _between_ends((a != 0).any(axis=y_ax, keepdims=True), x_ax)
-                inside[ch].append((rows & cols).ravel()[take])
+                inside[ch].append(_image_area(a, y_ax, x_ax).ravel()[take])
         if on_progress is not None:
             on_progress(n_done, len(ts))
 
-    backgrounds = {ch: float(intensity_utils.background_threshold(hists[ch], background_method))
-                   for ch in channels}
-    saturated = {ch: float(hists[ch][nbins - 1]) / max(1.0, float(hists[ch].sum()))
-                 for ch in channels}
+    if integer:
+        backgrounds = {ch: float(intensity_utils.background_threshold(hists[ch], background_method))
+                       for ch in channels}
+        saturated = {ch: float(hists[ch][nbins - 1]) / max(1.0, float(hists[ch].sum()))
+                     for ch in channels}
+    else:
+        backgrounds, saturated = {}, {ch: 0.0 for ch in channels}
+        for ch, (lo, width, _n, continuous) in bins.items():
+            backgrounds[ch] = _float_background(hists[ch], lo, width, continuous, background_method)
     samples = ({ch: np.concatenate(v) for ch, v in pairs.items() if v}
                if quota and any(pairs.values()) else {})
     fit_samples = {ch: v for ch, v in samples.items() if ch in fit_channels}
@@ -2313,14 +2460,16 @@ def af_weight_stats(
         per_scale = {ch: [np.concatenate([x for j, x in v if j == i] or [np.zeros(0)])
                           for i in range(len(AF_MASK_SCALES_UM))]
                      for ch, v in mask_samples.items()}
-        coarse = {ch: v[0] for ch, v in per_scale.items()}
-        af_leaks = {r: af_reference_leaks(coarse, r, fit_channels) for r in af_channels}
-        af_levels = {r: tuple(af_mask_levels(f) for f in af_reference_field(
-                         {ch: np.stack(v) for ch, v in per_scale.items()}, r, af_leaks[r]))
-                     for r in af_channels}
+        af_leaks, af_levels = {}, {}
+        for r in af_channels:
+            area = np.concatenate(mask_area[r])
+            af_leaks[r] = af_reference_leaks({ch: v[0][area] for ch, v in per_scale.items()}, r,
+                                             fit_channels)
+            fields = af_reference_field({ch: np.stack(v) for ch, v in per_scale.items()}, r, af_leaks[r])
+            af_levels[r] = tuple(af_mask_levels(f[area]) for f in fields)
     return AfWeightStats(backgrounds=backgrounds, alphas=alphas, saturated=saturated,
                          exponent=int(exponent), nbins=nbins, af_levels=af_levels,
-                         af_leaks=af_leaks)
+                         af_leaks=af_leaks, bins=bins)
 
 
 #: The quantile of the AF reference read in each bin of source brightness when fitting the leak into
@@ -2612,8 +2761,9 @@ def af_correct_frame(slabs, target, stats, out_dtype, af_fields=None):
     # counts and forces 4.9% of real output to zero, against +0.002 and 4.0% when rounding. It mattered
     # less under the ratio, whose output was multiplied up by `rescale / ceiling` first.
     if np.issubdtype(np.dtype(out_dtype), np.integer):
-        out = np.rint(out)
-    return np.clip(out, 0, stats.nbins - 1).astype(out_dtype)
+        return np.clip(np.rint(out), 0, stats.nbins - 1).astype(out_dtype)
+    # no ceiling for a floating-point output: it never exceeds the input
+    return np.maximum(out, 0).astype(out_dtype)
 
 
 def _stream_corrected_channel(data, out, dim_utils, channel_idx, out_ch, competing_channel_idx,
@@ -2643,13 +2793,14 @@ def _stream_corrected_channel(data, out, dim_utils, channel_idx, out_ch, competi
         stats = af_weight_stats(data, dim_utils, channels, background_method=background_method,
                                 af_channels=refs)
     sigmas = af_mask_sigmas(dim_utils) if refs else None
+    num = '.0f' if stats.bins is None else '.4g'      # whole counts, or a float image's own units
     if logfile_utils is not None:
-        others = ', '.join(f'ch{c} {stats.backgrounds.get(int(c), 0.0):.0f}'
+        others = ', '.join(f'ch{c} {stats.backgrounds.get(int(c), 0.0):{num}}'
                            for c in competing_channel_idx)
         leaks = ', '.join(f'ch{s}->ch{d} {a:.4f}' for (s, d), a in sorted(stats.alphas.items())
                           if d == int(channel_idx))
         logfile_utils.log(
-            f'>> ch{channel_idx}: background {stats.backgrounds.get(int(channel_idx), 0.0):.0f} '
+            f'>> ch{channel_idx}: background {stats.backgrounds.get(int(channel_idx), 0.0):{num}} '
             f'({background_method}), competing against {others or "none"}, p={stats.exponent}, '
             f'bleedthrough {leaks or "none detected"}')
         for r in refs:
@@ -2658,12 +2809,14 @@ def _stream_corrected_channel(data, out, dim_utils, channel_idx, out_ch, competi
                               f'{leak_in or "none detected"}')
             for (xy_um, _z), (level, sd) in zip(AF_MASK_SCALES_UM, (stats.af_levels or {}).get(r, ())):
                 logfile_utils.log(
-                    f'>> ch{channel_idx}: AF reference ch{r} at {xy_um} µm — level {level:.0f}, '
-                    f'noise {sd:.0f}, zeroed above {level + AF_MASK_K * sd:.0f}')
+                    f'>> ch{channel_idx}: AF reference ch{r} at {xy_um} µm — level {level:{num}}, '
+                    f'noise {sd:{num}}, zeroed above {level + AF_MASK_K * sd:{num}}')
 
     # Output histogram, accumulated as we go — the objective signal the QC exemption in af_correct.jl
     # said was missing. Free: one bincount per frame we already hold.
-    H_out = np.zeros(stats.nbins, np.int64)
+    # A floating-point channel's output is counted in its input's bin width, from 0.
+    _lo, width, n_out, _ = (stats.bins or {}).get(int(channel_idx), (0.0, 1.0, stats.nbins, False))
+    H_out = np.zeros(n_out, np.int64)
 
     for t in range(T):
         need = list(dict.fromkeys(refs + [s for r in refs for s in (stats.af_leaks or {}).get(r, {})]))
@@ -2673,8 +2826,8 @@ def _stream_corrected_channel(data, out, dim_utils, channel_idx, out_ch, competi
                                      channel_idx, stats, out.dtype, af_fields=fields or None)
         if on_progress is not None:
             on_progress(t + 1, T)
-        H_out += np.bincount(np.clip(corrected, 0, stats.nbins - 1).astype(np.int64).ravel(),
-                             minlength=stats.nbins)[:stats.nbins]
+        c = corrected if stats.bins is None else np.rint(corrected[np.isfinite(corrected)] / width)
+        H_out += np.bincount(np.clip(c, 0, n_out - 1).astype(np.int64).ravel(), minlength=n_out)[:n_out]
         _af_write_slab(out, dim_utils, out_ch, t, corrected)
 
     return af_output_stats(H_out, stats, channel_idx, refs)
@@ -2736,14 +2889,16 @@ def af_output_stats(hist, stats, target, refs=()):
 
     Reported by the run (QC) and by the preview (readout), from one helper so the two agree.
     """
-    hi = int(stats.nbins) - 1
+    hi = int(np.size(hist)) - 1
     s = intensity_utils.clip_stats(hist, 0, hi)
+    # a floating-point channel's histogram is binned; these two are values, in its own units
+    unit = 1 if stats.bins is None else stats.bins[int(target)][1]
     nz = np.nonzero(hist)[0]
     return {
         'levelsUsed': int(nz.size),
         'levelsAvailable': hi + 1,
-        'trueMax': int(s.get('trueMax', 0)),
-        'p999': int(s.get('p999', 0)),
+        'trueMax': int(s.get('trueMax', 0)) * unit,
+        'p999': int(s.get('p999', 0)) * unit,
         **af_derived_values(stats, target, refs),
     }
 

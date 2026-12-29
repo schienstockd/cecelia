@@ -22,6 +22,9 @@ These change results when old work is re-run or re-opened:
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
 - **Approach index**: too large where a Z-stack's tracks were measured in 2D; re-run Track measures. After a pixel size change it is left out until you re-run contacts.
 - **AF correction, bleedthrough** is looked for in the whole stack; it could miss leaks in the last planes of large ones, and counted the border drift correction adds. Re-run those.
+- **Drift correction, Multi-lag** follows a sample that reverses every 2–3 frames; it left most of that motion in, as smoothing still does. Re-run those with smoothing at 0.
+- **AF correction, AF reference**: the empty border of a drift-corrected movie no longer shifts its threshold. It could erase nearly all signal, or leave autofluorescence in. Re-run those.
+- **AF correction on floating-point images** subtracts the background of images in 0–1, and no longer cuts values off at 255. Re-run those.
 - **Smoothing with *Gated*** no longer counts the empty border of a drift-corrected movie as noise-free, so movies that drifted are smoothed as much as those that didn't. Re-run those.
 - **Smoothing with *Farneback*, and Flow-based registration,** now follow motion in dim images, and in images with values in 0–1. Both left them almost unmoved before. Re-run those.
 - **Flow-based registration, Within-stack alignment, Bin, Resample Z, Bit depth, projections and staining-cycle registration** round to whole counts instead of cutting the fraction off. Too-large sums clip. Re-run dim images.
