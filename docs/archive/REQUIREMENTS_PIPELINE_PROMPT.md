@@ -1,7 +1,7 @@
 > **ARCHIVED — not authoritative, do not act on this.** A frozen record of what was asked at the
 > time. It is not a description of how the code works now, and not instructions to re-run. Current
 > design lives in [`docs/ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md),
-> [`docs/todo/JUDGE_WORKFLOW_PLAN.md`](../todo/JUDGE_WORKFLOW_PLAN.md),
+> [`docs/archive/JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md),
 > [`docs/todo/AGENTS_PANE_PLAN.md`](../todo/AGENTS_PANE_PLAN.md) and
 > [`docs/todo/WORKTREE_CLEANUP_PLAN.md`](../todo/WORKTREE_CLEANUP_PLAN.md).
 >

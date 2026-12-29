@@ -14,6 +14,8 @@ font stack.
     ``kind``            : ``sequence`` (one region over ``frames``) | ``zstack`` (one ``t``, planes ``planes``)
     ``center``          : ``[y, x]`` in level-0 pixels — the crop centre
     ``sizePx``          : crop side in level-0 pixels (square)
+    ``quarterTurns``    : clockwise 90° turns of every tile (default 0) — a turned viewer's; ``center`` and
+                          ``circles`` stay in image pixels, the scale bar and labels stay upright
     ``z``               : centre plane; ``zHalf`` planes either side are max-projected (default 0)
     ``frames``          : timepoints (``sequence``); ``t`` + ``planes`` (``zstack``)
     ``rows``            : ``[{label?, channels: [{c, colour, name?}]}]`` — one row of tiles per entry;
@@ -123,6 +125,10 @@ def validate(spec):
     s['layout'] = s.get('layout') or 'strip'
     if s['layout'] not in LAYOUTS:
         raise FigureSpecError(f'layout {s["layout"]!r}: expected one of {", ".join(LAYOUTS)}')
+    q = s.get('quarterTurns') or 0
+    if not isinstance(q, (int, float)) or q != int(q):
+        raise FigureSpecError(f'quarterTurns {q!r}: expected a whole number of clockwise 90° turns')
+    s['quarterTurns'] = int(q) % 4
     s.setdefault('zHalf', 0)
     s.setdefault('display', {})
     for c in s.get('circles') or []:
@@ -381,6 +387,16 @@ def _draw_circles(img, s, style):
         d.ellipse(circle_box(c, s['center'], s['sizePx'], img.size[0]), outline=rgb, width=w)
 
 
+#: ``quarterTurns`` (clockwise, as ``rotateQuarter``) → PIL's lossless turn, which counts anticlockwise.
+_CLOCKWISE = {1: Image.Transpose.ROTATE_270, 2: Image.Transpose.ROTATE_180, 3: Image.Transpose.ROTATE_90}
+
+
+def turn_tile(img, quarters):
+    """The tile turned clockwise by ``quarters`` x 90° — the same pixels, so a turned figure is exactly
+    the straight one turned. The crop is square: swapping its sides changes nothing."""
+    return img.transpose(_CLOCKWISE[quarters]) if quarters else img
+
+
 def _draw_scale_bar(img, bar, style):
     """Plain white bar bottom-right, its label centred above — no outline, no backing box."""
     if not bar:
@@ -450,6 +466,7 @@ def render_figure(spec, host=None, log=None):
             if img.size != (tile, tile):
                 img = img.resize((tile, tile), Image.LANCZOS if s['interpolation'] == 'smooth' else Image.NEAREST)
             _draw_circles(img, s, style)
+            img = turn_tile(img, s['quarterTurns'])          # before the bar, which stays upright
             if _shows_bar(style['scaleBarOn'], ri, ci, len(s['rows']), len(cols)):   # first / last FRAME
                 _draw_scale_bar(img, bar, style)
             tiles.append(img)

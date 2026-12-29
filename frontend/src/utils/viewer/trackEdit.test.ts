@@ -55,7 +55,7 @@ it('a cell is found by its id, a track by its cells in time order, and the mask 
   const s = shownTracks('A', 4, payload())
   expect([trackOf(s, 5), trackOf(s, 7), trackOf(s, 99)]).toEqual([1, 0, 0])
   expect(s.byTrack.get(1)).toEqual([1, 0])
-  expect(trackMaskLayer(s)).toMatchObject({ rest: '#ffffff', payload: { cells: { label: [5, 6, 7] }, pops: [{ colour: trackIdHex(1), labels: [6, 5] }] } })
+  expect(trackMaskLayer(s)).toMatchObject({ rest: '#9ca3af', payload: { cells: { label: [5, 6, 7] }, pops: [{ colour: trackIdHex(1), labels: [6, 5] }] } })
 })
 it('the past ends at this frame and the future starts from it', () => {
   const cells = [0, 1, 3].map(t => ({ label: t, t, x: t, y: 0, z: 0 }))

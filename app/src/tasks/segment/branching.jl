@@ -319,6 +319,8 @@ function _run_task(task::Branching, img::CciaImage, params::Dict{String,Any};
             mean_branch_length = Float64(get(qmeta, :meanBranchLength, 0.0))
             branch_types = Int[Int(x) for x in get(qmeta, :branchTypes, Int[])]
             findings = _branching_qc_findings(n_branches)
+            isempty(intensity_indices) ||
+                append!(findings, smooth_gain_findings(img, versioned_active(img.filepath), im_path))
             metrics = Dict{String,Any}("nBranches"        => n_branches,
                                        "nSkeletons"       => n_skeletons,
                                        "meanBranchLength" => mean_branch_length)

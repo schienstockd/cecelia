@@ -14,6 +14,9 @@ here (Decision 6), and no pixel changes in this PR. Behaviour below Methods reso
 **Re-read 2026-12-28**, when #3263 and #3264 were fixed: rows 14 and 30 describe the code before that. The
 text and the option help now say that dim images are scaled up for the flow estimate; the gate's noise and the
 factor for the brightness range come from the data area.
+**Re-read 2026-12-30**, when #3265 was fixed: row 24 describes the code before that. The factor is now recorded on
+the store and divided out when intensities are measured; the text says so for runs from 0.2.16 on, and keeps the
+old sentence for earlier ones.
 
 An audit runs nothing on real data, so there is no command, data or numbers section: the planted checks it ran
 are named in the tables, and the ones worth keeping are tests.
@@ -27,7 +30,7 @@ under `task_output_effect`, the definition before it.
 
 ```methods-audit
 task: cleanupImages.smooth
-cdb68c19f956  app/src/tasks/cleanupImages/smooth.json#methodsText
+e760a51f29be  app/src/tasks/cleanupImages/smooth.json#methodsText
 c577272d9c1d  app/src/tasks/cleanupImages/smooth.json#purpose
 8daa02d4f9ce  app/src/tasks/cleanupImages/smooth.json#useWhen
 4b649ad63cc6  app/src/tasks/cleanupImages/smooth.json#notWhen
@@ -35,7 +38,7 @@ c577272d9c1d  app/src/tasks/cleanupImages/smooth.json#purpose
 77beb5b18759  app/src/tasks/cleanupImages/smooth.json#params.label
 421163030685  app/src/tasks/cleanupImages/smooth.json#params.default
 5a45cfab5e7c  app/src/tasks/cleanupImages/smooth.json#params.options
-6e596dc5b8ce  app/src/tasks/cleanupImages/smooth.json#params.tip
+b3e9b3a6d743  app/src/tasks/cleanupImages/smooth.json#params.tip
 9e051f57a580  app/src/tasks/cleanupImages/smooth.json#params.tips
 591eb4e9962b  app/src/tasks/cleanupImages/smooth.json#params.showIf
 7c2eb0a44fd9  app/src/tasks/cleanupImages/smooth.json#params.requires
@@ -45,10 +48,10 @@ ad34fd733ea4  app/src/tasks/cleanupImages/smooth.jl:parse_smooth_params
 383606d843d9  app/src/tasks/cleanupImages/smooth.jl:preview_params
 6d1741cc106f  app/src/tasks/cleanupImages/smooth.jl:_smooth_qc_findings
 ccb35a463140  app/src/tasks/cleanupImages/smooth.jl:_smooth_metrics
-32c3a463adb6  app/src/tasks/cleanupImages/smooth.jl:_run_task
+d59e3ae239de  app/src/tasks/cleanupImages/smooth.jl:_run_task
 dc63aee4a47a  app/src/model/image.jl:channel_indices
 b637809b1f88  app/src/tasks/task/sections.jl:_apply_param_requires_by_axes
-6d5ca0d6b639  app/src/tasks/cleanupImages/smooth_run.py:run
+d81d4024bb7b  app/src/tasks/cleanupImages/smooth_run.py:run
 a0fbc233aa33  app/src/tasks/cleanupImages/smooth_run.py:_axis_len
 46a087e60f97  app/src/tasks/cleanupImages/smooth_run.py:_plane_slice
 a62916357ba5  python/cecelia/utils/smooth_utils.py:GAIN_SAMPLE_PLANES

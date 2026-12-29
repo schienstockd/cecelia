@@ -257,6 +257,8 @@ export interface ComparisonsResult {
   paired?: boolean
 }
 
+export interface UnevenImages { images: string[]; leftOut: boolean }
+
 export interface PlotDataResponse {
   chartType: ChartType | 'points' | 'matrix' | 'raw'
   measure: string
@@ -290,6 +292,8 @@ export interface PlotDataResponse {
   curves?: HmmFitCurve[]   // chartType "elbow": one curve per family of HMM runs differing only in K
   fit?: HmmFitSummary      // profile over an HMM state column: the run's fit record (rows = its modelled measures first)
   fitMixed?: boolean       // ...whose plotted images hold different runs: no `fit`, rows as requested
+  // images that hold only some of a replicate's populations (or "Split by" levels): drawn all the same, or left out (`sharedImages`)
+  unevenImages?: UnevenImages
   comparisons?: ComparisonsResult   // between-group stats, present only when requested + applicable
   // per-image metric (imageMetric): the run plotted, every run on the images, and the run's populations
   suffix?: string

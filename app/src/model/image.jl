@@ -1218,7 +1218,8 @@ function crop_irregular_frames(irr::AbstractDict, t0::Integer, t1::Integer)
     out = Dict{String,Any}(String(k) => v for (k, v) in irr)
     out["frames"] = frames
     steady = get(irr, "steadyFrames", nothing)
-    steady === nothing || (out["steadyFrames"] = something(clip(steady), Int[]))
+    # empty = no steady part (irregular throughout, or an earlier crop removed it)
+    steady === nothing || (out["steadyFrames"] = isempty(steady) ? Int[] : something(clip(steady), Int[]))
     out
 end
 

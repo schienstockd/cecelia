@@ -87,6 +87,15 @@ end
         @test !haskey(measure, "outputValueName")                       # writes labels, not a version
         crop = entries[findfirst(e -> e["fun"] == "editImages.cropImage", entries)]
         @test !haskey(crop, "outputValueName")                          # writes a new image
+
+        # A run logged before a param existed reads as it ran (`absentDefault`), as task history gives
+        # it — absent, an agent would report today's default (`blended`). No params logged = unknown.
+        append_run_log!(img, "clustRegions.cluster", "default", "done", Dict("resolution" => 0.5);
+                        at = "2026-08-10T10:00:00")
+        append_run_log!(img, "clustRegions.cluster", "default", "done", nothing; at = "2026-08-11T10:00:00")
+        early, bare = filter(e -> e["fun"] == "clustRegions.cluster", _enriched_run_log(img))
+        @test get(early["params"], "cellRegion", "") == "nearest" && early["params"]["resolution"] == 0.5
+        @test isempty(something(get(bare, "params", nothing), Dict()))
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
         rm(tmp; recursive = true, force = true)

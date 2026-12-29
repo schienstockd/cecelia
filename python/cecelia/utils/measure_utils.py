@@ -261,7 +261,8 @@ class MeasureUtils:
     # ── public entry point ────────────────────────────────────────────────────
 
     def measure_from_zarr(self, label_zarrs: dict, im_dat, log, label_passes=None,
-                          n_workers: int = 1, label_axes: list | None = None):
+                          n_workers: int = 1, label_axes: list | None = None,
+                          intensity_gain: dict | None = None):
         """
         label_zarrs : {'base': [level0, level1, …], 'nuc': […], …}  – multiscale level lists
                       (as returned by zarr_utils.open_as_zarr; level 0 is full-res)
@@ -275,6 +276,8 @@ class MeasureUtils:
         n_workers   : worker processes for the measurement (threads for the cheap bbox scan).
         label_axes  : the BASE store's axis letters as written (`zarr_utils.store_axes`); default
                       the image's axes minus C. Every label type is read with these axes.
+        intensity_gain: `zarr_utils.read_intensity_gain` of the image: each channel's factor is divided out,
+                      so intensities compare between images and with channels that were not scaled.
 
         All label types are measured together and written to a single .h5ad file.
         Non-base types (nuc, cyto, halo) contribute extra intensity columns to the
@@ -359,7 +362,7 @@ class MeasureUtils:
                         f'measures are in voxels; set the image calibration and re-measure')
         ctx = dict(label_zarrs=label_zarrs, im_arr=im_arr, l_la_t=l_la_t, la_t=la_t, la_c=la_c,
                    n_c=n_c, is_3d=is_3d, spatial=spatial, store_axes=store_axes, log=log,
-                   spacing=spacing)
+                   spacing=spacing, intensity_gain=intensity_gain or {})
 
         try:
             # Pass 1 — labels only: where is every object? Secondary stores (nuc/cyto/halo) widen
@@ -487,6 +490,7 @@ class MeasureUtils:
             ceiling = self.clip_ceilings.get(c)
             chan, clipped = self._read_channel(ctx['im_arr'], ctx['la_t'], ctx['la_c'], t_idx, c,
                                                sl, spatial, ceiling=ceiling)
+            chan = chan / np.float32(ctx['intensity_gain'].get(c, 1.0))
             if clipped is not None:
                 # whole cell (base labels); a count, so a cell with none reads 0, never missing
                 df[clipped_obs_column(c)] = df.index.map(

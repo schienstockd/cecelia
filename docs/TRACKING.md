@@ -377,8 +377,11 @@ time_step)` (`track_measures.jl`, **cached by the h5ad mtime**) decides by testi
 - **per-axis lag-1 velocity autocorrelation** — a migratory axis is persistent (`> 0`); a jitter axis
   is anti-persistent (`≤ 0`). Primary signal (works for float *or* quantized centroids — note z is a
   float regionprops centroid, ~⅓ integer on thin stacks, so an "is-integer" test would be unreliable).
-- **directional persistence** (mean `cos` turning angle) in 3D vs in-plane — collapse if 3D drops far
-  below in-plane.
+- **directional persistence** (mean `cos` turning angle) in 3D vs in-plane — z keeps 3D at high
+  confidence only if 3D stays close to in-plane.
+- **how much of z's steps is jitter** (`_z_jitter`), from z's autocorrelation at lag 1 and 2. Jitter makes
+  consecutive steps reverse but leaves steps two apart unrelated; irregular real motion does neither, so it
+  isn't taken for jitter.
 - z keeps 3D at high confidence only if clearly migratory; collapses to 2D if it reads as jitter;
   **ambiguous / too few steps → keeps 3D at low confidence**. The exception is an image with no track of
   4 positions, which is measured in 2D without z being assessed (cut-offs below).
@@ -398,9 +401,11 @@ tracks of 4 positions or more:
 - **3D**, with a QC finding (`tracking.motion_dims_uncertain`), under 50 pairs.
 - **3D** when the Z autocorrelation is above 0.1 and at least half the mean of X and Y, and the 3D
   persistence is at least 0.6 of the in-plane one.
-- **2D** when the Z autocorrelation is 0.1 or less and the 3D persistence is at most half the in-plane one.
-  Cells that move at random have no in-plane persistence to compare with, so real Z motion can be
-  dropped here at high confidence, which lowers their speeds by about a fifth (#3340).
+- **2D** when at least half of the Z step variance is jitter and that jitter adds a fifth or more to the
+  squared 3D step. With `a1`, `a2` the autocorrelations at lag 1 and 2, the share is
+  `2 (a1_xy * a2_z / a2_xy - a1_z)`, or `-2 a1_z` if larger, each lowered by 2 standard errors. It is a
+  lower bound: with few steps, or jitter close to a half, the image stays 3D. Z error that lasts several
+  frames looks like motion here and isn't counted.
 - **3D**, with the same QC finding, for anything else.
 
 `auto` decides per image, so one set can mix 2D and 3D numbers. The dimensions used are in QC as

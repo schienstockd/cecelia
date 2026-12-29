@@ -12,7 +12,10 @@ multi-lag doesn't follow motion that reverses every frame or two (#3250). No pix
 Behaviour below Methods resolution is in [`docs/CLEANUP.md`](../../CLEANUP.md) → *Drift correction*.
 
 **Fixed 2026-12-28:** #3249 (motion smoothed away is reported in QC; the default smoothing is unchanged).
-#3250 is still open. The hashes are of that change; line numbers below are the original audit's.
+Line numbers below are the original audit's.
+
+**Fixed 2026-12-29:** #3250 (multi-lag refits almost without its prior where the prior overruled agreeing
+pairs), and the Per Z-plane tip no longer sends people to Chain. The hashes are of that change.
 
 An audit runs nothing, so there is no command, data or numbers section: the planted checks it ran are
 named in the tables, and the ones worth keeping are tests.
@@ -32,7 +35,7 @@ ce5d3860e02a  app/src/tasks/cleanupImages/drift_correct.json#purpose
 6e3a828b008a  app/src/tasks/cleanupImages/drift_correct.json#params.label
 1b637eb0f20d  app/src/tasks/cleanupImages/drift_correct.json#params.default
 40bdc679b455  app/src/tasks/cleanupImages/drift_correct.json#params.options
-cf9d9eb3d03d  app/src/tasks/cleanupImages/drift_correct.json#params.tip
+6ddfda4e2bd8  app/src/tasks/cleanupImages/drift_correct.json#params.tip
 aa4638508789  app/src/tasks/cleanupImages/drift_correct.json#params.showIf
 b9cf9adcabc5  app/src/tasks/cleanupImages/drift_correct.jl:DRIFT_RESIDUAL_WARN_PX
 3c7e3469c951  app/src/tasks/cleanupImages/drift_correct.jl:parse_drift_correct_params
@@ -41,7 +44,7 @@ ef16e90c3a9e  app/src/tasks/cleanupImages/drift_correct.jl:_drift_qc_metrics
 3c2df333cbd0  app/src/tasks/cleanupImages/drift_correct.jl:_run_task
 dc63aee4a47a  app/src/model/image.jl:channel_indices
 e3d4e312469d  app/src/tasks/importImages/omezarr/partial_timepoint.jl:kept_partial_timepoint
-21f7fe005610  app/src/tasks/cleanupImages/drift_correct_run.py:run
+6febdb5a86d9  app/src/tasks/cleanupImages/drift_correct_run.py:run
 06ad0cd4e49b  app/src/tasks/cleanupImages/drift_correct_run.py:_held_timepoint
 5279374b8e6f  python/cecelia/utils/correction_utils.py:DRIFT_DEFAULT_MAX_LAG
 9ec1e9569215  python/cecelia/utils/correction_utils.py:DRIFT_DEFAULT_SMOOTHNESS
@@ -56,7 +59,7 @@ e88f834c12f8  python/cecelia/utils/correction_utils.py:_unbridged_frames
 8bee3af3410c  python/cecelia/utils/correction_utils.py:_drift_pair_measurements
 268c082e36d1  python/cecelia/utils/correction_utils.py:_drift_pair_measurements_per_plane
 aa344a85208b  python/cecelia/utils/correction_utils.py:_solve_drift_trajectory_per_plane
-4d51c953edc1  python/cecelia/utils/correction_utils.py:_solve_drift_trajectory
+64be25693298  python/cecelia/utils/correction_utils.py:_solve_drift_trajectory
 8c14cb08de02  python/cecelia/utils/correction_utils.py:drift_residuals
 dc290f204211  python/cecelia/utils/correction_utils.py:_smooth_positions
 d37da016419c  python/cecelia/utils/correction_utils.py:_trajectory_steps
@@ -83,6 +86,10 @@ fa34c936f313  python/cecelia/utils/correction_utils.py:drift_correct_shape_per_p
 acb57448026c  python/cecelia/utils/correction_utils.py:_rigid_frame_bbox
 7852900f1a17  python/cecelia/utils/correction_utils.py:rigid_correct_geometry
 d38e8ebf4c6a  python/cecelia/utils/correction_utils.py:rigid_correct_im
+a963c00b6b0c  python/cecelia/utils/correction_utils.py:DRIFT_REFIT_PX
+bd337f99fad6  python/cecelia/utils/correction_utils.py:DRIFT_REFIT_SMOOTHNESS
+5c578262e46c  python/cecelia/utils/correction_utils.py:_pair_misfit
+21bf121f4ee1  python/cecelia/utils/correction_utils.py:_fit_drift_trajectory
 ```
 
 ## Claims

@@ -319,9 +319,10 @@ function _runner_submit(body_bytes::Vector{UInt8})
     isempty(treq.fun_name) && return _json(400, (; error = "funName required"))
     # This runner outlives backend restarts, so it can hold an OLD handler for a plugin the API process
     # has already reloaded. Refuse rather than run new params against old code: the API server then
-    # runs it itself, where the handler is current (`_submit_to_runner` → `:refused`).
-    stale = custom_task_stale_error(treq.fun_name)
-    isnothing(stale) || return _json(200, (; ok = false, error = stale))
+    # runs it itself, where the handler is current (`_submit_to_runner` → `:refused`). Two modules sharing
+    # one struct are refused here too; the API server then refuses it unless it loaded only one of them.
+    refusal = custom_task_refusal(treq.fun_name)
+    isnothing(refusal) || return _json(200, (; ok = false, error = refusal))
 
     Threads.@spawn begin
         try

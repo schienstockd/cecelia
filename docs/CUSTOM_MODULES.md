@@ -437,6 +437,15 @@ loaded the two files in a different order still picks the same winner as a fresh
 reports `ok` in the module list and appears instead in the **clashes** list, which names the winner.
 That list is the only place explaining why a task is absent from the UI.
 
+**A fork or copy needs its own names.** Modules load into one Julia module, so two files that define the
+same task struct share it, and the file loaded last supplies the code for both. The same goes for a
+top-level helper function or constant. A task whose struct is shared, or whose code defines or uses a
+helper that another module defines differently for the same arguments, is refused, naming both files:
+rename it in one, or remove one, then restart. An identical copy of a helper is fine, unless it uses
+`@__DIR__` or `@__FILE__`: it would read the other module's folder. Shared Python is not checked: two
+plugins with a same-named package under `python/` both import the first plugin's. Checked between your
+own modules and plugins; a helper named like one inside Cecelia is not caught, so prefix yours.
+
 `requiresCecelia` is **advisory**: a mismatch warns and never blocks (otherwise every cecelia release
 would break every plugin at once), and the check is skipped entirely on a dev checkout, where the
 running version is the literal `"dev"`.

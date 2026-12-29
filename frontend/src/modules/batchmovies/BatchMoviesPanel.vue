@@ -52,6 +52,7 @@ import MovieTimeRange from '../../components/MovieTimeRange.vue'
 import { movieSizeParams } from '../../utils/movieSize'
 import { useViewerMovieDefaults } from '../../composables/useViewerMovieDefaults'
 import { lookRestore, missingRefs, restoreNote, restoreTargetSet, type MovieRegistryEntry } from '../../utils/movieRestore'
+import { usePopTreeRefresh } from '../../composables/usePopTreeRefresh'
 import { useMovieRestore } from '../../composables/useMovieRestore'
 import RestoreNotice from '../../components/RestoreNotice.vue'
 import { useMovieSuffixes } from '../../composables/useMovieSuffixes'
@@ -290,13 +291,14 @@ watch([tFrames, obsCols], () => settleMask())
 // a batch designed around a set typically has parallel pop trees. Refreshes when the image, the
 // segmentation, or the `popType` changes (each yields a different tree).
 // `uid` is emitted by the server on every pop node (`persistence.jl:14`) — carried so the
-// popsFilter pruner below can remap by uid rather than by path (so an upstream RENAME follows,
-// only a DELETE drops).
+// saved popsFilter can be remapped by uid rather than by path (`followPops`).
 interface PopNode { name: string; uid?: string; children?: PopNode[]; transient?: boolean }
 interface PopTree { populations?: PopNode[] }
 const popPaths = ref<{ path: string; label: string; uid: string }[]>([])
-// latest-wins: a stale tree landing after a switch would also prune the saved popsFilter (watch below)
+// latest-wins: a stale tree landing after a switch would also remap the saved popsFilter (`followPops`)
 type PopTreeQuery = { projectUid: string; uid: string; seg: string; pt: string }
+let popPathsOf = ''   // which tree `popPaths` lists: a failed re-read of that same tree keeps it
+let pickedFrom: { set: string; list: string } | null = null   // the picks the last tree was read for (`followPops`)
 const popPathsLoader = latestRun<PopTreeQuery>((q, isCurrent, signal) => readPopPaths(q, isCurrent, signal))
 onBeforeUnmount(() => { popPathsLoader.cancel(); obsLoader.cancel() })
 function loadPopPaths() {
@@ -304,15 +306,17 @@ function loadPopPaths() {
   const projectUid = projectMeta.current?.uid
   const seg = popValueName.value
   const pt = popType.value
-  if (!uid || !projectUid || !seg || !pt) { popPathsLoader.cancel(); popPaths.value = []; return }
+  if (!uid || !projectUid || !seg || !pt) { popPathsLoader.cancel(); popPaths.value = []; popPathsOf = ''; return }
   void popPathsLoader.run({ projectUid, uid, seg, pt })
 }
 async function readPopPaths({ projectUid, uid, seg, pt }: PopTreeQuery, isCurrent: () => boolean, signal: AbortSignal) {
+  const doc = [projectUid, uid, seg, pt].join('\t')
+  const failed = () => { if (popPathsOf !== doc) popPaths.value = [] }
   try {
     const res = await tryApi(getJson<{ tree?: PopTree }>('/api/gating/pop-tree',
       { query: { projectUid, imageUid: uid, valueName: seg, popType: pt }, signal }))
     if (!isCurrent()) return
-    if (!res.ok) { popPaths.value = []; return }
+    if (!res.ok) { failed(); return }
     const j = res.data ?? {}
     const out: { path: string; label: string; uid: string }[] = []
     const walk = (nodes: PopNode[] | undefined, parent: string, depth: number) => {
@@ -324,30 +328,42 @@ async function readPopPaths({ projectUid, uid, seg, pt }: PopTreeQuery, isCurren
       }
     }
     walk(j.tree?.populations, 'root', 0)
+    const before = popPaths.value
     popPaths.value = out
-  } catch { if (isCurrent()) popPaths.value = [] }
+    popPathsOf = doc
+    followPops(before, out)
+  } catch { if (isCurrent()) failed() }
 }
 watch(() => [props.selectedUids[0], popValueName.value, popType.value] as const, loadPopPaths, { immediate: true })
+// …and when a population of it is added, renamed or deleted elsewhere (Gate page, another tab, an agent)
+usePopTreeRefresh(() => ({ imageUid: props.selectedUids[0], valueName: popValueName.value }), loadPopPaths)
 // Selected pop paths — persist under `popsFilter`. Empty = draw ALL pops (backend rule).
 const popsFilter = computed<string[]>({
   get: () => (cfg.value.popsFilter as string[] | undefined) ?? [],
   set: v => patch({ popsFilter: v, ...BATCH_POP_EDIT }),
 })
-// Remap the persisted selection across pop mutations upstream. Uid-aware (docs/todo/POP_SYNC_PLAN.md):
-// a RENAME carries the filter entry to the pop's new path (uid preserved by `rename_pop!`), a DELETE
-// drops it, first fetch falls back to path-presence for legacy trees with no uid. The pre-uid pruner
-// silently dropped a rename — the entry became a phantom filter that always missed.
-watch(popPaths, (paths, oldPaths) => {
-  const oldIdents: PopIdent[] = (oldPaths ?? []).map(p => ({ key: p.path, uid: p.uid }))
-  const newIdents: PopIdent[] = paths.map(p => ({ key: p.path, uid: p.uid }))
-  const remap = makePopPathRemap(oldIdents, newIdents)
-  const kept = remapPopKeys(popsFilter.value, remap)
+// Carry the saved pick over to a newly read tree. A RENAME follows by uid (docs/todo/POP_SYNC_PLAN.md).
+// A pick the tree doesn't have stays: deleted, or another image is first now. Dropping the last one would
+// leave an empty filter, which draws ALL populations. Only choosing another population type or
+// segmentation here drops it: that asks for a different list.
+function followPops(before: typeof popPaths.value, now: typeof popPaths.value) {
+  const from = { set: setUid.value, list: `${cfg.value.popValueName ?? ''}\t${popType.value}` }
+  const otherList = pickedFrom?.set === from.set && pickedFrom.list !== from.list
+  pickedFrom = from
+  const idents = (ps: typeof now): PopIdent[] => ps.map(p => ({ key: p.path, uid: p.uid }))
+  const remap = makePopPathRemap(idents(before), idents(now))
+  const here = new Set(now.map(p => p.path))
+  const kept = remapPopKeys(popsFilter.value, k => remap(k) ?? (otherList && !here.has(k) ? null : k))
   const same = kept.length === popsFilter.value.length &&
                kept.every((k, i) => k === popsFilter.value[i])
   if (!same) patch({ popsFilter: kept })
+}
+// a pick this image has no population for is listed last, so it shows and can be taken off
+const popPathOptions = computed<ChipOption[]>(() => {
+  const here = new Set(popPaths.value.map(p => p.path))
+  return [...popPaths.value.map(p => ({ value: p.path, label: p.label.trim(), tip: p.path })),
+          ...popsFilter.value.filter(p => !here.has(p)).map(p => ({ value: p, label: p, tip: props.selectedUids.length ? 'Not on this image' : p }))]
 })
-const popPathOptions = computed<ChipOption[]>(() =>
-  popPaths.value.map(p => ({ value: p.path, label: p.label.trim(), tip: p.path })))
 
 // ── Per-segmentation track sources — under `showTracks`, with or without the pops ──
 // The backend `viewer_overlay_closure` composes one overlay closure per visible source, each in its

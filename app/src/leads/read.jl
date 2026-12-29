@@ -496,10 +496,11 @@ function lead_measures(s::CciaSet)
 end
 
 """
-    lead_plot_limits(set, c) -> (; uneven, unplaced, share)
+    lead_plot_limits(set, c) -> (; uneven, one_sided, unplaced, share)
 
 What a replicate plot has to be told, or can't show, to draw a comparison's own values. `uneven`: some movie has only
-one of the two populations; the comparison leaves it out, a plot reads it. `unplaced`: a compared image has no
+one of the two populations; the comparison leaves it out, so the plot has to (`shared_images`). `one_sided`: a
+replicate has no movie with both; the comparison leaves the replicate out, a plot can draw it. `unplaced`: a compared image has no
 replicate; the comparison drops it, a plot draws it as a point of its own. `share`: the populations have cells (or
 tracks) in common, so the plot has to keep them in both (`whole_pops`).
 """
@@ -510,6 +511,7 @@ function lead_plot_limits(s::CciaSet, c::LeadContrast)
     compared(u) = c.kind == LEAD_POPS || get(t.groups, u, "") in c.groups
     of(p) = Set((uids[i], String(t.cells.value_name[i]), Int(t.cells.label[i]))
                 for i in eachindex(uids) if string(t.cells.value_name[i], t.cells.pop[i]) == p)
-    (; uneven = r.uneven, unplaced = any(u -> compared(u) && !haskey(t.replicates, u), unique(uids)),
+    (; uneven = r.uneven, one_sided = c.kind == LEAD_POPS && !isempty(_lead_setup(t, c).left_out),
+       unplaced = any(u -> compared(u) && !haskey(t.replicates, u), unique(uids)),
        share = c.kind == LEAD_POPS && !isdisjoint(of(c.pops[1]), of(c.pops[2])))
 end

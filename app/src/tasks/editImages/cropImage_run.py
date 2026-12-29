@@ -112,6 +112,7 @@ def run(params):
         # OME-XML <Pixels> attrs. `save_meta_in_zarr` copies the source sidecar verbatim, so without
         # this the two are written from different sources and can disagree. See write_calibration.
         zarr_utils.write_calibration(staging, dim_utils)
+        zarr_utils.carry_intensity_gain(im_path, staging)
 
         # VALID-BOX-EXEMPT: a crop MOVES the coordinates, so the parent's box would be a
         # precise-looking lie about this store. Translating it by the crop offset and clamping is

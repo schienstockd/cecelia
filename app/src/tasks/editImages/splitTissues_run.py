@@ -108,6 +108,7 @@ def _write_one(levels, dim_utils, im_path, labels, factor, tissue, out_path, log
         ome_xml_utils.save_meta_in_zarr(staging, im_path, changed_shape=tuple(out_shape),
                                         dim_utils=out_dims)
         zarr_utils.write_calibration(staging, out_dims)
+        zarr_utils.carry_intensity_gain(im_path, staging)
         # VALID-BOX-EXEMPT: like a crop, the tissue image moves the coordinates; no box = all valid.
     log.log(f'>> tissue {tissue["label"]} → {out_path}')
 

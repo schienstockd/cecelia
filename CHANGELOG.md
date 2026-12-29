@@ -17,11 +17,17 @@ stack. Per-tag notes are also on the
 
 These change results when old work is re-run or re-opened:
 
+- **Split into tissues** finds a dim section beside a saturated speck and a tiny faint one, and ignores a steady ramp in the light. Re-run affected slides.
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **Track measures, Motion dimensions on auto** keeps cells that move at random in Z in 3D; their speeds read about a fifth too low. Re-run Track measures (#3340).
 - **Approach index**: too large where a Z-stack's tracks were measured in 2D; re-run Track measures. After a pixel size change it is left out until you re-run contacts.
 - **AF correction, bleedthrough** is looked for in the whole stack; it could miss leaks in the last planes of large ones, and counted the border drift correction adds. Re-run those.
+- **Drift correction, Multi-lag** follows a sample that reverses every 2–3 frames; it left most of that motion in, as smoothing still does. Re-run those with smoothing at 0.
+- **AF correction, AF reference**: the empty border of a drift-corrected movie no longer shifts its threshold. It could erase nearly all signal, or leave autofluorescence in. Re-run those.
+- **AF correction on floating-point images** subtracts the background of images in 0–1, and no longer cuts values off at 255. Re-run those.
+- **Intensities measured on smoothed images** compare between images: each image's brightness factor is divided out. Re-run Smoothing, later steps and Measure on the whole set; redraw gates on intensity.
 - **Smoothing with *Gated*** no longer counts the empty border of a drift-corrected movie as noise-free, so movies that drifted are smoothed as much as those that didn't. Re-run those.
 - **Smoothing with *Farneback*, and Flow-based registration,** now follow motion in dim images, and in images with values in 0–1. Both left them almost unmoved before. Re-run those.
 - **Flow-based registration, Within-stack alignment, Bin, Resample Z, Bit depth, projections and staining-cycle registration** round to whole counts instead of cutting the fraction off. Too-large sums clip. Re-run dim images.
@@ -45,6 +51,7 @@ These change results when old work is re-run or re-opened:
 - **Correct a segmentation in the viewer**: Edit → draw, paint, split, merge or delete cells. *Update measures* keeps tracks and clusters.
 - **Correct tracks in the viewer**: Edit → Tracks, then link, break or start a track, or add a missed cell to one. *Update measures* writes the edits.
 - **Step through track flags in the viewer**: Previous / Next in Edit → Tracks opens each with the right tool. *Update measures* says how many it would lose.
+- **Plots per mouse warn about images that lack a population**, as its mean then covers other images. *Shared images only* leaves them out; Find leads uses it.
 - **Drift correction warns** when Trajectory smoothing left fast motion, such as breathing, in the movie.
 
 ### Changed
@@ -65,7 +72,11 @@ These change results when old work is re-run or re-opened:
 ### Fixed
 
 - **Chains page** says when a run or the chain list is loading or failed. After *Run chain*, Live shows the new run starting, not the previous one.
+- **Population lists in task forms and Batch movies** follow populations added, renamed or deleted elsewhere while they are open.
+- **A plugin beside its fork** no longer runs the other's Julia code: tasks whose struct, helper or constant another module defines differently are refused. Rename it in one.
+- **Import from Immunemap** warns when timestamps are irregular throughout; speeds took the file's nominal step silently. To flag imported ones, add the video to a new set.
 - **Methods reports name channels properly**: a filter on clipped voxels or intensity names its channel, not the channel's number. A channel used as a measure keeps its capitals. Export again.
+- **Save as figure keeps the view's turn**: a view turned by 90°, 180° or 270° was saved straight. Save such figures again.
 - **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
 - **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.
 - **Dragging the Analysis board's column or row slider** down and back no longer loses plots.
@@ -77,6 +88,7 @@ These change results when old work is re-run or re-opened:
 - **Chain: the step after Branching** gets the segmentation Branching read, not the branch network's name. Check that step in chains you already saved.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
+- **Cluster cells, tracks and regions, and Motif discovery, say that one large group can split into several**, which is likely when it holds most of the data. Results are unchanged.
 - **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
 - **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division. Keep *Prob. to assign track* under 1, which crashes the run (#3437).
 - **Methods text for Cell contacts (points) and Proximity profile** states two limits: a cell in both populations touches itself (#3440), and rare cells can look enriched in small bands (#3441).

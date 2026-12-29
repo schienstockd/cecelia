@@ -989,7 +989,7 @@ function setInteractMode(v: string) {
   if ((v === 'select') !== selectModeActive.value) toggleSelectMode()
 }
 // opened to edit (Correct labels, Correct tracks): once there is a mask to edit
-watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) { setInteractMode('edit'); edit.track.setStrip(v.startsWith('tracks') && (meta.value?.nT ?? 1) > 1 ? 'tracks' : 'cells') } })
+watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) { setInteractMode('edit'); edit.track.setStrip(v.startsWith('tracks') && (meta.value?.nT ?? 1) > 1 ? 'tracks' : 'cells'); edit.track.wanted.value = Number(route.query.track) || 0 } })
 const MODES = [
   { value: 'plane', label: '2D', tip: 'One z plane — the only view that plays a whole timecourse' },
   { value: 'volume', label: '3D', tip: 'Max projection through the whole stack' },
@@ -1081,7 +1081,7 @@ const frame = usePlotResize(canvas, () => {
   // timestamp. The planes are the ones actually LOADED: one in the 2D view, the crop range or ±n window
   // otherwise. Not "-1 for 3D" — a view cropped to eight planes would then draw the whole stack's cells
   // against a box holding eight.
-  setOverlayWindow(r, points, segments, shownT.value, zLoaded.value, overlayStyle.value, mode.value)
+  setOverlayWindow(r, points, segments, shownT.value, zLoaded.value, edit.overlayStyle(overlayStyle.value), mode.value)
   // Mask style, here for the same reason as the rest: it is display state, and a watcher that set it
   // elsewhere could disagree with the frame on screen. Opacity 0 with no segmentation picked is what
   // switches the shader's label path off — the placeholder texture stays bound, because a bind group
@@ -1090,7 +1090,7 @@ const frame = usePlotResize(canvas, () => {
   // user hasn't picked a labels layer (a first-time segmentation has no picker entry to select).
   // comparing models: every pane draws its own outlines, so the mask of one would mislead in all
   const showLabels = !!drawnMaskVn(maskName.value, maskOff.value)
-  r.setLabelStyle(showLabels ? spec.labelOpacity : 0, spec.labelContour)
+  r.setLabelStyle(showLabels ? spec.labelOpacity : 0, edit.contour(spec.labelContour))
   r.setLabelTable(drawnMaskTable.value)
   // Pick highlight — the correction cockpit's "what am I editing right now" answer. Scoped to the
   // matching imageUid only; vn is not enforced because the outline is drawn AGAINST the visible
@@ -2706,7 +2706,7 @@ function drawTiles() {
   tr.setCamera(cam.value.panX, cam.value.panY, cam.value.dist, cam.value.roll ?? 0)
   // The mask on screen and its style — the same settings the volume path's frame closure applies.
   tr.setLabelSource(tileMaskSource.value)
-  tr.setLabelStyle(tileMaskSource.value && !compare.value ? spec.labelOpacity : 0, spec.labelContour)
+  tr.setLabelStyle(tileMaskSource.value && !compare.value ? spec.labelOpacity : 0, edit.contour(spec.labelContour))
   tr.setLabelTable(drawnMaskTable.value)
   applyPickSet(tr)   // the same pick outline as the volume view
   // A canvas resize changes what fits in the viewport — new edge tiles come into view without any
@@ -2720,7 +2720,7 @@ function drawTiles() {
   const tp = t.value
   const zp = zPlane.value
   // Overlays for the (t, z) on screen — the one plane the tile view shows.
-  setOverlayWindow(tr, points, segments, tp, [zp, zp], overlayStyle.value, 'plane')
+  setOverlayWindow(tr, points, segments, tp, [zp, zp], edit.overlayStyle(overlayStyle.value), 'plane')
   const draws = tileDrawList(tr.residentTiles(), m, t.value, zPlane.value)
   tr.draw(draws)
   // The still overlay's `shownT >= 0` gate flips on when the first tile lands (`tilePump` handler).
@@ -5286,7 +5286,7 @@ onUnmounted(() => {
         </template>
         <div class="vw-side">
         <VwEditPanel v-if="editMode" :value-name="labelName"
-                     v-model:keep-neighbours="settings.viewerEditKeepNeighbours"
+                     v-model:keep-neighbours="settings.viewerEditKeepNeighbours" v-model:filled="settings.viewerEditFill"
                      :brush="isBrush(settings.viewerEditTool) ? settings.viewerEditBrush : null"
                      @update:brush="v => settings.viewerEditBrush = v"
                      :state="edit.state.value" :blocked="edit.blocked.value"

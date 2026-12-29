@@ -191,6 +191,7 @@ function _run_task(task::Smooth, img::CciaImage, params::Dict{String,Any};
 
     ok = run_py("tasks/cleanupImages/smooth_run.py",
         (; imPath = im_path, imOutputPath = im_output_path, qcOutPath = qc_out_path,
+           sourceGainUnrecorded = smooth_gain_unrecorded(img, p.valueName, im_path),
            _smooth_compute_params(p, channel_idx)...),
         task_run_dir(img._dir);
         on_log = on_log, on_progress = on_progress, on_process = on_process)
