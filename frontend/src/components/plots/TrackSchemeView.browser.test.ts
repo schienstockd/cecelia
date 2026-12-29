@@ -1,7 +1,7 @@
 // The track timeline in a real browser: what a click on a lane shows, its flags, and the way into the viewer.
 // Hit-testing needs real layout, so not jsdom.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { h, reactive } from 'vue'
+import { h, nextTick, reactive } from 'vue'
 import TrackSchemeView from './TrackSchemeView.vue'
 import { useSettingsStore } from '../../stores/settings'
 import { trackSetKey, useCorrectionCockpitStore } from '../../stores/correctionCockpit'
@@ -70,9 +70,14 @@ it('selects lanes, says which frames two share, and Escape clears them; no key o
 })
 it('Correct opens the viewer on this image, in Edit on its tracks', async () => {
   const opened = vi.spyOn(window, 'open').mockReturnValue(null)
-  const { host } = await timeline()
-  ;[...host.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Correct')!.click()
+  const { host, cockpit } = await timeline()
+  const correct = () => [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Correct')!.click()
+  correct()
   expect(String(opened.mock.calls[0][0])).toMatch(/viewer-window\?project=p&image=img1&edit=tracks-\d+$/)
+  // … and on the track picked here
+  cockpit.setSelectedTracks(trackSetKey('p', 'img1', 'B'), ['3'])
+  await nextTick(); correct()
+  expect(String(opened.mock.calls[1][0])).toMatch(/&edit=tracks-\d+&track=3$/)
   opened.mockRestore()
 })
 it('RESULT-REVIEW result-2286e150: Correct has the viewer show, and so edit, the segmentation of the timeline', async () => {

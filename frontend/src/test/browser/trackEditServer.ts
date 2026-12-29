@@ -105,7 +105,7 @@ export function useTrackEditServer() {
 export async function openTracks(over: { nZ?: number } = {}) {
   const m = { nT: 6, nC: 1, nZ: over.nZ ?? 1, nX: 60, nY: 40, bytesPerVoxel: 2, slabBytes: 0, contrastSource: 'sampled', voxelUm: [VOX, VOX, 3],
     calibrated: { xy: true, z: false, t: false }, spaceUnit: null, frameIntervalMin: null, channels: [], labelEditSeqs: { A: net.seq } } as unknown as ViewerMeta
-  const t = ref(0), z = ref(0), meta = ref<ViewerMeta | null>(m), canvas = shallowRef<HTMLCanvasElement | null>(null)
+  const on = ref(true), t = ref(0), z = ref(0), meta = ref<ViewerMeta | null>(m), canvas = shallowRef<HTMLCanvasElement | null>(null)
   const heard: ((d: Body) => void)[] = [], ended: ((d: Body) => void)[] = [], ran: Body[] = [], reread = { n: 0 }
   const cam = ref<OrbitCamera>(fitCamera(extentUm(m, 1), SIZE.w / SIZE.h))
   let e!: ReturnType<typeof useVwEditMode>
@@ -114,7 +114,7 @@ export async function openTracks(over: { nZ?: number } = {}) {
     vi.spyOn(ws, 'on').mockImplementation((type, f) => { if (type === 'labels:edited') heard.push(f as never); if (type === 'task:status') ended.push(f as never) })
     vi.spyOn(ws, 'send').mockImplementation(msg => { ran.push(msg as Body); return true as never })
     const changes = useVwTrackChanges({ projectUid: 'p', imageUid: 'i', seqs: () => meta.value?.labelEditSeqs })
-    e = useVwEditMode({ projectUid: 'p', imageUid: 'i', on: ref(true), t, z, shown: () => true, meta,
+    e = useVwEditMode({ projectUid: 'p', imageUid: 'i', on, t, z, shown: () => true, meta,
       cam, canvas, canvasSize: ref(SIZE), mode: ref('plane'), labelName: ref('A'),
       zWindowActive: ref(false), otherMask: () => false, slabLevel: ref(0), renderNX: ref(60), renderNY: ref(40), setZ: v => { z.value = v }, setT: v => { t.value = v },
       redraw: () => {}, changes, onTracks: ended => { if (ended) reread.n++ }, leave: () => {}, imageName: () => 'movie' })
@@ -149,7 +149,7 @@ export async function openTracks(over: { nZ?: number } = {}) {
     await e.enqueue(async () => {}); await vi.waitFor(() => expect(e.waiting.value).toBe(0)); await e.enqueue(async () => {}); await e.track.fresh()
   }
   const u = {
-    e, t, z, cam, host, button, settle, meta, ran, heard, px, reread, ended: () => ended.forEach(f => f({ taskId: 'other', imageUid: 'i', status: 'done' })),
+    e, on, over: over_, t, z, cam, host, button, settle, meta, ran, heard, px, reread, ended: () => ended.forEach(f => f({ taskId: 'other', imageUid: 'i', status: 'done' })),
     /** the scan of the tracks as they are now has been answered */
     scanned: () => vi.waitFor(() => expect(e.track.flags.box.value).toMatchObject({ state: 'known' })),
     text: () => host.textContent!.replace(/\s+/g, ' '),

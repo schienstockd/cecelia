@@ -430,7 +430,8 @@ const settings = useSettingsStore()
 /** The viewer edits the mask it shows, so it has to show this one: track numbers exist in every segmentation. */
 function correct() {
   if (valueName.value) settings.setLabelVisibility(imageUid.value, { [valueName.value]: true })
-  openViewerWindow({ projectUid: props.projectUid, imageUid: imageUid.value, edit: 'tracks' })
+  // the lane picked first when there are several: the viewer edits one track at a time
+  openViewerWindow({ projectUid: props.projectUid, imageUid: imageUid.value, edit: 'tracks', track: Number([...selected.value][0]) || undefined })
 }
 
 function onKey(e: KeyboardEvent) {

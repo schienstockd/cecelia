@@ -108,7 +108,8 @@ flowchart LR
   api__server_ws -->|17| scheduler_chains
   api__routes -->|16| run_history
   api__routes -->|15| hpc
-  api__claude_kiwi -->|11| model
+  api__claude_kiwi -->|12| model
+  api__claude_kiwi -->|10| gating
   api__rendering -->|10| cell_data
 ```
 
@@ -166,7 +167,7 @@ The declared order, bottom first (`[layers]` in `julia_areas.toml`). An area may
 | **package root** | 4 | 1 | 5 | 1 | 4 | 12 | 3 | 44 | 1 |  | 5 | 17 | 7 | 1 | 10 | 10 | 2 | 1 | · |
 | **api: server+ws** | 8 | 5 | 30 | 2 | 2 | 17 | 3 | 2 | 17 |  |  |  |  |  |  |  | 2 | 6 |  |
 | **api: rendering** | 37 |  | 22 |  |  | 3 |  | 1 |  | 1 | 10 | 26 | 18 |  |  |  |  |  |  |
-| **api: claude+kiwi** | 11 |  | 26 | 5 | 1 |  | 3 |  |  |  | 4 | 9 | 1 | 6 | 22 |  | 48 |  |  |
+| **api: claude+kiwi** | 12 |  | 26 | 5 | 1 |  | 3 |  |  |  | 5 | 10 | 1 | 6 | 22 |  | 48 |  |  |
 | **api: routes** | 100 | 7 | 77 | 9 | 16 | 34 | 31 | 18 | 7 | 2 | 34 | 140 | 57 | 30 | 40 | 15 | 21 | 1 |  |
 
 </details>

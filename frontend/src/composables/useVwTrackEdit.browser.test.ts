@@ -1,6 +1,7 @@
 // The Tracks strip: what each action sends, what is said before and after it, and that no edit is ever made on
 // tracks other than those on screen. The repairs themselves are `trackCases.browser.test.ts`.
 import { describe, expect, it, vi } from 'vitest'
+import { trackNumberColour } from '../utils/viewer/trackEdit'
 import { json, net, openTracks, useTrackEditServer, type Answer, type CaseCell } from '../test/browser/trackEditServer'
 
 const TWO: CaseCell[] = [[10, 0, 1], [11, 1, 1], [12, 2, 1], [13, 3, 1], [20, 0, 2], [21, 1, 2], [22, 2, 2], [23, 3, 2], [35, 1, 0]]
@@ -28,16 +29,21 @@ describe('Tracks strip', () => {
     expect([u.tool('Link').disabled, u.tool('Break here').disabled]).toEqual([true, true])
     expect(net.sent).toEqual([])
   })
-  it('past solid, future dashed, a dot per cell in the track\'s colour', async () => {
+  it('past solid in the track\'s colour, future dashed, both edged so they show on any cell, a dot per cell', async () => {
     const u = await open()
     await u.click(10); await u.step(1)
-    const [future, past] = [...u.host.querySelectorAll<SVGPathElement>('.vw-track-line')]
+    const one = (c: string) => u.host.querySelector<SVGPathElement>(`.${c}`)!, wide = (c: string) => parseFloat(getComputedStyle(one(c)).strokeWidth)
+    const future = one('vw-track-future'), past = one('vw-track-line')
     expect(getComputedStyle(past).strokeDasharray).toBe('none')
     expect(getComputedStyle(future).strokeDasharray).not.toBe('none')
     // cells 0, 1 | 1, 2, 3: a point at the middle of the cell's 4 pixels
     expect([past, future].map(p => p.getAttribute('d')!.split('L').length)).toEqual([2, 3])
     expect(past.getAttribute('d')).toBe('M4 6L4 6')
-    expect(past.getAttribute('stroke')).toBe(u.e.track.colour.value)
+    expect(past.getAttribute('stroke')).toBe(trackNumberColour(u.e.track.colour.value))
+    expect(one('vw-track-dot').getAttribute('d')!.split('M').length - 1).toBe(4)
+    // colour in white in dark, and the line wider than the other tracks at their width in Edit
+    expect(wide('vw-track-edge')).toBeGreaterThan(wide('vw-track-white')); expect(wide('vw-track-white')).toBeGreaterThan(wide('vw-track-line'))
+    expect(u.e.overlayStyle({ tailPx: 4 } as never).tailPx).toBeLessThan(4)
     expect([...u.host.querySelectorAll('.vw-track-no')].map(n => n.textContent)).toEqual(['1', '2'])
   })
   it('B ends the track before this frame; Undo and Redo are the shared ones', async () => {

@@ -16,6 +16,8 @@ import { UPDATE_TRACKS_FUN, updateFun } from '../../utils/viewer/trackEdit'
 
 const props = defineProps<{
   valueName: string; keepNeighbours: boolean
+  /** the mask is drawn filled, not as outlines */
+  filled: boolean
   /** the brush's width in pixels, null for a tool without one */
   brush: number | null
   state: LabelEditState | null; blocked: string
@@ -40,7 +42,7 @@ const askTracks = computed(() => !!props.state?.tracks?.toMeasure && props.state
 /** what *Update measures* is sent: only what the server has no record of */
 const settings = () => askCells.value || askTracks.value
   ? { ...(askCells.value ? asked.value : {}), ...(askTracks.value ? askedTracks.value : {}) } : undefined
-defineEmits<{ 'update:keepNeighbours': [boolean]; 'update:brush': [number]; fill: []; merge: []; remove: []; clear: []; discard: []; retire: []; update: [Partial<MeasureSettings & TrackMeasureSettings>?]
+defineEmits<{ 'update:keepNeighbours': [boolean]; 'update:filled': [boolean]; 'update:brush': [number]; fill: []; merge: []; remove: []; clear: []; discard: []; retire: []; update: [Partial<MeasureSettings & TrackMeasureSettings>?]
               updateAnyway: [Partial<MeasureSettings & TrackMeasureSettings>?]; goBack: [] }>()
 </script>
 
@@ -69,6 +71,11 @@ defineEmits<{ 'update:keepNeighbours': [boolean]; 'update:brush': [number]; fill
             <i class="pi" :class="armed ? 'pi-exclamation-triangle' : 'pi-trash'" /> Remove track edits
           </button>
         </ConfirmButton>
+      </div>
+      <div class="cc-row cc-row-tight">
+        <span class="cc-muted cc-fs-xs">Fill cells</span>
+        <CcToggle class="vw-edit-end" :model-value="filled" aria-label="Fill cells" v-tooltip.bottom="'Off: outlines only, so the image shows'"
+                  @update:model-value="(v: boolean) => $emit('update:filled', v)" />
       </div>
       <div v-if="!tracks || drawing" class="cc-row cc-row-tight">
         <span class="cc-muted cc-fs-xs" v-tooltip.bottom="'Drawing never takes pixels from another cell'">Keep neighbours intact</span>
