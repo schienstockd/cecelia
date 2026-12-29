@@ -19,6 +19,7 @@ import type { ArrangeCmd } from '../../composables/useFloatingPanel'
 import PlotChart from '../../components/plots/PlotChart.vue'
 import PlotSpinner from '../../components/plots/PlotSpinner.vue'
 import CcToggle from '../../components/CcToggle.vue'
+import { stalePopsNote, stalePopsWords } from '../../utils/statUnitState'
 import PlotNotice from '../../components/canvas/PlotNotice.vue'
 import { defaultVis, plotDataToCsv, type BuildOpts, type VisProps } from '../../plots/plot'
 import { downloadDataUrl, downloadBlob } from '../../plots/export'
@@ -56,7 +57,7 @@ const props = defineProps<{
 const emit = defineEmits<{ activate: [number]; remove: []; duplicate: [] }>()
 const log = useLogStore()
 const plotRef = useTemplateRef<{
-  toImageURL(t: 'png' | 'svg'): Promise<string | null>
+  toImageURL(t: 'png' | 'svg', caption?: string): Promise<string | null>
   axisRect(): FrameRect | null
 }>('plotRef')
 
@@ -64,12 +65,15 @@ const plotRef = useTemplateRef<{
 async function exportAs(kind: string) {
   const stem = `cluster_heatmap_${props.suffix}`.replace(/[^\w.-]+/g, '_')
   if (kind === 'csv') { if (heatmap.value) downloadBlob(`${stem}.csv`, new Blob([plotDataToCsv(heatmap.value)], { type: 'text/csv' })) }
-  else if (kind === 'png' || kind === 'svg') { const url = await plotRef.value?.toImageURL(kind); if (url) downloadDataUrl(`${stem}.${kind}`, url) }
+  else if (kind === 'png' || kind === 'svg') { const url = await plotRef.value?.toImageURL(kind, exportCaption.value); if (url) downloadDataUrl(`${stem}.${kind}`, url) }
 }
 
 const granularity = computed(() => (isTrackPopType(props.popType) ? 'track' : 'cell'))
 const features = computed(() => props.state.features ?? [])
 const heatmap = ref<PlotDataResponse | null>(null)
+const staleNote = computed(() => stalePopsNote(heatmap.value?.stalePops))   // a column's clusters picked before a re-run
+// the line every exported image of this heatmap carries under it
+const exportCaption = computed(() => (heatmap.value?.stalePops ? stalePopsWords(heatmap.value.stalePops) : ''))
 const loading = ref(false)
 // board idle (utils/plotReady): a board export / headless render waits on this load, not a guess
 const showSpinner = useDelayedLoading(loading)   // + the wheel over a heatmap being replaced (run switch)
@@ -167,10 +171,10 @@ watch(() => props.featureOptions, opts => {
 }, { immediate: true })
 
 // docked (Analysis board) export: plot-only LIGHT-theme PNG + the shown cells as CSV (like SummaryPanel)
-async function exportImage(): Promise<string | null> { return (await plotRef.value?.toImageURL('png')) ?? null }
+async function exportImage(): Promise<string | null> { return (await plotRef.value?.toImageURL('png', exportCaption.value)) ?? null }
 // full vector <svg> for the board→SVG export — decode PlotChart's SVG data URL (like SummaryPanel)
 async function exportSvg(): Promise<string | null> {
-  const url = await plotRef.value?.toImageURL('svg')
+  const url = await plotRef.value?.toImageURL('svg', exportCaption.value)
   if (!url) return null
   const i = url.indexOf(','); return i < 0 ? null : decodeURIComponent(url.slice(i + 1))
 }
@@ -178,7 +182,7 @@ function getCsv(): string | null { return heatmap.value ? plotDataToCsv(heatmap.
 // Point-out Frame — the padded axis rect from PlotChart (Observable Plot's `scale('x')/'y'` range),
 // NOT the panel body. A 0..1 against the body would land on the axis-label / legend gutter.
 const heatmapFrame: Frame = rectFrame(() => plotRef.value?.axisRect?.() ?? null)
-defineExpose({ exportImage, getCsv, exportSvg, getFrame: (): Frame => heatmapFrame })
+defineExpose({ exportImage, getCsv, exportSvg, stalePops: () => heatmap.value?.stalePops, getFrame: (): Frame => heatmapFrame })
 
 const colAxis = computed(() => ((props.shownPops?.length ?? 0) > 0 ? 'populations' : 'clusters'))
 // BIDIR PR #8 — plot registry adopter. Suffix in the title so two heatmap runs disambiguate.
@@ -260,6 +264,7 @@ function markStyle(m: { u: number; v: number }): Record<string, string> | null {
       <!-- share rows show what the run clustered on; the clusters predate a gate edit (freeze_run_pop_fractions!) -->
       <PlotNotice v-if="heatmap?.popFractionsChanged" icon-only text="Gates changed since this run"
                   tip="Shares show the values clustered on. Re-run clustering to update" />
+      <PlotNotice v-if="staleNote" icon-only :text="staleNote.text" :tip="staleNote.tip" />
       <button class="hm-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('duplicate')"
               v-tooltip.top="'Duplicate this plot (same features) to tweak one thing'"><i class="pi pi-copy" /></button>
       <!-- per-plot export dropped in a docked slot (the board exports to PDF); kept when floating -->

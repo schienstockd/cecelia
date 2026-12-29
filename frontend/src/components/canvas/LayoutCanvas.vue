@@ -68,6 +68,7 @@ import type { PanelHit } from '../../utils/panelSelectionHit'
 import { useCanvasShare, type SharePanelExported } from '../../composables/useCanvasShare'
 import { PAPER } from '../../plots/fixedColours'
 import type { PdfSlot } from '../../plots/pdf'
+import type { StalePops } from '../../plots/types'
 import { useToast } from '../../composables/useToast'
 import { summaryLegend, viewLegend, panelLetters, type SummaryLegendFacts } from '../../utils/panelLegend'
 import { yieldToPage } from '../../utils/yieldToPage'
@@ -536,7 +537,7 @@ function labelFor(c: SlotContent): string {
 }
 // panel instances by slot index, so we can ask each for a PLOT-ONLY, LIGHT-theme image (no chrome) and
 // pull the summary plot's aggregated CSV. Both panel types expose exportImage(); summary also getCsv().
-type SummaryRef = { getCsv(): string | null | Promise<string | null>; getStatsCsv?(): string; csvName?(): string; exportImage(): Promise<string | null>; exportSvg?(): string | null | Promise<string | null>; isBusy?(): boolean; legendFacts?(): SummaryLegendFacts | null }
+type SummaryRef = { getCsv(): string | null | Promise<string | null>; getStatsCsv?(): string; csvName?(): string; exportImage(): Promise<string | null>; exportSvg?(): string | null | Promise<string | null>; isBusy?(): boolean; legendFacts?(): SummaryLegendFacts | null; stalePops?(): StalePops | undefined }
 type ExportRef = { exportImage(): Promise<string | null>; exportSvg?(): string | null | Promise<string | null>; isBusy?(): boolean }
 const summaryRefs = new Map<number, SummaryRef>()
 const interactiveRefs = new Map<number, ExportRef>()
@@ -628,7 +629,8 @@ function collectLegends(): string[] {
                                           railOf(c) === 'pops' ? panelSeries(i, c) : [])
     const legend = facts ? summaryLegend(letter, { ...facts, title })
                    : viewLegend(letter, { label: labelFor(c), title, valueName,
-                     pops: picks.map(t => `${t.valueName}${t.pop}`), tracks: isTrackFamily(popType) })
+                     pops: picks.map(t => `${t.valueName}${t.pop}`), tracks: isTrackFamily(popType),
+                     stale: summaryRefs.get(i)?.stalePops?.() })
     // a view's own addition (the image strip: its display ranges)
     const note = c.kind === 'interactive' ? INTERACTIVE_VIEWS[c.ref]?.legendNote?.(st(c)) : ''
     out.push(note ? `${legend} ${note}` : legend)

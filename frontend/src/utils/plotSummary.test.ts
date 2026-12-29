@@ -29,6 +29,12 @@ describe('plotSummaryText', () => {
     const bar = { chartType: 'bar', measure: 'm', series: [{ pop: 'B/qc', value_name: 'B', n: 5, value: 12.5, sd: 2 }] } as unknown as PlotDataResponse
     expect(plotSummaryText(bar)).toContain('n=5 mean=12.50 sd=2.00')
   })
+  it('says which populations were picked before their clustering was re-run', () => {
+    const r = { chartType: 'boxplot', measure: 'm', series: [box('B', 'x', 3, 5)] } as unknown as PlotDataResponse
+    expect(plotSummaryText(r)).not.toContain('re-run')
+    expect(plotSummaryText({ ...r, stalePops: { pops: ['B/T'], images: ['x'] } }))
+      .toContain('clusters of B/T picked before a re-run: the values may be of other cells')
+  })
   it('a matrix or an empty plot says nothing; a huge one is cut, and says so', () => {
     expect(plotSummaryText({ chartType: 'matrix', series: [] } as unknown as PlotDataResponse)).toBe('')
     const many = { chartType: 'boxplot', measure: 'm', series: Array.from({ length: 400 }, (_, i) => box('B', `img${i}xx`, i, 10)) } as unknown as PlotDataResponse

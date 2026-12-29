@@ -834,6 +834,35 @@ function _attach_per!(result::Dict{String,Any}, per::Tuple)
     result
 end
 
+# The plotted cluster populations (`refs`: `"vn/path"`, or a bare path read as `pop_df` reads it) whose
+# clusters were picked before their run was re-run (`cluster_pop_stale_in`), so the values drawn may be of
+# other cells: `stalePops = {pops, images}`, absent when none is. `per` is read too — it divides them.
+# `expand`: a bare path means every segmentation of its run, as in `pop_df`.
+function _attach_stale_pops!(result::Dict{String,Any}, imgs, pop_type::PopTypeArg, refs;
+                             default_vn = nothing, per = nothing, expand::Bool = false)
+    _is_cluster_pop_type(pop_type) || return result
+    refs = String[String(r) for r in refs]
+    per === nothing || push!(refs, string(per[1], per[2]))
+    pops = Set{String}(); images = Set{String}()
+    for img in imgs
+        vn0 = resolve_value_name(img, default_vn)
+        read = expand ? _expand_cluster_pops(img, refs, pop_type, vn0) : refs
+        for (vn, paths) in _group_pops_by_value_name(read, vn0)
+            img_has_value_name(img, vn) || continue
+            m = stored_pop_tree(img, vn, string(pop_type); backfill_save = false)
+            m === nothing && continue
+            for path in paths
+                cluster_pop_stale_in(m, path, img) === nothing && continue
+                push!(pops, string(vn, path)); push!(images, img.uid)
+            end
+        end
+    end
+    isempty(pops) || (result["stalePops"] = Dict{String,Any}("pops" => sort!(collect(pops)),
+                                                             "images" => sort!(collect(images))))
+    result
+end
+_target_refs(targets) = String[string(t[1], t[2]) for t in targets]
+
 # The SuperPlot layer (Lord et al. 2020, SuperPlots, J Cell Biol 219(6):e202001064,
 # doi:10.1083/jcb.202001064): with the replicate as the unit, a dot is a replicate's mean, and the cells
 # it summarises are drawn underneath, coloured by the replicate they belong to — the spread between
@@ -1937,6 +1966,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
                  stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired), fit), shares_changed) |>
         r -> _attach_cluster_names!(r, named) |>
         r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, [eff_vn]) |>
+        r -> _attach_stale_pops!(r, [img], pop_type, pops; default_vn = eff_vn, per, expand = true) |>
         r -> _attach_per!(r, per)
 end
 
@@ -2041,6 +2071,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     _attach_hmm_fit!(result, fit)
     _attach_shares_changed!(result, shares_changed)
     _attach_cluster_names!(result, named)
+    _attach_stale_pops!(result, imgs, pop_type, pops; default_vn = eff_vn, per, expand = true)
     _maybe_region_density!(result, imgs, uids, matrix_mode, category, matrix_normalize, tissue_edge, granularity, [eff_vn])
 end
 
@@ -2244,6 +2275,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
                  stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired), fit), shares_changed) |>
         r -> _attach_cluster_names!(r, named) |>
         r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, first.(targets)) |>
+        r -> _attach_stale_pops!(r, [img], pop_type, _target_refs(targets); per) |>
         r -> _attach_per!(r, per)
 end
 
@@ -2312,5 +2344,6 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     _attach_hmm_fit!(result, fit)
     _attach_shares_changed!(result, shares_changed)
     _attach_cluster_names!(result, named)
+    _attach_stale_pops!(result, imgs, pop_type, _target_refs(targets); per)
     _maybe_region_density!(result, imgs, uids, matrix_mode, category, matrix_normalize, tissue_edge, granularity, first.(targets))
 end

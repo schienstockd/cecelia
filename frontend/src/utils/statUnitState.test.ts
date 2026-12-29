@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { applyStatUnitState, resolveStatUnitState, mergeUnevenImages, statUnitApplies, unevenImagesNote, unitCountLabel, plotCaption, type StatUnitState } from './statUnitState'
+import { applyStatUnitState, resolveStatUnitState, mergeStalePops, mergeUnevenImages, stalePopsNote, statUnitApplies, unevenImagesNote, unitCountLabel, plotCaption, type StatUnitState } from './statUnitState'
 
 describe('statUnitState', () => {
   it('fills BOTH fields when the level is settable, so nothing has to infer the default', () => {
@@ -105,6 +105,16 @@ describe('plotCaption — the line under an exported summary plot', () => {
     const a = { images: ['x', 'y'], leftOut: true }, b = { images: ['y', 'z'], leftOut: true }
     expect(mergeUnevenImages([undefined, a, b])).toEqual({ images: ['x', 'y', 'z'], leftOut: true })
     expect(mergeUnevenImages([undefined, undefined])).toBeUndefined()
+  })
+  it('names populations picked before their clustering was re-run, whatever a point is', () => {
+    const stale = { pops: ['B/T', 'B/not T'], images: ['x'] }, words = 'clusters of B/T, B/not T picked before a re-run'
+    expect(plotCaption({ nLabel: '', statUnit: 'individual', imageAgg: 'mean', noun: mice, stale })).toBe(words)
+    expect(plotCaption({ nLabel: 'n = 5 mice', statUnit: 'replicate', imageAgg: 'mean', noun: mice, stale })).toBe(`n = 5 mice · mouse means · ${words}`)
+    expect(stalePopsNote(stale)?.tip).toContain('B/T, B/not T')
+    expect(stalePopsNote(undefined)).toBeNull()
+    expect(mergeStalePops([undefined, { pops: ['B/T'], images: ['x'] }, { pops: ['B/T', 'B/r'], images: ['y'] }]))
+      .toEqual({ pops: ['B/T', 'B/r'], images: ['x', 'y'] })
+    expect(mergeStalePops([undefined])).toBeUndefined()
   })
   it('nothing when each point is a cell or track', () => {
     expect(plotCaption({ nLabel: '', statUnit: 'individual', imageAgg: 'mean', noun: mice, test: 'Welch t' })).toBe('')

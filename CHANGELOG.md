@@ -71,6 +71,8 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Summary plots and the cluster heatmap flag clusters picked before a re-run**, exported images and legends too: the values may be of other cells. Pick them again.
+- **Methods report flags clusters picked before a re-run**: the cluster numbers may now be other groups. Pick them again, then export again (#3027).
 - **Population lists in task forms and Batch movies** follow populations added, renamed or deleted elsewhere while they are open.
 - **A plugin beside its fork** no longer runs the other's Julia code: tasks whose struct, helper or constant another module defines differently are refused. Rename it in one.
 - **Import from Immunemap** warns when timestamps are irregular throughout; speeds took the file's nominal step silently. To flag imported ones, add the video to a new set.

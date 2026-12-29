@@ -818,6 +818,13 @@ say how many. Off by default: it drops data. A lead's plot sets it when the comp
 a total. A missing cell count is a 0 within one segmentation, so the population summary flags only an image
 without the other segmentation. Populations of different types are not checked against each other.
 
+**Cluster populations picked before a re-run (`stalePops`).** A re-run under the same name renumbers the clusters,
+so a population picked before it may hold other cells. The response of a population plot, *measure along the edge*
+included, names such populations and those built on them (`stalePops: {pops, images}`, `_attach_stale_pops!` over
+`cluster_pop_stale_in`). The footer of a summary plot and of the
+cluster heatmap warns, and the export caption and figure legend say so; so does Kiwi's text of a summary plot. The
+CSV carries values only.
+
 **The canvas's "dots" — what each point is, and what the test runs on.** One select in the compare row
 (`DotsSelect`, view state `dots` in `useSummaryData`) sets the level for every summary plot on the
 canvas: **cells/tracks**, **images**, and whatever the set's design names — its **unit** (e.g.
