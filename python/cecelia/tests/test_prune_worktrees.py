@@ -404,7 +404,7 @@ class EndToEndTest(unittest.TestCase):
         log = P.remove(rows, str(self.primary))
         self.assertTrue(self.dirty.exists())
         self.assertTrue(any("git repository of its own" in line for line in log), log)
-        shutil.rmtree(nested)
+        nested.rename(self.tmp / "clone")   # Windows can't delete git's read-only objects
         self.make_old(self.dirty)
         with mock.patch.object(P, "SAVE_MAX_BYTES", 2):
             (self.dirty / "data.bin").write_bytes(b"123")

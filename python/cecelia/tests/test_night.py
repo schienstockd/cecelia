@@ -423,7 +423,7 @@ class NightTickTest(unittest.TestCase):
         still = str(expired)   # any folder that is there: its removal failed
         for name, when, path in (("cecelia-a-old-2026-12-16", at(16, 20), "/gone"), ("cecelia-c-old-2026-12-16", at(16, 20), still), ("cecelia-b-old-2026-12-15", at(15, 20), "/gone"),
                            ("cecelia-fix-1-2026-12-16", at(16, 20), "/gone")):   # tonight's, an earlier night's, a night fix's
-            (expired / f"{name}.patch").write_text(f"{path}\nAt commit x\n", encoding="utf-8")
+            (expired / f"{name}.patch").write_bytes(f"{path}\nAt commit x\n".encode())
             os.utime(expired / f"{name}.patch", (when.timestamp(),) * 2)
         self.tick(at(17, 6, 15), systemd=systemd)
         self.assertEqual(self.summary(), {"fix_runs": 1, "fix_sessions": 5, "gave_way": False, "queued": 38,
