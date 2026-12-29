@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 import io
 import json
+import os
 import pathlib
 import tempfile
 import unittest
@@ -72,7 +73,8 @@ class NightTickTest(unittest.TestCase):
         self.auto: dict = {}   # `auto_run.json`; the night files are read for real
         read = night.auto_run.read
         quiet_starts(self, self.home)
-        for p in (mock.patch.object(park, "resolve_claude_bin", return_value="/bin/claude"),
+        for p in (mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": str(root / "events.jsonl")}),
+                  mock.patch.object(park, "resolve_claude_bin", return_value="/bin/claude"),
                   mock.patch.object(park, "merged", return_value=False),
                   mock.patch.object(night, "hand_auto_alive", return_value=False),
                   mock.patch.object(night, "_queued", return_value=38),
@@ -416,9 +418,16 @@ class NightTickTest(unittest.TestCase):
         self.assertIsNone(self.summary())   # the fix's last session is still going
         systemd.finish(night.FIX_UNIT)
         self.park_one(1)
+        expired = self.night_dir.parent / "expired"
+        expired.mkdir()
+        still = str(expired)   # any folder that is there: its removal failed
+        for name, when, path in (("cecelia-a-old-2026-12-16", at(16, 20), "/gone"), ("cecelia-c-old-2026-12-16", at(16, 20), still), ("cecelia-b-old-2026-12-15", at(15, 20), "/gone"),
+                           ("cecelia-fix-1-2026-12-16", at(16, 20), "/gone")):   # tonight's, an earlier night's, a night fix's
+            (expired / f"{name}.patch").write_text(f"{path}\nAt commit x\n", encoding="utf-8")
+            os.utime(expired / f"{name}.patch", (when.timestamp(),) * 2)
         self.tick(at(17, 6, 15), systemd=systemd)
-        self.assertEqual(self.summary(), {"fix_runs": 1, "fix_sessions": 5, "gave_way": False,
-                                          "queued": 38, "parked_waiting": 1, "why": "past the deadline"})
+        self.assertEqual(self.summary(), {"fix_runs": 1, "fix_sessions": 5, "gave_way": False, "queued": 38,
+                                          "parked_waiting": 1, "why": "past the deadline", "saved": ["cecelia-a"]})
         self.auto = {}
         self.tick(at(17, 6, 30), systemd=systemd)
         self.assertEqual(self.summary()["fix_sessions"], 5)   # written once

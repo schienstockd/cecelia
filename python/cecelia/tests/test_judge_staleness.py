@@ -44,6 +44,10 @@ class NightWarningTest(unittest.TestCase):
         self.night(fix_runs=0, fix_sessions=0, parked_waiting=7, gave_way=True)
         self.assertIsNone(self.line())
 
+    def test_old_work_saved_as_a_patch_is_named_after_a_good_night_too(self):
+        self.night(saved=["cecelia-a", "cecelia-b"])
+        self.assertEqual(self.line(), "Last night: old worktrees removed, saved in expired/: cecelia-a, cecelia-b")
+
     def test_sunday_says_nothing_about_a_night_still_going(self):
         self.assertIsNone(night_warning(self.folder, dt.datetime(2026, 12, 27, 12)))
         self.assertIn("never ran", night_warning(self.folder, dt.datetime(2026, 12, 28, 12)))

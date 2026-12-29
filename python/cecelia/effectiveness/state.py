@@ -24,6 +24,17 @@ def state_dir() -> pathlib.Path:
     return default_log_path().parent
 
 
+def expired_dir() -> pathlib.Path:
+    """The patches kept of worktrees that were removed: stopped night fixes, and `saved_patch`'s."""
+    return state_dir() / "expired"
+
+
+def saved_patch(tree: str, day: str) -> pathlib.Path:
+    """Where `prune-worktrees --remove` saves a worktree nobody touched for weeks, before it removes it.
+    `day`: an ISO date."""
+    return expired_dir() / f"{tree}-old-{day}.patch"
+
+
 def judge_worktree() -> pathlib.Path:
     """The judge's own worktree: `cron_pass.sh` resets it to main, and the
     systemd units run from it (`pixi run install-timers` links them into it)."""

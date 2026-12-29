@@ -1,6 +1,6 @@
 # Worktree cleanup — `pixi run prune-worktrees`
 
-Status: **in-progress** (2026-10-10) on `prune-worktrees` — P1 built (report, `--remove`, bootstrap nudge, CLAUDE.md reminder); P1b built (2026-10-13: Claude-session gate, `--summary` nudge); P2 not started.
+Status: **in-progress** (2026-10-10) on `prune-worktrees` — P1 built (report, `--remove`, bootstrap nudge, CLAUDE.md reminder); P1b built (2026-10-13: Claude-session gate, `--summary` nudge); decisions 16–19 built (2026-12-29); P2 not started.
 
 ## Goal
 
@@ -108,6 +108,27 @@ turned out to be P1 as built, with one gate that doesn't hold on the maintainer'
     deleted by `--remove` with a lease on the surveyed tip; STRAY (no PR after 14 days, or commits
     after the PR) is printed for the maintainer. The resurrection itself is stopped at the source by the
     `pre-push` hook (`scripts/pre_push_check.py`).
+
+## Decisions (2026-12-29)
+
+A by-hand pass over the 32 worktrees the nightly tidy kept: 23 held nothing worth keeping, 5 had to stay.
+
+16. **A local copy *behind* its PR has landed** (revises 4a). Five were called "commits after the merged PR" because
+    the PR's head had moved on without them (a merge of main on GitHub). HEAD an ancestor of the PR's head is
+    enough; the PR's commits are fetched from `refs/pull/<n>/head` for the check.
+17. **A closed PR counts like a merged one**, as for GitHub's branches (15): the PR keeps the commits. An open PR on
+    the branch keeps the worktree whatever an earlier one did.
+18. **An unfinished parked session holds its worktree** (`park.load`). A merged and clean one could go before its
+    session was released. A build held for longer is kept with `git worktree lock`.
+19. **Unsaved work goes after 14 days untouched, as a patch** (STALE; revises 2, 3 and the Goal's "cannot lose work";
+    14 still holds: no prompt, since the patch is checked, the branch kept and the nudge counts them apart). *Why:* those were most of what
+    piled up, 1 GB each, and nobody decided on them for weeks. The patch must restore the same tree before
+    `worktree remove --force`, and names the commit it applies to; the branch stays unless it is in
+    `origin/main`; the console names every one the night removed, and the nudge (13) counts them apart. Only compile output
+    (JUNK) goes this way too. Files git ignores aren't saved, as for SAFE. Kept: a stash on the branch, over 50 MB
+    untracked, a nested git repository, a PR state `gh` couldn't tell, commits on no branch, and a stopped night fix
+    that `auto_fix.expire_stranded` ends (stopped before its commit): that one also logs its
+    bugs. It keeps the same patch and minds the same holds (18, a lock) since this change.
 
 ## Phases
 

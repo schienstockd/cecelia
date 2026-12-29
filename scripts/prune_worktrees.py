@@ -1,13 +1,14 @@
 """`pixi run prune-worktrees` — say which sibling worktrees and GitHub branches can go; with `--remove`, remove only those.
 
-Every worktree lands in ONE bucket. Only SAFE (merged, clean, unused, no stash) and DEAD (the
-folder is gone) are ever acted on, and only with `git worktree remove` / `git worktree prune` /
-a SAFE worktree's branch deleted at the commit judged SAFE (`delete_branch`) — never `--force`,
-`branch -D` or `kill`. Anything that needs one of those is printed as a command for a person to run. Design and the reasons behind each rule:
-docs/todo/WORKTREE_CLEANUP_PLAN.md.
+Every worktree lands in ONE bucket. SAFE (merged, clean, unused, no stash) and DEAD (the folder is
+gone) go with `git worktree remove` / `git worktree prune`, a SAFE worktree's branch at the commit judged
+SAFE (`delete_branch`). STALE (unsaved work nobody touched for `STALE_DAYS`) goes only once its uncommitted
+changes are in a patch that provably restores them (`save_patch`), the one use of `--force`; its branch
+stays unless it is in origin/main. Never `branch -D` or `kill`: what needs one is printed as a command for a person
+to run. Design and the reasons behind each rule: docs/todo/WORKTREE_CLEANUP_PLAN.md.
 
-A worktree is in use when a process runs from it (`/proc`) or a live Claude Code session is working
-in it: sessions are launched from the workspace root and `cd` into a worktree, so their own process
+A worktree is in use when a process runs from it (`/proc`), a parked session that isn't finished will go on
+in it (`park`), or a live Claude Code session is working in it: sessions are launched from the workspace root and `cd` into a worktree, so their own process
 cwd never points there — `claude_sessions` reads the session's current folder from its transcript.
 
 Branches on GitHub get the same treatment, in two buckets. GONE — the tip is in origin/main, or a
@@ -28,27 +29,38 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import datetime as _dt
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
 
 _REPO = pathlib.Path(__file__).resolve().parents[1]
 
 sys.path.insert(0, str(_REPO / "python"))
+from cecelia.effectiveness import park  # noqa: E402
 from cecelia.effectiveness.claude_sessions import Session, live_sessions, sessions_in, under, under_resolved  # noqa: E402
-from cecelia.effectiveness.git_context import git_output, main_checkout, merged_pr_heads  # noqa: E402
+from cecelia.effectiveness.git_context import git_dir, git_output, main_checkout, merged_pr_heads  # noqa: E402
+from cecelia.effectiveness.night import judge_script  # noqa: E402
+from cecelia.effectiveness.state import saved_patch  # noqa: E402
 
 #: A worktree created this recently is never SAFE: an agent that has just bootstrapped one has no
 #: commits or edits yet, so it reads as merged + clean until its first change.
 FRESH_SECONDS = 24 * 3600
+#: Days unsaved work may sit untouched before `--remove` keeps it as a patch instead of a worktree: what a
+#: stopped night fix gets (`auto_fix.STRANDED_DAYS`).
+STALE_DAYS = 14
+#: More untracked bytes than this are data, not leftovers: the worktree is kept.
+SAVE_MAX_BYTES = 50_000_000
 
-PRIMARY, DEAD, LOCKED, OTHER, FRESH, IN_USE, UNMERGED, STASHED, JUNK, DIRTY, SAFE = (
+PRIMARY, DEAD, LOCKED, OTHER, FRESH, IN_USE, UNMERGED, STASHED, JUNK, DIRTY, STALE, SAFE = (
     "primary", "dead", "locked", "other", "fresh", "in use", "unmerged", "stashed", "junk",
-    "dirty", "safe")
+    "dirty", "stale", "safe")
 #: Report order: what needs a person first, what the tool handles last.
-BUCKET_ORDER = (IN_USE, DIRTY, JUNK, STASHED, UNMERGED, FRESH, LOCKED, OTHER, PRIMARY, DEAD, SAFE)
+BUCKET_ORDER = (IN_USE, DIRTY, JUNK, STASHED, UNMERGED, STALE, FRESH, LOCKED, OTHER, PRIMARY, DEAD, SAFE)
 
 
 @dataclasses.dataclass
@@ -63,12 +75,17 @@ class Facts:
     managed: bool = True             # lives under the primary checkout's parent directory
     age_seconds: float = 1e9
     in_main: bool = False            # HEAD is an ancestor of origin/main
-    merged_heads: list[str] | None = dataclasses.field(default_factory=list)  # None = gh failed
+    merged_heads: list[str] | None = dataclasses.field(default_factory=list)  # merged or closed PRs' heads; None = gh failed
+    behind_pr: bool = False          # HEAD is an ancestor of one of those: the PR has all of it, and more
+    open_pr: bool = False
     status: list[str] = dataclasses.field(default_factory=list)              # porcelain lines
     tracked_ts: set[str] = dataclasses.field(default_factory=set)            # for the junk rule
     pids: list[tuple[int, str]] | None = dataclasses.field(default_factory=list)
     sessions: list[tuple[str, str]] = dataclasses.field(default_factory=list)  # (name, status)
+    parked: list[str] = dataclasses.field(default_factory=list)              # unfinished parked sessions
     stashes: int = 0
+    untouched_seconds: float = 0.0   # since the last change to its files or its HEAD
+    night_fix: bool = False          # a stopped night fix `auto_fix.expire_stranded` will end
 
 
 def is_junk(rel: str, tracked_ts: set[str]) -> bool:
@@ -89,8 +106,22 @@ def _short(cmd: str) -> str:
     return f"{os.path.basename(exe)} {rest}".strip()[:40]
 
 
+def _stale(f: Facts) -> bool:
+    """Unsaved work that can go as a patch: old, nobody's, and with every commit still on a branch."""
+    return (f.untouched_seconds >= STALE_DAYS * 86400 and not f.night_fix and not f.stashes and not f.open_pr
+            and f.merged_heads is not None and (f.in_main or f.branch is not None))
+
+
 def classify(f: Facts) -> tuple[str, str]:
-    """(bucket, one-line reason). First match wins; SAFE only when nothing else applies."""
+    """(bucket, one-line reason). UNMERGED, DIRTY or JUNK that nobody touched for `STALE_DAYS` is STALE."""
+    bucket, why = _classify(f)
+    if bucket in (UNMERGED, DIRTY, JUNK) and _stale(f):
+        return STALE, f"untouched for {f.untouched_seconds / 86400:.0f} days: {why}"
+    return bucket, why
+
+
+def _classify(f: Facts) -> tuple[str, str]:
+    """First match wins; SAFE only when nothing else applies."""
     if f.primary:
         return PRIMARY, "the main checkout"
     if not f.exists:
@@ -104,6 +135,8 @@ def classify(f: Facts) -> tuple[str, str]:
         return FRESH, f"created {f.age_seconds / 3600:.1f} h ago; otherwise {later}: {why}"
     if f.sessions:
         return IN_USE, ", ".join(f"session {name} ({status})" for name, status in f.sessions)
+    if f.parked:
+        return IN_USE, ", ".join(f"parked session {name}" for name in f.parked)
     if f.pids is None:
         return IN_USE, "can't check for processes on this OS"
     if f.pids:
@@ -112,8 +145,10 @@ def classify(f: Facts) -> tuple[str, str]:
     if not f.in_main:
         if f.merged_heads is None:
             return UNMERGED, "not in origin/main; PR state unknown (gh failed)"
-        if f.head not in f.merged_heads:
-            why = "commits after the merged PR" if f.merged_heads else "not in origin/main, no merged PR"
+        if f.open_pr:
+            return UNMERGED, "its PR is open"
+        if f.head not in f.merged_heads and not f.behind_pr:
+            why = "commits after its merged or closed PR" if f.merged_heads else "not in origin/main, no finished PR"
             return UNMERGED, why
     if f.stashes:
         return STASHED, f"{f.stashes} stash entr{'y' if f.stashes == 1 else 'ies'}"
@@ -281,8 +316,67 @@ def stash_counts(primary: str) -> dict[str, int]:
     return counts
 
 
+def parked_records() -> list[dict]:
+    """The parked sessions that aren't finished: released again tonight, or waiting on the maintainer."""
+    return [r for r in park.load() if not r.get("finished")]
+
+
+def parked_in(path: str, records: list[dict]) -> list[str]:
+    """The names of those whose worktree is `path`."""
+    return [str(r.get("name") or r["session"][:8]) for r in records
+            if r.get("worktree") and os.path.normpath(str(r["worktree"])) == path]
+
+
+def locked(path: str) -> bool:
+    """Is `path` held with `git worktree lock`? For a caller without `git worktree list`'s entry."""
+    own = git_dir(path)
+    return own is not None and (own / "locked").exists()
+
+
+def night_fix_trees() -> set[str]:
+    """The worktrees of stopped night fixes that `auto_fix.expire_stranded` ends itself, by its own rule: it also
+    logs their bugs back into the queue; removed here first, those would stay `left` for good. A fix that
+    stopped later, or has commits of its own (`gather`), it never takes, so STALE does."""
+    backlog = judge_script("backlog")
+    return {os.path.normpath(str(tree)) for tree in backlog.stopped_trees(backlog.read_auto())}
+
+
+def behind_a_pr(head: str, prs: list[dict], primary: str, *, fetch: bool) -> bool:
+    """Is `head` an ancestor of one of these PRs' heads: a local copy that never got what was pushed to the PR
+    from elsewhere (a merge of main on GitHub, another worktree)? The PR's commits are often not here:
+    with `fetch` they are got from `refs/pull/<n>/head`; without, an unknown head is no match."""
+    for p in prs[:3]:
+        oid = str(p.get("headRefOid") or "")
+        if not oid:
+            continue
+        if fetch and git_output("cat-file", "-e", f"{oid}^{{commit}}", cwd=primary) is None:
+            git_output("fetch", "--quiet", "--no-write-fetch-head", "origin", f"refs/pull/{p.get('number')}/head",
+                       cwd=primary, timeout=60.0)
+        if git_output("merge-base", "--is-ancestor", head, oid, cwd=primary) is not None:
+            return True
+    return False
+
+
+def last_touched(path: str, status: list[str]) -> float:
+    """Newest of: its changed files (a deleted one: the folder it was in), its HEAD's last move, its creation. The
+    move's time is the one in the reflog: the file's own changes with every `git gc`."""
+    root = pathlib.Path(path)
+    seen = [root / ".git"]
+    move = git_output("log", "-g", "-1", "--format=%gd", "--date=unix", "HEAD", cwd=path) or ""   # HEAD@{<seconds>}
+    moved = move.partition("{")[2].rstrip("}")
+    for line in status:
+        f = root / line[3:].split(" -> ")[-1].strip('"')
+        while not f.exists() and f != root and root in f.parents:
+            f = f.parent
+        seen.append(f)
+    if not moved.isdigit():
+        return time.time()   # can't tell: not old
+    return max(float(moved), *(f.stat().st_mtime for f in seen if f.exists()))
+
+
 def gather(entry: dict, primary: str, procs, stashes: dict[str, int], now: float,
-           sessions: list[Session] = ()) -> Facts:
+           sessions: list[Session] = (), *, parked: list[dict] = (), night_trees: set[str] = frozenset(),
+           fetch: bool = False) -> Facts:
     path = entry["worktree"]
     branch = entry.get("branch", "").removeprefix("refs/heads/") or None
     f = Facts(path=path, branch=branch, head=entry.get("HEAD"), primary=os.path.normcase(path) == os.path.normcase(primary),
@@ -296,22 +390,28 @@ def gather(entry: dict, primary: str, procs, stashes: dict[str, int], now: float
     f.sessions = sessions_under(path, list(sessions))
     f.in_main = git_output("merge-base", "--is-ancestor", f.head or "HEAD", "origin/main", cwd=primary) is not None
     if not f.in_main:
-        f.merged_heads = [] if branch is None else (
-            None if (prs := merged_pr_heads(branch, cwd=primary)) is None
-            else [p.get("headRefOid") for p in prs])
+        prs = [] if branch is None else merged_pr_heads(branch, cwd=primary, state="all")
+        done = [p for p in prs or [] if p.get("state") != "OPEN"]
+        f.merged_heads = None if prs is None else [p.get("headRefOid") for p in done]
+        f.open_pr = len(done) < len(prs or [])
+        f.behind_pr = f.head not in (f.merged_heads or []) and behind_a_pr(f.head or "HEAD", done, primary, fetch=fetch)
     f.stashes = stashes.get(branch, 0) if branch else 0
     status = git_output("status", "--porcelain", "--untracked-files=all", cwd=path)
     f.status = [l for l in (status or "").splitlines() if l.strip()] if status is not None else ["?? (git status failed)"]
     if any(l.startswith("?? frontend/") for l in f.status):
         f.tracked_ts = set((git_output("ls-files", "frontend", cwd=path) or "").splitlines())
+    f.parked = parked_in(path, parked)
+    f.night_fix = path in night_trees and f.in_main
+    f.untouched_seconds = now - last_touched(path, f.status)
     return f
 
 
-def survey(primary: str, sessions: list[Session]) -> list[tuple[Facts, str, str]]:
+def survey(primary: str, sessions: list[Session], *, fetch: bool = False) -> list[tuple[Facts, str, str]]:
     entries = parse_worktree_list(git_output("worktree", "list", "--porcelain", cwd=primary) or "")
     procs, stashes, now = scan_processes(), stash_counts(primary), time.time()
-    return [(f, *classify(f)) for f in (gather(e, primary, procs, stashes, now, sessions)
-                                        for e in entries)]
+    parked, night_trees = parked_records(), night_fix_trees()
+    return [(f, *classify(f)) for f in (gather(e, primary, procs, stashes, now, sessions, parked=parked,
+                                               night_trees=night_trees, fetch=fetch) for e in entries)]
 
 
 # ── report + removal ────────────────────────────────────────────────────────────────────────
@@ -346,13 +446,14 @@ def unreadable_note(sessions: list[Session]) -> str | None:
 
 
 def summary(rows: list[tuple[Facts, str, str]], sessions: list[Session] = ()) -> str | None:
-    """`3 removable, 2 dead — pixi run prune-worktrees --remove`, or None when nothing can go.
+    """`3 removable, 2 dead, 1 old one kept as a patch — pixi run prune-worktrees --remove`, or None when nothing can go.
     An unreadable Claude session is appended, so the nudge never reads as all-clear past it."""
-    safe, dead = (sum(b == bucket for _, b, _ in rows) for bucket in (SAFE, DEAD))
-    if not safe and not dead:
+    safe, dead, stale = (sum(b == bucket for _, b, _ in rows) for bucket in (SAFE, DEAD, STALE))
+    if not safe and not dead and not stale:
         return None
-    parts = [f"{safe} removable" if safe else "", f"{dead} dead" if dead else ""]
-    line = f"{', '.join(p for p in parts if p)} worktree{'s' if safe + dead != 1 else ''}" \
+    parts = [f"{safe} removable" if safe else "", f"{dead} dead" if dead else "",
+             f"{stale} with old unsaved work (saved as patches)" if stale else ""]
+    line = f"{', '.join(p for p in parts if p)} worktree{'s' if safe + dead + stale != 1 else ''}" \
         " — pixi run prune-worktrees --remove"
     note = unreadable_note(list(sessions))
     return f"{line}  ({note.lstrip('! ')})" if note else line
@@ -363,25 +464,87 @@ def disk_free(path: str) -> str:
     return f"{u.free / 1e9:.0f} GB free ({100 * u.used / u.total:.0f}% used)"
 
 
+def save_patch(path: str, patch: pathlib.Path, branch: str | None) -> str | None:
+    """Write `path`'s uncommitted changes, untracked files included, to `patch`, and prove it: applied to HEAD it
+    must give the same tree. Its first lines, which `git apply` skips, name the commit it applies to and the
+    branch. Returns why the worktree must stay, or None when `patch` holds everything git doesn't ignore.
+    Works in an index of its own, so what is staged there stays as it is."""
+    def run(*args: str, index: str) -> str | None:
+        try:
+            got = subprocess.run(["git", *args], cwd=path, capture_output=True, timeout=120, check=False,  # MAINT-EXEMPT: git_output takes no env, and this needs its own index
+                                 env={**os.environ, "GIT_INDEX_FILE": index})
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return got.stdout.decode("utf-8", "replace").strip() if got.returncode == 0 else None
+
+    names = git_output("ls-files", "--others", "--exclude-standard", "-z", cwd=path, errors="replace")
+    if names is None:
+        return "couldn't list its untracked files"
+    size = sum((pathlib.Path(path) / n).lstat().st_size for n in names.split("\0") if n and (pathlib.Path(path) / n).exists())
+    if size > SAVE_MAX_BYTES:
+        return f"{size / 1e6:.0f} MB of untracked files, too much for a patch"
+    with tempfile.TemporaryDirectory() as tmp:
+        work, check = os.path.join(tmp, "work"), os.path.join(tmp, "check")
+        if run("read-tree", "HEAD", index=work) is None or run("add", "-A", index=work) is None \
+                or not (tree := run("write-tree", index=work)):
+            return "couldn't read its changes"
+        raw = run("diff", "--cached", "--raw", "HEAD", index=work)   # `:<old mode> <new mode> …`
+        if raw is None or any(line.split(" ")[1:2] == ["160000"] for line in raw.splitlines()):
+            return "it holds a git repository of its own"
+        patch.parent.mkdir(parents=True, exist_ok=True)
+        diff = pathlib.Path(tmp) / "diff"
+        if run("diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv", "--no-color",
+               "--src-prefix=a/", "--dst-prefix=b/", f"--output={diff}", "HEAD", tree, index=work) is None:
+            return "couldn't write its patch"
+        changes = diff.read_bytes()
+        patch.write_bytes(f"{path}\nAt commit {git_output('rev-parse', 'HEAD', cwd=path)}, branch {branch or '(detached)'}\n"
+                          f"{'Uncommitted changes:' if changes else 'No uncommitted changes.'}\n\n".encode() + changes)
+        if run("read-tree", "HEAD", index=check) is None \
+                or (changes and run("apply", "--cached", "--whitespace=nowarn", str(patch), index=check) is None) \
+                or run("write-tree", index=check) != tree:
+            patch.unlink(missing_ok=True)
+            return "its patch didn't restore the same files"
+    return None
+
+
+def remove_stale(f: Facts, primary: str) -> str:
+    """Remove a STALE worktree (just re-checked), its uncommitted changes kept as a patch: also when it has none,
+    since those files are what the console names in the morning. Its branch stays unless it is in
+    origin/main: the patch applies to that commit. One log line."""
+    patch = saved_patch(pathlib.Path(f.path).name, _dt.date.today().isoformat())
+    if why := save_patch(f.path, patch, f.branch):
+        return f"kept {f.path}: {why}"
+    done = f"removed {f.path}, saved in {patch}"
+    if git_output("worktree", "remove", "--force", f.path, cwd=primary, timeout=120.0) is None:
+        return f"FAILED  git worktree remove --force {f.path} (saved in {patch})"
+    if not (f.branch and f.head):
+        return done
+    return done + (delete_branch(f.branch, f.head, primary) if f.in_main
+                   else f" (branch {f.branch} kept: not in origin/main)")
+
+
 def remove(rows, primary: str) -> list[str]:
-    """Remove SAFE worktrees (re-checked first) and prune DEAD entries. Returns one line per action."""
+    """Remove SAFE and STALE worktrees (re-checked first) and prune DEAD entries. Returns one line per action."""
     log = []
     if any(b == DEAD for _, b, _ in rows):
         ok = git_output("worktree", "prune", cwd=primary) is not None
         log.append(f"pruned {sum(b == DEAD for _, b, _ in rows)} dead entries" if ok else "git worktree prune failed")
     for f, bucket, _ in rows:
-        if bucket != SAFE:
+        if bucket not in (SAFE, STALE):
             continue
         entry = next((e for e in parse_worktree_list(git_output("worktree", "list", "--porcelain", cwd=primary) or "")
                       if e["worktree"] == f.path), None)
         sessions = live_sessions() or []
         if (note := unreadable_note(sessions)) and note not in log:
             log.append(note)
-        now = gather(entry, primary, scan_processes(), stash_counts(primary), time.time(), sessions) \
-            if entry else None
+        now = gather(entry, primary, scan_processes(), stash_counts(primary), time.time(), sessions,
+                     parked=parked_records(), night_trees=night_fix_trees()) if entry else None
         now_bucket, why = classify(now) if now else (DEAD, "gone")
-        if now_bucket != SAFE:
+        if now_bucket != bucket:
             log.append(f"skipped {f.path}: now {now_bucket} ({why})")
+            continue
+        if bucket == STALE:
+            log.append(remove_stale(now, primary))
             continue
         if git_output("worktree", "remove", f.path, cwd=primary) is None:
             log.append(f"FAILED  git worktree remove {f.path}")
@@ -475,7 +638,7 @@ def delete_branch(branch: str, head: str, primary: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--remove", action="store_true", help="remove SAFE worktrees and prune DEAD entries")
+    ap.add_argument("--remove", action="store_true", help="remove SAFE worktrees, STALE ones once saved as a patch, and prune DEAD entries")
     ap.add_argument("--no-fetch", action="store_true", help="skip `git fetch --prune origin`")
     ap.add_argument("--local-only", action="store_true", help="leave GitHub branches out")
     ap.add_argument("--keep-main", action="store_true",
@@ -492,7 +655,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_fetch and git_output("fetch", "--prune", "--quiet", "origin", cwd=primary) is None:
         print("! git fetch failed — merged state is as of the last fetch", file=sys.stderr)
     sessions = live_sessions() or []
-    rows = survey(primary, sessions)
+    rows = survey(primary, sessions, fetch=not args.no_fetch)
     if args.summary:
         line = summary(rows, sessions)
         if line:
@@ -515,7 +678,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         go, why = classify_primary(gather_primary(primary, sessions))
         print(f"\nmain checkout: {why}" + (" — --remove fast-forwards it" if go else ""))
-        n = sum(b in (SAFE, DEAD) for _, b, _ in rows) + sum(b == GONE for _, b, _ in remote)
+        n = sum(b in (SAFE, DEAD, STALE) for _, b, _ in rows) + sum(b == GONE for _, b, _ in remote)
         print(f"\ndisk: {before}.  {n} removable — rerun with --remove." if n else f"\ndisk: {before}")
     return 0
 

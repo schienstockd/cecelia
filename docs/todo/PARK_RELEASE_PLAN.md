@@ -120,7 +120,7 @@ The test used a throwaway session (Haiku, two one-word turns).
      never deleted: their `releases` are the ledger's marker (decision 6) for any later rescan.
    - A live session keeps its worktree *in use*, so without the stop nothing a released session
      worked in could ever be pruned.
-   - `prune-worktrees` removes only SAFE worktrees (merged, clean, unused, older than 24 h), so a
+   - Of finished work `prune-worktrees` removes only SAFE worktrees (merged, clean, unused, older than 24 h), so a
      worktree made that day goes the next night. The fix agent's worktrees go the same way.
 
 ## Phases

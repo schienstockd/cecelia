@@ -96,6 +96,16 @@ def read_auto(path: pathlib.Path | None = None) -> dict[str, dict]:
     return {row["key"]: row for row in read_events(path or auto_path()) if row.get("key")}
 
 
+def stopped_trees(auto: dict[str, dict]) -> dict[str, list[dict]]:
+    """Worktree → the rows (`read_auto`) of the fixes that stopped in it before their commit: the ones
+    `auto_fix.expire_stranded` ends, and `prune_worktrees` therefore leaves to it."""
+    by_tree: dict[str, list[dict]] = {}
+    for row in auto.values():
+        if row.get("tree") and row.get("outcome") == "left" and row.get("stage", "staged") in ("staged", "recital"):
+            by_tree.setdefault(row["tree"], []).append(row)
+    return by_tree
+
+
 def read_state(path: pathlib.Path | None = None) -> dict:
     path = path or state_path()
     try:

@@ -21,7 +21,7 @@ FILE_BY, SUMMARY_BY = 7, 12
 
 
 def night_warning(folder: pathlib.Path, now: _dt.datetime) -> str | None:
-    """One line when last night did no work it had, or left no trace (`night.summarise` writes the summary).
+    """One line when last night did no work it had, removed old unsaved work, or left no trace (`night.summarise` writes the summary).
     None on a machine whose night scheduler never ran, on a weeknight whose fix gave way to parked work, and on
     Sunday, when Saturday's night is still going (`park.is_weekend`)."""
     if not any(folder.glob("????-??-??.json")):
@@ -43,11 +43,11 @@ def night_warning(folder: pathlib.Path, now: _dt.datetime) -> str | None:
     if not s.get("fix_sessions") and s.get("queued") != 0 and not s.get("gave_way"):
         queued = "an unknown number" if s.get("queued") is None else s["queued"]
         said.append(f"no fix session ran, {queued} queued" + (f" ({s['why']})" if s.get("why") else ""))
-    if not said:
-        return None
-    if s.get("parked_waiting"):
+    if said and s.get("parked_waiting"):
         said.append(f"{s['parked_waiting']} parked waiting")
-    return "Last night: " + "; ".join(said)
+    if saved := s.get("saved"):
+        said.append(f"old worktrees removed, saved in expired/: {', '.join(saved)}")
+    return "Last night: " + "; ".join(said) if said else None
 
 
 def coherence_warning(path: pathlib.Path, today: _dt.date) -> str | None:
