@@ -7,8 +7,9 @@ import { useWsStore } from '../stores/ws'
 import { screenToImagePx, screenToL0, l0RectToScreen } from '../utils/viewerPick'
 import { labelDimsMismatch, newerEditSeqs, panDrag, type OrbitCamera, type ViewerMeta } from '../utils/volumeViewer'
 import { EDIT_TOOLS, editHint, type EditTool, type LabelEditState } from '../utils/viewer/labelEdit'
+import type { OverlayStyle } from '../utils/viewerOverlays'
 import { maskPopTable } from '../utils/maskPopTable'
-import { trackMaskLayer, TRACK_TOOLS, type TrackTool } from '../utils/viewer/trackEdit'
+import { OTHER_TRACKS_PX, trackMaskLayer, TRACK_TOOLS, type TrackTool } from '../utils/viewer/trackEdit'
 import { useWindowListener } from './useKeepAlive'
 import { useVwLabelEdit, type EditStripHooks, type VwLabelEditDeps } from './useVwLabelEdit'
 import type { useVwTrackChanges } from './useVwTrackChanges'
@@ -61,7 +62,7 @@ export function useVwEditMode(d: VwEditModeDeps) {
 
   // the Tracks strip gets the outline edits' queue and gives them its clicks: each is asked for when used
   const strip: EditStripHooks = {
-    on: () => track.hooks.on(), ready: () => track.hooks.ready(), drawing: () => track.hooks.drawing(),
+    on: () => track.hooks.on(), ready: () => track.hooks.ready(), loading: () => track.hooks.loading(), drawing: () => track.hooks.drawing(),
     pick: () => track.hooks.pick(), draw: () => track.hooks.draw(), onKey: e => track.hooks.onKey(e),
     conflict: () => track.hooks.conflict(),
   }
@@ -114,7 +115,8 @@ export function useVwEditMode(d: VwEditModeDeps) {
     const o = at(0, 0), i = at(m.nX, 0), j = at(0, m.nY)
     return [(i.x - o.x) / m.nX, (i.y - o.y) / m.nX, (j.x - o.x) / m.nY, (j.y - o.y) / m.nY, o.x, o.y]
   })
-  const hint = computed(() => track.on.value ? track.hint.value :
+  const hint = computed(() => edit.loading.value
+    ? `Loading ${track.on.value ? 'tracks' : 'cells'}…${edit.early.value.length ? ' Your click is next' : ''}` : track.on.value ? track.hint.value :
     edit.ready.value ? editHint(settings.viewerEditTool, edit.selected.value.length, edit.onPlane.value, edit.gone.value) : '')
 
   /** A mask was edited, here or in another window: its new log position refetches the mask. */
@@ -147,5 +149,12 @@ export function useVwEditMode(d: VwEditModeDeps) {
     return s && s.valueName === d.labelName.value ? maskPopTable([trackMaskLayer(s)]) : null
   })
 
-  return { ...edit, ...measures, matrix, hint, track, outlined, tools, pickTool, trackTable }
+  // How Edit draws, whatever the view is set to. A working look: no movie or still records it.
+  /** The mask as outlines, unless told to fill it: a filled cell hides the image it is corrected against. */
+  const contour = (px: number) => !d.on.value ? px : settings.viewerEditFill ? 0 : px || 1
+  /** In the Tracks strip the other tracks are thin, so the selected one stands out. */
+  const overlayStyle = (s: OverlayStyle): OverlayStyle => track.on.value ? { ...s, tailPx: OTHER_TRACKS_PX } : s
+  watch(() => settings.viewerEditFill, () => d.redraw())
+
+  return { ...edit, ...measures, contour, overlayStyle, matrix, hint, track, outlined, tools, pickTool, trackTable }
 }

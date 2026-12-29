@@ -267,7 +267,8 @@ def test_texts() -> dict[str, str]:
                                                               or "test" in p.name):
                 out[rel(p)] = read(p)
     for p in (REPO / "frontend").rglob("*.test.ts"):
-        if "node_modules" not in p.parts:
+        # vitest names a failure's screenshot FOLDER after the test file
+        if "node_modules" not in p.parts and p.is_file():
             out[rel(p)] = read(p)
     return out
 
