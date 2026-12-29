@@ -5,7 +5,7 @@
 .pixi/
 
 # Node / frontend
-frontend/node_modules/
+node_modules/
 # frontend/dist is a build artifact (produced by `pixi run build` / CI)
 frontend/dist/
 

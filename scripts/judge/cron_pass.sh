@@ -26,7 +26,8 @@
 #      `JUDGE_COHERENCE=0`): plain code, some minutes, so after the sessions.
 #   7. the tidy (`tidy-*.log`, `JUDGE_TIDY=0`): `park-finish` stops the parked sessions released at 20:00 whose
 #      PR has merged (docs/todo/PARK_RELEASE_PLAN.md), then `prune-worktrees --remove` takes every worktree that
-#      is merged, clean and no longer in use, theirs and the fix agent's.
+#      is merged, clean and no longer in use, theirs and the fix agent's, and saves one with unsaved work
+#      nobody touched for 14 days as a patch before it takes that too.
 #
 # No session starts after the cut-off (NIGHT_CUTOFF, 06:00; a `--fix` started more than 10 h before it,
 # by hand or on a Sunday by day, gets 4 h), so the morning keeps its usage window: a limit wait never runs past the deadline (`auto_fix.py`).

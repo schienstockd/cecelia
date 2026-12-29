@@ -2248,19 +2248,27 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     return spent
 
 
-def _in_use(tree: pathlib.Path) -> bool:
-    """A process works in `tree`, or a live Claude Code session worked there recently (an owner's `[f]`
-    session starts at the workspace root, so its cwd alone wouldn't say): `prune-worktrees`' check.
-    Where neither can be read (no /proc), in use: over-protecting is the safe failure."""
+def _prune() -> _t.Any:
+    """`scripts/prune_worktrees.py`: what holds a worktree, and the checked patch kept of one that goes."""
     spec = _importlib_util.spec_from_file_location("_prune_worktrees", _REPO / "scripts" / "prune_worktrees.py")
     prune = sys.modules.setdefault(spec.name, _importlib_util.module_from_spec(spec))   # its dataclasses look it up
     if not hasattr(prune, "pids_under"):
         spec.loader.exec_module(prune)
+    return prune
+
+
+def _in_use(tree: pathlib.Path) -> bool:
+    """A process works in `tree`, a live Claude Code session worked there recently (an owner's `[f]`
+    session starts at the workspace root, so its cwd alone wouldn't say), an unfinished parked one will, or
+    it is locked (`git worktree lock`): `prune-worktrees`' checks.
+    Where the first two can't be read (no /proc), in use: over-protecting is the safe failure."""
+    prune = _prune()
     root = os.path.normpath(str(tree))
     pids, sessions = prune.pids_under(root, prune.scan_processes()), live_sessions()
     if pids is None or sessions is None:
         return True
-    return bool(pids or sessions_in(root, sessions))
+    return bool(pids or sessions_in(root, sessions) or prune.parked_in(root, prune.parked_records())
+                or prune.locked(root))
 
 
 def _last_touched(tree: pathlib.Path, sh: _t.Callable) -> float:
@@ -2276,7 +2284,7 @@ def expire_stranded(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = def
                     auto_log: pathlib.Path | None = None, now: float | None = None,
                     days: int = STRANDED_DAYS) -> list[str]:
     """Remove the worktrees `--auto` stopped in before a PR (stage `staged` or `recital`) that nobody touched for
-    `days`, and their branches. Before it removes one, its diff goes to `expired/<tree>-<date>.patch`
+    `days`, and their branches. Before it removes one, its changes go to `expired/<tree>-<date>.patch`
     beside `auto_fix.jsonl`. Its bugs are logged `expired`, so the next run takes them afresh, or
     `left` (no tree) when the fix touched `PROTECTED`: a new session would only stop there again. A
     worktree that isn't this repo's, has commits of its own, or a process in it, stays. Returns the
@@ -2284,10 +2292,7 @@ def expire_stranded(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = def
     now = time.time() if now is None else now
     cutoff = now - days * 86400
     log = auto_log or _rv._backlog.auto_path()
-    by_tree: dict[str, list[dict]] = {}
-    for row in _rv._backlog.read_auto(log).values():
-        if row.get("tree") and row.get("outcome") == "left" and row.get("stage", "staged") in ("staged", "recital"):
-            by_tree.setdefault(row["tree"], []).append(row)
+    by_tree = _rv._backlog.stopped_trees(_rv._backlog.read_auto(log))
     plain = git(pathlib.Path(os.devnull))
     gone, colour = [], out.isatty()
     for where, rows in sorted(by_tree.items()):
@@ -2300,11 +2305,13 @@ def expire_stranded(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = def
         if _last_touched(tree, sh) > cutoff or _in_use(tree):
             continue
         branch = (sh([*plain, "rev-parse", "--abbrev-ref", "HEAD"], tree).stdout or "").strip()
-        changed = [n for n in (sh([*plain, "diff", "--name-only", "HEAD"], tree).stdout or "").split("\n") if n]
-        fenced = [n for n in changed if protected(n)]
+        changed = (sh([*plain, "diff", "--name-only", "HEAD"], tree).stdout or "").split("\n") \
+            + (sh([*plain, "ls-files", "--others", "--exclude-standard"], tree).stdout or "").split("\n")
+        fenced = [n for n in changed if n and protected(n)]
         patch = log.parent / "expired" / f"{tree.name}-{_dt.date.fromtimestamp(now).isoformat()}.patch"
-        patch.parent.mkdir(parents=True, exist_ok=True)
-        patch.write_text(sh([*plain, "diff", "--binary", "HEAD"], tree).stdout or "", encoding="utf-8")
+        if why := _prune().save_patch(str(tree), patch, branch):
+            print(f"  {_col(GREY, 'kept', use_colour=colour)}  {tree.name} · {why}", file=out, flush=True)
+            continue
         agent_sandbox.remove_worktree(main, tree)
         if branch and branch != "HEAD":
             sh(["git", "branch", "-D", branch], main)

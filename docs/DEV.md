@@ -584,18 +584,22 @@ every time.
 
 ```bash
 pixi run prune-worktrees            # report: every worktree in one bucket, with the reason
-pixi run prune-worktrees --remove   # remove the SAFE ones, prune dead entries
+pixi run prune-worktrees --remove   # remove the SAFE ones, STALE ones once saved as a patch, prune dead entries
 ```
 
-Only **SAFE** worktrees are removed: merged (in `origin/main`, or a merged PR at the same head — so
-squash merges count and commits pushed after the merge don't), clean, nothing running from them
-(`/proc`, Linux only) and no Claude Code session working in them, no stash, and created more than
+**SAFE** worktrees are removed: merged (in `origin/main`, or a merged or closed PR that has the local
+head — so squash merges and a local copy behind its PR count, commits made after it don't), clean, nothing running from them
+(`/proc`, Linux only) and no Claude Code session working in them, no unfinished parked session, no stash, and created more than
 24 h ago. A session counts by its current folder — the last `cwd` in its transcript — because
 sessions are launched from the workspace root and `cd` into a worktree. **Dead** entries (folder already
-gone) are pruned. Everything else is listed for a person to decide — the tool never uses `--force`,
-`git branch -D` or `kill`, and prints the command where one would be needed. Each SAFE worktree is
+gone) are pruned. **STALE** — changes or commits nobody touched for 14 days, and none of the holds above, no
+open PR — is removed too: its uncommitted changes go to `~/.cecelia-effectiveness/expired/<name>-old-<date>.patch`
+first (its first lines name the commit to apply it to), checked to restore the same files. Its branch stays unless
+it is in `origin/main`, and the recital console names those the night removed the next morning. Files git ignores aren't saved. A stopped night fix is left to the night's own clean-up. To keep a worktree longer, lock it:
+`git worktree lock --reason "<why>" <path>`. Everything else is listed for a person to decide: the tool never uses
+`git branch -D` or `kill`, and prints the command where one would be needed. Each is
 re-checked just before it is removed, and its branch is deleted only if it is still at the commit
-judged SAFE and checked out nowhere else (not `git branch -d`, which checks the primary checkout's own
+judged landed and checked out nowhere else (not `git branch -d`, which checks the primary checkout's own
 `main` and so kept every branch merged since its last pull). Design: `docs/todo/WORKTREE_CLEANUP_PLAN.md`.
 
 Branches on GitHub are listed below the worktrees (`--local-only` skips them). **GONE** — in
@@ -621,8 +625,8 @@ allow one (`cecelia/effectiveness/repo_images.py`), anything over 2 MB but the l
 and deleted again on the branch still counts. A person who has looked at the file lets it through with
 `CECELIA_PUSH_ALLOW="<path> <dir>/" git push …`; an agent stops and asks. `scripts/pre_push_check.py`.
 
-`bootstrap-worktree` ends with `prune-worktrees --summary` — one line, `N removable, M dead
-worktrees — …`, or nothing when none can go; agents relay it.
+`bootstrap-worktree` ends with `prune-worktrees --summary` — one line, `N removable, M dead, K with old
+unsaved work (saved as patches) worktrees — …`, or nothing when none can go; agents relay it.
 
 `pixi run agents` lists every live Claude Code session with its worktree, branch, PR + CI and
 recital state (→: Claude Code's recap of each session, then its findings with their outcomes — open,

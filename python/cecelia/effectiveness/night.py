@@ -49,7 +49,7 @@ import typing as _t
 from cecelia.effectiveness import auto_run, park
 from cecelia.effectiveness.park import CUTOFF, NIGHT_START, is_weekend
 from cecelia.effectiveness.proc_tree import run_tree
-from cecelia.effectiveness.state import state_dir, try_lock
+from cecelia.effectiveness.state import expired_dir, saved_patch, state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
 
 #: D1: parked sessions running at once.
@@ -117,7 +117,7 @@ def goes_again(last_run: float, now: _dt.datetime) -> bool:
     return now.timestamp() - last_run >= (FIX_RETRY if cut_short else FIX_AGAIN).total_seconds()
 
 
-def _judge_script(name: str) -> _t.Any:
+def judge_script(name: str) -> _t.Any:
     """`scripts/judge/<name>.py`, loaded by path: the judge's scripts are not a package."""
     spec = importlib.util.spec_from_file_location(f"judge_{name}", REPO / "scripts" / "judge" / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
@@ -239,7 +239,7 @@ def _note(folder: pathlib.Path, night: _dt.date, **fields: _t.Any) -> None:
 def _queued() -> int | None:
     """The fix sessions waiting (`review.queue_size`), or None when that can't be read."""
     try:
-        return _judge_script("review").queue_size()
+        return judge_script("review").queue_size()
     except Exception as e:  # noqa: BLE001 — a summary without the number beats a tick that dies
         print(f"night: can't read the fix queue: {type(e).__name__}: {e}", file=sys.stderr)
         return None
@@ -269,7 +269,17 @@ def summarise(night: _dt.date, tz: _dt.tzinfo | None, *, folder: pathlib.Path, p
             "fix_sessions": sum(_sessions(state, runs, begin).values()),
             "queued": _queued(), "parked_waiting": parked,
             "why": (auto.get("end") if ours else None) or state.get("last"),
-            "gave_way": not runs and bool(state.get("gave_way"))}
+            "gave_way": not runs and bool(state.get("gave_way")),
+            "saved": saved_since(begin)}
+
+
+def saved_since(begin: float) -> list[str]:
+    """The worktrees with old unsaved work removed since `begin` (epoch seconds), each saved as a patch, whose first
+    line is the worktree's path (`prune_worktrees.save_patch`)."""
+    tail = saved_patch("*", "????-??-??").name
+    new = [p for p in expired_dir().glob(tail) if p.stat().st_mtime >= begin]
+    gone = [p for p in new if not pathlib.Path(p.read_bytes().split(b"\n", 1)[0].decode("utf-8", "replace")).is_dir()]
+    return sorted(p.name[:-len(tail) + 1] for p in gone)   # one whose removal failed is still there
 
 
 def _tidy(out: _t.TextIO, run: Runner) -> None:
