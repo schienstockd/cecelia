@@ -14,12 +14,12 @@ export const LEADS: Poster = {
   gap: 96,
   ordered: true,
   rows: [
-    { widths: [1, 1, 1.02], gap: 84, share: 0.76, blocks: [
+    { widths: [1, 1, 1.02], gap: 84, share: 0.8, blocks: [
       { kind: 'card', name: 'design', n: 1, title: 'Confirm the design', colour: 'step', kicker: 'Checks → Design', text: 'It sets what is **compared** and what counts as **n**.', shot: 'p10-design' },
       { kind: 'card', name: 'start', n: 2, title: 'Light bulb, then Start', colour: 'step', kicker: 'Beside the checks', text: 'It needs at least 3 mice, or whatever your n is.', shot: 'p10-start' },
       { kind: 'card', name: 'sieve', title: 'Most things get caught', colour: 'plain', kicker: 'While you carry on working', draw: [sieve] },
     ] },
-    { widths: [1.02, 1.1, 1], gap: 84, share: 1.24, blocks: [
+    { widths: [1.02, 1.1, 1], gap: 84, share: 1.2, blocks: [
       { kind: 'card', name: 'lead', n: 3, title: 'Read what is left', colour: 'pink', kicker: 'On the Blackboard', text: 'A line is a mouse. Below the leads: what **did not hold up**, and what your data **couldn’t test**.', shot: 'p10-lead' },
       { kind: 'group', name: 'decide', gap: 34, rows: [
         { widths: [1], share: 2.6, blocks: [{ kind: 'card', name: 'claim', n: 4, title: 'Claim it, in your words', colour: 'good', kicker: 'Interesting?', text: 'Its plot opens with the claim box.', shot: 'p10-claim', also: 'p10-claim-box' }] },
