@@ -75,6 +75,7 @@ class _AutoFixture(_Fixture):
             guard.start()
             self.addCleanup(guard.stop)
         self.calls, self.messages, self.bodies = [], [], []
+        self.notes = []   # the comments saying how a PR merges
         self.views, self.conflicted, self.unstaged, self.changed = [GREEN], "", "", ""
         self.porcelain, self.head = " M a.py\n", "b" * 40
         self.branches, self.ahead = "", "0\n"   # `git branch --list` (none left over) · its commits
@@ -171,6 +172,8 @@ class _AutoFixture(_Fixture):
                 return subprocess.CompletedProcess(argv, 0, json.dumps(view), "")
             if argv[:2] == ["git", "commit"] and argv[2] == "-F":
                 self.messages.append(pathlib.Path(argv[3]).read_text(encoding="utf-8"))
+            if argv[:3] == ["gh", "pr", "comment"]:
+                self.notes.append(argv[-1])
             if argv[:3] == ["gh", "pr", "create"]:
                 self.bodies.append(pathlib.Path(argv[argv.index("--body-file") + 1]).read_text(encoding="utf-8"))
             if argv[:2] == ["gh", "api"] and "PATCH" in argv:
@@ -847,9 +850,12 @@ class WorkTest(_AutoFixture):
                      "Claude-Session: sid-1"):
             self.assertIn(part, msg)   # the fix session's own model, never a pinned name
         create = next(c for c in self.calls if c[:3] == ["gh", "pr", "create"])
-        self.assertNotIn("--draft", create)   # a normal PR; the body says to look first
+        self.assertNotIn("--draft", create)   # a normal PR; its comment says to look first
         body = next(m for m in self.bodies)
-        self.assertIn("Changes what is drawn on screen", body)
+        self.assertNotIn("before you merge", body)   # the squash merge would keep it on main
+        self.assertEqual(len(self.notes), 1)
+        self.assertIn("written by Claude Code (Claude Sonnet 5.5)", self.notes[0])
+        self.assertIn("Changes what is drawn on screen", self.notes[0])
         self.assertIn("- Fixes #1: **fixed** — because", body)   # merging it closes the issue
         self.assertIn("· claude-sonnet-5-5 · Claude Code 2.1.312", body)
         self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
@@ -1092,7 +1098,7 @@ class WorkTest(_AutoFixture):
                               "new_reasons": [{"key": "#1", "outcome": "fixed", "reason": "Fixed another way."}]}, {"tags": []}, diff=["d1", "d2", "d2"])
         self.assertTrue(self.messages[0].startswith("fix(a): c\n\nNow in Python."))
         self.assertIn("**fixed** — Fixed another way.", self.bodies[0])
-        self.assertIn("Changes what is drawn on screen", self.bodies[0])
+        self.assertIn("Changes what is drawn on screen", self.notes[0])
         create = next(c for c in self.calls if c[:3] == ["gh", "pr", "create"])
         self.assertIn("fix(a): c", create)
 
@@ -1123,6 +1129,7 @@ class WorkTest(_AutoFixture):
         self.assertIn("A follow-up undid this fix", self.last_tried()["fanout-b1"]["reason"])
         self.assertIn("**left** — It was wrong.", self.bodies[-1])   # the squash merge takes the PR's text
         self.assertNotIn("Fixes #", self.bodies[-1])
+        self.assertIn("A follow-up undid the fix of fanout-b1: read this before you merge it", self.notes[-1])
         self.assertEqual(sum(c[:2] == ["git", "commit"] for c in self.calls), 1)   # the repair isn't committed
         self.setUp()   # a conflict repair has no review round
         self.views, self.conflicted = [{**GREEN, "mergeable": "CONFLICTING"}, GREEN], "a.py\n"
@@ -1823,12 +1830,14 @@ class AutoMergeTest(_AutoFixture):
                             ("scripts/judge/older.py\n", "the judge's own tooling"), (None, "its changed files can't be read"),
                             ("", "its changed files can't be read")):
             with self.subTest(files=files):
-                self.pr_files, self.calls, self.bodies = files, [], []
+                self.pr_files, self.calls, self.bodies, self.notes = files, [], [], []
                 self.auto.unlink(missing_ok=True)
                 WorkTest.work(self, _answer(), {"tags": []})
                 self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
-                self.assertIn(said, self.bodies[0])
-                self.assertIn("Nothing here is merged until you merge it", self.bodies[0])
+                self.assertIn(said, self.notes[0])
+                self.assertIn("Nothing here is merged until you merge it", self.notes[0])
+                self.assertNotIn("Changes what an analysis reports", self.notes[0])   # its label says it doesn't
+                self.assertNotIn("merge", self.bodies[0])
                 self.assertNotIn("merges", self.last_tried()["fanout-b1"])
                 shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
@@ -1839,21 +1848,32 @@ class AutoMergeTest(_AutoFixture):
                 self.assertTrue(self.af.arm_merge("https://github.com/o/r/pull/9", self.main, self.sh()))
                 self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
 
-    def test_a_green_user_impact_pr_is_set_to_merge_and_its_body_says_so(self):
+    def test_a_green_user_impact_pr_is_set_to_merge_and_its_comment_says_so(self):
         self.impact("user")
         _, out = WorkTest.work(self, _answer(), {"tags": []})
         self.assertIn(["gh", "pr", "merge", "https://github.com/o/r/pull/9", "--auto", "--squash"], self.calls)
         self.assertIn("auto-merge set", out)
-        self.assertIn("GitHub merges it on its own", self.bodies[0])
+        self.assertIn("GitHub merges this on its own", self.notes[0])
         self.assertTrue(self.last_tried()["fanout-b1"]["merges"])
 
-    def test_a_result_impact_pr_waits_and_its_body_says_why(self):
+    def test_a_result_impact_pr_waits_and_its_comment_says_why(self):
         self.impact("result")
         WorkTest.work(self, _answer(), {"tags": []})
         self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
-        self.assertIn("Changes what an analysis reports", self.bodies[0])
-        self.assertIn("Nothing here is merged until you merge it", self.bodies[0])
+        self.assertIn("Changes what an analysis reports", self.notes[0])
+        self.assertIn("Nothing here is merged until you merge it", self.notes[0])
+        self.assertNotIn("merge", self.bodies[0])
         self.assertNotIn("merges", self.last_tried()["fanout-b1"])
+
+    def test_a_ci_repair_that_changes_what_is_drawn_comments_again(self):
+        for new, notes in (({}, 1), ({"new_visual": True}, 2)):
+            with self.subTest(new=new):
+                self.setUp()
+                self.impact("user")
+                self.views = [WorkTest.RED, GREEN]
+                WorkTest.work(self, _answer(), {"tags": []}, {"outcome": "fixed", "title": "t", "summary": "s", **new}, {"tags": []})
+                self.assertEqual(len(self.notes), notes)
+                self.assertEqual("look at it before you merge" in self.notes[-1], bool(new))
 
     def test_a_red_pr_that_stops_is_not_set_to_merge(self):
         self.impact("user")
