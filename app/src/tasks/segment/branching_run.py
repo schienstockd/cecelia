@@ -326,14 +326,15 @@ def _extract_fibre_image(im_data, dim_utils: DimUtils, fibre_channels, t_index):
 
 
 def _intensity_frames(im_data, dim_utils: DimUtils, channels, t_index, skeleton_ndim: int,
-                      integrate_time: bool, integrate_time_mode: str) -> dict:
+                      integrate_time: bool, integrate_time_mode: str, gains: dict | None = None) -> dict:
     """{channel index: that channel brought to the skeleton's frame} for `_path_channel_means`.
 
     Read one channel × one timepoint at a time through `zarr_utils.read_timepoint`. The skeleton frame
     can differ from a raw read in the two ways the labels were reduced: `integrateTime` (collapse T the
     way the user asked — a RUNNING max / sum, one frame in RAM, same result as `_collapse_time`) and
     `flattenBranching` (labels Z-MIPed → `_match_rank` Z-MIPs the channel too). Both are the reductions
-    the skeleton itself went through, so a branch's pixels index the same place in the channel."""
+    the skeleton itself went through, so a branch's pixels index the same place in the channel.
+    `gains` (`zarr_utils.read_intensity_gain`) is divided out, as for cells (`MeasureUtils`)."""
     def band(c, t):
         fr = zarr_utils.read_timepoint(im_data, dim_utils, int(t), channels=[int(c)])
         return np.squeeze(np.asarray(fr)).astype(np.float32)
@@ -351,7 +352,7 @@ def _intensity_frames(im_data, dim_utils: DimUtils, channels, t_index, skeleton_
             frame = acc / n_t if integrate_time_mode == "avg" else acc
         else:
             frame = band(c, 0 if t_index is None else t_index)
-        out[int(c)] = _match_rank(frame, skeleton_ndim)
+        out[int(c)] = _match_rank(frame, skeleton_ndim) / np.float32((gains or {}).get(int(c), 1.0))
     return out
 
 
@@ -593,6 +594,7 @@ def run(params: dict):
     im_data = im_list[0] if (calc_anisotropy and aniso_source == "channel" and fibre_channels) else None
     # Per-branch channel means read the same level-0 array (`intensityChannels`).
     intensity_data = im_list[0] if intensity_channels else None
+    intensity_gain = zarr_utils.read_intensity_gain(im_path) if intensity_channels else {}
     if intensity_channels:
         log.log(f"> per-branch mean intensity for channel(s) {intensity_channels}")
 
@@ -652,7 +654,8 @@ def run(params: dict):
             bin_im = _binary_mask(labels_slice, label_ids, use_borders)
             skeleton_bool = _skeletonise(bin_im, pre_dilation_size, is_3d)
             channel_frames = (_intensity_frames(intensity_data, dim_utils, intensity_channels, t_index,
-                                                skeleton_bool.ndim, integrate_time, integrate_time_mode)
+                                                skeleton_bool.ndim, integrate_time, integrate_time_mode,
+                                                intensity_gain)
                               if intensity_data is not None else None)
             df, skeleton_arr, polylines = _summarise_paths(skeleton_bool, t_index, path_tolerance,
                                                            channel_frames=channel_frames)

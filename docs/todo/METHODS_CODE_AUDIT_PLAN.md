@@ -277,8 +277,7 @@ judge the result. The audits filed 45 issues. Among the open ones that can chang
   (#3432, #3433); a rare population can read as enriched where it has no cell (#3441); a cell in both
   contact populations touches itself (#3440); padding from drift correction dilutes a
   proximity density (#3436, now tracked in #3433); a population that is empty in one image shifts the other's shares (#3447).
-- **Cleanup:** drift correction leaves fast motion in at its default smoothing, which is kept (QC warns above 2 px RMS); intensities on a
-  smoothed version aren't comparable between images (#3265), and AF correction depends on detector gain (#3220).
+- **Cleanup:** drift correction leaves fast motion in at its default smoothing, which is kept (QC warns above 2 px RMS); AF correction depends on detector gain (#3220).
 
 ## What is left
 

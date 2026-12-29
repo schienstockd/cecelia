@@ -103,6 +103,7 @@ def run(params):
         # verbatim, so without this the two are written from different sources and can
         # disagree. See zarr_utils.write_calibration.
         zarr_utils.write_calibration(staging, dim_utils)
+        zarr_utils.carry_intensity_gain(im_path, staging)
 
         # Same for the valid box: this correction rewrites intensities without moving a pixel, and it
         # normally runs on a DRIFT-CORRECTED store whose canvas is mostly padding. Dropping the box

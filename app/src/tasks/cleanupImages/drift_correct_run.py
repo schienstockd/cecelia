@@ -187,6 +187,7 @@ def run(params):
         # verbatim, so without this the two are written from different sources and can
         # disagree. See zarr_utils.write_calibration.
         zarr_utils.write_calibration(staging, dim_utils)
+        zarr_utils.carry_intensity_gain(im_path, staging)
 
         # Which part of the expanded canvas is data. Drift drops each frame into a ZEROED canvas at
         # its own offset, so much of this store is padding (8 z-planes in an 18-plane canvas on the

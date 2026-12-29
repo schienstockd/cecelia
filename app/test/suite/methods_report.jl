@@ -643,7 +643,10 @@ end
     d = txt("channels" => ["CD4", "CD8"])
     @test startswith(d, "Smoothing was run on CD4 and CD8, each Z-plane separately. A Gaussian (σ = 1 px) was applied in X and Y. " *
                         "Time-lapse images then had a running median over up to 3 frames, which dims")
-    @test occursin("one factor per image", d)
+    @test endswith(d, "by one factor per image to restore the brightness range; intensities measured on them are divided by it.")
+    # before 0.2.16 nothing divided it out
+    old = Cecelia._mr_methods_text("cleanupImages.smooth", Any[_mr_run("cleanupImages.smooth"; version = "0.2.15")])
+    @test endswith(old, "brightness range, so their intensities are not directly comparable between images or with unsmoothed channels.")
     @test !occursin("Anscombe", d) && !occursin("running mean", d) && !occursin("warped", d)
     # an empty picker smooths every channel (smooth_run.py)
     @test startswith(txt("channels" => String[]), "Smoothing was run on all channels,")
