@@ -92,6 +92,31 @@ _ims(p['none'])
                                                declared = false)
     @test m["TimeIncrement"] == 20.0 && m["TimeIncrementNominal"] == "Imaris source DataSetInfo/LSM Dataset Size"
 
+    # Immunemap's timestamps irregular throughout (declared with no value): no single interval exists, so
+    # the requested step is kept but every timepoint is marked, and the calibration QC warns
+    irr = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}(
+        "source" => "Immunemap acquisition 1 (timestamps)", "measured" => true, "irregular" => true))
+    cal = Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5, "PhysicalSizeUnit" => "micron")
+    for (src, step) in ((ims.nominal, 12.5), (ims.lsm, 20.0))
+        ok, m, lines, _ = fill(src; dt = irr)
+        @test ok && m["TimeIncrement"] == step && haskey(m, "TimeIncrementNominal")
+        marker = get(m, "TimeIncrementIrregular", Dict())
+        @test get(marker, "frames", nothing) == [[0, 4]] && isempty(get(marker, "steadyFrames", [0]))
+        @test any(l -> startswith(l, "[WARN] Frame interval irregular throughout"), lines)
+        fs = Cecelia.metadata_qc_findings(merge(m, cal))
+        @test [f["code"] for f in fs] == ["metadata.frame_interval_irregular"]
+        @test all(f -> contains(f["long"], "$step s") && !contains(f["long"], "steady"), fs)
+        # a crop, and a crop of that crop, stay marked
+        box(t0, t1) = (; x0 = 0, x1 = 1, y0 = 0, y1 = 1, z0 = -1, z1 = -1, t0, t1)
+        crop = Cecelia._crop_inherited_meta(Cecelia._crop_inherited_meta(m, box(1, 5)), box(0, 3))
+        @test get(get(crop, "TimeIncrementIrregular", Dict()), "frames", nothing) == [[0, 2]]
+    end
+    # the file's own measured stamps still win; a file with no timing gets no interval
+    ok, m, _, _ = fill(ims.uniform; dt = irr)
+    @test ok && m["TimeIncrement"] == 30.0 && !haskey(m, "TimeIncrementIrregular")
+    ok, m, _, _ = fill(ims.none; dt = irr)
+    @test !ok && !haskey(m, "TimeIncrement")
+
     # no timing in the file → the declared tier
     ok, m, _, _ = fill(ims.none)
     @test ok && m["TimeIncrement"] == 99.0 && haskey(m, "TimeIncrementDeclared")

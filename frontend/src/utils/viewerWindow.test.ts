@@ -21,6 +21,7 @@ describe('viewerWindowQuery', () => {
 
   it('names the strip to edit on, with a fresh value each time', () => {
     const edit = (strip: 'cells' | 'tracks') => new URLSearchParams(viewerWindowQuery({ projectUid: 'p', imageUid: 'i', edit: strip })).get('edit')
+    expect(viewerWindowQuery({ projectUid: 'p', imageUid: 'i', edit: 'tracks', track: 28 })).toMatch(/&track=28$/)
     expect(edit('tracks')).toMatch(/^tracks-\d+$/); expect(edit('cells')).toMatch(/^cells-\d+$/)
   })
 })

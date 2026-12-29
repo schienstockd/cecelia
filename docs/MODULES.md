@@ -1098,7 +1098,7 @@ text, the parameter table and chain-from-history would all say it ran the new be
 (`tasks/task/spec_leaves.jl`) fills it for a logged run without the key — the Methods text, a chain
 run's node table and RO-Crate (`node_params`), a replay's drift log (`_log_replay_drift`),
 `_history_rows` (parameter table, chain-from-history), the observer's task history
-(`/api/tasks/history`), the claim checks (`claim_preprocessing`, `_claim_params_for`) and the form's
+(`/api/tasks/history`), an image's `runLog` (`_enriched_run_log`, the agent's image info), the claim checks (`claim_preprocessing`, `_claim_params_for`) and the form's
 restore by output name (`read_module_fun_params_by_name`, `run_log_params_for_output`) read through it.
 A banked `funParamsByName` blob is stamped at banking with the default the run got for each such param
 the caller left out (`fun_params_to_bank`: an agent's `task:run` may send only some params); a blob

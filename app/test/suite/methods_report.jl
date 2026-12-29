@@ -654,7 +654,10 @@ end
     pops = "popsToTrack" => ["/qc/OTI"]
     d = txt(tm)
     @test startswith(d, "Motility measures were computed for each track in 3D, or in the XY plane for images") &&
-          occursin("cells that move at random in 3D can be misjudged), among them speed (path length over duration, µm/min", d)
+          occursin("localisation jitter (at least half of the variance of its steps; decided per image; unclear images stay in 3D), among them speed (path length over duration, µm/min", d)
+    # runs from before the check could tell random Z motion from jitter keep the caveat
+    old = Cecelia._mr_methods_text(tm, Any[_mr_run(tm; version = "0.2.15")])
+    @test occursin("cells that move at random in 3D can be misjudged)", old) && !occursin("at least half", old)
     @test !occursin("ending at each position", d) && endswith(d, "computed for each step.")
     # the form sends "2D"; the task lower-cases it, so a caller may send either
     @test all(v -> occursin("each track in the XY plane, among them", txt(tm, "dims" => v)), ("2D", "2d"))
@@ -688,7 +691,10 @@ end
     d = txt("channels" => ["CD4", "CD8"])
     @test startswith(d, "Smoothing was run on CD4 and CD8, each Z-plane separately. A Gaussian (σ = 1 px) was applied in X and Y. " *
                         "Time-lapse images then had a running median over up to 3 frames, which dims")
-    @test occursin("one factor per image", d)
+    @test endswith(d, "by one factor per image to restore the brightness range; intensities measured on them are divided by it.")
+    # before 0.2.16 nothing divided it out
+    old = Cecelia._mr_methods_text("cleanupImages.smooth", Any[_mr_run("cleanupImages.smooth"; version = "0.2.15")])
+    @test endswith(old, "brightness range, so their intensities are not directly comparable between images or with unsmoothed channels.")
     @test !occursin("Anscombe", d) && !occursin("running mean", d) && !occursin("warped", d)
     # an empty picker smooths every channel (smooth_run.py)
     @test startswith(txt("channels" => String[]), "Smoothing was run on all channels,")

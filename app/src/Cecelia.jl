@@ -231,7 +231,7 @@ export validate_params, ParamValidationError
 export _task_from_fun_name, task_scope
 export task_requires_axes, task_requires_scale, task_missing_scale, task_applies, task_applicability_reason, TaskApplicabilityError
 export register_task!, load_custom_modules!, custom_modules_dir, custom_modules_report,
-       custom_task_stale_error, custom_modules_stale
+       custom_task_stale_error, custom_task_conflict_error, custom_task_refusal, custom_modules_stale
 export register_param_validator!, validate_param, param_validator_keys, PARAM_VALIDATORS
 export custom_task_clashes
 export plugins_dir, plugin_roots, plugin_name_of, read_plugin_manifest, plugin_version_warning
@@ -466,6 +466,7 @@ include("tasks/exportImages/ome_tiff.jl")
 include("tasks/segment/cellpose.jl")
 include("tasks/opticalFlow/train.jl")
 include("tasks/segment/coastal.jl")
+include("tasks/segment/smooth_gain.jl")   # a warning at measure time: intensities still hold smoothing's factor
 include("tasks/segment/measure_step.jl")   # measuring a label set, wherever the table goes
 include("tasks/segment/measure_labels.jl")
 include("tasks/segment/af_cells.jl")      # per-cell AF correction → af_ intensity columns
@@ -520,6 +521,7 @@ include("rename_value_name.jl")   # rename_value_name! (jobs tier: calls gating,
 include("figures.jl")         # paper figures from a spec (FIGURES_PLAN); the renderer is render_figure.py
 include("analysis_runs.jl")   # per-run delete registry (IMAGE_DELETE_PLAN Decision 14); after the task files it names
 include("tasks/task_registry.jl")
+include("tasks/task/module_definitions.jl")
 include("tasks/custom_modules.jl")
 include("tasks/kept_analysis.jl")   # run_kept_analysis: the run behind a promoted scratch analysis (mcp promote.py)
 include("tasks/plugins.jl")

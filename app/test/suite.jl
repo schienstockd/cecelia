@@ -191,6 +191,14 @@ include(joinpath(@__DIR__, "suite", "split_tissues.jl"))
 include(joinpath(@__DIR__, "suite", "plugins.jl"))
 # API process and task runner agree on the handler a fun_name runs; no plugin deleted under work.
 include(joinpath(@__DIR__, "suite", "plugins_runner_parity.jl"))
+include(joinpath(@__DIR__, "suite", "shared_task_struct.jl"))
+include(joinpath(@__DIR__, "suite", "module_file_fixture.jl"))        # used by the six below
+include(joinpath(@__DIR__, "suite", "shared_module_helper.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_helper_other_signature.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_helper_copied_then_edited.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_constant_names_function.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_hand_dropped_sibling_helper.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_helper_own_folder.jl"))
 include(joinpath(@__DIR__, "suite", "stale_module_older_mtime.jl"))   # RESULT-REVIEW result-0479921d
 
 
@@ -633,6 +641,9 @@ include(joinpath(@__DIR__, "suite", "label_import.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_dispatch.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_job.jl"))
 include(joinpath(@__DIR__, "suite", "clipped_cells_measure.jl"))   # after label_import.jl: its fixture project
+include(joinpath(@__DIR__, "suite", "smooth_gain.jl"))   # after label_import.jl too
+include(joinpath(@__DIR__, "suite", "result_review_unrecorded_gain.jl"))   # after smooth_gain.jl
+include(joinpath(@__DIR__, "suite", "result_review_gain_source_gone.jl"))
 include(joinpath(@__DIR__, "suite", "label_update.jl"))   # drawn edits into mask + table: the swap, and end to end
 include(joinpath(@__DIR__, "suite", "remeasure_prunes_runs.jl"))   # after label_import.jl too
 include(joinpath(@__DIR__, "suite", "agent_keeps_default.jl"))
@@ -766,6 +777,8 @@ include(joinpath(@__DIR__, "suite", "result_review_old_frames_omitted.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_override.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_sim_speed_default.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_repl.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_motion_dims_random_z.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_motion_dims_arrested.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_new_node.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_old_frames_methods.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_tracking_gap_stated.jl"))

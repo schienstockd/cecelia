@@ -1,6 +1,6 @@
 # Track correction in the viewer
 
-Status: **built** (T1–T5; approved 2026-12-25). Replaces P3 of [`CORRECTION_DIRECT_PLAN.md`](CORRECTION_DIRECT_PLAN.md);
+Status: **built** (T1–T5, U1; approved 2026-12-25). **U2 is next.** Replaces P3 of [`CORRECTION_DIRECT_PLAN.md`](CORRECTION_DIRECT_PLAN.md);
 removing the old panel stays its P6.
 Depends on, all merged: `track.swap` and the `touch` flag (#3384), the edit log, Edit mode and *Update measures* (#3382 to
 #3423), `applied_track_edits` (#3424, #3459), and the flags' "this one is fine" for T4 (#3450).
@@ -35,7 +35,7 @@ Edit mode gets a second strip, **Tracks**. Its keys work only while it is the ac
 | Draw (`D`) | As in the Cells strip. With a track selected that has no cell in this frame, the new cell joins it |
 | Take out cell / Remove track | The cells stay, without a track |
 
-Selected track: past solid, future dashed, others dimmed. While linking, the new connection shows before the
+Selected track: past solid, future dashed, white with a dark edge; others thin and dimmed. While linking, the new connection shows before the
 click. Previous / Next steps through the flags (T4). The mock's lane per track is not built: the timeline stays as the
 overview, without edits (T5).
 
@@ -184,6 +184,28 @@ the next frame on keeps the mother, with that one frame still swapped. The tasks
 `tracking.correct_measures` stay: a form, a chain or the REPL can still start them.
 
 T2 is released together with T3: edits that can't reach the measures are a dead end.
+
+### After first use (maintainer, 2026-12-29)
+
+Named by the maintainer: the selected track was a fine line, slow to appear, and the action buttons wrapped. A review of every
+control followed. The model stays: one mode, one undo, saved at once, results updated on request.
+
+| Slice | What | Done when |
+|---|---|---|
+| U1 (built) | A selected track that stands out, outlines instead of filled cells, *Loading…* and kept clicks, clicks ahead of the whole-mask read, *Correct* opening on the timeline's track | A click on the frame shown while loading counts once it is over (not with a brush); nothing says *Saving* without an edit |
+| U2 | One row under the Edit bar with what can be done to the selected cell or track (below) | The actions stay on one row down to a 900 px window; no key means two things in Edit |
+
+U2 in detail:
+
+- **The row** holds the strip's tools and actions, which leave the image and the side panel; the flags' count and Previous / Next sit at its end.
+  An offer (*Give track … to …*, *Start a track*, *Add to track …*) takes the place of the actions that do nothing
+  while it stands; one that still works (*Take out cell* on a cell of the selected track) stays beside it.
+- **Tools** behave as now: Cells tools stay on, Link and Draw cell go back to Select once done. A Link left on would take the click that picks the next track.
+- **Keys:** Break is `X`; `B` is Paint only. ROIs are not shown in Edit, so their `F` does not clash.
+- **Channels** stay in the side panel during Edit; the other sections do not.
+- **Undo** says what it undid. *Fine* is not in the log (it would be a waiting edit), so Ctrl+Z takes it back only while *Flag again* is offered
+  and no edit is still saving; the button follows the key, also when the log is empty. After a step, Undo is the log's again. Redo never repeats a *Fine*.
+- **Flag texts** are the viewer's own, by kind; the timeline keeps the server's.
 
 ## Non-goals
 

@@ -1253,6 +1253,14 @@ function _watch_supervisor!()
     nothing
 end
 
+# What opening the viewer and its Edit mode asks for. Julia compiles a handler on its first call, which made the
+# first opening after a start wait half a minute for its tracks.
+const _VIEWER_OPEN_ROUTES = (api_viewer_overlays, api_viewer_meta, api_label_edits_get, api_label_edits_tracks, api_label_edits_cell,
+                             api_track_issues)
+"""Compile those in the background, for the type of a request with no body. A type HTTP.jl no longer uses costs only the head start."""
+_compile_viewer_routes() = all([precompile(f, (HTTP.Request{HTTP.EmptyBody},)) for f in _VIEWER_OPEN_ROUTES]) ||
+    @warn "The viewer's routes were not compiled ahead; its first opening will be slow"
+
 # Ctrl-C must stop this server's CHILDREN too, not just this process. Nothing else will: the
 # preview worker (:7656), Pluto (:7660) and the task runner (:7657) are grandchildren in their
 # own process groups, and an in-flight task's Python child is only reparented. Before this hook,
@@ -1331,6 +1339,7 @@ function start(; host=HOST, port=PORT)
     chunk_cache_budget!(Cecelia.viewer_chunk_cache_bytes())
     # Finish any delete a previous run stopped mid-way (app/src/discard.jl) — off the start path.
     errormonitor(Threads.@spawn sweep_discarded!())
+    errormonitor(Threads.@spawn _compile_viewer_routes())
     want_tls = Cecelia.tls_desired()
     tls = want_tls ? ensure_dev_cert() : nothing
     if tls === nothing

@@ -44,7 +44,7 @@ ef16e90c3a9e  app/src/tasks/cleanupImages/drift_correct.jl:_drift_qc_metrics
 3c2df333cbd0  app/src/tasks/cleanupImages/drift_correct.jl:_run_task
 dc63aee4a47a  app/src/model/image.jl:channel_indices
 e3d4e312469d  app/src/tasks/importImages/omezarr/partial_timepoint.jl:kept_partial_timepoint
-21f7fe005610  app/src/tasks/cleanupImages/drift_correct_run.py:run
+6febdb5a86d9  app/src/tasks/cleanupImages/drift_correct_run.py:run
 06ad0cd4e49b  app/src/tasks/cleanupImages/drift_correct_run.py:_held_timepoint
 5279374b8e6f  python/cecelia/utils/correction_utils.py:DRIFT_DEFAULT_MAX_LAG
 9ec1e9569215  python/cecelia/utils/correction_utils.py:DRIFT_DEFAULT_SMOOTHNESS

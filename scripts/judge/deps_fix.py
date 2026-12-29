@@ -171,15 +171,16 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
 
     def pr_body(answer: dict, stamp: dict) -> str:
         r = next((b for b in answer.get("bugs", []) if b.get("key") == key), {})
-        closes = (f"Dependabot closes its own PR once these versions are on main." if bot == "Dependabot"
-                  else f"#{n} is closed by hand after merging: the next run rebuilds `{UPDATE_DEPS_BRANCH}` from main.")
         return "\n".join([f"- `{key}`: **{r.get('outcome', 'left')}** — {_af.said_once(r.get('reason', ''))}",
                           *_af.found_rows(answer), "",
                           f"Carries #{n}'s bump plus the fix that makes CI pass, worked unattended in the nightly "
-                          f"fix window (`pixi run judge-deps`). Nothing here is merged until you merge it. {closes}",
-                          *(["", "**Changes what is drawn on screen:** look at it before you merge."]
-                            if answer.get("visual") else []),
+                          f"fix window (`pixi run judge-deps`).",
                           "", _af.footer(stamp or {})]) + "\n"
+
+    def merge_note(answer: dict) -> str:
+        closes = ("Dependabot closes its own PR once these versions are on main." if bot == "Dependabot"
+                  else f"#{n} is closed by hand after merging: the next run rebuilds `{UPDATE_DEPS_BRANCH}` from main.")
+        return " ".join([*([_af.VISUAL_NOTE] if answer.get("visual") else []), "Nothing here is merged until you merge it.", closes])
 
     def handback(trusted: bool) -> str:
         return (f"back to you: #{n} stays red · " + (f"the work is in {tree.name}" if trusted else
@@ -191,6 +192,7 @@ def deps_job(pr: dict, brief: str, tree: pathlib.Path, *, sh: _t.Callable, main:
             f"Claude Code (the nightly fix window's `judge-deps`), not by a person."], main)
 
     return _af.Job(brief=brief, log=log, log_failed=log_failed, commit_message=commit_message, pr_body=pr_body,
+                   merge_note=merge_note,
                    handback=handback, on_green=on_green, file_found=lambda answer: _af.file_found(answer, tree=tree), tool="judge-deps",
                    about=f"Make the failing checks of a dependency update pass: {pr['title']}")
 

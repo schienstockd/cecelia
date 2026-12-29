@@ -232,6 +232,7 @@ def run(params):
         zarr_utils.write_multiscale_pyramid(group, level0, dim_utils, len(im_dat), list(pchunks))
         ome_xml_utils.save_meta_in_zarr(staging, im_path, changed_shape=shape, dim_utils=dim_utils)
         zarr_utils.write_calibration(staging, dim_utils)
+        zarr_utils.carry_intensity_gain(im_path, staging)
         if zarr_utils.carry_valid_box(im_path, staging):
             log.log('   carried the source valid box forward')
 

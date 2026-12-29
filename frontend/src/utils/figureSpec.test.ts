@@ -39,6 +39,14 @@ describe('figureSpecFromView', () => {
     const bare = figureSpecFromView(vs(), NAMES, { look: null })
     expect('spec' in bare && 'look' in bare.spec).toBe(false)                // none: pixels only, as before
   })
+  it.each([[0, undefined], [90, 1], [180, 2], [270, 3], [-90, 3]])('a view turned %i° clockwise → quarterTurns %s', (deg, q) => {
+    const straight = figureSpecFromView(vs(), NAMES)
+    const r = figureSpecFromView(vs({ camera: { ...vs().camera, angles: [0, 0, deg] } }), NAMES)
+    if (!('spec' in r) || !('spec' in straight)) throw new Error('no spec')
+    expect(r.spec.quarterTurns).toBe(q)
+    expect([r.spec.center, r.spec.sizePx]).toEqual([straight.spec.center, straight.spec.sizePx])   // square crop: same region
+    expect(applyFigureEdits({ ...r.spec } as Record<string, unknown>, { grid: true }).quarterTurns).toBe(q)
+  })
   it('refuses what has no single 2D crop', () => {
     expect(figureSpecFromView(null, NAMES)).toEqual({ error: 'Open the image in the viewer first' })
     expect(figureSpecFromView(vs({ dims: { ndisplay: 3, current_step: [0], point: [0] } }), NAMES))
@@ -148,6 +156,11 @@ describe('figureViewState', () => {
     expect(r.dims.zRange).toEqual([8, 10])
     expect(r.layers['mem-TOM']).toEqual({ visible: true, colormap: '#ff00ff', contrast_limits: [0, 68] })
     expect(figureViewState({ rows: [] })).toBeNull()
+  })
+  it('opens a turned figure turned', () => {
+    const base = { center: [5, 5], sizePx: 10, rows: [] }
+    expect(figureViewState({ ...base, quarterTurns: 3 })!.camera.angles).toEqual([0, 0, 270])
+    expect(figureViewState(base)!.camera.angles).toEqual([0, 0, 0])
   })
   it("leaves the viewer's contrast on a channel the spec has no range for", () => {
     const r = figureViewState({ center: [5, 5], sizePx: 10, rows: [{ channels: [{ c: 'a' }] }] })!

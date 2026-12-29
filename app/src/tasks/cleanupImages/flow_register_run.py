@@ -247,6 +247,7 @@ def run(params):
             dim_utils=dim_utils,
         )
         zarr_utils.write_calibration(staging, dim_utils)
+        zarr_utils.carry_intensity_gain(im_path, staging)
 
         # Pass through the source's valid box: flow-register pulls pixels
         # laterally by at most `maxShiftPx` (default 16 px), negligible against

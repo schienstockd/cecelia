@@ -101,9 +101,15 @@ def run(params: dict):
     # at 8). It is spent on worker PROCESSES — see `MeasureUtils.measure_from_zarr`.
     n_workers = max(1, int(params.get('nThreads', 1)))
 
+    gains = zarr_utils.read_intensity_gain(im_path)
+    if any(g != 1.0 for g in gains.values()):
+        log.log('>> intensities divided by the brightness factor of smoothing: '
+                + ', '.join(f'ch{c} {g:.2f}' for c, g in sorted(gains.items())))
+
     mu = MeasureUtils(params, dim_utils)
     out_path = mu.measure_from_zarr(label_zarrs, im_dat, log, label_passes=label_passes,
-                                    n_workers=n_workers, label_axes=label_axes)
+                                    n_workers=n_workers, label_axes=label_axes,
+                                    intensity_gain=gains)
 
     if out_path is None and params.get('timepoints') is None:   # some timepoints may hold no cell
         log.log('[ERROR] Measurement returned no output')

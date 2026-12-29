@@ -136,14 +136,15 @@ describe('motionDimsAdvisory', () => {
     expect(a.message).toContain('3D recommended')
   })
 
-  it('2D with reversing z explains the jitter in its tip', () => {
+  it('2D states the jitter share the detector found, also where z autocorrelation is above 0', () => {
     const a = motionDimsAdvisory('auto', M({ dims: 2, confidence: 'high',
-      metrics: { nSteps: 500, autocorrZ: -0.2 } }))!
-    expect(a.message).toContain('2D recommended')
-    expect(a.tip).toContain('jitter')
+      metrics: { nSteps: 500, autocorrZ: 0.05, zJitterShare: 0.67 } }))!
+    expect(a.message).toBe('2D recommended')
+    expect(a.tip).toContain('At least 67% of the z step variance is jitter')
+    expect(a.flag!.severity).toBe('fail')
   })
 
-  it('2D that merely missed the cutoff is a warn', () => {
+  it('2D at low confidence is a warn', () => {
     const a = motionDimsAdvisory('auto', M({ dims: 2, confidence: 'low',
       metrics: { nSteps: 500, autocorrZ: 0.05 } }))!
     expect(a.severity).toBe('warn')

@@ -21,11 +21,13 @@ These change results when old work is re-run or re-opened:
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **Track measures, Motion dimensions on auto** keeps cells that move at random in Z in 3D; their speeds read about a fifth too low. Re-run Track measures (#3340).
 - **Approach index**: too large where a Z-stack's tracks were measured in 2D; re-run Track measures. After a pixel size change it is left out until you re-run contacts.
 - **AF correction, bleedthrough** is looked for in the whole stack; it could miss leaks in the last planes of large ones, and counted the border drift correction adds. Re-run those.
 - **Drift correction, Multi-lag** follows a sample that reverses every 2–3 frames; it left most of that motion in, as smoothing still does. Re-run those with smoothing at 0.
 - **AF correction, AF reference**: the empty border of a drift-corrected movie no longer shifts its threshold. It could erase nearly all signal, or leave autofluorescence in. Re-run those.
 - **AF correction on floating-point images** subtracts the background of images in 0–1, and no longer cuts values off at 255. Re-run those.
+- **Intensities measured on smoothed images** compare between images: each image's brightness factor is divided out. Re-run Smoothing, later steps and Measure on the whole set; redraw gates on intensity.
 - **Smoothing with *Gated*** no longer counts the empty border of a drift-corrected movie as noise-free, so movies that drifted are smoothed as much as those that didn't. Re-run those.
 - **Smoothing with *Farneback*, and Flow-based registration,** now follow motion in dim images, and in images with values in 0–1. Both left them almost unmoved before. Re-run those.
 - **Flow-based registration, Within-stack alignment, Bin, Resample Z, Bit depth, projections and staining-cycle registration** round to whole counts instead of cutting the fraction off. Too-large sums clip. Re-run dim images.
@@ -71,7 +73,11 @@ These change results when old work is re-run or re-opened:
 
 - **Summary plots and the cluster heatmap flag clusters picked before a re-run**, exported images and legends too: the values may be of other cells. Pick them again.
 - **Methods report flags clusters picked before a re-run**: the cluster numbers may now be other groups. Pick them again, then export again (#3027).
+- **Population lists in task forms and Batch movies** follow populations added, renamed or deleted elsewhere while they are open.
+- **A plugin beside its fork** no longer runs the other's Julia code: tasks whose struct, helper or constant another module defines differently are refused. Rename it in one.
+- **Import from Immunemap** warns when timestamps are irregular throughout; speeds took the file's nominal step silently. To flag imported ones, add the video to a new set.
 - **Methods reports name channels properly**: a filter on clipped voxels or intensity names its channel, not the channel's number. A channel used as a measure keeps its capitals. Export again.
+- **Save as figure keeps the view's turn**: a view turned by 90°, 180° or 270° was saved straight. Save such figures again.
 - **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
 - **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.
 - **Dragging the Analysis board's column or row slider** down and back no longer loses plots.

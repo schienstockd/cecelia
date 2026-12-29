@@ -258,7 +258,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
     component: ScratchFileView, workbench: true, agentOnly: true, category: 'checks', sketch: 'scratch', rail: 'none' },
   trackScheme: {
     label: 'Track timeline',
-    answers: 'Which tracks overlap in time, to join or split them?',
+    answers: 'Which tracks overlap in time, and which need correcting?',
     component: TrackSchemeView, trackPage: true, category: 'look', sketch: 'trackLanes',
     // `'pops'` like its two siblings, and NOT `pluginPage`: this one mutates. A track population is
     // what a user picks — the segmentation is the storage detail underneath it — so the Track canvas

@@ -14,7 +14,7 @@ credential: this script does what touches the outside world, the agent only edit
    `claude -p` runs, which the sandbox can't make), then resumes the agent with the body: it acts on
    the findings and returns a `[slug: outcome]` tag per finding, as CLAUDE.md asks of any commit.
 4. This script commits (the commit-msg hook checks the tags as for any commit), pushes, and opens
-   the PR, flagged in its body when the agent says the fix changes what is drawn on screen.
+   the PR, flagged in a comment on it when the agent says the fix changes what is drawn on screen.
 5. It waits for the PR's CI and mergeability (`watch`, as `pixi run agents` reads them). Red CI goes
    back to the same session with the failed jobs' log excerpts, a conflict with main as a merge this
    script starts and the agent resolves (only the conflicted files); the fix ships through step 3-4
@@ -67,7 +67,7 @@ from cecelia.effectiveness.claude_cli import (  # noqa: E402
 from cecelia.effectiveness.agents import ci_state  # noqa: E402
 from cecelia.effectiveness.git_context import merged_pr_heads  # noqa: E402
 from cecelia.effectiveness.public_text import quiet_closing  # noqa: E402
-from cecelia.effectiveness.attribution import coauthor_line, footer, trailer_lines  # noqa: E402
+from cecelia.effectiveness.attribution import coauthor_line, footer, reply_line, trailer_lines  # noqa: E402
 from cecelia.effectiveness.claude_sessions import live_sessions, session_stamp, sessions_in  # noqa: E402
 from cecelia.effectiveness.log import read_events, unresolved_findings  # noqa: E402
 from cecelia.effectiveness.recital import SLUG_PATTERN, Finding, reviewer_errors, slugged_findings  # noqa: E402
@@ -902,17 +902,24 @@ def pr_body(record: dict, bugs: _t.Sequence[dict], answer: dict, stamp: dict | N
     rows = [f"- {'Fixes ' if said.get(b['key'], {}).get('outcome') == 'fixed' else ''}{b['id']}: **{said.get(b['key'], {}).get('outcome', 'left')}** — "
             f"{said_once(said.get(b['key'], {}).get('reason', ''))}" for b in bugs]
     rows += found_rows(answer)
-    merges = merges_itself(bugs, answer)
-    return "\n".join([*rows, "", "From the judge's list of open issues, worked unattended by `pixi run judge-review --auto`. "
-                      + ("Once its checks pass, GitHub merges it on its own (`gh pr merge --disable-auto` stops that)."
-                         if merges else "Nothing here is merged until you merge it."),
-                      *(["", "**Changes what is drawn on screen:** look at it before you merge."]
-                        if answer.get("visual") else []),
-                      *(["", "**Changes what an analysis reports** (or its impact is untagged): read it before you merge."]
-                        if not all(map(_rv._backlog.merges_alone, bugs)) and not answer.get("visual") else []),
-                      *(["", f"**Read it before you merge:** {answer.get(KEPT_KEY, _rv._backlog.UNREAD)}."]
-                        if answer.get(KEPT_KEY) != "" else []),
+    return "\n".join([*rows, "", "From the judge's list of open issues, worked unattended by `pixi run judge-review --auto`.",
                       "", footer(stamp or {})]) + "\n"
+
+
+#: What a PR's comment says when its fix changes what is drawn.
+VISUAL_NOTE = "**Changes what is drawn on screen:** look at it before you merge."
+
+
+def merge_note(bugs: _t.Sequence[dict], answer: dict) -> str:
+    """What the maintainer does with the PR. A comment on it, not its body: the squash merge keeps the body on main."""
+    if merges_itself(bugs, answer):
+        return "Once its checks pass, GitHub merges this on its own (`gh pr merge --disable-auto` stops that)."
+    why = [VISUAL_NOTE] if answer.get("visual") else []
+    if not why and not all(map(_rv._backlog.merges_alone, bugs)):
+        why.append("**Changes what an analysis reports** (or its impact is untagged): read it before you merge.")
+    if kept := answer.get(KEPT_KEY, _rv._backlog.UNREAD):
+        why.append(f"**Read it before you merge:** {kept}.")
+    return "\n\n".join([*why, "Nothing here is merged until you merge it."])
 
 
 #: On an answer: why its diff keeps the PR from merging itself (`backlog.kept_for_owner`), "" when nothing does. Not a schema field.
@@ -1384,7 +1391,7 @@ def arm_green(prs: _t.Sequence[dict], cwd: pathlib.Path, *, out: _t.TextIO, sh: 
     """Set each green fix PR to merge on its own that a session would have (`arm_merge`), and that isn't
     set yet: every bug naming it is `fixed` with `merges` on its `auto_fix.jsonl` row (`merges_itself`:
     not `visual`, no `result` or untagged impact), its gating checks pass and it is mergeable. Not one
-    whose auto-merge was ever turned off (`gh pr merge --disable-auto`, as its body says): that is the
+    whose auto-merge was ever turned off (`gh pr merge --disable-auto`, as its comment says): that is the
     owner's call. Returns the PR numbers set."""
     rows: dict[int, list[dict]] = {}
     for row in _rv._backlog.read_auto(auto_log).values():
@@ -1538,6 +1545,7 @@ class Job(_t.NamedTuple):
     log_failed: _t.Callable[..., None]   # (why, models=)
     commit_message: _t.Callable[[dict, _t.Sequence[str], str, dict], str]
     pr_body: _t.Callable[[dict, dict], str]
+    merge_note: _t.Callable[[dict], str]
     handback: _t.Callable[[bool], str]
     on_green: _t.Callable[[dict, str], None] = lambda answer, pr: None
     #: The green PR is set to merge on its own (`arm_merge`): a judge bundle's, by `merges_itself`.
@@ -1588,6 +1596,7 @@ def bug_job(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch: s
                log=log, log_failed=log_failed,
                commit_message=lambda answer, tags, recital, stamp: commit_message(record, bugs, answer, tags, recital, stamp),
                pr_body=lambda answer, stamp: pr_body(record, bugs, answer, stamp),
+               merge_note=lambda answer: merge_note(bugs, answer),
                handback=handback, normalise=lambda answer: _keyed(answer, bugs), rechecks=True,
                merges=lambda answer: merges_itself(bugs, answer),
                log_tokens=lambda counts: _log_tokens(record, bugs, counts, auto_log, mark),
@@ -2246,6 +2255,22 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     posted = answer   # what the open PR's text says
     posted_aside = 0   # how many of `set_aside_as` it names
     stamp = session_stamp(sid or "")
+    noted = ""   # the `merge_note` this run commented
+
+    def post_note(undid: str = "") -> None:
+        """Comment on the open PR how it merges, when that differs from the last comment: `job.merge_note`, or that
+        a follow-up undid the fix of `undid`."""
+        nonlocal noted
+        note = (f"A follow-up undid the fix of {undid}: read this before you merge it. It doesn't merge on its own."
+                if undid else job.merge_note(answer))
+        if note == noted:
+            return
+        by = reply_line(stamp) if stamp.get("model") else footer(stamp)
+        done = sh(["gh", "pr", "comment", opened_pr, "--body", f"{note}\n\n{by}"], tree)
+        if done.returncode != 0:
+            say(f"{opened_pr} has no comment saying how it merges: {_tail(done)}", bad=True)
+        else:
+            noted = note
 
     def post_text(retitle: bool) -> None:
         """The open PR's text, and its title with `retitle`, from `answer`. A resumed answer doesn't know what the
@@ -2269,6 +2294,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             os.unlink(fh.name)
         if done.returncode != 0:
             say(f"{opened_pr} still has its old text: {_tail(done)}", bad=True)
+        post_note()
 
     def refresh_pr() -> str:
         """The open PR's text, when a session has said something new since `posted` (a resumed answer's own title is
@@ -2283,6 +2309,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         if lost:
             warn = f"A follow-up undid this fix: read {opened_pr} before you merge it, with `--squash` (its first commit says `Fixes`)."
             answer = {**answer, "bugs": [{**r, "reason": f"{warn} {r['reason']}"} if r["key"] in lost else r for r in answer["bugs"]]}
+            post_note(undid=", ".join(sorted(lost)))
         posted = answer
         return f"a follow-up undid the fix of {', '.join(sorted(lost))}: read {opened_pr} before you merge it" if lost else ""
 
@@ -2310,6 +2337,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         if opened.returncode != 0:
             return stop(f"gh pr create failed: {_tail(opened)}; branch {branch} is pushed", stage="pushed")
         pr = opened_pr = (opened.stdout or "").strip().splitlines()[-1]
+        post_note()
         print(f"  {_col(SKY_BLUE, '→', use_colour=out.isatty())} "
               + _col(_BOLD, f"PR {pr}" + (" · changes what is drawn: look first" if answer.get("visual") else ""),
                      use_colour=out.isatty()), file=out, flush=True)

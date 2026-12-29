@@ -130,9 +130,10 @@ reports what it holds: `/modules/reload` returns `stale` (files changed on disk 
 the plugin routes turn that — or a reload that failed — into `runnerRestartRequired`, and `/submit`
 refuses a task whose module is stale there (`custom_task_stale_error`), which the backend then runs
 itself with the current handler. Both processes also pick the same winner for a clashing `fun_name`
-(the earlier path in a tier, whatever the load order). One known gap: two clashing plugins that
-define a struct of the SAME name share one type in the `Cecelia` module, so the last file included
-supplies its methods whichever plugin holds the name.
+(the earlier path in a tier, whatever the load order). Two modules that define a struct of the SAME
+name share one type in the `Cecelia` module, so the last file included supplies its methods whichever
+one holds the name: both processes refuse to run such a task (`custom_task_conflict_error`), and one
+whose helper another module defines differently.
 `/chains` reports `funs`, the steps its running chains have not finished, so a plugin is not removed
 under a chain that has not reached it yet.
 
