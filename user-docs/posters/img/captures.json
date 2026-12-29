@@ -78,18 +78,26 @@
  },
  "p10-claim": {
   "version": "0.2.15+",
-  "commit": "33197427d",
+  "commit": "dae4da327",
   "capturedAt": "2026-12-29",
-  "width": 575,
-  "height": 471,
+  "width": 216,
+  "height": 309,
+  "marks": {}
+ },
+ "p10-claim-box": {
+  "version": "0.2.15+",
+  "commit": "dae4da327",
+  "capturedAt": "2026-12-29",
+  "width": 436,
+  "height": 163,
   "marks": {}
  },
  "p10-design": {
   "version": "0.2.15+",
-  "commit": "33197427d",
+  "commit": "dae4da327",
   "capturedAt": "2026-12-29",
-  "width": 876,
-  "height": 147,
+  "width": 610,
+  "height": 239,
   "marks": {}
  },
  "p10-drop": {

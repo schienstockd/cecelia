@@ -84,6 +84,14 @@ describe('posters', () => {
     expect(html).toContain('<div class="draw two"><svg id="d"/><svg/></div>')
   })
 
+  it('shows a card\'s second picture in its own frame, both at one scale', () => {
+    const p: Poster = { id: 'g', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', arrows: [], rows: [{ widths: [1], blocks: [
+      { kind: 'card', name: 'one', title: 'One', shot: 's1', also: 's2' }] }] }
+    expect(posterShots(p)).toEqual(['s1', 's2'])
+    const html = posterHtml(p, { s1: { src: 's1.png', cap: { ...cap(), width: 400 } }, s2: { src: 's2.png', cap: { ...cap(), width: 900 } } })
+    expect(html).toContain('<div class="pic pair"><img src="s1.png" style="flex:400 1 0"><img src="s2.png" style="flex:900 1 0"></div>')
+  })
+
   it('nests boxes: each level inside the one before, the outermost first', () => {
     const p: Poster = { id: 'n', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', arrows: [],
       rows: [{ widths: [1], blocks: [{ kind: 'nest', name: 'holds', levels: [{ title: 'Set', note: 'its images' }, { title: 'Image' }] }] }] }

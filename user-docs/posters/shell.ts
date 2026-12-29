@@ -44,6 +44,8 @@ export type Block =
   | { kind: 'card'; name: string; title: string; text?: string; lines?: string[]; shot?: string
       /** Its number, before the title: the one a pin elsewhere on the poster carries, or its place in the order (`ordered`). */
       n?: number
+      /** A second picture right of `shot`, in its own frame, at the same scale: two windows open together. */
+      also?: string
       /** Numbers on the picture, as on a `screen` but smaller: they stand beside rows. */
       pins?: Pin[]
       /** The picture left of the words, at the card's full height. */
@@ -170,6 +172,7 @@ main.lanes{left:calc(44px + var(--lane));right:calc(44px + var(--lane))}
 .card img{border:1px solid var(--border);border-radius:8px;display:block}
 .pic{flex:1;min-height:0;margin-top:14px;display:flex;align-items:center;justify-content:center}
 .pic img{max-width:100%;max-height:100%;object-fit:contain}
+.pic.pair{gap:26px}.pic.pair img{min-width:0;height:auto}
 .pic.pins>div{position:relative;height:100%;max-width:100%}.pic.pins img{width:100%;height:100%;max-height:none;object-fit:fill}
 h2 .n{width:42px;height:42px;font-size:28px;margin-right:12px;vertical-align:3px}
 .pic.pins .pin{width:38px;height:38px;font-size:27px;box-shadow:0 0 0 3px #fff}
@@ -250,6 +253,10 @@ function blockHtml(b: Block, img: (shot: string) => { src: string; cap: Capture 
   if (b.draw) return `<div class="card${kind}" ${card}>${words}<div class="draw${b.draw.length === 2 && !b.apart ? ' two' : ''}">${b.draw.join('')}</div></div>`
   if (!b.shot) return `<div class="card${kind}" ${card}>${words}</div>`
   const { src, cap } = img(b.shot), pic = `<img src="${src}">`
+  if (b.also) {
+    const two = [img(b.shot), img(b.also)].map(i => `<img src="${i.src}" style="flex:${i.cap.width} 1 0">`).join('')
+    return `<div class="card${kind}" ${card}>${words}<div class="pic pair">${two}</div></div>`
+  }
   if (b.pins) return `<div class="card${kind}" ${card}>${words}<div class="pic pins"><div style="aspect-ratio:${cap.width}/${cap.height}">${pic}${pinsHtml(b.shot, cap, b.pins)}</div></div></div>`
   return b.beside ? `<div class="card beside${kind}" ${card}>${pic}<div>${words}</div></div>` : `<div class="card${kind}" ${card}>${words}<div class="pic">${pic}</div></div>`
 }
@@ -271,7 +278,7 @@ export const blockNames = (p: Poster): string[] => [...posterBlocks(p.rows).flat
   ? [b.name, ...b.steps.map((_, i) => `${b.name}/${i + 1}`), ...(b.tip ? [b.tip.name] : [])] : b.kind === 'group' && b.title ? [b.name, `${b.name}/title`] : [b.name]), ...(p.check ? ['check'] : [])]
 
 /** The shots a poster shows. */
-export const posterShots = (p: Poster): string[] => [...new Set(posterBlocks(p.rows).flatMap(b => ('shot' in b && b.shot ? [b.shot] : [])))]
+export const posterShots = (p: Poster): string[] => [...new Set(posterBlocks(p.rows).flatMap(b => ('shot' in b && b.shot ? [b.shot, ...('also' in b && b.also ? [b.also] : [])] : [])))]
 
 /** "Cecelia 0.3.0 · screens from 22 Dec 2026 (abc123)": the oldest capture, never the build's own version.
  *  A poster with no screens has its `Poster.asOf` day instead. */
