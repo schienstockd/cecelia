@@ -632,18 +632,32 @@ def _assertions_kept(path: str) -> bool:
     return all(n >= 0 for n in left.values())
 
 
+def changed_repros(message: str = "") -> list[tuple[str, str]]:
+    """(slug, path) of each result-review repro the staged change edits and `message` doesn't tag (`reviewer_test_gate`)."""
+    pairs = {(s, o) for s, o, _ in _parse_pairs(message)}
+    changed = _staged_changed_files()
+    relocated = _relocated_slugs(changed)
+    return sorted({(slug, path) for path in changed if not _assertions_kept(path)
+                   for slug in REPRO_MARKER.findall(_head_text(path))
+                   if (slug, "false_positive") not in pairs and slug not in relocated})
+
+
+def held_tests_main() -> int:
+    """`--held-tests`: gate 4 on the staged change before it is reviewed, with no tag counted. Prints each repro it edits, and
+    is 1 when there is one. The night's fixer asks this at the start of a review round (`auto_fix.held_tests`)."""
+    held = changed_repros()
+    for slug, path in held:
+        print(f"`{path}` holds the repro for `{slug}`")
+    return 1 if held else _EXIT_ALLOW
+
+
 def reviewer_test_gate(message: str) -> str | None:
     """Gate 4: the author may fix the code, never the result review's test. A commit that edits,
     renames or deletes a file carrying `RESULT-REVIEW: <slug>` needs `[<slug>: false_positive:
     <reason>]` in its message, and the nightly verify then checks whether the wrong result is back (`agent_found.edited_repros`) —
     unless the commit moves the repro into a file of its own (`_relocated_slugs`), or leaves every
     assertion line it had in place, adding only new ones (`_assertions_kept`)."""
-    pairs = {(s, o) for s, o, _ in _parse_pairs(message)}
-    changed = _staged_changed_files()
-    relocated = _relocated_slugs(changed)
-    held = sorted({(slug, path) for path in changed if not _assertions_kept(path)
-                   for slug in REPRO_MARKER.findall(_head_text(path))
-                   if (slug, "false_positive") not in pairs and slug not in relocated})
+    held = changed_repros(message)
     if not held:
         return None
     listed = "\n".join(f"  - `{path}` holds the repro for `{slug}`" for slug, path in held)
@@ -932,6 +946,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) == 2 and argv[0] == "--commit-msg":
         return commit_msg_main(argv[1])
+    if argv == ["--held-tests"]:
+        return held_tests_main()
 
     data = _load_tool_call()
     if data.get("tool_name") != "Bash":

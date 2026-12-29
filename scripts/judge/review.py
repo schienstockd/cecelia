@@ -204,15 +204,17 @@ def pending(record: dict) -> list[dict]:
 def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = ()) -> list[dict]:
     """`items` with work items joined into one `bundle` per fix session: bugs of one area (`areas.issue_area`), at
     most `verify.GROUP_MAX`, those on one file side by side; in no area, only those that share a file. Bugs whose fix
-    waits for the owner (not `backlog.merges_alone`) go in bundles of their own, so their PR holds up no other fix.
+    waits for the owner (not `backlog.merges_alone`, or in a file `kept_for_owner` names) go in bundles of their own, so their PR holds up no other fix.
     A bundle sits where its first bug was and keeps the work list's order inside; `apart` (bug ids the
     owner split) stay single."""
     by_id = {b["id"]: b for b in record.get("bugs", [])}
     order = [by_id[it["ref"]] for it in items if it["kind"] == "work" and it["ref"] not in apart]
     taken: list[list[dict]] = []
     room: dict[tuple, list[dict]] = {}   # (area, merges alone) → the bundle that still takes more
+    waits = {b["id"]: not _backlog.merges_alone(b) or b["file"] not in (None, _backlog._record.NO_FILE)
+             and bool(_backlog.kept_for_owner([b["file"]])) for b in order}
     for alone in (True, False):
-        for g in _verify.groups([b for b in order if _backlog.merges_alone(b) is alone]):
+        for g in _verify.groups([b for b in order if waits[b["id"]] is not alone]):
             area = next((b["area"] for b in g if b["area"] != _backlog._issues._areas.OTHER), None)
             had = room.get((area, alone)) if area else None
             if had is None or len(had) + len(g) > _verify.GROUP_MAX:

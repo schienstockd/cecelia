@@ -318,13 +318,18 @@ class BundleTest(_ReviewFixture):
 
     def test_an_area_is_one_bundle_and_fixes_that_change_results_go_apart(self):   # ISSUE_FILING_PLAN D5
         small = {**FIX, "impact": "user"}
-        self.list(listed(1, file="python/cecelia/utils/smooth_utils.py", verify=small),
-                  listed(2, file="app/src/tasks/cleanupImages/smooth.jl", verify=small),
+        smooth = ("agent-found", "hit", "area: Smoothing")
+        self.list(listed(1, file="frontend/src/modules/A.vue", labels=smooth, verify=small),
+                  listed(2, file="frontend/src/modules/B.vue", labels=smooth, verify=small),
                   listed(3, file="python/cecelia/utils/smooth_utils.py", verify={**FIX, "impact": "result"}),
                   listed(4, file="app/src/tasks/cleanupImages/smooth.jl", labels=("agent-found", "wrong-result"), verify=small),
                   listed(5, file="frontend/src/modules/ViewerWindow.vue", verify=small))
         self.assertEqual(self.items(), [("bundle", "#3", ["#3", "#4"]), ("bundle", "#1", ["#1", "#2"]), ("work", "#5", None)])
         self.assertEqual(self.rv.area_lines(self.record["bugs"]), ["  Smoothing: 4, 2 wrong results", "  Viewer: 1"])
+        # one in a file that can change results, or in our tools, waits for the maintainer too, whatever its impact
+        self.record["bugs"][2]["file"] = "app/src/tasks/cleanupImages/smooth.jl"
+        self.record["bugs"][3]["file"] = "scripts/judge/older.py"
+        self.assertEqual([refs for _, _, refs in self.items()], [["#3", "#4", "#1", "#2"], None])
 
     def test_an_area_label_set_on_github_wins(self):
         b = listed(1, file="python/cecelia/utils/smooth_utils.py", labels=("agent-found", "hit", "area: Viewer"))
