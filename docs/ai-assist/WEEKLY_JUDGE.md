@@ -225,7 +225,7 @@ two such runs (`MAX_RESUMES`), or when the worktree can't be used, it is yours; 
 on. The same goes for a reviewed fix that its tags stop: a `filed` finding whose issue couldn't be opened, a base check that didn't run, or a commit the recital hook refused twice over a tag. The hook wants a tag for every finding logged on the branch and its parent commit, so each round
 also lists the earlier ones with none (`owed_findings`): a resumed fix has those of the session before it, whose tags went
 with it. On a refusal the same agent is asked once more for tags (`retag_brief`), without changing a file. On 26 December eight finished fixes sat uncommitted because a flat $10 cap stopped two bundles after round 1. An agent that reverts its whole fix on a finding leaves
-the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
+the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, with a comment
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main
 as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. The macOS
@@ -244,7 +244,7 @@ GraphQL's *Something went wrong*) is tried again, after checking the branch's PR
 counts as fixed only once its PR is green and mergeable. Then it sets the PR to merge on its own
 (`arm_merge`: `gh pr merge --auto --squash`, so GitHub merges once `main`'s required checks pass, macOS's
 too once #3453 restores them), unless the fix changes what is drawn (`visual`) or a bug of it is a wrong result or has no
-impact tag (`merges_itself`): those wait for you, their PR body says why. A `ci-infra` PR that turns green later
+impact tag (`merges_itself`): those wait for you, a comment on the PR says why. A `ci-infra` PR that turns green later
 (`recheck_infra`) is set the same way. Every tick sets any green, mergeable fix PR whose bugs are all
 `fixed` with `merges` on their `auto_fix.jsonl` rows and isn't set yet (`arm_green`): one that went
 green after its session, or whose `gh pr merge` failed. Never one whose auto-merge was ever turned off

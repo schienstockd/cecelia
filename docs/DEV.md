@@ -126,7 +126,7 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   The guard refuses a bare `Fixes #N`: the reader would have to open the issue. The night's fix PRs use the same line.
 
   No test counts, function lists or review rounds: the branch's commit messages have them. Nothing that is only true until
-  the merge, except the order to merge in.
+  the merge, except the order to merge in: the body stays on main, so "read before merging" or "merges by itself" goes in a comment on the PR.
 - **Merge with `--squash`: the title and description become main's commit** (the repository's squash setting). The branch's commit messages, with the
   recital, stay on the PR's Commits tab, so a reservation that should outlive the PR goes in the description.
 - **One change per PR.** A fix that changes results gets its own PR. A small extra gets one `Also:` line. Steps of one change
@@ -139,7 +139,9 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   change under the child's title.
 - **Write the body to a file named after the branch, in its own Bash call; open the PR in the next one, with literal paths**
   (`gh pr create --body-file <path>`). The guard runs before the command, so it refuses a body it can't read as it will be sent: a path
-  with a variable, stdin, `--fill`, or a file the same command may still write. Comments and issues are read the same way. Why: [`todo/PR_BODY_PLAN.md`](todo/PR_BODY_PLAN.md).
+  with a variable, stdin, `--fill`, or a file the same command may still write. Comments and issues are read the same way.
+  A session started in the folder above the checkouts runs the guard from the checkout that folder's `.claude/settings.json` names:
+  pull that one after the guard changes. Why: [`todo/PR_BODY_PLAN.md`](todo/PR_BODY_PLAN.md).
 - End PR bodies (when an agent drafts one) with the footer **naming the model id and Claude Code
   version writing it**:
 
