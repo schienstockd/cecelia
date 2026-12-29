@@ -2,8 +2,7 @@
 """The weekly pass's run records, which stopped in December 2026, and what every judge step says about a bug.
 
 The records (one JSON per pass in `~/.cecelia-effectiveness/judge-runs/`, beside `events.jsonl`, so they follow
-`CECELIA_EFFECTIVENESS_LOG` in tests) are read only: the public charts draw their history from them, and the last
-one that lists bugs is where the issue list took its first answers from (`backlog._first_state`). The open bugs are
+`CECELIA_EFFECTIVENESS_LOG` in tests) are read only: the public charts draw their history from them. The open bugs are
 GitHub issues (`backlog.py`).
 """
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """Tests for `scripts/judge/issues.py` — the judge's allowlisted `gh`.
 
-Design: docs/todo/JUDGE_WORKFLOW_PLAN.md (D14). No test runs `gh`: `Gh` gets `FakeGitHub`, a small GitHub in
+Design: docs/archive/JUDGE_WORKFLOW_PLAN.md (D14). No test runs `gh`: `Gh` gets `FakeGitHub`, a small GitHub in
 memory whose rows have the fields of GitHub's REST issue list, so a test can forge, edit or close an issue the
 way a person would. The other judge tests share it.
 

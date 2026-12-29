@@ -1,8 +1,12 @@
+> **ARCHIVED — not authoritative, do not act on this.** How the weekly judge's `decide` questions were cut down: P1–P3 built in November 2026, P4 and P5 dropped. Archived 29 December 2026.
+> Current: [`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md) (the design) and
+> [`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) (how it works now).
+
 # Weekly judge — only real questions reach the owner
 
 **Status:** parked plan, 2026-11-25. P1–P3 built on branch `judge-triage-archive`. P4 and P5
-are superseded by [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) (2026-12-23). A fresh-agent gap review (2026-11-25) is folded in. Brief:
-[`../archive/JUDGE_DECIDE_TRIAGE_PROMPT.md`](../archive/JUDGE_DECIDE_TRIAGE_PROMPT.md). Builds on
+are superseded by [`JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md) (2026-12-23). A fresh-agent gap review (2026-11-25) is folded in. Brief:
+[`../archive/JUDGE_DECIDE_TRIAGE_PROMPT.md`](JUDGE_DECIDE_TRIAGE_PROMPT.md). Builds on
 [`JUDGE_WORKFLOW_PLAN.md`](JUDGE_WORKFLOW_PLAN.md) and
 [`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md).
 
