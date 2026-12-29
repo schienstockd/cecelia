@@ -64,6 +64,7 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Methods reports name channels properly**: a filter on clipped voxels or intensity names its channel, not the channel's number. A channel used as a measure keeps its capitals. Export again.
 - **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
 - **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.
 - **Dragging the Analysis board's column or row slider** down and back no longer loses plots.
@@ -88,6 +89,8 @@ These change results when old work is re-run or re-opened:
 - **Shape measures with few values** (Euler number) plot as amounts also when the first image or segmentation was measured without them.
 - **Motif discovery** finds the HMM state when the first image has none.
 - **Find leads and the Methods report** take the "mostly" threshold into account: one that differs between images is an open question, and a changed one is stated.
+- **Claim checks on a crop, copy, bin, projection or registration** list the cleanup done on the image it was made from. They said none was done (#3355).
+- **Gate checks across a set** no longer warn about the populations *Detect aggregates* makes. The next check clears old warnings (#3357).
 
 ## [0.2.15] — 2026-12-23
 

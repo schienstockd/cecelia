@@ -146,6 +146,51 @@ end
     end
 end
 
+@testset "gating QC leaves out populations a task made" begin
+    _gating_qc_fixture() do proj, set, imgs
+        # no gate drawn anywhere: only an aggregate run's populations, one image's empty, one on no column
+        foreach(img -> rm(gating_path(img._dir, "B")), imgs)
+        task_pop!(img, name, thr; parents = ["/"], measure = "label") =
+            Cecelia.ensure_filter_pop!(img, "flow", "B", parents, name;
+                                       filter_measure = measure, filter_fun = "gt", filter_values = thr)
+        for (img, thr) in zip(imgs, (0, 0, 10^9))
+            @test !isempty(task_pop!(img, "_aggregated_x", thr))
+            @test !isempty(task_pop!(img, "_isolated_x", 0; measure = "no_such_column"))
+        end
+        @test gating_value_names(imgs[1], "flow") == ["B"] && !Cecelia.set_has_gating(set, "flow")
+        uids = [i.uid for i in imgs]
+        push!(proj._sets, set)
+        checked(o) = o["setUid"] == set.uid && o["funName"] == "gating.flow"
+        out = chain_cohort_qc!(proj, uids, ["segment.cellposeMeasure"])
+        @test any(o -> o["setUid"] == set.uid, out) && !any(checked, out)
+        @test isempty(cohort_check!(proj, set, "gating.flow")["byValueName"]["B"]["metrics"])
+        @test !occursin("gating.flow", read_lab_log(proj))
+
+        # a warning banked before is cleared at the end of the next chain
+        write_qc(imgs[3], "gating.flow", "B", Any[qc_finding("warn", "gating.empty_pop"; pop = "/_aggregated_x")])
+        @test any(checked, chain_cohort_qc!(proj, uids, ["segment.cellposeMeasure"]))
+        @test isempty(read_qc(imgs[3], "gating.flow", "B")[:findings])
+
+        # gates drawn beside and under a task's population are still checked
+        for (img, thr) in zip(imgs, (0, 0, 10^9))
+            task_pop!(img, "_aggregated_x", 0)
+            m = load_pop_tree(img; value_name = "B", pop_type = "flow")
+            for parent in ("root", "/_aggregated_x")
+                add_pop!(m, "mine"; parent, filter_measure = "label", filter_fun = "gt", filter_values = thr)
+            end
+            add_pop!(m, "lost"; parent = "/_isolated_x", filter_measure = "label", filter_fun = "gt", filter_values = 0)
+            save_pop_tree!(m, img)
+        end
+        @test Cecelia.set_has_gating(set, "flow")
+        gating_qc!(set, "flow")
+        doc = read_qc(imgs[3], "gating.flow", "B")
+        byc(code) = [f[:detail] for f in doc[:findings] if f[:code] == code]
+        @test sort([String(d[:pop]) for d in byc("gating.empty_pop")]) == ["/_aggregated_x/mine", "/mine"]
+        @test String.(only(byc("gating.missing_column"))[:pops]) == ["/_isolated_x/lost"]
+        @test doc[:metrics][:nPops] == 3
+    end
+end
+
 @testset "chain run ends with the cohort check the button runs" begin
     fun = "testTasks.image_task"
     proj = create_project!(name = "chain-cohort-$(rand(1000:9999))")
