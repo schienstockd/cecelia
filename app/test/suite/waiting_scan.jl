@@ -35,3 +35,25 @@ end
     @test isequal(add_cell_volumes!(copy(df), p, [1.0, 0.5, 0.5]).volume, [2.5, 5.0, NaN])
     @test add_cell_volumes!(copy(df), p, [1.0, 0.5, 0.5]; counts = Dict(2 => 8, 3 => 4)).volume == [2.5, 2.0, 1.0]
 end
+
+@testset "waiting edits: a touch names the cells still round two" begin
+    xy = ["centroid_x", "centroid_y"]
+    # 4 ends as 3 takes on its volume, 5 starts as 3 shrinks again; one object from t=2 to t=9
+    rows = [[(300 + t, t, 3) for t in 0:13]; [(400 + t, t, 4) for t in 0:1]; [(500 + t, t, 5) for t in 10:13]]
+    one(l) = 302 <= l <= 309
+    table(rows, size) = DataFrame(label = first.(rows), centroid_t = Float64[r[2] for r in rows], track_id = Float64[r[3] for r in rows],
+        centroid_x = Float64[r[2] + 3 * (r[3] == 3) for r in rows], centroid_y = zeros(length(rows)), volume = Float64[size(r[1]) for r in rows])
+    stored = table(rows, l -> one(l) ? 32 : 16)
+    function after(size; gone = Int[])
+        shown = table(filter(r -> !(r[1] in gone), rows), size)
+        r = with_waiting_flags(find_track_issues(shown, xy; min_len = 1), TrackIssue[], waiting_touches(stored, shown, xy))
+        op = Dict{String,Any}("op" => "track.join", "trackIds" => [4, 5])
+        (first.(values.(r.joint[op])), [i.op for i in r.outline_fixed] == [op])
+    end
+    @test after(l -> one(l) ? 32 : 16) == (302:309, false)
+    @test after(l -> l == 305 ? 32 : 16) == ([305], false)                 # too few left for the scan to see one object
+    @test after(l -> 16) == ([], true)
+    # a cell that was deleted is round nothing; the one now first in the table still counts
+    @test after(l -> one(l) ? 32 : 16; gone = [304]) == ([302, 303, 305, 306, 307, 308, 309], false)
+    @test after(l -> one(l) ? 32 : 16; gone = [300, 301]) == (302:309, false)
+end

@@ -131,7 +131,7 @@ export function dimSegments(s: SegmentBuffer, by = OTHER_TRACKS_DIM): SegmentBuf
 
 export type EditStrip = 'cells' | 'tracks'
 export type TrackTool = 'select' | 'link' | 'draw'
-/** The strip's buttons; Break is not a tool, it acts at once. */
+/** The strip's keys; its buttons are all but Select, which is on when none is. Break is not a tool, it acts at once. */
 export const TRACK_TOOLS: { value: TrackTool | 'break'; name: string; key: string; tip: string }[] = [
   { value: 'select', name: 'Select', key: 'V', tip: 'Click a cell to select its track' },
   { value: 'link', name: 'Link', key: 'L', tip: 'Click the cell the selected track goes on with' },

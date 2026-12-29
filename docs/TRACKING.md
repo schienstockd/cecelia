@@ -875,7 +875,7 @@ Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
 whose outline a waiting edit changed. *Update measures* will write the same numbers, so a flag fixed or called fine stays
 away after it. A cell drawn or split off that is in no track gets a flag of its own (kind `new`); which track it belongs to
 is for the user to say (*Start a track*, or *Add to track* with one selected). Splitting two touching cells does not mend the track, so that flag stays while a track that went into the
-touch still ends before one that came out of it starts; it is marked `outlineFixed` once the shared object is put right in every frame. Both flags last
+touch still ends before one that came out of it starts; it is marked `outlineFixed` once the shared object is put right in every frame, and `joint` names the cells still to split. Both flags last
 until *Update measures*: afterwards the sizes are right and the cell is in the table, and the break is found again only if
 it is within the limits of a gap. All this is for two touching cells: in a cluster of three, the second flag can go
 once the first two tracks are joined, and is then not counted before the update. Joining before splitting avoids it. The viewer's

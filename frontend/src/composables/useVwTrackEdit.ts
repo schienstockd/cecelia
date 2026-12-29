@@ -20,10 +20,10 @@ import type { useVwTrackChanges } from './useVwTrackChanges'
 import { useVwTrackAdd, type PickedTrack } from './useVwTrackAdd'
 import { useVwTrackFlags } from './useVwTrackFlags'
 import type { TrackIssue } from '../lib/trackCorrection'
-import { flagTarget } from '../utils/viewer/trackFlags'
+import { flagTarget, isJointOutline } from '../utils/viewer/trackFlags'
 
 type LabelEdit = Pick<ReturnType<typeof useVwLabelEdit>,
-  'state' | 'ready' | 'note' | 'hover' | 'waiting' | 'selected' | 'canUndo' | 'undo' | 'redo' | 'clear' | 'refresh'
+  'state' | 'ready' | 'busy' | 'note' | 'hover' | 'waiting' | 'selected' | 'canUndo' | 'undo' | 'redo' | 'clear' | 'refresh'
   | 'enqueue' | 'send' | 'post' | 'opened' | 'onlyMine' | 'selectCell' | 'setTool' | 'dropPress' | 'fail'>
 
 export function useVwTrackEdit(d: {
@@ -250,7 +250,7 @@ export function useVwTrackEdit(d: {
     tool.value = 'select'
     await fresh()
     offer.value = r.giveBack ? { seq: r.seq, ...r.giveBack } : null
-    say(`Track ${id} goes on with this cell.` + (tail ? ` The end it had is now track ${nowOf(tail)}.` : ''))
+    if (frame() === at.t) say(`Track ${id} goes on with this cell.` + (tail ? ` The end it had is now track ${nowOf(tail)}.` : ''))
   }
   const inCell = (c: EditCell, z: number, x: number, y: number) =>
     !!c.planes.find(p => p.z === z)?.runs.some(([rx, ry, n]) => ry === y && x >= rx && x < rx + n)
@@ -295,7 +295,7 @@ export function useVwTrackEdit(d: {
   const flags = useVwTrackFlags({
     projectUid: d.projectUid, imageUid: d.imageUid, on: () => on.value && !blocked.value,
     // not while a task writes the edits, nor for edits of an older mask
-    named: () => { const s = d.edit().state.value; return s?.updating || s?.foreign ? null : stated.value },
+    named: () => { const s = d.edit().state.value; return s && (d.edit().busy.value || s.foreign) ? null : stated.value },
     tracks: () => tracks.value, edit: d.edit, open: openFlag,
   })
   const add = useVwTrackAdd({
@@ -324,7 +324,7 @@ export function useVwTrackEdit(d: {
         const from = picked.value ?? add.clicked.value?.from ?? null
         clear()
         add.clicked.value = { label: cell.cell, t: at.t, from }
-        if (!add.loose.value) say('This cell is in no track')
+        if (frame() === at.t && !add.loose.value) say('This cell is in no track')
       }
     },
     draw: () => {
@@ -354,13 +354,20 @@ export function useVwTrackEdit(d: {
       if (c.do === 'tool') setTool(c.tool)
       else if (c.do === 'break') void breakHere()
       else if (c.do === 'flag') flags.go(c.by)
-      else if (c.do === 'undo') d.edit().undo()
+      else if (c.do === 'undo') undo()
       else if (c.do === 'redo') d.edit().redo()
       else if (!d.edit().dropPress()) { if (tool.value !== 'select') tool.value = 'select'; else clear() }
       return true
     },
   }
 
+  /** A *Fine* is not in the log: right after it, Undo takes that back, and then is the log's again. */
+  const canUndo = computed(() => flags.canTakeBack.value && !d.edit().waiting.value || d.edit().canUndo.value)
+  function undo() {
+    if (flags.answering.value) return           // still being saved: the edit before it must not go instead
+    if (flags.canTakeBack.value && !d.edit().waiting.value) { d.edit().note.value = null; void flags.answerCurrent().then(() => { if (!d.edit().note.value) say('Undone: Fine') }) }
+    else d.edit().undo()
+  }
   function setTool(v: TrackTool | 'break') {
     if (v === 'break') { void breakHere(); return }
     if (v === 'link' && !picked.value && !d.edit().waiting.value) return
@@ -414,18 +421,30 @@ export function useVwTrackEdit(d: {
     const x = tool.value === 'link' ? target.value : null
     if (x?.error) return x.error
     if (x?.warns) return `${x.warns}. Click to link anyway`
-    const text = trackHint(tool.value, picked.value?.id ?? 0, !!here.value, add.loose.value?.label)
+    const free = add.loose.value
+    if (tool.value !== 'draw') {
+      if (free?.taken) return `Track ${free.track} already has a cell in this frame. Take that one out first`
+      if (free && add.warns.value) return add.warns.value
+      if (flagHint.value && (tool.value === 'select' || flags.current.value)) return flagHint.value
+    }
+    const text = trackHint(tool.value, picked.value?.id ?? 0, !!here.value, free?.label)
     return tool.value === 'draw' && add.warns.value ? `${text}. ${add.warns.value}` : text
+  })
+  /** the flag's own words, while it is what is on screen */
+  const flagHint = computed(() => {
+    const f = flags.says.value
+    return f && Math.round(f.cell.t) === frame() && (f.left || f.track === (picked.value?.id ?? 0)) ? f.text : ''
   })
   const offered = computed(() => offer.value && offer.value.seq === d.edit().state.value?.seq ? offer.value : null)
 
-  /** What the panel's box and the lines on the image show. */
+  /** What the row under the Edit bar and the lines on the image show. */
   const box = computed(() => ({ track: picked.value?.id ?? 0, colour: colour.value, cells: cells.value, here: !!here.value, offer: offered.value,
-    loose: add.loose.value && { ...add.loose.value, warns: add.warns.value } }))
+    loose: add.loose.value,
+    touching: isJointOutline(flags.current.value, here.value), flags: flags.box.value }))
   const drawn = computed(() => ({ line: line.value, joining: joining.value, numbers: numbers.value, track: picked.value?.id ?? 0 }))
 
   return {
     strip, on, tool, tracks, picked, cells, here, colour, blocked, ready, canRetire, hint, box, drawn, target, flags, loose: add.loose, startTrack: add.start, addCell: add.add,
-    wanted, setStrip, setTool, breakHere, takeOut, removeTrack, giveBack, retire, splitOutline, clear, fresh, reread, hooks,
+    wanted, canUndo, undo, setStrip, setTool, breakHere, takeOut, removeTrack, giveBack, retire, splitOutline, clear, fresh, reread, hooks,
   }
 }
