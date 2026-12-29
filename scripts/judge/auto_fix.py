@@ -1016,7 +1016,7 @@ def _log(record: dict, bugs: _t.Sequence[dict], answer: dict, pr: str, auto_log:
 def _log_tokens(record: dict, bugs: _t.Sequence[dict], counts: dict, auto_log: pathlib.Path | None,
                 mark: dict | None = None) -> None:
     """One `auto_fix.jsonl` row for the session's tokens (`tokens`, `refs`: its bugs). It has no `key`, so
-    `read_auto` never takes it for a bug's outcome; the effectiveness chart sums it into panel f."""
+    `read_auto` never takes it for a bug's outcome; the effectiveness chart sums it into panel g."""
     _rv.append_auto({"record": record["date"], "refs": [b["id"] for b in bugs], "tokens": counts, **(mark or {})},
                     auto_log)
 

@@ -251,6 +251,13 @@ def settle(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = (
             for it in items if not (it["kind"] == "work" and it["ref"] in agreed[1:])] if agreed else list(items)
 
 
+def waits_at_pr(row: dict) -> bool:
+    """A `left` row whose open PR a later run goes on from: its CI couldn't run (`ci-infra`), or a follow-up was cut
+    off (`limit`, not `resumed` yet)."""
+    return row.get("outcome") == "left" and (row.get("stage") == "ci-infra"
+                                             or row.get("stage") == "limit" and not row.get("resumed"))
+
+
 def queued_for_auto(record: dict) -> set[str]:
     """Bug ids the nights still have in hand, so a card would only ask the owner to start what the nightly window
     does anyway: every bug `auto_items` takes, every one that waits for verify, every bug whose PR waits on a CI
@@ -261,8 +268,7 @@ def queued_for_auto(record: dict) -> set[str]:
     queued = {r for it in auto_items(record) for r in it.get("refs") or [it["ref"]]}
     for b in record.get("bugs", []):
         row = tried.get(b["key"]) or {}
-        if row.get("outcome") == "left" and (row.get("stage") == "ci-infra"
-                                             or row.get("stage") == "limit" and not row.get("resumed")):
+        if waits_at_pr(row):
             queued.add(b["id"])
         elif not b.get("verify") and not b["asked"] and not b["own"] and not b.get("stranded"):
             queued.add(b["id"])
