@@ -93,6 +93,7 @@ item of the board's Export menu makes (an SVG) instead of the page.
 
 `doc-fixture` sets up what a set's `fixture` names: lab images copied into the instance (never public
 data, never the source written; `results` also brings segmentation and cell tables), channel names,
+a made-up project from its own script (`made`: `scripts/docshots/leads_study.jl`, the study of the poster *Did I miss something?*),
 gates recreated through the app (a person's gate, not a ✦ one), a Workbench `conversation` and an analysis `board`, profiles with AI on or off, and one
 saved Kiwi reply. A shot names those by key and runs as its `profile`. `doc-images` writes
 `user-docs/images/<id>.png` at 2× and their widths to `images.json`.

@@ -18,7 +18,6 @@ An issue's way through (D4, D5, D7):
 - Fixed by a PR that says `Fixes #N`, so merging it closes the issue. An open PR that says so keeps it out of
   the queue. An issue open again after its PR merged is verified and worked afresh.
 - A failed attempt is a comment on it (`note_attempt`); after `review.AUTO_ATTEMPTS` it is the maintainer's.
-- Over `OTHERS_CAP` issues that aren't wrong results, the least important are closed `declined` (`enforce_cap`).
 
 The maintainer's own issues are never closed here: a verdict that would close one asks instead.
 """
@@ -38,6 +37,7 @@ sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.git_context import git_output, is_changed_file  # noqa: E402
 from cecelia.effectiveness.log import append_event, read_events  # noqa: E402
 from cecelia.effectiveness.public_text import closes, defuse, show_tags  # noqa: E402
+from cecelia.effectiveness.recital import is_result_path, repo_result_paths  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 
@@ -61,11 +61,6 @@ STATE_SCHEMA = 1
 AGENT_LABELS = (_issues.AGENT_FOUND_LABEL, _issues.LEGACY_LABEL)
 OWN_LABEL = "bug"
 SKIP_LABEL = "test-gap"
-#: A user reported it (docs/USER_REPORTS.md): the cap never closes one.
-USER_LABEL = "user-report"
-#: The most open issues that aren't wrong results (D5: 25); None: no cap. Off until the maintainer
-#: decides on it (docs/todo/ISSUE_FILING_PLAN.md I4).
-OTHERS_CAP: int | None = None
 #: A fix session started by hand keeps its bug off the queue this long without an open PR.
 SESSION_DAYS = 7
 #: What a bug's `desc` keeps of a long body, and again of its evidence: verify gets the rest by reading the code.
@@ -107,40 +102,12 @@ def stopped_trees(auto: dict[str, dict]) -> dict[str, list[dict]]:
 
 
 def read_state(path: pathlib.Path | None = None) -> dict:
-    path = path or state_path()
+    """What `state_path` holds; empty when it is missing, broken or of another schema."""
     try:
-        state = json.loads(path.read_text(encoding="utf-8"))
+        state = json.loads((path or state_path()).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return _first_state()
-    return state if state.get("schema") == STATE_SCHEMA else _first_state()
-
-
-def _last_swept() -> dict:
-    """The newest pass record that lists bugs: the weekly judge's last one before the issues took over."""
-    return next((r for r in reversed(_record.pass_records()) if r.get("bugs")), {})
-
-
-def _first_state() -> dict:
-    """The state of a machine with none: what the weekly judge's last record says of the issues it filed (verify's
-    answers, the maintainer's), and the answers `review.jsonl` holds that no pass applied."""
-    record = _last_swept()
-    said: dict[tuple[str, str], dict] = {}
-    for r in read_events(state_dir() / "review.jsonl"):
-        if r.get("record") == record.get("date"):
-            said[r["event"], r["ref"]] = r
-    issues = {}
-    for b in record.get("bugs", []):
-        n = (b.get("issue") or {}).get("number")
-        if not n or b.get("status") != "open":
-            continue
-        answer, work = said.get(("bug_status", b["id"])) or {}, said.get(("bug_work", b["id"])) or {}
-        issues[str(n)] = {k: v for k, v in {
-            "verify": b.get("verify") if not b.get("reverify") else None,
-            "answered": b.get("owner_decision") == "open" or answer.get("value") == "open",
-            "owner_answer": answer.get("note") or b.get("owner_answer"),
-            "wont_fix": answer.get("value") == "wont_fix",
-            "fix_session": work.get("ts") if work.get("value") else b.get("fix_session")}.items() if v}
-    return {"schema": STATE_SCHEMA, "issues": issues, "stranded": {}}
+        state = {}
+    return state if state.get("schema") == STATE_SCHEMA else {"schema": STATE_SCHEMA, "issues": {}, "stranded": {}}
 
 
 def write_state(state: dict, path: pathlib.Path | None = None) -> None:
@@ -236,9 +203,28 @@ def wrong(b: dict) -> bool:
 
 
 def merges_alone(b: dict) -> bool:
-    """Its fix may merge with no one looking (`auto_fix.merges_itself`): it changes no result, by its label or its
-    impact, and its impact is known."""
+    """Its fix may merge with no one looking, unless the files it changes say otherwise (`kept_for_owner`): it changes no result, by
+    its label or its impact, and its impact is known."""
     return _record.impact(b) in _record.AUTO_MERGE_IMPACTS and not wrong(b)
+
+
+UNREAD = "its changed files can't be read"
+
+
+def kept_for_owner(files: _t.Iterable[str]) -> str:
+    """Why a fix that changes `files` isn't merged unread, whatever its bugs are labelled; "" when it may be. A file can change
+    a result (`is_result_path`, the result review's own list), or is the judge's, recital's or the night's (`agent_found.OWN_TOOLS`).
+    With no file, or no list, nothing shows that it is harmless."""
+    files = sorted(set(filter(None, files)))
+    if not files:
+        return UNREAD
+    if not (globs := repo_result_paths(_REPO)):
+        return "the list of result paths can't be read"
+    for what, held in (("can change results", [f for f in files if is_result_path(f, globs)]),
+                       ("the judge's own tooling", [f for f in files if _agent_found.OWN_TOOLS.match(f)])):
+        if held:
+            return f"it touches {held[0]}" + (f" and {len(held) - 1} more" if len(held) > 1 else "") + f" ({what})"
+    return ""
 
 
 def rank(b: dict) -> tuple:
@@ -470,22 +456,6 @@ def note_attempt(gh: "_issues.Gh", b: dict, *, outcome: str, reason: str, theirs
     gh("issue", "comment", str(b["number"]), "--body-file", "-", input=text + "\n")
 
 
-def enforce_cap(gh: "_issues.Gh", bugs: _t.Sequence[dict], cap: int | None = None) -> list[int]:
-    """Close the least important of the issues that aren't wrong results until `cap` are open (D5); the numbers
-    closed. Never a wrong result, one of the maintainer's own, a user's report, or one being worked."""
-    cap = OTHERS_CAP if cap is None else cap
-    others = [b for b in bugs if not wrong(b) and not b["own"] and USER_LABEL not in b["labels"]]
-    if cap is None or len(others) <= cap:
-        return []
-    out = []
-    for b in sorted((b for b in others if not b.get("in_hand") and not b.get("pr")), key=rank, reverse=True)[:len(others) - cap]:
-        close(gh, b["number"], done=False, label=_issues.DECLINED_LABEL,
-              why=f"Declined: more than {cap} open issues aren't wrong results, and this is the least important of "
-                  "them. It comes back if it turns out to give a wrong result, or if the maintainer reopens it.")
-        out.append(b["number"])
-    return out
-
-
 # ── commits a merge never took ─────────────────────────────────────────────────────────────────
 
 def file_stranded(gh: "_issues.Gh", *, sha: str, merged_prs: _t.Callable[[str], list[dict]] | None = None,
@@ -535,21 +505,10 @@ def intake(gh: "_issues.Gh", *, sha: str, events: _t.Sequence[dict], log_path: p
            projects: pathlib.Path | None = None, path: pathlib.Path | None = None,
            merged_prs: _t.Callable[[str], list[dict]] | None = None, repo: pathlib.Path = _REPO) -> list[dict]:
     """What only this machine knows, filed before the list is read: the reviews of agent runs people gave since
-    (logged first), what the log holds (`agent_found.file_logged`), stranded commits, and the maintainer's last
-    won't-fix answers to the weekly judge. Returns the log's rows with the new ones."""
+    (logged first), what the log holds (`agent_found.file_logged`) and stranded commits. Returns the log's rows with the new ones."""
     uids = _issues.known_uids(projects)
     events = list(events)
-    if not (path or state_path()).is_file():
-        write_state(read_state(path), path)
     events += _run_reviews.log_new(_run_reviews.scan(projects), events, pass_ts=stamp(), log_path=log_path)
-    events += _agent_found.settle_swept(gh, events, _last_swept().get("bugs", []), uids=uids, log_path=log_path)
     events += _agent_found.file_logged(gh, events, uids=uids, log_path=log_path)
     file_stranded(gh, sha=sha, merged_prs=merged_prs, repo=repo, uids=uids, path=path)
-    refused = [int(n) for n, kept in read_state(path)["issues"].items() if kept.get("wont_fix")]
-    # not one the maintainer reopened since, whose old answer is only back because the state file was lost
-    still = {i["number"] for i in gh.issues(gh.login(), state="open") if i.get("state_reason") != "reopened"} if refused else set()
-    for n in refused:
-        if n in still:
-            close(gh, n, done=False, why="Closed as won't fix by the maintainer.")
-        remember(n, path, wont_fix=None)
     return events

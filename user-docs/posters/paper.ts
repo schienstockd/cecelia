@@ -48,7 +48,7 @@ export const PAPER: Poster = {
     { from: 'menu', side: 'r', to: 'methods/title', toSide: 'l', colour: 'step' },
     { from: 'menu', side: 'r', to: 'supplement/title', toSide: 'l', colour: 'step' },
   ],
-  checkOn: 'figure',
+  checkOn: 'the figure',
   check: '**Does each legend fit its panel?** Read it beside the plot.  ·  **Is n movies or mice?** Two movies of one mouse are not two mice. Say which one you counted.',
   foot: 'Figure, texts and tables: exported by Cecelia, four two-photon movies of T cells in mice. Drawings: Claude’s list (an example), the zip. Movement states are Experimental in the app.',
 }

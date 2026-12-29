@@ -60,7 +60,7 @@ export const FIND_FOLLOW: Poster = {
     { from: 'tracks', side: 'l', at: 0.72, to: 'trust', toSide: 'r', toAt: '=', label: 'change,|track|again', colour: 'yellow' },
     { from: 'broken', side: 't', at: 0.62, to: 'dim', toSide: 'b', toAt: '=', label: 'cells missing in some frames? go back', colour: 'wrong' },
   ],
-  checkOn: 'movie',
+  checkOn: 'the movie',
   check: 'Press play with outlines and tracks on.  ·  **Change the setting, not the cell:** a better setting helps every image.',
   foot: 'Screens: T cells in a mouse, a two-photon movie. Drawings: the before and after pairs, the cell diameter. Import labels is Experimental in the app.',
 }

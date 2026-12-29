@@ -136,11 +136,11 @@ function execute_task(req::TaskRequest;
     catch
         # Says which process: with the detached runner up, a module added since it started is known to
         # the API server and not here until a modules reload reaches the runner. A module UPDATED since
-        # this process loaded it is refused rather than run with its old handler.
-        stale = custom_task_stale_error(req.fun_name)
-        on_log(isnothing(stale) ?
+        # this process loaded it, or one sharing its struct with another module, is refused, not run.
+        refusal = custom_task_refusal(req.fun_name)
+        on_log(isnothing(refusal) ?
                "[ERROR] Unknown task: $(req.fun_name) (not registered in this process; a module added since it started needs a modules reload)" :
-               "[ERROR] $stale")
+               "[ERROR] $refusal")
         on_status("failed", req.image_uid, String[], "")
         return :failed
     end

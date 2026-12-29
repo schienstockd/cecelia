@@ -358,79 +358,20 @@ class VerdictTest(_Backlog):
         self.assertIn("the maintainer's now", self.github.comments[n][-1])
 
 
-class CapTest(_Backlog):
-    def test_the_least_important_over_the_cap_close_and_never_a_protected_one(self):   # D5
-        wrong = [self.issue(created="2026-12-09T00:00:00Z") for _ in range(4)]
-        own = self.issue(labels=("bug",), created="2026-12-09T00:00:00Z")
-        user = self.issue(labels=("agent-found", "hit", "user-report"), created="2026-12-09T00:00:00Z")
-        worked = self.issue(labels=("agent-found", "hit"), created="2026-12-09T00:00:00Z")
-        self.github.add("fix", f"Fixes #{worked}", pr=True)
-        others = [self.issue(labels=("agent-found", "hit"), created=f"2026-12-0{d}T00:00:00Z") for d in range(1, 6)]
-        # 6 count (the one being worked too); two go, the newest first
-        closed = bl.enforce_cap(self.gh, self.load()["bugs"], cap=4)
-        self.assertEqual(closed, [others[4], others[3]])
-        self.assertEqual(self.state(others[4]), ("closed", "not_planned"))
-        self.assertIn("declined", self.github.labels(others[4]))
-        for n in (*wrong, own, user, worked, *others[:3]):
-            self.assertEqual(self.state(n)[0], "open")
-
-    def test_at_or_under_the_cap_or_with_none_nothing_closes(self):
-        self.issue(labels=("agent-found", "hit"))
-        bugs = self.load()["bugs"]
-        self.assertEqual((bl.enforce_cap(self.gh, bugs, cap=1), bl.enforce_cap(self.gh, bugs * 40)), ([], []))
-
-
-class FirstStateTest(_Backlog):
-    """The weekly judge's last record: its answers are kept, so nothing is verified twice."""
-
-    def record(self, *bugs):
-        self.store("2026-12-23", bugs)
-        self.store("2026-12-30")   # a pass since, with no bugs in it
-
-    def test_verifys_and_the_owners_answers_come_over(self):
-        n = [self.issue(labels=("judge-bug",)) for _ in range(5)]
-        self.record(_bug("B1", issue={"number": n[0]}, verify=verdict(impact="user")),
-                    _bug("B2", issue={"number": n[1]}, verify=verdict(), reverify=True),
-                    _bug("B3", issue={"number": n[2]}, verify=verdict("decide")),
-                    _bug("B4", issue={"number": n[3]}, verify=verdict("decide")),
-                    _bug("B5", issue={"number": n[4]}, status="dismissed", verify=verdict("dismiss")))
-        rows = [{"ts": "2026-12-23T12:00:00Z", "event": "bug_status", "record": "2026-12-23", "ref": "B3", "value": "open", "note": "do A"},
-                {"ts": "2026-12-23T12:00:00Z", "event": "bug_status", "record": "2026-12-16", "ref": "B4", "value": "open", "note": "an older B4"}]
-        (self.tmp / "review.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-        got = {b["number"]: b for b in self.load()["bugs"]}
-        self.assertEqual([("verify" in got[i]) for i in n], [True, False, True, True, False])
-        self.assertEqual((got[n[2]]["asked"], got[n[2]]["owner_answer"]), (False, "do A"))
-        self.assertEqual((got[n[3]]["asked"], got[n[3]].get("owner_answer")), (True, None))
-        self.assertFalse(self.path.exists())   # reading writes nothing
-
-    def test_a_state_file_wins_over_the_record_and_a_broken_one_does_not(self):
-        n = self.issue(labels=("judge-bug",))
-        self.record(_bug("B1", issue={"number": n}, verify=verdict()))
-        self.path.write_text('{"schema": 1, "issues": {}, "stranded": {}}', encoding="utf-8")
-        self.assertNotIn("verify", self.load()["bugs"][0])
-        self.path.write_text('{"sch', encoding="utf-8")
-        self.assertIn("verify", self.load()["bugs"][0])
+class StateTest(_Backlog):
+    def test_a_missing_or_broken_state_file_reads_as_empty_and_reading_writes_nothing(self):
+        empty = {"schema": 1, "issues": {}, "stranded": {}}
+        self.assertEqual(bl.read_state(self.path), empty)
+        self.assertFalse(self.path.exists())
+        for text in ('{"sch', '{"schema": 0, "issues": {"1": {}}}'):
+            self.path.write_text(text, encoding="utf-8")
+            self.assertEqual(bl.read_state(self.path), empty)
 
 
 class IntakeTest(_Backlog):
     def intake(self, **kw):
         kw = {"events": [], "merged_prs": lambda since: [], "projects": self.tmp / "none", **kw}
         return bl.intake(self.gh, sha=SHA, **kw)
-
-    def test_the_weekly_judges_unapplied_wont_fix_closes_its_issue_once(self):
-        n = self.issue(labels=("judge-bug",))
-        self.store("2026-12-23", [_bug("B1", issue={"number": n}, verify=verdict("decide"))])
-        (self.tmp / "review.jsonl").write_text(json.dumps(
-            {"ts": "2026-12-23T12:00:00Z", "event": "bug_status", "record": "2026-12-23", "ref": "B1", "value": "wont_fix"}) + "\n",
-            encoding="utf-8")
-        self.intake()
-        self.assertEqual(self.state(n), ("closed", "not_planned"))
-        self.github.rows[n].update(state="open", state_reason="reopened")   # by the maintainer: it stays open
-        self.intake()
-        self.assertEqual(self.state(n)[0], "open")
-        self.path.unlink()   # the state lost, so the old answer comes back from the record
-        self.intake()
-        self.assertEqual(self.state(n)[0], "open")
 
     def test_commits_made_after_a_merge_are_filed_once_for_the_owner_and_closed_when_landed(self):
         pr = {"number": 7, "headRefName": "feat/x", "headRefOid": "d" * 40, "mergeCommit": {"oid": "e" * 40}}

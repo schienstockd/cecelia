@@ -65,14 +65,16 @@ end
 # timestamps win over the nominal frame rate, and are marked `measured` so they also outrank the file's
 # own nominal step (`_fill_source_time_increment!`). Irregular timestamps declare their steady part's interval
 # (`ims_meta.steady_interval`) with that part as `irregular` (`timeStepsSteady`: `steadyFrames`,
-# `irregularFrames`, `spread`), which the import records as `TimeIncrementIrregular`. `nothing` when
-# Immunemap has neither, or when its timestamps are irregular with no steady part (random gaps have no
-# single interval, and the nominal rate would hide that). Pure.
+# `irregularFrames`, `spread`), which the import records as `TimeIncrementIrregular`. Timestamps irregular
+# with no steady part (random gaps) have no single interval, and the nominal rate would hide that: declared
+# with no `value` and `irregular = true`, so a nominal step kept from the file is marked irregular.
+# `nothing` when Immunemap has neither. Pure.
 function immunemap_declared_interval(video::AbstractDict)::Union{Dict{String,Any},Nothing}
     g(k) = get(video, k, get(video, Symbol(k), nothing))
     acq = g("acquisitionId")
+    from(what) = "Immunemap acquisition $acq ($what)"
     declare(v, what) = Dict{String,Any}("value" => round(Float64(v); digits = 6), "unit" => "second",
-                                        "source" => "Immunemap acquisition $acq ($what)",
+                                        "source" => from(what),
                                         "measured" => what == "timestamps")
     v = g("intervalFromTimeStepsSec")
     if v isa Real && v > 0
@@ -83,7 +85,8 @@ function immunemap_declared_interval(video::AbstractDict)::Union{Dict{String,Any
         steady isa AbstractDict && (d["irregular"] = Dict{String,Any}(String(k) => x for (k, x) in pairs(steady)))
         return d
     end
-    g("timeStepsIrregular") === true && return nothing
+    g("timeStepsIrregular") === true &&
+        return Dict{String,Any}("source" => from("timestamps"), "measured" => true, "irregular" => true)
     v = g("intervalSec")
     (v isa Real && v > 0) ? declare(v, "frame rate") : nothing
 end

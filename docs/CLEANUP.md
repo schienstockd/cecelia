@@ -35,12 +35,17 @@ The method is the task's `methodsText` (`af_correct.json`). Below it:
 - **When both directions of a pair fit**, the smaller coefficient is kept (a leak runs from the
   brighter channel into the dimmer).
 - **AF reference fallbacks.** An image with no pixel size is smoothed as if it were 1 µm per pixel.
-  A reference whose MAD is zero over more than half the image uses its standard deviation instead, and
-  one with no spread at all masks nothing.
-- **Floating-point images are not handled** — a defect, not a design: #3221. The background
-  histogram bins by integer value from 0 to 255, so an image in 0–1 (what the *Bit depth* step writes for
-  float32) lands wholly in the ignored zero bin and gets **no background subtracted**, and every
-  corrected channel is clipped at 255. Integer images are unaffected.
+  The reference's level, noise and leak are read inside its image area, so without the border drift
+  correction adds. Zeros inside that area count as its background: where few photons are counted, most of
+  the background is 0. So a reference that is exactly 0 outside a tissue lying across the frame (a masked or
+  clipped image) can still get a wrong threshold. If the MAD is zero, the standard deviation is used
+  instead; a reference with no spread at all masks nothing.
+- **Floating-point images** are corrected in their own units, with no upper limit and no rounding. The
+  background histogram has one bin per count when the values are whole or reach 255, so the background is
+  that of the same image as uint16; one bin per level when an integer image was rescaled (what the *Bit
+  depth* step writes for float32); otherwise 256 bins over the channel's range, and four times finer until the
+  darkest fifth of the voxels spans 16 of them, down to 65,536. If tissue fills over about three quarters of
+  such an image, its background can read too high. Saturation is not reported for these images.
 - **The result depends on detector gain**, which the `methodsText` states; the fix is #3220.
 
 Pinned by `python/cecelia/tests/test_correction_utils.py` (the `Af*Test` classes) and
@@ -51,17 +56,15 @@ Pinned by `python/cecelia/tests/test_correction_utils.py` (the `Af*Test` classes
 
 The method is the task's `methodsText` (`drift_correct.json`). Below it:
 
-- **Fast back-and-forth motion mostly stays in the movie.** Two causes:
-  - *Trajectory smoothing*. At the default σ = 6, a sample that moves back and forth with a period under
-    about 20 frames is measured and then smoothed out of the shifts. The consistency number is taken before
-    this smoothing and stays low, so QC reports the motion smoothed away on its own (`smoothedAwayPx`, RMS)
-    and warns above 2 px.
-  - *Multi-lag at a period of 2–3 frames* (#3250, a defect), at any σ. Its fit prefers a smooth trajectory
-    and sets the correct measurements aside. QC then reports "Frames did not register", or nothing for a
-    small motion (about ±3–4 px), which ends up partly in each of the two numbers and under both limits.
-    *Chain* follows this motion.
-
-  For breathing at every frame or two, use *Chain* with smoothing at 0.
+- **Fast back-and-forth motion mostly stays in the movie** at the default *Trajectory smoothing* (σ = 6): a
+  sample that moves back and forth with a period under about 20 frames is measured and then smoothed out of the
+  shifts. The consistency number is taken before this smoothing and stays low, so QC reports the motion
+  smoothed away on its own (`smoothedAwayPx`, RMS) and warns above 2 px. For breathing at every frame or two,
+  set smoothing to 0.
+- **Multi-lag prefers a smooth trajectory, unless the measurements clearly say otherwise.** If its fit misses
+  them by more than 0.25 px on average, it fits them again almost without that preference, and uses the second
+  fit if it misses them by under half as much. That follows a sample that reverses every 2–3 frames; a movie
+  whose measurements contradict each other keeps the smooth fit.
 - **The smoothing σ is not a gaussian σ.** It sets a Savitzky–Golay window of 4σ + 1 frames, at least 5.
   At σ = 6 that suppresses noise about as much as a gaussian of σ = 3 frames. Each stretch between two
   jumps is smoothed on its own; one shorter than the window uses its own length (the largest odd number

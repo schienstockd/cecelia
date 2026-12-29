@@ -67,7 +67,7 @@ class Tracker:
     def start(self, *, record: str, total: int, until: float | None, log: str | None) -> None:
         self.state = {"pid": self.pid, "proc_start": proc_start(self.pid, self._proc), "record": record,
                       "started": _now(), "updated": _now(), "until": until, "total": total, "done": 0,
-                      "spent": 0.0, "current": None, "log": log, "finished": None, "end": None}
+                      "spent": 0.0, "reviewers": 0.0, "current": None, "log": log, "finished": None, "end": None}
         self._write()
 
     def update(self, **fields: _t.Any) -> None:
@@ -122,6 +122,8 @@ def status_line(path: pathlib.Path | None = None, *, now: _dt.datetime | None = 
     now = now or _dt.datetime.now(_dt.timezone.utc)
     started, updated = parse_time(state["started"]), parse_time(state.get("updated"))
     progress = f"{state.get('done', 0)}/{state.get('total', '?')} sessions · ${float(state.get('spent') or 0):.2f}"
+    if state.get("reviewers"):   # recital's, which no cap counts
+        progress += f" + ${float(state['reviewers']):.2f} reviewers"
     log = f" · log {state['log']}" if state.get("log") else ""
     if state.get("finished"):
         ended = parse_time(state["finished"])

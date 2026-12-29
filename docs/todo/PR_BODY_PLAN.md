@@ -1,6 +1,6 @@
 # Shorter PR descriptions that match their change
 
-**Status:** approved by the maintainer (2026-12-25); P1 (#3416) and P2 (#3417) built, P3 done.
+**Status:** approved by the maintainer (2026-12-25); P1 (#3416) and P2 (#3417) built, P3 done; checked after 40 PRs (28 December, *Result*).
 Depends on: branch `judge/i3-areas` (worktree `cecelia-judge-i1-filing`) for P2. It also edits P1's files, in other
 lines (messages in the hook, *Found, not fixed* in `CLAUDE.md`); whichever merges second takes both.
 **Sibling:** [`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) did the same for issues.
@@ -50,7 +50,8 @@ drew its own and compared the text with the changed files, and for about half wi
 2. **D2 — What a description says.** What changes for the user; then only the lines that apply: `Results:` (required when a value,
    a saved population or a default changes), `Look at:`, `Not checked:`, `Left:` (`#N`, or why it is minor). Each fixed issue gets one line first,
    `- Fixes #N: **fixed** — <what now works>`; the guard refuses a bare `Fixes #N` (added 2026-12-29). No test counts,
-   function lists or review rounds, and nothing that is only true until the merge, except the order to merge in.
+   function lists or review rounds, and nothing that is only true until the merge, except the order to merge in;
+   "read before merging" goes in a comment on the PR.
 3. **D3 — Aim for 120 words; the guard refuses more than 150.** The footer, code blocks and the first 40 words of each fixed issue's line
    (D5's cap) don't count, so a bundle of eight keeps room for `Not checked:`.
    PRs that scripts open don't pass the guard. The ledger, rule proposals and the dependency bot keep their form; night fixes, `judge-deps` ones included, follow D5.
@@ -58,7 +59,7 @@ drew its own and compared the text with the changed files, and for about half wi
    opened the same day are one PR. It is a rule for the author; no script can check it.
 5. **D5 — Night fixes: one sentence per bug, once.** The PR body drops the summary, which stays in the commit
    message on the PR, not on main, and each sentence is cut at 40 words. A lesser defect the agent saw is fixed or left out, no longer named in the summary.
-   The lines saying why a PR waits for the maintainer stay. When a review round changes the fix, the agent
+   How the PR merges, and why it waits for the maintainer, is a comment on it (`merge_note`, since 29 December): in the body it stayed on main. When a review round changes the fix, the agent
    gives the report again, for the commit message and the PR.
 6. **D6 — The text follows the change.** If the change differs after the PR is opened, its description is rewritten before the merge. The night's
    fix does so through `gh api` (`gh pr edit` fails on this repo) after any follow-up commit whose session says the sentences changed; the repair sessions'
@@ -104,6 +105,29 @@ The first 40 PRs opened by sessions after P1 merges, against the 200 above:
   form the guard misses: add it to the tests. PRs opened before then were counted under the old rule.
 - **Mixed changes:** count them, but 40 PRs can't show whether one in six has improved.
 
+### Result (2026-12-28)
+
+#3438 to #3498, all 40 read against their list of changed files, ten drawn at random against the main parts of their code.
+One reader, the same model family, so the counts that need judgement are rough.
+
+| | 200 before | 40 after |
+|---|---|---|
+| Median words | 282 | 134 |
+| Over 150 words | 174 | 3 (168 at most) |
+| Another PR's text | 4 | 0 |
+| No model id | 127 | 16, and the request ledger |
+| Mixed changes | about 1 in 6 | 9 |
+
+- **Model id and length:** sessions started in the folder above the checkouts run the guard from `cecelia-feijoa`, which was
+  153 commits behind main. All misses are from before it was updated on 28 December; the three PRs opened after it, by that evening,
+  have none. That checkout has to be pulled when the guard changes (`docs/DEV.md`).
+- **Mixed changes haven't improved.** Five of the nine are fix bundles, which take one area per session on purpose
+  ([`ISSUE_FILING_PLAN.md`](ISSUE_FILING_PLAN.md) D5).
+- **Something missing:** one of the ten. #3456 didn't say that the nightly check's $5 was per run, which #3478 then fixed. It had
+  words to spare, so the limit stays at 150.
+- **Notes for before the merge** ("please read before merging") were in about ten bodies and are now on main. They go in a comment (D2, D5).
+- **Commits on main** have a median of 165 words, and none is a merge commit since those were turned off on 26 December.
+
 ## Commit messages
 
 Commits on main had a median of about 1,400 words, about 80% of it pasted review output, because a squash merge joined every
@@ -113,4 +137,5 @@ instead. The commit hook and the recital don't change, and older history stays a
 - **What main loses:** the author's own longer text too (median about 250 words). An audit that greps main's messages, as
   `HARDENING_RESULT_CORRECTNESS.md` did, has to read the PR's commits instead. The local effectiveness log keeps each finding,
   not the reviewers' evidence.
-- **Squash merges only.** `gh pr merge --merge` still brings every branch commit to main (14 of the last 400), so PRs merge with `--squash`, and parked sessions are told to.
+- **Squash merges only.** `gh pr merge --merge` brought every branch commit to main (14 of 400). Since 26 December the repository refuses
+  merge commits, and parked sessions are told to use `--squash`.

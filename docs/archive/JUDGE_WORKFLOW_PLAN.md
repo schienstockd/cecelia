@@ -1,3 +1,7 @@
+> **ARCHIVED — not authoritative, do not act on this.** The weekly judge's bug sweep and its issue mirror, built in October 2026 and replaced in December 2026. Its trust rules (D7, D8, D14) still hold in `scripts/judge/`. Archived 29 December 2026.
+> Current: [`../todo/JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md) (the design) and
+> [`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) (how it works now).
+
 # Weekly judge — draining the backlog, and bugs as GitHub issues
 
 **Status:** decisions locked (2026-10-07, the maintainer); a concerns review folded in (2026-10-09: D14, D15
@@ -5,15 +9,15 @@ and amendments to D2, D4, D9, D11). P1 merged (#1513), P1b merged (#1515). P2–
 2026-10-09 pass ran in the issue layout. P5 audited 2026-10-09; its fixes are in (see P5). Rule proposals are answered
 in `judge-review` after the bugs (the maintainer, 2026-10-09: "I will probably forget otherwise"); the
 rules-only PR only carries `EFFECTIVENESS.md`.
-**Superseded 2026-12-23 by [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md): Part 4 (pooling by root cause,
+**Superseded 2026-12-23 by [`JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md): Part 4 (pooling by root cause,
 D16–D18, P6) won't be built, its S4 removed the sweep and parking (D1, D2, D4), and its S5 replaced the issue mirror: the issues are the list now, and of D7–D14 only the trust rules hold. Its S7 ended the
 weekly pass and the rules-only PR: nothing carries `EFFECTIVENESS.md` to main any more, `pixi run audit-rollup` writes it by hand. Part 5 (fix bundles in
 `judge-review`, D19, P7) built 2026-10-11.**
 Revises how [`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) handles volume and where bugs
 live. The brief behind the issues half:
-[`../archive/JUDGE_GITHUB_ISSUES_PROMPT.md`](../archive/JUDGE_GITHUB_ISSUES_PROMPT.md). This plan
+[`../archive/JUDGE_GITHUB_ISSUES_PROMPT.md`](JUDGE_GITHUB_ISSUES_PROMPT.md). This plan
 corrects one of that brief's premises (below). The concerns review:
-[`../archive/JUDGE_PLAN_CONCERNS_PROMPT.md`](../archive/JUDGE_PLAN_CONCERNS_PROMPT.md).
+[`../archive/JUDGE_PLAN_CONCERNS_PROMPT.md`](JUDGE_PLAN_CONCERNS_PROMPT.md).
 
 ## Goal
 
@@ -138,7 +142,7 @@ numbers and open/closed state.
 bugs. That is about 5–8 issues a week, not 100.
 
 **Agent-found issues (2026-12-14), the one issue the judge reads.** (Since 2026-12-24 only a wrong result or a
-defect someone hit: [`JUDGE_BACKLOG_PLAN.md`](JUDGE_BACKLOG_PLAN.md) D3.) An agent that sees a defect and
+defect someone hit: [`JUDGE_BACKLOG_PLAN.md`](../todo/JUDGE_BACKLOG_PLAN.md) D3.) An agent that sees a defect and
 doesn't fix it files it with `pixi run agent-found` (`scripts/judge/agent_found.py`): the owner's
 `gh`, label `agent-found`, a fixed footer, locked at once. Each pass's intake reads the **body** of
 open `agent-found` issues the owner authored (REST list, the D14 GET) and logs each once as a

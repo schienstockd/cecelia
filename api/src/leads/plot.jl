@@ -28,7 +28,7 @@ The plot that shows a lead's own numbers, one point per replicate: one entry of 
 function leads_plot(uid::AbstractString, set::CciaSet, contrast::AbstractDict)
     c = lead_contrast_from(contrast)
     limits = lead_plot_limits(set, c)
-    limits.uneven && return nothing, "Some movies have only one of the two populations: the comparison leaves them out, a plot can't"
+    limits.one_sided && return nothing, "Some replicates have no movie with both populations: the comparison leaves them out, a plot can't"
     limits.unplaced && return nothing, "Some movies have no replicate in the design: the comparison leaves them out, a plot can't"
     specs = plot_spec_index()
     c.pop_type == "labels" && return nothing, "No plot shows all cells of a segmentation yet"
@@ -43,6 +43,7 @@ function leads_plot(uid::AbstractString, set::CciaSet, contrast::AbstractDict)
                             "statUnit" => "replicate", "imageAgg" => "mean",
                             "compareBy" => isempty(c.attr) ? "summarised" : join(c.attr, ","))
     limits.share && (plot["wholePops"] = true)
+    limits.uneven && (plot["sharedImages"] = true)
     want = try _leads_board(load_project(String(uid)), plot) catch e
         e isa BoardSpecError || rethrow()
         @warn "Leads: a lead's plot can't be made" plot error = e.msg
@@ -61,7 +62,8 @@ _leads_board(proj, plot) = expand_board(proj, "lead", Any[filter(kv -> first(kv)
 # The charts whose points are replicates: either still shows the lead's values.
 const _LEADS_UNIT_CHARTS = ("boxplot", "strip", "violin", "points", "bar")
 # What of a slot decides the values it draws (`board_layout_summary`), its populations and chart apart.
-const _LEADS_SLOT_KEYS = ("kind", "ref", "measure", "popType", "groupBy", "statUnit", "imageAgg", "perPop", "wholePops")
+const _LEADS_SLOT_KEYS = ("kind", "ref", "measure", "popType", "groupBy", "statUnit", "imageAgg", "perPop", "wholePops",
+                          "sharedImages")
 
 # Does slot `s` of board `b` hold this lead's plot, still showing what the engine compared? `want`: the same
 # summary of the board a click would make. PURE → tested.

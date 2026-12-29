@@ -116,7 +116,7 @@
       "type": "bool",
       "default": false,
       "showIf": { "driftEstimator": ["multiLag", "chain"] },
-      "tip": "One XY shift per (t, Z); for breathing at every frame or two, use Chain with smoothing 0"
+      "tip": "One XY shift per (t, Z); for fast breathing, also set smoothing to 0"
     },
     {
       "key": "driftZSmoothness",

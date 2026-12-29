@@ -18,7 +18,9 @@ legitimate commit:
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import os
 import pathlib
 import shlex
@@ -970,6 +972,16 @@ class CommitMsgHookTest(unittest.TestCase):
             self.assertEqual(allowed, 0)
         (row,) = [e["payload"] for e in read_events(self.log_path) if e["event"] == "result_review_test_edited"]
         self.assertEqual((row["slug"], row["file"]), ("result-0000aaaa", "python/cecelia/tests/test_r.py"))
+
+    def test_held_tests_names_an_edited_repro_before_any_commit(self):
+        repro = "# RESULT-" "REVIEW: result-0000aaaa\n@test f() == 1\n"
+        for staged, code in ((repro.replace("== 1", "== 2"), 1), (repro + "@test g()\n", 0)):
+            out = io.StringIO()
+            with mock.patch.object(self.hook, "_staged_changed_files", return_value=["t.jl"]), \
+                    mock.patch.object(self.hook, "_staged_text", return_value=staged), \
+                    mock.patch.object(self.hook, "_head_text", return_value=repro), contextlib.redirect_stdout(out):
+                self.assertEqual(self.hook.main(["--held-tests"]), code)
+            self.assertEqual(out.getvalue(), "`t.jl` holds the repro for `result-0000aaaa`\n" if code else "")
 
     def test_moving_a_repro_into_a_file_of_its_own_needs_no_tag(self):
         # A repro committed inside a big test file holds the whole file; moving it into its own file,

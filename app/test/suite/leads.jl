@@ -533,7 +533,18 @@ end
         @test two.images_of == (6, 6) && two.images_lacking == ([set._images[1].uid], String[])     # no refusal, so it says so
         @test lead_comparison_dict(two)["imagesLacking"] == [Dict("of" => 6, "uids" => [set._images[1].uid]), Dict("of" => 6, "uids" => String[])]
         @test only(v.value for v in two.values if v.side == 2 && v.replicate == "P1") ≈ sum(filter(isfinite, alone[right, "live.cell.speed"])) / count(isfinite, alone[right, "live.cell.speed"])
-        @test lead_plot_limits(set, cells("live.cell.speed", "some", "qc/right")).uneven && lead_plot_limits(set, cells("area", "qc/left", "qc/right")) == (; uneven = false, unplaced = false, share = false)
+        @test lead_plot_limits(set, cells("live.cell.speed", "some", "qc/right")).uneven && lead_plot_limits(set, cells("area", "qc/left", "qc/right")) == (; uneven = false, one_sided = false, unplaced = false, share = false)
+        # the plot told to leave that movie out has the comparison's values, and only then
+        @test !lead_plot_limits(set, cells("live.cell.speed", "some", "qc/right")).one_sided
+        ims, us = set._images, set.image_uids
+        by_pair(; kw...) = Dict(s["pop"] => Dict(zip(s["pointUnits"], s["points"])) for s in plot_summary_data(ims, us, two.contrast.pop_type,
+            [("B", "/some"), ("B", "/qc/right")], "points"; scope = :summarised, measure = "live.cell.speed", stat_unit = :image,
+            unit_map = design_replicates(ims, us, ["Pair"]), raw_points = true, kw...)["series"])
+        told = by_pair(shared_images = true, whole_pops = true)
+        for (k, sid) in enumerate(["B/some", "B/qc/right"])
+            @test told[sid] == Dict(v.replicate => v.value for v in two.values if v.side == k)
+        end
+        @test by_pair(whole_pops = true)["B/qc/right"]["P1"] != told["B/qc/right"]["P1"]
         # the same with the population drawn, but no cell in it
         m1 = load_pop_tree(set._images[1]; value_name = "B")
         add_pop!(m1, "some"; gate = RectangleGate("centroid_x", "centroid_y", LinearTransform(), LinearTransform(), -9e6, -8e6, -1e6, 1e6))
@@ -543,7 +554,7 @@ end
         @test empty_too.images_lacking == two.images_lacking
         del_pop!(m1, "/some"); save_pop_tree!(m1, set._images[1])
         set_experiment_design!(proj, set, design())
-        @test lead_plot_limits(set, cells("live.cell.speed", "some", "qc/right")).uneven      # M1 has one side: the plot would show it
+        @test lead_plot_limits(set, cells("live.cell.speed", "some", "qc/right")).one_sided      # M1 has one side: the plot would show it
         # each on movies the other lacks: no comparison of different mice as if they were two groups
         for (k, img) in enumerate(set._images)
             t = load_pop_tree(img; value_name = "B")

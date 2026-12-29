@@ -14,8 +14,10 @@ raised is filed too (#3224: an old-algorithm run is described with today's text)
 Behaviour below Methods resolution is stated in [`docs/CLEANUP.md`](../../CLEANUP.md) → *AF correction*.
 
 **Fixed 2026-12-28:** #3246 (partial-frame sampling), so its row now matches. The hashes are of that change;
-line numbers below are the original audit's. #3220 (gain), #3221 (floating-point images) and #3312 (AF
-reference with empty regions) are still open.
+line numbers below are the original audit's. #3220 (gain) is still open.
+
+**Fixed 2026-12-29:** #3221 and #3332 (floating-point images: rows 9 and 22 now match) and #3312 (AF reference
+with a drift border). The hashes are of that change.
 
 An audit runs nothing, so there is no command, data or numbers section: the planted checks it ran are
 named in the table, and the ones worth keeping are tests.
@@ -27,7 +29,7 @@ span's code lines (blank and comment-only lines dropped), or over the field's so
 
 ```methods-audit
 task: cleanupImages.afCorrect
-e32ebb2e91ad  app/src/tasks/cleanupImages/af_correct.json#methodsText
+c15212a90474  app/src/tasks/cleanupImages/af_correct.json#methodsText
 bcb3ac66ac04  app/src/tasks/cleanupImages/af_correct.json#purpose
 c14e0c2fb575  app/src/tasks/cleanupImages/af_correct.json#citations
 f4a68fd0ec94  app/src/tasks/cleanupImages/af_correct.json#params.label
@@ -60,14 +62,14 @@ a84fbee1a562  python/cecelia/utils/correction_utils.py:AF_WEIGHT_EXPONENT
 94fbf85d89f1  python/cecelia/utils/correction_utils.py:AF_LEAK_PCT
 25de901dfca5  python/cecelia/utils/correction_utils.py:af_mask_sigmas
 df8935234bf9  python/cecelia/utils/correction_utils.py:af_mask_field
-a2a241abe4ea  python/cecelia/utils/correction_utils.py:af_mask_levels
+d8d570be0b0f  python/cecelia/utils/correction_utils.py:af_mask_levels
 557827b4d827  python/cecelia/utils/correction_utils.py:af_mask
 e8bd72bb84cf  python/cecelia/utils/correction_utils.py:af_reference_field
-366f8da2f1a0  python/cecelia/utils/correction_utils.py:af_weight_stats
+988cd26d8084  python/cecelia/utils/correction_utils.py:af_weight_stats
 7708b559b2c6  python/cecelia/utils/correction_utils.py:af_reference_leaks
 7ec902777a69  python/cecelia/utils/correction_utils.py:af_bleedthrough_alphas
-541f738ad7c8  python/cecelia/utils/correction_utils.py:af_correct_frame
-ca593ded1f66  python/cecelia/utils/correction_utils.py:_stream_corrected_channel
+57a5d3b7c269  python/cecelia/utils/correction_utils.py:af_correct_frame
+e438b4ac5809  python/cecelia/utils/correction_utils.py:_stream_corrected_channel
 a1cb190951a2  python/cecelia/utils/correction_utils.py:af_correction_output_shape
 3257473d2154  python/cecelia/utils/correction_utils.py:_copy_channel
 51221ae2aefd  python/cecelia/utils/correction_utils.py:af_participating_channels
@@ -80,6 +82,16 @@ d6a3179ab1ff  python/cecelia/utils/coloc_utils.py:ENVELOPE_BINS
 28890c2fb5f6  python/cecelia/utils/intensity_utils.py:background_threshold
 c49a9e268cb8  python/cecelia/utils/intensity_utils.py:triangle_threshold
 8bcf7a9f8106  python/cecelia/utils/intensity_utils.py:BACKGROUND_METHODS
+f92620a11d63  python/cecelia/utils/correction_utils.py:_image_area
+cbf97113ae34  python/cecelia/utils/correction_utils.py:_level_count
+43f169d1632d  python/cecelia/utils/correction_utils.py:_float_bins
+1158e3305550  python/cecelia/utils/correction_utils.py:_float_hist
+183ded15611e  python/cecelia/utils/correction_utils.py:_float_background
+0ad8e2f8000c  python/cecelia/utils/correction_utils.py:AF_FLOAT_BINS
+fda4b9f1184a  python/cecelia/utils/correction_utils.py:AF_FLOAT_COARSE_BINS
+060549796a14  python/cecelia/utils/correction_utils.py:AF_FLOAT_RESOLVED
+f15928d0b02e  python/cecelia/utils/correction_utils.py:AF_FLOAT_DARK_PCT
+16c52d1a377f  python/cecelia/utils/intensity_utils.py:hist_percentile
 ```
 
 ## Claims
@@ -105,7 +117,7 @@ Code lines are at the audited commit.
 | # | Claim | Code | Status | Test (C3) |
 |---|---|---|---|---|
 | 8 | Per corrected channel, against the channels named for it | `translate.jl:92`, `correction_utils.py:2876` | match | `test_a_channel_can_be_af_for_one_target_and_compete_with_another`, `typed_params.jl` translator cases |
-| 9 | Background of the corrected and competing channels from the whole-image histogram, zero voxels excluded, by triangle / Otsu | `correction_utils.py:2266`, `intensity_utils.py:362` | match for integer images; **drift** for float images in 0–1: all voxels bin to the ignored zero bin, background 0, nothing subtracted (`:2204`) | `test_a_spatial_stride_gives_the_same_backgrounds`, `test_background_threshold_ignores_the_zero_bin`; float: #3221 (reproduced by the commit's result reviewer, `result-11095dd6`), stated in `CLEANUP.md` |
+| 9 | Background of the corrected and competing channels from the whole-image histogram, zero voxels excluded, by triangle / Otsu | `correction_utils.py:2266`, `intensity_utils.py:362` | match (2026-12-29). Was **drift** for float images in 0–1: all voxels bin to the ignored zero bin, background 0, nothing subtracted (`:2204`) | `test_a_spatial_stride_gives_the_same_backgrounds`, `test_background_threshold_ignores_the_zero_bin`; float: #3221 (reproduced by the commit's result reviewer, `result-11095dd6`), fixed: `test_an_image_rescaled_to_0_1_is_corrected_in_its_own_units` |
 | 10 | Subtracted, voxels below set to zero | `correction_utils.py:1968` (`_af_subtract`) | match | `test_a_channel_with_no_competition_passes_through_untouched` ([10,30,60,255] − 10 → [0,20,50,245]) |
 | 11 | One proportional coefficient per ordered pair: TLS, or the lower envelope where the receiving channel may share cells | `correction_utils.py:2387` | match | `test_exclusive_recovers_the_WHOLE_leak_when_nothing_is_co_labelled`, `test_a_co_labelled_population_inflates_the_total_slope`, `test_the_flag_is_read_off_each_combination` |
 | 12 | Coefficients outside 0.005–1 taken as no leak | `correction_utils.py:2395` | match | `test_a_coefficient_under_the_floor_is_not_applied`, `test_only_the_physically_possible_direction_survives` |
@@ -118,7 +130,7 @@ Code lines are at the audited commit.
 | 19 | AF reference smoothed at σ 1.2 / 0.6 µm laterally, 1.0 / 0.5 µm axially | `correction_utils.py:2079` (`AF_MASK_SCALES_UM`, µm → voxels) | match | **new:** `test_the_reference_is_smoothed_at_the_stated_microns` |
 | 20 | … with bleedthrough into it removed | `af_reference_field`, `af_reference_leaks` | match | `test_a_bright_target_leaking_into_the_reference_is_not_hollowed` |
 | 21 | Reduced linearly to zero from 6 to 8 robust SD above its median, at either scale | `correction_utils.py:2107` (median, 1.4826·MAD), `:2123`, `:2562` | match | `test_the_mask_ramps_over_its_edge`, `test_either_scale_can_mask_a_voxel`; **new:** `test_the_level_is_the_median_and_the_noise_a_robust_sigma` |
-| 22 | Output in background-subtracted input counts, rounded | `correction_utils.py:2570` | match for integer images; **drift** for float images (clipped at 255, `:2204` + `nbins − 1` clip) | `test_the_integer_output_is_rounded_not_truncated`, `test_the_corrected_output_stays_in_input_counts`; float: **filed #3221** (new; planted check: corrected max 3144 → 255.0), stated in `CLEANUP.md` |
+| 22 | Output in background-subtracted input counts, rounded | `correction_utils.py:2570` | match (2026-12-29; rounded for integer images). Was **drift** for float images (clipped at 255, `:2204` + `nbins − 1` clip) | `test_the_integer_output_is_rounded_not_truncated`, `test_the_corrected_output_stays_in_input_counts`; float: **filed #3221** (new; planted check: corrected max 3144 → 255.0), fixed: `test_counts_as_float_match_the_integer_image` |
 | 23 | Channels not corrected copied unchanged | `correction_utils.py:2876` (`_copy_channel`) | match | `test_divide_and_passthrough`, `test_a_channel_no_combination_covers_is_carried_through_untouched` |
 
 ### Behaviour no text states — resolved

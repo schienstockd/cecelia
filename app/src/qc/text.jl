@@ -43,6 +43,9 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "metadata.frame_interval_irregular" => (
         short = "Frame interval irregular",
         long  = "Set from the steady frames ({interval}); timepoints {frames} ran at other gaps — check speeds there, or crop them out."),
+    "metadata.frame_interval_irregular_throughout" => (  # emitted under code `metadata.frame_interval_irregular`
+        short = "Frame interval irregular",
+        long  = "The timepoints don't run at {interval} — speeds and rates assume they do, so check them before use."),
     "metadata.pixel_size_unit_unknown" => (
         short = "Pixel size unit not recognised",
         long  = "Distances assume µm, which may be wrong — re-enter the pixel size in µm."),
@@ -262,7 +265,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "This image separated from the cohort — check it's the same acquisition and normalisation, then re-run."),
     "clustering.dominant_cluster" => (
         short = "One cluster holds {pct}% of {unit}",
-        long  = "Check the population is really this uniform, or raise resolution to split it."),
+        long  = "The image can be this uniform, or a rare group is hidden in it: compare a run that gives more clusters."),
 
     # segmentation shape (seg_object_qc_findings, qc/segment.jl) — TASK_DISCOVERY_PLAN P4. Info
     # level, and every one points BACK a step: the `long` names the Cleanup step to check before the

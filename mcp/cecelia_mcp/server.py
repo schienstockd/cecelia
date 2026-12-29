@@ -833,7 +833,7 @@ def get_analysis_boards(project_uid: str) -> dict:
     proposing a figure, so you extend the user's thinking instead of rebuilding it.
 
     Returns `boards: [{name, cols, rows, compareBy?, poolGroups?, plots: [{slot, kind, ref, measure?, chart?, popType?,
-    groupBy?, statUnit?, imageAgg?, perPop?, wholePops?, lead?, pops?, highlight?, features?, title?}]}]`. `ref` is the plot-spec
+    groupBy?, statUnit?, imageAgg?, perPop?, wholePops?, sharedImages?, lead?, pops?, highlight?, features?, title?}]}]`. `ref` is the plot-spec
     id (summary) or interactive view key; `pops` are the plotted populations as `valueName/pop`. Empty
     slots are omitted, so `plots: []` means a board exists but is blank. A SUMMARY, not the stored
     layout — grid geometry and styling are the user's and are not exposed.
@@ -846,7 +846,8 @@ def get_analysis_boards(project_uid: str) -> dict:
     It is stored explicitly and removed where a plot has no summary level, so an ABSENT `statUnit`
     means exactly that — not "left at the default". `imageAgg` ("mean"/"median"/"sum") comes with it and
     says how each image is collapsed; `perPop`, when set, is the population each image is divided by.
-    `wholePops`: a cell in two of the populations counts in each. `lead`: the find-leads finding a plot was opened for.
+    `wholePops`: a cell in two of the populations counts in each. `sharedImages`: images that hold only some of a
+    replicate's populations (or groupBy levels) are left out. `lead`: the find-leads finding a plot was opened for.
 
     Use it to (a) not duplicate a board that already answers the question, (b) match the measures and
     populations the user already chose rather than inventing your own, and (c) name a new board so it
@@ -1114,8 +1115,10 @@ def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = ""
         populations are shared across them all (get_populations lists those names under EVERY member
         segmentation). Read the sizes per valueName, but the run once. Different `run` keys on one
         suffix are unrelated clusterings — cluster 3 of one is not cluster 3 of the other.
-      - `largestFrac` near 1.0 (one cluster swallowing most points) or a very low `nClusters` vs peers
-        means a near-uninformative / collapsed clustering for that image — worth flagging.
+      - `largestFrac` near 1.0: the image really is that uniform, or a rare group is hidden in the cluster —
+        a run that gives more clusters tells. A very low `nClusters` vs peers is worth flagging.
+      - The reverse happens too: one large group can come back as SEVERAL clusters, so the number of
+        clusters is not the number of types.
 
     WHAT DEFINES EACH CLUSTER — top-level `profiles`, one per RUN (pooled over every image + segmentation
     it ran on, even when you scoped to one image): `{run, suffix, granularity, imageUids, valueNames, clusters,
@@ -1199,8 +1202,10 @@ def get_region_clusters(project_uid: str, image_uid: str = "", set_uid: str = ""
     (segmentation × region run):
       `{valueName, suffix, nRegions, n, largestFrac, sizes: [{value, n, fraction}]}`.
       - `suffix` is the run id.
-      - `largestFrac` near 1.0 (one niche swallowing most points) or a very low `nRegions` vs peers
-        means a near-uninformative / collapsed region clustering for that image — worth flagging.
+      - `largestFrac` near 1.0: the tissue really is mostly one niche, or a rare one is hidden in it — a run
+        that gives more regions tells. A very low `nRegions` vs peers is worth flagging.
+      - The reverse happens too: one large niche can come back as SEVERAL regions, so the number
+        of regions is not the number of niches.
       - `composition`: how many cells of each named cell-cluster population sit in each region —
         `{popType, pops, regions, counts}`, `counts[i][j]` = cells of `pops[i]` in `regions[j]` (regions
         read by the names the user gave them). null when the segmentation has no cluster populations.
