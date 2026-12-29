@@ -92,6 +92,7 @@ def run(params):
             dim_utils=dim_utils,
         )
         zarr_utils.write_calibration(staging, dim_utils)
+        zarr_utils.carry_intensity_gain(im_path, staging)
 
         # Carry the SOURCE's valid box through. This aligner shifts pixels
         # laterally, so strictly the box shrinks by the max applied per-plane

@@ -466,6 +466,7 @@ include("tasks/exportImages/ome_tiff.jl")
 include("tasks/segment/cellpose.jl")
 include("tasks/opticalFlow/train.jl")
 include("tasks/segment/coastal.jl")
+include("tasks/segment/smooth_gain.jl")   # a warning at measure time: intensities still hold smoothing's factor
 include("tasks/segment/measure_step.jl")   # measuring a label set, wherever the table goes
 include("tasks/segment/measure_labels.jl")
 include("tasks/segment/af_cells.jl")      # per-cell AF correction → af_ intensity columns
