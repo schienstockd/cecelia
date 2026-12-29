@@ -145,7 +145,7 @@ export type LaneOrder = 'pair' | 'start' | 'length' | 'severity' | 'track'
 // name the op or the observation instead. `pair` groups the two halves of each proposed join, which is
 // what makes the one comparison this panel exists for two rows apart instead of a scroll apart.
 export const ORDER_LABEL: Record<LaneOrder, string> = {
-  pair: 'Join pairs',
+  pair: 'Broken pairs',
   start: 'First frame',
   length: 'Longest first',
   severity: 'Most suspicious',
@@ -641,23 +641,9 @@ export function joinLinks(lanes: readonly Lane[], pairs: readonly JoinPair[]): J
   return out
 }
 
-/**
- * The exact frames two lanes share — the engine's own join rule, answerable from the runs.
- *
- * `_op_join` refuses a join when the set of timepoints track B shares with track A is non-empty, so
- * this is that set. Passed to `manualActions` as its `sharedFrames`, it makes the button's refusal and
- * the red band on the timeline the SAME fact rather than two rules that agree most of the time.
- */
-export function sharedFrames(a: Lane, b: Lane): number[] {
-  const out: number[] = []
-  for (const s of laneOverlap(a, b)) for (let t = s.t0; t <= s.t1; t++) out.push(t)
-  return [...new Set(out)].sort((x, y) => x - y)
-}
-
 // ── untracked detections lane (Decision 6, P3) ──────────────────────────────
 //
-// The one op with no other authoring surface is `points.add`, and it is invisible without a place
-// to see the cells that were never linked. This is that place: one horizontal strip, ONE RECT PER
+// Where the cells that were never linked show: one horizontal strip, ONE RECT PER
 // FRAME with any untracked cell, sized by count. Different visual grammar from a track lane on
 // purpose (rects per frame, not runs of contiguous frames): a track lane says "existed here", the
 // untracked lane says "N unlinked detections here" — a scatter over time, not a life.

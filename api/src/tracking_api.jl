@@ -44,7 +44,7 @@ end
 # two different track sets. With `pops` given, the cells come from the same `track_plot_groups` resolution
 # the paths route uses (`track_group_frame`); without it, from `label_props` exactly as before.
 #
-# Read-only. Finding an issue never changes anything; applying the fix is `tracking.correct`, and
+# Read-only. Finding an issue never changes anything; the fix is made in the viewer (`/api/labels/edits`), and
 # `flag-fine` below records that there is nothing to fix.
 function api_track_issues(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
@@ -57,7 +57,7 @@ function api_track_issues(req::HTTP.Request)
     _num(key, default) = (v = get(q, key, ""); isempty(v) ? default : something(tryparse(Float64, v), default))
     pixel_res, time_step = img_physical_sizes(img)
     # `pending=1`: the cells with the edits that wait in the log (the viewer). Not for the timeline, which
-    # draws the stored tracks and sends its edits to them.
+    # draws the stored tracks.
     waiting = nothing
     if get(q, "pending", "") == "1"
         isempty(get(q, "pops", "")) || return _gerr(400, "pops can't be combined with pending")
@@ -132,13 +132,14 @@ function api_track_issues(req::HTTP.Request)
         end
 
         # flags the user called fine leave the list; they come back apart, so they can be flagged again
-        asks = [flag_key(i.op, c) for (i, c) in zip(issues, flag_cells(df, spatial, issues))]
+        cells_of = flag_cells(df, spatial, issues)
+        asks = [flag_key(i.op, c) for (i, c) in zip(issues, cells_of)]
         called = load_fine_flags(img._dir, vn)
         is_fine = [k in called for k in asks]
-        as_dict(i, k) = (d = merge(issue_to_dict(i), Dict{String,Any}("key" => k));
+        as_dict(i, k, c) = (d = merge(issue_to_dict(i), Dict{String,Any}("key" => k, "cells" => [(; x.label, x.t) for x in c]));
                          any(f -> f === i, outline_fixed) ? merge(d, Dict{String,Any}("outlineFixed" => true)) : d)
-        fine = [as_dict(i, k) for (i, k, f) in zip(issues, asks, is_fine) if f]
-        issues, asks = issues[.!is_fine], asks[.!is_fine]
+        fine = [as_dict(i, k, c) for (i, k, c, f) in zip(issues, asks, cells_of, is_fine) if f]
+        issues, asks, cells_of = issues[.!is_fine], asks[.!is_fine], cells_of[.!is_fine]
         n_unfinished = count(i -> any(u -> u === i, unfinished), issues)
 
         # cap what crosses the wire: the worklist is worked top-down, and shipping 1000 candidates
@@ -148,8 +149,9 @@ function api_track_issues(req::HTTP.Request)
         shown  = first(issues, max(limit, 0))
 
         # geometry for ONLY the tracks the shown candidates reference (same wire shape as
-        # /api/tracking/paths — one helper, `track_path_dicts`, so the two cannot drift apart)
-        paths = track_path_dicts(df, spatial;
+        # /api/tracking/paths — one helper, `track_path_dicts`, so the two cannot drift apart). The viewer
+        # draws the tracks itself, and asks for all flags at once: none for it.
+        paths = waiting !== nothing ? Dict{String,Any}() : track_path_dicts(df, spatial;
                                  ids = Set{Int}(Iterators.flatten(i.track_ids for i in shown)))
 
         counts = Dict{String,Int}()
@@ -160,7 +162,7 @@ function api_track_issues(req::HTTP.Request)
                             stepScale = track_step_scale(df, spatial),
                             timeStep  = time_step,
                             total     = length(issues), counts = counts, thresholds = thr,
-                            issues    = [as_dict(i, k) for (i, k) in zip(shown, asks)], fine = fine,
+                            issues    = [as_dict(i, k, c) for (i, k, c) in zip(shown, asks, cells_of)], fine = fine,
                             paths     = paths, (waiting === nothing ? (;) : (; waiting.seq, waiting.stamp, unfinished = n_unfinished))...)))
     catch e
         _gerr(500, "could not scan tracks: " * sprint(showerror, e))
@@ -174,10 +176,11 @@ function _waiting_cells(pu, iu, vn)
     img, zp, err = _label_edit_target(pu, iu, vn)
     err === nothing || return err
     st, ours = label_edits_for(zp, vn)
+    seq = st === nothing ? 0 : st.seq          # as the state names it, also for a log of an older mask
     st = ours ? st : nothing
     shown = _shown_tracks(img, vn, st)
     shown === nothing && return nothing
-    none = (; shown.frame, drawn = Dict{Int,DrawnCell}(), added = Int[], seq = st === nothing ? 0 : st.seq, shown.stamp)
+    none = (; shown.frame, drawn = Dict{Int,DrawnCell}(), added = Int[], seq, shown.stamp)
     (st === nothing || isempty(st.edits)) && return none
     why = _track_edit_block(img, vn, zp, st)
     why === nothing || return _gerr(422, why)
@@ -497,22 +500,18 @@ end
 # ── GET /api/tracking/detections — per-frame untracked cells (P3) ─────────────
 # For the "untracked lane" on the timeline (docs/todo/TRACK_SCHEME_PLAN.md → Decision 6, P3): every
 # frame's cells that carry no track_id, with their labels and centroids so the lane can be drawn
-# and a detection can be dragged onto a track bar. This is the FIRST UI for `points.add` — the op
-# has no other authoring surface, so without a lane that shows the never-linked detections the op
-# is invisible.
+# against the holes in the tracks they might fill.
 #
-# Same `pops` scoping as `/api/tracking/issues`: an op naming a cell outside the picked population
-# would corrupt one that is inside it, so a POOLED group answers `tracked=false` + `pooled=true`
+# Same `pops` scoping as `/api/tracking/issues`: ids are unique only in one segmentation, so a POOLED group answers `tracked=false` + `pooled=true`
 # and empty frames rather than a wrong list. Cells come from `track_group_frame` (scoped path) or
 # `label_props` (whole segmentation), the same two-branch as the issues route.
 #
 # Response: `{ valueName, tracked, frames: [{ t, count, labels, x, y, [z] }] }`. Frames with no
 # untracked cells are omitted (a scheme draws NO rect for zero, not one of zero height). Labels are
-# integers — the vocabulary `points.add` takes; coordinates are µm via the shared
+# integers; coordinates are µm via the shared
 # `scale_centroids!`, so the lane and the picker agree with the paths route.
 #
-# Read-only. Adding a detection to a track is `tracking.correct` with a `points.add` op — this
-# route does not mutate.
+# Read-only. Adding a cell to a track is the viewer's (`track_add`, `/api/labels/edits`).
 function api_track_detections(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))

@@ -110,6 +110,8 @@ One action of the Tracks strip, saved. → `(; outcome, cell, …)` for the POST
 - `track_give_back` `{trackId, other}` — with those two: the end cut off goes on from the clicked cell's track
 - `track_break` `{label}` — the cell's track ends before it
 - `track_points_remove` `{labels}` / `track_remove` `{trackId}` — the cells stay, without a track
+- `track_start` `{label}` — a cell in no track gets one of its own
+- `track_add` `{trackId, label}` — a cell in no track joins that track, in a frame where it has none
 - `track_retire` — the edits made on other tracks, or on the table of another mask, lose their track part (`_retire_tracks!`)
 """
 function _track_action!(img, zp, vn, st, body, action, by)
@@ -186,10 +188,12 @@ function _drawn_cells(s, st, cells)::Dict{Int,DrawnCell}
 end
 
 """
-    POST /api/labels/edits/link-preview  { projectUid, imageUid, valueName, trackId, label, trackStamp }
+    POST /api/labels/edits/link-preview  { projectUid, imageUid, valueName, trackId, label | t, trackStamp }
 
-What a `track_link` would do to a family, without saving it: `{seq, mothers: {joined, cut}, daughters}`, the mothers it
-takes away and the daughters the track lives on beside (`track_link_daughters`). 422 with `error` when that link can't be made, 409 with `error` and `state` when the tracks changed since the client read them.
+What an edit would do to a family, without saving it. A `track_link` to `label`: `{seq, mothers: {joined, cut}, daughters}`,
+the mothers it takes away and the daughters the track lives on beside (`track_link_daughters`). A cell drawn or added at
+frame `t`: `{seq, daughters, mother}` (`track_add_family`). 422 with `error` when that link can't be made, 409 with
+`error` and `state` when the tracks changed since the client read them.
 """
 function api_label_edits_link_preview(body_bytes::Vector{UInt8})
     raw = _parse_body(body_bytes)
@@ -204,12 +208,14 @@ function api_label_edits_link_preview(body_bytes::Vector{UInt8})
     (; frame, stamp) = _shown_tracks(img, vn, ours ? st : nothing)
     _wstr(body, "trackStamp") == stamp || return _tracks_moved_answer(img, vn, zp)
     id, label = _to_int(get(body, "trackId", 0)), _to_int(get(body, "label", 0))
+    seq = st === nothing ? 0 : st.seq
+    haskey(body, "t") && return 200, JSON3.write((; seq, track_add_family(frame, id, _to_int(body["t"]))...))
     try
         track_edit(frame, "track_link"; track_id = id, label)
     catch e
         e isa ArgumentError || rethrow()
         return 422, JSON3.write((; error = e.msg))
     end
-    200, JSON3.write((; seq = st === nothing ? 0 : st.seq, mothers = track_link_mothers(frame, id, label),
+    200, JSON3.write((; seq, mothers = track_link_mothers(frame, id, label),
                       daughters = track_link_daughters(frame, id, label)))
 end

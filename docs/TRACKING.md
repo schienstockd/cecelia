@@ -317,7 +317,7 @@ wrote it, so they describe what each image holds rather than which source happen
 track-set delete recounts them (`_tracks_qc_after_delete!`). An image only ever tracked on a pop still
 holds fewer tracks than one tracked on the whole segmentation, and the cohort sees that difference.
 
-**Corrections keep the marker.** A cell that joins a track in the correction editor (`points.add` to
+**Corrections keep the marker.** A cell that joins a track by hand (`points.add` to
 an existing track, `track.join`) adopts that track's `track_source` along with its lineage
 (`_copy_lineage_from!`, written back through `write_categorical_obs`), so a later re-track of that
 pop deletes it with the rest of the track rather than leaving an unowned 1-cell track. A cell put on
@@ -696,37 +696,33 @@ methods audit (`docs/validation/runs/*-methods-audit-hmm*.md`):
 
 ## Manual track correction (`tracking.correct`)
 
-Fixing a wrong track by hand. Design + the old-R ground truth it ports:
-[`docs/todo/CORRECTION_PLAN.md`](todo/CORRECTION_PLAN.md). Shipped: the ops engine, the task, the
-journal and its QC (plan phase **P1**), and the editing UI (**P4**, now the track timeline —
-[`TRACK_SCHEME_PLAN.md`](todo/TRACK_SCHEME_PLAN.md)). Segmentation correction (P2) is not built.
+Fixing a wrong track by hand happens in the viewer: Edit → *Tracks* ([`docs/UI.md`](UI.md) → *Edit*; plan
+[`TRACK_DIRECT_PLAN.md`](todo/TRACK_DIRECT_PLAN.md)). The ops engine, the journal and its QC come from
+[`CORRECTION_PLAN.md`](todo/CORRECTION_PLAN.md), with the old-R ground truth they port. The timeline below shows which
+tracks look wrong and edits nothing.
 
-**The surface is the timeline** (below). The worklist that shipped in #590 — a ranked table with a
-per-candidate x/y thumbnail — was **deleted**: it drew each candidate on SPATIAL axes, so it could not
-answer the question every join turns on ("are they both from the same timepoints?"), and its rows were
-prose nobody read. Its engine, ops, queue, journal and QC are untouched; only the surface changed. A
-canvas persisted with the old panel migrates via `VIEW_ALIASES` rather than rendering as an empty slot.
+`tracking.correct` and `tracking.correct_measures` run the same ops from a list. No panel builds that list any more, but
+both can still be started from the Track page's form, a chain or the REPL, and old runs stay readable.
 
 ### The track timeline (`trackScheme`)
 
-The correction surface, on the Track canvas via **+ Track… → Track timeline**. Design and phases:
-[`docs/todo/TRACK_SCHEME_PLAN.md`](todo/TRACK_SCHEME_PLAN.md). Phases 1 and 2 are built — lanes,
-sorting, filtering, selection, and editing. It MUTATES, so it carries no `analysisBoard` flag.
+An overview of every track, on the Track canvas via **+ Track… → Track timeline**. Design and phases:
+[`docs/todo/TRACK_SCHEME_PLAN.md`](todo/TRACK_SCHEME_PLAN.md). Its edit queue is gone: **Correct** opens the image in
+the viewer, on the *Tracks* strip. It carries no `analysisBoard` flag, as it is about one image.
 
 **Every track is a lane over frames, drawn as one rect per contiguous run.** A gap is therefore the
 absence of a rect, which is what makes the picture answer the question the XY worklist could not:
 "are they both from the same timepoints?" Select two lanes and any frames they SHARE are drawn in
-red — the engine refuses `track.join` for exactly those tracks, so the refusal is visible before the
-button exists to press.
+red: the engine refuses `track.join` for exactly those tracks.
 
 **A lane gap and a `gap` candidate are different things, and the panel prints both counts.** A
 candidate is two track ids the detector believes are one cell; a lane gap is a frame inside one track
 where the cell was never detected. On the reference image (`zolIMa/fXgbTl`, `memTom`, 396 tracks over
 31 frames) that is **23 candidates** against **306 tracks carrying 735 holes** — 382 of one frame, 189
 of two, 90 of three, 74 of four. So most of what a user might want to repair is invisible to the
-detector, which is why the untracked lane and `points.add` are their own phase rather than a detail.
+detector.
 
-**A proposed join is drawn, not described.** Sort by **Join pairs** and the two halves of each
+**A proposed join is drawn, not described.** Sort by **Broken pairs** and the two halves of each
 candidate sit on neighbouring rows, worst first; a line runs from the end of one to the start of the
 other — amber where the join is possible, red and dashed where the two tracks share frames and the
 engine would refuse it. Every other sort scatters a pair across the panel, which is why the one
@@ -734,17 +730,17 @@ comparison the surface exists for used to need scrolling to make.
 
 **One user-facing word: FLAGGED.** The scan flags tracks; a flag proposes an op. "Candidate" and
 "detector" were internal nouns that had reached the UI — *"what is the fix detector … i didn't know what
-this was"* — so the controls name the op or the observation instead: the filter is **Flagged** (not
-*Candidates*), the sort is **Join pairs** (not *Join candidates*), the threshold section is **Flagging**
-(not *Sensitivity*, which never said what it was sensitive to), and each knob's tip names the op it
-governs (*"Flag a JOIN: how many frames may be missing…"*). The header count reads `23 flagged`, and
+this was"* — so the controls name the observation instead: the filter is **Flagged** (not
+*Candidates*), the sort is **Broken pairs** (not *Join candidates*), the threshold section is **Flagging**
+(not *Sensitivity*, which never said what it was sensitive to), and each knob's tip says what it
+flags. The header count reads `23 flagged`, and
 hovering it says what that is and what it is not — the terse/long split `QC_TEXT` uses, because
 "flagged" and "with gaps" measure different things and a reader will assume they do not.
 
 **The timeline takes ONE population; its two siblings take any number.** A cohort plot's answer to
-several populations is several facets — that is what the comparison IS — but the timeline edits one
+several populations is several facets — that is what the comparison IS — but the timeline shows one
 image's tracks, and a `track_id` is only unique within one (image, segmentation), so a second ticked
-population is not a second facet, it is a second set of ids the ops could not tell apart. It resolved
+population is not a second facet, it is a second set of ids that can't be told apart. It resolved
 `groups.find(mine) ?? groups[0]` and drew one, so the extra ticks were input it discarded in silence.
 The plot declares the policy (`singlePop` on its registry entry), the rail reads it (`singlePopFor`, in
 all three hosts, so it cannot mean different things on different canvases) and the arithmetic is one
@@ -756,23 +752,21 @@ one per host plus `chipSelect`; single-select would have been a sixth that disag
 gating canvas's `shared` bag (`useViewState`, the same mechanism as the highlighted populations), so
 selecting lanes in the timeline is the same act as choosing what the **Tracks** x/y panel draws — it
 re-requests with `ids=`, which bypasses the endpoint's cap, so a selected track outside the top-N is
-still drawn. The timeline does not open the viewer itself — the "act on the viewer" verbs moved to
-the correction cockpit (note in `TrackSchemeView.vue`). The link is offered through the
+still drawn. Draw, Read and Show act on the viewer from *Viewer picks* (`CorrectionCockpit.vue`), which the timeline's
+pencil opens. The link is offered through the
 view context (`selTracks` + `setSelTracks`) rather than an event on `InteractivePanel`, which is
 generic infrastructure and must not learn what a track is; a host that provides neither still gets a
 working panel that simply talks to nobody.
 
 Arithmetic lives in `frontend/src/plots/trackScheme.ts` (runs, ordering, windowing, overlap, join
 pairs, hit-testing) and is unit-tested; the view renders SVG directly rather than through Observable Plot,
-for the same reason the gating scatter is a canvas — it is an authoring surface, and every pixel has
-to map back to a (track, frame).
+as every pixel has to map back to a (track, frame).
 
 **From the viewer, not from a table.** **Draw** a region around the cells in the viewer, then
 **Read** → `GET /api/tracking/selection` resolves the enclosed labels to their tracks, selects those
 lanes and scrolls to them. **Show** puts the selection on its own layer — and only that layer:
 sending the segmentation too drew every track in the image beside it, which puts the picked tracks
-back in the haystack they were picked out of. That closes the loop a table could not: you see the bad
-track in the image and act on it there.
+back in the haystack they were picked out of.
 
 **Show opens this panel's image first.** The viewer resolves overlays against the image it holds,
 not the one the request names, so pressing *Show* while the viewer was on another movie asked for
@@ -792,28 +786,8 @@ is a comparison the user set up deliberately. Sharing ids alone was shipped firs
 the timeline on `importTest2` (314 tracks) and the Tracks plot on `memTom` (396), selecting lane 277
 asked `memTom` for a track it does not have and drew an empty box reading "0 selected tracks of 396".
 
-**The uncommitted queue is a task DRAFT, not a view option.** It lives in `stores/trackOpsQueue.ts`,
-keyed by the (project, image, segmentation) the ops edit — the same principle as `stores/taskDrafts.ts`,
-because the queue becomes `params.trackOps` of one `tracking.correct_measures` run. It used to live in the
-timeline panel's persisted state, which is keyed by the CANVAS: the Track canvas keys itself on the
-page-level segmentation select, so changing that select rebound the canvas and put queued edits out of
-reach. Two panels on one tracked label set now share one queue, which is what the engine already assumed.
-
-**Editing is the same vocabulary as before.** Select lanes → **Join** / **Split** / **Swap** / **Remove**, or
-**Fix** to queue the op the detector already picked. Split takes its frame from the bar you clicked —
-the worklist made you read the frame out of a sentence and type it into a box. Everything lands in one
-queue and one `tracking.correct_measures` run (`lib/trackOpsRun.ts`), so a hand-authored edit and a
-suggested one are indistinguishable downstream.
-
-**Edits made in the viewer are not on the timeline until *Update measures*.** It draws the stored tracks, says so while
-such edits wait, and Apply is off, as the server would refuse the run (`composables/useWaitingEdits.ts`,
-`waiting_edits_refusal`).
-
-**Join is refused by the engine's own rule, not an approximation of it.** `_op_join` refuses when the
-SET of timepoints the two tracks share is non-empty. `manualActions` takes that exact answer from the
-lanes' runs (`sharedFrames`); its `tracksOverlap` range fallback remains for callers holding only
-`t0`/`t1`, and is conservative — measured on `zolIMa/fXgbTl` it refuses **395 pairs the engine would
-accept**, 2.6% of the joinable ones.
+**Edits made in the viewer are not on the timeline until *Update measures*.** It draws the stored tracks and says so
+while such edits wait (`composables/useWaitingEdits.ts`).
 
 **The timeline takes EVERY track, and pays for it by asking for less.** `GET /api/tracking/paths`
 gained `occupancy=1`: timepoints only, with `x`/`y`/`label` returned as empty arrays so the wire shape
@@ -870,13 +844,9 @@ and **309** at `minLen 15`. The panel seeds the knobs from what the server actua
 (`thresholds` in the response) and sends only what the user moved, so the measured defaults live on the
 Julia constants and are never copied into TypeScript to drift.
 
-**The UI inverts the old version.** There you found the wrong track yourself, among hundreds, and
-then said how to fix it. Here `find_track_issues` ranks what looks wrong and pre-picks the op
-(`GET /api/tracking/issues`), each row draws its own geometry, and the user only judges it. Nothing is
-written until Apply, which submits the whole queue as ONE `tracking.correct_measures` run. It is a
-panel on the **Track page's canvas** (`GatingPlots`, `popType="track"`) — beside the track gating it
-changes — hosted through the generic `InteractivePanel` from the `trackCorrection` registry entry. That
-entry carries no surface flag on purpose: it MUTATES, and the Analysis board is read-only.
+**The app finds what looks wrong, the user judges it.** `find_track_issues` ranks the flags and names the op that would
+mend each (`GET /api/tracking/issues`). Selecting a flagged lane says why it is flagged; the viewer's Next opens the same
+flags one by one, with the right tool.
 
 **Tracking again replaces hand edits, so the app asks first.** `applied_track_edits`
 (`app/src/applied_track_edits.jl`) counts the edits still in the table. The correction journal is
@@ -890,8 +860,8 @@ for a few frames leave track A ending as neighbour K's object takes on its volum
 starting as that object shrinks again. The flag proposes joining A and C; hovering it says which frames
 the shared object covers, where K's size and shape are wrong. **Which cell is which afterwards is a
 guess:** on 14 T cell movies, where colour could tell, the cells had changed places in about half the
-cases (39 of 76). If they did, first **Swap** K and C at the frame C starts (select K, then shift-click
-C's first frame), then join A and C as proposed. The join is the same either way. Some flags are one cell
+cases (39 of 76). If they did not, link A to C's first cell. If they did, link A to K's cell at that frame, then K
+to C's: the same tracks as a swap and a join (the ids can differ). Some flags are one cell
 cut into pieces, so look before applying. Limits: `TRACK_TOUCH_*` in `track_correction.jl`; *touch frames* in *Flagging*, 0 turns it off.
 Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
 
@@ -899,11 +869,13 @@ Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
 `app/src/tracking/waiting_scan.jl`): the tracks of the replay, and centre and size counted from the pixels for every cell
 whose outline a waiting edit changed. *Update measures* will write the same numbers, so a flag fixed or called fine stays
 away after it. A cell drawn or split off that is in no track gets a flag of its own (kind `new`); which track it belongs to
-is for the user to say. Splitting two touching cells does not mend the track, so that flag stays while a track that went into the
+is for the user to say (*Start a track*, or *Add to track* with one selected). Splitting two touching cells does not mend the track, so that flag stays while a track that went into the
 touch still ends before one that came out of it starts; it is marked `outlineFixed` once the shared object is put right in every frame. Both flags last
 until *Update measures*: afterwards the sizes are right and the cell is in the table, and the break is found again only if
 it is within the limits of a gap. All this is for two touching cells: in a cluster of three, the second flag can go
-once the first two tracks are joined, and is then not counted before the update. Joining before splitting avoids it. The timeline scans the stored tracks, since those are the ones it draws.
+once the first two tracks are joined, and is then not counted before the update. Joining before splitting avoids it. The viewer's
+Tracks strip steps through these flags and says how many are left before *Update measures* starts (`docs/UI.md` → *Edit*),
+always with the default limits; those under *Flagging* are the timeline panel's own. The timeline scans the stored tracks, since those are the ones it draws.
 
 **A flag with nothing to fix can be called fine** (`app/src/tracking/fine_flags.jl`). Selecting a flagged lane lists its
 flags; *Fine* takes one off the list, and *Flagging* lists those taken off. Track ids change with every edit, so a
@@ -964,7 +936,7 @@ the update*.
 per-segmentation sidecar shape as `gating/{value_name}.json`, written with `write_json_atomic`. This
 is the durable, per-image edit history; old R's died with the Shiny session. *Update measures* appends one entry per
 **edit** instead: `op` is the action (`track_link`, `track_give_back`, `track_break`, `track_points_remove`,
-`track_remove`, or `draw` for a cell drawn into a track), `ops` the ops it took. `applied_track_edits` counts
+`track_remove`, `track_start`, `track_add`, or `draw` for a cell drawn into a track), `ops` the ops it took. `applied_track_edits` counts
 entries by their `runId`.
 
 ## Tracks as a plot (`trackPaths`)

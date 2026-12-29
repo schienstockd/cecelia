@@ -7,6 +7,7 @@ import VwEditBar from '../../components/viewerWindow/VwEditBar.vue'
 import VwEditOverlay from '../../components/viewerWindow/VwEditOverlay.vue'
 import VwEditPanel from '../../components/viewerWindow/VwEditPanel.vue'
 import VwTrackBox from '../../components/viewerWindow/VwTrackBox.vue'
+import VwTrackFlags from '../../components/viewerWindow/VwTrackFlags.vue'
 import VwTrackOverlay from '../../components/viewerWindow/VwTrackOverlay.vue'
 import { useVwTrackChanges } from '../../composables/useVwTrackChanges'
 import { useVwEditMode } from '../../composables/useVwEditMode'
@@ -26,6 +27,10 @@ export const net = {
   /** the answers to come, and those given: an undo takes one back */
   answers: [] as Answer[], given: [] as Answer[],
   tracks: {} as Body, state: {} as Body, mothers: { joined: 0, cut: 0 }, daughters: [] as number[],
+  /** what a cell put into a track leaves side by side (`link-preview` with a frame) */
+  family: { daughters: [] as number[], mother: 0 },
+  /** the scan's flags now, and how many of them only the waiting edits show */
+  flags: [] as Body[], fine: [] as Body[], calledFine: [] as Body[], unfinished: 0,
   /** overrides one reply; undefined = the usual one */
   reply: (_: string, __: Body): Response | Promise<Response> | undefined => undefined,
 }
@@ -40,6 +45,9 @@ export const state = (over: Body = {}) => ({
   tracks: { pending: net.given.filter(a => a.post.joined || String(a.post.outcome).startsWith('track_')).length, stale: 0, blocked: null, stamp: net.stamp, ...net.tracks },
   ...net.state, ...over })
 const cellReply = (label: number) => ({ cell: label, planes: label ? [{ z: 0, runs: [0, 1, 2, 3].map(i => [corner(label)[0], corner(label)[1] + i, 4]) }] : [] })
+
+/** The scan's answer as things are now. */
+export const issues = () => ({ valueName: 'A', tracked: true, issues: net.flags, fine: [], unfinished: net.unfinished, seq: net.seq, stamp: net.stamp, paths: {} })
 
 function answer(path: string, q: URLSearchParams, body: Body): Response {
   if (path.endsWith('/viewer/overlays')) {
@@ -57,7 +65,12 @@ function answer(path: string, q: URLSearchParams, body: Body): Response {
     const hit = all.find(([l, f]) => f === t && x >= corner(l)[0] && x < corner(l)[0] + 4 && y >= corner(l)[1] && y < corner(l)[1] + 4)
     return json(cellReply(hit?.[0] ?? 0))
   }
-  if (path.endsWith('/link-preview')) return json({ seq: net.seq, mothers: net.mothers, daughters: net.daughters })
+  if (path.endsWith('/link-preview')) return json('t' in body ? { seq: net.seq, ...net.family } : { seq: net.seq, mothers: net.mothers, daughters: net.daughters })
+  if (path.endsWith('/tracking/issues')) return json(issues())
+  if (path.endsWith('/tracking/flag-fine')) { net.fine.push(body)
+    if (body.fine) { net.calledFine.push(...net.flags.filter(f => f.key === body.key)); net.flags = net.flags.filter(f => f.key !== body.key) }
+    else net.flags = [...net.calledFine.filter(f => f.key === body.key), ...net.flags]
+    return json({ ok: true }) }
   if (body.action === undefined) return json({ measured: null, trackMeasured: null, ...state() })
   if (body.action === 'open') return json({ ...state(), outcome: 'open', cell: 0 })
   net.sent.push(body)
@@ -74,7 +87,7 @@ function answer(path: string, q: URLSearchParams, body: Body): Response {
 export function useTrackEditServer() {
   beforeEach(() => {
     Object.assign(net, { cells: [], stamp: 'S1', seq: 1, sent: [], asked: [], aborted: [], answers: [], given: [], tracks: {}, state: {},
-                         mothers: { joined: 0, cut: 0 }, daughters: [], reply: () => undefined })
+                         mothers: { joined: 0, cut: 0 }, daughters: [], family: { daughters: [], mother: 0 }, flags: [], fine: [], calledFine: [], unfinished: 0, reply: () => undefined })
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       const u = new URL(url, 'http://x'), body = init?.body ? JSON.parse(String(init.body)) : {}
       net.asked.push(u.pathname.replace('/api/', ''))
@@ -94,6 +107,7 @@ export async function openTracks(over: { nZ?: number } = {}) {
     calibrated: { xy: true, z: false, t: false }, spaceUnit: null, frameIntervalMin: null, channels: [], labelEditSeqs: { A: net.seq } } as unknown as ViewerMeta
   const t = ref(0), z = ref(0), meta = ref<ViewerMeta | null>(m), canvas = shallowRef<HTMLCanvasElement | null>(null)
   const heard: ((d: Body) => void)[] = [], ended: ((d: Body) => void)[] = [], ran: Body[] = [], reread = { n: 0 }
+  const cam = ref<OrbitCamera>(fitCamera(extentUm(m, 1), SIZE.w / SIZE.h))
   let e!: ReturnType<typeof useVwEditMode>
   const host = mountInto({ setup() {
     const ws = useWsStore()
@@ -101,8 +115,8 @@ export async function openTracks(over: { nZ?: number } = {}) {
     vi.spyOn(ws, 'send').mockImplementation(msg => { ran.push(msg as Body); return true as never })
     const changes = useVwTrackChanges({ projectUid: 'p', imageUid: 'i', seqs: () => meta.value?.labelEditSeqs })
     e = useVwEditMode({ projectUid: 'p', imageUid: 'i', on: ref(true), t, z, shown: () => true, meta,
-      cam: ref<OrbitCamera>(fitCamera(extentUm(m, 1), SIZE.w / SIZE.h)), canvas, canvasSize: ref(SIZE), mode: ref('plane'), labelName: ref('A'),
-      zWindowActive: ref(false), otherMask: () => false, slabLevel: ref(0), renderNX: ref(60), renderNY: ref(40), setZ: v => { z.value = v },
+      cam, canvas, canvasSize: ref(SIZE), mode: ref('plane'), labelName: ref('A'),
+      zWindowActive: ref(false), otherMask: () => false, slabLevel: ref(0), renderNX: ref(60), renderNY: ref(40), setZ: v => { z.value = v }, setT: v => { t.value = v },
       redraw: () => {}, changes, onTracks: ended => { if (ended) reread.n++ }, leave: () => {}, imageName: () => 'movie' })
     const tk = e.track
     return () => h('div', { class: 'track-strip', style: 'width:850px;background:var(--cc-bg)' }, [
@@ -118,8 +132,9 @@ export async function openTracks(over: { nZ?: number } = {}) {
           h(VwEditPanel as never, { valueName: 'A', keepNeighbours: true, brush: null, state: e.state.value, blocked: e.blocked.value,
             selected: e.selected.value, cell: e.cell.value, stack: false, note: e.note.value, images: ['default'], image: 'default',
             updating: e.updating.value, saving: e.waiting.value > 0, tracks: tk.on.value, drawing: tk.tool.value === 'draw', canRetire: tk.canRetire.value,
-            onMerge: e.merge, onRetire: tk.retire, onUpdate: e.update },
-            { default: () => h(VwTrackBox, { ...tk.box.value, onGiveBack: tk.giveBack, onTakeOut: tk.takeOut, onRemove: tk.removeTrack, onSplit: tk.splitOutline }) })]),
+            onMerge: e.merge, onRetire: tk.retire, onUpdate: e.update,
+            question: e.question.value, onUpdateAnyway: e.updateAnyway, onGoBack: e.goBack },
+            { default: () => [h(VwTrackFlags, { ...tk.flags.box.value, onGo: tk.flags.go, onAnswer: tk.flags.answerCurrent, onAgain: tk.flags.again }), h(VwTrackBox, { ...tk.box.value, onGiveBack: tk.giveBack, onTakeOut: tk.takeOut, onRemove: tk.removeTrack, onSplit: tk.splitOutline, onStart: tk.startTrack, onAdd: tk.addCell })] })]),
       ])])
   } })
   await vi.waitFor(() => { expect(e.ready.value).toBe(true); expect(e.waiting.value).toBe(0) })
@@ -134,7 +149,9 @@ export async function openTracks(over: { nZ?: number } = {}) {
     await e.enqueue(async () => {}); await vi.waitFor(() => expect(e.waiting.value).toBe(0)); await e.enqueue(async () => {}); await e.track.fresh()
   }
   const u = {
-    e, t, z, host, button, settle, meta, ran, heard, px, reread, ended: () => ended.forEach(f => f({ taskId: 'other', imageUid: 'i', status: 'done' })),
+    e, t, z, cam, host, button, settle, meta, ran, heard, px, reread, ended: () => ended.forEach(f => f({ taskId: 'other', imageUid: 'i', status: 'done' })),
+    /** the scan of the tracks as they are now has been answered */
+    scanned: () => vi.waitFor(() => expect(e.track.flags.box.value).toMatchObject({ state: 'known' })),
     text: () => host.textContent!.replace(/\s+/g, ' '),
     hint: () => host.querySelector('.vw-edit-hint')?.textContent ?? '',
     tool: (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.vw-edit-tool')].find(b => b.textContent!.startsWith(name))!,

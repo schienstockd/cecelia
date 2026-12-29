@@ -11,7 +11,7 @@ describe('Tracks strip', () => {
   useTrackEditServer()
   const open = (over = {}) => { net.cells = TWO; return openTracks(over) }
 
-  it('a click selects a cell\'s track, which stays selected through time; one in no track clears it', async () => {
+  it('a click selects a cell\'s track, which stays selected through time; one in no track takes its place', async () => {
     const u = await open()
     expect(u.hint()).toBe('Click a cell to select its track')
     expect([u.tool('Link').disabled, u.tool('Break here').disabled, u.tool('Draw cell').disabled]).toEqual([true, true, false])
@@ -24,7 +24,8 @@ describe('Tracks strip', () => {
     await u.step(4); expect(u.hint()).toBe('Track 1 has no cell in this frame')
     expect(u.button('Take out cell').disabled).toBe(true)
     await u.step(1); await u.click(35)
-    expect(u.text()).toContain('No track selected'); expect(u.text()).toContain('This cell is in no track')
+    expect(u.text()).toContain('Cell 35 is in no track'); expect(u.text()).not.toContain('Frames 0 to 3')
+    expect([u.tool('Link').disabled, u.tool('Break here').disabled]).toEqual([true, true])
     expect(net.sent).toEqual([])
   })
   it('past solid, future dashed, a dot per cell in the track\'s colour', async () => {
@@ -294,6 +295,7 @@ describe('Tracks strip', () => {
     await u.e.refresh(); await u.settle()
     expect(asked()).toEqual(asks)
     u.button('Update measures').click()
+    await vi.waitFor(() => expect(u.ran).toHaveLength(1))
     const run = u.ran.at(-1)!
     expect(run).toMatchObject({ type: 'task:run', funName: fun, params: { valueName: 'A', ...sends } })
     expect('dims' in run.params).toBe(asks.includes('tracks')); expect('intensityMeasure' in run.params).toBe(asks.includes('cells'))
@@ -304,6 +306,7 @@ describe('Tracks strip', () => {
     u.push({ seq: ++net.seq }); await u.e.refresh(); await u.settle()
     expect(u.text()).not.toContain('No record of')
     u.button('Update measures').click()
+    await vi.waitFor(() => expect(u.ran).toHaveLength(1))
     expect(u.ran.at(-1)!.params).toEqual({ valueName: 'A' })
   })
   it('nothing is wider than its place, with every tool and action up', async () => {

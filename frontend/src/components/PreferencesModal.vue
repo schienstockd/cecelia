@@ -475,9 +475,9 @@ const copyObserverFallback = () => copyCmdFlash(observerFallbackCommand.value)
       <CcToggle v-model="settings.viewerWindowSideCollapsed" label="Fold How it looks in the viewer"
                 v-tooltip.bottom="'The viewer box with channels, contrast and colours'" />
 
-      <div class="pref-group cc-eyebrow cc-fs-2xs" style="margin-top:0.6rem">Correction cockpit mode</div>
+      <div class="pref-group cc-eyebrow cc-fs-2xs" style="margin-top:0.6rem">Viewer picks mode</div>
       <select class="pref-input" v-model="settings.correctionCockpitMode"
-              v-tooltip.bottom="'Which mode the correction cockpit opens in'">
+              v-tooltip.bottom="'Which mode Viewer picks opens in'">
         <option value="tracks">Tracks</option>
         <option value="review">Review</option>
       </select>

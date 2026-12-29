@@ -210,6 +210,12 @@ terminal). It uses the Cecelia already running for you if there is one, otherwis
 image viewer and movies still need the GUI; a project made this way opens in the GUI as usual. Design:
 `docs/todo/HEADLESS_MODE_PLAN.md`.
 
+## Monitoring tasks from a terminal
+
+`pixi run console` in the install folder is a read-only terminal view of the task scheduler: what
+is running, queued and finished, with the load on each pool. `-- --stream` gives an append-only log
+instead. `Ctrl-C` closes it, and your tasks keep running.
+
 ## HTTPS + HTTP/2
 
 Cecelia serves plain HTTP/1.1 on loopback by default. HTTPS + HTTP/2 is an opt-in: measured in
@@ -245,6 +251,11 @@ accounts get read-only access, and the admin updates it by re-running the same c
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/schienstockd/cecelia/main/install.sh | CECELIA_INSTALL_SCOPE=system sh
+```
+
+```powershell
+# Windows, in an administrator PowerShell
+$env:CECELIA_INSTALL_SCOPE='system'; irm https://raw.githubusercontent.com/schienstockd/cecelia/main/install.ps1 | iex
 ```
 
 `… | sudo sh` also works: the installer hands the work to the account that ran `sudo`. The install

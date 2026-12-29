@@ -14,10 +14,8 @@
 #
 # HOW OPS ARRIVE. `trackOps` accepts either a real Vector (REPL, API, chain) or a JSON string (the
 # form). One parser for both — `parse_track_ops`. The spec declares it as `text` because there is no
-# array widget yet; that is a P1 stopgap, NOT the authoring path. P4 builds the real surface (select
-# in napari → op buttons → commit), and the interactive staging described in Decision 3b accumulates
-# ops in the API and submits them here as ONE run. Do not ship the JSON text box as the way a user
-# corrects a track.
+# array widget. By hand, tracks are corrected in the viewer's Edit mode, which writes them with
+# `tracking.update_tracks`; this task is for the REPL, chains and lists of ops.
 #
 # WHAT THIS DOES NOT DO. It does not recompute track measures — `tracking.track_measures` does, and
 # the composite `tracking.correct_measures` chains the two (Decision 4). Running this task alone

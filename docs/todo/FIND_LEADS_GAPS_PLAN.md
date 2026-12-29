@@ -75,7 +75,8 @@ chance, other.
   has: a kind of comparison, a check, or too few images with it. If it insists, it goes to the maintainer.
 - The question resumes the first turn's session (`follow_up`), as a stage of its own (`asking`) after the second turn.
 - Every gap is a `gap` row in the run's ledger. `leads_gap_shown` decides which the analyst sees: a missing measure or
-  missing data from the first turn. `pixi run leads-gaps -- <project>` prints all of them, grouped.
+  missing data from the first turn. `pixi run leads-gaps` prints all of them over every project, grouped,
+  and names the runs that were never asked (from before this, stopped or failed): no gap there means nothing.
 - A missing measure counts as answered when the run compared the same cells on the measure of the same name at another
   level (`area`, `area.mean`; `live.cell.speed`, `live.track.speed`). Names that only look alike never match, so CD8 is not
   taken for CD4; a misspelling stays listed.

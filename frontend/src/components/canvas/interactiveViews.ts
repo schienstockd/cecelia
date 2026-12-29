@@ -63,10 +63,8 @@ export interface InteractiveView {
   // on that plugin's custom module page. A separate opt-in rather than "any registered id", for two
   // reasons a plugin author cannot be expected to know: that page is the SUMMARY canvas, which renders
   // the population picker and nothing else, so a view wanting the cluster manager or the model vault
-  // would be handed the wrong rail (ratcheted below); and `trackScheme` MUTATES, so it must not
-  // become a panel a manifest can request. Flagging one makes its ID public — see the registry comment.
-  // (It was `trackCorrection` when this rule was written; the timeline replaced that worklist and
-  // inherited the rule, which is the point of stating it about the BEHAVIOUR rather than the id.)
+  // would be handed the wrong rail (ratcheted below); and `trackScheme` WRITES (a flag called
+  // fine), so it must not become a panel a manifest can request. Flagging one makes its ID public — see the registry comment.
   pluginPage?: boolean
   // A sentence the board's figure legend adds after the view's own (`collectLegends`), from the panel's
   // saved state — the image strip states its display ranges (utils/panelLegend → stripDisplayLine).
@@ -185,10 +183,10 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
     answers: 'Can this tracking be trusted?',
     component: TrackDiagnosticsView, trackPage: true, category: 'checks', sketch: 'trackCheck',
                       analysisBoard: true, workbench: true, rail: 'pops', popTypes: TRACK_FAMILIES, pluginPage: true },
-  // Tracks as LANES OVER FRAMES — the correction workspace (docs/todo/TRACK_SCHEME_PLAN.md). This
-  // REPLACED the `trackCorrection` worklist, deleted with it: that surface drew each candidate on
+  // Tracks as LANES OVER FRAMES — an overview with the scan's flags (docs/todo/TRACK_SCHEME_PLAN.md);
+  // tracks are corrected in the viewer. This REPLACED the `trackCorrection` worklist, deleted with it: that surface drew each candidate on
   // SPATIAL axes and so could not answer the question every join turns on — are these two tracks in
-  // the same frames? Track page only, because it MUTATES and the board is read-only
+  // the same frames? Track page only, because it writes the flags called fine and the board is read-only
   // (docs/ANALYSIS.md); it is registered rather than hand-mounted so it gets the InteractivePanel
   // chrome (title bar, drag, resize, collapse, persist) that a hand-mount silently skips.
   // Motif cards — one card per motif class discovered in the image's cells h5ad. Server enumerates
@@ -283,9 +281,8 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
  * with a correction panel's state in it). So a retired key must MAP, not vanish. Same contract as
  * `SPEC_ALIASES` in plots/popTypes.ts and `KIND_ALIASES` in ClusterPlots.
  *
- * `trackCorrection` → `trackScheme`: the worklist was replaced by the timeline, which authors the
- * same ops onto the same queue, so a saved worklist panel becomes the thing that replaced it rather
- * than an empty slot.
+ * `trackCorrection` → `trackScheme`: the worklist was replaced by the timeline, so a saved worklist panel becomes that
+ * rather than an empty slot.
  *
  * `umap` → `clusterMap`: the cluster view outgrew its one embedding (diffusion axes beside the UMAP,
  * docs/todo/TRACK_BEHAVIOUR_AXES_PLAN.md Decision 7). `BOARD_VIEW_ALIASES` in analysis_board_spec.jl

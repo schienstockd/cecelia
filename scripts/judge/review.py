@@ -251,6 +251,13 @@ def settle(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = (
             for it in items if not (it["kind"] == "work" and it["ref"] in agreed[1:])] if agreed else list(items)
 
 
+def waits_at_pr(row: dict) -> bool:
+    """A `left` row whose open PR a later run goes on from: its CI couldn't run (`ci-infra`), or a follow-up was cut
+    off (`limit`, not `resumed` yet)."""
+    return row.get("outcome") == "left" and (row.get("stage") == "ci-infra"
+                                             or row.get("stage") == "limit" and not row.get("resumed"))
+
+
 def queued_for_auto(record: dict) -> set[str]:
     """Bug ids the nights still have in hand, so a card would only ask the owner to start what the nightly window
     does anyway: every bug `auto_items` takes, every one that waits for verify, every bug whose PR waits on a CI
@@ -261,8 +268,7 @@ def queued_for_auto(record: dict) -> set[str]:
     queued = {r for it in auto_items(record) for r in it.get("refs") or [it["ref"]]}
     for b in record.get("bugs", []):
         row = tried.get(b["key"]) or {}
-        if row.get("outcome") == "left" and (row.get("stage") == "ci-infra"
-                                             or row.get("stage") == "limit" and not row.get("resumed")):
+        if waits_at_pr(row):
             queued.add(b["id"])
         elif not b.get("verify") and not b["asked"] and not b["own"] and not b.get("stranded"):
             queued.add(b["id"])
@@ -341,8 +347,8 @@ def _staged_line(tree: pathlib.Path, bugs: _t.Sequence[dict]) -> str:
 def fix_brief(record: dict, bug: dict) -> str:
     """The opening prompt of a fix session: the bug, what verify found, and how to work it."""
     lines = [f"Work bug {bug['id']} from {LIST}.", "", *_bug_lines(bug), "",
-             f"This brief is the whole task: don't read the issue. Say `Fixes #{bug['number']}` in the PR's description, "
-             "so merging it closes the issue."]
+             "This brief is the whole task: don't read the issue. Start the PR's description with "
+             f"`- Fixes #{bug['number']}: **fixed** — <what now works, in one sentence>`: merging it closes the issue."]
     tree = auto_tree(bug)
     where = _staged_line(tree, [bug]) if tree else _worktree_line("fix-" + bug["key"])
     lines += ["", "Confirm it on origin/main first. If it isn't real, say so and stop; I'll answer it won't-fix. "
@@ -365,7 +371,8 @@ def bundle_brief(record: dict, bugs: _t.Sequence[dict]) -> str:
               f"won't-fix. Then {where} Fix the real ones there, "
               "including every sibling call site with the same shape, add a test per fix that fails without it, "
               "run the matching tests, `pixi run test-ratchets` and recital. This brief is the whole task: don't read the "
-              "issues. Put one `Fixes #N` line in the PR's description for each bug it fixes, and none for the others: "
+              "issues. Start the PR's description with one line for each bug it fixes, `- Fixes #N: **fixed** — <what now works, in one "
+              "sentence>`, and none for the others: "
               "merging it closes those issues. "
               "End by listing which you fixed and which you left, and why. Ask before committing, as usual."]
     return "\n".join(lines)

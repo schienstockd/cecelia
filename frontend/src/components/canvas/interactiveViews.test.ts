@@ -129,7 +129,7 @@ describe('interactive view surface flags', () => {
     for (const path of paths)
       for (const v of MANIFESTS[path].contributions?.views ?? []) {
         declared++
-        // `pluginPage`, not merely registered: naming `trackScheme` would put a MUTATING view on
+        // `pluginPage`, not merely registered: naming `trackScheme` would put a view that WRITES on
         // a plugin's page, and naming a view with a rail this canvas does not render draws nothing.
         expect(isPluginView(v.view), `${path} names the view "${v.view}"`).toBe(true)
       }
@@ -169,7 +169,7 @@ describe('interactive view surface flags', () => {
       expect(SUMMARY_CANVAS_RAILS, `view "${key}"`).toContain(railFor(key))
       if (railFor(key) === 'pops') expect(popTypesFor(key).length, `view "${key}"`).toBeGreaterThan(0)
     }
-    expect(flagged).not.toContain('trackScheme')               // mutates
+    expect(flagged).not.toContain('trackScheme')               // writes the flags called fine
     expect(flagged).not.toContain('filmstrip')                 // its frames would live only in the panel
     expect(flagged).toEqual(expect.arrayContaining(['figure', 'runs']))
     expect(flagged).not.toContain('images')                    // the page's own image table lists the set

@@ -1088,6 +1088,11 @@ end
                                                                      Dict("op" => "points.add")]))
     @test Cecelia._mr_correction_text("tracking.correct", [p]) ==
           "Tracks were corrected by hand: 2 track-point removals and 1 track-point addition."
+    # the same, made in the viewer
+    v = Dict{String,Any}("fun" => "tracking.update_tracks", "status" => "done",
+                         "params" => Dict{String,Any}("trackOps" => [Dict("op" => "track_start"), Dict("op" => "track_add"), Dict("op" => "track_add")]))
+    @test Cecelia._mr_correction_text("tracking.update_tracks", [v]) ==
+          "Tracks were corrected by hand: 1 new track and 2 track-point additions."
 end
 
 @testset "Methods sections — every correction session on a label set counts, not only the newest" begin

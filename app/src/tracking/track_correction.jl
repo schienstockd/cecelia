@@ -142,7 +142,12 @@ function _add_points!(df::DataFrame, labels, tid::Union{Nothing,Integer})::Strin
     # so it becomes a root. One that already existed keeps the lineage it has and the added cells
     # adopt it — resetting the target to root here would silently orphan a track that has a real
     # parent just because the user attached one more cell to it.
-    isempty(prior) ? _reset_lineage_to_root!(df, target) : _copy_lineage_from!(df, target, rows)
+    if isempty(prior)
+        _reset_lineage_to_root!(df, target)
+        _give_source!(df, rows, _only_source(df))
+    else
+        _copy_lineage_from!(df, target, rows)
+    end
     _move_daughters!(df, _emptied(before, df, target))
     "added $(length(rows)) cell(s) to track $target"
 end
@@ -186,6 +191,8 @@ function _join_tracks!(df::DataFrame, a::Integer, b::Integer)::String
                               join(Int.(overlap), ", ") *
                               " — they cannot be one cell; untrack the duplicates first")
 
+    # a track started by hand in a table of several track sets has no set until it joins one
+    TRACK_SOURCE_OBS in names(df) && _give_source!(df, rows_a, df[!, TRACK_SOURCE_OBS][first(rows_b)])
     for r in rows_b
         df[r, :track_id] = Float64(a)
     end
@@ -272,6 +279,21 @@ function _untrack_rows!(df::DataFrame, rows)
             c == _TRACK_STATE_COL && continue
             c in names(df) && (df[r, Symbol(c)] = NaN)
         end
+    end
+end
+
+# The one track set of the table; missing when it has several or none.
+function _only_source(df::DataFrame)
+    TRACK_SOURCE_OBS in names(df) || return missing
+    all = unique(skipmissing(df[!, TRACK_SOURCE_OBS]))
+    length(all) == 1 ? only(all) : missing
+end
+# Those of `rows` without a track set belong to `source` now, so tracking again and deleting the set take them too.
+function _give_source!(df::DataFrame, rows, source)
+    ismissing(source) && return
+    col = df[!, TRACK_SOURCE_OBS]
+    for r in rows
+        ismissing(col[r]) && (col[r] = source)
     end
 end
 
@@ -525,6 +547,20 @@ function track_link_daughters(df::DataFrame, track_id::Integer, label::Integer):
     born, up = _mothers(linked)
     last_t = maximum(linked[_rows_of_track(linked, a), :centroid_t])
     sort!([id for (id, m) in up if m == a && linked[born[id], :centroid_t] <= last_t])
+end
+
+"""
+    track_add_family(df, track_id, t) -> @NamedTuple{daughters::Vector{Int}, mother::Int}
+
+What a cell put into `track_id` at frame `t` leaves side by side in its family: the `daughters` born by then, whose
+mother she is, and the `mother` (0 for none) who still has a cell at or after a `t` before the track's first cell.
+"""
+function track_add_family(df::DataFrame, track_id::Integer, t::Real)::@NamedTuple{daughters::Vector{Int}, mother::Int}
+    a, (born, up) = Int(track_id), _mothers(df)
+    haskey(born, a) || return (daughters = Int[], mother = 0)
+    ts, m = df[!, :centroid_t], up[a]
+    beside = m != 0 && t < ts[born[a]] && any(>=(t), ts[_rows_of_track(df, m)])
+    (daughters = sort!([id for (id, x) in up if x == a && ts[born[id]] <= t]), mother = beside ? m : 0)
 end
 
 # ── Journal sidecar: {task_dir}/corrections/{value_name}.json ────────────────────
@@ -960,8 +996,8 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
                 (Float64(touch_frames) - (x.t_split - x.t_end) + 1) / Float64(touch_frames),
             "one object with track $(x.k) from t=$(x.t_end + 1), track $(x.c) leaves at t=$(x.t_split)",
             "Tracks $(x.a) and $(x.k) touch and are one object until track $(x.c) leaves at t=$(x.t_split); " *
-            "its size is wrong until then. Check which cell is which. If they changed places, swap $(x.k) and " *
-            "$(x.c) at t=$(x.t_split) first. Then join $(x.a) and $(x.c)."))
+            "its size is wrong until then. Check which cell is which, then link $(x.a) to track $(x.c). If they changed " *
+            "places, link $(x.a) to track $(x.k) at t=$(x.t_split) and $(x.k) to track $(x.c)."))
     end
     touch_pairs = Set((x.a, x.c) for x in touched)     # flagged once, by the kind that says more
 
@@ -988,7 +1024,7 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
                     "ends t=$(Int(t_end)) → track $b starts $(dt)f later, $(round(d; digits = 1)) µm",
                     "Track $tid ends at t=$(Int(t_end)); track $b starts $(dt) frame(s) later, " *
                     "$(round(d; digits = 1)) µm away — $(round(d / scale; digits = 1))× a normal " *
-                    "step. Check they are the same cell, then join."))
+                    "step. Check they are the same cell, then link them."))
             end
         end
     end
@@ -1019,7 +1055,7 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
                 "Track $tid jumps $(round(s; digits = 1)) µm into t=$(Int(t_at)) — " *
                 "$(round(s / med; digits = 1))× its usual step" *
                 (length(run) > 1 ? " ($(length(run)) suspect steps in a row)" : "") *
-                ". If that is a different cell, split it here."))
+                ". If that is a different cell, break it here."))
         end
     end
 
@@ -1031,7 +1067,7 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
             [tid], first(p)[1], first(p)[2],
             Float64(min_len - length(p)) / min_len,
             "only $(length(p)) timepoint(s)",
-            "Track $tid is too short to measure. Join it to a neighbour, or remove it."))
+            "Track $tid is too short to measure. Link it to a neighbour, or remove it."))
     end
 
     sort!(out; by = i -> -i.severity)

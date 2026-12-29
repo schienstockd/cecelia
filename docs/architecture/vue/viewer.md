@@ -9,11 +9,11 @@ The viewer is `lib/webgpu`, `utils/viewer`, `components/viewerWindow`. Below: wh
 ```mermaid
 flowchart LR
   subgraph V["viewer"]
-    components_viewerWindow["components/viewerWindow<br/><small>28 files</small>"]
+    components_viewerWindow["components/viewerWindow<br/><small>29 files</small>"]
     lib_webgpu["lib/webgpu<br/><small>15 files</small>"]
-    utils_viewer["utils/viewer<br/><small>28 files</small>"]
+    utils_viewer["utils/viewer<br/><small>29 files</small>"]
   end
-  utils_viewer -->|24| utils__flat_["utils (flat)"]
+  utils_viewer -->|25| utils__flat_["utils (flat)"]
   components_viewerWindow -->|19| utils__flat_["utils (flat)"]
   lib_webgpu -->|14| utils__flat_["utils (flat)"]
   components_viewerWindow -->|13| components__flat_["components (flat)"]
@@ -24,9 +24,10 @@ flowchart LR
   utils_viewer -->|2| plots["plots"]
   utils_viewer -->|2| stores["stores"]
   components_viewerWindow -->|1| components__other_["components (other)"]
+  components_viewerWindow -->|1| components_plots["components/plots"]
   utils_viewer -->|1| lib__flat_["lib (flat)"]
-  modules["modules"] -.->|48| V
-  composables["composables"] -.->|32| V
+  modules["modules"] -.->|49| V
+  composables["composables"] -.->|35| V
   stores["stores"] -.->|9| V
   components__other_["components (other)"] -.->|4| V
   components_plots["components/plots"] -.->|3| V

@@ -212,7 +212,8 @@ answers 409 with the current state, so two windows can't edit over each other. A
   one most under the line. The smaller part gets a new id, `cell`; `from` is the cell cut
 - `fill` `{t, selected, keepNeighbours?}` — the planes missing between those the cell is on
 - `merge` `{t, ids, into}` / `delete` `{t, ids}` — every plane of those cells at `t`
-- `track_link`, `track_give_back`, `track_break`, `track_points_remove`, `track_remove`, `track_retire`: `_track_action!`.
+- `track_link`, `track_give_back`, `track_break`, `track_points_remove`, `track_remove`, `track_start`, `track_add`,
+  `track_retire`: `_track_action!`.
   These, and `draw` with `trackId`, send `trackStamp`, the state's `tracks.stamp`: 409 when the tracks are others now
 - `undo` / `redo`
 - `open` `{t, z}` — before the first edit: starts the log, which reads the whole mask once

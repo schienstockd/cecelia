@@ -159,7 +159,7 @@ makes wrong.
   - The nights skip missing tests (`tv-…`) and leave their issues as they are, for good (D3). One night before S5 they were 7 of the 12 bugs worked.
   - A question for the maintainer stays a label (`decide`). One of the maintainer's own issues joins with the label
     `bug`, and is never closed by an answer of verify's: it asks instead.
-  - The findings-flow chart is gone: it was drawn from the bug records. The weekly chart's panel c counts the open
+  - The findings-flow chart is gone: it was drawn from the bug records. The weekly chart's issue panel counts the
     issues instead.
   - A stranded commit is an issue labelled `decide`, not a bug record; it closes itself once landed or deleted. No
     agent verifies or fixes it.

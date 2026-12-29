@@ -21,9 +21,9 @@ def _gap(missing, kind, text, measure="", lag="", times=1, source="claude", turn
 class LeadsGaps(unittest.TestCase):
     def test_groups_over_runs_and_levels(self):
         ledgers = {
-            "r1": [_gap("comparison", "event", "Do cells slow down after a contact?", "live.cell.speed", "2 min"),
+            "P1/r1": [_gap("comparison", "event", "Do cells slow down after a contact?", "live.cell.speed", "2 min"),
                    _gap("data", "", "Only 2 replicates hold both", "area", times=5, source="refused")],
-            "r2": [_gap("comparison", "event", "Do cells speed up after a pause?", "live.track.speed"),
+            "P2/r2": [_gap("comparison", "event", "Do cells speed up after a pause?", "live.track.speed"),
                    {"row": "refused", "code": "engine", "asked": {}, "reason": "This could not be computed"},
                    {"row": "refused", "code": "request", "asked": {}, "reason": "Name the measure"}],
         }
@@ -32,19 +32,40 @@ class LeadsGaps(unittest.TestCase):
         self.assertEqual([(g["missing"], g["kind"], g["measure"], len(g["runs"]), g["times"]) for g in groups],
                          [("comparison", "event", "speed", 2, 2), ("data", "", "area", 1, 5)])
         self.assertEqual(groups[0]["texts"], ["Do cells slow down after a contact? (2 min)", "Do cells speed up after a pause?"])
-        self.assertEqual(crashes, [{"run": "r2", "reason": "This could not be computed"}])
+        self.assertEqual(crashes, [{"run": "P2/r2", "reason": "This could not be computed"}])
 
-    def test_reads_a_project_and_says_when_there_is_none(self):
+    def test_names_the_runs_that_were_not_asked(self):
+        out = leads_gaps.report({"P1/none": [{"row": "gapsAsked", "error": ""}, {"row": "end", "state": "done"}],
+                                 "P1/answered": [_gap("comparison", "event", "Do cells slow down after a contact?")],
+                                 "P1/old": [{"row": "refused", "asked": {}, "reason": "r"}, {"row": "end", "state": "done"}],
+                                 "P1/failed": [{"row": "gapsAsked", "error": "Claude did not answer"}]})
+        self.assertIn("2 run(s) were not asked", out)
+        self.assertTrue(out.endswith("P1/old, P1/failed"))
+
+    def test_two_projects_come_before_many_runs_of_one(self):
+        often, wide = _gap("comparison", "event", "Often?"), _gap("comparison", "spread", "Wide?")
+        ledgers = {"P1/r1": [often], "P1/r2": [often], "P1/r3": [often, wide], "P2/r1": [wide]}
+        self.assertEqual([g["kind"] for g in leads_gaps.group(ledgers)[0]], ["spread", "event"])
+
+    def test_reads_every_project_or_those_named(self):
         with tempfile.TemporaryDirectory() as d:
-            folder = pathlib.Path(d) / "P1" / "leads"
+            folder, other = (pathlib.Path(d) / p / "leads" for p in ("P1", "P3"))
             folder.mkdir(parents=True)
+            other.mkdir(parents=True)
+            (pathlib.Path(d) / "P2").mkdir()   # never searched
             row = json.dumps(_gap("measure", "other", "Do cells carry CD69?", "CD69"), ensure_ascii=False)
             (folder / "r1.jsonl").write_text(row + "\n" + row[:20], encoding="utf-8")   # cut off in its last line
+            (other / "r1.jsonl").write_text(row + "\n", encoding="utf-8")   # the same run id in another project
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 self.assertEqual(leads_gaps.main(["P1", "--projects-dir", d]), 0)
                 self.assertEqual(leads_gaps.main(["P2", "--projects-dir", d]), 1)
-            self.assertIn("measure · other · cd69  [1 run(s), 1x]", out.getvalue())
+                both = io.StringIO()
+                with contextlib.redirect_stdout(both):
+                    self.assertEqual(leads_gaps.main(["--projects-dir", d]), 0)
+            self.assertIn("measure · other · cd69  [1 run(s), 1x: P1]", out.getvalue())
+            self.assertIn("2 run(s) in 2 project(s)", both.getvalue())
+            self.assertIn("measure · other · cd69  [2 run(s), 2x: P1, P3]", both.getvalue())
             self.assertIn("No Find leads runs", err.getvalue())
 
 
