@@ -639,7 +639,9 @@ session's conversation in the same terminal (`Ctrl+Z` returns to the list) and n
 session still running: `Esc` returns from there (`Ctrl+Z` suspends the console, `fg` brings it back); `g` opens the PR
 on GitHub, `h` holds the row (`until #123` in the reason ends the hold when that PR merges), `d` marks merged or idle work
 done. Merged PRs, and sessions that ended without a PR before the list was first opened, stay in one folded line, *to look
-over*, until `d`. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked
+over*, until `d`; `d` on one merged PR, or on its idle session, also stops that background session (`claude stop`, the conversation is
+kept), unless it works, asks something, is on hold or has other work open; the pane says so, with the end of its last reply, and only
+while that is on screen does `d` stop it. A window is yours to close. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked
 session that did not start and an unread request ledger stand under the title. Holds and dones are files in
 `~/.cecelia-effectiveness/work/`; the rest is read anew every 30 s. `-- --work` prints the list once; without keys
 (`-- --no-follow`, Windows) the console draws the older dashboard. Design: `docs/todo/WORK_LIST_PLAN.md`.

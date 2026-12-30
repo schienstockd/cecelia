@@ -14,6 +14,7 @@ import itertools
 import json
 import pathlib
 import re
+import subprocess
 import typing as _t
 
 from cecelia.utils.atomic_io import write_atomic, write_json_atomic
@@ -21,6 +22,7 @@ from cecelia.utils.atomic_io import write_atomic, write_json_atomic
 from . import park
 from .agents import AgentRow, agent_rows, ci_state, pr_by_branch
 from .auto_run import parse_time
+from .claude_cli import resolve_claude_bin
 from .claude_sessions import claude_home, job_state, live_sessions
 from .git_context import branch_worktrees, merge_conflicts, merged_prs_since, pr_url_state, recent_prs
 from .state import state_dir
@@ -61,6 +63,7 @@ class Work:
     worktree: str = ""        # the folder of the checkout it is in
     asks: tuple[str, ...] = ()   # every question of that conversation's last reply
     stamp: str = ""           # what a "done" was given for: it counts only while this is the same
+    over: tuple[str, ...] = ()   # the background sessions of merged work with nothing left to do: "done" stops them
 
 
 # ── What the maintainer said ────────────────────────────────────────────────────────────────
@@ -186,16 +189,37 @@ class Conflicts:
         return out
 
 
-def questions(session_id: str, home: pathlib.Path | None = None) -> list[str]:
-    """The lines of the session's last reply that end in `?`: what it asks, also when it goes on after
-    the question. [] once anything was typed after that reply."""
+def last_reply(session_id: str, home: pathlib.Path | None = None) -> list[str]:
+    """The lines of the session's last reply, without markup. [] once anything was typed after it."""
     turn = park._last_turn(session_id, home) or {}
     if turn.get("type") != "assistant":
         return []
     text = "\n".join(str(b.get("text") or "") for b in (turn.get("message") or {}).get("content") or []
                      if isinstance(b, dict) and b.get("type") == "text")
-    lines = (line.strip().strip("*_`> ") for line in text.splitlines())
-    return [re.sub(r"[*`]", "", line) for line in lines if line.rstrip(")").endswith("?")]
+    lines = (re.sub(r"[*`]", "", line.strip().strip("*_`> ")) for line in text.splitlines())
+    return [line for line in lines if line]
+
+
+def questions(session_id: str, home: pathlib.Path | None = None) -> list[str]:
+    """The lines of the session's last reply that end in `?`: what it asks, also when it goes on after
+    the question."""
+    return [line for line in last_reply(session_id, home) if line.rstrip(")").endswith("?")]
+
+
+def stop_over(session_id: str, run: park.Runner = subprocess.run, home: pathlib.Path | None = None) -> bool:
+    """Stop a background session of a merged PR (`Work.over`): whether it has ended. The row can be older than the
+    session's last turn, so it is asked again first: one that works, asks something, hit a limit or
+    has a wake-up or a task pending stays."""
+    claude, agents = resolve_claude_bin(), park.background_agents(run)
+    live = next((a for a in agents or () if a.get("sessionId") == session_id and a.get("pid")), None)
+    if claude is None or live is None:
+        return agents is not None and live is None
+    job = job_state(str(live.get("id")), home)
+    pending = job.get("inFlight") or {}
+    if (live.get("kind") != "background" or live.get("status") != "idle" or questions(session_id, home)
+            or job.get("needs") or job.get("selfWake") or pending.get("tasks") or pending.get("queued") or park.limit_stop(session_id, home) is not None):
+        return False
+    return park.stop_run(str(live["id"]), claude, run)
 
 
 class Snapshot(_t.NamedTuple):
@@ -409,6 +433,21 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
                  r.session_id, r.name, r.bg, r.branch or "", r.worktree or "", tuple(asks.get(r.session_id, ())),
                  r.recap[0] if r.recap else r.status))
         placed.add(r.session_id)
+
+    # Idle in the background, with no open PR and not on a branch that has yet to get one.
+    idle = {w.session_id for w in out if w.section == IDLE and w.bg}
+    merged = {p["number"] for p in prs if p.get("state") == "MERGED" and _reached_main(p, by_branch)}
+    unlanded = {p["number"] for p in prs if p.get("state") in ("OPEN", "MERGED")} - merged
+    stays = {j.session_id for j in jobs if j.blocked or j.prs & unlanded} | set(limit_stops or ())
+    over = {r.session_id for r in rows if r.session_id in idle - stays
+            and (r.pr in merged or r.branch in (None, "main"))}
+    merged_one = {r.session_id for r in rows if r.pr in merged} | {j.session_id for j in jobs if j.prs & merged}
+    for i, w in enumerate(out):
+        if w.section == MERGED:
+            ends = {r.session_id for r in rows if r.pr == w.pr} | {j.session_id for j in jobs if w.pr in j.prs}
+            out[i] = dataclasses.replace(w, over=tuple(sorted(ends & over)))
+        elif w.session_id in over & merged_one:
+            out[i] = dataclasses.replace(w, over=(w.session_id,))
 
     # Sessions that run nowhere now: what they left must not vanish with them.
     ended = [(r["session"], r.get("name"), PARKED, PARKED_WHY) for r in parked]

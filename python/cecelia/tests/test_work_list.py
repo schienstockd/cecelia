@@ -165,6 +165,36 @@ class SessionRowTest(unittest.TestCase):
                      parked=[{"session": "s", "name": "w", "branch": "feat/a"}])
         self.assertEqual([(w.pr, w.why) for w in got], [(3536, "green, not set to merge"), (None, "Go?")])
 
+    def test_only_an_idle_background_session_with_nothing_else_open_is_over_with_its_pr(self):
+        pr, other = _merged(7, "c"), _pr(8, "b")
+        row, job = _on(pr, "s", bg=True), Job("s", "s", frozenset({7}))
+
+        def over(row, job=job, prs=(pr, other), **kw):
+            return next(w for w in _build(prs, [row], jobs=[job], **kw) if w.pr == 7).over
+        moved = lambda branch: dataclasses.replace(row, branch=branch, pr=None, pr_state=None)
+        self.assertEqual(over(row), ("s",))
+        self.assertEqual(over(moved("main")), ("s",))   # its worktree is gone already
+        self.assertEqual(over(moved("feat/next")), ())
+        own = lambda row, jobs: next(w for w in _build([pr], [row], jobs=jobs) if w.key == "session-s").over
+        self.assertEqual(own(row, []), ("s",))
+        self.assertEqual(own(moved("main"), [job]), ("s",))
+        closed = _pr(7, "c", state="CLOSED")
+        self.assertEqual({w.over for w in _build([closed], [_on(closed, "s", bg=True)], jobs=[job])}, {()})
+        stacked = _merged(7, "c", baseRefName="b")
+        kept = _build([stacked, other], [_on(stacked, "s", bg=True)], jobs=[job])
+        self.assertEqual({w.over for w in kept}, {()})   # merged into an open PR, not into main
+        landed = _merged(6, "main-one")
+        kept = _build([stacked, other, landed], [_on(landed, "s", bg=True)], jobs=[Job("s", "s", frozenset({6, 7}))])
+        self.assertEqual({w.over for w in kept}, {()})
+        self.assertEqual(own(moved("main"), []), ())   # nothing of it merged: `d` only marks it
+        self.assertEqual(over(dataclasses.replace(row, bg=False)), ())
+        self.assertEqual(over(dataclasses.replace(row, status="busy")), ())
+        self.assertEqual(over(row, asks={"s": ["Shall I go on?"]}), ())
+        self.assertEqual(over(row, limit_stops={"s": "usage limit"}), ())
+        self.assertEqual(over(row, dataclasses.replace(job, blocked="look at the images")), ())
+        self.assertEqual(over(row, Job("s", "s", frozenset({7, 8}))), ())
+        self.assertEqual(over(row, parked=[{"session": "s", "branch": "c"}]), ())
+
     def test_old_merges_are_not_loaded_as_a_backlog(self):
         self.assertEqual(_build([_merged(3500, "a", "2026-12-28T10:00:00Z")]), [])
 
@@ -209,6 +239,29 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(questions("abc", self.dir), ["1. Eight fixes: should I commit them?", "2. Close #3342?"])
         path.write_text(json.dumps(said) + "\n" + json.dumps(typed) + "\n", encoding="utf-8")
         self.assertEqual(questions("abc", self.dir), [])
+
+    def test_a_session_is_asked_again_right_before_it_is_stopped(self):
+        # an entry of `claude agents --json`, 2.1.358
+        entry = {"pid": 3309896, "id": "3f41346d", "cwd": "/w", "kind": "background", "startedAt": 1798591135518,
+                 "sessionId": "3f41346d-b9db", "name": "run", "status": "idle", "state": "done"}
+
+        none = {"tasks": 0, "queued": 0, "kinds": [], "drainableMonitors": 0}
+
+        def stops(asks=(), needs=None, limit=None, wake=None, flight=none, **fields):
+            run = lambda argv, **_kw: subprocess.CompletedProcess(argv, 0, json.dumps([{**entry, **fields}]))
+            with mock.patch.object(work, "resolve_claude_bin", return_value="claude"), \
+                    mock.patch.object(work.park, "resolve_claude_bin", return_value="claude"), \
+                    mock.patch.object(work, "questions", return_value=list(asks)), \
+                    mock.patch.object(work, "job_state", return_value={"needs": needs, "selfWake": wake, "inFlight": flight}), \
+                    mock.patch.object(work.park, "limit_stop", return_value=limit), \
+                    mock.patch.object(work.park, "stop_run", return_value=True) as stop:
+                return work.stop_over("3f41346d-b9db", run), [c.args[0] for c in stop.call_args_list]
+        self.assertEqual(stops(), (True, ["3f41346d"]))
+        self.assertEqual(stops(sessionId="another"), (True, []))   # ended by itself
+        for kept in ({"status": "busy"}, {"status": "shell"}, {"kind": "interactive"}, {"asks": ["Go on?"]},
+                     {"needs": "look"}, {"limit": object()}, {"wake": True}, {"flight": {**none, "tasks": 1}},
+                     {"flight": {**none, "queued": 1}}):
+            self.assertEqual(stops(**kept), (False, []), kept)
 
     def test_prs_that_conflict_only_with_each_other(self):
         run = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=self.dir,
@@ -361,6 +414,78 @@ class ViewTest(unittest.TestCase):
         view.press("d")
         self.assertEqual(apply_notes(asks("t1"), load_notes(self.dir)), [])
         self.assertEqual(len(apply_notes(asks("t2"), load_notes(self.dir))), 1)
+
+    def test_done_on_a_merged_pr_stops_its_background_session(self):
+        pr = _merged(7, "c")
+        snap = Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)]), dt.datetime.now(dt.timezone.utc))
+        said_last = mock.patch.object(work, "last_reply", return_value=["Merged.", "The write-up is still to do."])
+        said_last.start()
+        self.addCleanup(said_last.stop)
+        for ends, said in ((True, "stopped its session"), (False, "still open")):
+            view = self.make(snap)
+            view._selected = FOLDED
+            view.press("right")
+            view.press("down")
+            self.assertEqual(view._selected, "pr-7")
+            self.assertRegex(self.shown(view), r"d stops +bg-run, whose last reply ends: Merged. The write-up is still to do")
+            with mock.patch.object(work, "stop_over", return_value=ends) as stop:
+                view.press("d")
+                view._stopping.join(5)
+            self.assertEqual([c.args[0] for c in stop.call_args_list], ["bg-run"])
+            self.assertIn(said, self.shown(view))
+            self.assertEqual([w.key for w in view._works], [] if ends else ["session-bg-run"])
+            work.save_note("pr-7", None, self.dir)
+        view = self.make(snap)
+        with mock.patch.object(work, "stop_over", return_value=True) as stop:
+            view._selected = FOLDED
+            view.press("d")   # many at once, their last words unseen
+            self.assertIsNone(view._stopping)
+            self.assertEqual([w.key for w in view._works], ["session-bg-run"])
+            for pane in ("f", None):   # not while another pane hides those words
+                if pane:
+                    view.press(pane)
+                view._selected = "session-bg-run"
+                self.shown(view)
+                view.press("d")
+                if pane:
+                    self.assertIsNone(view._stopping)
+                    self.assertNotIn("session-bg-run", load_notes(self.dir))   # it runs on, so its row stays
+                    view.press(pane)
+            view._stopping.join(5)
+        self.assertEqual([c.args[0] for c in stop.call_args_list], ["bg-run"])
+        work.save_note("pr-7", None, self.dir)
+        work.save_note("session-bg-run", work.hold_note("keep it"), self.dir)
+        view = self.make(snap)
+        view.press("right")
+        view._selected = "pr-7"
+        self.shown(view)
+        view.press("d")
+        self.assertIsNone(view._stopping)
+
+    def test_a_reply_that_does_not_fit_the_pane_does_not_count_as_shown(self):
+        pr = _merged(7, "c")
+        view = self.make(Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)])))
+        with mock.patch.object(work, "last_reply", return_value=["word " * 70 + "please decide on the name."]), \
+                mock.patch.object(work, "stop_over", return_value=True):
+            for width, height, fits in ((100, 40, True), (24, 30, False)):
+                view._snap = None
+                screen = view.render(width, height, use_colour=False)
+                self.assertEqual("on the name." in " ".join(screen.split()), fits)
+                view.press("d")
+                self.assertEqual(view._stopping is not None, fits)
+                if fits:
+                    view._stopping.join(5)
+                view._stopping, view._stopped = None, {}
+                work.save_note("session-bg-run", None, self.dir)
+
+    def test_a_session_that_could_not_be_stopped_keeps_its_row(self):
+        pr = _merged(7, "c")
+        view = self.make(Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)]), dt.datetime.now(dt.timezone.utc)))
+        self.assertEqual(view._selected, "session-bg-run")
+        with mock.patch.object(work, "stop_over", return_value=False):
+            view.press("d")
+            view._stopping.join(5)
+        self.assertIn("session-bg-run", [w.key for w in view._works])
 
     def test_the_selected_row_is_one_bar_across_the_screen(self):
         frame = self.view.render(100, 30).splitlines()

@@ -12,6 +12,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import threading
 import typing as _t
 
 from . import park, work
@@ -95,17 +96,24 @@ class WorkView:
         self._back = ""          # the row to go back to when that closes
         self._full = False       # the row's pane shows every finding with its text
         self._offset, self._page = 0, 1   # how far the pane is scrolled, and by how much a key does
+        self._told = ""          # the row whose pane, with what `d` stops, is on screen
+        self._stop_lines = 0     # how many lines that takes, at the top of the pane
+        self._last: dict[str, str] = {}   # the end of each such session's last reply, per reading
+        self._stopping: threading.Thread | None = None
+        self._stopped: dict[str, _dt.datetime] = {}   # when `d` stopped a session, until a reading knows it
         self.message = ""
 
     def _load(self) -> None:
         got = _t.cast("list[work.Snapshot]", self._cache.get())
         if got and got[0] is not self._snap:
-            self._snap = got[0]
+            self._snap, self._last = got[0], {}
             self._note()
 
     def _note(self) -> None:
         if self._snap is not None:
-            self._works = work.apply_notes(self._snap, work.load_notes(self._folder))
+            at = self._snap.at
+            gone = {f"session-{sid}" for sid, when in self._stopped.items() if at is None or at < when}
+            self._works = [w for w in work.apply_notes(self._snap, work.load_notes(self._folder)) if w.key not in gone]
 
     def _keys(self) -> list[str]:
         """The rows the cursor can stand on, top to bottom."""
@@ -265,11 +273,17 @@ class WorkView:
                 body = [_col(colour, x[13:], use_colour=use_colour) if colour else x[13:] for x in lines]
                 out.extend((first if i == 0 else " " * 13) + x for i, x in enumerate(body))
 
+        for sid in self._ends(w):
+            its = next((x for x in self._snap.works if x.key == f"session-{sid}"), w) if self._snap else w
+            if sid not in self._last:
+                self._last[sid] = " ".join(work.last_reply(sid)[-3:])[-400:]
+            field("d stops", f"{its.session_name}, whose last reply ends: {self._last[sid] or '(none to read)'}")
+        self._stop_lines = len(out)
         agent = self._agent(w)
         # a PR's row can wait for them without a question: green, and nobody set it to merge
         label = _WHY.get(w.section, "asks" if w.section == work.NEEDS_YOU and (w.asks or not w.pr) else "now")
         for text in w.asks if w.section == work.NEEDS_YOU and w.asks else (w.why,):
-            field("" if out else label, text, _COLOUR[w.section] if w.section != work.HOLD else "")
+            field("" if len(out) > self._stop_lines else label, text, _COLOUR[w.section] if w.section != work.HOLD else "")
         for text in w.notes:
             field("note", text)
         if w.session_id:
@@ -317,12 +331,16 @@ class WorkView:
             body = (_agent_detail(agent, width, use_colour=use_colour) if self._full and agent
                     else self._about(row, width, use_colour=use_colour))
         shown, self._offset, self._page = scroll_window(body, height - 1, self._offset, use_colour=use_colour)
+        if row and not self._pane and not (self._full and self._agent(row)) and not self._offset and (
+                len(body) < height or self._stop_lines < height - 1):   # the last line may be the scroll hint
+            self._told = row.key
         return [title, *shown]
 
     def render(self, width: int, height: int, *, use_colour: bool = True, judge_warning: str | None = None) -> str:
         """The screen in `height` rows: the title stays on top and the keys at the bottom, the cursor's
         line always shows, and the pane has what the list leaves, at least `PANE_ROWS` (two fifths for `f`, `l`)."""
         self._load()
+        self._told = ""
         head = [*self._head(width, judge_warning, use_colour=use_colour),
                 self._titles(width, use_colour=use_colour) if self._works else ""]
         lines, cursor = self.lines(width, use_colour=use_colour)
@@ -396,13 +414,45 @@ class WorkView:
             return self._hold(row)
         return None
 
+    def _ends(self, row: work.Work) -> list[str]:
+        """The sessions `d` on this row stops: those over with it, but one on hold."""
+        notes = work.load_notes(self._folder)
+        return [sid for sid in row.over if not (notes.get(f"session-{sid}") or {}).get("hold")]
+
     def _done(self, row: work.Work) -> None:
         if row.pr and row.stamp == "OPEN":
             self.message = f"#{row.pr} is still open: h puts it on hold"
             return
+        # only where the pane shows what each last said: a request without a `?` looks like nothing asked
+        over, said = self._ends(row), f"done: {row.title}"
+        if over and self._told != row.key:
+            if row.key == f"session-{row.session_id}":   # done would hide it while it runs on
+                self.message = "d stops this session too, so its last reply has to show below first: close f, l or →, or make the window taller"
+                return
+            over = []
         work.save_note(row.key, {"done": row.stamp}, self._folder)
         self._note()
-        self.message = f"done: {row.title}"
+        self.message = said
+        if not over:
+            return
+        # in a thread: a stop is waited for
+        what = "its session" if len(over) == 1 else f"its {len(over)} sessions"
+        self.message = f"{said} · stopping {what}"
+
+        def stop() -> None:
+            left = 0
+            for sid in over:
+                if work.stop_over(sid, self._run):
+                    self._stopped[sid] = _dt.datetime.now(_dt.timezone.utc)
+                else:
+                    left += 1
+            if left and row.session_id and row.key == f"session-{row.session_id}":
+                work.save_note(row.key, None, self._folder)   # it still runs: keep its row
+            self._note()
+            self.message = f"{said} · " + (f"{left} of {len(over)} still open: working, asking or waiting for something, or the stop failed" if left
+                                           else f"stopped {what}")
+        self._stopping = threading.Thread(target=stop, daemon=True)
+        self._stopping.start()
 
     def _hold(self, row: work.Work) -> _t.Callable[[], None] | None:
         if row.section == work.HOLD:

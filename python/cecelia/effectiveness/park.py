@@ -122,7 +122,7 @@ _BACKGROUNDED = re.compile(r"backgrounded\s*\S\s*([0-9a-f]{6,})")
 #: Seconds a new background session is watched for a crash on start, and between looks. The service
 #: writes a refused start's `failed` within milliseconds; a session that gets past it is running.
 START_WATCH, START_POLL = 3.0, 0.25
-#: Seconds to wait for a stopped background run to end (`_stop`): a resume before that can start a copy of
+#: Seconds to wait for a stopped background run to end (`stop_run`): a resume before that can start a copy of
 #: the session. And the copies one record may start before it is left alone.
 STOP_WAIT, MAX_COPIES = 15.0, 3
 _PROC = pathlib.Path("/proc")
@@ -358,7 +358,7 @@ def waiting_on_you(records: _t.Iterable[dict], busy: _t.Container[str] = (),
     return [(r, why) for r in records if r["session"] not in busy and (why := needs_you(r, home))]
 
 
-def _stop(short: str, claude: str, run: Runner) -> bool:
+def stop_run(short: str, claude: str, run: Runner) -> bool:
     """`claude stop` a background run by its short id and wait (`STOP_WAIT`) until it has ended: whether it has.
     It leaves the list up to a second before its process exits, and a resume in between can still start a
     copy, so both are waited for. A stop that hangs or can't run is one that didn't work, not the end of
@@ -479,7 +479,7 @@ def _copies_gone(rec: dict, claude: str, folder: pathlib.Path | None, run: Runne
     """Stop again each copy of the session still listed after its last stop (`_resume`): whether all are gone."""
     left = [c for c in rec.get("copied") or [] if not c["stopped"]]
     for copy in left:
-        copy["stopped"] = _now() if _stop(copy["id"], claude, run) else None
+        copy["stopped"] = _now() if stop_run(copy["id"], claude, run) else None
     if left:
         save(rec, folder)
     return all(c["stopped"] for c in left)
@@ -531,7 +531,7 @@ def _resume(rec: dict, live: dict | None, claude: str, message: str, folder: pat
     if not _copies_gone(rec, claude, folder, run):
         _failed(rec, "a copy of it is still running", folder, out)
         return None
-    if live is not None and not _stop(str(live.get("id")), claude, run):
+    if live is not None and not stop_run(str(live.get("id")), claude, run):
         _failed(rec, "its last run is still listed after a stop", folder, out)
         return None
     short = _launch(rec, [claude, "--bg", "--resume", rec["session"], message], rec.get("cwd") or None, folder,
@@ -539,7 +539,7 @@ def _resume(rec: dict, live: dict | None, claude: str, message: str, folder: pat
     if short is None or rec["session"].startswith(short):
         rec.pop("copies", None)
         return short
-    stopped = _now() if _stop(short, claude, run) else None
+    stopped = _now() if stop_run(short, claude, run) else None
     rec["copies"] = int(rec.get("copies") or 0) + 1
     rec.setdefault("copied", []).append({"at": _now(), "id": short, "stopped": stopped})
     _failed(rec, f"resuming it started a copy ({short}, {'stopped' if stopped else f'still listed: claude stop {short}'})", folder, out)
@@ -767,7 +767,7 @@ def finish(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
         live = by_session.get(rec["session"]) if rec["session"] else None
         if live is not None and (live.get("kind") != "background" or live.get("status") == "busy"):
             continue   # a window someone opened on it, or still finishing a turn
-        if not _copies_gone(rec, claude, folder, run) or live is not None and not _stop(str(live.get("id")), claude, run):
+        if not _copies_gone(rec, claude, folder, run) or live is not None and not stop_run(str(live.get("id")), claude, run):
             print(f"  wait  {rec.get('name') or rec['session'][:8]}: done, but it or a copy is still listed after a stop", file=out)
             continue
         mark_finished(rec, folder)
