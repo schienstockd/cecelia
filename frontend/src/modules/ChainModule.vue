@@ -24,7 +24,7 @@ import ComingSoonBadge from '../components/ComingSoonBadge.vue'
 import SummaryCanvas from '../components/canvas/SummaryCanvas.vue'
 import ConfirmDeleteButton from '../components/ConfirmDeleteButton.vue'
 import ParamRenderer from '../tasks/ParamRenderer.vue'
-import { clampParamsToSpec, storedValueFor, topLevelDefaults, withStoredValue,
+import { storedValueFor, topLevelDefaults, withStoredValue,
          withoutEntryUmDefaults } from '../tasks/paramValues'
 import { autoUmScale, finestPixelUm } from '../tasks/umRange'
 import CollapsibleSection from '../components/CollapsibleSection.vue'
@@ -60,6 +60,7 @@ import { nudgesSelection } from '../utils/typingTarget'
 import { undoKey } from '../utils/undoKey'
 import { useWindowListener } from '../composables/useKeepAlive'
 import { withChainProducedModels } from '../utils/chainModelOptions'
+import { stepSpecData, withStepSpec } from '../utils/chainStepSpec'
 import { waitingByNode, continueFrame } from '../utils/chainManual'
 import { chainRunsToCheck, continuedSteps, groupByImage, type PastChainRun, type PreflightProblem } from '../utils/chainPreflight'
 import { chainNameTaken } from '../utils/chainFromHistory'
@@ -716,6 +717,8 @@ async function loadChainList() {
   chainListLoading.value = true
   chainListFailed.value = false
   try {
+    await specsReady                     // the first chain listed is opened, and that merges the defaults
+    if (projectMeta.current?.uid !== uid) return     // switched meanwhile: that project's own call lists it
     // quiet: the catch below logs the failure itself
     const data = await getJson<{ chains: string[] }>('/api/chains', { query: { projectUid: uid }, quiet: true })
     chainNames.value = data.chains ?? []
@@ -803,10 +806,6 @@ async function applyTemplate(
 
   const newNodes: Node[] = tmpl.nodes.map((n, i) => {
     const def = allTaskDefs.value.find(d => d.fun_name === n.fn)
-    // Merge saved params over task-def defaults so nodes created before a param was added
-    // (or with empty params) still get sensible defaults rather than running with nothing.
-    // µm params left out: the server scales them to each image (`topLevelDefaults`)
-    const defaults: Record<string, unknown> = def ? topLevelDefaults(def) : {}
     return {
       id:       n.id,
       type:     n.scope === 'set' ? 'picnic' : 'task',
@@ -817,16 +816,8 @@ async function applyTemplate(
       data: {
         fn:              n.fn,
         scope:           n.scope,
-        manual:          !!def?.manual,   // a step the run waits at (docs/SCHEDULER.md → Manual steps)
-        // Clamped: a stored value outside a since-tightened min/max would fail validation on every run.
-        params:          def ? clampParamsToSpec(def, { ...defaults, ...n.params }) : { ...defaults, ...n.params },
         barrier_policy:  n.barrier_policy,
-        // '' is a REAL value meaning "inherit from the task spec" (chain.jl ChainNode) — every chain in
-        // a project stores '' unless the user overrode it. Do NOT invent a pool name here: this used to
-        // fall back to 'default', a pool that no longer exists (they were renamed cpu/gpu/io/hpc),
-        // so the config select got a value matching no option and rendered BLANK.
-        resource_pool:   n.resource_pool || def?.resource_pool || '',
-        label:           def?.label ?? n.fn.split('.').pop() ?? n.fn,
+        ...stepSpecData(def, n),
       },
     }
   })
@@ -885,7 +876,7 @@ async function restore(snap: WbSnap | null) {
     const keep = selectedNodeId.value
     selectedNodeId.value = null
     await clearWhiteboard()
-    addNodes(snap.nodes)
+    addNodes(snap.nodes.map(n => ({ ...n, data: withStepSpec(n.data, taskDefFor) })))
     addEdges(snap.edges)
     if (keep && snap.nodes.some(n => n.id === keep)) selectedNodeId.value = keep
   } finally { restoring = false; undoTick.value++ }
@@ -1062,6 +1053,7 @@ async function openFromHistory(p: { name: string; template: ChainTemplate; valid
   const uid = projectMeta.current?.uid
   if (!uid) return
   try {
+    await specsReady
     const stored = await createEmptyChain(uid, p.name)
     historyOpen.value = false
     await applyTemplate({ ...p.template, name: stored }, {})
@@ -1103,10 +1095,21 @@ async function loadAllTaskDefs() {
       for (const def of data[cat]) flat.push({ ...def, category: cat })
     }
     allTaskDefs.value = flat
+    // a chain opened after a failed load has bare steps: fill those in place, keeping unsaved edits
+    for (const n of nodes.value) {
+      const data = withStepSpec(n.data, taskDefFor)
+      if (data !== n.data) updateNode(n.id, { data })
+    }
   } catch (e) {
     log.warn(`Could not load task definitions: ${e}`, { source: 'chains' })
   }
 }
+
+// The first load of the task defs + pools. Every path to applyTemplate waits for it: that reads
+// allTaskDefs ONCE per chain, to merge the spec defaults into the node params and to resolve the pool
+// and label. Both loads catch their own failure, so this never rejects; a chain opened after a failed
+// one is filled in by the next loadAllTaskDefs that succeeds.
+const specsReady = Promise.all([loadAllTaskDefs(), loadPools()])
 
 // Passive axis-requirement badge on palette items — a chain template can be built without a
 // current image selection, so palette items aren't hard-gated; the runtime per-image skip in
@@ -1527,20 +1530,9 @@ watch(() => projectMeta.current?.uid, () => { loadedRuns.value = new Map(); star
 // Refresh the run list when opening the Live tab (a run may have finished since last look).
 watch(activeTab, tab => { if (tab === 'live') loadRunList() })
 
-onMounted(async () => {
-  // Task defs + pools MUST land before the chain list: loadChainList() switches to a chain, which runs
-  // applyTemplate, which reads allTaskDefs to merge each task's spec defaults into the node params and
-  // to resolve its pool + label. Loading all four concurrently was a race — when the defs lost it, the
-  // node params silently kept ONLY what the file stored (no defaults merged, which is exactly what a
-  // sparsely-authored template relies on), the label fell back to the raw fn, and the pool select had
-  // no options to match. Two awaits, and the ordering bug can't happen.
-  await Promise.all([loadAllTaskDefs(), loadPools()])
-  await Promise.all([loadChainList(), loadRunList()])
-})
-
 // A chain can appear WITHOUT this page doing anything — Claude authors one over the MCP
 // (POST /api/chains/create), or the user writes one from the REPL. The picker is filled by
-// loadChainList(), which runs on mount + project switch only, and this component lives under
+// loadChainList(), which runs on setup + project switch only, and this component lives under
 // <KeepAlive>, so without a signal a new chain stays invisible until a full page reload. (The ↻ button
 // does not help: it reloads the ACTIVE chain's content, not the list.) The backend broadcasts
 // `chains_updated` whenever the chains dir changes — same pattern as `lab_log_updated` for an

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, provide, reactive } from 'vue'
 import { routeLocationKey, routerKey } from 'vue-router'
+import { useVueFlow } from '@vue-flow/core'
 import ChainModule from './ChainModule.vue'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useProjectStore } from '../stores/project'
@@ -33,6 +34,7 @@ beforeEach(() => {
 afterEach(() => { unmountAll(); vi.unstubAllGlobals() })
 
 async function open() {
+  release = {} as typeof release      // an earlier page's: the wait below is for this page's request
   const el = mountInto({
     setup() {
       provide(routeLocationKey, reactive({ path: '/chains', query: {}, params: {} }) as never)
@@ -102,6 +104,71 @@ describe('Edit view while the chain list loads', () => {
     const failed = await open()
     release.chains(json({ error: 'x' }, 500))
     await vi.waitFor(() => expect(failed.textContent).toContain('Chains could not be loaded'))
+  })
+})
+
+describe('Edit view while the task definitions load', () => {
+  it('opens the chain only once they are in: named steps, with the defaults the file left out', async () => {
+    let defsIn!: (r: Response) => void
+    const defs = new Promise<Response>(res => { defsIn = res })
+    const template = { name: 'c', umScaled: true, startTargets: [], edges: [], positions: {},
+      nodes: [{ id: 'seg', fn: 'segment.cellpose', scope: 'image', params: {}, barrier_policy: 'all', resource_pool: '' }] }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const u = String(url)
+      if (u.startsWith('/api/tasks/definitions')) return (await defs).clone()
+      return json(u.startsWith('/api/chains/get') ? template : u.startsWith('/api/chains/runs') ? { runs: [] }
+        : u.startsWith('/api/chains?') ? { chains: ['c'] } : u.startsWith('/api/pools') ? [] : {})
+    }))
+    let flow!: ReturnType<typeof useVueFlow>
+    const on = new Map<string, (d: Record<string, unknown>) => void>()
+    const el = mountInto({
+      setup() {
+        provide(routeLocationKey, reactive({ path: '/chains', query: {}, params: {} }) as never)
+        provide(routerKey, { push: () => {}, resolve: () => ({ matched: [] }) } as never)
+        useProjectMetaStore().$patch({ current: { uid: 'P' } } as never)
+        useWsStore().on = (t, h) => { on.set(t, h) }
+        flow = useVueFlow({ id: 'chain-whiteboard' })
+        return () => h('div', { style: 'position:fixed;inset:0;display:flex' }, [h(ChainModule, { style: 'flex:1' })])
+      },
+    })
+    await vi.waitFor(() => expect(on.has('chains_updated')).toBe(true))
+    on.get('chains_updated')!({ projectUid: 'P' })                  // a second way to the list
+    await vi.waitFor(() => expect(el.textContent).toContain('Loading chains…'), { timeout: 3000 })
+    defsIn(json({ segment: [cellpose] }))
+    await vi.waitFor(() => expect(flow.nodes.value).toHaveLength(1), { timeout: 3000 })
+    const { data } = flow.nodes.value[0]
+    expect(data.label).toBe(cellpose.label)
+    expect(data.resource_pool).toBe(cellpose.resource_pool)
+    expect(Object.keys(data.params).length).toBeGreaterThan(0)      // the file stored none
+  })
+
+  it('fills an open chain in when the first load failed and Retry succeeds', async () => {
+    let down = true
+    const template = { name: 'c', umScaled: true, startTargets: [], edges: [], positions: {},
+      nodes: [{ id: 'seg', fn: 'segment.cellpose', scope: 'image', params: {}, barrier_policy: 'all', resource_pool: '' }] }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const u = String(url)
+      if (u.startsWith('/api/tasks/definitions')) return down ? json({ error: 'x' }, 500) : json({ segment: [cellpose] })
+      return json(u.startsWith('/api/chains/get') ? template : u.startsWith('/api/chains/runs') ? { runs: [] }
+        : u.startsWith('/api/chains?') ? { chains: ['c'] } : u.startsWith('/api/pools') ? [] : {})
+    }))
+    let flow!: ReturnType<typeof useVueFlow>
+    const el = mountInto({
+      setup() {
+        provide(routeLocationKey, reactive({ path: '/chains', query: {}, params: {} }) as never)
+        provide(routerKey, { push: () => {}, resolve: () => ({ matched: [] }) } as never)
+        useProjectMetaStore().$patch({ current: { uid: 'P' } } as never)
+        flow = useVueFlow({ id: 'chain-whiteboard' })
+        return () => h('div', { style: 'position:fixed;inset:0;display:flex' }, [h(ChainModule, { style: 'flex:1' })])
+      },
+    })
+    await vi.waitFor(() => expect(flow.nodes.value).toHaveLength(1), { timeout: 3000 })
+    expect(flow.nodes.value[0].data.label).toBe('cellpose')
+    down = false
+    el.querySelector<HTMLElement>('.palette-retry-btn')!.click()
+    await vi.waitFor(() => expect(flow.nodes.value[0].data.label).toBe(cellpose.label), { timeout: 3000 })
+    expect(flow.nodes.value[0].data.resource_pool).toBe(cellpose.resource_pool)
+    expect(Object.keys(flow.nodes.value[0].data.params).length).toBeGreaterThan(0)
   })
 })
 
