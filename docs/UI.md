@@ -3193,6 +3193,8 @@ these as a grid: one row per `nodeId`, one column per `imageUid`.
 **Run selector**: a dropdown showing `"chainName / runId"` for each known run. Auto-switches to
 the newest run when a new `chain:run:started` event arrives.
 
+**Loading**: while the run list or a run is on its way and nothing is drawn, the canvas shows `PlotSpinner` (see *Plot loading state*). "No runs yet", "No nodes for this run yet" and the "could not be loaded" lines appear only once the request has ended. The Edit tab does the same for the chain list. After *Run chain* or a replay no run is selected until the new one's first event: the canvas and the selector say it is starting, or why it did not start.
+
 **Queued vs running**: the backend emits `chain:node:queued` when a node is submitted to its pool
 and `chain:node:running` only when a worker actually starts it. A node waiting for a (e.g. GPU)
 slot shows as `:queued` with no elapsed time; it flips to `:running` at the real start. With a

@@ -81,6 +81,7 @@ These change results when old work is re-run or re-opened:
 - **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
 - **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.
 - **Dragging the Analysis board's column or row slider** down and back no longer loses plots.
+- **Chains page** says when a run or the chain list is loading or failed. After *Run chain*, Live shows the new run starting, not the previous one.
 - **A step dragged into a chain** lands under the pointer, not to the left of it.
 - **Splitting a cell after a multi-pass segmentation** keeps its `pass`: the new part no longer drops out of populations filtered on it. Cells split before this stay as they are.
 - **Correcting tracks removes motifs found on the old ones**, as it does HMM states. Motif plots mixed old and new tracks; run Motif discovery again after a correction.
