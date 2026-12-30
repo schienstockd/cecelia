@@ -64,7 +64,7 @@ from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, api_error, limit_r
 from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, claude_home, job_state,
                                                    proc_start, recent_cwds, session_file_meta, session_model, session_name, session_transcripts,
                                                    typed_by_a_person)
-from cecelia.effectiveness.git_context import git_output, merged_pr_heads, pr_url_state
+from cecelia.effectiveness.git_context import git_output, merged_pr_heads, pr_url_state, prs_on_main
 from cecelia.effectiveness.state import state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
 
@@ -315,7 +315,7 @@ def _job_prs(job: dict) -> list[str]:
 def settled(rec: dict, home: pathlib.Path | None = None) -> bool:
     """The session said it was done, asks for nothing, and none of the PRs it opened is open. `merged` can't
     tell once its worktree is gone, or when it was parked from the workspace folder: the record then
-    names no branch of its own. One that opened no PR isn't settled: `needs_you` lists it."""
+    names no branch of its own. One that opened no PR isn't settled: `needs_you` looks at it."""
     job = _job(rec, home)
     prs = _job_prs(job)
     return (job.get("state") == "done" and bool(prs) and asks_you(rec, home) is None
@@ -338,25 +338,61 @@ def asks_you(rec: dict, home: pathlib.Path | None = None) -> str | None:
     return str(job.get("needs") or job.get("detail") or "blocked, no reason given") if job.get("state") == "blocked" else None
 
 
+def last_reply(session_id: str, home: pathlib.Path | None = None) -> list[str]:
+    """The lines of the session's last reply, without markup. [] once anything was typed after it."""
+    turn = _last_turn(session_id, home) or {}
+    if turn.get("type") != "assistant":
+        return []
+    text = "\n".join(str(b.get("text") or "") for b in (turn.get("message") or {}).get("content") or []
+                     if isinstance(b, dict) and b.get("type") == "text")
+    lines = (re.sub(r"[*`]", "", line.strip().strip("*_`> ")) for line in text.splitlines())
+    return [line for line in lines if line]
+
+
+def questions(session_id: str, home: pathlib.Path | None = None) -> list[str]:
+    """The lines of the session's last reply that end in `?`: what it asks, also when it goes on after
+    the question."""
+    return [line for line in last_reply(session_id, home) if line.rstrip(")").endswith("?")]
+
+
+def delivered(rec: dict, home: pathlib.Path | None = None) -> _dt.datetime | None:
+    """When a session that opened no PR of its own was over with others', else None: every PR its final result names
+    is on `main`, and its last reply asks nothing. It may only have looked into one, so the work list still
+    shows it for a while."""
+    job = _job(rec, home)
+    output = job.get("output")
+    result = (output.get("result") if isinstance(output, dict) else None) or job.get("detail") or ""
+    named = {int(n) for n in re.findall(r"#(\d+)", str(result))}
+    landed = prs_on_main()
+    if not named or not named <= landed.keys() or questions(rec["session"], home):
+        return None
+    return max(_when(str(at).replace("Z", "+00:00")) for at in (job.get("updatedAt"), *(landed[n] for n in named)))
+
+
 #: What `needs_you` says of a session that asks nothing.
 NO_PR = "ended without a PR"
+#: And of one that finished others' (`delivered`).
+DELIVERED = "finished, the PRs it names are merged"
 
 
 def needs_you(rec: dict, home: pathlib.Path | None = None) -> str | None:
     """Why a released session that ended needs the maintainer, or None: what it asks (`asks_you`), or that it
-    ended without opening a PR."""
+    ended without opening a PR (`NO_PR`, `DELIVERED`)."""
     asked = asks_you(rec, home)
     if asked or waiting(rec) or rec.get("finished") or not rec.get("session") or limit_stop(rec["session"], home) is not None:
         return asked
     job = _job(rec, home)
-    return NO_PR if job.get("state") == "done" and not _job_prs(job) else None
+    if job.get("state") != "done" or _job_prs(job):
+        return None
+    return DELIVERED if delivered(rec, home) else NO_PR
 
 
 def waiting_on_you(records: _t.Iterable[dict], busy: _t.Container[str] = (),
-                   home: pathlib.Path | None = None) -> list[tuple[dict, str]]:
+                   home: pathlib.Path | None = None, *, over: bool = False) -> list[tuple[dict, str]]:
     """(record, what it waits for) for each released session that needs the maintainer (`needs_you`) and
-    isn't working (`busy`: session ids with a turn running)."""
-    return [(r, why) for r in records if r["session"] not in busy and (why := needs_you(r, home))]
+    isn't working (`busy`: session ids with a turn running); with `over` also those that need nothing (`DELIVERED`)."""
+    return [(r, why) for r in records
+            if r["session"] not in busy and (why := needs_you(r, home)) and (over or why != DELIVERED)]
 
 
 def stop_run(short: str, claude: str, run: Runner) -> bool:

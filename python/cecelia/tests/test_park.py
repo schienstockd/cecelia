@@ -730,6 +730,24 @@ class ParkTest(unittest.TestCase):
         self.assertEqual(listed(), [])
         self.job("done")
         self.assertEqual(listed(), ["ended without a PR"])
+        with mock.patch.object(park, "prs_on_main", return_value=dict.fromkeys((2, 3), "2026-01-01T00:00:00Z")):
+            for result, reply, out in (("PRs #2 and #3 are merged", "All merged.", []),
+                                       ("#2 merged, #4 waits for its checks", "All merged.", [park.NO_PR]),
+                                       ("nothing to commit", "All merged.", [park.NO_PR]),
+                                       ("#2 merged", "Merged.\n\nKeep the old worktree?", [park.NO_PR])):
+                with self.subTest(result=result, reply=reply):
+                    # parked from the workspace folder, which is no checkout: `prs_on_main` takes no folder
+                    self.job("done", output={"result": result})
+                    self.transcript(RELEASE_PROMPT, said(reply))
+                    self.assertEqual(listed(), out)
+            self.job("done", detail="#3 merged", output=None)
+            self.transcript(RELEASE_PROMPT, said("Merged."))
+            self.assertEqual((listed(), listed(over=True)), ([], [park.DELIVERED]))
+            # over when it ended, or when the last PR landed after that
+            ended, rec = dt.datetime.now(dt.timezone.utc), park.load(self.dir)[0]
+            self.assertLess(abs(park.delivered(rec, home) - ended), dt.timedelta(minutes=2))
+            park.prs_on_main.return_value = {3: "2027-06-01T10:00:00+10:00"}
+            self.assertEqual(park.delivered(rec, home), dt.datetime(2027, 6, 1, tzinfo=dt.timezone.utc))
         self.transcript(RELEASE_PROMPT, LIMIT_ROW)   # cut off by the limit, whatever its job file says
         self.assertEqual(listed(), [])
         self.transcript(RELEASE_PROMPT, DONE_ROW)

@@ -25,6 +25,7 @@ from .auto_run import parse_time
 from .claude_cli import resolve_claude_bin
 from .claude_sessions import claude_home, job_state, latest_recap, live_sessions, session_transcripts
 from .git_context import branch_worktrees, git_output, merge_conflicts, merged_prs_since, pr_url_state, recent_prs
+from .park import last_reply, questions   # noqa: F401  the view reads `last_reply` here
 from .state import state_dir
 from .stranded import Stray
 
@@ -32,10 +33,13 @@ from .stranded import Stray
 NEEDS_YOU, STUCK, RUNNING, PARKED, REBOOT, HOLD, MERGED, ENDED, IDLE, NOBODY = (
     "waiting for you", "stuck", "running", "parked", "open before the reboot", "on hold", "merged",
     "ended, not finished", "idle", "nobody on it")
-PARKED_WHY = "goes on at the release"
+PARKED_WHY = "waits for the night run"
 SECTIONS = (NEEDS_YOU, STUCK, RUNNING, PARKED, REBOOT, NOBODY, IDLE, HOLD, MERGED, ENDED)
 #: Those over with, which the list folds into one line.
 TO_LOOK_OVER = (MERGED, ENDED)
+
+#: How long a merged PR stays listed when nobody marks it done.
+MERGED_STAYS = _dt.timedelta(days=1)
 
 #: The PR states nothing more happens to.
 _OVER = ("MERGED", "CLOSED")
@@ -68,6 +72,9 @@ class Work:
     stray: Stray | None = None   # a worktree nobody is on: `Enter` starts a session that finishes it
     over: tuple[str, ...] = ()   # the background sessions of merged work with nothing left to do: "done" stops them
     reopen: dict | None = None   # its `open_sessions` record: it runs nowhere, and `Enter` brings it back first
+    ended: bool = False       # its background session runs no more; `Enter` still opens the conversation
+    merged_at: _dt.datetime | None = None   # or when a session that finished others' PRs was over with them
+    auto: bool = False        # that session is `judge-review --auto`'s fix agent: no window, nothing to open
 
 
 # ── What the maintainer said ────────────────────────────────────────────────────────────────
@@ -105,6 +112,11 @@ def hold_note(reason: str) -> dict:
     return {"hold": reason.strip() or "no reason given", "until": int(until[1]) if until else None}
 
 
+def end_hold(key: str, folder: pathlib.Path | None = None) -> None:
+    """End the row's hold and keep when: merged in the meantime, it is listed for `MERGED_STAYS` from here on."""
+    save_note(key, {"hold_ended": _dt.datetime.now(_dt.timezone.utc).isoformat()}, folder)
+
+
 def started(folder: pathlib.Path | None = None) -> _dt.datetime:
     """When the list was first opened here. Work that ended before is not loaded as a backlog."""
     folder = folder or notes_dir()
@@ -126,19 +138,19 @@ def follow_holds(works: _t.Iterable[Work], folder: pathlib.Path | None = None) -
     for w in works:
         old = f"session-{w.session_id}"
         if w.pr and w.stamp == "OPEN" and old not in rows and (notes.get(old) or {}).get("hold"):
-            if w.key not in notes:
+            if not (notes.get(w.key) or {}).get("hold"):
                 save_note(w.key, notes[old], folder)
             save_note(old, None, folder)
 
 
 def settle(folder: pathlib.Path | None = None, off_main: _t.Container[int] = (),
            state_of: _t.Callable[[str], str | None] = pr_url_state) -> None:
-    """Remove each hold whose PR has merged, but not while that PR is only in another PR's branch
+    """End each hold whose PR has merged, but not while that PR is only in another PR's branch
     (`off_main`). The PR itself is asked, however old: the hold would come back once that PR has left the
     newest ones."""
     for key, note in load_notes(folder).items():
         if note.get("until") and note["until"] not in off_main and state_of(str(note["until"])) == "MERGED":
-            save_note(key, None, folder)
+            end_hold(key, folder)
 
 
 # ── Reading ─────────────────────────────────────────────────────────────────────────────────
@@ -193,23 +205,6 @@ class Conflicts:
         return out
 
 
-def last_reply(session_id: str, home: pathlib.Path | None = None) -> list[str]:
-    """The lines of the session's last reply, without markup. [] once anything was typed after it."""
-    turn = park._last_turn(session_id, home) or {}
-    if turn.get("type") != "assistant":
-        return []
-    text = "\n".join(str(b.get("text") or "") for b in (turn.get("message") or {}).get("content") or []
-                     if isinstance(b, dict) and b.get("type") == "text")
-    lines = (re.sub(r"[*`]", "", line.strip().strip("*_`> ")) for line in text.splitlines())
-    return [line for line in lines if line]
-
-
-def questions(session_id: str, home: pathlib.Path | None = None) -> list[str]:
-    """The lines of the session's last reply that end in `?`: what it asks, also when it goes on after
-    the question."""
-    return [line for line in last_reply(session_id, home) if line.rstrip(")").endswith("?")]
-
-
 def stop_over(session_id: str, run: park.Runner = subprocess.run, home: pathlib.Path | None = None) -> bool:
     """Stop a background session of a merged PR (`Work.over`): whether it has ended. The row can be older than the
     session's last turn, so it is asked again first: one that works, asks something, hit a limit or
@@ -256,7 +251,7 @@ def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.
     newest = recent_prs()
     opened = recent_prs(limit=200, state="open")   # every open one, however old
     since = started(folder)
-    # Every one merged since, however many: `d` and nothing else takes one off the list.
+    # Every one merged since, however many: only `d` and `MERGED_STAYS` take one off the list.
     landed = merged_prs_since(since.date().isoformat(), limit=1000,
                               fields="number,title,headRefName,baseRefName,state,mergedAt")
     if newest is None or opened is None or landed is None:
@@ -269,17 +264,19 @@ def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.
     sessions = live_sessions() or []
     busy = {s.session_id for s in sessions if s.status == "busy"}
     stops = {s.session_id: stop.message for s in sessions
-             if s.session_id not in busy and (stop := park.limit_stop(s.session_id)) and stop.limit}
-    waiting = park.waiting_on_you(records, busy)
+             if s.session_id not in busy and not s.auto and (stop := park.limit_stop(s.session_id)) and stop.limit}
+    waiting = park.waiting_on_you(records, busy, over=True)
     # One released before the list began that asks nothing isn't news: folded, not dropped.
-    left = [(r, why) for r, why in waiting if why == park.NO_PR
+    left = [(r, why) for r, why in waiting if why == park.DELIVERED or why == park.NO_PR
             and not any(_when(x.get("at")) >= since for x in r.get("releases") or ())]
     asked = [x for x in waiting if x not in left]
+    left = [({**r, "over_at": park.delivered(r)} if why == park.DELIVERED else r, why) for r, why in left]
     works = build(prs, agent_rows(sessions, [], prs), jobs=read_jobs(since), conflicts=conflicts.pairs(prs),
                   parked=[r for r in records if park.waiting(r)], stalled=park.stalled(records, busy), asked=asked,
                   limit_stops=stops, since=since, left=left, strays=strays, worktrees=branch_worktrees(),
                   reboot=before_reboot(),
-                  asks={s.session_id: q for s in sessions if s.session_id not in busy and (q := questions(s.session_id))})
+                  asks={s.session_id: q for s in sessions   # the fix agent (`auto`) never waits for anyone
+                        if s.session_id not in busy and not s.auto and (q := questions(s.session_id))})
     follow_holds(works, folder)
     return Snapshot(works, _dt.datetime.now(_dt.timezone.utc))
 
@@ -362,7 +359,8 @@ def _reached_main(pr: dict, by_branch: _t.Mapping[str, dict]) -> bool:
 
 def apply_notes(snap: Snapshot, notes: _t.Mapping[str, dict]) -> list[Work]:
     """The rows in the order of `SECTIONS`, with the maintainer's holds on them and without what they
-    marked done. A "done" ends when the row has changed; `settle` ends a hold."""
+    marked done or what merged, or was let go from a hold since, more than `MERGED_STAYS` ago. A "done" ends when the row has changed;
+    `settle` ends a hold."""
     out = []
     for work in snap.works:
         note = notes.get(work.key) or {}
@@ -370,6 +368,9 @@ def apply_notes(snap: Snapshot, notes: _t.Mapping[str, dict]) -> list[Work]:
             continue
         if note.get("hold"):
             work = dataclasses.replace(work, section=HOLD, why=note["hold"])
+        if (work.section == MERGED and snap.at and work.merged_at
+                and snap.at - max(work.merged_at, _when(note.get("hold_ended"))) > MERGED_STAYS):
+            continue   # a session of it that still runs has its own row
         out.append(work)
     closed = {w.worktree for w in out if w.reopen}   # the worktree shows on the row of the session a reboot closed there
     out = [w for w in out if not (w.stray and w.worktree in closed)]
@@ -454,7 +455,9 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
                  bool(window.bg if window else job),
                  branch,
                  next((r.worktree for r in on if r.worktree), None) or worktrees.get(branch, ""),
-                 tuple(asks.get(owner, ())), pr.get("state") or "", reopen=closed))
+                 tuple(asks.get(owner, ())), pr.get("state") or "",
+                 merged_at=parse_time(pr.get("mergedAt")), auto=bool(window and window.auto),
+                 reopen=closed))
         if closed:
             placed.add(closed["session"])
         if open_:   # a merged PR's session keeps its own row: it may ask something, or be on the next task
@@ -495,10 +498,11 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
     # Sessions that run nowhere now: what they left must not vanish with them.
     ended = [(r["session"], r.get("name"), PARKED, PARKED_WHY) for r in parked]
     ended += [(r["session"], r.get("name"), NEEDS_YOU, why) for r, why in asked]
-    ended += [(r["session"], r.get("name"), ENDED, why) for r, why in left]
+    ended += [(r["session"], r.get("name"), MERGED if why == park.DELIVERED else ENDED, why) for r, why in left]
     ended += [(r["session"], r.get("name"), RUNNING if "resumable" in why else STUCK, why) for r, why in stalled]
     ended += [(j.session_id, j.name, NEEDS_YOU, j.blocked) for j in jobs if j.blocked]
     branch_of = {r["session"]: r.get("branch") or "" for r in (*parked, *(r for r, _ in (*asked, *left, *stalled)))}
+    over_at = {r["session"]: r.get("over_at") for r, _ in left}
     for sid, name, section, why in ended:
         if sid and sid in placed:
             continue
@@ -506,7 +510,9 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
         name = name or sid[:8] or "a parked ask"
         opens = "" if section == PARKED else sid   # a parked one may never have run in the background
         out.append(Work(f"session-{sid or name}", section, name, why or "", None, (), opens, name, bool(opens),
-                        branch := branch_of.get(sid, ""), worktrees.get(branch, ""), (), why or ""))
+                        branch := branch_of.get(sid, ""), worktrees.get(branch, ""), (),
+                        # the same work once its last PR has landed: a "done" lasts
+                        park.NO_PR if why == park.DELIVERED else why or "", merged_at=over_at.get(sid)))
     for rec in reboot:
         sid = rec["session"]
         if sid in placed or sid in live:
@@ -526,4 +532,4 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
     out += [Work(f"tree-{s.name}", HOLD if s.held else NOBODY, s.title, s.held or s.why, branch=s.branch,
                  worktree=s.name, stray=s, stamp=s.stamp)
             for s in strays if s.name not in named and (by_branch.get(s.branch) or {}).get("state") != "OPEN"]
-    return out
+    return [dataclasses.replace(w, ended=w.bg and w.session_id not in live) for w in out]

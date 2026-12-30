@@ -221,7 +221,7 @@ Counted from the 147 parked records, the transcripts and Claude Code's job files
   run or a copy is still listed, the session is neither resumed nor closed, and every scheduler tick stops a leftover copy again.
 - **29 ended sessions were never marked finished:** `merged` needs their checkout, which was gone, or the record named
   the judge worktree. `settled` reads the PRs from the job file instead; on those records it closes 27, and the other 2
-  opened no PR and are listed.
+  opened no PR and are listed, unless the PRs they name are on `main` (`delivered`, `WORK_LIST_PLAN.md`).
 - **The recital's rules changed under parked work** (#3289): each worktree runs its own hook, so a session parked before a
   rule change could commit under the old one. Hence `RULES`, sent rather than stored. Parked runs had left 70 `plausible`
   or `inferred` notes unanswered on 31 of 91 branches.
