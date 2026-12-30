@@ -34,6 +34,7 @@ beforeEach(() => {
 afterEach(() => { unmountAll(); vi.unstubAllGlobals() })
 
 async function open() {
+  release = {} as typeof release      // an earlier page's: the wait below is for this page's request
   const el = mountInto({
     setup() {
       provide(routeLocationKey, reactive({ path: '/chains', query: {}, params: {} }) as never)
