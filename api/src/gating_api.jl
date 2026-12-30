@@ -422,7 +422,7 @@ _with_pop_tree_lock(f) = with_pop_tree_lock(f)
 # user-facing sidecar with an edit log nobody asked to keep.
 const _GATING_HISTORY_LIMIT = 50
 # One entry = the state to restore, as (image uid → tree). A vector because an entry may span
-# images; today every entry holds exactly one, and `api_gating_copy` is the case that would not.
+# images; today every entry holds exactly one (Claude's gating copy is one on each target).
 const _GatingSnapshot = Vector{Tuple{String,Dict{String,Any}}}
 const _GATING_HISTORY = Dict{String,NamedTuple{(:undo, :redo),Tuple{Vector{_GatingSnapshot},Vector{_GatingSnapshot}}}}()
 
@@ -439,10 +439,11 @@ _gating_snapshot(img::CciaImage, vn, pop_type)::Dict{String,Any} =
 # mutating handler already goes through, so a new mutation cannot forget to be undoable. Runs under
 # the gating lock (`with_pop_tree_lock`; the handler holds it across load→save), so what is on disk here is exactly what
 # this edit is about to replace. A new edit invalidates the redo branch, as everywhere else.
-function _history_record!(proj, image_uid, vn, pop_type, img::CciaImage)
+# `snapshot`: the pre-edit state, for a writer that records after its write (`_copy_gating_to`).
+function _history_record!(proj, image_uid, vn, pop_type, img::CciaImage; snapshot = nothing)
     is_gating_pop_type(pop_type) || return
     h = _history_for(_history_key(proj, image_uid, vn, pop_type))
-    push!(h.undo, [(String(image_uid), _gating_snapshot(img, vn, pop_type))])
+    push!(h.undo, [(String(image_uid), snapshot === nothing ? _gating_snapshot(img, vn, pop_type) : snapshot)])
     length(h.undo) > _GATING_HISTORY_LIMIT && popfirst!(h.undo)
     empty!(h.redo)
     nothing
@@ -2425,9 +2426,10 @@ end
 
 # The parsed body + the image + its EXACT segmentation, or the refusal. No fallback to the active
 # segmentation (`_resolve_vn`): a write lands where it was asked, or nowhere.
-function _claude_gate_body(body_bytes::Vector{UInt8})
+# `allow_inf`: a body carrying a measured table may hold NaN / Infinity.
+function _claude_gate_body(body_bytes::Vector{UInt8}; allow_inf::Bool = false)
     body = try
-        JSON3.read(String(body_bytes), Dict{String,Any})
+        JSON3.read(String(body_bytes), Dict{String,Any}; allow_inf)
     catch
         return (nothing, nothing, nothing, _gerr(400, "Invalid JSON body"))
     end
@@ -3103,35 +3105,144 @@ end
 function api_gating_copy(body_bytes::Vector{UInt8})
     img, vn, pt, body, err = _gating_post(body_bytes); err === nothing || return err
     is_gating_pop_type(pt) || return _gerr(400, "Not a gating population type: $pt (only flow/track)")
-    tgt_raw = get(body, "toImageUids", nothing)
-    (tgt_raw isa AbstractVector && !isempty(tgt_raw)) || return _gerr(400, "toImageUids required")
-    proj, src_uid, err = _require_ids(body); err === nothing || return err
+    targets, absent, err = _copy_targets(body); err === nothing || return err
+    r = _copy_gating_to(img, targets, _wstr(body, "projectUid"), vn, pt)
+    r === nothing && return _gerr(400, "Source image has no $pt gating to copy")
+    200, JSON3.write((; copied = r.copied, skipped = merge(absent, r.skipped), warnings = r.warnings,
+                          remapped = r.remapped))
+end
+
+# The images `toImageUids` names, without the source → (targets, {uid: "not found"}, nothing), or the 400.
+function _copy_targets(body)
     targets = CciaImage[]; absent = Dict{String,String}()
-    for t in tgt_raw
-        tuid = String(t)
-        tuid == src_uid && continue
-        timg, _ = _gating_image(proj, tuid)
-        timg === nothing ? (absent[tuid] = "not found") : push!(targets, timg)
+    raw = get(body, "toImageUids", nothing)
+    (raw isa AbstractVector && !isempty(raw)) || return (targets, absent, _gerr(400, "toImageUids required"))
+    proj, src_uid, err = _require_ids(body); err === nothing || return (targets, absent, err)
+    for t in unique(string.(raw))
+        t == src_uid && continue
+        timg, _ = _gating_image(proj, t)
+        timg === nothing ? (absent[t] = "not found") : push!(targets, timg)
     end
+    (targets, absent, nothing)
+end
+
+# `copy_gating!` (its `kw`) with what the API adds to a write: a target's runs follow a renamed population and
+# every client gets the new map. `undoable`: the copy is one undo step on each target. Only for a copy that moves
+# no population a target holds to another path (`_claude_copy_refusal`), so undoing it never has to put a run's
+# references back; the user's copy may, so it is not undoable and drops the target's undo and redo steps, which
+# lead to trees from before the one it replaced. `nothing` when the source has no gating.
+function _copy_gating_to(img::CciaImage, targets, proj, vn, pt; undoable::Bool = false, kw...)
     # The copy writes the SOURCE's uids, so a target copied before holds the same populations: one the
     # source renamed or moved since changes path on the target, and the target's runs follow it
     # (`follow_pop_paths!`, as a rename on the target would). Snapshot each target's uid → path index
     # under the same lock the copy takes, so nothing edits a target between the snapshot and the write.
     # By PATH (`by_uid = false`): the copy replaces the target's whole tree, so a target run stamped
     # with the target's own uid at a path read what the copy now puts there, and follows it.
-    r = try
+    try
         _with_pop_tree_lock() do
             befores = Dict(t.uid => _gating_uid_index(t, vn, pt) for t in targets)
-            copy_gating!(img, targets; value_name = vn, pop_type = pt,
+            replaced = undoable ? Dict(t.uid => _gating_snapshot(t, vn, pt) for t in targets) : nothing
+            copy_gating!(img, targets; value_name = vn, pop_type = pt, kw...,
                          on_copied = (timg, m) -> begin
                              follow_pop_paths!(timg, vn, befores[timg.uid], m; by_uid = false)
+                             undoable ? _history_record!(proj, timg.uid, vn, pt, timg; snapshot = replaced[timg.uid]) :
+                                 delete!(_GATING_HISTORY, _history_key(proj, timg.uid, vn, pt))
                              _broadcast_pop_tree(proj, timg.uid, vn, pt, m, timg)
                          end)
         end
     catch e
         e isa ArgumentError || rethrow()
-        return _gerr(400, "Source image has no $pt gating to copy")
+        nothing
     end
-    200, JSON3.write((; copied = r.copied, skipped = merge(absent, r.skipped), warnings = r.warnings,
-                          remapped = r.remapped))
+end
+
+# ── POST /api/gating/pop/copy-own — Claude puts one image's gating on others (`copy_gating`) ──
+# { projectUid, imageUid (source), valueName, popType?, toImageUids: [...], replace?, dryRun? }
+#   → { ok, dryRun, valueName, popType, populations, copied, skipped, warnings, remapped } (as /api/gating/copy)
+# The whole tree in one call, under add-gate's rules: it adds, and what a person drew is never replaced. An
+# image that already has this gating is skipped, unless `replace` is set and every population there is
+# Claude's and unread by a run (delete-own's checks) and none would change path; so is one where another
+# population type holds a path.
+# The copies are stamped `createdBy` as add-gate stamps them, and each image's copy is one undo step.
+function api_gating_pop_copy_own(body_bytes::Vector{UInt8})
+    img, vn, body, err = _claude_gate_body(body_bytes); err === nothing || return err
+    pt = _wstr(body, "popType", "flow")
+    is_gating_pop_type(pt) || return _gerr(422, "popType must be flow or track, not $pt")
+    targets, skipped, err = _copy_targets(body); err === nothing || return err
+    proj, replace, dry = _wstr(body, "projectUid"), _wbool(body, "replace", false), _wbool(body, "dryRun", false)
+    _with_pop_tree_lock() do
+        src = load_pop_tree(img; value_name = vn, pop_type = pt, backfill_save = false)
+        paths = copy(src.order)
+        isempty(paths) && return _gerr(422, "The source image has no $pt gating on \"$vn\" to copy")
+        allowed = CciaImage[]
+        for t in targets
+            why = _claude_copy_refusal(t, vn, pt, src, replace)
+            why === nothing || (skipped[t.uid] = why; continue)
+            push!(allowed, t)
+        end
+        r = _copy_gating_to(img, allowed, proj, vn, pt; undoable = !dry, replace, dry_run = dry, created_by = author_stamp())
+        200, JSON3.write((; ok = true, dryRun = dry, valueName = vn, popType = pt, populations = paths,
+                            copied = r.copied, skipped = merge(skipped, r.skipped), warnings = r.warnings,
+                            remapped = r.remapped))
+    end
+end
+
+# Why Claude may not put the tree `src` on `timg`, or nothing.
+function _claude_copy_refusal(timg::CciaImage, vn, pt, src::PopulationTree, replace::Bool)::Union{String,Nothing}
+    img_has_value_name(timg, vn) || return "no segmentation '$vn'"
+    m = try
+        has_gating(timg, vn, pt) ? load_pop_tree(timg; value_name = vn, pop_type = pt, backfill_save = false) : nothing
+    catch
+        return "its gating file can't be read"      # somebody's file all the same: never written over
+    end
+    if m !== nothing
+        replace || return "already gated"
+        theirs = [p for p in m.order if !claude_made(m.pops[p])]
+        isempty(theirs) ||
+            return "holds gating the user made ($(join(theirs, ", "))): only they replace it, on the Gate page"
+        reads = run_pop_reads(timg; current = true)
+        used = [p for p in m.order if haskey(reads, (String(vn), p))]
+        isempty(used) || return "$(join(used, ", ")) used by " *
+            join(unique(vcat((reads[(String(vn), p)] for p in used)...)), ", ") *
+            ": replacing it would leave that result out of step"
+        # a run or saved form still naming a moved one would have to follow it, and back again on Undo
+        moved = [p for (u, p) in m.uid_index if get(src.uid_index, u, p) != p]
+        isempty(moved) || return "$(join(sort!(moved), ", ")) renamed or moved on the source since the last copy: " *
+            "delete_gate the old gating there first, then copy again"
+    end
+    for p in src.order
+        conflict = pop_name_conflict(timg, vn, p; pop_type = pt)
+        conflict === nothing || return "a $conflict population is already named \"$p\""
+    end
+    nothing
+end
+
+# ── POST /api/gating/evaluate-table — an image's cell gates on a table that is NOT in the project ──
+# { projectUid, imageUid, valueName, pops?: [paths], columns?: {name: [value per row]} }
+#   → without `columns`: { pops, needed: [column] }, what those populations read
+#   → with it: { pops, rows, membership: {path: [0-based row]} }
+# Read-only, for a segmentation still in an agent's scratch (`ImageView.gate_df`,
+# python/cecelia/cecelia_client.py), so nobody rewrites the gates in Python. `pops_on_table` evaluates; a
+# table missing a column is a 422, never an empty population.
+function api_gating_evaluate_table(body_bytes::Vector{UInt8})
+    img, vn, body, err = _claude_gate_body(body_bytes; allow_inf = true); err === nothing || return err
+    m = load_pop_tree(img; value_name = vn, pop_type = "flow", backfill_save = false)
+    isempty(m.order) && return _gerr(404, "No cell gating on \"$vn\" of this image")
+    raw = get(body, "pops", nothing)
+    pops = raw isa AbstractVector && !isempty(raw) ? unique(string.(raw)) : copy(m.order)
+    for p in pops
+        has_pop(m, p) || return _pop_not_found(m, p)
+    end
+    cols = get(body, "columns", nothing)
+    cols === nothing && return 200, JSON3.write((; pops, needed = pop_read_columns(m, pops)))
+    (cols isa AbstractDict && all(v -> v isa AbstractVector, values(cols))) ||
+        return _gerr(422, "columns must be {name: [one value per row]}")
+    masks = try
+        pops_on_table(m, cols, pops)
+    catch e
+        e isa ArgumentError || rethrow()
+        return _gerr(422, e.msg)
+    end
+    200, JSON3.write((; pops, rows = length(first(values(cols))),
+                        membership = Dict(p => findall(mask) .- 1 for (p, mask) in masks)))
 end

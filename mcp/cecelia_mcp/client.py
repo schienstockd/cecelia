@@ -13,7 +13,8 @@ writes a chain TEMPLATE the user then runs themselves), and ``POST /api/observer
 (REPLACES the ELN context sidecar — a cache of an external system of record, so a rewrite loses
 nothing), and the gating toolset's Claude-scoped writes (``gating_views.GATING_WRITE_ROUTES``:
 ``/api/gating/pop/add-gate`` creates ONE stamped gate, ``add-boolean`` ONE stamped combination of
-existing populations and ``add-filter`` ONE stamped filter population, 409 on a taken name; ``set-own-gate`` /
+existing populations and ``add-filter`` ONE stamped filter population, 409 on a taken name; ``copy-own``
+puts one image's tree on others, never over a population of the user's; ``set-own-gate`` /
 ``delete-own`` change only populations Claude drew — the server refuses, 403, anything of the user's the
 change would reach (the exact rule: docs/API.md → route index); the general ``/api/gating/pop/*`` routes stay off the list). All are recoverable /
 non-destructive to project & analysis data: no allow-listed route can touch cell data, images, the
@@ -174,8 +175,9 @@ ALLOWED_ROUTES = frozenset(
     }
 ) | ft.FIGURE_ROUTES | gv.GATING_ROUTES   # figures (figure_tools.py: render + delete-own, Claude's own only)
                        # + the gating toolset (gating_views.py), shared with the autonomous server. Its
-                       # five writes are Claude-scoped: add-gate / add-boolean / add-filter create ONE stamped gate /
-                       # combination / filter pop (409 on a taken name, 404/422 before anything is written); set-own-gate / delete-own
+                       # writes are Claude-scoped: add-gate / add-boolean / add-filter create ONE stamped gate /
+                       # combination / filter pop (409 on a taken name, 404/422 before anything is written); copy-own puts a tree
+                       # on other images, skipping any that holds the user's; set-own-gate / delete-own
                        # change only populations Claude drew — every one the change reaches (the
                        # subtree; for a move, also combinations built on it) must carry a Claude
                        # `createdBy`, else 403. NOT /api/gating/pop/add, set-gate,
@@ -306,6 +308,13 @@ def claude_headers() -> dict[str, str]:
     return {"X-Cecelia-Client": "claude", **caller_headers(), **auth_headers()}
 
 
+# After a route's bare 404: this process and the app are from different versions. A current app says it itself
+# (`_no_route_text`, api/src/server.jl); its handlers' own 404s are about the request and stay as they are.
+VERSION_MISMATCH = (" — this session's Cecelia tools and the running app are from different versions, so nothing "
+                    "was done. Tell the user to restart this Claude session (and Cecelia, if the app is the older "
+                    "one), then call it again.")
+
+
 def http_json(base_url: str, method: str, path: str, params: dict | None = None,
               body: dict | None = None, timeout: float = 60.0, raw: bool = False):
     """The one HTTP transport for the MCP clients (observer + autonomous): JSON in, JSON (or the
@@ -334,6 +343,8 @@ def http_json(base_url: str, method: str, path: str, params: dict | None = None,
             detail = json.loads(detail).get("error", detail)  # surface the API's {error: …}
         except Exception:
             pass
+        if e.code == 404 and detail == f"Not found: {path}":   # the router's own, from an app too old to say more
+            detail += VERSION_MISMATCH
         raise ApiError(e.code, detail) from e
     except TimeoutError as e:  # the server took the connection: a slow answer, not a wrong scheme
         raise ApiError(0, f"Cecelia API at {loopback.resolve(base_url)} timed out after {timeout:g}s") from e

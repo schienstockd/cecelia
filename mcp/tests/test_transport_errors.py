@@ -77,6 +77,16 @@ class BrokenReplyTest(unittest.TestCase):
         self.assertTrue(cm.exception.message.strip())
         return cm.exception
 
+    def test_a_route_the_app_does_not_have_says_restart(self):
+        def reply(error):
+            body = b'{"error":"%s"}' % error
+            return b"HTTP/1.1 404 Not Found\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
+        e = self._call(reply(b"Not found: /api/gating/set"))        # the router's own words (api/src/server.jl)
+        self.assertEqual(e.status, 404)
+        self.assertIn("restart this Claude session", e.message)
+        e = self._call(reply(b"Image not found: x"))                # a handler's: about the request
+        self.assertEqual(e.message, "Image not found: x")
+
     def test_body_cut_short(self):
         # Content-Length promises 100 bytes, the server closes after 9 → http.client.IncompleteRead
         e = self._call(_JSON_HEAD + b"Content-Length: 100\r\n\r\n" + b'{"ok": tr')
