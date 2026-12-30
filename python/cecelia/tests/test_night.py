@@ -493,9 +493,9 @@ class UpkeepTest(unittest.TestCase):
 
     def test_every_tick_runs_it_even_when_a_release_by_hand_holds_the_lock(self):
         with mock.patch.object(night, "upkeep") as up, mock.patch.object(night, "try_lock", return_value=None), \
-                mock.patch.object(night, "tick") as tick:
+                mock.patch.object(night, "tick") as tick, mock.patch.object(night.open_sessions, "save") as save:
             self.assertEqual(night.main([]), 0)
-        self.assertEqual((up.call_count, tick.call_count), (1, 0))
+        self.assertEqual((up.call_count, save.call_count, tick.call_count), (1, 1, 0))
 
 
 class SystemdTest(unittest.TestCase):
