@@ -10,12 +10,15 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
 from cecelia.effectiveness import night, open_sessions as osess
+from cecelia.tests.test_park import quiet_starts
 
 T0 = dt.datetime(2026, 12, 30, 10, 0, tzinfo=dt.timezone(dt.timedelta(hours=11)))
 
@@ -167,6 +170,54 @@ class OpenSessionsTest(unittest.TestCase):
         self.assertIn("interrupt 2:", text)
         self.assertIn("drawing: a background command is running", text)
         self.assertIn("thinking: working", text)
+
+    def test_reopen_keeps_the_model_of_a_window_and_never_resumes_a_running_session(self):
+        self.open(11, "plots")
+        self.save(0)
+        self.boot("boot-2")
+        rec, = osess.before_reboot(now=hours(1), **self.where)
+        quiet_starts(self, self.home)
+        ran = []
+
+        def run(argv, says="backgrounded · plots-00", **kw):
+            ran.append((argv[1:], kw.get("cwd")))
+            return subprocess.CompletedProcess(argv, 0 if says else 1, says, "No conversation found")
+        at = {"run": run, "home": self.home, "proc": self.proc}
+        resume = ["--bg", "--resume", "plots-0001"]
+        with mock.patch.object(osess.park, "_BACKGROUNDED", re.compile(r"backgrounded · (\S+)")):   # this test's ids aren't hex
+            self.assertIsNone(osess.reopen(rec, "claude", **at))
+            self.assertEqual(ran.pop(), ([*resume, "--model", "claude-opus-5-6"], "/ws"))
+            job = self.home / "jobs" / "plots-00"   # it was in the background before: a flag would copy it
+            job.mkdir(parents=True)
+            self.assertIsNone(osess.reopen(rec, "claude", **at))
+            self.assertEqual(ran.pop(), (resume, "/ws"))
+            said = osess.reopen(rec, "claude", **{**at, "run": lambda a, **kw: run(a, "", **kw)})
+            self.assertEqual(said, "No conversation found")
+            for detail, told in (("out of memory", "crashed on start: out of memory"),
+                                 ("Claude Code is updating", osess.park.RESTART_SERVICE)):
+                (job / "state.json").write_text(json.dumps(
+                    {"state": "failed", "detail": detail, "updatedAt": "2099-01-01T00:00:00Z"}), encoding="utf-8")
+                self.assertIn(told, osess.reopen(rec, "claude", **at))   # `claude --bg` itself exits 0
+            (job / "state.json").unlink()
+            ran.clear()
+            copies = {**at, "run": lambda a, **kw: run(a, "[]" if a[1] == "agents" else "backgrounded · other", **kw)}
+            with mock.patch.object(osess.park, "resolve_claude_bin", return_value="claude"):   # none on CI
+                self.assertIn("a copy (other), which is stopped again", osess.reopen(rec, "claude", **copies))
+            self.assertIn(["stop", "other"], [argv for argv, _ in ran])
+        ran.clear()
+        self.open(21, "plots")
+        self.assertIn("in a window", osess.reopen(rec, "claude", **at))
+        self.close(21)
+        self.open(22, "plots", kind="bg")
+        self.assertIsNone(osess.reopen(rec, "claude", **at))   # attach can open it as it is
+        self.assertEqual(ran, [])
+
+    def test_one_whose_conversation_was_removed_is_not_listed(self):
+        self.open(11, "plots")
+        self.save(0)
+        self.boot("boot-2")
+        (self.home / "projects" / "-ws" / "plots-0001.jsonl").unlink()
+        self.assertEqual(self.waiting(1), [])
 
     def test_the_list_gives_the_command_that_opens_each(self):
         self.open(11, "plots")

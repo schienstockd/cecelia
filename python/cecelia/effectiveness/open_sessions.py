@@ -9,6 +9,8 @@ process. The conversations stay on disk, so a list of ids is enough to open them
   writes nothing.
 - `pause` (typed before a reboot) saves now and says what a reboot would interrupt (`interrupts`). For
   `PAUSE_HOLDS` after it a session that closes stays on the list: windows are closed by hand before a reboot.
+- `reopen` brings one back as an idle background session, for `claude attach`: `Enter` on its row in the recital
+  console (`work_view.py`).
 - `before_reboot` reads them back: each session open when an earlier boot was last saved, and not seen since. One
   opened again, even if closed after, is dealt with. `pixi run pause -- --list` prints them with the command
   that opens each. It sends nothing to any session.
@@ -24,10 +26,11 @@ import argparse
 import datetime as _dt
 import pathlib
 import shlex
+import subprocess
 import sys
 import typing as _t
 
-from cecelia.effectiveness import auto_run
+from cecelia.effectiveness import auto_run, park
 from cecelia.effectiveness.claude_sessions import (Session, calling_session, live_sessions,
                                                    session_file_meta, session_model, session_transcripts)
 from cecelia.effectiveness.state import state_dir
@@ -113,7 +116,8 @@ def before_reboot(*, now: _dt.datetime | None = None, folder: pathlib.Path | Non
             boots.append((saved, data))
     out: list[dict] = []
     for _, data in sorted(boots, key=lambda b: b[0], reverse=True):
-        out += [r for r in data["sessions"] if r["session"] not in dealt]
+        # without its transcript (Claude Code removes old ones) there is nothing to open
+        out += [r for r in data["sessions"] if r["session"] not in dealt and session_transcripts(r["session"], home)]
         dealt |= set(data.get("seen") or [])
     return out
 
@@ -138,6 +142,30 @@ def open_command(rec: dict) -> str:
     """The shell line that opens the session in a terminal, on the model it had."""
     model = f" --model {shlex.quote(rec['model'])}" if rec.get("model") else ""
     return f"cd {shlex.quote(rec['cwd'])} && claude --resume {rec['session']}{model}"
+
+
+def reopen(rec: dict, claude: str, *, run: _t.Callable[..., subprocess.CompletedProcess] = subprocess.run,
+           home: pathlib.Path | None = None, proc: pathlib.Path = _PROC) -> str | None:
+    """Bring the session back in the background, with nothing sent to it; None once `claude attach` can open it,
+    else why not. One that runs again since the list was read is left alone: a second resume makes a copy."""
+    sid = rec["session"]
+    live = live_sessions(home, proc)
+    if live is None:
+        return "can't tell whether it is open already"
+    now = next((s for s in live if s.session_id == sid), None)
+    if now is not None:
+        return None if now.bg else "it is open in a window again"
+    argv = [claude, "--bg", "--resume", sid, *park.model_flags(sid, home)]
+    try:
+        short, why = park.start_background(argv, rec.get("cwd") or None, run=run, home=home)
+    except park.ServiceRefused:
+        return f"{park.REFUSED_WHY}; restart it: {park.RESTART_SERVICE}"
+    if short is None:
+        return why or "claude did not start it"
+    if not sid.startswith(short):
+        gone = park.stop_run(short, claude, run)
+        return f"that started a copy ({short}), " + ("which is stopped again" if gone else f"still running: claude stop {short}")
+    return None
 
 
 def pause(out: _t.TextIO | None = None, **where: _t.Any) -> int:

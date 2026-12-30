@@ -247,9 +247,11 @@ Design: [`todo/PARK_RELEASE_PLAN.md`](todo/PARK_RELEASE_PLAN.md).
 background command, a recital, the night fix); wait for those or not. It stops nothing. The night scheduler's tick saves
 the list every 15 minutes as well, so a crash loses at most that.
 
-After the reboot `pixi run pause -- --list` prints each session from before it, with the command that opens it
-(`claude --resume`, from its launch folder, on the model it had). Nothing starts by itself, and nothing is sent to a
-session. One you open leaves the list; the others stay for 14 days. The conversation comes back; what ran inside it
+After the reboot they are rows of `pixi run recital-console`, under *open before the reboot*, each with its open
+question or last recap.
+`Enter` brings one back in the background, on the model it had, and opens it in the same terminal; `d` takes one off the list.
+Nothing starts before that, and nothing is sent to a session. One you open leaves the section; the others stay for 14
+days. `pixi run pause -- --list` prints them too, with the command that opens each in a window. The conversation comes back; what ran inside it
 (a background command, a monitor) does not.
 
 ### Hand off a bug without opening a window
@@ -642,11 +644,11 @@ and deleted again on the branch still counts. A person who has looked at the fil
 unsaved work (saved as patches) worktrees — …`, or nothing when none can go; agents relay it.
 
 `pixi run recital-console` is one screen. On top the **work list**: one row per piece of work (a PR, or a session with none
-yet) with its worktree, context fill and PR, under *waiting for you*, *stuck*, *running*, *parked*, *nobody on it*, *idle*, *on hold*. Below
+yet) with its worktree, context fill and PR, under *waiting for you*, *stuck*, *running*, *parked*, *open before the reboot*, *nobody on it*, *idle*, *on hold*. Below
 it a pane about the selected row: its questions in full, session, branch, open findings (`→` all of them with their text).
 `f` swaps that pane for every recent finding, `l` for the runs per mechanism and the activity. `Enter` opens a background
-session's conversation in the same terminal (`Ctrl+Z` returns to the list) and names the window of any other; the
-*open* column says which it is, `window` or `bg`. `/exit` or `←` in the conversation leads to Claude Code's agent view with the
+session's conversation in the same terminal (`Ctrl+Z` returns to the list), brings a session the reboot closed back first, and names the window of any other; the
+*open* column says which it is, `window`, `bg` or `closed`. `/exit` or `←` in the conversation leads to Claude Code's agent view with the
 session still running: `Esc` returns from there (`Ctrl+Z` suspends the console, `fg` brings it back); `g` opens the PR
 on GitHub, `h` holds the row (`until #123` in the reason ends the hold when that PR merges), `d` marks merged or idle work
 done. *Nobody on it* are the worktrees

@@ -86,7 +86,7 @@ The test used a throwaway session (Haiku, two one-word turns).
    - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd, the first time with the window's `--model`.
    Release then appends `{message, time, short id}` to the record's `releases` list, and prints one line per session.
    `claude --bg` reports success before the session has started, so a start is watched for a few seconds
-   first (`park._launch`): one that crashes gets no `releases` entry, so it stays parked (a P2 resume:
+   first (`park.start_background`): one that crashes gets no `releases` entry, so it stays parked (a P2 resume:
    stalled, no resume counted) and the next tick that starts parked work tries it again. If Claude's background service refuses
    every start (seen on 2026-12-22, after an update replaced its program file), the pass stops there.
    Either way the reason shows in `pixi run agents`, with the command that restarts the service. While
