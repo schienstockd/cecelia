@@ -159,7 +159,7 @@ end
         # a population 404 lists the populations that do exist, the requested leaf name first, so the
         # caller corrects the path in one step instead of guessing again
         msg = String(JSON3.read(get_(api_gating_summary, "x=mean_intensity_0&y=area&pop=/gone/none")[2]).error)
-        @test msg == "Population not found: /gone/none — existing: /none, /dim"
+        @test msg == "Population not found: /gone/none — existing: /none, /dim, /Scanning, /Directed, /Meandering"
 
         @test get_(api_gating_plot_image, "y=area")[1] == 400
         @test get_(api_gating_cells_image, "pop=/nope")[1] == 404
@@ -532,6 +532,66 @@ end
         # a path in no map keeps the ranked list of the gates
         msg = String(JSON3.read(get_(api_gating_plot_image, "x=mean_intensity_0&y=area&pop=/gone/dim")[2]).error)
         @test msg == "Population not found: /gone/dim — existing: /dim"
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+    end
+  end
+end
+
+# #3184: stats, summary (gate_histogram) and membership read any pop type, so a path in no map lists the
+# populations of every type — on a label set holding only cluster pops too, where the gates-only list
+# said there were none.
+@testset "API: a mistyped path on stats, summary and membership lists every type's populations" begin
+  fx = fixture_for(:cells)                       # any cell table: the populations are made here
+  if fx === nothing
+    @test_skip "cell-table fixture missing"
+  else
+    dir = mktempdir()
+    cp(fx.project, joinpath(dir, basename(fx.project)))
+    puid, uid, vn = basename(fx.project), fx.uid, fx.value_name
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+        img = Cecelia.init_object(puid, uid)
+        for pt in Cecelia.POP_TYPE_PROBE_ORDER   # start from an empty map in every type
+            save_pop_tree!(Cecelia.PopulationTree(; pop_type = pt, value_name = vn), img)
+        end
+        p = img_label_props_path(img, vn)
+        labs = Int.((label_props(p) |> select_cols(["label"]) |> as_df)[!, "label"])
+        label_props(p) |> add_obs(Cecelia.DataFrames.DataFrame("label" => labs,
+            "clusters.k" => Float64[mod(l, 2) for l in labs])) |> save!
+        cm = Cecelia.PopulationTree(; pop_type = "clust", value_name = vn)
+        add_pop!(cm, "odd"; filter_measure = "clusters.k", filter_fun = "in", filter_values = [1])
+        save_pop_tree!(cm, img)
+        base = "projectUid=$puid&imageUid=$uid&valueName=$vn"
+        reply(route, q) = ((st, b) = route(HTTP.Request("GET", "/x?$base&$q"));
+                           (st, String(get(JSON3.read(b), :error, ""))))
+        reads = ((api_gating_stats, "pop="), (api_gating_summary, "x=label&y=label&pop="),
+                 (api_gating_membership, "pops="))
+        for (route, q) in reads, pt in ("", "&popType=flow", "&popType=clust")
+            @test reply(route, q * "/gone/odd" * pt) == (404, "Population not found: /gone/odd — existing: /odd")
+        end
+        for (route, q) in reads
+            @test reply(route, q * "/odd&popType=flow") == (404,
+                "Population not found: /odd under popType flow — it is a clust population; leave popType out to find it")
+        end
+        # the path is checked before the columns: a mistyped track population's are not in the cell table
+        @test reply(api_gating_summary, "x=no_such&y=no_such&pop=/gone/odd") ==
+              (404, "Population not found: /gone/odd — existing: /odd")
+
+        gate = Dict{String,Any}("kind" => "rectangle", "x_channel" => "label", "y_channel" => "label",
+                                "x_min" => -1.0, "x_max" => 1e9, "y_min" => -1.0, "y_max" => 1e9)
+        _post(api_gating_pop_add, Dict{String,Any}("projectUid" => puid, "imageUid" => uid,
+              "valueName" => vn, "popType" => "flow", "name" => "all", "gate" => gate, "colour" => "#e11d48"))
+        for (route, q) in reads
+            @test reply(route, q * "/gone/odd") == (404, "Population not found: /gone/odd — existing: /odd, /all")
+        end
+        # beside a population of another type, the path in no map is the one reported
+        @test reply(api_gating_membership, "pops=/odd,/al") ==
+              (404, "Population not found: /al — existing: /all, /odd")
+        # and a population that exists is not called missing
+        @test reply(api_gating_membership, "pops=/all,/odd") == (404, "/odd is a clust population, and the " *
+            "populations asked for are of several types — ask for one type at a time")
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
     end

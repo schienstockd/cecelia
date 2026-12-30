@@ -15,15 +15,17 @@ const _POP_404_SHOWN = 8
 # path in one step instead of guessing again. Those sharing the requested leaf name come first.
 # Given `img` (the gate views, which read gates only), a path that IS a population of another pop type
 # on this segmentation — a cluster pop asked of `gate_plot` — says so instead (#3159).
-# `any_type` (a view that reads every type — gate_cells_view, #3139): the other type is named as the
-# `popType` to ask for instead, since only an explicit wrong one gets here.
+# `any_type` (a read that takes every type — gate_cells_view #3139, stats / summary / membership #3184;
+# needs `img`): the other type is named as the `popType` to ask for instead, since only an explicit wrong
+# one gets here, and a path in no map lists the populations of every type.
 function _pop_not_found(m::PopulationTree, pop::AbstractString; img = nothing, any_type::Bool = false)
     other = img === nothing ? nothing : _pop_other_type(img, m, pop)
     other === nothing || return _gerr(404, any_type ?
         "Population not found: $pop under popType $(m.pop_type) — it is a $other population; leave popType out to find it" :
         "Population not found: $pop — it is a $other population and this view " *
         "reads gates only; gate_stats, gate_histogram and gate_cells_view read any type")
-    _pop_not_found_in(String[p for p in pop_paths(m) if !pop_at(m, p).transient], pop)
+    _pop_not_found_in(any_type ? _pop_paths_any_type(img, m.value_name) :
+                                 String[p for p in pop_paths(m) if !pop_at(m, p).transient], pop)
 end
 
 # The 404 for `pop` given the population `paths` that do exist (ranked by the requested leaf name).
@@ -922,7 +924,7 @@ function api_gating_stats(req::HTTP.Request)
     vn = _resolve_vn(img, get(q, "valueName", ""), get(q, "popType", "")); pop = get(q, "pop", ROOT)
     pt = _read_pop_type(q, img, vn, pop)
     m = _live_map(img, vn, pt; labels_version = _labels_version_pin(q))
-    (is_root(pop) || has_pop(m, pop)) || return _pop_not_found(m, pop)
+    (is_root(pop) || has_pop(m, pop)) || return _pop_not_found(m, pop; img, any_type = true)
     # a stale cluster pop (or one under it) still counts — the ids it picks may now be other clusters
     stale_of(mm, im) = is_root(pop) ? nothing : cluster_pop_stale_in(mm, pop, im)
     others = filter(!=(img.uid), unique(_query_list(q, "imageUids")))
@@ -1005,9 +1007,19 @@ function api_gating_membership(req::HTTP.Request)
     # one map serves every pop: `live` is `flow` plus the derived sets, so a mix of the two reads as live
     pts = unique(_read_pop_type(q, img, vn, p) for p in pops)
     pt = length(pts) == 1 ? only(pts) : all(p -> pop_tree_type(p) == "flow", pts) ? "live" : get(q, "popType", "flow")
-    m = _live_map(img, vn, pt; labels_version = _labels_version_pin(q))
-    for p in pops
-        (is_root(p) || has_pop(m, p)) || return _pop_not_found(m, p)
+    pin = _labels_version_pin(q)
+    m = _live_map(img, vn, pt; labels_version = pin)
+    absent = filter(p -> !(is_root(p) || has_pop(m, p)), pops)
+    if !isempty(absent)
+        # in a mix of types `m` can lack a population its own type has: the path that is in no map is
+        # the one to correct, so it is reported first
+        for p in absent
+            own = _live_map(img, vn, _read_pop_type(q, img, vn, p); labels_version = pin)
+            has_pop(own, p) || return _pop_not_found(own, p; img, any_type = true)
+        end
+        p = first(absent)
+        return _gerr(404, "$p is a $(_read_pop_type(q, img, vn, p)) population, and the populations asked for " *
+                          "are of several types — ask for one type at a time")
     end
     if get(q, "binary", "") == "1"
         length(pops) == 1 || return _gerr(400, "binary=1 requires exactly one pop")
@@ -1579,10 +1591,15 @@ function api_gating_summary(req::HTTP.Request)
     xv, yv = Float32.(transform_column(xt, rxv)), Float32.(transform_column(yt, ryv))
     if isempty(xv)
         # nothing read: a column the table lacks, a population that doesn't exist, or an empty one
-        # (which is an answer, n = 0). The whole-segmentation read tells the first apart.
+        # (which is an answer, n = 0). The population is checked first: a mistyped track population is
+        # read under `flow`, where its track columns are missing too. The whole-segmentation read tells
+        # a missing column from an empty population.
+        if !is_root(pop)
+            pm = _live_map(img, vn, pop_type; labels_version = pin)
+            has_pop(pm, pop) || return _pop_not_found(pm, pop; img, any_type = true)
+        end
         columns_ok = !is_root(pop) && !isempty(_plot_xy(img, vn, pop_type, x, y, ROOT, xt, yt; labels_version = pin)[1])
         columns_ok || return _gerr(400, "No values for $x / $y on $vn — " * _missing_column_hint(img, vn, (x, y); labels_version = pin))
-        (pm = _live_map(img, vn, pop_type; labels_version = pin); has_pop(pm, pop)) || return _pop_not_found(pm, pop)
     end
     out = Dict{String,Any}(
         "valueName" => vn, "pop" => pop, "n" => count(isfinite, xv),
