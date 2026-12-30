@@ -411,8 +411,9 @@ tracks of 4 positions or more:
 `auto` decides per image, so one set can mix 2D and 3D numbers. The dimensions used are in QC as
 `motionDims`, which the cohort check compares across images. Three limits:
 - `3D` on a segmentation without Z measures in 2D but records `motionDims` 3 (#3258).
-- Applying track corrections re-measures the segmentation with `auto` and no window, whatever it was
-  measured with before (#3342).
+- Applying track corrections measures the tracks as they were last measured. On `auto` it picks 2D or 3D again
+  from the tracks left (#3553), and after a run without *Force recompute* it keeps the dimensions picked then,
+  also when the Z spacing was corrected since (#3552).
 - The diagnostics (*Track diagnostics*) always use every axis the segmentation has, whatever `dims` says.
 
 The approach measures (`track_approach.jl`) don't follow `dims`: the contacts task's distance is 3D on a
