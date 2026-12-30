@@ -43,7 +43,8 @@ _REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import park  # noqa: E402
 from cecelia.effectiveness.claude_sessions import Session, live_sessions, sessions_in, under, under_resolved  # noqa: E402
-from cecelia.effectiveness.git_context import git_dir, git_output, main_checkout, merged_pr_heads  # noqa: E402
+from cecelia.effectiveness.git_context import (git_dir, git_output, main_checkout, merged_pr_heads,  # noqa: E402
+                                               parse_worktree_list)
 from cecelia.effectiveness.night import judge_script  # noqa: E402
 from cecelia.effectiveness.state import saved_patch  # noqa: E402
 
@@ -246,23 +247,6 @@ def remove_remote(rows: list[tuple[RemoteFacts, str, str]], primary: str) -> lis
 
 
 # ── fact gathering ──────────────────────────────────────────────────────────────────────────
-
-def parse_worktree_list(text: str) -> list[dict]:
-    """`git worktree list --porcelain` → one dict per entry (`worktree`, `HEAD`, `branch`, flags).
-
-    `worktree` is normalised to OS-native separators: git prints `D:/a/x` on Windows, which would
-    otherwise never compare equal to a `pathlib` path."""
-    out = []
-    for block in text.split("\n\n"):
-        entry: dict = {}
-        for line in block.splitlines():
-            key, _, val = line.partition(" ")
-            entry[key] = val
-        if "worktree" in entry:
-            entry["worktree"] = os.path.normpath(entry["worktree"])
-            out.append(entry)
-    return out
-
 
 def scan_processes(own_pid: int | None = None) -> list[tuple[int, str, list[str]]] | None:
     """(pid, command, paths it touches) for every readable process, or None where there is no /proc."""

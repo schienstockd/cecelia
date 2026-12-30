@@ -43,6 +43,9 @@ from .judge_staleness import JudgeWarning
 from .log import OUTCOME_DISPLAY_ORDER, OUTCOME_VOCABULARY, default_log_path, is_errored_run, read_events
 from .recital import ADVISORY_MARKERS, TAGGABLE_ADVISORY
 
+if _t.TYPE_CHECKING:
+    from .work_view import WorkView
+
 # ── Palette ────────────────────────────────────────────────────────────────────────────────
 # Swatches loaded from `share/console_palette.json` via `palette.py`, so this console and
 # `api/task_console.jl` render as one system with no drift between "green" here and
@@ -1017,6 +1020,102 @@ def _render_finding_block(event: dict, *, width: int, use_colour: bool,
     return out
 
 
+def counter_lines(state: DashboardState, width: int, *, use_colour: bool) -> list[str]:
+    """`N runs · N findings · N resolved` over the seeded window."""
+    total_runs = sum(state.tally.runs.values())
+    total_errored = sum(state.tally.errored_runs.values())
+    # Advisory findings are counted apart: most in the log predate their required tag, so together
+    # the header would read as a backlog of untagged findings.
+    advisory = sum(n for v in state.tally.findings.values()
+                   for m, n in v.items() if m in _ADVISORY)
+    total_findings = sum(sum(v.values()) for v in state.tally.findings.values()) - advisory
+    confirmed = sum(v.get("confirmed", 0) for v in state.tally.findings.values())
+    total_resolved = sum(sum(v.values()) for v in state.tally.resolved.values())
+    advisory_answered = sum(sum(v.values()) for v in state.tally.advisory_resolved.values())
+    # Totals only, three segments max — the per-marker / per-outcome breakdown lives in the
+    # by-mechanism rows, and spelling it out here ran the line off-screen as outcomes piled
+    # up. Run count is plain (the rows below colour it by mechanism); only `errored` is red.
+    header_parts: list[str] = []
+    if total_runs:
+        run_txt = f"{total_runs} run{'' if total_runs == 1 else 's'}"
+        if total_errored:
+            run_txt += _col(_RED, f" ({total_errored} errored)", use_colour=use_colour)
+        header_parts.append(run_txt)
+    if total_findings or advisory:
+        txt = f"{total_findings} finding{'' if total_findings == 1 else 's'}"
+        header_parts.append(_col(_ORANGE if confirmed else _YELLOW,
+                                 txt + (f" + {advisory} advisory" if advisory else "")
+                                 + (f" ({advisory_answered} answered)" if advisory_answered else ""),
+                                 use_colour=use_colour))
+    if total_resolved:
+        header_parts.append(_col(_GOOD, f"{total_resolved} resolved", use_colour=use_colour))
+    return (_pack("", header_parts, width, use_colour=use_colour) if header_parts else
+            [_col(_DIM, "no events yet", use_colour=use_colour)])
+
+
+def mechanism_lines(state: DashboardState, width: int, *, use_colour: bool) -> list[str]:
+    """One row per mechanism that flagged or skipped something, then one for those that only ran."""
+    seen_mechs = sorted(set(state.tally.runs) | set(state.tally.skipped) | set(state.tally.findings)
+                        | set(state.tally.resolved), key=_mech_rank)
+    # A mechanism that only ran — nothing skipped, errored or flagged — says one number;
+    # those share a row (`invt 99 · mlnt 99 · …`) instead of a row each.
+    quiet = [m for m in seen_mechs if _is_quiet(state.tally, m)]
+    out = [line for mech in seen_mechs if mech not in quiet
+           for line in _tally_lines(state.tally, mech, width, use_colour=use_colour)]
+    return out + (_quiet_lines(state.tally, quiet, width, use_colour=use_colour) if quiet else [])
+
+
+def findings_pane(state: DashboardState, width: int, height: int, *, use_colour: bool) -> list[str]:
+    """The `── recent findings ──` header and `height` rows of findings, scrolled by
+    `state.findings_offset`; descriptions unfold as far as the height allows."""
+    newest = list(reversed(state.findings))  # newest first — a fresh flag lands on top
+    badges = _finding_badges(state.agents or (), newest, use_colour=use_colour)
+
+    def _blocks(cap: int) -> list[list[str]]:
+        return [_render_finding_block(f, width=width, use_colour=use_colour, desc_line_cap=cap,
+                                      badge=b) for f, b in zip(newest, badges)]
+
+    # Uncap descriptions one line at a time while every held finding still fits, so a
+    # tall terminal shows full text instead of `…`; stop once nothing more unfolds.
+    cap, blocks = _FINDING_DESC_LINES, _blocks(_FINDING_DESC_LINES)
+    while True:
+        wider = _blocks(cap + 1)
+        if wider == blocks or sum(map(len, wider)) > height:
+            break
+        cap, blocks = cap + 1, wider
+    full = _blocks(10 ** 6)
+    cut = full != blocks   # the collapsed view, `blocks`, hides some text
+    if state.findings_expanded:
+        blocks = full
+    findings_block, state.findings_offset, state.findings_page = scroll_window(
+        [row for block in blocks for row in block], height, state.findings_offset,
+        use_colour=use_colour)
+    # the hint only when the key changes something: a cut description, or the expanded view
+    hint = "" if not cut else " · ← cut text" if state.findings_expanded else " · → full text"
+    return [_hr("recent findings" + hint, width, use_colour=use_colour), *findings_block]
+
+
+def activity_lines(state: DashboardState, width: int, n: int, *, use_colour: bool) -> list[str]:
+    """The newest `n` events, one row each."""
+    out: list[str] = []
+    for e in reversed(state.events):
+        if len(out) >= n:
+            break
+        if _is_finding(e.get("event", "")):
+            row = _finding_head_line(e, use_colour=use_colour)
+        else:
+            rendered = format_event(e, use_colour=use_colour, width=width - 2)
+            if not rendered:
+                continue  # dropped meta event; don't count toward the cap
+            # First line only — a finding block's second line is already covered
+            # by the findings pane above.
+            row = rendered.splitlines()[0]
+        out.append(_clip(row, width))
+    if not state.events:
+        out.append(_col(_DIM, "  waiting for events…", use_colour=use_colour))
+    return out
+
+
 def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
                      width: int, height: int = 40, use_colour: bool = True,
                      judge_warning: str | None = None, agents_only: bool = False) -> str:
@@ -1059,35 +1158,7 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
             state.agents_offset, use_colour=use_colour)
         return "\n".join(chrome + [""] + pane)
 
-    total_runs = sum(state.tally.runs.values())
-    total_errored = sum(state.tally.errored_runs.values())
-    # Advisory findings are counted apart: most in the log predate their required tag, so together
-    # the header would read as a backlog of untagged findings.
-    advisory = sum(n for v in state.tally.findings.values()
-                   for m, n in v.items() if m in _ADVISORY)
-    total_findings = sum(sum(v.values()) for v in state.tally.findings.values()) - advisory
-    confirmed = sum(v.get("confirmed", 0) for v in state.tally.findings.values())
-    total_resolved = sum(sum(v.values()) for v in state.tally.resolved.values())
-    advisory_answered = sum(sum(v.values()) for v in state.tally.advisory_resolved.values())
-    # Totals only, three segments max — the per-marker / per-outcome breakdown lives in the
-    # by-mechanism rows, and spelling it out here ran the line off-screen as outcomes piled
-    # up. Run count is plain (the rows below colour it by mechanism); only `errored` is red.
-    header_parts: list[str] = []
-    if total_runs:
-        run_txt = f"{total_runs} run{'' if total_runs == 1 else 's'}"
-        if total_errored:
-            run_txt += _col(_RED, f" ({total_errored} errored)", use_colour=use_colour)
-        header_parts.append(run_txt)
-    if total_findings or advisory:
-        txt = f"{total_findings} finding{'' if total_findings == 1 else 's'}"
-        header_parts.append(_col(_ORANGE if confirmed else _YELLOW,
-                                 txt + (f" + {advisory} advisory" if advisory else "")
-                                 + (f" ({advisory_answered} answered)" if advisory_answered else ""),
-                                 use_colour=use_colour))
-    if total_resolved:
-        header_parts.append(_col(_GOOD, f"{total_resolved} resolved", use_colour=use_colour))
-    chrome.extend(_pack("", header_parts, width, use_colour=use_colour) if header_parts else
-                  [_col(_DIM, "no events yet", use_colour=use_colour)])
+    chrome.extend(counter_lines(state, width, use_colour=use_colour))
     if judge_warning:
         chrome.append(_clip(_col(_YELLOW, judge_warning, use_colour=use_colour), width))
     chrome += [_auto_run_row(x, width, use_colour=use_colour) for x in (state.auto_run, state.ledger) if x]
@@ -1096,19 +1167,8 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
 
     # By-mechanism block (compact — still counts as chrome so it
     # doesn't compete with the findings pane for the row budget).
-    seen_mechs = sorted(set(state.tally.runs) | set(state.tally.skipped) | set(state.tally.findings)
-                        | set(state.tally.resolved), key=_mech_rank)
-    if seen_mechs:
-        chrome.append(_hr("by mechanism", width, use_colour=use_colour))
-        # A mechanism that only ran — nothing skipped, errored or flagged — says one number;
-        # those share a row (`invt 99 · mlnt 99 · …`) instead of a row each.
-        quiet = [m for m in seen_mechs if _is_quiet(state.tally, m)]
-        for mech in seen_mechs:
-            if mech not in quiet:
-                chrome.extend(_tally_lines(state.tally, mech, width, use_colour=use_colour))
-        if quiet:
-            chrome.extend(_quiet_lines(state.tally, quiet, width, use_colour=use_colour))
-        chrome.append("")
+    if mechanisms := mechanism_lines(state, width, use_colour=use_colour):
+        chrome += [_hr("by mechanism", width, use_colour=use_colour), *mechanisms, ""]
 
     # ── Budgeted panes ────────────────────────────────────────────────────────────────────
     # `budget` = rows left after chrome and the two pane headers.
@@ -1122,53 +1182,13 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
     findings_block: list[str] = []
     if have_findings and budget > activity_budget:
         findings_budget = budget - activity_budget
-        newest = list(reversed(state.findings))  # newest first — a fresh flag lands on top
-        badges = _finding_badges(state.agents or (), newest, use_colour=use_colour)
-
-        def _blocks(cap: int) -> list[list[str]]:
-            return [_render_finding_block(f, width=width, use_colour=use_colour, desc_line_cap=cap,
-                                          badge=b) for f, b in zip(newest, badges)]
-
-        # Uncap descriptions one line at a time while every held finding still fits, so a
-        # tall terminal shows full text instead of `…`; stop once nothing more unfolds.
-        cap, blocks = _FINDING_DESC_LINES, _blocks(_FINDING_DESC_LINES)
-        while True:
-            wider = _blocks(cap + 1)
-            if wider == blocks or sum(map(len, wider)) > findings_budget:
-                break
-            cap, blocks = cap + 1, wider
-        full = _blocks(10 ** 6)
-        cut = full != blocks   # the collapsed view, `blocks`, hides some text
-        if state.findings_expanded:
-            blocks = full
-        findings_block, state.findings_offset, state.findings_page = scroll_window(
-            [row for block in blocks for row in block], findings_budget, state.findings_offset,
-            use_colour=use_colour)
-        # the hint only when the key changes something: a cut description, or the expanded view
-        hint = "" if not cut else " · ← cut text" if state.findings_expanded else " · → full text"
-        findings_block.insert(0, _hr("recent findings" + hint, width, use_colour=use_colour))
+        findings_block = findings_pane(state, width, findings_budget, use_colour=use_colour)
 
     activity_block: list[str] = [_hr("activity", width, use_colour=use_colour)]
     if activity_budget <= 0:
         activity_block = []  # terminal too small for both panes; drop activity entirely
     else:
-        shown = 0
-        for e in reversed(state.events):
-            if shown >= activity_budget:
-                break
-            if _is_finding(e.get("event", "")):
-                row = _finding_head_line(e, use_colour=use_colour)
-            else:
-                rendered = format_event(e, use_colour=use_colour, width=width - 2)
-                if not rendered:
-                    continue  # dropped meta event; don't count toward the cap
-                # First line only — a finding block's second line is already covered
-                # by the findings pane above.
-                row = rendered.splitlines()[0]
-            activity_block.append(_clip(row, width))
-            shown += 1
-        if not state.events:
-            activity_block.append(_col(_DIM, "  waiting for events…", use_colour=use_colour))
+        activity_block += activity_lines(state, width, activity_budget, use_colour=use_colour)
 
     return "\n".join(chrome + findings_block + activity_block)
 
@@ -1413,6 +1433,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--agents", action="store_true",
                    help="Show only the agents pane: one row per live Claude Code session "
                         "(`pixi run agents`).")
+    p.add_argument("--work", action="store_true",
+                   help="Print the work list once and exit: what waits for you, is stuck, or runs. "
+                        "On a terminal it is the console's screen.")
     p.add_argument("--width", type=int, default=0, metavar="COLS",
                    help="Wrap descriptions at COLS (default: terminal width, min 60).")
     return p
@@ -1487,10 +1510,12 @@ def _run_dashboard_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
     so a resize is snappy rather than waiting up to _REFRESH_TICK. Windows / non-main
     thread falls back to tick-latency, which is imperceptible in practice.
 
-    `key_fd` (the terminal, POSIX) is read in cbreak mode during the sleep: PgUp/PgDn scroll the
-    findings pane (↑/↓ and so the mouse wheel by `WHEEL_ROWS`), → shows its descriptions in full
-    and ← cuts them again; each repaints at once. Following, the dashboard runs on the alternate
-    screen, which is where the terminal turns the wheel into ↑/↓.
+    `key_fd` (the terminal, POSIX) is read in cbreak mode during the sleep; each key repaints at
+    once. Following, it runs on the alternate screen, where the terminal turns the wheel into ↑/↓.
+
+    With keys the screen is the work list (`work_view.WorkView`), whose panes show the findings, runs
+    and activity; `render_dashboard` is what is drawn without keys (`--no-follow`, Windows).
+    Opening a conversation hands the terminal over (`_on_normal_screen`) and takes it back when that ends.
     """
     state = DashboardState(advisory_slugs=advisory_slugs)
     for event in seed_events:
@@ -1504,6 +1529,7 @@ def _run_dashboard_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
     agents_at = time.monotonic()
 
     last_frame = [""]
+    view: WorkView | None = None   # the work list, once the keys that drive it are known to work
 
     def _paint() -> None:
         width, height = _terminal_size()
@@ -1511,9 +1537,10 @@ def _run_dashboard_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
         # row of the dashboard sits under the terminal's own bottom line and the topmost row
         # is scrolled off. `\033[?25l` hides the cursor so it doesn't jitter mid-paint;
         # restored on exit.
-        frame = render_dashboard(state, log_path, width=width, height=height - 1,
-                                 use_colour=True, judge_warning=judge_warning,
-                                 agents_only=agents_only) + "\n"
+        frame = (view.render(width, height - 1, judge_warning=judge_warning) if view is not None else
+                 render_dashboard(state, log_path, width=width, height=height - 1,
+                                  use_colour=True, judge_warning=judge_warning,
+                                  agents_only=agents_only)) + "\n"
         if follow:
             # Live, on the alternate screen: overwrite in place (`overwrite_frame`), and skip
             # a tick whose frame is unchanged — the clock moves once a second, the tick is 0.5 s.
@@ -1534,7 +1561,6 @@ def _run_dashboard_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
         out.flush()
         return 0
     out.write(ENTER_ALT_SCREEN)
-    _paint()
 
     # SIGWINCH handler — sets a flag, doesn't paint from the signal (a paint mid-signal
     # can interleave with the tick's paint, corrupting the frame). The tick loop notices
@@ -1561,6 +1587,24 @@ def _run_dashboard_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
             tty.setcbreak(key_fd)   # keys without Enter or echo; Ctrl-C still interrupts
         except (ImportError, OSError):   # Windows (no termios), or not a terminal after all
             key_fd = None
+    if key_fd is not None and not agents_only:
+        from .work_view import WorkView   # here: it draws with this module's helpers
+        view = WorkView(state=state)
+    _paint()
+
+    def _on_normal_screen(call: _t.Callable[[], None]) -> None:
+        """Run `call` with the terminal as the shell had it, then take the screen back."""
+        termios.tcsetattr(tty_fd, termios.TCSADRAIN, saved_tty)
+        out.write("\033[?25h" + LEAVE_ALT_SCREEN)
+        out.flush()
+        try:
+            call()
+        except KeyboardInterrupt:   # Ctrl-C there ends that, not the console
+            pass
+        finally:
+            tty.setcbreak(tty_fd)
+            out.write(ENTER_ALT_SCREEN)
+            last_frame[0] = ""
 
     offset = log_path.stat().st_size if log_path.exists() else 0
     try:
@@ -1602,11 +1646,10 @@ def _run_dashboard_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
                         state.agents_expanded, state.agents_offset = key == RIGHT, 0
                         break
                     continue
-                if scroll_step(key, state.findings_page):
-                    state.findings_offset += scroll_step(key, state.findings_page)
-                    break
-                if key in (LEFT, RIGHT):
-                    state.findings_expanded, state.findings_offset = key == RIGHT, 0
+                if key and view is not None:
+                    call = view.press(key)
+                    if call is not None:
+                        _on_normal_screen(call)
                     break
     except KeyboardInterrupt:
         pass
@@ -1644,6 +1687,10 @@ def main(argv: _t.Sequence[str] | None = None,
     events = list(read_events(log_path))
     seed = _tail(events, args.tail, since)
 
+    if args.work:
+        from .work_view import snapshot
+        print(snapshot(width), file=out)
+        return 0
     if args.agents and (args.stream or not tty):
         # Piped: one plain snapshot of the pane — a session list has no event stream to follow.
         state = DashboardState()
