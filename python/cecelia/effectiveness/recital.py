@@ -534,13 +534,23 @@ def _run_reviewer(
     new = [b for b in _finding_lines(section, mechanism) if b not in earlier]
     probed = _probed_files(last, mechanism, new)
     if earlier:
-        section = (f"_{title} — earlier rounds on this change (already logged; tag them as usual):_\n\n"
+        section = (f"_{title} — {_EARLIER} (already logged; tag them as usual):_\n\n"
                    + "\n".join(earlier) + "\n\n" + section)
     note = _probe_note(probed)
     if note:
         section += "\n\n" + note
     _save_round(rounds, mechanism, section, earlier + new, probed)
     return section
+
+
+#: What a repeat round says over the findings of the rounds before it.
+_EARLIER = "earlier rounds on this change"
+_EARLIER_PART = re.compile(rf"^_[^\n]* — {_EARLIER} [^\n]*\n(?:\n|- [^\n]*\n)*", re.M)
+
+
+def this_round(body: str) -> str:
+    """A recital body without the findings it repeats from earlier rounds, whose lines are of the diff those read."""
+    return _EARLIER_PART.sub("", body)
 
 
 def _review_section(

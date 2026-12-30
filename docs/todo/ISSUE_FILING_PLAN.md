@@ -62,10 +62,11 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
    more than 60 words, plus 20 for each added site. Evidence goes to the local log under the issue's number, where verify and the fixer read it.
    Verify's comment has the same limit.
    *Added 28 December:* a new filing links each place to its line at a commit on main: the one the filer's branch is based on,
-   when the file is unchanged since, or the one verify read, when its evidence names exactly that line. Otherwise, and
-   for any agent run's error, it stays plain and says `(line may differ on main)` (`agent_found.place`). A merged repeat
-   keeps its links, and gains one where verify names the line. The issues already
-   open aren't linked yet; the maintainer reads the list of edits first.
+   when the branch didn't add or change that line, or the one verify read, when its evidence names exactly that line. The number is
+   the line's on main; for an older bug a night fix sets aside, it is taken from the diff the review read (`older.before_fix`),
+   as the fix goes on changing its files, and one that only a review of another diff showed, with no check logged then, gets no link. A defect the fix agent reports itself gets a link only when its file is unchanged. Otherwise, and for any agent run's error, it stays plain and says `(line may differ on main)` (`agent_found.place`). A merged repeat
+   keeps its links, and gains one where verify names the line. The open issues
+   marked so were linked on 31 December; the older ones without a mark aren't yet: the maintainer reads the list of edits first.
 5. **D5 — Areas are the pools.** The script sets one `area:` label from the issue's file, using the table the weekly chart
    already has (`RULES` in `cecelia.effectiveness.areas`, 11 areas), split finer where the open issues need it: AF
    correction, drift, tissue detection, spatial analysis. One table, so the two can't disagree. A file no rule matches gets `area: other`; today that
