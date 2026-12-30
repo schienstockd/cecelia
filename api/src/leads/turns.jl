@@ -12,7 +12,7 @@ const LEADS_FIND_TOOLS = (
     "get_region_clusters", "get_contact_stats", "get_spatial_patterns", "get_proximity_profiles",
     "get_analysis_lineage", "get_methods_report", "get_qc_metrics", "get_cohort_qc")
 # The claim review's own list of where the analyst's reasoning lives, and what finding a difference has no
-# use for. The leads the analyst dropped do reach it, in the prompt (`leads_find_prompt`).
+# use for. The leads the analyst dropped and what earlier runs compared do reach it, in the prompt (`leads_find_prompt`).
 const _LEADS_NO_USE = "not needed to find a difference"
 const LEADS_FIND_WITHHELD = merge(CLAIM_REVIEW_WITHHELD, Dict(
     "check_claim" => "the check of a claim the analyst makes from a lead, later",
@@ -65,16 +65,29 @@ Whether a difference is a lead, could be chance, or does not hold up is decided 
 _leads_measure_lines(measures) =
     join((string("- ", m.segmentation, ", per ", m.granularity, ": ", join(m.measures, ", ")) for m in measures), "\n")
 
+# Compared before, one line per pair and granularity, by the names `compare` takes.
+function _leads_settled_lines(rows)::Vector{String}
+    of, measures = Any[], Dict{Any,Vector{String}}()
+    for r in rows
+        c = r["contrast"]; pops, groups = String.(c["pops"]), String.(c["groups"])
+        k = (Set(pops), Set(groups), c["granularity"])
+        haskey(measures, k) || push!(of, k => string(join(pops, " vs "), isempty(groups) ? "" : ", " * join(groups, " vs "), ", per ", c["granularity"]))
+        push!(get!(measures, k, String[]), c["measure"])
+    end
+    String[string(what, ": ", join(unique(measures[k]), ", ")) for (k, what) in of]
+end
+
 _leads_reason_words(r) = get(Dict("known" => "already known", "artefact" => "an artefact", "notInteresting" => "not interesting"), r, r)
 
 """
-    leads_find_prompt(; set_name, set_uid, design, ready, pops, measures, warnings, dropped) -> String
+    leads_find_prompt(; set_name, set_uid, design, ready, pops, measures, warnings, dropped, settled) -> String
 
 The first turn's question. `pops` is `"<segmentation>/<path>" => pop type`, `measures` `lead_measures`' rows,
-`warnings` lines of open acquisition and QC findings, `dropped` the leads the analyst dropped before, with why.
+`warnings` lines of open acquisition and QC findings, `dropped` the leads the analyst dropped before, with why,
+`settled` the comparisons of earlier runs it needn't make again (`leads_settled`).
 PURE → tested.
 """
-function leads_find_prompt(; set_name, set_uid, design, ready, pops, measures, warnings = String[], dropped = Any[])::String
+function leads_find_prompt(; set_name, set_uid, design, ready, pops, measures, warnings = String[], dropped = Any[], settled = Any[])::String
     io = IOBuffer()
     println(io, "Set: ", set_name, " (`", set_uid, "`)\n")
     println(io, "The design:")
@@ -97,6 +110,10 @@ function leads_find_prompt(; set_name, set_uid, design, ready, pops, measures, w
         for d in dropped
             println(io, "- ", d["sentence"], " — ", _leads_reason_words(d["reason"]), isempty(d["note"]) ? "" : ": " * d["note"])
         end
+    end
+    if !isempty(settled)
+        println(io, "\nEarlier runs on this set already compared these, on the same data. Look elsewhere first:")
+        foreach(l -> println(io, "- ", l), _leads_settled_lines(settled))
     end
     print(io, "\nWhat in this set could the analyst have missed?")
     String(take!(io))

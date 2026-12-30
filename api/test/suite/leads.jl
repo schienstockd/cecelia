@@ -215,7 +215,7 @@ end
         for needle in ("Does the panel matter?", "Replicate: Mouse (6 in this set)", "A: 3 replicates", "- B/left (live)", "live.cell.speed", "Few cells here (movie-2)")
             @test occursin(needle, find.prompt)
         end
-        @test !occursin("dropped them", find.prompt)
+        @test !occursin("dropped them", find.prompt) && !occursin("already compared", find.prompt)
         @test reask.session_id == "s1" && occursin("\"c7\", which you did not make", reask.prompt)
         # the second: the statement and its numbers, no reason, no tool, no run
         @test occursin("Cells on the right move faster", doubt.prompt) && !occursin("side by side", doubt.prompt)
@@ -251,9 +251,10 @@ end
         # what the data lacks is the analyst's to read; the kind of comparison there is none of stays in the ledger
         @test length(m["couldNotTest"]) == 2 && occursin("track_length_in_frames", m["couldNotTest"][1]) &&
               m["couldNotTest"][2] == "Do cells on the right carry more CD69?" && m["gapsAsked"] == Dict("done" => true, "error" => "")
+        @test m["lookedAt"] == [Dict("of" => "left vs right", "measures" => ["speed"]), Dict("of" => "left, A vs B", "measures" => ["speed"])]
         @test m["usage"]["output"] == 80
         md = _leads_md(uid, id)
-        for needle in ("# Leads · movies", "1 lead from 3 comparisons and checks", "- Found and checked on the same 6 mice", "## Leads", "**$(l["sentence"])**", "- speed · right ", " % higher · 6 of 6 mice agree", "without any one mouse", "## Couldn't test", "- Do cells on the right carry more CD69?",
+        for needle in ("# Leads · movies", "1 lead from 3 comparisons and checks", "- Found and checked on the same 6 mice", "## Leads", "**$(l["sentence"])**", "- speed · right ", " % higher · 6 of 6 mice agree", "without any one mouse", "## Looked at", "- left vs right: speed", "## Couldn't test", "- Do cells on the right carry more CD69?",
                        "matched for size, depth, time, track duration, sphericity")
             @test occursin(needle, md)
         end
@@ -280,6 +281,8 @@ end
         @test _leads_wait(uid) && length(fake.seen) == 3                # nothing to doubt, so no second turn; the question comes all the same
         @test occursin("Cells on the right move faster than cells on the left. — already known: We gated them that way", fake.seen[1].prompt)
         @test occursin("was dropped by the analyst", fake.seen[2].prompt)
+        # and of what the first run compared, by the names `compare` takes
+        @test occursin("already compared these, on the same data", fake.seen[1].prompt) && occursin("- B/left vs B/right, per cell: live.cell.speed\n", fake.seen[1].prompt)
         st = _leads_get(uid, set.uid)
         m2 = _read_bb_meta(uid, st["lastEntry"]["entryId"])["leads"]
         @test isempty(m2["leads"]) && st["lastEntry"]["entryId"] != id && occursin("No leads from 2 comparisons", _leads_md(uid, st["lastEntry"]["entryId"]))
@@ -297,6 +300,20 @@ end
         @test occursin("/" * replace(_LEADS_STRUCTURAL_COL.pattern, "(?:" => "(") * "/", fe)
         # speed again on the same data is one comparison; area is the third
         @test (m2["count"], m2["countRun"], m2["runs"], m2["distinct"]) == (5, 2, 2, 3)
+        # a third, after a gate was redrawn on one image: every earlier answer may have changed, so nothing is ruled out
+        img = Cecelia._load_image(set._images[1]._dir); tree = load_pop_tree(img; value_name = "B")
+        add_pop!(tree, "low"; gate = RectangleGate("centroid_x", "centroid_y", LinearTransform(), LinearTransform(), -1e6, 1e6, -1e6, 50.0))
+        save_pop_tree!(tree, img)
+        empty!(fake.seen)
+        append!(fake.script, [(_, run) -> (_leads_ask(run, _LEADS_SPEED); _leads_ask(run, _LEADS_AREA); _leads_says(Dict("leads" => [], "note" => "Nothing"))), _leads_no_gaps])
+        @test _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid))[1] == 200 && _leads_wait(uid)
+        @test !occursin("already compared", fake.seen[1].prompt) && occursin("already known", fake.seen[1].prompt)
+        # that run found speed clear again and named nothing: the lead of the first run was on other data, so speed stays open
+        empty!(fake.seen)
+        append!(fake.script, [(_, _) -> _leads_says(Dict("leads" => [], "note" => "Nothing")), _leads_no_gaps])
+        @test _leads_post(api_leads_start, Dict("projectUid" => uid, "setUid" => set.uid))[1] == 200 && _leads_wait(uid)
+        again = only(eachmatch(r"already compared these.*?\n\n"s, fake.seen[1].prompt)).match
+        @test occursin("area", again) && !occursin("live.cell.speed", again)
     end
 end
 
@@ -325,6 +342,25 @@ end
     # the second look opens a question and leaves the verdict
     it = _leads_add_look!(j.leads[1], Dict{String,Any}("id" => "m1", "measure" => "depth", "shows" => "Only deep cells differ.", "status" => "failed", "numbers" => Dict(), "note" => "Half is left"))
     @test it["verdict"] == "lead" && it["openQuestions"][end]["text"] == "Half is left. Only deep cells differ."
+end
+
+@testset "leads: what was compared, for the reader and for the next run" begin
+    row(key, measure, pops; groups = String[], p = 0.5, holds = true, granularity = "cell") = Dict{String,Any}("key" => key, "p" => p, "holds" => holds,
+        "contrast" => Dict{String,Any}("measure" => measure, "pops" => pops, "groups" => groups, "granularity" => granularity))
+    rows = [row("k1", "area", ["T/a", "T/b"]), row("k2", "live.track.speed", ["T/b/_tracked", "T/a/_tracked"]; granularity = "track"),
+            row("k3", "area", ["B/a", "B/b"]), row("k4", "area", ["T/a"]; groups = ["Day 1", "Day 2"]), row("k1", "area", ["T/a", "T/b"])]
+    seen = leads_looked_at(rows)
+    # the same cells whichever way round, tracked or not; the same names in two segmentations stay apart
+    @test [x["measures"] for x in seen] == [["area", "speed"], ["area"], ["area"]] && allunique(x["of"] for x in seen)
+    @test endswith(seen[3]["of"], ", Day 1 vs Day 2") && isempty(leads_looked_at([]))
+
+    # showed nothing, failed a check, clear and on an entry: settled. Clear and never shown: still to be found
+    set_rows = [row("null", "area", ["T/a", "T/b"]), row("failed", "SHG", ["T/a", "T/b"]; p = 0.001, holds = false),
+                row("shown", "speed", ["T/a", "T/b"]; p = 0.001), row("unseen", "depth", ["T/a", "T/b"]; p = 0.001), row("null", "area", ["T/a", "T/b"])]
+    settled = leads_settled(set_rows, Set(["shown"]))
+    @test [r["key"] for r in settled] == ["null", "failed", "shown"]
+    @test _leads_settled_lines(settled) == ["T/a vs T/b, per cell: area, SHG, speed"]
+    @test isempty(leads_settled([], Set{String}()))
 end
 
 @testset "leads: the entry's words and numbers" begin

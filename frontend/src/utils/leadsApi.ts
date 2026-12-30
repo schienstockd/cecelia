@@ -87,6 +87,8 @@ export interface LeadsMeta {
   /** what the data lacked, a line each; both absent on an entry from before Claude was asked */
   couldNotTest?: string[]
   gapsAsked?: { done: boolean; error: string }
+  /** what the run compared, a pair of populations or groups each; absent on an older entry */
+  lookedAt?: { of: string; measures: string[] }[]
   note: string
   leads: LeadItem[]
   notHeld: LeadItem[]

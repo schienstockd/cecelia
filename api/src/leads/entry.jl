@@ -7,6 +7,7 @@
 #            distinct,                     the comparisons the chance rule counted
 #            secondLook: {done, error}, note,
 #            couldNotTest: [text], gapsAsked: {done, error},      what the data lacked (leads/gaps.jl)
+#            lookedAt: [{of, measures}],   what this run compared, whatever came of it (`leads_looked_at`)
 #            leads: [item], notHeld: [item]}
 #   item  = {id, comparison, key, sentence, why, verdict: lead|maybe|failed, contrast, measureLabel, sides, pairing, values,
 #            effect, percent, n, nAgree, nReplicates, p, pAdjusted, test, replicatesLeftOut, imagesDropped,
@@ -177,6 +178,46 @@ function _leads_for_reader!(item::AbstractDict, cols, noun)
     item
 end
 
+# ── What was compared ────────────────────────────────────────────────────────────────────────────────
+
+"""
+    leads_looked_at(rows) -> Vector{Dict}
+
+What `compare` rows looked at, for a reader: `{of, measures}` per pair of populations or groups, in the order first asked,
+the measures in words, one that was compared per cell and per track once. Populations are named so that no two pairs read alike. PURE → tested.
+"""
+function leads_looked_at(rows)::Vector{Dict{String,Any}}
+    pairs = [_leads_pop_paths(r["contrast"]["pops"]) for r in rows]
+    paths = unique(reduce(vcat, pairs; init = String[]))
+    name = Dict(zip(paths, _leads_pop_names(paths)))
+    out, at = Dict{String,Any}[], Dict{Any,Int}()
+    for (r, pops) in zip(rows, pairs)
+        c = r["contrast"]; groups = String.(c["groups"])
+        i = get!(at, (Set(pops), Set(groups))) do
+            names = [name[p] for p in pops]
+            push!(out, Dict{String,Any}("of" => isempty(groups) ? join(names, " vs ") : "$(only(names)), $(join(groups, " vs "))", "measures" => String[]))
+            length(out)
+        end
+        w = leads_measure_words(c["measure"])
+        w in out[i]["measures"] || push!(out[i]["measures"], w)
+    end
+    out
+end
+
+"""
+    leads_settled(set_rows, entry_keys) -> Vector{Dict}
+
+The comparisons a later run on the same data needn't make again, each once: those that failed a check or were not clear on
+their own, and those already on an entry as a lead or maybe (`entry_keys`). One that held up and was never shown to the
+analyst (not named, or its run was cut off) is left out, so that a later run can still bring it. PURE → tested.
+"""
+function leads_settled(set_rows, entry_keys)::Vector{Dict{String,Any}}
+    verdicts = lead_verdicts(set_rows)
+    latest = Dict{String,Any}(r["key"] => r for r in set_rows)
+    Dict{String,Any}[latest[k] for k in unique(String[r["key"] for r in set_rows])
+                     if verdicts[k].verdict == Cecelia.LEAD_REJECTED || k in entry_keys]
+end
+
 # ── The text ─────────────────────────────────────────────────────────────────────────────────────────
 
 _leads_num(x, digits) = x isa Real ? (r = round(Float64(x); sigdigits = digits); isinteger(r) && abs(r) < 1e6 ? string(Int(r)) : string(r)) : "–"
@@ -268,6 +309,10 @@ function leads_entry_md(m::AbstractDict)::String
     foreach(t -> println(io, "- ", t), m["couldNotTest"])
     isempty(m["couldNotTest"]) && println(io, "No missing data reported")
     m["gapsAsked"]["done"] || println(io, "\nClaude's own list is missing: ", m["gapsAsked"]["error"])
+    if !isempty(m["lookedAt"])
+        println(io, "\n## Looked at\n")
+        foreach(x -> println(io, "- ", x["of"], ": ", join(x["measures"], ", ")), m["lookedAt"])
+    end
     println(io)
     isempty(m["note"]) || println(io, "Claude's note: ", m["note"])
     rstrip(String(take!(io))) * "\n"
