@@ -17,7 +17,7 @@ import typing as _t
 from . import park, work
 from .agents import AgentRow, PrCache, session_badge
 from .claude_cli import resolve_claude_bin
-from .console import (_ANSI_RE, _BOLD, _CONTEXT_HIGH, _CONTEXT_WARN, _DIM, _GOOD, _GREY, _MAGENTA, _ORANGE, _RED, _RESET,
+from .console import (BG_MARK, _ANSI_RE, _BOLD, _CONTEXT_HIGH, _CONTEXT_WARN, _DIM, _GOOD, _GREY, _MAGENTA, _ORANGE, _RED, _RESET,
                       _YELLOW, DOWN, LEFT, PGDN, PGUP, RIGHT, UP, DashboardState, _agent_detail, _auto_run_row, _clip,
                       _col, _finding_head_line, _fit, _hr, _pack, _pr_word, _wrap_desc, activity_lines, counter_lines,
                       findings_pane, mechanism_lines, scroll_step, scroll_window)
@@ -48,6 +48,12 @@ def _columns(works: _t.Sequence[work.Work], width: int) -> tuple[int, int]:
     """How wide the title and the worktree are: the worktree as its longest name, up to 24."""
     tree = min(24, max([8, *(len(_tree(w)) for w in works)]), max(8, width // 5))
     return max(16, min(56, (width - tree - 18) * 45 // 100)), tree
+
+
+def _name(w: work.Work, width: int) -> str:
+    """The title in `width` columns; `&` right after it, kept when it is cut, for a conversation without a
+    window, which `Enter` opens here (the agents pane's mark)."""
+    return _fit(_fit(w.title, width - 1).rstrip() + BG_MARK, width) if w.bg else _fit(w.title, width)
 
 
 def _tree(w: work.Work) -> str:
@@ -145,7 +151,7 @@ class WorkView:
             said.insert(0, col(_GOOD, "recital running"))
         if agent and agent.open_findings and w.section not in work.TO_LOOK_OVER:
             said.insert(0, col(_ORANGE, f"{agent.open_findings} open finding{'s' if agent.open_findings != 1 else ''}"))
-        line = (f"  {badge} {_fit(w.title, cols[0])} {_fit(_tree(w), cols[1])} "
+        line = (f"  {badge} {_name(w, cols[0])} {_fit(_tree(w), cols[1])} "
                 + col(fill, "    " if pct is None else f"{round(pct):>3}%") + " "
                 + col(_GREY, f"{f'#{w.pr}' if w.pr else '—':<6}") + " " + col(_DIM, " · ").join(said))
         return self._mark(w.key, _clip(line, width), width, use_colour=use_colour)
@@ -241,7 +247,8 @@ class WorkView:
 
     def _titles(self, width: int, *, use_colour: bool) -> str:
         title, tree = _columns(self._works, width)
-        return _clip(_col(_DIM, f"    {'':<{title}} {_fit('worktree', tree)}  ctx pr", use_colour=use_colour), width)
+        legend = f"{BG_MARK} background, no window" if any(w.bg for w in self._works) else ""
+        return _clip(_col(_DIM, f"    {_fit(legend, title)} {_fit('worktree', tree)}  ctx pr", use_colour=use_colour), width)
 
     def _about(self, w: work.Work, width: int, *, use_colour: bool) -> list[str]:
         """What the pane says of one row: all it asks or last said, its session, branch, PR and findings."""

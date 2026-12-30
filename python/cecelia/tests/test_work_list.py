@@ -437,6 +437,16 @@ class ViewTest(unittest.TestCase):
             seen += "↑" in frame.split("↑↓ select")[0]
         self.assertGreater(seen, 0)
 
+    def test_a_background_session_is_marked_also_when_its_name_is_cut(self):
+        works = _build([], [AgentRow(name, "idle", None, None, session_id=name, bg=bg)
+                            for name, bg in (("short", True), ("long " * 20, True), ("window", False))])
+        rows = self.make(Snapshot(works)).render(100, 30, use_colour=False).splitlines()
+        self.assertIn("& background, no window", rows[2])
+        self.assertTrue(any("short& " in r for r in rows))
+        self.assertTrue(any("long lo" in r and "…& " in r for r in rows))
+        self.assertTrue(any(" window " in r and "&" not in r for r in rows[3:]))
+        self.assertNotIn("&", self.make(Snapshot([w for w in works if not w.bg])).render(100, 30, use_colour=False))
+
     def test_a_blank_line_parts_two_sections(self):
         lines = self.view.lines(100, use_colour=False)[0]
         rules = [i for i, line in enumerate(lines) if line.startswith("── ")]
