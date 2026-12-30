@@ -256,3 +256,66 @@ describe('PopPositionsView selection change mid-load', () => {
     expect(host.querySelectorAll('.ppv-plot').length).toBe(1)
   })
 })
+
+// The exported image is on white, so its ink must be paper ink whatever the app's theme.
+describe('PopPositionsView export from the dark theme', () => {
+  const ext = { xMin: 0, xMax: 100, yMin: 0, yMax: 100 }
+  // one cell, in the middle of the image: [x, y, t, popIdx, value]
+  const cell = new Float32Array([50, 50, 0, -1, NaN])
+  const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } })
+
+  /** Mount in the dark theme (the default) and export. `darkest(el, half?)` = the darkest grey (0–255) the
+   *  image holds where `el` is, or within `half` px of its centre. */
+  async function exported(imageUids: string[], unitOf: (uid: string) => string) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const u = new URL(String(url), location.origin)
+      if (u.pathname !== '/api/plots/pop-positions') return json([])
+      if (!u.searchParams.has('meta')) return new Response(cell.buffer.slice(0))
+      return json({ n: 1, unit: unitOf(u.searchParams.get('imageUid')!), extents: ext, frames: [0, 0],
+                    xTicks: [{ pos: 0, label: '0' }], yTicks: [{ pos: 0, label: '0' }] })
+    }))
+    const refs: { exportImage(): Promise<string | null> }[] = []
+    const state = reactive({ colourBy: ':grey' })
+    const host = mountInto({ render: () => h('div', { style: 'width:700px;height:420px;display:flex;flex-direction:column' },
+      [h(PopPositionsView, { ref: (v: unknown) => { if (v) refs[0] = v as typeof refs[0] },
+                             projectUid: 'p', imageUids, setUid: null, state })]) })
+    await settle(host)
+    const root = host.querySelector<HTMLElement>('.ppv')!
+    const url = await refs[0]!.exportImage()
+    expect(root.classList.contains('cc-light')).toBe(false)      // the screen goes back to its theme
+    const img = new Image()
+    img.src = url!
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = img.naturalWidth; c.height = img.naturalHeight
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(img, 0, 0)
+    const o = rect(root), k = img.naturalWidth / o.width
+    const darkest = (el: Element, half?: number) => {
+      const r = rect(el), cx = (r.left + r.right) / 2 - o.left, cy = (r.top + r.bottom) / 2 - o.top
+      const w = half ?? r.width / 2, hgt = half ?? r.height / 2
+      const px = ctx.getImageData(Math.round((cx - w) * k), Math.round((cy - hgt) * k),
+                                  Math.max(1, Math.round(2 * w * k)), Math.max(1, Math.round(2 * hgt * k))).data
+      let min = 255
+      for (let i = 0; i < px.length; i += 4) min = Math.min(min, (px[i]! + px[i + 1]! + px[i + 2]!) / 3)
+      return min
+    }
+    return { host, darkest, corner: [...ctx.getImageData(1, 1, 1, 1).data] }
+  }
+
+  it('several images: the shared axis names and the grey cells are dark on white', async () => {
+    const { host, darkest, corner } = await exported(['a', 'b'], () => 'µm')
+    expect(corner).toEqual([255, 255, 255, 255])
+    const names = [...host.querySelectorAll('.ppv-axis')]
+    expect(names.length).toBe(2)
+    for (const n of names) expect(darkest(n)).toBeLessThan(100)
+    for (const p of host.querySelectorAll('.panel-plot')) expect(darkest(p, 4)).toBeLessThan(140)
+  })
+
+  it('images in different units: each tile’s own axis names are dark', async () => {
+    const { host, darkest } = await exported(['a', 'b'], uid => (uid === 'a' ? 'µm' : 'px'))
+    const names = [...host.querySelectorAll('.plot-capture .axis-x, .plot-capture .axis-y')]
+    expect(names.length).toBe(4)
+    for (const n of names) expect(darkest(n)).toBeLessThan(100)
+  })
+})

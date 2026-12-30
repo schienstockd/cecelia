@@ -78,6 +78,7 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Population positions exported from a dark theme** has dark axis names and grey cells. They were nearly invisible on white (#2988).
 - **Summary plots and the cluster heatmap flag clusters picked before a re-run**, exported images and legends too: the values may be of other cells. Pick them again.
 - **Methods report flags clusters picked before a re-run**: the cluster numbers may now be other groups. Pick them again, then export again (#3027).
 - **Population lists in task forms and Batch movies** follow populations added, renamed or deleted elsewhere while they are open.
