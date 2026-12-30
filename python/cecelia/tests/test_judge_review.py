@@ -331,6 +331,28 @@ class BundleTest(_ReviewFixture):
         self.record["bugs"][3]["file"] = "scripts/judge/older.py"
         self.assertEqual([refs for _, _, refs in self.items()], [["#3", "#4", "#1", "#2"], None])
 
+    def test_a_cause_is_one_bundle_wherever_its_bugs_are_and_the_rest_go_by_area(self):
+        cause = next(iter(self.rv._issues.CAUSES))
+        shared, small = ("agent-found", "hit", f"cause: {cause}"), {**FIX, "impact": "user"}
+        self.list(listed(1, file="frontend/src/modules/ViewerWindow.vue", labels=shared, verify=small),
+                  listed(2, file="frontend/src/modules/ViewerWindow.vue", verify=small),
+                  listed(3, file="frontend/src/modules/A.vue", labels=shared, verify=small),
+                  listed(4, file="frontend/src/modules/ViewerWindow.vue", verify=small),
+                  listed(5, file="app/src/gating/a.jl", labels=shared, verify={**FIX, "impact": "result"}))
+        self.assertEqual(self.items(), [("work", "#5", None), ("bundle", "#1", ["#1", "#3"]), ("bundle", "#2", ["#2", "#4"])])
+        brief = self.rv.bundle_brief(self.record, [b for b in self.record["bugs"] if b["id"] in ("#1", "#3")])
+        self.assertEqual(brief.count(f"Cause: {cause}. {self.rv._issues.CAUSES[cause]}"), 2)
+
+    def test_the_only_bug_of_a_cause_goes_with_its_area(self):
+        cause = next(iter(self.rv._issues.CAUSES))
+        self.list(listed(1, labels=("agent-found", "hit", f"cause: {cause}")), listed(2))
+        self.assertEqual(self.items(), [("bundle", "#1", ["#1", "#2"])])
+
+    def test_a_cause_with_more_bugs_than_one_session_takes_is_split(self):
+        cause, most = next(iter(self.rv._issues.CAUSES)), self.rv._verify.GROUP_MAX
+        self.list(*(listed(n, file=f"f{n}.py", labels=("agent-found", "hit", f"cause: {cause}")) for n in range(1, most + 3)))
+        self.assertEqual([len(refs) for _, _, refs in self.items()], [most, 2])
+
     def test_an_area_label_set_on_github_wins(self):
         b = listed(1, file="python/cecelia/utils/smooth_utils.py", labels=("agent-found", "hit", "area: Viewer"))
         self.assertEqual(b["area"], "Viewer")

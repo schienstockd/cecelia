@@ -202,8 +202,9 @@ def pending(record: dict) -> list[dict]:
 
 
 def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = ()) -> list[dict]:
-    """`items` with work items joined into one `bundle` per fix session: bugs of one area (`areas.issue_area`), at
-    most `verify.GROUP_MAX`, those on one file side by side; in no area, only those that share a file. Bugs whose fix
+    """`items` with work items joined into one `bundle` per fix session: bugs of one cause (`issues.CAUSES`)
+    when it has two or more, wherever they are in the app; then those of one area (`areas.issue_area`), at most
+    `verify.GROUP_MAX`, those on one file side by side; in no area, only those that share a file. Bugs whose fix
     waits for the owner (not `backlog.merges_alone`, or in a file `kept_for_owner` names) go in bundles of their own, so their PR holds up no other fix.
     A bundle sits where its first bug was and keeps the work list's order inside; `apart` (bug ids the
     owner split) stay single."""
@@ -214,7 +215,13 @@ def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = 
     waits = {b["id"]: not _backlog.merges_alone(b) or b["file"] not in (None, _backlog._record.NO_FILE)
              and bool(_backlog.kept_for_owner([b["file"]])) for b in order}
     for alone in (True, False):
-        for g in _verify.groups([b for b in order if waits[b["id"]] is not alone]):
+        rest = [b for b in order if waits[b["id"]] is not alone]
+        for cause in _backlog._issues.CAUSES:
+            same = [b for b in rest if b.get("shared_cause") == cause]
+            if len(same) > 1:
+                taken += [same[i:i + _verify.GROUP_MAX] for i in range(0, len(same), _verify.GROUP_MAX)]
+                rest = [b for b in rest if b not in same]
+        for g in _verify.groups(rest):
             area = next((b["area"] for b in g if b["area"] != _backlog._issues._areas.OTHER), None)
             had = room.get((area, alone)) if area else None
             if had is None or len(had) + len(g) > _verify.GROUP_MAX:
@@ -292,6 +299,8 @@ def _bug_lines(bug: dict) -> list[str]:
     """What a fix brief says about one bug: where, the issue's text, what verify found, the answer to follow."""
     v = bug.get("verify") or {}
     lines = [f"Where: `{_record.bug_location(bug)}`, {_origin(bug)}.", f"Finding: {bug['desc']}"]
+    if cause := bug.get("shared_cause"):
+        lines.append(f"Cause: {cause}. {_backlog._issues.CAUSES[cause]}")
     if v:
         lines.append(f"Verified ({v.get('verdict')}): {v.get('effect', '')}")
     if bug.get("owner_only"):
@@ -306,6 +315,10 @@ def _bug_lines(bug: dict) -> list[str]:
         lines.append("It lists more places (`Also:`): `fixed` only when each one is, else `left` with which aren't.")
     return lines
 
+
+#: What a fix brief says of several bugs in one session.
+SHARED = ("They share a cause, a file or an area of the code: look first for a cause they share, and fix that once: with the helper "
+          "the correct places already use, when there is one, and a test that fails for a new place that skips it.")
 
 #: How a fix brief names the list.
 LIST = "the judge's list of open issues"
@@ -363,8 +376,7 @@ def fix_brief(record: dict, bug: dict) -> str:
 def bundle_brief(record: dict, bugs: _t.Sequence[dict]) -> str:
     """The opening prompt of one fix session for a bundle: every bug's brief, then how to work them
     together."""
-    lines = [f"Work these {len(bugs)} bugs from {LIST} in one session. They share a file or an area of the code: look "
-             "first for a cause they share, and fix that once."]
+    lines = [f"Work these {len(bugs)} bugs from {LIST} in one session. {SHARED}"]
     for b in bugs:
         lines += ["", f"## {b['id']}", *_bug_lines(b)]
     tree = next(filter(None, map(auto_tree, bugs)), None)
