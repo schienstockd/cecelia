@@ -35,7 +35,10 @@ The test used a throwaway session (Haiku, two one-word turns).
 - **A window's model is not kept** (checked 2026-12-30, 2.1.358). A session started with `--model haiku` in a
   window went to the background as `opus`, the default. `claude --bg --resume <id> --model <full id>` keeps the id and
   sets the model, but only the first time: a session that was in the background before keeps the options it had, and any
-  flag starts a copy (the CLI says so).
+  flag starts a copy (the CLI says so). So a release passes the model the first time
+  (`park.model_flags`). The job folder keeps it (`respawnFlags`, seen
+  after a normal start), so a retry after a crashed start should keep it too; that case was not tried. A session
+  released before this fix keeps the default.
 - **The session list shows it.** `claude agents --json` lists background sessions with
   `kind: "background"`, `status` (idle or busy) and `state` (e.g. `done`).
 - **A session still open in a window is not resumed.** The help says `--bg --resume` on a running
@@ -80,7 +83,7 @@ The test used a throwaway session (Haiku, two one-word turns).
      the CLI stopped (limit or API error, `limit_stop`), merged or not: the stop may have cut off
      work after the merge, so `park-resume` gets that one. A resume that fails (a session that is gone)
      prints the reason and stays parked; `pixi run parked -- --drop <name>` takes it out;
-   - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd.
+   - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd, the first time with the window's `--model`.
    Release then appends `{message, time, short id}` to the record's `releases` list, and prints one line per session.
    `claude --bg` reports success before the session has started, so a start is watched for a few seconds
    first (`park._launch`): one that crashes gets no `releases` entry, so it stays parked (a P2 resume:

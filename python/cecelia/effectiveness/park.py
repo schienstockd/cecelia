@@ -6,7 +6,8 @@ usage limit, at whatever hour it lifts).
   its own session (`claude_sessions.calling_session`) and writes `parked/<session-id>.json` under
   `state_dir()`. The maintainer then closes the window.
 - `release` (the night scheduler's ticks from 20:00, `night.py`, or by hand) resumes each
-  parked session with `claude --bg --resume <id> "<message>"` from the folder it was launched in, and
+  parked session with `claude --bg --resume <id> "<message>"` from the folder it was launched in, on
+  the model it had (`model_flags`), and
   appends `{message, at, id}` to the record's `releases`. A session whose window is still open is
   skipped (a resume would start a copy); one left running in the background from an earlier release
   is stopped first (`claude stop`, which keeps the conversation) unless it is busy.
@@ -61,7 +62,7 @@ import typing as _t
 from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, api_error, limit_resets_at, parse_reset,
                                               resolve_claude_bin, synthetic_limit)
 from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, claude_home, job_state,
-                                                   proc_start, recent_cwds, session_file_meta, session_name, session_transcripts,
+                                                   proc_start, recent_cwds, session_file_meta, session_model, session_name, session_transcripts,
                                                    typed_by_a_person)
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads, pr_url_state
 from cecelia.effectiveness.state import state_dir, try_lock
@@ -520,6 +521,15 @@ def _launch(rec: dict, argv: list[str], cwd: str | None, folder: pathlib.Path | 
     return None
 
 
+def model_flags(session: str, home: pathlib.Path | None = None) -> list[str]:
+    """`--model <id>` for `claude --bg --resume`, which otherwise takes a window's session to the default model. []
+    for one that was in the background before (it has a job folder): it keeps its options, and any flag starts a copy."""
+    if ((home or claude_home()) / "jobs" / session[:8]).exists():
+        return []
+    model = session_model(session, home)
+    return ["--model", model] if model else []
+
+
 def _resume(rec: dict, live: dict | None, claude: str, message: str, folder: pathlib.Path | None, *, run: Runner,
             out: _t.TextIO, home: pathlib.Path | None) -> str | None:
     """`claude --bg --resume` the record's session from the folder it was launched in (`_launch`), once its idle
@@ -534,7 +544,7 @@ def _resume(rec: dict, live: dict | None, claude: str, message: str, folder: pat
     if live is not None and not stop_run(str(live.get("id")), claude, run):
         _failed(rec, "its last run is still listed after a stop", folder, out)
         return None
-    short = _launch(rec, [claude, "--bg", "--resume", rec["session"], message], rec.get("cwd") or None, folder,
+    short = _launch(rec, [claude, "--bg", "--resume", rec["session"], *model_flags(rec["session"], home), message], rec.get("cwd") or None, folder,
                     run=run, out=out, home=home)
     if short is None or rec["session"].startswith(short):
         rec.pop("copies", None)

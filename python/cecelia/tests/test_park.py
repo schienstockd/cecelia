@@ -165,6 +165,26 @@ class ParkTest(unittest.TestCase):
         self.assertEqual(rec["releases"][0]["id"], "ed431782")
         self.assertFalse(park.waiting(rec))
 
+    def ran_on(self, *rows: dict) -> None:
+        path = self.dir / "home" / "projects" / "ws" / f"{SID}.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    def test_a_window_is_released_on_its_own_model_also_after_a_limit_turn(self):
+        self.parked()
+        self.ran_on(DONE_ROW, LIMIT_ROW)
+        fake = FakeClaude([])
+        self.release(fake)
+        self.assertEqual(fake.argv(), [["--bg", "--resume", SID, "--model", "claude-opus-5-5", park.told(park.DEFAULT_MESSAGE)]])
+
+    def test_one_that_was_in_the_background_before_gets_no_flag_which_would_copy_it(self):
+        self.parked()
+        self.ran_on(DONE_ROW)
+        job_file(self.dir / "home", SID[:8], "done", "", dt.datetime(2026, 12, 3, tzinfo=dt.timezone.utc))
+        fake = FakeClaude([])
+        self.release(fake)
+        self.assertEqual(fake.argv(), [["--bg", "--resume", SID, park.told(park.DEFAULT_MESSAGE)]])
+
     def test_a_released_session_is_not_released_again_until_parked_again(self):
         self.parked()
         self.release(FakeClaude([]))
