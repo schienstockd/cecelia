@@ -146,7 +146,7 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 
 1. **The request ledger** (`requests --nightly`, `requests-*.log`, below): plain code.
 2. **Intake and verify** (`judge-verify --write`, `verify-*.log`): file what only this machine knows (above), verify up
-   to $5 a night of what nobody has checked (all of a night's runs together, `spent_tonight`; a weekend is one night) and put each answer on its issue. While 20 or more verified fix
+   to $5 a night ($15 until 14 January 2027, to clear a backlog) of what nobody has checked (all of a night's runs together, `spent_tonight`; a weekend is one night) and put each answer on its issue. While 20 or more verified fix
    sessions wait (`--unless-queued`), only issues labelled wrong results are verified: the turn is for fixing. An answer
    GitHub refuses is verified again another night.
 3. **Red dependency PRs** (`judge-deps`, below).
