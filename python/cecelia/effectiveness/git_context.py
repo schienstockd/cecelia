@@ -8,6 +8,7 @@ would catch a duplicate — this module is the pre-emptive extraction.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -303,6 +304,19 @@ def pr_url_state(url: str) -> str | None:
     except (subprocess.TimeoutExpired, OSError):
         return None
     return result.stdout.strip() or None if result.returncode == 0 else None
+
+
+def prs_on_main() -> dict[int, str]:
+    """The PRs whose commit is on `origin/main` as last fetched (`PR_SUBJECT`), each with that commit's time, from the
+    process's own checkout; empty when git can't say."""
+    tip = git_output("rev-parse", "origin/main")
+    return _prs_in(tip) if tip else {}
+
+
+@functools.lru_cache(maxsize=2)
+def _prs_in(tip: str) -> dict[int, str]:
+    rows = (line.partition(" ") for line in (git_output("log", "--format=%cI %s", tip, errors="replace") or "").splitlines())
+    return {int(m[1] or m[2]): at for at, _, subject in rows if (m := PR_SUBJECT.search(subject))}
 
 
 def origin_slug(cwd: str | None = None) -> str | None:

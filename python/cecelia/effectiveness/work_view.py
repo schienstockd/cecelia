@@ -60,12 +60,15 @@ def _tree(w: work.Work) -> str:
 
 
 def _where(w: work.Work, *, use_colour: bool) -> str:
-    """Where the conversation is, in 6 columns: its own `window`, or a filled `bg` for the background, from where
-    `Enter` opens it here; `closed` for one it brings back first; blank when there is none to open."""
-    if not w.session_id:
+    """Where the conversation is, in 6 columns: its own `window`, a filled `bg` for the background, from where
+    `Enter` opens it here, `closed` for one it brings back first, or `auto` for the automatic fix run, which has
+    none; blank when none is open."""
+    if not w.session_id or w.ended:
         return " " * 6
     if w.reopen:
         return _col(_YELLOW, "closed", use_colour=use_colour)
+    if w.auto:
+        return _col(_GREY, "auto  ", use_colour=use_colour)
     return (_col(_CHIP, " bg ", use_colour=use_colour) + "  " if w.bg else _col(_GREY, "window", use_colour=use_colour))
 
 
@@ -294,7 +297,9 @@ class WorkView:
         for text in w.notes:
             field("note", text)
         if w.session_id:
-            where = "closed, Enter opens it here" if w.reopen else "in the background" if w.bg else "in its own window"
+            where = ("closed, Enter opens it here" if w.reopen else "ended, Enter opens it again" if w.ended
+                     else "the automatic fix run, no window" if w.auto
+                     else "in the background" if w.bg else "in its own window")
             field("session", f"{w.session_name} · {where}" + (" · opened by judge-review" if agent and agent.judge else ""))
         if w.stray:
             field("folder", w.stray.path)
@@ -469,7 +474,7 @@ class WorkView:
             self.message = f"held by its lock: git worktree unlock {row.stray.path}"
             return None
         if row.section == work.HOLD:
-            work.save_note(row.key, None, self._folder)
+            work.end_hold(row.key, self._folder)
             self._note()
             self.message = f"no longer on hold: {row.title}"
             return None
@@ -527,12 +532,14 @@ class WorkView:
                 if self._run([claude, "attach", row.session_id[:8]], check=False).returncode:
                     self.message = f"claude attach {row.session_id[:8]} failed"
             return attach
-        if row.session_id:
+        if row.auto:
+            self.message = "the automatic fix run works on it, in no window" + (" · g shows the PR" if row.pr else "")
+        elif row.session_id:
             self.message = f"open in its own window: {row.session_name}" + (" · g shows the PR" if row.pr else "")
         elif row.pr:
             self._github(row)
         else:
-            self.message = "parked: it goes on at the release"
+            self.message = "parked: the night run goes on with it, from 20:00"
         return None
 
     def _github(self, row: work.Work) -> None:

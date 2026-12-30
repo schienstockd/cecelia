@@ -18,6 +18,7 @@ from unittest import mock
 from cecelia.effectiveness import git_context, stranded, work
 from cecelia.effectiveness.night import prune_script
 from cecelia.effectiveness.agents import AgentRow, PrCache
+from cecelia.effectiveness.claude_sessions import Session
 from cecelia.effectiveness.work import (ENDED, HOLD, MERGED, RUNNING, NEEDS_YOU, NOBODY, IDLE, STUCK, PARKED, REBOOT, Conflicts, Job, Snapshot,
                                         apply_notes, build, hold_note, load_notes, questions, read_jobs, save_note, settle)
 from cecelia.effectiveness.console import _ANSI_RE, DashboardState
@@ -198,6 +199,15 @@ class SessionRowTest(unittest.TestCase):
 
     def test_old_merges_are_not_loaded_as_a_backlog(self):
         self.assertEqual(_build([_merged(3500, "a", "2026-12-28T10:00:00Z")]), [])
+
+    def test_a_merged_pr_leaves_after_a_day_unless_it_is_on_hold(self):
+        works = _build([_merged(7, "a", "2026-12-30T10:00:00Z"), _merged(6, "b", "2026-12-30T12:00:00Z")])
+        at = dt.datetime(2026, 12, 31, 11, tzinfo=dt.timezone.utc)
+        self.assertEqual([w.pr for w in apply_notes(Snapshot(works, at), {})], [6])
+        self.assertEqual([(w.pr, w.section) for w in apply_notes(Snapshot(works, at), {"pr-7": hold_note("tell the lab")})],
+                         [(7, HOLD), (6, MERGED)])
+        ended = {"pr-7": {"hold_ended": "2026-12-31T10:30:00+00:00"}}   # what the hold waited for is news now
+        self.assertEqual([w.pr for w in apply_notes(Snapshot(works, at), ended)], [7, 6])
 
     def test_what_an_ended_session_left_keeps_a_row(self):
         got = _build([], jobs=[Job("s1", "lab run", blocked="which channel?")],
@@ -435,6 +445,14 @@ class ReadingTest(unittest.TestCase):
         with mock.patch.object(git_context, "git_output", return_value=None):
             self.assertEqual(git_context.branch_worktrees(), {})
 
+    def test_prs_on_main_are_read_from_the_commit_subjects(self):
+        out = {"rev-parse": "c0ffee", "log": "T1 Fix #12 again (#34)\nT2 Merge pull request #56 from a/b\nT3 no PR here"}
+        self.addCleanup(git_context._prs_in.cache_clear)
+        with mock.patch.object(git_context, "git_output", side_effect=lambda cmd, *_a, **_k: out[cmd]):
+            self.assertEqual(git_context.prs_on_main(), {34: "T1", 56: "T2"})
+        with mock.patch.object(git_context, "git_output", return_value=None):
+            self.assertEqual(git_context.prs_on_main(), {})
+
     def test_a_hold_goes_with_the_work_when_its_session_opens_a_pr(self):
         pr, session = _pr(9, "feat/x"), AgentRow("w", "idle", "wt", "feat/x", session_id="s")
         save_note("session-s", hold_note("until #4"), self.dir)
@@ -449,12 +467,31 @@ class ReadingTest(unittest.TestCase):
         (self.dir / "started").write_text(SINCE.isoformat(), encoding="utf-8")
         def rec(name, day):
             return {"session": name, "name": name, "releases": [{"at": f"2026-12-{day}T09:00:00Z"}]}
-        waiting = [(rec("old", 10), work.park.NO_PR), (rec("asks", 10), "look at the images"), (rec("new", 30), work.park.NO_PR)]
+        waiting = [(rec("old", 10), work.park.NO_PR), (rec("asks", 10), "look at the images"), (rec("new", 30), work.park.NO_PR),
+                   (rec("others", 30), work.park.DELIVERED)]
         with mock.patch.multiple(work, recent_prs=lambda **_k: [], merged_prs_since=lambda *_a, **_k: [],
                                  live_sessions=lambda: [], before_reboot=lambda: [], read_jobs=lambda _s: []), \
-                mock.patch.multiple(work.park, load=lambda: [], waiting_on_you=lambda *_a: waiting):
+                mock.patch.multiple(work.park, load=lambda: [], waiting_on_you=lambda *_a, **_k: waiting,
+                                    delivered=lambda _r: dt.datetime(2026, 12, 20, tzinfo=dt.timezone.utc)):
             snap = work.gather(Conflicts(lambda *_: []), self.dir)
-        self.assertEqual({w.title: w.section for w in snap.works}, {"old": ENDED, "asks": NEEDS_YOU, "new": NEEDS_YOU})
+        self.assertEqual({w.title: w.section for w in snap.works}, {"old": ENDED, "asks": NEEDS_YOU, "new": NEEDS_YOU, "others": MERGED})
+        shown = lambda **notes: {w.title for w in apply_notes(snap, notes)}   # noqa: E731
+        self.assertEqual(shown(), {"old", "asks", "new"})   # over with for more than a day, unless on hold
+        self.assertIn("others", shown(**{"session-others": hold_note("rerun the crops")}))
+        self.assertIn("others", shown(**{"session-others": {"hold_ended": snap.at.isoformat()}}))
+        self.assertNotIn("old", shown(**{"session-old": {"done": work.park.NO_PR}}))
+
+    def test_the_automatic_fix_run_never_waits_for_the_maintainer(self):
+        pr = _pr(5, "b", statusCheckRollup=[RED])
+        auto = Session(1, "auto-fix", "idle", "/w", True, session_id="s", auto=True)
+        asked, limit = mock.Mock(return_value=["which one?"]), mock.Mock()
+        with mock.patch.multiple(work, recent_prs=lambda **_k: [pr], merged_prs_since=lambda *_a, **_k: [], live_sessions=lambda: [auto],
+                                 read_jobs=lambda _s: [], agent_rows=lambda *_a: [_on(pr, "s", auto=True)], questions=asked), \
+                mock.patch.multiple(work.park, load=lambda: [], limit_stop=limit):
+            snap = work.gather(Conflicts(lambda *_: []), self.dir)
+        self.assertEqual([w.section for w in snap.works], [STUCK])
+        asked.assert_not_called()
+        limit.assert_not_called()
 
     def test_gather_keeps_the_last_list_when_github_does_not_answer(self):
         with mock.patch.object(work, "recent_prs", return_value=None), \
@@ -471,14 +508,14 @@ class ReadingTest(unittest.TestCase):
                 mock.patch.object(work.park, "load", return_value=[]):
             snap = work.gather(Conflicts(lambda *_: []), self.dir)
         self.assertEqual({(w.pr, w.section) for w in snap.works}, {(3536, NEEDS_YOU), (7, MERGED)})
-        self.assertEqual(set(load_notes(self.dir)), {"pr-1"})   # the met one is gone for good
+        self.assertEqual({k for k, n in load_notes(self.dir).items() if n.get("hold")}, {"pr-1"})   # the met one is over
 
     def test_a_hold_lasts_while_its_pr_is_only_in_another_prs_branch(self):
         save_note("pr-1", hold_note("until #3537"), self.dir)
         settle(self.dir, {3537}, lambda _n: "MERGED")
         self.assertEqual(set(load_notes(self.dir)), {"pr-1"})
         settle(self.dir, set(), lambda _n: "MERGED")
-        self.assertEqual(load_notes(self.dir), {})
+        self.assertEqual(list(load_notes(self.dir)["pr-1"]), ["hold_ended"])
 
 
 class ViewTest(unittest.TestCase):
@@ -736,6 +773,25 @@ class ViewTest(unittest.TestCase):
         self.assertIn("  bg  ", row("  one "))
         self.assertIn(" window ", row("  two "))
         self.assertNotRegex(row("PR 5"), "window| bg ")   # nobody is on it
+
+    def test_the_automatic_fix_run_is_not_shown_as_a_window(self):
+        pr = _pr(5, "b", mergeable="CONFLICTING")
+        view = self.make(Snapshot(_build([pr], [_on(pr, "auto-fix", "busy", auto=True)])))
+        self.assertIn(" auto   ", next(line for line in self.shown(view).splitlines() if "PR 5" in line))
+        self.assertIsNone(view.press("\n"))
+        self.assertIn("the automatic fix run works on it, in no window", self.shown(view))
+        self.assertNotIn("its own window", self.shown(view))
+
+    def test_a_background_session_that_ended_is_not_marked_as_running_and_can_still_be_opened(self):
+        works = _build([_pr(5, "b")], jobs=[Job("0123456789", "run", frozenset({5}))])
+        self.assertTrue(works[0].bg and works[0].ended)
+        view = self.make(Snapshot(works))
+        lines = self.shown(view).splitlines()
+        self.assertNotIn(" bg ", next(line for line in lines if "PR 5" in line))
+        self.assertIn("run · ended, Enter opens it again", self.shown(view))
+        with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"):
+            view.press("\n")()
+        self.assertEqual(self.ran, [["attach", "01234567"]])
 
     def test_a_blank_line_parts_two_sections(self):
         lines = self.view.lines(100, use_colour=False)[0]
