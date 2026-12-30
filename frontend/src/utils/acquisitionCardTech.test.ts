@@ -97,6 +97,41 @@ describe('PhenoCycler run', () => {
   })
 })
 
+// No committed .czi mixes the two, so: the LSM 780's channels plus the Axio Scan.Z1's Hoechst channel
+// and camera, each as `czi_meta.parse_settings` gives it.
+const HOECHST = { acquisitionMode: 'WideField', name: 'H3342', dyePreset: 'Hoechst 33342', laser: null, detector: 'Axiocam506m',
+  hv: null, gain: null, offset: null, detectorMode: null, bitDepth: 14, track: null, laserLines: [], emissionFilter: null,
+  pinholeUm: null, pinholeAiry: null, beamSplitters: [], filterCube: '96 HE BFP', exposureMs: 7, illuminationIntensity: 50, airyscan: null }
+const LSM = FIX.lsm780_multitrack
+const mixed = (cam: object = {}, over: object = {}) => ({ ...LSM, ...over, camera: { name: 'Axiocam506m', binning: 1, bitDepth: 14, sensorPixelUm: null },
+  channels: [{ ...HOECHST, order: 1, ...cam }, ...LSM.channels.map(ch => ({ ...ch, order: ch.order + 1 }))] })
+
+describe('a .czi mixing camera and scanning tracks', () => {
+  it.each(['confocal', 'widefield'])('each channel is in the table of what recorded it (%s)', technology => {
+    const c = card(mixed({}, { technology }))
+    expect(c.camera!.map(r => [r.channel, r.dye, r.cube.text, r.exposure.text, r.lamp.text])).toEqual([['H3342', 'Hoechst 33342', '96 HE BFP', '7 ms', '50']])
+    // the scanning channels read as they do without the camera track
+    expect(c.detectorTable).toEqual(card(LSM).detectorTable)
+    expect(c.detectors.map(d => d.channel)).toEqual(LSM.channels.map(ch => ch.name))
+  })
+  it('names the camera in the settings, and a scanning-only card has none', () => {
+    expect(label(card(mixed()), 'Camera')).toEqual(['Axiocam506m · binning 1×1'])
+    expect(label(card(LSM), 'Camera')).toBeUndefined()
+    expect(card(LSM).camera).toBeNull()
+  })
+  it('keeps the band and the power of a line that only the camera channel used', () => {
+    const c = card(mixed({ laser: '385 nm', laserLines: [{ wavelengthNm: 385, pct: 20 }], emissionFilter: '420-470 nm' },
+      { lasers: [...LSM.lasers, { name: '385 nm', wavelengthNm: 385, transmissionPct: 20 }] }))
+    expect(c.camera![0].band?.text).toBe('? → 420-470')
+    expect(label(c, 'Power')!.filter(t => /%$/.test(t))).toEqual(['385 nm 20 %'])
+  })
+  it('prints both tables, each whole', () => {
+    const blocks = cardPages(card(mixed())).flatMap(p => p.blocks).filter(b => b.kind === 'channels')
+    expect(blocks).toEqual([{ kind: 'channels', table: 'detectors', from: 0, to: 4, cont: false },
+      { kind: 'channels', table: 'camera', from: 0, to: 1, cont: false }])
+  })
+})
+
 describe('the target table follows the image', () => {
   const facts = { channels: [{ index: 0, name: 'A', zeroPct: 4, clippedPct: 0, floor: { kind: 'photon-counted' as const, firstValue: null, photonStep: null, photons: null, evidence: null } }] }
   it('a widefield snapshot: no depth or time column, zeros without the photon reading', () => {
