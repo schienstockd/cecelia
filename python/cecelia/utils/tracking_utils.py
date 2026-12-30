@@ -284,8 +284,9 @@ class BayesianTrackingUtils:
         cfg = btrack_config.load_config(self.btrack_config_path)
 
         # probability NOT to assign a track (reversed prob_to_assign), as in old cecelia:
-        # assumes 0.0001 highest / 0.1 lowest.
-        prob_not_assign = (0.1 - (1 / 10000)) * (1 - self.prob_to_assign)
+        # assumes 0.0001 highest / 0.1 lowest. The floor is for prob_to_assign = 1: btrack refuses a
+        # probability of 0 without raising, then aborts the process on its first prediction.
+        prob_not_assign = max((0.1 - (1 / 10000)) * (1 - self.prob_to_assign), 1 / 10000)
 
         # Rebuild the motion model through btrack's constructor rather than assigning fields.
         # btrack derives the process noise Q = G.T @ G once, in MotionModel's validator, and only

@@ -4,6 +4,7 @@ import {
   markerFrame, issueMarkers, laneSeverity, candidateTracks,
   laneOverlap, lanesOverlap, selectionOverlaps,
   frameToX, xToFrame, laneY, laneAtY, runRects, hitTest, laneSummary, schemeCsvRows, frameTicks,
+  selectedLanes, storedSelection, oneLanePerTrack, selectedSegmentation,
   joinPairs, orderLanesByPair, joinLinks, buildDetectionsLane, detectionRects, detectionHit,
   type SchemeGeom, type DetectionFrame,
 } from './trackScheme'
@@ -111,10 +112,48 @@ describe('orderLanes', () => {
     expect(orderLanes(tied, 'severity').map(l => l.track)).toEqual(['2', '5', '9'])
   })
 
+  it('a pooled group sorts by the id in `source:id`, then by source', () => {
+    const pooled = buildLanes({
+      'B:10': path([0, 1]), 'B:2': path([0, 1]), 'A:10': path([0, 1]), 'A:2': path([0, 1]), 'A:1': path([0, 1]),
+    })
+    const byId = ['A:1', 'A:2', 'B:2', 'A:10', 'B:10']
+    for (const order of ['track', 'start', 'length', 'severity'] as const) {
+      expect(orderLanes(pooled, order).map(l => l.track)).toEqual(byId)
+    }
+  })
+
   it('does not mutate its input', () => {
     const before = lanes.map(l => l.track)
     orderLanes(lanes, 'length')
     expect(lanes.map(l => l.track)).toEqual(before)
+  })
+})
+
+describe('the selection of a pooled timeline', () => {
+  const src = (label: string, valueName: string) => ({ label, valueName, imageUid: 'u1' })
+  const two = [src('A', 'A'), src('B', 'B')]              // one population in two segmentations
+  const pops = [src('OTI', 'B'), src('qc', 'B')]          // two populations of one
+
+  it('is stored as plain ids, each in its own segmentation', () => {
+    expect(storedSelection(['B:2', 'B:7'], two)).toEqual({ A: [], B: ['2', '7'] })
+    expect(storedSelection([], two)).toEqual({ A: [], B: [] })
+    expect(storedSelection(['OTI:2', 'qc:2'], pops)).toEqual({ B: ['2'] })
+  })
+  it('lights the lanes of the ids stored for each segmentation', () => {
+    const ids = (vn: string) => (vn === 'B' ? ['2'] : ['3'])
+    expect(selectedLanes(['A:2', 'A:3', 'B:2', 'B:3'], two, 'u1', ids)).toEqual(['A:3', 'B:2'])
+    expect(selectedLanes(['OTI:2', 'qc:2', 'qc:3'], pops, 'u1', ids)).toEqual(['OTI:2', 'qc:2'])
+  })
+  it('is corrected in its own segmentation, or the current one when it names none or several', () => {
+    expect(selectedSegmentation(['B:2', 'B:3'], two, 'A')).toBe('B')
+    expect(selectedSegmentation([], two, 'A')).toBe('A')
+    expect(selectedSegmentation(['A:2', 'B:2'], two, 'B')).toBe('B')
+    expect(selectedSegmentation(['2'], [], 'A')).toBe('A')           // not pooled: plain ids
+  })
+  it('counts one track once, whatever number of lanes it has', () => {
+    expect([...oneLanePerTrack(['OTI:2', 'qc:2', 'qc:3'], pops)]).toEqual(['OTI:2', 'qc:3'])
+    expect([...oneLanePerTrack(['A:2', 'B:2'], two)]).toEqual(['A:2', 'B:2'])
+    expect([...oneLanePerTrack(['2', '3'], [src('', 'B')])]).toEqual(['2', '3'])
   })
 })
 

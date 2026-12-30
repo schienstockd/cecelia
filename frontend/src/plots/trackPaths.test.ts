@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   pathPoints, pathDomain, focusPoint, gapGeometry, gapHint,
   type TrackPathMap,
-  normalizeTracks, displacementVectors, pathCsvRows, trackCountNote, groupedPathPoints, trackEndpoints,
+  normalizeTracks, displacementVectors, pathCsvRows, trackCountNote, groupedPathPoints, trackEndpoints, trackKeysOf,
 } from './trackPaths'
 
 // two tracks in a straight line along x: A runs 0→2, B carries on 3→5
@@ -357,5 +357,21 @@ describe('trackEndpoints', () => {
 
   it('is empty for no points', () => {
     expect(trackEndpoints([])).toEqual({ starts: [], ends: [] })
+  })
+})
+
+describe('trackKeysOf', () => {
+  const of = (imageUid: string, valueName: string, ...ids: number[]) => ({ imageUid, valueName, ids })
+
+  it('finds an id only in its own image and segmentation', () => {
+    const sources = ['u1', 'u2'].flatMap(u => ['A', 'B'].map(v => ({ label: `${u}/${v}`, imageUid: u, valueName: v })))
+    const keys = ['u1/A:2', 'u1/B:2', 'u1/B:12', 'u2/B:2']
+    expect(trackKeysOf(keys, sources, of('u1', 'B', 2, 5))).toEqual(['u1/B:2'])
+    expect(trackKeysOf(keys, sources, of('u2', 'A', 2))).toEqual([])
+  })
+  it('a single source has plain keys', () => {
+    const sources = [{ label: '', imageUid: 'u1', valueName: 'B' }]
+    expect(trackKeysOf(['2', '3'], sources, of('u1', 'B', 3))).toEqual(['3'])
+    expect(trackKeysOf(['2', '3'], sources, of('u1', 'A', 3))).toEqual([])
   })
 })

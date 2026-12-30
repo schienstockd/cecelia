@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { h, nextTick, reactive } from 'vue'
 import TrackSchemeView from './TrackSchemeView.vue'
 import { useSettingsStore } from '../../stores/settings'
+import { useViewerStore } from '../../stores/viewer'
 import { trackSetKey, useCorrectionCockpitStore } from '../../stores/correctionCockpit'
 import type { DetectionFrame } from '../../plots/trackScheme'
 import { frames, mountInto } from '../../test/browser/mount'
@@ -18,15 +19,17 @@ const paths = Object.fromEntries(['1', '2', '3'].map(k => [k, { t, x: t, y: t }]
 let detections: DetectionFrame[] = []
 let flags: unknown[] = []
 let posted: Record<string, unknown>[] = []
+let group: Record<string, unknown> = {}
 
 beforeEach(() => {
   detections = []; flags = []; posted = []
+  group = { valueName: 'B', paths, sources: [{ label: '', imageUid: 'img1', valueName: 'B' }] }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const u = String(url)
     if (u.includes('/api/tracking/flag-fine')) { posted.push(JSON.parse(String(init?.body))); return json({ ok: true }) }
     if (u.includes('/api/gating/channels')) return json({ valueNames: ['B'], trackedValueNames: ['B'], valueName: 'B' })
     if (u.includes('/api/tracking/paths'))
-      return json({ groups: [{ imageUids: ['img1'], valueName: 'B', tracked: true, total: 3, shown: 3, paths }] })
+      return json({ groups: [{ imageUids: ['img1'], tracked: true, total: 3, shown: 3, ...group }] })
     if (u.includes('/api/tracking/issues')) return json({ issues: flags, fine: [], thresholds: {} })
     if (u.includes('/api/tracking/detections')) return json({ frames: detections })
     return json([])
@@ -143,4 +146,63 @@ it('a scan begun before Fine does not bring the flag back', async () => {
   release!(); await wait(200); await frames(4)
   expect(host.textContent).toContain('1 flagged')
   expect(host.textContent).not.toContain('jumps on 1')
+})
+
+// One population picked in two segmentations and pooled: lanes are `source:id`, while the selection the
+// Viewer picks panel shows and Claude's marks are plain ids in one segmentation (#3359).
+const pool = (sources: { label: string; valueName: string }[], keys: string[]) => {
+  group = { valueName: '', paths: Object.fromEntries(keys.map(k => [k, { t, x: t, y: t }])),
+            sources: sources.map(s => ({ ...s, imageUid: 'img1' })) }
+}
+const AB = [{ label: 'A', valueName: 'A' }, { label: 'B', valueName: 'B' }]
+/** The lanes whose label is drawn as selected. */
+const lit = (host: HTMLElement) => [...host.querySelectorAll('.tsv-host text[font-weight="600"]')]
+  .map(e => e.firstChild!.textContent)
+
+it('a lane of a pooled timeline is selected as its plain id, in its own segmentation, and back', async () => {
+  pool(AB, ['A:2', 'B:2', 'B:3'])                       // drawn in id order: A:2, B:2, B:3
+  const { host, click, cockpit } = await timeline()
+  const picked = (vn: string) => cockpit.state(trackSetKey('p', 'img1', vn)).selectedTracks
+  await click(1, 3)
+  expect([picked('A'), picked('B')]).toEqual([[], ['2']])
+  expect(lit(host)).toEqual(['B:2'])
+  await click(0, 3, true)
+  expect([picked('A'), picked('B')]).toEqual([['2'], ['2']])
+  expect(host.textContent).toContain('A:2 and B:2 both exist at frames 0–9')
+  cockpit.setSelectedTracks(trackSetKey('p', 'img1', 'A'), [])
+  cockpit.setSelectedTracks(trackSetKey('p', 'img1', 'B'), ['3'])   // what Read writes
+  await frames(4)
+  expect(lit(host)).toEqual(['B:3'])
+  await click(2, 3)
+  expect([picked('A'), picked('B')]).toEqual([[], []])
+})
+it('one track under two pooled populations is one selected track', async () => {
+  pool([{ label: 'OTI', valueName: 'B' }, { label: 'qc', valueName: 'B' }], ['OTI:2', 'qc:2', 'qc:3'])
+  const { host, click } = await timeline()
+  await click(0, 3)
+  expect(lit(host)).toEqual(['OTI:2', 'qc:2'])
+  expect(host.textContent).toContain('Track OTI:2 selected')
+  expect(host.textContent).not.toContain('both exist')
+})
+it('a track Claude marks is drawn on the lane of its segmentation only', async () => {
+  pool(AB, ['A:2', 'B:2', 'B:3'])
+  const { host } = await timeline()
+  useViewerStore().setTrackHighlight({ imageUid: 'img1', valueName: 'A', trackIds: [2], origin: 'claude' })   // the panel is on B
+  await frames(4)
+  const bands = [...host.querySelectorAll('.tsv-host rect[fill-opacity="0.12"]')]
+  const bars = [...host.querySelectorAll('.tsv-host rect[rx="2"]')]
+  expect(bands).toHaveLength(1)
+  expect(host.textContent).toContain('Viewer: 1 highlighted')
+  expect(Number(bands[0].getAttribute('y')) + 2).toBe(Number(bars[0].getAttribute('y')))
+  useViewerStore().setTrackHighlight(null)
+})
+it('Correct on a pooled timeline opens on the selected lane: its segmentation, and its plain track id', async () => {
+  const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+  pool(AB, ['A:2', 'B:2', 'B:3'])                       // the panel is on B
+  const { host, click } = await timeline()
+  await click(0, 3)
+  ;[...host.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Correct')!.click()
+  expect(useSettingsStore().getLabelVisibility('img1', ['A', 'B'])).toEqual({ A: true, B: false })
+  expect(String(opened.mock.calls[0][0])).toMatch(/&edit=tracks-\d+&track=2$/)
+  opened.mockRestore()
 })

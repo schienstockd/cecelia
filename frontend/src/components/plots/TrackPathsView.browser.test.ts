@@ -7,6 +7,7 @@ import { h, reactive } from 'vue'
 import TrackPathsView from './TrackPathsView.vue'
 import { mountInto, unmountAll } from '../../test/browser/mount'
 import { slowServer, until } from '../../test/browser/slowServer'
+import { useViewerStore } from '../../stores/viewer'
 
 function mount(state: Record<string, unknown>) {
   return mountInto({ render: () => h('div', { style: 'width:460px;height:420px;display:flex;flex-direction:column' },
@@ -44,4 +45,27 @@ describe('TrackPathsView load', () => {
     await new Promise(r => setTimeout(r, 300))    // past the load's debounce
     expect(reqs.map(r => r.path)).toEqual(['/api/gating/channels'])
   })
+})
+
+it('a track Claude marks is drawn on the path of its segmentation only, in a pooled group', async () => {
+  const track = (y: number) => ({ t: [0, 1], x: [0, 10], y: [y, y], label: [1, 2] })
+  const group = { key: 'g', label: '', imageUids: ['img1'], valueName: '', tracked: true, total: 2, shown: 2,
+                  stepScale: 1, colorBy: '', colorKind: 'none', values: {}, paths: { 'A:2': track(0), 'B:2': track(8) },
+                  sources: [{ label: 'A', imageUid: 'img1', valueName: 'A' }, { label: 'B', imageUid: 'img1', valueName: 'B' }] }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
+    String(url).includes('/api/tracking/paths')
+      ? { valueName: 'A', tracked: true, dropped: 0, total: 2, shown: 2, colorBy: '', colorKind: 'none', groups: [group] }
+      : String(url).includes('/api/gating/channels')
+        ? { valueNames: ['A', 'B'], trackedValueNames: ['A', 'B'], valueName: 'A', columns: [] } : []),
+    { headers: { 'Content-Type': 'application/json' } })))
+  const host = mount(reactive({ ends: false }))
+  await until(() => !!host.querySelector('svg [aria-label="line"] path'), 3000)
+  useViewerStore().setTrackHighlight({ imageUid: 'img1', valueName: 'B', trackIds: [2], origin: 'claude' })
+  const marked = () => [...host.querySelectorAll<SVGPathElement>('svg [aria-label="line"][stroke-width="2.6"] path')]
+  await until(() => marked().length > 0)
+  expect(marked()).toHaveLength(1)
+  const d = marked()[0].getAttribute('d')
+  const base = [...host.querySelectorAll('svg [aria-label="line"]:not([stroke-width="2.6"]) path')].map(p => p.getAttribute('d'))
+  expect(base.indexOf(d)).toBe(1)                         // the second path drawn, B's
+  useViewerStore().setTrackHighlight(null)
 })

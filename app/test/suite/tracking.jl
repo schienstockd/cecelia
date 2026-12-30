@@ -1025,6 +1025,44 @@ end
     @test track_group_frame(grp([empty_src])) === nothing
 end
 
+# Track ids count from 1 in every segmentation, so one population picked in two of them shares ids. Each
+# source's tracks must survive the pooling under their own key (#3359).
+@testset "a pooled group keeps both segmentations' tracks of one population" begin
+    sp = ["centroid_x", "centroid_y"]
+    # two frames per track; `x0` marks whose track it is
+    mkdf(tids, x0) = DataFrame(label = Float64.(1:2length(tids)), track_id = repeat(Float64.(tids); inner = 2),
+                               centroid_t = repeat([0.0, 1.0], length(tids)),
+                               centroid_x = fill(x0, 2length(tids)), centroid_y = zeros(2length(tids)))
+    src(uid, vn, pop, tids, x0) = TrackPlotSource(uid, nothing, vn, pop, mkdf(tids, x0), sp)
+    grp(srcs) = TrackPlotGroup("k", "", "live", srcs, sp, NaN)
+    pop = "/qc/OTI/_tracked"
+
+    g = grp([src("u1", "A", pop, 1:3, 10.0), src("u1", "B", pop, 2:5, 20.0)])
+    for occupancy in (false, true)          # the path plot, the timeline
+        p = track_group_paths(g; occupancy = occupancy)
+        @test p.total == p.shown == 3 + 4
+        @test Set(keys(p.paths)) == Set(["A:1", "A:2", "A:3", "B:2", "B:3", "B:4", "B:5"])
+    end
+    p = track_group_paths(g)
+    @test p.paths["A:2"]["x"] == [10.0, 10.0] && p.paths["B:2"]["x"] == [20.0, 20.0]
+    # an id asked for by name is found in both
+    @test Set(keys(track_group_paths(g; ids = ["2"]).paths)) == Set(["A:2", "B:2"])
+
+    # what each prefix stands for, so a caller can go from a key back to its segmentation
+    @test p.sources == [(; label = "A", imageUid = "u1", valueName = "A"),
+                        (; label = "B", imageUid = "u1", valueName = "B")]
+    @test track_group_paths(grp([src("u1", "A", pop, 1:1, 0.0)])).sources ==
+          [(; label = "", imageUid = "u1", valueName = "A")]
+
+    # with the images and the populations varying too, every source still has its own prefix
+    all3 = grp([src(u, v, q, 1:2, 0.0) for u in ("u1", "u2") for v in ("A", "B") for q in (pop, "/qc/gBT/_tracked")])
+    @test track_group_paths(all3).total == 8 * 2
+    @test "u2/B/gBT:1" in keys(track_group_paths(all3).paths)
+    # a segmentation every source shares is not spelled out
+    same = grp([src("u1", "A", pop, 1:2, 0.0), src("u2", "A", pop, 1:2, 0.0)])
+    @test Set(keys(track_group_paths(same).paths)) == Set(["u1:1", "u1:2", "u2:1", "u2:2"])
+end
+
 @testset "track_plot_groups + the two readouts (KDIeEm B)" begin
     h5  = fixture_path("testpr", "1", "KDIeEm", "labelProps", "B.h5ad")
     trk = fixture_path("testpr", "1", "KDIeEm", "labelProps", "B__tracks.h5ad")
@@ -1649,6 +1687,11 @@ end
     gm = TrackPlotGroup("k", "", "live", [src("imgA", "T", rightward), src("imgA", "B", upward)], _DIAG_XY, NaN)
     @test [h.label for h in track_group_headings(gm, track_group_diagnostics(gm; max_lag = 3))] ==
           ["imgA · T", "imgA · B"]
+    # one population in two segmentations: two entries under two names, or the plot draws both in one cell
+    gv = TrackPlotGroup("k", "", "live", [TrackPlotSource("imgA", nothing, vn, "T", df, _DIAG_XY)
+                                          for (vn, df) in (("A", rightward), ("B", upward))], _DIAG_XY, NaN)
+    @test [h.label for h in track_group_headings(gv, track_group_diagnostics(gv; max_lag = 3))] ==
+          ["imgA · A", "imgA · B"]
 end
 
 @testset "rayleigh_critical_R — the ring sits where the printed p crosses α" begin
