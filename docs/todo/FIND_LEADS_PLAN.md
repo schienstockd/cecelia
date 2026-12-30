@@ -146,6 +146,13 @@ What it says about the design:
 11. **One entry per run**, on the Blackboard, titled `Leads · <set>`. Each has **Make it a claim** and **Drop**,
     with a reason: already known, artefact, not interesting. This is a separate state from Good / Bad / Unsure,
     because "already known" is not Bad. Later runs read the dropped ones and their reasons and do not repeat them.
+    They also read what earlier runs compared **on the same data** (`lead_data_stamp`) and look elsewhere first: comparisons
+    that failed a check or were not clear on their own, and leads and maybes already on an entry, from runs on that data. One that held up but was
+    never shown (not named, or its run was cut off) is not on that list. After a mouse is added, a gate redrawn or a step
+    rerun, the list is empty: the new data could answer them differently. A population's colour empties it too, as the stamp
+    takes the gating files whole; that only repeats comparisons. The cost is Decision 6's: new comparisons raise the
+    count where repeats would not, so a later run's leads face a stricter cut-off. Not tested on a planted difference.
+    The entry lists its run's comparisons under "Looked at", each pair and measure once, the second look's checks not included.
 12. **Make it a claim** opens the lead's plot on a board of its own, with the claim box open, empty, and
     the lead's sentence above it. The proposal sets `statUnit: "replicate"`, so a changed canvas
     setting cannot show other numbers. `kiwi_slot_holds` reuses a board without looking at its `imageAgg` or `compareBy`; for a

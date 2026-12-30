@@ -445,6 +445,28 @@ function lead_readiness(s::CciaSet)
     (; reason, replicate = parents, group, n, groups = [k => length(held[k]) for k in names])
 end
 
+"""
+    lead_data_stamp(set) -> String
+
+A digest of what a comparison on the set reads: the included images with their replicate and group, and per segmentation the
+gates, clustering records, cell and track tables, calibration and channel names (`_gating_inputs_stamp`). The same stamp =
+a comparison made again would give the same answer.
+"""
+function lead_data_stamp(s::CciaSet)::String
+    imgs = sort(filter(image_included, s._images); by = i -> i.uid)
+    ready, uids = lead_readiness(s), [i.uid for i in imgs]
+    reps, of = design_replicates(imgs, uids, ready.replicate), image_attr_groups(imgs, uids, ready.group)
+    io = IOBuffer()
+    println(io, ready.replicate, ready.group)
+    for i in imgs
+        println(io, i.uid, "|", get(reps, i.uid, ""), "|", get(of, i.uid, ""))
+        for vn in sort(img_value_names(i))
+            println(io, vn, "|", _gating_inputs_stamp(i, vn), "|", file_stamp(img_track_props_path(i, vn)))
+        end
+    end
+    bytes2hex(SHA.sha256(take!(io)))
+end
+
 # Columns that say which cell or track this is, how it was built, or where its bounding box lies: nothing to compare.
 _lead_is_bookkeeping(col) = _is_code_set_name(col) || startswith(col, _HMM_STATE_PREFIX) || startswith(col, _HMM_TRANS_PREFIX) ||
     something(lead_measure_family(col), (; family = "")).family in ("identity", "lineage") ||

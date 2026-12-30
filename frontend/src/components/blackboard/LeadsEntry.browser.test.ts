@@ -75,6 +75,19 @@ describe('Find leads entry', () => {
     expect(section(await mount(), 'Couldn’t test')).toBeUndefined()
   })
 
+  it('what the run compared is folded away, a line per pair', async () => {
+    const host = await mount(leadsMeta({ leads: [], notHeld: [], lookedAt: [{ of: 'left vs right', measures: ['speed', 'area'] }] }))
+    const line = () => [...host.querySelectorAll('li')].find(li => li.textContent!.includes('left vs right'))!
+    expect(line().checkVisibility()).toBe(false)
+    await userEvent.click(section(host, 'Looked at')!)
+    await frames(3)
+    expect(line().checkVisibility()).toBe(true)
+    expect(line().textContent).toContain('speed, area')
+  })
+  it('has no such section on an entry from before it was kept', async () => {
+    expect(section(await mount(), 'Looked at')).toBeUndefined()
+  })
+
   const plot = { plot: 'track_measures' }
   const withSet = () => {
     const project = useProjectStore()
