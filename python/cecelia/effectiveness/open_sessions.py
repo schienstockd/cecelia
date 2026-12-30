@@ -28,8 +28,8 @@ import sys
 import typing as _t
 
 from cecelia.effectiveness import auto_run
-from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, Session, calling_session, live_sessions,
-                                                   session_file_meta, session_transcripts, transcript_stamp)
+from cecelia.effectiveness.claude_sessions import (Session, calling_session, live_sessions,
+                                                   session_file_meta, session_model, session_transcripts)
 from cecelia.effectiveness.state import state_dir
 from cecelia.utils.atomic_io import write_json_atomic
 
@@ -37,8 +37,6 @@ from cecelia.utils.atomic_io import write_json_atomic
 PAUSE_HOLDS = _dt.timedelta(hours=12)
 #: How long a session nobody opened again is listed, and its boot's file kept.
 KEEP = _dt.timedelta(days=14)
-#: How much of a transcript's end is searched for the model: one idle for days ends in bookkeeping entries.
-MODEL_TAIL_BYTES = 8 * RECAP_TAIL_BYTES
 _PROC = pathlib.Path("/proc")
 
 
@@ -62,13 +60,11 @@ def _read(path: pathlib.Path) -> dict:
 def _record(s: Session, now: str, home: pathlib.Path | None) -> dict | None:
     """The session's record; None for one that can't be opened again: no transcript yet, the fix run's own
     agent, or a session file that can't be read."""
-    transcript = next(iter(session_transcripts(s.session_id, home)), None)
-    if s.auto or not s.readable or transcript is None:
+    if s.auto or not s.readable or not session_transcripts(s.session_id, home):
         return None
     cwd = (session_file_meta(s.session_id, home) or {}).get("cwd") or s.cwd
-    model = transcript_stamp(transcript, MODEL_TAIL_BYTES).get("model", "")
     return {"session": s.session_id, "name": s.name, "cwd": cwd,
-            "model": "" if model.startswith("<") else model,   # `<synthetic>`: the CLI's own message
+            "model": session_model(s.session_id, home),
             "kind": "background" if s.bg else "window", "last_seen": now}
 
 

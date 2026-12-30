@@ -49,6 +49,8 @@ TAIL_BYTES = 64 * 1024
 #: How much of a transcript's end is searched for its recap. Wider than `TAIL_BYTES`: turns run
 #: from background notifications after the recap can push it back a few hundred KB.
 RECAP_TAIL_BYTES = 512 * 1024
+#: How much of a transcript's end is searched for the model: one idle for days ends in bookkeeping entries.
+MODEL_TAIL_BYTES = 8 * RECAP_TAIL_BYTES
 
 #: Claude Code ends some recaps with this pointer to its own settings; noise in the pane.
 RECAP_HINT = "(disable recaps in /config)"
@@ -225,6 +227,18 @@ def session_transcripts(session: str, home: pathlib.Path | None = None) -> list[
     if not session or not all(c.isalnum() or c == "-" for c in session):
         return []
     return sorted((home or claude_home()).glob(f"projects/*/{session}.jsonl"))
+
+
+def session_model(session: str, home: pathlib.Path | None = None) -> str:
+    """The full id of the model the session last ran on, "" when unknown. The CLI's own turns (a usage limit,
+    an API error) name `<synthetic>`, so it looks past those."""
+    for transcript in session_transcripts(session, home):
+        for entry in _tail_entries(transcript, MODEL_TAIL_BYTES):
+            msg = entry.get("message")
+            model = str(msg.get("model") or "") if entry.get("type") == "assistant" and isinstance(msg, dict) else ""
+            if model and not model.startswith("<"):
+                return model
+    return ""
 
 
 def session_stamp(session_id: str, home: pathlib.Path | None = None) -> dict[str, str]:
