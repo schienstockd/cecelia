@@ -65,8 +65,8 @@ the commit. Reviewers keep their job; whether each of those fixes was worth maki
    when the branch didn't add or change that line, or the one verify read, when its evidence names exactly that line. The number is
    the line's on main; for an older bug a night fix sets aside, it is taken from the diff the review read (`older.before_fix`),
    as the fix goes on changing its files, and one that only a review of another diff showed, with no check logged then, gets no link. A defect the fix agent reports itself gets a link only when its file is unchanged. Otherwise, and for any agent run's error, it stays plain and says `(line may differ on main)` (`agent_found.place`). A merged repeat
-   keeps its links, and gains one where verify names the line. The open issues
-   marked so were linked on 31 December; the older ones without a mark aren't yet: the maintainer reads the list of edits first.
+   keeps its links, and gains one where verify names the line. The issues
+   open on 31 December were linked then.
 5. **D5 — Areas are the pools.** The script sets one `area:` label from the issue's file, using the table the weekly chart
    already has (`RULES` in `cecelia.effectiveness.areas`, 11 areas), split finer where the open issues need it: AF
    correction, drift, tissue detection, spatial analysis. One table, so the two can't disagree. A file no rule matches gets `area: other`; today that
