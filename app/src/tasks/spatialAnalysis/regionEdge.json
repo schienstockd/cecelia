@@ -11,7 +11,11 @@
     ".",
     { "from": "0.2.15", "showIf": {}, "text": " The image border was not counted as an edge where the outline came within about 20 µm" },
     { "from": "0.2.15", "showIf": { "closeRadius": { "above": 300 } }, "text": " or one fifteenth of the closing radius, whichever is more," },
-    { "from": "0.2.15", "showIf": {}, "text": " of it. Where it did not, for example because cells were sparse or drift correction had padded the image, the outline has an edge there." }
+    { "from": "0.2.15", "showIf": {}, "text": " of it." },
+    { "from": "0.2.16", "showIf": {}, "text": " A wider gap at the border was closed too if the region enclosed it and it was small enough, for the local density of its cells and for the other cells in it, to be a chance gap between them. A gap of any width was left open where other cells filled it." },
+    { "from": "0.2.15", "showIf": {}, "text": " Where the outline stayed further away, for example because" },
+    { "from": "0.2.15", "until": "0.2.16", "showIf": {}, "text": " cells were sparse or" },
+    { "from": "0.2.15", "showIf": {}, "text": " drift correction had padded the image, the outline has an edge there." }
   ],
   "purpose": "Each cell's distance to a region's edge, and whether it is inside",
   "useWhen": [

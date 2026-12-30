@@ -1563,7 +1563,7 @@ def _preview_region_edge(ctx):
     size_of = {'centroid_z': sizes[0], 'centroid_y': sizes[1], 'centroid_x': sizes[2]}
     axis_of = {'centroid_z': 'Z', 'centroid_y': 'Y', 'centroid_x': 'X'}
     extent = [int(ctx.axis_len.get(axis_of[c], 1)) * size_of[c] for c in ccols]
-    mask, step = reu.region_mask(coords[sel], extent, close_um, fill)
+    mask, step = reu.region_mask(coords[sel], extent, close_um, fill, others_um=coords[~sel])
     plane = mask
     if has_z:                                    # the 3D shape at the plane on screen
         z = int(ctx.bounds.get('Z', (0, 1))[0])

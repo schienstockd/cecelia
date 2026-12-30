@@ -110,10 +110,30 @@ The method is the task's `methodsText` (`regionEdge.json`); the geometry is in
   two grid steps outside the outermost centroids, which is 5 to 10 µm at the default 75 µm radius and up to
   130 µm at 1000 µm. From inside distances read that much longer, from outside that much shorter.
 - **Image border.** The outline is extended to a border it comes within 20 µm of, or within one grid step if
-  that is larger. In a stack this includes the first and last plane, so tissue that starts deeper than that has
-  its top surface as an edge. Two cases count the border as an edge although the tissue goes on: cells further
-  apart than about 15 µm, more often the sparser they are (#3432), and the padding around a drift-corrected
-  frame (#3433).
+  that is larger. Sparse cells leave wider gaps there by chance, and these are closed too. The run's log gives the
+  widest gap closed.
+  - A gap counts as chance when the region encloses it and at most 20 of the region's cells were expected in it, both
+    from their density beside it and from their share of the cells there. So a long strip of empty glass, a side of
+    the image the region doesn't reach, and another tissue at the border keep their edge.
+  - Another tissue between the region and the border stays outside also when it is thinner than 20 µm: where at least 16
+    of the region's cells were expected among the other cells along that stretch and at most a tenth are there. A
+    few stray cells, or a layer too short to tell, are still taken in.
+  - Other cells within half a cell spacing of the border are not counted as such a layer: a region gated on size
+    leaves out the cells the border cuts, and still runs off the image. So a single row of other cells at the
+    border is taken in too. In a gap wider than 20 µm they do count: from centroids alone they look like another
+    tissue there, so a sparse region gated on size can keep a false edge.
+  - An enclosed bay smaller than that is taken for tissue, be it empty glass or a small structure of other cells.
+    With cells 25 µm apart that is up to about 110 × 110 µm.
+  - In a stack this includes the first and last plane, so tissue that starts deeper has its top surface as an edge.
+    A stack no deeper than the cells' spacing is outlined as one layer, in 2D.
+  - Of planted images filled with cells 25 to 35 µm apart, about 1 in 100 still gets a false edge, and then a distance
+    for every cell. A gap that joins the outside at a real edge is not enclosed and stays: with a real edge in view
+    and cells 30 µm apart, 6 of 60 planted images had over 5% of cells more than 60 µm short, 1 of 60 at 25 µm.
+    In stacks 15 to 30 µm deep, a population 30 µm apart among other cells had a false edge in about 1 of 20.
+    A population 30 µm apart that a size gate leaves without any cell the border cuts had one in 7 of 24 images with
+    cells 12 µm wide and 14 of 24 with cells 25 µm wide, and in 11 and 12 of 12 stacks 20 µm deep.
+    Cells further apart than about half the closing radius get one more often, as gaps between them
+    are then outside: raise the radius. So does the padding around a drift-corrected frame (#3433).
 - **Next to the border** the distance is an upper limit: a nearer edge can lie outside the image.
 - **Holes.** Only a hole closed on every side is filled. A tear that reaches the image border stays open, and so
   does one that runs through a whole stack (#3434).
@@ -130,4 +150,6 @@ The method is the task's `methodsText` (`regionEdge.json`); the geometry is in
   segmentation replaces it, but the first segmentation keeps its distances to the old outline (#3435).
 
 Pinned by `python/cecelia/tests/test_region_edge_definition.py` (planted regions), `test_region_edge_utils.py`,
-`test_region_edge_frame_gap.py`, `test_region_edge_frame_snap.py` and `app/test/suite/region_edge.jl`.
+`test_region_edge_frame_gap.py`, `test_region_edge_frame_snap.py`, `test_region_edge_sparse.py`,
+`test_region_edge_sparse_review.py`, `test_region_edge_patch_review.py`, `test_region_edge_thin_layer.py`,
+`test_region_edge_cut_cells.py`, `test_region_edge_shallow_bay.py` and `app/test/suite/region_edge.jl`.

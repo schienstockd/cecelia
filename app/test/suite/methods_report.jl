@@ -854,6 +854,13 @@ end
     @test occursin("of all segmented (B) cells,", txt("regionPops" => ["B/"]))
     # the border is an edge where the outline stops short of it
     @test endswith(d, "the outline has an edge there.")
+    # from 0.2.16 the distance to the border follows the cells' spacing; an older run had the fixed one
+    @test occursin("within about 20 µm of it. A wider gap at the border was closed too if the region enclosed it and " *
+                   "it was small enough, for the local density of its cells and for the other cells in it, to be a chance gap " *
+                   "between them. A gap of any width was left open where other cells filled it. Where the outline stayed further away, for example because drift correction", d)
+    old = Cecelia._mr_methods_text("spatialAnalysis.regionEdge",
+        Any[_mr_run("spatialAnalysis.regionEdge", Dict{String,Any}("regionPops" => ["B/CD4"]); version = "0.2.15")])
+    @test occursin("within about 20 µm of it. Where the outline stayed further away, for example because cells were sparse or drift correction had", old)
 end
 
 @testset "Methods report — chain-run scope lists every node with its status" begin

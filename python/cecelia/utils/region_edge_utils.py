@@ -11,7 +11,8 @@ image (a split tissue, a crop mid-section, a timecourse) and on any channel pane
    radius, and lone cells only when much closer (the erosion is one step smaller, so no cell is left
    behind as a lone pixel). The closing runs as if the image went on past the frame
    (empty there), so a region running off the frame is not eaten back from that side, and a region
-   within `FRAME_SNAP_UM` of the frame is extended to it — it runs off the image there;
+   within `FRAME_SNAP_UM` of the frame is extended to it — it runs off the image there. Sparse cells leave
+   wider gaps at the frame, which are closed when they can be chance (`_chance_gaps`);
 3. holes are filled when `fill_holes` (default): in a tissue a hole is a tear, not a boundary. Only a hole
    closed on every side: one that reaches the frame stays open, in 3D the first and last plane included.
 
@@ -52,14 +53,70 @@ def _grid_index(coords_um, step, shape):
     return tuple(np.clip(idx[:, k], 0, shape[k] - 1) for k in range(len(shape)))
 
 
+def _count(coords_um, step, shape):
+    """How many of ``coords_um`` lie at every grid point."""
+    coords_um = np.asarray(coords_um, float).reshape(-1, len(shape))
+    grid = np.zeros(shape, np.int32)
+    if len(coords_um):
+        np.add.at(grid, _grid_index(coords_um, step, shape), 1)
+    return grid
+
+
 def grid_shape(extent_um, step):
     """Grid shape covering ``extent_um`` (µm per axis, same order as the coordinates)."""
     return tuple(int(np.ceil(float(e) / step)) + 1 for e in extent_um)
 
 
 #: A region this close to the frame (about a cell: the last centroid never sits ON the frame) runs off
-#: the image there, so it is extended to the frame; a wider gap is empty glass and keeps its edge.
+#: the image there, so it is extended to the frame; a wider gap is empty glass and keeps its edge. The
+#: least distance, for dense tissue: sparse cells leave wider gaps (`_chance_gaps`).
 FRAME_SNAP_UM = 20.0
+#: Fewest cells a local density is read from; where fewer are near, it is not known.
+SPACING_CELLS = 15
+#: … and in the widest window, which at a corner of the image is three quarters outside it.
+SPACING_CELLS_WIDEST = 4
+#: A pocket at the frame is no chance gap between the region's cells when more than this many were expected
+#: in it. Cells placed at random over an image, 25 to 30 µm apart, leave gaps of up to about this size.
+GAP_MAX_EXPECTED = 20.0
+#: Other cells fill the strip between the region and the frame, as another tissue, when this many of the
+#: region's cells were expected among them.
+LAYER_MIN_EXPECTED = 16.0
+#: The highest share a region is taken to have of the cells beside a gap: one other cell stands for at most
+#: 2.3 expected ones. In a region gated on size the few cells cut by the frame are others, all at the frame.
+MAX_SHARE = 0.9
+
+
+def _smooth(a, sigma):
+    from scipy import ndimage as ndi
+    return ndi.gaussian_filter(a.astype(np.float32), sigma, mode="constant", truncate=3.0)
+
+
+def _local_density(cells, ground, step, close_um):
+    """Cells per grid point of ``ground`` (where the region's cells lie) around every grid point, 0 where too
+    few are near to say. The window is the narrowest of a few Gaussians, up to ``close_um`` wide, that holds
+    `SPACING_CELLS` cells, so the density of dense tissue does not leak into sparse tissue beside it."""
+    out = np.zeros(cells.shape, np.float32)
+    for frac in (1.0, 0.7, 0.5, 0.35, 0.25):                 # the narrowest that qualifies is written last
+        sigma = [frac * close_um / step] * cells.ndim
+        near, area = _smooth(cells, sigma), _smooth(ground, sigma)
+        # cells under the window: its effective width is sqrt(4 pi) sigma, and all of an axis thinner than
+        # that (a sum along it is sqrt(2 pi) sigma times the smoothed value)
+        size = np.prod([((4 if n > (4 * np.pi) ** 0.5 * sg else 2) * np.pi) ** 0.5 * sg for sg, n in zip(sigma, cells.shape)])
+        ok = (near * size >= (SPACING_CELLS_WIDEST if frac == 1.0 else SPACING_CELLS)) & (area > 1e-3)
+        out[ok] = near[ok] / area[ok]
+    return out
+
+
+def _spacing(density, ground):
+    """The cells' spacing (grid steps) around every grid point, 0 where `_local_density` cannot say: the side
+    of the square, or cube, that holds one cell. Tissue thinner in z than that is one layer of cells, spaced
+    as in 2D."""
+    known = density > 0
+    dens = np.where(known, density, 1.0)
+    out = dens ** (-1.0 / density.ndim)
+    if density.ndim == 3:
+        out = np.maximum(out, (dens * np.maximum(ground.sum(axis=0), 1)) ** -0.5)
+    return np.where(known, out, 0.0)
 
 
 def _snap_to_frame(mask, step):
@@ -103,17 +160,8 @@ def _erode(mask, r):
     return d * d > r * r + 0.5
 
 
-def region_mask(coords_um, extent_um, close_um=75.0, fill_holes=True):
-    """``(mask, step)``: the region's shape on a grid of ``step`` µm, from its cells' centroids
-    (``coords_um``, n × ndim µm, same axis order as ``extent_um``). Empty mask when no cells."""
-    from scipy import ndimage as ndi            # lazy: scipy.ndimage import is not free
-    step = grid_step(close_um)
-    shape = grid_shape(extent_um, step)
-    pts = np.zeros(shape, bool)
-    coords_um = np.asarray(coords_um, float).reshape(-1, len(shape))
-    if len(coords_um) == 0:
-        return pts, step
-    pts[_grid_index(coords_um, step, shape)] = True
+def _close(pts, close_um, step):
+    """The cells' grid points closed with a ball of ``close_um``."""
     r = max(1, int(round(close_um / step)))
     # erode one grid step LESS than the dilation: a rasterised disk closing leaves the corner cell of a
     # region as a lone pixel (a separate piece, and a boundary line around it); one step of slack keeps
@@ -125,14 +173,167 @@ def region_mask(coords_um, extent_um, close_um=75.0, fill_holes=True):
     if r > 1:
         pad = r + 1
         closed = _erode(_dilate(np.pad(pts, pad), r), r - 1)
-        mask = closed[tuple(slice(pad, pad + n) for n in shape)]
+        mask = closed[tuple(slice(pad, pad + n) for n in pts.shape)]
     else:
         mask = _dilate(pts, 1)
-    mask |= pts
-    mask = _snap_to_frame(mask, step)
+    return mask | pts
+
+
+def _share(cells, others, inside, sigma):
+    """The region's share of the cells within ``inside`` around every grid point (``sigma`` grid steps)."""
+    own, rest = _smooth(np.where(inside, cells, 0), sigma), _smooth(np.where(inside, others, 0), sigma)
+    return np.minimum(own / np.maximum(own + rest, 1e-12), MAX_SHARE)
+
+
+def _other_layers(closed, strips, coords, rest, extent, step, close_um):
+    """The points of ``strips`` (between ``closed`` and the frame) that another tissue fills: along that stretch
+    of the frame, `LAYER_MIN_EXPECTED` of the region's cells were expected among the other cells there, from its
+    share of the cells beside it, and its share there is at most a tenth of that. Read over windows of
+    ``close_um`` and four times that, along the frame.
+
+    Cells within half a cell of the frame don't count: those are the ones the frame cuts, which a region gated
+    on size leaves out although it runs off the image. So a single row of other cells is no layer. Half a cell
+    is less than a grid step in dense tissue, so it is read from the centroids (``coords`` the region's,
+    ``rest`` the others', µm)."""
+    out = np.zeros_like(strips)
+    share = _share(_count(coords, step, closed.shape), _count(rest, step, closed.shape), closed, close_um / step)
+    deepest = max(1, int(np.ceil(FRAME_SNAP_UM / step)))
+    for ax in range(closed.ndim):
+        for flip in (False, True):
+            shape, strip, sh, res = (
+                np.flip(a, 0) if flip else a for a in (np.moveaxis(b, ax, 0) for b in (closed, strips, share, out)))
+            gap = np.where(shape.any(axis=0), shape.argmax(axis=0), 0)      # steps from the frame to the region
+            if not ((gap >= 1) & (gap <= deepest)).any():
+                continue
+            beside = np.take_along_axis(sh, gap[None], axis=0)[0]
+            near = []                                                       # (depth, place) of the cells near this side
+            for um in (coords, rest):
+                depth = extent[ax] - um[:, ax] if flip else um[:, ax]
+                k = depth <= FRAME_SNAP_UM
+                near.append((depth[k], np.delete(um[k], ax, axis=1)))
+            hit = np.zeros(gap.shape, bool)
+            for width in (1, 4):
+                sigma = width * close_um / step
+                size = ((2 * np.pi) ** 0.5 * sigma) ** gap.ndim             # cells under a window of height 1
+
+                def window(um):
+                    return _smooth(_count(um, step, gap.shape), sigma) * size
+                dens = window(np.concatenate([um for _, um in near])) / (_smooth(np.ones(gap.shape), sigma) * size * step ** gap.ndim)
+                spacing = np.zeros(gap.shape)
+                for _ in range(4):      # the frame cuts the cells centred up to half a spacing outside it too
+                    spacing = ((min(FRAME_SNAP_UM, extent[ax]) + spacing / 2) / np.maximum(dens, 1e-9)) ** (1 / closed.ndim)
+                deep = [(d, um, d > spacing[_grid_index(um, step, gap.shape)] / 2) for d, um in near]
+                for k in range(1, deepest + 1):
+                    here = (gap >= k) & (gap <= deepest)
+                    if not here.any():
+                        break
+                    n_own, n_rest = (window(um[ok & (d < k * step)]) for d, um, ok in deep)
+                    foreign = n_own <= beside / 10 * (n_own + n_rest)
+                    hit |= here & foreign & (-np.log1p(-beside) * n_rest >= LAYER_MIN_EXPECTED)
+            at = np.arange(len(shape)).reshape((-1,) + (1,) * gap.ndim)
+            res |= strip & hit & (at < gap)
+    return out
+
+
+def _chance_gaps(empty, base, cells, others, step, close_um, density=None, layers=None):
+    """The pockets of ``empty`` (what ``base`` leaves out) at the frame that can be a gap between the region's
+    cells, where the tissue goes on: connected parts that the region and the frame enclose. None is
+
+    - a part that takes a whole side of the frame, where the region does not reach that side at all;
+    - a part in which more of the region's cells were expected than chance leaves out (`GAP_MAX_EXPECTED`;
+      it has none with a chance of ``exp(-expected)``), from their density beside it (a long strip of glass,
+      or simply the outside) or from their share of the cells beside it and the other cells in it (another
+      tissue).
+
+    ``density`` None: parts the plane has judged already, so only the other cells in them count. A part that
+    reaches into ``layers`` (`_other_layers`) is none either."""
+    from scipy import ndimage as ndi
+    lab, n = ndi.label(empty)
+    if n == 0:
+        return empty
+    keep = np.ones(n + 1, bool)
+    near = tuple(ndi.distance_transform_edt(~base, return_distances=False, return_indices=True)[(slice(None), empty)])
+    if density is not None:
+        beside = density[near]
+        expected = np.bincount(lab[empty], weights=np.where(beside > 0, beside, np.inf), minlength=n + 1)
+        at_frame = np.zeros(n + 1, bool)
+        for ax in range(lab.ndim):
+            for side in (0, -1):
+                here = np.unique(np.take(lab, side, axis=ax))
+                at_frame[here] = True
+                if len(here) == 1:
+                    keep[here] = False
+        keep &= at_frame & (expected <= GAP_MAX_EXPECTED)
+    if others is not None and others[empty].any():
+        share = _share(cells, others, base, close_um / step / 2)[near]
+        n_other = np.bincount(lab[empty], weights=others[empty], minlength=n + 1)
+        share = np.bincount(lab[empty], weights=share, minlength=n + 1) / np.maximum(np.bincount(lab[empty], minlength=n + 1), 1)
+        keep &= -n_other * np.log1p(-share) <= GAP_MAX_EXPECTED
+    if layers is not None:
+        keep[np.unique(lab[layers])] = False
+    keep[0] = False
+    return keep[lab]
+
+
+def _outline(coords, rest, extent, step, close_um):
+    """``(mask, snap_um)`` from the centroids (µm) of the region's cells, and of the others (or None): the closing of
+    the region's, extended to the frame within `FRAME_SNAP_UM`, unless another tissue lies between
+    (`_other_layers`), and further where what is left can be a gap between its cells (`_chance_gaps`); and the
+    widest gap closed at the frame, or `FRAME_SNAP_UM`.
+
+    A stack no deeper than the cells' spacing is one layer of cells, running off the image above and below,
+    so the region is closed in the plane there. A ball would sink in between the cells from beyond the first
+    and last plane, and open holes where they meet."""
+    from scipy import ndimage as ndi
+    shape = grid_shape(extent, step)
+    cells = _count(coords, step, shape)
+    others = None if rest is None else _count(rest, step, shape)
+    pts = cells > 0
+    closed = _close(pts, close_um, step)
+    base, layers = _snap_to_frame(closed, step), None
+    if others is not None and others.any():
+        layers = _other_layers(closed, base & ~closed, coords, rest, extent, step, close_um)
+        base &= ~layers
+    # the cells' own ground: without the step the outline reaches past them (the frame is no outline)
+    # nor the grid's last layer, which starts at or past the far side of the image
+    ground = ndi.binary_erosion(base, border_value=1)
+    ground[~np.pad(np.ones([n - 1 for n in ground.shape], bool), [(0, 1)] * ground.ndim)] = False
+    ground |= pts
+    density = _local_density(cells, ground, step, close_um)
+    out = base
+    if cells.ndim == 3:
+        layer = _spacing(density, ground).max(axis=0) >= cells.shape[0] - 1
+        if layer.any():
+            flat = _outline(coords[:, 1:], None if rest is None else rest[:, 1:], extent[1:], step, close_um)[0]
+            out = base | _chance_gaps(flat & layer & ~base, base, cells, others, step, close_um, layers=layers)
+    out = out | _chance_gaps(~out, out, cells, others, step, close_um, density, layers)
+    at_frame = out & ~base
+    at_frame[(slice(1, -1),) * out.ndim] = False
+    if not at_frame.any():
+        return out, FRAME_SNAP_UM
+    return out, max(FRAME_SNAP_UM, float(ndi.distance_transform_edt(~closed)[at_frame].max() * step))
+
+
+def region_mask(coords_um, extent_um, close_um=75.0, fill_holes=True, others_um=None):
+    """``(mask, step)``: the region's shape on a grid of ``step`` µm, from its cells' centroids
+    (``coords_um``, n × ndim µm, same axis order as ``extent_um``). Empty mask when no cells. ``others_um``:
+    the centroids of the cells that are not the region's, which tell another tissue at the frame from a gap."""
+    return region_shape(coords_um, extent_um, close_um, fill_holes, others_um)[:2]
+
+
+def region_shape(coords_um, extent_um, close_um=75.0, fill_holes=True, others_um=None):
+    """`region_mask`, and the widest gap (µm) between the region and the frame that was closed:
+    ``(mask, step, snap_um)``, at least `FRAME_SNAP_UM`."""
+    from scipy import ndimage as ndi            # lazy: scipy.ndimage import is not free
+    step = grid_step(close_um)
+    shape = grid_shape(extent_um, step)
+    coords, rest = (None if um is None else np.asarray(um, float).reshape(-1, len(shape)) for um in (coords_um, others_um))
+    if not len(coords):
+        return np.zeros(shape, bool), step, FRAME_SNAP_UM
+    mask, snap_um = _outline(coords, rest, tuple(float(e) for e in extent_um), step, close_um)
     if fill_holes:
         mask = ndi.binary_fill_holes(mask)
-    return mask, step
+    return mask, step, snap_um
 
 
 #: A piece of a region's shape holding fewer of its cells than this is a speck — stray cells away from
