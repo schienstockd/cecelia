@@ -15,7 +15,7 @@ import subprocess
 import threading
 import typing as _t
 
-from . import park, work
+from . import park, stranded, work
 from .agents import AgentRow, PrCache, session_badge
 from .claude_cli import resolve_claude_bin
 from .console import (_ANSI_RE, _BLUISH_GREEN, _BOLD, _CONTEXT_HIGH, _CONTEXT_WARN, _DIM, _GOOD, _GREY, _MAGENTA, _ORANGE, _RED, _RESET,
@@ -25,10 +25,12 @@ from .console import (_ANSI_RE, _BLUISH_GREEN, _BOLD, _CONTEXT_HIGH, _CONTEXT_WA
 
 #: Seconds between two readings: each asks GitHub twice.
 REFRESH = 30.0
+#: Seconds between two looks for worktrees nobody is on: one takes about 15.
+STRAYS = 300.0
 #: A reading older than this says so: the ones after it failed.
 LATE = _dt.timedelta(minutes=3)
 _COLOUR = {work.NEEDS_YOU: _MAGENTA, work.STUCK: _RED, work.RUNNING: _GOOD, work.PARKED: _YELLOW,
-           work.IDLE: _GREY, work.HOLD: _DIM, work.MERGED: _DIM, work.ENDED: _YELLOW}
+           work.NOBODY: _ORANGE, work.IDLE: _GREY, work.HOLD: _DIM, work.MERGED: _DIM, work.ENDED: _YELLOW}
 #: The key of the one-line row that stands for `work.TO_LOOK_OVER` while they are folded.
 FOLDED = "to look over"
 #: The selected row: a slate bar. It sets the text colour too, so it reads in a light theme as well.
@@ -79,10 +81,10 @@ class WorkView:
                  state: DashboardState | None = None):
         self._folder, self._run, self._ask = folder, run, ask
         self._state = state or DashboardState()
-        conflicts = work.Conflicts()
+        conflicts, strays = work.Conflicts(), PrCache(STRAYS, stranded.read)
 
         def read() -> list[work.Snapshot] | None:
-            snap = work.gather(conflicts, folder)
+            snap = work.gather(conflicts, folder, strays.get())
             return None if snap is None else [snap]
 
         self._cache = snapshots or PrCache(REFRESH, read)   # a background thread; a failed read keeps the last
@@ -289,6 +291,9 @@ class WorkView:
         if w.session_id:
             where = "in the background" if w.bg else "in its own window"
             field("session", f"{w.session_name} · {where}" + (" · opened by judge-review" if agent and agent.judge else ""))
+        if w.stray:
+            field("folder", w.stray.path)
+            field("Enter", "" if w.stray.held else "starts a background session that finishes it; it asks before it commits")
         field("branch", w.branch + (f" in {w.worktree}" if w.worktree else "") if w.branch else w.worktree)
         if w.pr:
             word, colour = _pr_word(agent) if agent and agent.pr == w.pr else ("", "")
@@ -455,6 +460,9 @@ class WorkView:
         self._stopping.start()
 
     def _hold(self, row: work.Work) -> _t.Callable[[], None] | None:
+        if row.stray and row.stray.held:
+            self.message = f"held by its lock: git worktree unlock {row.stray.path}"
+            return None
         if row.section == work.HOLD:
             work.save_note(row.key, None, self._folder)
             self._note()
@@ -472,7 +480,36 @@ class WorkView:
                 self.message = f"on hold: {row.title}"
         return ask
 
+    def _wrap_up(self, row: work.Work, stray: stranded.Stray) -> _t.Callable[[], None] | None:
+        """Start a background session that finishes the worktree's work, after a yes."""
+        claude = resolve_claude_bin()
+        if claude is None or stray.held:
+            self.message = "can't find claude" if claude is None else f"held: {stray.held}"
+            return None
+
+        def start() -> None:
+            try:
+                yes = self._ask(f"Start a background session to finish {stray.name}? It asks you before it commits. (y) ")
+            except EOFError:
+                yes = ""
+            if yes.strip().lower() not in ("y", "yes"):
+                return
+            try:
+                done = self._run([claude, "--bg", "-n", f"finish-{stray.name.removeprefix('cecelia-')}",
+                                  stranded.wrap_up_prompt(stray.path, stray.refs)], cwd=stray.path, check=False,
+                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                self.message = f"claude --bg failed: {e}"
+                return
+            if done.returncode:
+                self.message = f"claude --bg failed: {(done.stderr or done.stdout or '').strip()[:120]}"
+                return
+            self.message = f"started: {row.title}, listed at the next reading"
+        return start
+
     def _open(self, row: work.Work) -> _t.Callable[[], None] | None:
+        if row.stray:
+            return self._wrap_up(row, row.stray)
         if row.session_id and row.bg:
             claude = resolve_claude_bin()
             if claude is None:
@@ -505,7 +542,7 @@ class WorkView:
 
 def snapshot(width: int, folder: pathlib.Path | None = None) -> str:
     """The list once, for a pipe, with the merged ones written out."""
-    snap = work.gather(work.Conflicts(), folder)
+    snap = work.gather(work.Conflicts(), folder, stranded.read() or ())
     if snap is None:
         return "can't list the PRs: `gh` did not answer"
     view = WorkView(folder, snapshots=PrCache(float("inf"), lambda: None))

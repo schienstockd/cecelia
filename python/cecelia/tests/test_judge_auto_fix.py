@@ -67,10 +67,12 @@ class _AutoFixture(_Fixture):
         self.github = FakeGitHub()
         for b in sorted(self.record["bugs"], key=lambda b: b["number"]):
             self.github.add(b["title"], labels=b["labels"])
+        self.in_use = self.af._in_use   # the real one; without /proc it says yes to every tree
         # never the real `gh`, nor the real projects dir (a comment strips the uids found there)
         for guard in (mock.patch.object(self.af._issues, "_default_run", self.github),
                       mock.patch.object(self.af._issues, "repo_slug", lambda *a: "o/r"),
                       mock.patch.object(self.af, "open_fix_prs", lambda cwd: None),
+                      mock.patch.object(self.af, "_in_use", return_value=False),
                       mock.patch.dict(os.environ, {"CECELIA_AGENT_APP_PROJECTS": str(self.tmp / "no-projects")})):
             guard.start()
             self.addCleanup(guard.stop)
@@ -1570,11 +1572,12 @@ class ResumeTest(_AutoFixture):
             self.rv.append_auto(row(b, "2026-11-05T10:00:00Z", resumed=True), self.auto)
         self.assertEqual(self.af.resumable(self.record, self.main, self.auto), [])
 
-    def resume(self, *answers):
+    def resume(self, *answers, in_use=False):
         tree = self.main.parent / "cecelia-fix-fanout-b1"
         tree.mkdir(exist_ok=True)
         out = io.StringIO()
         with mock.patch.object(self.af, "resume_problem", return_value=None), \
+                mock.patch.object(self.af, "_in_use", return_value=in_use), \
                 mock.patch.object(self.af, "surface_strays", return_value=([], [])):
             spent = self.af.resume_one(self.record, [self.record["bugs"][0]], tree, main=self.main, out=out,
                                        session=self.session(*answers), sh=self.sh(),
@@ -1591,6 +1594,24 @@ class ResumeTest(_AutoFixture):
         row = self.last_tried()["fanout-b1"]
         self.assertEqual((row["outcome"], row.get("resumed")), ("fixed", True))
         self.assertIn("→ PR https://github.com/o/r/pull/9", out)
+
+    def test_a_worktree_someone_is_in_is_neither_taken_over_nor_removed(self):
+        (self.main.parent / "cecelia-fix-fanout-b1").mkdir()
+        self.porcelain = ""   # nothing changed there yet: `adopt` would remove it
+        with mock.patch.object(self.af, "_in_use", return_value=True):
+            spent, out = self.work(_answer())
+        self.assertIsNone(spent)
+        self.assertIn("not started: a session or a process is in cecelia-fix-fanout-b1", out)
+        self.assertEqual((self.calls, self.prompts), ([], []))
+        self.assertFalse(self.auto.exists() and self.auto.read_text(encoding="utf-8"))
+
+    def test_a_fix_someone_is_in_is_not_resumed_and_not_counted(self):
+        before = self.auto.read_text(encoding="utf-8") if self.auto.exists() else ""
+        _, spent, out = self.resume(_answer(), in_use=True)
+        self.assertIsNone(spent)
+        self.assertEqual(self.prompts, [])
+        self.assertIn("not resumed: a session or a process is in", out)
+        self.assertEqual(self.auto.read_text(encoding="utf-8") if self.auto.exists() else "", before)
 
     def test_a_failed_recap_keeps_the_fix_for_f(self):
         tree, _, out = self.resume(None)
@@ -1700,6 +1721,7 @@ class ResumeAtPrTest(_AutoFixture):
         tree.mkdir(exist_ok=True)
         out = io.StringIO()
         with mock.patch.object(self.af, "pr_resume_problem", return_value=None), \
+                mock.patch.object(self.af, "_in_use", return_value=False), \
                 mock.patch.object(self.af, "surface_strays", return_value=([], [])):
             spent = self.af.resume_at_pr(self.record, [self.record["bugs"][0]], tree, self.PR, main=self.main,
                                          out=out, session=session, sh=self.sh(), auto_log=self.auto)
@@ -1735,11 +1757,20 @@ class ResumeAtPrTest(_AutoFixture):
         self.porcelain = ""
         b1 = self.record["bugs"][0]
         with mock.patch.object(self.af, "pr_resume_problem", return_value=None), \
+                mock.patch.object(self.af, "_in_use", return_value=False), \
                 mock.patch.object(self.af, "surface_strays", return_value=([], [])):
             self.af.resume_at_pr(self.record, [b1, {**b1, "id": "#2", "key": "fanout-b2"}], tree, self.PR, main=self.main,
                                  out=io.StringIO(), session=self.session(recap), sh=self.sh(), auto_log=self.auto)
         self.assertIn("- Fixes #1: ", self.bodies[-1])
         self.assertIn("- #2: **left** — Reverted.", self.bodies[-1])   # merging leaves #2 open
+
+    def test_a_pr_someone_is_working_on_is_left_alone(self):
+        tree, out = self.main.parent / "cecelia-fix-fanout-b1", io.StringIO()
+        with mock.patch.object(self.af, "_in_use", return_value=True):
+            self.assertIsNone(self.af.resume_at_pr(self.record, [self.record["bugs"][0]], tree, self.PR, main=self.main,
+                                                   out=out, session=self.session(self.recap()), sh=self.sh(), auto_log=self.auto))
+        self.assertIn("a session or a process is in cecelia-fix-fanout-b1", out.getvalue())
+        self.assertEqual((self.prompts, self.calls), ([], []))
 
     def test_with_nothing_uncommitted_it_goes_straight_to_the_prs_ci(self):
         self.porcelain = ""
@@ -1775,7 +1806,8 @@ class ResumeAtPrTest(_AutoFixture):
         tree = self.main.parent / "cecelia-fix-fanout-b1"
         tree.mkdir()
         out = io.StringIO()
-        with mock.patch.object(self.af, "pr_resume_problem", return_value="its PR is merged"):
+        with mock.patch.object(self.af, "pr_resume_problem", return_value="its PR is merged"), \
+                mock.patch.object(self.af, "_in_use", return_value=False):
             spent = self.af.resume_at_pr(self.record, [self.record["bugs"][0]], tree, self.PR, main=self.main,
                                          out=out, session=self.session(), sh=self.sh(),
                                          auto_log=self.auto)
@@ -2025,14 +2057,14 @@ class ExpireTest(_AutoFixture):
                 mock.patch.object(self.af, "live_sessions", lambda: []), \
                 mock.patch.object(prune, "parked_records", lambda: parked):
             parked = []
-            self.assertFalse(self.af._in_use(tree))
+            self.assertFalse(self.in_use(tree))
             parked = [{"session": "0123456789", "worktree": root}]
-            self.assertTrue(self.af._in_use(tree))
+            self.assertTrue(self.in_use(tree))
             parked = []
             git_dir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=str(tree), capture_output=True,
                                      text=True, encoding="utf-8", check=True).stdout.strip()
             (pathlib.Path(git_dir) / "locked").write_text("mine\n", encoding="utf-8")   # what `git worktree lock` writes
-            self.assertTrue(self.af._in_use(tree))
+            self.assertTrue(self.in_use(tree))
 
     def test_a_fenced_fix_is_removed_but_stays_the_owners(self):
         tree = self.stranded()

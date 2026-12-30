@@ -126,6 +126,16 @@ def judge_script(name: str) -> _t.Any:
     return module
 
 
+def prune_script() -> _t.Any:
+    """`scripts/prune_worktrees.py`, loaded by path once: what holds a worktree, and the checked patch kept of one that
+    goes."""
+    spec = importlib.util.spec_from_file_location("_prune_worktrees", REPO / "scripts" / "prune_worktrees.py")
+    prune = sys.modules.setdefault(spec.name, importlib.util.module_from_spec(spec))   # its dataclasses look it up
+    if not hasattr(prune, "pids_under"):
+        spec.loader.exec_module(prune)
+    return prune
+
+
 @dataclasses.dataclass
 class Systemd:
     """`systemctl --user` for the fix's unit; tests stand a fake runner in."""
