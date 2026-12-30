@@ -319,6 +319,8 @@ those dots plus the cell's axis room (`tileBox`, `GATE_CELL_PAD` in `plots/popPo
 the whole tile at the image's shape left that room as a blank band under a portrait map. Several maps in one
 unit name their axes once, under the grid and down its left (`sharedAxisNames`), and the tiles drop
 theirs (`hideAxisLabels`, the `bare` padding); a single map, or images in different units, keep their own.
+Its `exportImage` puts `.cc-light` on the view and repaints the tiles (`hiRes`), so the axis names and the
+grey cells are dark on the exported white.
 
 It is offered on the Analysis board, on the Cluster and Region pages (`clusterPage` — there it draws
 the populations the page's manager has switched on, the way the UMAP does) and on the Phenotype,
