@@ -270,11 +270,18 @@ def typed_by_a_person(entry: dict) -> bool:
     return isinstance(content, str)
 
 
+def local_command(entry: dict) -> bool:
+    """A command Claude Code handled itself (`/exit`, a `!` shell command), or what it printed: nothing was said to the session."""
+    content = (entry.get("message") or {}).get("content")
+    return entry.get("type") == "user" and isinstance(content, str) and \
+        content.lstrip().startswith(("<command-name>", "<local-command-", "<bash-"))
+
+
 def latest_recap(transcript: pathlib.Path, tail_bytes: int = RECAP_TAIL_BYTES) -> tuple[str, str] | None:
     """(timestamp, text) of the session's newest recap, or None. A recap followed by a prompt
     the maintainer typed is out of date — they have been back since — so it doesn't count."""
     for entry in _tail_entries(transcript, tail_bytes):
-        if typed_by_a_person(entry):
+        if typed_by_a_person(entry) and not local_command(entry):
             return None
         if entry.get("type") == "system" and entry.get("subtype") == "away_summary":
             text = entry.get("content")
@@ -290,6 +297,8 @@ def ends_with_question(transcript: pathlib.Path, tail_bytes: int = TAIL_BYTES) -
     decides: a prompt, tool result or notification after the reply means the session has moved on;
     a reply ending in a tool call means it isn't done. Trailing markdown (`**Go?**`) is ignored."""
     for entry in _tail_entries(transcript, tail_bytes):
+        if local_command(entry):
+            continue
         if entry.get("type") == "user":
             return False
         if entry.get("type") != "assistant":

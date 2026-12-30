@@ -171,6 +171,51 @@ class OpenSessionsTest(unittest.TestCase):
         self.assertIn("drawing: a background command is running", text)
         self.assertIn("thinking: working", text)
 
+    def test_only_a_session_the_reboot_cut_off_is_told_to_go_on(self):
+        self.open(11, "plots")
+        self.open(12, "drawing", status="shell")
+        self.open(13, "thinking", status="busy")
+        caller = self.open(14, "here", status="busy")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": caller}):
+            self.save(0, pausing=True)
+        self.boot("boot-2")
+        self.ends("thinking", self.TOOL)
+        got = {r["name"]: osess.go_on(r, self.home) for r in osess.before_reboot(now=hours(1), **self.where)}
+        self.assertEqual((got["plots"], got["here"], osess.go_on({"session": "saved before `cut`"}, self.home)), ("", "", ""))
+        self.assertIn("last ran: a background command is running.", got["drawing"])
+        self.assertIn("last ran: working.", got["thinking"])
+
+    TOOL = {"type": "assistant", "message": {"stop_reason": "tool_use", "content": [{"type": "tool_use"}]}}
+
+    def ends(self, name, *entries):
+        path = self.home / "projects" / "-ws" / f"{name}-0001.jsonl"
+        path.write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
+
+    def test_the_transcript_outranks_the_last_save_on_whether_a_turn_was_cut_off(self):
+        def user(text, **kw):
+            return {"type": "user", "message": {"content": text}, **kw}
+        done = {"type": "assistant", "message": {"stop_reason": "end_turn", "content": [{"type": "text", "text": "Done."}]}}
+        result = user([{"type": "tool_result", "content": "ok"}])
+        left = [user("<command-name>/exit</command-name>"), user("<local-command-stdout>Bye!</local-command-stdout>")]
+        summary = user("This session is being continued", isCompactSummary=True)
+        dialog = {"type": "assistant", "message": {"stop_reason": "tool_use", "content": [
+            {"type": "tool_use", "name": "AskUserQuestion"}]}}
+        self.open(11, "plots")
+        for entries, cut in (([done], False), ([self.TOOL], True), ([self.TOOL, result], True), ([done, user("go ahead")], True),
+                             ([done, *left], False), ([done, user("<bash-input>pixi run pause</bash-input>"), user("<bash-stdout>saved</bash-stdout>")], False), ([self.TOOL, *left], True), ([done, user("x", isMeta=True)], False),
+                             ([self.TOOL, user("[Request interrupted by user for tool use]")], False),
+                             ([dialog], False), ([self.TOOL, summary], None), ([done, summary, *left], None), ([], None)):   # None: as saved
+            self.ends("plots", *entries)
+            for saved in ("", "working"):
+                with self.subTest(entries=entries, saved=saved):
+                    self.assertEqual(osess.cut_off({"session": "plots-0001", "cut": saved}, self.home),
+                                     saved if cut is None else "working" if cut else "")
+
+    def test_a_command_running_beside_a_question_waits_for_the_answer(self):
+        rec = {"session": "gone", "cut": "a background command is running"}
+        self.assertEqual(osess.go_on({**rec, "asks": ["Merge it?"]}, self.home), "")
+        self.assertIn("rebooted", osess.go_on({**rec, "asks": []}, self.home))
+
     def test_reopen_keeps_the_model_of_a_window_and_never_resumes_a_running_session(self):
         self.open(11, "plots")
         self.save(0)
@@ -187,6 +232,8 @@ class OpenSessionsTest(unittest.TestCase):
         with mock.patch.object(osess.park, "_BACKGROUNDED", re.compile(r"backgrounded · (\S+)")):   # this test's ids aren't hex
             self.assertIsNone(osess.reopen(rec, "claude", **at))
             self.assertEqual(ran.pop(), ([*resume, "--model", "claude-opus-5-6"], "/ws"))
+            self.assertIsNone(osess.reopen(rec, "claude", "go on", **at))
+            self.assertEqual(ran.pop()[0][-3:], ["--model", "claude-opus-5-6", "go on"])
             job = self.home / "jobs" / "plots-00"   # it was in the background before: a flag would copy it
             job.mkdir(parents=True)
             self.assertIsNone(osess.reopen(rec, "claude", **at))

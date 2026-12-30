@@ -10,13 +10,13 @@ process. The conversations stay on disk, so a list of ids is enough to open them
 - `pause` (typed before a reboot) saves now and says what a reboot would interrupt (`interrupts`). For
   `PAUSE_HOLDS` after it a session that closes stays on the list: windows are closed by hand before a reboot.
 - `reopen` brings one back as an idle background session, for `claude attach`: `Enter` on its row in the recital
-  console (`work_view.py`).
+  console (`work_view.py`). `a` there reopens all of them, and sends `go_on` to those the reboot cut off.
 - `before_reboot` reads them back: each session open when an earlier boot was last saved, and not seen since. One
   opened again, even if closed after, is dealt with. `pixi run pause -- --list` prints them with the command
-  that opens each. It sends nothing to any session.
+  that opens each. Neither sends anything to a session.
 
 A record: `session` (id), `name`, `cwd` (the launch folder, where a resume must start), `model`, `kind`
-(`window` / `background`), `last_seen`. A resume doesn't keep a window's model, so `open_command` passes it.
+(`window` / `background`), `last_seen`, `cut` (what a reboot would have interrupted then, "" for nothing). A resume doesn't keep a window's model, so `open_command` passes it.
 
 Needs `/proc`, as `claude_sessions.live_sessions` does; elsewhere nothing is saved.
 """
@@ -40,6 +40,7 @@ from cecelia.utils.atomic_io import write_json_atomic
 PAUSE_HOLDS = _dt.timedelta(hours=12)
 #: How long a session nobody opened again is listed, and its boot's file kept.
 KEEP = _dt.timedelta(days=14)
+WORKING = "working"
 _PROC = pathlib.Path("/proc")
 
 
@@ -60,7 +61,7 @@ def _read(path: pathlib.Path) -> dict:
     return data if isinstance(data.get("sessions"), list) else {}
 
 
-def _record(s: Session, now: str, home: pathlib.Path | None) -> dict | None:
+def _record(s: Session, now: str, home: pathlib.Path | None, caller: str | None) -> dict | None:
     """The session's record; None for one that can't be opened again: no transcript yet, the fix run's own
     agent, or a session file that can't be read."""
     if s.auto or not s.readable or not session_transcripts(s.session_id, home):
@@ -68,7 +69,7 @@ def _record(s: Session, now: str, home: pathlib.Path | None) -> dict | None:
     cwd = (session_file_meta(s.session_id, home) or {}).get("cwd") or s.cwd
     return {"session": s.session_id, "name": s.name, "cwd": cwd,
             "model": session_model(s.session_id, home),
-            "kind": "background" if s.bg else "window", "last_seen": now}
+            "kind": "background" if s.bg else "window", "last_seen": now, "cut": _cut(s, caller)}
 
 
 def save(*, pausing: bool = False, now: _dt.datetime | None = None, folder: pathlib.Path | None = None,
@@ -79,7 +80,8 @@ def save(*, pausing: bool = False, now: _dt.datetime | None = None, folder: path
         return None
     folder, now = folder or open_dir(), now or _dt.datetime.now().astimezone()
     stamp = now.isoformat(timespec="seconds")
-    records = [r for r in (_record(s, stamp, home) for s in live) if r]
+    caller = calling_session(home, proc)
+    records = [r for r in (_record(s, stamp, home, caller) for s in live) if r]
     if not records:
         return []
     path = folder / f"{boot}.json"
@@ -122,20 +124,37 @@ def before_reboot(*, now: _dt.datetime | None = None, folder: pathlib.Path | Non
     return out
 
 
-def interrupts(live: _t.Iterable[Session], caller: str | None = None) -> list[tuple[str, str]]:
-    """(session name, what it is doing) for each session a reboot would cut off. `caller`: the session `pause` was
+def _cut(s: Session, caller: str | None = None) -> str:
+    """What the session is doing that a reboot would cut off, "" for nothing. `caller`: the session `pause` was
     typed in, busy only with that."""
-    out = []
-    for s in live:
-        if s.recital:
-            out.append((s.name, "a recital is running"))
-        elif s.session_id == caller:
-            continue
-        elif s.status == "busy":
-            out.append((s.name, "working"))
-        elif s.status == "shell":
-            out.append((s.name, "a background command is running"))
-    return out
+    if s.recital:
+        return "a recital is running"
+    if s.session_id == caller:
+        return ""
+    return {"busy": WORKING, "shell": "a background command is running"}.get(s.status, "")
+
+
+def interrupts(live: _t.Iterable[Session], caller: str | None = None) -> list[tuple[str, str]]:
+    """(session name, what it is doing) for each session a reboot would cut off."""
+    return [(s.name, what) for s in live if (what := _cut(s, caller))]
+
+
+def cut_off(rec: dict, home: pathlib.Path | None = None) -> str:
+    """What the reboot cut off in the session, "" for nothing. The transcript says whether a turn was (`park.mid_turn`):
+    the last save is up to 15 min older. Only the save knows of a background command."""
+    said, turn = rec.get("cut") or "", park.mid_turn(rec["session"], home)
+    return WORKING if turn else "" if turn is False and said == WORKING else said
+
+
+def go_on(rec: dict, home: pathlib.Path | None = None) -> str:
+    """What a session the reboot cut off is told, "" for one that was idle, or that only had a command running
+    beside a question (`asks`, from `work.before_reboot`): that one waits for the answer."""
+    cut = cut_off(rec, home)
+    if not cut or (cut != WORKING and rec.get("asks")):
+        return ""
+    return (f"The computer was rebooted. When this session last ran: {cut}. Background commands, monitors and "
+            "timers it had are gone, and so is what was in /tmp. Check where things stand, then go on where you left off, with the "
+            "same instructions as before. This approves nothing you had asked about. If nothing was left to do, say so and stop.")
 
 
 def open_command(rec: dict) -> str:
@@ -144,9 +163,9 @@ def open_command(rec: dict) -> str:
     return f"cd {shlex.quote(rec['cwd'])} && claude --resume {rec['session']}{model}"
 
 
-def reopen(rec: dict, claude: str, *, run: _t.Callable[..., subprocess.CompletedProcess] = subprocess.run,
+def reopen(rec: dict, claude: str, message: str = "", *, run: _t.Callable[..., subprocess.CompletedProcess] = subprocess.run,
            home: pathlib.Path | None = None, proc: pathlib.Path = _PROC) -> str | None:
-    """Bring the session back in the background, with nothing sent to it; None once `claude attach` can open it,
+    """Bring the session back in the background, idle, or at work on `message`; None once `claude attach` can open it,
     else why not. One that runs again since the list was read is left alone: a second resume makes a copy."""
     sid = rec["session"]
     live = live_sessions(home, proc)
@@ -155,7 +174,7 @@ def reopen(rec: dict, claude: str, *, run: _t.Callable[..., subprocess.Completed
     now = next((s for s in live if s.session_id == sid), None)
     if now is not None:
         return None if now.bg else "it is open in a window again"
-    argv = [claude, "--bg", "--resume", sid, *park.model_flags(sid, home)]
+    argv = [claude, "--bg", "--resume", sid, *park.model_flags(sid, home), *([message] if message else [])]
     try:
         short, why = park.start_background(argv, rec.get("cwd") or None, run=run, home=home)
     except park.ServiceRefused:
