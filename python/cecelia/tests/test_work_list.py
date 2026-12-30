@@ -675,7 +675,7 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(len(apply_notes(asks("t2"), load_notes(self.dir))), 1)
 
     def test_done_on_a_merged_pr_stops_its_background_session(self):
-        pr = _merged(7, "c")
+        pr = _merged(7, "c", dt.datetime.now(dt.timezone.utc).isoformat())   # beside the real clock: off the list a day later
         snap = Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)]), dt.datetime.now(dt.timezone.utc))
         said_last = mock.patch.object(work, "last_reply", return_value=["Merged.", "The write-up is still to do."])
         said_last.start()
@@ -738,7 +738,7 @@ class ViewTest(unittest.TestCase):
                 work.save_note("session-bg-run", None, self.dir)
 
     def test_a_session_that_could_not_be_stopped_keeps_its_row(self):
-        pr = _merged(7, "c")
+        pr = _merged(7, "c", dt.datetime.now(dt.timezone.utc).isoformat())   # beside the real clock: off the list a day later
         view = self.make(Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)]), dt.datetime.now(dt.timezone.utc)))
         self.assertEqual(view._selected, "session-bg-run")
         with mock.patch.object(work, "stop_over", return_value=False):
