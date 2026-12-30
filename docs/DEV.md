@@ -625,8 +625,9 @@ Open PRs, `main` and `judge-assets` never show.
 
 `--remove` then fast-forwards the main checkout's `main` to `origin/main` (`--keep-main` skips it), so
 the nightly tidy keeps it current. Only a plain fast-forward, and only when it is on `main` with no
-tracked change, no stash on `main`, no commit of its own and no Claude Code session working in it;
-otherwise it prints why it was kept. A process running from it doesn't stop it — it keeps the code it
+uncommitted change to a file that `origin/main` changes too, no stash on `main`, no commit of its own and no
+Claude Code session working in it; edits to other files stay as they are. Otherwise it prints why it was kept, and the
+recital console shows that under its title once a commit has been missing for 36 h. A process running from it doesn't stop it — it keeps the code it
 loaded until it restarts. The report without `--remove` says how far behind it is.
 
 The `pre-push` hook (`.githooks/pre-push`, on with `pixi run install-git-hooks`) refuses a push to a

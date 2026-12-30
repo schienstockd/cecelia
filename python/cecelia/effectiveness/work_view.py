@@ -89,7 +89,7 @@ class WorkView:
         conflicts, strays = work.Conflicts(), PrCache(STRAYS, stranded.read)
 
         def read() -> list[work.Snapshot] | None:
-            snap = work.gather(conflicts, folder, strays.get())
+            snap = work.gather(conflicts, folder, strays.get(), stranded.main_kept())
             return None if snap is None else [snap]
 
         self._cache = snapshots or PrCache(REFRESH, read)   # a background thread; a failed read keeps the last
@@ -193,6 +193,8 @@ class WorkView:
                 out.append(warn(f"{int(late.total_seconds() // 60)} min old, GitHub does not answer"))
         if judge_warning:
             out.append(warn(judge_warning))
+        if self._snap is not None and self._snap.main_kept:
+            out.append(warn(self._snap.main_kept))
         if state.auto_run and state.auto_run[0] == "died":
             out.append(_auto_run_row(state.auto_run, width, use_colour=use_colour))
         if state.ledger:
@@ -555,7 +557,7 @@ class WorkView:
 
 def snapshot(width: int, folder: pathlib.Path | None = None) -> str:
     """The list once, for a pipe, with the merged ones written out."""
-    snap = work.gather(work.Conflicts(), folder, stranded.read() or ())
+    snap = work.gather(work.Conflicts(), folder, stranded.read() or (), stranded.main_kept())
     if snap is None:
         return "can't list the PRs: `gh` did not answer"
     view = WorkView(folder, snapshots=PrCache(float("inf"), lambda: None))

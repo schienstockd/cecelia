@@ -541,6 +541,11 @@ class ViewTest(unittest.TestCase):
     def shown(self, view=None):
         return (view or self.view).render(120, 30, use_colour=False)
 
+    def test_a_main_checkout_the_night_could_not_update_stands_under_the_title(self):
+        self.assertNotIn("behind origin/main", self.shown())
+        kept = "cecelia-feijoa is 3 commits behind origin/main: session x (idle)"
+        self.assertIn(kept, self.shown(self.make(self.snap._replace(main_kept=kept))))
+
     def test_enter_attaches_a_background_session_and_names_the_window_of_another(self):
         self.assertIsNone(self.view.press("\n"))
         self.assertIn("open in its own window: window", self.shown())

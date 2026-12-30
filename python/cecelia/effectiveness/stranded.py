@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import pathlib
+import time
 import typing as _t
 
 from .claude_sessions import live_sessions
@@ -67,6 +68,14 @@ def read() -> list[Stray] | None:
                 stopped={os.path.normpath(k): v for k, v in backlog.stopped_trees(backlog.read_auto()).items()},
                 goes_on=lambda rows: any(r.get("stage") == "recital" for r in rows)
                 and all(r.get("resumes", 0) < review.MAX_RESUMES for r in rows))
+
+
+def main_kept() -> str:
+    """Why the main checkout is still behind after a night, as `prune-worktrees` says it; "" when it isn't."""
+    primary, sessions = main_checkout(), live_sessions()
+    if primary is None or sessions is None:
+        return ""
+    return prune_script().main_kept(str(primary), sessions, time.time())
 
 
 def wrap_up_prompt(stray_path: str, refs: _t.Sequence[str] = ()) -> str:
