@@ -26,12 +26,13 @@ from .claude_cli import resolve_claude_bin
 from .claude_sessions import claude_home, job_state, live_sessions
 from .git_context import branch_worktrees, merge_conflicts, merged_prs_since, pr_url_state, recent_prs
 from .state import state_dir
+from .stranded import Stray
 
 #: The sections, in the order they are drawn.
-NEEDS_YOU, STUCK, RUNNING, PARKED, HOLD, MERGED, ENDED, IDLE = (
-    "waiting for you", "stuck", "running", "parked", "on hold", "merged", "ended, not finished", "idle")
+NEEDS_YOU, STUCK, RUNNING, PARKED, HOLD, MERGED, ENDED, IDLE, NOBODY = (
+    "waiting for you", "stuck", "running", "parked", "on hold", "merged", "ended, not finished", "idle", "nobody on it")
 PARKED_WHY = "goes on at the release"
-SECTIONS = (NEEDS_YOU, STUCK, RUNNING, PARKED, IDLE, HOLD, MERGED, ENDED)
+SECTIONS = (NEEDS_YOU, STUCK, RUNNING, PARKED, NOBODY, IDLE, HOLD, MERGED, ENDED)
 #: Those over with, which the list folds into one line.
 TO_LOOK_OVER = (MERGED, ENDED)
 
@@ -63,6 +64,7 @@ class Work:
     worktree: str = ""        # the folder of the checkout it is in
     asks: tuple[str, ...] = ()   # every question of that conversation's last reply
     stamp: str = ""           # what a "done" was given for: it counts only while this is the same
+    stray: Stray | None = None   # a worktree nobody is on: `Enter` starts a session that finishes it
     over: tuple[str, ...] = ()   # the background sessions of merged work with nothing left to do: "done" stops them
 
 
@@ -228,8 +230,9 @@ class Snapshot(_t.NamedTuple):
     at: _dt.datetime | None = None   # when it was read
 
 
-def gather(conflicts: Conflicts, folder: pathlib.Path | None = None) -> Snapshot | None:
-    """The list as it stands now, or None when GitHub can't be asked (the console keeps the last one)."""
+def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.Sequence[Stray] = ()) -> Snapshot | None:
+    """The list as it stands now, or None when GitHub can't be asked (the console keeps the last one).
+    `strays`: `stranded.read`, which is slower and so read less often."""
     newest = recent_prs()
     opened = recent_prs(limit=200, state="open")   # every open one, however old
     since = started(folder)
@@ -254,7 +257,7 @@ def gather(conflicts: Conflicts, folder: pathlib.Path | None = None) -> Snapshot
     asked = [x for x in waiting if x not in left]
     works = build(prs, agent_rows(sessions, [], prs), jobs=read_jobs(since), conflicts=conflicts.pairs(prs),
                   parked=[r for r in records if park.waiting(r)], stalled=park.stalled(records, busy), asked=asked,
-                  limit_stops=stops, since=since, left=left, worktrees=branch_worktrees(),
+                  limit_stops=stops, since=since, left=left, strays=strays, worktrees=branch_worktrees(),
                   asks={s.session_id: q for s in sessions if s.session_id not in busy and (q := questions(s.session_id))})
     follow_holds(works, folder)
     return Snapshot(works, _dt.datetime.now(_dt.timezone.utc))
@@ -354,7 +357,7 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
           parked: _t.Sequence[dict] = (), stalled: _t.Sequence[tuple[dict, str]] = (),
           asked: _t.Sequence[tuple[dict, str]] = (), limit_stops: _t.Mapping[str, str] | None = None,
           asks: _t.Mapping[str, _t.Sequence[str]] | None = None, left: _t.Sequence[tuple[dict, str]] = (),
-          worktrees: _t.Mapping[str, str] | None = None) -> list[Work]:
+          worktrees: _t.Mapping[str, str] | None = None, strays: _t.Sequence[Stray] = ()) -> list[Work]:
     """Every piece of work once. `prs` is newest first."""
     conflicts, asks, worktrees = conflicts or {}, asks or {}, worktrees or {}
     stalled_by = {r["session"]: why for r, why in stalled}
@@ -464,4 +467,9 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
         opens = "" if section == PARKED else sid   # a parked one may never have run in the background
         out.append(Work(f"session-{sid or name}", section, name, why or "", None, (), opens, name, bool(opens),
                         branch := branch_of.get(sid, ""), worktrees.get(branch, ""), (), why or ""))
+
+    named = {w.worktree for w in out if w.section != MERGED} | {r.worktree for r in rows}
+    out += [Work(f"tree-{s.name}", HOLD if s.held else NOBODY, s.title, s.held or s.why, branch=s.branch,
+                 worktree=s.name, stray=s, stamp=s.stamp)
+            for s in strays if s.name not in named and (by_branch.get(s.branch) or {}).get("state") != "OPEN"]
     return out

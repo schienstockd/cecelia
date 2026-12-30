@@ -66,6 +66,7 @@ from cecelia.effectiveness.claude_cli import (  # noqa: E402
     server_error, synthetic_limit, with_reset)
 from cecelia.effectiveness.agents import ci_state  # noqa: E402
 from cecelia.effectiveness.git_context import merged_pr_heads  # noqa: E402
+from cecelia.effectiveness.night import prune_script as _prune  # noqa: E402
 from cecelia.effectiveness.public_text import quiet_closing  # noqa: E402
 from cecelia.effectiveness.attribution import coauthor_line, footer, reply_line, trailer_lines  # noqa: E402
 from cecelia.effectiveness.claude_sessions import live_sessions, session_stamp, sessions_in  # noqa: E402
@@ -1654,11 +1655,14 @@ def work_one(record: dict, bugs: _t.Sequence[dict], *, main: pathlib.Path, out: 
              session: _t.Callable = default_session, sh: _t.Callable = default_sh,
              auto_log: pathlib.Path | None = None, gh: "_t.Any | None" = None) -> float | None:
     """One bundle through to a PR. Returns what its sessions spent; None when it ran none (`adopt`,
-    `orphan_branch`)."""
+    `orphan_branch`, or, not counted as an attempt, someone is in its worktree: `_in_use`)."""
     name = worktree_name(bugs)
     branch = name
     tree = main.parent / f"cecelia-{name}"
     say = sayer(out)
+    if tree.exists() and _in_use(tree):   # `adopt` could remove it
+        say(f"not started: a session or a process is in {tree.name}")
+        return None
     if (tree.exists() and adopt(record, bugs, tree, branch, main=main, say=say, sh=sh, auto_log=auto_log)
             or not tree.exists() and orphan_branch(record, bugs, branch, main=main, say=say, sh=sh, auto_log=auto_log)):
         note_attempts(bugs, auto_log, gh)
@@ -1781,8 +1785,11 @@ def resume_one(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, *, mai
     deleted, a recap session for the report, then recital (what changed since its last
     round, or the whole diff if none finished), commit and PR as `_work` does them.
     Each row counts it (`resumes`), up to `review.MAX_RESUMES`. None, with the tree left as it is, when
-    `resume_problem` finds one."""
+    `resume_problem` finds one, or, not counted, while someone is in it (`_in_use`): a later run may go on."""
     branch, say = tree.name.removeprefix("cecelia-"), sayer(out)
+    if _in_use(tree):
+        say(f"not resumed: a session or a process is in {tree.name}")
+        return None
     tried = _rv._backlog.read_auto(auto_log)
     rows = {b["key"]: tried[b["key"]] for b in bugs if (tried.get(b["key"]) or {}).get("tree") == str(tree)}
     mark = {"resumed": True, "resumes": 1 + max((r.get("resumes", 0) for r in rows.values()), default=0)}
@@ -1845,8 +1852,11 @@ def resume_at_pr(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, pr: 
     """A bundle the usage limit stopped at its open PR, on from there: a recap session for the report,
     then the uncommitted follow-up (if any) through recital, commit and push, and the PR's CI rounds,
     as `_work` does them. Once (`resumed`): stopped again, it is the owner's. None, with the tree left
-    as it is, when `pr_resume_problem` finds one."""
+    as it is, when `pr_resume_problem` finds one, or, not counted, while someone is in it (`_in_use`)."""
     branch, say = tree.name.removeprefix("cecelia-"), sayer(out)
+    if _in_use(tree):
+        say(f"not resumed at {pr}: a session or a process is in {tree.name}")
+        return None
     why = pr_resume_problem(tree, branch, pr, main, sh)
     if why:
         for b in bugs:
@@ -2452,15 +2462,6 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     return spent
 
 
-def _prune() -> _t.Any:
-    """`scripts/prune_worktrees.py`: what holds a worktree, and the checked patch kept of one that goes."""
-    spec = _importlib_util.spec_from_file_location("_prune_worktrees", _REPO / "scripts" / "prune_worktrees.py")
-    prune = sys.modules.setdefault(spec.name, _importlib_util.module_from_spec(spec))   # its dataclasses look it up
-    if not hasattr(prune, "pids_under"):
-        spec.loader.exec_module(prune)
-    return prune
-
-
 def _in_use(tree: pathlib.Path) -> bool:
     """A process works in `tree`, a live Claude Code session worked there recently (an owner's `[f]`
     session starts at the workspace root, so its cwd alone wouldn't say), an unfinished parked one will, or
@@ -2815,7 +2816,8 @@ def resume_run(record: dict, *, limit: int | None = None, dry_run: bool = False,
         print("\n".join(_rv.describe(record, item, width=width, use_colour=colour, evidence=False)) + "\n",
               file=out, flush=True)
         if dry_run:
-            why = resume_problem(tree, tree.name.removeprefix("cecelia-"), main, sh)
+            why = ("a session or a process is in it" if _in_use(tree)
+                   else resume_problem(tree, tree.name.removeprefix("cecelia-"), main, sh))
             cache, _ = surface_strays(tree, sh)
             print(f"  {'not resumable: ' + why if why else 'resumable'}"
                   + (f" · {len(cache)} bytecode cache file(s) to delete" if cache else ""), file=out)

@@ -642,14 +642,17 @@ and deleted again on the branch still counts. A person who has looked at the fil
 unsaved work (saved as patches) worktrees — …`, or nothing when none can go; agents relay it.
 
 `pixi run recital-console` is one screen. On top the **work list**: one row per piece of work (a PR, or a session with none
-yet) with its worktree, context fill and PR, under *waiting for you*, *stuck*, *running*, *parked*, *idle*, *on hold*. Below
+yet) with its worktree, context fill and PR, under *waiting for you*, *stuck*, *running*, *parked*, *nobody on it*, *idle*, *on hold*. Below
 it a pane about the selected row: its questions in full, session, branch, open findings (`→` all of them with their text).
 `f` swaps that pane for every recent finding, `l` for the runs per mechanism and the activity. `Enter` opens a background
 session's conversation in the same terminal (`Ctrl+Z` returns to the list) and names the window of any other; the
 *open* column says which it is, `window` or `bg`. `/exit` or `←` in the conversation leads to Claude Code's agent view with the
 session still running: `Esc` returns from there (`Ctrl+Z` suspends the console, `fg` brings it back); `g` opens the PR
 on GitHub, `h` holds the row (`until #123` in the reason ends the hold when that PR merges), `d` marks merged or idle work
-done. Merged PRs, and sessions that ended without a PR before the list was first opened, stay in one folded line, *to look
+done. *Nobody on it* are the worktrees
+`prune-worktrees` keeps for their unsaved or unmerged work, without a session, a parked record or an open PR (looked for every
+5 min); `Enter` there starts a background session that finishes the work, after a `y`. One with a `git worktree lock` stands
+under *on hold* with the lock's reason. Merged PRs, and sessions that ended without a PR before the list was first opened, stay in one folded line, *to look
 over*, until `d`; `d` on one merged PR, or on its idle session, also stops that background session (`claude stop`, the conversation is
 kept), unless it works, asks something, is on hold or has other work open; the pane says so, with the end of its last reply, and only
 while that is on screen does `d` stop it. A window is yours to close. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked

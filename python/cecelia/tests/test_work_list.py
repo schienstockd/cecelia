@@ -15,9 +15,10 @@ import time
 import unittest
 from unittest import mock
 
-from cecelia.effectiveness import git_context, work
+from cecelia.effectiveness import git_context, stranded, work
+from cecelia.effectiveness.night import prune_script
 from cecelia.effectiveness.agents import AgentRow, PrCache
-from cecelia.effectiveness.work import (ENDED, HOLD, MERGED, RUNNING, NEEDS_YOU, IDLE, STUCK, PARKED, Conflicts, Job, Snapshot,
+from cecelia.effectiveness.work import (ENDED, HOLD, MERGED, RUNNING, NEEDS_YOU, NOBODY, IDLE, STUCK, PARKED, Conflicts, Job, Snapshot,
                                         apply_notes, build, hold_note, load_notes, questions, read_jobs, save_note, settle)
 from cecelia.effectiveness.console import _ANSI_RE, DashboardState
 from cecelia.effectiveness.work_view import _SELECTED, FOLDED, WorkView
@@ -299,6 +300,31 @@ class ReadingTest(unittest.TestCase):
         self.assertLess(abs((dt.datetime.now(dt.timezone.utc) - first).total_seconds()), 5)
         self.assertEqual(work.started(self.dir / "work"), first)
 
+    def test_a_worktree_nobody_is_on_is_listed_with_what_is_left_in_it(self):
+        prune = prune_script()
+        facts = lambda name, **kw: prune.Facts(f"/w/{name}", name, "c0ffee", in_main=True, **kw)
+        rows = [facts("night", age_seconds=3600, status=["M  a.py"] * 2), facts("held", locked=True), facts("clean"),
+                facts("used", status=["M  a.py"], sessions=[("s", "idle")]), facts("next-release", status=["M  a.py"], parked=["p"]),
+                facts("landed", stashes=1), prune.Facts("/w/ahead", "ahead", "beef"), prune.Facts("/w/unknown", "unknown", "beef", merged_heads=None), prune.Facts("/w/pr", "pr", "beef", open_pr=True)]
+        said = "Stopped before the PR: its diff still changed after 4 recital rounds. The agent had fixed it: a lot."
+        got = {s.name: s for s in stranded.pick([(f, *prune.classify(f)) for f in rows], prune, locks={"/w/held": "until spring"},
+                                                stopped={"/w/landed": [{"ref": "#3", "reason": said}], "/w/night": [{"ref": "#1", "reason": said}, {"ref": "B2", "reason": said}]},
+                                                goes_on=lambda rows: len(rows) == 2)}
+        self.assertEqual(set(got), {"night", "held", "landed", "ahead"})
+        self.assertEqual((got["landed"].title, got["landed"].why), ("landed", "1 stash entry"))
+        self.assertEqual((got["night"].title, got["night"].why), ("night fix #1", "2 uncommitted changes, stopped before the "
+                                                                  "PR: its diff still changed after 4 recital rounds, "
+                                                                  "the next night run may go on with it"))
+        self.assertEqual(got["held"].held, "until spring")
+
+    def test_a_worktree_has_one_row_and_a_pr_or_a_session_comes_first(self):
+        stray = lambda name: stranded.Stray(f"/w/{name}", name, name, "1 uncommitted change")
+        pr = _pr(9, "a")
+        works = _build([pr], [AgentRow("s", "idle", "b", "main", session_id="s")],
+                       strays=[stray("a"), stray("b"), stray("c"), dataclasses.replace(stray("d"), held="until spring")])
+        self.assertEqual([(w.key, w.section, w.why) for w in works if w.stray],
+                         [("tree-c", NOBODY, "1 uncommitted change"), ("tree-d", HOLD, "until spring")])
+
     def test_a_row_names_its_worktree_with_or_without_a_live_session(self):
         prs = [_pr(1, "feat/a"), _pr(2, "feat/b"), _pr(3, "feat/c")]
         got = _build(prs, [_on(prs[0]), AgentRow("w", "idle", "cecelia-new", "feat/d", session_id="d")],
@@ -392,6 +418,22 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(self.ran, [])   # not before the console has handed the terminal over
         call()
         self.assertEqual(self.ran, [["attach", "01234567"]])
+
+    def test_enter_on_work_nobody_is_on_starts_a_session_there_after_a_yes(self):
+        stray = stranded.Stray(str(self.dir), "fix-x", "night fix #1", "2 uncommitted changes", refs=("#1",))
+        for answer, starts in (("", False), ("y", True)):
+            self.ran.clear()
+            view = self.make(Snapshot(_build([], strays=[stray])), answer=answer)
+            with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"):
+                view.press("\n")()
+            self.assertEqual([a[:3] for a in self.ran], [["--bg", "-n", f"finish-{self.dir.name}"]] if starts else [])
+        self.assertIn("Do NOT commit", self.ran[0][3])
+        self.assertIn("#1", self.ran[0][3])
+        view = self.make(Snapshot(_build([], strays=[dataclasses.replace(stray, held="until spring")])))
+        with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"):
+            self.assertIsNone(view.press("\n"))
+        self.assertIsNone(view.press("h"))
+        self.assertIn("git worktree unlock", self.shown(view))
 
     def test_h_holds_a_row_with_its_reason_and_ends_the_hold(self):
         self.view.press("h")()
