@@ -262,6 +262,74 @@ end
     rm(projR.root; recursive=true)
 end
 
+# A retry is a second run of the SAME output. The log's `valueName` is the input a segmentation read, so
+# a failed Bcells must not read as recovered because Tcells, from the same image version, succeeded.
+@testset "Lab log context — another output's success is not a retry" begin
+    d = Date(2026, 7, 27)
+    # `runs` = (output, status) in order, all from one input; returns the image's uid and the digest
+    function digest(fun, key, vn, runs)
+        proj = create_project!(name="labctx-outputs-$(rand(1000:9999))")
+        img  = add_image!(add_set!(proj; name="s"); name="o-1", meta=Dict{String,Any}("ori_path"=>"/tmp/o1.tif"))
+        for (i, (out, status)) in enumerate(runs)
+            append_run_log!(img, fun, vn, status, Dict{String,Any}(key => out); at="2026-07-27T0$(i):00:00")
+        end
+        ctx = capture_context!(proj; date=d)
+        rm(proj.root; recursive=true)
+        (img.uid, ctx)
+    end
+    for (fun, key, vn) in (("segment.cellpose", "outputValueName", "default"),
+                           ("segment.cellposeMeasure", "outputValueName", "default"),
+                           ("behaviour.hmm", "colName", ""))      # names its output by column, no namespace
+        disp = last(split(fun, "."))
+        uid, ctx = digest(fun, key, vn, [("Bcells", "failed"), ("Tcells", "done")])
+        @test occursin("❌", ctx)
+        @test occursin("$disp on 1 image ($uid) — 1 failed", ctx)
+        @test !occursin("re-run", ctx)
+
+        # the same output run again IS the retry, whatever ran in between
+        uid, ctx = digest(fun, key, vn, [("Bcells", "failed"), ("Tcells", "done"), ("Bcells", "done")])
+        @test occursin("✅", ctx)
+        @test occursin("$disp on 1 image ($uid) — 1 re-run after a failure", ctx)
+        @test !occursin("failed", ctx)
+
+        # the line counts images: two failed outputs on one image are one failed image
+        uid, ctx = digest(fun, key, vn, [("Bcells", "failed"), ("Tcells", "failed")])
+        @test occursin("$disp on 1 image ($uid) — 1 failed", ctx)
+    end
+    # one name (or none) on two label sets is two outputs; the same set again is a retry
+    B, T = ["B/_tracked"], ["T/_tracked"]
+    for (fun, key, extra) in (("spatialAnalysis.detectAggregates", "pops", Dict("aggregateName" => "default")),
+                              ("clustPops.cluster", "popsToCluster", Dict("valueNameSuffix" => "default")),
+                              ("clustTracks.cluster", "popsToCluster", Dict("valueNameSuffix" => "default")),
+                              ("clustRegions.cluster", "basisPops", Dict("valueNameSuffix" => "default")),
+                              ("spatialAnalysis.regionEdge", "regionPops", Dict("edgeName" => "default")),
+                              ("behaviour.hmm", "pops", Dict("colName" => "default")),
+                              ("spatialAnalysis.cellContacts", "popsA", Dict("popsB" => ["B/_tracked"])),
+                              ("spatialAnalysis.cellContacts", "popsB", Dict("popsA" => ["B/_tracked"]))),
+        (second, retried) in ((T, false), (B, true))
+        proj = create_project!(name="labctx-sets-$(rand(1000:9999))")
+        img  = add_image!(add_set!(proj; name="s"); name="o-3", meta=Dict{String,Any}("ori_path"=>"/tmp/o3.tif"))
+        for (h, pops, status) in ((1, B, "failed"), (2, second, "done"))
+            append_run_log!(img, fun, "", status, merge(Dict{String,Any}(extra), Dict{String,Any}(key => pops));
+                            at="2026-07-27T0$(h):00:00")
+        end
+        ctx = capture_context!(proj; date=d)
+        @test occursin("1 re-run after a failure", ctx) == retried
+        @test occursin("1 failed", ctx) == !retried
+        rm(proj.root; recursive=true)
+    end
+    # a retry that reads another image version still writes the same output
+    proj = create_project!(name="labctx-input-$(rand(1000:9999))")
+    img  = add_image!(add_set!(proj; name="s"); name="o-2", meta=Dict{String,Any}("ori_path"=>"/tmp/o2.tif"))
+    for (h, vn, status) in ((1, "default", "failed"), (2, "denoised", "done"))
+        append_run_log!(img, "segment.cellpose", vn, status, Dict{String,Any}("outputValueName" => "Bcells");
+                        at="2026-07-27T0$(h):00:00")
+    end
+    ctx = capture_context!(proj; date=d)
+    @test occursin("1 re-run after a failure", ctx) && !occursin("failed", ctx)
+    rm(proj.root; recursive=true)
+end
+
 # gating + exclusion deltas: NET over the day, diffed against a start-of-day baseline
 @testset "Lab log context — gating & exclusions (daily net)" begin
     proj = create_project!(name="labctx-gate-$(rand(1000:9999))")

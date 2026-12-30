@@ -212,6 +212,31 @@ end
 const _SEV_RANK = Dict("ok" => 0, "warn" => 1, "fail" => 2)
 const _MAX_DIGEST_DETAILS = 8   # cap the per-module finding-detail lines so a big cohort can't flood the entry
 
+# Output namespaces whose runs are kept per label set: one name on `B` and on `T` is two outputs.
+const _PER_SET_OUTPUT_NS = ("clusters", "regions", "obsCols", "regionEdges")
+
+# What a run-log entry wrote, as the digest tells runs apart: its output name (`run_entry_output_name`,
+# with the label sets it went into where those are part of the output), else the columns it wrote (HMM by
+# `_history_products`, contacts and motifs by `task_written_columns`), else the entry's `valueName` (a
+# cleanup, an entry without params). `tasks` and `leaves` cache the spec lookups across a sweep.
+function _digest_output_name(img::CciaImage, e, tasks::Dict{String,Any}, leaves::Dict{String,Any})::String
+    out = run_entry_output_name(e; tasks)
+    r   = run_log_row(e)
+    lv  = get!(() -> _history_leaves(r.fn), leaves, r.fn)
+    lv === nothing && return isempty(out) ? _rl_str(e, "valueName") : out
+    if !isempty(out)
+        last(_history_output(r.fn, r.params, lv)) in _PER_SET_OUTPUT_NS || return out
+        return join(vcat(out, _history_pop_sets(r.params, lv)), "|")
+    end
+    cols = first(_history_products(r.params, lv))
+    isempty(cols) || return join(("$ls:$c" for (ls, c) in cols), "&")
+    task = get(tasks, r.fn, nothing)
+    # the names can depend on the image's populations, which may be gone by now
+    own, set = task === nothing ? (nothing, nothing) :
+        try (task_written_columns(task, img, r.params), task_written_set(task, img, r.params)) catch; (nothing, nothing) end
+    (own === nothing || isempty(own)) ? _rl_str(e, "valueName") : "$(something(set, "")):" * join(own, "&")
+end
+
 # Per-module run summary for the runs whose `at` falls on `day` ("yyyy-mm-dd"). Returns
 # `(items_by_module, severity_by_module, details_by_module)`: severity is the worst outcome across
 # that module's runs that day — `fail` (a run's LAST attempt on an image failed), else `warn` (a run
@@ -220,8 +245,9 @@ const _MAX_DIGEST_DETAILS = 8   # cap the per-module finding-detail lines so a b
 # finished hours apart all land in the one block regardless of when capture fired.
 function _task_items_by_module(proj::CciaProject, day::AbstractString)::Tuple{Dict{String,Vector{String}},Dict{String,String},Dict{String,Vector{String}}}
     by_mod_fun = Dict{String,Dict{String,Set{String}}}()   # module => fun-display => image uids
-    fail_count = Dict{Tuple{String,String},Int}()          # (module, fun-display) => images left failed
-    retry_imgs = Dict{Tuple{String,String},Int}()          # (module, fun-display) => images that failed then succeeded
+    # sets, not counts: one image can hold several outputs of a fun, and the line counts images
+    fail_imgs  = Dict{Tuple{String,String},Set{String}}()  # (module, fun-display) => images left failed
+    retry_imgs = Dict{Tuple{String,String},Set{String}}()  # (module, fun-display) => images that failed then succeeded
     warn_imgs  = Dict{Tuple{String,String},Set{String}}()  # (module, fun-display) => images with a warn QC finding
     # module => (code, base-short) => (channels, image uids) — grouped so per-channel/per-image
     # repetition of the SAME finding collapses to one "base — ch a-b (N images)" detail line.
@@ -229,35 +255,37 @@ function _task_items_by_module(proj::CciaProject, day::AbstractString)::Tuple{Di
     mod_sev    = Dict{String,String}()                     # module => "ok"|"warn"|"fail" (worst)
     bump(mod, sev) = (get(_SEV_RANK, sev, 0) > get(_SEV_RANK, get(mod_sev, mod, "ok"), 0)) &&
                      (mod_sev[mod] = sev)
+    tasks, leaves = Dict{String,Any}(), Dict{String,Any}()   # fun => task / spec leaves (`_digest_output_name`)
     for img in images(proj)
-        # THE LAST RUN WINS, per (image, fun, valueName). The run log is a trail of attempts, and a task
+        # THE LAST RUN WINS, per (image, fun, output). The run log is a trail of attempts, and a task
         # that failed and was then re-run successfully is not a failure any more — the digest describes
         # where the day LEFT the image, not every attempt it took to get there. Counting every attempt
         # made 2026-08-13 read "❌ Cleanup — driftCorrect on 6 images — 4 failed" when all six had a
         # successful drift correction on disk: four failed at 11:29 and all four succeeded on the re-run.
         # The retry is still worth one word (it says the day was bumpy), so it is counted separately and
-        # never raises the module's severity.
-        last_run = Dict{Tuple{String,String},Any}()   # (fun, valueName) => this day's newest entry
-        n_failed = Dict{Tuple{String,String},Int}()   # (fun, valueName) => failed attempts that day
+        # never raises the module's severity. Per OUTPUT, not per `valueName`: that is the input most tasks
+        # read, so a failed `Bcells` and a good `Tcells` from one image would pass for a retry.
+        last_run = Dict{Tuple{String,String},Any}()   # (fun, output) => this day's newest entry
+        n_failed = Dict{Tuple{String,String},Int}()   # (fun, output) => failed attempts that day
         order    = Tuple{String,String}[]             # first-seen order, so the walk stays deterministic
         for e in read_run_log(img)
             startswith(String(get(e, "at", "")), day) || continue   # this day's runs only (local date)
             run_entry_ran(e) || continue                            # skipped: never dispatched — not a run
-            k = (String(get(e, "fun", "?")), String(get(e, "valueName", "")))
+            k = (String(get(e, "fun", "?")), _digest_output_name(img, e, tasks, leaves))
             haskey(last_run, k) || push!(order, k)
             run_entry_status(e) == "failed" && (n_failed[k] = get(n_failed, k, 0) + 1)
             last_run[k] = e     # entries are appended oldest→newest, so the last one seen is the outcome
         end
         for k in order
             e    = last_run[k]
-            fun, vn = k
+            fun  = first(k)
             disp = occursin(".", fun) ? String(split(fun, "."; limit = 2)[2]) : fun
             mod  = _category_of_fun(fun)
             push!(get!(get!(by_mod_fun, mod, Dict{String,Set{String}}()), disp, Set{String}()), img.uid)
             get!(mod_sev, mod, "ok")
             st = run_entry_status(e)
             if st == "failed"
-                fail_count[(mod, disp)] = get(fail_count, (mod, disp), 0) + 1   # still failed at day's end
+                push!(get!(fail_imgs, (mod, disp), Set{String}()), img.uid)   # still failed at day's end
                 bump(mod, "fail")
             elseif st != "done"
                 # cancelled / interrupted / still running — the run produced no result, so it is neither
@@ -268,7 +296,7 @@ function _task_items_by_module(proj::CciaProject, day::AbstractString)::Tuple{Di
             else
                 # recovered: earlier attempts failed, the one that stands succeeded
                 get(n_failed, k, 0) > 0 &&
-                    (retry_imgs[(mod, disp)] = get(retry_imgs, (mod, disp), 0) + 1)
+                    push!(get!(retry_imgs, (mod, disp), Set{String}()), img.uid)
                 findings = _run_warn_findings(img, e)
                 if !isempty(findings)
                     push!(get!(warn_imgs, (mod, disp), Set{String}()), img.uid)   # count the flagged images
@@ -293,8 +321,8 @@ function _task_items_by_module(proj::CciaProject, day::AbstractString)::Tuple{Di
             item = "$disp on $n image$(n == 1 ? "" : "s")"
             n <= 2 && (item *= " ($(join(sort(collect(uids)), ", ")))")   # list uids when few; for more, the count says it
             w  = length(get(warn_imgs, (mod, disp), Set{String}()))
-            rc = get(retry_imgs, (mod, disp), 0)
-            fc = get(fail_count, (mod, disp), 0)
+            rc = length(get(retry_imgs, (mod, disp), Set{String}()))
+            fc = length(get(fail_imgs, (mod, disp), Set{String}()))
             w  > 0 && (item *= " — $w flagged")   # how many banked a warn QC finding (not just that one did)
             rc > 0 && (item *= " — $rc re-run after a failure")
             fc > 0 && (item *= " — $fc failed")
