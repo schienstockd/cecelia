@@ -15,7 +15,7 @@ import subprocess
 import threading
 import typing as _t
 
-from . import park, stranded, work
+from . import open_sessions, park, stranded, work
 from .agents import AgentRow, PrCache, session_badge
 from .claude_cli import resolve_claude_bin
 from .console import (_ANSI_RE, _BLUISH_GREEN, _BOLD, _CONTEXT_HIGH, _CONTEXT_WARN, _DIM, _GOOD, _GREY, _MAGENTA, _ORANGE, _RED, _RESET,
@@ -30,7 +30,7 @@ STRAYS = 300.0
 #: A reading older than this says so: the ones after it failed.
 LATE = _dt.timedelta(minutes=3)
 _COLOUR = {work.NEEDS_YOU: _MAGENTA, work.STUCK: _RED, work.RUNNING: _GOOD, work.PARKED: _YELLOW,
-           work.NOBODY: _ORANGE, work.IDLE: _GREY, work.HOLD: _DIM, work.MERGED: _DIM, work.ENDED: _YELLOW}
+           work.REBOOT: _YELLOW, work.NOBODY: _ORANGE, work.IDLE: _GREY, work.HOLD: _DIM, work.MERGED: _DIM, work.ENDED: _YELLOW}
 #: The key of the one-line row that stands for `work.TO_LOOK_OVER` while they are folded.
 FOLDED = "to look over"
 #: The selected row: a slate bar. It sets the text colour too, so it reads in a light theme as well.
@@ -46,7 +46,7 @@ _PANE_KEYS = {FINDINGS: "↑↓ select   f close   l runs and activity   PgUp Pg
               RUNS: "↑↓ select   l close   f all findings   PgUp PgDn scroll"}
 #: How a question starts, left out of a row so its point shows; the pane has it whole.
 _OPENING = re.compile(r"^(\(\d+ questions\) )?(?:\d+\. )?(?:do you want me to|want me to|shall I|should I) ", re.I)
-_WHY = {work.IDLE: "last said", work.HOLD: "on hold", work.STUCK: "stuck"}
+_WHY = {work.IDLE: "last said", work.REBOOT: "was", work.HOLD: "on hold", work.STUCK: "stuck"}
 
 
 def _columns(works: _t.Sequence[work.Work], width: int) -> tuple[int, int]:
@@ -61,9 +61,11 @@ def _tree(w: work.Work) -> str:
 
 def _where(w: work.Work, *, use_colour: bool) -> str:
     """Where the conversation is, in 6 columns: its own `window`, or a filled `bg` for the background, from where
-    `Enter` opens it here; blank when there is none to open."""
+    `Enter` opens it here; `closed` for one it brings back first; blank when there is none to open."""
     if not w.session_id:
         return " " * 6
+    if w.reopen:
+        return _col(_YELLOW, "closed", use_colour=use_colour)
     return (_col(_CHIP, " bg ", use_colour=use_colour) + "  " if w.bg else _col(_GREY, "window", use_colour=use_colour))
 
 
@@ -284,12 +286,15 @@ class WorkView:
         agent = self._agent(w)
         # a PR's row can wait for them without a question: green, and nobody set it to merge
         label = _WHY.get(w.section, "asks" if w.section == work.NEEDS_YOU and (w.asks or not w.pr) else "now")
-        for text in w.asks if w.section == work.NEEDS_YOU and w.asks else (w.why,):
+        said = w.asks if w.section == work.NEEDS_YOU and w.asks else (w.why,)
+        if w.section == work.REBOOT and len(w.asks) > 1:   # the row has only the first
+            said = (w.why, *w.asks[1:])
+        for text in said:
             field("" if len(out) > self._stop_lines else label, text, _COLOUR[w.section] if w.section != work.HOLD else "")
         for text in w.notes:
             field("note", text)
         if w.session_id:
-            where = "in the background" if w.bg else "in its own window"
+            where = "closed, Enter opens it here" if w.reopen else "in the background" if w.bg else "in its own window"
             field("session", f"{w.session_name} · {where}" + (" · opened by judge-review" if agent and agent.judge else ""))
         if w.stray:
             field("folder", w.stray.path)
@@ -495,28 +500,29 @@ class WorkView:
             if yes.strip().lower() not in ("y", "yes"):
                 return
             try:
-                done = self._run([claude, "--bg", "-n", f"finish-{stray.name.removeprefix('cecelia-')}",
-                                  stranded.wrap_up_prompt(stray.path, stray.refs)], cwd=stray.path, check=False,
-                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
-            except (OSError, subprocess.TimeoutExpired) as e:
-                self.message = f"claude --bg failed: {e}"
-                return
-            if done.returncode:
-                self.message = f"claude --bg failed: {(done.stderr or done.stdout or '').strip()[:120]}"
-                return
-            self.message = f"started: {row.title}, listed at the next reading"
+                short, why = park.start_background([claude, "--bg", "-n", f"finish-{stray.name.removeprefix('cecelia-')}",
+                                                    stranded.wrap_up_prompt(stray.path, stray.refs)], stray.path, run=self._run)
+            except park.ServiceRefused:
+                short, why = None, f"{park.REFUSED_WHY}; restart it: {park.RESTART_SERVICE}"
+            self.message = f"started: {row.title}, listed at the next reading" if short else f"can't start it: {why}"
         return start
 
     def _open(self, row: work.Work) -> _t.Callable[[], None] | None:
         if row.stray:
             return self._wrap_up(row, row.stray)
-        if row.session_id and row.bg:
+        if row.session_id and (row.bg or row.reopen):
             claude = resolve_claude_bin()
             if claude is None:
                 self.message = "can't find claude"
                 return None
 
             def attach() -> None:
+                if row.reopen:
+                    print(f"opening {row.title} …", flush=True)
+                    if failed := open_sessions.reopen(row.reopen, claude, run=self._run):
+                        self.message = f"can't open {row.title}: {failed}"
+                        return
+                    open_sessions.save()   # so that it leaves the list even if it is closed before the next tick
                 # Ctrl+Z in the conversation ends this call; the session keeps running.
                 if self._run([claude, "attach", row.session_id[:8]], check=False).returncode:
                     self.message = f"claude attach {row.session_id[:8]} failed"

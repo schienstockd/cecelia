@@ -28,7 +28,7 @@ usage limit, at whatever hour it lifts).
   stays open, and the console and `pixi run parked` say what (`needs_you`).
 
 `claude --bg` prints a short id and exits 0 even when the session then crashes on start, so every
-start is watched for `START_WATCH` (`_launch`): a crashed one adds no `releases` entry, so it stays
+start is watched for `START_WATCH` (`start_background`): a crashed one adds no `releases` entry, so it stays
 parked (a resume: stalled), and the reason is kept as `start_failed`, which the console shows. When
 Claude Code's background service itself refuses new sessions (`ServiceRefused`), the pass ends there:
 the rest of the queue would fail the same way.
@@ -493,32 +493,42 @@ def stop_copies(folder: pathlib.Path | None = None, *, run: Runner = subprocess.
         _copies_gone(rec, claude, folder, run)
 
 
-def _launch(rec: dict, argv: list[str], cwd: str | None, folder: pathlib.Path | None, *, run: Runner,
-            out: _t.TextIO, home: pathlib.Path | None) -> str | None:
-    """Run a `claude --bg …` for the record: the new session's short id once it is past its start, or
-    None when it didn't go (a `fail` line, and the reason saved as `start_failed`; the caller's save
-    of a start that went drops an older one). Raises `ServiceRefused` when no other would go either."""
+def start_background(argv: _t.Sequence[str], cwd: str | None, *, run: Runner = subprocess.run,
+                     home: pathlib.Path | None = None) -> tuple[str | None, str]:
+    """Run a `claude --bg …` and watch its start: (the session's short id, "") once it is past it, or (None, why
+    it didn't go). Raises `ServiceRefused` when no other would go either."""
     since = _dt.datetime.now(_dt.timezone.utc)
     since = since.replace(microsecond=since.microsecond // 1000 * 1000)   # `updatedAt` is cut to milliseconds
     try:
         proc = run(argv, cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as e:
-        _failed(rec, str(e), folder, out)
-        return None
+        return None, str(e)
     m = _BACKGROUNDED.search(proc.stdout or "")
     if proc.returncode != 0 or not m:
-        _failed(rec, (proc.stderr or proc.stdout or "").strip()[:200], folder, out)
-        return None
+        return None, (proc.stderr or proc.stdout or "").strip()[:200]
     crash = _start_crash(m[1], since, home)
     if crash is None:
-        rec.pop("start_failed", None)
-        return m[1]
+        return m[1], ""
     if _SERVICE_REFUSED.search(crash):
+        raise ServiceRefused(crash)
+    return None, f"crashed on start: {crash[:200]}"
+
+
+def _launch(rec: dict, argv: list[str], cwd: str | None, folder: pathlib.Path | None, *, run: Runner,
+            out: _t.TextIO, home: pathlib.Path | None) -> str | None:
+    """`start_background` for the record: the new session's short id, or None when it didn't go (a `fail` line,
+    and the reason saved as `start_failed`; the caller's save of a start that went drops an older one)."""
+    try:
+        short, why = start_background(argv, cwd, run=run, home=home)
+    except ServiceRefused:
         _failed(rec, REFUSED_WHY, folder, out)
         print(f"  restart it: {RESTART_SERVICE}", file=out)
-        raise ServiceRefused(crash)
-    _failed(rec, f"crashed on start: {crash[:200]}", folder, out)
-    return None
+        raise
+    if short is None:
+        _failed(rec, why, folder, out)
+        return None
+    rec.pop("start_failed", None)
+    return short
 
 
 def model_flags(session: str, home: pathlib.Path | None = None) -> list[str]:

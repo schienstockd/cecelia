@@ -18,7 +18,7 @@ from unittest import mock
 from cecelia.effectiveness import git_context, stranded, work
 from cecelia.effectiveness.night import prune_script
 from cecelia.effectiveness.agents import AgentRow, PrCache
-from cecelia.effectiveness.work import (ENDED, HOLD, MERGED, RUNNING, NEEDS_YOU, NOBODY, IDLE, STUCK, PARKED, Conflicts, Job, Snapshot,
+from cecelia.effectiveness.work import (ENDED, HOLD, MERGED, RUNNING, NEEDS_YOU, NOBODY, IDLE, STUCK, PARKED, REBOOT, Conflicts, Job, Snapshot,
                                         apply_notes, build, hold_note, load_notes, questions, read_jobs, save_note, settle)
 from cecelia.effectiveness.console import _ANSI_RE, DashboardState
 from cecelia.effectiveness.work_view import _SELECTED, FOLDED, WorkView
@@ -207,6 +207,101 @@ class SessionRowTest(unittest.TestCase):
                          {("lab run", NEEDS_YOU, "s1"), ("audit", NEEDS_YOU, "s2"), ("later", PARKED, "")})
 
 
+REBOOTED = {"session": "0123456789", "name": "Drawing tools", "cwd": "/ws", "model": "claude-opus-5-6", "kind": "window",
+            "last_seen": "2026-12-30T11:05:00+11:00", "asks": [], "recap": "The outline\nis drawn.", "branch": "feat/draw",
+            "worktree": "cecelia-draw"}
+
+
+class RebootTest(unittest.TestCase):
+    """A session the reboot closed is listed once: on its open PR, else in a row of its own."""
+
+    def test_it_has_a_row_of_its_own_with_what_it_said_last(self):
+        got, = _build([], reboot=[REBOOTED])
+        self.assertEqual((got.section, got.title, got.reopen, got.bg, got.branch, got.worktree),
+                         (REBOOT, "Drawing tools", REBOOTED, False, "feat/draw", "cecelia-draw"))
+        self.assertRegex(got.why, r"^open until \w{3} \d\d:\d\d · The outline is drawn\.$")
+        asks = ["Which colour?", "How wide?"]
+        got, = _build([_merged(4, "feat/draw", "2026-12-01T00:00:00Z")], reboot=[{**REBOOTED, "asks": asks}])
+        self.assertRegex(got.why, r" · merged · \(2 questions\) Which colour\?$")
+        self.assertEqual((got.pr, got.asks), (4, tuple(asks)))
+
+    def test_with_an_open_pr_it_is_that_prs_row(self):
+        red = _pr(5, "feat/draw", statusCheckRollup=[RED])
+        got, = _build([red], reboot=[REBOOTED])
+        self.assertEqual((got.key, got.section, got.why), ("pr-5", STUCK, "1 check red, the reboot closed its session"))
+        self.assertEqual((got.session_id, got.session_name, got.reopen), (REBOOTED["session"], "Drawing tools", REBOOTED))
+        got, = _build([_pr(5, "feat/draw", statusCheckRollup=[PENDING])], reboot=[{**REBOOTED, "asks": ["Which colour?"]}])
+        self.assertEqual((got.section, got.why, got.asks), (NEEDS_YOU, "Which colour?", ("Which colour?",)))
+
+    def test_a_pr_another_session_is_on_keeps_that_one(self):
+        pr = _pr(5, "feat/draw")
+        got = {w.key: w for w in _build([pr], [_on(pr)], reboot=[REBOOTED])}
+        self.assertEqual((got["pr-5"].session_id, got["pr-5"].reopen), ("window", None))
+        self.assertEqual(got["session-0123456789"].section, REBOOT)
+
+    def test_its_worktree_is_not_listed_again_as_nobodys(self):
+        stray = stranded.Stray("/ws/cecelia-draw", "feat/draw", "the outline", "2 uncommitted changes")
+        snap = Snapshot(_build([], reboot=[REBOOTED], strays=[stray]))
+        row, = apply_notes(snap, {})
+        self.assertEqual(row.section, REBOOT)
+        # done with the conversation, not with what it left unsaved
+        self.assertEqual([w.section for w in apply_notes(snap, {row.key: {"done": row.stamp}})], [NOBODY])
+
+    def test_one_that_needs_you_or_is_stuck_keeps_that_row_beside_an_open_pr(self):
+        rec, pr = {"session": REBOOTED["session"], "name": "x", "branch": ""}, _pr(5, "feat/draw", statusCheckRollup=[PENDING])
+        for section, lists in ((NEEDS_YOU, {"asked": [(rec, "look at the images")]}), (STUCK, {"stalled": [(rec, "out of tries")]}),
+                               (PARKED, {"parked": [rec]}), (NEEDS_YOU, {"jobs": [Job(rec["session"], "x", frozenset(), "pick one")]})):
+            with self.subTest(lists=lists):
+                got = {w.key: w for w in _build([pr], reboot=[REBOOTED], **lists)}
+                self.assertEqual(got.pop("pr-5").reopen, None)
+                self.assertEqual([w.section for w in got.values()], [section])
+
+    def test_not_when_it_is_live_or_listed_for_something_else(self):
+        sid = REBOOTED["session"]
+        live = AgentRow("w", "idle", None, None, session_id=sid)
+        self.assertEqual([w.section for w in _build([], [live], reboot=[REBOOTED])], [IDLE])
+        unreadable = AgentRow("w", "?", None, None, session_id=sid, readable=False)
+        self.assertEqual(_build([], [unreadable], reboot=[REBOOTED]), [])
+        parked = {"session": sid, "name": "x", "branch": ""}
+        self.assertEqual([w.section for w in _build([], parked=[parked], reboot=[REBOOTED])], [PARKED])
+        got, = _build([_pr()], jobs=[Job(sid, "x", frozenset({3536}))], reboot=[REBOOTED])
+        self.assertEqual((got.section, got.why, got.bg, got.reopen), (NEEDS_YOU, "green, not set to merge", True, None))
+
+    def test_a_background_sessions_question_stays_on_its_pr_after_a_reboot(self):
+        job, asks = Job(REBOOTED["session"], "x", frozenset({3536})), {**REBOOTED, "asks": ["Which colour?"]}
+        got, = _build([_pr(statusCheckRollup=[PENDING])], jobs=[job], reboot=[asks])
+        self.assertEqual((got.section, got.why, got.asks, got.bg), (NEEDS_YOU, "Which colour?", ("Which colour?",), True))
+
+    def test_done_takes_it_off_until_it_was_open_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = pathlib.Path(d)
+            works = _build([], reboot=[REBOOTED])
+            save_note(works[0].key, {"done": works[0].stamp}, folder)
+            self.assertEqual(apply_notes(Snapshot(works), load_notes(folder)), [])
+            later = _build([], reboot=[{**REBOOTED, "last_seen": "2027-01-04T09:00:00+11:00"}])
+            self.assertEqual(len(apply_notes(Snapshot(later), load_notes(folder))), 1)
+
+    def test_what_it_said_and_where_it_worked_come_from_its_transcript(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = pathlib.Path(d) / "cecelia-draw"
+            subprocess.run(["git", "init", "-q", "-b", "feat/draw", str(repo)], check=True)
+            path = pathlib.Path(d) / "projects" / "-ws" / "0123456789.jsonl"
+            path.parent.mkdir(parents=True)
+
+            def turn(text, cwd=str(repo)):
+                return {"type": "assistant", "cwd": cwd, "message": {"content": [{"type": "text", "text": text}]}}
+            recap = {"type": "system", "subtype": "away_summary", "content": "Plots are merged.", "timestamp": "t"}
+            saved = {k: REBOOTED[k] for k in ("session", "name", "cwd")}
+            for rows, said in (([turn("Which colour?\nHow wide?")], (["Which colour?", "How wide?"], "", "feat/draw", "cecelia-draw")),
+                               ([turn("Done."), recap], ([], "Plots are merged.", "feat/draw", "cecelia-draw")),
+                               ([turn("Done.", d + "/removed")], ([], "", "", ""))):
+                path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+                with self.subTest(said=said), mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": d}), \
+                        mock.patch.object(work.open_sessions, "before_reboot", return_value=[saved]):
+                    got, = work.before_reboot()
+                    self.assertEqual((got["asks"], got["recap"], got["branch"], got["worktree"]), said)
+
+
 class ReadingTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -356,7 +451,7 @@ class ReadingTest(unittest.TestCase):
             return {"session": name, "name": name, "releases": [{"at": f"2026-12-{day}T09:00:00Z"}]}
         waiting = [(rec("old", 10), work.park.NO_PR), (rec("asks", 10), "look at the images"), (rec("new", 30), work.park.NO_PR)]
         with mock.patch.multiple(work, recent_prs=lambda **_k: [], merged_prs_since=lambda *_a, **_k: [],
-                                 live_sessions=lambda: [], read_jobs=lambda _s: []), \
+                                 live_sessions=lambda: [], before_reboot=lambda: [], read_jobs=lambda _s: []), \
                 mock.patch.multiple(work.park, load=lambda: [], waiting_on_you=lambda *_a: waiting):
             snap = work.gather(Conflicts(lambda *_: []), self.dir)
         self.assertEqual({w.title: w.section for w in snap.works}, {"old": ENDED, "asks": NEEDS_YOU, "new": NEEDS_YOU})
@@ -371,7 +466,7 @@ class ReadingTest(unittest.TestCase):
         save_note("pr-3536", hold_note("until #7 is merged"), self.dir)
         save_note("pr-1", hold_note("until #8 is merged"), self.dir)
         with mock.patch.multiple(work, recent_prs=lambda **_k: [_pr()], merged_prs_since=lambda *_a, **_k: [_merged(7, "old")],
-                                 live_sessions=lambda: [], read_jobs=lambda _s: [],
+                                 live_sessions=lambda: [], before_reboot=lambda: [], read_jobs=lambda _s: [],
                                  settle=lambda folder, off: settle(folder, off, {"7": "MERGED", "8": "OPEN"}.get)), \
                 mock.patch.object(work.park, "load", return_value=[]):
             snap = work.gather(Conflicts(lambda *_: []), self.dir)
@@ -424,8 +519,10 @@ class ViewTest(unittest.TestCase):
         for answer, starts in (("", False), ("y", True)):
             self.ran.clear()
             view = self.make(Snapshot(_build([], strays=[stray])), answer=answer)
-            with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"):
+            with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"), \
+                    mock.patch.object(work.park, "start_background", side_effect=lambda argv, cwd, run: run(argv) and (None, "it crashed")):
                 view.press("\n")()
+            self.assertEqual("can't start it: it crashed" in self.shown(view), starts)
             self.assertEqual([a[:3] for a in self.ran], [["--bg", "-n", f"finish-{self.dir.name}"]] if starts else [])
         self.assertIn("Do NOT commit", self.ran[0][3])
         self.assertIn("#1", self.ran[0][3])
@@ -434,6 +531,33 @@ class ViewTest(unittest.TestCase):
             self.assertIsNone(view.press("\n"))
         self.assertIsNone(view.press("h"))
         self.assertIn("git worktree unlock", self.shown(view))
+
+    def test_enter_brings_a_session_from_before_the_reboot_back_and_then_attaches(self):
+        for failed, ran, saves in ((None, [["attach", "01234567"]], 1), ("no conversation found", [], 0)):
+            with self.subTest(failed=failed), \
+                    mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"), \
+                    mock.patch.object(work.open_sessions, "reopen", return_value=failed) as reopen, \
+                    mock.patch.object(work.open_sessions, "save") as save, mock.patch("builtins.print"):
+                rec = {**REBOOTED, "asks": ["Which colour?", "How wide?"]}
+                view = self.make(Snapshot(_build([], reboot=[rec])))
+                self.assertIn("How wide?", self.shown(view))
+                self.assertIn("── open before the reboot", self.shown(view))
+                self.assertIn("closed, Enter opens it here", self.shown(view))
+                self.ran.clear()
+                call = view.press("\n")
+                reopen.assert_not_called()   # not before the console has handed the terminal over
+                call()
+                self.assertEqual((reopen.call_args.args, self.ran, save.call_count), ((rec, "/bin/claude"), ran, saves))
+                if failed:
+                    self.assertIn("can't open Drawing tools: no conversation found", self.shown(view))
+
+    def test_done_on_a_closed_session_only_marks_it(self):
+        view = self.make(Snapshot(_build([_merged(4, "feat/draw", "2026-12-01T00:00:00Z")], reboot=[REBOOTED])))
+        self.assertRegex(self.shown(view), r"Drawing tools +closed +draw ")
+        with mock.patch.object(work, "stop_over") as stop:
+            view.press("d")
+        stop.assert_not_called()
+        self.assertNotIn("Drawing tools  ", self.shown(view))
 
     def test_h_holds_a_row_with_its_reason_and_ends_the_hold(self):
         self.view.press("h")()

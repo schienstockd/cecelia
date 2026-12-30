@@ -19,20 +19,21 @@ import typing as _t
 
 from cecelia.utils.atomic_io import write_atomic, write_json_atomic
 
-from . import park
+from . import open_sessions, park
 from .agents import AgentRow, agent_rows, ci_state, pr_by_branch
 from .auto_run import parse_time
 from .claude_cli import resolve_claude_bin
-from .claude_sessions import claude_home, job_state, live_sessions
-from .git_context import branch_worktrees, merge_conflicts, merged_prs_since, pr_url_state, recent_prs
+from .claude_sessions import claude_home, job_state, latest_recap, live_sessions, session_transcripts
+from .git_context import branch_worktrees, git_output, merge_conflicts, merged_prs_since, pr_url_state, recent_prs
 from .state import state_dir
 from .stranded import Stray
 
 #: The sections, in the order they are drawn.
-NEEDS_YOU, STUCK, RUNNING, PARKED, HOLD, MERGED, ENDED, IDLE, NOBODY = (
-    "waiting for you", "stuck", "running", "parked", "on hold", "merged", "ended, not finished", "idle", "nobody on it")
+NEEDS_YOU, STUCK, RUNNING, PARKED, REBOOT, HOLD, MERGED, ENDED, IDLE, NOBODY = (
+    "waiting for you", "stuck", "running", "parked", "open before the reboot", "on hold", "merged",
+    "ended, not finished", "idle", "nobody on it")
 PARKED_WHY = "goes on at the release"
-SECTIONS = (NEEDS_YOU, STUCK, RUNNING, PARKED, NOBODY, IDLE, HOLD, MERGED, ENDED)
+SECTIONS = (NEEDS_YOU, STUCK, RUNNING, PARKED, REBOOT, NOBODY, IDLE, HOLD, MERGED, ENDED)
 #: Those over with, which the list folds into one line.
 TO_LOOK_OVER = (MERGED, ENDED)
 
@@ -66,6 +67,7 @@ class Work:
     stamp: str = ""           # what a "done" was given for: it counts only while this is the same
     stray: Stray | None = None   # a worktree nobody is on: `Enter` starts a session that finishes it
     over: tuple[str, ...] = ()   # the background sessions of merged work with nothing left to do: "done" stops them
+    reopen: dict | None = None   # its `open_sessions` record: it runs nowhere, and `Enter` brings it back first
 
 
 # ── What the maintainer said ────────────────────────────────────────────────────────────────
@@ -224,6 +226,24 @@ def stop_over(session_id: str, run: park.Runner = subprocess.run, home: pathlib.
     return park.stop_run(str(live["id"]), claude, run)
 
 
+def before_reboot() -> list[dict]:
+    """`open_sessions.before_reboot`, each with what a name doesn't say: the questions nobody answered (`asks`), its
+    `recap`, and the `branch` and `worktree` it worked in, while that is there."""
+    out = []
+    for rec in open_sessions.before_reboot():
+        recap = None
+        for transcript in session_transcripts(rec["session"])[:1]:
+            try:
+                recap = latest_recap(transcript)
+            except OSError:
+                pass
+        top = park.session_checkout(rec["session"])
+        out.append({**rec, "asks": questions(rec["session"]), "recap": recap[1] if recap else "",
+                    "worktree": pathlib.Path(top).name if top else "",
+                    "branch": (git_output("branch", "--show-current", cwd=top) or "") if top else ""})
+    return out
+
+
 class Snapshot(_t.NamedTuple):
     """One reading: the rows before the maintainer's notes."""
     works: list[Work]
@@ -258,6 +278,7 @@ def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.
     works = build(prs, agent_rows(sessions, [], prs), jobs=read_jobs(since), conflicts=conflicts.pairs(prs),
                   parked=[r for r in records if park.waiting(r)], stalled=park.stalled(records, busy), asked=asked,
                   limit_stops=stops, since=since, left=left, strays=strays, worktrees=branch_worktrees(),
+                  reboot=before_reboot(),
                   asks={s.session_id: q for s in sessions if s.session_id not in busy and (q := questions(s.session_id))})
     follow_holds(works, folder)
     return Snapshot(works, _dt.datetime.now(_dt.timezone.utc))
@@ -265,16 +286,19 @@ def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.
 
 # ── The join ────────────────────────────────────────────────────────────────────────────────
 
+def _asking(asks: _t.Sequence[str]) -> str:
+    return (f"({len(asks)} questions) " if len(asks) > 1 else "") + asks[0]
+
+
 def _session_state(rows: _t.Sequence[AgentRow], jobs: _t.Sequence[Job], limit_stops: _t.Mapping[str, str],
                    stalled: _t.Mapping[str, str], asked: _t.Mapping[str, str],
                    asks: _t.Mapping[str, _t.Sequence[str]]) -> tuple[str, str, str] | None:
     """(section, why, session id) from the sessions on one piece of work, most urgent first, or None
     when they say nothing: all ended or idle."""
     ended = [j for j in jobs if all(j.session_id != r.session_id for r in rows)]
-    for r in rows:
-        if asks.get(r.session_id):
-            first, *more = asks[r.session_id]
-            return NEEDS_YOU, (f"({len(more) + 1} questions) " if more else "") + first, r.session_id
+    for sid in [r.session_id for r in rows] + [j.session_id for j in ended]:
+        if asks.get(sid):
+            return NEEDS_YOU, _asking(asks[sid]), sid
     for sid in [r.session_id for r in rows] + [j.session_id for j in ended]:
         if sid in asked:
             return NEEDS_YOU, asked[sid], sid
@@ -347,6 +371,8 @@ def apply_notes(snap: Snapshot, notes: _t.Mapping[str, dict]) -> list[Work]:
         if note.get("hold"):
             work = dataclasses.replace(work, section=HOLD, why=note["hold"])
         out.append(work)
+    closed = {w.worktree for w in out if w.reopen}   # the worktree shows on the row of the session a reboot closed there
+    out = [w for w in out if not (w.stray and w.worktree in closed)]
     order = {s: i for i, s in enumerate(SECTIONS)}
     return sorted(out, key=lambda w: (order[w.section], -(w.pr or 0), w.title))
 
@@ -357,15 +383,20 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
           parked: _t.Sequence[dict] = (), stalled: _t.Sequence[tuple[dict, str]] = (),
           asked: _t.Sequence[tuple[dict, str]] = (), limit_stops: _t.Mapping[str, str] | None = None,
           asks: _t.Mapping[str, _t.Sequence[str]] | None = None, left: _t.Sequence[tuple[dict, str]] = (),
-          worktrees: _t.Mapping[str, str] | None = None, strays: _t.Sequence[Stray] = ()) -> list[Work]:
+          worktrees: _t.Mapping[str, str] | None = None, strays: _t.Sequence[Stray] = (),
+          reboot: _t.Sequence[dict] = ()) -> list[Work]:
     """Every piece of work once. `prs` is newest first."""
-    conflicts, asks, worktrees = conflicts or {}, asks or {}, worktrees or {}
+    conflicts, worktrees = conflicts or {}, worktrees or {}
+    asks = {**{r["session"]: r["asks"] for r in reboot if r.get("asks")}, **(asks or {})}
     stalled_by = {r["session"]: why for r, why in stalled}
     asked_by = {r["session"]: why for r, why in asked}
     by_branch = pr_by_branch(prs)
     live = {r.session_id for r in rows}
     out: list[Work] = []
     placed: set[str] = set()   # sessions that have a row
+    # what a park record or Claude Code says of a session outranks that a reboot closed it
+    told_of = {r["session"] for r in (*parked, *(r for r, _ in (*stalled, *asked, *left)))} | {j.session_id for j in jobs if j.blocked}
+    closed_ones = [r for r in reboot if r["session"] not in live | told_of]
 
     def told(row_sessions: _t.Sequence[AgentRow], row_jobs: _t.Sequence[Job]) -> tuple[str, str, str] | None:
         return _session_state(row_sessions, row_jobs, limit_stops or {}, stalled_by, asked_by, asks)
@@ -383,6 +414,11 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
         waits = next((r for r in parked if r["session"] in here   # by branch only if it isn't live elsewhere
                       or (r.get("branch") == branch and r["session"] not in live)), None) if open_ else None
         said = told(on, owners) if open_ else None
+        closed = None   # the session a reboot closed on this branch, when no other is on the PR
+        if open_ and not here and waits is None:
+            closed = next((r for r in closed_ones if r.get("branch") == branch and r["session"] not in placed), None)
+        if closed and asks.get(closed["session"]):
+            said = NEEDS_YOU, _asking(asks[closed["session"]]), closed["session"]
         notes_: list[str] = []
         if open_:
             section, why = _pr_state(pr, by_branch)
@@ -397,7 +433,7 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
                     section, why = PARKED, why
             if section == STUCK and not said:
                 why += (", its session is idle" if on else ", its session ended" if owners else
-                        ", its session is on other work" if away else ", no session on it")
+                        ", its session is on other work" if away else ", the reboot closed its session" if closed else ", no session on it")
             notes_ += [f"conflicts with #{m} in {files[0]}" + (f" and {len(files) - 1} more" if len(files) > 1 else "")
                        for m, files in conflicts.get(n, ())]
             notes_ += [f"also holds #{p['number']}" for p in prs if p.get("state") == "MERGED"
@@ -409,14 +445,18 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
             if (by_branch.get(base) or {}).get("state") == "OPEN":
                 continue   # the PR it went into names it
             section, why = STUCK, f"merged into {base}, not main"
-        owner = said[2] if said else on[0].session_id if on else owners[0].session_id if owners else ""
+        owner = (said[2] if said else on[0].session_id if on else owners[0].session_id if owners
+                 else closed["session"] if closed else "")
         window = next((r for r in on if r.session_id == owner), None)
         job = next((j for j in owners if j.session_id == owner), None)
         out.append(Work(f"pr-{n}", section, pr.get("title") or branch, why, n, tuple(notes_), owner,
-                 window.name if window else job.name if job else "", bool(window.bg if window else job),
+                 window.name if window else job.name if job else closed.get("name", "") if closed else "",
+                 bool(window.bg if window else job),
                  branch,
                  next((r.worktree for r in on if r.worktree), None) or worktrees.get(branch, ""),
-                 tuple(asks.get(owner, ())), pr.get("state") or ""))
+                 tuple(asks.get(owner, ())), pr.get("state") or "", reopen=closed))
+        if closed:
+            placed.add(closed["session"])
         if open_:   # a merged PR's session keeps its own row: it may ask something, or be on the next task
             placed |= {r.session_id for r in on} | {j.session_id for j in owners}
 
@@ -467,8 +507,22 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
         opens = "" if section == PARKED else sid   # a parked one may never have run in the background
         out.append(Work(f"session-{sid or name}", section, name, why or "", None, (), opens, name, bool(opens),
                         branch := branch_of.get(sid, ""), worktrees.get(branch, ""), (), why or ""))
+    for rec in reboot:
+        sid = rec["session"]
+        if sid in placed or sid in live:
+            continue
+        placed.add(sid)
+        name, branch, questions_ = rec.get("name") or sid[:8], rec.get("branch") or "", tuple(rec.get("asks") or ())
+        seen, pr = parse_time(rec.get("last_seen")), by_branch.get(branch) if branch else None
+        over = pr is not None and pr.get("state") in _OVER
+        why = [f"open until {seen.astimezone():%a %H:%M}" if seen else "", pr["state"].lower() if over else "",
+               _asking(questions_) if questions_ else " ".join((rec.get("recap") or "").split())]
+        out.append(Work(f"session-{sid}", REBOOT, name, " · ".join(x for x in why if x), pr["number"] if over else None,
+                        session_id=sid, session_name=name, branch=branch, worktree=rec.get("worktree") or "",
+                        asks=questions_, stamp=str(rec.get("last_seen") or ""), reopen=rec))
 
-    named = {w.worktree for w in out if w.section != MERGED} | {r.worktree for r in rows}
+    # beside a REBOOT row too: `apply_notes` shows it once that row is done
+    named = {w.worktree for w in out if w.section not in (MERGED, REBOOT)} | {r.worktree for r in rows}
     out += [Work(f"tree-{s.name}", HOLD if s.held else NOBODY, s.title, s.held or s.why, branch=s.branch,
                  worktree=s.name, stray=s, stamp=s.stamp)
             for s in strays if s.name not in named and (by_branch.get(s.branch) or {}).get("state") != "OPEN"]
