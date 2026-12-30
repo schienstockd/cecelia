@@ -1,8 +1,7 @@
 # Work list — the recital console as the front door to every piece of work
 
-**Status:** parked (2026-12-29), nothing built, no decision locked. The maintainer revisits it on 2026-12-30, with the full
-trial log of the coordinating session. Reviewed twice, then changed the same day after the maintainer opened agent view:
-its list says which sessions run, not which work is finished. That version was reviewed once; the fixes from that review were not. **Extends:**
+**Status:** P0 run and P1 built (2026-12-30), after the maintainer's go-ahead on the full trial log; P2 not started. What
+differs from the decisions below is under [As built](#as-built). **Extends:**
 [`AGENTS_PANE_PLAN.md`](AGENTS_PANE_PLAN.md). **Next to:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md),
 [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md).
 
@@ -117,12 +116,42 @@ Agent view shows background sessions only. It has no plans, no holds, no PR with
 - **Dropped: approving with a key.** With `Enter` the yes is typed into the conversation. A key would need a yes tied to the
   commit seen, and its own rules for sessions that closed or changed since.
 
+## As built
+
+**P0 (a), `claude attach` from another program: passed** on 2.1.358, in a pseudo-terminal. On a running and on a stopped
+background session `Ctrl+Z` came back with exit code 0 and the terminal settings unchanged. `←` leads to agent view. A session
+that never ran in the background is unknown to `attach`; `claude --bg --resume <id>` without a message puts it there, idle.
+
+**P0 (b), telling leftovers from the last report: failed, both rules are out.** No next 20 sessions existed yet, so
+the phrases came from the newest 20 reports and were scored on 20 older ones, labelled by hand first (7 with a leftover).
+Phrases: 4 of 5 hits right, 3 of 7 leftovers missed (limit: 1 in 5). Plan statuses: 1 hit, wrong. So merged work
+stays listed until `d`, folded into one line because about 20 PRs merge per day.
+
+**Open:** the `CLAUDE.md` rule of decision 7 is not added; it waits for the maintainer's yes. **Still to try:** `Enter` and `Ctrl+Z` once in the maintainer's own terminal, which P0 (a) asked for.
+
+| Decided | Built |
+|---|---|
+| Session state from `claude agents --json --all` (2) | The session files and `jobs/*/state.json` the console reads already: they also name the PRs a session opened |
+| PRs of one plan share a row (2) | One row per PR. A stacked PR names the one to merge first, and one merged into another PR's branch is named on that PR's row, not listed as merged |
+| `Enter` resumes a closed session (1) | Background sessions only, running or ended. A closed window is not listed |
+| An idle session without an open PR is *stuck* (3) | Its own section, *idle*, with Claude Code's recap: most are windows that can be closed |
+| A merged PR's sessions stand under its row (2) | They keep their own row: one may ask something, or be on the next task |
+| An open question (3) | Any line of the last reply that ends in `?`, quoted in the row. On the 40 reports above and the windows open on 2026-12-30 it flagged 8, 7 of them real. It misses a request put without a `?`: 2 of the 20 labelled reports ask for a decision that way, so such a session stands under *idle*. Only live sessions are read this way: a background session that ended counts through its `needs` or its parked record, so one that ended on a question without either has no row, or its PR's row lacks the question |
+| Parked is matched before a green PR (3) | A parked session whose PR is green stands under *waiting for you*: merging it needs no release |
+| On Windows the list is read-only (P1) | Without keys the console draws the older dashboard; `-- --work` prints the list |
+| The six leftovers as fixtures (P1) | None: P0 (b) took out the rule they would have tested. The trial's misses are tests |
+| Section names *needs you*, *moving*, *tonight* (3) | *waiting for you*, *running*, *parked*, which the maintainer asked for: *moving* read as written by an AI |
+| The list beside the findings dashboard | One screen (2026-12-30): the dashboard's parts are a pane under the list, `f` and `l`. Three layouts were drawn from the live sessions; side by side needs about 130 columns, and questions on a second line made the fullest screen. Gone: the log's path and the context bars (the percent stays) |
+| `d` only marks a row done (P1) | On a PR merged into `main` or its idle session it also stops that background session, when it is idle, asks nothing and has no other PR or branch open. The nightly tidy (`park.finish`) stops released sessions only; any other stayed under *idle* until stopped in agent view. Not from the folded line: a request without a `?` isn't seen by the rule, so the pane shows the end of the session's last reply, and `d` stops it only while that is on screen (else it marks the PR alone, and leaves the session's own row). Later commits or edits on the merged branch aren't looked at: `prune-worktrees` keeps them as a branch or patch, and the conversation stays |
+| Work from before the list first opened is not loaded (3) | A released session that asks something is listed whatever its age; one that ended without a PR is folded under *to look over* |
+| Files shared by worktrees without a PR (4) | Left out, as the phase allows |
+
 ## Did P1 work (three weeks after it lands)
 
 The coordinating session does one unannounced round a week, as in the trial. **Keep it** if the list misses at most one
 item per round that a script could have read, shows at most one wrong line, and
 the maintainer says they acted on a line of it that week (asked at the round; a week with nothing to act on doesn't count). **Kill criterion:** it fails any of the three in two
-of the three rounds: take the pane out. A list that is often wrong gets checked by hand anyway, and one nobody acts on is
+of the three rounds: take the list out: revert its PRs, which brings back the dashboard with its scroll keys. A list that is often wrong gets checked by hand anyway, and one nobody acts on is
 another `ask`.
 
 Also counted, the week after P1 lands: open windows at 10:00, 14:00 and 18:00 on working days (rows of `pixi run agents`
@@ -131,8 +160,7 @@ the maintainer's reason decides what changes.
 
 ## Open questions
 
-1. Should a finished plan phase without a next one planned count as finished? [Yes; the plan's status line decides.]
-2. Should a PR that changes results be marked in the list? [Yes, from the PR text's own words; it can miss one.]
+1. Should a PR that changes results be marked in the list? [Yes, from the PR text's own words; it can miss one.]
 
 ## Mock
 

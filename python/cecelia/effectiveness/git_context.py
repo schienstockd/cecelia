@@ -205,20 +205,45 @@ def merged_prs_since(since: str | None, cwd: str | None = None, *,
         return None
 
 
-def recent_prs(limit: int = 100, cwd: str | None = None) -> list[dict] | None:
-    """The repo's newest `limit` PRs in any state, newest first, each with `number`, `headRefName`,
-    `state`, `statusCheckRollup` (its CI checks) and `mergeable` (`MERGEABLE` / `CONFLICTING` /
-    `UNKNOWN` — GitHub works it out only once asked, so a PR reads UNKNOWN until a later call). One
-    call answers "which PR, what CI, does it conflict" for every live branch at once — the agents
-    pane's PR/CI columns. ~3 s, so callers cache it. None on any failure. Same ladder as
-    `pr_for_branch`."""
+def parse_worktree_list(text: str) -> list[dict]:
+    """`git worktree list --porcelain` → one dict per entry (`worktree`, `HEAD`, `branch`, flags).
+
+    `worktree` is normalised to OS-native separators: git prints `D:/a/x` on Windows, which would
+    otherwise never compare equal to a `pathlib` path."""
+    out = []
+    for block in text.split("\n\n"):
+        entry: dict = {}
+        for line in block.splitlines():
+            key, _, val = line.partition(" ")
+            entry[key] = val
+        if "worktree" in entry:
+            entry["worktree"] = os.path.normpath(entry["worktree"])
+            out.append(entry)
+    return out
+
+
+def branch_worktrees(cwd: str | None = None) -> dict[str, str]:
+    """`{branch: folder name}` for every checkout of this repository that is on a branch."""
+    entries = parse_worktree_list(git_output("worktree", "list", "--porcelain", cwd=cwd) or "")
+    return {e["branch"].removeprefix("refs/heads/"): Path(e["worktree"]).name for e in entries if "branch" in e}
+
+
+def recent_prs(limit: int = 100, cwd: str | None = None, state: str = "all") -> list[dict] | None:
+    """The repo's newest `limit` PRs in `state` (any by default), newest first, each with `number`,
+    `title`, `headRefName`, `headRefOid`, `baseRefName`, `state`, `mergedAt`, `isDraft`,
+    `autoMergeRequest` (null unless set to merge), `statusCheckRollup` (its CI checks) and `mergeable`
+    (`MERGEABLE` / `CONFLICTING` / `UNKNOWN` — GitHub works it out only once asked, so a PR reads UNKNOWN
+    until a later call). One call answers "which PR, what CI, does it conflict" for every live branch at
+    once — the agents pane's PR/CI columns and the work list. ~3 s, so callers cache it. None on any
+    failure. Same ladder as `pr_for_branch`."""
     gh = shutil.which("gh")
     if gh is None:
         return None
     try:
         result = subprocess.run(
-            [gh, "pr", "list", "--state", "all", "--limit", str(limit),
-             "--json", "number,headRefName,state,statusCheckRollup,mergeable"],
+            [gh, "pr", "list", "--state", state, "--limit", str(limit),
+             "--json", "number,title,headRefName,headRefOid,baseRefName,state,mergedAt,isDraft,"
+                       "autoMergeRequest,statusCheckRollup,mergeable"],
             capture_output=True, text=True, timeout=30.0, check=False, encoding="utf-8", cwd=cwd,
         )
     except (subprocess.TimeoutExpired, OSError):
@@ -285,6 +310,24 @@ def origin_slug(cwd: str | None = None) -> str | None:
     url = git_output("remote", "get-url", "origin", cwd=cwd) or ""
     m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url.strip())
     return m[1] if m else None
+
+
+def merge_conflicts(a: str, b: str, cwd: str | None = None) -> list[str] | None:
+    """The files that conflict when commits `a` and `b` are merged, [] when they merge cleanly, None when
+    that can't be said (a commit this clone doesn't have, a git before 2.38). Writes no ref and no file."""
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        result = subprocess.run([git, "merge-tree", "--write-tree", "--name-only", "--no-messages", a, b],
+                                capture_output=True, text=True, timeout=20.0, check=False, encoding="utf-8",
+                                errors="replace", cwd=cwd)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    tree, *files = result.stdout.splitlines() or [""]
+    if result.returncode not in (0, 1) or not tree:   # exit 1 without a tree: it lacks one of the commits
+        return None
+    return files if result.returncode else []
 
 
 def git_output(*args: str, cwd: str | None = None, errors: str = "strict", timeout: float = 10.0) -> str | None:
