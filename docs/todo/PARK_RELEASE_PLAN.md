@@ -32,6 +32,10 @@ The test used a throwaway session (Haiku, two one-word turns).
   `claude --bg --resume <session-id> "<message>"` continues it under the same id, with its earlier
   context. It runs in the same permission mode (auto). It prints a short id for `claude attach`, `logs`
   and `stop`.
+- **A window's model is not kept** (checked 2026-12-30, 2.1.358). A session started with `--model haiku` in a
+  window went to the background as `opus`, the default. `claude --bg --resume <id> --model <full id>` keeps the id and
+  sets the model, but only the first time: a session that was in the background before keeps the options it had, and any
+  flag starts a copy (the CLI says so).
 - **The session list shows it.** `claude agents --json` lists background sessions with
   `kind: "background"`, `status` (idle or busy) and `state` (e.g. `done`).
 - **A session still open in a window is not resumed.** The help says `--bg --resume` on a running

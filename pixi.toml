@@ -475,6 +475,9 @@ park-resume        = "python -m cecelia.effectiveness.park resume"
 # sessions (≤4 at once), then the nightly fix, 20:00 to 06:00; the fix first from Saturday 20:00 to Monday 06:00.
 night              = "python -m cecelia.effectiveness.night"
 parked             = "python -m cecelia.effectiveness.park list"
+# Before a reboot: save which Claude Code sessions are open and say what it would interrupt (the night
+# scheduler's tick saves them every 15 min too). After it: `pause -- --list` says how to open each again.
+pause              = "python -m cecelia.effectiveness.open_sessions"
 # Link scripts/judge/systemd units from the judge worktree into ~/.config/systemd/user, retire links to
 # units main removed, reload, enable the timers (cecelia.effectiveness.timers). Once per machine; the
 # sync after each reset re-links with `--links-only` (enables nothing).

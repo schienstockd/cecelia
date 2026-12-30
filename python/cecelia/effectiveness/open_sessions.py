@@ -1,0 +1,190 @@
+"""`pixi run pause` — which Claude Code sessions are open, saved so that they can be found again after a reboot.
+
+Claude Code forgets its open sessions when the machine stops: `~/.claude/sessions/<pid>.json` belongs to a
+process. The conversations stay on disk, so a list of ids is enough to open them again.
+
+- `save` writes the live sessions to `state_dir()/open-sessions/<boot id>.json`: every tick of the night
+  scheduler (`night.main`, every 15 min, day and night), and `pixi run pause`. One file per boot, so the
+  empty machine after a reboot can't overwrite the list from before it. A save that finds nothing open
+  writes nothing.
+- `pause` (typed before a reboot) saves now and says what a reboot would interrupt (`interrupts`). For
+  `PAUSE_HOLDS` after it a session that closes stays on the list: windows are closed by hand before a reboot.
+- `before_reboot` reads them back: each session open when an earlier boot was last saved, and not seen since. One
+  opened again, even if closed after, is dealt with. `pixi run pause -- --list` prints them with the command
+  that opens each. It sends nothing to any session.
+
+A record: `session` (id), `name`, `cwd` (the launch folder, where a resume must start), `model`, `kind`
+(`window` / `background`), `last_seen`. A resume doesn't keep a window's model, so `open_command` passes it.
+
+Needs `/proc`, as `claude_sessions.live_sessions` does; elsewhere nothing is saved.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import pathlib
+import shlex
+import sys
+import typing as _t
+
+from cecelia.effectiveness import auto_run
+from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, Session, calling_session, live_sessions,
+                                                   session_file_meta, session_transcripts, transcript_stamp)
+from cecelia.effectiveness.state import state_dir
+from cecelia.utils.atomic_io import write_json_atomic
+
+#: How long after `pause` a closed session stays on the list. Then the reboot didn't happen.
+PAUSE_HOLDS = _dt.timedelta(hours=12)
+#: How long a session nobody opened again is listed, and its boot's file kept.
+KEEP = _dt.timedelta(days=14)
+#: How much of a transcript's end is searched for the model: one idle for days ends in bookkeeping entries.
+MODEL_TAIL_BYTES = 8 * RECAP_TAIL_BYTES
+_PROC = pathlib.Path("/proc")
+
+
+def open_dir() -> pathlib.Path:
+    return state_dir() / "open-sessions"
+
+
+def boot_id(proc: pathlib.Path = _PROC) -> str | None:
+    """The kernel's id of this boot; None where there is none (not Linux)."""
+    try:
+        return (proc / "sys/kernel/random/boot_id").read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def _read(path: pathlib.Path) -> dict:
+    data = auto_run.read(path)
+    return data if isinstance(data.get("sessions"), list) else {}
+
+
+def _record(s: Session, now: str, home: pathlib.Path | None) -> dict | None:
+    """The session's record; None for one that can't be opened again: no transcript yet, the fix run's own
+    agent, or a session file that can't be read."""
+    transcript = next(iter(session_transcripts(s.session_id, home)), None)
+    if s.auto or not s.readable or transcript is None:
+        return None
+    cwd = (session_file_meta(s.session_id, home) or {}).get("cwd") or s.cwd
+    model = transcript_stamp(transcript, MODEL_TAIL_BYTES).get("model", "")
+    return {"session": s.session_id, "name": s.name, "cwd": cwd,
+            "model": "" if model.startswith("<") else model,   # `<synthetic>`: the CLI's own message
+            "kind": "background" if s.bg else "window", "last_seen": now}
+
+
+def save(*, pausing: bool = False, now: _dt.datetime | None = None, folder: pathlib.Path | None = None,
+         home: pathlib.Path | None = None, proc: pathlib.Path = _PROC) -> list[dict] | None:
+    """Save the sessions open now and return them; None where they can't be listed."""
+    boot, live = boot_id(proc), live_sessions(home, proc)
+    if boot is None or live is None:
+        return None
+    folder, now = folder or open_dir(), now or _dt.datetime.now().astimezone()
+    stamp = now.isoformat(timespec="seconds")
+    records = [r for r in (_record(s, stamp, home) for s in live) if r]
+    if not records:
+        return []
+    path = folder / f"{boot}.json"
+    old = _read(path)
+    paused = stamp if pausing else old.get("paused_at")
+    since = auto_run.parse_time(paused)
+    ids = {r["session"] for r in records}
+    kept = []
+    if not pausing and since is not None and now - since < PAUSE_HOLDS:
+        kept = [r for r in old["sessions"] if r["session"] not in ids]
+    folder.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(path, {"saved_at": stamp, "paused_at": paused, "sessions": [*records, *kept],
+                             "seen": sorted(ids | set(old.get("seen") or []))}, indent=1)
+    for other in folder.glob("*.json"):
+        saved = auto_run.parse_time(_read(other).get("saved_at"))
+        if saved is not None and now - saved > KEEP:
+            other.unlink(missing_ok=True)
+    return records
+
+
+def before_reboot(*, now: _dt.datetime | None = None, folder: pathlib.Path | None = None,
+                  home: pathlib.Path | None = None, proc: pathlib.Path = _PROC) -> list[dict]:
+    """The sessions open before the last reboot (or an earlier one) and not opened since, newest boot first."""
+    boot, live = boot_id(proc), live_sessions(home, proc)
+    if boot is None or live is None:
+        return []
+    folder, now = folder or open_dir(), now or _dt.datetime.now().astimezone()
+    dealt = {s.session_id for s in live} | set(_read(folder / f"{boot}.json").get("seen") or [])
+    boots = []
+    for path in folder.glob("*.json"):
+        data = _read(path)
+        saved = auto_run.parse_time(data.get("saved_at"))
+        if path.stem != boot and saved is not None and now - saved <= KEEP:
+            boots.append((saved, data))
+    out: list[dict] = []
+    for _, data in sorted(boots, key=lambda b: b[0], reverse=True):
+        out += [r for r in data["sessions"] if r["session"] not in dealt]
+        dealt |= set(data.get("seen") or [])
+    return out
+
+
+def interrupts(live: _t.Iterable[Session], caller: str | None = None) -> list[tuple[str, str]]:
+    """(session name, what it is doing) for each session a reboot would cut off. `caller`: the session `pause` was
+    typed in, busy only with that."""
+    out = []
+    for s in live:
+        if s.recital:
+            out.append((s.name, "a recital is running"))
+        elif s.session_id == caller:
+            continue
+        elif s.status == "busy":
+            out.append((s.name, "working"))
+        elif s.status == "shell":
+            out.append((s.name, "a background command is running"))
+    return out
+
+
+def open_command(rec: dict) -> str:
+    """The shell line that opens the session in a terminal, on the model it had."""
+    model = f" --model {shlex.quote(rec['model'])}" if rec.get("model") else ""
+    return f"cd {shlex.quote(rec['cwd'])} && claude --resume {rec['session']}{model}"
+
+
+def pause(out: _t.TextIO | None = None, **where: _t.Any) -> int:
+    out = out or sys.stdout
+    records = save(pausing=True, **where)
+    if records is None:
+        print("pause: can't list the open sessions here (needs /proc)", file=out)
+        return 1
+    background = sum(r["kind"] == "background" for r in records)
+    print(f"saved {len(records)} open sessions: {len(records) - background} in windows, {background} in the background",
+          file=out)
+    paths = {k: v for k, v in where.items() if k in ("home", "proc")}
+    cut = interrupts(live_sessions(**paths) or [], calling_session(**paths))
+    line = auto_run.status_line(proc=where.get("proc", _PROC))
+    if line and line[0] == "running":
+        cut.append(("night fix", line[1]))
+    if cut:
+        print(f"a reboot now would interrupt {len(cut)}:", file=out)
+        for name, what in cut:
+            print(f"  {name}: {what}", file=out)
+    else:
+        print("nothing is running: you can reboot", file=out)
+    print("afterwards: pixi run pause -- --list", file=out)
+    return 0
+
+
+def show(out: _t.TextIO | None = None, **where: _t.Any) -> int:
+    out = out or sys.stdout
+    records = before_reboot(**where)
+    if not records:
+        print("no session from before a reboot is waiting", file=out)
+    for r in records:
+        seen = auto_run.parse_time(r.get("last_seen"))
+        print(f"{r['name']}  ({r['kind']}, last seen {seen:%a %d %b %H:%M})\n  {open_command(r)}" if seen else
+              f"{r['name']}  ({r['kind']})\n  {open_command(r)}", file=out)
+    return 0
+
+
+def main(argv: _t.Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="pixi run pause", description=__doc__.splitlines()[0])
+    ap.add_argument("--list", action="store_true", help="the sessions from before the reboot, and how to open each")
+    return show() if ap.parse_args(argv).list else pause()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

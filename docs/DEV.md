@@ -241,6 +241,17 @@ released one you have dealt with.
 
 Design: [`todo/PARK_RELEASE_PLAN.md`](todo/PARK_RELEASE_PLAN.md).
 
+### Reboot without losing the open sessions
+
+`pixi run pause` saves which Claude Code sessions are open and names the ones a reboot would interrupt (working, a
+background command, a recital, the night fix); wait for those or not. It stops nothing. The night scheduler's tick saves
+the list every 15 minutes as well, so a crash loses at most that.
+
+After the reboot `pixi run pause -- --list` prints each session from before it, with the command that opens it
+(`claude --resume`, from its launch folder, on the model it had). Nothing starts by itself, and nothing is sent to a
+session. One you open leaves the list; the others stay for 14 days. The conversation comes back; what ran inside it
+(a background command, a monitor) does not.
+
 ### Hand off a bug without opening a window
 
 `pixi run ask "<what is wrong>"` makes a worktree (`cecelia-ask-<id>`, branch `ask-<id>`; the bootstrap

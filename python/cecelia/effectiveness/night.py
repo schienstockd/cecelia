@@ -6,7 +6,8 @@ work on weeknights, the fix at the weekend (docs/todo/NIGHT_SCHEDULER_PLAN.md D1
 
 - **Every tick**, day or night, limit or not: the fix PRs' GitHub upkeep (`upkeep`: re-run their held
   CI jobs, set green ones to merge on their own). It only calls `gh`, so it spends no usage. And a copy of a
-  parked session still listed after its stop is stopped again (`park.stop_copies`).
+  parked session still listed after its stop is stopped again (`park.stop_copies`). `main` first saves which
+  sessions are open (`open_sessions.save`), for after a reboot.
 
 - **Night** (20:00 to the 06:00 cut-off, D4):
   1. the first tick tidies (`park.finish`, then `prune-worktrees --remove`);
@@ -46,7 +47,7 @@ import subprocess
 import sys
 import typing as _t
 
-from cecelia.effectiveness import auto_run, park
+from cecelia.effectiveness import auto_run, open_sessions, park
 from cecelia.effectiveness.park import CUTOFF, NIGHT_START, is_weekend
 from cecelia.effectiveness.proc_tree import run_tree
 from cecelia.effectiveness.state import expired_dir, saved_patch, state_dir, try_lock
@@ -424,6 +425,10 @@ def upkeep(out: _t.TextIO = sys.stdout, run: Runner = run_tree) -> bool:
 def main(argv: _t.Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.parse_args(argv)
+    try:   # first, so that a crash or reboot during a slow tick still finds the list
+        open_sessions.save()
+    except Exception as e:  # noqa: BLE001 — an unreadable session file must not cost the tick
+        print(f"night: can't save the open sessions: {type(e).__name__}: {e}")
     upkeep()   # every tick, before the lock: a release by hand doesn't hold the PRs' upkeep
     lock = try_lock(park.parked_dir() / ".lock")   # a release, resume or finish by hand: next tick
     if lock is None:
