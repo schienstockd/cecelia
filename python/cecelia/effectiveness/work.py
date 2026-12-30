@@ -243,9 +243,11 @@ class Snapshot(_t.NamedTuple):
     """One reading: the rows before the maintainer's notes."""
     works: list[Work]
     at: _dt.datetime | None = None   # when it was read
+    main_kept: str = ""              # why the main checkout is behind (`stranded.main_kept`)
 
 
-def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.Sequence[Stray] = ()) -> Snapshot | None:
+def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.Sequence[Stray] = (),
+           main_kept: str = "") -> Snapshot | None:
     """The list as it stands now, or None when GitHub can't be asked (the console keeps the last one).
     `strays`: `stranded.read`, which is slower and so read less often."""
     newest = recent_prs()
@@ -278,7 +280,7 @@ def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.
                   asks={s.session_id: q for s in sessions   # the fix agent (`auto`) never waits for anyone
                         if s.session_id not in busy and not s.auto and (q := questions(s.session_id))})
     follow_holds(works, folder)
-    return Snapshot(works, _dt.datetime.now(_dt.timezone.utc))
+    return Snapshot(works, _dt.datetime.now(_dt.timezone.utc), main_kept)
 
 
 # ── The join ────────────────────────────────────────────────────────────────────────────────

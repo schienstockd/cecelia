@@ -71,7 +71,7 @@ the variable that skips each (`=0` in a `systemctl --user edit nightly-fix.servi
 | `judge-rejections --nightly`, until late January 2027 | `JUDGE_REJECTIONS` |
 | `judge-review --auto`, the fixes | `JUDGE_AUTO_FIX` |
 | `judge-coherence --monthly` | `JUDGE_COHERENCE` |
-| the tidy: `park-finish` stops the released sessions whose PR merged, then `prune-worktrees --remove` takes every merged, clean, unused worktree (and, saved as a patch, one with unsaved work untouched for 14 days) and fast-forwards the main checkout's untouched `main` | `JUDGE_TIDY` |
+| the tidy: `park-finish` stops the released sessions whose PR merged, then `prune-worktrees --remove` takes every merged, clean, unused worktree (and, saved as a patch, one with unsaved work untouched for 14 days) and fast-forwards the main checkout's `main` unless that would touch local work | `JUDGE_TIDY` |
 
 Parked sessions (park one with `! pixi run park` in its window and close the window) are released by
 the tick from 20:00, oldest first, at most 4 running at once; the first tick of a night tidies first.

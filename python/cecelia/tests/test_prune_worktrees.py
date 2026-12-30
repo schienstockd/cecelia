@@ -513,7 +513,8 @@ class ClassifyPrimaryTest(unittest.TestCase):
     def test_each_guard_keeps_it(self):
         for kw, word in ((dict(branch="fix-x"), "fix-x"), (dict(branch=None), "detached"),
                          (dict(sessions=[("cecelia-56", "busy")]), "session cecelia-56"),
-                         (dict(changes=2), "2 uncommitted"), (dict(stashes=1), "stash"),
+                         (dict(clashes=("a", "b", "c")), "3 uncommitted files that origin/main changes too (a, b, …)"),
+                         (dict(clashes=None), "couldn't read"), (dict(stashes=1), "stash"),
                          (dict(local_commits=True), "commits that aren't"), (dict(behind=0), "up to date")):
             go, why = self.go(**kw)
             self.assertFalse(go, kw)
@@ -534,15 +535,22 @@ class AdvancePrimaryTest(unittest.TestCase):
         _git("commit", "-qm", "one", cwd=self.primary)
         _git("push", "-q", "origin", "HEAD:main", cwd=self.primary)
         _git("clone", "-q", str(origin), str(other), cwd=self.tmp)
-        (other / "g.txt").write_text("landed\n", encoding="utf-8")
-        _git("add", "g.txt", cwd=other)
-        _git("commit", "-qm", "landed", cwd=other)
-        _git("push", "-q", "origin", "HEAD:main", cwd=other)
-        _git("fetch", "-q", "origin", cwd=self.primary)
+        self.other = other
+        self.land("g.txt")
         self.sessions = []
         patcher = mock.patch.object(P, "live_sessions", lambda: self.sessions)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def land(self, name):
+        (self.other / name).write_text("landed\n", encoding="utf-8")
+        _git("add", name, cwd=self.other)
+        _git("commit", "-qm", "landed", cwd=self.other)
+        _git("push", "-q", "origin", "HEAD:main", cwd=self.other)
+        _git("fetch", "-q", "origin", cwd=self.primary)
+
+    def kept(self, hours):
+        return P.main_kept(str(self.primary), self.sessions, time.time() + hours * 3600)
 
     def at_origin(self):
         rev = lambda r: subprocess.run(["git", "rev-parse", r], cwd=str(self.primary), capture_output=True,
@@ -556,11 +564,34 @@ class AdvancePrimaryTest(unittest.TestCase):
         self.assertTrue(self.at_origin())
         self.assertTrue((self.primary / "notes.txt").exists())
 
-    def test_a_tracked_edit_keeps_it_and_the_edit(self):
-        (self.primary / "f.txt").write_text("editing\n", encoding="utf-8")
-        self.assertIn("1 uncommitted change", P.advance_primary(str(self.primary)))
-        self.assertFalse(self.at_origin())
-        self.assertEqual((self.primary / "f.txt").read_text(encoding="utf-8"), "editing\n")
+    def test_it_fast_forwards_past_an_edit_main_does_not_touch_staged_or_not(self):
+        for staged in (False, True):
+            (self.primary / "f.txt").write_text("editing\n", encoding="utf-8")
+            if staged:
+                self.land("later.txt")
+                _git("add", "f.txt", cwd=self.primary)
+            line = P.advance_primary(str(self.primary))
+            self.assertTrue(line.startswith("advanced main"), line)
+            self.assertTrue(self.at_origin())
+            self.assertEqual((self.primary / "f.txt").read_text(encoding="utf-8"), "editing\n")
+
+    def test_an_edit_or_an_untracked_file_main_changes_too_keeps_it(self):
+        self.land("f.txt")
+        for name in ("f.txt", "g.txt"):   # tracked here; untracked here, new on main
+            (self.primary / name).write_text("mine\n", encoding="utf-8")
+            self.assertIn(name, P.advance_primary(str(self.primary)))
+            self.assertFalse(self.at_origin())
+            self.assertEqual((self.primary / name).read_text(encoding="utf-8"), "mine\n")
+
+    def test_the_console_is_told_once_a_night_went_by_without_the_update(self):
+        (self.primary / "g.txt").write_text("mine\n", encoding="utf-8")
+        self.assertEqual(self.kept(hours=20), "")
+        self.assertEqual(self.kept(hours=40), "cecelia-feijoa is 1 commit behind origin/main: "
+                                              "1 uncommitted file that origin/main changes too (g.txt)")
+        (self.primary / "g.txt").unlink()
+        self.assertEqual(self.kept(hours=40), "cecelia-feijoa is 1 commit behind origin/main")
+        P.advance_primary(str(self.primary))
+        self.assertEqual(self.kept(hours=40), "")
 
     def test_a_local_commit_keeps_it(self):
         (self.primary / "h.txt").write_text("local\n", encoding="utf-8")
