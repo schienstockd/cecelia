@@ -1,0 +1,428 @@
+"""The work list `pixi run recital-console` opens with: one row per piece of work, not per session.
+
+A piece of work is a PR, or a session's branch before its PR, or else the session itself; the sessions
+on it are details of its row. `gather` reads GitHub, git, Claude Code's session files and the parked
+records (seconds, so the console runs it in a thread); `build` is the pure join, so tests drive it with
+made-up rows. All that is stored is what the maintainer says with a key: a hold, or "done"
+(`<state dir>/work/`). Design: `docs/todo/WORK_LIST_PLAN.md`.
+"""
+from __future__ import annotations
+
+import dataclasses
+import datetime as _dt
+import itertools
+import json
+import pathlib
+import re
+import typing as _t
+
+from cecelia.utils.atomic_io import write_atomic, write_json_atomic
+
+from . import park
+from .agents import AgentRow, agent_rows, ci_state, pr_by_branch
+from .auto_run import parse_time
+from .claude_sessions import claude_home, job_state, live_sessions
+from .git_context import branch_worktrees, merge_conflicts, merged_prs_since, pr_url_state, recent_prs
+from .state import state_dir
+
+#: The sections, in the order they are drawn.
+NEEDS_YOU, STUCK, RUNNING, PARKED, HOLD, MERGED, ENDED, IDLE = (
+    "waiting for you", "stuck", "running", "parked", "on hold", "merged", "ended, not finished", "idle")
+PARKED_WHY = "goes on at the release"
+SECTIONS = (NEEDS_YOU, STUCK, RUNNING, PARKED, IDLE, HOLD, MERGED, ENDED)
+#: Those over with, which the list folds into one line.
+TO_LOOK_OVER = (MERGED, ENDED)
+
+#: The PR states nothing more happens to.
+_OVER = ("MERGED", "CLOSED")
+
+
+@dataclasses.dataclass(frozen=True)
+class Job:
+    """A background session as Claude Code last wrote it (`jobs/<id>/state.json`), running or ended."""
+    session_id: str
+    name: str
+    prs: frozenset[int] = frozenset()
+    blocked: str | None = None   # what it says it needs, while it is blocked on the maintainer
+
+
+@dataclasses.dataclass(frozen=True)
+class Work:
+    key: str                  # names its note file: `pr-3536`, `session-<id>`
+    section: str
+    title: str
+    why: str = ""             # where it stands, in a few words
+    pr: int | None = None
+    notes: tuple[str, ...] = ()
+    session_id: str = ""      # the conversation `Enter` opens
+    session_name: str = ""
+    bg: bool = False          # that conversation has no window, so it can be opened here
+    branch: str = ""
+    worktree: str = ""        # the folder of the checkout it is in
+    asks: tuple[str, ...] = ()   # every question of that conversation's last reply
+    stamp: str = ""           # what a "done" was given for: it counts only while this is the same
+
+
+# ── What the maintainer said ────────────────────────────────────────────────────────────────
+
+def notes_dir() -> pathlib.Path:
+    return state_dir() / "work"
+
+
+def load_notes(folder: pathlib.Path | None = None) -> dict[str, dict]:
+    """Every saved note by row key; an unreadable file is skipped."""
+    out = {}
+    for path in (folder or notes_dir()).glob("*.json"):
+        try:
+            note = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(note, dict):
+            out[path.stem] = note
+    return out
+
+
+def save_note(key: str, note: dict | None, folder: pathlib.Path | None = None) -> None:
+    """Save the row's note; None removes it."""
+    folder = folder or notes_dir()
+    if note is None:
+        (folder / f"{key}.json").unlink(missing_ok=True)
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(folder / f"{key}.json", note)
+
+
+def hold_note(reason: str) -> dict:
+    """A hold; `until #3511` in the reason ends it when that PR is merged."""
+    until = re.search(r"\buntil #(\d+)", reason)
+    return {"hold": reason.strip() or "no reason given", "until": int(until[1]) if until else None}
+
+
+def started(folder: pathlib.Path | None = None) -> _dt.datetime:
+    """When the list was first opened here. Work that ended before is not loaded as a backlog."""
+    folder = folder or notes_dir()
+    path = folder / "started"
+    try:
+        return _dt.datetime.fromisoformat(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        now = _dt.datetime.now(_dt.timezone.utc)
+        folder.mkdir(parents=True, exist_ok=True)
+        with write_atomic(path) as f:
+            f.write(now.isoformat())
+        return now
+
+
+def follow_holds(works: _t.Iterable[Work], folder: pathlib.Path | None = None) -> None:
+    """Move a session's hold to the PR it has opened since: the work is the same, its row's key is not."""
+    works = list(works)
+    notes, rows = load_notes(folder), {w.key for w in works}
+    for w in works:
+        old = f"session-{w.session_id}"
+        if w.pr and w.stamp == "OPEN" and old not in rows and (notes.get(old) or {}).get("hold"):
+            if w.key not in notes:
+                save_note(w.key, notes[old], folder)
+            save_note(old, None, folder)
+
+
+def settle(folder: pathlib.Path | None = None, off_main: _t.Container[int] = (),
+           state_of: _t.Callable[[str], str | None] = pr_url_state) -> None:
+    """Remove each hold whose PR has merged, but not while that PR is only in another PR's branch
+    (`off_main`). The PR itself is asked, however old: the hold would come back once that PR has left the
+    newest ones."""
+    for key, note in load_notes(folder).items():
+        if note.get("until") and note["until"] not in off_main and state_of(str(note["until"])) == "MERGED":
+            save_note(key, None, folder)
+
+
+# ── Reading ─────────────────────────────────────────────────────────────────────────────────
+
+def _when(ts: object) -> _dt.datetime:
+    return parse_time(ts) or _dt.datetime.min.replace(tzinfo=_dt.timezone.utc)
+
+
+def read_jobs(since: _dt.datetime, home: pathlib.Path | None = None) -> list[Job]:
+    """The background sessions, with the PRs each opened. One that asks for something counts only if it
+    has written since `since`; one that opened a PR always does, so an old PR still finds its session."""
+    out = []
+    for path in ((home or claude_home()) / "jobs").glob("*/state.json"):
+        state = job_state(path.parent.name, home)
+        try:
+            prs = frozenset(int(c["id"]) for c in state.get("children") or ()
+                            if c.get("kind") == "pr" and str(c.get("id")).isdigit())
+            # `blocked` alone is also a session resumed with no message: idle, nothing asked
+            blocked = state.get("state") == "blocked" and state.get("needs") and _when(state.get("updatedAt")) >= since
+            job = Job(str(state["sessionId"]), str(state.get("name") or path.parent.name), prs,
+                      str(state["needs"]) if blocked else None)
+        except (KeyError, TypeError, AttributeError):   # unreadable, or not the shape we know
+            continue
+        if job.prs or job.blocked:
+            out.append(job)
+    return out
+
+
+class Conflicts:
+    """Which pairs of open PRs conflict with each other, though each merges with `main`: GitHub tests
+    a PR only against its base. A pair is tested once per pair of heads."""
+
+    def __init__(self, test: _t.Callable[[str, str], list[str] | None] = merge_conflicts):
+        self._test = test
+        self._seen: dict[tuple[str, str], list[str] | None] = {}
+
+    def pairs(self, prs: _t.Iterable[dict]) -> dict[int, list[tuple[int, list[str]]]]:
+        """`{PR: [(the other PR, conflicting files)]}`. A PR that conflicts with its base is left out
+        (its row says so already); a pair whose commits aren't in this clone is unknown, not clean."""
+        heads = [(p["number"], p["headRefOid"]) for p in prs
+                 if p.get("state") == "OPEN" and p.get("headRefOid") and p.get("mergeable") != "CONFLICTING"]
+        out: dict[int, list[tuple[int, list[str]]]] = {}
+        seen = {}
+        for (a, sha_a), (b, sha_b) in itertools.combinations(sorted(heads), 2):
+            pair = (sha_a, sha_b)
+            files = self._seen.get(pair)
+            seen[pair] = files = files if files is not None else self._test(*pair)
+            if files:
+                out.setdefault(a, []).append((b, files))
+                out.setdefault(b, []).append((a, files))
+        self._seen = seen
+        return out
+
+
+def questions(session_id: str, home: pathlib.Path | None = None) -> list[str]:
+    """The lines of the session's last reply that end in `?`: what it asks, also when it goes on after
+    the question. [] once anything was typed after that reply."""
+    turn = park._last_turn(session_id, home) or {}
+    if turn.get("type") != "assistant":
+        return []
+    text = "\n".join(str(b.get("text") or "") for b in (turn.get("message") or {}).get("content") or []
+                     if isinstance(b, dict) and b.get("type") == "text")
+    lines = (line.strip().strip("*_`> ") for line in text.splitlines())
+    return [re.sub(r"[*`]", "", line) for line in lines if line.rstrip(")").endswith("?")]
+
+
+class Snapshot(_t.NamedTuple):
+    """One reading: the rows before the maintainer's notes."""
+    works: list[Work]
+    at: _dt.datetime | None = None   # when it was read
+
+
+def gather(conflicts: Conflicts, folder: pathlib.Path | None = None) -> Snapshot | None:
+    """The list as it stands now, or None when GitHub can't be asked (the console keeps the last one)."""
+    newest = recent_prs()
+    opened = recent_prs(limit=200, state="open")   # every open one, however old
+    since = started(folder)
+    # Every one merged since, however many: `d` and nothing else takes one off the list.
+    landed = merged_prs_since(since.date().isoformat(), limit=1000,
+                              fields="number,title,headRefName,baseRefName,state,mergedAt")
+    if newest is None or opened is None or landed is None:
+        return None
+    prs = list({p["number"]: p for p in (*landed, *newest, *opened)}.values())
+    prs.sort(key=lambda p: -p["number"])
+    by_branch = pr_by_branch(prs)
+    settle(folder, {p["number"] for p in prs if p.get("state") == "MERGED" and not _reached_main(p, by_branch)})
+    records = park.load()
+    sessions = live_sessions() or []
+    busy = {s.session_id for s in sessions if s.status == "busy"}
+    stops = {s.session_id: stop.message for s in sessions
+             if s.session_id not in busy and (stop := park.limit_stop(s.session_id)) and stop.limit}
+    waiting = park.waiting_on_you(records, busy)
+    # One released before the list began that asks nothing isn't news: folded, not dropped.
+    left = [(r, why) for r, why in waiting if why == park.NO_PR
+            and not any(_when(x.get("at")) >= since for x in r.get("releases") or ())]
+    asked = [x for x in waiting if x not in left]
+    works = build(prs, agent_rows(sessions, [], prs), jobs=read_jobs(since), conflicts=conflicts.pairs(prs),
+                  parked=[r for r in records if park.waiting(r)], stalled=park.stalled(records, busy), asked=asked,
+                  limit_stops=stops, since=since, left=left, worktrees=branch_worktrees(),
+                  asks={s.session_id: q for s in sessions if s.session_id not in busy and (q := questions(s.session_id))})
+    follow_holds(works, folder)
+    return Snapshot(works, _dt.datetime.now(_dt.timezone.utc))
+
+
+# ── The join ────────────────────────────────────────────────────────────────────────────────
+
+def _session_state(rows: _t.Sequence[AgentRow], jobs: _t.Sequence[Job], limit_stops: _t.Mapping[str, str],
+                   stalled: _t.Mapping[str, str], asked: _t.Mapping[str, str],
+                   asks: _t.Mapping[str, _t.Sequence[str]]) -> tuple[str, str, str] | None:
+    """(section, why, session id) from the sessions on one piece of work, most urgent first, or None
+    when they say nothing: all ended or idle."""
+    ended = [j for j in jobs if all(j.session_id != r.session_id for r in rows)]
+    for r in rows:
+        if asks.get(r.session_id):
+            first, *more = asks[r.session_id]
+            return NEEDS_YOU, (f"({len(more) + 1} questions) " if more else "") + first, r.session_id
+    for sid in [r.session_id for r in rows] + [j.session_id for j in ended]:
+        if sid in asked:
+            return NEEDS_YOU, asked[sid], sid
+    for j in ended:
+        if j.blocked:
+            return NEEDS_YOU, j.blocked, j.session_id
+    for r in rows:
+        if r.session_id in limit_stops and not r.bg:   # only typing in its window makes it go on
+            return NEEDS_YOU, "usage limit: continue it in its window", r.session_id
+    for sid in [r.session_id for r in rows] + [j.session_id for j in ended]:
+        if sid in stalled:   # it resumes by itself, unless it is out of resumes
+            return RUNNING if "resumable" in stalled[sid] else STUCK, stalled[sid], sid
+    for r in rows:
+        if r.status != "idle":
+            return RUNNING, "working" if r.status == "busy" else "waits for a command it runs", r.session_id
+    return None
+
+
+def _failed_checks(pr: dict) -> int:
+    return sum(ci_state([c]) == "fail" for c in pr.get("statusCheckRollup") or ())
+
+
+def _pr_state(pr: dict, by_branch: _t.Mapping[str, dict]) -> tuple[str, str]:
+    """(section, why) from GitHub alone. Only what is known to run reads as running."""
+    ci = ci_state(pr.get("statusCheckRollup") or ())
+    if pr.get("mergeable") == "CONFLICTING":
+        return STUCK, f"conflicts with {pr.get('baseRefName') or 'main'}"
+    if ci == "fail":
+        n = _failed_checks(pr)
+        return STUCK, f"{n} check{'s' if n != 1 else ''} red"
+    if ci == "running":
+        return RUNNING, "checks running"
+    if pr.get("isDraft"):
+        return STUCK, "a draft"
+    if pr.get("autoMergeRequest"):
+        return RUNNING, "merges by itself"
+    base = pr.get("baseRefName") or "main"
+    if base != "main":
+        under = by_branch.get(base)
+        return STUCK, f"merge #{under['number']} first" if under and under.get("state") == "OPEN" else f"goes into {base}, not main"
+    if ci is None:
+        return STUCK, "no checks ran"
+    if pr.get("mergeable") != "MERGEABLE":
+        return RUNNING, "GitHub is still checking for conflicts"
+    return NEEDS_YOU, "green, not set to merge"
+
+
+def _reached_main(pr: dict, by_branch: _t.Mapping[str, dict]) -> bool:
+    """Whether a merged PR's work is on `main`: a stacked one is only once the PR it went into has
+    merged, and only if that happened after it."""
+    seen = set()
+    while (base := pr.get("baseRefName") or "main") != "main":
+        under = by_branch.get(base)
+        if (base in seen or under is None or under.get("state") != "MERGED"
+                or _when(under.get("mergedAt")) < _when(pr.get("mergedAt"))):
+            return False
+        seen.add(base)
+        pr = under
+    return True
+
+
+def apply_notes(snap: Snapshot, notes: _t.Mapping[str, dict]) -> list[Work]:
+    """The rows in the order of `SECTIONS`, with the maintainer's holds on them and without what they
+    marked done. A "done" ends when the row has changed; `settle` ends a hold."""
+    out = []
+    for work in snap.works:
+        note = notes.get(work.key) or {}
+        if note.get("done") is not None and note["done"] == work.stamp:
+            continue
+        if note.get("hold"):
+            work = dataclasses.replace(work, section=HOLD, why=note["hold"])
+        out.append(work)
+    order = {s: i for i, s in enumerate(SECTIONS)}
+    return sorted(out, key=lambda w: (order[w.section], -(w.pr or 0), w.title))
+
+
+def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.datetime,
+          jobs: _t.Sequence[Job] = (),
+          conflicts: _t.Mapping[int, _t.Sequence[tuple[int, _t.Sequence[str]]]] | None = None,
+          parked: _t.Sequence[dict] = (), stalled: _t.Sequence[tuple[dict, str]] = (),
+          asked: _t.Sequence[tuple[dict, str]] = (), limit_stops: _t.Mapping[str, str] | None = None,
+          asks: _t.Mapping[str, _t.Sequence[str]] | None = None, left: _t.Sequence[tuple[dict, str]] = (),
+          worktrees: _t.Mapping[str, str] | None = None) -> list[Work]:
+    """Every piece of work once. `prs` is newest first."""
+    conflicts, asks, worktrees = conflicts or {}, asks or {}, worktrees or {}
+    stalled_by = {r["session"]: why for r, why in stalled}
+    asked_by = {r["session"]: why for r, why in asked}
+    by_branch = pr_by_branch(prs)
+    live = {r.session_id for r in rows}
+    out: list[Work] = []
+    placed: set[str] = set()   # sessions that have a row
+
+    def told(row_sessions: _t.Sequence[AgentRow], row_jobs: _t.Sequence[Job]) -> tuple[str, str, str] | None:
+        return _session_state(row_sessions, row_jobs, limit_stops or {}, stalled_by, asked_by, asks)
+
+    for pr in prs:
+        n, branch = pr["number"], pr.get("headRefName") or ""
+        on = [r for r in rows if r.branch == branch and r.pr == n]
+        opened = [j for j in jobs if n in j.prs]
+        owners = [j for j in opened if j.session_id not in live or any(j.session_id == r.session_id for r in on)]
+        away = len(opened) > len(owners)   # it is live on other work, where it has a row of its own
+        open_ = pr.get("state") == "OPEN"
+        if not open_ and (pr.get("state") != "MERGED" or _when(pr.get("mergedAt")) < since):
+            continue
+        here = {x.session_id for x in (*on, *owners)}
+        waits = next((r for r in parked if r["session"] in here   # by branch only if it isn't live elsewhere
+                      or (r.get("branch") == branch and r["session"] not in live)), None) if open_ else None
+        said = told(on, owners) if open_ else None
+        notes_: list[str] = []
+        if open_:
+            section, why = _pr_state(pr, by_branch)
+            if said and (said[0] == NEEDS_YOU or section == STUCK or said[0] == STUCK):
+                # A question outranks everything; a session at work on a red PR is what moves it.
+                section, why = said[0], f"{why}, {said[1]}" if section == STUCK else said[1]
+            elif said and section == NEEDS_YOU:
+                section, why = RUNNING, f"green, {said[1]}"
+            if waits is not None:
+                placed.add(waits["session"])
+                if section != NEEDS_YOU:
+                    section, why = PARKED, why
+            if section == STUCK and not said:
+                why += (", its session is idle" if on else ", its session ended" if owners else
+                        ", its session is on other work" if away else ", no session on it")
+            notes_ += [f"conflicts with #{m} in {files[0]}" + (f" and {len(files) - 1} more" if len(files) > 1 else "")
+                       for m, files in conflicts.get(n, ())]
+            notes_ += [f"also holds #{p['number']}" for p in prs if p.get("state") == "MERGED"
+                       and p.get("baseRefName") == branch and not _reached_main(p, by_branch)]
+        elif _reached_main(pr, by_branch):
+            section, why = MERGED, "merged"
+        else:
+            base = pr.get("baseRefName") or ""
+            if (by_branch.get(base) or {}).get("state") == "OPEN":
+                continue   # the PR it went into names it
+            section, why = STUCK, f"merged into {base}, not main"
+        owner = said[2] if said else on[0].session_id if on else owners[0].session_id if owners else ""
+        window = next((r for r in on if r.session_id == owner), None)
+        job = next((j for j in owners if j.session_id == owner), None)
+        out.append(Work(f"pr-{n}", section, pr.get("title") or branch, why, n, tuple(notes_), owner,
+                 window.name if window else job.name if job else "", bool(window.bg if window else job),
+                 branch,
+                 next((r.worktree for r in on if r.worktree), None) or worktrees.get(branch, ""),
+                 tuple(asks.get(owner, ())), pr.get("state") or ""))
+        if open_:   # a merged PR's session keeps its own row: it may ask something, or be on the next task
+            placed |= {r.session_id for r in on} | {j.session_id for j in owners}
+
+    for r in rows:
+        if r.session_id in placed or r.auto or not r.readable:
+            continue
+        own = [j for j in jobs if j.session_id == r.session_id]
+        waits = next((x for x in parked if x["session"] == r.session_id), None)
+        said = told([r], own)
+        recap = " ".join((r.recap[1] if r.recap else "").split())
+        over = r.pr is not None and r.pr_state in _OVER
+        section, why = (said[0], said[1]) if said else (
+            IDLE, (f"{r.pr_state.lower()} · " if over else "") + (recap or "nothing asked"))
+        if waits is not None and section != NEEDS_YOU:
+            section, why = PARKED, PARKED_WHY
+        out.append(Work(f"session-{r.session_id}", section, r.name, why, r.pr if over else None, (),
+                 r.session_id, r.name, r.bg, r.branch or "", r.worktree or "", tuple(asks.get(r.session_id, ())),
+                 r.recap[0] if r.recap else r.status))
+        placed.add(r.session_id)
+
+    # Sessions that run nowhere now: what they left must not vanish with them.
+    ended = [(r["session"], r.get("name"), PARKED, PARKED_WHY) for r in parked]
+    ended += [(r["session"], r.get("name"), NEEDS_YOU, why) for r, why in asked]
+    ended += [(r["session"], r.get("name"), ENDED, why) for r, why in left]
+    ended += [(r["session"], r.get("name"), RUNNING if "resumable" in why else STUCK, why) for r, why in stalled]
+    ended += [(j.session_id, j.name, NEEDS_YOU, j.blocked) for j in jobs if j.blocked]
+    branch_of = {r["session"]: r.get("branch") or "" for r in (*parked, *(r for r, _ in (*asked, *left, *stalled)))}
+    for sid, name, section, why in ended:
+        if sid and sid in placed:
+            continue
+        placed.add(sid)
+        name = name or sid[:8] or "a parked ask"
+        opens = "" if section == PARKED else sid   # a parked one may never have run in the background
+        out.append(Work(f"session-{sid or name}", section, name, why or "", None, (), opens, name, bool(opens),
+                        branch := branch_of.get(sid, ""), worktrees.get(branch, ""), (), why or ""))
+    return out

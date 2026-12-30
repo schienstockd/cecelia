@@ -337,6 +337,10 @@ def asks_you(rec: dict, home: pathlib.Path | None = None) -> str | None:
     return str(job.get("needs") or job.get("detail") or "blocked, no reason given") if job.get("state") == "blocked" else None
 
 
+#: What `needs_you` says of a session that asks nothing.
+NO_PR = "ended without a PR"
+
+
 def needs_you(rec: dict, home: pathlib.Path | None = None) -> str | None:
     """Why a released session that ended needs the maintainer, or None: what it asks (`asks_you`), or that it
     ended without opening a PR."""
@@ -344,7 +348,7 @@ def needs_you(rec: dict, home: pathlib.Path | None = None) -> str | None:
     if asked or waiting(rec) or rec.get("finished") or not rec.get("session") or limit_stop(rec["session"], home) is not None:
         return asked
     job = _job(rec, home)
-    return "ended without a PR" if job.get("state") == "done" and not _job_prs(job) else None
+    return NO_PR if job.get("state") == "done" and not _job_prs(job) else None
 
 
 def waiting_on_you(records: _t.Iterable[dict], busy: _t.Container[str] = (),
