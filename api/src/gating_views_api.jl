@@ -232,10 +232,7 @@ function api_gating_cells_image(req::HTTP.Request)
             return _gerr(422, "$p is a $pt population (tracks or branches, not cells) — this view draws " *
                               "cell populations; gate_stats reads it")
         m = get!(() -> _live_map(img, vn, pt), maps, pt)
-        if !(is_root(p) || has_pop(m, p))
-            return isempty(get(q, "popType", "")) ? _pop_not_found_in(_pop_paths_any_type(img, vn), p) :
-                                                    _pop_not_found(m, p; img, any_type = true)
-        end
+        (is_root(p) || has_pop(m, p)) || return _pop_not_found(m, p; img, any_type = true)
         map_of[p] = m
     end
     lp = img_labels_path(img, vn)
