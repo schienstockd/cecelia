@@ -26,7 +26,7 @@
  */
 
 import { roundTicks } from '../utils/niceStep'
-import type { TrackPathMap } from './trackPaths'
+import { plainTrackId, trackKeySource, trackKeysOf, type TrackPathMap, type TrackKeySource } from './trackPaths'
 import type { TrackIssue } from '../lib/trackCorrection'
 
 /**
@@ -158,21 +158,73 @@ export const ORDER_LABEL: Record<LaneOrder, string> = {
  * Every comparator ends in the track id, so the order is TOTAL. Without that tiebreak the lane order
  * of, say, 40 equally-severe tracks depends on `Object.entries` iteration order, and a lane that
  * moves between two renders of identical data is the kind of flicker nobody can reproduce on purpose.
+ *
+ * A pooled group's keys are `source:id` (`track_group_paths`): the id after the last `:` sorts, and the
+ * whole key settles two sources' equal ids.
  */
 export function orderLanes(
   lanes: readonly Lane[], order: LaneOrder, severity: Record<string, number> = {},
 ): Lane[] {
-  const id = (l: Lane) => Number(l.track) || 0
+  const id = (l: Lane) => Number(plainTrackId(l.track)) || 0
+  const byId = (a: Lane, b: Lane) => id(a) - id(b) || (a.track < b.track ? -1 : a.track > b.track ? 1 : 0)
   const cmp: Record<LaneOrder, (a: Lane, b: Lane) => number> = {
     // 'pair' is not a comparator — it is a GROUPING, handled by `orderLanesByPair`. Falling back to
     // `start` here keeps `orderLanes` total for every value of the type.
-    pair: (a, b) => a.t0 - b.t0 || id(a) - id(b),
-    start: (a, b) => a.t0 - b.t0 || id(a) - id(b),
-    length: (a, b) => b.nFrames - a.nFrames || id(a) - id(b),
-    severity: (a, b) => (severity[b.track] ?? 0) - (severity[a.track] ?? 0) || id(a) - id(b),
-    track: (a, b) => id(a) - id(b),
+    pair: (a, b) => a.t0 - b.t0 || byId(a, b),
+    start: (a, b) => a.t0 - b.t0 || byId(a, b),
+    length: (a, b) => b.nFrames - a.nFrames || byId(a, b),
+    severity: (a, b) => (severity[b.track] ?? 0) - (severity[a.track] ?? 0) || byId(a, b),
+    track: (a, b) => byId(a, b),
   }
   return [...lanes].sort(cmp[order] ?? cmp.start)
+}
+
+// ── the selection ───────────────────────────────────────────────────────────
+// It is stored as plain track ids per segmentation (`stores/correctionCockpit.ts`), where the Viewer
+// picks panel reads and writes it. The lanes of a pooled group are `source:id`, so it is translated
+// both ways; two lanes can be one track (one segmentation under two populations).
+
+/** The lanes selected, from the ids stored for each segmentation of the group, in the order stored: picked first, first. */
+export const selectedLanes = (
+  keys: readonly string[], sources: readonly TrackKeySource[], imageUid: string,
+  idsIn: (valueName: string) => readonly string[],
+): string[] => [...new Set(sources.map(s => s.valueName))].flatMap(valueName => {
+  const ids = idsIn(valueName)
+  const at = (key: string) => ids.indexOf(plainTrackId(key))
+  return trackKeysOf(keys, sources, { imageUid, valueName, ids }).sort((a, b) => at(a) - at(b))
+})
+
+/** What to store for these lanes: every segmentation of the group, so one that lost its last lane empties. */
+export function storedSelection(
+  keys: readonly string[], sources: readonly TrackKeySource[],
+): Record<string, string[]> {
+  const out: Record<string, string[]> = Object.fromEntries(sources.map(s => [s.valueName, []]))
+  for (const k of keys) {
+    const ids = out[trackKeySource(k, sources)?.valueName ?? '']
+    if (ids && !ids.includes(plainTrackId(k))) ids.push(plainTrackId(k))
+  }
+  return out
+}
+
+const trackOf = (key: string, sources: readonly TrackKeySource[]): string =>
+  `${trackKeySource(key, sources)?.valueName ?? ''}:${plainTrackId(key)}`
+
+/** The segmentation to correct: the one the selected lanes are of, else (none, or several) `current`. */
+export function selectedSegmentation(
+  keys: Iterable<string>, sources: readonly TrackKeySource[], current: string,
+): string {
+  const vns = new Set([...keys].map(k => trackKeySource(k, sources)?.valueName ?? current))
+  return vns.size === 1 ? [...vns][0] : current
+}
+
+/** One lane per track, to count and name tracks rather than lanes. */
+export function oneLanePerTrack(keys: Iterable<string>, sources: readonly TrackKeySource[]): Set<string> {
+  const first = new Map<string, string>()
+  for (const k of keys) {
+    const track = trackOf(k, sources)
+    if (!first.has(track)) first.set(track, k)
+  }
+  return new Set(first.values())
 }
 
 // ── filtering ───────────────────────────────────────────────────────────────
@@ -378,6 +430,12 @@ export function selectionOverlaps(
   }
   return out
 }
+
+/** `selectionOverlaps` between different TRACKS: two lanes of one track always share it, and say nothing
+ *  about a join. Every lane counts, since populations can split a track's frames between its lanes. */
+export const trackOverlaps = (
+  lanes: readonly Lane[], selected: ReadonlySet<string>, sources: readonly TrackKeySource[],
+) => selectionOverlaps(lanes, selected).filter(o => trackOf(o.a, sources) !== trackOf(o.b, sources))
 
 // ── geometry ────────────────────────────────────────────────────────────────
 

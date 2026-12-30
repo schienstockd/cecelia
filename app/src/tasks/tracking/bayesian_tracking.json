@@ -117,7 +117,7 @@
       "max": 1.0,
       "step": 0.01,
       "default": 0.8,
-      "tip": "How readily a detection joins a track; higher links longer steps, 1 crashes btrack"
+      "tip": "How readily a detection joins a track; higher links longer steps"
     },
     {
       "key": "advanced",

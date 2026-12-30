@@ -59,7 +59,7 @@ import { answerTrackFlag } from '../../lib/trackFlagAnswer'
 import { useWaitingEdits } from '../../composables/useWaitingEdits'
 import { useCorrectionCockpitStore, trackSetKey } from '../../stores/correctionCockpit'
 import { useSettingsStore } from '../../stores/settings'
-import type { TrackPathMap } from '../../plots/trackPaths'
+import { trackKeysOf, type TrackPathMap, type TrackKeySource } from '../../plots/trackPaths'
 import { escapeClearsSelection } from '../../utils/typingTarget'
 import { openViewerWindow } from '../../utils/viewerWindow'
 
@@ -67,7 +67,7 @@ import { openViewerWindow } from '../../utils/viewerWindow'
 interface PathsGroup {
   key: string; label: string; imageUids?: string[]; valueName?: string
   tracked?: boolean; total?: number; shown?: number; timeStep?: number | null
-  paths?: TrackPathMap
+  paths?: TrackPathMap; sources?: TrackKeySource[]
 }
 import { plotTheme } from '../../plots/overlays'
 import { usePlotDark } from '../../composables/usePlotDark'
@@ -75,8 +75,8 @@ import { tokenColour } from '../../utils/colour'
 import { TRACK_TONE, NEUTRAL, PAPER_INK_DIM, PAPER_BORDER, WHITE } from '../../plots/fixedColours'
 import {
   buildLanes, frameDomain, orderLanes, filterLanes, laneWindow, windowNote,
-  issueMarkers, laneSeverity, candidateTracks, selectionOverlaps,
-  joinPairs, orderLanesByPair, joinLinks,
+  issueMarkers, laneSeverity, candidateTracks, trackOverlaps,
+  joinPairs, orderLanesByPair, joinLinks, selectedLanes, storedSelection, oneLanePerTrack, selectedSegmentation,
   frameToX, laneY, runRects, hitTest, frameTicks, laneSummary, schemeCsvRows,
   buildDetectionsLane, detectionRects, detectionHit,
   ORDER_LABEL, DEFAULT_LANE_H, DEFAULT_BAR_H,
@@ -150,20 +150,27 @@ const gapsOnly = computed(() => !!props.state.gapsOnly)
 // publisher would clobber the store with `[]` — "Read is a no-op in the cockpit". .
 const cockpit = useCorrectionCockpitStore()
 const setKey = computed(() => trackSetKey(props.projectUid, imageUid.value, valueName.value))
+const sources = ref<TrackKeySource[]>([])
+const pooled = computed(() => sources.value.length > 1)
+/** The segmentations whose tracks are on the lanes. */
+const shownNames = computed(() => pooled.value ? [...new Set(sources.value.map(s => s.valueName))]
+  : valueName.value ? [valueName.value] : [])
+const storeKey = (vn: string) => trackSetKey(props.projectUid, imageUid.value, vn)
 const selected = computed(() => {
-  const k = setKey.value
-  if (!k) return new Set<string>()
-  return new Set(cockpit.state(k).selectedTracks)
+  const ids = (vn: string) => cockpit.state(storeKey(vn)).selectedTracks
+  return new Set(pooled.value ? selectedLanes(Object.keys(paths.value), sources.value, imageUid.value, ids)
+                              : ids(valueName.value))
 })
-function setSelected(ids: string[]) {
-  const k = setKey.value
-  if (k) cockpit.setSelectedTracks(k, ids)
+const selectedOnce = computed(() => oneLanePerTrack(selected.value, sources.value))
+function setSelected(keys: string[]) {
+  const byVn = pooled.value ? storedSelection(keys, sources.value) : { [valueName.value]: keys }
+  for (const [vn, ids] of Object.entries(byVn)) cockpit.setSelectedTracks(storeKey(vn), ids)
   // Clearing the LANE selection releases the viewer highlight too. A user's mental model here is
   // "these lanes ↔ what the viewer is showing" — leaving the highlight alone after Clear made the
   // viewer keep narrowing to tracks that were no longer selected, and the ribbons never came back.
   // The footer × still exists for the rare "keep highlight, clear lanes" case (users who want it
   // will pick a different lane first; Show then replaces the highlight).
-  if (!ids.length && viewerStore.trackHighlight) viewerStore.setTrackHighlight(null)
+  if (!keys.length && viewerStore.trackHighlight) viewerStore.setTrackHighlight(null)
 }
 
 const paths = ref<TrackPathMap>({})
@@ -226,11 +233,12 @@ const links = computed(() => joinLinks(win.value.lanes, pairs.value))
 
 // The pairwise overlaps inside the selection — Decision 4 made visible. Named pairs, not a boolean:
 // "these two of your four share frames" is useful and "your selection overlaps" is not.
-const overlaps = computed(() => selectionOverlaps(win.value.lanes, selected.value))
+// Over every lane, not the page: the selection isn't limited to it. The bands skip lanes off the page.
+const overlaps = computed(() => trackOverlaps(allLanes.value, selected.value, sources.value))
 const selSummary = computed(() => {
-  const n = selected.value.size
+  const n = selectedOnce.value.size
   if (!n) return ''
-  if (n === 1) return `Track ${[...selected.value][0]} selected`
+  if (n === 1) return `Track ${[...selectedOnce.value][0]} selected`
   if (!overlaps.value.length) return `${n} tracks selected — no shared frames`
   const o = overlaps.value[0]
   const span = o.spans[0].t0 === o.spans[0].t1 ? `frame ${o.spans[0].t0}`
@@ -286,7 +294,7 @@ const summary = computed(() => {
  * every await) — three requests in a row would otherwise let an old reply overwrite the lanes.
  */
 const runLoad = debouncedLatest<void>(async (_a, isCurrent, signal) => {
-  if (!props.projectUid || !imageUid.value) { paths.value = {}; meta.value = null; return }
+  if (!props.projectUid || !imageUid.value) { paths.value = {}; sources.value = []; meta.value = null; return }
   error.value = ''
   // the same request shape as the other two track views (`cohortParams`), so the population manager's
   // selection means the same thing on every panel of this canvas
@@ -314,6 +322,7 @@ const runLoad = debouncedLatest<void>(async (_a, isCurrent, signal) => {
     const gs = d.groups ?? []
     const g = gs.find(x => (x.imageUids ?? []).includes(imageUid.value)) ?? gs[0]
     paths.value = (g?.paths ?? {}) as TrackPathMap
+    sources.value = g?.sources ?? []
     meta.value = { tracked: !!g?.tracked, total: g?.total ?? 0, shown: g?.shown ?? 0,
                    timeStep: g?.timeStep }
     // the server resolves which segmentation a group actually came from; follow it rather than
@@ -322,7 +331,7 @@ const runLoad = debouncedLatest<void>(async (_a, isCurrent, signal) => {
   } catch (e) {
     if (!isCurrent()) return
     error.value = e instanceof Error ? e.message : String(e)
-    paths.value = {}; meta.value = null
+    paths.value = {}; sources.value = []; meta.value = null
   }
   try {
     // THE SAME SCOPE AS THE LANES. The detector has no cohort shape — it reports track ids and an op
@@ -408,30 +417,32 @@ const knobDrafts = Object.fromEntries(
 const viewerHighlightSummary = computed(() => {
   const hl = viewerStore.trackHighlight
   if (!hl || !hl.trackIds.length) return ''
-  if (hl.imageUid !== imageUid.value || hl.valueName !== valueName.value) return ''
+  if (hl.imageUid !== imageUid.value || !shownNames.value.includes(hl.valueName)) return ''
   return `Viewer: ${hl.trackIds.length} highlighted`
 })
 
 // BIDIR PR #4b (Decision 19) — subscribe to `trackHighlight` and paint a distinct lane visual when
-// Claude's `mark_tracks` populated the bag. The set is track ids (as strings, matching lane keys)
-// scoped to this panel's (imageUid, valueName). User-origin marks fall through — this panel already
+// Claude's `mark_tracks` populated the bag. The set is lane keys, matched through the source each lane
+// comes from, since a mark is ids in one (image, segmentation). User-origin marks fall through — this panel already
 // draws a local `selected` visual which normally mirrors user-origin bag entries.
 const claudeHighlightTracks = computed<Set<string>>(() => {
   const hl = viewerStore.trackHighlight
   if (!hl || hl.origin !== 'claude') return new Set()
-  if (hl.imageUid !== imageUid.value || hl.valueName !== valueName.value) return new Set()
-  return new Set(hl.trackIds.map(String))
+  return new Set(trackKeysOf(Object.keys(paths.value), sources.value,
+                             { imageUid: hl.imageUid, valueName: hl.valueName, ids: hl.trackIds }))
 })
 
 // what this draws is the stored table; edits made in the viewer are not in it until *Update measures*
-const waiting = useWaitingEdits(toRef(props, 'projectUid'), imageUid, valueName)
+const waiting = useWaitingEdits(toRef(props, 'projectUid'), imageUid, shownNames)
 
 const settings = useSettingsStore()
-/** The viewer edits the mask it shows, so it has to show this one: track numbers exist in every segmentation. */
+/** The viewer edits the mask it shows, so it has to show the selected lanes' one: track numbers exist in every segmentation. */
 function correct() {
-  if (valueName.value) settings.setLabelVisibility(imageUid.value, { [valueName.value]: true })
+  const vn = selectedSegmentation(selected.value, pooled.value ? sources.value : [], valueName.value)
+  if (vn) settings.setLabelVisibility(imageUid.value, { [vn]: true })
   // the lane picked first when there are several: the viewer edits one track at a time
-  openViewerWindow({ projectUid: props.projectUid, imageUid: imageUid.value, edit: 'tracks', track: Number([...selected.value][0]) || undefined })
+  openViewerWindow({ projectUid: props.projectUid, imageUid: imageUid.value, edit: 'tracks',
+                     track: Number(cockpit.state(storeKey(vn)).selectedTracks[0]) || undefined })
 }
 
 function onKey(e: KeyboardEvent) {
@@ -660,7 +671,7 @@ function onClick(ev: MouseEvent) {
   const hit = hitTest(win.value.lanes, geom, px, py)
   if (!hit) return
   const next = new Set(ev.shiftKey ? selected.value : [])
-  if (selected.value.has(hit.track) && (!ev.shiftKey || selected.value.size === 1)) next.delete(hit.track)
+  if (selected.value.has(hit.track) && (!ev.shiftKey || selectedOnce.value.size === 1)) next.clear()
   else next.add(hit.track)
   setSelected([...next])
 }

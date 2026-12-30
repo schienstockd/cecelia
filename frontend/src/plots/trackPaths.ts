@@ -263,6 +263,30 @@ export interface PathGroup {
   values?: Record<string, number | string | null>
 }
 
+/** One source of a group: the prefix its track keys carry ('' in a single-source group) and what it is. */
+export interface TrackKeySource { label: string; imageUid: string; valueName: string }
+
+/** The track id in a plot key: `17`, or `source:17` when the group pools several sources. */
+export const plainTrackId = (key: string): string => key.slice(key.lastIndexOf(':') + 1)
+
+/** Where a plot key's track comes from. */
+export const trackKeySource = (key: string, sources: readonly TrackKeySource[]): TrackKeySource | undefined => {
+  const label = key.slice(0, Math.max(0, key.lastIndexOf(':')))
+  return sources.find(s => s.label === label)
+}
+
+/** The keys that are one of `ids` in this image and segmentation — a track id is only unique there. */
+export function trackKeysOf(
+  keys: readonly string[], sources: readonly TrackKeySource[],
+  of: { imageUid: string; valueName: string; ids: readonly (number | string)[] },
+): string[] {
+  const ids = new Set(of.ids.map(String))
+  return keys.filter(k => {
+    const s = trackKeySource(k, sources)
+    return s?.imageUid === of.imageUid && s.valueName === of.valueName && ids.has(plainTrackId(k))
+  })
+}
+
 /** A plot row that also knows which group it belongs to, and its colour value. */
 export interface GroupedPathPoint extends PathPoint {
   /** the group key — the facet channel, and unique */

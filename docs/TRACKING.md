@@ -223,8 +223,8 @@ creates a track by hand (see correction, below) must follow that convention; wri
     in frames is the chance that it is spurious; a high rate can leave a short piece unjoined, and only
     `minTimepoints` removes it. `minTimepoints` counts detections, not the frames between them. A daughter whose
     parent was too short keeps no parent.
-  * **`probToAssign` 1 crashes the run** (#3437). It makes btrack's probability of *not* assigning 0 ✓, which
-    btrack refuses, and the process then aborts. The highest value that works is 0.99.
+  * **`probToAssign` sets btrack's probability of *not* assigning**, (1 − p) × 0.0999, never under 0.0001 ✓:
+    btrack refuses 0 and the process then aborts, so 1 runs at that floor.
   * **Same input, same tracks.** Nothing is random.
 - **Centroid axis order.** `obsm['spatial']`/`uns['spatial_cols']` are skimage order:
   2D = `(y, x)`, 3D = `(z, y, x)`. The runner maps these to btrack `x/y/z` by dimensionality.
@@ -1007,9 +1007,9 @@ colours by:
   JSON shapers. The attribute join is `image_attr_groups` (`model/set.jl`), the SAME one
   `POST /api/plot_data` uses, so "Treatment.Mouse" means one thing on every plot of a board; the
   population refs are `pop_df`'s own prefix grammar, read by `pop_df` itself.
-- **The two plots pool a group differently, on purpose.** Paths keep a group's images APART (a track is
-  labelled by the movie it came from, and its key is prefixed so two movies' track 17 are not one
-  polyline); diagnostics POOL them (a condition is judged on all its replicates).
+- **The two plots pool a group differently, on purpose.** Paths keep a group's images and segmentations
+  APART (a track's key is prefixed with what varies, so two movies' track 17, or two segmentations', are
+  not one polyline); diagnostics POOL them (a condition is judged on all its replicates).
 - **A cohort SPLITS; it never overlays, and there is no per-group colour.** Both plots draw one cell per
   group named by its facet TITLE (`splitsByGroup`, `frontend/src/plots/trackGroups.ts`). `Facet by`
   therefore means nothing here, so the plot-settings rail doesn't offer it on a track plot (the

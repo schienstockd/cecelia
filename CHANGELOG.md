@@ -99,7 +99,9 @@ These change results when old work is re-run or re-opened:
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
 - **Cluster cells, tracks and regions, and Motif discovery, say that one large group can split into several**, which is likely when it holds most of the data. Results are unchanged.
 - **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
-- **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division. Keep *Prob. to assign track* under 1, which crashes the run (#3437).
+- **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division.
+- **Tracking with *Prob. to assign track* at 1**, the highest value the form offers, runs. It crashed and wrote no tracks (#3437).
+- **Track plots with *pool to groups*** keep every track of a population picked in two segmentations. Tracks sharing an id were dropped, their headings overlaid (#3359).
 - **Methods text for Cell contacts (points) and Proximity profile** states two limits of older runs: a cell in both populations touches itself, and rare cells can look enriched.
 - **Methods text for Distance to region edge** says when the image border counts as an edge: sparse cells and, in older runs, drift padding. Check text written from it (#3432).
 - **Methods describes tracking of a whole segmentation**: with no population picked, the report only said the step was run.

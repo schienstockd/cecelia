@@ -72,14 +72,20 @@ class LinkingTest(unittest.TestCase):
         slow = [(t, x / 5, y) for t, x, y in cell]
         self.assertEqual(_tracks(slow, 21, two_d=True)[0], [frames])         # joined afterwards
 
-    def test_prob_to_assign_of_1_is_outside_btracks_range(self):
-        """btrack rejects a probability of 0 and then aborts the process, so the tip warns (#3437)."""
+    def test_prob_to_assign_of_1_tracks(self):
+        """btrack rejects a probability of 0 and then aborts the process, so 1 stays above it (#3437)."""
         def not_assign(p):
             cfg = BayesianTrackingUtils({**_DEFAULTS, 'probToAssign': p}, _Log())._btrack_config()
             return cfg.motion_model.prob_not_assign
-        self.assertGreater(not_assign(0.99), 0)
-        self.assertEqual(not_assign(1.0), 0)
-        self.assertIn("1 crashes btrack", _spec_param("probToAssign")["tip"])
+        highest = _spec_param("probToAssign")["max"]
+        self.assertEqual(highest, 1)
+        # checked before tracking: at 0 btrack would take the whole test process down
+        self.assertGreater(not_assign(highest), 0)
+        self.assertAlmostEqual(not_assign(highest), 0.0001, places=12)      # the floor TRACKING.md states
+        self.assertLess(not_assign(highest), not_assign(0.99))
+        self.assertAlmostEqual(not_assign(0.99), 0.0999 * 0.01)             # the floor leaves 0.99 alone
+        jump = [(t, 20.0 if t >= 10 else 0.0, 0.0) for t in range(20)]     # lost at the default
+        self.assertEqual(_tracks(jump, 20, maxSearchRadius=50, probToAssign=highest)[0], [list(range(20))])
 
 
 class JoiningTest(unittest.TestCase):

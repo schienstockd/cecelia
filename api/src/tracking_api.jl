@@ -322,7 +322,7 @@ function api_track_paths(req::HTTP.Request)
             push!(out, (; _track_group_meta(g)..., tracked = true,
                           total = p.total, shown = p.shown, stepScale = p.step_scale,
                           colorBy = p.color_by, colorKind = p.color_kind,
-                          values = p.values, paths = p.paths))
+                          values = p.values, paths = p.paths, sources = p.sources))
         end
         200, JSON3.write(_json_safe((; valueName = vn, tracked = true, groups = out,
                             dropped = dropped,

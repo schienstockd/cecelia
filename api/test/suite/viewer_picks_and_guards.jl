@@ -205,6 +205,8 @@ end
             # the group's identity travels with it — the frontend labels/colours/facets from this
             @test g.valueName == "B" && collect(String.(g.imageUids)) == ["KDIeEm"]
             @test g.label == ""                      # one group: a legend of one entry is noise
+            # what the prefix of its track keys stands for (a single-source group has none)
+            @test [(s.label, s.imageUid, s.valueName) for s in g.sources] == [("", "KDIeEm", "B")]
             want = string(last(tids))
             st, body = api_track_paths(HTTP.Request("GET",
                 "/api/tracking/paths?projectUid=testpr&imageUid=KDIeEm&valueName=B&limit=1&ids=$want"))
