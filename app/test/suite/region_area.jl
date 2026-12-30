@@ -22,6 +22,10 @@
     # a movie of two frames under a still outline: each frame's cells tile it, areas add up
     a, _ = Cecelia.region_areas(tissue(), [20.0 10.0; 20.0 30.0; 20.0 30.0; 20.0 10.0], ["A", "B", "A", "B"], [0, 0, 1, 1])
     @test a["A"] ≈ 800.0 + 600.0 && a["B"] ≈ 600.0 + 800.0
+    # the padding of a drift-corrected movie is no area: with the image from x = 10 µm on, A keeps one column
+    box = permutedims(cat([0.0 40.0; 10.0 35.0]; dims = 3), (3, 1, 2))
+    a, _ = Cecelia.region_areas((; tissue()..., box), coords, ["A", "B"], [-1, -1])
+    @test a["A"] ≈ 400.0 && a["B"] ≈ 600.0
     # no area to report
     @test last(Cecelia.region_areas(tissue(from_image = false), coords, ["A", "B"], [-1, -1])) == "extent"
     @test last(Cecelia.region_areas(tissue(), [1.0 2.0 3.0], ["A"], [-1])) == "axes"
@@ -47,18 +51,18 @@ end
                                     category = "regions.test", matrix_normalize = n)
         counts = plot(:none)
         r = plot(:density)
-        sh = Cecelia.region_edge_shape(img, "tissue")
+        sh = Cecelia.region_edge_shape(img, "B", "tissue")
         if !sh.extent_from_image
             # this fixture ships no image store, so the outline's extent was guessed: no density, and why
             @test r["densityProblems"] == Dict("extent" => [img.uid]) && r["densityUnit"] === nothing
             @test all(c -> c["value"] === nothing, r["cells"])
             @test r["tissueEdges"] == ["tissue"]
             # mark the extent as read, as a run with the image would: the areas then tile the outline
-            Cecelia._with_h5(img_region_edge_mask_path(img, "tissue"), "r+") do f
+            Cecelia._with_h5(img_region_edge_mask_path(img, "B", "tissue"), "r+") do f
                 Cecelia.HDF5.attrs(f)["extentFromImage"] = true
             end
             r = plot(:density)
-            sh = Cecelia.region_edge_shape(img, "tissue")
+            sh = Cecelia.region_edge_shape(img, "B", "tissue")
         end
         @test isempty(r["densityProblems"]) && r["densityUnit"] == "cells/mm³"
         # an outline around a population is not a tissue: refused, and not offered
@@ -68,7 +72,7 @@ end
         @test Cecelia._run_task(RegionEdge(), img, Dict{String,Any}("regionPops" => ["B/hi"], "edgeName" => "pop",
                                 "closeRadius" => 40.0); on_log = _ -> nothing) !== nothing
         @test Cecelia.is_tissue_edge(img, "tissue") && !Cecelia.is_tissue_edge(img, "pop") && !Cecelia.is_tissue_edge(img, "nope")
-        @test Cecelia.region_edge_shape(img, "tissue").whole === true && Cecelia.region_edge_shape(img, "pop").whole === false
+        @test Cecelia.region_edge_shape(img, "B", "tissue").whole === true && Cecelia.region_edge_shape(img, "B", "pop").whole === false
         # a run of the tissue's name redone on a population: the shape says so, whatever the tables keep
         Cecelia._run_task(RegionEdge(), img, Dict{String,Any}("regionPops" => ["B/hi"], "edgeName" => "tissue2",
                           "closeRadius" => 40.0); on_log = _ -> nothing)
@@ -81,8 +85,8 @@ end
         @test Cecelia._region_run_segmentations(img, "regions.test", ["B"]) == ["B"]
         @test Cecelia._region_run_segmentations(img, "regions.test", Any[nothing]) == (Cecelia.resolve_value_name(img, nothing) == "B" ? ["B"] : String[])
         # the two regions' areas add up to the outline's inside, summed over frames and clipped to the image
-        frac = Cecelia.region_edge_cell_fractions(sh)
-        total = sum(sh.inside[f, I] ? prod(frac[a][I[a]] for a in 1:3) * sh.step^3 : 0.0
+        frac = [Cecelia.region_edge_cell_fractions(sh, f) for f in axes(sh.inside, 1)]
+        total = sum(sh.inside[f, I] ? prod(frac[f][a][I[a]] for a in 1:3) * sh.step^3 : 0.0
                     for f in axes(sh.inside, 1) for I in CartesianIndices(size(sh.inside)[2:end]))
         @test sum(x for x in r["xAreas"] if x !== nothing) * 1e9 ≈ total rtol = 1e-6
         # each value is the region's count over its area

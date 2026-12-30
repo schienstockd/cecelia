@@ -13,9 +13,9 @@
 # boundary, from either side; NaN where the shape has no boundary in view), `<popType>.cell.edge_piece#<name>`
 # (which connected piece of the shape that boundary belongs to — the piece the cell is in, or outside it,
 # the nearest; numbered per frame) and — unless the region is every cell — `<popType>.cell.inside#<name>`
-# (0/1). The boundary itself goes to `regionEdges/<name>.json` (`img_region_edge_path`), which the viewer
-# and every recording draw (`region_edge_lines.jl`); the shape on its measuring grid to
-# `regionEdges/<name>.h5` (`img_region_edge_mask_path`, read by `region_edge_shape`).
+# (0/1). The boundary itself goes to `regionEdges/<segmentation>/<name>.json` (`img_region_edge_path`), which
+# the viewer and every recording draw (`region_edge_lines.jl`); the shape on its measuring grid to the `.h5`
+# beside it (`img_region_edge_mask_path`, read by `region_edge_shape`).
 
 using DataFrames: nrow
 
@@ -43,30 +43,18 @@ _fill_holes_choice(v) = v isa Bool ? (v ? "on" : "off") : string(something(v, "a
 """
     region_edge_fill_holes(choice, whole) -> Bool
 
-Whether holes in the shape are filled (those closed on every side: `region_mask`). `auto`: for the tissue (`whole`, every cell) a hole is a tear and
+Whether holes in the shape are filled (`region_mask`). `auto`: for the tissue (`whole`, every cell) a hole is a tear and
 is filled; for a population it is left open — another region nested inside this one (a crypt core in its
 ring) is not part of it.
 """
 region_edge_fill_holes(choice::AbstractString, whole::Bool) = choice == "auto" ? whole : choice == "on"
 
 """
-    region_edge_col(pop_type, kind, name) -> String
-
-A region-edge run's obs column: `kind` `"edge_dist"` (µm), `"inside"` (0/1) or `"edge_piece"` (the piece's
-number) — `<pt>.cell.<kind>#<name>`.
-The one naming rule, used by the task, the run listing and the run deletion.
-"""
-region_edge_col(pop_type::AbstractString, kind::AbstractString, name::AbstractString) =
-    "$(pop_type).cell.$(kind)#$(name)"
-
-const REGION_EDGE_COL_RE = r"^(.+)\.cell\.(edge_dist|inside|edge_piece)#(.+)$"
-
-"""
     region_edge_stale_cols(obs, edge_name) -> Vector{String}
 
 Every column an earlier run named `edge_name` left on this cell table, in ANY namespace. A re-run drops
-them all first, so one name is one run per segmentation (another segmentation's columns of that name stay,
-beside an outline that is now this run's — #3435): a re-run onto the tissue leaves no old `inside`, and a re-run on another population
+them all first, so one name is one run per segmentation (another segmentation keeps its columns of that
+name, and its own outline): a re-run onto the tissue leaves no old `inside`, and a re-run on another population
 type leaves no old distances for a reader to pick up instead.
 """
 region_edge_stale_cols(obs::AbstractVector{<:AbstractString}, edge_name::AbstractString) =
@@ -135,7 +123,7 @@ function _run_task(::RegionEdge, img::CciaImage, params::Dict{String,Any};
     (; value_name, pop_type, whole, region_labels, fill, sizes) = r
     on_progress(1, 3)
 
-    edge_path = img_region_edge_path(img, p.edgeName)
+    edge_path = img_region_edge_path(img, value_name, p.edgeName)
     mkpath(dirname(edge_path))
     qc_out_path = joinpath(task_run_dir(img._dir), "region_edge_qc.json")
     props_path = img_label_props_path(img, value_name)
@@ -149,7 +137,8 @@ function _run_task(::RegionEdge, img::CciaImage, params::Dict{String,Any};
         "imPath" => img_filepath(img), "propsPath" => props_path, "regionLabels" => region_labels,
         "physicalSizes" => sizes, "closeRadius" => p.closeRadius, "fillHoles" => fill,
         "distCol" => dist_col, "insideCol" => inside_col, "pieceCol" => piece_col, "edgePath" => edge_path,
-        "maskPath" => img_region_edge_mask_path(img, p.edgeName), "qcOutPath" => qc_out_path)
+        "maskPath" => img_region_edge_mask_path(img, value_name, p.edgeName), "qcOutPath" => qc_out_path)
+    region_edge_settle_unowned!(img, value_name, p.edgeName)
     stale = region_edge_stale_cols(col_names(label_props(props_path); data_type = :obs), p.edgeName)
     isempty(stale) || (label_props(props_path) |> drop_obs(stale) |> save!)
     on_progress(2, 3)

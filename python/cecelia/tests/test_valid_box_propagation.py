@@ -9,8 +9,8 @@ segment reported "all valid" and there was nothing to skip.
 
 Silence is the failure mode, so silence is what this forbids: a runner that creates a derived store
 either calls `carry_valid_box`/`write_valid_box`, or carries a `VALID-BOX-EXEMPT:` note saying why
-not. Absent is always SAFE (a consumer reads None as "all valid" and merely does more work) — it is
-just never something to arrive at by accident.
+not. Absent reads as "all valid": more work for a consumer that skips padding, padding counted as image by
+one that measures the frame — never something to arrive at by accident.
 
 Part of the Python (analysis-env) test suite — run with `pixi run test-py`.
 """

@@ -1,6 +1,6 @@
 # ── spatialAnalysis.proximityProfile — band arithmetic, QC, the task on a real timecourse, readers ──
-# Expected values below come from the definitions (band edges, share of counted cells, log2 ratio with
-# a 0.5 pseudocount), computed by hand or by a brute-force loop — never from the code under test.
+# Expected values below come from the definitions (band edges, share of counted cells, log2 of observed
+# over expected cells, 0.5 added to both), computed by hand or by a brute-force loop — never from the code under test.
 
 @testset "proximityProfile dispatch + params" begin
     @test Cecelia._task_from_fun_name("spatialAnalysis.proximityProfile") isa ProximityProfile
@@ -49,14 +49,14 @@ end
     @test [r("A", l)["nBand"] for l in ("0–10 µm", "10–20 µm", ">20 µm")] == [3, 1, 1]
     @test r("A", "0–10 µm")["n"] == 2 && r("A", "0–10 µm")["fraction"] ≈ 2 / 3
     @test r("A", "0–10 µm")["imageFraction"] ≈ 3 / 5
-    @test r("A", "0–10 µm")["log2Enrichment"] ≈ log2((2.5 / 3.5) / (3.5 / 5.5))
-    @test r("A", ">20 µm")["n"] == 0 && r("A", ">20 µm")["log2Enrichment"] ≈ log2((0.5 / 1.5) / (3.5 / 5.5))
+    @test r("A", "0–10 µm")["log2Enrichment"] ≈ log2(2.5 / (3 * 3 / 5 + 0.5))
+    @test r("A", ">20 µm")["n"] == 0 && r("A", ">20 µm")["log2Enrichment"] ≈ log2(0.5 / (3 * 1 / 5 + 0.5))
     @test r("B", "0–10 µm")["n"] == 2 && r("B", "0–10 µm")["imageFraction"] ≈ 3 / 5
     @test r("A", ">20 µm")["hi"] === nothing && r("A", "10–20 µm")["hi"] == 20.0
     # a band with no reference cells has no enrichment, even when other bands do
     gap = Cecelia.proximity_records(["A"], Dict("A" => Dict(c(1) => 1)), Dict(c(1) => 1, c(2) => 3), bands)
     @test only(x for x in gap if x["band"] == "10–20 µm")["log2Enrichment"] === nothing
-    # ONE reference cell is still a defined profile: log2((1.5/1.5) / (1.5/1.5)) = 0
+    # ONE reference cell is still a defined profile: 1 cell, 1 expected, so 0
     one = Cecelia.proximity_records(["A"], Dict("A" => Dict(c(1) => 1)), Dict(c(1) => 1), bands)
     @test only(x for x in one if x["band"] == "0–10 µm")["log2Enrichment"] == 0.0
     # a cell in no band (0: no distance, or past an edge run's maximum) is in neither share: 1 of 2 is 1/2,
@@ -64,11 +64,14 @@ end
     out = Cecelia.proximity_records(["A"], Dict("A" => Dict(c(1) => 1, c(3) => 0)),
                                     Dict(c(1) => 1, c(2) => 2, c(3) => 0), bands)
     @test all(x -> x["imageFraction"] ≈ 1 / 2, out)
-    # 0.5 on every count: 1 cell of 1000 elsewhere, none among the 100 of the near band, and the band reads
-    # (0.5/100.5) / (1.5/1000.5), enriched. The Methods text says so; a defect, #3441 — change both together
+    # a rare population is never enriched where it is absent (#3441): 1 cell of 1000, elsewhere, so 0.1
+    # expected among the 100 of the near band and none seen. At its image share a band reads 0, however rare
     near = Dict(c(i) => (i <= 100 ? 1 : 2) for i in 1:1000)
     rare = first(Cecelia.proximity_records(["R"], Dict("R" => Dict(c(1000) => 2)), near, bands))
-    @test rare["n"] == 0 && rare["log2Enrichment"] ≈ log2((0.5 / 100.5) / (1.5 / 1000.5)) > 0
+    @test rare["n"] == 0 && rare["log2Enrichment"] ≈ log2(0.5 / 0.6) < 0
+    # 100 cells of 1000, 10 of them among the 100 near ones
+    even = first(Cecelia.proximity_records(["R"], Dict("R" => Dict(c(i) => near[c(i)] for i in 91:190)), near, bands))
+    @test even["n"] == 10 && even["log2Enrichment"] == 0.0
     # nothing counted → shares and enrichment are absent, never 0
     empty = Cecelia.proximity_records(["A"], Dict("A" => Dict{Tuple{String,Int},Int}()),
                                       Dict{Tuple{String,Int},Int}(), bands)

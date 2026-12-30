@@ -9,6 +9,12 @@ Decision 6). An empty population also shrinks the default reference in that imag
 missing edge distance when the cells were only past the maximum. Behaviour below Methods resolution is in
 [`docs/SPATIAL.md`](../../SPATIAL.md) → *Proximity profile*.
 
+**Re-read after #3433, #3435, #3441 and #3447 were fixed** (the text versioned at 0.2.16; the hashes are of that code):
+the 0.5 is added to the observed and the expected number, so a band with fewer cells than expected can't read as
+enriched; the default reference is the counted populations' segmentations, empty populations included; image density
+leaves drift padding out, except inside a frame's box and after the
+*Edit image* steps the text names. Rows 7, 13, 14, 15 and 23 describe older runs.
+
 ## Inputs (hashed — `python scripts/methods_audit_stale.py` re-checks them)
 
 `ProximityProfileParams` counts under `ProximityProfile`, the definition before it. The edge run it can read has its
@@ -16,7 +22,7 @@ own audit; here only the readers of its columns and outline are inputs.
 
 ```methods-audit
 task: spatialAnalysis.proximityProfile
-c16cb1c4bec3  app/src/tasks/spatialAnalysis/proximityProfile.json#methodsText
+8d0c6e167e41  app/src/tasks/spatialAnalysis/proximityProfile.json#methodsText
 7f683216292a  app/src/tasks/spatialAnalysis/proximityProfile.json#purpose
 7d7a2fb3c0c3  app/src/tasks/spatialAnalysis/proximityProfile.json#useWhen
 8fc25fcf258b  app/src/tasks/spatialAnalysis/proximityProfile.json#notWhen
@@ -25,40 +31,40 @@ c16cb1c4bec3  app/src/tasks/spatialAnalysis/proximityProfile.json#methodsText
 8ea18e871f9b  app/src/tasks/spatialAnalysis/proximityProfile.json#params.label
 3afa93ca77b2  app/src/tasks/spatialAnalysis/proximityProfile.json#params.default
 18968821a30d  app/src/tasks/spatialAnalysis/proximityProfile.json#params.options
-6231b60d20c4  app/src/tasks/spatialAnalysis/proximityProfile.json#params.tip
+a650cdb4e2af  app/src/tasks/spatialAnalysis/proximityProfile.json#params.tip
 23eaadb79963  app/src/tasks/spatialAnalysis/proximityProfile.json#params.showIf
 816e0397ca75  app/src/tasks/spatialAnalysis/proximityProfile.json#params.min
 25553898835f  app/src/tasks/spatialAnalysis/proximityProfile.jl:ProximityProfile
 903359627ac0  app/src/tasks/spatialAnalysis/proximityProfile.jl:_edge_source
 4960f3fc700f  app/src/tasks/spatialAnalysis/proximityProfile.jl:parse_proximity_profile_params
-e4b3b4c3dc38  app/src/tasks/spatialAnalysis/proximityProfile.jl:_proximity_members
-d1c2319eb3ce  app/src/tasks/spatialAnalysis/proximityProfile.jl:_proximity_density!
-156e82cf79db  app/src/tasks/spatialAnalysis/proximityProfile.jl:_run_task
+1483aba1c7b7  app/src/tasks/spatialAnalysis/proximityProfile.jl:_proximity_members
+dec90f1a6c4c  app/src/tasks/spatialAnalysis/proximity_edge.jl:_proximity_density!
+d58e53a1094b  app/src/tasks/spatialAnalysis/proximityProfile.jl:_run_task
 ee7e9743baa4  app/src/tasks/spatialAnalysis/proximity_bands.jl:PROXIMITY_PSEUDOCOUNT
 40f296515ff7  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_bands
 1fc29cfd8bdd  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_band_index
 fb15cbc73217  app/src/tasks/spatialAnalysis/proximity_bands.jl:_side_bands
 f12b4a983847  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_edge_bands
 141f02899aed  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_edge_band_index
-6b147c860053  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_records
+ab24967304ac  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_records
 e1487acc4b54  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_edge_findings
 69fe4388cbd7  app/src/tasks/spatialAnalysis/proximity_bands.jl:PROXIMITY_MIN_BAND_CELLS
 56e41ee8e613  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_findings
 0a899a540d10  app/src/tasks/spatialAnalysis/proximity_bands.jl:_per_mm
-cff3e50350d3  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_band_areas
+609f64eab0da  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_band_areas
 f8dee585d101  app/src/tasks/spatialAnalysis/proximity_bands.jl:proximity_add_density!
 5a27d81c0bfb  app/src/tasks/spatialAnalysis/proximity_edge.jl:proximity_edge_lookup
 96270f30f53e  app/src/tasks/spatialAnalysis/proximity_edge.jl:proximity_edge_placer
 bff4cde39a2f  app/src/tasks/spatialAnalysis/proximity_waves.jl:PROXIMITY_ONSET_FRAC
 15bcef3a8ce3  app/src/tasks/spatialAnalysis/proximity_waves.jl:proximity_wave_stats
 74a5ce004f78  app/src/tasks/spatialAnalysis/region_edge_axis.jl:signed_edge_distance
-d0f7888c9cd8  app/src/tasks/spatialAnalysis/region_edge_axis.jl:region_edge_columns
-48242cc03c76  app/src/tasks/spatialAnalysis/region_edge_axis.jl:region_edge_shape
-3b4d2dd579c8  app/src/tasks/spatialAnalysis/region_edge_axis.jl:region_edge_cell_fractions
-9bc4967fcb35  app/src/tasks/spatialAnalysis/region_edge_axis.jl:is_tissue_edge
+a92035ddf7b7  app/src/region_edge_lines.jl:region_edge_columns
+c81cf767494b  app/src/tasks/spatialAnalysis/region_edge_axis.jl:region_edge_shape
+d48f5ea3552e  app/src/tasks/spatialAnalysis/region_edge_axis.jl:region_edge_cell_fractions
+14d97d20466c  app/src/tasks/spatialAnalysis/region_edge_axis.jl:is_tissue_edge
 619aec5871fc  app/src/tasks/spatialAnalysis/cellContacts.jl:_centroid_matrix
-14d52f8eeafb  app/src/tasks/spatialAnalysis/cellContacts.jl:_nearest_contacts
-3bfe0ef2fb3f  app/src/tasks/spatialAnalysis/cellContacts.jl:_target_cloud
+638cebd37b39  app/src/tasks/spatialAnalysis/cellContacts.jl:_nearest_contacts
+648baf7ecd18  app/src/tasks/spatialAnalysis/cellContacts.jl:_target_cloud
 6eab25f08f1d  app/src/model/image.jl:img_physical_sizes
 cf4fd3fc0ab1  app/src/gating/popmanager/mixed_resolution.jl:pop_df_multi
 93c3b95f1118  app/src/label_props.jl:scale_centroids!

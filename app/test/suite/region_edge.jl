@@ -89,7 +89,7 @@ end
         @test Cecelia._is_categorical_col(pc[!, "flow.cell.edge_piece#hi"], "flow.cell.edge_piece#hi")
 
         # the shape file: one grid per frame; a cell's sign and piece read off the grid match its columns
-        sh = Cecelia.region_edge_shape(img, "hi")
+        sh = Cecelia.region_edge_shape(img, "B", "hi")
         @test sh !== nothing && sh.axes == ["z", "y", "x"] && sh.step ≈ 40.0 / 15
         # this fixture ships its cell table without the image store: the extent is the cells' own, and says so
         @test sh.extent_from_image == ispath(img_filepath(img))
@@ -100,10 +100,10 @@ end
         @test any(<(0), fin) && any(>(0), fin)
         @test all(sh.signed[sh.inside .& isfinite.(sh.signed)] .<= 0)
         @test maximum(sh.piece) >= 1 && all(sh.piece[sh.inside] .>= 1)
-        @test Cecelia.region_edge_shape(img, "nope") === nothing
+        @test Cecelia.region_edge_shape(img, "B", "nope") === nothing
 
         # the boundary file: lines in native pixels, each on its frame and plane
-        edge = JSON3.read(read(img_region_edge_path(img, "hi"), String))
+        edge = JSON3.read(read(img_region_edge_path(img, "B", "hi"), String))
         @test edge.closeRadius == 40.0 && !isempty(edge.lines)
         @test all(l -> l.t >= 0 && l.plane >= 0 && length(l.x) == length(l.y) >= 2, edge.lines)
         qc = Cecelia.read_qc(img, "spatialAnalysis.regionEdge", "hi")
@@ -115,8 +115,8 @@ end
         kind.delete(img, only(r for r in kind.list(img) if r.key == "hi"))
         cols = col_names(label_props(img; value_name = "B"); data_type = :obs)
         @test !any(c -> endswith(c, "#hi"), cols) && "flow.cell.edge_dist#tissue" in cols
-        @test img_region_edge_suffixes(img) == ["tissue"] && !isfile(img_region_edge_mask_path(img, "hi"))
-        @test isfile(img_region_edge_mask_path(img, "tissue"))
+        @test img_region_edge_suffixes(img) == ["tissue"] && !isfile(img_region_edge_mask_path(img, "B", "hi"))
+        @test isfile(img_region_edge_mask_path(img, "B", "tissue"))
         rm(fx.project; recursive = true)
     end
 end

@@ -1,9 +1,7 @@
 """What `spatialAnalysis.regionEdge` states about its outline, against the definition of each statement.
 
 `docs/validation/runs/2026-12-25-methods-audit-region-edge.md` (C3). Expected values come from the planted
-layout: where the cells are, where the tear is, which part of the canvas holds image. The limits pinned here
-(a tear through a stack, padding after drift correction) are what the Methods text says today, not a goal: a
-fix changes these tests and the text together.
+layout: where the cells are, where the tear is, which part of the canvas holds image.
 """
 import importlib.util
 import json
@@ -64,13 +62,15 @@ class TestWhatCountsAsInside(unittest.TestCase):
 
 
 class TestHoles(unittest.TestCase):
-    def test_a_tear_through_a_stack_stays_open_a_cavity_is_filled(self):
+    def test_a_tear_through_a_stack_and_a_cavity_are_filled(self):
         # cells every 10 µm, none within 100 µm of the axis: open at the first and last plane
         cells = _lattice(np.arange(0, 61, 10), np.arange(0, 501, 10), np.arange(0, 501, 10))
         tear = cells[np.hypot(cells[:, 1] - 250, cells[:, 2] - 250) > 100]
-        inside, d = _measure(tear, (61, 501, 501), [[30, 250, 250], [30, 250, 145]], 60, fill_holes=True)
-        self.assertFalse(inside[0])
-        self.assertLess(d[1], 20)                   # a cell on the tear's rim reads the tear as its edge
+        for fill in (True, False):
+            inside, d = _measure(tear, (61, 501, 501), [[30, 250, 250], [30, 250, 145]], 60, fill_holes=fill)
+            self.assertEqual(bool(inside[0]), fill)
+            # filled, the tissue fills the view and has no edge; left open, a cell on the rim is next to it
+            self.assertTrue(np.isnan(d[1]) if fill else d[1] < 20)
         cells = _lattice(np.arange(0, 301, 10), np.arange(0, 301, 10), np.arange(0, 301, 10))
         cavity = cells[np.linalg.norm(cells - 150, axis=1) > 80]
         for fill in (True, False):
@@ -115,7 +115,7 @@ class TestRunner(unittest.TestCase):
             im, props = os.path.join(td, "im.ome.zarr"), os.path.join(td, "B.h5ad")
             zu.create_multiscales(da.zeros((len(frames), 1, *canvas), dtype=np.uint8), im, axes=list("tcyx"), nscales=1)
             if box is not None:
-                zu.write_valid_box(im, ["Y", "X"], {"Y": box, "X": box})
+                zu.write_valid_box(im, ["Y", "X"], box if isinstance(box, dict) else {"Y": box, "X": box})
             a = ad.AnnData(np.zeros((len(yx), 1), np.float32))
             a.obs_names = labels.astype(str)
             a.obsm["spatial"] = yx
@@ -125,7 +125,13 @@ class TestRunner(unittest.TestCase):
             write_h5ad_atomic(a, props)
             mod.run({"imPath": im, "propsPath": props, "physicalSizes": [1.0, 1.0, 1.0], "closeRadius": 75.0,
                      "regionLabels": region_of(t, labels), "fillHoles": True, "distCol": "d", "insideCol": "i",
-                     "edgePath": os.path.join(td, "e.json"), "qcOutPath": os.path.join(td, "qc.json"), **params})
+                     "edgePath": os.path.join(td, "e.json"), "maskPath": os.path.join(td, "e.h5"),
+                     "qcOutPath": os.path.join(td, "qc.json"), **params})
+            import h5py                                       # the shape file (a plain grid), not a cell table
+            with h5py.File(os.path.join(td, "e.h5"), "r") as f:
+                self.shape = dict((k, f[k][()]) for k in f)
+            with open(os.path.join(td, "e.json"), encoding="utf-8") as f:
+                self.lines = json.load(f)["lines"]
             view = LabelPropsView(props)
             df = view.as_df()
             view.close()
@@ -145,13 +151,35 @@ class TestRunner(unittest.TestCase):
         self.assertAlmostEqual(d[probe[1]], 200, delta=15)      # the block now starts at x = 400
         self.assertTrue(np.isnan(d[probe[2]]))                  # no region that frame: outside, no distance
 
-    def test_the_border_is_the_canvas_so_drift_padding_is_an_edge(self):
+    def test_tissue_filling_the_view_has_no_edge_where_drift_padding_starts(self):          # #3433
         # tissue fills the camera's view; drift correction placed it on a canvas 60 µm wider on each side
         view = np.arange(65, 536, 10)
-        for canvas, shift, box, measured in (((480, 480), -60, None, False), ((600, 600), 0, (60, 540), True)):
+        for canvas, shift, box in (((480, 480), -60, None), ((600, 600), 0, (60, 540))):
             with self.subTest(canvas=canvas):
                 d, *_ = self._run([_lattice(view, view) + shift], canvas, lambda t, lab: None, box=box)
-                self.assertEqual(bool(np.isfinite(d).any()), measured)
+                self.assertFalse(np.isfinite(d).any())
+                self.assertEqual(self.lines, [])
+
+    def test_a_padded_movie_measures_as_the_same_frames_without_padding(self):
+        # a block of cells running off the view's left side, its right side an edge in view; the same frame
+        # twice, the view moving 50 µm in x between the two (whole grid steps of 5 µm)
+        view = _lattice(np.arange(5, 400, 10), np.arange(5, 200, 10))
+        alone, *_ = self._run([view, view], (400, 400), lambda t, lab: None)
+        lines = self.lines
+        box = dict((t, dict(Y=(50, 450), X=(x, x + 400))) for t, x in enumerate((100, 150)))
+        d, *_ = self._run([view + [50, 100], view + [50, 150]], (500, 600), lambda t, lab: None, box=box)
+        np.testing.assert_allclose(d, alone)
+        self.assertAlmostEqual(np.nanmax(d), 195, delta=15)                  # the far side of the block
+        # the boundary is the same line, moved with the frame; nothing along the padding
+        self.assertEqual(len(self.lines), len(lines))
+        for got, want in zip(self.lines, lines):
+            np.testing.assert_allclose(got["x"], np.add(want["x"], 150 if got["t"] == 1 else 100), atol=.02)
+            np.testing.assert_allclose(got["y"], np.add(want["y"], 50), atol=.02)
+        # the shape file says where each frame's image is, and holds no shape in the padding
+        np.testing.assert_allclose(self.shape["box"], [[[50, 450], [100, 500]], [[50, 450], [150, 550]]])
+        for k, x0 in enumerate((100, 150)):
+            self.assertFalse(self.shape["inside"][k][:, :x0 // 5].any())
+            self.assertTrue(np.isnan(self.shape["signed"][k][:, :x0 // 5]).all())
 
     def test_a_region_of_few_cells_reads_as_scattered(self):
         # nine touching cells are one piece, but no piece can hold ten

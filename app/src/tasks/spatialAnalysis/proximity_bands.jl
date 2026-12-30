@@ -4,7 +4,7 @@
 # the structure; the distances fall into equal-width BANDS (0–w, w–2w, …) plus one band beyond the last
 # edge. Per band, each population's share of the reference cells is compared with its share over all
 # bands together: log2 of the ratio is the enrichment (> 0 = more of it near the structure than overall,
-# < 0 = fewer; the pseudocount can turn that sign for a rare population, #3441). Cells in no band (no
+# < 0 = fewer; 0.5 is added to the observed and to the expected cell number). Cells in no band (no
 # distance, or beyond an edge run's maximum) are in neither share. That composition is the expectation under random placement
 # of the same cells, so no permutation is needed for the effect size; comparisons between groups of
 # images use the image as the unit (the per-image metric plots).
@@ -19,8 +19,8 @@
 # picked populations alone made a lone population, or a parent covering the rest, read 0 everywhere.)
 # The task adds every counted cell to the reference, so a share never exceeds 1.
 
-"""Pseudocount added to counts before the log, so a band without the population reads finite, not −Inf
-(the same 0.5 the contact log-odds use)."""
+"""Pseudocount added to the observed and the expected count before the log, so a band without the population reads finite, not −Inf
+(the same 0.5 Interaction matrix uses)."""
 const PROXIMITY_PSEUDOCOUNT = 0.5
 
 # A band edge as its label says it. The label is a band's KEY (the task's totals and the plots look bands
@@ -143,8 +143,10 @@ function proximity_records(pops::AbstractVector{<:AbstractString}, members::Abst
         n_pop = sum(counts)
         image_frac = n_all == 0 ? nothing : n_pop / n_all
         for (b, band) in enumerate(bands)
+            # observed over expected cells, as Interaction matrix: 0 at the population's overall share, and
+            # never above 0 in a band that holds fewer of its cells than that
             enrich = (n_all == 0 || n_band[b] == 0) ? nothing :
-                log2(((counts[b] + pc) / (n_band[b] + pc)) / ((n_pop + pc) / (n_all + pc)))
+                log2((counts[b] + pc) / (n_pop * n_band[b] / n_all + pc))
             push!(records, Dict{String,Any}(
                 "pop" => String(pop), "band" => band.label, "lo" => band.lo,
                 "hi" => isinf(band.hi) ? nothing : band.hi,
@@ -200,7 +202,7 @@ end
 # A share is a closed composition — in a dense core everything else reads depleted — so an edge run also
 # reports each band's AREA and every population's DENSITY in it (cells per mm², per mm³ on a stack). The
 # area comes from the region run's saved shape (`region_edge_shape`): every grid cell falls in the band of
-# its signed distance, clipped to the image extent (the cells nearest the far side reach past it), and —
+# its signed distance, clipped to the frame's image (not the padding of a drift-corrected movie), and —
 # with a tissue outline — counted only where that outline's shape is inside, so empty slide is no area.
 # On a movie the area is summed over frames, as the cells are pooled over frames: a density is cells per
 # area per frame. docs/todo/SPATIAL_WAVES_PLAN.md → Decision 2.
@@ -223,7 +225,6 @@ function proximity_band_areas(region, tissue, nb::Integer, band_of::Function)
     tissue === nothing || tissue.axes == region.axes || return areas, "axes"
     nd = length(region.axes); s = region.step
     grid = size(region.signed)[2:end]
-    frac = region_edge_cell_fractions(region)
     tframe = tissue === nothing ? Dict{Int,Int}() : Dict(t => k for (k, t) in enumerate(tissue.t))
     still = tissue !== nothing && tissue.t == [-1]
     tgrid = tissue === nothing ? () : size(tissue.inside)[2:end]
@@ -233,6 +234,7 @@ function proximity_band_areas(region, tissue, nb::Integer, band_of::Function)
     for (f, t) in enumerate(region.t)
         tk = tissue === nothing ? 0 : still ? 1 : get(tframe, t, 0)
         tissue !== nothing && tk == 0 && return zeros(Float64, nb), "frames"
+        frac = region_edge_cell_fractions(region, f)
         for I in CartesianIndices(grid)
             b = band_of(region.signed[f, I])
             1 <= b <= nb || continue

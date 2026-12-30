@@ -905,7 +905,8 @@ planes, or the fragment's label spills past it, so a hole-filling test found alm
 intravital data. Gate the share (e.g. ≥ 0.6) to say "enclosed". Both are
 quantities to the same readers (`_SPATIAL_NUMERIC_MEASURE`, `spatial_cell_properties.json`). QC `nContacts`/`fracInContact` count A cells in contact with
 ANY target (= what the pooled column reported), plus `nTargets`; a target with no cells is skipped
-with `contact.no_target_cells`. A per-target re-run leaves an earlier combined set in place (it is a
+with `contact.no_target_cells`, and what an earlier run
+wrote for it is emptied (no distance, not in contact). A per-target re-run leaves an earlier combined set in place (it is a
 different measure) and names it in the log; drop it under Analysis runs.
 
 **`pops_value_name(pops; default)`** gives the **segmentation** a single-segmentation task operates on,

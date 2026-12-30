@@ -353,8 +353,8 @@ def run(params):
 
         # VALID-BOX-EXEMPT: registration RESAMPLES the moving cycles onto the reference geometry, so
         # each moving cycle's box (if any) is remapped — computing the transformed union is doable
-        # but unneeded for a first cut. No box means "all valid", so a consumer skips nothing and is
-        # merely slower, never wrong. Revisit when we land the follow-up that reapplies transforms
+        # but unneeded for a first cut. No box means "all valid", so a consumer reads the
+        # padding as image. Revisit when we land the follow-up that reapplies transforms
         # to labels/tracks.
 
     log.progress(step, n_steps); step += 1

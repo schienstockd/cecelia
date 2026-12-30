@@ -1164,6 +1164,9 @@ function api_viewer_region_edges(req::HTTP.Request)
         @warn "viewer region edge: unreadable" suffix = sfx exception = e
         return 500, JSON3.write((; error = "could not read the region edge '$sfx': $(sprint(showerror, e))"))
     end
+    # saved, but drawn from a segmentation that no longer has its distances
+    s === nothing && sfx in img_region_edge_suffixes(img) && return 404, JSON3.write((;
+        error = "the saved outline isn't of the segmentation that has the distances now. Run Distance to region edge again"))
     s === nothing && return 404, JSON3.write((; error = "no region edge '$sfx' on this image"))
     n = length(s)
     n > SKELETON_MAX_SEGMENTS && return 413, JSON3.write((;

@@ -1175,7 +1175,7 @@ not a per-series overlay. Three **modes** (generic, reusable for any data):
   offers the per-image stacked/box views.
   - **Per mm² of region** (`matrixNormalize: 'density'` + `tissueEdge`, `app/src/plotting/region_area.jl`):
     a region is a label, not a shape, so its area is the tissue outline's grid (a Distance to region
-    edge run on all cells, `region_edge_shape`) inside the tissue, each grid cell given to the region
+    edge run on all cells, `region_edge_outline`: the plotted segmentation's own) inside the tissue, each grid cell given to the region
     of the NEAREST cell in its frame — the cells' Voronoi tiling cut to the tissue (`region_areas`).
     Every segmentation carrying the column claims space; an unlabelled cell claims its space for no
     region. Pooled over images as counts / areas; any image without a usable outline leaves every

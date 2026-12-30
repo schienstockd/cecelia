@@ -149,12 +149,12 @@ class TestRegions(unittest.TestCase):
         self.assertGreater(len(set(once)), 1)
         np.testing.assert_array_equal(often.obs["clusters"].to_numpy()[:120], once)
 
-    def test_cells_without_neighbours_join_the_even_mix(self):          # #3431
+    def test_cells_without_neighbours_get_no_region(self):             # #3431
         X = np.repeat([self.A, self.B, self.MIX, self.NONE], [50, 50, 50, 5], axis=0)
         r = su.cluster_composition(X, "ab", method="kmeans", num_clusters=3, create_umap=False)
-        a, b, mix, none = r.obs["clusters"].to_numpy()[[0, 50, 100, 150]]
+        a, b, mix, none = r.obs["clusters"].astype(object).to_numpy()[[0, 50, 100, 150]]
         self.assertEqual(len({a, b, mix}), 3)
-        self.assertEqual(none, mix)
+        self.assertTrue(none != none)                                  # missing
 
     def test_a_linked_neighbourhood_leaves_the_cell_itself_out(self):
         import anndata as ad

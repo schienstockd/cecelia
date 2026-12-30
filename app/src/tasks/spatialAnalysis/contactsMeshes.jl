@@ -68,7 +68,7 @@ function _run_task(::ContactsMeshes, img::CciaImage, params::Dict{String,Any};
     # one column set per target group (see cellContacts `_contact_target_groups`)
     groups = _contact_target_groups(p.popsB; combine = p.combineTargets)
     targets = Dict{String,Any}[]
-    findings = Dict{String,Any}[]
+    findings = Dict{String,Any}[]; skipped = String[]
     for refs in groups
         bMem = pop_df_multi(img, refs; value_name = vnB, granularity = :cell, restrict_to = vnB)
         target = _contact_target(pop_namespace(img, refs; value_name = vnB), refs)
@@ -76,10 +76,12 @@ function _run_task(::ContactsMeshes, img::CciaImage, params::Dict{String,Any};
             on_log("[WARN] contactsMeshes: no B cells for $(refs) — skipped")
             push!(findings, qc_finding("warn", "contact.no_target_cells";
                                        detail = Dict{String,Any}("target" => refs)))
+            push!(skipped, target)
             continue
         end
         push!(targets, Dict{String,Any}("target" => target, "bLabels" => Int.(bMem.label)))
     end
+    _clear_contacts!(img, vnA, pop_type, skipped, Int.(aMem.label); on_log)
     isempty(targets) && (on_log("[ERROR] contactsMeshes: no B cells for $(p.popsB)"); return nothing)
     _log_stale_combined(on_log, img_label_props_path(img, vnA), pop_type, pop_type_b, p.popsB, groups)
 
@@ -112,6 +114,7 @@ function _run_task(::ContactsMeshes, img::CciaImage, params::Dict{String,Any};
         # targets whose cells never meshed (all below min_voxels) got no columns — same finding as
         # a target that resolved no cells here
         append!(empty, string(t) for t in get(qc, "emptyTargets", String[]))
+        _clear_contacts!(img, vnA, pop_type, empty, Int.(aMem.label); on_log)
         for t in empty
             push!(findings, qc_finding("warn", "contact.no_target_cells"; detail = Dict{String,Any}("target" => t)))
         end

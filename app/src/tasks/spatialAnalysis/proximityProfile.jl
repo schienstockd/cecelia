@@ -25,7 +25,7 @@ register_builtin_task!("spatialAnalysis.proximityProfile", ProximityProfile(); s
 Base.@kwdef struct ProximityProfileParams
     structurePops::Vector{String} = String[]
     pops::Vector{String}          = String[]
-    referencePops::Vector{String} = String[]   # empty = every cell of the segmentations holding a counted cell
+    referencePops::Vector{String} = String[]   # empty = every cell of the counted populations' segmentations
     proximitySuffix::String       = "default"
     bandWidth::Float64            = 15.0
     nBands::Int                   = 3
@@ -58,7 +58,7 @@ end
 # one counted population → `(value_name, label) => band index`, structure members left out. Each
 # segmentation's cells are searched against the whole structure cloud (it may span segmentations).
 function _proximity_members(img::CciaImage, pop::AbstractString, cloud, p::ProximityProfileParams)
-    sCoords, sLabels, sT, sKeys = cloud
+    sCoords, sLabels, sT, sKeys = cloud[1:3]..., Set(cloud[4])
     df = pop_df_multi([img], [img.uid], [String(pop)]; granularity = :cell, centroids = :physical)
     out = Dict{Tuple{String,Int},Int}()
     nrow(df) == 0 && return out
@@ -74,28 +74,6 @@ function _proximity_members(img::CciaImage, pop::AbstractString, cloud, p::Proxi
         end
     end
     out
-end
-
-# The edge run's band areas and every record's density (`proximity_band_areas`) → `(; unit, problem)`:
-# the density unit, or `nothing` and why there is none — then the records carry no area and the waves
-# stay on share. Problem `"noShape"` = a run (edge or tissue outline) saved before shapes were.
-function _proximity_density!(records, img::CciaImage, p::ProximityProfileParams, bands)
-    region = region_edge_shape(img, p.edgeName)
-    region === nothing && return (; unit = nothing, problem = "noShape")
-    tissue = nothing
-    if p.densityArea == "tissue"
-        tissue = region_edge_shape(img, p.tissueEdge)
-        tissue === nothing && return (; unit = nothing, problem = "noShape")
-        # an outline around a population would cut the band areas to it while the counts stay whole
-        is_tissue_edge(img, p.tissueEdge) || return (; unit = nothing, problem = "notTissue")
-    end
-    band_of(s) = proximity_edge_band_index(s, p.bandWidth, p.nBands; max_inside = p.maxInside,
-                                           max_outside = p.maxOutside)
-    areas, problem = proximity_band_areas(region, tissue, length(bands), band_of)
-    problem === nothing || return (; unit = nothing, problem)
-    nd = length(region.axes)
-    proximity_add_density!(records, areas, nd)
-    (; unit = nd == 3 ? "cells/mm³" : "cells/mm²", problem = nothing)
 end
 
 function _run_task(::ProximityProfile, img::CciaImage, params::Dict{String,Any};
@@ -131,9 +109,9 @@ function _run_task(::ProximityProfile, img::CciaImage, params::Dict{String,Any};
         for pop in p.pops
             members[pop] = place(pop)
         end
-        # default reference: every cell of the segmentations that hold a counted cell
-        isempty(ref_pops) &&
-            (ref_pops = sort!(unique(["$(k[1])/$(ROOT)" for m in values(members) for k in keys(m)])))
+        # default reference: every cell of the picked populations' segmentations — also of one whose
+        # population is empty here, so every image has the same reference
+        isempty(ref_pops) && (ref_pops = sort!(["$(vn)/$(ROOT)" for (_, vn) in pop_segments([img], p.pops)]))
         for pop in ref_pops
             merge!(reference, place(pop))
         end
@@ -141,7 +119,7 @@ function _run_task(::ProximityProfile, img::CciaImage, params::Dict{String,Any};
         for m in values(members); merge!(reference, m); end
     end
     records = proximity_records(p.pops, members, reference, bands)
-    density = edge ? _proximity_density!(records, img, p, bands) : nothing
+    density = edge ? _proximity_density!(records, img, p, bands, members) : nothing
     # density over the whole image counts empty slide as area: only a tissue outline's moves the waves
     waves = proximity_wave_stats(p.pops, records;
         value = (edge && density.problem === nothing && p.densityArea == "tissue") ? "density" : "share")

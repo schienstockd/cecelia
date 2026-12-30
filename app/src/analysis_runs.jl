@@ -301,8 +301,9 @@ end
 
 # A region-edge run: its boundary and shape files + QC, and its columns in whichever cell table carries them.
 function _region_edge_delete!(img, run; on_log = _ -> nothing)
-    _rm_if(img_region_edge_path(img, run.key); on_log)
-    _rm_if(img_region_edge_mask_path(img, run.key); on_log)
+    for vn in img_region_edge_folders(img), path_of in (img_region_edge_path, img_region_edge_mask_path)
+        _rm_if(path_of(img, vn, run.key); on_log)
+    end
     drop_qc!(img, "spatialAnalysis.regionEdge", run.key; on_log)
     for vn in _run_segs(img)
         p = img_label_props_path(img, vn)

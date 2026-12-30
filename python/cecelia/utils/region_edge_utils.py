@@ -12,8 +12,13 @@ image (a split tissue, a crop mid-section, a timecourse) and on any channel pane
    behind as a lone pixel). The closing runs as if the image went on past the frame
    (empty there), so a region running off the frame is not eaten back from that side, and a region
    within `FRAME_SNAP_UM` of the frame is extended to it — it runs off the image there;
-3. holes are filled when `fill_holes` (default): in a tissue a hole is a tear, not a boundary. Only a hole
-   closed on every side: one that reaches the frame stays open, in 3D the first and last plane included.
+3. holes are filled when `fill_holes` (default): in a tissue a hole is a tear, not a boundary. In 3D a hole
+   closed within a plane is filled in that plane, so a tear through the whole stack is filled as in 2D. A
+   hole that reaches the frame in x or y stays open.
+
+"The frame" is the part of the canvas that holds image. Drift correction places each time point on a
+larger canvas with empty padding round it: `frame_window` cuts the grid to that time point's image, and
+everything here then runs on the cut grid (cell positions relative to its corner).
 
 Then, per cell: `inside` (the cell's grid point is in the shape), `dist` (µm to the boundary, from
 whichever side) and `piece` (which connected piece of the shape that boundary belongs to: the one the
@@ -55,6 +60,36 @@ def _grid_index(coords_um, step, shape):
 def grid_shape(extent_um, step):
     """Grid shape covering ``extent_um`` (µm per axis, same order as the coordinates)."""
     return tuple(int(np.ceil(float(e) / step)) + 1 for e in extent_um)
+
+
+def image_box_um(valid_box, axes, n_px, sizes):
+    """``(lo, hi)`` µm per axis (``axes`` e.g. ``['z','y','x']``) of the image on its canvas, from a
+    `zarr_utils.read_valid_box`; None when the whole canvas is image. ``n_px`` = the canvas per axis,
+    ``sizes`` = µm per pixel ``[z, y, x]``."""
+    if valid_box is None:
+        return None
+    size_of = dict(zip("zyx", sizes))
+    px = [valid_box.get(a.upper(), (0, n_px[a])) for a in axes]
+    return [(max(lo, 0) * size_of[a], min(hi, n_px[a]) * size_of[a]) for a, (lo, hi) in zip(axes, px)]
+
+
+def frame_window(box_um, extent_um, step):
+    """The part of the `grid_shape` grid that holds image, a slice per axis: ``box_um`` as `image_box_um`
+    gives it (None = the whole canvas). Laid out as the grid itself is, one cell past the far side, so a
+    box on the grid's steps measures as the same image without padding does."""
+    shape = grid_shape(extent_um, step)
+    if box_um is None:
+        return tuple(slice(0, n) for n in shape)
+    out = []
+    for (lo, hi), n in zip(box_um, shape):
+        start = min(int(np.floor(lo / step)), n - 1)
+        out.append(slice(start, max(min(int(np.ceil(hi / step)) + 1, n), start + 1)))
+    return tuple(out)
+
+
+def window_origin(window, step):
+    """µm position of a `frame_window`'s corner: subtract it from cell positions to work on the cut grid."""
+    return np.array([w.start for w in window], float) * step
 
 
 #: A region this close to the frame (about a cell: the last centroid never sits ON the frame) runs off
@@ -103,12 +138,14 @@ def _erode(mask, r):
     return d * d > r * r + 0.5
 
 
-def region_mask(coords_um, extent_um, close_um=75.0, fill_holes=True):
+def region_mask(coords_um, extent_um, close_um=75.0, fill_holes=True, window=None):
     """``(mask, step)``: the region's shape on a grid of ``step`` µm, from its cells' centroids
-    (``coords_um``, n × ndim µm, same axis order as ``extent_um``). Empty mask when no cells."""
+    (``coords_um``, n × ndim µm, same axis order as ``extent_um``). Empty mask when no cells.
+    ``window`` (`frame_window`) = only that part of the grid, whose sides are then the frame;
+    ``coords_um`` are relative to its corner (`window_origin`)."""
     from scipy import ndimage as ndi            # lazy: scipy.ndimage import is not free
     step = grid_step(close_um)
-    shape = grid_shape(extent_um, step)
+    shape = grid_shape(extent_um, step) if window is None else tuple(w.stop - w.start for w in window)
     pts = np.zeros(shape, bool)
     coords_um = np.asarray(coords_um, float).reshape(-1, len(shape))
     if len(coords_um) == 0:
@@ -131,7 +168,9 @@ def region_mask(coords_um, extent_um, close_um=75.0, fill_holes=True):
     mask |= pts
     mask = _snap_to_frame(mask, step)
     if fill_holes:
-        mask = ndi.binary_fill_holes(mask)
+        # a stack plane by plane: a tear open at the first and last plane is still closed within each, and a
+        # hole closed on every side is closed in every plane it crosses
+        mask = ndi.binary_fill_holes(mask) if mask.ndim == 2 else np.stack([ndi.binary_fill_holes(p) for p in mask])
     return mask, step
 
 
