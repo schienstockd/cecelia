@@ -437,15 +437,14 @@ class ViewTest(unittest.TestCase):
             seen += "↑" in frame.split("↑↓ select")[0]
         self.assertGreater(seen, 0)
 
-    def test_a_background_session_is_marked_also_when_its_name_is_cut(self):
-        works = _build([], [AgentRow(name, "idle", None, None, session_id=name, bg=bg)
-                            for name, bg in (("short", True), ("long " * 20, True), ("window", False))])
-        rows = self.make(Snapshot(works)).render(100, 30, use_colour=False).splitlines()
-        self.assertIn("& background, no window", rows[2])
-        self.assertTrue(any("short& " in r for r in rows))
-        self.assertTrue(any("long lo" in r and "…& " in r for r in rows))
-        self.assertTrue(any(" window " in r and "&" not in r for r in rows[3:]))
-        self.assertNotIn("&", self.make(Snapshot([w for w in works if not w.bg])).render(100, 30, use_colour=False))
+    def test_a_row_says_whether_its_conversation_is_in_a_window_or_the_background(self):
+        rows = [AgentRow("one", "idle", None, None, session_id="1", bg=True), AgentRow("two", "idle", None, None, session_id="2")]
+        lines = self.make(Snapshot(_build([_pr(5, "b")], rows))).render(100, 30, use_colour=False).splitlines()
+        def row(name):
+            return next(line for line in lines if name in line)
+        self.assertIn("  bg  ", row("  one "))
+        self.assertIn(" window ", row("  two "))
+        self.assertNotRegex(row("PR 5"), "window| bg ")   # nobody is on it
 
     def test_a_blank_line_parts_two_sections(self):
         lines = self.view.lines(100, use_colour=False)[0]
@@ -518,7 +517,7 @@ class TerminalTest(unittest.TestCase):
                 os.write(fd, b"l")
                 until(b"\xe2\x94\x80 activity")   # the pane under it
                 os.write(fd, b"l")
-                until(b"f all findings")
+                until(b"f findings")
                 os.write(fd, b"\x03")
                 until(b"LEFT True")
             finally:

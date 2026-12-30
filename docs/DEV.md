@@ -634,8 +634,9 @@ unsaved work (saved as patches) worktrees — …`, or nothing when none can go;
 yet) with its worktree, context fill and PR, under *waiting for you*, *stuck*, *running*, *parked*, *idle*, *on hold*. Below
 it a pane about the selected row: its questions in full, session, branch, open findings (`→` all of them with their text).
 `f` swaps that pane for every recent finding, `l` for the runs per mechanism and the activity. `Enter` opens a background
-session's conversation in the same terminal (`Ctrl+Z` returns to the list) and names the window of any other: `&` after
-the name marks a background one; `g` opens the PR
+session's conversation in the same terminal (`Ctrl+Z` returns to the list) and names the window of any other; the
+*open* column says which it is, `window` or `bg`. `/exit` or `←` in the conversation leads to Claude Code's agent view with the
+session still running: `Esc` returns from there (`Ctrl+Z` suspends the console, `fg` brings it back); `g` opens the PR
 on GitHub, `h` holds the row (`until #123` in the reason ends the hold when that PR merges), `d` marks merged or idle work
 done. Merged PRs, and sessions that ended without a PR before the list was first opened, stay in one folded line, *to look
 over*, until `d`. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked
