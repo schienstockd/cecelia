@@ -219,7 +219,7 @@ export approach_columns, step_approach, approach_index, approach_measures,
 export TrackPlotGroup, TrackPlotSource, track_plot_groups, track_group_paths, track_groups_paths, track_group_diagnostics,
        track_group_headings
 export track_group_frame
-export track_group_images, track_group_value_name, track_group_pop
+export track_groups_stale_pops, track_group_images, track_group_value_name, track_group_pop
 export MSD_SLOPE_RANDOM, MSD_SLOPE_DIRECTED, MSD_SLOPE_CONFINED, ACOR_PERSIST_LEVEL
 export PLANE_ANGLE_UNBIASED, DRIFT_STEP_SPACING, DRIFT_ALPHA, PAIR_SCAN_MAX_TRACKS
 export TRACK_DUP_ANGLE_DEG, TRACK_DUP_DIST_UM, TRACK_DUP_MIN_SHARED

@@ -32,7 +32,8 @@ class FigureClientTest(unittest.TestCase):
         c = FakeClient({
             ("GET", ft.LIST_ROUTE, None): {"movies": [
                 {"name": "m.mp4", "kind": "movie"},
-                {"name": "a.png", "kind": "figure", "imageUid": "I", "claudeMade": True},
+                {"name": "a.png", "kind": "figure", "imageUid": "I", "claudeMade": True,
+                 "lens": {"column": "spatial.lens.a", "stale": "region run \"r\" was re-run since"}},
                 {"name": "b.png", "kind": "figure", "imageUid": "I", "claudeMade": False, "figureStale": True,
                  "staleReason": "image version denoised was re-processed since"}]},
             ("GET", ft.META_ROUTE, "a.png"): {"entry": {"createdBy": CLAUDE, "config": {"spec": {"z": 9}}}},
@@ -42,6 +43,8 @@ class FigureClientTest(unittest.TestCase):
         self.assertEqual([(r["name"], r["mine"], r["spec"]) for r in rows],
                          [("a.png", True, {"z": 9}), ("b.png", False, None)])   # the server's claudeMade, as is
         self.assertEqual([r["stale"] for r in rows], [None, "image version denoised was re-processed since"])
+        # a lens figure's scores can be out of date while its picture is not
+        self.assertEqual([r["staleScores"] for r in rows], ["region run \"r\" was re-run since", None])
 
     def test_routes_are_the_allow_listed_ones(self):
         self.assertIn(("POST", ft.RENDER_ROUTE), ft.FIGURE_ROUTES)

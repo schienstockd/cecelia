@@ -701,23 +701,39 @@ _val_eq(a, b) = a == b || string(a) == string(b) ||
 # would label exactly the objects it excludes.
 _claims_values(p) = p.filter_fun === nothing || p.filter_fun === FILTER_IN || p.filter_fun === FILTER_EQ
 
+# May `p` name / colour the values of `col` on `img`: it claims them, and its ids are not from before a re-run
+_names_values(p, col::String, img) = _claims_column(p, col) && (img === nothing || cluster_pop_stale(p, img) === nothing)
+_claims_column(p, col::String) = p.filter_measure !== nothing && String(p.filter_measure) == col && _claims_values(p)
+
+# The value keys of `column` that `m`'s OUT-OF-DATE cluster populations claim — ids their names were taken off
+function _stale_claimed_keys(m::PopulationTree, column::AbstractString, img::CciaImage)::Set{String}
+    col = String(column)
+    Set{String}(_val_key(v) for p in values(m.pops) if _claims_column(p, col) && !_names_values(p, col, img)
+                for v in _as_value_vec(p.filter_values))
+end
+
 # canonical string key for a category value on the wire (2.0 and 2 → "2") so Julia overrides and the
 # bridge's column values match regardless of Int/Float encoding.
 _val_key(v) = v isa Real ? (isinteger(v) ? string(Int(v)) : string(v)) : string(v)
 
 """
-    pop_label_overrides(m, column) -> Dict{String,String}
+    pop_label_overrides(m, column, img) -> Dict{String,String}
 
 The `{value => population name}` a user population gives `column`: for each pop whose
 `filter_measure == column`, its `filter_values` → the pop's `name`, keyed by the value's canonical
 STRING form. Lets a colour-by legend read the **population name** (e.g. "migratory") instead of the raw
 category value (e.g. "2") wherever a population defines that value. First pop in insertion order wins.
+
+A cluster population whose run was re-run on `img` since its ids were picked names nothing
+(`cluster_pop_stale`): those numbers may be other groups now, so they stay numbers until it is
+re-picked. `img` is required for that reason; pass `nothing` only for a tree with no image.
 """
-function pop_label_overrides(m::PopulationTree, column::AbstractString)::Dict{String,String}
+function pop_label_overrides(m::PopulationTree, column::AbstractString,
+                             img::Union{CciaImage,Nothing})::Dict{String,String}
     col = String(column); out = Dict{String,String}()
     for path in m.order
         p = m.pops[path]
-        (p.filter_measure === nothing || String(p.filter_measure) != col || !_claims_values(p)) && continue
+        _names_values(p, col, img) || continue
         for fv in _as_value_vec(p.filter_values)
             k = _val_key(fv)
             haskey(out, k) || (out[k] = p.name)
@@ -727,17 +743,18 @@ function pop_label_overrides(m::PopulationTree, column::AbstractString)::Dict{St
 end
 
 """
-    pop_name_colours(m, column) -> Dict{String,String}
+    pop_name_colours(m, column, img) -> Dict{String,String}
 
 `{population name => colour}` for the populations of `m` that claim values of `column` (the same
-claim rule as `pop_label_overrides`). With the run's names (`cluster_run_names`) it gives each
+claim and out-of-date rules as `pop_label_overrides`). With the run's names (`cluster_run_names`) it gives each
 cluster id its population's colour (`cluster_run_colours`).
 """
-function pop_name_colours(m::PopulationTree, column::AbstractString)::Dict{String,String}
+function pop_name_colours(m::PopulationTree, column::AbstractString,
+                          img::Union{CciaImage,Nothing})::Dict{String,String}
     col = String(column); out = Dict{String,String}()
     for path in m.order
         p = m.pops[path]
-        (p.filter_measure === nothing || String(p.filter_measure) != col || !_claims_values(p)) && continue
+        _names_values(p, col, img) || continue
         get!(out, p.name, p.colour)
     end
     out
@@ -897,5 +914,44 @@ function _expand_cluster_pops(img::CciaImage, pops, pop_type::PopTypeArg, defaul
         end
     end
     unique(out)
+end
+
+"""
+    stale_cluster_pops(imgs, pop_type, refs; expand, default_vn) -> Dict("pops", "images") | nothing
+
+The cluster populations among `refs` (`"vn/path"`, or a bare path read as `pop_df` reads it) whose
+clusters were picked before their run was re-run on one of `imgs` (`cluster_pop_stale_in`), so what is
+drawn may be of other cells. `nothing` when none is. `expand`: a bare path means every segmentation of its
+run, as in `pop_df`. THE rule behind every reply's `stalePops`.
+"""
+function stale_cluster_pops(imgs, pop_type::PopTypeArg, refs; expand::Bool, default_vn = nothing)
+    _is_cluster_pop_type(pop_type) || return nothing
+    refs = String[String(r) for r in refs]
+    pops = Set{String}(); images = Set{String}()
+    for img in imgs
+        vn0 = resolve_value_name(img, default_vn)
+        read = expand ? _expand_cluster_pops(img, refs, pop_type, vn0) : refs
+        for (vn, paths) in _group_pops_by_value_name(read, vn0)
+            img_has_value_name(img, vn) || continue
+            m = stored_pop_tree(img, vn, string(pop_type); backfill_save = false)
+            m === nothing && continue
+            for path in paths
+                cluster_pop_stale_in(m, path, img) === nothing && continue
+                push!(pops, string(vn, path)); push!(images, img.uid)
+            end
+        end
+    end
+    _stale_pops_dict(pops, images)
+end
+_stale_pops_dict(pops, images) = isempty(pops) ? nothing :
+    Dict{String,Any}("pops" => sort!(collect(pops)), "images" => sort!(collect(images)))
+# several `stale_cluster_pops` answers as one
+function _merge_stale_pops(answers)
+    pops = Set{String}(); images = Set{String}()
+    for a in answers
+        a === nothing && continue
+        union!(pops, a["pops"]); union!(images, a["images"])
+    end
+    _stale_pops_dict(pops, images)
 end
 

@@ -42,14 +42,14 @@ import { getJson, tryApi } from '../../utils/api'
 import { debouncedLatest } from '../../utils/debouncedLatest'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { usePlotResize } from '../../composables/usePlotResize'
-import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf, svgDoc, svgEsc }
-  from '../../plots/export'
+import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, imageUrlWithCaption, svgTextWithCaption, svgOf, svgDoc, svgEsc } from '../../plots/export'
+import { stalePopsCaption } from '../../utils/statUnitState'
 import { resolveTrackValueName } from '../../plots/trackDiagnostics'
 import { cohortParams, type CompareMode } from '../../plots/trackGroups'
 import type { PopTypeOption } from '../../plots/popTypes'
 import { usePopFamily } from '../../composables/usePopFamily'
 import PopFamilySelect from './PopFamilySelect.vue'
-import type { SeriesTarget } from '../../plots/types'
+import type { SeriesTarget, StalePops } from '../../plots/types'
 import type { CanvasTrackSelection } from '../../lib/trackSelection'
 import {
   issueKey, KIND_LABEL, thresholdQuery, thresholdsChanged, THRESHOLD_FIELDS,
@@ -277,6 +277,9 @@ const summary = computed(() => {
 })
 
 // ── data ──────────────────────────────────────────────────────────────────────
+// the shown population, when it was picked before its clustering was re-run (the panel's note, the export caption)
+const stalePops = ref<StalePops>()
+
 /**
  * Occupancy and candidates, in parallel.
  *
@@ -294,7 +297,7 @@ const summary = computed(() => {
  * every await) — three requests in a row would otherwise let an old reply overwrite the lanes.
  */
 const runLoad = debouncedLatest<void>(async (_a, isCurrent, signal) => {
-  if (!props.projectUid || !imageUid.value) { paths.value = {}; sources.value = []; meta.value = null; return }
+  if (!props.projectUid || !imageUid.value) { paths.value = {}; sources.value = []; meta.value = null; stalePops.value = undefined; return }
   error.value = ''
   // the same request shape as the other two track views (`cohortParams`), so the population manager's
   // selection means the same thing on every panel of this canvas
@@ -312,7 +315,7 @@ const runLoad = debouncedLatest<void>(async (_a, isCurrent, signal) => {
     // WHY NO SENSIBLE CAP: a path plot caps because 5000 polylines are a hairball; a lane list caps
     // into a LIE. "Pick track 2001" has no answer if track 2001 was never sent, and the panel cannot
     // even tell you it exists.
-    const d = await getJson<{ groups?: PathsGroup[] }>(`/api/tracking/paths?${q}&occupancy=1&limit=20000`, { signal })
+    const d = await getJson<{ groups?: PathsGroup[]; stalePops?: StalePops }>(`/api/tracking/paths?${q}&occupancy=1&limit=20000`, { signal })
     if (!isCurrent()) return
     // THE RESPONSE IS GROUPED (one entry per images × population — see docs/TRACKING.md). The
     // timeline edits ONE image's tracks, so it takes the group that matches its own image and falls
@@ -320,6 +323,7 @@ const runLoad = debouncedLatest<void>(async (_a, isCurrent, signal) => {
     // would put two different cells on one lane. Reading the old flat `paths` would report "no
     // tracks" on an image full of them — the same bug the worklist had to be fixed for.
     const gs = d.groups ?? []
+    stalePops.value = d.stalePops
     const g = gs.find(x => (x.imageUids ?? []).includes(imageUid.value)) ?? gs[0]
     paths.value = (g?.paths ?? {}) as TrackPathMap
     sources.value = g?.sources ?? []
@@ -331,7 +335,7 @@ const runLoad = debouncedLatest<void>(async (_a, isCurrent, signal) => {
   } catch (e) {
     if (!isCurrent()) return
     error.value = e instanceof Error ? e.message : String(e)
-    paths.value = {}; sources.value = []; meta.value = null
+    paths.value = {}; sources.value = []; meta.value = null; stalePops.value = undefined
   }
   try {
     // THE SAME SCOPE AS THE LANES. The detector has no cohort shape — it reports track ids and an op
@@ -732,7 +736,9 @@ function exportAs(kind: string) {
 async function lightImage(kind: 'png' | 'svg'): Promise<string | null> {
   forceLight.value = true
   await nextTick(); render()
-  const url = await elementToImageURL(host.value, kind, plotTheme(false).ground)
+  const ground = plotTheme(false).ground
+  const url = await imageUrlWithCaption(await elementToImageURL(host.value, kind, ground),
+                                        stalePopsCaption(stalePops.value), host.value?.clientWidth ?? 0, ground)
   forceLight.value = false; render()
   return url
 }
@@ -742,9 +748,9 @@ async function exportSvg(): Promise<string | null> {
   await nextTick(); render()
   const svg = svgOf(host.value)?.outerHTML ?? null
   forceLight.value = false; render()
-  return svg
+  return svg && svgTextWithCaption(svg, stalePopsCaption(stalePops.value))
 }
-defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
+defineExpose({ exportFormats, exportAs, exportImage, exportSvg, stalePops: () => stalePops.value })
 </script>
 
 <template>

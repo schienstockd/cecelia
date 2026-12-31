@@ -68,6 +68,16 @@ track_group_images(g::TrackPlotGroup) = unique(String[s.uid for s in g.sources])
 track_group_value_name(g::TrackPlotGroup) = _one_or_empty(String[s.value_name for s in g.sources])
 """The group's population, or `""` when its sources disagree (a pooled selection)."""
 track_group_pop(g::TrackPlotGroup) = _one_or_empty(String[s.pop for s in g.sources])
+"""
+    track_groups_stale_pops(groups) -> Dict("pops", "images") | nothing
+
+The drawn populations whose clusters were picked before a re-run (`stale_cluster_pops`), each read on the
+image and segmentation it was drawn from.
+"""
+function track_groups_stale_pops(groups)
+    _merge_stale_pops(stale_cluster_pops([s.img], g.pop_type, [string(s.value_name, s.pop)]; expand = false)
+                      for g in groups for s in g.sources if !isempty(s.pop))
+end
 _one_or_empty(v) = (u = unique(v); length(u) == 1 ? first(u) : "")
 
 """

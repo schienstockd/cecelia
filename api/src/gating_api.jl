@@ -1534,7 +1534,7 @@ end
 #   meta=1 → JSON { n, unit, extents{xMin,xMax,yMin,yMax}, xTicks, yTicks, frames:[t0,t1], valueNames,
 #            valueRange, valueTicks } — the axes, over the same cells as the data (the populations decide
 #            the segmentations); `valueRange` the colourBy scale (a column's own, `fixed_colour_range`,
-#            else its finite min–max here; null without colourBy or values)
+#            else its finite min–max here; null without colourBy or values); `stalePops` as /api/plot_data
 #   else   → binary Float32 [x, y, t, popIdx, value] per cell; popIdx = index into `pops`, -1 = in none;
 #            value = the colourBy column, NaN = none
 function api_plots_pop_positions(req::HTTP.Request)
@@ -1560,7 +1560,7 @@ function api_plots_pop_positions(req::HTTP.Request)
             xTicks = _axis_ticks(lin, xr...), yTicks = _axis_ticks(lin, yr...),
             frames = [tr[1], tr[2]], valueNames = unique(r.value_name),
             valueRange = vr === nothing ? nothing : collect(vr),
-            valueTicks = vr === nothing ? [] : _axis_ticks(lin, vr...)))
+            valueTicks = vr === nothing ? [] : _axis_ticks(lin, vr...), _stale_meta(r.stale_pops)...))
     end
     n = length(r.x)
     buf = Vector{Float32}(undef, 5n)

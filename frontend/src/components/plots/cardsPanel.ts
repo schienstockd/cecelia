@@ -122,6 +122,8 @@ export interface ShownPop {
   name: string
   colour: string
   clusterIds: number[]
+  /** picked before its clustering was re-run (`shownPopsStale`) */
+  stale?: boolean
 }
 
 /** Everything the family's `buildRequestBody` gets to see when composing the POST body. */

@@ -44,7 +44,8 @@ import { useDelayedLoading } from '../../composables/useDelayedLoading'
 import { ref, computed, toRef, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef } from 'vue'
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import PlotSpinner from './PlotSpinner.vue'
-import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf, figureToSvg } from '../../plots/export'
+import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, imageUrlWithCaption, svgTextWithCaption, svgOf, figureToSvg } from '../../plots/export'
+import { stalePopsCaption } from '../../utils/statUnitState'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { debouncedLatest } from '../../utils/debouncedLatest'
@@ -67,7 +68,7 @@ import {
   type CompareMode, type TrackGroupMeta,
 } from '../../plots/trackGroups'
 import { resolveTrackValueName } from '../../plots/trackDiagnostics'
-import type { SeriesTarget } from '../../plots/types'
+import type { SeriesTarget, StalePops } from '../../plots/types'
 import { applyPlotTheme, plotTheme } from '../../plots/overlays'
 import { AXIS_TITLE_STYLE, yTitleRoomPx } from '../../plots/axisLabelFit'
 import { usePlotDark } from '../../composables/usePlotDark'
@@ -139,6 +140,7 @@ interface PathsResponse {
   total: number; shown: number
   colorBy: string; colorKind: 'numeric' | 'categorical' | 'none'
   groups: PathGroupResponse[]
+  stalePops?: StalePops
 }
 
 const data = ref<PathsResponse | null>(null)
@@ -430,7 +432,9 @@ function exportAs(kind: string) {
 async function lightImage(kind: 'png' | 'svg'): Promise<string | null> {
   forceLight.value = true
   await nextTick(); await render()
-  const url = await elementToImageURL(host.value, kind, plotTheme(false).ground)
+  const ground = plotTheme(false).ground
+  const url = await imageUrlWithCaption(await elementToImageURL(host.value, kind, ground),
+                                        stalePopsCaption(data.value?.stalePops), host.value?.clientWidth ?? 0, ground)
   forceLight.value = false; await render()
   return url
 }
@@ -442,9 +446,9 @@ async function exportSvg(): Promise<string | null> {
   const fig = host.value?.querySelector('figure')
   const svg = fig ? figureToSvg(fig, null) : (svgOf(host.value)?.outerHTML ?? null)
   forceLight.value = false; await render()
-  return svg
+  return svg && svgTextWithCaption(svg, stalePopsCaption(data.value?.stalePops))
 }
-defineExpose({ exportFormats, exportAs, exportImage, exportSvg, getCsv: csv })
+defineExpose({ exportFormats, exportAs, exportImage, exportSvg, stalePops: () => data.value?.stalePops, getCsv: csv })
 </script>
 
 <template>
