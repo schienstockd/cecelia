@@ -218,42 +218,6 @@ function analyze_cell_pairs(df::DataFrame, spatial::Vector{String})::DataFrame
 end
 
 """
-    find_duplicate_tracks(df, spatial; angle_deg = TRACK_DUP_ANGLE_DEG, dist_um = TRACK_DUP_DIST_UM,
-                          min_shared = TRACK_DUP_MIN_SHARED, pairs = nothing) -> Vector{TrackIssue}
-
-Pairs of tracks that are likely one cell tracked twice: neither angle nor distance NaN,
-`angle ≤ angle_deg`, `distance ≤ dist_um` and `n_shared ≥ min_shared` (`pairs` defaults to
-[`analyze_cell_pairs`]). Each is a `"duplicate"` issue whose op removes the higher track id, placed at
-that track's first position, with `severity = (dist_um − distance)/dist_um + (angle_deg − angle)/angle_deg`;
-sorted by descending severity, ties in pair order. Empty for an empty `spatial`. Built on the pair
-analysis of Textor et al. 2011, doi:10.1073/pnas.1102288108. docs/TRACKING.md → *Track measure
-definitions* (Ensemble diagnostics).
-"""
-function find_duplicate_tracks(df::DataFrame, spatial::Vector{String};
-                               angle_deg::Real = TRACK_DUP_ANGLE_DEG, dist_um::Real = TRACK_DUP_DIST_UM,
-                               min_shared::Integer = TRACK_DUP_MIN_SHARED,
-                               pairs::Union{Nothing,DataFrame} = nothing)::Vector{TrackIssue}
-    isempty(spatial) && return TrackIssue[]
-    prs = pairs === nothing ? analyze_cell_pairs(df, spatial) : pairs
-    paths = _track_paths(df, spatial)
-    out = TrackIssue[]
-    for row in eachrow(prs)
-        a = Float64(row.angle); d = Float64(row.distance)
-        (isnan(a) || isnan(d)) && continue
-        (a <= angle_deg && d <= dist_um && row.n_shared >= min_shared) || continue
-        keep, drop = minmax(Int(row.track1), Int(row.track2))
-        t, pos = paths[drop][1]
-        severity = (dist_um - d) / dist_um + (angle_deg - a) / angle_deg
-        short = "moves with track $keep — $(round(a; digits = 1))° apart, " *
-                "≤$(round(d; digits = 1)) µm for $(row.n_shared) frames"
-        long = "Likely one cell tracked twice. Check them, then remove track $drop."
-        push!(out, TrackIssue("duplicate", Dict{String,Any}("op" => "track.remove", "trackIds" => [drop]),
-                              [keep, drop], t, copy(pos), severity, short, long))
-    end
-    sort!(out; by = i -> i.severity, rev = true, alg = MergeSort)
-end
-
-"""
     track_pair_drift(pairs; far_quantile = 0.75, angle_thresh = 80.0) -> (mean_angle_far, n_far, drifting)
 
 Over the pairs where neither angle nor distance is NaN: the far pairs are those at or beyond the

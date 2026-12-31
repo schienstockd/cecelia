@@ -111,7 +111,7 @@ export function useVwTrackFlags(d: {
   /** What to say on the image, and in which frame: the flag gone to last, also once it is off the list. */
   const says = computed(() => {
     const f = known.value ? place.value.current : null, text = f && flagText(place.value)
-    return f && text ? { ...flagTarget(f), left: !!place.value.left, text: current.value ? `${text}. ${flagTip(f)}` : text } : null
+    return f && text ? { ...flagTarget(f), left: !!place.value.left, text: current.value ? `${text}${text.endsWith('?') ? '' : '.'} ${flagTip(f)}` : text } : null
   })
   return { key, lost, check, reread, again, go, answerCurrent, current, box, says, canTakeBack, answering }
 }

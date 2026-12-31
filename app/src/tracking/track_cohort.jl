@@ -264,6 +264,7 @@ function _track_plot_source(img, uid::String, vn::AbstractString, pop::AbstractS
     # its own comes back narrower, and a group's `spatial` is the intersection over its sources
     have = intersect(spatial, names(df))
     isempty(have) && return nothing
+    add_cell_volumes!(df, props, pixel_res)           # finding a cell tracked twice needs their sizes
     TrackPlotSource(uid, img, String(vn), String(pop), df, have)
 end
 

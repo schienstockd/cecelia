@@ -533,17 +533,6 @@ frame in between is present once (two positions at one frame break the span).
   position (a track with two positions at one rounded frame keeps the later one in time); `n_shared` is
   their count, and `distance` is the minimum separation over them (`_dist`), NaN when there are none.
   The analysis is Textor et al. 2011's.
-- **`find_duplicate_tracks(df, spatial; angle_deg = TRACK_DUP_ANGLE_DEG, dist_um = TRACK_DUP_DIST_UM,
-  min_shared = TRACK_DUP_MIN_SHARED, pairs = nothing)` → `Vector{TrackIssue}`.** Empty for an empty
-  `spatial`. `pairs` defaults to `analyze_cell_pairs(df, spatial)`. A pair is a duplicate when neither
-  angle nor distance is NaN and `angle ≤ angle_deg`, `distance ≤ dist_um`, `n_shared ≥ min_shared`.
-  With `keep, drop = minmax(track1, track2)`, the issue is
-  `TrackIssue("duplicate", Dict("op" => "track.remove", "trackIds" => [drop]), [keep, drop], t, pos,
-  severity, short, long)`, where `t` and `pos` are the first (earliest) frame and position of `drop`,
-  `severity = (dist_um − distance)/dist_um + (angle_deg − angle)/angle_deg`, `short` is
-  `"moves with track <keep> — <angle, 1 decimal>° apart, ≤<distance, 1 decimal> µm for <n_shared> frames"`
-  and `long` is `"Likely one cell tracked twice. Check them, then remove track <drop>."`. Sorted by
-  descending severity, ties in pair order (a stable sort).
 - **`track_pair_drift(pairs; far_quantile = 0.75, angle_thresh = 80.0)` →
   `(mean_angle_far, n_far, drifting)`.** Over the pairs where neither angle nor distance is NaN:
   `cut = quantile(distances, clamp(far_quantile, 0, 1))` (Statistics' default definition); the far pairs
@@ -871,6 +860,14 @@ to C's: the same tracks as a swap and a join (the ids can differ). Some flags ar
 cut into pieces, so look before applying. Limits: `TRACK_TOUCH_*` in `track_correction.jl`; *touch frames* in *Flagging*, 0 turns it off.
 Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
 
+**One cell tracked twice is flagged too** (kind `duplicate`). btrack sees positions only, so each piece of a cell that
+stays in pieces gets its own track; an extra track under *Minimum duration* is dropped, a longer one stays. The flag asks about two
+tracks closer than 0.8 mean cell diameters in at least 5 frames (*twice frames*) and 80% of the frames they share, and
+proposes to remove the shorter one. When each track has a stretch the other lacks (more than 3 frames: the cell went on as the other piece), removing one would lose it, so it proposes to
+break the later track where the earlier one ends; linking the earlier one to the rest is left to the user. **It is a question, not a finding:** two cells that stick together look the same. Removing the track mends the count and
+the track, not the outline: size and shape stay those of a piece until the pieces are merged in *Cells*, frame by frame. *Track diagnostics* and the QC of
+*Track measures* count the same pairs. Limits: `TRACK_TWICE_*`. Numbers: `docs/validation/runs/2026-12-31-one-cell-tracked-twice.md`.
+
 **While edits wait in the viewer's log, the flags are looked for in the cells as shown** (`pending=1`,
 `app/src/tracking/waiting_scan.jl`): the tracks of the replay, and centre and size counted from the pixels for every cell
 whose outline a waiting edit changed. *Update measures* will write the same numbers, so a flag fixed or called fine stays
@@ -1080,8 +1077,7 @@ for 2D data — all `NaN` in the package, all `null` on the wire, all absent fro
 invented from a matrix that cannot be inverted is worse than no verdict; `drift_test` on a *noiseless*
 drift returns no p-value at all, and says so.
 
-**Routine, not available.** The earlier pair diagnostics (`analyze_cell_pairs`, `find_duplicate_tracks`,
-`track_pair_drift`) shipped exported and reachable from nothing — no task, no route, no view. A
+**Routine, not available.** The earlier pair diagnostics (`analyze_cell_pairs`, `track_pair_drift`) shipped exported and reachable from nothing — no task, no route, no view. A
 diagnostic nobody can open is a diagnostic nobody has. So one roll-up (`track_diagnostics`) is now read
 two ways:
 

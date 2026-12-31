@@ -60,6 +60,7 @@ These change results when old work is re-run or re-opened:
 - **Correct a segmentation in the viewer**: Edit → draw, paint, split, merge or delete cells. *Update measures* keeps tracks and clusters.
 - **Correct tracks in the viewer**: Edit → Tracks, then link, break or start a track, or add a missed cell to one. *Update measures* writes the edits.
 - **Step through track flags in the viewer**: Previous / Next in Edit → Tracks opens each with the right tool. *Update measures* says how many it would lose.
+- **One cell tracked twice** is flagged: two tracks that stay within a cell width of each other, usually a cell in pieces. *Remove track* takes the extra one away.
 - **Plots per mouse warn about images that lack a population**, as its mean then covers other images. *Shared images only* leaves them out; Find leads uses it.
 - **Drift correction warns** when Trajectory smoothing left fast motion, such as breathing, in the movie.
 

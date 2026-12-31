@@ -440,7 +440,7 @@ Both from `app/src/label_props.jl:657-692`:
   | `gap` | `track.join` | A ends, B starts within N frames and a few median steps |
   | `jump` | `track.split` | a step that is an outlier for its own track AND for the image |
   | `short` | `track.remove` | below `minTimepoints` — normally only after a split |
-  | `duplicate` | `track.remove` | a pair moving together, ≤5° apart and never >10 µm — celltrackR QC §3.1 |
+  | `duplicate` | `track.remove` | two tracks closer than a cell is wide for 5+ frames; `track.split` when the later one goes on (`docs/TRACKING.md`; replaced celltrackR QC §3.1, ≤5° apart and never >10 µm) |
 
   **Thresholds are relative to the data, not absolute µm.** Measured on `zolIMa/1/fXgbTl` (374
   tracks): a hand-picked "15 µm" gap threshold flagged 79 tracks (21%) and "5 µm" flagged 4 — the

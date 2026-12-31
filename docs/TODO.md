@@ -130,10 +130,9 @@ panel says "not checked above 800 tracks" instead of drawing an empty scatter th
 "nothing suspicious". The cap is per SCAN, i.e. per pooled group's largest movie (`_pair_scan_size`) —
 the scan never crosses movies, so the cost of a pooled condition is Σ nᵢ² and not (Σ nᵢ)².
 
-To lift the cap: bucket each timepoint's cells into a spatial grid with side `TRACK_DUP_DIST_UM` and
-test only the 3×3 neighbourhood — near-linear, and it finds exactly the pairs the duplicate detector
-cares about. The far-pair drift verdict needs only angles (O(1) per pair, cheap even at 2M), so that
-half can keep the full sweep. Worth doing when someone actually hits the cap.
+To lift the cap: only the far-pair drift verdict still needs this scan, and it needs only angles (O(1) per pair, cheap even
+at 2M), so drop the distance over shared timepoints for it, or sample pairs. Finding a cell tracked twice no longer goes through it
+(`_twice_tracked`). Worth doing when someone actually hits the cap.
 
 
 ### Value-name input — the one namespace left out

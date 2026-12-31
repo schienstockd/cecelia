@@ -9,13 +9,14 @@ import type { TrackTool } from './trackEdit'
 export function flagTarget(f: TrackIssue): { track: number; cell: FlagCell; tool: TrackTool } {
   const { op, trackId, trackIds } = f.op, cells = f.cells ?? []
   // a join is made on the first cell of the second track, a split on the first cell after the jump
-  const cell = (op === 'track.join' || op === 'track.split' ? cells[1] : cells[0]) ?? { label: 0, t: Math.round(f.atT) }
+  // two tracks on one cell: where they come together, which can be long after the first cell
+  const cell = (op === 'track.join' || op === 'track.split' ? cells[1] : f.kind === 'duplicate' ? cells[2] ?? cells[0] : cells[0]) ?? { label: 0, t: Math.round(f.atT) }
   return { track: trackId ?? trackIds?.[0] ?? 0, cell, tool: op === 'track.join' ? 'link' : 'select' }
 }
 
 const labels = (f: TrackIssue) => (f.cells ?? []).map(c => c.label).join()
 /** The same break after an edit: the same cells (one may be redrawn), or still between the same tracks. */
-const same = (a: TrackIssue, b: TrackIssue) => a.op.op === b.op.op &&
+const same = (a: TrackIssue, b: TrackIssue) => a.op.op === b.op.op && (a.kind === 'duplicate') === (b.kind === 'duplicate') &&
   (issueKey(a) === issueKey(b) || (!!labels(a) && labels(a) === labels(b)))
 
 export interface FlagPlace {
@@ -63,6 +64,11 @@ function flagWhat(f: TrackIssue): string {
     case 'gap': return other ? `Track ${track} ends, and track ${other} starts close by` : `Track ${track} ends early`
     case 'jump': return `Track ${track} jumps here`
     case 'short': return `Track ${track} is very short`
+    case 'duplicate': {
+      const on = f.trackIds.find(id => id !== track)
+      return f.op.op === 'track.split' ? `Track ${track} takes over from track ${on}: one cell or two?`
+        : `Track ${track} stays on track ${on}: one cell or two?`
+    }
     case 'new': return 'This cell is in no track'
     default: return `Track ${track}: ${f.reason}`
   }
@@ -82,6 +88,9 @@ export function flagTip(f: TrackIssue): string {
     (f.joint?.length ? ` To split their outline, go to frame ${Math.max(...f.joint.map(c => c.t))} and select it (V).` : '')
   if (f.kind === 'gap') return 'If it is the same cell, click it to link it'
   if (f.kind === 'jump') return 'If it is another cell from here on, press B'
+  if (f.kind === 'duplicate') return f.op.op === 'track.split'
+    ? `If one, press B, then link track ${f.trackIds.find(id => id !== f.op.trackId)} to it`
+    : 'If it is one cell in pieces, remove this track' + (f.lost ? ` (loses ${f.lost} frame${f.lost === 1 ? '' : 's'})` : '')
   if (f.kind === 'short') return 'Link it to its other part, or remove the track'
   if (f.kind === 'new') return 'Start a track with it, or link a track to it'
   return f.advice ?? ''
