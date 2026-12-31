@@ -483,7 +483,7 @@ def build(prs: _t.Sequence[dict], rows: _t.Sequence[AgentRow], *, since: _dt.dat
             section, why = PARKED, PARKED_WHY
         out.append(Work(f"session-{r.session_id}", section, r.name, why, r.pr if over else None, (),
                  r.session_id, r.name, r.bg, r.branch or "", r.worktree or "", tuple(asks.get(r.session_id, ())),
-                 r.recap[0] if r.recap else r.status))
+                 r.said_at))
         placed.add(r.session_id)
 
     # Idle in the background, with no open PR and not on a branch that has yet to get one.

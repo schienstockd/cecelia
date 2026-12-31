@@ -130,6 +130,7 @@ class AgentRow:
     findings: tuple[tuple[dict, str, dict | None], ...] = ()
     session_id: str = ""
     recap: tuple[str, str] | None = None   # (timestamp, text): Claude Code's recap of the session
+    said_at: str = ""                      # when either side last said something; "" = nothing yet
     context_pct: float | None = None       # % of the context window in use; None = unknown
     badge: int | None = None               # its colour slot (`badge_slots`); None = from its id
 
@@ -262,7 +263,7 @@ def agent_rows(sessions: _t.Iterable[Session], events: _t.Sequence[dict],
                              ci=ci_state(pr.get("statusCheckRollup") or ()) if pr else None,
                              conflict=bool(pr and pr.get("state") == "OPEN"
                                            and pr.get("mergeable") == "CONFLICTING"),
-                             findings=tuple(findings), session_id=s.session_id, recap=s.recap,
+                             findings=tuple(findings), session_id=s.session_id, recap=s.recap, said_at=s.said_at,
                              context_pct=s.context_pct, asks=s.asks and s.status != "busy", judge=s.judge,
                              recital=s.recital, auto=s.auto, bg=s.bg,
                              badge=slots.get(s.session_id)))

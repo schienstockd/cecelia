@@ -30,7 +30,7 @@ from cecelia.effectiveness.agents import (
     BADGE_COLOURS, AgentRow, PrCache, badge_slots, branch_recital, ci_state, pr_by_branch, session_badge,
     sort_rows)
 from cecelia.effectiveness.claude_sessions import (
-    Session, calling_session, context_used, ends_with_question, latest_recap, live_sessions, proc_start, read_context, recent_cwds,
+    Session, calling_session, context_used, ends_with_question, last_said_at, latest_recap, live_sessions, proc_start, read_context, recent_cwds,
     save_context, session_name)
 from cecelia.effectiveness.log import unresolved_findings
 
@@ -347,6 +347,18 @@ class LatestRecapTest(unittest.TestCase):
         meta = {"type": "user", "isMeta": True, "message": {"content": "reminder"}}
         self.assertEqual(self.recap(self.summary("r"), notification, peer, tool_result, meta,
                                     {"type": "assistant"}), ("2026-10-13T01:00:00Z", "r"))
+
+    def test_only_a_message_counts_as_said(self):
+        reply = {"type": "assistant", "timestamp": "t1", "message": {"content": "done"}}
+        exit_ = {"type": "user", "timestamp": "t2", "message": {"content": "<command-name>/exit</command-name>"}}
+        for after, at in (((), "t1"), ((exit_, self.summary("You sent a test.", "t3")), "t1"),
+                          (({"type": "user", "timestamp": "t4", "message": {"content": "go"}},), "t4")):
+            with self.subTest(after=after), tempfile.TemporaryDirectory() as d:
+                path = pathlib.Path(d) / "t.jsonl"
+                path.write_text("".join(json.dumps(e) + "\n" for e in (reply, *after)), encoding="utf-8")
+                self.assertEqual(last_said_at(path), at)
+                path.write_text(json.dumps(exit_) + "\n", encoding="utf-8")
+                self.assertEqual(last_said_at(path), "")
 
     def test_a_prompt_typed_after_it_makes_it_out_of_date(self):
         self.assertIsNone(self.recap(self.summary("r"), {"type": "user", "message": {"content": "go"}}))
