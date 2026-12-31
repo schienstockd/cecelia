@@ -20,7 +20,7 @@ import { useLogStore } from '../../stores/log'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import CanvasPanel from '../../components/canvas/CanvasPanel.vue'
 import { DEFAULT_VIS, fitAxisTitles, fitFacetHeaders, type VisProps } from '../../plots/plot'
-import { elementToImageURL, downloadDataUrl, downloadBlob, rowsToCsv } from '../../plots/export'
+import { elementToImageURL, imageUrlWithCaption, downloadDataUrl, downloadBlob, rowsToCsv } from '../../plots/export'
 import { applyPlotTheme, plotTheme, titleOverlay, titleShortenedTicks } from '../../plots/overlays'
 import { usePlotDark } from '../../composables/usePlotDark'
 import type { ArrangeCmd } from '../../composables/useFloatingPanel'
@@ -33,6 +33,9 @@ import { useRoute } from 'vue-router'
 import { fetchHmmFrequency } from '../../utils/hmmFrequency'
 import { debouncedLatest } from '../../utils/debouncedLatest'
 import ExportMenu from '../../components/ExportMenu.vue'
+import PlotNotice from '../../components/canvas/PlotNotice.vue'
+import { stalePopsCaption, stalePopsNote } from '../../utils/statUnitState'
+import type { StalePops } from '../../plots/types'
 import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
 
 const props = defineProps<{
@@ -82,6 +85,10 @@ const nStates = computed(() => {
   return s.size
 })
 
+// the shown populations picked before their clustering was re-run (the footer note, the export caption)
+const stalePops = ref<StalePops>()
+const staleNote = computed(() => stalePopsNote(stalePops.value))
+
 // Fetches go through the shared scheduler (utils/debouncedLatest), like ClusterHeatmapPanel: the
 // instance is reused across a run switch, so an older run's slower response must not land over the
 // newer run's rows — utils/hmmFrequency drops a superseded reply.
@@ -99,7 +106,7 @@ onBeforeUnmount(() => loadRun.cancel())
 
 async function fetchRows(isCurrent: () => boolean, signal?: AbortSignal) {
   err.value = ''
-  rows.value = []
+  rows.value = []; stalePops.value = undefined
   if (!props.projectUid || !props.imageUids.length) { render(); return }
   if (!measure.value) { err.value = 'No HMM transition columns found for this run.'; render(); return }
   const r = await fetchHmmFrequency({
@@ -108,6 +115,7 @@ async function fetchRows(isCurrent: () => boolean, signal?: AbortSignal) {
   }, isCurrent, signal)
   if (!r) return                                            // superseded — a newer request applies
   if (!r.ok) { err.value = r.error; render(); return }
+  stalePops.value = r.stalePops
   const out: { group: string; from: string; to: string; freq: number }[] = []
   for (const g of r.groups) {
     r.categories.forEach((c, i) => {
@@ -202,7 +210,9 @@ onBeforeUnmount(() => { node?.remove(); node = null; legendNode?.remove(); legen
 async function lightImage(kind: 'png' | 'svg'): Promise<string | null> {
   forceLight.value = true
   await nextTick(); await render()
-  const url = await elementToImageURL(host.value, kind, plotTheme(false).ground)
+  const ground = plotTheme(false).ground
+  const url = await imageUrlWithCaption(await elementToImageURL(host.value, kind, ground),
+                                        stalePopsCaption(stalePops.value), host.value?.clientWidth ?? 0, ground)
   forceLight.value = false; await render()
   return url
 }
@@ -217,7 +227,7 @@ const hmmFrame: Frame = rectFrame(() => {
   if (!n || typeof n.scale !== 'function') return null
   return clientAxisRectOf(n, n.scale('x'), n.scale('y'))
 })
-defineExpose({ exportImage, getCsv, getFrame: (): Frame => hmmFrame })
+defineExpose({ exportImage, getCsv, stalePops: () => stalePops.value, getFrame: (): Frame => hmmFrame })
 
 // BIDIR PR #8 — plot registry adopter.
 const _route = useRoute()
@@ -280,6 +290,7 @@ function markStyle(m: { u: number; v: number }): Record<string, string> | null {
     <template #footer>
       <button class="hmm-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('duplicate')"
               v-tooltip.top="'Duplicate this plot (same settings) to tweak one thing'"><i class="pi pi-copy" /></button>
+      <PlotNotice v-if="staleNote" icon-only :text="staleNote.text" :tip="staleNote.tip" />
       <ExportMenu v-if="!docked" :options="PLOT_EXPORT_OPTIONS" :run="exportAs" :disabled="!rows.length" tooltip="Export the shown plot" />
     </template>
     <div ref="bodyEl" class="hmm-body">

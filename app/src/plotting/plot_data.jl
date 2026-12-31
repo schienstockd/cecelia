@@ -834,31 +834,13 @@ function _attach_per!(result::Dict{String,Any}, per::Tuple)
     result
 end
 
-# The plotted cluster populations (`refs`: `"vn/path"`, or a bare path read as `pop_df` reads it) whose
-# clusters were picked before their run was re-run (`cluster_pop_stale_in`), so the values drawn may be of
-# other cells: `stalePops = {pops, images}`, absent when none is. `per` is read too — it divides them.
-# `expand`: a bare path means every segmentation of its run, as in `pop_df`.
+# `stale_cluster_pops` of the plotted `refs` as `result["stalePops"]`, absent when none is. `per` is read
+# too: it divides them.
 function _attach_stale_pops!(result::Dict{String,Any}, imgs, pop_type::PopTypeArg, refs;
                              default_vn = nothing, per = nothing, expand::Bool = false)
-    _is_cluster_pop_type(pop_type) || return result
-    refs = String[String(r) for r in refs]
-    per === nothing || push!(refs, string(per[1], per[2]))
-    pops = Set{String}(); images = Set{String}()
-    for img in imgs
-        vn0 = resolve_value_name(img, default_vn)
-        read = expand ? _expand_cluster_pops(img, refs, pop_type, vn0) : refs
-        for (vn, paths) in _group_pops_by_value_name(read, vn0)
-            img_has_value_name(img, vn) || continue
-            m = stored_pop_tree(img, vn, string(pop_type); backfill_save = false)
-            m === nothing && continue
-            for path in paths
-                cluster_pop_stale_in(m, path, img) === nothing && continue
-                push!(pops, string(vn, path)); push!(images, img.uid)
-            end
-        end
-    end
-    isempty(pops) || (result["stalePops"] = Dict{String,Any}("pops" => sort!(collect(pops)),
-                                                             "images" => sort!(collect(images))))
+    all_refs = per === nothing ? refs : vcat(String[String(r) for r in refs], [string(per[1], per[2])])
+    stale = stale_cluster_pops(imgs, pop_type, all_refs; default_vn, expand)
+    stale === nothing || (result["stalePops"] = stale)
     result
 end
 _target_refs(targets) = String[string(t[1], t[2]) for t in targets]

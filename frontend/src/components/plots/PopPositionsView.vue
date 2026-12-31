@@ -38,7 +38,8 @@ import { lensLabel } from '../../utils/viewer/lensQuery'
 import type { PopLayer } from './PlotLayers.vue'
 import type { PopTypeOption } from '../../plots/popTypes'
 import { filterSeriesToPopType } from '../../plots/popTypes'
-import type { SeriesTarget } from '../../plots/types'
+import type { SeriesTarget, StalePops } from '../../plots/types'
+import { mergeStalePops, stalePopsCaption } from '../../utils/statUnitState'
 import { fetchSegmentationPops, type PopsQuery } from '../../plots/populations'
 import type { CompareMode } from '../../plots/trackGroups'
 import type { VisProps } from '../../plots/plot'
@@ -46,7 +47,7 @@ import { dotRadiusFor } from '../../plots/density'
 import { GATE_CELL_PAD, GREY_BASE, colourColumn, framesIn, tileBox, positionLayers, positionPops, resolveFrame,
          sharedAxisNames, sharedValueScale } from '../../plots/popPositions'
 import { fitGridCols } from '../../plots/montage'
-import { rasterPlotToImageURL } from '../../plots/export'
+import { imageUrlWithCaption, rasterPlotToImageURL } from '../../plots/export'
 import { PAPER } from '../../plots/fixedColours'
 import { useBoxSize } from '../../composables/usePlotResize'
 import { debouncedLatest, latestRun } from '../../utils/debouncedLatest'
@@ -68,7 +69,7 @@ const props = defineProps<{
 type Ext = { xMin: number; xMax: number; yMin: number; yMax: number }
 type Tick = { pos: number; label: string }
 interface Meta { n: number; unit: string; extents: Ext; xTicks: Tick[]; yTicks: Tick[]; frames: [number, number]
-                valueNames?: string[]; valueRange?: [number, number] | null; valueTicks?: Tick[] }
+                valueNames?: string[]; valueRange?: [number, number] | null; valueTicks?: Tick[]; stalePops?: StalePops }
 interface Tile { uid: string; meta: Meta; data: Float32Array }
 
 const project = useProjectStore()
@@ -138,6 +139,8 @@ const valueScale = computed(() => (column.value ? sharedValueScale(tiles.value.m
 const showLegend = computed(() => props.vis?.legend !== false)
 const valueLabel = computed(() => column.value.startsWith('spatial.lens.')
   ? `like ${lensLabel(column.value, lensNames.value)}` : colourByLabel(column.value))
+// the coloured populations picked before their clustering was re-run, on any tile
+const stalePops = computed(() => mergeStalePops(tiles.value.map(t => t.meta.stalePops)))
 const loading = ref(false)
 useDelayedLoading(loading)
 const error = ref('')
@@ -259,9 +262,11 @@ async function exportImage(): Promise<string | null> {
   const el = rootEl.value
   if (!el) return null
   el.classList.add('cc-light')
-  try { return await rasterPlotToImageURL(el, PAPER, hiRes) } finally { el.classList.remove('cc-light') }
+  try {
+    return await imageUrlWithCaption(await rasterPlotToImageURL(el, PAPER, hiRes), stalePopsCaption(stalePops.value), el.clientWidth)
+  } finally { el.classList.remove('cc-light') }
 }
-defineExpose({ exportImage })
+defineExpose({ exportImage, stalePops: () => stalePops.value })
 </script>
 
 <template>

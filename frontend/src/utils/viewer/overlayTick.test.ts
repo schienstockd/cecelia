@@ -1,11 +1,23 @@
 import { describe, it, expect } from 'vitest'
-import { encodeOverlayTick, parseOverlayTick, widerScope, writeScope, patchPopsLook, layerFetches, lookOf } from './overlayTick'
+import { movesValueColours, encodeOverlayTick, parseOverlayTick, widerScope, writeScope, patchPopsLook, layerFetches, lookOf } from './overlayTick'
 import type { OverlayPop } from '../viewerOverlays'
 
 const pop = (path: string, colour: string, show = true): OverlayPop =>
   ({ path, name: path, colour, show, isTrack: false, labels: [1, 2, 3] })
 
 describe('overlay tick', () => {
+  it('a cluster map edit moves the colours drawn by a cluster column; a gate, an eye or another column does not', () => {
+    const groups = [{ name: 'Slow', colour: '#111111' }]
+    const pops = (popType: string) => ({ imageUid: 'i', scope: 'pops' as const, valueName: 'seg', popType })
+    for (const pt of ['clust', 'trackclust', 'region']) expect(movesValueColours(pops(pt), 'clusters.a', groups)).toBe(true)
+    expect(movesValueColours(pops('flow'), 'clusters.a', groups)).toBe(false)
+    expect(movesValueColours(pops('clust'), 'area', groups)).toBe(false)
+    const look = (colour: string, show: boolean) =>
+      ({ ...pops('clust'), scope: 'look' as const, look: { '/T/Slow': { colour, show }, '/Other': { colour: '#222222', show: true } } })
+    expect(movesValueColours(look('#111111', false), 'clusters.a', groups)).toBe(false)
+    expect(movesValueColours(look('#333333', true), 'clusters.a', groups)).toBe(true)
+  })
+
   it('round-trips a scoped tick; a bare or unreadable one is `all`', () => {
     const look = { '/A': { colour: '#00ff00', show: false } }
     expect(parseOverlayTick(encodeOverlayTick({ imageUid: 'img', scope: 'look', valueName: 'seg', popType: 'flow', look }, 5)))

@@ -54,7 +54,8 @@ import { useViewerStore } from '../../stores/viewer'
 import { getJson } from '../../utils/api'
 import { debouncedLatest } from '../../utils/debouncedLatest'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
-import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf } from '../../plots/export'
+import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, imageUrlWithCaption, svgTextWithCaption, svgOf } from '../../plots/export'
+import { stalePopsCaption } from '../../utils/statUnitState'
 import { fitCellTitles } from '../../plots/plot'
 import type { PopTypeOption } from '../../plots/popTypes'
 import { usePopFamily } from '../../composables/usePopFamily'
@@ -391,7 +392,9 @@ function exportAs(kind: string) {
 async function lightImage(kind: 'png' | 'svg'): Promise<string | null> {
   forceLight.value = true
   await nextTick(); await render()
-  const url = await elementToImageURL(host.value, kind, plotTheme(false).ground)
+  const ground = plotTheme(false).ground
+  const url = await imageUrlWithCaption(await elementToImageURL(host.value, kind, ground),
+                                        stalePopsCaption(data.value?.stalePops), host.value?.clientWidth ?? 0, ground)
   forceLight.value = false; await render()
   return url
 }
@@ -401,9 +404,9 @@ async function exportSvg(): Promise<string | null> {
   await nextTick(); await render()
   const svg = svgOf(host.value)?.outerHTML ?? null
   forceLight.value = false; await render()
-  return svg
+  return svg && svgTextWithCaption(svg, stalePopsCaption(data.value?.stalePops))
 }
-defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
+defineExpose({ exportFormats, exportAs, exportImage, exportSvg, stalePops: () => data.value?.stalePops })
 </script>
 
 <template>

@@ -27,10 +27,12 @@ import { letterboxFrame, type Frame, type FrameCell, type FrameRect } from '../.
 import { useViewerStore } from '../../stores/viewer'
 import PlotPointOutMark from './PlotPointOutMark.vue'
 import { useLogStore } from '../../stores/log'
+import { shownPopsStale } from '../../utils/clusterMeasure'
+import { stalePopsCaption } from '../../utils/statUnitState'
 import { getBuffer, getJson, queryList, tryApi } from '../../utils/api'
 import { useProjectStore } from '../../stores/project'
 import { useDataRefresh } from '../../composables/useDataRefresh'
-import { plotHostToImageURL, rasterPlotToImageURL, downloadDataUrl, downloadBlob, rowsToCsv,
+import { imageUrlWithCaption, svgTextWithCaption, plotHostToImageURL, rasterPlotToImageURL, downloadDataUrl, downloadBlob, rowsToCsv,
          svgDoc, svgCircles, svgText, svgRect, downloadText, svgSizeWarning } from '../../plots/export'
 import { paletteRange, POPULATION_PALETTE, type VisProps } from '../../plots/plot'
 import { categoryColours } from '../../plots/categoryColours'
@@ -51,6 +53,7 @@ import SquarePlot from './SquarePlot.vue'
 import PlotSpinner from './PlotSpinner.vue'
 import { useVisualPanel } from '../../composables/useVisualPanel'
 import { useRoute } from 'vue-router'
+import type { ShownPop } from './cardsPanel'
 import { axisTitle, type BehaviourAxes } from '../../utils/behaviourAxes'
 import { plotTheme } from '../../plots/overlays'
 import { usePlotDark } from '../../composables/usePlotDark'
@@ -61,7 +64,7 @@ const props = defineProps<{
   popType: 'clust' | 'trackclust' | 'region'; suffix: string
   // populations whose eye is on in the manager: colour their clusters in the pop colour, grey the
   // rest. Empty → plain colour-by-cluster. Live from the gating store via ClusterPlots' viewContext.
-  shownPops?: { path: string; name: string; colour: string; clusterIds: number[] }[]
+  shownPops?: ShownPop[]
   vis?: VisProps                 // canvas plot styling — we honour the dark-theme knob + the palette choice
   // colourBy: how to colour the embedding — 'cluster' (default), 'population' (membership of the picked
   // populations — colourPops tkeys), or 'attribute' (each point's image attribute — colourAttr).
@@ -717,6 +720,12 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { dro?.disconnect(); dro = null; painter.cancel(); paintSoon.cancel(); loader.cancel(); popGroupsLoader.cancel() })
 
+// the shown populations colour the map in cluster colouring, and by feature until its values are in
+// (`recolour`); the colour-by picks are never cluster ones
+const stalePops = computed(() => (colourBy.value === 'cluster' || (colourBy.value === 'feature' && !(useValue.value && valuesRef.value))
+  ? shownPopsStale(props.shownPops) : undefined))
+const captioned = (url: string | null) => imageUrlWithCaption(url, stalePopsCaption(stalePops.value), plotEl.value?.clientWidth ?? 0)
+
 // ── export (surfaced by the host InteractivePanel via defineExpose) ──
 // PNG composites the 2D dot canvas + the HTML labels/legend (plots/export.ts); CSV is x,y,cluster.
 const plotEl = useTemplateRef<HTMLElement>('plotEl')
@@ -727,7 +736,7 @@ function exportAs(kind: string) {
   const stem = `${basis.value}_${props.suffix}`.replace(/[^\w.-]+/g, '_')
   if (kind === 'png') {   // light like every export: flip the overlays, then rasterise over the white ground
     forceLight.value = true
-    return nextTick().then(() => plotHostToImageURL(plotEl.value, ground.value, { hiRes }))
+    return nextTick().then(() => plotHostToImageURL(plotEl.value, ground.value, { hiRes })).then(captioned)
       .then(url => url && downloadDataUrl(`${stem}.png`, url)).finally(() => { forceLight.value = false })
   }
   else if (kind === 'svg') {
@@ -809,7 +818,7 @@ function exportSvg(): string {
       ly0 += 15
     }
   }
-  return svgDoc({ width: S + LW, height: S, background: PAPER, body })
+  return svgTextWithCaption(svgDoc({ width: S + LW, height: S, background: PAPER, body }), stalePopsCaption(stalePops.value))
 }
 // board export (surfaced by InteractivePanel.exportImage → the PDF): a plot-only, LIGHT-theme, HI-RES
 // PNG via the SHARED raster-export helper (rasterPlotToImageURL — the same crisp fixed-resolution path
@@ -817,7 +826,7 @@ function exportSvg(): string {
 async function exportImage(): Promise<string | null> {
   forceLight.value = true
   await nextTick()   // let the ground + label/legend ink flip to light before we rasterize the host
-  try { return await rasterPlotToImageURL(plotEl.value, ground.value, hiRes) }
+  try { return await captioned(await rasterPlotToImageURL(plotEl.value, ground.value, hiRes)) }
   finally { forceLight.value = false }
 }
 // Frame accessor for the (soon) point-out consumer. Single facet: the whole `plotBoxEl` box
@@ -873,7 +882,7 @@ const plotSettings: PlotSettings = {
   axisScale: setting(axisScale, () => ['spread', 'linear']),
   labels: setting(labels),
 }
-defineExpose({ exportFormats: ['png', 'svg', 'csv'], exportAs, exportImage, plotSettings,
+defineExpose({ exportFormats: ['png', 'svg', 'csv'], exportAs, exportImage, plotSettings, stalePops: () => stalePops.value,
                getFrame: (): Frame => umapFrame })
 
 // BIDIR PR #8 — plot registry adopter. Registers under the same plotId (the panel's persistKey

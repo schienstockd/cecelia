@@ -9,9 +9,10 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { usePushStore } from '../../stores/push'
 import { apiFetch, getJson, tryApi } from '../../utils/api'
-import { movieStreamUrl, movieDisplayName, isFigure, sortMovies, type MovieEntry } from '../../utils/movies'
+import { figureNotes, figureStaleReason, movieStreamUrl, movieDisplayName, isFigure, sortMovies, type MovieEntry } from '../../utils/movies'
 import { useOpenMovieSource } from '../../composables/useOpenMovieSource'
 import ZoomableImage from '../ZoomableImage.vue'
+import InlineNote from '../InlineNote.vue'
 
 const props = defineProps<{ projectUid: string; state: { name?: string } }>()
 
@@ -41,6 +42,8 @@ watch(() => push.tick, () => {
 })
 
 const current = computed(() => figures.value.find(f => f.name === props.state.name))
+const notes = computed(() => current.value
+  ? figureNotes({ staleReason: figureStaleReason(current.value), lens: current.value.lens }) : [])
 // Decision 9 (WORKBENCH_PLAN): a saved figure no longer listed is named as gone, never swapped for another
 const gone = computed(() => loaded.value && !failed.value && !!props.state.name && !current.value)
 // the image this figure is of, at the figure's view — the Movies page's open-at-source
@@ -86,8 +89,9 @@ defineExpose({ exportImage })
             v-tooltip.left="'Open in the viewer at this view'" @click="openInViewer">
       <i class="pi pi-locate" />
     </button>
-    <span v-if="current?.figureStale" class="fv-stale cc-muted-warn"
-          v-tooltip.top="current.staleReason ?? 'Out of date'">out of date</span>
+    <span v-if="notes.length" class="fv-stale cc-row">
+      <InlineNote v-for="n in notes" :key="n.short" severity="warn" :short="n.short" :detail="n.detail" />
+    </span>
   </div>
 </template>
 

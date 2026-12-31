@@ -300,7 +300,7 @@ const cardsFrame: Frame = {
     return out
   },
 }
-defineExpose({ exportImage, getFrame: (): Frame => cardsFrame })
+defineExpose({ exportImage, exportWidth: () => hostRef.value?.clientWidth ?? 0, getFrame: (): Frame => cardsFrame })
 
 // BIDIR PR #8 — plot registry adopter. Uses the family's id + title so `list_open_plots` returns a
 // row for a `cell` / `motif` / `hmm_state` card panel the user can name back (e.g. "the motif

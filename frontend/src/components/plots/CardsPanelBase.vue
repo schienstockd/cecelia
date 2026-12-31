@@ -10,13 +10,17 @@
   Design source: docs/todo/BEHAVIOUR_CARDS_PLAN.md — Decisions 1, 2, 5, 8.
 -->
 <script setup lang="ts">
-import { useTemplateRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import CanvasPanel from '../canvas/CanvasPanel.vue'
 import CardsPanelInner from './CardsPanelInner.vue'
 import type { ArrangeCmd } from '../../composables/useFloatingPanel'
 import type { Card, CardFamily, ShownPop } from './cardsPanel'
 import type { Frame } from '../../plots/frame'
 import { usePanelExport } from '../../stores/canvasPanelExports'
+import PlotNotice from '../canvas/PlotNotice.vue'
+import { shownPopsStale } from '../../utils/clusterMeasure'
+import { stalePopsCaption, stalePopsNote } from '../../utils/statUnitState'
+import { imageUrlWithCaption } from '../../plots/export'
 
 const props = defineProps<{
   index: number; active: boolean; arrange?: ArrangeCmd | null; persistKey?: string
@@ -32,9 +36,14 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ activate: [number]; remove: []; duplicate: []; cardSelect: [Card] }>()
 
+// the carded populations picked before their clustering was re-run
+const stalePops = computed(() => shownPopsStale(props.shownPops))
+const staleNote = computed(() => stalePopsNote(stalePops.value))
+
 const innerRef = useTemplateRef<InstanceType<typeof CardsPanelInner>>('innerRef')
 async function exportImage(): Promise<string | null> {
-  return innerRef.value?.exportImage() ?? null
+  return imageUrlWithCaption(await innerRef.value?.exportImage() ?? null, stalePopsCaption(stalePops.value),
+                             innerRef.value?.exportWidth() ?? 0)
 }
 // Forward the inner's Frame for (soon) point-out. Empty subFrames when the inner isn't mounted
 // yet so a caller can distinguish "not ready" (empty) from "no cards" (also empty — same shape).
@@ -42,7 +51,7 @@ const proxyFrame: Frame = {
   toNorm: () => null, fromNorm: () => null,
   subFrames() { return innerRef.value?.getFrame?.().subFrames?.() ?? [] },
 }
-defineExpose({ exportImage, getFrame: (): Frame => proxyFrame })
+defineExpose({ exportImage, stalePops: () => stalePops.value, getFrame: (): Frame => proxyFrame })
 // Register for the plot canvas's figure export and Share, as every other panel kind does. Here, not in
 // CardsPanelInner: motif / HMM cards mount the inner inside InteractivePanel, which registers that key.
 if (props.persistKey) usePanelExport(() => props.persistKey ?? '', exportImage, { name: () => props.family.title })
@@ -67,6 +76,7 @@ if (props.persistKey) usePanelExport(() => props.persistKey ?? '', exportImage, 
               @click="emit('duplicate')" v-tooltip.top="'Duplicate this plot'">
         <i class="pi pi-copy" />
       </button>
+      <PlotNotice v-if="staleNote" icon-only :text="staleNote.text" :tip="staleNote.tip" />
     </template>
   </CanvasPanel>
 </template>

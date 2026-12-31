@@ -10,7 +10,7 @@
 import { postJson, tryApi } from './api'
 import { popRowLabels } from './popName'
 import { clusterMeasure } from './clusterMeasure'
-import type { PlotDataResponse, PlotSeries } from '../plots/types'
+import type { PlotDataResponse, PlotSeries, StalePops } from '../plots/types'
 
 export interface HmmPop { path: string; name: string }
 
@@ -25,7 +25,8 @@ export interface HmmFrequencyArgs {
 
 export type HmmFrequencyResult =
   | { ok: false; error: string }
-  | { ok: true; categories: string[]; groups: { group: string; values: number[] }[] }
+  | { ok: true; categories: string[]; groups: { group: string; values: number[] }[]
+      stalePops?: StalePops }   // shown populations picked before a re-run, absent when none is
 
 export function hmmFrequencyBody(a: HmmFrequencyArgs): Record<string, unknown> {
   const popMode = a.shownPops.length > 0
@@ -61,5 +62,6 @@ export async function fetchHmmFrequency(a: HmmFrequencyArgs, isCurrent: () => bo
     ok: true,
     categories: (r.categories ?? []).map(c => `${c}`),
     groups: (r.series ?? []).map(s => ({ group: labelOf(s), values: s.values ?? [] })),
+    ...(r.stalePops ? { stalePops: r.stalePops } : {}),
   }
 }

@@ -125,7 +125,7 @@ import {
   type SkeletonPayload, type SpatialGraphPayload, type RegionEdgePayload, type OverlayPayload, type OverlayPop, type PointBuffer, type SegmentBuffer,
   type OverlayPopsPayload,
 } from '../utils/viewerOverlays'
-import { OVERLAY_TICK_KEY, parseOverlayTick, patchPopsLook, layerFetches, pushTick,
+import { OVERLAY_TICK_KEY, movesValueColours, parseOverlayTick, patchPopsLook, layerFetches, pushTick,
          type OverlayTick, type PopTreePush, type PushSeen } from '../utils/viewer/overlayTick'
 import { seedRendererOverlays, setOverlayWindow, overlayPlaneWindow } from '../utils/viewerOverlays'
 import { trackPopSourceKey } from '../utils/overlayLayers'
@@ -1703,6 +1703,12 @@ const edgeRestyle = rafCoalesce(() => { if (edgeNames.value.length) rebuildOverl
 watch(() => [spec.edgeColour, spec.edgeWidth], () => edgeRestyle.schedule())
 onUnmounted(() => edgeRestyle.cancel())
 
+/** Refetch the populations and the tracks. In turn while the mask is coloured by a column: it takes a
+ *  population layer's payload (`loadMaskColourBy`), which must be the new one. */
+async function loadOverlaysAndTracks(): Promise<void> {
+  if (spec.maskColour === 'colourBy') { await loadOverlays(); await loadTracks() }
+  else await Promise.all([loadOverlays(), loadTracks()])
+}
 async function loadTracks() {
   if (!projectUid || !imageUid) return
   const names = cellTableNames()
@@ -4081,8 +4087,7 @@ async function loadVersion(refit: boolean) {
   starting.value = ''
   // After the first frame is on its way: overlays + track ribbons are separate, small requests and
   // must not delay the pixels. Tissue thumbnail for whole-slide (tile) view is the same idea.
-  void loadOverlays()
-  void loadTracks()
+  void loadOverlaysAndTracks()
   // Also fired by its watcher on `starting`; this call just makes the open-in-2D order explicit.
   void loadOverviewThumbnail()
 }
@@ -4642,6 +4647,12 @@ function applyOverlayTick(tick: OverlayTick) {
   // A gate write scopes its tick (`utils/viewer/overlayTick.ts`): a colour / show change fetches
   // nothing, a membership change only the edited layer's populations. Neither touches the cells or
   // the per-segmentation track payloads, so only a track-cluster document goes on to `loadTracks`.
+  const drawn = [...storedLayers.popLayers.value.map(l => l.payload), ...trackclustPayloads.value.values(),
+                 storedLayers.maskColourBy.value?.payload, maskTrackclust.value?.payload]
+  if (movesValueColours(tick, colourBy.value, drawn.flatMap(p => p?.valueGroups ?? []))) {
+    void loadOverlaysAndTracks()
+    return
+  }
   if (tick.scope !== 'all') {
     if (tick.popType === 'trackclust') {
       // a track-cluster map is lent to co-clustered segmentations (`_borrow_cluster_pop_tree`): with
@@ -4655,11 +4666,10 @@ function applyOverlayTick(tick: OverlayTick) {
     void loadOverlays(tick)
     return
   }
-  void loadOverlays()
   // A track toggle from the main window (`showTracksInViewer`, the image strip) also fires this ping,
   // so refetching per-vn track payloads here is what gets ribbons on screen. Cheap when
   // the set of ticked vns is unchanged — `loadTracks` reuses the cache and only fetches new vns.
-  void loadTracks()
+  void loadOverlaysAndTracks()
 }
 // Cross-window mode sync — the gating toolbar's pointer writes `cc.viewerSelectMode`; here we
 // mirror it into the local ref so the pointer path sees the update without a Pinia round trip.
@@ -4718,8 +4728,7 @@ async function applyCacheClear(job: CacheClearJob): Promise<void> {
     // A segmentation that just gained a cell table: the overlay ping that came with this task
     // already ran against the old list, so re-fetch pops + tracks against the new one.
     if (refreshMetaInPlace(prev, m)) {
-      void loadOverlays()
-      void loadTracks()
+      void loadOverlaysAndTracks()
     }
     // a branching re-run rewrites the lines under the same name
     void loadSkeletons(true)
@@ -4771,7 +4780,7 @@ const {
   liveVn: () => liveVn.value, cellTableNames, valueName: () => valueName.value, imageName: () => imageName.value,
   mode: () => mode.value, singlePlane: () => singlePlane.value, zLoaded: () => zLoaded.value,
   busy: () => busy.value, t: () => t.value, liveViewState, lensReport, placeLens, overlayReport, applyOverlays, gotoRoi,
-  setUid: () => setUid.value, reloadOverlays: () => Promise.all([loadOverlays(), loadTracks()]),
+  setUid: () => setUid.value, reloadOverlays: loadOverlaysAndTracks,
 })
 
 // a running segmentation's store, watched while it writes (⚡ rows in "On the image")

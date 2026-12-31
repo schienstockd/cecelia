@@ -8,6 +8,10 @@ const tree = (tGate = 1, bGate = 2): SigNode[] => [
 ]
 
 describe('changedPopPaths', () => {
+  it('a cluster population confirmed on its re-run counts as changed, nothing else does', () => {
+    const at = (runAt: string): SigNode[] => [{ name: 'Slow', filter: { values: [1] }, runAt }, { name: 'Fast', filter: { values: [2] } }]
+    expect([...changedPopPaths(gateSignatures(at('10:00')), gateSignatures(at('12:00')))]).toEqual(['/Slow'])
+  })
   it('no earlier tree → every path changed', () => {
     expect([...changedPopPaths(undefined, gateSignatures(tree()))].sort()).toEqual(['/B', '/T', '/T/CD4'])
   })

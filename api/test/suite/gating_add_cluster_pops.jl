@@ -232,6 +232,29 @@ end
         m = load_pop_tree(img; value_name = "B", pop_type = "trackclust")
         @test !haskey(m.pops, "/fast") && Int.(m.pops["/quick"].filter_values) == universe[1:1]
         @test Int(universe[2]) in Int.(r.unassigned)
+        # the population is picked, then its run is re-run: every plot route that draws it names it
+        props = img_track_props_path(img, "B")
+        rerun(at) = Cecelia._write_clust_features!(props, "movement",
+            Cecelia._clustfeatures_features(props, "movement"), ["KDIeEm"]; at)
+        # MAINT-EXEMPT: the testset's own fixture copy; only the stamps written here matter
+        routes = [(api_track_paths, "/x?projectUid=testpr&imageUid=KDIeEm&popType=trackclust&pops=B/quick&limit=5"),
+                  (api_track_diagnostics, "/x?projectUid=testpr&imageUid=KDIeEm&popType=trackclust&pops=B/quick"),
+                  (api_plots_pop_positions, "/x?projectUid=testpr&imageUid=KDIeEm&meta=1&pops=trackclust~B/quick")]
+        replies() = map(((h, url),) -> (r = h(HTTP.Request("GET", url)); (r[1], JSON3.read(r[2]))), routes)
+        rerun("2026-12-01T10:00:00.000")
+        m.pops["/quick"].run_at = "2026-12-01T10:00:00.000"
+        save_pop_tree!(m, img)
+        @test all(((st, b),) -> st == 200 && !haskey(b, :stalePops), replies())
+        rerun("2026-12-02T10:00:00.000")
+        for (st, b) in replies()
+            @test st == 200 && b.stalePops.pops == ["B/quick"] && b.stalePops.images == ["KDIeEm"]
+        end
+        # … as does the legend row a movie or strip draws it with
+        row() = overlay_legend_content(img, "", [Dict("valueName" => "B", "popType" => "trackclust", "path" => "/quick")],
+                                       nothing).populations[1]["name"]
+        @test row() == "quick (before re-run)"
+        rerun("2026-12-01T10:00:00.000")
+        @test row() == "quick"
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
     end

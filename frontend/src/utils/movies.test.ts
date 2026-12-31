@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { movieStreamUrl, movieDisplayName, sortMovies, anchoredScroll, movieRows,
          filterMovieRows, movieFilterOptions, parseMovieTags,
          resolveMovieImageUid, movieChannelCells, movieChannelCount,
-         type MovieEntry, type MovieImage, movieSuffixesInUse,
+         figureNotes, figureStaleReason, type MovieEntry, type MovieImage, movieSuffixesInUse,
          parseMovieEndMode, nextMovieName, isFigure, mediaNouns, sourceOf } from './movies'
 
 describe('movieStreamUrl', () => {
@@ -415,5 +415,17 @@ describe('sourceOf', () => {
     expect(sourceOf({ configKind: 'look', config: { imageUid: 'I', viewState: { cam: 1 } } }, view)?.viewState)
       .toEqual({ cam: 1 })
     expect(sourceOf({ imageUid: '' }, view)).toBeNull()
+  })
+})
+
+describe('figureNotes', () => {
+  const lens = { column: 'spatial.lens.a', stale: 'region run "r" was re-run since — re-run Find similar' } as MovieEntry['lens']
+  it('a figure whose image changed, and a lens figure whose scores are old, are two notes', () => {
+    expect(figureNotes({ staleReason: 'its image changed since', lens }).map(n => n.short)).toEqual(['out of date', 'stale scores'])
+    expect(figureNotes({ staleReason: '', lens })).toEqual([{ short: 'stale scores', detail: lens!.stale }])
+  })
+  it('a current figure has none', () => {
+    expect(figureNotes({ staleReason: '', lens: { ...lens!, stale: '' } })).toEqual([])
+    expect(figureNotes({ staleReason: figureStaleReason({ staleReason: 'left over' }), lens: null })).toEqual([])
   })
 })

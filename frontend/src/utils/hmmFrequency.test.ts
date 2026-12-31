@@ -81,3 +81,9 @@ describe('hmmFrequencyBody', () => {
     expect(b.setUid).toBe('s'); expect(b.imageUids).toEqual(['A', 'B'])
   })
 })
+
+it('passes on the shown populations picked before their clustering was re-run', async () => {
+  const stalePops = { pops: ['seg/T'], images: ['A'] }
+  vi.stubGlobal('fetch', vi.fn(async () => json({ categories: ['1'], series: [], stalePops })))
+  expect(await fetchHmmFrequency({ ...base, shownPops: [{ path: '/T', name: 'T' }] }, () => true)).toMatchObject({ ok: true, stalePops })
+})

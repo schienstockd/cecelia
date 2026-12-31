@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { clusterMeasurePrefix, clusterMeasure, isClusterPopType, isGatingPopType, clusterPopStale, clusterPopRunsMoved,
+import { clusterMeasurePrefix, clusterMeasure, isClusterPopType, isGatingPopType, clusterPopStale, clusterPopRunsMoved, clusterPopOutOfDate, shownPopsStale,
   claimsClusterIds, clusterPopIds, clusterRunOf } from './clusterMeasure'
 
 describe('clusterMeasure', () => {
@@ -87,5 +87,19 @@ describe('clusterRunOf', () => {
     expect(clusterRunOf('region', 'regions.immune')).toBe('immune')
     expect(clusterRunOf('clust', 'regions.immune')).toBe('')
     expect(clusterRunOf('clust', undefined)).toBe('')
+  })
+})
+
+describe('out-of-date shown populations', () => {
+  it('a population is out of date when any run it reads was re-run', () => {
+    const now = { a: '2', b: '2' }
+    expect(clusterPopOutOfDate({ runAt: '1' }, '2', now)).toBe(true)
+    expect(clusterPopOutOfDate({ runAt: '2', runAts: { a: '2', b: '1' } }, '2', now)).toBe(true)   // its second run
+    expect(clusterPopOutOfDate({ runAt: '2', runAts: { a: '2', b: '2' } }, '2', now)).toBe(false)
+  })
+  it('names only the out-of-date ones, and is absent when none is', () => {
+    expect(shownPopsStale([{ name: 'Slow', stale: true }, { name: 'Fast' }])).toEqual({ pops: ['Slow'], images: [] })
+    expect(shownPopsStale([{ name: 'Fast' }])).toBeUndefined()
+    expect(shownPopsStale(undefined)).toBeUndefined()
   })
 })
