@@ -135,7 +135,7 @@ def run(params):
     dist = np.full(len(labels), np.nan)
     inside = np.zeros(len(labels), bool)
     piece = np.zeros(len(labels), np.int32)
-    lines, pieces, small, step = [], [], [], reu.grid_step(close_um)
+    lines, pieces, small, snaps, step = [], [], [], [], reu.grid_step(close_um)
     with _shape_file(params.get("maskPath"), frame_ids, reu.grid_shape(extent, step), step, axes, extent,
                      extent_from_image, close_um, fill_holes, region_labels is None) as put:
         for i, t in enumerate(frame_ids):
@@ -144,12 +144,14 @@ def run(params):
             box = reu.image_box_um(valid, axes, n_px, sizes)
             window = reu.frame_window(box, extent, step)
             local = coords - reu.window_origin(window, step)
-            mask, step = reu.region_mask(local[here & in_region], extent, close_um, fill_holes, window)
+            mask, step, snap_um = reu.region_shape(local[here & in_region], extent, close_um, fill_holes, window,
+                                                   others_um=local[here & ~in_region], box_um=box)
             f = reu.edge_fields(mask, step)
             ins, dd = reu.edge_distances(mask, step, local[here], fields=f)
             inside[here] = ins; dist[here] = dd
             piece[here] = reu.sample_grid(f[1], step, local[here])
             put(i, mask, f, window, box)
+            snaps.append(snap_um)
             pieces.append(reu.n_pieces(mask))
             small.append(reu.frac_in_small_pieces(mask, step, local[here & in_region]))
             lines.extend(_lines_for_frame(mask, step, axes, n_px, sizes, t if tcols else -1, window, box))
@@ -173,6 +175,9 @@ def run(params):
           "nLines": len(lines)}
     log.log(f">> regionEdge: {n_region} region cells, {qc['nCells']} cells measured, "
             f"{round(qc['fracInside'] * 100)}% inside, {qc['maxPieces']} piece(s), {len(lines)} boundary line(s)")
+    lo, hi = (round(max(v, step)) for v in (min(snaps), max(snaps)))   # one grid step at least
+    log.log(f">> regionEdge: gaps between the outline and the image border were closed up to "
+            f"{lo if lo == hi else f'{lo} to {hi}'} µm wide")
     if params.get("qcOutPath"):
         write_json_atomic(params["qcOutPath"], qc)
 

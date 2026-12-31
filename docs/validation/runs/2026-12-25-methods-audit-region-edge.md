@@ -15,7 +15,12 @@ changes results (Decision 6). No distance changes in this PR. Behaviour below Me
 border is that of each frame without its drift padding, holes in a stack are filled plane by plane, and each
 segmentation keeps its own outline. Rows 4, 7, 17 and 26 describe older runs. One limit is new in the text: the
 *Edit image* steps it names drop the record of the padding, so an image made by them still counts it. So do
-the empty corners or strips a rigid or per-plane correction leaves inside a frame's box. #3432 is open.
+the empty corners or strips a rigid or per-plane correction leaves inside a frame's box.
+
+**Update (#3432):** gaps that sparse cells leave at the border by chance are now closed, so they rarely leave a
+false edge there. The sentence says so for runs from 0.2.16 and keeps the old wording for
+older ones. Rows 4 and 23 and H1 describe the code as audited. The changed inputs were re-read against the text and
+hashed again.
 
 An audit has no command, data or numbers section: the planted checks it ran are named in the tables, and the ones
 worth keeping are tests.
@@ -27,7 +32,7 @@ definition before it. The proximity steps read this step's output and are a late
 
 ```methods-audit
 task: spatialAnalysis.regionEdge
-dfb38589d2a4  app/src/tasks/spatialAnalysis/regionEdge.json#methodsText
+3116fa96fe83  app/src/tasks/spatialAnalysis/regionEdge.json#methodsText
 10fa4c2596f0  app/src/tasks/spatialAnalysis/regionEdge.json#purpose
 73065d031f44  app/src/tasks/spatialAnalysis/regionEdge.json#useWhen
 a75f13a63cb1  app/src/tasks/spatialAnalysis/regionEdge.json#notWhen
@@ -55,7 +60,7 @@ ea41f97f9027  app/src/tasks/spatialAnalysis/regionEdge.jl:REGION_EDGE_SCATTERED_
 0bbf9f171e1e  app/src/tasks/spatialAnalysis/region_edge_run.py:_frame_extent
 6b4296cafda7  app/src/tasks/spatialAnalysis/region_edge_run.py:_lines_for_frame
 4bfa071bc0ec  app/src/tasks/spatialAnalysis/region_edge_run.py:_shape_file
-e3be26f8cfb5  app/src/tasks/spatialAnalysis/region_edge_run.py:run
+8da39934a964  app/src/tasks/spatialAnalysis/region_edge_run.py:run
 040f6252f356  python/cecelia/utils/region_edge_utils.py:GRID_PER_RADIUS
 ee56cec7da3c  python/cecelia/utils/region_edge_utils.py:MIN_STEP_UM
 fb259ab6dec9  python/cecelia/utils/region_edge_utils.py:grid_step
@@ -63,9 +68,24 @@ d4e52ed0429c  python/cecelia/utils/region_edge_utils.py:_grid_index
 b2c1394b1a3b  python/cecelia/utils/region_edge_utils.py:grid_shape
 f509113a1c9e  python/cecelia/utils/region_edge_utils.py:FRAME_SNAP_UM
 ac7beb991ebf  python/cecelia/utils/region_edge_utils.py:_snap_to_frame
+8ef4feb825dd  python/cecelia/utils/region_edge_utils.py:SPACING_CELLS
+cdc27bcc57a1  python/cecelia/utils/region_edge_utils.py:SPACING_CELLS_WIDEST
+ed551cb942af  python/cecelia/utils/region_edge_utils.py:GAP_MAX_EXPECTED
+412b6878e6d7  python/cecelia/utils/region_edge_utils.py:LAYER_MIN_EXPECTED
+eda75ebabfd4  python/cecelia/utils/region_edge_utils.py:MAX_SHARE
+ee18b7b3e73d  python/cecelia/utils/region_edge_utils.py:_count
+9361157ebddd  python/cecelia/utils/region_edge_utils.py:_share
+8a2850b098ff  python/cecelia/utils/region_edge_utils.py:_other_layers
+df4c755034d5  python/cecelia/utils/region_edge_utils.py:_spacing
+59aceedd4a3d  python/cecelia/utils/region_edge_utils.py:_chance_gaps
+4eef9f51d45e  python/cecelia/utils/region_edge_utils.py:_smooth
+e5f441cef735  python/cecelia/utils/region_edge_utils.py:_local_density
+f3d615f45219  python/cecelia/utils/region_edge_utils.py:_close
+7833d020ce9e  python/cecelia/utils/region_edge_utils.py:_outline
+34edc551f211  python/cecelia/utils/region_edge_utils.py:region_shape
 58e6204e943f  python/cecelia/utils/region_edge_utils.py:_dilate
 a87d7c4da82e  python/cecelia/utils/region_edge_utils.py:_erode
-ad93f03622a0  python/cecelia/utils/region_edge_utils.py:region_mask
+be8870dc5415  python/cecelia/utils/region_edge_utils.py:region_mask
 5acd9cdcd237  python/cecelia/utils/region_edge_utils.py:SMALL_PIECE_CELLS
 953a4068b170  python/cecelia/utils/region_edge_utils.py:frac_in_small_pieces
 4bab4262b621  python/cecelia/utils/region_edge_utils.py:n_pieces
@@ -78,7 +98,7 @@ e0ea2b04157c  python/cecelia/utils/region_edge_utils.py:edge_distances
 cf4fd3fc0ab1  app/src/gating/popmanager/mixed_resolution.jl:pop_df_multi
 5f10d0122b1e  python/cecelia/utils/label_props_utils.py:scale_centroids
 93389c300130  python/cecelia/utils/label_props_utils.py:physical_size_for_axis
-6ebfd708c693  preview/preview_worker.py:_preview_region_edge
+0d9c02dc136a  preview/preview_worker.py:_preview_region_edge
 ```
 
 ## Claims

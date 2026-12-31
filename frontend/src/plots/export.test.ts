@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { svgDoc, svgCircles, svgPolygon, svgPath, svgRect, svgLine, svgText, svgImage, svgEsc, nestSvg, svgClip,
-         svgSizeWarning, SVG_SIZE_WARN_BYTES, pruneExcluded, insideExcluded } from './export'
+         svgSizeWarning, SVG_SIZE_WARN_BYTES, svgTextWithCaption, CAPTION_H, pruneExcluded, insideExcluded } from './export'
 
 // The dot plots (UMAP, gating) export a TRUE-VECTOR SVG so figures open editable in Illustrator and the
 // boss can recolour the dots (docs/PLOTS.md). These pure string builders are the shared engine — tested
@@ -236,5 +236,20 @@ describe('insideExcluded — a canvas inside chrome skips the pixel pass', () =>
   it('false for the image canvas, and never tests the host itself', () => {
     expect(insideExcluded(src.children[0], src, n => n.name === 'corner')).toBe(false)
     expect(insideExcluded(src.children[0], src, n => n.name === 'wrap')).toBe(false)
+  })
+})
+
+describe('svgTextWithCaption — a caption line under an exported SVG document', () => {
+  it('adds the band below, keeping the figure at its size, and escapes the text', () => {
+    const out = svgTextWithCaption(svgDoc({ width: 200, height: 100, body: '<circle r="3"/>' }), 'A & B')
+    expect(out).toMatch(new RegExp(`^<svg [^>]*width="200" height="${100 + CAPTION_H}"`))
+    expect(out).toMatch(/<svg x="0" y="0" width="200" height="100" viewBox="0 0 200 100"[^>]*><circle r="3"\/>/)
+    expect(out).toContain('>A &amp; B</text>')
+  })
+  it('sizes a document that has only a viewBox', () => {
+    expect(svgTextWithCaption('<svg viewBox="0 0 80 40"></svg>', 'x')).toMatch(new RegExp(`width="80" height="${40 + CAPTION_H}"`))
+  })
+  it('no caption leaves it as it was', () => {
+    expect(svgTextWithCaption('<svg width="1" height="1"></svg>', '')).toBe('<svg width="1" height="1"></svg>')
   })
 })

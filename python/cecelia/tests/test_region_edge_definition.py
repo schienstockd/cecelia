@@ -181,6 +181,14 @@ class TestRunner(unittest.TestCase):
             self.assertFalse(self.shape["inside"][k][:, :x0 // 5].any())
             self.assertTrue(np.isnan(self.shape["signed"][k][:, :x0 // 5]).all())
 
+    def test_cells_of_another_kind_at_the_border_are_outside_a_sparse_region(self):
+        # region cells 30 µm apart from x = 60 on, other cells 12 µm apart between them and the border
+        rng = np.random.default_rng(3)
+        region = rng.uniform((0, 60), (600, 600), (360, 2))
+        other = rng.uniform((0, 0), (600, 60), (250, 2))
+        _, inside, *_ = self._run([np.r_[region, other]], (600, 600), lambda t, lab: lab[:len(region)].tolist())
+        self.assertLess(inside[len(region):].mean(), 0.06)
+
     def test_a_region_of_few_cells_reads_as_scattered(self):
         # nine touching cells are one piece, but no piece can hold ten
         nine = _lattice(np.arange(300, 321, 10), np.arange(300, 321, 10))

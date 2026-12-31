@@ -18,6 +18,8 @@ import { useVisualPanel } from '../../composables/useVisualPanel'
 import { plotHostToImageURL } from '../../plots/export'
 import { PAPER } from '../../plots/fixedColours'
 import ExportMenu from '../ExportMenu.vue'
+import PlotNotice from './PlotNotice.vue'
+import { stalePopsNote } from '../../utils/statUnitState'
 import { plotExportOptions } from '../../utils/exportOptions'
 
 const props = defineProps<{
@@ -43,7 +45,11 @@ async function exportImage(): Promise<string | null> { return (await viewRef.val
 // full vector <svg> for the board→SVG export — forwarded to the view (UMAP/gating strategy). Views
 // without it (none currently, but future raster-only views) return null → board falls back to raster.
 async function exportSvg(): Promise<string | null> { return (await viewRef.value?.exportSvg?.()) ?? null }
-defineExpose({ exportImage, exportSvg })
+// the drawn populations picked before their clustering was re-run, for the views that expose `stalePops`:
+// the one footer note for all of them, and the board's figure legend
+const stalePops = () => viewRef.value?.stalePops?.()
+const staleNote = computed(() => stalePopsNote(stalePops()))
+defineExpose({ exportImage, exportSvg, stalePops })
 
 // BIDIR PR #8 — register the panel so Claude's `list_open_plots` can discover it. `family` prefers the
 // view key (`umap`, `gatingStrategy`, `filmstrip` …) since it's what INTERACTIVE_VIEWS keys on and
@@ -77,11 +83,12 @@ useVisualPanel(
     <component v-if="entry" :is="entry.component" ref="viewRef" v-bind="context" :state="state"
                :plot-id="persistKey" />
     <div v-else class="ip-missing cc-muted cc-fs-md">Unknown interactive plot “{{ view }}”.</div>
-    <template v-if="duplicable || sendable || exportFormats.length" #footer>
+    <template v-if="duplicable || sendable || exportFormats.length || staleNote" #footer>
       <button v-if="duplicable" class="ip-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('duplicate')"
               v-tooltip.top="'Duplicate this plot (same settings) to tweak one thing'"><i class="pi pi-copy" /></button>
       <button v-if="sendable" class="ip-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('to-workbench')"
               v-tooltip.top="'Send to the Workbench'"><i class="pi pi-send" /></button>
+      <PlotNotice v-if="staleNote" icon-only :text="staleNote.text" :tip="staleNote.tip" />
       <ExportMenu v-if="exportFormats.length && !docked" :options="plotExportOptions(exportFormats)" :run="onExport"
                   tooltip="Export the shown plot" />
     </template>

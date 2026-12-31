@@ -238,7 +238,7 @@ export function movieRows(movies: MovieEntry[],
       renamed: !!(m.displayName ?? '').trim(),
       configStale: m.configStale === true,
       kind: isFigure(m) ? 'figure' : 'movie',
-      staleReason: m.figureStale ? (m.staleReason || 'its image changed since') : '',
+      staleReason: figureStaleReason(m),
       lens: m.lens ?? null,
       hasConfig: m.hasConfig === true,
       configKind: m.configKind ?? '',
@@ -390,3 +390,16 @@ export function sourceOf(entry: Record<string, unknown> | null | undefined,
   // a viewer recording banks the snapshot it was made from; an animation its first keyframe
   return { imageUid, valueName: look.valueName || undefined, viewState: cfg.viewState ?? kf?.viewState ?? null }
 }
+
+/** The out-of-date notes of a figure: the figure itself, and a lens figure's scores. Two notes, as
+ *  re-making the figure does not refresh the scores (Find similar again does). */
+export function figureNotes(f: { staleReason: string; lens?: FigureLens | null }): { short: string; detail: string }[] {
+  const notes: { short: string; detail: string }[] = []
+  if (f.staleReason) notes.push({ short: 'out of date', detail: `${f.staleReason} — re-make it` })
+  if (f.lens?.stale) notes.push({ short: 'stale scores', detail: f.lens.stale })
+  return notes
+}
+
+/** Why a figure no longer shows the data, '' when it does (or it is not a figure). */
+export const figureStaleReason = (m: Pick<MovieEntry, 'figureStale' | 'staleReason'>): string =>
+  m.figureStale ? (m.staleReason || 'its image changed since') : ''

@@ -201,14 +201,14 @@ end
     @test category_colours([0, 1, 2, 3, 4])[2] == POPULATION_PALETTE[3]
 
     # pop_label_overrides: same keying, value → the POP NAME (so the legend reads "directed", not "2")
-    lbl = pop_label_overrides(m, "clusters.mov")
+    lbl = pop_label_overrides(m, "clusters.mov", nothing)
     @test lbl == Dict("2" => "directed", "0" => "crawling", "3" => "crawling", "4" => "crawling")
-    @test isempty(pop_label_overrides(m, "clusters.absent"))
+    @test isempty(pop_label_overrides(m, "clusters.absent", nothing))
     # only a SELECTING filter claims: "not 3" holds everything but 3, so 3 must not read its name
     mx = PopulationTree(pop_type="trackclust", value_name="B")
     add_pop!(mx, "motile"; filter_measure="clusters.mov", filter_fun="neq", filter_values=[3], colour="#123456")
     add_pop!(mx, "fast"; filter_measure="clusters.mov", filter_fun="eq", filter_values=[1], colour="#654321")
-    @test pop_label_overrides(mx, "clusters.mov") == Dict("1" => "fast")
+    @test pop_label_overrides(mx, "clusters.mov", nothing) == Dict("1" => "fast")
 end
 
 @testset "pop_name_colours — each population claiming the column, its colour" begin
@@ -218,6 +218,6 @@ end
     add_pop!(m, "other run";      filter_measure="clusters.x",   filter_fun="in", filter_values=[4],      colour="#000001")
     add_pop!(m, "not 4";          filter_measure="clusters.mov", filter_fun="neq", filter_values=[4],     colour="#000002")
     # only selecting filters on THIS column claim: "not 4" and the other run's population give none
-    @test pop_name_colours(m, "clusters.mov") == Dict("long migrating" => "#1271C5", "slow" => "#F36E9F")
-    @test isempty(pop_name_colours(m, "clusters.absent"))
+    @test pop_name_colours(m, "clusters.mov", nothing) == Dict("long migrating" => "#1271C5", "slow" => "#F36E9F")
+    @test isempty(pop_name_colours(m, "clusters.absent", nothing))
 end

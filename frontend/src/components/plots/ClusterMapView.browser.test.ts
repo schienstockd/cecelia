@@ -337,3 +337,22 @@ describe('ClusterMapView population picker, quick image switch', () => {
     expect(opts).toEqual([tkey('live', 'cyto', '/B')])
   })
 })
+
+// The populations shown colour the map in cluster colouring and by feature until a feature is picked, so
+// an out-of-date one is reported (`stalePops`, read by the panel footer) there, and in no other colouring.
+describe('ClusterMapView out-of-date populations', () => {
+  it('names one whenever its colours are drawn', async () => {
+    serve(50)
+    const state = reactive<{ colourBy: 'cluster' | 'feature' | 'attribute' }>({ colourBy: 'cluster' })
+    const view = ref<{ stalePops: () => { pops: string[] } | undefined } | null>(null)
+    const shownPops = [{ path: '/Slow', name: 'Slow', colour: '#123456', clusterIds: [1], stale: true }]
+    const imageUids = ['img1']
+    mountInto(() => h(WithRoute, null, () => h('div', { style: 'width:300px;height:300px' }, [h(ClusterMapView, {
+      ref: view, projectUid: 'p', imageUids, setUid: null, popType: 'clust', suffix: 'default', state, shownPops })])))
+    await frames(2)
+    const named = async (by: typeof state.colourBy) => { state.colourBy = by; await nextTick(); return view.value?.stalePops()?.pops.length ?? 0 }
+    expect(await named('cluster')).toBe(1)
+    expect(await named('feature')).toBe(1)     // no feature picked yet: still drawn by cluster
+    expect(await named('attribute')).toBe(0)
+  })
+})

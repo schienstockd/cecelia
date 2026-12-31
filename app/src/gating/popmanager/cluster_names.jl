@@ -15,6 +15,7 @@
 # image does not use that name at all. Its "Directed = 3" against the run's "Directed = 3, 4" may be a
 # deliberate narrowing (not mirrored) as easily as a stale copy, and the image's own Directed
 # population holds ID 3 only — so ID 4 stays a number there, as does "Directed = 1" against "3, 4".
+# A population picked before its run was re-run names nothing (`pop_label_overrides`), here as on a donor.
 # Copies of one run that disagree are logged — the user mirrored one image and not another.
 
 """
@@ -43,7 +44,7 @@ _cn_image(c::ClusterNames, anchor::CciaImage, uid::AbstractString) =
 function _cn_own(c::ClusterNames, img::CciaImage, vn::AbstractString, pt, column::AbstractString)
     get!(c.own, (String(img.uid), String(vn), string(pt), String(column))) do
         # a plot / legend read never writes
-        pop_label_overrides(load_pop_tree(img; value_name = vn, pop_type = pt, backfill_save = false), column)
+        pop_label_overrides(load_pop_tree(img; value_name = vn, pop_type = pt, backfill_save = false), column, img)
     end
 end
 
@@ -150,18 +151,24 @@ end
 (`cluster_run_names`) takes the colour of the population of that name — the image's own, else the
 first run member's that has one. So a run member without its own copy of the populations draws them
 in the same colours as the anchor, as it reads the same names. Empty when nothing names the column.
+
+Empty too while an out-of-date population (`cluster_pop_stale`) claims an ID no current one names: a
+caller greys the IDs missing here as "in no population", so every ID keeps its own palette colour until
+the run's populations are all re-picked.
 """
 function cluster_run_colours(c::ClusterNames, img::CciaImage, vn::AbstractString, pt,
                              column::AbstractString)::Dict{String,String}
     names = cluster_run_names(c, img, vn, pt, column)
     isempty(names) && return Dict{String,String}()
-    by_name = Dict{String,String}()
+    by_name = Dict{String,String}(); stale = Set{String}()
     for im in vcat([img], _cn_donors(c, img, vn, pt, column))
         m = load_pop_tree(im; value_name = vn, pop_type = pt, backfill_save = false)   # a read never writes
-        for (nm, hex) in pop_name_colours(m, column)
+        for (nm, hex) in pop_name_colours(m, column, im)
             get!(by_name, nm, hex)
         end
+        union!(stale, _stale_claimed_keys(m, column, im))
     end
+    issubset(stale, keys(names)) || return Dict{String,String}()
     Dict{String,String}(k => by_name[nm] for (k, nm) in names if haskey(by_name, nm))
 end
 

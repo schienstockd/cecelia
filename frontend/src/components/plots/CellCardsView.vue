@@ -38,7 +38,7 @@ const proxyFrame: Frame = {
   toNorm: () => null, fromNorm: () => null,
   subFrames() { return baseRef.value?.getFrame?.().subFrames?.() ?? [] },
 }
-defineExpose({ exportImage, getFrame: (): Frame => proxyFrame })
+defineExpose({ exportImage, stalePops: () => baseRef.value?.stalePops(), getFrame: (): Frame => proxyFrame })
 </script>
 
 <template>

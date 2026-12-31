@@ -11,6 +11,8 @@ export interface SigNode {
   name: string
   gate?: unknown; filter?: unknown; membership_sig?: string
   boolean?: { pops?: string[]; not?: string[] } | null
+  /** the runs a cluster population was picked on: re-picking it changes what its ids are taken to mean */
+  runAt?: string; runAts?: Record<string, string>
   children?: SigNode[]
 }
 
@@ -22,7 +24,8 @@ export function gateSignatures(populations: readonly SigNode[]): Map<string, str
     for (const n of nodes) {
       const path = popPath(parent, n.name)
       m.set(path, JSON.stringify(n.gate ?? null) + '|' + JSON.stringify(n.filter ?? null)
-                  + '|' + JSON.stringify(n.boolean ?? null) + '|' + (n.membership_sig ?? ''))
+                  + '|' + JSON.stringify(n.boolean ?? null) + '|' + (n.membership_sig ?? '')
+                  + '|' + (n.runAt ?? '') + '|' + JSON.stringify(n.runAts ?? null))
       walk(n.children ?? [], path)
     }
   }
