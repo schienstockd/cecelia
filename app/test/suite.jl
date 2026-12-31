@@ -474,6 +474,7 @@ include(joinpath(@__DIR__, "suite", "pop_positions.jl"))   # the population posi
 include(joinpath(@__DIR__, "suite", "tracking_hmm.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_hmm_still_cell.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_hmm_sd_floor.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_hmm_state_numbers.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_hmm_skipped_division.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_hmm_skipped_overwrite.jl"))
 include(joinpath(@__DIR__, "suite", "track_classes.jl"))

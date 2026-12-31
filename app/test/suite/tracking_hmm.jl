@@ -479,9 +479,10 @@ end
     Cecelia.StatsAPI.fit!(g, [[0.0, 1.0], [4.0, 1.0], [100.0, 9.0]], [3.0, 1.0, 0.0])
     @test g.mu ≈ [1.0, 1.0] && g.sd ≈ [sqrt(3), 1e-3]          # sd floored at 0.001, not 0
 
-    # the single start: equal groups of cells ranked by the FIRST measure
-    h = Cecelia._init_hmm([[5.0, 0.0], [1.0, 8.0], [3.0, 2.0], [2.0, 4.0], [6.0, 1.0], [4.0, 3.0]], 3)
-    @test [d.mu for d in h.dists] == [[1.5, 6.0], [3.5, 2.5], [5.5, 0.5]]
+    # one start per measure: equal groups of cells ranked by it
+    six = [[5.0, 0.0], [1.0, 8.0], [3.0, 2.0], [2.0, 4.0], [6.0, 1.0], [4.0, 3.0]]
+    @test [d.mu for d in Cecelia._init_hmm(six, 3, 1).dists] == [[1.5, 6.0], [3.5, 2.5], [5.5, 0.5]]
+    @test [d.mu for d in Cecelia._init_hmm(six, 3, 2).dists] == [[5.5, 0.5], [3.5, 2.5], [1.5, 6.0]]
 
     # each track is its own sequence: two tracks all slow, two all fast, so no switch is ever seen and the
     # log-likelihood is the four starts (half the tracks begin in each state) plus the normal fits alone
@@ -498,7 +499,7 @@ end
               [(slow(b) ? 90.0 : 30.0) + 9cos(5b + a) for (a, b) in zip(tid, t)], tid, t)
     base = fit(d)
     @test isequal(base.states .== base.states[1], slow.(t))
-    @test isequal(fit(d).states, base.states)                  # one deterministic start: a re-run agrees
+    @test isequal(fit(d).states, base.states)                  # deterministic starts: a re-run agrees
     # dividing a measure by one number leaves the states and shifts the log-likelihood by n·log(divisor)
     by_max = fit(d; normalise = Dict(S => "max"))
     @test isequal(by_max.states, base.states)
@@ -539,6 +540,51 @@ end
     # a start is a track's first state AND the first after a break, and needs self transitions
     @test tr(include_start = true) == ["NA_1", "1_1", "1_2", "2_2", "-", "NA_1", "NA_2", "2_2"]
     @test tr(include_start = true, include_self = false) == tr(include_self = false)
+end
+
+# With 3+ states one start can stop at a poorer fit, and which one depends on the measure it ranks by. Real
+# tracks, where starts from speed and from angle end 39 log-likelihood units apart at 3 states.
+@testset "HMM states don't depend on the order the measures are picked in" begin
+    fx = fixture_for(:cells, :tracked, :movie, :real)
+    S, A = "live.cell.speed", "live.cell.angle"
+    lp = label_props(fixture_table(fx))
+    tc = first(temporal_columns(lp))
+    df = lp |> select_cols(["track_id", S, A, "area", tc]) |> as_df
+    df = df[.!isnan.(Float64.(df.track_id)), :]
+    df[!, "uID"] .= "X"; df[!, "value_name"] .= "B"
+    fit(d, ms, k) = hmm_fit_states(d, ms; num_states = k, time_col = tc, return_fit = true)
+    for k in 2:4
+        a, b = fit(df, [S, A], k), fit(df, [A, S], k)
+        @test isequal(a.states, b.states) && a.fit == b.fit
+    end
+    slow, fast = (df[isequal.(fit(df, [A, S], 2).states, s), S] for s in 1:2)
+    @test sum(slow) / length(slow) < sum(fast) / length(fast)      # numbered by speed, not by the pick
+    three = [fit(df, ms, 3) for ms in ([S, A, "area"], ["area", S, A], [A, "area", S])]
+    @test all(r -> isequal(r.states, three[1].states) && r.fit == three[1].fit, three)
+
+    # the kept fit is the best of the starts, each run here on its own
+    ok = isfinite.(df[!, S]) .& isfinite.(df[!, A])
+    d = sort(df[ok, :], ["track_id", tc])
+    obs = [Float64[x, y] for (x, y) in zip(d[!, S], d[!, A])]
+    ends = [i for i in 1:nrow(d) if i == nrow(d) || d.track_id[i] != d.track_id[i + 1]]
+    lls = map(1:2) do m
+        est, _ = Cecelia.baum_welch(Cecelia._init_hmm(obs, 3, m), obs; seq_ends = ends, max_iterations = 200, atol = 1e-5)
+        Cecelia.DensityInterface.logdensityof(est, obs; seq_ends = ends)
+    end
+    @test abs(lls[1] - lls[2]) > 10                      # the case: the starts disagree
+    @test fit(df, [S, A], 3).fit.logLik ≈ maximum(lls) atol = 0.1
+end
+
+# A start that leaves a state without cells to leave it stops Baum–Welch; another start may still fit.
+@testset "HMM fit survives a start that fails, and says why when all do" begin
+    speed, angle = [0.0, 8, 5, 3, 1, 8], [3.0, 8, 4, 10, 6, 1]
+    obs = [[x, y] for (x, y) in zip(speed, angle)]
+    alone(m) = Cecelia.baum_welch(Cecelia._init_hmm(obs, 4, m), obs; seq_ends = [6], max_iterations = 200, atol = 1e-5)
+    @test_throws ArgumentError alone(1)
+    @test alone(2) isa Tuple
+    df = DataFrame("uID" => "X", "value_name" => "A", "track_id" => 1, "t" => Float64.(1:6), "speed" => speed, "angle" => angle)
+    @test !any(ismissing, hmm_fit_states(df, ["speed", "angle"]; num_states = 4, time_col = "t"))
+    @test_throws ArgumentError hmm_fit_states(df[1:2, :], ["speed", "angle"]; num_states = 4, time_col = "t")
 end
 
 # Motif discovery finds the column an HMM run actually wrote (KDIeEm, real tracked cells): the HMM

@@ -10,7 +10,10 @@
     { "showIf": { "noiseFilterMeasurements": { "above": 1 } }, "text": " The measures were first averaged along each track over a centred window of {noiseFilterMeasurements} cells (an even number counts one more)." },
     { "showIf": { "normaliseMeasurements": { "minItems": 1 }, "normaliseTo": ["min", "max", "median", "mean"] }, "text": " Before the fit, each value of {normaliseMeasurements} was divided by the {normaliseTo} over all pooled cells, if it was among these measures and the {normaliseTo} was not 0." },
     { "showIf": { "scaleMeasurements": { "minItems": 1 } }, "text": " Before the fit, each value of {scaleMeasurements} was divided by its standard deviation over all pooled cells, if it was among these measures and varied." },
-    " Each state had a normal distribution per measure, independent of the others. The model was fitted by the Baum–Welch algorithm for up to 200 iterations from a single start, equal groups of cells ranked by the first of these measures, and the most likely sequence of states along each track was found by the Viterbi algorithm.",
+    " Each state had a normal distribution per measure, independent of the others. The model was fitted by the Baum–Welch algorithm for up to 200 iterations from",
+    { "until": "0.2.16", "showIf": {}, "text": " a single start, equal groups of cells ranked by the first of these measures" },
+    { "from": "0.2.16", "showIf": {}, "text": " one start per measure, equal groups of cells ranked by it, keeping the fit with the highest log-likelihood" },
+    ", and the most likely sequence of states along each track was found by the Viterbi algorithm.",
     { "showIf": { "postFiltering": { "above": 1 } }, "text": " Each state was then replaced by the most common one in a centred window of {postFiltering} cells along the track (an even number counts one more)" },
     { "showIf": { "postFiltering": { "above": 1 }, "postIterations": { "above": 1 } }, "text": ", {postIterations} times over" },
     { "showIf": { "postFiltering": { "above": 1 } }, "text": "." },
@@ -58,7 +61,7 @@
       "type": "labelPropsColsSelection",
       "multiple": true,
       "default": ["live.cell.speed", "live.cell.angle"],
-      "tip": "Per-cell measures to model, one Gaussian each; with 3+ states their order can matter"
+      "tip": "Per-cell measures to model, one Gaussian each; their order doesn't matter"
     },
     {
       "key": "numStates",

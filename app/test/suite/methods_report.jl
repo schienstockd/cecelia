@@ -732,7 +732,10 @@ end
         Any[_mr_run(fn, Dict{String,Any}("pops" => ["T/qc/_tracked"], ps...))])
     s = txt("behaviour.hmm_states")
     @test startswith(s, "Behaviour states were fitted with a 2-state hidden Markov model on speed and angle of qc cells, ")
-    @test occursin("ranked by the first of these measures", s) && endswith(s, "do not carry over between runs.")
+    @test occursin("iterations from one start per measure, equal groups of cells ranked by it, keeping the fit with the highest log-likelihood, and the most likely", s) && endswith(s, "do not carry over between runs.")
+    old = Cecelia._mr_methods_text("behaviour.hmm_states", Any[_mr_run("behaviour.hmm_states",
+        Dict{String,Any}("pops" => ["T/qc/_tracked"]); version = "0.2.15")])
+    @test occursin("iterations from a single start, equal groups of cells ranked by the first of these measures, and the most likely", old)
     # filters are off at 0 and at 1
     @test !occursin("window", s) && !occursin("window", txt("behaviour.hmm_states", "noiseFilterMeasurements" => 1, "postFiltering" => 1, "postIterations" => 3))
     @test occursin("a centred window of 5 cells (an even number", txt("behaviour.hmm_states", "noiseFilterMeasurements" => 5))

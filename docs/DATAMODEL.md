@@ -165,7 +165,9 @@ the `LabelProps` writer, on the SAME segmentation the pops came from. Column nam
   - A window with a missing value is skipped. The turning angle is missing on a track's first two cells,
     next to a missing frame and where a cell didn't move, so no window spans a gap, and a track needs
     window + ¼ window + 3 frames (13 for 8) to have any match.
-  - *Grouping* is DTW on the unscaled values, so the angle in degrees decides the class (#3401). Leiden runs
+  - *Grouping* is DTW on speed and turning angle, each z-scored over the run's tracked cells, and one 0/1
+    column per HMM state, so any two different states are √2 SD apart, as far as two random cells typically
+    are in a z-scored measure. `motif.distance` has no unit and compares only within one run. Leiden runs
     on a neighbour graph of up to 15 windows, at resolution 0.5 and a fixed seed: the same input gives the
     same classes. *Target classes* and *Lock resolution* change nothing.
   - The top K windows are kept at any distance, neighbouring positions of one pattern included, so a run on

@@ -5,8 +5,8 @@ Reads a pooled per-cell frame from the Julia side (columns as JSON arrays: uID, 
 label, track_id, t, speed, angle, hmm_state), runs multivariate matrix profile per track via
 STUMPY `stumpy.mstump` (a self-join: a window is matched only against its own track, on
 z-normalised measures), keeps the top-K positions by lowest matrix-profile distance across
-the set, extracts each position's (window x 3) time-series window, computes pairwise
-subsequence DTW between windows via `dtaidistance.dtw_ndim` (K×K distance matrix), clusters
+the set, extracts each position's time-series window on comparable scales (`_grouping_features`),
+computes pairwise subsequence DTW between windows via `dtaidistance.dtw_ndim` (K×K distance matrix), clusters
 those windows with a DTW-precomputed k-NN graph + Leiden (scanpy), and assigns each cell
 that falls within any instance's window its class + medoid-DTW-distance + instance id
 (overlap = highest-confidence wins per MOTIF_DISCOVERY_PLAN Decision 9). Writes a results
@@ -101,29 +101,47 @@ def _per_track_mp(track_rows, window, log):
     return all_dim_mp, track_rows.index.to_numpy()
 
 
-def _extract_window(pooled, row_ids, window):
-    """(window, 3) time-series slice [speed, angle, hmm] at pooled rows `row_ids`. NaN → None.
+def _grouping_features(pooled, tracked_rows):
+    """(n, 2 + states) series the DTW compares: speed and angle z-scored over the tracked cells, and one
+    0/1 column per HMM state.
+
+    DTW adds the measures up, so each has to be in units of its own spread, not µm/min or degrees. State
+    codes are names, not amounts: one column each puts any two different states √2 apart, the RMS
+    difference between two random cells in a z-scored measure. A missing value stays NaN.
+    """
+    cols = []
+    for name in ("speed", "angle"):
+        v = pooled[name].to_numpy(dtype=np.float64)
+        ref = v[tracked_rows]
+        ref = ref[np.isfinite(ref)]
+        mean, sd = (ref.mean(), ref.std()) if ref.size else (0.0, 0.0)
+        # no spread (up to rounding): every cell is alike in it, so it can't tell windows apart
+        cols.append((v - mean) / (sd if sd > 1e-9 * abs(mean) else np.inf))
+    hmm = pooled["hmm"].to_numpy(dtype=np.float64)
+    ref = hmm[tracked_rows]
+    for state in np.unique(ref[np.isfinite(ref)]):
+        cols.append(np.where(np.isfinite(hmm), (hmm == state).astype(np.float64), np.nan))
+    return np.stack(cols, axis=1)
+
+
+def _extract_window(features, row_ids, window):
+    """(window, D) time-series slice of `_grouping_features` at pooled rows `row_ids`. NaN → None.
 
     `row_ids` is a length-`window` iterable of pooled row ids (a track's ordered cells over the
     window's frames) -- NOT a `start_row + k` slice, because `pooled` is not per-track contiguous.
     """
     if len(row_ids) < window:
         return None
-    idx = list(row_ids)
-    speed = pooled["speed"].to_numpy()[idx]
-    angle = pooled["angle"].to_numpy()[idx]
-    hmm = pooled["hmm"].to_numpy()[idx]
-    if np.any(np.isnan(speed)) or np.any(np.isnan(angle)) or np.any(np.isnan(hmm)):
-        return None
-    return np.stack([speed, angle, hmm], axis=1).astype(np.float64)   # (W, 3)
+    w = features[list(row_ids)]
+    return None if np.isnan(w).any() else w
 
 
 def _pairwise_dtw(windows, log):
-    """K×K symmetric multivariate DTW distance matrix over (K, W, 3) windows.
+    """K×K symmetric multivariate DTW distance matrix over (K, W, D) windows.
 
     `dtw_ndim.distance_matrix_fast` takes list of (W, D)-shaped series and returns an upper-tri
     K×K matrix (lower is inf); mirror it into symmetric. Multivariate DTW is O(K² · W · D)
-    which at K=100, W=8, D=3 is ≈ 240k cell ops — trivial. The fast path is dtaidistance's compiled C
+    which at K=100, W=8, D=5 is ≈ 400k cell ops — trivial. The fast path is dtaidistance's compiled C
     backend; where that isn't available (the macOS wheels ship without it) it raises rather than
     falling back, so fall back here to the pure-Python matrix — same values, slower, fine at this K.
     """
@@ -271,12 +289,13 @@ def run(params):
     log.log(f">> keeping top {len(survivors)} positions (MP min={survivors[0][0]:.4f}, "
             f"max={survivors[-1][0]:.4f})")
 
-    # Build list of (W, 3) windows; drop any that contain NaN. Window rows are the per-track
+    # Build list of (W, D) windows; drop any that contain NaN. Window rows are the per-track
     # ordered pooled row ids (`win_rows`), NOT `start_row + k` in pooled order.
+    features = _grouping_features(pooled, valid.index.to_numpy())
     windows = []
     kept_meta = []
     for mp_val, win_rows, uid, vn, tid in survivors:
-        w = _extract_window(pooled, win_rows, window)
+        w = _extract_window(features, win_rows, window)
         if w is None:
             continue
         windows.append(w)

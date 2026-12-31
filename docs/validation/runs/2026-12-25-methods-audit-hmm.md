@@ -7,17 +7,19 @@
 had the same drift ("counted per track") and is now the two steps' text joined. The claims are in those entries;
 this one records what the composite adds.
 
+**Re-read 2027-01-01**, when #3395 was fixed: the fitting sentence changed as in the `hmm_states` entry.
+
 ## Inputs (hashed — `python scripts/methods_audit_stale.py` re-checks them)
 
 ```methods-audit
 task: behaviour.hmm
-955da0ff05e8  app/src/tasks/behaviour/hmm.json#methodsText
+e0e4b225c999  app/src/tasks/behaviour/hmm.json#methodsText
 cc4caa5dbf4f  app/src/tasks/behaviour/hmm.json#purpose
 a99b1cf7952f  app/src/tasks/behaviour/hmm.json#useWhen
 1ee7b6723d31  app/src/tasks/behaviour/hmm.json#notWhen
 4f53cda18c2b  app/src/tasks/behaviour/hmm.json#citations
 3a80efad5e01  app/src/tasks/behaviour/hmm.json#composite
-f2329370a702  app/src/tasks/behaviour/hmm_states.json#methodsText
+6394777dae54  app/src/tasks/behaviour/hmm_states.json#methodsText
 a530af5dd51a  app/src/tasks/behaviour/hmm_transitions.json#methodsText
 de4d6ae6d756  app/src/tasks/task/composite.jl:_run_task
 ```

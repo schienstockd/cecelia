@@ -268,8 +268,6 @@ judge the result. The audits filed 45 issues. Among the open ones that can chang
 
 - **Tracking:** cells are lost well below the maximum speed (#3405), and in 2D after one missed frame (#3403).
   The same cells can give different tracks on a Mac than on Linux or Windows (#3462).
-- **Behaviour:** HMM states depend on the order the measures are picked in (#3395); motif classes follow
-  turning angle almost alone (#3401).
 - **Clustering:** rare states can merge at the default resolution (#3387).
 - **Spatial:** a documented limit, with no open issue: drift padding still counts as an edge
   and as area after an *Edit image* step that doesn't carry the valid box, or inside that box after rigid or
