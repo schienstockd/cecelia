@@ -22,6 +22,7 @@ Parameter contract (JSON written by Julia's Register handler):
   samplesPerParameter, expand — direct pass-through to sitkibex.registration
   keepRegChannels - keep each moving cycle's alignment channel in the output (after its markers'
                   place in channel order), to check the alignment and the tissue per cycle
+  gainUnrecorded - per source image: it may hold a smoothing factor its store doesn't record
   pixelSizeUm   - the reference's pixel size, for the residual in µm
   qcOutPath     - where the per-cycle checks are written (slide path), read back by the Julia handler
 
@@ -77,6 +78,17 @@ def output_plan(n_channels, reg_channels, keep_reg):
     for i in range(1, len(n_channels)):
         plan += [(i, c) for c in range(n_channels[i]) if keep_reg or c != reg_channels[i]]
     return plan
+
+
+def _write_intensity_gain(staging, im_paths, plan, unrecorded):
+    """Each output channel keeps the intensity gain of the cycle it came from (`plan`: `output_plan`), and
+    is listed as unknown when that cycle's is (`unrecorded`: the param `gainUnrecorded`)."""
+    gains = [zarr_utils.read_intensity_gain(p) for p in im_paths]
+    unknown = [zarr_utils.read_unknown_gain(p, [c for j, c in plan if j == i] if old else ())
+               for i, (p, old) in enumerate(zip(im_paths, unrecorded))]
+    if any(gains) or any(unknown):
+        zarr_utils.write_intensity_gain(staging, {k: gains[i].get(c, 1.0) for k, (i, c) in enumerate(plan)},
+                                        unknown=[k for k, (i, c) in enumerate(plan) if c in unknown[i]])
 
 
 def _is_slide(dim_utils_list, input_arrays):
@@ -149,6 +161,7 @@ def run_slide(params, log, im_paths, input_arrays, dim_utils_list, reg_channels,
         ome_xml_utils.save_meta_in_zarr(staging, im_paths[0], changed_shape=tuple(out_shape),
                                         dim_utils=ref_du)
         zarr_utils.write_calibration(staging, ref_du)
+        _write_intensity_gain(staging, im_paths, plan, params['gainUnrecorded'])
         # VALID-BOX-EXEMPT: as the whole-plane path below — the moving cycles are resampled onto the
         # reference grid and read as 0 where their scan does not reach.
     log.progress(step, n_steps)
@@ -336,11 +349,12 @@ def run(params):
             dim_utils=ref_du_out,
         )
         zarr_utils.write_calibration(staging, ref_du_out)
+        _write_intensity_gain(staging, im_paths, plan, params['gainUnrecorded'])
 
         # VALID-BOX-EXEMPT: registration RESAMPLES the moving cycles onto the reference geometry, so
         # each moving cycle's box (if any) is remapped — computing the transformed union is doable
-        # but unneeded for a first cut. No box means "all valid", so a consumer skips nothing and is
-        # merely slower, never wrong. Revisit when we land the follow-up that reapplies transforms
+        # but unneeded for a first cut. No box means "all valid", so a consumer reads the
+        # padding as image. Revisit when we land the follow-up that reapplies transforms
         # to labels/tracks.
 
     log.progress(step, n_steps); step += 1

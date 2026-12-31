@@ -191,6 +191,8 @@ function api_images_delete_labels(body_bytes::Vector{UInt8})
             rm(img_rois_path(img, suffix); force = true)
             Cecelia.drop_qc!(img, "spatialAnalysis.roiDiscovery", suffix)
         end
+        # its region outlines (`regionEdges/{vn}/`), whose distances go with the cell table
+        rm(img_region_edge_dir(img, value_name); force = true, recursive = true)
     end
 
     # Commit under the image's lock, and only now — the deletes above can be a multi-GB label store,

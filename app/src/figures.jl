@@ -222,7 +222,7 @@ The project's overrides of the house style (`{}` when it has none, or the file i
 function project_figure_style(project_dir::AbstractString)::Dict{String,Any}
     f = _project_figure_style_path(project_dir)
     isfile(f) || return Dict{String,Any}()
-    raw = try JSON3.read(read(f, String)) catch; nothing end
+    raw = try read_state_json(f) catch; nothing end
     raw isa AbstractDict || return Dict{String,Any}()
     first(clean_figure_style(raw))
 end

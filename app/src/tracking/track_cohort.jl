@@ -259,24 +259,27 @@ end
 
 # What a track key is prefixed with inside a group. Nothing when the group has one source (the plain
 # track id, exactly as before); otherwise whichever dimensions VARY within it — a pooled group holds two
-# movies' track 17 and they are not the same cell.
+# movies' track 17, or two segmentations' of one movie, and they are not the same cell.
 function _track_source_labels(g::TrackPlotGroup)::Vector{String}
     n = length(g.sources)
     n == 1 && return [""]
     by_uid = length(unique(String[s.uid for s in g.sources])) > 1
+    by_vn  = length(unique(String[s.value_name for s in g.sources])) > 1
     by_pop = length(unique(String[s.pop for s in g.sources])) > 1
     pl = _track_pop_labels(String[s.pop for s in g.sources])
-    [join(filter(!isempty, String[by_uid ? s.uid : "", by_pop ? pl[s.pop] : ""]), "/")
+    [join(filter(!isempty, String[by_uid ? s.uid : "", by_vn ? s.value_name : "",
+                                  by_pop ? pl[s.pop] : ""]), "/")
      for s in g.sources]
 end
 
 """
     track_group_paths(g; limit, ids, color_by, occupancy) -> NamedTuple
 
-One group's path geometry, JSON-ready: `(; paths, values, color_by, color_kind, total, shown, step_scale)`.
+One group's path geometry, JSON-ready:
+`(; paths, values, color_by, color_kind, total, shown, step_scale, sources)`.
 
 Track keys are the plain track id for a single-source group and `"\$source:\$tid"` when the group pools
-several (see [`_track_source_labels`]). The colour `values` are keyed the same way, so a caller cannot
+several (see [`_track_source_labels`]); `sources` says which image and segmentation each prefix is. The colour `values` are keyed the same way, so a caller cannot
 join them wrongly.
 
 The cap is by track LENGTH, longest first (a hairball of one-point fragments is the least informative
@@ -316,7 +319,9 @@ function track_groups_paths(groups; limit::Int = 500, ids = String[],
         (; paths = x.paths, values = _track_colour_values(rs, x.owner, cat),
            color_by = (kind == "none" ? "" : String(color_by)),
            color_kind = kind, total = length(x.order), shown = length(x.shown_keys),
-           step_scale = track_step_scale(pooled_track_frame([s.df for s in g.sources]), g.spatial))
+           step_scale = track_step_scale(pooled_track_frame([s.df for s in g.sources]), g.spatial),
+           sources = [(; label = l, imageUid = s.uid, valueName = s.value_name)
+                      for (l, s) in zip(_track_source_labels(g), g.sources)])
     end
 end
 
@@ -461,16 +466,17 @@ end
     track_group_headings(g, diag) -> Vector{NamedTuple}
 
 The per-movie headings of [`track_group_diagnostics`]'s result, each named by the source it came from:
-`uid`, `pop`, and a `label` — the uID, plus the population when the group's sources mix populations (one
-image under two populations is two entries). Headings never pool across movies (`track_headings.jl`).
+`uid`, `pop`, and a `label` — the uID, plus the segmentation and the population when the group's sources mix
+them (one image under two populations, or two segmentations, is two entries). Headings never pool across movies (`track_headings.jl`).
 """
 function track_group_headings(g::TrackPlotGroup, diag)
-    mixed = length(unique(s.pop for s in g.sources)) > 1
+    mixed    = length(unique(s.pop for s in g.sources)) > 1
+    mixed_vn = length(unique(s.value_name for s in g.sources)) > 1
     out = NamedTuple[]
     for h in diag.headings
         h.group === nothing && continue
         src = g.sources[Int(h.group)]
-        label = mixed && !isempty(src.pop) ? string(src.uid, " · ", src.pop) : src.uid
+        label = join(filter(!isempty, String[src.uid, mixed_vn ? src.value_name : "", mixed ? src.pop : ""]), " · ")
         push!(out, (; uid = src.uid, pop = src.pop, label = label,
                       theta = h.theta, n = h.n, R = h.R, mu = h.mu, p = h.p,
                       axialR = h.axialR, axialAxis = h.axialAxis, axialP = h.axialP, critR = h.critR,

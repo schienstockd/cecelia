@@ -1563,7 +1563,17 @@ def _preview_region_edge(ctx):
     size_of = {'centroid_z': sizes[0], 'centroid_y': sizes[1], 'centroid_x': sizes[2]}
     axis_of = {'centroid_z': 'Z', 'centroid_y': 'Y', 'centroid_x': 'X'}
     extent = [int(ctx.axis_len.get(axis_of[c], 1)) * size_of[c] for c in ccols]
-    mask, step = reu.region_mask(coords[sel], extent, close_um, fill, others_um=coords[~sel])
+    # as the run: the border is that of the frame's image, not of the padding drift correction added
+    step = reu.grid_step(close_um)
+    valid = zarr_utils.read_valid_box(ctx.im_path, timepoint=_preview_t(ctx) if tcols else None)
+    n_px = {axis_of[c].lower(): int(ctx.axis_len.get(axis_of[c], 1)) for c in ccols}
+    box = reu.image_box_um(valid, list(n_px), n_px, sizes)
+    window = reu.frame_window(box, extent, step)
+    local = coords - reu.window_origin(window, step)
+    in_frame, step = reu.region_mask(local[sel], extent, close_um, fill, window,
+                                     others_um=local[~sel], box_um=box)
+    mask = np.zeros(reu.grid_shape(extent, step), bool)
+    mask[window] = in_frame
     plane = mask
     if has_z:                                    # the 3D shape at the plane on screen
         z = int(ctx.bounds.get('Z', (0, 1))[0])
@@ -1581,7 +1591,7 @@ def _preview_region_edge(ctx):
         'wholeImage': True,
         'passes': [],
         'derived': {'regionCells': int(sel.sum()), 'gridUm': step,
-                    'fracInSmallPieces': reu.frac_in_small_pieces(mask, step, coords[sel])},
+                    'fracInSmallPieces': reu.frac_in_small_pieces(in_frame, step, local[sel])},
         'region': {'Y': [0, full_yx[0]], 'X': [0, full_yx[1]]},
         'layers': [_layer_disk('labels', 'Preview', ctx.value_name, path, axes, full_shape)],
     }

@@ -818,7 +818,7 @@ function drop_orphan_cohort_qc!(img::CciaImage, fun_name::AbstractString, value_
 end
 
 read_cohort_qc(set::CciaSet, fun_name::AbstractString, value_name::AbstractString = VERSIONED_DEFAULT_VAL) =
-    (p = cohort_qc_path(set, fun_name, value_name); isfile(p) ? JSON3.read(read(p, String)) : nothing)
+    (p = cohort_qc_path(set, fun_name, value_name); isfile(p) ? read_state_json(p) : nothing)
 
 # All cohort docs for a set, keyed "funName/valueName" → parsed doc (mirrors read_all_qc).
 function read_all_cohort_qc(set::CciaSet)
@@ -828,7 +828,7 @@ function read_all_cohort_qc(set::CciaSet)
         fdir = joinpath(root, fun); isdir(fdir) || continue
         for f in readdir(fdir)
             endswith(f, ".json") || continue
-            out[string(fun, "/", chopsuffix(f, ".json"))] = JSON3.read(read(joinpath(fdir, f), String))
+            out[string(fun, "/", chopsuffix(f, ".json"))] = read_state_json(joinpath(fdir, f))
         end
     end
     out
@@ -846,7 +846,7 @@ function _read_cohort_stamps(set::CciaSet)::Dict{String,Any}
     p = _cohort_stamp_path(set)
     isfile(p) || return Dict{String,Any}()
     try
-        Dict{String,Any}(String(k) => v for (k, v) in pairs(JSON3.read(read(p, String))))
+        Dict{String,Any}(String(k) => v for (k, v) in pairs(read_state_json(p)))
     catch
         Dict{String,Any}()
     end

@@ -133,10 +133,11 @@ def run(params):
             dim_utils=dim_utils,
         )
         zarr_utils.write_calibration(staging, dim_utils)
+        zarr_utils.carry_intensity_gain(im_path, staging)
 
         # VALID-BOX-EXEMPT: XY sizes SHRINK by an integer factor, so a source box in level-0
         # coordinates does not describe this store. Rescaling by (fx, fy) is doable but unneeded —
-        # no box means "all valid", so a consumer skips nothing and is merely slower, never wrong.
+        # no box means "all valid", so a consumer reads the padding as image.
         # (`carry_valid_box` would refuse anyway: the shapes differ.)
 
     done += 1

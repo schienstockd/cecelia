@@ -319,6 +319,8 @@ those dots plus the cell's axis room (`tileBox`, `GATE_CELL_PAD` in `plots/popPo
 the whole tile at the image's shape left that room as a blank band under a portrait map. Several maps in one
 unit name their axes once, under the grid and down its left (`sharedAxisNames`), and the tiles drop
 theirs (`hideAxisLabels`, the `bare` padding); a single map, or images in different units, keep their own.
+Its `exportImage` puts `.cc-light` on the view and repaints the tiles (`hiRes`), so the axis names and the
+grey cells are dark on the exported white.
 
 It is offered on the Analysis board, on the Cluster and Region pages (`clusterPage` — there it draws
 the populations the page's manager has switched on, the way the UMAP does) and on the Phenotype,
@@ -818,6 +820,13 @@ say how many. Off by default: it drops data. A lead's plot sets it when the comp
 a total. A missing cell count is a 0 within one segmentation, so the population summary flags only an image
 without the other segmentation. Populations of different types are not checked against each other.
 
+**Cluster populations picked before a re-run (`stalePops`).** A re-run under the same name renumbers the clusters,
+so a population picked before it may hold other cells. The response of a population plot, *measure along the edge*
+included, names such populations and those built on them (`stalePops: {pops, images}`, `_attach_stale_pops!` over
+`cluster_pop_stale_in`). The footer of a summary plot and of the
+cluster heatmap warns, and the export caption and figure legend say so; so does Kiwi's text of a summary plot. The
+CSV carries values only.
+
 **The canvas's "dots" — what each point is, and what the test runs on.** One select in the compare row
 (`DotsSelect`, view state `dots` in `useSummaryData`) sets the level for every summary plot on the
 canvas: **cells/tracks**, **images**, and whatever the set's design names — its **unit** (e.g.
@@ -1168,7 +1177,7 @@ not a per-series overlay. Three **modes** (generic, reusable for any data):
   offers the per-image stacked/box views.
   - **Per mm² of region** (`matrixNormalize: 'density'` + `tissueEdge`, `app/src/plotting/region_area.jl`):
     a region is a label, not a shape, so its area is the tissue outline's grid (a Distance to region
-    edge run on all cells, `region_edge_shape`) inside the tissue, each grid cell given to the region
+    edge run on all cells, `region_edge_outline`: the plotted segmentation's own) inside the tissue, each grid cell given to the region
     of the NEAREST cell in its frame — the cells' Voronoi tiling cut to the tissue (`region_areas`).
     Every segmentation carrying the column claims space; an unlabelled cell claims its space for no
     region. Pooled over images as counts / areas; any image without a usable outline leaves every

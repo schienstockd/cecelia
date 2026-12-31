@@ -16,6 +16,8 @@ export interface FigureSpec {
   valueName?: string
   center: [number, number]
   sizePx: number
+  /** The view's turn: clockwise 90° turns of every tile (`camera.angles[2]`); absent = straight */
+  quarterTurns?: number
   z: number
   zHalf: number
   frames: number[]
@@ -72,6 +74,8 @@ export function figureSpecFromView(vs: ViewerViewState | null | undefined, chann
     frames: opts.frames?.length ? opts.frames : [t], rows: splitRows(channels, !!opts.split), display: { ranges },
     view: vs,
   }
+  const quarters = ((Math.round((vs.camera.angles?.[2] ?? 0) / 90) % 4) + 4) % 4
+  if (quarters) spec.quarterTurns = quarters
   if (opts.grid) spec.layout = 'grid'
   if (opts.look) spec.look = opts.look
   if (opts.valueName) spec.valueName = opts.valueName
@@ -210,7 +214,7 @@ export function figureViewState(spec: Record<string, unknown> | null | undefined
     }
   }
   return {
-    camera: { center: [z, center[0], center[1]], zoom: CANVAS / sizePx, angles: [0, 0, 0], perspective: 0 },
+    camera: { center: [z, center[0], center[1]], zoom: CANVAS / sizePx, angles: [0, 0, 90 * Number(spec.quarterTurns ?? 0)], perspective: 0 },
     dims: { ndisplay: 2, current_step: [t, z, 0, 0], point: [t, z, 0, 0], zRange: [Math.max(0, z - zh), z + zh] },
     layers, canvas: { width: CANVAS, height: CANVAS },
   }

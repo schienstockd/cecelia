@@ -29,14 +29,14 @@ fab09bddd76a  app/src/tasks/tracking/bayesian_tracking.json#purpose
 452e265160aa  app/src/tasks/tracking/bayesian_tracking.json#params.label
 f47f72344180  app/src/tasks/tracking/bayesian_tracking.json#params.default
 2632fa526825  app/src/tasks/tracking/bayesian_tracking.json#params.unit
-5b968b71894a  app/src/tasks/tracking/bayesian_tracking.json#params.tip
+29d72d2bf454  app/src/tasks/tracking/bayesian_tracking.json#params.tip
 7b8c868c3af6  app/src/tasks/tracking/bayesian_tracking.json#params.max
 838b40c84620  app/src/tasks/tracking/bayesian_tracking.json#params.timeAs
 bc20f9fd929a  app/src/tasks/tracking/bayesian_tracking.json#params.minFrames
 12be114e41a1  app/src/tasks/tracking/bayesian_tracking.json#params.maxFrames
 d8e19e26977b  app/src/tasks/tracking/bayesian_tracking.json#params.floorKey
 940d6c5d63e8  app/src/tasks/tracking/bayesian_tracking.json#params.emptyText
-fbfd303ed95a  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
+8b1246332c9e  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
 4f53cda18c2b  app/src/tasks/tracking/bayesian_track_measures.json#citations
 bf32a34df042  app/src/tasks/tracking/cell_config.json#TrackerConfig
 7d051f210e63  pixi.toml#pypi-dependencies.btrack
@@ -57,7 +57,7 @@ b8ad947e733d  python/cecelia/utils/tracking_utils.py:MIN_DIST_THRESH
 292e201bdf6b  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils.__init__
 0f795414355d  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils.track_objects
 92c561f5c8ad  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._centroids_from_view
-4c13f2e7a5e8  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._btrack_config
+365e333b542a  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._btrack_config
 4b5db882316d  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._track
 34300525236c  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._check_join_load
 36848cf2b2cd  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._write_back
@@ -101,7 +101,9 @@ Status: **match**, **drift**, **unstated**, **stated elsewhere**, as in the
 ***Prob. to assign* at 1.** Twelve frames of three still cells: at 0.99 btrack returns the tracks; at 1 the process
 dies on a failed assertion (exit 134) while tracking, whatever the cells are, because the motion model was never
 set. The form still offers 1: a lower maximum would make a saved form or chain holding 1 be refused, so that choice
-is left to #3437 and the tip warns. **New:** `prob_to_assign_of_1_is_outside_btracks_range`.
+is left to #3437 and the tip warns.
+**Since fixed (#3437):** the probability of not assigning is never under 0.0001, so 1 runs, and the tip no longer warns;
+`prob_to_assign_of_1_tracks`. The two hashes that changed were re-checked against the text.
 
 ### C2 — behaviour no text stated, now in the `methodsText`
 

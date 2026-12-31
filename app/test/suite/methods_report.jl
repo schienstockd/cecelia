@@ -368,12 +368,57 @@ end
 
 @testset "Methods report — what a population is, and what Claude did to make it" begin
     mk(kind, pt, detail) = Cecelia._MrPop(pt, "Tcells", "/x", "x", "root", kind, Dict(detail => 1), 1,
-                                          Any[Dict("via" => "claude", "model" => "m")], false)
+                                          Any[Dict("via" => "claude", "model" => "m")], false, 0)
     _, ai = Cecelia._mr_populations([mk(:gate, "flow", "volume vs surface-to-volume ratio"),
                                      mk(:cluster, "trackclust", "movement|clusters 4, 5")], 1)
     @test "- *x* — cell gate (volume vs surface-to-volume ratio): gate drawn by Claude (m)." in ai
     @test "- *x* — track-cluster population (clusters 4, 5 of run movement): clusters assigned by Claude (m)." in ai
     @test !any(l -> occursin("drawn", l) && occursin("cluster", l), ai)
+end
+
+# Cluster ids are only meaningful within the run they were picked on: after a re-run under the same name
+# the ids may be other groups, so the text must not state them as the assignment without saying so.
+@testset "Methods report — cluster ids picked before a re-run are flagged (cluster_pop_stale_in)" begin
+    proj, s, imgs = _mr_project("RFtn9f_TKufLV", 2)
+    old, new = "2026-11-16T10:00:00.000", "2026-11-17T09:30:00.000"
+    ran(img, at) = Cecelia._write_clust_features!(img_label_props_path(img, "Tcells"), "immune", ["area"], [img.uid]; at)
+    for img in imgs
+        img.label_props = Dict{String,Any}("Tcells" => "Tcells.h5ad", "_active" => "Tcells"); save!(img)
+        mkpath(dirname(img_label_props_path(img, "Tcells")))
+        ran(img, old)
+        m = PopulationTree(pop_type = "clust", value_name = "Tcells")
+        pick(name, ids) = add_pop!(m, name; filter_measure = "clusters.immune", filter_fun = "in", filter_values = ids)
+        pick("OTI", [1, 2]); pick("Bcell", [3]); pick("legacy", [4])
+        add_pop!(m, "rest"; boolean_op = "not", boolean_pops = ["/OTI"])
+        add_pop!(m, "other"; boolean_op = "not", boolean_pops = ["/Bcell"])
+        m.pops["/OTI"].run_at = old; m.pops["/Bcell"].run_at = old
+        m.pops["/OTI"].created_by = Dict{String,Any}("via" => "claude", "model" => "m")
+        save_pop_tree!(m, img)
+    end
+    uids = [i.uid for i in imgs]
+    text() = join.(Cecelia._mr_populations(Cecelia._mr_population_index(proj, uids), 2), "\n")
+    note = "clusters picked before their run was re-run"
+
+    txt, ai = text()                                   # picked on the run as it is
+    @test occursin("OTI (clusters 1, 2)", txt) && !occursin("re-run", txt) && !occursin("re-run", ai)
+
+    # re-run on the first image only; Bcell is re-picked there, OTI is not
+    ran(imgs[1], new)
+    m = load_pop_tree(imgs[1]; value_name = "Tcells", pop_type = "clust")
+    m.pops["/Bcell"].run_at = new; save_pop_tree!(m, imgs[1])
+    txt, ai = text()
+    tail = "$note in 1 of 2 images; the ids may now be other groups"
+    @test occursin("OTI (clusters 1, 2; $tail)", txt)
+    @test occursin("Bcell (cluster 3)", txt) && occursin("legacy (cluster 4)", txt)   # current / no stamp
+    @test occursin(Regex("rest = [^;(]*OTI \\($tail\\)"), txt)                      # built on the stale one
+    @test occursin(r"other = [^;(]*Bcell[;.]", txt)
+    @test occursin("clusters assigned by Claude (m) ($tail).", ai)
+
+    # re-run on both: no count to state; the whole report carries it
+    ran(imgs[2], new)
+    @test occursin("OTI (clusters 1, 2; $note; the ids may now be other groups)",
+                   methods_report(proj; set_uid = s.uid)["markdown"])
+    rm(proj.root; recursive = true)
 end
 
 @testset "Methods report — values read as a reader says them" begin
@@ -555,6 +600,21 @@ end
     re(v) = Cecelia._mr_methods_text("spatialAnalysis.regionEdge", Any[_mr_run("spatialAnalysis.regionEdge",
         Dict{String,Any}("regionPops" => ["B/a"]); version = v)])
     @test endswith(re("0.2.14"), "closed on every side.") && endswith(re("0.2.15"), "has an edge there.")
+    # what 0.2.16 changed: an older run still says what it did
+    @test occursin("only if closed on every side. The image border was not", re("0.2.15")) && occursin("sparse or drift correction had", re("0.2.15"))
+    @test occursin("plane by plane", re("0.2.16")) && !occursin("closed on every side", re("0.2.16")) && !occursin("had padded", re("0.2.16"))
+    @test occursin("entered with every share at 0", rg("0.2.15")) && !occursin("got no region", rg("0.2.15")) &&
+          !occursin("every share at 0", rg("0.2.16"))
+    old_new(fn, ps, old, new) = for (v, said, not) in (("0.2.15", old, new), ("0.2.16", new, old))
+        t = Cecelia._mr_methods_text(fn, Any[_mr_run(fn, Dict{String,Any}(ps...); version = v)])
+        @test occursin(said, t) && !occursin(not, t)
+    end
+    ct = ["popsA" => ["B/a"], "popsB" => ["B/b"]]
+    old_new("spatialAnalysis.cellContacts", ct, "matched to itself, at distance 0", "matched to its nearest other cell")
+    px = ["pops" => ["B/a"], "distanceSource" => "regionEdge", "edgeName" => "e"]
+    old_new("spatialAnalysis.proximityProfile", px, "0.5 added to every count. A population rare", "observed to the expected number of its cells, with 0.5 added to both. Shares")
+    old_new("spatialAnalysis.proximityProfile", px, "that hold counted cells", "of these populations. Peak")
+    old_new("spatialAnalysis.proximityProfile", px, "drift correction included", "drift correction outside the smallest box around each frame left out")
     hm(v) = Cecelia._mr_methods_text("behaviour.hmm_states", Any[_mr_run("behaviour.hmm_states",
         Dict{String,Any}("pops" => ["B/a"]); version = v)])
     @test occursin("at the start of a track); the cells", hm("0.2.14")) && occursin("after a missing frame and", hm("0.2.15"))
@@ -609,7 +669,10 @@ end
     pops = "popsToTrack" => ["/qc/OTI"]
     d = txt(tm)
     @test startswith(d, "Motility measures were computed for each track in 3D, or in the XY plane for images") &&
-          occursin("cells that move at random in 3D can be misjudged), among them speed (path length over duration, µm/min", d)
+          occursin("localisation jitter (at least half of the variance of its steps; decided per image; unclear images stay in 3D), among them speed (path length over duration, µm/min", d)
+    # runs from before the check could tell random Z motion from jitter keep the caveat
+    old = Cecelia._mr_methods_text(tm, Any[_mr_run(tm; version = "0.2.15")])
+    @test occursin("cells that move at random in 3D can be misjudged)", old) && !occursin("at least half", old)
     @test !occursin("ending at each position", d) && endswith(d, "computed for each step.")
     # the form sends "2D"; the task lower-cases it, so a caller may send either
     @test all(v -> occursin("each track in the XY plane, among them", txt(tm, "dims" => v)), ("2D", "2d"))
@@ -643,7 +706,10 @@ end
     d = txt("channels" => ["CD4", "CD8"])
     @test startswith(d, "Smoothing was run on CD4 and CD8, each Z-plane separately. A Gaussian (σ = 1 px) was applied in X and Y. " *
                         "Time-lapse images then had a running median over up to 3 frames, which dims")
-    @test occursin("one factor per image", d)
+    @test endswith(d, "by one factor per image to restore the brightness range; intensities measured on them are divided by it.")
+    # before 0.2.16 nothing divided it out
+    old = Cecelia._mr_methods_text("cleanupImages.smooth", Any[_mr_run("cleanupImages.smooth"; version = "0.2.15")])
+    @test endswith(old, "brightness range, so their intensities are not directly comparable between images or with unsmoothed channels.")
     @test !occursin("Anscombe", d) && !occursin("running mean", d) && !occursin("warped", d)
     # an empty picker smooths every channel (smooth_run.py)
     @test startswith(txt("channels" => String[]), "Smoothing was run on all channels,")
@@ -763,7 +829,7 @@ end
     @test startswith(d, "CD4 and CD8 cells were pooled") && occursin(", and of all other cells, among the cells linked", d)
     @test occursin("(modularity, resolution 1)", d) && occursin("A UMAP of the same graph", d) && !occursin("k-means", d)
     @test occursin("On a window graph, the windows of each frame were clustered instead", d)
-    @test occursin("Cells without neighbours entered with every share at 0", d) && endswith(d, "other cells left out.")
+    @test occursin("Cells without neighbours got no region.", d) && endswith(d, "other cells left out.")
     # one population in two segmentations is two shares
     @test startswith(txt("basisPops" => ["A/CD4", "B/CD4", "B/CD8"]), "CD4 (A), CD4 (B) and CD8 cells were pooled")
     @test Cecelia._mr_spread_text([(["A/CD4"], 3), (["B/CD4"], 2)], Dict("type" => "popSelection")) ==
@@ -774,7 +840,7 @@ end
     @test !any(w -> occursin(w, k), ("Leiden", "of all other cells", "window"))   # none of it ran
     # other cells don't count: neither in the denominator, nor as neighbours
     @test occursin("each of these populations, with all other cells ignored, among", k)
-    @test occursin("Tracks without neighbours in these populations entered", k) && !occursin("ignored", d)
+    @test occursin("Tracks without neighbours in these populations got no region.", k) && !occursin("ignored", d)
     # a window holds its own cells, so "without neighbours" is a cell graph's case only
     m = txt("pooling" => "movie", "createUmap" => false)
     @test occursin("counted over the whole movie", m) && occursin("Each cell's shares were then interpolated", m)
@@ -819,14 +885,14 @@ end
     @test startswith(cc("maxContactDist" => 12.5), "For CD8 cells, the distance to the nearest cell of each target " *
         "population (DC and B cells) was measured between cell centroids, and a cell within 12.5 µm counted as in contact.")
     @test occursin("of any target population (DC and B cells)", cc("combineTargets" => true))
-    @test occursin("matched to itself, at distance 0. In time-lapse images, only cells of the same frame", cc())
+    @test occursin("matched to its nearest other cell. In time-lapse images, only cells of the same frame", cc())
 
     pp(ps...) = txt("proximityProfile", ["structurePops" => ["B/GC"], "pops" => ["B/T"]], ps...)
     s = pp()
     @test startswith(s, "Cells were placed in 15 µm wide distance bands (3, then an open one) by the distance from " *
                         "their centroid to that of the nearest GC cell; GC cells themselves were left out. For each " *
                         "population (T), its share of the cells in a band was compared")
-    @test occursin("Shares are of all cells in the segmentations that hold counted cells. Peak", s)
+    @test occursin("Shares are of all cells in the segmentations of these populations. Peak", s)
     @test occursin("frames without a GC cell were left out.", s) && !occursin("edge", s) && !occursin("ensit", s)
     @test occursin("Shares are of the reference cells (Leuko) and every counted cell. Peak", pp("referencePops" => ["B/Leuko"]))
     # an edge run: each side states its own limit, and nothing about a structure picked before the switch
@@ -834,7 +900,7 @@ end
     @test occursin("to the region edge follicle (negative inside): 3 inside, then an open one, and 3 outside, then an open one.", e())
     @test occursin("up to 60 µm inside and 3 outside, then an open one.", e("maxInside" => 60.0, "maxOutside" => 0.0))
     @test occursin("then an open one, and up to 200 µm outside.", e("maxOutside" => 200))
-    @test !occursin("GC", e()) && occursin("read from the shares", e()) && occursin("padding from drift correction included", e())
+    @test !occursin("GC", e()) && occursin("read from the shares", e()) && occursin("padding from drift correction outside the smallest box around each frame left out, unless the image was binned, cropped, flipped, projected, registered, resampled in Z or split into tissues afterwards.", e())
     t = e("densityArea" => "tissue", "tissueEdge" => "tissue")
     @test occursin("inside the tissue outline tissue)", t) && !occursin("padding", t)
     # a hidden density setting left over from an edge run says nothing on a structure run
@@ -848,19 +914,20 @@ end
     d = txt()
     @test occursin("from the centroids of CD4 cells, separately for each frame of a time-lapse and in 3D for a z-stack.", d)
     @test occursin("of radius 75 µm fits in it; larger holes were filled only if the region was the whole segmentation, " *
-                   "and in a z-stack only if closed on every side. The image border", d)
-    @test occursin("of radius 40 µm fits in it; larger holes were filled too, in a z-stack only", txt("closeRadius" => 40, "fillHoles" => "on"))
+                   "plane by plane in a z-stack. The image border (in a drift-corrected movie, that of the smallest box around each frame, without the padding outside it, unless it was binned, cropped, flipped, projected, registered, resampled in Z or split into tissues afterwards) was not", d)
+    @test occursin("of radius 40 µm fits in it; larger holes were filled too, plane by plane in a z-stack.", txt("closeRadius" => 40, "fillHoles" => "on"))
     @test occursin("fits in it; larger holes counted as outside. The image border", txt("fillHoles" => "off"))
     @test occursin("of all segmented (B) cells,", txt("regionPops" => ["B/"]))
     # the border is an edge where the outline stops short of it
-    @test endswith(d, "the outline has an edge there.")
+    @test endswith(d, "Where a gap stayed open, the outline has an edge there.")
     # from 0.2.16 the distance to the border follows the cells' spacing; an older run had the fixed one
     @test occursin("within about 20 µm of it. A wider gap at the border was closed too if the region enclosed it and " *
                    "it was small enough, for the local density of its cells and for the other cells in it, to be a chance gap " *
-                   "between them. A gap of any width was left open where other cells filled it. Where the outline stayed further away, for example because drift correction", d)
+                   "between them. A gap of any width was left open where other cells filled it. Where a gap", d)
     old = Cecelia._mr_methods_text("spatialAnalysis.regionEdge",
         Any[_mr_run("spatialAnalysis.regionEdge", Dict{String,Any}("regionPops" => ["B/CD4"]); version = "0.2.15")])
-    @test occursin("within about 20 µm of it. Where the outline stayed further away, for example because cells were sparse or drift correction had", old)
+    @test endswith(old, "within about 20 µm of it. Where it did not, for example because cells were sparse or drift " *
+                        "correction had padded the image, the outline has an edge there.")
 end
 
 @testset "Methods report — chain-run scope lists every node with its status" begin
@@ -1043,12 +1110,12 @@ end
     seg(runs) = only(row["usage"] for row in history_params_table(proj, uids; usage_runs = runs)
                      if "xuTaCr" in row["taskIds"])
     @test seg(_mr_none) == "trial"
-    gated = Cecelia._MrPop("flow", "Tcells", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false)
+    gated = Cecelia._MrPop("flow", "Tcells", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false, 0)
     runs = Cecelia._mr_pop_runs(proj, uids, [gated])
     @test ("labels", "Tcells", "segment.") in runs
     @test seg(runs) == ""
     # a population on another label set does not keep this segmentation
-    other = Cecelia._MrPop("flow", "nuclei", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false)
+    other = Cecelia._MrPop("flow", "nuclei", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false, 0)
     @test seg(Cecelia._mr_pop_runs(proj, uids, [other])) == "trial"
     rm(proj.root; recursive = true)
 end

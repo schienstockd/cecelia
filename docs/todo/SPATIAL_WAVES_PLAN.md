@@ -3,7 +3,7 @@
 **Status:** parked (2026-11-28). P2 run: nothing detected, with three controls missing (see P2). P0 done; P1's
 plumbing merged (the calibration and 2dR91B run are not): `regionEdge` (#2609), edge waves #2641, edge
 profile #2640, position-keeping null #2628, the
-persisted mask (`regionEdges/<name>.h5`, `region_edge_shape`) and a piece ID per cell (`edge_piece#<name>`,
+persisted mask (`regionEdges/<segmentation>/<name>.h5`, `region_edge_shape`) and a piece ID per cell (`edge_piece#<name>`,
 Decision 3), and density per tissue area (Decision 2: `proximity_band_areas`; waves read off density when the
 area is inside a tissue outline). Source prompt: [`docs/archive/SPATIAL_WAVES_PROMPT.md`](../archive/SPATIAL_WAVES_PROMPT.md).
 Reviewed once (2026-11-28) against the code. The decisions below are proposals that need the
@@ -30,10 +30,10 @@ The aim is to make static spatial methods work on live data in the same framewor
 
 | Piece | Where | Relevance |
 |---|---|---|
-| Distance to region edge | `spatialAnalysis.regionEdge` (#2609): `edge_dist#<name>` (µm, unsigned) + `inside#<name>` (0/1, absent for the all-cells root); shape from centroids closed with a radius (default 75 µm, grid step = radius/15); frame not an edge where the shape comes within ~20 µm of it, unless other cells fill that strip, or across a wider gap that the region encloses and that is small enough, for its cells' density and the other cells in it, to be chance (a patch or strip that ends further than that from the frame keeps its edge; cells further apart than about half the closing radius, and drift padding, #3433, can leave a false one); `fillHoles` auto = filled for the tissue, kept for a region (user can override; a tear through a stack stays open: #3434); **shape recomputed per frame**; QC: pieces and small-piece share = worst frame, no-edge share = all cells of the movie. Writes the contour lines, and the shape per frame on its grid (`regionEdges/<name>.h5`: inside, signed µm, piece; with the image extent) | The axis for question 1 |
-| Proximity profile | `proximityProfile` + `proximity_bands.jl`: distance to the nearest structure cell, bands from 0 (`d ≤ width` → band 1), structure cells not counted, log2(share in band / share in image) | Extended by Decision 2. Cannot take a signed axis as it stands |
-| Stratified label shuffle | `spatial_utils.permutation_groups` (shuffle within groups, today per frame) + `_permutation_expected`, shared by the contact test and Spatial pattern | Decision 4 is a new grouping key, not a new null |
-| Behaviour regions | `SPATIAL_REGIONS_PLAN.md` Phase 8b (#2380): `clustRegions` on a "Fixed windows" graph (S = 50 µm, 25 µm tiles), `pooling = "movie"` gives one region per tile for the whole movie, and every cell takes its tile's region. The cells-per-window density is a clustering feature. `includeOther` (default on) counts non-basis cells | The behaviour region is already built. Which pooling RFtn9f's `regions.A` used is unchecked (the default is `frame`) |
+| Distance to region edge | `spatialAnalysis.regionEdge` (#2609): `edge_dist#<name>` (µm, unsigned) + `inside#<name>` (0/1, absent for the all-cells root); shape from centroids closed with a radius (default 75 µm, grid step = radius/15); frame not an edge where the shape comes within ~20 µm of it, unless other cells fill that strip, or across a wider gap that the region encloses and that is small enough, for its cells' density and the other cells in it, to be chance (a patch or strip that ends further than that from the frame keeps its edge; cells further apart than about half the closing radius, and a sparse region gated on size, can leave a false one; so can drift padding after an *Edit image* step that doesn't carry the valid box, and inside the box after rigid or per-plane correction, `docs/SPATIAL.md` → *Drift padding*); `fillHoles` auto = filled for the tissue, kept for a region (user can override); **shape recomputed per frame**; QC: pieces and small-piece share = worst frame, no-edge share = all cells of the movie. Writes the contour lines, and the shape per frame on its grid (`regionEdges/<segmentation>/<name>.h5`: inside, signed µm, piece, and `box` = where each frame's image is; with the image extent) | The axis for question 1 |
+| Proximity profile | `proximityProfile` + `proximity_bands.jl`: distance to the nearest structure cell, bands from 0 (`d ≤ width` → band 1), structure cells not counted, log2((cells in band + 0.5) / (expected + 0.5)), where expected = the population's cells in all bands × the band's share of the counted cells (cells in no band are in neither) | Extended by Decision 2. Takes a signed axis since Decision 2 (`distanceSource = "regionEdge"`) |
+| Stratified label shuffle | `spatial_utils.permutation_groups` (shuffle within groups: per frame, or frame × stratum with `strata`) + `_permutation_expected`, shared by the contact test and Spatial pattern | Decision 4 is a grouping key, not a new null; built (#2628) as `keepPositionAlong` on Interaction matrix and Spatial pattern |
+| Behaviour regions | `SPATIAL_REGIONS_PLAN.md` Phase 8b (#2380): `clustRegions` on a "Fixed windows" graph (S = 50 µm, 25 µm tiles), `pooling = "movie"` gives one region per tile for the whole movie, and every cell takes its tile's region with `cellRegion = "nearest"`. The default is now `blended`: a vote of the windows around the cell, so labels can differ within a tile. The per-tile agreement in Decisions 5–6 needs `nearest`. The cells-per-window density is a clustering feature. `includeOther` (default on) counts non-basis cells | The behaviour region is already built. Which pooling RFtn9f's `regions.A` used is unchecked (the default is `frame`) |
 | Censored dwell of a per-cell flag | `MOTILITY_METRICS_PLAN.md` P3 (Decisions 6–7) | `inside#<name>` is such a flag. P3 below feeds it rather than rebuilding it |
 | Time crop | `editImages.cropImage` box has `t0`/`t1` | K1 can split a movie, but the halves then need the pipeline rerun |
 
@@ -55,17 +55,18 @@ P14-ubiTom, gBT-uGFP, OTI-CTV (via get_image_info). 5 movies are flagged "Whole 
   dense B core everything else reads depleted. Share stays as the second view.
 - **Tissue area per band** reads the persisted shapes (`region_edge_shape`: grid step and image extent
   stored with it). The tissue and region runs can differ in radius, so the step differs too; resample the
-  area to the band edges, and clip every grid cell to the extent (the cells nearest the far side reach past the frame). When the
+  area to the band edges, and clip every grid cell to its frame's image (`box`; the extent when a shape has none). When the
 run could not read the image store (`extent_from_image` false) the extent is the cells' own plus twice the
 radius, so an area outside the region is not the frame's: say so rather than report a density.
   **Built:** Proximity profile's *Density per* — area in the image, or inside a tissue outline run. Each
-  region grid cell (clipped to the image) goes whole to the band of its centre's signed distance, and the
+  region grid cell (clipped to its frame's image) goes whole to the band of its centre's signed distance, and the
   tissue outline is read at that centre (the tissue cell holding it) — no resampling to the band edges,
   so a band edge is accurate to a grid step. A band's area is summed over a movie's frames (cells are
   pooled over frames too). Peaks and order move onto density only with a TISSUE outline; density over the
   whole image is reported but the waves stay on share (empty slide would read as depletion). A run with no
-  saved shape, a guessed extent, or a tissue outline on other axes / missing frames reports share only,
-  with QC. Not built: the `piece` column of the tidy table (per-piece holds per frame only, Decision 3).
+  saved shape, a guessed extent, a tissue outline on other axes, with missing frames or around a population,
+  a population or tissue outline that fits several segmentations, or (area in the image) a movie outline from
+  before `box` was saved reports share only, with QC. Not built: the `piece` column of the tidy table (per-piece holds per frame only, Decision 3).
 - **Statistics:** per population peak, centroid, FWHM, onset (10% cumulative), order rank. One tidy table
   `(image, region, piece, population, bin, n, area, density, share)`, with the run parameters.
 

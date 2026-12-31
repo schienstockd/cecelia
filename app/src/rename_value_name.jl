@@ -114,6 +114,16 @@ function _rename_roi_sets!(img::CciaImage, from::String, to::String, on_log)
     nothing
 end
 
+# Region outlines (`regionEdges/{value_name}/`) follow their segmentation. A folder already under the new
+# name is a deleted segmentation's.
+function _rename_region_edges!(img::CciaImage, from::String, to::String, on_log)
+    old, new = img_region_edge_dir(img, from), img_region_edge_dir(img, to)
+    rm(new; force = true, recursive = true)
+    isdir(old) || return nothing
+    on_log("[INFO] Renaming: $old → $new")
+    _rename_move(old, new)
+end
+
 # Hand corrections (`corrections/`): the journals name the segmentation inside too; the viewer's edit log
 # does not, and its fingerprint of the mask survives the move. Left behind, its edits would vanish from
 # the renamed mask. A file already under the new name is a deleted segmentation's (`rename_value_name!`
@@ -562,6 +572,7 @@ function rename_value_name!(img::CciaImage, from::AbstractString, to::AbstractSt
     _rename_label_props_dir!(img, from_s, to_s, on_log)
     _rename_gating_sidecars!(img, from_s, to_s, on_log)
     _rename_roi_sets!(img, from_s, to_s, on_log)
+    _rename_region_edges!(img, from_s, to_s, on_log)
     _rename_corrections!(img, from_s, to_s, on_log)
 
     # ONE commit — re-read fresh so a concurrent write isn't clobbered.

@@ -311,6 +311,8 @@ class EndsWithQuestionTest(unittest.TestCase):
         self.assertTrue(self.asks(self.said(self.thinking), self.said(self.text("Push it?\n")),
                                   {"type": "system", "subtype": "away_summary"}, {"type": "attachment"}))
         self.assertTrue(self.asks(self.said(self.text("**Go?**"))))
+        self.assertTrue(self.asks(self.said(self.text("Merged.\n\n**NEEDS YOU: the outline's colour**"))))
+        self.assertTrue(self.asks(self.said(self.text("Go?")), {"type": "user", "message": {"content": "<command-name>/model</command-name>"}}))
 
     def test_a_statement_a_tool_call_or_anything_newer_from_the_user_does_not(self):
         self.assertFalse(self.asks(self.said(self.text("I'll report when CI finishes."))))

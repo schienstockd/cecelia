@@ -138,6 +138,10 @@ end
     # a movie of 2 frames: area summed over frames; a still tissue outline stands for both
     two = (; shape(sgn)..., t = [0, 1], inside = repeat(shape(sgn).inside, 2), signed = repeat(shape(sgn).signed, 2))
     @test first(Cecelia.proximity_band_areas(two, tis, length(bands), band_of)) ≈ 2 .* areas_t
+    # the padding of a drift-corrected frame is no area: frame 0's image is x 10–35, y 0–40, frame 1's x 0–15,
+    # y 0–20 µm, so per column 0 + 200, 400 + 100, 400 + 0, 200 + 0
+    box = permutedims(cat([0.0 40.0; 10.0 35.0], [0.0 20.0; 0.0 15.0]; dims = 3), (3, 1, 2))
+    @test first(Cecelia.proximity_band_areas((; two..., box), nothing, length(bands), band_of)) ≈ [200.0, 500.0, 400.0, 200.0]
     # no area to report: a guessed extent, a tissue outline on other axes, one missing a frame
     @test last(Cecelia.proximity_band_areas(shape(sgn; from_image = false), nothing, 4, band_of)) == "extent"
     @test last(Cecelia.proximity_band_areas(shape(sgn), (; tis..., axes = ["z", "y", "x"]), 4, band_of)) == "axes"

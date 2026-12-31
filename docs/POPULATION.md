@@ -629,7 +629,8 @@ One abstraction (`is_gating_pop_type`) so gating features treat both uniformly, 
 
 **Copy gating → other images** (`POST /api/gating/copy` → the package's `copy_gating!`,
 `app/src/gating/popmanager/copy.jl`, ports R "Propagate to Selected"; `replace = false` is the manual gate
-chain step's prefill, which never overwrites an image's own gates): because
+chain step's prefill, which never overwrites an image's own gates; `POST /api/gating/pop/copy-own` is
+Claude's, which stamps the copies `createdBy` and replaces only trees it made): because
 gate geometry lives *in* the `gating/{vn}.json` sidecar (not a binary GatingSet like R) and membership
 recomputes per image on read, copying a strategy is just writing the source sidecar to each target
 (REPLACE) — no per-image gate recompute. Copies ONE pop type at a time (the page's). Targets lacking
@@ -905,7 +906,8 @@ planes, or the fragment's label spills past it, so a hole-filling test found alm
 intravital data. Gate the share (e.g. ≥ 0.6) to say "enclosed". Both are
 quantities to the same readers (`_SPATIAL_NUMERIC_MEASURE`, `spatial_cell_properties.json`). QC `nContacts`/`fracInContact` count A cells in contact with
 ANY target (= what the pooled column reported), plus `nTargets`; a target with no cells is skipped
-with `contact.no_target_cells`. A per-target re-run leaves an earlier combined set in place (it is a
+with `contact.no_target_cells`, and what an earlier run
+wrote for it is emptied (no distance, not in contact). A per-target re-run leaves an earlier combined set in place (it is a
 different measure) and names it in the log; drop it under Analysis runs.
 
 **`pops_value_name(pops; default)`** gives the **segmentation** a single-segmentation task operates on,
@@ -1231,9 +1233,11 @@ mutation is added.
 - A step writes back through the same save+broadcast path an edit uses, so every open client
   converges the same way; it deliberately does **not** go through `_persist_and_broadcast!`, or
   stepping through history would record itself as a new edit. A fresh edit clears the redo branch.
-- An entry is a *list* of (image, tree). Today every entry holds exactly one image;
-  `api_gating_copy` — which replaces N targets' sidecars — is the case that would not, and is
-  currently **not** undoable.
+- An entry is a *list* of (image, tree). Today every entry holds exactly one image.
+- **The user's gating copy (`api_gating_copy`) is not undoable**: it can move populations a target already holds
+  to other paths, and that target's runs with them, two onto one path included, which no later step can tell
+  apart. It drops the target's undo and redo steps: they lead to trees from before the one it replaced. Claude's copy (`copy-own`) is one entry on **each** target; it skips an image where a population
+  would change path, so its Undo restores the tree and touches no run.
 - `canUndo`/`canRedo` ride on every mutation response, the pop tree GET and the broadcast, so the
   buttons settle in the same frame the edit lands in. Frontend: `useGatingStore().undo/redo`, the two
   buttons in `PopulationManager`, and Ctrl/⌘+Z · Ctrl/⌘+Shift+Z (window-level while the page is

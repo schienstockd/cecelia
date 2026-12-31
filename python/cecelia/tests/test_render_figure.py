@@ -164,6 +164,13 @@ class TestFigureSpec(unittest.TestCase):
             rf.validate(_spec(circles=[{'x': 1, 'y': 2}]))
         rf.validate(_spec(circles=[{'x': 1, 'y': 2, 'r': 3, 'colour': '#ffffff'}]))
 
+    def test_quarter_turns_are_whole_clockwise_turns(self):
+        self.assertEqual([rf.validate(_spec(quarterTurns=q))['quarterTurns'] for q in (None, 0, 1, 5, -1)],
+                         [0, 0, 1, 1, 3])
+        for bad in (0.5, 'left'):
+            with self.assertRaisesRegex(rf.FigureSpecError, 'quarterTurns'):
+                rf.validate(_spec(quarterTurns=bad))
+
     def test_zstack_columns_label_offset(self):
         s = rf.validate(_spec(kind='zstack', t=3, planes=[4, 5, 6], z=5, zStepUm=2))
         self.assertEqual([c[3] for c in rf._columns(s)], ['z4 (-2 µm)', 'z5 (+0 µm)', 'z6 (+2 µm)'])
@@ -268,6 +275,33 @@ class TestFigureLookOverlays(unittest.TestCase):
         self.assertNotIn('lookOverlays', drawn_spec)
         self.assertTrue(drawn_spec.get('lookOverlaysDrawn'))
         self.assertNotIn('lookOverlaysDrawn', plain_spec)
+
+    def test_a_turned_figure_turns_tiles_overlays_and_circles_but_not_the_bar(self):
+        # the cell sits top-left, the ring top-right: clockwise, the cell goes top-right, bottom-right,
+        # bottom-left and the ring bottom-right, bottom-left, top-left; the scale bar stays bottom-right
+        look = {'params': {'labelsPath': self.labels, 'labelOpacity': 1.0, 'labelContourPx': 0,
+                           'labelColouring': 'table', 'labelColours': {'ids': [3], 'colours': [[0.0, 0.0, 1.0]]}}}
+        tile = 4 * self.N
+
+        def corner(mask):                                     # (bottom?, right?) of the mask's middle
+            ys, xs = np.nonzero(mask)
+            self.assertGreater(len(ys), 10)
+            return bool(ys.mean() > tile / 2), bool(xs.mean() > tile / 2)
+        cell, ring = [], []
+        for q in range(4):
+            fig, spec = self._render(f'turn{q}', quarterTurns=q, frames=[0], tilePx=tile, lookOverlays=look,
+                                     circles=[{'x': 30, 'y': 10, 'r': 5, 'colour': '#00ff00'}],
+                                     scaleBarUm=8, pixelSizeUm=1.0, style={'dpi': 100})
+            top = next(y for y in range(fig.shape[0]) if fig[y, 0].sum() < 700)     # below the title band
+            a = fig[top:top + tile, :tile]
+            cell.append(corner((a[..., 2] > 150) & (a[..., 0] < 80) & (a[..., 1] < 80)))
+            ring.append(corner((a[..., 1] > 200) & (a[..., 0] < 80) & (a[..., 2] < 80)))
+            bar = (a > 240).all(axis=-1)
+            self.assertEqual(corner(bar), (True, True))
+            self.assertEqual(int(bar.sum(axis=1).max()), 8 * 4 + 1)               # 8 px long, lying flat
+            self.assertEqual(spec['quarterTurns'], q)
+        self.assertEqual(cell, [(False, False), (False, True), (True, True), (True, False)])
+        self.assertEqual(ring, [(False, True), (True, True), (True, False), (False, False)])
 
     def test_points_off_the_columns_planes_are_hidden(self):
         look = {'params': {'pointSizePx': 3, 'overlaySizeUnit': 'image'},

@@ -105,6 +105,23 @@ end
     proj, set = movies(three...); @test lead_readiness(set).reason == :noDesign; rm(proj.root; recursive = true)
 end
 
+@testset "leads: the data stamp changes with what a comparison reads, and only then" begin
+    proj = create_project!(name = "leads-stamp"); set = add_set!(proj; name = "s")
+    imgs = map(1:3) do k
+        i = add_image!(set; name = "i$k"); i.attr["Mouse"] = "M$k"; i.attr["Note"] = "x"; save!(i); i
+    end
+    set_experiment_design!(proj, set, _lead_design_of(; parents = ["Mouse"], group = String[]))
+    stamps = [lead_data_stamp(set)]
+    @test lead_data_stamp(set) == stamps[1]
+    imgs[1].attr["Note"] = "y"; imgs[1].name = "renamed"                      # nothing a comparison reads
+    @test lead_data_stamp(set) == stamps[1]
+    imgs[1].attr["Mouse"] = "M9"; push!(stamps, lead_data_stamp(set))         # another replicate
+    imgs[2].included = false; push!(stamps, lead_data_stamp(set))             # an image left out
+    i = add_image!(set; name = "i4"); i.attr["Mouse"] = "M4"; push!(stamps, lead_data_stamp(set))      # a mouse added
+    @test allunique(stamps)
+    rm(proj.root; recursive = true)
+end
+
 @testset "leads: the values are the replicate plot's" begin
     t = _lead_plant(1)
     pick(r, k) = Dict(v.replicate => v.value for v in r.values if v.side == k)

@@ -1,5 +1,6 @@
 <!--
-  The Tracks strip on the image: the selected track (past solid, future dashed, a dot per cell), the connection a
+  The Tracks strip on the image: the selected track (past solid, future dashed, a dot per cell; white with a dark edge,
+  so it shows on any cell and among any tracks), the connection a
   Link would make, and each cell's track number. The other tracks are the renderer's own lines, darkened.
   Points are level-0 pixels under Edit's matrix, so pan, zoom and turns keep them on the image.
 -->
@@ -22,6 +23,7 @@ const props = defineProps<{
   zTol: number
 }>()
 const paths = computed(() => props.line ? trackPaths(props.line.cells, props.line.t) : null)
+const core = computed(() => props.line ? trackNumberColour(props.line.colour) : '')
 const labels = computed(() => {
   if (!props.matrix) return []
   const [a, b, c, d, e, f] = props.matrix, { w, h } = props.size
@@ -39,10 +41,13 @@ const labels = computed(() => {
   <svg v-if="matrix" class="vw-track-svg">
     <g :transform="`matrix(${matrix.join(' ')})`" fill="none">
       <template v-if="line && paths">
-        <path class="vw-track-line vw-track-future" :d="paths.future" :stroke="line.colour" />
-        <path class="vw-track-line" :d="paths.past" :stroke="line.colour" />
-        <path class="vw-track-dot vw-track-future-dot" :d="paths.futureDots" :stroke="line.colour" />
-        <path class="vw-track-dot" :d="paths.pastDots" :stroke="line.colour" />
+        <path class="vw-track-future-edge" :d="paths.future" />
+        <path class="vw-track-future" :d="paths.future" />
+        <path class="vw-track-edge" :d="paths.past" />
+        <path class="vw-track-white" :d="paths.past" />
+        <path class="vw-track-line" :d="paths.past" :stroke="core" />
+        <path class="vw-track-dot-edge" :d="paths.futureDots + paths.pastDots" />
+        <path class="vw-track-dot" :d="paths.futureDots + paths.pastDots" />
       </template>
       <path v-if="joining" class="vw-track-join" :class="{ 'vw-track-join-on': joining.on }"
             :d="`M${joining.from.join(' ')}L${joining.to.join(' ')}`" />
@@ -55,10 +60,13 @@ const labels = computed(() => {
 <style scoped>
 .vw-track-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 .vw-track-svg path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
-.vw-track-line { stroke-width: 3; }
-.vw-track-dot { stroke-width: 6; }
-.vw-track-future { stroke-dasharray: 4 6; opacity: 0.55; }
-.vw-track-future-dot { opacity: 0.55; }
+.vw-track-edge { stroke: var(--cc-hud-halo); stroke-width: 10; }
+.vw-track-white { stroke: var(--cc-hud-text); stroke-width: 7; }
+.vw-track-line { stroke-width: 3.5; }
+.vw-track-future-edge { stroke: var(--cc-hud-halo); stroke-width: 7; }
+.vw-track-future { stroke: var(--cc-hud-text); stroke-width: 3; stroke-dasharray: 4 7; }
+.vw-track-dot-edge { stroke: var(--cc-hud-halo); stroke-width: 8; }
+.vw-track-dot { stroke: var(--cc-hud-text); stroke-width: 5; }
 .vw-track-join { stroke: var(--cc-hud-text); stroke-width: 2; stroke-dasharray: 6 5; opacity: 0.5; }
 .vw-track-join-on { opacity: 1; }
 .vw-track-no { font-weight: 600; paint-order: stroke; stroke: var(--cc-hud-halo); stroke-width: 3px; }

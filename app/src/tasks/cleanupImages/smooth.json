@@ -17,7 +17,9 @@
     { "showIf": { "temporalFrames": { "above": 2 }, "temporalStat": "mean" }, "text": " Time-lapse images then had a running mean over up to {temporalFrames}, which smears moving cells." },
     { "showIf": { "temporalFrames": { "above": 2 }, "temporalStat": "gated" }, "text": " Time-lapse images were then averaged over up to {temporalFrames}, each weighted by its local agreement with the current one, so moving or bright structures are averaged less than background." },
     { "showIf": { "temporalFrames": { "above": 2 }, "temporalStat": "farneback" }, "text": " Time-lapse images were then averaged over up to {temporalFrames}, each warped onto the current one by Farnebäck optical flow, estimated on the summed channels; dim images were scaled up by one factor per image for that estimate only." },
-    { "showIf": { "restoreDynamicRange": true }, "text": " In integer images, all smoothed channels were then multiplied by one factor per image to restore the brightness range, so their intensities are not directly comparable between images or with unsmoothed channels." }
+    { "showIf": { "restoreDynamicRange": true }, "text": " In integer images, all smoothed channels were then multiplied by one factor per image to restore the brightness range" },
+    { "until": "0.2.16", "showIf": { "restoreDynamicRange": true }, "text": ", so their intensities are not directly comparable between images or with unsmoothed channels." },
+    { "from": "0.2.16", "showIf": { "restoreDynamicRange": true }, "text": "; intensities measured on them are divided by it." }
   ],
   "useWhen": [
     "Photon-limited channels, where single pixels are mostly noise",
@@ -174,7 +176,7 @@
       "label": "Restore dynamic range",
       "type": "bool",
       "default": true,
-      "tip": "One gain per image for all smoothed channels — turn off to compare intensity across images"
+      "tip": "One gain per image for all smoothed channels — measuring divides it out again"
     }
   ]
 }

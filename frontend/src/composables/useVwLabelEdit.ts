@@ -35,6 +35,8 @@ export interface VwLabelEditDeps {
   toL0: (e: PointerEvent) => [number, number] | null
   shownPixel: (e: PointerEvent) => [number, number] | null
   onSeq: (valueName: string, seq: number) => void
+  /** a task is putting the edits into the mask */
+  updating?: () => boolean
   /** the Tracks strip (`useVwTrackEdit`), which takes the clicks, keys and drawn cells while it is on */
   strip?: EditStripHooks
 }
@@ -43,6 +45,8 @@ export interface VwLabelEditDeps {
 export interface EditStripHooks {
   on: () => boolean
   ready: () => boolean
+  /** its tracks are on their way */
+  loading: () => boolean
   drawing: () => boolean
   /** gets the cell under the click, `cell: 0` for background, null when it could not be read */
   pick: () => (cell: EditCell | null) => Promise<void>
@@ -84,6 +88,15 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   const waiting = ref(0)
   /** The press, and whether it has moved: an outline closed on its start is still a drag. */
   let from: { x: number; y: number; moved: boolean; stroke: number } | null = null
+  /** Edit was just opened and the mask's state is on its way */
+  const starting = ref(false)
+  /** Clicks made while loading, done in order once it is over: where they were. A plain one starts anew, as it does later. */
+  let press: { x: number; y: number } | null = null
+  const early = shallowRef<{ p: [number, number]; t: number; z: number; add: boolean }[]>([])
+  function keep(e: PointerEvent, add: boolean) {
+    const p = d.shownPixel(e)
+    if (p) early.value = [...(add ? early.value : []), { p, t: Math.round(d.t.value), z: Math.round(d.z.value), add }]
+  }
   /** Let go of the press; true when a stroke went with it. */
   function dropPress(): boolean {
     const id = from?.stroke
@@ -95,9 +108,12 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
 
   const blocked = computed(() =>
     !d.valueName() ? 'Show a segmentation to edit it' : d.notHere() || state.value?.blocked || '')
-  const ready = computed(() => d.on.value && !!state.value && !blocked.value && !state.value.foreign && !state.value.updating)
+  /** a task is writing the mask, or was just sent off to: the state says so later */
+  const busy = computed(() => !!state.value && (!!state.value.updating || !!d.updating?.()))
+  const ready = computed(() => d.on.value && !!state.value && !blocked.value && !state.value.foreign && !busy.value)
   const ghost = computed(() => d.on.value ? ghostPlane(cell.value, Math.round(d.z.value)) : null)
   const strip = () => d.strip?.on() ? d.strip : null
+  const loading = computed(() => d.on.value && !blocked.value && (starting.value || (ready.value && !!strip()?.loading())))
   const brushAt = computed(() => ready.value && !strip() && hover.value && isBrush(d.tool.value)
     ? { at: hover.value, size: d.brush.value, erase: d.tool.value === 'erase' || alt.value } : null)
   const gone = computed(() => !!current.value.gone)
@@ -106,9 +122,16 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   const at = () => ({ projectUid: d.projectUid, imageUid: d.imageUid, valueName: d.valueName() })
   /** the log positions edits of this window made (undo and redo too), as `mask|seq` */
   const made = new Set<string>()
+  /** The `open` on its way: edits wait for it (it starts the log they go into), clicks don't. */
+  let opening: Promise<void> = Promise.resolve()
+  const opened = () => opening
+  /** the log `open` started, and the position the state named before there was one */
+  let began: { vn: string; from: number; to: number } | null = null
   /** From position `from` to `to` the log holds nothing but what was done here. */
   function onlyMine(from: number, to: number): boolean {
-    for (let n = from + 1; n <= to; n++) if (!made.has(`${d.valueName()}|${n}`)) return false
+    // a log starts counting at the clock, so the step onto its first position is a big one
+    const start = began && began.vn === d.valueName() && from === began.from && to >= began.to ? began.to : from
+    for (let n = start + 1; n <= to; n++) if (!made.has(`${d.valueName()}|${n}`)) return false
     return to >= from
   }
   const fail = (e: unknown) => { note.value = { text: errorMessage(e), bad: true } }
@@ -129,6 +152,7 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   type Body = Record<string, unknown> | null
   /** One edit, now; the caller holds the queue. Null when it was refused, which `note` then says. */
   async function post(action: string, what: Record<string, unknown>): Promise<EditReply | null> {
+    await opening
     try {
       const r = await postJson<EditReply>('/api/labels/edits',
         { ...at(), action, seq: state.value?.seq ?? 0, ...what }, { quiet: [409, 422] })
@@ -151,11 +175,14 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     return enqueue(async () => {
       const what = await body(on.ids)
       if (!what) return
+      const of = action === 'undo' ? state.value?.undo : action === 'redo' ? state.value?.redo : null
       const r = await post(action, { t, ...what })
-      if (done) { if (r) await done(r); return }
+      // what is said is about that frame, which may be left by now
+      const late = () => { if (Math.round(d.t.value) !== t && !note.value?.bad) note.value = null }
+      if (done) { if (r) { await done(r); late() } return }
       if (r) {
-        if (action === 'open') return
-        note.value = { text: outcomeText(r.outcome, r.cell) }
+        note.value = { text: outcomeText(r.outcome, r.cell, of) }
+        late()
         if (action === 'draw' || action === 'paint' || action === 'merge') select(on, [r.cell])
         else if (action === 'split') select(on, [r.from ?? 0, r.cell].filter(i => i > 0))
         // the part split off is no cell any more
@@ -185,7 +212,9 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
 
   function pick(e: PointerEvent, add: boolean): Promise<void> {
     const p = d.shownPixel(e)
-    if (!p) return Promise.resolve()
+    return p ? pickAt(p, add) : Promise.resolve()
+  }
+  function pickAt(p: [number, number], add: boolean): Promise<void> {
     const t = Math.round(d.t.value), z = Math.round(d.z.value), on = current.value, theirs = strip()?.pick()
     return enqueue(async () => {
       try {
@@ -253,6 +282,9 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
   function down(e: PointerEvent): boolean {
     if (!d.on.value || e.button !== 0 || e.shiftKey) return false
     const s = strip()
+    press = null; early.value = []
+    // a brush would leave paint nobody saw coming; anything else picks on a click
+    if (loading.value) { if ((s || !isBrush(d.tool.value)) && d.shown()) press = { x: e.clientX, y: e.clientY }; return false }
     if (!ready.value || (s && !s.ready())) return false
     if (!d.shown()) return true     // the frame before is still on screen: a stroke would land elsewhere
     const p = d.toL0(e), tool = s ? (s.drawing() ? 'draw' : 'select') : d.tool.value === 'paint' && e.altKey ? 'erase' : d.tool.value
@@ -276,6 +308,11 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     return true
   }
   function up(e: PointerEvent): boolean {
+    if (press) {      // the drag was the window's; a click waits for the load
+      if (e.type !== 'pointercancel' && isClickNotDrag([press.x, press.y], [e.clientX, e.clientY])) keep(e, false)
+      press = null
+      return false
+    }
     if (!from) return false
     const s = strokes.value.find(x => x.id === from?.stroke)
     if (e.type === 'pointercancel') { dropPress(); return true }
@@ -302,7 +339,11 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     return true
   }
   /** A Shift+click the window saw (its pan did not move): add the cell, or take it out. */
-  const shiftClick = (e: PointerEvent) => { if (ready.value && !strip() && d.shown()) void pick(e, true) }
+  const shiftClick = (e: PointerEvent) => {
+    if (strip() || !d.shown()) return
+    if (loading.value) keep(e, true)
+    else if (ready.value) void pick(e, true)
+  }
 
   /** Another window edited this mask (`labels:edited`): take its state, and look the cell up again. */
   function onEdited(s: LabelEditState) {
@@ -319,25 +360,42 @@ export function useVwLabelEdit(d: VwLabelEditDeps) {
     } catch (e) { fail(e) }
   })
 
+  /** Reads the whole mask once (its highest id), so the first stroke doesn't wait for that. */
+  async function open(vn: string): Promise<void> {
+    const from = state.value?.seq ?? 0
+    try {
+      const r = await postJson<EditReply>('/api/labels/edits', { ...at(), action: 'open', seq: from, t: Math.round(d.t.value), z: Math.round(d.z.value) }, { quiet: [409, 422] })
+      if (r.valueName !== vn || d.valueName() !== vn || r.seq < (state.value?.seq ?? 0)) return
+      made.add(`${vn}|${r.seq}`)
+      if (r.seq !== from) began = { vn, from, to: r.seq }
+      adopt(r)
+    } catch (e) { if (d.on.value && d.valueName() === vn) fail(e) }
+  }
+
   // ── Following the window ──────────────────────────────────────────────────────
-  const forget = () => { from = null; strokes.value = [] }
+  const forget = () => { from = null; press = null; early.value = []; strokes.value = [] }
+  watch(loading, on => {
+    const made = early.value
+    early.value = []
+    if (!on && ready.value) for (const e of made) if (e.t === Math.round(d.t.value) && e.z === Math.round(d.z.value)) void pickAt(e.p, e.add)
+  })
   watch([d.t, d.z], forget)     // they were drawn on the plane left
-  watch(d.t, clear)
+  watch(d.t, () => { clear(); note.value = null })     // what was said was about that frame
   watch([d.on, d.valueName], async ([on, vn]) => {
-    clear(); forget(); note.value = null; state.value = null
+    clear(); forget(); note.value = null; state.value = null; began = null
+    starting.value = on && !!vn
     if (!on || !vn) return
     try {
       const s = await getJson<LabelEditState>('/api/labels/edits', { query: at(), cache: 'no-store' })
       if (!d.on.value || d.valueName() !== vn) return
       adopt(s)
-      // reads the whole mask once (its highest id), so the first stroke doesn't wait for that
-      if (!s.blocked && !s.foreign && !d.notHere()) void send('open', () => ({ z: Math.round(d.z.value) }))
-    } catch (e) { fail(e) }
+      if (!s.blocked && !s.foreign && !d.notHere()) opening = open(vn)
+    } catch (e) { if (d.on.value && d.valueName() === vn) fail(e) } finally { if (d.valueName() === vn) starting.value = false }
   }, { immediate: true })
 
   return {
-    state, selected, cell, note, stroke, strokes, brushAt, hover, alt, waiting, blocked, ready, ghost, onPlane, gone, canUndo, canRedo,
+    state, selected, cell, note, stroke, strokes, brushAt, hover, alt, waiting, blocked, busy, ready, loading, early, ghost, onPlane, gone, canUndo, canRedo,
     setTool, undo, redo, fill, merge, remove, discard, clear, onKey, down, move, up, shiftClick, onEdited, refresh,
-    enqueue, send, post, onlyMine, selectCell, dropPress, fail,
+    enqueue, send, post, opened, onlyMine, selectCell, dropPress, fail,
   }
 }

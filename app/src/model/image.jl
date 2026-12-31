@@ -304,24 +304,32 @@ function img_proximity_suffixes(img::CciaImage)::Vector{String}
 end
 
 """
-    img_region_edge_path(img, name) / img_region_edge_suffixes(img)
+    img_region_edge_path(img, value_name, name) / img_region_edge_suffixes(img)
 
-Region-edge runs (`spatialAnalysis.regionEdge`): `{img._dir}/regionEdges/{name}.json`, the region's
-boundary lines (native pixels, per frame and plane) that the viewer and recordings draw
-(`region_edge_lines.jl`), and `{name}.h5` (`img_region_edge_mask_path`), the shape itself on the grid
-it was measured on (`region_edge_shape`). The per-cell distances live in the cell table. Listed from disk like the
-proximity runs above; no ccid.json registration.
+Region-edge runs (`spatialAnalysis.regionEdge`), saved per segmentation as their distances are:
+`{img._dir}/regionEdges/{value_name}/{name}.json`, the region's boundary lines (native pixels, per frame
+and plane) that the viewer and recordings draw (`region_edge_lines.jl`), and `{name}.h5`
+(`img_region_edge_mask_path`), the shape itself on the grid it was measured on (`region_edge_shape`).
+The per-cell distances live in the cell table. Listed from disk like the proximity runs above; no
+ccid.json registration. A value name of `""` is the folder itself, where runs were saved before they were
+kept per segmentation: such a file doesn't say whose it is (`region_edge_shape`).
 """
-img_region_edge_dir(img::CciaImage)::String = joinpath(img._dir, "regionEdges")
-img_region_edge_path(img::CciaImage, name::AbstractString)::String =
-    joinpath(img_region_edge_dir(img), "$(name).json")
+img_region_edge_dir(img::CciaImage, value_name::AbstractString = "")::String =
+    isempty(value_name) ? joinpath(img._dir, "regionEdges") : joinpath(img._dir, "regionEdges", value_name)
+img_region_edge_path(img::CciaImage, value_name::AbstractString, name::AbstractString)::String =
+    joinpath(img_region_edge_dir(img, value_name), "$(name).json")
 # the run's shape on its measuring grid, per frame (`region_edge_shape`; written by `region_edge_run.py`)
-img_region_edge_mask_path(img::CciaImage, name::AbstractString)::String =
-    joinpath(img_region_edge_dir(img), "$(name).h5")
-function img_region_edge_suffixes(img::CciaImage)::Vector{String}
+img_region_edge_mask_path(img::CciaImage, value_name::AbstractString, name::AbstractString)::String =
+    joinpath(img_region_edge_dir(img, value_name), "$(name).h5")
+# the folders region-edge runs are in: one per segmentation, plus `""`
+function img_region_edge_folders(img::CciaImage)::Vector{String}
     d = img_region_edge_dir(img)
     isdir(d) || return String[]
-    sort!(String[f[1:prevind(f, end, 5)] for f in readdir(d) if endswith(f, ".json")])
+    vcat("", filter(f -> isdir(joinpath(d, f)), readdir(d)))
+end
+function img_region_edge_suffixes(img::CciaImage)::Vector{String}
+    sort!(unique(String[f[1:prevind(f, end, 5)] for vn in img_region_edge_folders(img)
+                        for f in readdir(img_region_edge_dir(img, vn)) if endswith(f, ".json")]))
 end
 
 """
@@ -904,7 +912,7 @@ const FUN_PARAMS_BY_NAME_META_KEY = "funParamsByName"
 function _read_meta(ccid_dir::String)
     path = state_file(ccid_dir)
     isfile(path) || return nothing
-    meta = get(JSON3.read(read(path, String), Dict{String,Any}), "meta", nothing)
+    meta = get(read_state_json(path; as = Dict{String,Any}), "meta", nothing)
     meta isa AbstractDict ? meta : nothing
 end
 
@@ -928,7 +936,7 @@ function write_module_fun_params!(ccid_dir::String, fun::String, params::Abstrac
                                   value_name::AbstractString = "")
     path = state_file(ccid_dir)
     isfile(path) || return nothing
-    raw  = Dict{String,Any}(String(k) => v for (k, v) in JSON3.read(read(path, String), Dict{String,Any}))
+    raw  = Dict{String,Any}(String(k) => v for (k, v) in read_state_json(path; as = Dict{String,Any}))
     meta = Dict{String,Any}(String(k) => v for (k, v) in get(raw, "meta", Dict{String,Any}()))
     clean = Dict{String,Any}(String(k) => v for (k, v) in params)
 
@@ -1218,7 +1226,8 @@ function crop_irregular_frames(irr::AbstractDict, t0::Integer, t1::Integer)
     out = Dict{String,Any}(String(k) => v for (k, v) in irr)
     out["frames"] = frames
     steady = get(irr, "steadyFrames", nothing)
-    steady === nothing || (out["steadyFrames"] = something(clip(steady), Int[]))
+    # empty = no steady part (irregular throughout, or an earlier crop removed it)
+    steady === nothing || (out["steadyFrames"] = isempty(steady) ? Int[] : something(clip(steady), Int[]))
     out
 end
 

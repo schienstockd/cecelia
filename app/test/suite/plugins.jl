@@ -603,6 +603,36 @@ end
     sc = resolve(Dict("csvPath" => csv, "mode" => "attach"))
     @test [o["value"] for o in flat(sc)["trackColumn"]["options"]] == ["TRACK_ID", "FRAME", "X", "Y"]
 
+    # The header row is the TEMPLATE's to place (Imaris: 3 lines above it) until the form names a count.
+    # `;` because the preamble has none of it: the delimiter has to come from the header line too.
+    ims = joinpath(tmp, "Position.csv")
+    write(ims, "\nPosition\n====================\n" *
+               "Position X;Position Y;Position Z;Unit;Time;TrackID;ID\n1.0;2.0;4.0;um;1;1000000001;5\n")
+    ims_cols = ["Position X", "Position Y", "Position Z", "Unit", "Time", "TrackID", "ID"]
+    picked(form) = [o["value"] for o in
+                    get(flat(resolve(merge(Dict{String,Any}("csvPath" => ims), form)))["trackColumn"], "options", [])]
+    @test picked(Dict("template" => "imaris")) == ims_cols
+    # 0 is what every run saved before the field had a "Preset" choice; "" is a caller's blank
+    for untouched in (spec_of("skipRows")["default"], 0, "")
+        @test picked(Dict("template" => "imaris", "skipRows" => untouched)) == ims_cols
+    end
+    @test picked(Dict("template" => "custom", "skipRows" => 3)) == ims_cols
+    @test picked(Dict("template" => "imaris", "skipRows" => "none")) == ["Position"]   # an explicit zero wins
+    @test get(spec_of("template"), "triggersOptions", false) === true   # switching template re-reads the header
+    @test Cecelia._ict_mapping(Dict("template" => "imaris", "skipRows" => "2"))["skipRows"] == 2
+    @test get(Cecelia._ict_mapping(Dict("template" => "trackmate", "skipRows" => "0")), "skipRows", 0) == 0
+
+    # The coordinate unit is the template's too, through the spec default every run is filled with.
+    # No shipped template stores pixels, so one is added to the installed copy.
+    pxl = joinpath(dst, "templates", "pixel_test.json")
+    write(pxl, """{"trackColumn": "T", "frameColumn": "F", "xColumn": "X", "yColumn": "Y", "spotUnit": "pixel"}""")
+    unit(form) = Cecelia._ict_mapping(Cecelia._apply_spec_defaults(task, Dict{String,Any}(form)))["spotUnit"]
+    @test unit(Dict("template" => "pixel_test")) == "pixel"
+    @test unit(Dict("template" => "pixel_test", "spotUnit" => "physical")) == "physical"
+    @test unit(Dict("template" => "imaris")) == "physical"
+    @test unit(Dict("template" => "custom")) == "physical"      # no template: µm, as before
+    rm(pxl)
+
     # The mode rules are NOT here any more — they moved into the spec as `showIf`, because they are
     # decidable from the form alone. The hook keeps only what the form cannot answer. Asserting the
     # split explicitly, so moving a rule back into Julia is a test failure and not a quiet regression.
@@ -700,6 +730,25 @@ end
             "mode" => "create", "outputValueName" => "tm",
             "csvPath" => xml, "template" => "trackmate_xml")) !== nothing
         @test count(==( "tm"), img_value_names(img)) == 1      # replaced, not duplicated
+
+        # An Imaris Position.csv through its template with nothing else set, then with the 0 an older
+        # saved run carries: both read the header below the 3-line preamble. Time is 1-based there.
+        ims = joinpath(xmldir, "Position.csv")
+        write(ims, "\nPosition\n====================\n" *
+                   "Position X,Position Y,Position Z,Unit,Category,Collection,Time,TrackID,ID,\n" *
+                   "1.0,2.0,4.0,um,Spot,Position,1,1000000001,0,\n" *
+                   "1.5,2.5,4.0,um,Spot,Position,2,1000000001,1,\n")
+        for extra in (Dict{String,Any}(), Dict{String,Any}("skipRows" => 0))
+            @test run_task(t, img, merge(Dict{String,Any}(
+                "mode" => "create", "outputValueName" => "ims",
+                "csvPath" => ims, "template" => "imaris"), extra)) !== nothing
+            "ims" ∈ img_value_names(img) || continue
+            d = label_props(img; value_name = "ims") |>
+                select_cols(["track_id", "centroid_t", "centroid_x"]) |> as_df
+            @test sort(d.centroid_t) == [0, 1]
+            @test all(==(1000000001), d.track_id)
+            @test sort(d.centroid_x) ≈ [2.0, 3.0]      # µm ÷ 0.5
+        end
 
         # What IS still refused: landing points on a name that has MASK PIXELS behind it. The mask
         # would stay while its cells were replaced by unrelated detections, and every population

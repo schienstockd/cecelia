@@ -816,9 +816,9 @@ class GatingPicturesShared(unittest.TestCase):
             return {t.name: (t.description, t.input_schema) for t in asyncio.run(mod.mcp.list_tools())
                     if t.name in {"gate_histogram", "gate_plot", "gate_cells_view", "gate_examples",
                                   "gate_stats", "add_gate", "add_boolean_pop", "add_filter_pop", "add_cluster_pops", "set_cluster_pops", "set_gate",
-                                  "delete_gate"}}
+                                  "delete_gate", "copy_gating"}}
         obs, auto = gating(server), gating(autonomous_server)
-        self.assertEqual(len(obs), 12)
+        self.assertEqual(len(obs), 13)
         self.assertEqual(obs, auto)
         self.assertTrue(gv.GATING_ROUTES <= ALLOWED_ROUTES)
         self.assertTrue(gv.GATING_ROUTES <= au.AUTONOMOUS_ROUTES)

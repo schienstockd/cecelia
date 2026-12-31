@@ -96,6 +96,7 @@ function _run_task(task::Register, imgs::Vector{CciaImage}, params::Dict{String,
     src_C       = Int[]
     src_names_per_img = Vector{String}[]
     src_acqs    = Any[]
+    gain_unrecorded = Bool[]
     for im in ordered
         raw   = read_ccid_raw(state_file(im))
         names = something(channel_names(im), String[])
@@ -119,6 +120,7 @@ function _run_task(task::Register, imgs::Vector{CciaImage}, params::Dict{String,
             return nothing
         end
         push!(src_paths, im_path)
+        push!(gain_unrecorded, smooth_gain_unrecorded(im, VERSIONED_DEFAULT_VAL, im_path))
         this_meta = Dict{String,Any}(String(k) => v for (k, v) in get(raw, "meta", Dict{String,Any}()))
         push!(src_C, Int(get(this_meta, "SizeC", length(names))))
         push!(src_acqs, get(this_meta, "acquisition", nothing))
@@ -175,6 +177,7 @@ function _run_task(task::Register, imgs::Vector{CciaImage}, params::Dict{String,
            expand              = p.expand,
            keepRegChannels     = p.keepRegChannels,
            pixelSizeUm         = pixel_um,
+           gainUnrecorded      = gain_unrecorded,
            qcOutPath           = qc_out_path),
         task_run_dir(ref_img._dir);
         on_log = on_log, on_progress = on_progress, on_process = on_process)

@@ -49,6 +49,11 @@ TAIL_BYTES = 64 * 1024
 #: How much of a transcript's end is searched for its recap. Wider than `TAIL_BYTES`: turns run
 #: from background notifications after the recap can push it back a few hundred KB.
 RECAP_TAIL_BYTES = 512 * 1024
+#: How much of a transcript's end is searched for the model: one idle for days ends in bookkeeping entries.
+MODEL_TAIL_BYTES = 8 * RECAP_TAIL_BYTES
+
+#: The line a session ends on when it needs the maintainer (`park.RULES` and `CLAUDE.md` ask for it).
+NEEDS_YOU = re.compile(r"^[\s>*_`-]*NEEDS YOU:[\s*_`]*(.+?)[\s*_`]*$", re.M)
 
 #: Claude Code ends some recaps with this pointer to its own settings; noise in the pane.
 RECAP_HINT = "(disable recaps in /config)"
@@ -227,6 +232,18 @@ def session_transcripts(session: str, home: pathlib.Path | None = None) -> list[
     return sorted((home or claude_home()).glob(f"projects/*/{session}.jsonl"))
 
 
+def session_model(session: str, home: pathlib.Path | None = None) -> str:
+    """The full id of the model the session last ran on, "" when unknown. The CLI's own turns (a usage limit,
+    an API error) name `<synthetic>`, so it looks past those."""
+    for transcript in session_transcripts(session, home):
+        for entry in _tail_entries(transcript, MODEL_TAIL_BYTES):
+            msg = entry.get("message")
+            model = str(msg.get("model") or "") if entry.get("type") == "assistant" and isinstance(msg, dict) else ""
+            if model and not model.startswith("<"):
+                return model
+    return ""
+
+
 def session_stamp(session_id: str, home: pathlib.Path | None = None) -> dict[str, str]:
     """`{model, version, session}` of a finished session found by id under `<home>/projects/*/`
     (a headless `claude -p` run's, for its commit); `{}` when the transcript isn't there."""
@@ -256,11 +273,18 @@ def typed_by_a_person(entry: dict) -> bool:
     return isinstance(content, str)
 
 
+def local_command(entry: dict) -> bool:
+    """A command Claude Code handled itself (`/exit`, a `!` shell command), or what it printed: nothing was said to the session."""
+    content = (entry.get("message") or {}).get("content")
+    return entry.get("type") == "user" and isinstance(content, str) and \
+        content.lstrip().startswith(("<command-name>", "<local-command-", "<bash-"))
+
+
 def latest_recap(transcript: pathlib.Path, tail_bytes: int = RECAP_TAIL_BYTES) -> tuple[str, str] | None:
     """(timestamp, text) of the session's newest recap, or None. A recap followed by a prompt
     the maintainer typed is out of date — they have been back since — so it doesn't count."""
     for entry in _tail_entries(transcript, tail_bytes):
-        if typed_by_a_person(entry):
+        if typed_by_a_person(entry) and not local_command(entry):
             return None
         if entry.get("type") == "system" and entry.get("subtype") == "away_summary":
             text = entry.get("content")
@@ -272,10 +296,12 @@ def latest_recap(transcript: pathlib.Path, tail_bytes: int = RECAP_TAIL_BYTES) -
 
 
 def ends_with_question(transcript: pathlib.Path, tail_bytes: int = TAIL_BYTES) -> bool:
-    """Whether the newest turn ended with a reply to the maintainer that ends in `?`. The newest message
+    """Whether the newest turn ended with a reply to the maintainer that ends in `?` or has a `NEEDS YOU:` line. The newest message
     decides: a prompt, tool result or notification after the reply means the session has moved on;
     a reply ending in a tool call means it isn't done. Trailing markdown (`**Go?**`) is ignored."""
     for entry in _tail_entries(transcript, tail_bytes):
+        if local_command(entry):
+            continue
         if entry.get("type") == "user":
             return False
         if entry.get("type") != "assistant":
@@ -287,7 +313,7 @@ def ends_with_question(transcript: pathlib.Path, tail_bytes: int = TAIL_BYTES) -
             continue   # thinking is written as its own entry before the reply
         last = blocks[-1] if isinstance(blocks[-1], dict) else {}
         text = last.get("text") if last.get("type") == "text" else None
-        return isinstance(text, str) and text.rstrip().rstrip("*_`)").endswith("?")
+        return isinstance(text, str) and (text.rstrip().rstrip("*_`)").endswith("?") or bool(NEEDS_YOU.search(text)))
     return False
 
 

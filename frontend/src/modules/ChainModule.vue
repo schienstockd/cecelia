@@ -16,13 +16,15 @@ import ChainStartNode from '../components/ChainStartNode.vue'
 import ChainPicnicNode from '../components/ChainPicnicNode.vue'
 import { useCopyFlash } from '../composables/useCopyFlash'
 import ChainLiveNode from '../components/ChainLiveNode.vue'
+import PlotSpinner from '../components/plots/PlotSpinner.vue'
+import { useDelayedLoading } from '../composables/useDelayedLoading'
 import ChainLiveLabel from '../components/ChainLiveLabel.vue'
 import ChainQcNode from '../components/ChainQcNode.vue'
 import ComingSoonBadge from '../components/ComingSoonBadge.vue'
 import SummaryCanvas from '../components/canvas/SummaryCanvas.vue'
 import ConfirmDeleteButton from '../components/ConfirmDeleteButton.vue'
 import ParamRenderer from '../tasks/ParamRenderer.vue'
-import { clampParamsToSpec, storedValueFor, topLevelDefaults, withStoredValue,
+import { storedValueFor, topLevelDefaults, withStoredValue,
          withoutEntryUmDefaults } from '../tasks/paramValues'
 import { autoUmScale, finestPixelUm } from '../tasks/umRange'
 import CollapsibleSection from '../components/CollapsibleSection.vue'
@@ -58,6 +60,7 @@ import { nudgesSelection } from '../utils/typingTarget'
 import { undoKey } from '../utils/undoKey'
 import { useWindowListener } from '../composables/useKeepAlive'
 import { withChainProducedModels } from '../utils/chainModelOptions'
+import { stepSpecData, withStepSpec } from '../utils/chainStepSpec'
 import { waitingByNode, continueFrame } from '../utils/chainManual'
 import { chainRunsToCheck, continuedSteps, groupByImage, type PastChainRun, type PreflightProblem } from '../utils/chainPreflight'
 import { chainNameTaken } from '../utils/chainFromHistory'
@@ -156,14 +159,24 @@ interface RunMeta { runId: string; chainName: string; createdAt: number; imageCo
 interface LoadedRun { chainName: string; createdAt: number; nodes: LiveTemplateNode[]; edges: { from: string; to: string }[]; tasks: LiveTaskLike[] }
 const persistedRuns = ref<RunMeta[]>([])
 const loadedRuns = ref<Map<string, LoadedRun>>(new Map())
+// What the Live view is waiting for, so an empty view can tell "loading" and "failed" from "nothing here"
+const runListLoading = ref(false)
+const runListFailed = ref(false)
+const loadingRunId = ref('')
+const failedRunId = ref('')
+// A new run between Run and its first event. No run is selected meanwhile, so the view can't pass off the
+// previous one as the one just started. `error` set = it never started; that stays until a run is picked.
+const startingRun = ref<{ chain: string; known: Set<string>; error?: string } | null>(null)
 
 async function loadRunList() {
   const uid = projectMeta.current?.uid
   if (!uid) { persistedRuns.value = []; return }
+  runListLoading.value = true
   try {
     const res = await tryApi(getJson<{ runs?: RunMeta[] } | null>('/api/chains/runs', { query: { projectUid: uid } }))
+    runListFailed.value = !res.ok
     if (res.ok) persistedRuns.value = res.data?.runs ?? []
-  } catch { /* non-critical */ }
+  } catch { runListFailed.value = true } finally { runListLoading.value = false }
 }
 
 // Load a persisted run's frozen template + per-node status, synthesising task-like entries.
@@ -171,11 +184,13 @@ async function loadRun(runId: string) {
   if (loadedRuns.value.has(runId)) return
   const uid = projectMeta.current?.uid
   if (!uid) return
+  loadingRunId.value = runId
+  failedRunId.value = ''
   try {
     const res = await tryApi(getJson<PastChainRun & { chainName: string; createdAt: number
       nodes: LiveTemplateNode[]; edges: { from: string; to: string }[]
       reused?: Record<string, Record<string, string>> }>('/api/chains/run', { query: { projectUid: uid, runId } }))
-    if (!res.ok) return
+    if (!res.ok) { failedRunId.value = runId; return }
     const r = res.data
     const nodeFn = new Map(r.nodes.map(n => [n.id, n.fn]))
     const labelOf = (fn: string) => allTaskDefs.value.find(d => d.fun_name === fn)?.label ?? fn.split('.').pop() ?? fn
@@ -191,7 +206,9 @@ async function loadRun(runId: string) {
     const m = new Map(loadedRuns.value)
     m.set(runId, { chainName: r.chainName, createdAt: r.createdAt, nodes: r.nodes, edges: r.edges, tasks })
     loadedRuns.value = m
-  } catch { /* non-critical */ }
+  } catch { failedRunId.value = runId } finally {
+    if (loadingRunId.value === runId) loadingRunId.value = ''     // a later pick may be loading by now
+  }
 }
 
 // Dropdown options: persisted runs ∪ live runs, newest first, each with a timestamp for context.
@@ -252,10 +269,34 @@ const selectedRunTasks = computed<LiveTaskLike[]>(() => {
 // Auto-select: focus a newly-appeared live run; else keep a valid selection, else newest.
 watch(runOptions, (opts, old) => {
   if (!opts.length) return
+  const starting = startingRun.value
+  if (starting) {
+    const mine = opts.find(o => o.live && !starting.known.has(o.runId) && o.chainName === starting.chain)
+    if (mine) { startingRun.value = null; selectedRunId.value = mine.runId }
+    return
+  }
   const fresh = opts.find(o => o.live && !(old ?? []).some(p => p.runId === o.runId))
   if (fresh) { selectedRunId.value = fresh.runId; return }
   if (!opts.some(o => o.runId === selectedRunId.value)) selectedRunId.value = opts[0].runId
 }, { immediate: true })
+
+// Call before sending `chain:run` for a NEW run (a resume keeps its run). Offline, `ws.send` drops the message.
+function awaitNewRun(chain: string) {
+  startingRun.value = { chain, known: new Set(runOptions.value.map(o => o.runId)),
+                        error: ws.status === 'connected' ? undefined : 'not connected to Cecelia' }
+  selectedRunId.value = ''
+}
+function pickRun(runId: string) { startingRun.value = null; selectedRunId.value = runId }
+
+// A refusal before the run exists names no chain. `done` with no run seen = nothing was left to run.
+function onNewRunEnded(data: Record<string, unknown>) {
+  const s = startingRun.value
+  if (!s || (data.chain && data.chain !== s.chain)) return
+  if (data.type === 'chain:run:failed') startingRun.value = { ...s, error: String(data.error || 'unknown error') }
+  else { startingRun.value = null; void loadRunList() }
+}
+const offNewRun = ['chain:run:failed', 'chain:run:done'].map(t => { ws.on(t, onNewRunEnded); return () => ws.off(t, onNewRunEnded) })
+onUnmounted(() => offNewRun.forEach(off => off()))
 
 // ── Live-run layout: rows = images, columns = tasks in execution order ──────────
 // The run reads left→right along the chain (import → … → segment), one row per image, with edges
@@ -397,6 +438,17 @@ const liveNodes = computed<Node[]>(() => {
   }
   return nodes
 })
+
+// Nothing drawn yet and a request is out: the wheel, after the usual delay (docs/UI.md → Plot loading state)
+const liveLoading = computed(() => activeTab.value === 'live' && !liveNodes.value.length
+  && !startingRun.value?.error
+  && (!!startingRun.value || runListLoading.value || (!!selectedRunId.value && loadingRunId.value === selectedRunId.value)))
+const showLiveSpinner = useDelayedLoading(liveLoading)
+const liveEmptyText = computed(() =>
+  startingRun.value?.error ? `${startingRun.value.chain} did not start: ${startingRun.value.error}`
+    : !selectedRunId.value ? (runListFailed.value ? 'The run history could not be loaded.' : 'No runs yet — start a chain run to see progress.')
+    : failedRunId.value === selectedRunId.value ? 'This run could not be loaded.'
+      : 'No nodes for this run yet.')
 
 // Edges: each DAG edge replicated per image band, linking that band's task nodes. A fan-out node
 // (driftCorrect → two segmentations) has two outgoing edges to two lanes → a visible split.
@@ -612,12 +664,17 @@ async function replayRun() {
   const uid = projectMeta.current?.uid
   const rid = selectedRunId.value
   if (!uid || !rid || !await okToRepeat(uid, rid, () => () => true)) return
+  awaitNewRun(runOptions.value.find(o => o.runId === rid)?.chainName ?? '')
   ws.send({ type: 'chain:run', projectUid: uid, fromRun: rid })
 }
 
 // ── Chain list & selection ───────────────────────────────────────────────────
 
 const chainNames   = ref<string[]>([])
+const chainListLoading = ref(false)
+const chainListFailed = ref(false)
+const showChainListSpinner = useDelayedLoading(chainListLoading)
+const noChainsText = computed(() => chainListFailed.value ? 'Chains could not be loaded' : 'No chains yet')
 const activeChain  = ref<string>('')
 const newChainName = ref<string>('')
 const showNewInput = ref(false)
@@ -657,7 +714,11 @@ const saving       = ref(false)
 async function loadChainList() {
   const uid = projectMeta.current?.uid
   if (!uid) { chainNames.value = []; return }
+  chainListLoading.value = true
+  chainListFailed.value = false
   try {
+    await specsReady                     // the first chain listed is opened, and that merges the defaults
+    if (projectMeta.current?.uid !== uid) return     // switched meanwhile: that project's own call lists it
     // quiet: the catch below logs the failure itself
     const data = await getJson<{ chains: string[] }>('/api/chains', { query: { projectUid: uid }, quiet: true })
     chainNames.value = data.chains ?? []
@@ -665,8 +726,9 @@ async function loadChainList() {
       await switchChain(chainNames.value[0])
     }
   } catch (e) {
+    chainListFailed.value = true
     log.warn(`Could not load chain list: ${e}`, { source: 'chains' })
-  }
+  } finally { chainListLoading.value = false }
 }
 
 async function switchChain(name: string) {
@@ -744,10 +806,6 @@ async function applyTemplate(
 
   const newNodes: Node[] = tmpl.nodes.map((n, i) => {
     const def = allTaskDefs.value.find(d => d.fun_name === n.fn)
-    // Merge saved params over task-def defaults so nodes created before a param was added
-    // (or with empty params) still get sensible defaults rather than running with nothing.
-    // µm params left out: the server scales them to each image (`topLevelDefaults`)
-    const defaults: Record<string, unknown> = def ? topLevelDefaults(def) : {}
     return {
       id:       n.id,
       type:     n.scope === 'set' ? 'picnic' : 'task',
@@ -758,16 +816,8 @@ async function applyTemplate(
       data: {
         fn:              n.fn,
         scope:           n.scope,
-        manual:          !!def?.manual,   // a step the run waits at (docs/SCHEDULER.md → Manual steps)
-        // Clamped: a stored value outside a since-tightened min/max would fail validation on every run.
-        params:          def ? clampParamsToSpec(def, { ...defaults, ...n.params }) : { ...defaults, ...n.params },
         barrier_policy:  n.barrier_policy,
-        // '' is a REAL value meaning "inherit from the task spec" (chain.jl ChainNode) — every chain in
-        // a project stores '' unless the user overrode it. Do NOT invent a pool name here: this used to
-        // fall back to 'default', a pool that no longer exists (they were renamed cpu/gpu/io/hpc),
-        // so the config select got a value matching no option and rendered BLANK.
-        resource_pool:   n.resource_pool || def?.resource_pool || '',
-        label:           def?.label ?? n.fn.split('.').pop() ?? n.fn,
+        ...stepSpecData(def, n),
       },
     }
   })
@@ -826,7 +876,7 @@ async function restore(snap: WbSnap | null) {
     const keep = selectedNodeId.value
     selectedNodeId.value = null
     await clearWhiteboard()
-    addNodes(snap.nodes)
+    addNodes(snap.nodes.map(n => ({ ...n, data: withStepSpec(n.data, taskDefFor) })))
     addEdges(snap.edges)
     if (keep && snap.nodes.some(n => n.id === keep)) selectedNodeId.value = keep
   } finally { restoring = false; undoTick.value++ }
@@ -1003,6 +1053,7 @@ async function openFromHistory(p: { name: string; template: ChainTemplate; valid
   const uid = projectMeta.current?.uid
   if (!uid) return
   try {
+    await specsReady
     const stored = await createEmptyChain(uid, p.name)
     historyOpen.value = false
     await applyTemplate({ ...p.template, name: stored }, {})
@@ -1044,10 +1095,21 @@ async function loadAllTaskDefs() {
       for (const def of data[cat]) flat.push({ ...def, category: cat })
     }
     allTaskDefs.value = flat
+    // a chain opened after a failed load has bare steps: fill those in place, keeping unsaved edits
+    for (const n of nodes.value) {
+      const data = withStepSpec(n.data, taskDefFor)
+      if (data !== n.data) updateNode(n.id, { data })
+    }
   } catch (e) {
     log.warn(`Could not load task definitions: ${e}`, { source: 'chains' })
   }
 }
+
+// The first load of the task defs + pools. Every path to applyTemplate waits for it: that reads
+// allTaskDefs ONCE per chain, to merge the spec defaults into the node params and to resolve the pool
+// and label. Both loads catch their own failure, so this never rejects; a chain opened after a failed
+// one is filled in by the next loadAllTaskDefs that succeeds.
+const specsReady = Promise.all([loadAllTaskDefs(), loadPools()])
 
 // Passive axis-requirement badge on palette items — a chain template can be built without a
 // current image selection, so palette items aren't hard-gated; the runtime per-image skip in
@@ -1448,6 +1510,7 @@ watch(reuseUnchanged, v => profileStorage.setItem(REUSE_PREF_KEY, String(v)))
 
 function startRun(uid: string) {
   chainRunning.value = true
+  awaitNewRun(activeChain.value)
   ws.send(withReuse({
     type:       'chain:run',
     projectUid: uid,
@@ -1462,25 +1525,14 @@ function startRun(uid: string) {
 
 // Project switch: reload templates AND persisted run history (clear the loaded-run cache so a stale
 // project's runs don't linger).
-watch(() => projectMeta.current?.uid, () => { loadedRuns.value = new Map(); loadChainList(); loadRunList() }, { immediate: true })
+watch(() => projectMeta.current?.uid, () => { loadedRuns.value = new Map(); startingRun.value = null; loadChainList(); loadRunList() }, { immediate: true })
 
 // Refresh the run list when opening the Live tab (a run may have finished since last look).
 watch(activeTab, tab => { if (tab === 'live') loadRunList() })
 
-onMounted(async () => {
-  // Task defs + pools MUST land before the chain list: loadChainList() switches to a chain, which runs
-  // applyTemplate, which reads allTaskDefs to merge each task's spec defaults into the node params and
-  // to resolve its pool + label. Loading all four concurrently was a race — when the defs lost it, the
-  // node params silently kept ONLY what the file stored (no defaults merged, which is exactly what a
-  // sparsely-authored template relies on), the label fell back to the raw fn, and the pool select had
-  // no options to match. Two awaits, and the ordering bug can't happen.
-  await Promise.all([loadAllTaskDefs(), loadPools()])
-  await Promise.all([loadChainList(), loadRunList()])
-})
-
 // A chain can appear WITHOUT this page doing anything — Claude authors one over the MCP
 // (POST /api/chains/create), or the user writes one from the REPL. The picker is filled by
-// loadChainList(), which runs on mount + project switch only, and this component lives under
+// loadChainList(), which runs on setup + project switch only, and this component lives under
 // <KeepAlive>, so without a signal a new chain stays invisible until a full page reload. (The ↻ button
 // does not help: it reloads the ACTIVE chain's content, not the list.) The backend broadcasts
 // `chains_updated` whenever the chains dir changes — same pattern as `lab_log_updated` for an
@@ -1604,8 +1656,9 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
           class="chain-select live-run-select"
           v-tooltip.bottom="'Which run to show progress for'"
           :value="selectedRunId"
-          @change="selectedRunId = ($event.target as HTMLSelectElement).value"
+          @change="pickRun(($event.target as HTMLSelectElement).value)"
         >
+          <option v-if="startingRun" value="">{{ startingRun.chain }} · {{ startingRun.error ? 'not started' : 'starting…' }}</option>
           <option v-for="o in runOptions" :key="o.runId" :value="o.runId">{{ runLabel(o) }}</option>
         </select>
         <button
@@ -1693,7 +1746,6 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
         <TeleportPopover v-model="throttleOpen" :anchor="throttleBtn" placement="bottom-end">
           <PoolThrottle />
         </TeleportPopover>
-        <span v-if="!runOptions.length" class="live-hint cc-muted">No runs yet — start a chain run to see progress.</span>
       </div>
       </template>
 
@@ -1731,8 +1783,11 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
         </div>
       </div>
       <div v-else class="live-empty cc-empty">
-        <i class="pi pi-hourglass" style="font-size:2rem; opacity:0.2" />
-        <p>No nodes for this run yet.</p>
+        <PlotSpinner v-if="showLiveSpinner" :label="startingRun ? `Starting ${startingRun.chain}…` : 'Loading run…'" />
+        <template v-else-if="!liveLoading">
+          <i class="pi pi-hourglass" style="font-size:2rem; opacity:0.2" />
+          <p>{{ liveEmptyText }}</p>
+        </template>
       </div>
     </SplitPage>
 
@@ -1755,7 +1810,7 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
           >
             <option v-for="name in chainNames" :key="name" :value="name">{{ name }}</option>
           </select>
-          <span v-else class="no-chains-hint cc-muted">No chains yet</span>
+          <span v-else-if="!chainListLoading" class="no-chains-hint cc-muted">{{ noChainsText }}</span>
         </div>
         <span v-if="activeChain && chainAuthor" class="chain-author cc-muted cc-fs-2xs">{{ chainAuthor }}</span>
         <!-- One joined group for acting on the chain FILE (new / rename / delete)… -->
@@ -1975,9 +2030,10 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
       </div>
 
       <!-- Empty state: the one next action (VueFlow has no #empty slot, so this sits over the canvas) -->
-      <div v-if="!activeChain && projectMeta.hasProject" class="canvas-empty cc-empty cc-empty-overlay">
+      <PlotSpinner v-if="showChainListSpinner && !activeChain" label="Loading chains…" />
+      <div v-if="!activeChain && !chainListLoading && projectMeta.hasProject" class="canvas-empty cc-empty cc-empty-overlay">
         <i class="pi pi-sitemap" />
-        <span>{{ chainNames.length ? 'Pick a chain on the left, or start a new one' : 'No chains yet' }}</span>
+        <span>{{ chainNames.length ? 'Pick a chain on the left, or start a new one' : noChainsText }}</span>
         <div class="cc-row">
           <button class="cc-btn cc-btn-primary" @click="openNameInput('create')"
                   v-tooltip.bottom="'Name a new, empty chain'">
@@ -2253,7 +2309,6 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
 }
 .qc-expand-body { flex: 1; min-height: 0; overflow: auto; }
 
-.live-hint { font-style: italic; }
 
 .live-canvas-wrap {
   flex: 1;
@@ -2261,7 +2316,7 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
   position: relative;
 }
 
-.live-empty { flex: 1; font-style: italic; }
+.live-empty { flex: 1; font-style: italic; position: relative; }
 
 /* Edit tab: flex row layout ─────────────────────────────────────────────── */
 .edit-content {

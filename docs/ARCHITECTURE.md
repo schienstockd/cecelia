@@ -310,8 +310,9 @@ index it is keyed by means nothing. That is why the caller never branches on its
 `segment.branching` makes the same call whether it keeps Z in 3D or flattens it, and gets the right
 answer both times.
 
-**Absent is always safe.** A consumer reads `None` as "all valid" and merely does more work, never
-the wrong work. The failure mode this guards against is not danger, it is *silence* — so silence is
+**Absent is safe for a consumer that skips padding.** It reads `None` as "all valid" and merely does more
+work. One that measures the frame counts the padding as image: *Distance to region edge*, and *Proximity
+profile* over the image (`docs/SPATIAL.md` → *Drift padding*). The failure mode this guards against is not danger, it is *silence* — so silence is
 what is forbidden: a runner that opens a `staged_store` must call `carry_valid_box`/`write_valid_box`
 or carry a `VALID-BOX-EXEMPT: <why>` comment. Enforced by
 `python/cecelia/tests/test_valid_box_propagation.py`, which also fails the read-without-timepoint

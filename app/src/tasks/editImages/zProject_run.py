@@ -107,10 +107,11 @@ def run(params):
             dim_utils=dim_utils,
         )
         zarr_utils.write_calibration(staging, dim_utils)
+        zarr_utils.carry_intensity_gain(im_path, staging)
 
         # VALID-BOX-EXEMPT: Z is COLLAPSED to a single plane, so a Z span from the source has no
         # meaning on this store. XY validity from the source could be projected too, but no box
-        # means "all valid" — a consumer skips nothing and is merely slower, never wrong.
+        # means "all valid" — a consumer reads the padding as image.
 
     done += 1
     log.progress(done, total)

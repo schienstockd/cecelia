@@ -206,7 +206,7 @@ class WroteTest(unittest.TestCase):
     def test_every_population_tool_is_a_gate_write(self):
         # the combination / filter / cluster-grouping tools write like add_gate, and preview like it
         call = lambda tool, **inp: {"name": tool, "input": inp}   # noqa: E731
-        for tool in ("add_boolean_pop", "add_filter_pop", "add_cluster_pops", "set_cluster_pops"):
+        for tool in ("add_boolean_pop", "add_filter_pop", "add_cluster_pops", "set_cluster_pops", "copy_gating"):
             self.assertTrue(cr._wrote(call(tool, name="p")), tool)
             self.assertFalse(cr._wrote(call(tool, name="p", dry_run=True)), tool)
         # a saved viewer / plot setting is a write; a mark or a seek is pointing
@@ -225,6 +225,10 @@ class WroteTest(unittest.TestCase):
         unit, = cr.run_record.units_of(items, 0, {}, ["i1"])
         self.assertEqual(("gate", ""), (unit["step"], unit["pop"]))   # several populations — none named by `pop`
         self.assertIn("clust clusters into T", unit["did"])
+        items = [{"name": "copy_gating", "input": {"source_image": "i1", "target_images": ["i2", "i3"],
+                                                   "value_name": "default"}, "result": "{}"}]
+        unit, = cr.run_record.units_of(items, 0, {}, ["i1"])
+        self.assertEqual(("gate", ["i2", "i3"]), (unit["step"], unit["images"]))
 
 
 

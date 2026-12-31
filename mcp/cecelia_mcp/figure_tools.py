@@ -24,6 +24,7 @@ FIGURE_ROUTES = frozenset({("POST", RENDER_ROUTE), ("POST", DELETE_ROUTE), ("GET
 SPEC_DOC = """`spec` (what to show; the image supplies its store, channel names, pixel size and interval):
   - `kind`: "sequence" (one region over `frames`, default) | "zstack" (one `t`, planes `planes`)
   - `center`: [y, x] level-0 pixels — the crop centre; `sizePx`: crop side in level-0 px (square)
+  - `quarterTurns`: clockwise 90° turns of every tile (0–3, default 0), as the viewer's rotate buttons
   - `z`: centre plane; `zHalf`: planes either side, max-projected (0 = one plane)
   - `frames`: [t, …] (sequence) — at most 64 tiles in all
   - `rows`: [{"channels": [{"c": "mem-TOM", "colour": "#ff00ff", "name": "tdTom"}, …]}, …] — one row of

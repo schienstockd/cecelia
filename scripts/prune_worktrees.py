@@ -18,8 +18,9 @@ STRAY — no PR after two weeks, or commits pushed after its PR — is printed w
 for a person. Open PRs, `main` and `judge-assets` are never listed.
 
 `--remove` also fast-forwards the main checkout's `main` to origin/main (`--keep-main` skips it) —
-only when it is on `main` with no tracked change, no stash on `main`, no commit of its own and no
-Claude session working in it; otherwise it says why it was kept. Running processes don't stop it:
+only when it is on `main` with no uncommitted change to a file that `origin/main` changes too, no stash on
+`main`, no commit of its own and no Claude session working in it; otherwise it says why it was kept, and the
+recital console does once that has gone on for a day (`main_kept`). Edits to other files stay as they are. Running processes don't stop it:
 they keep the code they loaded until they restart.
 
 Fact gathering (git, gh, /proc, Claude Code's session files) is kept apart from `classify`, which is pure, so the tests drive
@@ -43,7 +44,8 @@ _REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import park  # noqa: E402
 from cecelia.effectiveness.claude_sessions import Session, live_sessions, sessions_in, under, under_resolved  # noqa: E402
-from cecelia.effectiveness.git_context import git_dir, git_output, main_checkout, merged_pr_heads  # noqa: E402
+from cecelia.effectiveness.git_context import (git_dir, git_output, main_checkout, merged_pr_heads,  # noqa: E402
+                                               parse_worktree_list)
 from cecelia.effectiveness.night import judge_script  # noqa: E402
 from cecelia.effectiveness.state import saved_patch  # noqa: E402
 
@@ -246,23 +248,6 @@ def remove_remote(rows: list[tuple[RemoteFacts, str, str]], primary: str) -> lis
 
 
 # ── fact gathering ──────────────────────────────────────────────────────────────────────────
-
-def parse_worktree_list(text: str) -> list[dict]:
-    """`git worktree list --porcelain` → one dict per entry (`worktree`, `HEAD`, `branch`, flags).
-
-    `worktree` is normalised to OS-native separators: git prints `D:/a/x` on Windows, which would
-    otherwise never compare equal to a `pathlib` path."""
-    out = []
-    for block in text.split("\n\n"):
-        entry: dict = {}
-        for line in block.splitlines():
-            key, _, val = line.partition(" ")
-            entry[key] = val
-        if "worktree" in entry:
-            entry["worktree"] = os.path.normpath(entry["worktree"])
-            out.append(entry)
-    return out
-
 
 def scan_processes(own_pid: int | None = None) -> list[tuple[int, str, list[str]]] | None:
     """(pid, command, paths it touches) for every readable process, or None where there is no /proc."""
@@ -556,11 +541,15 @@ def remove(rows, primary: str) -> list[str]:
 
 # ── the main checkout's `main` ──────────────────────────────────────────────────────────────
 
+#: How long origin/main may have a commit the main checkout lacks before `main_kept` says so: past a night run.
+KEPT_SECONDS = 36 * 3600
+
+
 @dataclasses.dataclass
 class PrimaryFacts:
     """Everything `classify_primary` needs about the main checkout."""
     branch: str | None = "main"
-    changes: int = 0                 # tracked files changed or staged (untracked ones don't count)
+    clashes: tuple[str, ...] | None = ()   # uncommitted files, untracked too, that origin/main changes; None: unread
     stashes: int = 0                 # stash entries on `main`
     local_commits: bool = False      # HEAD is not an ancestor of origin/main
     behind: int = 0                  # commits origin/main has that HEAD doesn't
@@ -568,15 +557,19 @@ class PrimaryFacts:
 
 
 def classify_primary(p: PrimaryFacts) -> tuple[bool, str]:
-    """(fast-forward?, one-line reason). Only a plain fast-forward of an untouched `main` nobody is
-    working in: anything else is left for a person. A running process is no reason to wait — it keeps
+    """(fast-forward?, one-line reason). Only a plain fast-forward of a `main` nobody is working in, past
+    edits it doesn't touch: anything else is left for a person. A running process is no reason to wait — it keeps
     the code it loaded until it restarts."""
     if p.branch != "main":
         return False, f"on {p.branch or '(detached)'}, not main"
     if p.sessions:
         return False, ", ".join(f"session {name} ({status})" for name, status in p.sessions)
-    if p.changes:
-        return False, f"{p.changes} uncommitted change{'s' if p.changes != 1 else ''}"
+    if p.clashes is None:
+        return False, "couldn't read its uncommitted changes"
+    if p.clashes:
+        n, more = len(p.clashes), ", …" if len(p.clashes) > 2 else ""
+        return False, (f"{n} uncommitted file{'s' if n != 1 else ''} that origin/main changes too "
+                       f"({', '.join(p.clashes[:2])}{more})")
     if p.stashes:
         return False, f"{p.stashes} stash entr{'y' if p.stashes == 1 else 'ies'} on main"
     if p.local_commits:
@@ -586,17 +579,40 @@ def classify_primary(p: PrimaryFacts) -> tuple[bool, str]:
     return True, f"{p.behind} commit{'s' if p.behind != 1 else ''} behind origin/main"
 
 
+def clashing_files(primary: str) -> tuple[str, ...] | None:
+    """The files with uncommitted changes in the main checkout, untracked ones included, that differ between
+    its HEAD and origin/main: `git merge --ff-only` would refuse over them. None when git can't say."""
+    names = [git_output(*args, cwd=primary) for args in (
+        ("diff", "--name-only", "--no-renames", "-z", "HEAD"), ("ls-files", "--others", "--exclude-standard", "-z"),
+        ("diff", "--name-only", "--no-renames", "-z", "HEAD", "origin/main"))]
+    if None in names:
+        return None
+    edited, untracked, landed = ({n for n in out.split("\0") if n} for out in names)
+    return tuple(sorted((edited | untracked) & landed))
+
+
 def gather_primary(primary: str, sessions: list[Session] = ()) -> PrimaryFacts:
     branch = git_output("symbolic-ref", "--quiet", "--short", "HEAD", cwd=primary)
-    status = git_output("status", "--porcelain", "--untracked-files=no", cwd=primary)
     behind = git_output("rev-list", "--count", "HEAD..origin/main", cwd=primary)
     return PrimaryFacts(
         branch=branch.strip() if branch else None,
-        changes=len([l for l in status.splitlines() if l.strip()]) if status is not None else 1,
+        clashes=clashing_files(primary),
         stashes=stash_counts(primary).get("main", 0),
         local_commits=git_output("merge-base", "--is-ancestor", "HEAD", "origin/main", cwd=primary) is None,
         behind=int(behind.strip()) if behind and behind.strip().isdigit() else 0,
         sessions=sessions_under(primary, list(sessions)))
+
+
+def main_kept(primary: str, sessions: list[Session], now: float) -> str:
+    """Why the main checkout lacks a commit that has been on origin/main for `KEPT_SECONDS`, for the recital
+    console; "" when it doesn't. A night has gone by without the update, so someone has to look."""
+    landed = git_output("log", "--format=%ct", "HEAD..origin/main", cwd=primary)
+    if not landed or now - min(int(t) for t in landed.split()) < KEPT_SECONDS:
+        return ""
+    facts = gather_primary(primary, sessions)
+    go, why = classify_primary(facts)
+    behind = f"{facts.behind} commit{'s' if facts.behind != 1 else ''} behind origin/main"
+    return f"{pathlib.Path(primary).name} is {behind}" + ("" if go else f": {why}")
 
 
 def advance_primary(primary: str) -> str:

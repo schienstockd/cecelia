@@ -126,7 +126,7 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   The guard refuses a bare `Fixes #N`: the reader would have to open the issue. The night's fix PRs use the same line.
 
   No test counts, function lists or review rounds: the branch's commit messages have them. Nothing that is only true until
-  the merge, except the order to merge in.
+  the merge, except the order to merge in: the body stays on main, so "read before merging" or "merges by itself" goes in a comment on the PR.
 - **Merge with `--squash`: the title and description become main's commit** (the repository's squash setting). The branch's commit messages, with the
   recital, stay on the PR's Commits tab, so a reservation that should outlive the PR goes in the description.
 - **One change per PR.** A fix that changes results gets its own PR. A small extra gets one `Also:` line. Steps of one change
@@ -139,7 +139,9 @@ Open a PR against `main` for review; **the maintainer reviews and merges** (PR #
   change under the child's title.
 - **Write the body to a file named after the branch, in its own Bash call; open the PR in the next one, with literal paths**
   (`gh pr create --body-file <path>`). The guard runs before the command, so it refuses a body it can't read as it will be sent: a path
-  with a variable, stdin, `--fill`, or a file the same command may still write. Comments and issues are read the same way. Why: [`todo/PR_BODY_PLAN.md`](todo/PR_BODY_PLAN.md).
+  with a variable, stdin, `--fill`, or a file the same command may still write. Comments and issues are read the same way.
+  A session started in the folder above the checkouts runs the guard from the checkout that folder's `.claude/settings.json` names:
+  pull that one after the guard changes. Why: [`todo/PR_BODY_PLAN.md`](todo/PR_BODY_PLAN.md).
 - End PR bodies (when an agent drafts one) with the footer **naming the model id and Claude Code
   version writing it**:
 
@@ -211,7 +213,7 @@ Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
 ### Park a session for the evening
 
 When a session is cleared to finish on its own, type `! pixi run park` in its window (no model turn),
-then close the window. From 20:00 the night scheduler (`night.timer`, `pixi run night`) resumes the parked
+then close the window, or leave it to close by itself (next section). From 20:00 the night scheduler (`night.timer`, `pixi run night`) resumes the parked
 sessions in the background, oldest first and at most 4 at once, with `claude --bg --resume`, telling it to work through the whole arc on its
 own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto --squash`, fix CI and
 conflicts, stop when merged or when it needs you.
@@ -222,7 +224,7 @@ released one you have dealt with.
 - **Recital rules:** every release and resume also tells the session to come up to `origin/main`, re-read the
   recital rules and answer every finding (`park.RULES`): they can change while it is parked. A wrong result
   only you can decide on is left uncommitted.
-- **Skipped:** a session whose window is still open (a resume would start a copy).
+- **Skipped:** a session whose window is still open (a resume would start a copy), until that has sat idle for 3 hours and closes.
 - **Usage limit:** a released session the limit stops is resumed with "continue" within 15 min of the
   reset, before any new one starts (at most 3 times a day). Nothing new starts after 06:00: night work
   the limit stopped waits for the next 20:00; work started by day is still resumed by day.
@@ -238,6 +240,32 @@ released one you have dealt with.
 - **Ledger:** what release sends is not recorded as your ask or approval.
 
 Design: [`todo/PARK_RELEASE_PLAN.md`](todo/PARK_RELEASE_PLAN.md).
+
+### Sessions close when you are done with them
+
+Two things say that you are: `! pixi run park`, and "merge when green" (or "auto-merge") typed in the session. The night
+scheduler's tick, every 15 minutes by day too, closes such a session, window or background, once it has sat idle for 3 hours
+(`effectiveness.close_done`). After "merge when green" also only when a PR of it has reached `main` since you last typed
+there, none of the PRs it worked with is open, and it asks nothing. One with a background command running, a timer from the last
+week, a usage limit or a hold in the work list stays.
+
+The terminal is back at its shell, and `claude --resume <id>` opens the conversation again; text typed but not sent is lost.
+`pixi run close-done` says which would close now, `pixi run close-done -- --now` closes them, and
+`journalctl --user -u night.service | grep close-done` lists those that did, each with its resume command.
+
+### Reboot without losing the open sessions
+
+`pixi run pause` saves which Claude Code sessions are open and names the ones a reboot would interrupt (working, a
+background command, a recital, the night fix); wait for those or not. It stops nothing. The night scheduler's tick saves
+the list every 15 minutes as well, so a crash loses at most that.
+
+After the reboot they are rows of `pixi run recital-console`, under *open before the reboot*, each with its open
+question or last recap.
+`Enter` brings one back in the background, on the model it had, and opens it in the same terminal; `d` takes one off the list.
+`a` brings all of them back, after a `y`, but those on hold or parked. The ones the reboot cut off, going by where their
+transcript ends and by the last save for a background command, are told to go on where they left off; the others stay idle. Nothing starts before that, and nothing else is sent to a session. One you open leaves the section; the others stay for 14
+days. `pixi run pause -- --list` prints them too, with the command that opens each in a window. The conversation comes back; what ran inside it
+(a background command, a monitor) does not.
 
 ### Hand off a bug without opening a window
 
@@ -610,8 +638,9 @@ Open PRs, `main` and `judge-assets` never show.
 
 `--remove` then fast-forwards the main checkout's `main` to `origin/main` (`--keep-main` skips it), so
 the nightly tidy keeps it current. Only a plain fast-forward, and only when it is on `main` with no
-tracked change, no stash on `main`, no commit of its own and no Claude Code session working in it;
-otherwise it prints why it was kept. A process running from it doesn't stop it — it keeps the code it
+uncommitted change to a file that `origin/main` changes too, no stash on `main`, no commit of its own and no
+Claude Code session working in it; edits to other files stay as they are. Otherwise it prints why it was kept, and the
+recital console shows that under its title once a commit has been missing for 36 h. A process running from it doesn't stop it — it keeps the code it
 loaded until it restarts. The report without `--remove` says how far behind it is.
 
 The `pre-push` hook (`.githooks/pre-push`, on with `pixi run install-git-hooks`) refuses a push to a
@@ -628,10 +657,32 @@ and deleted again on the branch still counts. A person who has looked at the fil
 `bootstrap-worktree` ends with `prune-worktrees --summary` — one line, `N removable, M dead, K with old
 unsaved work (saved as patches) worktrees — …`, or nothing when none can go; agents relay it.
 
+`pixi run recital-console` is one screen. On top the **work list**: one row per piece of work (a PR, or a session with none
+yet) with its worktree, context fill and PR, under *waiting for you*, *stuck*, *running*, *parked*, *open before the reboot*, *nobody on it*, *idle*, *on hold*. Below
+it a pane about the selected row: its questions in full, session, branch, open findings (`→` all of them with their text).
+`f` swaps that pane for every recent finding, `l` for the runs per mechanism and the activity. `Enter` opens a background
+session's conversation in the same terminal (`Ctrl+Z` returns to the list), brings a session the reboot closed back first, and names the window of any other; the
+*open* column says which it is, `window`, `bg`, `closed`, or `auto` for the `judge-review --auto` agent (nothing to open), and is blank once a background
+session has ended (`Enter` still opens it). `/exit` or `←` in the conversation leads to Claude Code's agent view with the
+session still running: `Esc` returns from there (`Ctrl+Z` suspends the console, `fg` brings it back); `g` opens the PR
+on GitHub, `h` holds the row (`until #123` in the reason ends the hold when that PR merges), `d` marks merged or idle work
+done. *Nobody on it* are the worktrees
+`prune-worktrees` keeps for their unsaved or unmerged work, without a session, a parked record or an open PR (looked for every
+5 min); `Enter` there starts a background session that finishes the work, after a `y`. One with a `git worktree lock` stands
+under *on hold* with the lock's reason. Merged PRs stay in one folded line, *to look over*, for a day or
+until `d`, and with them the sessions that ended without a PR before the list was first opened. A session that opened no PR
+counts as merged for that day when every PR its final result names is on `main` and its last reply asks nothing.
+`d` on one merged PR, or on its idle session, also stops that background session (`claude stop`, the conversation is
+kept), unless it works, asks something, is on hold or has other work open; the pane says so, with the end of its last reply, and only
+while that is on screen does `d` stop it. A window closes by itself once you are done with it (*Sessions close when you are done with them*); any other is yours to close. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked
+session that did not start and an unread request ledger stand under the title. Holds and dones are files in
+`~/.cecelia-effectiveness/work/`; the rest is read anew every 30 s. `-- --work` prints the list once; without keys
+(`-- --no-follow`, Windows) the console draws the older dashboard. Design: `docs/todo/WORK_LIST_PLAN.md`.
+
 `pixi run agents` lists every live Claude Code session with its worktree, branch, PR + CI and
 recital state (→: Claude Code's recap of each session, then its findings with their outcomes — open,
-fixed, shipped, dropped — and the agent's reason); the same pane heads `pixi run recital-console`,
-where ← / → drive the findings pane instead and each finding names the live session that raised it (`● 99`).
+fixed, shipped, dropped — and the agent's reason); in `pixi run recital-console` each
+recent finding names the live session that raised it (`● 99`).
 Each row starts with the session's badge (a `●` in a colour no other live session has); to see the same badge in each window, and
 fill the `ctx` column (how full each session's context is), wrap your statusline:
 `"command": "python3 <repo>/scripts/statusline_badge.py <your statusline command>"` in

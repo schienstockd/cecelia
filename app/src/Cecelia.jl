@@ -83,7 +83,7 @@ export img_spatial_graph_dir, img_spatial_graph_path, img_spatial_graph_suffixes
 export img_stats_dir, img_stats_path, img_stats_suffixes, img_cluster_suffixes
 export img_pattern_dir, img_pattern_path, img_pattern_suffixes
 export img_proximity_dir, img_proximity_path, img_proximity_suffixes
-export img_region_edge_dir, img_region_edge_path, img_region_edge_mask_path, img_region_edge_suffixes
+export img_region_edge_dir, img_region_edge_path, img_region_edge_mask_path, img_region_edge_folders, img_region_edge_suffixes
 export img_rois_dir, img_rois_path, img_roi_reviews_path, img_rois_suffixes
 export load_roi_set, load_roi_reviews, roi_suffixes_on, apply_roi_review!, roi_review!, roi_status, roi_list_payload, roi_set_labels, roi_review_labels
 export build_roi_set, add_roi_set!, roi_free_suffix, roi_suffix_ok, roi_set_claude_made, roi_shape_covering, roi_person_reviewed
@@ -103,7 +103,7 @@ export LeadContrast, LeadTable, LeadComparison, LeadCheck, LeadValue, LeadVerdic
        lead_contrast, lead_contrast_from, lead_contrast_dict, lead_contrast_key, lead_table, lead_compare, lead_match,
        lead_holds, lead_open_questions, lead_check_dict, lead_comparison_dict, lead_verdicts,
        lead_measure_family, lead_measures_related, lead_built_from,
-       lead_readiness, lead_measures, lead_plot_limits
+       lead_readiness, lead_data_stamp, lead_measures, lead_plot_limits
 export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_output_name, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates, applied_track_edits, run_track_edits
 export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, set_user_check!, checkable_runs, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env
@@ -161,6 +161,7 @@ export pop_at, has_pop, pop_paths, direct_children, descendants, topo_order
 export pop_uid, pop_path_by_uid, pop_by_uid
 export to_tree, from_tree, save_pop_tree!, load_pop_tree, gating_dir, gating_path, stored_pop_tree, pop_tree_sidecar, has_stored_pops, img_gated_value_names
 export pop_gate_hashes, gating_history_path, read_gating_history, gate_state_for_hash
+export pop_read_columns, pops_on_table
 export copy_gating!, plan_gating_copy, plan_overlay_columns, has_gating, with_pop_tree_lock
 export co_clustered_value_names, cluster_run_anchor, cluster_run_vns, cluster_run_at, cluster_pop_run_at, cluster_pop_stale, cluster_pop_stale_in, refine_source, refine_source_pop, cluster_refine_stale, cluster_run_info, cluster_pop_suffix, cluster_pop_suffixes, cluster_props_path, stamp_cluster_run!, cluster_pop_run_stamps,
        cluster_id_owners, as_cluster_id
@@ -231,7 +232,7 @@ export validate_params, ParamValidationError
 export _task_from_fun_name, task_scope
 export task_requires_axes, task_requires_scale, task_missing_scale, task_applies, task_applicability_reason, TaskApplicabilityError
 export register_task!, load_custom_modules!, custom_modules_dir, custom_modules_report,
-       custom_task_stale_error, custom_modules_stale
+       custom_task_stale_error, custom_task_conflict_error, custom_task_refusal, custom_modules_stale
 export register_param_validator!, validate_param, param_validator_keys, PARAM_VALIDATORS
 export custom_task_clashes
 export plugins_dir, plugin_roots, plugin_name_of, read_plugin_manifest, plugin_version_warning
@@ -466,6 +467,7 @@ include("tasks/exportImages/ome_tiff.jl")
 include("tasks/segment/cellpose.jl")
 include("tasks/opticalFlow/train.jl")
 include("tasks/segment/coastal.jl")
+include("tasks/segment/smooth_gain.jl")   # a warning at measure time: intensities still hold smoothing's factor
 include("tasks/segment/measure_step.jl")   # measuring a label set, wherever the table goes
 include("tasks/segment/measure_labels.jl")
 include("tasks/segment/af_cells.jl")      # per-cell AF correction → af_ intensity columns
@@ -520,6 +522,7 @@ include("rename_value_name.jl")   # rename_value_name! (jobs tier: calls gating,
 include("figures.jl")         # paper figures from a spec (FIGURES_PLAN); the renderer is render_figure.py
 include("analysis_runs.jl")   # per-run delete registry (IMAGE_DELETE_PLAN Decision 14); after the task files it names
 include("tasks/task_registry.jl")
+include("tasks/task/module_definitions.jl")
 include("tasks/custom_modules.jl")
 include("tasks/kept_analysis.jl")   # run_kept_analysis: the run behind a promoted scratch analysis (mcp promote.py)
 include("tasks/plugins.jl")

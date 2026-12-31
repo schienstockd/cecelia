@@ -40,7 +40,7 @@ end
 # Copy a directory tree (an OME-ZARR store) VERBATIM, file by file, reporting progress. Deliberately a
 # plain filesystem copy — NOT a `zarr_utils` read→`create_multiscales` re-write — because a copy must
 # preserve the store byte-for-byte: whichever layout it is (bioformats2raw nested `0/` wrapper vs flat
-# `create_multiscales` root), every pyramid level, and the `OME/METADATA.ome.xml` sidecar. A re-encode
+# `create_multiscales` root) and every pyramid level (the OME-XML: `_copy_ome_xml`). A re-encode
 # would silently normalise the layout and drop levels. This never parses the zarr, so the "go through
 # zarr_utils" rule (which is about reading image geometry) doesn't apply. Cross-platform via joinpath.
 function _copy_tree_with_progress(src::AbstractString, dst::AbstractString;
@@ -61,6 +61,18 @@ function _copy_tree_with_progress(src::AbstractString, dst::AbstractString;
     end
     on_log("[INFO] Copied $total file(s)")
     total
+end
+
+# Give the copy at `dst` the OME-XML of the store at `src`. A bioformats2raw version's `filepath` names a
+# series (`ccidImage.ome.zarr/0`) and its OME-XML sits at the store root, one level up, so copying the
+# tree misses it. Only the XML: the root's `OME/` group lists the series, which a flat copy doesn't have.
+function _copy_ome_xml(src::AbstractString, dst::AbstractString)
+    xml = _ome_xml_file(src)
+    (isnothing(xml) || !isnothing(_ome_xml_file(dst))) && return nothing
+    out = joinpath(dst, "OME", "METADATA.ome.xml")
+    mkpath(dirname(out))
+    cp(xml, out)
+    out
 end
 
 # Copy one image VERSION into a NEW image (new uid), in a destination set (existing or freshly created),
@@ -148,6 +160,7 @@ function _run_task(task::CopyImage, img::CciaImage, params::Dict{String,Any};
 
     # verbatim recursive copy of the chosen version's zarr → the new image's default zarr
     _copy_tree_with_progress(im_path, im_out_path; on_progress = on_progress, on_log = on_log)
+    _copy_ome_xml(im_path, im_out_path)
 
     # register the copied zarr as `default` + carry the source channel names onto the new image's ccid.
     # Derived data is intentionally NOT carried — a copy starts clean (drop labels/pops/gating).

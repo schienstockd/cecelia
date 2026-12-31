@@ -1037,7 +1037,7 @@ def _narrow_populations(out: dict, value_names, pop_type: str, fields) -> dict:
 
 
 # The gating toolset — gate_histogram, gate_plot, gate_cells_view, gate_examples, gate_stats, add_gate,
-# add_boolean_pop, add_filter_pop, add_cluster_pops, set_cluster_pops, set_gate, delete_gate — defined ONCE in gating_views.py and registered by the autonomous server too.
+# add_boolean_pop, add_filter_pop, add_cluster_pops, set_cluster_pops, set_gate, delete_gate, copy_gating — defined ONCE in gating_views.py and registered by the autonomous server too.
 # Writes change only what Claude drew (the server checks `createdBy`).
 globals().update(register_gating_tools(_tool, _client))
 
@@ -1304,11 +1304,11 @@ def get_proximity_profiles(project_uid: str, image_uid: str = "", set_uid: str =
         is reached), `rank` (1 = smallest centroid); `peakShare` = the share in the peak band, `peakDensity` its
         density there (only when `waveValue` is "density"). Absent on runs written before these existed.
       - Shares are of the REFERENCE cells (`referencePops`; by default `<vn>/root` of each segmentation
-        holding a counted cell in that image, so it can differ between images; plus the counted cells). `nBand` = reference cells in the band. `fraction` = the
+        the counted populations are in; plus the counted cells). `nBand` = reference cells in the band. `fraction` = the
         population's share of them; `imageFraction` = its share over all bands.
-        `log2Enrichment` (headline) = log2 of their ratio, pseudocount 0.5: > 0 = more of it near the
-        structure than over all bands, < 0 = fewer. In a band with few cells a rare population can read > 0
-        with `n` = 0 (the pseudocount): read `n` beside it. Name the reference when you report it.
+        `log2Enrichment` (headline) = log2 of its observed over its expected cells in the band, 0.5 added to
+        both: > 0 = more of it near the structure than over all bands, < 0 = fewer. Runs before version 0.2.16
+        could read > 0 with `n` = 0: read `n` beside it. Name the reference when you report it.
       - `nCounted` = distinct cells of `pops`; `nReference` = reference cells in the bands.
       - A band with few cells (`nBand` < 20) is descriptive only.
     To compare GROUPS (e.g. treatment), compare per-image `log2Enrichment` for one population and band

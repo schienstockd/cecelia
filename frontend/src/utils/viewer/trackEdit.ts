@@ -5,7 +5,7 @@
 import type { ViewerMeta } from '../volumeViewer'
 import { drawsTracksOf, labelRows, SEG_STRIDE, trackIdHex, zPlaneOf, type OverlayPayload, type SegmentBuffer } from '../viewerOverlays'
 import type { MaskPopLayer } from '../maskPopTable'
-import { MEDIA_BG, WHITE } from '../../plots/fixedColours'
+import { MEDIA_BG, OVERLAY_GREY, WHITE } from '../../plots/fixedColours'
 import { readableOn, tokenColour } from '../colour'
 import type { LabelEditState } from './labelEdit'
 import { undoKey } from '../undoKey'
@@ -106,7 +106,7 @@ export function numberedCells(s: ShownTracks, t: number, voxelUm: ViewerMeta['vo
   return out
 }
 
-/** The mask coloured by track: a cell its track's colour, one in no track white (`maskPopTable`). */
+/** The mask coloured by track: a cell its track's colour, one in no track grey (`maskPopTable`): white is the selected one. */
 export function trackMaskLayer(s: ShownTracks): MaskPopLayer {
   const { label = [] } = s.payload.cells
   const by = new Map<string, number[]>()
@@ -115,10 +115,11 @@ export function trackMaskLayer(s: ShownTracks): MaskPopLayer {
     for (const r of rows) g.push(label[r])
     by.set(hex, g)
   }
-  return { payload: { cells: { label }, pops: [...by].map(([colour, labels], i) => ({ path: `/${i}`, colour, labels })) }, rest: WHITE }
+  return { payload: { cells: { label }, pops: [...by].map(([colour, labels], i) => ({ path: `/${i}`, colour, labels })) }, rest: OVERLAY_GREY }
 }
 
-/** How far the lines of the tracks that are not selected are darkened. */
+/** The tracks that are not selected: how wide their lines are (image pixels), and how far they are darkened. */
+export const OTHER_TRACKS_PX = 1
 export const OTHER_TRACKS_DIM = 0.5
 export function dimSegments(s: SegmentBuffer, by = OTHER_TRACKS_DIM): SegmentBuffer {
   const data = new Float32Array(s.data)
@@ -130,7 +131,7 @@ export function dimSegments(s: SegmentBuffer, by = OTHER_TRACKS_DIM): SegmentBuf
 
 export type EditStrip = 'cells' | 'tracks'
 export type TrackTool = 'select' | 'link' | 'draw'
-/** The strip's buttons; Break is not a tool, it acts at once. */
+/** The strip's keys; its buttons are all but Select, which is on when none is. Break is not a tool, it acts at once. */
 export const TRACK_TOOLS: { value: TrackTool | 'break'; name: string; key: string; tip: string }[] = [
   { value: 'select', name: 'Select', key: 'V', tip: 'Click a cell to select its track' },
   { value: 'link', name: 'Link', key: 'L', tip: 'Click the cell the selected track goes on with' },

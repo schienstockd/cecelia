@@ -165,6 +165,26 @@ class ParkTest(unittest.TestCase):
         self.assertEqual(rec["releases"][0]["id"], "ed431782")
         self.assertFalse(park.waiting(rec))
 
+    def ran_on(self, *rows: dict) -> None:
+        path = self.dir / "home" / "projects" / "ws" / f"{SID}.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    def test_a_window_is_released_on_its_own_model_also_after_a_limit_turn(self):
+        self.parked()
+        self.ran_on(DONE_ROW, LIMIT_ROW)
+        fake = FakeClaude([])
+        self.release(fake)
+        self.assertEqual(fake.argv(), [["--bg", "--resume", SID, "--model", "claude-opus-5-5", park.told(park.DEFAULT_MESSAGE)]])
+
+    def test_one_that_was_in_the_background_before_gets_no_flag_which_would_copy_it(self):
+        self.parked()
+        self.ran_on(DONE_ROW)
+        job_file(self.dir / "home", SID[:8], "done", "", dt.datetime(2026, 12, 3, tzinfo=dt.timezone.utc))
+        fake = FakeClaude([])
+        self.release(fake)
+        self.assertEqual(fake.argv(), [["--bg", "--resume", SID, park.told(park.DEFAULT_MESSAGE)]])
+
     def test_a_released_session_is_not_released_again_until_parked_again(self):
         self.parked()
         self.release(FakeClaude([]))
@@ -710,6 +730,24 @@ class ParkTest(unittest.TestCase):
         self.assertEqual(listed(), [])
         self.job("done")
         self.assertEqual(listed(), ["ended without a PR"])
+        with mock.patch.object(park, "prs_on_main", return_value=dict.fromkeys((2, 3), "2026-01-01T00:00:00Z")):
+            for result, reply, out in (("PRs #2 and #3 are merged", "All merged.", []),
+                                       ("#2 merged, #4 waits for its checks", "All merged.", [park.NO_PR]),
+                                       ("nothing to commit", "All merged.", [park.NO_PR]),
+                                       ("#2 merged", "Merged.\n\nKeep the old worktree?", [park.NO_PR])):
+                with self.subTest(result=result, reply=reply):
+                    # parked from the workspace folder, which is no checkout: `prs_on_main` takes no folder
+                    self.job("done", output={"result": result})
+                    self.transcript(RELEASE_PROMPT, said(reply))
+                    self.assertEqual(listed(), out)
+            self.job("done", detail="#3 merged", output=None)
+            self.transcript(RELEASE_PROMPT, said("Merged."))
+            self.assertEqual((listed(), listed(over=True)), ([], [park.DELIVERED]))
+            # over when it ended, or when the last PR landed after that
+            ended, rec = dt.datetime.now(dt.timezone.utc), park.load(self.dir)[0]
+            self.assertLess(abs(park.delivered(rec, home) - ended), dt.timedelta(minutes=2))
+            park.prs_on_main.return_value = {3: "2027-06-01T10:00:00+10:00"}
+            self.assertEqual(park.delivered(rec, home), dt.datetime(2027, 6, 1, tzinfo=dt.timezone.utc))
         self.transcript(RELEASE_PROMPT, LIMIT_ROW)   # cut off by the limit, whatever its job file says
         self.assertEqual(listed(), [])
         self.transcript(RELEASE_PROMPT, DONE_ROW)

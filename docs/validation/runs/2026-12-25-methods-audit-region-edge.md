@@ -11,6 +11,12 @@ pairs the first one's distances with the new outline (#3435). All four are filed
 changes results (Decision 6). No distance changes in this PR. Behaviour below Methods resolution is in
 [`docs/SPATIAL.md`](../../SPATIAL.md) → *Distance to region edge*.
 
+**Re-read after #3433, #3434 and #3435 were fixed** (the text versioned at 0.2.16; the hashes are of that code): the
+border is that of each frame without its drift padding, holes in a stack are filled plane by plane, and each
+segmentation keeps its own outline. Rows 4, 7, 17 and 26 describe older runs. One limit is new in the text: the
+*Edit image* steps it names drop the record of the padding, so an image made by them still counts it. So do
+the empty corners or strips a rigid or per-plane correction leaves inside a frame's box.
+
 **Update (#3432):** gaps that sparse cells leave at the border by chance are now closed, so they rarely leave a
 false edge there. The sentence says so for runs from 0.2.16 and keeps the old wording for
 older ones. Rows 4 and 23 and H1 describe the code as audited. The changed inputs were re-read against the text and
@@ -26,7 +32,7 @@ definition before it. The proximity steps read this step's output and are a late
 
 ```methods-audit
 task: spatialAnalysis.regionEdge
-9e92a792feb2  app/src/tasks/spatialAnalysis/regionEdge.json#methodsText
+3116fa96fe83  app/src/tasks/spatialAnalysis/regionEdge.json#methodsText
 10fa4c2596f0  app/src/tasks/spatialAnalysis/regionEdge.json#purpose
 73065d031f44  app/src/tasks/spatialAnalysis/regionEdge.json#useWhen
 a75f13a63cb1  app/src/tasks/spatialAnalysis/regionEdge.json#notWhen
@@ -35,26 +41,26 @@ a75f13a63cb1  app/src/tasks/spatialAnalysis/regionEdge.json#notWhen
 ef44d2234bc1  app/src/tasks/spatialAnalysis/regionEdge.json#params.label
 f0d5ff2912b6  app/src/tasks/spatialAnalysis/regionEdge.json#params.default
 bdb3e043e687  app/src/tasks/spatialAnalysis/regionEdge.json#params.options
-215583cc7b0f  app/src/tasks/spatialAnalysis/regionEdge.json#params.tip
+86fc432822b5  app/src/tasks/spatialAnalysis/regionEdge.json#params.tip
 b2ef2c8786c7  app/src/tasks/spatialAnalysis/regionEdge.json#params.min
 b4935906d522  app/src/tasks/spatialAnalysis/regionEdge.json#params.max
 d872e157384c  app/src/tasks/spatialAnalysis/regionEdge.jl:RegionEdge
 ebeb40a283d1  app/src/tasks/spatialAnalysis/regionEdge.jl:parse_region_edge_params
-317c8c6eb98d  app/src/tasks/spatialAnalysis/regionEdge.jl:_fill_holes_choice
-4555405dc5a2  app/src/tasks/spatialAnalysis/regionEdge.jl:region_edge_fill_holes
-c9e223c776cc  app/src/tasks/spatialAnalysis/regionEdge.jl:region_edge_col
-f9466b47b67a  app/src/tasks/spatialAnalysis/regionEdge.jl:REGION_EDGE_COL_RE
+51d6689a4c63  app/src/tasks/spatialAnalysis/regionEdge.jl:_fill_holes_choice
+efd89517c4a7  app/src/tasks/spatialAnalysis/regionEdge.jl:region_edge_fill_holes
+fad2d9ee727e  app/src/region_edge_lines.jl:region_edge_col
+6d9fd5a12a68  app/src/region_edge_lines.jl:REGION_EDGE_COL_RE
 8550d67344e6  app/src/tasks/spatialAnalysis/regionEdge.jl:region_edge_stale_cols
 ea41f97f9027  app/src/tasks/spatialAnalysis/regionEdge.jl:REGION_EDGE_SCATTERED_FRAC
 0f3445cf8d5f  app/src/tasks/spatialAnalysis/regionEdge.jl:region_edge_qc_findings
 0cfc203b2056  app/src/tasks/spatialAnalysis/regionEdge.jl:region_edge_inputs
 33d005baf716  app/src/tasks/spatialAnalysis/regionEdge.jl:preview_params
-03e6a2eea3c0  app/src/tasks/spatialAnalysis/regionEdge.jl:_run_task
+2f39ab1f11f8  app/src/tasks/spatialAnalysis/regionEdge.jl:_run_task
 74a5ce004f78  app/src/tasks/spatialAnalysis/region_edge_axis.jl:signed_edge_distance
 0bbf9f171e1e  app/src/tasks/spatialAnalysis/region_edge_run.py:_frame_extent
-11afc98a37de  app/src/tasks/spatialAnalysis/region_edge_run.py:_lines_for_frame
-e0f51f1bd7c0  app/src/tasks/spatialAnalysis/region_edge_run.py:_shape_file
-4ff3cc690e07  app/src/tasks/spatialAnalysis/region_edge_run.py:run
+6b4296cafda7  app/src/tasks/spatialAnalysis/region_edge_run.py:_lines_for_frame
+4bfa071bc0ec  app/src/tasks/spatialAnalysis/region_edge_run.py:_shape_file
+8da39934a964  app/src/tasks/spatialAnalysis/region_edge_run.py:run
 040f6252f356  python/cecelia/utils/region_edge_utils.py:GRID_PER_RADIUS
 ee56cec7da3c  python/cecelia/utils/region_edge_utils.py:MIN_STEP_UM
 fb259ab6dec9  python/cecelia/utils/region_edge_utils.py:grid_step
@@ -69,17 +75,17 @@ ed551cb942af  python/cecelia/utils/region_edge_utils.py:GAP_MAX_EXPECTED
 eda75ebabfd4  python/cecelia/utils/region_edge_utils.py:MAX_SHARE
 ee18b7b3e73d  python/cecelia/utils/region_edge_utils.py:_count
 9361157ebddd  python/cecelia/utils/region_edge_utils.py:_share
-92e3d73225a3  python/cecelia/utils/region_edge_utils.py:_other_layers
+8a2850b098ff  python/cecelia/utils/region_edge_utils.py:_other_layers
 df4c755034d5  python/cecelia/utils/region_edge_utils.py:_spacing
 59aceedd4a3d  python/cecelia/utils/region_edge_utils.py:_chance_gaps
 4eef9f51d45e  python/cecelia/utils/region_edge_utils.py:_smooth
 e5f441cef735  python/cecelia/utils/region_edge_utils.py:_local_density
 f3d615f45219  python/cecelia/utils/region_edge_utils.py:_close
-e44865b324bd  python/cecelia/utils/region_edge_utils.py:_outline
-d70dc97e2ea6  python/cecelia/utils/region_edge_utils.py:region_shape
+7833d020ce9e  python/cecelia/utils/region_edge_utils.py:_outline
+34edc551f211  python/cecelia/utils/region_edge_utils.py:region_shape
 58e6204e943f  python/cecelia/utils/region_edge_utils.py:_dilate
 a87d7c4da82e  python/cecelia/utils/region_edge_utils.py:_erode
-c9df4afd7f4d  python/cecelia/utils/region_edge_utils.py:region_mask
+be8870dc5415  python/cecelia/utils/region_edge_utils.py:region_mask
 5acd9cdcd237  python/cecelia/utils/region_edge_utils.py:SMALL_PIECE_CELLS
 953a4068b170  python/cecelia/utils/region_edge_utils.py:frac_in_small_pieces
 4bab4262b621  python/cecelia/utils/region_edge_utils.py:n_pieces
@@ -92,7 +98,7 @@ e0ea2b04157c  python/cecelia/utils/region_edge_utils.py:edge_distances
 cf4fd3fc0ab1  app/src/gating/popmanager/mixed_resolution.jl:pop_df_multi
 5f10d0122b1e  python/cecelia/utils/label_props_utils.py:scale_centroids
 93389c300130  python/cecelia/utils/label_props_utils.py:physical_size_for_axis
-340a1aeec1d6  preview/preview_worker.py:_preview_region_edge
+0d9c02dc136a  preview/preview_worker.py:_preview_region_edge
 ```
 
 ## Claims

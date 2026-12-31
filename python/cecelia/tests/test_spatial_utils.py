@@ -468,6 +468,28 @@ class TestMeshUtils(unittest.TestCase):
         self.assertEqual(out["both"][1][1], 3)                  # pooled = nearest of any
         self.assertEqual(out["none"][1], (float("inf"), None))  # a target with no meshes
 
+    def test_contacts_within_one_segmentation_leave_the_cell_itself_out(self):
+        # #3440: every cell against every cell of the same label image; its own surface is never the nearest
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface, nearest_surface_per_target
+        v = np.zeros((6, 6, 90), dtype=np.int32)
+        for lab, x in ((1, 0), (2, 5), (3, 14), (4, 40)):           # gaps of about 0, 4 and 21 µm
+            v[1:5, 1:5, x:x + 5] = lab
+        v[1:5, 1:5, 85:88] = 5                                      # 40 µm from the rest
+        meshes = build_label_meshes(v, [1, 2, 3, 4, 5], [1.0, 1.0, 1.0], min_voxels=8)
+        got = nearest_surface(meshes, meshes, same_labels=True)
+        for lab, m in meshes.items():
+            # by definition: the smallest vertex-to-vertex distance to any other cell
+            want = min((float(np.linalg.norm(m.vertices[:, None] - o.vertices[None], axis=2).min()), b)
+                       for b, o in meshes.items() if b != lab)
+            self.assertEqual(got[lab][1], want[1])
+            self.assertAlmostEqual(got[lab][0], want[0], places=5)
+        # alone in its target: no contact partner, not itself at 0
+        out = nearest_surface_per_target({1: meshes[1]}, meshes, [("own", {1}), ("pair", {1, 3})], same_labels=True)
+        self.assertEqual(out["own"][1], (float("inf"), None))
+        self.assertEqual(out["pair"][1][1], 3)
+        # in two segmentations the same number is two cells
+        self.assertEqual(nearest_surface({1: meshes[1]}, meshes)[1], (0.0, 1))
+
     def test_empty_b(self):
         from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface
         meshes = build_label_meshes(self._vol(), [1], [1.0, 1.0, 1.0], min_voxels=8)

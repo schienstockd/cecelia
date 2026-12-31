@@ -35,6 +35,7 @@ Parameter contract (JSON written by Julia):
   temporalStat     - "median" | "mean" | "gated" | "farneback"
   farnebackMaxShiftPx - px above which a pixel is averaged unwarped, only for temporalStat=farneback
   restoreGain      - bool, rescale so an integer store keeps usable precision
+  sourceGainUnrecorded - bool, the input may hold a factor of an earlier smoothing its store doesn't record
   qcOutPath        - where to persist stats for the Julia QC step
 
 Bilateral (VST) branch (docs/todo/SMOOTHING_PLAN.md → *Alternative spatial engine*):
@@ -316,6 +317,13 @@ def run(params):
         # nothing to skip.
         if zarr_utils.carry_valid_box(im_path, staging):
             log.log('   carried the source valid box forward (per timepoint)')
+
+        # The factor goes on the store, for whatever measures it to divide out; on top of the source's own
+        # when that was smoothed before.
+        before = zarr_utils.read_intensity_gain(im_path)
+        zarr_utils.write_intensity_gain(staging, {
+            **before, **{c: before.get(c, 1.0) * gain for c in sel}},
+            unknown=zarr_utils.read_unknown_gain(im_path, range(nc) if params.get('sourceGainUnrecorded') else ()))
 
     stats['zeroFracIn'] = {str(c): float(np.mean(v)) for c, v in zin.items() if v}
     stats['zeroFracOut'] = {str(c): float(np.mean(v)) for c, v in zout.items() if v}

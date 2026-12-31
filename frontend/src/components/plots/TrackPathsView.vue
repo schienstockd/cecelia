@@ -59,8 +59,8 @@ import { usePopFamily } from '../../composables/usePopFamily'
 import PopFamilySelect from './PopFamilySelect.vue'
 import { facetGrid, facetSlot, facetBox } from '../../plots/facetGrid'
 import {
-  pathDomain, displacementVectors, pathCsvRows, groupedPathPoints, trackEndpoints,
-  type GroupedPathPoint, type PathGroup,
+  pathDomain, displacementVectors, pathCsvRows, groupedPathPoints, trackEndpoints, trackKeysOf,
+  type GroupedPathPoint, type PathGroup, type TrackKeySource,
 } from '../../plots/trackPaths'
 import {
   cohortParams, cohortKey, splitsByGroup, groupLabel, cohortNote,
@@ -132,6 +132,7 @@ interface PathGroupResponse extends TrackGroupMeta {
   colorBy: string; colorKind: 'numeric' | 'categorical' | 'none'
   values: Record<string, number | string | null>
   paths: PathGroup['paths']
+  sources?: TrackKeySource[]
 }
 interface PathsResponse {
   valueName: string; tracked: boolean; dropped: number
@@ -270,17 +271,16 @@ const note = computed(() => {
   return `${n} selected track${n === 1 ? '' : 's'} of ${data.value?.total ?? 0}`
 })
 
-// BIDIR PR #4b (Decision 19). Set of track ids that Claude's `mark_tracks` has published on this
-// panel's (imageUid, valueName). `GroupedPathPoint.id` carries the raw server-side track id (a
-// string), so match against String(trackId). The panel may pool across images via `poolGroups`, but
-// track_id namespaces are per-vn — a false positive requires an id collision across images sharing
-// the same vn, which is why the (imageUid, valueName) guard on the bag is enough.
+// BIDIR PR #4b (Decision 19). The drawn tracks (`GroupedPathPoint.track`) that Claude's `mark_tracks`
+// named. A mark is ids in one (image, segmentation) and a group can pool several, so each key is
+// matched through the source it comes from.
 const viewerStore = useViewerStore()
-const claudeTrackIds = computed<Set<string>>(() => {
+const claudeTracks = computed<Set<string>>(() => {
   const hl = viewerStore.trackHighlight
   if (!hl || hl.origin !== 'claude' || !hl.trackIds.length) return new Set()
-  if (hl.imageUid !== imageUid.value || hl.valueName !== effectiveValueName.value) return new Set()
-  return new Set(hl.trackIds.map(String))
+  const of = { imageUid: hl.imageUid, valueName: hl.valueName, ids: hl.trackIds }
+  return new Set(groups.value.flatMap(g =>
+    trackKeysOf(Object.keys(g.paths), g.sources ?? [], of).map(k => `${g.key}#${k}`)))
 })
 
 async function render() {
@@ -361,17 +361,17 @@ async function render() {
   // Palette per Decision 8 amendment. `Plot.line` for paths/star (per-timepoint polyline), `Plot.link`
   // for rose (one arrow per track). Same facet channels so a per-facet render lands the highlight
   // in the correct cell.
-  const claude = claudeTrackIds.value
+  const claude = claudeTracks.value
   if (claude.size) {
     const claudeMark = tokenColour('--cc-claude-mark', NEUTRAL)
     if (mode.value === 'rose') {
-      const hlV = vectors.filter(v => claude.has(v.id))
+      const hlV = vectors.filter(v => claude.has(v.track))
       if (hlV.length) {
         marks.push(Plot.link(hlV, { x1: 0, y1: 0, x2: 'x', y2: 'y', stroke: claudeMark,
                                     strokeWidth: 2.6, markerEnd: 'arrow', ...fch }))
       }
     } else {
-      const hlPts = pts.filter(p => claude.has(p.id))
+      const hlPts = pts.filter(p => claude.has(p.track))
       if (hlPts.length) {
         marks.push(Plot.line(hlPts, { x: 'x', y: 'y', z: 'track', stroke: claudeMark,
                                       strokeWidth: 2.6, strokeOpacity: 0.9, ...fch }))
@@ -409,7 +409,7 @@ const redrawing = plotBox.redrawing
 onBeforeUnmount(() => { node?.remove(); node = null })
 // `showEnds` is a REDRAW, not a refetch — the endpoints are derived from points the panel already
 // holds, so the toggle must be in this list and not in the load watchers above.
-watch([mode, rows, split, showEnds, claudeTrackIds], () => nextTick(() => plotBox.redraw()))
+watch([mode, rows, split, showEnds, claudeTracks], () => nextTick(() => plotBox.redraw()))
 
 // ── export (the generic panel contract — plots/export.ts, same helpers as the other views) ──
 const exportFormats = ['png', 'svg', 'csv']

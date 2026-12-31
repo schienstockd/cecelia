@@ -32,6 +32,13 @@ The test used a throwaway session (Haiku, two one-word turns).
   `claude --bg --resume <session-id> "<message>"` continues it under the same id, with its earlier
   context. It runs in the same permission mode (auto). It prints a short id for `claude attach`, `logs`
   and `stop`.
+- **A window's model is not kept** (checked 2026-12-30, 2.1.358). A session started with `--model haiku` in a
+  window went to the background as `opus`, the default. `claude --bg --resume <id> --model <full id>` keeps the id and
+  sets the model, but only the first time: a session that was in the background before keeps the options it had, and any
+  flag starts a copy (the CLI says so). So a release passes the model the first time
+  (`park.model_flags`). The job folder keeps it (`respawnFlags`, seen
+  after a normal start), so a retry after a crashed start should keep it too; that case was not tried. A session
+  released before this fix keeps the default.
 - **The session list shows it.** `claude agents --json` lists background sessions with
   `kind: "background"`, `status` (idle or busy) and `state` (e.g. `done`).
 - **A session still open in a window is not resumed.** The help says `--bg --resume` on a running
@@ -53,7 +60,7 @@ The test used a throwaway session (Haiku, two one-word turns).
      dir). The record holds the session id, launch cwd, worktree (the newest folder in its transcript that is inside a git checkout, else the `pixi run` folder), branch,
      message, and the time it was parked.
    - Parking a session again updates those fields and keeps its `releases` list (decision 6).
-   - Then it says "parked — close this window".
+   - Then it says "parked — close this window" (since 2026-12-31 it closes by itself after 3 idle hours: `close_done`).
    - It uses no tokens and needs no hook.
 2. **Default message (decided 2026-12-03, autonomy added 2026-12-04):** "go ahead and work through
    the whole arc autonomously, I'm away: commit, open the PR, merge it when green with
@@ -76,10 +83,10 @@ The test used a throwaway session (Haiku, two one-word turns).
      the CLI stopped (limit or API error, `limit_stop`), merged or not: the stop may have cut off
      work after the merge, so `park-resume` gets that one. A resume that fails (a session that is gone)
      prints the reason and stays parked; `pixi run parked -- --drop <name>` takes it out;
-   - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd.
+   - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd, the first time with the window's `--model`.
    Release then appends `{message, time, short id}` to the record's `releases` list, and prints one line per session.
    `claude --bg` reports success before the session has started, so a start is watched for a few seconds
-   first (`park._launch`): one that crashes gets no `releases` entry, so it stays parked (a P2 resume:
+   first (`park.start_background`): one that crashes gets no `releases` entry, so it stays parked (a P2 resume:
    stalled, no resume counted) and the next tick that starts parked work tries it again. If Claude's background service refuses
    every start (seen on 2026-12-22, after an update replaced its program file), the pass stops there.
    Either way the reason shows in `pixi run agents`, with the command that restarts the service. While
@@ -214,7 +221,7 @@ Counted from the 147 parked records, the transcripts and Claude Code's job files
   run or a copy is still listed, the session is neither resumed nor closed, and every scheduler tick stops a leftover copy again.
 - **29 ended sessions were never marked finished:** `merged` needs their checkout, which was gone, or the record named
   the judge worktree. `settled` reads the PRs from the job file instead; on those records it closes 27, and the other 2
-  opened no PR and are listed.
+  opened no PR and are listed, unless the PRs they name are on `main` (`delivered`, `WORK_LIST_PLAN.md`).
 - **The recital's rules changed under parked work** (#3289): each worktree runs its own hook, so a session parked before a
   rule change could commit under the old one. Hence `RULES`, sent rather than stored. Parked runs had left 70 `plausible`
   or `inferred` notes unanswered on 31 of 91 branches.

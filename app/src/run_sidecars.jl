@@ -13,7 +13,7 @@ props_sidecar_path(props_path::AbstractString, kind::AbstractString) =
 function read_props_sidecar(sidecar::AbstractString)::Dict{String,Any}
     isfile(sidecar) || return Dict{String,Any}()
     try
-        Dict{String,Any}(String(k) => v for (k, v) in JSON3.read(read(sidecar, String), Dict{String,Any}))
+        Dict{String,Any}(String(k) => v for (k, v) in read_state_json(sidecar; as = Dict{String,Any}))
     catch
         Dict{String,Any}()
     end

@@ -48,7 +48,7 @@ c7220b6177be  app/src/tasks/cleanupImages/af_correct/translate.jl:drop_scanner_a
 2b6d4dd3f2a5  app/src/tasks/cleanupImages/af_correct/qc.jl:af_qc_findings
 d05e2bc3eb70  app/src/model/image.jl:channel_index
 dc63aee4a47a  app/src/model/image.jl:channel_indices
-d7a522f907e3  app/src/tasks/cleanupImages/af_correct_run.py:run
+c96de0da1da4  app/src/tasks/cleanupImages/af_correct_run.py:run
 bff659c8fe1b  python/cecelia/utils/correction_utils.py:_af_slab
 4e945908788d  python/cecelia/utils/correction_utils.py:_af_slabs
 7ea35f7747ae  python/cecelia/utils/correction_utils.py:_af_subtract

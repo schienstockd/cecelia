@@ -7,7 +7,8 @@ import { isClusterColumn } from './clusterMeasure'
 import { POINT_CHARTS } from '../plots/plot'
 import { listWords } from './acqCheck'
 import { parseCellMeasure } from './cellMeasureLabel'
-import { leftOutWords, IMAGE_AGG_WORD, type StatUnit, type ImageAgg } from './statUnitState'
+import { leftOutWords, stalePopsWords, IMAGE_AGG_WORD, type StatUnit, type ImageAgg } from './statUnitState'
+import type { StalePops } from '../plots/types'
 import cellMeasureRules from '../lib/cellMeasureRules.json'
 import { columnLetters } from './gridOverlay'
 
@@ -42,6 +43,8 @@ export interface SummaryLegendFacts {
   whole?: 'cells' | 'tracks'
   /** Images left out for holding only some of a replicate's populations. */
   leftOut?: number
+  /** Plotted populations whose clusters were picked before a re-run. */
+  stale?: StalePops
 }
 
 const CHART_WORDS: Record<string, string> = {
@@ -110,16 +113,20 @@ export function summaryLegend(letter: string, f: SummaryLegendFacts): string {
   if (f.series.some(s => s.n > 0)) parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
   if (f.whole) parts.push(`Shared ${f.whole} count in each population.`)
   if (f.leftOut) parts.push(`${leftOutWords(f.leftOut)}.`)
+  if (f.stale) parts.push(staleSentence(f.stale))
   parts.push(f.test ? `${f.test}.` : 'No statistical test.')
   return parts.join(' ')
 }
 
+const staleSentence = (s: StalePops): string => `${stalePopsWords(s).replace(/^c/, 'C')}.`
+
 /** A view with no summary facts (gating strategy, a viewer, a heatmap): what it is, of what. */
-export function viewLegend(letter: string, o: { label: string; title?: string; valueName?: string; pops?: readonly string[]; tracks?: boolean }): string {
+export function viewLegend(letter: string, o: { label: string; title?: string; valueName?: string; pops?: readonly string[]; tracks?: boolean; stale?: StalePops }): string {
   const pops = o.pops?.length ? [...legendNames([...new Set(o.pops)], !!o.tracks).values()] : []
   const of = [o.valueName ? `the ${o.valueName} segmentation` : '', pops.length ? listWords(pops) : '']
     .filter(Boolean).join(', ')
-  return `**${letter} — ${o.title?.trim() || o.label}.**` + (of ? ` ${o.label} of ${of}.` : '')
+  return `**${letter} — ${o.title?.trim() || o.label}.**` + (of ? ` ${o.label} of ${of}.` : '') +
+    (o.stale ? ` ${staleSentence(o.stale)}` : '')
 }
 
 /** The board's legends as Markdown, one paragraph per filled panel. */

@@ -46,9 +46,38 @@ WRONG_RESULT_LABEL, HIT_LABEL = "wrong-result", "hit"
 DECIDE_LABEL, DECLINED_LABEL, GUARD_LABEL = "decide", "declined", "guard"
 #: Closed into an older issue with the same cause, which is the one to read from then on.
 DUPLICATE_LABEL = "duplicate"
+#: What went wrong, whatever part of the app it is in: a `cause:` label's name → the definition verify sorts by. One fix session takes the
+#: bugs of one cause together (`review.bundles`). An issue has at most one, and one that fits none has none.
+CAUSES: dict[str, str] = {
+    "out of date": "an input was redone, and a view, export or tool still shows the earlier result without saying so.",
+    "wrong run named": "code gets wrong what a run wrote or read: its output's name, segmentation or kind, or which image it is on.",
+    "left behind": "a result was deleted, renamed, replaced or came out empty, and its columns, QC or records are still there and get used.",
+    "skipped image marked done": "a task left an image out, and the run record, chain or report has it as done.",
+    "channel mislabelled": "a channel or marker shows by number, under an altered name or under another one's.",
+    "wrong earlier settings": "a re-run or an automatic step takes over settings from the wrong earlier run, or ones that no longer fit.",
+    "open screen not refreshed": "an open view misses a change made elsewhere: another page, a task or an agent.",
+    "mixed camera and scanner": "an image with both camera and scanner channels is treated as if all were one of them.",
+    "export differs from screen": "a saved picture, movie or file doesn't look like, or leaves out part of, what the screen shows.",
+    "missing counted as data": "an empty border, or an image or cell with no value, goes into a number as if it were measured.",
+}
+
+
+def cause_label(cause: str) -> str:
+    return f"cause: {cause}"
+
+
+CAUSE_LABELS = {cause_label(c): c for c in CAUSES}
+
+
+def shared_cause(labels: _t.Iterable[str]) -> str | None:
+    """The `CAUSES` name an issue's labels give it."""
+    return next((CAUSE_LABELS[x] for x in labels if x in CAUSE_LABELS), None)
+
+
 #: Colours of the labels set here, each created on first use (`gh label create --force` is idempotent).
 LABELS = {AGENT_FOUND_LABEL: "f9d0c4", WRONG_RESULT_LABEL: "b60205", HIT_LABEL: "e99695",
-          DECIDE_LABEL: "fbca04", DECLINED_LABEL: "cfd3d7", GUARD_LABEL: "c5def5", DUPLICATE_LABEL: "cfd3d7", **dict.fromkeys(_areas.LABELS, "bfdadc")}
+          DECIDE_LABEL: "fbca04", DECLINED_LABEL: "cfd3d7", GUARD_LABEL: "c5def5", DUPLICATE_LABEL: "cfd3d7", **dict.fromkeys(_areas.LABELS, "bfdadc"),
+          **dict.fromkeys(CAUSE_LABELS, "d4c5f9")}
 #: The gap before every write after the first (create, lock, label, comment, close …), as GitHub asks
 #: of mutating calls: a create is two or three writes, so spacing only the creates ran ~2 a second.
 WRITE_GAP_S = 1.0

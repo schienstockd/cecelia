@@ -8,7 +8,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CARD_GLYPH, NONE, type AcquisitionCard, type CardCell } from '../utils/acquisitionCard'
-import { cardPages } from '../utils/acquisitionCardPages'
+import { cardPages, type CardChannelTable } from '../utils/acquisitionCardPages'
 import { LIGHT_PATH_SOURCES } from '../utils/acquisitionLightPath'
 
 const props = defineProps<{ card: AcquisitionCard }>()
@@ -18,13 +18,14 @@ const pages = computed(() => cardPages(props.card))
 const det = computed(() => props.card.detectorTable)
 const groupsOf = (from: number, to: number) => det.value?.groups.slice(from, to) ?? []
 const rowsIn = (from: number, to: number) => groupsOf(from, to).reduce((s, g) => s + g.rows.length, 0)
-const channelTitle = computed(() => {
-  const c = props.card
-  if (c.markers) return 'Markers, by cycle'
-  if (c.camera) return 'Camera, per channel'
+function channelTitle(table: CardChannelTable): string {
+  if (table === 'markers') return 'Markers, by cycle'
+  if (table === 'camera') return 'Camera, per channel'
   const by = det.value?.groupBy
   return by === 'Track' ? 'Tracks, one row per channel' : by === 'Sequence' ? 'Sequences, one row per channel' : 'Detectors, per channel'
-})
+}
+/** Section 2, or 2a and 2b on an image with both scanning and camera channels. */
+const channelNo = (table: CardChannelTable) => (det.value && props.card.camera ? (table === 'camera' ? '2b' : '2a') : '2')
 /** Lines · power in its own column when not grouped (no group cell to hold them). */
 const linesPerRow = computed(() => !!det.value?.cols.lines && !det.value.groupBy)
 </script>
@@ -74,9 +75,9 @@ const linesPerRow = computed(() => !!det.value?.cols.lines && !det.value.groupBy
         </template>
 
         <template v-else-if="b.kind === 'channels'">
-          <h2>2 · {{ channelTitle }}<template v-if="b.cont"> (continued)</template></h2>
+          <h2>{{ channelNo(b.table) }} · {{ channelTitle(b.table) }}<template v-if="b.cont"> (continued)</template></h2>
 
-          <table v-if="card.markers">
+          <table v-if="b.table === 'markers' && card.markers">
             <thead><tr><th>Cycle</th><th>Marker</th><th>Clone</th><th>Reporter · barcode</th><th>Dye</th><th>Ex → em (nm)</th><th>Filter cube</th><th>Exposure</th></tr></thead>
             <tbody>
               <template v-for="cy in card.markers.slice(b.from, b.to)" :key="cy.cycle">
@@ -91,11 +92,12 @@ const linesPerRow = computed(() => !!det.value?.cols.lines && !det.value.groupBy
             </tbody>
           </table>
 
-          <table v-else-if="card.camera">
-            <thead><tr><th>Channel</th><th>Filter cube</th><th v-if="card.camera.some(c => c.band)">Ex → em (nm)</th><th>Exposure</th><th>Gain</th><th>Lamp intensity</th></tr></thead>
+          <table v-else-if="b.table === 'camera' && card.camera">
+            <thead><tr><th>Channel</th><th v-if="card.camera.some(c => c.dye)">Dye preset</th><th>Filter cube</th><th v-if="card.camera.some(c => c.band)">Ex → em (nm)</th><th>Exposure</th><th>Gain</th><th>Lamp intensity</th></tr></thead>
             <tbody>
               <tr v-for="c in card.camera.slice(b.from, b.to)" :key="c.channel">
                 <td><b>{{ c.channel }}</b></td>
+                <td v-if="card.camera.some(x => x.dye)">{{ c.dye ?? '—' }}</td>
                 <td :class="{ 'acs-blank': c.cube.source === 'missing' }">{{ glyph(c.cube) }}&nbsp;{{ c.cube.text }}</td>
                 <td v-if="card.camera.some(x => x.band)">{{ c.band ? `${glyph(c.band)}\u00a0${c.band.text}` : '—' }}</td>
                 <td v-for="(x, i) in [c.exposure, c.gain, c.lamp]" :key="i" :class="{ 'acs-blank': x.source === 'missing' }">{{ glyph(x) }}&nbsp;{{ x.text }}</td>
@@ -103,7 +105,7 @@ const linesPerRow = computed(() => !!det.value?.cols.lines && !det.value.groupBy
             </tbody>
           </table>
 
-          <table v-else-if="det">
+          <table v-else-if="b.table === 'detectors' && det">
             <thead><tr>
               <th v-if="det.groupBy">{{ det.groupBy === 'Track' ? 'Track' : 'Seq' }}</th>
               <th v-if="det.groupBy && det.cols.lines">Laser lines · power</th>

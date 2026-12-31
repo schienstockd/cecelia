@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // A Find leads entry on the Blackboard (docs/todo/FIND_LEADS_PLAN.md): leads, then maybes ("could be chance"), then what
-// did not hold up and what could not be tested, folded. The analyst claims or drops each lead and maybe; both can be undone. Numbers are the
+// did not hold up, what could not be tested and what was compared, folded. The analyst claims or drops each lead and maybe; both can be undone. Numbers are the
 // server's, from the run's ledger (utils/leadsApi.ts); wording in utils/leads.ts. The slot is the entry's text, which
 // holds the same findings with every check that passed, and any edit made to it since.
 import { computed, ref, watch } from 'vue'
@@ -173,6 +173,12 @@ const numbers = (x: LeadItem) => leadNumbers(x, props.leads.replicate)
         <div v-else class="cc-empty-inline">No missing data reported</div>
         <InlineNote v-if="leads.gapsAsked && !leads.gapsAsked.done" severity="warn" short="Claude’s own list is missing"
                     :detail="leads.gapsAsked.error || undefined" />
+      </CollapsibleSection>
+      <CollapsibleSection v-if="leads.lookedAt?.length" accordion="cc.blackboard.leadsSection" section="lookedAt" max-height="none"
+                          label="Looked at" tip="Everything this run compared">
+        <ul class="le-failed cc-fs-sm">
+          <li v-for="x in leads.lookedAt" :key="x.of">{{ x.of }} <span class="cc-muted">{{ x.measures.join(', ') }}</span></li>
+        </ul>
       </CollapsibleSection>
       <CollapsibleSection accordion="cc.blackboard.leadsSection" section="text" max-height="none" label="Full text"
                           tip="Every check on each finding, as written">

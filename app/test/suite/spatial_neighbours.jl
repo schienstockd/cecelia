@@ -402,12 +402,49 @@ end
     @test isnan(d[2]) && id[2] == 0.0               # no B in frame 2
 end
 
-# What the Methods text states (docs/validation/runs/2026-12-26-methods-audit-cell-contacts.md): a cell in
-# both populations finds itself, not its neighbour 3 µm away. A defect, #3440: change the text with the fix.
-@testset "cellContacts — a cell also in the target is matched to itself, as its Methods text says" begin
-    c = [0.0 0.0; 3.0 0.0]
-    d, id = Cecelia._nearest_contacts(c, nothing, c, [11, 22], nothing)
-    @test d == [0.0, 0.0] && id == [11.0, 22.0]
+# What the Methods text states: a cell in both populations finds its nearest OTHER cell, never itself (#3440).
+@testset "cellContacts — a cell also in the target is matched to its nearest other cell" begin
+    c = [0.0 0.0; 3.0 0.0; 10.0 0.0]
+    ks = [("B", 11), ("B", 22), ("B", 33)]
+    d, id = Cecelia._nearest_contacts(c, nothing, c, [11, 22, 33], nothing; keys = (ks, ks))
+    @test d == [3.0, 3.0, 7.0] && id == [22.0, 11.0, 22.0]
+    # alone in its frame: no distance, as for a frame without a target cell
+    d, id = Cecelia._nearest_contacts(c, [0.0, 0.0, 1.0], c, [11, 22, 33], [0.0, 0.0, 1.0]; keys = (ks, ks))
+    @test d[1:2] == [3.0, 3.0] && isnan(d[3]) && id == [22.0, 11.0, 0.0]
+    # the same label in another segmentation is another cell, also when both sit on one spot
+    d, id = Cecelia._nearest_contacts(c[1:1, :], nothing, c, [11, 22, 33], nothing;
+                                      keys = ([("B", 11)], [("C", 11), ("C", 22), ("C", 33)]))
+    @test d == [0.0] && id == [11.0]
+end
+
+@testset "cellContacts within one population, and a target that lost its cells" begin
+    td = mktempdir(); xs = [0, 4, 104, 200, 201, 203]
+    write_tiny_table(joinpath(td, "labelProps", "A.h5ad"), [(i, 0, 0) for i in 1:6]; place = l -> (xs[l], 0, l))
+    img = CciaImage(uid = "tiny", dir = td); img.label_props["A"] = "A.h5ad"; img.label_props["_active"] = "A"
+    gates!(t_from) = begin
+        m = PopulationTree(pop_type = "flow", value_name = "A")
+        add_pop!(m, "a"; filter_measure = "area", filter_fun = "lt", filter_values = 3.5)      # cells 1–3
+        add_pop!(m, "t"; filter_measure = "area", filter_fun = "gt", filter_values = t_from)   # cells 4–6, or none
+        save_pop_tree!(m, img)
+    end
+    run(popsB) = Cecelia._run_task(CellContacts(), img, Dict{String,Any}("popsA" => ["A/a"], "popsB" => popsB,
+        "maxContactDist" => 100.0); on_log = _ -> nothing)
+    col(k, t) = "flow.cell.$k#$t"
+    of_a(k, t) = sort(label_props(img; value_name = "A") |> select_cols([col(k, t)]) |> as_df, :label)[1:3, col(k, t)]
+    gates!(3.5)
+    @test run(["A/a", "A/t"]) !== nothing
+    # by hand: 1 and 2 are 4 µm apart, 3 is 100 from 2 (a distance equal to the threshold counts)
+    @test of_a("min_distance", "flow.A_a") == [4.0, 4.0, 100.0] && of_a("contact_id", "flow.A_a") == [2.0, 1.0, 2.0]
+    @test of_a("min_distance", "flow.A_t") == [200.0, 196.0, 96.0] && of_a("contact", "flow.A_t") == [0.0, 0.0, 1.0]
+    # "t" loses its cells: beside another target, and as the only one (#3442)
+    for popsB in (["A/a", "A/t"], ["A/t"])
+        gates!(3.5); run(["A/t"]); @test of_a("contact", "flow.A_t") == [0.0, 0.0, 1.0]
+        gates!(1000.0)
+        @test (run(popsB) === nothing) == (length(popsB) == 1)
+        @test of_a("contact", "flow.A_t") == of_a("contact_id", "flow.A_t") == [0.0, 0.0, 0.0]
+        @test all(isnan, of_a("min_distance", "flow.A_t"))
+    end
+    rm(td; recursive = true)
 end
 
 # End to end on a real tracked timecourse: every contact pair must share a frame.
@@ -455,8 +492,8 @@ end
               select_cols(["mean_intensity_0", "centroid_t", dcol]) |> as_df
         isA = xyz.mean_intensity_0 .>= thr; isB = xyz.mean_intensity_0 .<= thr   # both gates include thr
         um(i) = (0.5 * xyz.centroid_x[i], 0.5 * xyz.centroid_y[i], 2.0 * xyz.centroid_z[i])
-        brute(i) = minimum((sqrt(sum(abs2, um(i) .- um(j))) for j in findall(isB)
-                            if xyz.centroid_t[j] == xyz.centroid_t[i]); init = Inf)
+        brute(i) = minimum((sqrt(sum(abs2, um(i) .- um(j))) for j in findall(isB)      # never itself (#3440)
+                            if j != i && xyz.centroid_t[j] == xyz.centroid_t[i]); init = Inf)
         checked = 0
         for i in findall(isA)
             want = brute(i); got = xyz[i, dcol]
@@ -628,6 +665,23 @@ end
         run(["seg/near"])
         obs = col_names(label_props(img; value_name="seg"); data_type = :obs)
         @test !(col("contained_by", "flow.seg_near") in obs) && col("contact", "flow.seg_near") in obs
+        # contacts within one population: the A cells are 1 and 4, 4 px apart, so each finds the other, not itself (#3440)
+        @test run(["seg/A"]) !== nothing || error(join(logs, "\n"))
+        own = read_cols(["flow.seg_A"])
+        @test own[!, col("contact_id", "flow.seg_A")] == [4.0, 1.0]
+        @test all(d -> 3.0 < d < 5.0, own[!, col("min_distance", "flow.seg_A")])
+        # a target that lost its cells keeps none of the earlier contacts, also as the only target (#3442)
+        run(["seg/far"])
+        m2 = PopulationTree(pop_type="flow", value_name="seg")
+        add_pop!(m2, "A"; gate=band(50, 150)); add_pop!(m2, "near"; gate=band(150, 250)); add_pop!(m2, "far"; gate=band(1e10, 1e11))
+        for popsB in (["seg/near", "seg/far"], ["seg/far"])
+            save_pop_tree!(m, img); run(["seg/far"])
+            @test all(d -> 12.0 < d < 15.0, read_cols(["flow.seg_far"])[!, col("min_distance", "flow.seg_far")])
+            save_pop_tree!(m2, img); run(popsB)
+            gone = read_cols(["flow.seg_far"])
+            @test gone[!, col("contact_id", "flow.seg_far")] == [0.0, 0.0] && all(isnan, gone[!, col("min_distance", "flow.seg_far")])
+        end
+        save_pop_tree!(m, img)
         # …and so does a POINTS run on the same target (the two routes share the column set)
         Cecelia._run_task(ContactsMeshes(), img, Dict{String,Any}("popsA" => ["seg/A"],
             "popsB" => ["seg/near"], "maxContactDist" => 5.0, "checkContained" => true); on_log = l -> push!(logs, l))

@@ -4,7 +4,8 @@
  * is full and continues on page 2 (a 40-marker PhenoCycler run), then the target, the fill-in fields
  * and the caveat. Heights are estimated in mm from the text (the sheet's fixed print units: 8.5 pt,
  * 186 mm wide), on the safe side — a page that overflows prints its tail onto a blank extra page.
- * The channel table splits between whole groups (a track, a sequence, a cycle), never inside one.
+ * A mixed camera + scanning image has two channel tables, one after the other.
+ * A channel table splits between whole groups (a track, a sequence, a cycle), never inside one.
  */
 
 import type { AcquisitionCard } from './acquisitionCard'
@@ -19,9 +20,11 @@ const CONT_HEAD_MM = 9        // a continued page's one-line header
 const H2_MM = 8
 const FILL_IN_MM = H2_MM + 3 * 6
 
+/** Which per-channel table a block prints. */
+export type CardChannelTable = 'markers' | 'detectors' | 'camera'
 export type CardBlock =
   | { kind: 'settings' }
-  | { kind: 'channels'; from: number; to: number; cont: boolean }
+  | { kind: 'channels'; table: CardChannelTable; from: number; to: number; cont: boolean }
   | { kind: 'targets'; from: number; to: number; cont: boolean }
   | { kind: 'fillIn' }
   | { kind: 'caveat' }
@@ -33,25 +36,29 @@ function rowLines(cells: string[], extraCols = 0): number {
   return Math.max(1, ...cells.map(t => Math.ceil(t.length / per)))
 }
 
-/** The channel table's groups (the units it splits at), each with its estimated height, and the
- *  header's height. */
-export function channelGroups(card: AcquisitionCard): { heights: number[]; headMm: number } {
+/** The card's channel tables in print order: each one's groups (the units it splits at) with their
+ *  estimated heights, and its header's height. */
+function channelTables(card: AcquisitionCard): { table: CardChannelTable; heights: number[]; headMm: number }[] {
+  const headMm = H2_MM + 2 * LINE_MM
+  const out: ReturnType<typeof channelTables> = []
   if (card.markers) {
-    return { headMm: H2_MM + 2 * LINE_MM, heights: card.markers.map(cy => cy.rows.reduce((s, m) => s + LINE_MM *
-      rowLines(['00', m.marker, m.clone.text, m.reagent.text, m.dye, m.band.text, m.cube.text, m.exposure.text]), 0)) }
-  }
-  if (card.camera) {
-    return { headMm: H2_MM + 2 * LINE_MM, heights: card.camera.map(c => LINE_MM *
-      rowLines([c.channel, c.cube.text, c.exposure.text, c.gain.text, c.lamp.text, ...(c.band ? [c.band.text] : [])])) }
+    out.push({ table: 'markers', headMm, heights: card.markers.map(cy => cy.rows.reduce((s, m) => s + LINE_MM *
+      rowLines(['00', m.marker, m.clone.text, m.reagent.text, m.dye, m.band.text, m.cube.text, m.exposure.text]), 0)) })
   }
   const t = card.detectorTable
-  if (!t) return { headMm: 0, heights: [] }
-  const extra = (t.groupBy ? 1 : 0) + Object.values(t.cols).filter(Boolean).length
-  return { headMm: H2_MM + 2 * LINE_MM, heights: t.groups.map(g => {
-    const rows = g.rows.reduce((s, d) => s + LINE_MM * rowLines([d.channel, d.dye, d.detector, d.filter.text,
-      d.hv?.text ?? '', d.gainOffset.text, ...(d.lines ? [d.lines.map(l => l.text).join(' ')] : [d.laser])], extra), 0)
-    return Math.max(rows, LINE_MM * ((g.lines?.length ?? 0) + (g.splitters ? 2 : 0)))
-  }) }
+  if (t) {
+    const extra = (t.groupBy ? 1 : 0) + Object.values(t.cols).filter(Boolean).length
+    out.push({ table: 'detectors', headMm, heights: t.groups.map(g => {
+      const rows = g.rows.reduce((s, d) => s + LINE_MM * rowLines([d.channel, d.dye, d.detector, d.filter.text,
+        d.hv?.text ?? '', d.gainOffset.text, ...(d.lines ? [d.lines.map(l => l.text).join(' ')] : [d.laser])], extra), 0)
+      return Math.max(rows, LINE_MM * ((g.lines?.length ?? 0) + (g.splitters ? 2 : 0)))
+    }) })
+  }
+  if (card.camera) {
+    out.push({ table: 'camera', headMm, heights: card.camera.map(c => LINE_MM * rowLines([c.channel, c.cube.text,
+      c.exposure.text, c.gain.text, c.lamp.text, ...(c.dye ? [c.dye] : []), ...(c.band ? [c.band.text] : [])])) })
+  }
+  return out
 }
 
 function settingsMm(card: AcquisitionCard): number {
@@ -71,22 +78,21 @@ export function cardPages(card: AcquisitionCard): CardPage[] {
   const page = () => pages[pages.length - 1]
 
   // A table: as many units as fit, the rest continued on the next page under its header again.
-  const place = (kind: 'channels' | 'targets', heights: number[], headMm: number, tailMm = 0) => {
+  const place = (block: { kind: 'channels'; table: CardChannelTable } | { kind: 'targets' }, heights: number[], headMm: number, tailMm = 0) => {
     let i = 0
     while (i < heights.length) {
       if (left < headMm + heights[i]) newPage()
       let j = i, used = headMm
       while (j < heights.length && used + heights[j] + (j === heights.length - 1 ? tailMm : 0) <= left) used += heights[j++]
       if (j === i) j = i + 1                       // one unit taller than a page: it goes alone
-      page().push({ kind, from: i, to: j, cont: i > 0 })
+      page().push({ ...block, from: i, to: j, cont: i > 0 })
       left -= used
       i = j
     }
   }
-  const ch = channelGroups(card)
-  place('channels', ch.heights, ch.headMm)
+  for (const t of channelTables(card)) place({ kind: 'channels', table: t.table }, t.heights, t.headMm)
   const notes = (card.targetsMissing ? LINE_MM : 0) + (card.tissue ? LINE_MM : 0)
-  place('targets', card.targets.map(() => targetRowMm(card)), H2_MM + 2 * LINE_MM, notes)
+  place({ kind: 'targets' }, card.targets.map(() => targetRowMm(card)), H2_MM + 2 * LINE_MM, notes)
   if (card.targets.length === 0) {
     if (left < H2_MM + 2 * LINE_MM + notes) newPage()
     page().push({ kind: 'targets', from: 0, to: 0, cont: false })

@@ -448,6 +448,10 @@ end
         write_json_atomic(img_rois_path(img, "onB2"), Dict("valueName" => "B2", "rois" => []))
         mkpath(dirname(img_roi_reviews_path(img, "onB")))
         write_json_atomic(img_roi_reviews_path(img, "onB"), Dict("reviews" => Dict()))
+        # a segmentation's region outlines go with its distances
+        for vn in ("B", "B2")
+            mkpath(img_region_edge_dir(img, vn)); write(img_region_edge_path(img, vn, "tissue"), "x")
+        end
         # edits drawn on a mask go with it
         for vn in ("B", "B2")
             Cecelia.append_jsonl!(label_edits_path(img._dir, vn), [Dict("kind" => "log")])
@@ -476,6 +480,7 @@ end
         end
         @test isfile(joinpath(props_dir, "B2.h5ad"))                        # a sibling name survives
         @test !isfile(img_rois_path(img, "onB")) && isfile(img_rois_path(img, "onB2"))
+        @test !isfile(img_region_edge_path(img, "B", "tissue")) && isfile(img_region_edge_path(img, "B2", "tissue"))
         @test isfile(img_roi_reviews_path(img, "onB"))                      # reviews are user work
         @test !isfile(label_edits_path(img._dir, "B")) && isfile(label_edits_path(img._dir, "B2"))
         @test isempty(load_fine_flags(img._dir, "B")) && !isempty(load_fine_flags(img._dir, "B2"))

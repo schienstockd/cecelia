@@ -42,6 +42,33 @@ class TestSparseTissueFillsTheImage(unittest.TestCase):
                     self.assertTrue(np.isnan(_distances(cells, (depth, 400, 400))).all())
 
 
+class TestDriftPadding(unittest.TestCase):
+    """The frame of a drift-corrected movie is its image, wherever that lies on the padded canvas."""
+
+    def _mask(self, cells, others, size, at):
+        step, canvas = reu.grid_step(75.0), (size + 160, size + 160)
+        box = [(a, a + size) for a in at]
+        window = reu.frame_window(box, canvas, step)
+        shift = np.array(at) - reu.window_origin(window, step)
+        return reu.region_mask(cells + shift, canvas, 75.0, True, window, others_um=others + shift, box_um=box)[0]
+
+    def test_tissue_filling_a_padded_image_has_no_edge(self):
+        for at in ((80, 60), (83.7, 61.2)):                         # on the 5 µm grid, and off it
+            for seed in range(5):
+                with self.subTest(at=at, seed=seed):
+                    cells = _random_cells(seed, 25, (0, 500), (0, 500))
+                    self.assertTrue(self._mask(cells, np.zeros((0, 2)), 500, at).all())
+
+    def test_cells_the_image_border_cuts_are_no_layer(self):
+        # one row of other cells, centred 3 µm from each side, all round a dense region that runs off the image
+        inner = np.stack(np.meshgrid(*[np.arange(12, 490, 10)] * 2, indexing="ij"), -1).reshape(-1, 2).astype(float)
+        row = np.arange(3, 500, 10.0)
+        cut = np.concatenate([np.c_[row, np.full(len(row), v)][:, o] for v in (3.0, 497.0) for o in ([0, 1], [1, 0])])
+        for at in ((80, 60), (84.5, 64.5), (80.5, 60.5)):
+            with self.subTest(at=at):
+                self.assertTrue(self._mask(inner, cut, 500, at).all())
+
+
 class TestRealEdges(unittest.TestCase):
     def test_sparse_tissue_reads_the_distance_to_its_one_real_edge(self):
         # cells 25 µm apart from the left border to x = 600: runs off the image on three sides

@@ -171,7 +171,7 @@ end
 
 # The one QC file read — parse + apply the catalog (`_qc_hydrate`). Both readers below go through it
 # so finding text can never be stale on one path and current on another.
-_read_qc_file(path::AbstractString) = _qc_hydrate(JSON3.read(read(path, String)))
+_read_qc_file(path::AbstractString) = _qc_hydrate(read_state_json(path))
 
 read_qc(img::CciaImage, fun_name::AbstractString, value_name::AbstractString = VERSIONED_DEFAULT_VAL) =
     (p = qc_path(img, fun_name, value_name); isfile(p) ? _read_qc_file(p) : nothing)
@@ -358,12 +358,16 @@ function metadata_qc_findings(meta::AbstractDict)
     elseif size_t > 1 && t_incr !== nothing &&
            (irr = get(meta, "TimeIncrementIrregular", nothing)) isa AbstractDict
         # Read from an irregular series' steady part (`_recover_ims_time_increment!`): say which
-        # timepoints don't run at it. Cleared when a human re-enters the interval.
+        # timepoints don't run at it. No steady part left: it holds for none of them. Cleared when a
+        # human re-enters the interval.
+        steady = something(get(irr, "steadyFrames", nothing), [])
         push!(fs, qc_finding("warn", "metadata.frame_interval_irregular";
+                             key = isempty(steady) ? "metadata.frame_interval_irregular_throughout" :
+                                                     "metadata.frame_interval_irregular",
                              interval = string(round(t_incr * time_unit_seconds(t_unit); sigdigits = 3), " s"),
                              frames = _frame_ranges_text(something(get(irr, "frames", nothing), [])),
                              detail = Dict{String,Any}("field" => "t", "frames" => get(irr, "frames", []),
-                                                       "steadyFrames" => get(irr, "steadyFrames", []))))
+                                                       "steadyFrames" => steady)))
     end
 
     # spatial unit — one PhysicalSizeUnit covers x/y/z; flag whichever axes carry a value. A unit the

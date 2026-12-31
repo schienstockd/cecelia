@@ -123,10 +123,10 @@ The method is the task's `methodsText` (`cluster.json`). The graph it reads: [`S
   segmentations is two populations.
 - **The cell itself** isn't in its own neighbourhood on a cell graph. A window counts all its cells.
 - **Count other cells** off: the shares are of the picked populations only, so a cell among mostly other
-  cells looks like one among picked cells, and a cell with only other cells around it has every share at 0.
-- **Cells without neighbours** have every share at 0. That lies closest to an even mix, so Leiden and k-means both tend to put
-  them in that region (#3431). Their local diversity is 0, which tells them apart. Cells of small frames are among
-  them (#3388).
+  cells looks like one among picked cells, and a cell with only other cells around it gets no region.
+- **Cells without neighbours** in the counted populations have no neighbourhood, so they get no region. Their shares
+  and local diversity are 0. The log says how many. Cells of small frames are among them (#3388). When no cell has a
+  neighbour, the run stops.
 - **Each distinct neighbourhood enters Leiden once**, so the rare mixes at the edge of a region weigh as much as its
   common ones, and a region that holds most cells can split (*Shared engine*). Keeping the cell counts in the graph split
   it more at resolution 1, in each of the five weightings tried. k-means counts every cell, track or window.

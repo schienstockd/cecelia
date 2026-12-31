@@ -9,14 +9,18 @@ Params (built in `regionEdge.jl`): imPath, propsPath, regionLabels (null = every
 physicalSizes [sz,sy,sx] µm, closeRadius µm, fillHoles, distCol, insideCol (null = not written),
 pieceCol, edgePath (the boundary file), maskPath (the shape file), qcOutPath.
 
-The boundary file (`{image}/regionEdges/<name>.json`): `{closeRadius, step, fillHoles, lines}`, each
+A frame's border is that of the part of the canvas that holds image (`zarr_utils.read_valid_box`): where
+the padding of a drift-corrected movie starts is no edge, and no cell of the grid there has a distance.
+
+The boundary file (`{image}/regionEdges/<segmentation>/<name>.json`): `{closeRadius, step, fillHoles, lines}`, each
 line `{t, plane, x, y}` in NATIVE PIXELS — the same space the centroids are stored in, scaled to µm by
 the Julia reader on the way out (`region_edge_lines.jl`). `t` -1 on a still image, `plane` 0 in 2D.
 
-The shape file (`{image}/regionEdges/<name>.h5`, `img_region_edge_mask_path`): the grid the distances
+The shape file (`regionEdges/<segmentation>/<name>.h5`, `img_region_edge_mask_path`): the grid the distances
 were measured on, one entry per frame, for what needs the AREA around the edge (density per band):
 `t` (F), `inside` (F × grid, uint8), `signed` (F × grid, float32 µm, negative inside, NaN with no
-boundary in view) and `piece` (F × grid, int32, `edge_fields`). Attributes `step` (µm per grid cell,
+boundary in view), `piece` (F × grid, int32, `edge_fields`) and `box` (F × axis × 2, the µm from–to of the
+frame's image on the canvas). Attributes `step` (µm per grid cell,
 cell `i` covering `[i·step, (i+1)·step)` from the image origin), `axes` (e.g. `["y","x"]`), `extent`
 (the image's µm per axis; the grid's cells nearest the far side reach past it — the last one starts at
 or beyond it — so an area clips every cell to it), `extentFromImage` (false when the image store could
@@ -41,10 +45,10 @@ from cecelia.utils.atomic_io import atomic_path, write_json_atomic
 @contextlib.contextmanager
 def _shape_file(path, frame_ids, grid, step, axes, extent, extent_from_image, close_um, fill_holes, whole):
     """The shape file (module docstring), filled one frame at a time — a long movie's grids are never all
-    in memory. Yields ``put(i, mask, fields)``; the file appears only when the run gets through every
-    frame (`atomic_path`). ``path`` None = not written."""
+    in memory. Yields ``put(i, mask, fields, window, box)``, mask and fields on that `frame_window`; the
+    file appears only when the run gets through every frame (`atomic_path`). ``path`` None = not written."""
     if not path:
-        yield lambda i, mask, fields: None
+        yield lambda *_: None
         return
     import h5py   # H5AD-OK: a plain HDF5 grid (the region's shape), not a cell table
     with atomic_path(path) as tmp, h5py.File(tmp, "w") as f:
@@ -52,6 +56,7 @@ def _shape_file(path, frame_ids, grid, step, axes, extent, extent_from_image, cl
         f.create_dataset("t", data=np.asarray(frame_ids, np.int64), compression="gzip")
         for name, dt in (("inside", np.uint8), ("signed", np.float32), ("piece", np.int32)):
             f.create_dataset(name, shape=(n,) + tuple(grid), dtype=dt, chunks=chunks, compression="gzip")
+        f.create_dataset("box", shape=(n, len(axes), 2), dtype=np.float64, compression="gzip")
         f.attrs["step"] = float(step)
         f.attrs["axes"] = list(axes)
         f.attrs["extent"] = [float(e) for e in extent]
@@ -60,9 +65,12 @@ def _shape_file(path, frame_ids, grid, step, axes, extent, extent_from_image, cl
         f.attrs["fillHoles"] = bool(fill_holes)
         f.attrs["wholeTissue"] = bool(whole)
 
-        def put(i, mask, fields):
-            f["inside"][i] = mask.astype(np.uint8)
-            f["signed"][i], f["piece"][i] = fields
+        def put(i, mask, fields, window, box):
+            for name, part, empty in (("inside", mask, 0), ("signed", fields[0], np.nan), ("piece", fields[1], 0)):
+                full = np.full(grid, empty, dtype=f[name].dtype)
+                full[window] = part
+                f[name][i] = full
+            f["box"][i] = box if box is not None else [(0.0, e) for e in extent]
         yield put
 
 
@@ -84,20 +92,17 @@ def _frame_extent(im_path, axes_zyx, sizes, coords_px, close_um, log):
     return [n_px[a] * size_of[a] for a in axes_zyx], n_px, from_image
 
 
-def _lines_for_frame(mask, step, axes, n_px, sizes, t):
-    """Boundary lines of one frame's shape, native pixels. A 3D shape is cut at every image plane."""
-    sy, sx = sizes[1], sizes[2]
-    out = []
+def _lines_for_frame(mask, step, axes, n_px, sizes, t, window, box):
+    """Boundary lines of one frame's shape (on its `frame_window`), native pixels of the canvas. A 3D shape
+    is cut at every plane that holds image."""
+    sz, sy, sx = sizes
+    planes = [(0, mask)]
     if "z" in axes:
-        sz = sizes[0]
-        for k in range(n_px["z"]):
-            g = min(int(np.floor(k * sz / step)), mask.shape[0] - 1)
-            for c in reu.edge_contours(mask[g], step):
-                out.append({"t": t, "plane": k, "y": (c[:, 0] / sy).round(2).tolist(), "x": (c[:, 1] / sx).round(2).tolist()})
-    else:
-        for c in reu.edge_contours(mask, step):
-            out.append({"t": t, "plane": 0, "y": (c[:, 0] / sy).round(2).tolist(), "x": (c[:, 1] / sx).round(2).tolist()})
-    return out
+        lo, hi = (0, n_px["z"]) if box is None else (int(round(v / sz)) for v in box[0])
+        planes = [(k, mask[min(int(np.floor(k * sz / step)) - window[0].start, mask.shape[0] - 1)]) for k in range(lo, hi)]
+    y0, x0 = reu.window_origin(window, step)[-2:]
+    return [{"t": t, "plane": k, "y": ((c[:, 0] + y0) / sy).round(2).tolist(), "x": ((c[:, 1] + x0) / sx).round(2).tolist()}
+            for k, plane in planes for c in reu.edge_contours(plane, step)]
 
 
 def run(params):
@@ -135,17 +140,21 @@ def run(params):
                      extent_from_image, close_um, fill_holes, region_labels is None) as put:
         for i, t in enumerate(frame_ids):
             here = np.where(np.isfinite(frames), frames, -1).astype(int) == t
-            mask, step, snap_um = reu.region_shape(coords[here & in_region], extent, close_um, fill_holes,
-                                                   others_um=coords[here & ~in_region])
+            valid = zarr_utils.read_valid_box(params["imPath"], timepoint=t if t >= 0 else None) if extent_from_image else None
+            box = reu.image_box_um(valid, axes, n_px, sizes)
+            window = reu.frame_window(box, extent, step)
+            local = coords - reu.window_origin(window, step)
+            mask, step, snap_um = reu.region_shape(local[here & in_region], extent, close_um, fill_holes, window,
+                                                   others_um=local[here & ~in_region], box_um=box)
             f = reu.edge_fields(mask, step)
-            ins, dd = reu.edge_distances(mask, step, coords[here], fields=f)
+            ins, dd = reu.edge_distances(mask, step, local[here], fields=f)
             inside[here] = ins; dist[here] = dd
-            piece[here] = reu.sample_grid(f[1], step, coords[here])
-            put(i, mask, f)
+            piece[here] = reu.sample_grid(f[1], step, local[here])
+            put(i, mask, f, window, box)
             snaps.append(snap_um)
             pieces.append(reu.n_pieces(mask))
-            small.append(reu.frac_in_small_pieces(mask, step, coords[here & in_region]))
-            lines.extend(_lines_for_frame(mask, step, axes, n_px, sizes, t if tcols else -1))
+            small.append(reu.frac_in_small_pieces(mask, step, local[here & in_region]))
+            lines.extend(_lines_for_frame(mask, step, axes, n_px, sizes, t if tcols else -1, window, box))
             print(f"[PROGRESS] {i + 1}/{len(frame_ids)}", flush=True)
 
     cols = {"label": labels, dist_col: dist}

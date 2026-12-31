@@ -46,6 +46,8 @@ import { dotRadiusFor } from '../../plots/density'
 import { GATE_CELL_PAD, GREY_BASE, colourColumn, framesIn, tileBox, positionLayers, positionPops, resolveFrame,
          sharedAxisNames, sharedValueScale } from '../../plots/popPositions'
 import { fitGridCols } from '../../plots/montage'
+import { rasterPlotToImageURL } from '../../plots/export'
+import { PAPER } from '../../plots/fixedColours'
 import { useBoxSize } from '../../composables/usePlotResize'
 import { debouncedLatest, latestRun } from '../../utils/debouncedLatest'
 import { useDataRefresh } from '../../composables/useDataRefresh'
@@ -238,10 +240,32 @@ const tileStyle = (e: Ext) => {
   const b = tileBox(cw, ch, aspectOf(e), pad)
   return { width: `${b.w}px`, height: `${b.h}px` }
 }
+
+// ── export: the whole view on paper, for the board, Share and MCP `get_plot_image` ──
+// `.cc-light` on the root re-inks the axis names, captions and ticks; the tiles' canvases are repainted
+// by their own `hiRes`, which reads the same tokens (the grey base is drawn in the themed ink).
+type CellExport = { hiRes(cv: HTMLCanvasElement, scale: number): Promise<CanvasImageSource | null> }
+const rootEl = ref<HTMLElement | null>(null)
+const cellRefs = new Map<string, CellExport>()
+function setCellRef(uid: string, el: unknown) { if (el) cellRefs.set(uid, el as CellExport); else cellRefs.delete(uid) }
+async function hiRes(cv: HTMLCanvasElement, scale: number): Promise<CanvasImageSource | null> {
+  for (const cell of cellRefs.values()) {
+    const painted = await cell.hiRes(cv, scale)
+    if (painted) return painted
+  }
+  return null
+}
+async function exportImage(): Promise<string | null> {
+  const el = rootEl.value
+  if (!el) return null
+  el.classList.add('cc-light')
+  try { return await rasterPlotToImageURL(el, PAPER, hiRes) } finally { el.classList.remove('cc-light') }
+}
+defineExpose({ exportImage })
 </script>
 
 <template>
-  <div class="ppv">
+  <div ref="rootEl" class="ppv">
     <div class="ppv-ctrl cc-panel-controls">
       <div class="cc-row">
         <PopFamilySelect v-if="onRail" :options="familyOptions" v-model="railFamily" />
@@ -286,7 +310,7 @@ const tileStyle = (e: Ext) => {
           <!-- the uid, not the name: names run to two lines and push the maps down; the name is on hover -->
           <figcaption v-if="tiles.length > 1" v-tooltip.top="imageName(t.uid)" class="cc-fs-2xs cc-muted">{{ t.uid }}</figcaption>
           <div class="ppv-plot" :style="tileStyle(t.meta.extents)">
-            <GateScatterCell :points="layers[t.uid]!.base" :extents="t.meta.extents" :view-extents="t.meta.extents"
+            <GateScatterCell :ref="c => setCellRef(t.uid, c)" :points="layers[t.uid]!.base" :extents="t.meta.extents" :view-extents="t.meta.extents"
                              :x-ticks="t.meta.xTicks" :y-ticks="t.meta.yTicks"
                              :x-label="`X (${t.meta.unit})`" :y-label="`Y (${t.meta.unit})`" :hide-axis-labels="!!shared"
                              :pop-layers="layers[t.uid]!.popLayers" :show-pops="pops.length > 0 && !valueScale" :base-grey="greyBase"
@@ -309,6 +333,10 @@ const tileStyle = (e: Ext) => {
 /* flex: 1 (not height: 100%, which the panel body does not resolve): the grid must measure the PANEL,
    not its own content, or the map keeps whatever size it first had (ClusterMapView .uv, same rule) */
 .ppv { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+/* exporting: text with no colour of its own (the population key) inherits it from above the re-inked root,
+   and a control shown in the strip must not be caught halfway through a colour transition */
+.ppv.cc-light { color: var(--cc-text); }
+.ppv.cc-light :deep(*) { transition: none; }
 .ppv-frame input { width: 10rem; }
 .ppv-fps input { width: 5rem; }
 .ppv-fps .cc-readout { min-width: 2ch; text-align: right; }

@@ -1078,13 +1078,27 @@ def cluster_composition(X, var_names, method="leiden", num_clusters=5, resolutio
     """Cluster neighbourhood-composition rows (`clustRegions`): one row per cell, or per track when a
     run pools per track. k-means (fixed count, sklearn) or Leiden through `find_populations_on_distinct_rows` with no
     transform/normalisation — the rows are already fractions in [0, 1]. Returns an AnnData whose obs
-    `clusters` holds string codes and, with `create_umap`, `obsm['X_umap']`."""
+    `clusters` holds string codes and, with `create_umap`, `obsm['X_umap']`.
+
+    An all-zero row (no counted neighbour) has no composition, and zero lies nearest to an even mix, so
+    it is left out of the clustering: `clusters` missing, UMAP point NaN."""
     import anndata as ad
     import pandas as pd
     _log = log if callable(log) else (lambda _m: None)
     adata = ad.AnnData(np.asarray(X, dtype=np.float32))
     adata.var_names = [str(c) for c in var_names]
     adata.obs_names = [str(i) for i in range(adata.n_obs)]
+    linked = np.asarray(adata.X).any(axis=1)
+    if not linked.any():
+        raise ValueError("no row has a counted neighbour, so there is nothing to cluster")
+    if not linked.all():
+        from cecelia.utils.clustering_utils import _merge_fit_back
+        _log(f">> {int((~linked).sum())} of {len(linked)} rows have no counted neighbour — they get no region")
+        part = cluster_composition(adata.X[linked], var_names, method=method, num_clusters=num_clusters,
+                                   resolution=resolution, create_umap=create_umap, random_state=random_state,
+                                   log=log, run_env=run_env)
+        _merge_fit_back(adata, part, linked)
+        return adata
     if method == "kmeans":
         from sklearn.cluster import KMeans
         from cecelia.utils.clustering_utils import umap_rows
@@ -1122,7 +1136,8 @@ def broadcast_clusters(clustered, X, obs, inverse=None, labels=None):
     cell only, the rest NaN — the cluster map drops non-finite rows, so a track shows as ONE point.
     `labels` (per cell) overrides the row's region — a *Blended* window run, where a cell may carry
     another region than its window: the point then goes on the first cell whose region is the
-    window's, and a window with no such cell has none (REGION_WINDOWS_PLAN Decision 5)."""
+    window's, and a window with no such cell has none (REGION_WINDOWS_PLAN Decision 5). A row left out
+    of the clustering (no counted neighbour) gives its cells no region and no point."""
     import anndata as ad
     import pandas as pd
     n = X.shape[0]
@@ -1131,8 +1146,8 @@ def broadcast_clusters(clustered, X, obs, inverse=None, labels=None):
     for c in ("uID", "valueName", "label"):
         cells.obs[c] = np.asarray(obs[c])
     rows = np.arange(n) if inverse is None else np.asarray(inverse)
-    row_labels = clustered.obs["clusters"].astype(str).to_numpy()[rows]
-    cell_labels = row_labels if labels is None else np.asarray(labels).astype(str)
+    row_labels = clustered.obs["clusters"].astype(object).to_numpy()[rows]      # missing stays missing
+    cell_labels = row_labels if labels is None else np.asarray(labels).astype(str).astype(object)
     cells.obs["clusters"] = pd.Categorical(cell_labels)
     if "X_umap" in clustered.obsm:
         emb = np.asarray(clustered.obsm["X_umap"])

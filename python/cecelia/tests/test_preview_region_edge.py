@@ -120,6 +120,14 @@ class RegionEdgePreviewTest(unittest.TestCase):
         self.assertEqual(mask[50, 190], 0)
         self.assertEqual(out['derived']['regionCells'], int((self.cells['label'] < 10000).sum()))
 
+    def test_drift_padding_is_no_edge(self):
+        # #3433: the block's image starts at its own first cells; the frame snap reaches them, not the canvas
+        zarr_utils.write_valid_box(self.im_path, ['Y', 'X'], dict(Y=(0, H), X=(100, W)))
+        self.cells = _block(20, 180, 130, 220, 1)
+        _, mask = self._preview(None, close_um=30.0)
+        self.assertGreater(mask[100, 105], 0)                       # within 20 µm of the image's side: filled to it
+        self.assertEqual(int(mask[:, :96].max()), 0)                # nothing in the padding
+
 
 if __name__ == '__main__':
     unittest.main()

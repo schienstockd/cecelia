@@ -10,11 +10,18 @@
     { "showIf": { "distanceSource": "regionEdge", "maxInside": { "above": 0 } }, "text": "up to {maxInside} inside and " },
     { "showIf": { "distanceSource": "regionEdge", "maxOutside": ["0", "0.0"] }, "text": "{nBands} outside, then an open one." },
     { "showIf": { "distanceSource": "regionEdge", "maxOutside": { "above": 0 } }, "text": "up to {maxOutside} outside." },
-    " For each population ({pops}), its share of the cells in a band was compared with its share over all bands together, as a log2 ratio with 0.5 added to every count. A population rare in the image can therefore read as enriched in a band with few cells, even with none of its own there. Shares are of ",
-    { "showIf": { "referencePops": { "maxItems": 0 } }, "text": "all cells in the segmentations that hold counted cells." },
+    " For each population ({pops}), its share of the cells in a band was compared with its share over all bands together, as a log2 ratio",
+    { "until": "0.2.16", "showIf": {}, "text": " with 0.5 added to every count. A population rare in the image can therefore read as enriched in a band with few cells, even with none of its own there." },
+    { "from": "0.2.16", "showIf": {}, "text": " of the observed to the expected number of its cells, with 0.5 added to both." },
+    " Shares are of ",
+    { "showIf": { "referencePops": { "maxItems": 0 } }, "text": "all cells in the segmentations" },
+    { "until": "0.2.16", "showIf": { "referencePops": { "maxItems": 0 } }, "text": " that hold counted cells." },
+    { "from": "0.2.16", "showIf": { "referencePops": { "maxItems": 0 } }, "text": " of these populations." },
     { "showIf": { "referencePops": { "minItems": 1 } }, "text": "the reference cells ({referencePops}) and every counted cell." },
     { "showIf": { "distanceSource": "structure" }, "text": " Peak, centroid, width, onset and order were read from the shares, without the open band. In time-lapse images, distances were taken within a frame, a cell counted once per frame, and frames without a {structurePops} cell were left out." },
-    { "showIf": { "distanceSource": "regionEdge", "densityArea": "image" }, "text": " Peak, centroid, width, onset and order were read from the shares, without any open band. Densities are cells per band area in the image, padding from drift correction included." },
+    { "showIf": { "distanceSource": "regionEdge", "densityArea": "image" }, "text": " Peak, centroid, width, onset and order were read from the shares, without any open band. Densities are cells per band area in the image, padding from drift correction" },
+    { "until": "0.2.16", "showIf": { "distanceSource": "regionEdge", "densityArea": "image" }, "text": " included." },
+    { "from": "0.2.16", "showIf": { "distanceSource": "regionEdge", "densityArea": "image" }, "text": " outside the smallest box around each frame left out, unless the image was binned, cropped, flipped, projected, registered, resampled in Z or split into tissues afterwards." },
     { "showIf": { "distanceSource": "regionEdge", "densityArea": "tissue" }, "text": " Peak, centroid, width, onset and order were read from the density (cells per band area inside the tissue outline {tissueEdge}), or from the shares where no area was available, without any open band." },
     { "showIf": { "distanceSource": "regionEdge" }, "text": " In time-lapse images, a cell counted once per frame." }
   ],
@@ -115,7 +122,7 @@
       "multiple": true,
       "acrossSegmentations": true,
       "default": [],
-      "tip": "Shares are of these and the counted cells; empty = all cells where any is counted"
+      "tip": "Shares are of these and the counted cells; empty = all cells of the counted segmentations"
     },
     {
       "key": "bandWidth",

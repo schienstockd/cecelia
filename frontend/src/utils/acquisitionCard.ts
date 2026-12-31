@@ -7,7 +7,7 @@
  * - laser scanning: detectors per channel; grouped by Zeiss track or Leica sequence when the reader
  *   recorded which ran each channel, with each group's laser lines and power (the global power row
  *   then drops them); a lambda run collapses to one row; Airyscan adds its processing mode;
- * - widefield: the camera per channel;
+ * - widefield: the camera per channel (a `.czi` mixing camera and scanning tracks gets both tables);
  * - cyclic (PhenoCycler): one row per marker, by cycle, with its reagents and excitation band.
  * Pages: `acquisitionCardPages.ts`. docs/todo/MICROSCOPE_PROFILES_PLAN.md → P6, ACQUISITION_CARD_PLAN.md.
  */
@@ -41,8 +41,8 @@ export interface CardDetectorTable {
   groups: CardDetectorGroup[]
   cols: { lines: boolean; pinhole: boolean; airyscan: boolean; splitters: boolean }
 }
-/** A widefield channel's camera settings. `band` is the excitation → emission band when recorded. */
-export interface CardCameraChannel { channel: string; cube: CardCell; exposure: CardCell; gain: CardCell; lamp: CardCell; band: CardCell | null }
+/** A camera channel's settings. `band` is the excitation → emission band when either is recorded. */
+export interface CardCameraChannel { channel: string; dye: string | null; cube: CardCell; exposure: CardCell; gain: CardCell; lamp: CardCell; band: CardCell | null }
 /** One marker of a cyclic run (PhenoCycler). */
 export interface CardMarker { marker: string; clone: CardCell; reagent: CardCell; dye: string; band: CardCell; cube: CardCell; exposure: CardCell }
 export interface CardCycle { cycle: number; rows: CardMarker[] }
@@ -60,7 +60,7 @@ export interface AcquisitionCard {
   /** Every detector row (laser scanning), flat; `detectorTable` holds them grouped as printed. */
   detectors: CardDetector[]
   detectorTable: CardDetectorTable | null
-  /** Widefield: per-channel camera settings instead of `detectors` (which is then empty). */
+  /** The channels a camera recorded, which are then not in `detectors`; null when there are none. */
   camera: CardCameraChannel[] | null
   /** Cyclic: markers by cycle, instead of `camera`. */
   markers: CardCycle[] | null
@@ -235,7 +235,12 @@ export function acquisitionCard(img: CardImage, ctx: { projectUid: string; print
   const chName = (c: AcquisitionChannel) => img.channelNames?.[c.order - 1] || c.name || `Channel ${c.order}`
 
   const autoHV = acq.autoHV === true ? cell(autoHVItem(chans)) : null
-  const detectors: CardDetector[] = widefield ? [] : chans.map(c => ({
+  // Camera per channel, as the data-path panel and the import probe decide it (a `.czi` can mix camera
+  // and scanning tracks); the image's technology only when the settings record no camera.
+  const cameraAt = (i: number) => (acq.camera != null ? cameraChannel(acq, i) : widefield)
+  const camChans = cyclic ? [] : chans.filter(c => cameraAt(c.order - 1))
+  const scanChans = cyclic ? [] : chans.filter(c => !cameraAt(c.order - 1))
+  const detectors: CardDetector[] = scanChans.map(c => ({
     channel: chName(c), dye: c.dyePreset ?? '—', laser: c.laser ?? '—', detector: c.detector ?? '—',
     filter: file(c.emissionFilter),
     hv: autoHV ? null : c.hv != null ? { text: n(c.hv), source: 'file' } : NOT_RECORDED,
@@ -245,28 +250,37 @@ export function acquisitionCard(img: CardImage, ctx: { projectUid: string; print
     pinhole: c.pinholeAiry != null || c.pinholeUm != null ? file(pinholeText(c.pinholeAiry, c.pinholeUm)) : null,
     airyscan: c.airyscan ? file(c.airyscan) : null,
   }))
-  const table = widefield ? null : detectorTable(acq, chans, detectors)
-  const camera: CardCameraChannel[] | null = widefield && !cyclic ? chans.map(c => ({
-    channel: chName(c), cube: file(c.filterCube),
+  const table = scanChans.length ? detectorTable(acq, scanChans, detectors) : null
+  const camera: CardCameraChannel[] | null = camChans.length ? camChans.map(c => ({
+    channel: chName(c), dye: c.dyePreset ?? null, cube: file(c.filterCube),
     exposure: file(c.exposureMs != null ? `${n(c.exposureMs)} ms` : null), gain: file(c.gain != null ? n(c.gain) : null),
     lamp: file(c.illuminationIntensity != null ? n(c.illuminationIntensity) : null),
-    band: c.excitationFilter ? file(bandText(c)) : null,
+    band: c.excitationFilter || c.emissionFilter ? file(bandText(c)) : null,
   })) : null
 
   // Settings: every stage item that is neither measured (target table) nor one channel's (channel
   // table); a laser's power too when the channel table carries each channel's power.
   const powerInTable = detectors.some(d => d.lines?.some(l => l.text.includes('%')))
-  const settings = [...scannerRows(acq), ...lightPathStages(img).filter(st => !NOT_SETTINGS.has(st.key)).map(st => ({
+  // A line only camera channels used is not in the detector table, so its power stays here.
+  const cameraOnly = (l: NonNullable<typeof acq.lasers>[number]) => {
+    const ran = (c: AcquisitionChannel) => !!c.laserLines?.some(x => x.wavelengthNm === l.wavelengthNm && x.pct === l.transmissionPct)
+    return camChans.some(ran) && !scanChans.some(ran)
+  }
+  const lasers = powerInTable ? acq.lasers?.map(l => (cameraOnly(l) ? l : { ...l, transmissionPct: null })) : acq.lasers
+  const stages = lightPathStages({ ...img, acquisition: { ...acq, lasers } })
+  // a scanning technology has no camera stage: take the widefield one for its camera channels
+  if (camChans.length && !stages.some(st => st.key === 'camera')) {
+    const cam = lightPathStages({ ...img, acquisition: { ...acq, technology: 'widefield' } }).find(st => st.key === 'camera')
+    if (cam) stages.push({ ...cam, n: stages.length + 1 })
+  }
+  const settings = [...scannerRows(acq), ...stages.filter(st => !NOT_SETTINGS.has(st.key)).map(st => ({
     n: st.n, label: CARD_LABEL[st.title] ?? st.title,
     // a laser listed once per power it ran at reads as a duplicate once the powers are in the table
-    items: st.items.filter((i, k, all) => i.source !== 'measured' && i.channel == null && !(powerInTable && i.laser)
+    items: st.items.filter((i, k, all) => i.source !== 'measured' && i.channel == null && i.text !== ''
       && all.findIndex(o => o.text === i.text) === k),
   }))].filter(r => r.items.length > 0)
 
   const facts = img.cleanupFacts?.channels ?? []
-  // Camera per channel, as the data-path panel and the import probe decide it (a `.czi` can mix camera
-  // and scanning tracks); the image's technology only when the settings record no camera.
-  const cameraAt = (i: number) => (acq.camera != null ? cameraChannel(acq, i) : widefield)
   const targets: CardTarget[] = facts.map(f => {
     const c = chans[f.index]
     const kind = !cameraAt(f.index) && f.floor?.kind ? ZERO_KIND[f.floor.kind] : null

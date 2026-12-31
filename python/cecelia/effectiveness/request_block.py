@@ -59,12 +59,13 @@ _USER_LINE = re.compile(r'"type":\s*"user"')
 _LOCAL_COMMAND = re.compile(r"<command-name>|<local-command-(?:stdout|stderr|caveat)>|<bash-(?:input|stdout|stderr)>")
 #: A bare slash command (`/compact`) an older transcript kept as plain text, without the tags.
 _SLASH_ONLY = re.compile(r"\A\s*/[a-z][\w:-]*\s*\Z")
-#: A brief code wrote and opened an interactive session on (`claude "<brief>"`): judge-review's bug and
-#: rule-proposal briefs (`scripts/judge/review.py`). The session reads it as typed; it isn't the
-#: maintainer's ask. `test_judge_review` pins that every brief matches.
-GENERATED_BRIEF = re.compile(r"\A\s*Work (?:bug [B#]\d+|these \d+ bugs|rule proposal)\b"
+#: A brief code wrote and sent to a session as if typed; it isn't the maintainer's ask: judge-review's bug and
+#: rule-proposal briefs (`scripts/judge/review.py`), and what the recital console sends (`stranded.wrap_up_prompt`,
+#: `open_sessions.go_on`). `test_judge_review` and `test_work_list` pin that every one matches.
+GENERATED_BRIEF = re.compile(r"\A\s*(?:Finish the work left in this worktree \(|The computer was rebooted\. When this session|"
+                             r"Work (?:bug [B#]\d+|these \d+ bugs|rule proposal)\b"
                              r"[^\n]{0,200}?\bfrom the (?:weekly judge record of \d{4}-\d{2}-\d{2}|"
-                             r"judge's list of open issues)\b")
+                             r"judge's list of open issues)\b)")
 #: A pasted image (`[Image #2]`), or a screenshot `pixi run ask` names by path (`[Image: /…/clip.png]`).
 _IMAGE_REF = re.compile(r"\[Image(?: #\d+|: [^\]\n]+)\]")
 _USER_REPORT = re.compile(r"user[-_ ]?reports?\b", re.I)

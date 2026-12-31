@@ -54,3 +54,56 @@ function proximity_edge_placer(img::CciaImage, p)
     end
     place
 end
+
+# One segmentation's band areas, from the outline its own distances were measured on → `(; areas, nd, problem)`.
+function _edge_band_areas(img::CciaImage, p, bands, value_name::AbstractString)
+    none(problem) = (; areas = zeros(length(bands)), nd = 0, problem)
+    region = region_edge_shape(img, value_name, p.edgeName)
+    region === nothing && return none("noShape")
+    tissue = nothing
+    if p.densityArea == "tissue"
+        tissue, missing_outline = region_edge_outline(img, p.tissueEdge; prefer = [value_name])
+        tissue === nothing && return none(missing_outline)
+        # an outline around a population would cut the band areas to it while the counts stay whole
+        is_tissue_edge(img, p.tissueEdge; prefer = [value_name]) || return none("notTissue")
+    elseif region.box === nothing && region.t != [-1]
+        return none("oldOutline")          # a movie's: it doesn't say which part of the canvas is padding
+    end
+    band_of(s) = proximity_edge_band_index(s, p.bandWidth, p.nBands; max_inside = p.maxInside,
+                                           max_outside = p.maxOutside)
+    areas, problem = proximity_band_areas(region, tissue, length(bands), band_of)
+    (; areas, nd = length(region.axes), problem)
+end
+
+# The edge run's band areas and every record's density (`proximity_band_areas`) → `(; unit, problem)`:
+# the density unit, or `nothing` and why there is none — then the records carry no area and the waves
+# stay on share. Each population is divided by the areas around ITS segmentation's outline, the one its
+# distances are to; a population with no cell in a band whose segmentation has no outline gets no area.
+# Problem `"noShape"` = a run (edge or tissue outline) saved before shapes were.
+function _proximity_density!(records, img::CciaImage, p, bands, members)
+    nb = length(bands)
+    by_vn = Dict{String,Any}()
+    per_pop = Vector{Float64}[]
+    nds = Set{Int}(); why = "noShape"
+    for pop in p.pops
+        placed = unique(String[k[1] for (k, b) in members[pop] if b > 0])
+        length(placed) > 1 && return (; unit = nothing, problem = "severalOutlines")
+        vns = isempty(placed) ? String[last(s) for s in pop_segments([img], [pop])] : placed
+        a = isempty(vns) ? (; areas = zeros(nb), nd = 0, problem = why) :
+            get!(() -> _edge_band_areas(img, p, bands, first(vns)), by_vn, first(vns))
+        if a.problem === nothing
+            push!(nds, a.nd)
+        else
+            isempty(placed) || return (; unit = nothing, a.problem)
+            why = a.problem
+        end
+        push!(per_pop, a.areas)
+    end
+    isempty(nds) && return (; unit = nothing, problem = why)
+    length(nds) == 1 || return (; unit = nothing, problem = "axes")     # a 2D and a 3D outline: no one unit
+    nd = only(nds)
+    for (i, areas) in enumerate(per_pop)
+        proximity_add_density!(view(records, ((i - 1) * nb + 1):(i * nb)), areas, nd)
+    end
+    (; unit = nd == 3 ? "cells/mm³" : "cells/mm²", problem = nothing)
+end

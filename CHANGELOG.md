@@ -17,16 +17,26 @@ stack. Per-tag notes are also on the
 
 These change results when old work is re-run or re-opened:
 
+- **Import external tracks** (plugin): the Imaris template skips the 3 lines above the header by itself. If your file has none, set Skip rows to None.
 - **Split into tissues** finds a dim section beside a saturated speck and a tiny faint one, and ignores a steady ramp in the light. Re-run affected slides.
 - **Distance to region edge** rarely counts the image border as an edge any more where cells are sparse (over about 15 µm apart); distances were too short. Nor does it take in a thin layer of other cells between a population and the border. Re-run those.
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **Cluster regions** gives cells without neighbours no region. They were put with the evenly mixed neighbourhoods. Re-run it.
+- **Distance to region edge** no longer counts the empty border of a drift-corrected movie as an edge, and fills tears that run through a whole stack. Re-run it on those.
+- **One region edge name on two segmentations** keeps two outlines. Proximity profile divided one's cells by the other's areas. Re-run both edges, then the profile.
+- **Proximity profile density over the image** leaves out the empty border of a drift-corrected movie. The outer bands read too low. Re-run the edge, then the profile.
+- **Proximity profile enrichment** no longer reads above 0 where a rare population is absent, nor shifts when another population is empty. Values change slightly: re-run profiles you compare.
+- **Contacts within one population** measure the nearest other cell. Each cell touched itself, so all read as in contact. Re-run both contact steps.
+- **Contacts to a population that is now empty** are emptied when you re-run. The old ones stayed.
+- **Track measures, Motion dimensions on auto** keeps cells that move at random in Z in 3D; their speeds read about a fifth too low. Re-run Track measures (#3340).
 - **Approach index**: too large where a Z-stack's tracks were measured in 2D; re-run Track measures. After a pixel size change it is left out until you re-run contacts.
 - **AF correction, bleedthrough** is looked for in the whole stack; it could miss leaks in the last planes of large ones, and counted the border drift correction adds. Re-run those.
 - **Drift correction, Multi-lag** follows a sample that reverses every 2–3 frames; it left most of that motion in, as smoothing still does. Re-run those with smoothing at 0.
 - **AF correction, AF reference**: the empty border of a drift-corrected movie no longer shifts its threshold. It could erase nearly all signal, or leave autofluorescence in. Re-run those.
 - **AF correction on floating-point images** subtracts the background of images in 0–1, and no longer cuts values off at 255. Re-run those.
+- **Intensities measured on smoothed images** compare between images: each image's brightness factor is divided out. Re-run Smoothing, later steps and Measure on the whole set; redraw gates on intensity.
 - **Smoothing with *Gated*** no longer counts the empty border of a drift-corrected movie as noise-free, so movies that drifted are smoothed as much as those that didn't. Re-run those.
 - **Smoothing with *Farneback*, and Flow-based registration,** now follow motion in dim images, and in images with values in 0–1. Both left them almost unmoved before. Re-run those.
 - **Flow-based registration, Within-stack alignment, Bin, Resample Z, Bit depth, projections and staining-cycle registration** round to whole counts instead of cutting the fraction off. Too-large sums clip. Re-run dim images.
@@ -70,10 +80,18 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Population positions exported from a dark theme** has dark axis names and grey cells. They were nearly invisible on white (#2988).
+- **Summary plots and the cluster heatmap flag clusters picked before a re-run**, exported images and legends too: the values may be of other cells. Pick them again.
+- **Methods report flags clusters picked before a re-run**: the cluster numbers may now be other groups. Pick them again, then export again (#3027).
+- **Population lists in task forms and Batch movies** follow populations added, renamed or deleted elsewhere while they are open.
+- **A plugin beside its fork** no longer runs the other's Julia code: tasks whose struct, helper or constant another module defines differently are refused. Rename it in one.
+- **Import from Immunemap** warns when timestamps are irregular throughout; speeds took the file's nominal step silently. To flag imported ones, add the video to a new set.
 - **Methods reports name channels properly**: a filter on clipped voxels or intensity names its channel, not the channel's number. A channel used as a measure keeps its capitals. Export again.
+- **Save as figure keeps the view's turn**: a view turned by 90°, 180° or 270° was saved straight. Save such figures again.
 - **Branch plots across images** match channels by name. Images with different channel orders had different markers under one name. A missing channel now gives an error.
 - **Track measures with Force recompute off** recompute when Motion dimensions, Window, pixel size, frame interval or contact distances changed. They kept the old values.
 - **Dragging the Analysis board's column or row slider** down and back no longer loses plots.
+- **Chains page** says when a run or the chain list is loading or failed. After *Run chain*, Live shows the new run starting, not the previous one.
 - **A step dragged into a chain** lands under the pointer, not to the left of it.
 - **Splitting a cell after a multi-pass segmentation** keeps its `pass`: the new part no longer drops out of populations filtered on it. Cells split before this stay as they are.
 - **Correcting tracks removes motifs found on the old ones**, as it does HMM states. Motif plots mixed old and new tracks; run Motif discovery again after a correction.
@@ -84,9 +102,11 @@ These change results when old work is re-run or re-opened:
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
 - **Cluster cells, tracks and regions, and Motif discovery, say that one large group can split into several**, which is likely when it holds most of the data. Results are unchanged.
 - **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
-- **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division. Keep *Prob. to assign track* under 1, which crashes the run (#3437).
-- **Methods text for Cell contacts (points) and Proximity profile** states two limits: a cell in both populations touches itself (#3440), and rare cells can look enriched in small bands (#3441).
-- **Methods text for Distance to region edge** says when the image border counts as an edge: drift padding, and sparse cells in runs before this release. Check text written from it (#3432).
+- **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division.
+- **Tracking with *Prob. to assign track* at 1**, the highest value the form offers, runs. It crashed and wrote no tracks (#3437).
+- **Track plots with *pool to groups*** keep every track of a population picked in two segmentations. Tracks sharing an id were dropped, their headings overlaid (#3359).
+- **Methods text for Cell contacts (points) and Proximity profile** states two limits of older runs: a cell in both populations touches itself, and rare cells can look enriched.
+- **Methods text for Distance to region edge** says when the image border counted as an edge in older runs: sparse cells and drift padding. Check text written from it (#3432).
 - **Methods describes tracking of a whole segmentation**: with no population picked, the report only said the step was run.
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
 - **Methods report counts only the corrections still in your data**: edits a later segmentation or tracking replaced were counted too. Export again (#3204).
@@ -98,6 +118,7 @@ These change results when old work is re-run or re-opened:
 - **Find leads and the Methods report** take the "mostly" threshold into account: one that differs between images is an open question, and a changed one is stated.
 - **Claim checks on a crop, copy, bin, projection or registration** list the cleanup done on the image it was made from. They said none was done (#3355).
 - **Gate checks across a set** no longer warn about the populations *Detect aggregates* makes. The next check clears old warnings (#3357).
+- **Windows: reading a project file while it is being saved** is tried again. A chain run could show as "not found", or an image as having no past runs.
 
 ## [0.2.15] — 2026-12-23
 

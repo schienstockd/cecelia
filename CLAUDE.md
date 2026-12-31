@@ -337,6 +337,13 @@ minor, its slug alone is not enough; a choice kept on purpose says why (by desig
 blocks a `gh pr create|edit` body with an unpointed "left as is / out of scope / pre-existing /
 not in this PR" line (`.claude/hooks/pr_leftovers.py`).
 
+**Agents: "merge when green" ends the session.** Said by the maintainer, it means they are done with it. So before you set
+the PR to merge, settle what is left: fix the small things in it, file a wrong result as above, file a part of the request
+you did not do with `gh issue create` (one short issue), and drop the rest. After the merge, end with what landed: no question,
+no list of follow-ups, no offer. Only what stops the merge and needs them goes in a last line `NEEDS YOU: <the decision>`. Work that has to wait for
+the merge (updating a checkout, say) runs behind a background command that waits for it. The night scheduler closes the
+session after 3 idle hours, window included ([`docs/DEV.md`](docs/DEV.md) → *Sessions close when you are done with them*).
+
 **Agents: ask before every commit and before opening/pushing a PR — explicitly, each time; don't
 commit or push proactively.** A "go ahead" to do the work is not approval to commit it.
 
@@ -392,7 +399,7 @@ blocks a message with no stamp, or one stamped for a different change.
 
 - **Fanout audit** catches **case-F fix drift** — a fix that leaves other divergent call sites broken.
 - **Convention check** catches **convention drift** — a new helper/component/endpoint that duplicates an existing canonical or skips an existing framework, an untyped shape where an enum/struct exists, and comment content in the wrong home (`**wrong home**`, outcome-tagged like `**should reuse**`).
-- **Result review** catches **silent wrong results** — a change that makes a number, a cell set, a channel or a unit wrong with no error. It runs only when the diff touches a result path (`docs/ai-assist/RESULT_REVIEW.md`), in a copy of the staged tree, and reproduces what it can. A `**reproduced**` finding needs a tag: commit its repro as a test carrying `RESULT-REVIEW: <slug>` and fix the code in place, never the reviewer's test. The hook blocks a commit that changes such a test unless it tags the slug `false_positive`, which goes to the maintainer. `--claim` is what it is told the change is for, marked unverified. Rounds that keep reproducing new made-up inputs against the same function (recital prints `_Repeat probing: …_`) → stop adding branches: `RESULT_REVIEW.md` → *When rounds don't converge*.
+- **Result review** catches **silent wrong results** — a change that makes a number, a cell set, a channel or a unit wrong with no error. It runs only when the diff touches a result path (`docs/ai-assist/RESULT_REVIEW.md`), in a copy of the staged tree, and reproduces what it can. A `**reproduced**` finding needs a tag: commit its repro as a test carrying `RESULT-REVIEW: <slug>` and fix the code in place, never the reviewer's test. The hook blocks a commit that changes such a test unless it tags the slug `false_positive`, which the nightly judge then checks. `--claim` is what it is told the change is for, marked unverified. Rounds that keep reproducing new made-up inputs against the same function (recital prints `_Repeat probing: …_`) → stop adding branches: `RESULT_REVIEW.md` → *When rounds don't converge*.
 - **Plan review** catches **plan drift** — a parked plan (`docs/todo/*_PLAN.md`) whose account of the code is wrong (`**wrong claim**`), that rebuilds what exists or another plan designs (`**already exists**`), or whose decision, null or kill criterion fails at its own goal (`**design flaw**`); all three need a tag. A fresh read-only session, run only when the diff adds to a plan. **Run it before presenting a plan, not only at commit** — `docs/ai-assist/PLAN_REVIEW.md`.
 - **Inventory check** (mechanical) catches **inventory drift** — a new shared file no `docs/inventory/*.md` names, or a new route missing from `docs/API.md` → *Route index*.
 - **Maintainability lint** (mechanical) catches a task file pushed past 200 lines, incident history (dataset uids, dated authorship, phase codes, commit SHAs) in new comments, a `RESULT-REVIEW:` marker outside a file header or with an unparseable slug, a new test line reaching a fixture by path instead of `fixture_for`, and a hand-rolled shape with a canonical helper (`REUSE_RULES`: non-atomic write, own `git` subprocess, hand-built image path, `<table>`, …) — `docs/MAINTAINABILITY.md`. The reuse rules also run on every Edit/Write (`.claude/hooks/check_reuse_on_write.py`, exit 2 with the fix); a deliberate use carries `MAINT-EXEMPT: <reason>`.
@@ -433,10 +440,8 @@ catches a new shared file or route the next session's discovery grep won't find;
 lint catches the file-size and comment-history rules at write time. See
 [`docs/DEV.md`](docs/DEV.md) → *Commits*.
 
-**Convention-check is advisory for now**: findings land in the reservations recital and the
-effectiveness log, but do not block a commit. Locked decision #4 in
-`docs/todo/CONVENTION_CHECK_PLAN.md` — flip to hard-required once the effectiveness log shows the
-FP rate is tolerable. The reservations recital itself and its tail lines are hard from day one.
+**Convention-check findings need a tag too**: the hook blocks a commit whose `**should reuse**` or
+`**wrong home**` finding has none. `**potential duplicate**` is advisory.
 
 **Per-finding outcome tag — required, enforced by a pre-commit hook.** Every finding recital gives a
 `[slug]` must carry an outcome tag. Preferred form is the slug-paired `[<slug>: <outcome>]` — copy the slug printed by

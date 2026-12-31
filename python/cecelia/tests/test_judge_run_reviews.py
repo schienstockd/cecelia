@@ -112,6 +112,12 @@ class ToTheListTest(_Fixture):
         self.assertEqual({load_judge("record").bug_location(b) for b in self.bugs},
                          {"run review · guide · d01", "run review · platform · m01"})
 
+    def test_its_fix_brief_reads_the_reviews_cause_apart_from_the_shared_one(self):
+        rv = load_judge("review")
+        self.assertEqual({(b["cause"], b["shared_cause"]) for b in self.bugs}, {("guide", None), ("platform", None)})
+        for b in self.bugs:
+            self.assertNotIn("Cause:", rv.fix_brief({"bugs": self.bugs}, b))
+
     def test_a_second_night_files_nothing_new(self):
         self.intake()
         self.assertEqual(len(self.github.rows), 2)

@@ -1,13 +1,12 @@
-// Edit mode's Tracks strip put together as the viewer window does (bar, tools, lines, panel), against a stand-in
+// Edit mode's Tracks strip put together as the viewer window does (bar, row, lines), against a stand-in
 // server that answers with what the real one said (`trackCases.json`, held to it by api/test/suite/track_edits_cases.jl).
 import { afterEach, beforeEach, expect, vi } from 'vitest'
-import { h, ref, shallowRef } from 'vue'
+import { h, ref, shallowRef, toHandlers } from 'vue'
 import { mountInto } from './mount'
 import VwEditBar from '../../components/viewerWindow/VwEditBar.vue'
 import VwEditOverlay from '../../components/viewerWindow/VwEditOverlay.vue'
-import VwEditPanel from '../../components/viewerWindow/VwEditPanel.vue'
-import VwTrackBox from '../../components/viewerWindow/VwTrackBox.vue'
-import VwTrackFlags from '../../components/viewerWindow/VwTrackFlags.vue'
+import VwEditRow from '../../components/viewerWindow/VwEditRow.vue'
+import VwUpdateMeasures from '../../components/viewerWindow/VwUpdateMeasures.vue'
 import VwTrackOverlay from '../../components/viewerWindow/VwTrackOverlay.vue'
 import { useVwTrackChanges } from '../../composables/useVwTrackChanges'
 import { useVwEditMode } from '../../composables/useVwEditMode'
@@ -105,7 +104,7 @@ export function useTrackEditServer() {
 export async function openTracks(over: { nZ?: number } = {}) {
   const m = { nT: 6, nC: 1, nZ: over.nZ ?? 1, nX: 60, nY: 40, bytesPerVoxel: 2, slabBytes: 0, contrastSource: 'sampled', voxelUm: [VOX, VOX, 3],
     calibrated: { xy: true, z: false, t: false }, spaceUnit: null, frameIntervalMin: null, channels: [], labelEditSeqs: { A: net.seq } } as unknown as ViewerMeta
-  const t = ref(0), z = ref(0), meta = ref<ViewerMeta | null>(m), canvas = shallowRef<HTMLCanvasElement | null>(null)
+  const on = ref(true), t = ref(0), z = ref(0), meta = ref<ViewerMeta | null>(m), canvas = shallowRef<HTMLCanvasElement | null>(null)
   const heard: ((d: Body) => void)[] = [], ended: ((d: Body) => void)[] = [], ran: Body[] = [], reread = { n: 0 }
   const cam = ref<OrbitCamera>(fitCamera(extentUm(m, 1), SIZE.w / SIZE.h))
   let e!: ReturnType<typeof useVwEditMode>
@@ -114,31 +113,24 @@ export async function openTracks(over: { nZ?: number } = {}) {
     vi.spyOn(ws, 'on').mockImplementation((type, f) => { if (type === 'labels:edited') heard.push(f as never); if (type === 'task:status') ended.push(f as never) })
     vi.spyOn(ws, 'send').mockImplementation(msg => { ran.push(msg as Body); return true as never })
     const changes = useVwTrackChanges({ projectUid: 'p', imageUid: 'i', seqs: () => meta.value?.labelEditSeqs })
-    e = useVwEditMode({ projectUid: 'p', imageUid: 'i', on: ref(true), t, z, shown: () => true, meta,
+    e = useVwEditMode({ projectUid: 'p', imageUid: 'i', on, t, z, shown: () => true, meta,
       cam, canvas, canvasSize: ref(SIZE), mode: ref('plane'), labelName: ref('A'),
       zWindowActive: ref(false), otherMask: () => false, slabLevel: ref(0), renderNX: ref(60), renderNY: ref(40), setZ: v => { z.value = v }, setT: v => { t.value = v },
       redraw: () => {}, changes, onTracks: ended => { if (ended) reread.n++ }, leave: () => {}, imageName: () => 'movie' })
     const tk = e.track
-    return () => h('div', { class: 'track-strip', style: 'width:850px;background:var(--cc-bg)' }, [
-      h(VwEditBar as never, { pending: e.state.value?.pending ?? 0, saving: e.waiting.value > 0, canUndo: e.canUndo.value, canRedo: e.canRedo.value,
-        strip: tk.strip.value, timed: true, 'onUpdate:strip': tk.setStrip, onUndo: e.undo, onRedo: e.redo }),
-      h('div', { style: 'display:flex' }, [
-        h('div', { style: `position:relative;width:${SIZE.w}px;height:${SIZE.h}px;background:#000` }, [
-          h('canvas', { ref: canvas, style: 'display:block;width:100%;height:100%' }),
-          h(VwTrackOverlay, { matrix: e.matrix.value, size: SIZE, ...tk.drawn.value, plane: z.value, zTol: 1 }),
-          h(VwEditOverlay as never, { matrix: e.matrix.value, strokes: e.strokes.value, brush: e.brushAt.value, ghost: null, hint: e.hint.value,
-            ...e.tools.value, onTool: e.pickTool })]),
-        h('div', { style: 'width:250px;padding:10px;background:var(--cc-surface-1)' }, [
-          h(VwEditPanel as never, { valueName: 'A', keepNeighbours: true, brush: null, state: e.state.value, blocked: e.blocked.value,
-            selected: e.selected.value, cell: e.cell.value, stack: false, note: e.note.value, images: ['default'], image: 'default',
-            updating: e.updating.value, saving: e.waiting.value > 0, tracks: tk.on.value, drawing: tk.tool.value === 'draw', canRetire: tk.canRetire.value,
-            onMerge: e.merge, onRetire: tk.retire, onUpdate: e.update,
-            question: e.question.value, onUpdateAnyway: e.updateAnyway, onGoBack: e.goBack },
-            { default: () => [h(VwTrackFlags, { ...tk.flags.box.value, onGo: tk.flags.go, onAnswer: tk.flags.answerCurrent, onAgain: tk.flags.again }), h(VwTrackBox, { ...tk.box.value, onGiveBack: tk.giveBack, onTakeOut: tk.takeOut, onRemove: tk.removeTrack, onSplit: tk.splitOutline, onStart: tk.startTrack, onAdd: tk.addCell })] })]),
-      ])])
+    return () => h('div', { class: 'track-strip', style: 'width:900px;background:var(--cc-bg)' }, [
+      h(VwEditBar, { ...e.bar.value, ...toHandlers(e.barOn) } as never, { default: () => h(VwUpdateMeasures, { ...e.updateBox.value, ...toHandlers(e.updateOn) } as never) }),
+      h(VwEditRow, { ...e.row.value, ...toHandlers(e.rowOn) } as never),
+      h('div', { style: `position:relative;width:${SIZE.w}px;height:${SIZE.h}px;background:#000` }, [
+        h('canvas', { ref: canvas, style: 'display:block;width:100%;height:100%' }),
+        h(VwTrackOverlay, { matrix: e.matrix.value, size: SIZE, ...tk.drawn.value, plane: z.value, zTol: 1 }),
+        h(VwEditOverlay as never, { matrix: e.matrix.value, strokes: e.strokes.value, brush: e.brushAt.value, ghost: null, hint: e.hint.value, note: e.note.value })]),
+      ])
   } })
   await vi.waitFor(() => { expect(e.ready.value).toBe(true); expect(e.waiting.value).toBe(0) })
-  const button = (name: string) => [...host.querySelectorAll('button')].find(b => (b.textContent ?? '').trim().startsWith(name)) as HTMLButtonElement
+  /** the strip, and a popover open at it */
+  const places = () => [host, ...document.querySelectorAll<HTMLElement>('.cc-popover')]
+  const button = (name: string) => places().flatMap(p => [...p.querySelectorAll('button')]).find(b => [b.textContent, b.getAttribute('aria-label')].some(x => x?.trim().startsWith(name))) as HTMLButtonElement
   const px = (x: number, y: number): [number, number] => {      // a level-0 pixel, where it is on the page
     const [a, b, c, d, ox, oy] = e.matrix.value!, r = canvas.value!.getBoundingClientRect()
     return [r.left + a * x + c * y + ox, r.top + b * x + d * y + oy]
@@ -149,10 +141,10 @@ export async function openTracks(over: { nZ?: number } = {}) {
     await e.enqueue(async () => {}); await vi.waitFor(() => expect(e.waiting.value).toBe(0)); await e.enqueue(async () => {}); await e.track.fresh()
   }
   const u = {
-    e, t, z, cam, host, button, settle, meta, ran, heard, px, reread, ended: () => ended.forEach(f => f({ taskId: 'other', imageUid: 'i', status: 'done' })),
+    e, on, over: over_, t, z, cam, host, button, settle, meta, ran, heard, px, reread, ended: () => ended.forEach(f => f({ taskId: 'other', imageUid: 'i', status: 'done' })),
     /** the scan of the tracks as they are now has been answered */
     scanned: () => vi.waitFor(() => expect(e.track.flags.box.value).toMatchObject({ state: 'known' })),
-    text: () => host.textContent!.replace(/\s+/g, ' '),
+    text: () => places().map(p => p.textContent).join(' ').replace(/\s+/g, ' '),
     hint: () => host.querySelector('.vw-edit-hint')?.textContent ?? '',
     tool: (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.vw-edit-tool')].find(b => b.textContent!.startsWith(name))!,
     key: (k: string, o: KeyboardEventInit = {}) => e.onKey(new KeyboardEvent('keydown', { key: k, ...o })),

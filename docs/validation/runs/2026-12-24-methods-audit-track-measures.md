@@ -19,6 +19,10 @@ with every approach column present; the approach index divides by the 3D path, a
 contact distances were measured at an earlier pixel size.
 Rows 10 and 25 describe the code as audited.
 
+**Since then (2026-12-29):** #3340 is fixed: auto leaves Z out only when at least half of its step variance is
+jitter, told from random motion by the autocorrelation two steps apart. The Methods sentence, the tip and the
+form advisory say so, and runs up to 0.2.15 keep the old caveat. Rows 6, 17 and 23 describe the code as audited.
+
 An audit runs nothing, so there is no command, data or numbers section: the planted checks it ran are
 named in the tables, and the ones worth keeping are tests.
 
@@ -28,7 +32,7 @@ Functions by span, callees included; spec fields by value.
 
 ```methods-audit
 task: tracking.track_measures
-6be2af3a22a5  app/src/tasks/tracking/track_measures.json#methodsText
+29ed224cd038  app/src/tasks/tracking/track_measures.json#methodsText
 e7d0f593728a  app/src/tasks/tracking/track_measures.json#purpose
 a22b18f7aef4  app/src/tasks/tracking/track_measures.json#useWhen
 d75fffb3ce25  app/src/tasks/tracking/track_measures.json#notWhen
@@ -37,8 +41,8 @@ d75fffb3ce25  app/src/tasks/tracking/track_measures.json#notWhen
 35a42fd6c473  app/src/tasks/tracking/track_measures.json#params.label
 646a82c4f98b  app/src/tasks/tracking/track_measures.json#params.default
 f53014c3e773  app/src/tasks/tracking/track_measures.json#params.unit
-5c6a1d55a264  app/src/tasks/tracking/track_measures.json#params.tip
-fbfd303ed95a  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
+d6739c9d009c  app/src/tasks/tracking/track_measures.json#params.tip
+8b1246332c9e  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
 eddab9eae2ab  app/src/tasks/tracking/bayesian_track_measures.json#purpose
 f3d8028e3109  app/src/tasks/tracking/bayesian_track_measures.json#useWhen
 19783c9030f9  app/src/tasks/tracking/bayesian_track_measures.json#notWhen
@@ -49,7 +53,8 @@ ec9c315a0a8e  app/src/tasks/tracking/track_measures.jl:_load_tracks_with_labels
 ce67f6ebe7c1  app/src/tasks/tracking/track_measures.jl:_track_measures_cached
 f985d2e95d89  app/src/tasks/tracking/track_measures.jl:_collapse_to_2d
 8a072a72b631  app/src/tasks/tracking/track_measures.jl:_lag1
-8ccd3d342f78  app/src/tasks/tracking/track_measures.jl:_detect_motion_dims
+3071f82e3296  app/src/tasks/tracking/track_measures.jl:_detect_motion_dims
+a3a9e248ddf0  app/src/tasks/tracking/track_measures.jl:_z_jitter
 7a5f0e1eb96a  app/src/tasks/tracking/track_measures.jl:detect_motion_dims
 6a3bf983461a  app/src/tasks/tracking/track_measures.jl:_motion_dims_from_axes
 ebd79255c25d  app/src/tasks/tracking/track_measures.jl:_run_task

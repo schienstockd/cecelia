@@ -16,7 +16,7 @@ flowchart LR
   components_lightPath["components/lightPath<br/><small>6 files · 0.3k lines</small>"]
   components_plots["components/plots<br/><small>41 files · 10.7k lines</small>"]
   components_viewerWindow["components/viewerWindow<br/><small>29 files · 3.4k lines</small>"]
-  composables["composables<br/><small>83 files · 9.3k lines</small>"]
+  composables["composables<br/><small>83 files · 9.4k lines</small>"]
   directives["directives<br/><small>2 files · 0.1k lines</small>"]
   lib__flat_["lib (flat)<br/><small>40 files · 4.0k lines</small>"]
   lib_guides["lib/guides<br/><small>25 files · 4.5k lines</small>"]
@@ -48,7 +48,7 @@ flowchart LR
   modules -->|50| plots
   modules -->|46| components_canvas
   utils_viewer -->|43| utils__flat_
-  components_viewerWindow -->|40| components__flat_
+  components_viewerWindow -->|41| components__flat_
   components_canvas -->|39| stores
   composables -->|35| utils_viewer
   components__other_ -->|32| utils__flat_
@@ -69,17 +69,17 @@ flowchart LR
 | **components/canvas** |  | 50 | 2 | · |  | 21 |  | 32 |  | 4 |  |  | 2 | 51 | 39 |  | 117 | 2 |
 | **components/lightPath** |  |  |  |  | · |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **components/plots** |  | 30 |  | 2 |  | · |  | 60 |  | 6 |  |  |  | 103 | 31 |  | 83 | 3 |
-| **components/viewerWindow** |  | 40 | 2 |  |  | 1 | · | 7 |  | 3 |  |  |  | 3 | 15 |  | 24 | 18 |
+| **components/viewerWindow** |  | 41 | 2 |  |  | 1 | · | 6 |  | 3 |  |  |  | 3 | 15 |  | 24 | 18 |
 | **composables** |  |  |  |  |  |  |  | · |  | 6 |  |  |  | 14 | 91 |  | 155 | 35 |
 | **directives** |  |  |  |  |  |  |  |  | · |  |  |  |  |  |  |  | 3 |  |
 | **lib (flat)** |  |  |  |  |  |  |  |  |  | · |  |  |  |  | 1 |  | 12 |  |
 | **lib/guides** |  |  |  | 1 |  |  |  |  |  | 4 | · |  | 1 |  |  |  | 4 |  |
 | **lib/webgpu** |  |  |  |  |  |  |  |  |  |  |  | · |  |  |  |  | 27 |  |
-| **modules** |  | 138 | 1 | 46 |  | 11 | 26 | 81 |  | 18 |  | 3 | · | 50 | 106 | 20 | 179 | 20 |
+| **modules** |  | 138 | 1 | 46 |  | 11 | 26 | 81 |  | 18 |  | 3 | · | 50 | 106 | 20 | 179 | 19 |
 | **plots** |  |  |  |  |  |  |  |  |  | 1 |  |  |  | · |  |  | 24 | 1 |
-| **stores** | 1 |  |  |  |  |  |  | 4 |  | 12 | 4 |  |  | 2 | · | 1 | 99 | 9 |
+| **stores** | 1 |  |  |  |  |  |  | 5 |  | 12 | 4 |  |  | 2 | · | 1 | 99 | 9 |
 | **tasks** |  | 22 | 1 |  |  |  |  | 7 |  | 9 |  |  |  |  | 20 | · | 62 | 1 |
-| **utils (flat)** |  |  |  |  |  |  |  | 1 |  | 19 | 14 | 1 |  | 24 | 12 | 11 | · | 2 |
+| **utils (flat)** |  |  |  |  |  |  |  | 1 |  | 19 | 14 | 1 |  | 25 | 12 | 11 | · | 2 |
 | **utils/viewer** |  |  |  |  |  |  |  |  |  | 2 |  |  |  | 2 | 5 |  | 43 | · |
 
 </details>

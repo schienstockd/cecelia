@@ -58,7 +58,7 @@ _leads_running(uid) = lock(() -> get(_LEADS_RUNS, String(uid), nothing), _LEADS_
 
 # ── The ledger ───────────────────────────────────────────────────────────────────────────────────────
 # `<project>/leads/<run>.jsonl`, append-only. Run ids sort by time, so the files do. Rows, by `row`:
-#   start   {runId, setUid, setName, model, at, by}
+#   start   {runId, setUid, setName, model, at, by, data}     `data`: `lead_data_stamp`, what the set held
 #   compare {id: "c7", at} + lead_comparison_dict     what the chance rule counts
 #   refused {at, asked, code, reason}                 kept, never counted. `code`: `LeadRefusal`, or `engine` for a crash
 #   gap     {at} + leads/gaps.jl                      what could not be tested, never counted
@@ -75,6 +75,7 @@ _leads_log!(uid, run_id, row) = append_jsonl!(_leads_path(uid, run_id), [_json_s
 _leads_rows(uid, run_id)::Vector{Dict{String,Any}} =
     Dict{String,Any}[JSON3.read(JSON3.write(r), Dict{String,Any}) for r in read_jsonl(_leads_path(uid, run_id))]
 _leads_of(rows, kinds...) = filter(r -> r["row"] in kinds, rows)
+_leads_compared(runs) = reduce(vcat, (_leads_of(r.rows, "compare") for r in runs); init = Dict{String,Any}[])
 _leads_count(rows) = length(_leads_of(rows, "compare", "match"))
 
 """Every run on a set, oldest first: `(; id, rows)` from its ledger."""
@@ -316,12 +317,17 @@ function leads_start(uid::AbstractString, set_uid::AbstractString; model::Abstra
     try
         design, measures = experiment_design(set), lead_measures(set)
         dropped = leads_dropped(uid, set_uid)
+        data = lead_data_stamp(set)
+        # only runs on the data as it is now: a mouse added or a gate redrawn can turn every earlier answer
+        same = filter(r -> get(r.rows[1], "data", "") == data, leads_runs(uid, set_uid))
+        shown = Set{String}(x["key"] for e in _leads_entries(uid, set_uid) if any(r -> r.id == e.leads["runId"], same) for x in e.leads["leads"])
+        settled = leads_settled(_leads_compared(same), shown)
         pops = _leads_set_pops(uid, measures)
-        prompt = leads_find_prompt(; set_name = set.name, set_uid, design, ready, pops, measures, dropped,
+        prompt = leads_find_prompt(; set_name = set.name, set_uid, design, ready, pops, measures, dropped, settled,
                                    warnings = _leads_warning_line.(_leads_warnings(uid, set)))
         dropped_keys = Set{String}(d["key"] for d in dropped)
         _leads_log!(uid, run.id, Dict{String,Any}("row" => "start", "runId" => run.id, "setUid" => set_uid, "setName" => set.name,
-                                                  "model" => run.model, "by" => author_stamp()))
+                                                  "model" => run.model, "by" => author_stamp(), "data" => data))
         config = _write_observer_mcp_config(; leads_run = run.id)
         finished, status, why = _leads_turn!(run) do on_done
             kiwi_start_turn(uid, prompt; model = run.model, system_prompt = leads_find_system_prompt(uid),
@@ -388,9 +394,8 @@ function _leads_finish!(run::LeadsRun, set::CciaSet, measures, claims, reply, us
     uid = run.project
     rows() = _leads_rows(uid, run.id)
     earlier = [r for r in leads_runs(uid, run.set) if r.id != run.id]
-    compared(rs) = reduce(vcat, (_leads_of(r.rows, "compare") for r in rs); init = Dict{String,Any}[])
     mine = _leads_of(rows(), "compare")
-    judged = leads_judge(claims, mine, vcat(compared(earlier), mine))
+    judged = leads_judge(claims, mine, vcat(_leads_compared(earlier), mine))
     why = isempty(judged.leads) ? "" : _leads_second_look!(run, set, measures, judged.leads, usage)
     why === nothing && return nothing
     asked = _leads_ask_gaps!(run, set, measures, usage)
@@ -422,7 +427,7 @@ function _leads_finish!(run::LeadsRun, set::CciaSet, measures, claims, reply, us
         "distinct" => judged.distinct,
         "secondLook" => Dict{String,Any}("done" => isempty(why) && !isempty(judged.leads), "error" => why),
         "couldNotTest" => unique(_leads_gap_line(g, cols, noun) for g in gaps if leads_gap_shown(g)),
-        "gapsAsked" => Dict{String,Any}("done" => isempty(asked.error), "error" => asked.error),
+        "gapsAsked" => Dict{String,Any}("done" => isempty(asked.error), "error" => asked.error), "lookedAt" => leads_looked_at(mine),
         "note" => _leads_states_amount(note, String[]) ? "" : note, "leads" => judged.leads, "notHeld" => judged.not_held)
     meta = _json_safe(meta)
     _leads_enter!(run, LEADS_WRITING) || return nothing

@@ -223,8 +223,8 @@ creates a track by hand (see correction, below) must follow that convention; wri
     in frames is the chance that it is spurious; a high rate can leave a short piece unjoined, and only
     `minTimepoints` removes it. `minTimepoints` counts detections, not the frames between them. A daughter whose
     parent was too short keeps no parent.
-  * **`probToAssign` 1 crashes the run** (#3437). It makes btrack's probability of *not* assigning 0 ✓, which
-    btrack refuses, and the process then aborts. The highest value that works is 0.99.
+  * **`probToAssign` sets btrack's probability of *not* assigning**, (1 − p) × 0.0999, never under 0.0001 ✓:
+    btrack refuses 0 and the process then aborts, so 1 runs at that floor.
   * **Same input, same tracks.** Nothing is random.
 - **Centroid axis order.** `obsm['spatial']`/`uns['spatial_cols']` are skimage order:
   2D = `(y, x)`, 3D = `(z, y, x)`. The runner maps these to btrack `x/y/z` by dimensionality.
@@ -377,8 +377,11 @@ time_step)` (`track_measures.jl`, **cached by the h5ad mtime**) decides by testi
 - **per-axis lag-1 velocity autocorrelation** — a migratory axis is persistent (`> 0`); a jitter axis
   is anti-persistent (`≤ 0`). Primary signal (works for float *or* quantized centroids — note z is a
   float regionprops centroid, ~⅓ integer on thin stacks, so an "is-integer" test would be unreliable).
-- **directional persistence** (mean `cos` turning angle) in 3D vs in-plane — collapse if 3D drops far
-  below in-plane.
+- **directional persistence** (mean `cos` turning angle) in 3D vs in-plane — z keeps 3D at high
+  confidence only if 3D stays close to in-plane.
+- **how much of z's steps is jitter** (`_z_jitter`), from z's autocorrelation at lag 1 and 2. Jitter makes
+  consecutive steps reverse but leaves steps two apart unrelated; irregular real motion does neither, so it
+  isn't taken for jitter.
 - z keeps 3D at high confidence only if clearly migratory; collapses to 2D if it reads as jitter;
   **ambiguous / too few steps → keeps 3D at low confidence**. The exception is an image with no track of
   4 positions, which is measured in 2D without z being assessed (cut-offs below).
@@ -398,16 +401,19 @@ tracks of 4 positions or more:
 - **3D**, with a QC finding (`tracking.motion_dims_uncertain`), under 50 pairs.
 - **3D** when the Z autocorrelation is above 0.1 and at least half the mean of X and Y, and the 3D
   persistence is at least 0.6 of the in-plane one.
-- **2D** when the Z autocorrelation is 0.1 or less and the 3D persistence is at most half the in-plane one.
-  Cells that move at random have no in-plane persistence to compare with, so real Z motion can be
-  dropped here at high confidence, which lowers their speeds by about a fifth (#3340).
+- **2D** when at least half of the Z step variance is jitter and that jitter adds a fifth or more to the
+  squared 3D step. With `a1`, `a2` the autocorrelations at lag 1 and 2, the share is
+  `2 (a1_xy * a2_z / a2_xy - a1_z)`, or `-2 a1_z` if larger, each lowered by 2 standard errors. It is a
+  lower bound: with few steps, or jitter close to a half, the image stays 3D. Z error that lasts several
+  frames looks like motion here and isn't counted.
 - **3D**, with the same QC finding, for anything else.
 
 `auto` decides per image, so one set can mix 2D and 3D numbers. The dimensions used are in QC as
 `motionDims`, which the cohort check compares across images. Three limits:
 - `3D` on a segmentation without Z measures in 2D but records `motionDims` 3 (#3258).
-- Applying track corrections re-measures the segmentation with `auto` and no window, whatever it was
-  measured with before (#3342).
+- Applying track corrections measures the tracks as they were last measured. On `auto` it picks 2D or 3D again
+  from the tracks left (#3553), and after a run without *Force recompute* it keeps the dimensions picked then,
+  also when the Z spacing was corrected since (#3552).
 - The diagnostics (*Track diagnostics*) always use every axis the segmentation has, whatever `dims` says.
 
 The approach measures (`track_approach.jl`) don't follow `dims`: the contacts task's distance is 3D on a
@@ -870,7 +876,7 @@ Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
 whose outline a waiting edit changed. *Update measures* will write the same numbers, so a flag fixed or called fine stays
 away after it. A cell drawn or split off that is in no track gets a flag of its own (kind `new`); which track it belongs to
 is for the user to say (*Start a track*, or *Add to track* with one selected). Splitting two touching cells does not mend the track, so that flag stays while a track that went into the
-touch still ends before one that came out of it starts; it is marked `outlineFixed` once the shared object is put right in every frame. Both flags last
+touch still ends before one that came out of it starts; it is marked `outlineFixed` once the shared object is put right in every frame, and `joint` names the cells still to split. Both flags last
 until *Update measures*: afterwards the sizes are right and the cell is in the table, and the break is found again only if
 it is within the limits of a gap. All this is for two touching cells: in a cluster of three, the second flag can go
 once the first two tracks are joined, and is then not counted before the update. Joining before splitting avoids it. The viewer's
@@ -1001,9 +1007,9 @@ colours by:
   JSON shapers. The attribute join is `image_attr_groups` (`model/set.jl`), the SAME one
   `POST /api/plot_data` uses, so "Treatment.Mouse" means one thing on every plot of a board; the
   population refs are `pop_df`'s own prefix grammar, read by `pop_df` itself.
-- **The two plots pool a group differently, on purpose.** Paths keep a group's images APART (a track is
-  labelled by the movie it came from, and its key is prefixed so two movies' track 17 are not one
-  polyline); diagnostics POOL them (a condition is judged on all its replicates).
+- **The two plots pool a group differently, on purpose.** Paths keep a group's images and segmentations
+  APART (a track's key is prefixed with what varies, so two movies' track 17, or two segmentations', are
+  not one polyline); diagnostics POOL them (a condition is judged on all its replicates).
 - **A cohort SPLITS; it never overlays, and there is no per-group colour.** Both plots draw one cell per
   group named by its facet TITLE (`splitsByGroup`, `frontend/src/plots/trackGroups.ts`). `Facet by`
   therefore means nothing here, so the plot-settings rail doesn't offer it on a track plot (the

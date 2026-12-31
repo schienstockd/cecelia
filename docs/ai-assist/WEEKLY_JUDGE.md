@@ -146,7 +146,7 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
 
 1. **The request ledger** (`requests --nightly`, `requests-*.log`, below): plain code.
 2. **Intake and verify** (`judge-verify --write`, `verify-*.log`): file what only this machine knows (above), verify up
-   to $5 a night of what nobody has checked (all of a night's runs together, `spent_tonight`; a weekend is one night) and put each answer on its issue. While 20 or more verified fix
+   to $5 a night ($15 until 14 January 2027, to clear a backlog) of what nobody has checked (all of a night's runs together, `spent_tonight`; a weekend is one night) and put each answer on its issue. While 20 or more verified fix
    sessions wait (`--unless-queued`), only issues labelled wrong results are verified: the turn is for fixing. An answer
    GitHub refuses is verified again another night.
 3. **Red dependency PRs** (`judge-deps`, below).
@@ -179,9 +179,15 @@ The script and its step go when the four weeks are over.
 **Areas.** Every issue has one `area:` label, set when it is filed from its file (`cecelia.effectiveness.areas`, the table the weekly chart
 uses too, with finer rows for AF correction, drift, smoothing, tissue detection, behaviour states,
 spatial analysis and the methods text).
-A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 8 issues of one area and looks
+A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 8 issues of one cause (below) or one area and looks
 for a cause they share first; in `other`, only those on one file. Issues whose fix changes a result, by their label or their file, go in a session of
 their own, so their PR, which waits for you, holds up no other fix.
+
+**Causes.** An issue can also have one `cause:` label: the kind of mistake, whatever part of the app it is in (`issues.CAUSES`, each with the
+definition verify sorts by). Verify sets it when most of an issue's places clearly fit one, and leaves it out otherwise; one set on GitHub
+wins. Two or more open bugs of one cause come first as a session of their own, up to 8, before the rest go by area. The session is told the cause,
+to use the helper the correct places already use, and to add a test that catches a new place that skips it. Result-changing fixes
+stay apart here too. The causes come from sorting the issues open on 31 December 2026 twice, separately; only groups both sorts found are on the list.
 
 **A night fix's own bug.** An unattended fix changes its diff only for its own fault: one in its own lines, a part of its bug still
 open, or anything worse than on main. That blocks until it is fixed. A similar bug that was on main before is an *older neighbour*: it neither
@@ -208,7 +214,7 @@ changes the diff nor blocks, even in a file the fix changes. Commits you or an i
 answered (briefed on your answer, else the recommendation), or the first N sessions, without you: one session per bundle, one working at a time; unattended (the nightly window, `--detach`) the next starts while one waits on its PR's CI, so the agents never overlap but the ~20 min CI wait is worked (`CI_OVERLAP` = 2); `--dry-run` prints the briefs, with a live line
 per step: spinner, elapsed time, the agent's tool calls and its latest; `pixi run agents` lists
 the agent as `auto-fix^`. On the usage limit it waits for the reset and resumes the same
-session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A limit, the session's cap or a failed call that stops a bundle after its PR is open (a CI fix, its recital, a conflict) leaves it at stage `limit`, off your queue: the next run goes on from that PR before any new session (`resume_at_pr`): a recap session reports the fix, the follow-up the limit cut off (uncommitted in the worktree, if any) goes through recital onto the PR, and the CI rounds go on. Once only (`resumed`): stopped again, or the worktree has commits its PR lacks, or the PR isn't open, it is yours. Before this, PR #3210 sat red on a CodeQL alert whose fix was staged in its worktree. A server error in the middle
+session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A limit, the session's cap, the last recital round or a failed call that stops a bundle after its PR is open (a CI fix, its recital, a conflict) leaves it at stage `limit`, off your queue: the next run goes on from that PR before any new session (`resume_at_pr`): a recap session reports the fix, the follow-up the limit cut off (uncommitted in the worktree, if any) goes through recital onto the PR, and the CI rounds go on. Once only (`resumed`): stopped again, or the worktree has commits its PR lacks, or the PR isn't open, it is yours. Before this, PR #3210 sat red on a CodeQL alert whose fix was staged in its worktree. A server error in the middle
 of a session (a 5xx, an overload) is waited out and the session resumed, twice at most. A bug whose fix
 PR is open, or that a session started by hand in the last 7 days, gets no session. The agent never
 holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<key>` /
@@ -218,16 +224,16 @@ to act on the findings and tag them, and runs recital again while that changed t
 own bug* above). Before each
 round the commit hook's own check says whether the diff changes a test an earlier result review left (`held_tests`): the agent is told to put it
 back, or to undo that one bug's fix. If it can't, the fix stops there, unreviewed, as *needs the maintainer: changes a protected test*, and no tag of the agent's changes that. Up to
-`RECITAL_ROUNDS`, then it goes back to you, or until the session's agent has spent its cap (`session_cap`: $10 for one bug, $2 more
+`RECITAL_ROUNDS`, or until the session's agent has spent its cap (`session_cap`: $10 for one bug, $2 more
 for each further one, at most $20). Recital's reviewers cost more than the fix itself (in the 17 sessions from 26 to 28 December, 1.5 times as much). No cap counts them; each
-session's line and the night's total show them apart: `$8.55 + $12.59 reviewers`. A fix that the cap, the usage limit or a failed call stops here, before its PR, stays uncommitted in its
+session's line and the night's total show them apart: `$8.55 + $12.59 reviewers`. A fix that the cap, the last round, the usage limit or a failed call stops here, before its PR, stays uncommitted in its
 worktree at stage `recital`, off your queue: the next run takes it on before any new session (`review.stopped`, `resume_one`).
 A recap session (a cap of $10) reports the fix, then recital reviews what changed since its last round (the whole diff if none finished) before anything is committed. After
-two such runs (`MAX_RESUMES`), or when the worktree can't be used, it is yours. Opening it with `[f]` doesn't keep the runs off a fix at stage
-`recital`: finish it, or commit there, before the night (a worktree with a commit of its own isn't resumed). The same goes for a reviewed fix that its tags stop: a `filed` finding whose issue couldn't be opened, a base check that didn't run, or a commit the recital hook refused twice over a tag. The hook wants a tag for every finding logged on the branch and its parent commit, so each round
+two such runs (`MAX_RESUMES`), or when the worktree can't be used, it is yours. While a live session or a process is in the worktree the runs leave it
+alone (`_in_use`), but only that long: finish a fix opened with `[f]`, or commit there, before its session ends (a worktree with a commit of its own isn't resumed). The same goes for a reviewed fix that its tags stop: a `filed` finding whose issue couldn't be opened, a base check that didn't run, or a commit the recital hook refused twice over a tag. The hook wants a tag for every finding logged on the branch and its parent commit, so each round
 also lists the earlier ones with none (`owed_findings`): a resumed fix has those of the session before it, whose tags went
 with it. On a refusal the same agent is asked once more for tags (`retag_brief`), without changing a file. On 26 December eight finished fixes sat uncommitted because a flat $10 cap stopped two bundles after round 1. An agent that reverts its whole fix on a finding leaves
-the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
+the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, with a comment
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main
 as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. The macOS
@@ -247,7 +253,7 @@ counts as fixed only once its PR is green and mergeable. Then it sets the PR to 
 (`arm_merge`: `gh pr merge --auto --squash`, so GitHub merges once `main`'s required checks pass, macOS's
 too once #3453 restores them), unless the fix changes what is drawn (`visual`), a bug of it is a wrong result or has no
 impact tag (`merges_itself`), or its diff touches a file that can change results (the list in [`RESULT_REVIEW.md`](RESULT_REVIEW.md)) or our own tooling (the judge, recital, the
-night, their hooks and prompts), or can't be read (`kept_for_owner`, asked of GitHub again before it is set): those wait for you, their PR body says why. A `ci-infra` PR that turns green later
+night, their hooks and prompts), or can't be read (`kept_for_owner`, asked of GitHub again before it is set): those wait for you, a comment on the PR says why. A `ci-infra` PR that turns green later
 (`recheck_infra`) is set the same way. Every tick sets any green, mergeable fix PR whose bugs are all
 `fixed` with `merges` on their `auto_fix.jsonl` rows and isn't set yet (`arm_green`): one that went
 green after its session, or whose `gh pr merge` failed. Never one whose auto-merge was ever turned off
@@ -341,14 +347,13 @@ whatever the reason. "Next run" is the next fix window.
 | The fix session failed or ran out of time | The next run starts afresh. After 2 failures, yours |
 | The usage limit, during the fix itself | The next run starts afresh. Not counted as a failure |
 | It undid its fix, because the review showed it wrong | Yours, with what the review found. No worktree is kept |
-| Before the PR: the session's cap, the usage limit, a failed call or recital, a base check that didn't run, an issue GitHub refused, tags the hook refused twice | The next run goes on from the finished fix, twice at most. Then yours |
-| Its diff still changed after 4 review rounds | Yours |
+| Before the PR: the session's cap, a diff that still changed after 4 review rounds, the usage limit, a failed call or recital, a base check that didn't run, an issue GitHub refused, tags the hook refused twice | The next run goes on from the finished fix, twice at most. Then yours |
 | It left a fault of its own open | Yours |
 | Needs the maintainer: it changes a protected test | Yours: say in `[f]` whether the test is wrong. Only you may tag it so |
 | It touches CI, hooks, `CLAUDE.md`, the environment or the fence, or holds what looks like a credential | Yours; nothing was pushed |
 | It changed what runs outside its sandbox | Yours, but `[f]` starts afresh; the worktree is only for a look |
 | `git commit` refused for another reason, `git push` or `gh pr create` failed | Yours; the work is in the worktree |
-| At its open PR: the usage limit, or a failed call | The next run goes on from the PR, once. Then yours |
+| At its open PR: the session's cap, a follow-up that still changed after 4 review rounds, the usage limit, or a failed call | The next run goes on from the PR, once. Then yours |
 | At its open PR: CI still red or a conflict left after 2 rounds, or CI didn't finish in 75 min | Yours, with the PR open |
 | At its open PR: a later change undid a bug's fix | Yours: read the PR before you merge it |
 | GitHub couldn't run the PR's CI | Each later run looks again and re-runs it, 3 times. Then yours |
@@ -382,7 +387,7 @@ once.
    you exit it. `[w] won't fix` closes the issue. A bug you started a session for isn't offered again for 7 days, or
    while its PR is open.
 
-   Bugs of one area come as one card, up to 8 (`review.bundles`; *Areas*, below). `[f]` starts one session on all of them, in one
+   Bugs of one cause, then of one area, come as one card, up to 8 (`review.bundles`; *Areas* and *Causes*, above). `[f]` starts one session on all of them, in one
    worktree (`fix-bundle-<first key>`): it fixes the real ones, one `- Fixes #N: **fixed** — <what now works>` line each, and ends by saying which it
    left and why. `[s] one by one` splits the bundle for this session. The bugs an `--auto` session called `not_real`
    come as one card too: `[w]` closes them all.

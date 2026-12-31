@@ -55,23 +55,41 @@ export function stepPlace(p: FlagPlace, by: 1 | -1): FlagPlace {
   return { ...p, current: p.flags[at], at, left: null }
 }
 
-/** The line under the count. */
+/** What is wrong, in the strip's own words: its track is selected and its frame is on screen. */
+function flagWhat(f: TrackIssue): string {
+  const { track } = flagTarget(f), other = f.op.trackIds?.[1]
+  switch (f.kind) {
+    case 'touch': return `Track ${track} touches another cell and may be mixed up with it`
+    case 'gap': return other ? `Track ${track} ends, and track ${other} starts close by` : `Track ${track} ends early`
+    case 'jump': return `Track ${track} jumps here`
+    case 'short': return `Track ${track} is very short`
+    case 'new': return 'This cell is in no track'
+    default: return `Track ${track}: ${f.reason}`
+  }
+}
+
+/** The line on the image while a flag is up. */
 export function flagText({ flags, current: f, left }: FlagPlace): string {
   if (!f || (left && !flags.length)) return ''
   if (left) return `${left === 'fine' ? 'Off the list' : 'Fixed'}. Go to the next one.`
-  const { track } = flagTarget(f), what = track ? `Track ${track}: ${f.reason}` : f.reason.charAt(0).toUpperCase() + f.reason.slice(1)
+  const what = flagWhat(f)
   return f.outlineFixed ? `${what}. The outlines are right` : what
 }
 
 /** What to do about a flag that Next has opened: its tool is on and its track selected, so it is shorter than the server's advice. */
 export function flagTip(f: TrackIssue): string {
-  const { track } = flagTarget(f)
-  if (f.kind === 'touch') return `Click the cell track ${track} goes on with. If the cells changed places, link the other track too.`
+  if (f.kind === 'touch') return 'Click the cell it goes on with. If the cells changed places, link the other track too.' +
+    (f.joint?.length ? ` To split their outline, go to frame ${Math.max(...f.joint.map(c => c.t))} and select it (V).` : '')
   if (f.kind === 'gap') return 'If it is the same cell, click it to link it'
   if (f.kind === 'jump') return 'If it is another cell from here on, press B'
   if (f.kind === 'short') return 'Link it to its other part, or remove the track'
+  if (f.kind === 'new') return 'Start a track with it, or link a track to it'
   return f.advice ?? ''
 }
+
+/** Is this cell the one outline round both cells of a touch flag? */
+export const isJointOutline = (f: TrackIssue | null, cell: FlagCell | null | undefined): boolean =>
+  !!cell && !!f?.joint?.some(c => c.label === cell.label && c.t === cell.t)
 
 /** How many flags *Update measures* would lose, or why that isn't known (yet). */
 export type FlagsLost = number | 'checking' | 'failed'

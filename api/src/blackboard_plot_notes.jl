@@ -30,7 +30,7 @@ end
 function _plot_panel_saved(uid::AbstractString, a)
     f = joinpath(obj_meta_dir(joinpath(projects_dir(), uid), a.obj), "moduleCanvases.json")
     isfile(f) || return false
-    d = try JSON3.read(read(f, String)) catch; return false end
+    d = try Cecelia.read_state_json(f) catch; return false end
     entries = get(d, :entries, nothing)
     entries isa AbstractDict || return false
     e = get(entries, Symbol(a.canvasKey), nothing)

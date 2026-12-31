@@ -104,11 +104,32 @@ def _surface_distance(ma, mb):
     return float(d.min())
 
 
-def nearest_surface(a_meshes, b_meshes):
+def _nearest_other(m, tree, owner, b_labels, own):
+    """`nearest_surface` of one mesh to the B vertices that are not its own (``owner`` ≠ ``own``). Its own
+    vertices are the nearest to it, so the search runs from the others: those within a growing distance of
+    its bounding sphere, until the nearest found is no further than that distance."""
+    from scipy.spatial import cKDTree
+
+    centre = (m.vertices.min(axis=0) + m.vertices.max(axis=0)) / 2
+    radius = float(np.linalg.norm(m.vertices - centre, axis=1).max())
+    own_tree = cKDTree(m.vertices)
+    for pad in (2.0, 10.0, _SURFACE_SEARCH_PAD):
+        near = np.asarray(tree.query_ball_point(centre, radius + pad), dtype=np.int64)
+        near = np.sort(near[owner[near] != own])
+        if len(near):
+            d, _ = own_tree.query(tree.data[near], k=1)
+            j = int(np.argmin(d))
+            if d[j] <= pad:
+                return float(d[j]), b_labels[owner[near[j]]]
+    return float("inf"), None
+
+
+def nearest_surface(a_meshes, b_meshes, same_labels=False):
     """For each A mesh, the nearest B mesh surface distance (µm, `_surface_distance`'s vertex-pair
     definition) + that B's label. ONE KD-tree over every B vertex, queried with each A's vertices, so a
     frame is a bulk lookup rather than a mesh-pair search. A with no B vertex within
-    `_SURFACE_SEARCH_PAD` µm reads `(inf, None)`. Returns `{a_label: (min_dist_µm, b_label|None)}`."""
+    `_SURFACE_SEARCH_PAD` µm reads `(inf, None)`. ``same_labels``: A and B are one segmentation, so an A
+    label that is also a B label is the same cell, and gets its nearest OTHER one. Returns `{a_label: (min_dist_µm, b_label|None)}`."""
     from scipy.spatial import cKDTree
 
     if not a_meshes or not b_meshes:
@@ -118,14 +139,18 @@ def nearest_surface(a_meshes, b_meshes):
     owner = np.repeat(np.arange(len(b_labels)), [len(b_meshes[l].vertices) for l in b_labels])
     tree = cKDTree(verts)
     out = {}
+    index_of = {l: i for i, l in enumerate(b_labels)} if same_labels else {}
     for lb, m in a_meshes.items():
+        if lb in index_of:
+            out[lb] = _nearest_other(m, tree, owner, b_labels, index_of[lb])
+            continue
         d, i = tree.query(m.vertices, k=1, distance_upper_bound=_SURFACE_SEARCH_PAD)
         j = int(np.argmin(d))
         out[lb] = (float(d[j]), b_labels[owner[i[j]]]) if np.isfinite(d[j]) else (float("inf"), None)
     return out
 
 
-def nearest_surface_per_target(a_meshes, b_meshes, targets, a_vol=None, b_vol=None):
+def nearest_surface_per_target(a_meshes, b_meshes, targets, a_vol=None, b_vol=None, same_labels=False):
     """`nearest_surface` once per target population: `targets` is `[(name, {b_label, ...}), ...]`,
     each searched only among its own B meshes (one contact column set per target, #1734). B is
     meshed once by the caller and split here. Returns `{name: {a_label: (min_dist_µm, b_label|None)}}`.
@@ -133,10 +158,12 @@ def nearest_surface_per_target(a_meshes, b_meshes, targets, a_vol=None, b_vol=No
     Given the label images (`a_vol`, `b_vol`, A and B from different segmentations), an A cell that
     OVERLAPS the target's B cells is placed on the one it overlaps most, at distance 0
     (`overlap_hosts`). Surfaces alone cannot see this: a speck lying inside a nucleus has its outline
-    inside the nucleus' outline, so the nearest surface can belong to the neighbouring nucleus."""
+    inside the nucleus' outline, so the nearest surface can belong to the neighbouring nucleus.
+    ``same_labels`` = A and B are one segmentation (`nearest_surface`)."""
     out = {}
     for name, labs in targets:
-        nearest = nearest_surface(a_meshes, {bl: m for bl, m in b_meshes.items() if bl in labs})
+        nearest = nearest_surface(a_meshes, {bl: m for bl, m in b_meshes.items() if bl in labs},
+                                  same_labels=same_labels)
         if a_vol is not None and b_vol is not None:
             # only B cells with a surface: one too small to mesh is no contact partner of a NEAR A
             # cell either, so it must not become one of an overlapping A cell

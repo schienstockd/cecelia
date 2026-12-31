@@ -482,6 +482,22 @@ end
     # no temp files left behind, on success or on failure
     @test isempty(filter(f -> occursin(".tmp.", f), readdir(td)))
 
+    # Windows refuses to open a file while it is being replaced: `read_state_json` tries again there, and
+    # only for that error. `refused(n, …)` is a file that opens on attempt n + 1.
+    tries = Ref(0); waited = Float64[]
+    refused(n, errnum) = _ -> (tries[] += 1; tries[] <= n ? throw(SystemError("opening file", errnum)) : "ok")
+    attempt(n, errnum; windows) = (tries[] = 0; empty!(waited);
+        Cecelia._read_state_text(p; read_file = refused(n, errnum), windows, wait = d -> push!(waited, d)))
+    @test Cecelia._read_state_text(p) == before
+    @test attempt(2, Libc.EACCES; windows = true) == "ok"
+    @test tries[] == 3 && length(waited) == 2
+    @test_throws SystemError attempt(100, Libc.EACCES; windows = true)      # gives up in the end
+    @test sum(waited) < 1
+    @test_throws SystemError attempt(1, Libc.EACCES; windows = false)       # a real refusal elsewhere
+    @test tries[] == 1
+    @test_throws SystemError attempt(1, Libc.ENOENT; windows = true)        # a missing file is missing
+    @test tries[] == 1
+
     # a leftover temp (from a process killed between write and rename) must NOT be picked up by
     # sidecar discovery, which is `readdir` + `endswith(f, ".json")` in several places
     @test !endswith(Cecelia.write_atomic(io -> print(io, "x"), joinpath(td, "probe.json")), ".tmp")
