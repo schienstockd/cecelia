@@ -114,6 +114,13 @@ class KernelTest(_KernelCase):
         r = self.run_code("(SCRATCH / 'notes.json').write_text('{}', encoding='utf-8')")
         self.assertNotIn("show_it", r)                           # nothing it could show
 
+    def test_labels_nobody_drew_name_show_layer(self):
+        r = self.run_code("from scipy import ndimage\nim = np.zeros((40, 40)); im[5:12, 5:12] = im[20:30, 20:30] = 1\n"
+                          "lab, n = ndimage.label(im)\nn")
+        self.assertEqual(r["value"], "2")
+        self.assertIn("show_layer", r["labels_not_shown"])
+        self.assertNotIn("labels_not_shown", self.run_code("n + 1"))      # only the call that made them
+
     def test_a_write_outside_scratch_is_reported_by_the_hook_and_the_walk(self):
         target = self.proj / "1" / fake.IMAGE_UID / "oops.txt"
         r = self.run_code(f"open({str(target)!r}, 'w', encoding='utf-8').write('x')")

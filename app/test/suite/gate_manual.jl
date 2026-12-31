@@ -42,6 +42,14 @@ _gated(img) = has_pop(load_pop_tree(img; value_name = "B", pop_type = "flow", ba
         # replace = true (the API's copy) does overwrite
         @test copy_gating!(src, [tgt]; value_name = "B", pop_type = "flow").copied == ["TgtImg"]
         @test !has_pop(load_pop_tree(tgt; value_name = "B", pop_type = "flow"), "/mine")
+        # `dry_run` answers without writing; `created_by` stamps the copies, never the source
+        stamp = Dict{String,Any}("via" => "claude")
+        rm(gating_path(tgt._dir, "B"; pop_type = "flow"))
+        @test copy_gating!(src, [tgt]; value_name = "B", pop_type = "flow", dry_run = true).copied == ["TgtImg"]
+        @test !has_gating(tgt, "B", "flow")
+        copy_gating!(src, [tgt]; value_name = "B", pop_type = "flow", created_by = stamp)
+        made(img) = [p.created_by for p in values(load_pop_tree(img; value_name = "B", pop_type = "flow").pops)]
+        @test all(==(stamp), made(tgt)) && all(isnothing, made(src))
         # a source with no gating on that label set has nothing to copy
         @test_throws ArgumentError copy_gating!(tgt, [src]; value_name = "nope", pop_type = "flow")
     end
@@ -435,4 +443,18 @@ end
         @test [t["feature"] for t in Cecelia._clustfeatures_axes(trk, "m"; chans_of = of)["axes"][1]["top"]] ==
               ["mean_intensity_0.mean", "CD8.mean"]
     end
+end
+
+@testset "pops_on_table — a tree on a table of its own" begin
+    m = PopulationTree(pop_type = "flow", value_name = "B")
+    lin = LinearTransform()
+    add_pop!(m, "hi"; gate = RectangleGate("a", "b", lin, lin, 10.0, 20.0, 0.0, 5.0))
+    add_pop!(m, "late"; parent = "/hi", filter_measure = "centroid_t", filter_fun = "gt", filter_values = 1)
+    @test Set(pop_read_columns(m, ["/hi"])) == Set(["a", "b"])
+    @test Set(pop_read_columns(m, ["/hi/late"])) == Set(["a", "b", "centroid_t"])     # its parent's too
+    cols = Dict("a" => [15, 15, 5, nothing], "b" => [1, 9, 1, 1], "centroid_t" => [2, 2, 2, 2])
+    r = pops_on_table(m, cols, ["/hi", "/hi/late"])
+    @test r["/hi"] == [true, false, false, false] && r["/hi/late"] == [true, false, false, false]
+    @test_throws ArgumentError pops_on_table(m, Dict("a" => [15]), ["/hi"])
+    @test_throws ArgumentError pops_on_table(m, Dict("a" => [15], "b" => [1, 2]), ["/hi"])
 end

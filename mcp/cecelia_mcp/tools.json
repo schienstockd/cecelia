@@ -95,6 +95,7 @@
     "set_labarchives_context": "edit",
     "set_gate": "edit",
     "delete_gate": "edit",
+    "copy_gating": "edit",
     "set_cluster_pops": "edit",
     "set_figure": "edit",
     "delete_figure": "edit",
