@@ -132,5 +132,53 @@ class PushedFilesTest(unittest.TestCase):
         self.assertEqual(H.pushed_files([f"(delete) {'0' * 40} refs/heads/x {OLD}"], "origin", cwd=str(self.repo)), [])
 
 
+class ConventionRefusalTest(unittest.TestCase):
+    """The check runs a made-up test module in a throwaway repo, never this repo's own."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = pathlib.Path(tmp.name)
+        self.git("init", "-q")
+        self.head = self.commit("self.assertEqual([], ['the made-up place'])")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.dir, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def write(self, line):
+        (self.dir / "test_made_up.py").write_text(
+            f"import unittest\nclass T(unittest.TestCase):\n    def test_it(self):\n        {line}\n", encoding="utf-8")
+
+    def commit(self, line):
+        self.write(line)
+        self.git("add", "test_made_up.py")
+        self.git("commit", "-q", "-m", "x")
+        return self.git("rev-parse", "HEAD")
+
+    def check(self, lines):
+        return H.convention_refusals(lines, cwd=str(self.dir), tests=self.dir, names=("test_made_up",))
+
+    def test_a_broken_convention_is_refused_with_what_it_says(self):
+        msgs = self.check(push("x", self.head))
+        self.assertEqual(len(msgs), 1)
+        self.assertIn("the made-up place", msgs[0])
+        self.assertNotIn("uncommitted", msgs[0])
+
+    def test_uncommitted_changes_are_named_as_a_possible_cause(self):
+        self.write("self.fail('half done')")
+        self.assertIn("uncommitted", self.check(push("x", self.head))[0])
+
+    def test_a_push_of_anything_but_the_checked_out_commit_is_not_checked(self):
+        for lines in (push("x", OLD), [f"(delete) {ZERO} refs/heads/x {OLD}"],
+                      [f"refs/tags/v1 {self.head} refs/tags/v1 {ZERO}"]):
+            self.assertEqual(self.check(lines), [])
+
+    def test_passing_or_unable_to_run_lets_the_push_through(self):
+        for line in ("pass", "import no_such_module_here"):
+            with self.subTest(line=line):
+                self.assertEqual(self.check(push("x", self.commit(line))), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -642,6 +642,10 @@ allow one (`cecelia/effectiveness/repo_images.py`), anything over 2 MB but the l
 and deleted again on the branch still counts. A person who has looked at the file lets it through with
 `CECELIA_PUSH_ALLOW="<path> <dir>/" git push …`; an agent stops and asks. `scripts/pre_push_check.py`.
 
+Last, it runs three convention tests (doc pointers, `__main__` guards, `docs/architecture/`; about 4 s) and refuses a push
+that breaks one: they were over half of the red commits in CI's Python job. They read the working tree, so commit or stash
+first if the message names something you haven't committed. Pushing unfinished work on purpose: `CECELIA_PUSH_RED=1 git push …`.
+
 `bootstrap-worktree` ends with `prune-worktrees --summary` — one line, `N removable, M dead, K with old
 unsaved work (saved as patches) worktrees — …`, or nothing when none can go; agents relay it.
 
