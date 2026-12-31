@@ -1,4 +1,4 @@
-"""git `pre-push` hook (`.githooks/pre-push`): two refusals, both about what must not reach GitHub.
+"""git `pre-push` hook (`.githooks/pre-push`): three refusals.
 
 1. A branch whose PR already merged or closed.
 
@@ -23,7 +23,12 @@ state: a file added then deleted is still in the history) is refused when it is:
 `CECELIA_PUSH_ALLOW="<path> <dir>/"` lets the named paths (or everything under a `dir/`) through once
 a person has looked at them.
 
-`git push --no-verify` skips both.
+3. A broken repo convention: `CONVENTIONS`, the tests that most often turn CI's Python job red
+(docs/ai-assist/EXTERNAL_AUDITS.md, Agent Orchestrator row). About 4 s here, a red PR otherwise. They read the working tree, so they run only when the push is of the commit checked out, and the
+message says when uncommitted changes may be the cause. A run that can't start or finish lets the push through:
+CI runs them too. `CECELIA_PUSH_RED=1` pushes anyway (work in progress).
+
+`git push --no-verify` skips all three.
 """
 from __future__ import annotations
 
@@ -38,6 +43,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads  # noqa: E402
 from cecelia.effectiveness.licence_check import LOCKFILES  # noqa: E402
+from cecelia.effectiveness.proc_tree import run_tree  # noqa: E402
 from cecelia.effectiveness.repo_images import IMAGE_DIRS, VIDEO_EXTS, image_allowed, is_image  # noqa: E402
 
 
@@ -134,12 +140,51 @@ def pushed_files(stdin_lines: list[str], remote: str, cwd: str | None = None) ->
     return out
 
 
+#: The convention tests worth the wait before every push: standard library only (the hook runs under the system's
+#: `python3`, not the pixi environment), seconds each, and they fail for what someone else's file says about yours.
+CONVENTIONS = ("test_doc_pointer_convention", "test_main_guard_last_convention", "test_architecture_docs")
+_TESTS = _REPO / "python" / "cecelia" / "tests"
+_CONVENTION_TIMEOUT = 60
+
+
+def convention_refusals(stdin_lines: list[str], *, cwd: str | None = None, tests: pathlib.Path = _TESTS,
+                        names: Iterable[str] = CONVENTIONS) -> list[str]:
+    """One message when a push of the checked-out commit breaks one of `names`, or none."""
+    head = (git_output("rev-parse", "HEAD", cwd=cwd) or "").strip()
+    pushed = [parts[1] for line in stdin_lines if len(parts := line.split()) == 4 and parts[2].startswith("refs/heads/")]
+    if not head or head not in pushed:
+        return []
+    # git sets these for a hook; a test's own `git -C` elsewhere would follow them
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        done = run_tree([sys.executable, "-m", "unittest", *names], cwd=tests, env=env, text=True,
+                        encoding="utf-8", errors="replace", timeout=_CONVENTION_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if done.returncode == 0 or "\nFAIL: " not in f"\n{done.stderr}":   # an ERROR is this machine's (an old python3)
+        return []
+    said = done.stderr[f"\n{done.stderr}".index("\nFAIL: "):].strip().splitlines()
+    shown = "\n".join(f"    {line}" for line in said[:_CONVENTION_LINES])
+    more = f"\n    … and {len(said) - _CONVENTION_LINES} more lines" if len(said) > _CONVENTION_LINES else ""
+    dirty = ("  The working tree has uncommitted changes, and the check read those.\n"
+             if (git_output("status", "--porcelain", "--untracked-files=no", cwd=cwd) or "").strip() else "")
+    return [f"pre-push: a repo convention is broken, and CI would fail on it:\n{shown}{more}\n{dirty}"
+            f"  Again: cd python/cecelia/tests && python3 -m unittest {' '.join(names)}\n"
+            "  Work in progress: CECELIA_PUSH_RED=1 git push …"]
+
+
+#: Lines of a failure shown: enough for the list of places a convention test prints.
+_CONVENTION_LINES = 40
+
+
 def main() -> int:
     lines = sys.stdin.read().splitlines()
     msgs = refusals(lines, lambda b: merged_pr_heads(b, cwd=str(_REPO), state="all"))
     remote = sys.argv[1] if len(sys.argv) > 1 else "origin"
     msgs += file_refusals(pushed_files(lines, remote, cwd=str(_REPO)),
                           os.environ.get("CECELIA_PUSH_ALLOW", "").split())
+    if not msgs and not os.environ.get("CECELIA_PUSH_RED"):
+        msgs += convention_refusals(lines, cwd=str(_REPO))
     for m in msgs:
         print(m, file=sys.stderr)
     return 1 if msgs else 0
