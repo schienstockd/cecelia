@@ -86,6 +86,8 @@ FIX_UNTIL_SEC=$((CUTOFF_S - STARTED_S))
 # December 2026 is 19.
 VERIFY_BELOW=20
 VERIFY_USD=5   # a night, not a run (`verify.spent_tonight`)
+# Until 14 January 2027 three times that: on 31 December 43 of the 70 open issues waited, and $5 checked 7 to 9 a night.
+[ "$(date +%Y%m%d)" -lt 20270115 ] && VERIFY_USD=15
 
 log() { echo "$(date -Is) $*" | tee -a "$LOG_FILE" >&2; }
 
