@@ -1020,6 +1020,13 @@ end
     @test mv["label"] == "speed, angle · T/_tracked"
     @test Cecelia._hmm_family_key(fam("a", 2, 0.0; pops = ["B", "A"])) ==
           Cecelia._hmm_family_key(fam("b", 5, 1.0; pops = ["A", "B"]))       # pop order is not a difference
+    # nor is the order of the measures, in the model or in Normalise and Scale: one curve, with its gain
+    S, A = "live.cell.speed", "live.cell.angle"
+    ordered(run, k, ll, ms) = (e = fam(run, k, ll; ms = ms); e["preprocessing"] =
+        Dict("normaliseTo" => "max", "normaliseMeasurements" => ms, "scaleMeasurements" => ms); e)
+    one = only(Cecelia.hmm_fit_curves([ordered("k2", 2, -1000.0, [S, A]), ordered("k3", 3, -900.0, [A, S])]))
+    @test one["points"][2]["gain"] ≈ 100.0
+    @test length(Cecelia.hmm_fit_curves([ordered("k2", 2, -1000.0, [S, A]), ordered("k3", 3, -900.0, [S])])) == 2
 
     # one run name across images: the same fit (only `at` differs) is one point; a subset re-run (or
     # another segmentation's run) under the name is a different fit — each is kept, flagged as mixed

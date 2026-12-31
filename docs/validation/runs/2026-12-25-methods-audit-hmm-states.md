@@ -11,6 +11,11 @@ other states (#3395); and *Normalise to* max can merge states when one cell is v
 ([transitions](2026-12-25-methods-audit-hmm-transitions.md), [composite](2026-12-25-methods-audit-hmm.md)).
 Behaviour below Methods resolution is in [`docs/TRACKING.md`](../../TRACKING.md) → *HMM states and transitions*.
 
+**Re-read 2027-01-01**, when the measure order of #3395 was fixed: rows 3, 14 and 16 and H4 describe the code before
+that. The fit now runs from one start per measure and keeps the highest log-likelihood, and the states are numbered by
+speed when it is modelled. The text says so for runs from 0.2.16 on, and keeps the old sentence for earlier ones. The SD floor
+(row 17, #3398) is unchanged.
+
 ## Inputs (hashed — `python scripts/methods_audit_stale.py` re-checks them)
 
 The forward–backward pass, the transition update and Viterbi are in HiddenMarkovModels.jl (0.7.1, read at the
@@ -19,7 +24,7 @@ value; what they measure is the track-measures audit's.
 
 ```methods-audit
 task: behaviour.hmm_states
-f2329370a702  app/src/tasks/behaviour/hmm_states.json#methodsText
+6394777dae54  app/src/tasks/behaviour/hmm_states.json#methodsText
 ed37a6043817  app/src/tasks/behaviour/hmm_states.json#purpose
 f4fde1bc12c9  app/src/tasks/behaviour/hmm_states.json#useWhen
 8b48e8d0b129  app/src/tasks/behaviour/hmm_states.json#notWhen
@@ -27,7 +32,7 @@ f4fde1bc12c9  app/src/tasks/behaviour/hmm_states.json#useWhen
 c50f3e97cdc8  app/src/tasks/behaviour/hmm_states.json#params.label
 7ea35b80806b  app/src/tasks/behaviour/hmm_states.json#params.default
 39d81a7350b9  app/src/tasks/behaviour/hmm_states.json#params.options
-0ed4d2f9f1cf  app/src/tasks/behaviour/hmm_states.json#params.tip
+2d8c2096b017  app/src/tasks/behaviour/hmm_states.json#params.tip
 279ece92cb61  app/src/tasks/behaviour/hmm_states.jl:HmmStates
 a8adbe584b89  app/src/tasks/behaviour/hmm_states.jl:parse_hmm_states_params
 7969ce17a8c7  app/src/tasks/behaviour/hmm_states.jl:_hmm_pops
@@ -40,11 +45,12 @@ a8adbe584b89  app/src/tasks/behaviour/hmm_states.jl:parse_hmm_states_params
 42746b15d59a  app/src/behaviour/hmm.jl:_running_mean_vecs
 c7dc6f9b4538  app/src/behaviour/hmm.jl:_normalise_scale!
 32ed36d1285b  app/src/behaviour/hmm.jl:_mode_smooth
-2b6afbb7adc8  app/src/behaviour/hmm.jl:_init_hmm
+a8786117e19b  app/src/behaviour/hmm.jl:_init_hmm
+f76cf074856a  app/src/behaviour/hmm.jl:_fit_best_start
 f2779218ffa1  app/src/behaviour/hmm.jl:_BW_ATOL
-d50e8ab3979c  app/src/behaviour/hmm.jl:_bw_converged
-b2e2203ba01d  app/src/behaviour/hmm.jl:hmm_fit_stats
-11d58fb1ccf1  app/src/behaviour/hmm.jl:hmm_fit_states
+835e627c61ca  app/src/behaviour/hmm.jl:_bw_converged
+e9a413925d36  app/src/behaviour/hmm.jl:hmm_fit_stats
+2af4da184093  app/src/behaviour/hmm.jl:hmm_fit_states
 cf4fd3fc0ab1  app/src/gating/popmanager/mixed_resolution.jl:pop_df_multi
 68ec73896f0f  app/src/gating/popmanager/mixed_resolution.jl:pooled_channel_columns
 95dece1e5e73  app/src/tracking/motility/steps.jl:step_speeds

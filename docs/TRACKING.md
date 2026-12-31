@@ -676,10 +676,11 @@ methods audit (`docs/validation/runs/*-methods-audit-hmm*.md`):
 - **Weights.** Every cell with a state counts once, so long tracks and images with many cells weigh more.
   Tracks have no minimum length. One set of transition probabilities, per step and not per minute, serves
   all images, whatever their frame intervals.
-- **Start.** Equal groups of cells by rank of the first measure, 0.9 probability of staying in a state,
-  equal initial probabilities. A repeated run gives identical states. Picking the measures in another
-  order can give another fit from 3 states on (#3395). Numbers often rise with the first measure, but
-  nothing sorts them.
+- **Start.** One per measure: equal groups of cells by its rank, 0.9 probability of staying in a state,
+  equal initial probabilities. The fit with the highest log-likelihood is kept. A repeated run gives
+  identical states, and so does picking the measures in another order. Numbers rise with mean
+  speed when speed is modelled, otherwise with the mean of the measure first in the alphabet, as normalised.
+  Runs from before 0.2.16 can have other numbers, and with 2 states too another fit.
 - **Stopping.** An iteration that adds less than 1e-5 to the log-likelihood, or 200 iterations; a fit that
   used all 200 is kept, with the QC warning `hmm.not_converged`.
 - **Windows** (noise filter, post-filter) count the cells that have every measure, not frames, so they reach

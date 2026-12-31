@@ -6,7 +6,8 @@
   "methodsText": [
     "Movement patterns of {windowMin} that recur within a track were searched for in {pops} tracks with STUMPY, comparing z-normalised speed, turning angle and HMM state, so the shape of a change counts and its size does not.",
     " Pooled over all images, up to {topK} windows closest to another window of their own track were kept, however weak the match, and grouped into motif classes by Leiden clustering (resolution 0.5) on dynamic time warping distances.",
-    " These distances use the unscaled measures, so turning angle in degrees outweighs speed and HMM state.",
+    { "until": "0.2.16", "showIf": {}, "text": " These distances use the unscaled measures, so turning angle in degrees outweighs speed and HMM state." },
+    { "from": "0.2.16", "showIf": {}, "text": " For these distances speed and turning angle were z-scored over all tracked cells, and any two different HMM states counted as √2 SD apart." },
     " A pattern that occurs once per track is not found, and recurrence was not tested against chance."
   ],
   "purpose": "Find short movement patterns that repeat within a track, grouped across tracks",
