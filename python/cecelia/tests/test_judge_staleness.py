@@ -8,7 +8,7 @@ import pathlib
 import tempfile
 import unittest
 
-from cecelia.effectiveness.judge_staleness import COHERENCE_DAYS, JudgeWarning, coherence_warning, night_warning
+from cecelia.effectiveness.judge_staleness import COHERENCE_DAYS, JudgeWarning, coherence_warning, main_warning, night_warning
 
 
 class NightWarningTest(unittest.TestCase):
@@ -99,6 +99,28 @@ class CoherenceWarningTest(unittest.TestCase):
     def test_silent_with_no_jump_no_file_or_a_broken_one(self):
         for text in (None, "{", "[]", "{}", '{"date": "2027-01-01", "rose": {}}', '{"date": "x", "rose": {"a": [1, 9]}}'):
             self.assertIsNone(self.line(text), text)
+
+
+class MainWarningTest(unittest.TestCase):
+    NOW = dt.datetime(2026, 12, 31, 9, tzinfo=dt.timezone.utc)
+
+    def line(self, *runs, hours=0):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "main_ci.json"
+            path.write_text(json.dumps({"checked": self.NOW.isoformat(), "runs": {r["event"]: r for r in runs}}), encoding="utf-8")
+            return main_warning(path, self.NOW + dt.timedelta(hours=hours))
+
+    def run_of(self, event="push", red=True, tests=(), jobs=("windows — API",)):
+        return {"event": event, "sha": "a" * 40, "red": red, "tests": list(tests), "jobs": list(jobs)}
+
+    def test_a_red_main_names_the_test_or_the_job(self):
+        self.assertEqual(self.line(self.run_of(tests=["test_a (test_m)", "test_b (test_m)"]), self.run_of("schedule")),
+                         "main fails CI: test_a (test_m) and 1 more (aaaaaaaaa); windows — API (nightly macOS run of aaaaaaaaa)")
+
+    def test_silent_when_green_old_or_unreadable(self):
+        self.assertIsNone(self.line(self.run_of(red=False)))
+        self.assertIsNone(self.line(self.run_of(), hours=4))
+        self.assertIsNone(main_warning(pathlib.Path("/no/such/file"), self.NOW))
 
 
 if __name__ == "__main__":

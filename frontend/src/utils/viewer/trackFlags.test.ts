@@ -64,6 +64,18 @@ it('says what is wrong with which track', () => {
   const text = (f: TrackIssue) => flagText(stepPlace(noPlace([f]), 1))
   expect(text(A)).toBe('Track 1 ends, and track 2 starts close by')
   expect(text(flag('new', { op: 'points.add', labels: [9] }, [[9, 3]], { reason: 'new cell without a track' }))).toBe('This cell is in no track')
+  const twice = flag('duplicate', { op: 'track.remove', trackIds: [6] }, [[60, 1], [65, 9]], { trackIds: [6, 2], advice: 'x' })
+  expect([text(twice), flagTip(twice)]).toEqual(['Track 6 stays on track 2: one cell or two?', 'If it is one cell in pieces, remove this track'])
+  expect(flagTarget(twice)).toEqual({ track: 6, cell: { label: 60, t: 1 }, tool: 'select' })
+  expect(flagTip({ ...twice, lost: 3 })).toBe('If it is one cell in pieces, remove this track (loses 3 frames)')
+  // a jump of the same track at the same frame is another flag
+  const brk = (kind: TrackIssue['kind']) => flag(kind, { op: 'track.split', trackId: 6, atT: 5 }, [[63, 4], [64, 5]], { trackIds: [6, 2] })
+  expect(movePlace(stepPlace(noPlace([brk('duplicate')]), 1), [brk('jump')]).left).toBe('fixed')
+  // the two come together at 4, long after the track's first cell
+  expect(flagTarget({ ...twice, cells: [...twice.cells!, { label: 62, t: 4 }] }).cell).toEqual({ label: 62, t: 4 })
+  const over = flag('duplicate', { op: 'track.split', trackId: 6, atT: 5 }, [[63, 4], [64, 5]], { trackIds: [6, 2] })
+  expect([text(over), flagTip(over), flagTarget(over)]).toEqual(['Track 6 takes over from track 2: one cell or two?',
+    'If one, press B, then link track 2 to it', { track: 6, cell: { label: 64, t: 5 }, tool: 'select' }])
   expect(text({ ...A, outlineFixed: true })).toBe('Track 1 ends, and track 2 starts close by. The outlines are right')
   expect([lostText(1), lostText(3)]).toEqual(['1 track flag will be lost. Check it under Tracks first, or update anyway.',
                                              '3 track flags will be lost. Check them under Tracks first, or update anyway.'])

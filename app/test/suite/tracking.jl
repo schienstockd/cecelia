@@ -58,40 +58,22 @@ const _SUITE_APP_SRC = joinpath(dirname(dirname(dirname(pathof(Cecelia)))), "app
     @test nrow(analyze_cell_pairs(three, ["centroid_x", "centroid_y"])) == 3
 end
 
-@testset "find_duplicate_tracks" begin
-    # one cell segmented twice: near-identical paths, ~0.5 µm apart
-    dup = DataFrame(
-        label      = Float64.(1:8),
-        centroid_t = Float64[0, 1, 2, 3, 0, 1, 2, 3],
-        track_id   = Float64[1, 1, 1, 1, 2, 2, 2, 2],
-        centroid_x = Float64[0, 2, 4, 6, 0.3, 2.3, 4.3, 6.3],
-        centroid_y = Float64[0, 0, 0, 0, 0.4, 0.4, 0.4, 0.4])
-    iss = find_duplicate_tracks(dup, ["centroid_x", "centroid_y"])
-    @test length(iss) == 1
-    d = only(iss)
-    @test d.kind == "duplicate"
-    @test d.op == Dict{String,Any}("op" => "track.remove", "trackIds" => [2])  # drops the HIGHER id
-    @test d.track_ids == [1, 2]                         # but names both, so the user can see the pair
-    @test occursin("one cell tracked twice", d.advice)
-    @test occursin("remove track 2", d.advice)
-
-    # far apart → not a duplicate, however parallel
-    far = copy(dup)
-    far[5:8, :centroid_y] .= 80.0
-    @test isempty(find_duplicate_tracks(far, ["centroid_x", "centroid_y"]))
-
-    # close but heading differently → not a duplicate
-    cross = copy(dup)
-    cross[5:8, :centroid_x] = Float64[6.3, 4.3, 2.3, 0.3]
-    @test isempty(find_duplicate_tracks(cross, ["centroid_x", "centroid_y"]))
-
-    # too few shared frames to claim they are the same cell
-    @test isempty(find_duplicate_tracks(dup, ["centroid_x", "centroid_y"]; min_shared = 99))
-
-    # the suggested op is submittable and actually removes the duplicate
-    ops = Cecelia.parse_track_ops([d.op])
-    Cecelia.apply_track_ops!(dup, ops)
-    @test Cecelia.track_ids_present(dup) == [1]
+@testset "track diagnostics count one cell tracked twice, by the rule of the viewer's flags" begin
+    xy = ["centroid_x", "centroid_y"]
+    # tracks 1 and 2 on one cell for six frames, track 3 far off; 100 µm² is 11.3 µm wide
+    frame() = DataFrame(label = Float64.(1:18), centroid_t = repeat(Float64.(0:5), 3), track_id = repeat(Float64[1, 2, 3]; inner = 6),
+                        centroid_x = [2.0 .* (0:5); 2.0 .* (0:5) .+ 4; 2.0 .* (0:5) .+ 90], centroid_y = zeros(18), volume = fill(100.0, 18))
+    n(df; kw...) = track_diagnostics(df, xy; max_lag = 3, kw...).summary.nDuplicatePairs
+    bare(df) = df[!, filter(!=("volume"), names(df))]
+    df = frame()
+    @test n(df) == 1 == count(i -> i.kind == "duplicate", find_track_issues(df, xy))
+    @test n(df; max_pair_tracks = 1) == 1                     # not part of the quadratic scan that is skipped
+    @test "tracking.duplicate_tracks" in [f["key"] for f in track_diagnostic_findings(track_diagnostics(df, xy; max_lag = 3))]
+    @test n(bare(df)) === nothing             # no sizes to compare with
+    # pooled: the same place in two movies is not one cell, and a source without sizes is left out
+    pooled = pooled_track_frame([frame(), frame()])
+    @test n(pooled; group_col = :__pool_grp) == 2
+    @test n(pooled_track_frame([frame(), bare(frame())]); group_col = :__pool_grp) == 1
 end
 
 @testset "track_pair_drift" begin
@@ -619,12 +601,11 @@ end
 
 @testset "track_diagnostics — the O(n²) pair scan is guarded, and says when it skipped" begin
     # 12 tracks with the cap set to 5: the curves must still be computed (they are cheap and linear),
-    # the pair half must be skipped, and `nDuplicatePairs == 0` must be accompanied by `pairsSkipped`
-    # so nobody reads it as "no duplicates on this image".
+    # the pair half must be skipped, and say so (`pairsSkipped`).
     many = _diag_df([_diag_walk(id, 12; x0 = 40.0 * id) for id in 1:12])
     d = track_diagnostics(many, _DIAG_XY; max_lag = 4, max_pair_tracks = 5)
     @test d.summary.pairsSkipped
-    @test d.summary.nDuplicatePairs == 0
+    @test d.summary.nDuplicatePairs === nothing          # no sizes in this table, so nobody looked
     @test isnan(d.summary.pairAngleFar)                  # not "90°", not 0 — not measured
     @test !isempty(d.msd.lag) && !isempty(d.acor.lag)    # the cheap half always runs
     @test length(d.pairs.angle) == 0

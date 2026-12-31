@@ -27,6 +27,8 @@ export interface TrackIssue {
   reason: string
   /** one sentence: what to DO about it (the row's tooltip) */
   advice?: string
+  /** of a removal: the frames that go with it, which the other track doesn't have */
+  lost?: number
   /** the cells it asks about, as the server knows them: what `flag-fine` takes. Empty = can't be answered. */
   key?: string
   /** those cells: of a join the first track's last and the second's first, of a split the two beside the step */
@@ -65,7 +67,8 @@ export interface IssuesResponse {
  */
 export function issueKey(i: TrackIssue): string {
   const o = i.op
-  const parts = [o.op, (o.trackIds ?? []).join('+'), o.trackId ?? '', o.atT ?? '',
+  // a cell tracked twice gets the edit of a jump or a short track, for another reason
+  const parts = [...(i.kind === 'duplicate' ? [i.kind] : []), o.op, (o.trackIds ?? []).join('+'), o.trackId ?? '', o.atT ?? '',
                  (o.labels ?? []).join('+')]
   return parts.join('|')
 }
@@ -76,7 +79,7 @@ export const KIND_LABEL: Record<string, string> = {
   touch:     'Touching',
   jump:      'Jump',
   short:     'Too short',
-  duplicate: 'Duplicate',
+  duplicate: 'Tracked twice',
   new:       'New cell',
 }
 
@@ -91,6 +94,7 @@ export interface TrackThresholds {
   gapFrames?: number
   gapSteps?: number
   touchFrames?: number
+  twiceFrames?: number
   jumpFactor?: number
   jumpQuantile?: number
   minLen?: number
@@ -103,6 +107,8 @@ export const THRESHOLD_FIELDS: { key: keyof TrackThresholds; label: string; tip:
     tip: "Flag a break to link: how far apart the ends may be, × this image's median step" },
   { key: 'touchFrames',  label: 'touch frames', step: 1,
     tip: 'Flag a break to link: how long two touching cells may be one object; 0 turns it off' },
+  { key: 'twiceFrames',  label: 'twice frames', step: 1,
+    tip: 'Flag one cell tracked twice: frames two tracks stay within a cell width; 0 = off' },
   { key: 'jumpFactor',   label: 'jump ×',      step: 0.5,
     tip: "Flag a jump to break at: a step this many × the track's OWN median step" },
   { key: 'jumpQuantile', label: 'jump top',    step: 0.005,

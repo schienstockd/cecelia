@@ -69,6 +69,7 @@ class Session:
     session_id: str = ""
     recent_cwds: tuple[str, ...] = ()   # newest first, `cwd` included (`recent_cwds()`)
     recap: tuple[str, str] | None = None   # (timestamp, text) — `latest_recap()`
+    said_at: str = ""                      # when either side last said something — `last_said_at()`
     context_pct: float | None = None       # % of the context window in use — `read_context()`
     asks: bool = False                     # its last reply ends on a question — `ends_with_question()`
     judge: bool = False                    # opened by `pixi run judge-review` — `from_judge_review()`
@@ -297,6 +298,28 @@ def local_command(entry: dict) -> bool:
         content.lstrip().startswith(("<command-name>", "<local-command-", "<bash-"))
 
 
+def real_turn(entry: dict) -> bool:
+    """A turn of the session's own conversation: an assistant entry, or a prompt sent to it (typed, or
+    a release's). Not a sidechain, a command Claude Code handled itself (`/exit`), a tool result, a reminder-only meta entry, or a background task's
+    notification, which arrive on their own and so say nothing about whether the session went on."""
+    if entry.get("type") not in ("user", "assistant") or entry.get("isSidechain"):
+        return False
+    if entry["type"] == "assistant":
+        return True
+    if local_command(entry):
+        return False
+    content = (entry.get("message") or {}).get("content")
+    first = content if isinstance(content, str) else next(
+        (c.get("text", "") for c in content or [] if isinstance(c, dict) and c.get("type") == "text"), "")
+    return typed_by_a_person(entry) and not str(first).lstrip().startswith("<task-notification>")
+
+
+def last_said_at(transcript: pathlib.Path, tail_bytes: int = RECAP_TAIL_BYTES) -> str:
+    """When something was last said in the conversation, by either side (`real_turn`); "" when nothing was. A recap
+    doesn't count: Claude Code writes one minutes after the last reply, and it says nothing new."""
+    return next((str(e.get("timestamp") or "") for e in _tail_entries(transcript, tail_bytes) if real_turn(e)), "")
+
+
 def latest_recap(transcript: pathlib.Path, tail_bytes: int = RECAP_TAIL_BYTES) -> tuple[str, str] | None:
     """(timestamp, text) of the session's newest recap, or None. A recap followed by a prompt
     the maintainer typed is out of date — they have been back since — so it doesn't count."""
@@ -421,7 +444,7 @@ def _transcript_session(pid: int, name: str, status: str, meta: dict, sid: str,
     try:
         cwds = recent_cwds(transcript)
         return Session(pid, titled(name, sid, projects.parent), status, cwds[0] if cwds else meta.get("cwd"), session_id=sid,
-                       recent_cwds=cwds, recap=latest_recap(transcript), context_pct=ctx,
+                       recent_cwds=cwds, recap=latest_recap(transcript), said_at=last_said_at(transcript), context_pct=ctx,
                        asks=ends_with_question(transcript))
     except OSError:
         return Session(pid, name, status, None, readable=False, session_id=sid, context_pct=ctx)

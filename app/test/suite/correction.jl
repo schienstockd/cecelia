@@ -447,6 +447,64 @@ end
     @test [i.kind for i in short] == ["touch"]
 end
 
+@testset "track issues — one cell tracked twice → remove" begin
+    xy = ["centroid_x", "centroid_y"]
+    twice(df; kw...) = filter(i -> i.kind == "duplicate", find_track_issues(df, xy; kw...))
+    # track 1 is the cell, track 2 a piece of it for `n` frames. Area 100 is an 11.3 µm circle, so near is 9 µm
+    function pieces(; n = 8, off = 5.0, area = 100.0)
+        df = _issue_df([(1, 0, 20, 0.0, 2.0), (2, 4, n, 8.0 + off, 2.0)])
+        df[!, :volume] = fill(area, nrow(df)); df
+    end
+    i = only(twice(pieces()))
+    @test i.op == Dict{String,Any}("op" => "track.remove", "trackIds" => [2])    # the shorter one
+    @test i.track_ids == [2, 1] && i.at_t == 4.0 && i.centroid == [13.0, 0.0]
+    @test occursin("8 of 8", i.reason) && occursin("remove track 2", i.advice)
+
+    @test length(twice(pieces(n = 5))) == 1 && isempty(twice(pieces(n = 4)))     # five frames at least
+    @test length(twice(pieces(n = 4); twice_frames = 4)) == 1 && isempty(twice(pieces(); twice_frames = 0))
+    @test length(twice(pieces(off = 9.0))) == 1 && isempty(twice(pieces(off = 9.1)))
+    @test isempty(twice(pieces(area = 25.0)))                                    # the same distance, smaller cells
+    # a small piece beside a large one: 22.6 and 11.3 µm wide, so near is 0.8 × 16.9 = 13.5 µm
+    uneven(off) = (d = pieces(; off); d.volume[d.track_id .== 1] .= 400.0; d)
+    @test length(twice(uneven(13.0))) == 1 && isempty(twice(uneven(14.0)))
+    @test length(twice(pieces(n = 1); twice_frames = 1)) == 1                    # one frame, when asked for
+    df = pieces()
+    @test isempty(twice(df[!, filter(!=("volume"), names(df))]))                 # no volumes, no size to compare with
+
+    # in a full frame, with lone cells on either side of the pair
+    crowd = _issue_df([(3, 0, 20, -900.0, 2.0), (4, 0, 20, -500.0, 2.0), (1, 0, 20, 0.0, 2.0), (2, 4, 8, 13.0, 2.0), (5, 0, 20, 600.0, 2.0)])
+    crowd[!, :volume] = fill(100.0, nrow(crowd))
+    @test only(twice(crowd)).op["trackIds"] == [2]
+
+    # two cells that pass: near in 8 of 11 shared frames is not enough, in 8 of 10 it is
+    function pass(apart)
+        df = pieces(n = 8 + apart)
+        df.centroid_x[(df.track_id .== 2) .& (df.centroid_t .>= 12)] .+= 30.0; df
+    end
+    @test isempty(twice(pass(3))) && length(twice(pass(2))) == 1
+
+    # three pieces: each extra track once; and a short extra one is not flagged as short as well
+    three = _issue_df([(1, 0, 20, 0.0, 2.0), (2, 4, 8, 11.0, 2.0), (3, 4, 7, 13.0, 2.0)])
+    three[!, :volume] = fill(100.0, nrow(three))
+    iss = find_track_issues(three, xy; min_len = 10)
+    @test sort([i.op["trackIds"] for i in iss if i.op["op"] == "track.remove"]) == [[2], [3]]
+
+    # the sides of a sweep: 3D reads a volume as a sphere, and cells far along another axis are not near
+    df = pieces(); df[!, :centroid_z] = zeros(nrow(df))
+    xyz = [xy; "centroid_z"]
+    of3d(d) = filter(i -> i.kind == "duplicate", find_track_issues(d, xyz))
+    @test isempty(of3d(df))                                                      # 100 µm³ is 5.8 µm wide
+    df.volume .= 1000.0                                                          # 12.4 µm
+    @test length(of3d(df)) == 1
+    df.centroid_z[df.track_id .== 2] .= 12.0
+    @test isempty(of3d(df))
+    # done as proposed, nothing is left
+    df = pieces(); df[!, :track_root] = copy(df.track_id); df[!, :track_parent] = copy(df.track_id)
+    df[!, :track_generation] = zeros(nrow(df)); df[!, :cell_id] = zeros(nrow(df))
+    Cecelia.apply_track_ops!(df, [i.op])
+    @test isempty(twice(df)) && track_ids_present(df) == [1]
+end
+
 @testset "add_cell_volumes! — voxel counts become µm³, matched by label" begin
     fx = fixture_for(:cells, :movie, Symbol("3d"), :calibrated)
     h5 = fixture_table(fx)
@@ -602,7 +660,7 @@ end
 
     # the dict form carries everything a UI needs to fly the viewer to the problem
     d = issue_to_dict(g)
-    @test Set(keys(d)) == Set(["kind", "op", "trackIds", "atT", "centroid", "severity", "reason", "advice"])
+    @test Set(keys(d)) == Set(["kind", "op", "trackIds", "atT", "centroid", "severity", "reason", "advice", "lost"])
     @test d["centroid"] isa Vector && length(d["centroid"]) == 2
 end
 

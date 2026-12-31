@@ -709,10 +709,11 @@ class ViewTest(unittest.TestCase):
         self.view.press("d")
         self.assertIn("2 marked done", self.shown())
         self.assertNotIn("to look over", self.shown())
-        asks = lambda at: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", recap=(at, "x"))]))
+        asks = lambda at, recap=None: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", said_at=at, recap=recap)]))
         view = self.make(asks("t1"))
         view.press("d")
         self.assertEqual(apply_notes(asks("t1"), load_notes(self.dir)), [])
+        self.assertEqual(apply_notes(asks("t1", ("t2", "You sent a test.")), load_notes(self.dir)), [])   # a recap is nothing new
         self.assertEqual(len(apply_notes(asks("t2"), load_notes(self.dir))), 1)
 
     def test_done_on_a_merged_pr_stops_its_background_session(self):

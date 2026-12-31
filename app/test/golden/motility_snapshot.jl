@@ -145,7 +145,6 @@ function motility_snapshot_outputs(rows, dims::Int)
                          "meanStep" => _nums(d.mean_step))
     end
     pairs = Cecelia.analyze_cell_pairs(df, cols)
-    dups = Cecelia.find_duplicate_tracks(df, cols; pairs = pairs)
     pdr = Cecelia.track_pair_drift(pairs)
     # the roll-up that reads all of the above, as the QC findings and the plot see it
     diag = Cecelia.track_diagnostics(df, cols)
@@ -167,7 +166,6 @@ function motility_snapshot_outputs(rows, dims::Int)
         "pairs" => Dict("track1" => collect(pairs.track1), "track2" => collect(pairs.track2),
                         "angle" => _nums(pairs.angle), "distance" => _nums(pairs.distance),
                         "nShared" => collect(pairs.n_shared)),
-        "duplicates" => [Dict("tracks" => collect(i.track_ids), "severity" => _num(i.severity)) for i in dups],
         "pairDrift" => Dict("meanAngleFar" => _num(pdr.mean_angle_far), "nFar" => pdr.n_far,
                             "drifting" => pdr.drifting),
         "summary" => summary,
