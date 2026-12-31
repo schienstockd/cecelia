@@ -489,3 +489,12 @@ end
 # `versioned_*` helpers, write back there. Never `open(path, "w")` a ccid.json yourself.
 read_ccid_raw(path::AbstractString)::Dict{String,Any} =
     Dict{String,Any}(String(k) => v for (k, v) in read_state_json(path))
+
+# The indices `_downsample` (`plotting/plot_data.jl`) and its pair/triple variants keep: `cap` of `1:n`
+# at an even stride, both ends kept (a cap of 1 keeps the first — `range(1, n; length = 1)` throws for
+# n > 1). `1:n` when n ≤ cap or cap ≤ 0.
+function _downsample_keep(n::Int, cap::Int)::Vector{Int}
+    (n <= cap || cap <= 0) && return collect(1:n)
+    cap == 1 && return [1]
+    round.(Int, range(1, n; length = cap))
+end
