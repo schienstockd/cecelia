@@ -19,7 +19,7 @@ These change results when old work is re-run or re-opened:
 
 - **Import external tracks** (plugin): the Imaris template skips the 3 lines above the header by itself. If your file has none, set Skip rows to None.
 - **Split into tissues** finds a dim section beside a saturated speck and a tiny faint one, and ignores a steady ramp in the light. Re-run affected slides.
-- **Distance to region edge** rarely counts the image border as an edge any more where cells are sparse (over about 15 µm apart); distances were too short. Nor does it take in a thin layer of other cells between a population and the border. Re-run those.
+- **Distance to region edge** rarely counts the image border as an edge between sparse cells, and leaves out thin layers of other cells there. Distances were too short: re-run.
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
