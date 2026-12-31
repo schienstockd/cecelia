@@ -22,6 +22,7 @@ from cecelia.effectiveness.claude_sessions import Session
 from cecelia.effectiveness.work import (ENDED, HOLD, MERGED, RUNNING, NEEDS_YOU, NOBODY, IDLE, STUCK, PARKED, REBOOT, Conflicts, Job, Snapshot,
                                         apply_notes, build, hold_note, load_notes, questions, read_jobs, save_note, settle)
 from cecelia.effectiveness.console import _ANSI_RE, DashboardState
+from cecelia.effectiveness.request_block import is_generated
 from cecelia.effectiveness.work_view import _SELECTED, FOLDED, WorkView
 
 SINCE = dt.datetime(2026, 12, 29, 18, tzinfo=dt.timezone.utc)
@@ -302,7 +303,10 @@ class RebootTest(unittest.TestCase):
                 return {"type": "assistant", "cwd": cwd, "message": {"content": [{"type": "text", "text": text}]}}
             recap = {"type": "system", "subtype": "away_summary", "content": "Plots are merged.", "timestamp": "t"}
             saved = {k: REBOOTED[k] for k in ("session", "name", "cwd")}
-            for rows, said in (([turn("Which colour?\nHow wide?")], (["Which colour?", "How wide?"], "", "feat/draw", "cecelia-draw")),
+            left = [{"type": "user", "message": {"content": f"<{tag}>x</{tag}>"}} for tag in ("command-name", "local-command-stdout")]
+            for rows, said in (([turn("Which colour?"), *left], (["Which colour?"], "", "feat/draw", "cecelia-draw")),   # `/exit`
+                               ([turn("Done."), recap, *left], ([], "Plots are merged.", "feat/draw", "cecelia-draw")),
+                               ([turn("Which colour?\nHow wide?")], (["Which colour?", "How wide?"], "", "feat/draw", "cecelia-draw")),
                                ([turn("Done."), recap], ([], "Plots are merged.", "feat/draw", "cecelia-draw")),
                                ([turn("Done.", d + "/removed")], ([], "", "", ""))):
                 path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
@@ -481,6 +485,15 @@ class ReadingTest(unittest.TestCase):
         self.assertIn("others", shown(**{"session-others": {"hold_ended": snap.at.isoformat()}}))
         self.assertNotIn("old", shown(**{"session-old": {"done": work.park.NO_PR}}))
 
+    def test_gather_leaves_the_parked_out_of_what_a_reboot_closed(self):
+        parked = {"session": "parked", "name": "p", "branch": ""}
+        closed = [{**REBOOTED, "session": s} for s in ("parked", "mine")]
+        with mock.patch.multiple(work, recent_prs=lambda **_k: [], merged_prs_since=lambda *_a, **_k: [],
+                                 live_sessions=lambda: [], before_reboot=lambda: closed, read_jobs=lambda _s: []), \
+                mock.patch.multiple(work.park, load=lambda: [parked], waiting=lambda _r: True, waiting_on_you=lambda *_a, **_k: []):
+            snap = work.gather(Conflicts(lambda *_: []), self.dir)
+        self.assertEqual([r["session"] for r in snap.reboot], ["mine"])
+
     def test_the_automatic_fix_run_never_waits_for_the_maintainer(self):
         pr = _pr(5, "b", statusCheckRollup=[RED])
         auto = Session(1, "auto-fix", "idle", "/w", True, session_id="s", auto=True)
@@ -567,6 +580,8 @@ class ViewTest(unittest.TestCase):
             self.assertEqual("can't start it: it crashed" in self.shown(view), starts)
             self.assertEqual([a[:3] for a in self.ran], [["--bg", "-n", f"finish-{self.dir.name}"]] if starts else [])
         self.assertIn("Do NOT commit", self.ran[0][3])
+        for text in (self.ran[0][3], work.open_sessions.go_on({**REBOOTED, "cut": "working"})):
+            self.assertTrue(is_generated(text), text)   # never quoted in the request ledger as typed
         self.assertIn("#1", self.ran[0][3])
         view = self.make(Snapshot(_build([], strays=[dataclasses.replace(stray, held="until spring")])))
         with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"):
@@ -592,6 +607,42 @@ class ViewTest(unittest.TestCase):
                 self.assertEqual((reopen.call_args.args, self.ran, save.call_count), ((rec, "/bin/claude"), ran, saves))
                 if failed:
                     self.assertIn("can't open Drawing tools: no conversation found", self.shown(view))
+
+    def test_a_brings_all_back_and_only_those_cut_off_go_on(self):
+        recs = [{**REBOOTED, "session": s, "name": s, "branch": "", "cut": cut} for s, cut in
+                (("idle", ""), ("busy", "working"), ("held", "working"), ("done", "working"))]
+        save_note("session-held", hold_note("later"), self.dir)
+        save_note("session-done", {"done": REBOOTED["last_seen"]}, self.dir)
+        snap = Snapshot(_build([], reboot=recs), reboot=recs)
+        refused = f"{work.park.REFUSED_WHY}; restart it"
+        for answer, says, told, shown in (("", None, [], ""), ("y", None, ["idle", "busy"], "2 of 2 back"),
+                                          ("y", "it crashed", ["idle", "busy"], "0 of 2 back, not idle: it crashed; busy: it crashed"),
+                                          ("y", refused, ["idle"], f"0 of 2 back, then: {refused}")):
+            with self.subTest(answer=answer, says=says), \
+                    mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"), \
+                    mock.patch.object(work.open_sessions, "reopen", return_value=says) as reopen, \
+                    mock.patch.object(work.open_sessions, "save"), mock.patch("builtins.print"):
+                view = self.make(snap, answer=answer)
+                self.assertIn("a all sessions back", self.shown(view))
+                view.press("a")()
+                if view._bringing:
+                    view._bringing.join()
+                sent = {c.args[0]["name"]: c.args[2] for c in reopen.call_args_list}
+                self.assertEqual(list(sent), told)
+                self.assertEqual([k for k, v in sent.items() if v], [k for k in told if k == "busy"])
+                self.assertIn(shown, view.message)
+
+    def test_while_a_is_at_work_neither_it_nor_enter_starts_a_second_resume(self):
+        view = self.make(Snapshot(_build([], reboot=[REBOOTED]), reboot=[REBOOTED]))
+        view._bringing = mock.Mock(is_alive=lambda: True)
+        with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"):
+            for key in ("a", "\n"):
+                self.assertIsNone(view.press(key))
+                self.assertIn("still bringing them back", self.shown(view))
+
+    def test_a_without_a_reboot_does_nothing(self):
+        self.assertNotIn("a all sessions back", self.shown())
+        self.assertIsNone(self.view.press("a"))
 
     def test_done_on_a_closed_session_only_marks_it(self):
         view = self.make(Snapshot(_build([_merged(4, "feat/draw", "2026-12-01T00:00:00Z")], reboot=[REBOOTED])))
@@ -624,7 +675,7 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(len(apply_notes(asks("t2"), load_notes(self.dir))), 1)
 
     def test_done_on_a_merged_pr_stops_its_background_session(self):
-        pr = _merged(7, "c")
+        pr = _merged(7, "c", dt.datetime.now(dt.timezone.utc).isoformat())   # beside the real clock: off the list a day later
         snap = Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)]), dt.datetime.now(dt.timezone.utc))
         said_last = mock.patch.object(work, "last_reply", return_value=["Merged.", "The write-up is still to do."])
         said_last.start()
@@ -687,7 +738,7 @@ class ViewTest(unittest.TestCase):
                 work.save_note("session-bg-run", None, self.dir)
 
     def test_a_session_that_could_not_be_stopped_keeps_its_row(self):
-        pr = _merged(7, "c")
+        pr = _merged(7, "c", dt.datetime.now(dt.timezone.utc).isoformat())   # beside the real clock: off the list a day later
         view = self.make(Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)]), dt.datetime.now(dt.timezone.utc)))
         self.assertEqual(view._selected, "session-bg-run")
         with mock.patch.object(work, "stop_over", return_value=False):
