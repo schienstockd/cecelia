@@ -63,6 +63,7 @@ function _run_task(::HmmTransitions, imgs::Vector{CciaImage}, params::Dict{Strin
     # all requested state columns must be present (run HMM states first)
     missing_cols = [c for c in state_cols if !(c in names(df))]
     isempty(missing_cols) || (on_log("[ERROR] missing state column(s): $(missing_cols) — run HMM states first"); return nothing)
+    skipped = unpooled_images(imgs, df, p.pops; on_log = on_log)
     on_progress(2, 3)
 
     trans = hmm_transitions(df, state_cols; time_col=tcol,
@@ -103,5 +104,6 @@ function _run_task(::HmmTransitions, imgs::Vector{CciaImage}, params::Dict{Strin
     on_log("[INFO] HMM transitions done → $trans_col ($n_ok image-segmentations written)")
 
     Dict{String,Any}("colName" => p.colName, "transitionColumn" => trans_col,
-                     "images" => length(imgs), "transitions" => n_tr)
+                     "images" => length(imgs) - length(skipped), "transitions" => n_tr,
+                     "skipped" => skipped)   # → run log; `behaviour.hmm` returns this step's result
 end

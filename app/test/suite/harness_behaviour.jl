@@ -13,7 +13,9 @@
 #                         and its mirrored twin (identical measures) always share one, and shuffled rows
 #                         give the same partition;
 #   4. Motif discovery  — a burst that recurs within each track is found; a burst that occurs once in each
-#                         of many tracks is not (`@test_broken`, see there).
+#                         of many tracks is not (`@test_broken`, see there);
+#   5. No cells         — an image without cells in the populations is logged `skipped`, not `done`, by the
+#                         HMM and motif tasks, and is not in their run records.
 
 const _H2_SX, _H2_SY = 0.5, 0.4
 const _H2_DT_S       = 30.0
@@ -189,6 +191,62 @@ end
         # is never one.
         # Here every burst has an identical copy in its twin track, and no motif cell is in a burst (#3052).
         @test_broken motif_enrichment("bursts-shared", 1) >= 2
+
+        # ── 5. An image with no cells in the populations ──────────────────────────────────────────
+        # Pooled with a tracked one, in either order: its run is `skipped` with the reason and nothing is
+        # written to it; the tracked image's is `done`, and its run record names that image alone.
+        # `behaviour.hmm` returns its last step's result, so both steps have to name it.
+        bursts = map(1:12) do i
+            switching_walk(Xoshiro(i), (400.0 + 20i, 500.0), _H2_T; dt_min = dt_min,
+                           switch_at = [6, 12, 22, 28], first = :slow)
+        end
+        some, none = image("pool-tracked"), image("pool-untracked")
+        for i in (some, none); harness_import_and_measure!(i, bursts, "pts"); end
+        props, bare = img_label_props_path(some, "pts"), img_label_props_path(none, "pts")
+        label_props(bare) |> drop_obs(["track_id"]) |> save!
+        rm(img_track_props_path(none, "pts"))
+        before = read(bare)
+        partof_hmm()   = Cecelia.hmm_fit_entry(props, "default")["partOf"]
+        partof_motif() = Cecelia.read_props_sidecar(Cecelia._motiffeatures_path(props))["pts"]["partOf"]
+        motif_params = Dict("pops" => ["pts/_tracked"], "windowMin" => 5 * dt_min, "topK" => 50)
+        for imgs in ([none, some], [some, none]), (fun, params, part_of) in (
+                ("behaviour.hmm_states", harness_hmm_params("pts"), partof_hmm),
+                ("behaviour.hmm_transitions", Dict("pops" => ["pts/_tracked"], "hmmStates" => [state_col]), nothing),
+                ("behaviour.hmm", harness_hmm_params("pts"), partof_hmm),
+                ("behaviour.motif_discovery", motif_params, partof_motif))
+            harness_run(fun, imgs, params)
+            ran, left = (last(read_run_log(i)) for i in (some, none))
+            @test ran["fun"] == left["fun"] == fun
+            @test ran["status"] == "done"
+            @test (left["status"], get(left, "reason", "")) == ("skipped", "no cells in pts/_tracked")
+            part_of === nothing || @test part_of() == [some.uid]
+            @test read(bare) == before
+        end
+        # Tracked but never measured (motifs: measured, without states): its cells are in the pool with no
+        # value to work on. The run empties its columns, so it is `done`, but it is not in the run record,
+        # and the record of the run whose values went goes too.
+        gap = image("pool-unmeasured")
+        harness_import_and_measure!(gap, bursts, "pts")
+        gap_props = img_label_props_path(gap, "pts")
+        ids = harness_cells(gap, "pts").label
+        n_set(col) = count(v -> !ismissing(v) && (v isa Number ? isfinite(v) : !isempty(v)), harness_cells(gap, "pts")[!, col])
+        gap_motifs() = Cecelia.read_props_sidecar(Cecelia._motiffeatures_path(gap_props))
+        for imgs in ([gap, some], [some, gap])
+            Cecelia.put_props_sidecar_entry!(Cecelia._motiffeatures_path(gap_props), "pts", Dict("features" => ["x"]))
+            harness_run("behaviour.motif_discovery", imgs, motif_params)
+            @test partof_motif() == [some.uid]
+            @test !haskey(gap_motifs(), "pts") && n_set("motif.instance_id") == 0
+        end
+        label_props(gap_props) |> drop_obs(["live.cell.speed", "live.cell.angle"]) |> save!
+        for fun in ("behaviour.hmm_states", "behaviour.hmm"), imgs in ([gap, some], [some, gap])
+            label_props(gap_props) |> add_obs(DataFrame("label" => ids, state_col => ones(length(ids)))) |> save!
+            Cecelia.put_props_sidecar_entry!(Cecelia.hmm_fit_path(gap_props), "default", Dict("numStates" => 9))
+            harness_run(fun, imgs, harness_hmm_params("pts"))
+            @test partof_hmm() == [some.uid]
+            @test Cecelia.hmm_fit_entry(gap_props, "default") === nothing && n_set(state_col) == 0
+            @test last(read_run_log(gap))["status"] == "done"
+        end
+        @test n_set(trans_col) == 0
     finally
         harness_remove_plugin!()
     end

@@ -1233,6 +1233,24 @@ function unclustered_images(imgs::AbstractVector, segments::AbstractVector, pops
     Dict{String,String}(img.uid => why for img in left)
 end
 
+# `unclustered_images` for a set-scope task that works on the pooled cell frame itself (`pop_df_multi`, one
+# `uID` per row) and builds no segments: HMM states, HMM transitions, motif discovery.
+unpooled_images(imgs::AbstractVector, df, pops::AbstractVector; on_log::Function = _ -> nothing) =
+    unclustered_images(imgs, [Dict("uID" => u) for u in unique(df.uID)], pops; unit = "cells", on_log)
+
+# The images a pooled run worked on, for its record's `partOf`: those with a cell that has a number in all of
+# `cols`. The pool stacks by union, so an image never measured is in `df` with every value missing. Such an
+# image is not `skipped`: the run empties its columns, so an earlier run's values never stand beside the new ones.
+function contributing_uids(uids::AbstractVector{String}, df, cols::AbstractVector;
+                           on_log::Function = _ -> nothing)::Vector{String}
+    usable = trues(length(df.uID))
+    for c in cols; usable .&= (v -> v isa Number && isfinite(v)).(df[!, c]); end
+    left = setdiff(unique(df.uID), df.uID[usable])
+    isempty(left) || on_log("[WARN] $(length(left)) image(s) have no cell with a value for " *
+                            "$(join(cols, ", ")), so they get empty results: $(join(left, ", "))")
+    [uid for uid in uids if uid in df.uID && !(uid in left)]
+end
+
 # Bank a clustering run's QC from the per-segment JSON its Python runner wrote (see
 # clustering_utils.split_back_and_write → qcOutPath). Shared by clustPops + clustTracks (both are
 # set-scope, cluster all images at once, and write one QC doc per (image, segmentation) keyed by the
