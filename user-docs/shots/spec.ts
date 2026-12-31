@@ -102,6 +102,8 @@ export interface Shot {
              /** The channel lens pinned at level-0 px `x`, `y`, radius `r` px, showing `channels` inside
               *  it, none = a spotlight (2D only): the same lens MCP `set_viewer_view` pins. */
              lens?: { x: number; y: number; r: number; channels: string[] }
+             /** false: the playback bar folded to a pill, the picture clear. */
+             playback?: false
              /** The window's height in the picture, when lower than setting up the view needs (`Shot.height`). */
              windowHeight?: number
              /** Edit → Tracks, stepped with Next to the flag that track `flag` and track `on` may be one cell.

@@ -23,17 +23,17 @@ const path = (y0: number, rise: number, seed: number, wobble = 8): Point[] => {
   return Array.from({ length: N }, (_, i): Point => [44 + i * 12.2, y0 - i * rise + (r() - 0.5) * wobble])
 }
 const moved = (p: Point[], dx: number, dy: number): Point[] => p.map(([x, y]): Point => [x + dx, y + dy])
-const at = (p: Point, now: boolean, colour?: string) => glow({ x: p[0], y: p[1], rx: 13, ry: 12, seed: 3 }, now ? 0.95 : 0.2, colour)
+const at = (p: Point, now: boolean, colour?: string, size = 1) => glow({ x: p[0], y: p[1], rx: 13 * size, ry: 12 * size, seed: 3 }, now ? 0.95 : 0.2, colour)
 /** A cell at every timepoint, bright where it is now. */
-const ghosts = (p: Point[], colour?: string) => p.map((q, i) => at(q, i === p.length - 1, colour)).join('')
+const ghosts = (p: Point[], colour?: string, size?: number) => p.map((q, i) => at(q, i === p.length - 1, colour, size)).join('')
 const walk = (p: Point[], colour: string) => track(p, colour, { steps: true })
 
 const WAY = path(98, 4, 11)
 const first = WAY.slice(0, HALFWAY)
 export const SKIPPED = pair(41, WAY.map((q, i) => (i === HALFWAY ? '' : at(q, i === N - 1))).join(''),
   walk(first, sky) + walk(WAY.slice(HALFWAY + 1), sky), walk(WAY, sky))
-export const BLIP = pair(42, ghosts(WAY), walk(WAY, sky) + walk(moved(WAY, 3, 17).slice(4, 6), red), walk(WAY, sky))
-export const TWICE = pair(44, ghosts(WAY), walk(moved(WAY, 0, -8), sky) + walk(moved(WAY, 2, 9), red), walk(WAY, sky))
+export const BLIP = pair(42, ghosts(WAY, undefined, 1.9), walk(WAY, sky) + walk(moved(WAY, 0, 16).slice(4, 6), red), walk(WAY, sky))
+export const TWICE = pair(44, ghosts(WAY, undefined, 1.9), walk(moved(WAY, 0, -13), sky) + walk(moved(WAY, 0, 13), red), walk(WAY, sky))
 export const BROKEN_OFF = pair(34, ghosts(WAY), walk(first, sky) + walk(WAY.slice(HALFWAY), orange), walk(WAY, sky))
 
 const UPPER = path(44, -2, 7, 5), LOWER = path(104, -1.5, 9, 5)

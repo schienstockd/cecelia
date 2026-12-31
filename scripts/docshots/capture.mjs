@@ -104,6 +104,9 @@ async function viewerReady(page, base, projectUid, imageUid, v, problems) {
   await page.locator('[aria-label="View mode"]').getByText(v.volume ? '3D' : '2D', { exact: true }).click({ timeout: 90000 })
   // the mode, as its switch shows it (a single-plane image has no z plane slider to wait for)
   await page.locator('[aria-label="View mode"] .chip.on', { hasText: v.volume ? '3D' : '2D' }).waitFor({ state: 'attached', timeout: 90000 })
+  // folded by an earlier shot (`playback: false`), as the profile keeps it: no sliders to set
+  const foldedBar = page.locator('[aria-label="Show the playback bar"]')
+  if (await foldedBar.count()) await foldedBar.first().click()
   if (v.plane !== undefined) await page.locator('input[aria-label="z plane"]').waitFor({ state: 'attached', timeout: 90000 })
   // in THIS page: a setting written on the main page and navigated away from is not saved yet, and the
   // viewer would read the last shot's value
@@ -291,6 +294,8 @@ async function viewerReady(page, base, projectUid, imageUid, v, problems) {
   const onImageFold = page.locator('[aria-label="Fold what is on the image"]')
   if (v.folded && await onImageFold.count()) await onImageFold.first().click()
   await page.waitForTimeout(1500)
+  const playbackBar = page.locator('[aria-label="Collapse the playback bar"]')
+  if (v.playback === false && await playbackBar.count()) await playbackBar.first().click()
   // the window as the picture has it: setting up needs the panels at a height a short one doesn't have
   if (v.windowHeight) await page.setViewportSize({ width: page.viewportSize().width, height: v.windowHeight })
   if (v.edit) await editTracks(page, v.edit)
