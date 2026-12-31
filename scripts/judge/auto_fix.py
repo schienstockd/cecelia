@@ -71,7 +71,7 @@ from cecelia.effectiveness.public_text import quiet_closing  # noqa: E402
 from cecelia.effectiveness.attribution import coauthor_line, footer, reply_line, trailer_lines  # noqa: E402
 from cecelia.effectiveness.claude_sessions import live_sessions, session_stamp, sessions_in  # noqa: E402
 from cecelia.effectiveness.log import read_events, unresolved_findings  # noqa: E402
-from cecelia.effectiveness.recital import SLUG_PATTERN, Finding, reviewer_errors, slugged_findings  # noqa: E402
+from cecelia.effectiveness.recital import SLUG_PATTERN, Finding, reviewer_errors, slugged_findings, this_round  # noqa: E402
 # one look with `judge-review` and `pixi run recital-console`: dividers, palette, hanging-indent wrap
 from cecelia.effectiveness.console import _BOLD, _DIM, _clip, _col, _fmt_duration, _hr, _terminal_size, _wrap_desc  # noqa: E402
 from cecelia.effectiveness.palette import GREY, ORANGE, SKY_BLUE, VERMILLION, YELLOW  # noqa: E402
@@ -975,26 +975,34 @@ def follow_up(sites: _t.Sequence[tuple[Finding, str, _t.Mapping[str, _t.Any]]], 
             "where": f"{f.file}:{f.line}", "found": "\n\n".join(found)}
 
 
-def _listed_in(have: _t.Iterable[dict], f: Finding, why: str) -> int | None:
-    """The issue in `have` that lists this very place in much the same words. A near miss is none: a repeat costs one
+def _listed_in(have: _t.Iterable[dict], place: str, why: str) -> int | None:
+    """The issue in `have` that lists this very `place` (`path:line` on main) in much the same words. A near miss is none: a repeat costs one
     verify, which merges it, but a finding put under an issue that doesn't say it is lost when that one closes."""
     af = _rv._load_sibling("agent_found")
     for i in have:
         body = i.get("body") or ""
         for where, said in [*((m, i["title"]) for m in af.WHERE.finditer(body)), *((m, m[3]) for m in af.ALSO.finditer(body))]:
-            if (where[1], int(where[2])) == (f.file, f.line) and af._alike(af._words(why), af._words(said)):
+            if f"{where[1]}:{where[2]}" == place and af._alike(af._words(why), af._words(said)):
                 return i["number"]
     return None
 
 
+def base_place(f: Finding, said: _t.Mapping[str, _t.Any]) -> tuple[Finding, str | None]:
+    """An older finding where the base check (`said`) had it, and that commit; as it is, and None, when the check doesn't say."""
+    commit, there = (said.get(k) for k in _older.AT)
+    if not commit or not there or not _rv._load_sibling("agent_found").has_line(there, commit):
+        return f, None
+    file, _, line = there.rpartition(":")
+    return f._replace(file=file, line=int(line)), commit
+
+
 def file_tags(tags: _t.Mapping[str, str], found: _t.Mapping[str, Finding], older: _t.Mapping[str, _t.Mapping[str, _t.Any]],
-              branch: str, commit: str, gh: "_t.Any | None" = None, own: _t.Collection[int] = (),
-              tree: pathlib.Path | None = _REPO) -> tuple[dict[str, str], list[tuple[int, str]]]:
+              branch: str, commit: str, gh: "_t.Any | None" = None, own: _t.Collection[int] = ()) -> tuple[dict[str, str], list[tuple[int, str]]]:
     """`tags` (slug → tag) with an issue's `#N` in each `filed` one, and the issues, `[(number, title)]`. The findings (`found`)
     are ones shown to be older than the fix (`older`, `older.check`). One that an open issue, or one declined as not ordinary, lists already (`_listed_in`; never
     one of the fix's `own`, which its PR closes) goes to that one; the rest go into one new issue (`follow_up`). Raises `CantFile`, naming them, when GitHub or the public-text check
     refuses: the fix then stops rather than drop a wrong result. Each is logged with its number (`older.log`), so a later
-    run of the same fix files none twice. `tree`: the fix's worktree, whose lines the findings name; None: the places get no link."""
+    run of the same fix files none twice."""
     out = dict(tags)
     asked = {slug: m[2] for slug, t in tags.items() if (m := _FILED_TAG.match(t))}
     if not asked:
@@ -1003,17 +1011,24 @@ def file_tags(tags: _t.Mapping[str, str], found: _t.Mapping[str, Finding], older
     gh = gh or _issues.unattended()
     numbers = {slug: older[slug]["issue"] for slug in asked if older[slug].get("issue")}
     sites = [(found[slug], why, older[slug]) for slug, why in asked.items() if slug not in numbers]
+    commits: dict[str, str | None] = {}   # by place on main; None when one of its findings may be elsewhere there
+    placed = []
+    for f, why, said in sites:
+        g, at = base_place(f, said)
+        place = f"{g.file}:{g.line}"
+        commits[place] = at if commits.get(place, at) == at else None
+        placed.append((g, why, said))
     issues: list[tuple[int, str]] = []
     try:
         have = [i for label in (af.LABEL, _issues.LEGACY_LABEL) for i in gh.issues(gh.login(), label=label)
                 if i["number"] not in own and (i["state"] == "open" or i.get("state_reason") == "not_planned"
                                                and _issues.DUPLICATE_LABEL not in af.label_names(i)
                                                and not af._new_claim(i, [_issues.WRONG_RESULT_LABEL]))] if sites else []
-        numbers |= {f.slug: n for f, why, _ in sites if (n := _listed_in(have, f, why))}
-        if new := [site for site in sites if site[0].slug not in numbers]:
+        numbers |= {f.slug: n for f, why, _ in placed if (n := _listed_in(have, f"{f.file}:{f.line}", why))}
+        if new := [site for site in placed if site[0].slug not in numbers]:
             one = follow_up(new, branch)
             n, _ = af.file_issue(gh, **one, uids=_issues.known_uids(), new=True,
-                                 commit_of=lambda w: af.pushed_commit(w, tree) if tree else None)
+                                 at_main=lambda w: (w, commits[w]))
             if n is None:
                 raise CantFile("the follow-up issue has no number")
             issues.append((n, one["title"]))
@@ -1021,7 +1036,7 @@ def file_tags(tags: _t.Mapping[str, str], found: _t.Mapping[str, Finding], older
     except (af.AgentFoundError, _issues.GhError, CantFile) as e:
         raise CantFile(f"{', '.join(f.slug for f, _, _ in sites)} couldn't be filed: {e}") from e
     for f, _, _ in sites:
-        said = {k: v for k, v in older[f.slug].items() if k in (*_older.SAID, "base")}
+        said = {k: v for k, v in older[f.slug].items() if k in (*_older.SAID, *_older.AT)}
         _older.log(f, commit=commit, branch=branch, older=True, issue=numbers[f.slug], **said)
     for slug, why in asked.items():
         out[slug] = f"[{slug}: filed: #{numbers[slug]} {' '.join(why.split())}]"
@@ -1030,7 +1045,7 @@ def file_tags(tags: _t.Mapping[str, str], found: _t.Mapping[str, Finding], older
 
 def why_dropped(f: Finding, said: _t.Mapping[str, _t.Any]) -> str:
     """Why an older finding gets no issue; "" when it does. `said`: the base check's item."""
-    return ("in our own tooling, and no real run hit it" if _rv._load_sibling("agent_found").OWN_TOOLS.match(f.file) else
+    return ("in our own tooling, and no real run hit it" if _rv._load_sibling("agent_found").OWN_TOOLS.match(said.get("base_at") or f.file) else
             "" if said.get("who_hits", "").strip() else "ordinary use doesn't hit it")
 
 
@@ -1042,10 +1057,10 @@ class Aside:
         self.tags, self.found, self.older, self.commit = tags, found, older, commit
 
 
-def file_aside(aside: Aside, branch: str, tree: pathlib.Path | None, *, own: _t.Collection[int], say: _t.Callable,
+def file_aside(aside: Aside, branch: str, *, own: _t.Collection[int], say: _t.Callable,
                gh: "_t.Any | None" = None) -> list[int]:
     """The issues that hold the older findings of a review that made no commit (`file_tags`), which it would have filed just
-    before. One answered another way since is logged so, and not filed. `tree`: None when it is gone or not to be used. What
+    before. One answered another way since is logged so, and not filed. What
     GitHub refuses waits in the log for the next run (`file_unfiled`)."""
     waiting = {}
     for slug, said in aside.older.items():
@@ -1057,7 +1072,7 @@ def file_aside(aside: Aside, branch: str, tree: pathlib.Path | None, *, own: _t.
         else:
             waiting[slug] = tag if _FILED_TAG.match(tag) else _filed_tag(f)
     try:
-        tags, new = file_tags(waiting, aside.found, aside.older, branch, aside.commit, gh=gh, own=own, tree=tree)
+        tags, new = file_tags(waiting, aside.found, aside.older, branch, aside.commit, gh=gh, own=own)
     except CantFile as e:
         say(f"older findings not filed, tried again next run: {e}", bad=True)
         return []
@@ -1071,7 +1086,7 @@ def file_unfiled(main: pathlib.Path, *, out: _t.TextIO, auto_log: pathlib.Path |
                  gh: "_t.Any | None" = None) -> list[int]:
     """`file_aside` for what earlier runs left in the log: findings shown to be older than a fix that never committed, with
     neither an issue nor a reason for none. A stop files its own; these are from one that died, that GitHub refused, or from
-    before stops did. The worktree and the bugs of the fix are the ones its last rows name."""
+    before stops did. The bugs of the fix are the ones its last rows name."""
     rows, filed = list(read_events()), []
     changes = {(r.get("branch"), r.get("commit")) for r in rows if r.get("event") == _older.EVENT}
     for branch, commit in sorted(c for c in changes if all(c)):
@@ -1081,9 +1096,8 @@ def file_unfiled(main: pathlib.Path, *, out: _t.TextIO, auto_log: pathlib.Path |
             continue
         mine = [r for r in _rv._backlog.read_auto(auto_log).values()
                 if pathlib.Path(r.get("tree") or "").name == f"cecelia-{branch}"]
-        tree = main.parent / f"cecelia-{branch}"
         found = {s: Finding("", p["file"], p["line"], p["desc"], p["marker"], s) for s, p in older.items()}
-        filed += file_aside(Aside({}, found, older, commit), branch, tree if mine and tree.is_dir() else None,
+        filed += file_aside(Aside({}, found, older, commit), branch,
                             own={int(r["ref"][1:]) for r in mine if r["ref"][1:].isdigit()}, say=sayer(out), gh=gh)
     return filed
 
@@ -1636,7 +1650,7 @@ def file_found(answer: dict, gh: "_t.Any | None" = None, tree: pathlib.Path = _R
                                  text=f"{f.get('kind')}: {af.clip(f.get('evidence') or '', 25)}"
                                  + (f"\n{af.WHO}: {af.clip(f['who_hits'], 20)}" if f.get("who_hits") else ""),
                                  found=f"{f['what']}\n\n{f.get('evidence') or ''}",
-                                 commit_of=lambda w: af.pushed_commit(w, tree))
+                                 at_main=lambda w: af.on_main(w, tree, moved=False))
         except (af.AgentFoundError, _issues.GhError) as e:
             print(f"  found, not filed ({f['title'][:60]}): {e}", file=sys.stderr)
             continue
@@ -1985,16 +1999,12 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         say("nothing fixed: no PR, worktree removed")
         return spent
 
-    usable = True   # the worktree is there, and what is in it may be run
-
     def stop(why: str, *, trusted: bool = True, stage: str = "staged", later: bool = False) -> float:
         """`trusted`: the worktree may be worked in. Not after the agent changed what runs outside its
         sandbox: a session or a commit there would run it, so `[f]` starts fresh. `stage`: how far the
         work got (`STAGES`), for the `[f]` brief. `later`: the usage limit, the session's cap, a call or recital that
         failed or its tags stopped it, not the fix, so a later run can go on: before its PR at stage `recital` (`goes_on`); at an open PR of a job a later run picks
         up (`rechecks`), and not on a resume or with a fix undone, at stage `limit` (`resume_at_pr`)."""
-        nonlocal usable
-        usable = usable and trusted
         lost = refresh_pr() if opened_pr and trusted else ""   # its text may still say `Fixes #N` for a fix undone since
         if lost:
             why = f"{why}; {lost}"
@@ -2014,8 +2024,6 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     def undone(after: str, said: _t.Sequence[str]) -> float:
         """`after` a step (recital round n), the agent reverted its whole fix: the review showed it wrong. Its
         fixed bugs are `left` with what it said, and there is no work to hand back."""
-        nonlocal usable
-        usable = False
         why = f"It undid its fix after {after}" + (": " + " ".join(said) if said else ".")
         job.log({**answer, "bugs": [{**r, "outcome": "left", "reason": why} if r.get("outcome") == "fixed" else r
                                     for r in answer["bugs"]]}, "")
@@ -2028,7 +2036,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         """`reviewed`, and when it stops, the older findings it had set aside go into their follow-up issue all the same:
         the fix that found them may never land. A later run of it finds their number in the log."""
         aside = Aside({}, {}, {})
-        file = lambda: file_aside(aside, branch, tree if usable and tree.is_dir() else None, own=job.issues, say=say)   # noqa: E731
+        file = lambda: file_aside(aside, branch, own=job.issues, say=say)   # noqa: E731
         try:
             stopped = reviewed(message, aside)
         except RateLimited:
@@ -2046,6 +2054,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         nonlocal spent, answer
         tags, found, older = aside.tags, aside.found, aside.older
         mine: dict[str, str] = {}   # slug → why a finding tagged `filed` is the fix's own fault instead
+        places: dict[str, str | None] = {}   # slug → where it was before the fix
         checked: dict[str, str] = {}   # slug → the text it was checked with: a slug names a line, not a fault
 
         def set_aside() -> dict[str, str]:
@@ -2059,7 +2068,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                 if not base:
                     raise _older.CheckFailed("git names no commit this branch shares with main")
                 with Progress(f"checking {len(ask)} finding(s) on the commit before the fix", out=out):
-                    shown, own, cost, used = _older.check(ask, job.about, changed, base=base, commit=parent, branch=branch, main=main)
+                    shown, own, cost, used = _older.check(ask, job.about, changed, base=base, commit=parent, branch=branch, main=main, places=places)
                 spent += cost
                 _judge.add_tokens(meter if meter is not None else {}, used)
                 for f in ask:
@@ -2149,6 +2158,8 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             # the whole fix as reviewed, with the functions around it: what the agent changes next has other line numbers
             changed = _older.changed_lines(sh(git(hooks, "diff", "--cached", "-W", "--no-renames", "--no-ext-diff", base or parent),
                                               tree).stdout or "")
+            # not of one from an earlier round or session: its line is of the diff that one read
+            places.update({f.slug: _older.before_fix(f, changed) for f in slugged_findings(this_round(recital))})
             ask, label = tags_brief(recital, n, owed), "agent acting on the recital"
             own: dict[str, str] = {}
             while True:
@@ -2197,7 +2208,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             try:
                 if own := set_aside():
                     return stop("it left open what counts as its own fault: " + "; ".join(f"{s}: {w}" for s, w in own.items()))
-                numbered, issues = file_tags(tags, found, older, branch, parent, own=job.issues, tree=tree)
+                numbered, issues = file_tags(tags, found, older, branch, parent, own=job.issues)
                 tags.update(numbered)
             except RateLimited as e:
                 stop(f"usage limit while tagging again: {str(e)[:120]}", later=True)

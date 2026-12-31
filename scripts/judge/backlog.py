@@ -333,7 +333,7 @@ def merge_repeat(gh: "_issues.Gh", b: dict, uids: _t.Collection[str] = (), path:
            *((m[1], int(m[2]), _agent_found.linked_commit(m[0])) for m in _agent_found.ALSO.finditer(b["desc"]))]
     at = {f"{file}:{line}": commit or verified_commit(b["verify"], file, line) for file, line, commit in had}
     try:
-        _agent_found.add_sites(gh, older, sites, commit_of=at.get, found=b["desc"], uids=uids, path=path, log_path=log_path,
+        _agent_found.add_sites(gh, older, sites, at_main=lambda w: (w, at.get(w)), found=b["desc"], uids=uids, path=path, log_path=log_path,
                                labels=[label for label, on in ((_issues.WRONG_RESULT_LABEL, b["verify"].get("wrong_result")),
                                                                (_issues.HIT_LABEL, b["hit"])) if on])
     except _agent_found.AgentFoundError as e:
@@ -443,7 +443,7 @@ def file_finding(gh: "_issues.Gh", f: dict, uids: _t.Collection[str], *, why: st
     else:
         n, what = _agent_found.file_issue(gh, title=finding_title(f), text=text, where=where, uids=uids, new=bool(reproduced),
                                           found=f"{f['desc']}\n\n{why}", log_path=log_path,
-                                          commit_of=lambda _: verified_commit(v, f["file"], f["line"]))
+                                          at_main=lambda w: (w, verified_commit(v, f["file"], f["line"])))
     if v and n is not None and what in ("filed", "reopened"):
         its = next((i for i in gh.issues(gh.login(), label=_agent_found.LABEL) if i["number"] == n), {}) if what == "reopened" else {}
         settle_verdict(gh, {"number": n, "id": f"#{n}", "verify": v, "wrong_result": True, "hit": False, "own": False,

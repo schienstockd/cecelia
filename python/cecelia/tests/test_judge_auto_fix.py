@@ -2092,7 +2092,7 @@ class ExpireTest(_AutoFixture):
         """`file_tags` for findings shown to be older, on a faked `agent_found.file_issue`: (tags, issues, what it filed)."""
         filed, real = [], self.rv._load_sibling("agent_found")
 
-        def file_issue(gh, *, title, text, where, uids, found, new, commit_of):
+        def file_issue(gh, *, title, text, where, uids, found, new, at_main):
             if create:
                 raise real.AgentFoundError(create)
             filed.append({"title": title, "where": where, "text": text, "found": found, "new": new})
@@ -2161,16 +2161,42 @@ class ExpireTest(_AutoFixture):
         for tag in again.values():
             self.assertIn(f"filed: #{n} ", tag)
 
-    def test_what_a_fix_files_is_compared_in_its_own_worktree(self):   # its lines are not this checkout's
-        real, tree, asked = self.rv._load_sibling("agent_found"), self.tmp / "cecelia-fix-b1", []
-        found = {f.slug: f for f in self.af.slugged_findings(self.BODY)}
+    def test_an_older_finding_links_to_its_line_before_the_fix(self):   # the fix may have changed its files since the review
+        real, found = self.rv._load_sibling("agent_found"), {f.slug: f for f in self.af.slugged_findings(self.BODY)}
+        older = {"fanout-aaaa0001": {**self.OLDER, "base": "a" * 40, "base_at": "api/src/x.jl:10"}, "result-bbbb0002": self.OLDER}
+        tags = {"fanout-aaaa0001": "[fanout-aaaa0001: filed: means skip the first frame]", "result-bbbb0002": "[result-bbbb0002: filed: wrong unit]"}
         with mock.patch.object(self.af._issues, "known_uids", lambda: ()), \
-                mock.patch.object(real, "pushed_commit", lambda where, root: asked.append((where, root))):
-            self.af.file_tags({"fanout-aaaa0001": "[fanout-aaaa0001: filed: means skip the first frame]"}, found,
-                              {"fanout-aaaa0001": self.OLDER}, "fix-b1", self.head, gh=fake_gh(self.github), tree=tree)
+                mock.patch.object(real, "has_line", lambda where, commit: (where, commit) == ("api/src/x.jl:10", "a" * 40)):
+            _, [(n, _)] = self.af.file_tags(tags, found, older, "fix-b1", self.head, gh=fake_gh(self.github))
+            again, issues = self.af.file_tags(tags, found, older, "fix-b2", self.head, gh=fake_gh(self.github))
+        body = self.github.rows[n]["body"]
+        self.assertRegex(body, r"^\*\*Where:\*\* \[`api/src/x\.jl:10`\]\(\S+/blob/a{40}/api/src/x\.jl#L10\)\n")
+        self.assertIn("- Also: `a.py:3` (line may differ on main): wrong unit", body)   # the check logged no line for it
+        self.assertEqual((issues, [f"filed: #{n} " in t for t in again.values()]), ([], [True, True]))   # and found by that line
+        self.assertEqual([r.get("base_at") for r in self.base_rows()], ["api/src/x.jl:10", None] * 2)
+        self.assertIn("api/src/x.jl:10 (", (self.tmp / "events.jsonl").read_text(encoding="utf-8"))   # the evidence names the line the issue does
+
+    def test_two_older_findings_on_one_line_of_different_reviews_keep_their_own_places(self):
+        real = self.rv._load_sibling("agent_found")
+        body = "- [fanout-aaaa0001] **a.py:60** — first [**confirmed**]\n- [result-bbbb0002] **a.py:60** — second [**confirmed**]\n"
+        found = {f.slug: f for f in self.af.slugged_findings(body)}
+        tags = {"fanout-aaaa0001": "[fanout-aaaa0001: filed: means skip a frame]", "result-bbbb0002": "[result-bbbb0002: filed: wrong unit]"}
+        for second, line in (("a.py:40", r"\[`a\.py:40`\]\(\S+#L40\)"), (None, r"`a\.py:60` \(line may differ on main\)")):
+            older = {s: {**self.OLDER, "base": "a" * 40, "base_at": at} for s, at in zip(found, ("a.py:50", second))}
+            with self.subTest(second), mock.patch.object(self.af._issues, "known_uids", lambda: ()), \
+                    mock.patch.object(real, "has_line", lambda where, commit: True):
+                self.github.rows.clear()
+                _, [(n, _)] = self.af.file_tags(tags, found, older, "fix-b1", self.head, gh=fake_gh(self.github))
+                self.assertRegex(self.github.rows[n]["body"], r"^\*\*Where:\*\* \[`a\.py:50`\]\(\S+#L50\)\n")
+                self.assertRegex(self.github.rows[n]["body"], rf"- Also: {line}: wrong unit")
+
+    def test_a_defect_the_fix_agent_reports_is_compared_in_its_own_worktree(self):   # its lines are not this checkout's
+        real, tree, asked = self.rv._load_sibling("agent_found"), self.tmp / "cecelia-fix-b1", []
+        with mock.patch.object(self.af._issues, "known_uids", lambda: ()), \
+                mock.patch.object(real, "on_main", lambda where, root, *, moved: asked.append((where, root, moved)) or (where, None)):
             self.af.file_found({"found": [{"title": "Other bug", "where": "b.py:1", "what": "w", "kind": "Wrong result",
                                            "evidence": "e"}]}, gh=fake_gh(self.github), tree=tree)
-        self.assertEqual(asked, [("api/src/x.jl:12", tree), ("b.py:1", tree)])
+        self.assertEqual(asked, [("b.py:1", tree, False)])
 
     def test_a_neighbour_like_the_fixs_own_bug_is_not_put_under_the_issue_its_pr_closes(self):
         def add(place):
@@ -2253,6 +2279,7 @@ class ExpireTest(_AutoFixture):
         # its own issue reads like the first one: the PR closes it, so nothing may be put there
         self.github.rows[1].update(title="means skip the first frame", body="**Where:** `a.py:12`\n", labels=[{"name": "agent-found"}])
         self.diffs, self.base_says = "d1", {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": self.OLDER}
+        self.wide = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,4 @@\n+x\n+x\n one\n two\n"
         for slug, line in (("fanout-aaaa0001", 12), ("result-bbbb0002", 30)):
             self.logged(slug, file="a.py", line=line)
         with (self.tmp / "events.jsonl").open("a", encoding="utf-8") as fh:
@@ -2263,6 +2290,7 @@ class ExpireTest(_AutoFixture):
         self.assertEqual(len(self.filed), 1)
         [(asked, base)] = self.base_asked
         self.assertEqual(base, "a" * 40)   # main's commit, not the branch's
+        self.assertEqual({r["slug"]: r["base_at"] for r in self.base_rows()}, {"fanout-aaaa0001": "a.py:10", "result-bbbb0002": "a.py:28"})
         self.assertIn(self.record["bugs"][0]["title"], asked)
         self.assertIn("[fanout-aaaa0001: filed: #41 means skip the first frame]", self.messages[0])
         self.assertIn("[result-bbbb0002: filed: #41 areas are in pixels]", self.messages[0])
@@ -2270,6 +2298,21 @@ class ExpireTest(_AutoFixture):
         self.assertIn("cecelia.nightFix", self.git_c)
         self.assertIsNone(self.refusal(self.messages[0], night=True))   # what the real hook says to it
         self.assertIn("this branch changes `a.py`", self.refusal(self.messages[0]))   # and to anyone else
+
+    def test_a_finding_repeated_from_an_earlier_round_gets_no_place_from_this_diff(self):   # its line is of another one
+        self.filing()
+        self.diffs, self.base_says = "d1", {"fanout-aaaa0001": self.OLDER, "result-bbbb0002": self.OLDER}
+        self.wide = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,4 @@\n+x\n+x\n one\n two\n"
+        old, new = self.TWO.splitlines()
+        self.ship(self.rounds("_Fanout audit — earlier rounds on this change (already logged; tag them as usual):_\n\n" + old
+                              + "\n\n_Result review (evidence):_\n\n" + new + "\n" + self.STAMP), _answer(), self.TWO_TAGS)
+        self.assertEqual({r["slug"]: r["base_at"] for r in self.base_rows()}, {"fanout-aaaa0001": None, "result-bbbb0002": "a.py:28"})
+
+    def test_a_short_path_into_our_own_tooling_is_dropped(self):
+        f = self.af.slugged_findings(self.BODY)[0]._replace(file="auto_fix.py")
+        for at, dropped in (("scripts/judge/auto_fix.py:9", True), ("app/src/auto_fix.py:9", False), (None, False)):
+            with self.subTest(at):
+                self.assertEqual("own tooling" in self.af.why_dropped(f, {**self.OLDER, "base_at": at}), dropped)
 
     def test_a_regression_in_the_same_file_blocks(self):
         self.filing()
