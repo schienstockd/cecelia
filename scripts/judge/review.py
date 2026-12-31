@@ -346,7 +346,7 @@ _STAGED = {"staged": "was stopped before its commit; its changes are staged ther
                       "`--auto` run goes on from them",
            "ci-infra": "opened its PR, whose CI couldn't run (GitHub's storage failed, no test ran); the next "
                        "`--auto` run re-checks it",
-           "limit": "opened its PR, then the usage limit, its cap or a failed call cut off a follow-up (a CI fix or a recital round); "
+           "limit": "opened its PR, then the usage limit, its cap, the limit of recital rounds or a failed call cut off a follow-up (a CI fix or a recital round); "
                     "anything it changed since is uncommitted there (`git status`)"}
 
 
@@ -411,7 +411,7 @@ def given_up(row: dict) -> bool:
 
 
 def stopped(record: dict) -> list[dict]:
-    """The bundles whose fix is done but was cut off in its recital rounds by its cap, the usage limit or a failed call, or after
+    """The bundles whose fix is done but was cut off in its recital rounds by its cap, their limit, the usage limit or a failed call, or after
     them by its tags (stage `recital`), as items with their worktree (`tree`), which `auto_fix.resume_one` goes on in. Not after
     `MAX_RESUMES`, without the worktree, or with one of its bugs in someone's hand."""
     tried, open_ = record.get("tried") or {}, {b["key"]: b for b in record.get("bugs", []) if b["status"] == "open"}
