@@ -29,10 +29,14 @@ _ict_templates_dir() = normpath(joinpath(@__DIR__, "..", "templates"))
 # — so Julia sniffs once and PASSES the delimiter to the runner, which never guesses. Same principle as
 # the image compressor in CLAUDE.md: the delimiter is a decision, not a default.
 
-"""Sniff the delimiter from the header line: whichever candidate splits it into the most fields."""
-function _ict_delimiter(path::AbstractString)::String
+"""
+Sniff the delimiter from the header line: whichever candidate splits it into the most fields. `skip`
+drops the preamble above it, which need not carry the table's delimiter (Imaris).
+"""
+function _ict_delimiter(path::AbstractString; skip::Int = 0)::String
     line = try
         open(path) do io
+            for _ in 1:skip; readline(io); end
             for l in eachline(io)
                 isempty(strip(l)) || return l
             end
@@ -59,7 +63,7 @@ function _ict_headers(path::AbstractString; skip::Int = 0)::Vector{String}
     # An XML export has no columns; splitting its first line would offer nonsense as suggestions.
     lowercase(splitext(path)[2]) == ".xml" && return String[]
     try
-        d = _ict_delimiter(path)
+        d = _ict_delimiter(path; skip)
         open(path) do io
             for _ in 1:skip; readline(io); end
             for l in eachline(io)
@@ -100,7 +104,9 @@ function Cecelia._inject_dynamic_options!(spec::Dict{String,Any}, ::ImportCsvTra
     # What is left needs the file OPEN, which no spec field can express: the column names themselves.
     # Suggestions only — the fields stay valid on their own.
     isempty(path) && return spec
-    cols = _ict_headers(path; skip = Int(get(form, "skipRows", 0)))
+    # the run's own resolution, so the picker offers the header row the run will read
+    skip = try Int(get(_ict_mapping(form), "skipRows", 0)) catch; 0 end
+    cols = _ict_headers(path; skip)
     isempty(cols) && return spec
     opts = [Dict{String,Any}("label" => c, "value" => c) for c in cols]
     colkeys = Set(["trackColumn", "frameColumn", "xColumn", "yColumn", "zColumn"])
@@ -117,11 +123,11 @@ Override-on-top rather than either/or, because the common case is an export that
 the templates — one renamed column — and making the user retype all five fields to fix one is how a
 mapping ends up subtly wrong.
 """
-function _ict_mapping(params::Dict{String,Any})
+function _ict_mapping(params::AbstractDict)
     tpl = string(get(params, "template", "imagej_manual"))
     dir = _ict_templates_dir()
     available = sort([splitext(f)[1] for f in readdir(dir) if endswith(f, ".json")])
-    map = Dict{String,Any}("frameBase" => 1)       # custom with "Preset" picked: 1, the old default
+    map = Dict{String,Any}("frameBase" => 1, "spotUnit" => "physical")   # custom with "Preset" picked
     if tpl != "custom"
         path = joinpath(dir, "$tpl.json")
         isfile(path) || error("Unknown template '$tpl'. Available: $(join(available, ", ")), custom")
@@ -131,15 +137,18 @@ function _ict_mapping(params::Dict{String,Any})
         v = string(get(params, k, ""))
         isempty(v) || (map[k] = v)          # a non-empty field overrides the template
     end
-    for k in ("frameBase", "skipRows")
-        # `frameBase` comes from a select, so it arrives as a STRING ("0"/"1"). An int slider for a
-        # two-value choice was the wrong control — it read as a range of numbers to tune. Its blank
-        # default ("Preset") keeps the template's: the spec default is filled in on every run, so a
-        # non-blank one overrode every template — TrackMate's 0-based frames all landed one frame early.
-        n = tryparse(Int, string(get(params, k, "")))
-        isnothing(n) || (map[k] = n)
-    end
-    u = string(get(params, "spotUnit", ""))
+    # `frameBase` comes from a select, so it arrives as a STRING ("0"/"1"). An int slider for a
+    # two-value choice was the wrong control — it read as a range of numbers to tune. Its blank
+    # default ("Preset") keeps the template's: the spec default is filled in on every run, so a
+    # non-blank one overrode every template — TrackMate's 0-based frames all landed one frame early.
+    n = tryparse(Int, string(get(params, "frameBase", "")))
+    isnothing(n) || (map["frameBase"] = n)
+    # `skipRows`: 0 (or blank) is "Preset", the template's own; "none" is an explicit zero. 0 cannot
+    # mean none: every run saved while the field was a slider holds its untouched default, 0.
+    skip = string(get(params, "skipRows", ""))
+    n = skip == "none" ? 0 : tryparse(Int, skip)
+    (skip == "none" || (!isnothing(n) && n > 0)) && (map["skipRows"] = n)
+    u = string(get(params, "spotUnit", ""))      # blank ("Preset") keeps the template's
     isempty(u) || (map["spotUnit"] = u)
     map
 end
@@ -212,7 +221,7 @@ function Cecelia._run_task(::ImportCsvTracks, img::Cecelia.CciaImage, params::Di
     ok = Cecelia.run_py(script,
             (; labelPropsPath = path, outPath = path, mode = mode, csvPath = csv, outColumn = outcol,
                maxDistance = maxd, physicalSizesZYX = sizes, mapping = map,
-               delimiter = _ict_delimiter(csv)),
+               delimiter = _ict_delimiter(csv; skip = Int(get(map, "skipRows", 0)))),
             Cecelia.task_run_dir(img._dir);
             on_log = on_log, on_progress = on_progress, on_process = on_process)
     ok || (on_log("[ERROR] Track import failed"); return nothing)

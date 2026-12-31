@@ -17,6 +17,7 @@ stack. Per-tag notes are also on the
 
 These change results when old work is re-run or re-opened:
 
+- **Import external tracks** (plugin): the Imaris template skips the 3 lines above the header by itself. If your file has none, set Skip rows to None.
 - **Split into tissues** finds a dim section beside a saturated speck and a tiny faint one, and ignores a steady ramp in the light. Re-run affected slides.
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.

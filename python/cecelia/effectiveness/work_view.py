@@ -42,6 +42,8 @@ _CHIP = _BLUISH_GREEN + _BOLD + "\033[7m"
 PANE_ROWS = 9
 FINDINGS, RUNS = "f", "l"
 KEYS = "↑↓ select   Enter open, Ctrl+Z back   g GitHub   h hold   d done   f findings   l runs"
+#: Stands before `KEYS` while there are sessions a reboot closed.
+ALL_BACK = "a all sessions back"
 _PANE_KEYS = {FINDINGS: "↑↓ select   f close   l runs and activity   PgUp PgDn scroll   → full text",
               RUNS: "↑↓ select   l close   f all findings   PgUp PgDn scroll"}
 #: How a question starts, left out of a row so its point shows; the pane has it whole.
@@ -107,6 +109,7 @@ class WorkView:
         self._stop_lines = 0     # how many lines that takes, at the top of the pane
         self._last: dict[str, str] = {}   # the end of each such session's last reply, per reading
         self._stopping: threading.Thread | None = None
+        self._bringing: threading.Thread | None = None   # `a` at work
         self._stopped: dict[str, _dt.datetime] = {}   # when `d` stopped a session, until a reading knows it
         self.message = ""
 
@@ -369,7 +372,7 @@ class WorkView:
         body = lines
         if has_pane:
             body = [*lines, "", *self._bottom(width, room - len(lines) - 1, use_colour=use_colour)]
-        keys = _PANE_KEYS.get(self._pane, KEYS)
+        keys = _PANE_KEYS.get(self._pane) or (f"{ALL_BACK}   {KEYS}" if self._closed() else KEYS)
         foot = _clip(self.message, width) if self.message else _clip(_col(_DIM, keys, use_colour=use_colour), width)
         return "\n".join([*head, *body, *[""] * (room - len(body)), "", foot])
 
@@ -396,6 +399,8 @@ class WorkView:
         if self._pane == FINDINGS and key in (LEFT, RIGHT):
             self._state.findings_expanded, self._offset = key == RIGHT, 0
             return None
+        if key == "a":
+            return self._all_back()
         keys = self._place()
         if not keys:
             return None
@@ -523,6 +528,10 @@ class WorkView:
                 self.message = "can't find claude"
                 return None
 
+            if row.reopen and self._bringing and self._bringing.is_alive():
+                self.message = "still bringing them back"   # a second resume of one that is just starting makes a copy
+                return None
+
             def attach() -> None:
                 if row.reopen:
                     print(f"opening {row.title} …", flush=True)
@@ -543,6 +552,59 @@ class WorkView:
         else:
             self.message = "parked: the night run goes on with it, from 20:00"
         return None
+
+    def _closed(self) -> list[dict]:
+        """The records of the sessions a reboot closed, without those on hold or marked done."""
+        records = self._snap.reboot if self._snap is not None else ()
+        if not records:
+            return []
+        notes = work.load_notes(self._folder)
+        held = {w.session_id for w in self._works if w.section == work.HOLD}
+        mine = {r["session"]: notes.get(f"session-{r['session']}") or {} for r in records}
+        return [r for r in records if r["session"] not in held and not mine[r["session"]].get("hold")
+                and mine[r["session"]].get("done") != str(r.get("last_seen") or "")]
+
+    def _all_back(self) -> _t.Callable[[], None] | None:
+        """Bring every session a reboot closed back, after a yes; those it cut off are told to go on."""
+        records, claude = self._closed(), resolve_claude_bin()
+        if self._bringing and self._bringing.is_alive():
+            self.message = "still bringing them back"
+        elif not records:
+            self.message = "no session from before a reboot is waiting"
+        elif claude is None:
+            self.message = "can't find claude"
+        else:
+            return lambda: self._bring(records, claude)
+        return None
+
+    def _bring(self, records: list[dict], claude: str) -> None:
+        cut = {r["session"]: r for r in records if open_sessions.go_on(r)}
+        for r in cut.values():
+            print(f"  goes on: {r['name']} ({open_sessions.cut_off(r)})")
+        n = len(records)
+        try:
+            yes = self._ask(f"Bring {n} session{'s' if n != 1 else ''} back in the background? "
+                            f"{len(cut) or 'None'} of them go{'es' if len(cut) == 1 else ''} on working, the others stay idle. (y) ")
+        except EOFError:
+            yes = ""
+        if yes.strip().lower() not in ("y", "yes"):
+            return
+        self.message = f"bringing {n} back"
+
+        def bring() -> None:
+            failed: list[str] = []
+            for i, rec in enumerate(records, 1):   # one at a time: each start is watched for a crash
+                why = open_sessions.reopen(rec, claude, open_sessions.go_on(rec), run=self._run)
+                if why and park.REFUSED_WHY in why:   # nor would any other start
+                    self.message = f"{i - 1 - len(failed)} of {n} back, then: {why}"
+                    break
+                failed += [f"{rec['name']}: {why}"] if why else []
+                self.message = f"bringing them back: {i} of {n}"
+            else:
+                self.message = f"{n - len(failed)} of {n} back" + (f", not {'; '.join(failed)}" if failed else "")
+            open_sessions.save()   # so that they leave the list even if closed before the next tick
+        self._bringing = threading.Thread(target=bring, daemon=True)
+        self._bringing.start()
 
     def _github(self, row: work.Work) -> None:
         gh = shutil.which("gh")

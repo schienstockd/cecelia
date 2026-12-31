@@ -63,7 +63,7 @@ from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, api_error, limit_r
                                               resolve_claude_bin, synthetic_limit)
 from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, claude_home, job_state,
                                                    proc_start, recent_cwds, session_file_meta, session_model, session_name, session_transcripts,
-                                                   typed_by_a_person)
+                                                   typed_by_a_person, local_command)
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads, pr_url_state, prs_on_main
 from cecelia.effectiveness.state import state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
@@ -623,12 +623,14 @@ class Stop(_t.NamedTuple):
 
 def _real_turn(entry: dict) -> bool:
     """A turn of the session's own conversation: an assistant entry, or a prompt sent to it (typed, or
-    a release's). Not a sidechain, a tool result, a reminder-only meta entry, or a background task's
+    a release's). Not a sidechain, a command Claude Code handled itself (`/exit`), a tool result, a reminder-only meta entry, or a background task's
     notification, which arrive on their own and so say nothing about whether the session went on."""
     if entry.get("type") not in ("user", "assistant") or entry.get("isSidechain"):
         return False
     if entry["type"] == "assistant":
         return True
+    if local_command(entry):
+        return False
     content = (entry.get("message") or {}).get("content")
     first = content if isinstance(content, str) else next(
         (c.get("text", "") for c in content or [] if isinstance(c, dict) and c.get("type") == "text"), "")
@@ -642,6 +644,36 @@ def _last_turn(session: str, home: pathlib.Path | None = None) -> dict | None:
             return next((r for r in _tail_entries(transcript, RECAP_TAIL_BYTES) if _real_turn(r)), None)
         except OSError:
             return None
+    return None
+
+
+def mid_turn(session: str, home: pathlib.Path | None = None) -> bool | None:
+    """Whether the session's transcript ends in the middle of a turn: on a prompt, a tool call or a tool's result
+    with no closing reply, but not on a question dialog, which waits for an answer. Once its process is gone, that turn was cut off. None when it can't be told, as
+    right after a compaction: Claude Code compacts idle sessions too."""
+    for transcript in session_transcripts(session, home)[:1]:
+        try:
+            entries = list(_tail_entries(transcript, RECAP_TAIL_BYTES))
+        except OSError:
+            return None
+        for e in entries:
+            message = e.get("message") or {}
+            if e.get("type") not in ("user", "assistant") or e.get("isSidechain") or e.get("isMeta") \
+                    or local_command(e):
+                continue
+            if e["type"] == "assistant":
+                stop = message.get("stop_reason")
+                asks = any(c.get("name") in ("AskUserQuestion", "ExitPlanMode") for c in message.get("content") or []
+                           if isinstance(c, dict))
+                return None if stop is None else stop == "tool_use" and not asks
+            if e.get("isCompactSummary"):
+                return None
+            content = message.get("content")
+            text = content if isinstance(content, str) else " ".join(
+                str(c.get("text") or "") for c in content or [] if isinstance(c, dict))
+            if "[Request interrupted by user" in text:
+                return False
+            return True
     return None
 
 
