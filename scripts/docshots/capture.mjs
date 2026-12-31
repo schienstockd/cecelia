@@ -104,6 +104,9 @@ async function viewerReady(page, base, projectUid, imageUid, v, problems) {
   await page.locator('[aria-label="View mode"]').getByText(v.volume ? '3D' : '2D', { exact: true }).click({ timeout: 90000 })
   // the mode, as its switch shows it (a single-plane image has no z plane slider to wait for)
   await page.locator('[aria-label="View mode"] .chip.on', { hasText: v.volume ? '3D' : '2D' }).waitFor({ state: 'attached', timeout: 90000 })
+  // folded by an earlier shot (`playback: false`), as the profile keeps it: no sliders to set
+  const foldedBar = page.locator('[aria-label="Show the playback bar"]')
+  if (await foldedBar.count()) await foldedBar.first().click()
   if (v.plane !== undefined) await page.locator('input[aria-label="z plane"]').waitFor({ state: 'attached', timeout: 90000 })
   // in THIS page: a setting written on the main page and navigated away from is not saved yet, and the
   // viewer would read the last shot's value
@@ -291,6 +294,11 @@ async function viewerReady(page, base, projectUid, imageUid, v, problems) {
   const onImageFold = page.locator('[aria-label="Fold what is on the image"]')
   if (v.folded && await onImageFold.count()) await onImageFold.first().click()
   await page.waitForTimeout(1500)
+  const playbackBar = page.locator('[aria-label="Collapse the playback bar"]')
+  if (v.playback === false && await playbackBar.count()) await playbackBar.first().click()
+  // the window as the picture has it: setting up needs the panels at a height a short one doesn't have
+  if (v.windowHeight) await page.setViewportSize({ width: page.viewportSize().width, height: v.windowHeight })
+  if (v.edit) await editTracks(page, v.edit)
   if (v.lens || v.camera || v.contrast) {
     // last, once every control has been clicked (the lens's chip sits over the side panel); set through
     // the route MCP set_viewer_view uses, so a shot and an agent place them the same way. The reply
@@ -307,6 +315,32 @@ async function viewerReady(page, base, projectUid, imageUid, v, problems) {
     await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
   }
   await page.waitForTimeout(1500)
+}
+
+/** Edit → Tracks on a flagged track (`Shot.viewer.edit`), as *Correct tracks* and Next bring a person there. */
+async function editTracks(page, e) {
+  const flags = loc(page, 'viewer.trackFlags'), bar = loc(page, 'viewer.editBar')
+  const open = async track => {
+    await vue(page, (g, t) => g.$router.replace({ query: { ...g.$route.query, edit: `tracks-${t}`, track: String(t) } }), track)
+    await flags.getByText(/to check| of /).waitFor({ timeout: 30000 })
+    await page.locator('.vw-edit-what b', { hasText: `Track ${track}` }).waitFor({ timeout: 30000 })
+  }
+  await open(e.flag)
+  if (!(await bar.getByText('Update measures').count())) {
+    await open(e.removed)
+    await loc(page, 'viewer.editRow').getByText('Remove track', { exact: true }).click({ timeout: 10000 })
+    await bar.getByText('Update measures').waitFor({ timeout: 30000 })
+  }
+  const total = Number((await flags.innerText()).match(/(\d+)(?: to check|$)/m)?.[1] ?? 0) || 500
+  const there = new RegExp(`Track ${e.flag} stays on track ${e.on}:`)
+  let at = false
+  for (let i = 0; i < total && !at; i++) {
+    await flags.locator('[aria-label="Previous"]').click({ timeout: 10000 })
+    await page.waitForTimeout(80)
+    at = there.test(await page.locator('.vw-edit-hint').innerText().catch(() => ''))
+  }
+  if (!at) throw new Error(`viewer: no flag that track ${e.flag} stays on track ${e.on}`)
+  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
 }
 
 async function runAction(page, act) {
@@ -437,6 +471,7 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     if (shot.viewer) await viewerReady(page, a.base, proj.uid, image, { ...shot.viewer, name }, problems)
     else if (shot.route) await land(page, shot.route, shot.scope ?? '', image ? [image] : [])
     else await settle(page)
+    Object.assign(vp, page.viewportSize())
     await closeDialogs(page)
     for (const act of shot.actions ?? []) await runAction(page, act)
     await settle(page, 60000)            // what the last action or the landing started (a plot loading)
