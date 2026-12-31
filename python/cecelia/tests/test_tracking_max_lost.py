@@ -2,7 +2,7 @@
 
 btrack 0.7.0's `Tracklet` constructor takes `max_lost` and never stores it (btrack/src/tracklet.cc), so a
 track lives for `MAX_LOST` = 5 missed frames (btrack/include/defs.h). The tracking Methods sentence and
-the Allowed gap tip say so. If these fail after a btrack update, the setting works again: change both
+the Gap tolerance tip say so. If these fail after a btrack update, the setting works again: change both
 back (docs/TRACKING.md, "btrack runs TWO phases").
 """
 import os

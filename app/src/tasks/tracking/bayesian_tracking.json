@@ -63,7 +63,7 @@
     },
     {
       "key": "maxGapMin",
-      "label": "Allowed gap (min)",
+      "label": "Gap tolerance (min)",
       "unit": "min",
       "type": "float",
       "timeAs": "missed",
@@ -75,7 +75,7 @@
       "default": 1,
       "framesKey": "maxLost",
       "framesDefault": 3,
-      "tip": "How long an unseen cell stays a good match; btrack itself stops at 5 missed frames"
+      "tip": "How long an unseen cell stays a good match; not a limit, btrack bridges up to 5 frames"
     },
     {
       "key": "trackBranching",

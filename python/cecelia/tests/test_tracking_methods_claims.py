@@ -72,6 +72,26 @@ class LinkingTest(unittest.TestCase):
         slow = [(t, x / 5, y) for t, x, y in cell]
         self.assertEqual(_tracks(slow, 21, two_d=True)[0], [frames])         # joined afterwards
 
+    def test_every_frame_is_linked(self):
+        """btrack stops one frame early when a step ends just before the last frame: 3, 103, 203, … frames."""
+        for n in (3, 4, 103, 104, 203):
+            for two_d in (False, True):
+                with self.subTest(frames=n, two_d=two_d):
+                    cell = [(t, float(t % 5), 0.0) for t in range(n)]
+                    self.assertEqual(_tracks(cell, n, two_d=two_d, minTimepoints=3)[0], [list(range(n))])
+
+    def test_a_cell_missed_just_before_the_last_frame_keeps_its_track(self):
+        """A step that ends early drops the predicted positions, so a steady cell came out as two tracks."""
+        for n in (12, 103):
+            with self.subTest(frames=n):
+                seen = [t for t in range(n) if t not in (n - 3, n - 2)]
+                cell = [(t, 12.0 * (t - n / 2), 0.0) for t in seen]
+                self.assertEqual(_tracks(cell, n, distThresh=1)[0], [seen])
+
+    def test_no_cells_give_no_tracks(self):
+        none = pd.DataFrame({k: np.array([]) for k in ("t", "x", "y", "z", "label_id")})
+        self.assertEqual(len(BayesianTrackingUtils(_DEFAULTS, _Log())._track(none)), 0)
+
     def test_prob_to_assign_of_1_tracks(self):
         """btrack rejects a probability of 0 and then aborts the process, so 1 stays above it (#3437)."""
         def not_assign(p):
@@ -86,6 +106,14 @@ class LinkingTest(unittest.TestCase):
         self.assertAlmostEqual(not_assign(0.99), 0.0999 * 0.01)             # the floor leaves 0.99 alone
         jump = [(t, 20.0 if t >= 10 else 0.0, 0.0) for t in range(20)]     # lost at the default
         self.assertEqual(_tracks(jump, 20, maxSearchRadius=50, probToAssign=highest)[0], [list(range(20))])
+
+
+class GapSettingTest(unittest.TestCase):
+    def test_the_form_does_not_promise_a_limit(self):
+        """btrack bridges up to 5 missed frames at any setting (`test_tracking_max_lost.py`)."""
+        p = _spec_param("maxGapMin")
+        self.assertNotRegex(p["label"].lower(), "allow|max|limit|longest")
+        self.assertIn("not a limit", p["tip"])
 
 
 class JoiningTest(unittest.TestCase):

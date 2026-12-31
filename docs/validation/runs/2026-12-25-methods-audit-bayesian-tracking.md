@@ -26,10 +26,10 @@ fab09bddd76a  app/src/tasks/tracking/bayesian_tracking.json#purpose
 57ae73b6ade7  app/src/tasks/tracking/bayesian_tracking.json#notWhen
 86bc1bc4bb0f  app/src/tasks/tracking/bayesian_tracking.json#citations
 8ce1be3819fa  app/src/tasks/tracking/bayesian_tracking.json#requires
-452e265160aa  app/src/tasks/tracking/bayesian_tracking.json#params.label
+c303ae8c7df2  app/src/tasks/tracking/bayesian_tracking.json#params.label
 f47f72344180  app/src/tasks/tracking/bayesian_tracking.json#params.default
 2632fa526825  app/src/tasks/tracking/bayesian_tracking.json#params.unit
-29d72d2bf454  app/src/tasks/tracking/bayesian_tracking.json#params.tip
+fa23dc49a190  app/src/tasks/tracking/bayesian_tracking.json#params.tip
 7b8c868c3af6  app/src/tasks/tracking/bayesian_tracking.json#params.max
 838b40c84620  app/src/tasks/tracking/bayesian_tracking.json#params.timeAs
 bc20f9fd929a  app/src/tasks/tracking/bayesian_tracking.json#params.minFrames
@@ -58,7 +58,8 @@ b8ad947e733d  python/cecelia/utils/tracking_utils.py:MIN_DIST_THRESH
 0f795414355d  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils.track_objects
 92c561f5c8ad  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._centroids_from_view
 365e333b542a  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._btrack_config
-4b5db882316d  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._track
+5347ac198365  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._track
+31ce1513da9a  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._link_every_frame
 34300525236c  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._check_join_load
 36848cf2b2cd  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._write_back
 66f66142b010  python/cecelia/utils/tracking_utils.py:merge_track_lineage
@@ -104,6 +105,9 @@ set. The form still offers 1: a lower maximum would make a saved form or chain h
 is left to #3437 and the tip warns.
 **Since fixed (#3437):** the probability of not assigning is never under 0.0001, so 1 runs, and the tip no longer warns;
 `prob_to_assign_of_1_tracks`. The two hashes that changed were re-checked against the text.
+
+**Since fixed (#3393, #3404):** *Allowed gap* is now *Gap tolerance* and its tip says it is not a limit (rows 2, 8).
+Every frame is linked (row 21; `every_frame_is_linked`). The hashes that changed were re-checked against the text.
 
 ### C2 — behaviour no text stated, now in the `methodsText`
 

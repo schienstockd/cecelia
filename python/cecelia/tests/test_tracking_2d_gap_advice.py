@@ -25,6 +25,7 @@ class GapAdviceTest(unittest.TestCase):
         with open(_POSTER, encoding="utf-8") as f:
             fix = re.search(r"'One cell, many tracks'.*", f.read()).group(0)
         self.assertNotIn("Allowed gap", fix)
+        self.assertNotIn("Gap tolerance", fix)      # its name on the form now
 
 
 if __name__ == "__main__":

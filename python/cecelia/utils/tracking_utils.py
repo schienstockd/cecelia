@@ -335,7 +335,7 @@ class BayesianTrackingUtils:
             tracker.configure(cfg)
             tracker.max_search_radius = self.max_search_radius
             tracker.append(objects)
-            tracker.track(step_size=100)
+            self._link_every_frame(tracker, centroid_df["t"].to_numpy())
             self._check_join_load(tracker.tracks)
             # No time limit, on purpose. A GLPK timeout returns the tracks unmerged, so a limit
             # would make results depend on machine speed. Pass `options={}` explicitly: with no
@@ -353,6 +353,18 @@ class BayesianTrackingUtils:
         if n_cut:
             self.log.log(f">> Cut {n_cut} steps over {limit:g} µm, made while a cell was missed")
         return track_df.drop(columns=list(_POS_COLS))
+
+    @staticmethod
+    def _link_every_frame(tracker, t: np.ndarray):
+        """Link from the first to the last frame with a cell.
+
+        btrack calls a run complete when the NEXT frame to link is the last one (`step`,
+        src/tracker.cc), and `track` stops there: after its first step of one frame, or after any
+        `step_size` frames. A step longer than the movie leaves only the first case (3 frames); the
+        extra step links that last frame, and nothing when none is left.
+        """
+        tracker.track(step_size=int(np.ptp(t)) + 1 if len(t) else 1)
+        tracker.step(1)
 
     def _check_join_load(self, tracklets):
         """Stop before the optimiser when `distThresh`/`timeThresh` hand it more joins than it can solve.
