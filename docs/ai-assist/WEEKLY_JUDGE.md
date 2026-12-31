@@ -179,9 +179,15 @@ The script and its step go when the four weeks are over.
 **Areas.** Every issue has one `area:` label, set when it is filed from its file (`cecelia.effectiveness.areas`, the table the weekly chart
 uses too, with finer rows for AF correction, drift, smoothing, tissue detection, behaviour states,
 spatial analysis and the methods text).
-A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 8 issues of one area and looks
+A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 8 issues of one cause (below) or one area and looks
 for a cause they share first; in `other`, only those on one file. Issues whose fix changes a result, by their label or their file, go in a session of
 their own, so their PR, which waits for you, holds up no other fix.
+
+**Causes.** An issue can also have one `cause:` label: the kind of mistake, whatever part of the app it is in (`issues.CAUSES`, each with the
+definition verify sorts by). Verify sets it when most of an issue's places clearly fit one, and leaves it out otherwise; one set on GitHub
+wins. Two or more open bugs of one cause come first as a session of their own, up to 8, before the rest go by area. The session is told the cause,
+to use the helper the correct places already use, and to add a test that catches a new place that skips it. Result-changing fixes
+stay apart here too. The causes come from sorting the issues open on 31 December 2026 twice, separately; only groups both sorts found are on the list.
 
 **A night fix's own bug.** An unattended fix changes its diff only for its own fault: one in its own lines, a part of its bug still
 open, or anything worse than on main. That blocks until it is fixed. A similar bug that was on main before is an *older neighbour*: it neither
@@ -382,7 +388,7 @@ once.
    you exit it. `[w] won't fix` closes the issue. A bug you started a session for isn't offered again for 7 days, or
    while its PR is open.
 
-   Bugs of one area come as one card, up to 8 (`review.bundles`; *Areas*, below). `[f]` starts one session on all of them, in one
+   Bugs of one cause, then of one area, come as one card, up to 8 (`review.bundles`; *Areas* and *Causes*, above). `[f]` starts one session on all of them, in one
    worktree (`fix-bundle-<first key>`): it fixes the real ones, one `- Fixes #N: **fixed** — <what now works>` line each, and ends by saying which it
    left and why. `[s] one by one` splits the bundle for this session. The bugs an `--auto` session called `not_real`
    come as one card too: `[w]` closes them all.

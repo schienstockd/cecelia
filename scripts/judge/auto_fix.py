@@ -269,8 +269,7 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
     one = len(bugs) == 1
     lines = [f"Work {'bug ' + bugs[0]['id'] if one else f'these {len(bugs)} bugs'} from {_rv.LIST}. "
              "You are running unattended: nobody will answer a question, so decide and carry on."
-             + ("" if one else " They share a file or an area of the code: look first for a cause they share, and fix "
-                              "that once.")]
+             + ("" if one else f" {_rv.SHARED}")]
     for b in bugs:
         lines += ["", f"## `{b['key']}` ({b['id']})", *_rv._bug_lines(b)]
     lines += ["", f"You are in `{tree}`, a worktree on branch `{branch}` fresh off origin/main, with its own pixi "
