@@ -47,7 +47,11 @@ SWEPT_LOG = "_swept.jsonl"   # in <project>/scratch/: one line per swept session
 SHOWABLE_EXT = (".png", ".svg", ".jpg", ".jpeg", ".csv", ".tsv", ".plot.json")
 SHOW_HINT = ('to show the user a figure, table or save_plot spec, add_to_canvas with {"plot": "scratch", "file": <path>}: '
              "it appears on their Workbench as Scratch, not kept. To compare segmentations, segment the same image "
-             "into a named segmentation (run_task) and draw them with gate_plot `overlays`, not label stores in scratch")
+             "into a named segmentation (run_task) and draw them with gate_plot `overlays`")
+# On a call that made labels and drew none (`cecelia.scratch.label_watch`).
+LABELS_HINT = ("this call made labels the user has not seen: show them in their viewer with show_layer(image, labels, bounds, "
+               "name=…), each variant under its own name, before you report which settings are best. To try a "
+               "segmentation task's settings, preview_task runs it on a region and shows the result itself")
 
 NOT_KEPT = (f"no: an export drops scratch and it is deleted after {KEEP_DAYS} days; before you report a number "
             "from this call, promote_scratch the code that made it")
@@ -262,6 +266,8 @@ class ScratchSupervisor:
             out["scratch_files_modified"] = changed
         if any(p.lower().endswith(SHOWABLE_EXT) for p in made + changed):
             out["show_it"] = SHOW_HINT
+        if r.get("labels_unshown"):
+            out["labels_not_shown"] = LABELS_HINT
         if r.get("outside_writes"):
             out["wrote_outside_scratch"] = r["outside_writes"]
         if r.get("changed_in_project"):

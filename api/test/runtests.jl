@@ -161,6 +161,8 @@ include(joinpath(@__DIR__, "suite", "gating_views.jl"))
 include(joinpath(@__DIR__, "suite", "gating_overlays.jl"))   # a layer from another image / segmentation on a gate plot
 # ── The observer's add_gate — POST /api/gating/pop/add-gate (one proposed gate, additive only) ───
 include(joinpath(@__DIR__, "suite", "gating_add_gate.jl"))
+include(joinpath(@__DIR__, "suite", "gating_copy_own.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_copy_undo_refs.jl"))   # uses gating_copy_own.jl helpers
 include(joinpath(@__DIR__, "suite", "gating_summary_raw.jl"))
 include(joinpath(@__DIR__, "suite", "split_reorient.jl"))
 include(joinpath(@__DIR__, "suite", "follow_rule_api.jl"))

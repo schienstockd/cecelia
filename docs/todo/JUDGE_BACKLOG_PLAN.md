@@ -88,7 +88,8 @@ and 78. That assumes authors comply.
    done, after 5 hours, or at 06:00. No parked session starts during it; running ones carry on, and so does
    a fix still going after its 5 hours, beside the parked work, to 06:00. The 5 hours count from the
    next reset when that comes within 2½ hours of the fix's start, and run out too when no fix can start. The turn is for
-   fixing: verify runs in it only when fewer than 20 verified fix sessions wait, and then up to $5.
+   fixing: verify runs in it only when fewer than 20 verified fix sessions wait, and then up to $5 ($15 until 14 January 2027; a night that also
+   draws S6's weekly sample can then spend up to $30 on checks before the first fix, accepted for those two weeks).
 9. **D9 — Unchanged:** the night's fixes that change results wait for the maintainer's merge; reproduced findings are
    committed as tests; agents act only on issues the maintainer's account wrote; the fence around CI and hooks.
 10. **D10 — A scheduled task stays only if it fixes something itself or says something new.** S7 applies it
@@ -163,7 +164,7 @@ makes wrong.
     issues instead.
   - A stranded commit is an issue labelled `decide`, not a bug record; it closes itself once landed or deleted. No
     agent verifies or fixes it.
-  - *Departs from D8:* up to $5 of issues labelled wrong results are verified each fix run whatever waits (since D10, several runs a weekend and none on a busy weeknight); only the others
+  - *Departs from D8:* up to D8's nightly amount of issues labelled wrong results are verified whatever waits (since D10, several runs a weekend and none on a busy weeknight); only the others
     wait while 20 verified fix sessions do. On 24 December 54 waited, so a new wrong result would have waited for
     weeks, behind lesser fixes.
   - D4's *just before a fix* is the step before the fixes in the same turn, not one call per fix.
@@ -249,4 +250,5 @@ before and after S1 (median 2, 90th percentile 6, since 24 November), and what S
 night (rows with `tokens` in `auto_fix.jsonl`, 20:00 to 06:00, nights with none included) against 3, 0, 13, 0, 3, 5, 0, 0
 and 0 on 15–23 Dec (17 Dec was a run started by hand that morning; on 22 Dec another pass held the lock all
 night), and how many nights a parked session waited past 06:00. Since D10 (26 December)
-count fix sessions a week instead, Sunday by day included: a weeknight without any is by design.
+count fix sessions a week instead, Sunday by day included: a weeknight without any is by design. Count the two weeks
+from 31 December to 14 January 2027 apart, Thursday to Thursday: verify had three times its amount.

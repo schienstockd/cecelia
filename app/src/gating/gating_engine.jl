@@ -85,6 +85,53 @@ end
 _needed_columns(m::PopulationTree)::Vector{String} =
     unique(String[c for path in m.order for c in _pop_columns(m.pops[path])])
 
+"""
+    pop_read_columns(m, paths) -> Vector{String}
+
+The table columns the membership of `paths` rests on: their own (`_pop_columns`) and those of every
+population they depend on (`_pop_deps`: the parent chain, a combination's terms).
+"""
+function pop_read_columns(m::PopulationTree, paths)::Vector{String}
+    seen, todo = Set{String}(), String[String(p) for p in paths]
+    while !isempty(todo)
+        p = pop!(todo)
+        (p in seen || !has_pop(m, p)) && continue
+        push!(seen, p); append!(todo, _pop_deps(m, p))
+    end
+    unique(String[c for p in m.order if p in seen for c in _pop_columns(m.pops[p])])
+end
+
+# One column of a JSON table as `as_df` types it: numbers as floats (null = NaN), anything else as strings.
+_table_column(v) = all(x -> x === nothing || x isa Real, v) ?
+    Float64[x === nothing ? NaN : Float64(x) for x in v] :
+    Union{String,Missing}[x === nothing ? missing : string(x) for x in v]
+
+"""
+    pops_on_table(m, columns, paths) -> Dict{String,BitVector}
+
+`m`'s populations `paths` evaluated on a table that is not in the project (a segmentation still in an agent's
+scratch), one mask over its rows each. `columns` is `{name => values}` of equal length, holding every
+`pop_read_columns(m, paths)`: raw values, positions in the image's level-0 px, as the cell table stores
+them. The evaluation is `recompute!`, so transforms, rule gates and units are the ones every other read of
+these gates uses. Throws `ArgumentError` for a missing column, where `recompute!` would give an empty
+population.
+"""
+function pops_on_table(m::PopulationTree, columns::AbstractDict, paths)::Dict{String,BitVector}
+    cols = Dict{String,Any}(String(k) => v for (k, v) in columns)
+    absent = [c for c in pop_read_columns(m, paths) if !haskey(cols, c)]
+    isempty(absent) || throw(ArgumentError("the table lacks $(join(absent, ", ")), which these populations are gated on"))
+    isempty(cols) && throw(ArgumentError("the table has no columns"))
+    n = length(first(values(cols)))
+    all(v -> length(v) == n, values(cols)) || throw(ArgumentError("the table's columns differ in length"))
+    df = DataFrame("label" => haskey(cols, "label") ? _table_column(cols["label"]) : collect(1:n))
+    for (k, v) in cols
+        k == "label" || (df[!, k] = _table_column(v))
+    end
+    # a population outside `paths` may lack its column here: it comes out empty and is not returned
+    recompute!(m, _ -> df)
+    Dict(String(p) => pop_membership(m, p) for p in paths)
+end
+
 _rename_gate(g::RectangleGate, f) = RectangleGate(f(g.x_channel), f(g.y_channel), g.x_transform, g.y_transform,
                                                   g.x_min, g.x_max, g.y_min, g.y_max, g.rule)
 _rename_gate(g::PolygonGate, f)   = PolygonGate(f(g.x_channel), f(g.y_channel), g.x_transform, g.y_transform,

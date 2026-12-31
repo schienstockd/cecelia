@@ -62,6 +62,8 @@ USD, TIMEOUT_SEC = 3.0, 1800
 #: What of a command and its output the log keeps.
 KEPT = 600
 SAID = ("how", "command", "output", "who_hits")
+#: Where a finding is without the fix: the commit, and its `path:line` there (`before_fix`), None when nobody knows.
+AT = ("base", "base_at")
 
 
 #: How near a line the fix changed a finding counts as in the fix's own lines. Reviewers cite the start of a statement or its
@@ -71,9 +73,17 @@ BESIDE = 3
 
 class Changed(_t.NamedTuple):
     """What a fix changed in one file: the line ranges of the functions it touched, and the lines themselves (for a removed
-    one, the line now in its place)."""
+    one, the line now in its place). `kept`: the lines the diff shows unchanged, (now, before)."""
     functions: list[tuple[int, int]]
     lines: frozenset[int]
+    kept: tuple[tuple[int, int], ...] = ()
+
+    def before(self, line: int) -> int | None:
+        """The number `line` had before the fix; None for one it changed."""
+        if line in self.lines:
+            return None
+        now, old = max((k for k in self.kept if k[0] <= line), default=(0, 0))
+        return old + line - now
 
 
 def changed_lines(diff: str) -> dict[str, Changed | None]:
@@ -82,22 +92,32 @@ def changed_lines(diff: str) -> dict[str, Changed | None]:
     for f in parse_diff(diff):
         if f.is_deleted:
             continue
-        functions, lines = [], set()
+        functions, lines, kept = [], set(), []
         for hunk in f.hunks:
             at = [ln.lineno for ln in hunk if ln.lineno is not None]
             functions += [(at[0], at[-1])] if at else []
+            kept += [(ln.lineno, ln.old_lineno) for ln in hunk if ln.kind == " "]
             below = at[-1] if at else 1   # the line after one it removed; the last, for a removed end
             for ln in reversed(hunk):
                 below = ln.lineno or below
                 if ln.kind != " ":
                     lines.add(below)
-        out[f.path] = None if f.is_new else Changed(functions, frozenset(lines))
+        out[f.path] = None if f.is_new else Changed(functions, frozenset(lines), tuple(kept))
     return out
 
 
 def _path(name: str, changed: _t.Mapping[str, _t.Any]) -> str:
     """A reviewer's path as the diff names it: it doesn't always write the whole one."""
     return next((c for c in changed if is_changed_file(name, {c})), name)
+
+
+def before_fix(f: Finding, changed: _t.Mapping[str, Changed | None]) -> str | None:
+    """`path:line` of `f` without the fix; None in a line or file the fix changes or adds. `changed`: of the diff its own review
+    read, as the fix goes on changing its files after that."""
+    file = _path(f.file, changed)
+    at = changed.get(file, Changed([], frozenset()))
+    line = at.before(f.line) if at and f.line else None
+    return f"{file}:{line}" if line else None
 
 
 def must_run(f: Finding, changed: _t.Mapping[str, Changed | None]) -> bool:
@@ -198,9 +218,9 @@ def _verify():
 
 
 def check(findings: _t.Sequence[Finding], about: str, changed: _t.Mapping[str, Changed | None], *, base: str,
-          commit: str, branch: str, main: pathlib.Path) -> tuple[dict[str, dict], dict[str, str], float, dict]:
+          commit: str, branch: str, main: pathlib.Path, places: _t.Mapping[str, str | None]) -> tuple[dict[str, dict], dict[str, str], float, dict]:
     """The `findings` shown to be older than the fix (slug → the check's item), the others (slug → why they count as its own),
-    the cost and the tokens. One answered before on this change, in the same words, isn't asked again. Raises
+    the cost and the tokens. `places`: slug → `before_fix`, of the findings this session's reviews showed. One answered before on this change, in the same words, isn't asked again. Raises
     `CheckFailed`, or `RateLimited` from the agent: then nothing is shown either way."""
     done, older, own, ask = shown(branch, commit), {}, {}, []
     yes = {"on_base": True, "part_of_bug": False, "command": "-", "output": "-"}
@@ -219,9 +239,10 @@ def check(findings: _t.Sequence[Finding], about: str, changed: _t.Mapping[str, C
     for f in ask:
         item, why = said.get(f.slug), why_own(f, said.get(f.slug), changed)
         kept = {k: (item or {}).get(k, "")[:KEPT] for k in SAID}
-        log(f, commit=commit, branch=branch, older=why is None, base=base, **kept, **({"why": why} if why else {}))
+        kept |= dict(zip(AT, (base, places.get(f.slug))))
+        log(f, commit=commit, branch=branch, older=why is None, **kept, **({"why": why} if why else {}))
         if why is None:
-            older[f.slug] = {**kept, "base": base}
+            older[f.slug] = kept
         else:
             own[f.slug] = why
     return older, own, cost, used

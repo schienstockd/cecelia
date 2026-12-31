@@ -31,6 +31,7 @@ import time
 import traceback
 
 from cecelia.scratch import tripwire
+from cecelia.scratch.label_watch import LabelWatch
 
 OUTPUT_CAP = 20_000   # chars of stdout+stderr returned per call
 VALUE_CAP = 10_000    # chars of the last value's text
@@ -69,6 +70,7 @@ class Kernel:
         self._factory = namespace_factory
         self.ns = self._fresh()
         self.hook = tripwire.WriteHook(self.scratch, project=project_dir)
+        self.labels = LabelWatch()
         self.n = 0
         self.running = False
 
@@ -101,6 +103,7 @@ class Kernel:
     def run(self, code: str) -> dict:
         """One call; its output goes wherever fds 1/2 point (`main` captures them per call)."""
         before = tripwire.snapshot(self.scratch)
+        self.labels.before(self.ns)
         t0 = time.perf_counter()
         reply = {"ok": True, "value": None, "error": None, "interrupted": False}
         self.hook.start()
@@ -126,6 +129,7 @@ class Kernel:
         reply["duration_ms"] = round((time.perf_counter() - t0) * 1000)
         created, modified = tripwire.diff_snapshots(before, tripwire.snapshot(self.scratch))
         reply["scratch_created"], reply["scratch_modified"] = created, modified
+        reply["labels_unshown"] = reply["ok"] and self.labels.unshown(self.ns, code, created + modified)
         reply["outside_writes"] = outside   # the project walk is the supervisor's (cecelia_mcp/scratch.py)
         return reply
 

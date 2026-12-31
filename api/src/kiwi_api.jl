@@ -31,7 +31,7 @@ _kiwi_turns_path(puid::AbstractString) = joinpath(projects_dir(), puid, "kiwi", 
 function _kiwi_read_turns(puid::AbstractString)::Vector{Any}
     p = _kiwi_turns_path(puid)
     isfile(p) || return Any[]
-    v = try JSON3.read(read(p, String)) catch; return Any[] end
+    v = try Cecelia.read_state_json(p) catch; return Any[] end
     v isa AbstractVector ? collect(v) : Any[]
 end
 

@@ -409,7 +409,7 @@ function _read_registry(uid::AbstractString)::Dict{String,Any}
     isfile(p) || return Dict{String,Any}()
     try
         Dict{String,Any}(String(k) => Dict{String,Any}(v)
-                         for (k, v) in JSON3.read(read(p, String), Dict{String,Any}))
+                         for (k, v) in Cecelia.read_state_json(p; as = Dict{String,Any}))
     catch
         Dict{String,Any}()
     end
@@ -506,7 +506,7 @@ function api_notebooks_content(req::HTTP.Request)
     path, scope = isfile(ppath) ? (ppath, "project") :
                   isfile(epath) ? (epath, "example") : (nothing, "")
     path === nothing && return 404, JSON3.write((; error = "Notebook not found"))
-    200, JSON3.write((; file = file, scope = scope, content = read(path, String)))
+    200, JSON3.write((; file = file, scope = scope, content = Cecelia._read_state_text(path)))
 end
 
 # ── Notebook CRUD (project scope) ────────────────────────────────────────────────
@@ -578,7 +578,7 @@ const _NB_CELL_ID_RE = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-
 function _content_cells(path::AbstractString)
     out = NamedTuple{(:id, :code, :disabled), Tuple{String,String,Bool}}[]
     isfile(path) || return out
-    for block in split(read(path, String), "# ╔═╡ ")[2:end]
+    for block in split(Cecelia._read_state_text(path), "# ╔═╡ ")[2:end]
         nl = findfirst('\n', block)
         nl === nothing && continue
         id = String(block[1:prevind(block, nl)])

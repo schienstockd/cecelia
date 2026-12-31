@@ -51,7 +51,7 @@ extras: hooks, a message bus, window control. None of those is needed here.
    (`*` after its name; found by `scripts/judge/review.py` among its parent processes,
    `claude_sessions.from_judge_review` — the review queue resumes only once they have dealt with it
    and closed it), then a session asking them something (`asks`: its turn is
-   over and its last reply ends in `?` — `claude_sessions.ends_with_question`; status alone can't
+   over and its last reply ends in `?` or has a `NEEDS YOU:` line — `claude_sessions.ends_with_question`; status alone can't
    say, a background CI watch keeps it at `shell`), then idle with a failed CI run or a merge
    conflict (`conflict` in the ci column, from the PR's `mergeable`), then idle, then done,
    then idle with its PR's CI still running (it waits on CI, not them), then busy. Idle on a

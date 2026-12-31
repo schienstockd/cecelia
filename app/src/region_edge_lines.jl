@@ -131,7 +131,7 @@ function region_edge_segments(img::CciaImage, name::AbstractString)
 end
 
 function region_edge_segments(path::AbstractString; is_stack::Bool = false)
-    doc = JSON3.read(read(path, String))
+    doc = read_state_json(path)
     has_z = "z" in String.(get(doc, :axes, String[]))
     flat = is_stack && !has_z
     out = SkeletonSegments((Float32[] for _ in 1:6)..., Int[], Int[], Int[], flat)

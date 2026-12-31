@@ -56,7 +56,7 @@ const KIWI_EXCLUDED_TOOLS = Dict(
     "set_blackboard_section_outcome" => "write", "create_chain" => "write", "state_claim" => "write",
     "suggest_chain" => "drafts a chain for create_chain — Kiwi builds no chains",
     "create_notebook" => "write", "revise_notebook" => "write", "set_notebook_description" => "write",
-    "add_analysis_board" => "write", "add_to_canvas" => "write", "add_plot_note" => "write", "add_gate" => "write", "add_boolean_pop" => "write", "add_filter_pop" => "write", "add_cluster_pops" => "write", "set_cluster_pops" => "write", "set_gate" => "write", "delete_gate" => "write",
+    "add_analysis_board" => "write", "add_to_canvas" => "write", "add_plot_note" => "write", "add_gate" => "write", "add_boolean_pop" => "write", "add_filter_pop" => "write", "add_cluster_pops" => "write", "set_cluster_pops" => "write", "set_gate" => "write", "delete_gate" => "write", "copy_gating" => "write",
     "compare" => "write — a row in a leads run's ledger; only that run's first turn has it (leads.jl)",
     "add_roi_set" => "write", "propose_roi_label" => "write",
     "add_figure" => "write", "set_figure" => "write", "delete_figure" => "write", "open_analysis_board_plot" => "drives the user's UI",

@@ -150,9 +150,10 @@ REPLIES = json.loads(r'''
 
 
 @contextlib.contextmanager
-def serve(projects_dir: str):
+def serve(projects_dir: str, answers: dict | None = None):
     """Serve REPLIES (paths moved under `projects_dir`) on 127.0.0.1; yields `(base_url, seen)`, where
-    `seen` collects each request's path + query."""
+    `seen` collects each request's path + query. `answers`: `{path: body or query -> (status, reply)}` for other
+    routes, looked up per request."""
     text = {k: json.dumps(v).replace(ROOT_IN_REPLY, projects_dir.replace("\\", "/")) for k, v in REPLIES.items()}
     seen: list = []
 
@@ -160,12 +161,15 @@ def serve(projects_dir: str):
         def do_GET(self):
             u = urllib.parse.urlsplit(self.path)
             seen.append((u.path, dict(urllib.parse.parse_qsl(u.query))))
-            body = text.get(u.path)
+            body, status = text.get(u.path), 200
+            if answers is not None and u.path in answers:
+                status, reply = answers[u.path](dict(urllib.parse.parse_qsl(u.query)))
+                body = json.dumps(reply)
             if body is None:
                 self.send_error(404)
                 return
             b = body.encode("utf-8")
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
@@ -176,14 +180,18 @@ def serve(projects_dir: str):
             u = urllib.parse.urlsplit(self.path)
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8"))
             seen.append((u.path, body))
-            if u.path != "/api/viewer/scratch-layer":
+            status = 200
+            if answers is not None and u.path in answers:
+                status, reply = answers[u.path](body)
+            elif u.path != "/api/viewer/scratch-layer":
                 self.send_error(404)
                 return
-            reply = {"ok": True, **{k: body.get(k) for k in ("imageUid", "kind", "name", "session")}}
-            if body.get("channel") is not None:   # the real route adds `channel` for an image layer only
-                reply["channel"] = body["channel"]
+            else:
+                reply = {"ok": True, **{k: body.get(k) for k in ("imageUid", "kind", "name", "session")}}
+                if body.get("channel") is not None:   # the real route adds `channel` for an image layer only
+                    reply["channel"] = body["channel"]
             b = json.dumps(reply).encode("utf-8")
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()

@@ -90,7 +90,7 @@ function _bb_section_ids(uid::AbstractString, id::AbstractString)::Vector{String
     p = joinpath(_bb_entry_dir(uid, id), "entry.md")
     # read whole: a lazy `eachline` that stops early leaves the file open, and Windows then
     # refuses the next revise's atomic replace of entry.md (EBUSY)
-    isfile(p) ? _bb_section_ids(read(p, String)) : String[]
+    isfile(p) ? _bb_section_ids(Cecelia._read_state_text(p)) : String[]
 end
 
 # The sections the live entry has: `sectionIds` from meta (absent = none).

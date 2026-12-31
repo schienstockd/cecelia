@@ -115,7 +115,7 @@ function _kiwi_resolve_project(puid, ref)
     path = joinpath(projects_dir(), puid, "project.json")
     isfile(path) || return _kiwi_bad("exists", "no project $puid")
     # a one-field peek (the name), not a load: `load_project` reads every set's ccid.json
-    name = try string(get(JSON3.read(read(path, String)), :name, puid)) catch; puid end
+    name = try string(get(Cecelia.read_state_json(path), :name, puid)) catch; puid end
     _kiwi_ok("exists", name)
 end
 

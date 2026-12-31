@@ -157,7 +157,7 @@ end
 # `population_manager.jl:96`).
 function _gating_pop_count(gating_json::AbstractString)::Int
     try
-        doc = JSON3.read(read(gating_json, String), Dict{String,Any})
+        doc = read_state_json(gating_json; as = Dict{String,Any})
         pops = get(doc, "pops", nothing)
         pops isa AbstractDict ? length(pops) : 0
     catch
