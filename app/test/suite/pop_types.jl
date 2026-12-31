@@ -348,6 +348,23 @@ end
     m.pops["/T"].run_at = "2026-11-17T09:30:00.000"
     @test cluster_pop_stale_in(m, "/not T", img) === nothing
     @test occursin("re-run", cluster_pop_stale(m.pops["/B"], img))     # every pop of the run, not just one
+    # the names and colours of the run: B's id 2 is another group now, so B names nothing; T was re-picked
+    @test pop_label_overrides(m, "clusters.immune", img) == Dict("1" => "T", "3" => "unstamped")
+    @test sort(collect(keys(pop_name_colours(m, "clusters.immune", img)))) == ["T", "T sub", "unstamped"]
+    @test pop_label_overrides(m, "clusters.immune", nothing)["2"] == "B"   # no image: the ids as picked
+    # the populations a plot is given: named with their segmentation, B only
+    save_pop_tree!(m, td)
+    @test Cecelia.stale_cluster_pops([img], "clust", ["B/T", "B/B"]; expand = false) == Dict("pops" => ["B/B"], "images" => [img.uid])
+    @test Cecelia.stale_cluster_pops([img], "clust", ["B/T"]; expand = false) === nothing
+    @test Cecelia.stale_cluster_pops([img], "flow", ["B/B"]; expand = false) === nothing    # a gate reads no run
+    # the track plots: each group's populations, on the image and segmentation they were drawn from
+    src(vn, pop) = Cecelia.TrackPlotSource(img.uid, img, vn, pop, Cecelia.DataFrame(), String[])
+    grp(pt, srcs...) = Cecelia.TrackPlotGroup("k", "", pt, collect(srcs), String[], 1.0)
+    @test track_groups_stale_pops([grp("clust", src("B", "/T")), grp("clust", src("B", "/B"))])["pops"] == ["B/B"]
+    @test track_groups_stale_pops([grp("clust", src("B", "")), grp("live", src("B", "/B"))]) === nothing
+    # the positions plot names them by its own tokens
+    @test Cecelia._token_stale_pops(img, ["clust~B/T", "clust~B/B", "flow~root"], "flow")["pops"] == ["B/B"]
+    @test Cecelia._token_stale_pops(img, ["clust~B/T"], "flow") === nothing
 end
 
 # A compound cluster pop reads every run its conditions name (`cluster_pop_suffixes`), not only condition

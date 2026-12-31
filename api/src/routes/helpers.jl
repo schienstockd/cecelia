@@ -89,7 +89,7 @@ function _scan_projects_raw()::Vector{Dict{String,Any}}
         meta_file = joinpath(entry, "project.json")
         isfile(meta_file) || continue
         try
-            raw  = JSON3.read(read(meta_file, String))
+            raw  = Cecelia.read_state_json(meta_file)
             proj = Dict{String,Any}(String(k) => v for (k, v) in raw)
             proj["path"] = entry
             proj["nSets"], proj["nImages"] = _project_counts(entry, proj)

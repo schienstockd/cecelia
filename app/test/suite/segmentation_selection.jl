@@ -153,6 +153,27 @@ end
         @test hues(a) == Dict("0" => "#c061cb", "1" => "#123456", "2" => "#c061cb")
         # a cell clustering under the same column holds no population here
         @test isempty(Cecelia.cluster_run_colours(Cecelia.ClusterNames(), b, "B", "clust", "clusters.mv"))
+        # the run re-run on both images: a's stamped populations were picked before it, so neither image
+        # takes their names; b's unstamped "Slow" has no evidence it moved, and names both. No id takes a
+        # population colour while 0 and 2 wait to be re-picked: they would read as "in no population"
+        for p in values(m.pops); p.run_at = at1; end
+        save_pop_tree!(m, a)
+        for im in (a, b)
+            Cecelia._write_clust_features!(img_track_props_path(im, "B"), "mv", String[], both; at = "2026-12-01T12:00:00.000")
+        end
+        for im in (a, b)
+            @test names(im) == Dict("1" => "Slow") && isempty(hues(im))
+        end
+        # "Directed" re-picked as 0 alone, a new "Fast" on 2: every id is named again, so the colours return
+        p = m.pops["/Directed"]; p.filter_values = [0]; p.run_at = "2026-12-01T12:00:00.000"
+        add_pop!(m, "Fast"; filter_measure = "clusters.mv", filter_fun = "in", filter_values = [2], colour = "#654321")
+        save_pop_tree!(m, a)
+        @test hues(b) == Dict("0" => "#c061cb", "1" => "#abcdef", "2" => "#654321")
+        # an out-of-date population of ANOTHER run says nothing about this one's ids
+        add_pop!(m, "Old"; filter_measure = "clusters.other", filter_fun = "in", filter_values = [9], colour = "#aaaaaa")
+        m.pops["/Old"].run_at = at1; save_pop_tree!(m, a)
+        Cecelia._write_clust_features!(img_track_props_path(a, "B"), "other", String[], [String(a.uid)]; at = "2026-12-01T12:00:00.000")
+        @test hues(a) == Dict("0" => "#c061cb", "1" => "#abcdef", "2" => "#654321")   # its own "Slow" is out of date: b's
         # b re-clustered alone: a's populations say nothing about its renumbered ids
         Cecelia._write_clust_features!(img_track_props_path(b, "B"), "mv", String[], [String(b.uid)];
                                        at = "2026-12-02T10:00:00.000")

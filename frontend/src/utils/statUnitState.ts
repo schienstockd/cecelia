@@ -126,6 +126,9 @@ export function plotCaption(o: {
 /** What the caption, the figure legend and Kiwi's text say of populations picked before their clustering was re-run. */
 export const stalePopsWords = (s: StalePops): string => `clusters of ${s.pops.join(', ')} picked before a re-run`
 
+/** …as an export's caption line: '' when nothing is out of date. */
+export const stalePopsCaption = (s: StalePops | null | undefined): string => (s?.pops.length ? stalePopsWords(s) : '')
+
 /** The same, as a footer notice. */
 export function stalePopsNote(s: StalePops | null | undefined): { text: string; tip: string } | null {
   if (!s?.pops.length) return null

@@ -203,8 +203,8 @@ end
 # ── GET /api/gating/cells-image ─────────────────────────────────────────────────
 # ?projectUid&imageUid&valueName&pop[&pops=/a,/a/b][&t][&z=k|lo-hi][&region=x0,y0,x1,y1][&channels=0,2]
 #  [&imageVersion][&maxPx][&popType]
-# → { png, t, sizeT, z, region, imageVersion, pop, parent, inside, outside, colours:{inside, outside} }
-#   or, with `pops`: { …, pops:[{path, colour, atT}] }
+# → { png, t, sizeT, z, region, imageVersion, pop, parent, stale, inside, outside, colours:{inside, outside} }
+#   or, with `pops`: { …, pops:[{path, colour, atT, stale}] }
 # One timepoint in the saved viewer contrast; the segmentation's outlines at that t. With `pop`: the
 # cells of `pop` in one colour, the rest of its PARENT in another (cells outside the parent are not
 # drawn). With `pops`: each population's cells in ITS OWN colour (later ones drawn over earlier, so
@@ -249,6 +249,8 @@ function api_gating_cells_image(req::HTTP.Request)
                              "z" => z === nothing ? nothing : [first(z), last(z)],
                              "region" => crop === nothing ? nothing : [first(crop.x), first(crop.y), last(crop.x) + 1, last(crop.y) + 1],
                              "imageVersion" => isempty(ivn) ? "active" : ivn)
+    # a cluster population picked before its run was re-run outlines what its old ids mean now
+    stale_of(p) = is_root(p) ? nothing : cluster_pop_stale_in(map_of[p], p, img)
     colours = Dict{Int,RGB{N0f8}}()
     if isempty(multi)
         m = map_of[pop]                                  # a population's parent is in its own map
@@ -257,7 +259,7 @@ function api_gating_cells_image(req::HTTP.Request)
         in_parent = Int.(cells_in_pop(m, parent))
         c_in = hex_to_rgb(_CELLS_IN_COLOUR); c_out = hex_to_rgb(_CELLS_OUT_COLOUR)
         for l in in_parent; colours[l] = l in inside ? c_in : c_out; end
-        merge!(reply, Dict("pop" => pop, "parent" => parent,
+        merge!(reply, Dict("pop" => pop, "parent" => parent, "stale" => stale_of(pop),
                            "inside" => count(l -> l in at_t, inside),
                            "outside" => count(l -> l in at_t && !(l in inside), in_parent),
                            "colours" => (; inside = _CELLS_IN_COLOUR, outside = _CELLS_OUT_COLOUR)))
@@ -268,7 +270,7 @@ function api_gating_cells_image(req::HTTP.Request)
             hex = is_root(p) ? _CELLS_IN_COLOUR : m.pops[p].colour
             c = hex_to_rgb(hex); ls = Int.(cells_in_pop(m, p))
             for l in ls; colours[l] = c; end
-            push!(listed, (; path = p, colour = hex, atT = count(l -> l in at_t, ls)))
+            push!(listed, (; path = p, colour = hex, atT = count(l -> l in at_t, ls), stale = stale_of(p)))
         end
         reply["pops"] = listed
     end

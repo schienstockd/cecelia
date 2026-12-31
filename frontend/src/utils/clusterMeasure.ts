@@ -6,6 +6,7 @@
 // the new `region` type.
 
 import { popTypeInfo, POP_TYPE_REGISTRY } from '../plots/popTypeRegistry'
+import type { StalePops } from '../plots/types'
 
 export type ClusterPopType = 'clust' | 'trackclust' | 'region'
 
@@ -96,4 +97,19 @@ export function clusterPopRunsMoved(popRunAts: Readonly<Record<string, string>> 
 // Either stamp missing — a population or run from before stamps — is never stale: no evidence it moved.
 export function clusterPopStale(popRunAt: string | null | undefined, runAt: string | null | undefined): boolean {
   return !!popRunAt && !!runAt && popRunAt !== runAt
+}
+
+/** Is a cluster population out of date: any run it reads re-run since its ids were picked. The browser
+ *  copy of Julia `cluster_pop_stale`; `runAt` is when the run it is listed under last ran. */
+export function clusterPopOutOfDate(p: { runAt?: string | null; runAts?: Readonly<Record<string, string>> | null },
+                                    runAt: string | null | undefined,
+                                    runAtBySuffix: Readonly<Record<string, string>> | null | undefined): boolean {
+  return clusterPopStale(p.runAt, runAt) || clusterPopRunsMoved(p.runAts, runAtBySuffix).length > 0
+}
+
+/** The out-of-date ones among the populations a cluster plot shows (`ShownPop.stale`), as the server's
+ *  `stalePops` — for the plots that colour or fetch by those populations with no such reply of their own. */
+export function shownPopsStale(shown: readonly { name: string; stale?: boolean }[] | null | undefined): StalePops | undefined {
+  const pops = (shown ?? []).filter(p => p.stale).map(p => p.name)
+  return pops.length ? { pops, images: [] } : undefined
 }

@@ -7,7 +7,7 @@ function load_chain_run(proj::CciaProject, run_id::String)::ChainRun
     path    = joinpath(run_dir, "run.json")
     isfile(path) || error("Chain run not found: $run_id")
 
-    raw           = JSON3.read(read(path, String))
+    raw           = read_state_json(path)   # a running chain rewrites it after every node
     template_hash = string(raw[:template_hash])
     template      = load_template_from_cache(proj, template_hash)
     image_uids    = [string(u) for u in raw[:image_uids]]

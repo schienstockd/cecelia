@@ -171,7 +171,7 @@ end
 
 # The one QC file read — parse + apply the catalog (`_qc_hydrate`). Both readers below go through it
 # so finding text can never be stale on one path and current on another.
-_read_qc_file(path::AbstractString) = _qc_hydrate(JSON3.read(read(path, String)))
+_read_qc_file(path::AbstractString) = _qc_hydrate(read_state_json(path))
 
 read_qc(img::CciaImage, fun_name::AbstractString, value_name::AbstractString = VERSIONED_DEFAULT_VAL) =
     (p = qc_path(img, fun_name, value_name); isfile(p) ? _read_qc_file(p) : nothing)

@@ -16,7 +16,7 @@ import { formatBytes } from '../utils/storage'
 import { formatWhen } from '../utils/formatWhen'
 import { movieStreamUrl, sortMovies, anchoredScroll, movieRows,
          filterMovieRows, movieFilterOptions, parseMovieTags,
-         movieChannelCells, movieChannelCount, nextMovieName, isFigure, mediaNouns,
+         movieChannelCells, movieChannelCount, nextMovieName, isFigure, figureNotes, mediaNouns,
          type MovieEntry, type MovieRow } from '../utils/movies'
 import { sortRows, parseSortState, type SortState, type SortValue } from '../utils/sortRows'
 import { rafCoalesce } from '../utils/rafCoalesce'
@@ -767,8 +767,7 @@ const hiddenCount = computed(() => allRows.value.length - movieTableRows.value.l
                          @blur="saveRename(row)" />
                   <span v-else class="mov-label" :title="row.name"
                         @click.stop="beginRename(row)">{{ row.label }}</span>
-                  <InlineNote v-if="row.staleReason" severity="warn" short="out of date"
-                              :detail="`${row.staleReason} — re-make it`" />
+                  <InlineNote v-for="n in figureNotes(row)" :key="n.short" severity="warn" :short="n.short" :detail="n.detail" />
                 </span>
               </template>
 

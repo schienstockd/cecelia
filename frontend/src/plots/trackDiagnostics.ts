@@ -14,6 +14,7 @@
 // the QC doc. What lives here is presentation: which modes have data, the fitted line to draw over the
 // MSD points, and the axis/labelling arithmetic.
 
+import type { StalePops } from './types'
 import type { TrackGroupMeta } from './trackGroups'
 
 export interface DiagCurve { lag: number[]; value: (number | null)[]; sem: (number | null)[]; n: number[] }
@@ -71,6 +72,8 @@ export interface DiagnosticsResponse {
   /** groups the server capped away — said out loud, never silently */
   dropped?: number
   groups: DiagGroup[]
+  /** drawn cluster populations picked before a re-run (track_cohort.jl `track_groups_stale_pops`) */
+  stalePops?: StalePops
 }
 
 /** The groups worth drawing (tracked, in server order). */

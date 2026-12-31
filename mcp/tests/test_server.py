@@ -576,6 +576,10 @@ class GuidanceTest(unittest.TestCase):
         for phrase in ("custom module", "docs/CUSTOM_MODULES.md", "ccid.json", "report_issue"):
             self.assertIn(phrase, guidance.SERVER_INSTRUCTIONS)
 
+    def test_the_briefing_has_segmentation_variants_shown_first(self):
+        self.assertIn("show each segmentation variant with `show_layer` before reporting a winner",
+                      " ".join(self.text.split()))
+
     def test_instructions_stay_short(self):
         # These sit in the system prompt of EVERY session with this server registered — and the
         # observer is registered user-scope, so most of those sessions are not about Cecelia at all.

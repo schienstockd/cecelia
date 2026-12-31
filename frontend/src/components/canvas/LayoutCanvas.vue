@@ -538,7 +538,7 @@ function labelFor(c: SlotContent): string {
 // panel instances by slot index, so we can ask each for a PLOT-ONLY, LIGHT-theme image (no chrome) and
 // pull the summary plot's aggregated CSV. Both panel types expose exportImage(); summary also getCsv().
 type SummaryRef = { getCsv(): string | null | Promise<string | null>; getStatsCsv?(): string; csvName?(): string; exportImage(): Promise<string | null>; exportSvg?(): string | null | Promise<string | null>; isBusy?(): boolean; legendFacts?(): SummaryLegendFacts | null; stalePops?(): StalePops | undefined }
-type ExportRef = { exportImage(): Promise<string | null>; exportSvg?(): string | null | Promise<string | null>; isBusy?(): boolean }
+type ExportRef = { exportImage(): Promise<string | null>; exportSvg?(): string | null | Promise<string | null>; isBusy?(): boolean; stalePops?(): StalePops | undefined }
 const summaryRefs = new Map<number, SummaryRef>()
 const interactiveRefs = new Map<number, ExportRef>()
 function setSummaryRef(i: number, el: unknown) { if (el) summaryRefs.set(i, el as SummaryRef); else summaryRefs.delete(i) }
@@ -630,7 +630,7 @@ function collectLegends(): string[] {
     const legend = facts ? summaryLegend(letter, { ...facts, title })
                    : viewLegend(letter, { label: labelFor(c), title, valueName,
                      pops: picks.map(t => `${t.valueName}${t.pop}`), tracks: isTrackFamily(popType),
-                     stale: summaryRefs.get(i)?.stalePops?.() })
+                     stale: (summaryRefs.get(i) ?? interactiveRefs.get(i))?.stalePops?.() })
     // a view's own addition (the image strip: its display ranges)
     const note = c.kind === 'interactive' ? INTERACTIVE_VIEWS[c.ref]?.legendNote?.(st(c)) : ''
     out.push(note ? `${legend} ${note}` : legend)

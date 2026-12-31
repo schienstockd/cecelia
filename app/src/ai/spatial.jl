@@ -53,7 +53,7 @@ function _collect_contact_stats(img::CciaImage)
     isdir(dir) || return out
     for f in sort(readdir(dir))
         endswith(f, ".json") || continue
-        d = try JSON3.read(read(joinpath(dir, f), String)) catch; continue end
+        d = try read_state_json(joinpath(dir, f)) catch; continue end
         recs = get(d, :records, nothing); recs isa AbstractVector || continue
         pairs = [(; popA = string(r.popA), popB = string(r.popB),
                    observed = Float64(get(r, :observed, 0)), expected = Float64(get(r, :expected, 0)),
@@ -80,7 +80,7 @@ end
 function _collect_pattern_stats(img::CciaImage)
     out = Any[]
     for s in img_pattern_suffixes(img)
-        d = try JSON3.read(read(img_pattern_path(img, s), String)) catch; continue end
+        d = try read_state_json(img_pattern_path(img, s)) catch; continue end
         recs = get(d, :records, nothing); recs isa AbstractVector || continue
         push!(out, (; suffix = s, graphSuffix = string(get(d, :graphSuffix, "")),
                      nPermutations = Int(get(d, :nPermutations, 0)),
@@ -96,7 +96,7 @@ end
 function _collect_proximity_stats(img::CciaImage)
     out = Any[]
     for s in img_proximity_suffixes(img)
-        d = try JSON3.read(read(img_proximity_path(img, s), String)) catch; continue end
+        d = try read_state_json(img_proximity_path(img, s)) catch; continue end
         recs = get(d, :records, nothing); recs isa AbstractVector || continue
         push!(out, (; suffix = s,
                      structurePops = String[string(x) for x in get(d, :structurePops, [])],

@@ -29,7 +29,7 @@ function api_chains_get(req::HTTP.Request)
     # form shows what runs and saves it; and a node pool that has since
     # been renamed (`network` → `hpc`): the editor's pool select offers only live pools, so the old
     # name would render blank. Only then is the document re-serialised.
-    raw = read(path, String)
+    raw = Cecelia._read_state_text(path)
     doc = try json_native(JSON3.read(raw)) catch; nothing end
     doc isa AbstractDict || return 200, raw
     changed = Cecelia.rename_template_pools!(doc) | complete_template_frames!(doc)
@@ -62,7 +62,7 @@ function _chain_run_header(project_uid::AbstractString, run_id::AbstractString)
     _valid_asset_id(run_id) || return nothing
     rj = joinpath(_chains_dir_for_project(project_uid), "runs", run_id, "run.json")
     isfile(rj) || return nothing
-    try JSON3.read(read(rj, String)) catch; nothing end
+    try Cecelia.read_state_json(rj) catch; nothing end
 end
 
 # GET /api/chains/runs?projectUid — list persisted run records (newest first) for the Live view.

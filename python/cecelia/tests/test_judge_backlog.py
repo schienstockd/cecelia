@@ -325,6 +325,27 @@ class VerdictTest(_Backlog):
         self.settle(n, verdict(wrong_result=False))
         self.assertEqual(self.github.labels(n), {"agent-found", "hit"})
 
+    def test_verify_names_the_cause_and_one_set_on_github_wins(self):
+        ours, theirs = list(bl._issues.CAUSES)[:2]
+        n, had = self.issue(), self.issue(labels=("agent-found", "hit", f"cause: {theirs}"))
+        for i in (n, had):
+            self.settle(i, verdict(wrong_result=True, cause=ours))
+        self.assertIn(f"cause: {ours}", self.github.labels(n))
+        self.assertEqual({x for x in self.github.labels(had) if x.startswith("cause:")}, {f"cause: {theirs}"})
+        self.assertEqual({b["number"]: b["shared_cause"] for b in self.load()["bugs"]}, {n: ours, had: theirs})
+
+    def test_a_finding_filed_with_its_answer_gets_the_cause_and_a_reopened_one_keeps_its_own(self):
+        ours, theirs = list(bl._issues.CAUSES)[:2]
+        for slug in ("result-1", None):   # a reopened one is found by its slug, else by its title
+            with self.subTest(slug=slug):
+                f = {"file": "a/b.py", "line": 3, "desc": f"Off by one {slug}", "verify": verdict(wrong_result=True, cause=ours)}
+                n = bl.file_finding(self.gh, f, (), why="w", reproduced=slug)
+                self.assertIn(f"cause: {ours}", self.github.labels(n))
+                self.github.rows[n].update(state="closed", state_reason="completed",
+                                           labels=[{"name": x} for x in ("agent-found", f"cause: {theirs}")])
+                self.assertEqual(bl.file_finding(self.gh, f, (), why="w", reproduced=slug), n)
+                self.assertEqual({x for x in self.github.labels(n) if x.startswith("cause:")}, {f"cause: {theirs}"})
+
     def test_a_question_is_labelled_for_the_owner(self):
         n = self.issue()
         self.assertEqual(self.settle(n, verdict("decide", wrong_result=True, question="Which one?", recommendation="The first")), "asked")

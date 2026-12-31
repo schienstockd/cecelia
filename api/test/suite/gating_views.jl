@@ -647,6 +647,13 @@ end
             @test [String(x.path) for x in ps] == ["/all", "/odd"]
             @test ps[2].colour == "#0ea5e9" && ps[2].atT == n_odd && ps[1].atT == length(labs)
         end
+        # picked before its run was re-run: the picture says so, for that population only
+        @test JSON3.read(b).pops[2].stale === nothing
+        cm.pops["/odd"].run_at = "2026-12-01T10:00:00.000"; save_pop_tree!(cm, img)
+        Cecelia._write_clust_features!(p, "k", String[], [uid]; at = "2026-12-02T10:00:00.000")
+        ps = JSON3.read(get_(api_gating_cells_image, "pops=/all,/odd")[2]).pops
+        @test ps[1].stale === nothing && ps[2].stale !== nothing
+        @test JSON3.read(get_(api_gating_cells_image, "pop=/odd")[2]).stale !== nothing
         # an explicit popType reads that type: right → drawn; wrong → the type that holds it
         @test get_(api_gating_cells_image, "pop=/odd&popType=clust")[1] == 200
         st, b = get_(api_gating_cells_image, "pop=/odd&popType=flow")

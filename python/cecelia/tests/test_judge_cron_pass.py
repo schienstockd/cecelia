@@ -73,6 +73,13 @@ class CronPassTest(unittest.TestCase):
         return subprocess.run(["bash", str(_SCRIPT), mode], env=env, capture_output=True, text=True,
                               encoding="utf-8", timeout=60, check=False)
 
+    def today(self, day: str) -> None:
+        """The script's calendar day (`date +%Y%m%d`); every other `date` call is the real one."""
+        fake = self.bin / "date"
+        fake.write_text(f'#!/bin/bash\n[ "$*" = "+%Y%m%d" ] && {{ echo {day}; exit; }}\nexec {shutil.which("date")} "$@"\n',
+                        encoding="utf-8")
+        fake.chmod(0o755)
+
     def lines(self, name: str) -> list[str]:
         path = self.tmp / name
         return path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
@@ -190,6 +197,7 @@ class CronPassTest(unittest.TestCase):
         self.assertTrue(abs(until - (int(__import__("time").time()) + 4 * 3600)) < 120, until)
 
     def test_the_nightly_fix_verifies_what_waits_before_the_fix_bugs_with_the_same_deadline(self):
+        self.today("20270115")
         proc = self.run_wrapper("0,0", "--fix", JUDGE_VERIFY_TOPUP="1")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         calls = self.lines("calls")
@@ -197,6 +205,11 @@ class CronPassTest(unittest.TestCase):
         self.assertTrue(calls[1].startswith(" run judge-review --auto --until "), calls)
         self.assertEqual(calls[0].split()[-1], calls[1].split()[-1])
         self.assertTrue(list((self.tmp / "cron").glob("verify-*.log")))
+
+    def test_verify_gets_more_until_14_january_2027(self):
+        self.today("20270114")
+        self.assertEqual(self.run_wrapper("0,0", "--fix", JUDGE_VERIFY_TOPUP="1").returncode, 0)
+        self.assertIn(" --cap 15 --until ", self.lines("calls")[0])
 
     def test_chart_and_sync_skip_while_a_run_holds_the_lock(self):
         import fcntl   # POSIX only; the class runs on Linux alone

@@ -58,7 +58,7 @@ _token_depth(path::AbstractString)::Int = count(==('/'), path)
 
 """
     pop_positions(img, value_name, tokens; default_pop_type = "flow", colour_by = "")
-        -> (; x, y, t, pop, label, value_name, unit, value, bounds)
+        -> (; x, y, t, pop, label, value_name, unit, value, bounds, stale_pops)
 
 The cells of every segmentation the populations in `tokens` live on (a co-clustered run spans several;
 the rail can pick from several), or — with no populations — of `value_name` (`nothing`/`""` = the
@@ -70,7 +70,8 @@ in, `pop_index_by_label(…; most_specific = true)`; -1 = none, drawn only as th
 the column, or none was asked for — a numeric read only: a score map, an intensity). Parallel vectors
 in table order, segmentation by segmentation. `bounds` = `(; x = (lo, hi), y = (lo, hi))` over every
 cell of those segmentations, drawn or not (the map's axes: a track family's map still spans the image,
-not only where its tracks went), `nothing` when there are none.
+not only where its tracks went), `nothing` when there are none. `stale_pops`: the cluster populations
+among `tokens` picked before a re-run (`stale_cluster_pops`), or `nothing`.
 
 Populations that resolve on none of this image's segmentations → all empty: the image has nothing of
 them to show, and drawing its active segmentation instead would read as "these populations are empty".
@@ -110,7 +111,15 @@ function pop_positions(img::CciaImage, value_name, tokens; default_pop_type::Abs
                             fill(NaN32, length(ls)))
     end
     bounds = span[1] <= span[2] && span[3] <= span[4] ? (; x = (span[1], span[2]), y = (span[3], span[4])) : nothing
-    (; x, y, t, pop, label, value_name = vn_of, unit, value, bounds)
+    (; x, y, t, pop, label, value_name = vn_of, unit, value, bounds,
+       stale_pops = _token_stale_pops(img, tokens, default_pop_type))
+end
+
+# `stale_cluster_pops` over tokens, each read under its own population type
+function _token_stale_pops(img::CciaImage, tokens, default_pop_type)
+    parsed = [_parse_pop_token(tok, default_pop_type) for tok in tokens]
+    _merge_stale_pops(stale_cluster_pops([img], pt, [p.path for p in parsed if p.pop_type == pt]; expand = true)
+                      for pt in unique(p.pop_type for p in parsed))
 end
 
 function _widen_span!(span::Vector{Float64}, xs, ys)

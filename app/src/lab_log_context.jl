@@ -39,7 +39,7 @@ function _read_context_state(proj::CciaProject)::Dict{String,Any}
     p = _context_state_path(proj)
     isfile(p) || return Dict{String,Any}()
     try
-        s = _native(JSON3.read(read(p, String)))
+        s = _native(read_state_json(p))
         s isa Dict{String,Any} ? s : Dict{String,Any}()
     catch
         Dict{String,Any}()
@@ -381,7 +381,7 @@ function _gating_fingerprint(proj::CciaProject)::Dict{String,Any}
         for f in readdir(gdir)
             endswith(f, ".json") || continue
             m = try
-                from_tree(JSON3.read(read(joinpath(gdir, f), String), Dict{String,Any}))
+                from_tree(read_state_json(joinpath(gdir, f); as = Dict{String,Any}))
             catch
                 continue   # skip a corrupt/half-written map rather than fail the whole capture
             end

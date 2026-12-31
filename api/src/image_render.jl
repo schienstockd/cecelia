@@ -162,7 +162,7 @@ end
 function layer_display_specs(props_path::AbstractString)
     isfile(props_path) || return nothing
     try
-        d = JSON3.read(read(props_path, String))
+        d = Cecelia.read_state_json(props_path)
         imgs = get(d, :Image, nothing)
         if imgs !== nothing
             specs = Tuple{Float64,Float64,Any,Bool}[]

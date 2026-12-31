@@ -239,12 +239,20 @@ function handle_http(req::HTTP.Request, body_bytes::Vector{UInt8})
     table === nothing && return 405, JSON3.write((; error="Method not allowed: $method"))
 
     handler = get(table, path, nothing)   # SubString hashes as its String — no copy per request
-    handler === nothing && return 404, JSON3.write((; error="Not found: $path"))
+    handler === nothing && return 404, JSON3.write((; error = _no_route_text(req, path)))
     bad = _bad_request_uid(req, path, isempty(body_bytes) ? "" : String(copy(body_bytes)))
     bad === nothing || return _bad_uid_response(bad)
     # Bind who's asking for the whole handler, so a writer stamps `author_stamp()` without threading it.
     _with_request_author(() -> handler(req, body_bytes), req)
 end
+
+# The 404 for a path no table holds. A Claude session's MCP servers load their routes when they start, so
+# one that outlives an update keeps calling a route the update renamed: say so, since a bare 404 reads as
+# "the app was closed". A handler's own 404 (no such image) never comes through here. The MCP client says
+# the same for an app too old to (`http_json`, mcp/cecelia_mcp/client.py).
+_no_route_text(req::HTTP.Request, path::AbstractString)::String = "Not found: $path" * (_from_claude(req) ?
+    " — this session's Cecelia tools and the running app are from different versions, so nothing was done. " *
+    "Tell the user to restart this Claude session (and Cecelia, if the app is the older one), then call it again." : "")
 
 # Run `f` with REQUEST_VIA / REQUEST_CALLER bound from `req`'s headers. Used for every HTTP request AND
 # for a WebSocket upgrade — the bindings then hold for the whole connection, so a `task:run` from the
@@ -665,6 +673,8 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/gating/pop/rename" => (req, body_bytes) -> (api_gating_pop_rename(body_bytes)),
     "/api/gating/pop/move" => (req, body_bytes) -> (api_gating_pop_move(body_bytes)),
     "/api/gating/copy" => (req, body_bytes) -> (api_gating_copy(body_bytes)),
+    "/api/gating/pop/copy-own" => (req, body_bytes) -> (api_gating_pop_copy_own(body_bytes)),
+    "/api/gating/evaluate-table" => (req, body_bytes) -> (api_gating_evaluate_table(body_bytes)),
     "/api/gating/undo" => (req, body_bytes) -> (api_gating_undo(body_bytes)),
     "/api/gating/redo" => (req, body_bytes) -> (api_gating_redo(body_bytes)),
     "/api/images/value-name-check" => (req, body_bytes) -> (api_images_value_name_check(body_bytes)),

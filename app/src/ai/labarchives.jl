@@ -44,7 +44,7 @@ function read_la_doc(proj::CciaProject)::Dict{String,Any}
     isfile(p) || return merge(_la_base(), Dict{String,Any}("present" => false, "readable" => true))
     try
         # json_native (utils.jl) — JSON3 gives Symbol keys, and everything below indexes by string.
-        merge(_la_base(), json_native(JSON3.read(read(p, String))),
+        merge(_la_base(), json_native(read_state_json(p)),
               Dict{String,Any}("present" => true, "readable" => true))
     catch
         merge(_la_base(), Dict{String,Any}("present" => true, "readable" => false))

@@ -112,7 +112,7 @@ unreadable one warns and returns `readable=false` rather than passing as "no boa
 function read_boards_doc(path::AbstractString)::BoardsDoc
     isfile(path) || return BoardsDoc()
     raw = try
-        JSON3.read(read(path, String))
+        read_state_json(path)
     catch e
         @warn "Could not parse analysis boards" path exception = e
         return BoardsDoc(0, Any[], 0, 0, Dict{String,Any}(), true, false)

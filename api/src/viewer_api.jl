@@ -1439,7 +1439,7 @@ function api_viewer_props_get(req::HTTP.Request)
     p = _viewer_props_path(td, zp)
     isfile(p) || return 404, JSON3.write((; error = "No saved viewer props"))
     try
-        200, read(p)
+        200, Cecelia._read_state_text(p)
     catch e
         500, JSON3.write((; error = sprint(showerror, e)))
     end

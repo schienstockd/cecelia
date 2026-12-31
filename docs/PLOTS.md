@@ -822,10 +822,16 @@ without the other segmentation. Populations of different types are not checked a
 
 **Cluster populations picked before a re-run (`stalePops`).** A re-run under the same name renumbers the clusters,
 so a population picked before it may hold other cells. The response of a population plot, *measure along the edge*
-included, names such populations and those built on them (`stalePops: {pops, images}`, `_attach_stale_pops!` over
-`cluster_pop_stale_in`). The footer of a summary plot and of the
-cluster heatmap warns, and the export caption and figure legend say so; so does Kiwi's text of a summary plot. The
-CSV carries values only.
+included, names such populations and those built on them (`stalePops: {pops, images}`, `stale_cluster_pops` over
+`cluster_pop_stale_in`), as do the track paths / diagnostics and population positions replies. The cluster map and
+the cell cards read it from the populations their page shows (`ShownPop.stale`). Every one of these warns in its
+footer (`stalePopsNote`; `InteractivePanel` does it for any view that exposes `stalePops`), and the export caption
+(`imageUrlWithCaption`) and figure legend say so; so does Kiwi's text of a summary plot. The CSV carries values only.
+A new view that draws cluster populations must too (`utils/stalePopsCoverage.test.ts`). **Names and colours** given
+to a run's clusters do not outlive it: after a re-run a cluster is a number in its own palette colour, on plots, in
+the viewer legend and in movies, until its population is picked again (`pop_label_overrides`). In the viewer and
+movies the population colours return once every id has a current name (`cluster_run_colours`). A stale population's
+own legend row reads "(before re-run)".
 
 **The canvas's "dots" — what each point is, and what the test runs on.** One select in the compare row
 (`DotsSelect`, view state `dots` in `useSummaryData`) sets the level for every summary plot on the

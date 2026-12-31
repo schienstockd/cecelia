@@ -49,7 +49,7 @@ import { type VisProps, POPULATION_PALETTE } from '../../plots/plot'
 import { emptyReadout, type PlotReadout } from '../../plots/plotReadout'
 import { DOT_R } from '../../plots/density'
 import { assignHistoryFor, recordStep, takeStep, toggleStep, writePlan, type Assign } from '../../utils/clusterAssignHistory'
-import { clusterMeasure, clusterRunOf, isClusterPopType, isGatingPopType, clusterPopStale, clusterPopRunsMoved, claimsClusterIds, clusterPopIds } from '../../utils/clusterMeasure'
+import { clusterMeasure, clusterRunOf, isClusterPopType, isGatingPopType, clusterPopOutOfDate, claimsClusterIds, clusterPopIds } from '../../utils/clusterMeasure'
 import { eyeKey, offPaths, popEyeOn, popTypeSwitch } from '../../utils/viewer/popEyes'
 import { escapeClearsSelection } from '../../utils/typingTarget'
 import { undoKey } from '../../utils/undoKey'
@@ -158,8 +158,7 @@ const fmtPct = (v?: number) => v == null ? '' : `${v.toFixed(1)}%`
 const missingReason = (path: string) => missingColumnsReason(g.missingColumns[path], g.colLabel)
 // a cluster pop picked on an earlier run under this name — the ids may now be other groups
 // …or any other run a compound pop reads (`runAts`): its second run, re-run, regroups its ids too
-const runStale = (p: FlatPop) => clusterMode.value &&
-  (clusterPopStale(p.runAt, props.runAt) || clusterPopRunsMoved(p.runAts, props.runsAt).length > 0)
+const runStale = (p: FlatPop) => clusterMode.value && clusterPopOutOfDate(p, props.runAt, props.runsAt)
 const RUN_STALE_TIP = 'Clustering re-run since — check its clusters, then click'
 
 // Per-pop visibility. The viewer draws by its own per-pop eyes (`utils/viewer/popEyes.ts`) — `show`

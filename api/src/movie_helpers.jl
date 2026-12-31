@@ -393,7 +393,7 @@ end
 function _pop_labels_for(img, column::AbstractString, pop_types)
     c = Cecelia.ClusterNames()           # run members load from the image's project
     names_of(vn, pt) = (Cecelia._is_cluster_pop_type(pt) && startswith(column, Cecelia._cluster_measure_prefix(pt))) ?
-        Cecelia.cluster_run_names(c, img, vn, pt, column) : pop_label_overrides(_live_map(img, vn, pt), column)
+        Cecelia.cluster_run_names(c, img, vn, pt, column) : pop_label_overrides(_live_map(img, vn, pt), column, img)
     _gather_pop_overrides(img, column, pop_types, names_of)
 end
 
@@ -515,15 +515,16 @@ function overlay_legend_content(img, column::AbstractString, overlay_pops, user_
             # track id / speed, no one swatch is true) — the viewer's colour mode outranks the pop's.
             drawn = haskey(pp, :colour) ? (pp[:colour] isa AbstractString ? String(pp[:colour]) : nothing) : missing
             if endswith(path, "_tracked")
-                push!(rows, (; vn, kind = :tracked, path, own = nothing, colour = drawn === missing ? nothing : drawn))
+                push!(rows, (; vn, kind = :tracked, path, own = nothing, stale = false, colour = drawn === missing ? nothing : drawn))
                 continue
             end
             # A cell-track ribbon (`track` layer over a flow / clust / region pop) is its own row, in
             # the tails' colour: the pop's points may be drawn alongside in the pop's colour.
             ribbon = pt == "track"
             try
-                p = pop_at(_live_map(img, vn, ribbon ? read_pop_type(img, vn, path) : pt), path)
-                push!(rows, (; vn, kind = ribbon ? :ribbon : :pop, path, own = p.name,
+                m = _live_map(img, vn, ribbon ? read_pop_type(img, vn, path) : pt)
+                p = pop_at(m, path)
+                push!(rows, (; vn, kind = ribbon ? :ribbon : :pop, path, own = p.name, stale = cluster_pop_stale_in(m, path, img) !== nothing,
                                colour = drawn === missing ? p.colour : drawn))
             catch
                 # pop tree / path unavailable → skip
@@ -553,6 +554,7 @@ function overlay_legend_content(img, column::AbstractString, overlay_pops, user_
         seen = Set{Tuple{String,Any}}()
         for (r, n) in zip(rows, names)
             name = r.kind !== :pop && length(vns_of[n]) > 1 ? "$(r.vn) $(n)" : n
+            r.stale && (name *= " (before re-run)")     # its clusters were picked on an earlier run
             # a pop row: one per NAME — one pop spans segmentations (one layer each); a track row: one
             # per name AND colour, so tails drawn in another colour keep their swatch
             key = (name, r.kind === :pop ? nothing : r.colour)

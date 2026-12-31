@@ -90,6 +90,15 @@ class VerifyTest(unittest.TestCase):
         self.assertIs(got[0]["verify"]["ordinary"], False)
         self.assertEqual(self.prompt.count("Open on this file or area already: issue 7, Older"), 1)
 
+    def test_the_agent_is_told_every_cause_and_can_answer_no_other(self):
+        causes = self.v._issues.CAUSES
+        for name, what in causes.items():
+            self.assertIn(f"- {name}: {what}", self.v.prompt_for([_bug("a")]))
+            self.assertLessEqual(len(f"cause: {name}"), 50)   # GitHub's limit on a label
+        item = self.v.SCHEMA["properties"]["items"]["items"]
+        self.assertEqual(item["properties"]["cause"]["enum"], list(causes))
+        self.assertNotIn("cause", item["required"])
+
     def test_only_the_owner_dismisses_a_reproduced_result(self):
         def agent(prompt):
             say = {"no": ("dismiss", True), "cant": ("guard", True), "mild": ("fix", False), "real": ("fix", True),

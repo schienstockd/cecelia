@@ -279,6 +279,9 @@ _track_group_meta(g) = (; key = g.key, label = g.label, imageUids = track_group_
                          popType = g.pop_type, nSources = length(g.sources),
                          timeStep = g.time_step)
 
+# `stalePops` for the drawn cluster populations picked before a re-run, as `/api/plot_data` sends it; absent when none is
+_stale_meta(stale) = stale === nothing ? (;) : (; stalePops = stale)
+
 # ── GET /api/tracking/paths — track geometry for the track plot ───────────────
 # The napari tracks layer, as a plot: every track's polyline in µm, optionally coloured by one
 # per-track property. Same wire shape as /api/tracking/issues' `paths` (both call `track_path_dicts`),
@@ -332,7 +335,7 @@ function api_track_paths(req::HTTP.Request)
         200, JSON3.write(_json_safe((; valueName = vn, tracked = true, groups = out,
                             dropped = dropped,
                             total = sum(g -> g.total, out), shown = sum(g -> g.shown, out),
-                            colorBy = eff_color, colorKind = eff_kind)))
+                            colorBy = eff_color, colorKind = eff_kind, _stale_meta(track_groups_stale_pops(groups))...)))
     catch e
         _gerr(500, "could not read tracks: " * sprint(showerror, e))
     end
@@ -417,7 +420,7 @@ function api_track_diagnostics(req::HTTP.Request)
         # `_json_safe` (plotting_api.jl): "not assessed" is NaN in the package and MUST be null on the
         # wire — JSON has no NaN literal, so an unassessable drift p would 500 the whole panel
         200, JSON3.write(_json_safe((; valueName = vn, tracked = !isempty(out),
-                                       groups = out, dropped = dropped)))
+                                       groups = out, dropped = dropped, _stale_meta(track_groups_stale_pops(groups))...)))
     catch e
         _gerr(500, "could not compute track diagnostics: " * sprint(showerror, e))
     end

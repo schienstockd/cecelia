@@ -81,7 +81,10 @@ These change results when old work is re-run or re-opened:
 ### Fixed
 
 - **Population positions exported from a dark theme** has dark axis names and grey cells. They were nearly invisible on white (#2988).
-- **Summary plots and the cluster heatmap flag clusters picked before a re-run**, exported images and legends too: the values may be of other cells. Pick them again.
+- **Every plot of cluster populations flags clusters picked before a re-run**, exported images and legends too: the values may be of other cells. Pick them again.
+- **Cluster names and colours** are dropped after a re-run until you pick the clusters again, on plots, in the viewer and in movies. They could name another group (#3550).
+- **Viewer colours** follow a cluster population you recolour or pick again while cells are coloured by its clustering (#3601).
+- **Lens figures** say when their similarity scores are out of date, on Movies & figures, on the Analysis board and to Claude (#3316, #3578).
 - **Methods report flags clusters picked before a re-run**: the cluster numbers may now be other groups. Pick them again, then export again (#3027).
 - **Population lists in task forms and Batch movies** follow populations added, renamed or deleted elsewhere while they are open.
 - **A plugin beside its fork** no longer runs the other's Julia code: tasks whose struct, helper or constant another module defines differently are refused. Rename it in one.
@@ -118,6 +121,7 @@ These change results when old work is re-run or re-opened:
 - **Find leads and the Methods report** take the "mostly" threshold into account: one that differs between images is an open question, and a changed one is stated.
 - **Claim checks on a crop, copy, bin, projection or registration** list the cleanup done on the image it was made from. They said none was done (#3355).
 - **Gate checks across a set** no longer warn about the populations *Detect aggregates* makes. The next check clears old warnings (#3357).
+- **Windows: reading a project file while it is being saved** is tried again. A chain run could show as "not found", or an image as having no past runs.
 
 ## [0.2.15] — 2026-12-23
 

@@ -503,6 +503,42 @@ export function svgWithCaption(svg: SVGSVGElement, caption: string, ink = PAPER_
   return out
 }
 
+/** `svgWithCaption` for an SVG document held as text: the document nested above one caption band. */
+export function svgTextWithCaption(svg: string, caption: string, ground = PAPER, ink = PAPER_INK): string {
+  const root = caption ? svg.match(/<svg\b[^>]*>/i)?.[0] : undefined
+  if (!root) return svg
+  const vb = (root.match(/viewBox\s*=\s*"([^"]*)"/i)?.[1] ?? '').trim().split(/[\s,]+/).map(Number)
+  const dim = (a: string, i: number) => Number(root.match(new RegExp(`\\b${a}\\s*=\\s*"([\\d.]+)`, 'i'))?.[1]) || vb[i] || 1
+  const w = dim('width', 2), h = dim('height', 3)
+  return svgDoc({ width: w, height: h + CAPTION_H, background: ground,
+    body: nestSvg(svg, 0, 0, w, h) + svgText(w / 2, h + CAPTION_H - 4, caption, { fill: ink, size: 10, anchor: 'middle' }) })
+}
+
+/**
+ * An exported image (PNG or SVG data URL) with one caption line under it, for the plots whose export is an
+ * element capture or a canvas composite, not one <svg>. `width`: the exported element's CSS width, which
+ * sizes the band on a hi-DPI PNG. '' returns the image unchanged.
+ */
+export async function imageUrlWithCaption(url: string | null, caption: string, width: number, ground = PAPER): Promise<string | null> {
+  if (!url || !caption) return url
+  if (url.startsWith('data:image/svg')) {
+    const i = url.indexOf(',')
+    return url.slice(0, i + 1) + encodeURIComponent(svgTextWithCaption(decodeURIComponent(url.slice(i + 1)), caption, ground))
+  }
+  const img = await loadImg(url)
+  if (!img) return url
+  const k = img.naturalWidth / Math.max(1, width)
+  const c = document.createElement('canvas')
+  c.width = img.naturalWidth; c.height = img.naturalHeight + Math.round(CAPTION_H * k)
+  const ctx = c.getContext('2d')
+  if (!ctx) return url
+  ctx.fillStyle = ground; ctx.fillRect(0, 0, c.width, c.height)
+  ctx.drawImage(img, 0, 0)
+  ctx.fillStyle = PAPER_INK; ctx.textAlign = 'center'; ctx.font = `${10 * k}px system-ui, sans-serif`
+  ctx.fillText(caption, c.width / 2, c.height - 4 * k)
+  return c.toDataURL('image/png')
+}
+
 /**
  * Split a figure into its chart <svg> and the sibling overlays to snapshot around it. `chart` defaults to
  * the figure's last direct <svg> (a Plot `<figure>`); pass it when the chart sits inside a child — a

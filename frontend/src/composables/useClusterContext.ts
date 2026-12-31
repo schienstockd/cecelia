@@ -16,12 +16,13 @@ import type { GatingStore } from '../stores/gating'
 import { useLogStore } from '../stores/log'
 import { useDataRefresh } from './useDataRefresh'
 import { useImageMetaRefresh } from './useImageMetaRefresh'
-import { clusterMeasure, clusterPopIds, type ClusterPopType } from '../utils/clusterMeasure'
+import { clusterMeasure, clusterPopIds, clusterPopOutOfDate, clusterRunOf, type ClusterPopType } from '../utils/clusterMeasure'
+import type { ShownPop } from '../components/plots/cardsPanel'
 import { channelColumnName } from '../utils/channelNames'
 import { clusterFeatureOptions } from '../utils/clusterHeatmapFeatures'
 import { clusterStoreBinding, sameClusterStoreBinding } from '../utils/clusterStoreBinding'
 
-export interface ShownPop { path: string; name: string; colour: string; clusterIds: number[] }
+export type { ShownPop }
 
 export function useClusterContext(opts: {
   projectUid: Ref<string>
@@ -123,10 +124,15 @@ export function useClusterContext(opts: {
   // run's pops for the segmentation in one sidecar, so a stale highlight from another run is ignored here
   // (keeps the per-population heatmap / UMAP colouring on the run you're viewing). The owned ids are
   // `clusterPopIds` over the run's ids: a `neq 3` pop holds every cluster but 3, never 3 itself.
+  // `stale`: picked before a run it reads was re-run, or built under a population that was (as Julia
+  // `cluster_pop_stale_in`) — the plots warn (`shownPopsStale`)
+  const outOfDate = (path: string) => g.flat.some(p => (path === p.path || path.startsWith(`${p.path}/`)) &&
+    clusterPopOutOfDate(p, clusterRunAt.value[clusterRunOf(popType.value, p.filter?.measure)], clusterRunAt.value))
   const shownPopsFor = (hl: string[]): ShownPop[] => g.flat
     .filter(p => hl.includes(p.path) && p.filter?.measure === clusterMeasure(popType.value, suffix.value))
     .map(p => ({ path: p.path, name: p.name, colour: p.colour,
-                 clusterIds: clusterPopIds(p.filter, clusterIds.value[suffix.value] ?? []) }))
+                 clusterIds: clusterPopIds(p.filter, clusterIds.value[suffix.value] ?? []),
+                 ...(outOfDate(p.path) ? { stale: true } : {}) }))
 
   // drive the caller's gating store for the pop tree: primary = first valid image,
   // the rest mirror every mutation so cluster pops land set-wide. Re-sync on selection/suffix change.

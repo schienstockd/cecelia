@@ -17,7 +17,7 @@
 // *Recording parity*).
 
 import type { OverlayPop } from '../viewerOverlays'
-import { isClusterPopType } from '../clusterMeasure'
+import { isClusterColumn, isClusterPopType } from '../clusterMeasure'
 import { popPath } from '../popName'
 import { booleanDeps, changedPopPaths, gateSignatures, type SigNode } from '../popChanges'
 
@@ -122,6 +122,20 @@ export function layerFetches(wanted: readonly { vn: string; popType: string }[],
     if (popType === tick.popType && vn !== tick.valueName && isClusterPopType(popType)) return 'pops'
     return 'reuse'
   })
+}
+
+/**
+ * Whether a scoped tick changes the cluster names and colours the held payloads carry (`valueColours` /
+ * `valueGroups`), which the points, the mask, the ribbons and the legend draw when coloured by a cluster
+ * column: a changed cluster map does, and so does a new colour for one of the `groups` drawn. The viewer
+ * then refreshes everything, as for `all`. An eye toggle changes neither.
+ */
+export function movesValueColours(tick: OverlayTick, colourBy: string,
+                                  groups: readonly { name: string; colour: string }[]): boolean {
+  if (tick.scope === 'all' || !isClusterPopType(tick.popType ?? '') || !isClusterColumn(colourBy)) return false
+  if (tick.scope === 'pops') return true
+  return Object.entries(tick.look ?? {}).some(([path, l]) =>
+    groups.some(g => g.name === path.slice(path.lastIndexOf('/') + 1) && g.colour !== l.colour))
 }
 
 // ── The server's `gating:pop-tree` push, as a tick ─────────────────────────────────────────────────

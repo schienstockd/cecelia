@@ -99,7 +99,7 @@ function api_projects_load(body_bytes::Vector{UInt8})
     animations = nothing
     anim_file = joinpath(_settings_dir_for_project(uid), "animations.json")
     if isfile(anim_file)
-        try; animations = JSON3.read(read(anim_file, String)); catch e
+        try; animations = Cecelia.read_state_json(anim_file); catch e
             @warn "Could not read animations" uid exception=e
         end
     end
@@ -121,7 +121,7 @@ function api_projects_load(body_bytes::Vector{UInt8})
             f = joinpath(onedir, obj, "moduleCanvases.json")
             isfile(f) || continue
             try
-                d = JSON3.read(read(f, String))
+                d = Cecelia.read_state_json(f)
                 for (k, v) in pairs(get(d, :entries, Dict{Symbol,Any}())); merged_entries[String(k)] = v; end
                 for (k, v) in pairs(get(d, :geom, Dict{Symbol,Any}()));    merged_geom[String(k)] = v;    end
             catch e

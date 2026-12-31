@@ -63,7 +63,7 @@ GUI_INSTRUCTIONS = (
 # Both of those modes (scratch_enabled) also get run_scratch and promote_scratch.
 SCRATCH_INSTRUCTIONS = (
     " run_scratch runs Python against the project's data with the readers preset, and keeps its state "
-    "between calls: use it to explore, not to report — before you answer, promote_scratch the code behind "
+    "between calls (preview_task there tries segmentation settings on a region): use it to explore, not to report — before you answer, promote_scratch the code behind "
     "each number you report. promote_scratch keeps a scratch analysis as a module and reruns it "
     "clean, so its tables live in the project. After you write a custom module (docs/CUSTOM_MODULES.md), "
     "reload_modules loads it: never ask the user to press Reload."
@@ -141,7 +141,8 @@ def run_task(project_uid: str, fun_name: str, params: dict, image_uids: list[str
              set_uid: str = "") -> dict:
     """Start ONE task, exactly as the module page's Run button does. `fun_name` is `category.task`
     (get_module_params on the observer lists them with every param's key/default/range — pass the
-    params you mean; omitted ones take the spec default). Image-scope tasks start once per image;
+    params you mean; omitted ones take the spec default). To TRY segmentation settings first, run_scratch's
+    `preview_task` runs the same compute on a small region in seconds. Image-scope tasks start once per image;
     set-scope tasks (e.g. `behaviour.hmm`) start once with all `image_uids` + `set_uid`.
 
     Returns `{tasks: [{taskId, imageUid, status, log}]}` — `status` is "submitted" or "failed" (an
@@ -223,7 +224,8 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     `.pop_df(pops, cols, value_name, pop_type)` (a flow / clust / region population's cells on one
     existing segmentation, membership from Cecelia's gates), `.pixels(value_name=None)` /
     `.labels(value_name)` (the image / mask store as pyramid levels, level 0 first, `.axes` names them;
-    slice what you need), `.client`.
+    slice what you need), `.gate_df(df, value_name)` (the gates drawn on that segmentation, applied to a
+    table of your own: a boolean column per population), `.client`.
     `SCRATCH` (a Path): this session's folder in the project — save tables and figures there (matplotlib
     is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools; to show it to the
     user, add_to_canvas with view "scratch" and that file). For a plot the user should see in
@@ -238,14 +240,20 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     denoised channel, say) in place of its source: `show_layer(image, plane, bounds, kind="image",
     channel="CD8", name=…, source=px)` — `channel` an index or a channel name; the values must fit the
     source's dtype unchanged (scale and cast first; refused otherwise). It is badged "✦ scratch" on
-    that channel, a task preview of the same channel wins, and it is independent of a labels layer. It is a working
+    that channel, a task preview of the same channel wins, and it is independent of a labels layer.
+    To try a segmentation task's settings: `preview_task(image, "segment.cellpose", params, bounds, name=…,
+    measure=True)` — the task's own compute on a region, normalised as the full run, in seconds instead of a
+    run over the image. One z plane; `T` may be a range; params as run_task's, omitted ones as the run fills
+    them. It shows the labels itself and returns `labels`, `counts`, `notes` and `table` (for `gate_df`; on
+    a z-stack it has no `area`, only `plane_area`). Show
+    every variant you compare, each under its own `name`, before you report a winner. SCRATCH is a working
     folder: an export drops it, and it is deleted 30 days after its last write (`scratch_kept_until` in
     the reply). Also `pd`, `np`,
     `LabelPropsView`, `PopUtils`. Read cell tables and images through these readers, never a raw .h5ad.
 
     The reply: `output` (stdout + stderr), `value` (the last line's value, if it is an expression; a
     DataFrame as shape + head), `error` (the traceback), the files the call made or changed in SCRATCH,
-    `kept` (what it returned or saved is not kept), `wrote_outside_scratch` (your code's own writes elsewhere —
+    `kept` (what it returned or saved is not kept), `labels_not_shown` (it made labels the user has not seen), `wrote_outside_scratch` (your code's own writes elsewhere —
     scratch never writes into the project)
     and `changed_during_this_call_by_anyone` (a walk of the project; it does not see writes inside a
     .zarr store). Output over ~20k characters is cut: write big things to a

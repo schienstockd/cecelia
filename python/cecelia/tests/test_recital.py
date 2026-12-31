@@ -1076,6 +1076,7 @@ class RepeatRoundTest(unittest.TestCase):
             self.assertEqual(self._runs(ev)[-1].get("escape_valve"), "unchanged_diff", ev)
 
     def test_a_changed_tree_reviews_only_the_delta_and_carries_earlier_findings(self):
+        from cecelia.effectiveness import recital
         self._round(self._stage("x = 1\n"))
         slug = next(e["payload"]["slug"] for e in self._events() if e["event"] == "fanout_audit_finding")
         self.prompts.clear()
@@ -1092,6 +1093,8 @@ class RepeatRoundTest(unittest.TestCase):
         self.assertNotIn("checked the callers", already)                           # evidence bullets aren't findings
         self.assertIn("earlier rounds on this change", body)
         self.assertIn(f"[{slug}]", body)                                           # still in front of the author
+        self.assertNotIn(f"[{slug}]", recital.this_round(body))
+        self.assertEqual(recital.this_round(body).count("_Fanout audit"), body.count("_Fanout audit") - 1)   # only that part goes
         self.assertEqual(self._runs()[-1].get("round"), "delta")
 
     def test_a_non_utf8_text_file_still_gets_a_delta_round(self):

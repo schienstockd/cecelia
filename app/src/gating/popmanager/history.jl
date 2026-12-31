@@ -152,7 +152,7 @@ function _record_gating_history!(task_dir::AbstractString, m::PopulationTree, ne
                                  kind::Union{AbstractString,Nothing} = nothing)
     try
         path = gating_path(task_dir, m.value_name; pop_type = m.pop_type)
-        prev_tree = isfile(path) ? (try JSON3.read(read(path, String), Dict{String,Any}) catch; nothing end) : nothing
+        prev_tree = isfile(path) ? (try read_state_json(path; as = Dict{String,Any}) catch; nothing end) : nothing
         prev = prev_tree === nothing ? nothing : (try from_tree(prev_tree) catch; nothing end)
         new = from_tree(JSON3.read(JSON3.write(new_tree), Dict{String,Any}))
         changes = _gating_changes(prev, new)

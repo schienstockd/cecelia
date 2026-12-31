@@ -511,7 +511,7 @@ function _mr_chain(proj::CciaProject, run, ents, names, ai_lines)::Vector{String
     end
     tpl_path = _template_path(proj, run.chain_name)
     if isfile(tpl_path)
-        raw = try JSON3.read(read(tpl_path, String)) catch; nothing end
+        raw = try read_state_json(tpl_path) catch; nothing end
         ai = raw === nothing ? "" : methods_ai_phrase([get(raw, :createdBy, nothing), get(raw, :updatedBy, nothing)])
         isempty(ai) || push!(ai_lines, "- Chain template \"$(run.chain_name)\" (as saved now): written by $ai.")
     end

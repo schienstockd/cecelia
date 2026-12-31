@@ -107,7 +107,8 @@ function plan_overlay_columns(ref::CciaImage, img::CciaImage; ref_value_name::Ab
 end
 
 """
-    copy_gating!(src, targets; value_name, pop_type, replace = true, on_copied = (img, m) -> nothing)
+    copy_gating!(src, targets; value_name, pop_type, replace = true, created_by = nothing, dry_run = false,
+                 on_copied = (img, m) -> nothing)
         -> (; copied, skipped, warnings, remapped)
 
 Copy `src`'s gating for one label set + gating pop type onto each target, by writing the source's
@@ -124,19 +125,29 @@ sidecar there. Membership recomputes per image on read, so gates alone are enoug
   empty (`missing_gate_columns`).
 
 A copied Claude proposal is the copier's edit (`stamp_edit!`, the current `author_stamp()`): a copy made
-from the GUI is the user's, and Claude's own-gate routes refuse it.
+from the GUI is the user's, and Claude's own-gate routes refuse it. With `created_by` (Claude's copy), each
+copied population is stamped as made by that author instead, as if it had been added there one by one.
+`dry_run` answers the same without writing (and without `on_copied`).
 
 Throws `ArgumentError` when the source has no gating to copy. `on_copied` runs after each write (the
 API broadcasts the new map to any client viewing that image). Takes the gating lock itself.
 """
 function copy_gating!(src::CciaImage, targets::AbstractVector{CciaImage};
                       value_name::AbstractString, pop_type::AbstractString,
-                      replace::Bool = true, on_copied::Function = (_, _) -> nothing)
+                      replace::Bool = true, created_by::Union{AbstractDict,Nothing} = nothing,
+                      dry_run::Bool = false, on_copied::Function = (_, _) -> nothing)
     vn, pt = String(value_name), String(pop_type)
     with_pop_tree_lock() do
         m = load_pop_tree(src; value_name = vn, pop_type = pt)
         isempty(m.order) && throw(ArgumentError("$(src.uid) has no $pt gating on '$vn' to copy"))
-        foreach(path -> stamp_edit!(m, path), m.order)    # in memory only — the source is not re-saved
+        # in memory only — the source is not re-saved
+        if created_by === nothing
+            foreach(path -> stamp_edit!(m, path), m.order)
+        else
+            for p in values(m.pops)
+                p.created_by = _stamp_dict(created_by); p.updated_by = nothing
+            end
+        end
         src_names = channel_names(src; value_name = vn)
         copied   = String[]
         skipped  = Dict{String,String}()
@@ -152,8 +163,10 @@ function copy_gating!(src::CciaImage, targets::AbstractVector{CciaImage};
             plan.skip === nothing || (skipped[tuid] = plan.skip; continue)
             tm, mt = plan.tree, plan
             try
-                save_pop_tree!(tm, timg)
-                on_copied(timg, tm)
+                if !dry_run
+                    save_pop_tree!(tm, timg)
+                    on_copied(timg, tm)
+                end
                 push!(copied, tuid)
                 isempty(mt.remapped) || (remapped[tuid] = mt.remapped)
             catch e

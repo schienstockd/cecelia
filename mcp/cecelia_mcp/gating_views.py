@@ -8,7 +8,8 @@ lock, its output-name prefix and the measured-segmentation check (`_gating_guard
 the routes the toolset needs, which both allow-lists include, so the two servers cannot drift apart.
 
 Writes go ONLY through the Claude-scoped routes — `/api/gating/pop/add-gate`, `add-boolean`,
-`add-filter`, `add-cluster-pops`, `set-cluster-pops`, `set-own-gate`, `delete-own` — which change nothing the user drew (the server checks every population's `createdBy`).
+`add-filter`, `add-cluster-pops`, `set-cluster-pops`, `set-own-gate`, `delete-own`, `copy-own` — which
+change nothing the user drew (the server checks every population's `createdBy`).
 The general `/api/gating/pop/*` routes (add / set-gate / delete / rename / move) stay GUI-only.
 """
 from __future__ import annotations
@@ -241,6 +242,25 @@ too, else 403 `not_claude_made` naming the user's; 403 `used_by_runs` when a tas
 combinations, filter populations) or the cluster type add_cluster_pops wrote ("clust", "trackclust",
 "region"), which removes it from every image of its run. `dry_run=True` lists what would go and removes nothing. The user can undo it."""
 
+COPY_GATING_DOC = """COPY one image's whole gating strategy — every gate, combination and filter population of
+segmentation `value_name`, parents first — onto other images of the project, in one call. The way to "use
+these gates on the other mice"; never rebuild a tree with one add_gate per population.
+
+`source_image` holds the gating; `target_images` a list of image uids. Each needs a segmentation of the same
+name. The copies are marked as yours (✦) and each image's copy is one undo step for the user. `pop_type`:
+"flow" (cells, default) or "track". Channels are matched by NAME, and a gate that follows its cloud or a
+density valley finds it again on each image; a fixed cut stays where it was drawn, so look at gate_plot on
+a target before you rely on it.
+
+An image that already has gating is skipped, and `skipped` says why ({uid: reason}). `replace=True`
+overwrites it only where every population there is yours and no task has read one; a tree holding anything of
+the user's stays as it is: only they replace it. One holding a population the source renamed or moved since the
+last copy is skipped too: delete_gate the old gating there first. Also skipped: no such segmentation, a channel the gates read that it lacks or has twice, a
+path another population type uses. The rest are still copied (`copied`); `warnings` ({uid: [{column, pops}]}) are
+gated columns a target's table lacks: those populations come out empty there. `dry_run=True` answers the same and writes nothing: use it first with
+`replace`. Only when the user asked or agreed; tell them which images were copied and which skipped, and why.
+404 / 422 when the source has no gating on `value_name`."""
+
 PLOT_ROUTE = "/api/gating/plot-image"
 CELLS_ROUTE = "/api/gating/cells-image"
 EXAMPLES_ROUTE = "/api/gating/examples"
@@ -253,15 +273,16 @@ ADD_CLUSTER_ROUTE = "/api/gating/pop/add-cluster-pops"
 SET_CLUSTER_ROUTE = "/api/gating/pop/set-cluster-pops"
 SET_ROUTE = "/api/gating/pop/set-own-gate"
 DELETE_ROUTE = "/api/gating/pop/delete-own"
+COPY_ROUTE = "/api/gating/pop/copy-own"
 
-# What the toolset calls — both servers' allow-lists include exactly this set. The three POSTs are
+# What the toolset calls — both servers' allow-lists include exactly this set. The POSTs are
 # the Claude-scoped writes (create-only, and change/remove only what Claude drew).
 GATING_READ_ROUTES = frozenset({("GET", PLOT_ROUTE), ("GET", CELLS_ROUTE), ("GET", SUMMARY_ROUTE),
                                 ("GET", STATS_ROUTE), ("GET", EXAMPLES_ROUTE)})
 GATING_WRITE_ROUTES = frozenset({("POST", ADD_ROUTE), ("POST", ADD_BOOLEAN_ROUTE), ("POST", ADD_FILTER_ROUTE),
                                  ("POST", ADD_CLUSTER_ROUTE), ("POST", SET_CLUSTER_ROUTE),
                                  ("POST", SET_ROUTE),
-                                 ("POST", DELETE_ROUTE)})
+                                 ("POST", DELETE_ROUTE), ("POST", COPY_ROUTE)})
 GATING_ROUTES = GATING_READ_ROUTES | GATING_WRITE_ROUTES
 
 
@@ -481,6 +502,16 @@ class GatingClient:
                                                          "path": path, "popType": pop_type or "flow",
                                                          "dryRun": bool(dry_run)})
 
+    def copy_gating(self, project_uid: str, source_image: str, target_images: list[str], value_name: str,
+                    pop_type: str = "flow", replace: bool = False, dry_run: bool = False) -> dict:
+        # One guard: the targets take the same `value_name` in the same project, and the server skips, by
+        # name, a target without that segmentation, where a guard would refuse the whole call.
+        self._gating_guard(project_uid, source_image, value_name, True)
+        targets = [target_images] if isinstance(target_images, str) else list(target_images)
+        return self._request("POST", COPY_ROUTE, body={
+            **self._ids(project_uid, source_image, value_name), "toImageUids": targets,
+            "popType": pop_type or "flow", "replace": bool(replace), "dryRun": bool(dry_run)})
+
 
 def register_gating_tools(tool, client: GatingClient) -> dict:
     """Register the gating toolset on a server: `tool` is its tool decorator (error handling included),
@@ -570,6 +601,12 @@ def register_gating_tools(tool, client: GatingClient) -> dict:
                          pop_type: str = "clust", dry_run: bool = False) -> dict:
         return client.set_cluster_pops(project_uid, image_uid, value_name, run, groups, pop_type, dry_run)
 
+    @tool
+    @with_doc(COPY_GATING_DOC)
+    def copy_gating(project_uid: str, source_image: str, target_images: list[str], value_name: str,
+                    pop_type: str = "flow", replace: bool = False, dry_run: bool = False) -> dict:
+        return client.copy_gating(project_uid, source_image, target_images, value_name, pop_type, replace, dry_run)
+
     return {f.__name__: f for f in (gate_histogram, gate_plot, gate_cells_view, gate_examples, gate_stats,
                                     add_gate, add_boolean_pop, add_filter_pop, add_cluster_pops, set_cluster_pops, set_gate,
-                                    delete_gate)}
+                                    delete_gate, copy_gating)}

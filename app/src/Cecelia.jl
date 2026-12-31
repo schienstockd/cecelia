@@ -161,6 +161,7 @@ export pop_at, has_pop, pop_paths, direct_children, descendants, topo_order
 export pop_uid, pop_path_by_uid, pop_by_uid
 export to_tree, from_tree, save_pop_tree!, load_pop_tree, gating_dir, gating_path, stored_pop_tree, pop_tree_sidecar, has_stored_pops, img_gated_value_names
 export pop_gate_hashes, gating_history_path, read_gating_history, gate_state_for_hash
+export pop_read_columns, pops_on_table
 export copy_gating!, plan_gating_copy, plan_overlay_columns, has_gating, with_pop_tree_lock
 export co_clustered_value_names, cluster_run_anchor, cluster_run_vns, cluster_run_at, cluster_pop_run_at, cluster_pop_stale, cluster_pop_stale_in, refine_source, refine_source_pop, cluster_refine_stale, cluster_run_info, cluster_pop_suffix, cluster_pop_suffixes, cluster_props_path, stamp_cluster_run!, cluster_pop_run_stamps,
        cluster_id_owners, as_cluster_id
@@ -219,7 +220,7 @@ export approach_columns, step_approach, approach_index, approach_measures,
 export TrackPlotGroup, TrackPlotSource, track_plot_groups, track_group_paths, track_groups_paths, track_group_diagnostics,
        track_group_headings
 export track_group_frame
-export track_group_images, track_group_value_name, track_group_pop
+export track_groups_stale_pops, track_group_images, track_group_value_name, track_group_pop
 export MSD_SLOPE_RANDOM, MSD_SLOPE_DIRECTED, MSD_SLOPE_CONFINED, ACOR_PERSIST_LEVEL
 export PLANE_ANGLE_UNBIASED, DRIFT_STEP_SPACING, DRIFT_ALPHA, PAIR_SCAN_MAX_TRACKS
 export hmm_fit_states, hmm_fit_stats, hmm_n_params, hmm_transitions, DiagGaussEmission
