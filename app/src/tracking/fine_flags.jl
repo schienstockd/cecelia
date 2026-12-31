@@ -13,8 +13,8 @@ const FlagCell = @NamedTuple{label::Int, t::Int, pos::Vector{Float64}}
     flag_cells(df, spatial, issues) -> Vector{Vector{FlagCell}}
 
 The cells each flag asks about, read from its op: for a join the last cell of the first track and the first of
-the second, for a split the cells either side of the step, for a removal the track's first and last, for a cell
-without a track that cell. `df` is the
+the second, for a split the cells either side of the step, for a removal the track's first and last (and for a cell
+tracked twice, after those, the one where the two tracks come together), for a cell without a track that cell. `df` is the
 frame the issues were found in (µm). An op it can't place gives no cells.
 """
 function flag_cells(df::DataFrame, spatial::Vector{String}, issues::AbstractVector{TrackIssue})::Vector{Vector{FlagCell}}
@@ -37,7 +37,8 @@ function flag_cells(df::DataFrame, spatial::Vector{String}, issues::AbstractVect
         l in alone && (by_label[l] = (label = l, t = Int(round(Float64(ts[r]))), pos = Float64[Float64(c[r]) for c in coords]))
     end
     [i.op["op"] == "points.add" ? [by_label[l] for l in _op_labels(i.op) if haskey(by_label, l)] :
-     _op_cells(i.op, by_track) for i in issues]
+     vcat(_op_cells(i.op, by_track), i.kind == "duplicate" && i.op["op"] == "track.remove" ?
+          filter(c -> c.t == i.at_t, get(by_track, first(i.track_ids), FlagCell[])) : FlagCell[]) for i in issues]
 end
 
 # the tracks an op names, a single one (`trackId`) included
@@ -57,9 +58,10 @@ function _op_cells(op::AbstractDict, by_track::Dict{Int,Vector{FlagCell}})::Vect
     FlagCell[]
 end
 
-"""What a flag asks, as one string: the edit it proposes and the cells. `""` without cells."""
-flag_key(op::AbstractDict, cells::Vector{FlagCell})::String = isempty(cells) ? "" :
-    string(op["op"], "|", join((string(c.t, ":", c.label, "@", join(round.(c.pos; digits = 2), ",")) for c in cells), ";"))
+"""What a flag asks, as one string: the edit it proposes and the cells. `""` without cells. A `duplicate` proposes
+the same edits as `short` and `jump` for another reason, so it says so: one called fine leaves the other."""
+flag_key(op::AbstractDict, cells::Vector{FlagCell}, kind::AbstractString = "")::String = isempty(cells) ? "" :
+    string(kind == "duplicate" ? "duplicate|" : "", op["op"], "|", join((string(c.t, ":", c.label, "@", join(round.(c.pos; digits = 2), ",")) for c in cells), ";"))
 
 fine_flags_path(task_dir::AbstractString, value_name::AbstractString) =
     joinpath(corrections_dir(task_dir), "fine_" * string(value_name) * ".jsonl")

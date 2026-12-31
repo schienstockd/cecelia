@@ -719,7 +719,7 @@ end
 
 """One suspicious thing found in a tracking result, with the op that would fix it."""
 struct TrackIssue
-    kind::String                    # "gap" | "touch" | "jump" | "short" | "new" (`new_cell_issues`)
+    kind::String                    # "gap" | "touch" | "duplicate" | "jump" | "short" | "new" (`new_cell_issues`)
     op::Dict{String,Any}            # a ready-to-submit op (TRACK_OP_KINDS)
     track_ids::Vector{Int}
     at_t::Float64                   # the timepoint to show
@@ -732,7 +732,10 @@ struct TrackIssue
     # shows `reason`; `advice` is its tooltip.
     reason::String
     advice::String
+    lost::Int                       # frames of the cell that go with a removal: the other track has none there
 end
+TrackIssue(kind, op, track_ids, at_t, centroid, severity, reason, advice) =
+    TrackIssue(kind, op, track_ids, at_t, centroid, severity, reason, advice, 0)
 
 # Defaults, deliberately conservative: better to miss a candidate than to bury the real ones.
 # A gap is only a join candidate if the two ends are CLOSE in space and NEAR in time — that is the
@@ -752,6 +755,13 @@ const TRACK_GAP_STEPS      = 3.0     # × the image's median step, between A's l
 const TRACK_TOUCH_MAX_FRAMES = 10    # frames from A's end to the new track's start
 const TRACK_TOUCH_REACH      = 1.25  # × the two cells' mean diameter, between their centroids
 const TRACK_TOUCH_VOLUME     = 0.5   # share of the cell's volume the shared object must gain and lose
+# One cell tracked twice, usually as segmentation cut it in pieces: two tracks closer than this many mean cell
+# diameters in at least so many frames, and in this share of the frames both have. The share leaves out two cells
+# that pass. Numbers: docs/validation/runs/2026-12-31-one-cell-tracked-twice.md.
+const TRACK_TWICE_FRAMES   = 5
+const TRACK_TWICE_REACH    = 0.8
+const TRACK_TWICE_SHARE    = 0.8
+const TRACK_TWICE_LOSE     = 3       # frames before or after the other track that a removal may cost; more: break and link
 const TRACK_JUMP_FACTOR    = 4.0     # a step this many × the track's OWN median step is suspect
 # …AND in the top (1 − this) of all steps in the image. A second, distribution-based floor is needed
 # because step lengths are heavy-tailed: on the reference image the median step is 1.4 µm but p90 is
@@ -875,7 +885,7 @@ function _touching_tracks(df::DataFrame, spatial::Vector{String}, max_frames::In
     end
     coords = [Float64.(df[!, Symbol(c)]) for c in spatial]
     volume = Float64.(df[!, :volume])
-    diameter = length(spatial) >= 3 ? (r -> cbrt(6 * volume[r] / pi)) : (r -> 2 * sqrt(volume[r] / pi))
+    diameter(r) = _cell_diameter(volume[r], length(spatial))
     spread(r, s) = sqrt(sum((c[r] - c[s])^2 for c in coords)) / ((diameter(r) + diameter(s)) / 2)
     for (a, (_, t_end)) in span
         ra, best = at[(a, t_end)], nothing
@@ -901,6 +911,85 @@ function _touching_tracks(df::DataFrame, spatial::Vector{String}, max_frames::In
         end
         best === nothing || push!(out, best)
     end
+    out
+end
+
+# of the sphere (3D) or circle (2D) with this volume or area
+_cell_diameter(volume::Real, dims::Integer)::Float64 = dims >= 3 ? cbrt(6 * volume / pi) : 2 * sqrt(volume / pi)
+
+"""
+Pairs of tracks that look like one cell: `(keep, extra, t, near, shared, spread, goes_on, lost)`, near each other
+(`TRACK_TWICE_REACH`) in `near` ≥ `min_frames` of the `shared` frames and at least `TRACK_TWICE_SHARE` of them.
+`extra` is the track over fewer frames, `t` the first near frame, `spread` the mean distance over the near frames in
+mean diameters. `goes_on` is 0 when `extra` lies within `keep`'s first and last frame, give or take `TRACK_TWICE_LOSE`
+frames, and `lost` counts the frames only `extra` has. Otherwise each has a stretch of the cell the other lacks, `extra`
+is the one that ends later, and `goes_on` is its first frame after `keep`'s end.
+An `extra` to remove comes once, with the track it is nearest to; none without a `volume` column. `group_col` names the
+movie of each row of a pooled frame ([`pooled_track_frame`]): only tracks of one movie are compared. `whole` (track →
+its frames, `track_frames`) is for a `df` that holds only some cells of its tracks, as a population's does.
+"""
+function _twice_tracked(df::DataFrame, spatial::Vector{String}, min_frames::Integer = TRACK_TWICE_FRAMES;
+                        group_col::Union{Nothing,Symbol} = nothing, whole::AbstractDict = Dict{Int,Vector{Int}}())
+    out = NamedTuple[]
+    ("volume" in names(df) && min_frames > 0) || return out
+    tids, ts = df[!, :track_id], df[!, :centroid_t]
+    coords = [Float64.(df[!, Symbol(c)]) for c in spatial]
+    diam = _cell_diameter.(Float64.(coalesce.(df[!, :volume], NaN)), length(spatial))    # missing: a source without `area`
+    movie = group_col === nothing ? fill(1, nrow(df)) : df[!, group_col]
+    frames, by_t = Dict{Int,Set{Int}}(), Dict{Tuple{Int,Int},Vector{Int}}()
+    for r in eachindex(tids)
+        (_is_untracked(tids[r]) || !isfinite(diam[r])) && continue
+        t = Int(round(Float64(ts[r])))
+        push!(get!(frames, Int(round(Float64(tids[r]))), Set{Int}()), t)
+        push!(get!(by_t, (Int(movie[r]), t), Int[]), r)
+    end
+    # sorted along one axis, so a cell is only compared with those within reach on it
+    near = Dict{Tuple{Int,Int},Tuple{Int,Int,Float64}}()       # tracks → frames near, the first, summed spread
+    for ((_, t), rs) in by_t
+        x = first(coords)
+        sort!(rs; by = r -> x[r])
+        widest = TRACK_TWICE_REACH * maximum(r -> diam[r], rs)
+        for i in eachindex(rs)          # two loops: `break` in a joint one would leave both
+            for j in (i + 1):length(rs)
+                r, s = rs[i], rs[j]
+                x[s] - x[r] > widest && break
+                spread = sqrt(sum((c[r] - c[s])^2 for c in coords)) / ((diam[r] + diam[s]) / 2)
+                a, b = minmax(Int(round(Float64(tids[r]))), Int(round(Float64(tids[s]))))
+                (a != b && spread <= TRACK_TWICE_REACH) || continue
+                n, t0, sum_ = get(near, (a, b), (0, t, 0.0))
+                near[(a, b)] = (n + 1, min(t0, t), sum_ + spread)
+            end
+        end
+    end
+    full = Dict(id => sort!(collect(get(whole, id, frames[id]))) for id in Set(Iterators.flatten(keys(near))))
+    reach(id) = (last(full[id]) - first(full[id]), length(full[id]))
+    for (a, b) in sort!(collect(keys(near)))
+        n, t, sum_ = near[(a, b)]
+        n >= min_frames || continue
+        shared = length(intersect(frames[a], frames[b]))
+        n >= TRACK_TWICE_SHARE * shared || continue
+        keep, extra = reach(a) >= reach(b) ? (a, b) : (b, a)
+        goes_on, lost = 0, length(setdiff(full[extra], full[keep]))
+        if count(f -> !(first(full[keep]) <= f <= last(full[keep])), full[extra]) > TRACK_TWICE_LOSE
+            keep, extra = last(full[a]) <= last(full[b]) ? (a, b) : (b, a)
+            goes_on, lost = full[extra][findfirst(>(last(full[keep])), full[extra])], 0
+        end
+        push!(out, (; keep, extra, t, near = n, shared, spread = sum_ / n, goes_on, lost))
+    end
+    sort!(out; by = x -> (x.extra, x.spread))
+    unique!(x -> x.goes_on > 0 ? (x.extra, x.keep) : (x.extra, 0), out)
+end
+
+"""The frames of each track of a cell table, in order."""
+function track_frames(props_path::AbstractString)::Dict{Int,Vector{Int}}
+    lp = label_props(props_path)
+    t_col = first(temporal_columns(lp))
+    d = as_df(select_cols(lp, [t_col, "track_id"]); include_x = false, include_obs = true)
+    out = Dict{Int,Vector{Int}}()
+    for (id, t) in zip(d.track_id, d[!, Symbol(t_col)])
+        _is_untracked(id) || push!(get!(out, Int(round(Float64(id))), Int[]), Int(round(Float64(t))))
+    end
+    foreach(sort!, values(out))
     out
 end
 
@@ -933,8 +1022,8 @@ function track_step_scale(df::DataFrame, spatial::Vector{String})::Float64
 end
 
 """
-    find_track_issues(df, spatial; gap_frames, gap_steps, touch_frames, jump_factor, jump_quantile,
-                      min_len, step_scale) -> Vector{TrackIssue}
+    find_track_issues(df, spatial; gap_frames, gap_steps, touch_frames, twice_frames, jump_factor,
+                      jump_quantile, min_len, step_scale) -> Vector{TrackIssue}
 
 Scan a corrected-or-not cell table for tracks that look wrong, most suspicious first. `df` needs
 `label`, `track_id`, `centroid_t` and the `spatial` centroid columns **already in µm** (use the
@@ -943,7 +1032,7 @@ shared `scale_centroids!` — do not multiply by hand).
 Distances are in units of the image's own median step (`track_step_scale`), not µm — see the note on
 `TRACK_GAP_STEPS`. Pass `step_scale` to override it (e.g. to reuse one scale across a set).
 
-Four signatures, each with the op that fixes it:
+Five signatures, each with the op that fixes it:
 
   • **gap** → `track.join`. Track A ends, track B starts within `gap_frames` frames and
     `gap_steps` × the median step. The most common btrack failure by far: one cell whose segmentation
@@ -952,6 +1041,10 @@ Four signatures, each with the op that fixes it:
     `touch_frames` as K shrinks again: two cells segmented as one while they touched. Needs a `volume`
     column (`add_cell_volumes!`). Which cell is which afterwards is a guess: where colour could tell, about
     half had changed places. The join is the same either way; if they did, `track.swap` K and C first.
+  • **duplicate** → `track.remove` of the shorter track. Two tracks that stay closer than a cell is wide for
+    `twice_frames` or more (0 = off): one cell in pieces, each with its own track, or two cells that stick
+    together. Needs `volume`. When each track has a stretch the other lacks, removing one would lose it:
+    → `track.split` of the later one where the earlier ends, whose rest is then linked on.
   • **jump** → `track.split`. A step that is an outlier BOTH for its own track (`jump_factor`× that
     track's median) AND for the image (above the `jump_quantile` of every step). Signature of two
     different cells linked into one track. **Runs of consecutive suspect steps collapse into one
@@ -968,6 +1061,8 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
                            gap_frames::Real     = TRACK_GAP_MAX_FRAMES,
                            gap_steps::Real      = TRACK_GAP_STEPS,
                            touch_frames::Real   = TRACK_TOUCH_MAX_FRAMES,
+                           twice_frames::Real   = TRACK_TWICE_FRAMES,
+                           whole::AbstractDict  = Dict{Int,Vector{Int}}(),      # see `_twice_tracked`
                            jump_factor::Real    = TRACK_JUMP_FACTOR,
                            jump_quantile::Real  = TRACK_JUMP_QUANTILE,
                            min_len::Integer     = MIN_USEFUL_TRACK_LENGTH,
@@ -1001,6 +1096,23 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
     end
     touch_pairs = Set((x.a, x.c) for x in touched)     # flagged once, by the kind that says more
 
+    # ── duplicate → remove, or split ──────────────────────────────────────────
+    twice = _twice_tracked(df, spatial, Int(twice_frames); whole)
+    for x in twice
+        p, over = paths[x.extra], x.goes_on > 0
+        at = p[something(findfirst(q -> Int(round(q[1])) >= (over ? x.goes_on : x.t), p), 1)]
+        op = over ? Dict{String,Any}("op" => "track.split", "trackId" => x.extra, "atT" => Float64(x.goes_on)) :
+                    Dict{String,Any}("op" => "track.remove", "trackIds" => [x.extra])
+        push!(out, TrackIssue("duplicate", op, [x.extra, x.keep], at[1], at[2],
+            x.near / x.shared + (TRACK_TWICE_REACH - x.spread) / TRACK_TWICE_REACH,
+            "on top of track $(x.keep) for $(x.near) of $(x.shared) shared frames",
+            "Tracks $(x.extra) and $(x.keep) stay closer than one cell is wide. If they are one cell, " *
+            (over ? "break track $(x.extra) at t=$(x.goes_on), where track $(x.keep) has ended, and link track $(x.keep) to the rest." :
+                    "remove track $(x.extra)." * (x.lost == 0 ? "" : " Track $(x.keep) has no cell in $(x.lost) of its frames; they are lost.")),
+            x.lost))
+    end
+    extras = Set(x.extra for x in twice if x.goes_on == 0)      # not flagged as short too: it is the same edit
+
     # ── gap → join ────────────────────────────────────────────────────────────
     # Index track STARTS by frame so this is O(tracks × gap_frames), not O(tracks²): a real image has
     # hundreds of tracks and this runs on every page load.
@@ -1009,10 +1121,13 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
         for (tid, p) in paths
             push!(get!(starts, Int(round(first(p)[1])), Int[]), tid)
         end
+        # of a population's cells, a track that only leaves or enters it neither ends nor starts
+        ends(id, t, side) = !haskey(whole, id) || side(whole[id]) == Int(round(t))
         for (tid, p) in paths
             t_end, c_end = last(p)
+            ends(tid, t_end, last) || continue
             for dt in 1:Int(gap_frames), b in get(starts, Int(round(t_end)) + dt, Int[])
-                (b == tid || (tid, b) in touch_pairs) && continue
+                (b == tid || (tid, b) in touch_pairs || !ends(b, first(paths[b])[1], first)) && continue
                 c_start = first(paths[b])[2]
                 d = _dist(c_end, c_start)
                 d <= gap_um || continue
@@ -1061,7 +1176,7 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
 
     # ── short → remove ────────────────────────────────────────────────────────
     for (tid, p) in paths
-        length(p) < min_len || continue
+        (length(get(whole, tid, p)) < min_len && !(tid in extras)) || continue
         push!(out, TrackIssue("short",
             Dict{String,Any}("op" => "track.remove", "trackIds" => [tid]),
             [tid], first(p)[1], first(p)[2],
@@ -1101,12 +1216,4 @@ end
 issue_to_dict(i::TrackIssue) = Dict{String,Any}(
     "kind" => i.kind, "op" => i.op, "trackIds" => i.track_ids,
     "atT" => i.at_t, "centroid" => i.centroid,
-    "severity" => round(i.severity; digits = 3), "reason" => i.reason, "advice" => i.advice)
-
-# Double-tracking thresholds (`find_duplicate_tracks`): two tracks within this angle and this distance.
-# The distance is about one cell radius — a property of the specimen, not a tuning knob, and the one
-# threshold in this file that SHOULD be an absolute µm rather than step-relative.
-const TRACK_DUP_ANGLE_DEG = 5.0
-const TRACK_DUP_DIST_UM   = 10.0
-# …and a pair has to actually coexist for long enough that "they are the same cell" means something.
-const TRACK_DUP_MIN_SHARED = 3
+    "severity" => round(i.severity; digits = 3), "reason" => i.reason, "advice" => i.advice, "lost" => i.lost)

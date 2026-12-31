@@ -45,7 +45,7 @@ export interface DiagGroup extends TrackGroupMeta {
   /** per-track net headings, one entry per MOVIE (never pooled — a bearing means nothing across images) */
   headings?: { movies: HeadingMovie[]; alpha: number; minSteps: number; minTracks?: number }
   summary?: { msdSlope: number | null; motionKind: string
-              persistenceLag: number | null; nDuplicatePairs: number
+              persistenceLag: number | null; nDuplicatePairs: number | null
               furthM?: number | null; furthP?: number | null; furthSigma?: number | null
               durationRho?: number | null; orderMean?: number | null; orderChance?: number | null }
   findings?: DiagFinding[]
@@ -440,7 +440,7 @@ export function headingOverlay(m: HeadingMovie): {
  * What the pair cloud is not showing, or empty. Same rule as the track plot: never a silent cap.
  *
  * Two different absences, and conflating them would be the bug: `skipped` means the O(tracks²) scan
- * did not run at all on this image, so "no duplicate pairs" was never established. A strided cloud
+ * did not run at all on this image, so the pairs were never compared. A strided cloud
  * merely draws fewer points than it measured.
  */
 export function pairCapNote(d: DiagnosticsResponse | null): string {

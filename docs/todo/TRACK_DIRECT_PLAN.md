@@ -46,7 +46,7 @@ another frame.
 
 ## Which break gets which repair
 
-Flags and rules: `TRACK_CUT_TOUCH_PLAN.md`.
+Flags and rules: `TRACK_CUT_TOUCH_PLAN.md`; 7b: `docs/TRACKING.md` → *One cell tracked twice*.
 
 | Case | Flag | Cause | Outline fix | Track fix |
 |---|---|---|---|---|
@@ -57,11 +57,12 @@ Flags and rules: `TRACK_CUT_TOUCH_PLAN.md`.
 | 5 Cell cut in two for a frame | none; rule tested | one cell in two masks | merge into A's piece | L from A onto B one frame later |
 | 6 Same cut, A moves on to something else | none; needs measuring | same | merge into A's piece | as 5; A's wrong end becomes its own track |
 | 7 Two cells trade tracks | none; needs measuring | wrong link | none | L, then give the end back |
+| 7b One cell in pieces for longer, tracked twice | `duplicate`, built | one cell in two masks | merge per frame, optional; click the kept track's piece first, as the merged cell stays in its track | *Remove track* on the shorter one. If it goes on after the other ends: B there, L from the other onto the rest, then *Remove track* on the piece left over |
 | 8 Leaves the view | stay quiet | real end | none | none |
 | 9 One ends as another appears | must not be joined; looks like 5 | real | none | none |
 | 10 Division | stay quiet | real | none | keep mother and daughter links |
 
-In 5 and 6 the merge must keep A's piece. Today it keeps the first cell clicked, so a merge started from a flag sets
+In 5 and 6 the merge must keep A's piece, in 7b the kept track's. Today it keeps the first cell clicked, so a merge started from a flag sets
 `into` itself.
 
 ## How an edit is stored

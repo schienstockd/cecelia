@@ -113,14 +113,19 @@ function api_track_issues(req::HTTP.Request)
         thr = (; gapFrames    = Int(_num("gapFrames", Float64(TRACK_GAP_MAX_FRAMES))),
                  gapSteps     = _num("gapSteps", TRACK_GAP_STEPS),
                  touchFrames  = Int(_num("touchFrames", Float64(TRACK_TOUCH_MAX_FRAMES))),
+                 twiceFrames  = Int(_num("twiceFrames", Float64(TRACK_TWICE_FRAMES))),
                  jumpFactor   = _num("jumpFactor", TRACK_JUMP_FACTOR),
                  jumpQuantile = _num("jumpQuantile", TRACK_JUMP_QUANTILE),
                  minLen       = Int(_num("minLen", Float64(MIN_USEFUL_TRACK_LENGTH))))
 
+        # a population can hold a part of a track; where it starts and ends is asked of the whole one
+        whole = scoped === nothing ? Dict{Int,Vector{Int}}() : track_frames(img_label_props_path(img, vn))
         issues = find_track_issues(df, spatial;
             gap_frames    = thr.gapFrames,
             gap_steps     = thr.gapSteps,
             touch_frames  = thr.touchFrames,
+            twice_frames  = thr.twiceFrames,
+            whole         = whole,
             jump_factor   = thr.jumpFactor,
             jump_quantile = thr.jumpQuantile,
             min_len       = thr.minLen)
@@ -134,7 +139,7 @@ function api_track_issues(req::HTTP.Request)
 
         # flags the user called fine leave the list; they come back apart, so they can be flagged again
         cells_of = flag_cells(df, spatial, issues)
-        asks = [flag_key(i.op, c) for (i, c) in zip(issues, cells_of)]
+        asks = [flag_key(i.op, c, i.kind) for (i, c) in zip(issues, cells_of)]
         called = load_fine_flags(img._dir, vn)
         is_fine = [k in called for k in asks]
         as_dict(i, k, c) = (d = merge(issue_to_dict(i), Dict{String,Any}("key" => k, "cells" => [(; x.label, x.t) for x in c]));

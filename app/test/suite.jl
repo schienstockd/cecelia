@@ -712,6 +712,11 @@ include(joinpath(@__DIR__, "suite", "runner_http.jl"))
 # scope, so any helpers defined earlier in suite.jl are still in scope for the correction
 # fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "correction.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_twice_handover.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_twice_population.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_twice_break_in_population.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_twice_gap.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_twice_three_pieces.jl"))
 include(joinpath(@__DIR__, "suite", "fine_flags.jl"))
 include(joinpath(@__DIR__, "suite", "track_swap_then_join_daughters.jl"))
 include(joinpath(@__DIR__, "suite", "track_swap_earlier_daughter.jl"))

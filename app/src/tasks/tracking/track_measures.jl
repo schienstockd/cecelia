@@ -515,7 +515,8 @@ function measure_track_files(img::CciaImage, p::TrackMeasuresParams; props_path:
             isfinite(diag.summary.furthSigma) && (metrics["furthSigma"] = round(diag.summary.furthSigma; digits = 3))
             isfinite(diag.summary.durationRho) && (metrics["durationRho"] = round(diag.summary.durationRho; digits = 3))
             isfinite(diag.summary.driftP) && (metrics["driftP"] = round(diag.summary.driftP; sigdigits = 3))
-            metrics["nDuplicatePairs"] = diag.summary.nDuplicatePairs
+            diag.summary.nDuplicatePairs === nothing ||
+                (metrics["nDuplicatePairs"] = diag.summary.nDuplicatePairs)
         end
 
         (; findings, metrics, scale = run_scale_used(img))

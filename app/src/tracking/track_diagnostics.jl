@@ -15,7 +15,7 @@
 #     Source of the 32.7° expected step-angle-to-plane for unbiased 3D motion.
 #
 # WHY THESE ARE HERE AND NOT ONLY IN A PLOT. The pair diagnostics ported earlier
-# (`analyze_cell_pairs`, `find_duplicate_tracks`, `track_pair_drift`) shipped exported and reachable
+# (`analyze_cell_pairs`, `track_pair_drift`) shipped exported and reachable
 # from nothing at all — no task, no route, no view. A diagnostic nobody runs is a diagnostic nobody
 # has. So everything here is reached two ways from ONE roll-up (`track_diagnostics`): the plot a person
 # opens, and the QC findings a tracking run banks whether or not anyone opens anything.
@@ -68,11 +68,7 @@ const DRIFT_ALPHA        = 0.05
 #
 # `track_measures` banks these findings on every run, so an unguarded scan would quietly add half a
 # minute to a big movie's QC. Above this many tracks the pair diagnostics are SKIPPED and the roll-up
-# says so (`summary.pairsSkipped`), rather than either stalling the run or reporting "0 duplicates"
-# from a scan that never happened. The curves cost 0.45 s at 2000 tracks and always run.
-#
-# The fix, when it is worth doing, is a spatial grid per timepoint (bucket side = TRACK_DUP_DIST_UM,
-# test only the 3×3 neighbourhood) — near-linear for the duplicate half. Recorded in docs/TODO.md.
+# says so (`summary.pairsSkipped`), rather than stalling the run. The curves cost 0.45 s at 2000 tracks and always run.
 const PAIR_SCAN_MAX_TRACKS = 800
 
 # Fürth fit needs this many MSD lags: three parameters (M, P, σ) and at least one degree of freedom.
@@ -488,9 +484,7 @@ function track_diagnostics(df::DataFrame, spatial::Vector{String};
     n_tracks = length(track_ids_present(df))
     skip_pairs = _pair_scan_size(df, group_col) > max_pair_tracks
     prs = skip_pairs ? _empty_pairs() : _pairs_within_groups(df, spatial, group_col)
-    # `pairs = prs` so the scan runs ONCE for both the duplicate finder and the drift verdict —
-    # at 374 tracks that is ~70k pairs, and doing it twice is a visible cost for nothing
-    dup  = skip_pairs ? TrackIssue[] : find_duplicate_tracks(df, spatial; pairs = prs)
+    dup  = _twice_tracked(df, spatial; group_col = group_col)      # the pairs the viewer's Next asks about; not quadratic
     pdr  = track_pair_drift(prs)
 
     slope = msd_log_slope(msd.lag, msd.msd)
@@ -515,7 +509,8 @@ function track_diagnostics(df::DataFrame, spatial::Vector{String};
                 driftP = dr.p, driftMeanStep = dr.mean_step,
                 pairAngleFar = pdr.mean_angle_far, pairsSkipped = skip_pairs,
                 planeAngleNear = pl.mean_angle_near, planeAngleFar = pl.mean_angle_far,
-                nDuplicatePairs = length(dup), nTracks = n_tracks))
+                # without sizes nobody looked, which is not 0
+                nDuplicatePairs = "volume" in names(df) ? length(dup) : nothing, nTracks = n_tracks))
 end
 
 """
@@ -557,9 +552,7 @@ function track_diagnostic_findings(diag)::Vector{Dict{String,Any}}
                               detail = "Spearman ρ of per-track speed vs duration over " *
                                        "$(diag.durationBias.n) tracks"))
 
-    # NB `nDuplicatePairs == 0` means either "none found" or "not looked for" (`pairsSkipped`) — the
-    # absence of this finding is therefore not evidence of absence on a very large image
-    s.nDuplicatePairs > 0 &&
+    something(s.nDuplicatePairs, 0) > 0 &&
         push!(out, qc_finding("warn", "tracking.duplicate_tracks"; count = string(s.nDuplicatePairs)))
     out
 end
@@ -587,5 +580,6 @@ function track_diagnostics_for(props_path::AbstractString, pixel_res::AbstractVe
     scale_centroids!(df, pixel_res)          # µm, via the ONE shared conversion
     t_col = first(temporal)
     t_col == "centroid_t" || (df[!, :centroid_t] = df[!, Symbol(t_col)])
+    add_cell_volumes!(df, props_path, pixel_res)
     track_diagnostics(df, spatial; kwargs...)
 end

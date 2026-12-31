@@ -22,6 +22,9 @@
     # another numbering of the same tracks asks the same thing
     renamed = copy(df); renamed.track_id = [Dict(1.0 => 9.0, 2.0 => 4.0, 3.0 => 1.0)[t] for t in df.track_id]
     @test keyed(renamed) == k
+    # the same removal asked for another reason is another question
+    short = findfirst(i -> i.kind == "short", iss)
+    @test flag_key(iss[short].op, cells[short], "duplicate") != flag_key(iss[short].op, cells[short], "short") == k["short"]
     # a new segmentation that reuses the cell numbers does not
     moved = copy(df); moved.centroid_x = df.centroid_x .+ 0.5
     @test isempty(intersect(values(keyed(moved)), values(k)))
