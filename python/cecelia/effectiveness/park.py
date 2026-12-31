@@ -63,7 +63,7 @@ from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, api_error, limit_r
                                               resolve_claude_bin, synthetic_limit)
 from cecelia.effectiveness.claude_sessions import (NEEDS_YOU, RECAP_TAIL_BYTES, _tail_entries, calling_session, claude_home, job_state,
                                                    proc_start, recent_cwds, session_file_meta, session_model, session_name, session_transcripts,
-                                                   typed_by_a_person, local_command)
+                                                   typed_by_a_person, local_command, real_turn)
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads, pr_url_state, prs_on_main
 from cecelia.effectiveness.state import state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
@@ -628,27 +628,11 @@ class Stop(_t.NamedTuple):
     limit: bool           # the usage/spend limit (everything waits for it); False: an API error
 
 
-def _real_turn(entry: dict) -> bool:
-    """A turn of the session's own conversation: an assistant entry, or a prompt sent to it (typed, or
-    a release's). Not a sidechain, a command Claude Code handled itself (`/exit`), a tool result, a reminder-only meta entry, or a background task's
-    notification, which arrive on their own and so say nothing about whether the session went on."""
-    if entry.get("type") not in ("user", "assistant") or entry.get("isSidechain"):
-        return False
-    if entry["type"] == "assistant":
-        return True
-    if local_command(entry):
-        return False
-    content = (entry.get("message") or {}).get("content")
-    first = content if isinstance(content, str) else next(
-        (c.get("text", "") for c in content or [] if isinstance(c, dict) and c.get("type") == "text"), "")
-    return typed_by_a_person(entry) and not str(first).lstrip().startswith("<task-notification>")
-
-
 def _last_turn(session: str, home: pathlib.Path | None = None) -> dict | None:
-    """The session's last real turn (`_real_turn`), or None when there is none or it can't be read."""
+    """The session's last real turn (`real_turn`), or None when there is none or it can't be read."""
     for transcript in session_transcripts(session, home)[:1]:
         try:   # newest first; notifications and reminders can follow, hence the recap's width
-            return next((r for r in _tail_entries(transcript, RECAP_TAIL_BYTES) if _real_turn(r)), None)
+            return next((r for r in _tail_entries(transcript, RECAP_TAIL_BYTES) if real_turn(r)), None)
         except OSError:
             return None
     return None
@@ -685,7 +669,7 @@ def mid_turn(session: str, home: pathlib.Path | None = None) -> bool | None:
 
 
 def limit_stop(session: str, home: pathlib.Path | None = None) -> Stop | None:
-    """A `Stop` when the session's last real turn (`_real_turn`) is the CLI's own refusal or error turn
+    """A `Stop` when the session's last real turn (`real_turn`) is the CLI's own refusal or error turn
     (`synthetic_limit`, `api_error`), else None: a turn after it means it went on. A limit lifts at the
     refusal's `resetsAt` when the row carries it, else at the message's clock time read as of when it
     was written (not now: "resets 8:50pm" read the next morning is last night's); an API error has no
