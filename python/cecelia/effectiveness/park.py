@@ -4,7 +4,7 @@ usage limit, at whatever hour it lifts).
 
 - `park` (typed as `! pixi run park ["<message>"]` in the session's window, so no model turn) finds
   its own session (`claude_sessions.calling_session`) and writes `parked/<session-id>.json` under
-  `state_dir()`. The maintainer then closes the window.
+  `state_dir()`. The maintainer then closes the window, or `close_done` does.
 - `release` (the night scheduler's ticks from 20:00, `night.py`, or by hand) resumes each
   parked session with `claude --bg --resume <id> "<message>"` from the folder it was launched in, on
   the model it had (`model_flags`), and
@@ -61,7 +61,7 @@ import typing as _t
 
 from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, api_error, limit_resets_at, parse_reset,
                                               resolve_claude_bin, synthetic_limit)
-from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, claude_home, job_state,
+from cecelia.effectiveness.claude_sessions import (NEEDS_YOU, RECAP_TAIL_BYTES, _tail_entries, calling_session, claude_home, job_state,
                                                    proc_start, recent_cwds, session_file_meta, session_model, session_name, session_transcripts,
                                                    typed_by_a_person, local_command)
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads, pr_url_state, prs_on_main
@@ -88,8 +88,6 @@ RULES = ("The recital rules may have changed since you last read them: before yo
          "decision, don't commit it and don't tag it as kept by them: take it out of the change (tag its finding "
          "`dropped_no_action: left out of this commit, waits for the maintainer`), finish what doesn't depend on it, then "
          "end your last message with a line `NEEDS YOU: <the decision>`.")
-#: The line `RULES` asks for, as the console reads it back (`needs_you`).
-_NEEDS_YOU = re.compile(r"^[\s>*_`-]*NEEDS YOU:[\s*_`]*(.+?)[\s*_`]*$", re.M)
 #: Resumes after a limit for one record within a day. A limit whose reset can't be read looks an hour
 #: away every hour (`claude_cli.RESET_FALLBACK`), so without a cap it would be resumed hourly.
 MAX_LIMIT_RESUMES = 3
@@ -322,18 +320,25 @@ def settled(rec: dict, home: pathlib.Path | None = None) -> bool:
             and all(pr_url_state(url) in ("MERGED", "CLOSED") for url in prs))
 
 
+def needs_line(session: str, home: pathlib.Path | None = None) -> str | None:
+    """The `NEEDS YOU:` line of the session's last turn, or None."""
+    last = _last_turn(session, home) or {}
+    if last.get("type") == "assistant":
+        for part in (last.get("message") or {}).get("content") or []:
+            asked = NEEDS_YOU.findall(part.get("text") or "") if isinstance(part, dict) else []
+            if asked:
+                return asked[-1]
+    return None
+
+
 def asks_you(rec: dict, home: pathlib.Path | None = None) -> str | None:
     """What a released session that ended asks the maintainer, or None: the `NEEDS YOU:` line of its last turn,
     or what Claude Code says it is blocked on. Not one the CLI stopped (`limit_stop`): that one goes on by
     itself."""
     if waiting(rec) or rec.get("finished") or not rec.get("session") or limit_stop(rec["session"], home) is not None:
         return None
-    last = _last_turn(rec["session"], home) or {}
-    if last.get("type") == "assistant":
-        for part in (last.get("message") or {}).get("content") or []:
-            asked = _NEEDS_YOU.findall(part.get("text") or "") if isinstance(part, dict) else []
-            if asked:
-                return asked[-1]
+    if asked := needs_line(rec["session"], home):
+        return asked
     job = _job(rec, home)
     return str(job.get("needs") or job.get("detail") or "blocked, no reason given") if job.get("state") == "blocked" else None
 
@@ -351,8 +356,10 @@ def last_reply(session_id: str, home: pathlib.Path | None = None) -> list[str]:
 
 def questions(session_id: str, home: pathlib.Path | None = None) -> list[str]:
     """The lines of the session's last reply that end in `?`: what it asks, also when it goes on after
-    the question."""
-    return [line for line in last_reply(session_id, home) if line.rstrip(")").endswith("?")]
+    the question. And its `NEEDS YOU:` line, which need not end in one."""
+    asked = [line for line in last_reply(session_id, home) if line.rstrip(")").endswith("?")]
+    need = needs_line(session_id, home)
+    return asked if not need or any(need in line for line in asked) else [*asked, need]
 
 
 def delivered(rec: dict, home: pathlib.Path | None = None) -> _dt.datetime | None:
@@ -905,7 +912,7 @@ def park(message: str | None, *, out: _t.TextIO = sys.stdout) -> int:
                       name=str(meta.get("name") or ""), message=message or DEFAULT_MESSAGE, now=_now())
     save(rec)
     print(f"parked {rec['name'] or session[:8]} ({rec['branch'] or 'no branch'}): released {release_when()};"
-          " now with `pixi run release`. Close this window now.", file=out)
+          " now with `pixi run release`. Close this window, or leave it: it closes after 3 idle hours.", file=out)
     return 0
 
 

@@ -93,6 +93,7 @@ class ClientTest(unittest.TestCase):
             ("POST", "/api/gating/pop/add-cluster-pops"),  # create-only: a run's grouping, never edits a pop
             ("POST", "/api/gating/pop/add-filter"),   # create-only: ONE new filter pop, never edits one
             ("POST", "/api/gating/pop/add-gate"),  # create-only: ONE new gate, never edits a population
+            ("POST", "/api/gating/pop/copy-own"),  # a whole tree onto other images; replaces only Claude's own there
             ("POST", "/api/gating/pop/delete-own"),  # removes only what Claude drew (403 on the user's)
             ("POST", "/api/gating/pop/set-cluster-pops"),  # regroups only Claude's cluster pops (403 on the user's)
             ("POST", "/api/gating/pop/set-own-gate"),  # moves only what Claude drew (403 on the user's)
@@ -920,6 +921,18 @@ class ClientTest(unittest.TestCase):
             self.assertEqual(json.loads(u.call_args[0][0].data)["popType"], "trackclust")
             self.c.delete_gate("P", "I", "B", "/gate")
             self.assertEqual(json.loads(u.call_args[0][0].data)["popType"], "flow")
+
+    def test_copy_gating_posts_the_source_and_every_target_in_one_call(self):
+        with mock.patch.dict("os.environ", {}, clear=True), _patch_urlopen({"ok": True}) as u:
+            self.c.copy_gating("P", "I", ["J", "K"], "B", replace=True)
+            req = u.call_args[0][0]
+            self.assertEqual((req.method, req.full_url), ("POST", "http://x:8080/api/gating/pop/copy-own"))
+            self.assertEqual(json.loads(req.data), {
+                "projectUid": "P", "imageUid": "I", "valueName": "B", "toImageUids": ["J", "K"],
+                "popType": "flow", "replace": True, "dryRun": False})
+            self.c.copy_gating("P", "I", "J", "B", dry_run=True)      # one uid, not its letters
+            body = json.loads(u.call_args[0][0].data)
+            self.assertEqual((body["toImageUids"], body["replace"], body["dryRun"]), (["J"], False, True))
 
     def test_add_boolean_pop_posts_the_stored_boolean_terms(self):
         # "qc but not OTI": the terms go out as the sidecar spells them — `not`, not the Python-side

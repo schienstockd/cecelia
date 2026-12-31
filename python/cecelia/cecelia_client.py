@@ -11,11 +11,13 @@ API server is running in both (it is what launches production tasks).
 Uses only the stdlib (`urllib`) so it adds no dependency to the napari venv.
 
 `ProjectView` / `scratch_env` (below) are the PROJECT-level view on the same client: sets → images,
-and per image its task dir, channel names and a bound `CeceliaClient`. The agent's scratch kernel
+and per image its task dir, channel names, gates on a table of your own (`gate_df`) and a bound `CeceliaClient`. The agent's scratch kernel
 (`cecelia.scratch.kernel`, served by the cecelia-autonomous MCP's run_scratch) presets it.
 """
+import io
 import json
 from functools import partial
+import urllib.error
 import urllib.parse
 from pathlib import Path
 
@@ -23,6 +25,26 @@ import numpy as np
 
 from cecelia.utils import loopback
 from cecelia.utils.loopback import default_base_url  # re-exported: callers import it from here
+
+
+def _open_url(base_url: str, path: str, **kw):
+    """`loopback.open_url`, with an error status raised as an `HTTPError` whose text is the API's own sentence (and
+    its `code`), which urllib leaves as "Not Found". A path the app does not have (the router's bare 404) means this
+    process and the app are from different versions, so it says to restart."""
+    try:
+        return loopback.open_url(base_url, path, **kw)
+    except urllib.error.HTTPError as e:
+        raw, why = e.read(), str(e.reason)
+        err = e
+    try:
+        body = json.loads(raw.decode("utf-8", "replace"))
+        why = body["error"] + (f" [{body['code']}]" if body.get("code") else "")
+    except (ValueError, KeyError, TypeError):
+        pass
+    if err.code == 404 and why == f"Not found: {urllib.parse.urlsplit(path).path}":
+        why += (" — these tools and the running app are from different versions, so nothing was done. Tell the user "
+                "to restart this Claude session (and Cecelia, if the app is the older one), then call it again.")
+    raise urllib.error.HTTPError(err.url, err.code, why, err.headers, io.BytesIO(raw))
 
 
 class CeceliaClient:
@@ -45,24 +67,25 @@ class CeceliaClient:
 
     def _open(self, path: str, params: dict):
         """GET `path` on the backend, on whichever scheme it serves (`loopback.open_url`). An HTTP
-        error status is raised as-is; nothing reachable is a `ConnectionError`."""
+        error status is raised with the API's reason; nothing reachable is a `ConnectionError`."""
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-        return loopback.open_url(self.base_url, self._path(path, params), headers=headers,
-                                 timeout=self.timeout)
+        return _open_url(self.base_url, self._path(path, params), headers=headers,
+                         timeout=self.timeout)
 
     def get_json(self, path: str, params: dict | None = None):
         """GET a JSON route of the backend (`/api/images`, …) and return the parsed body."""
         with self._open(path, dict(params or {})) as r:
             return json.loads(r.read().decode("utf-8"))
 
-    def post_json(self, path: str, body: dict):
+    def post_json(self, path: str, body: dict, timeout: float | None = None):
         """POST a JSON body to a route of the backend (`/api/viewer/scratch-layer`, …), with the token;
-        returns the parsed reply. An HTTP error status is raised as-is (`urllib.error.HTTPError`)."""
+        returns the parsed reply. An HTTP error status is a `urllib.error.HTTPError` whose text is the API's reason.
+        `timeout` (s) replaces the client's for a route that computes."""
         headers = {"Content-Type": "application/json"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        with loopback.open_url(self.base_url, path, data=json.dumps(body).encode("utf-8"),
-                               headers=headers, method="POST", timeout=self.timeout) as r:
+        with _open_url(self.base_url, path, data=json.dumps(body).encode("utf-8"),
+                       headers=headers, method="POST", timeout=timeout or self.timeout) as r:
             return json.loads(r.read().decode("utf-8"))
 
     def _common(self, value_name, pop_type):
@@ -208,8 +231,66 @@ class ImageView:
         return PopUtils(self.client).pop_df(str(self.task_dir), lpu, pop_type, pops, cols,
                                             value_name=value_name)
 
+    def gate_df(self, df, value_name: str = "default", pops=None):
+        """This image's cell gates, drawn on segmentation `value_name`, on a table of your own (a
+        segmentation tried in scratch): one boolean column per population path, on `df`'s index. Julia
+        evaluates them (`POST /api/gating/evaluate-table`), transforms, density-following gates and parents
+        included, on `df`'s rows alone.
+
+        `df` needs each column the gates read, by its table name (`mean_intensity_2`) or its channel's name:
+        RAW values, and positions as `centroid_x` / `centroid_y` in whole-image level-0 px, not µm. A
+        missing one is an error. `pops` limits it to those paths (default: every cell population)."""
+        import pandas as pd
+        have = list(self.meta().get("labelPropsNames") or [])
+        if value_name not in have:   # the API would fall back to the active segmentation
+            raise ValueError(f"value_name {value_name!r} is not a segmentation of {self.name} "
+                             f"(it has: {', '.join(have) or 'none'})")
+        body = {"projectUid": self._project.uid, "imageUid": self.uid, "valueName": value_name}
+        if pops:
+            body["pops"] = [pops] if isinstance(pops, str) else list(pops)
+        plan = self._gating_post(body)
+        columns = {c: _json_column(df[_table_column(df, c, self.channel_names)]) for c in plan["needed"]}
+        if not columns:   # rules that read no column: nothing to send rows with
+            columns = {"label": list(range(1, len(df) + 1))}
+        r = self._gating_post({**body, "columns": columns})
+        out = pd.DataFrame(False, index=df.index, columns=list(plan["pops"]))
+        for i, p in enumerate(plan["pops"]):
+            out.iloc[r["membership"][p], i] = True
+        return out
+
+    def _gating_post(self, body: dict) -> dict:
+        try:
+            return self.client.post_json("/api/gating/evaluate-table", body)
+        except urllib.error.HTTPError as e:
+            raise ValueError(f"{self.name}: {e.reason}") from None
+
     def __repr__(self):
         return f"<image {self.uid} {self.name!r} set={self.set_name!r}>"
+
+
+def _table_column(df, raw: str, channel_names):
+    """The column of `df` holding cell-table column `raw`: that name, else its channel's display name
+    (`_channel_label`), by the readers' rules: any case, never two columns, never a legacy `Ch<n>` shift."""
+    if raw in df.columns:
+        return raw
+    from cecelia.utils.label_props_utils import (_channel_label, _channel_name_to_raw,
+                                                 _legacy_placeholder_shift)
+    label = _channel_label(raw, channel_names)
+    if label != raw:
+        siblings = [f"{raw.rsplit('_', 1)[0]}_{i}" for i in range(len(channel_names))]
+        if len(_channel_name_to_raw(siblings, channel_names)[label.lower()]) > 1:
+            raise ValueError(f"{label!r} names two channels; name the column {raw!r}")
+        hit = [c for c in df.columns if str(c).lower() == label.lower()
+               and not _legacy_placeholder_shift(str(c), label)]
+        if len(hit) == 1:
+            return hit[0]
+    raise ValueError(f"the table has no column {raw!r}" + (f" (channel {label!r})" if label != raw else "")
+                     + ", which these gates read")
+
+
+def _json_column(s) -> list:
+    """A column as JSON values: missing as null (`json` would write NaN), numbers as plain Python ones."""
+    return [None if m else (v.item() if isinstance(v, np.generic) else v) for v, m in zip(s, s.isna())]
 
 
 class ProjectView:
@@ -269,7 +350,8 @@ def scratch_env(project_uid: str, scratch_dir) -> dict:
     - ``cc``       the project (`ProjectView`): ``cc.sets``, ``cc.images``, ``cc.image(uid_or_name)``,
                    ``cc.set_images(set)``; per image ``.task_dir``, ``.channel_names``, ``.client``,
                    ``.label_props(value_name)`` and ``.pop_df(pops, cols, value_name, pop_type)``
-                   (flow / clust / region, on one existing segmentation)
+                   (flow / clust / region, on one existing segmentation);
+                   ``.gate_df(df, value_name)`` puts the image's gates on a table of your own
     - ``SCRATCH``  this session's folder (a Path; created) — write what you make here
     - ``pd``, ``np``
     - ``LabelPropsView``, ``PopUtils``  the readers, for a path or a client of your own
@@ -280,16 +362,21 @@ def scratch_env(project_uid: str, scratch_dir) -> dict:
                    source ``channel`` (``kind="image"``, an index or name) over a region in the user's
                    open viewer, marked ✦ and closed only by the user (`cecelia.scratch.layers`); per
                    image ``.pixels(value_name)`` / ``.labels(value_name)`` read the stores
+    - ``preview_task`` (image, fun_name, params, bounds, name="preview", measure=False, show=True)
+                   run a segmentation task's own compute on a region, one z plane, normalised as the full
+                   run, and show its labels; ``measure=True`` adds a table for ``.gate_df``
+                   (`cecelia.scratch.preview`)
     """
     import numpy as np
     import pandas as pd
     from cecelia.utils.label_props_utils import LabelPropsView
     from cecelia.utils.pop_utils import PopUtils
-    from cecelia.scratch import plot_spec, layers
+    from cecelia.scratch import layers, plot_spec, preview
     scratch = Path(scratch_dir)
     scratch.mkdir(parents=True, exist_ok=True)
     cc = ProjectView(project_uid)
     return {"cc": cc, "SCRATCH": scratch, "pd": pd, "np": np,
             "LabelPropsView": LabelPropsView, "PopUtils": PopUtils,
             "save_plot": partial(plot_spec.save_plot, scratch_dir=scratch),
-            "show_layer": partial(layers.show_layer, project=cc, scratch_dir=scratch)}
+            "show_layer": partial(layers.show_layer, project=cc, scratch_dir=scratch),
+            "preview_task": partial(preview.preview_task, project=cc, scratch_dir=scratch)}

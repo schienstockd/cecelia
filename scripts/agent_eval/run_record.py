@@ -56,7 +56,7 @@ from cecelia.utils.atomic_io import write_atomic, write_json_atomic  # noqa: E40
 STEPS = ("cleanup", "segment", "measure", "gate", "track", "behaviour", "report")
 # every gating write — one population tree on one label set, each with a `dry_run` preview
 GATE_TOOLS = {"add_gate", "set_gate", "delete_gate", "add_boolean_pop", "add_filter_pop", "add_cluster_pops",
-              "set_cluster_pops"}
+              "set_cluster_pops", "copy_gating"}
 FIGURE_TOOLS = {"add_figure", "set_figure", "delete_figure"}
 # add_to_workbench: the old name of add_to_canvas, in records made before the rename
 REPORT_TOOLS = {"add_analysis_board", "add_to_canvas", "add_to_workbench", "append_lab_log", "create_blackboard_entry", "revise_blackboard_entry",
@@ -166,6 +166,11 @@ def units_of(items: list[dict], i: int, chains: dict, all_images: list[str]) -> 
                  "did": f"`{fn}` {_short(params, 400)}", "params": params, "outcome": got}]
     if name in GATE_TOOLS:
         img, vn = inp.get("image_uid", ""), inp.get("value_name", "")
+        if name == "copy_gating":   # one call, several images, no single population
+            targets = inp.get("target_images") or []
+            targets = [targets] if isinstance(targets, str) else list(targets)
+            return [{"step": "gate", "fn": name, "target": vn, "images": targets, "pop": "", "gate": {}, "parent": "root",
+                     "did": f"copy the gates of {inp.get('source_image')} on {vn} to {', '.join(targets)}", "outcome": {}}]
         pop = inp.get("path") or (f"{(inp.get('parent') or 'root').rstrip('/').removeprefix('root')}/{inp.get('name')}"
                                   if inp.get("name") else "")
         gate = inp.get("gate") or {}
@@ -197,8 +202,12 @@ def _gate_text(g: dict) -> str:
 
 def _read_text(it: dict, src_of) -> str:
     args = {k: v for k, v in it["input"].items() if k not in ("project_uid",)}
-    if "image_uid" in args:
-        args["image_uid"] = src_of(args["image_uid"])
+    for k in ("image_uid", "source_image"):
+        if k in args:
+            args[k] = src_of(args[k])
+    if "target_images" in args:   # copy_gating
+        uids = args["target_images"]
+        args["target_images"] = [src_of(u) for u in ([uids] if isinstance(uids, str) else uids)]
     return f"{it['name']}({', '.join(f'{k}={_short(v, 40)}' for k, v in args.items())})"
 
 
@@ -414,7 +423,7 @@ def pictures(api: str | None, run: dict, dec: dict) -> dict:
             img = copy_of.get(s["images"][0]) if s["images"] else None
             for u in s["units"]:
                 # one flow population per unit; a cluster grouping names several, none by `pop`
-                if img and u["fn"] not in ("delete_gate", "add_cluster_pops", "set_cluster_pops"):
+                if img and u["fn"] not in ("delete_gate", "add_cluster_pops", "set_cluster_pops", "copy_gating"):
                     u["stats"] = pop_stats(api, run["projectUid"], img, u["target"], u["pop"])
             u = s["units"][-1]
             if not got and img and u["fn"] in ("add_gate", "set_gate"):   # only these carry gate geometry

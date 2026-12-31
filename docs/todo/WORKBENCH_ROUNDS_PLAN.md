@@ -271,8 +271,9 @@ and the key joins `_BB_PASSTHROUGH_KEYS` (`api/src/blackboard_run_review.jl`).
   the agent's Workbench adds name an entry. If not, make `entry` required for an agent's `scratch` add to the
   Workbench (refused with the reason, as other bad adds are), and revise Decision 10.
 - **The stale-route refusal** (Evidence) is its own fix: a renamed route left a running session calling a
-  removed one. Not this plan: filed as #3212 (an alias for `/api/workbench/add`, or the MCP client saying
-  "restart the session" on a 404 from a route it knows).
+  removed one. Not this plan: built for #3212, an MCP tool call on an unknown route is told to restart the session
+  (`_no_route_text`, `api/src/server.jl`; an older app: `http_json`, `mcp/cecelia_mcp/client.py`), and so are
+  scratch's calls (`_open_url`, `python/cecelia/cecelia_client.py`).
 - **The sweep deadline for backfill.** The sweep deletes a whole session folder `KEEP_DAYS` (30) after the
   newest write anywhere in it (`mcp/cecelia_mcp/scratch.py`), not file by file. MERTK's folder
   `20261216-1412-8aen` was last written 2026-12-21 10:42 and the session still writes to it, so the earliest

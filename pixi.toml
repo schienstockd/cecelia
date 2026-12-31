@@ -476,6 +476,9 @@ park-resume        = "python -m cecelia.effectiveness.park resume"
 # sessions (≤4 at once), then the nightly fix, 20:00 to 06:00; the fix first from Saturday 20:00 to Monday 06:00.
 night              = "python -m cecelia.effectiveness.night"
 parked             = "python -m cecelia.effectiveness.park list"
+# Which open sessions are done (told to merge when green and merged, or parked) and idle for 3 h; the night
+# scheduler closes them on every tick. `close-done -- --now` closes them now.
+close-done         = "python -m cecelia.effectiveness.close_done"
 # Before a reboot: save which Claude Code sessions are open and say what it would interrupt (the night
 # scheduler's tick saves them every 15 min too). After it: `pause -- --list` says how to open each again.
 pause              = "python -m cecelia.effectiveness.open_sessions"

@@ -37,12 +37,12 @@ class OlderTest(unittest.TestCase):
         self.addCleanup(env.stop)
         self.asked = []
 
-    def check(self, findings, says, changed=None):
+    def check(self, findings, says, changed=None, places=None):
         def agent(text, *, base, main):
             self.asked.append(text)
             return {"items": [{"slug": s, **v} for s, v in says.items()]}, 0.5, {}
         with mock.patch.object(self.o, "base_agent", agent):
-            return self.o.check(findings, "BUG one", changed or {}, base="a" * 40, main=self.tmp, **AT)
+            return self.o.check(findings, "BUG one", changed or {}, base="a" * 40, main=self.tmp, places=places or {}, **AT)
 
     def test_what_shows_a_finding_to_be_older(self):
         def fix(functions, *lines, file="a.py"):
@@ -93,6 +93,26 @@ class OlderTest(unittest.TestCase):
                                    "@@ -9,2 +8,1 @@\n nine\n-ten\n")
         self.assertEqual(got["a.py"].lines, {2, 8})
 
+    def test_a_line_has_the_number_it_had_before_the_fix(self):
+        a = self.o.changed_lines("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -3,3 +3,5 @@\n three\n+new\n+new\n four\n five\n"
+                                 "@@ -10,3 +12,2 @@\n ten\n-eleven\n twelve\n")["a.py"]
+        self.assertEqual([a.before(n) for n in (1, 3, 4, 5, 6, 7, 9, 12, 20)], [1, 3, None, None, 4, 5, 7, 10, 19])
+
+    def test_where_a_finding_was_before_the_fix(self):
+        changed = {"src/a.py": self.o.Changed([(1, 50)], frozenset({40}), ((12, 10),)), "new.py": None}
+        for f, there in ((finding(file="src/a.py", line=20), "src/a.py:18"), (finding(file="a.py", line=20), "src/a.py:18"),   # a short path
+                         (finding(file="b.py", line=20), "b.py:20"), (finding(file="src/a.py", line=40), None),
+                         (finding(file="new.py", line=2), None), (finding(file="?", line=None), None)):
+            with self.subTest(f"{f.file}:{f.line}"):
+                self.assertEqual(self.o.before_fix(f, changed), there)
+
+    def test_an_older_finding_keeps_the_place_its_own_review_gave(self):
+        first = self.check([finding()], {"fanout-aaaa0001": RAN}, places={"fanout-aaaa0001": "a.py:2"})[0]
+        self.assertEqual([first["fanout-aaaa0001"][k] for k in self.o.AT], ["a" * 40, "a.py:2"])
+        self.assertEqual(self.check([finding()], {})[0]["fanout-aaaa0001"]["base_at"], "a.py:2")   # a later run reads the log
+        owed = finding("result-bbbb0002")   # of an earlier session: no review of this one gave its place
+        self.assertIsNone(self.check([owed], {owed.slug: RAN})[0][owed.slug]["base_at"])
+
     def test_the_agent_is_told_what_it_must_run_and_never_that_a_fix_agent_calls_it_older(self):
         older, own, cost, _ = self.check([finding(), finding("result-bbbb0002", line=40, marker="reproduced")],
                                          {"fanout-aaaa0001": YES, "result-bbbb0002": RAN})
@@ -132,7 +152,7 @@ class OlderTest(unittest.TestCase):
         vf = self.o._verify()
         with mock.patch.object(vf, "default_agent", side_effect=vf.VerifyError("timed out", cost=1.5)):
             with self.assertRaisesRegex(self.o.CheckFailed, "timed out") as e:
-                self.o.check([finding()], "", {}, base="a" * 40, main=self.tmp, **AT)
+                self.o.check([finding()], "", {}, base="a" * 40, main=self.tmp, places={}, **AT)
         self.assertEqual(e.exception.cost, 1.5)
         with mock.patch.object(vf, "default_agent", return_value=({"items": []}, 1.0, {})) as agent:
             self.o.base_agent("p", base="a" * 40, main=self.tmp)

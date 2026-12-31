@@ -52,6 +52,9 @@ RECAP_TAIL_BYTES = 512 * 1024
 #: How much of a transcript's end is searched for the model: one idle for days ends in bookkeeping entries.
 MODEL_TAIL_BYTES = 8 * RECAP_TAIL_BYTES
 
+#: The line a session ends on when it needs the maintainer (`park.RULES` and `CLAUDE.md` ask for it).
+NEEDS_YOU = re.compile(r"^[\s>*_`-]*NEEDS YOU:[\s*_`]*(.+?)[\s*_`]*$", re.M)
+
 #: Claude Code ends some recaps with this pointer to its own settings; noise in the pane.
 RECAP_HINT = "(disable recaps in /config)"
 
@@ -293,7 +296,7 @@ def latest_recap(transcript: pathlib.Path, tail_bytes: int = RECAP_TAIL_BYTES) -
 
 
 def ends_with_question(transcript: pathlib.Path, tail_bytes: int = TAIL_BYTES) -> bool:
-    """Whether the newest turn ended with a reply to the maintainer that ends in `?`. The newest message
+    """Whether the newest turn ended with a reply to the maintainer that ends in `?` or has a `NEEDS YOU:` line. The newest message
     decides: a prompt, tool result or notification after the reply means the session has moved on;
     a reply ending in a tool call means it isn't done. Trailing markdown (`**Go?**`) is ignored."""
     for entry in _tail_entries(transcript, tail_bytes):
@@ -310,7 +313,7 @@ def ends_with_question(transcript: pathlib.Path, tail_bytes: int = TAIL_BYTES) -
             continue   # thinking is written as its own entry before the reply
         last = blocks[-1] if isinstance(blocks[-1], dict) else {}
         text = last.get("text") if last.get("type") == "text" else None
-        return isinstance(text, str) and text.rstrip().rstrip("*_`)").endswith("?")
+        return isinstance(text, str) and (text.rstrip().rstrip("*_`)").endswith("?") or bool(NEEDS_YOU.search(text)))
     return False
 
 

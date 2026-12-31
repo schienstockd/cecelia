@@ -60,7 +60,7 @@ The test used a throwaway session (Haiku, two one-word turns).
      dir). The record holds the session id, launch cwd, worktree (the newest folder in its transcript that is inside a git checkout, else the `pixi run` folder), branch,
      message, and the time it was parked.
    - Parking a session again updates those fields and keeps its `releases` list (decision 6).
-   - Then it says "parked — close this window".
+   - Then it says "parked — close this window" (since 2026-12-31 it closes by itself after 3 idle hours: `close_done`).
    - It uses no tokens and needs no hook.
 2. **Default message (decided 2026-12-03, autonomy added 2026-12-04):** "go ahead and work through
    the whole arc autonomously, I'm away: commit, open the PR, merge it when green with
