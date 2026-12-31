@@ -75,7 +75,7 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(len(self.filed), 1)
         self.assertIn("\nHit: the push of 111111111, https://x/1", self.filed[0]["text"])
         self.assertEqual(len([c for c in self.calls if c.endswith("/logs")]), 2)   # read once, not every tick
-        self.assertEqual(json.loads(self.path.read_text())["runs"]["push"]["filed"], {"test_done (test_work_list)": 101})
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["runs"]["push"]["filed"], {"test_done (test_work_list)": 101})
 
     def test_a_later_green_run_clears_it_and_a_cancelled_one_does_not(self):
         self.run_of(1, jobs=[("ubuntu — py", "failure", UNITTEST)])
