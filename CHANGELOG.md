@@ -23,7 +23,7 @@ These change results when old work is re-run or re-opened:
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
-- **Neighbour graph** links the cells of frames with few cells. Frames of 2 cells got no links, nor did frames of k cells or fewer with k nearest neighbours (6 by default). Re-run it on sparse movies, then the steps that read it.
+- **Neighbour graph** links cells in frames with few cells. They got none (for kNN, k cells or fewer). Re-run it on sparse movies, then the steps reading it.
 - **Cluster regions** gives cells without neighbours no region. They were put with the evenly mixed neighbourhoods. Re-run it.
 - **Distance to region edge** no longer counts the empty border of a drift-corrected movie as an edge, and fills tears that run through a whole stack. Re-run it on those.
 - **One region edge name on two segmentations** keeps two outlines. Proximity profile divided one's cells by the other's areas. Re-run both edges, then the profile.
