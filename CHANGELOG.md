@@ -62,6 +62,7 @@ These change results when old work is re-run or re-opened:
 - **Step through track flags in the viewer**: Previous / Next in Edit → Tracks opens each with the right tool. *Update measures* says how many it would lose.
 - **One cell tracked twice** is flagged: two tracks that stay within a cell width of each other, usually a cell in pieces. *Remove track* takes the extra one away.
 - **Plots per mouse warn about images that lack a population**, as its mean then covers other images. *Shared images only* leaves them out; Find leads uses it.
+- **Bout duration** (Behaviour, Analysis board): how long contacts or HMM states last, counting those the movie cut off. Cluster tracks takes them under *Bouts*.
 - **Drift correction warns** when Trajectory smoothing left fast motion, such as breathing, in the movie.
 
 ### Changed
@@ -115,6 +116,8 @@ These change results when old work is re-run or re-opened:
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
 - **Methods report counts only the corrections still in your data**: edits a later segmentation or tracking replaced were counted too. Export again (#3204).
 - **Methods report no longer describes old runs with today's method**: what has changed since is left out, or only the run's settings are listed. Export again (#3224).
+- **Track UMAP coloured by a per-track average** was empty. The cluster heatmap shows 0, not a gap, for a state an image lacks.
+- **Cluster tracks on motifs** counts an image without any motif as 0. Its tracks were left out; run it again if you had such images.
 - **Methods parameter table** no longer lists untouched settings of a repeatable group (Cellpose models, AF correction channels) as changed. Export again to update an older report (#2980).
 - **Redrawing a gate marks Cluster tracks results out of date** when they used that population's share. Applies to runs made from now on.
 - **Shape measures with few values** (Euler number) plot as amounts also when the first image or segmentation was measured without them.

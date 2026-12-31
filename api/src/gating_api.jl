@@ -791,6 +791,8 @@ function api_gating_channels(req::HTTP.Request)
             trackAggregates = ["mean", "median", "sum", "qUp", "qLow", "sd"],  # see track_props
             # cluster-tracks features: each track's share of cells in a flow pop (`popfrac:<path>`)
             popFractions = Cecelia.track_pop_fraction_options(img, scope_vn),
+            # …and its bouts of a contact or HMM state (`bouts:<measure>`)
+            boutFeatures = Cecelia.bout_feature_token.(Cecelia.bout_measures(cellobs)),
             clusterSuffixes = tsfx,
             clusterFeatures = _clust_features(tpath, tsfx, tfam; chans_of = Cecelia.run_channel_names(img, scope_vn), own_uid = img.uid),
             clusterMembers  = tmem,         # uIDs clustered together (partOf) that still carry the run
@@ -1399,6 +1401,11 @@ function _cluster_map_values(img, vn, path, feature, n; labels = nothing, suffix
         s = saved === nothing ? nothing : get(saved, feature, nothing)
         s === nothing || return Float32[get(s, Int(l), NaN) for l in labels]
         v = Cecelia.track_pop_fraction_column(img, vn, feature, labels)
+        return v === nothing ? fill(NaN32, n) : Float32.(v)
+    end
+    # a track feature the clustering built from the cells (bouts, `CD4.mean`, a state's share) is in no table either
+    if labels !== nothing && !(feature in Cecelia.col_names(label_props(path)))
+        v = Cecelia.track_feature_column(img, vn, feature, labels)
         return v === nothing ? fill(NaN32, n) : Float32.(v)
     end
     df = try

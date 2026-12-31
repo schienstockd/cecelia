@@ -8,7 +8,7 @@
 import { channelLabel } from './channelNames'
 import { isIntensityColumn } from './measureGroups'
 import { popDisplayLabels } from './popName'
-import { parseCellMeasure } from './cellMeasureLabel'
+import { cellMeasureLabel, parseCellMeasure } from './cellMeasureLabel'
 
 /** The aggregate a newly picked cell measure starts on: robust to a frame or two of flicker. */
 export const TRACK_AGG_DEFAULT = 'median'
@@ -87,4 +87,18 @@ export function popFractionGroup(tokens: readonly string[] | undefined): { title
   const labels = popDisplayLabels(toks.map(path))
   const opts = toks.map(t => ({ label: labels.get(path(t)) ?? path(t), value: t }))
   return opts.length ? [{ title: 'Populations', opts }] : []
+}
+
+/** A Cluster tracks feature token for the bouts of a contact or HMM state: how often a track was in
+ *  it and for how long (`bouts:<measure>`, app/src/tracking/bout_features.jl). */
+export const BOUT_PREFIX = 'bouts:'
+
+/** The "Bouts" chip group for Cluster tracks: one chip per token the server offers (`boutFeatures` from
+ *  `/api/gating/channels`), in the measure's words. Empty → no group. */
+export function boutGroup(tokens: readonly string[] | undefined): { title: string; opts: { label: string; value: string; tip: string }[] }[] {
+  const opts = (tokens ?? []).filter(t => t.startsWith(BOUT_PREFIX)).map(t => {
+    const m = t.slice(BOUT_PREFIX.length)
+    return { label: cellMeasureLabel(m), value: t, tip: 'Bouts per track, their mean and longest (min)' }
+  })
+  return opts.length ? [{ title: 'Bouts', opts }] : []
 }

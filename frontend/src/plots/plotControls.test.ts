@@ -53,6 +53,8 @@ const CASES: [string, PlotKind, PlotDataResponse, object?][] = [
   ['edge', { chartType: 'edge' }, R({ chartType: 'edge', measureType: 'numeric', series: two({ edgeBands: [
     { band: -1, lo: -10, hi: 0, x: -5, n: 3, nObs: 3, mean: 1, sd: 0.5, sem: 0.3, ci95: 0.6 },
     { band: 0, lo: 0, hi: 10, x: 5, n: 3, nObs: 3, mean: 4, sd: 0.5, sem: 0.3, ci95: 0.6 }] }) })],
+  ['survival', { chartType: 'survival' }, R({ chartType: 'survival', measureType: 'numeric', series: two({ n: 3, median: 2, followed: 4, boutCurves: [
+    { unit: '', time: [2], survival: [0.33], atRisk: [3], events: [2], cutAt: [4], median: 2, followed: 4, n: 3 }] }) })],
   ['elbow', { chartType: 'elbow' }, R({ chartType: 'elbow', series: [], curves: ['a', 'b'].map(k => ({ key: k, label: k, points: fit })) })],
 ]
 

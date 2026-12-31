@@ -46,6 +46,8 @@ _is_code_set_name(name::AbstractString) =
     occursin(".cell.edge_piece#", name)     # a region edge's piece number (regionEdge.jl): which piece, never a count
 
 function _is_categorical_col(col, name::AbstractString="")::Bool
+    # name-rule: bouts of a level (`….hmm.state.x.1.nBouts`) are counts and minutes, whatever they are of
+    is_track_bout_col(name) && return false
     # name-rule: cluster/region assignments are always a categorical code set, however many clusters —
     # a high-resolution run can exceed the integer-level cap below, but the codes are never a count.
     # `clusters`/`clusters.{suffix}` (clustPops/clustTracks) and `regions`/`regions.{suffix}`
@@ -60,7 +62,8 @@ function _is_categorical_col(col, name::AbstractString="")::Bool
     # NB `contact_id#` / `aggregate.id` are deliberately NOT matched: those are label identifiers, not
     # measures (they're also filtered out of the measure picker — see plots/obsMeasures.ts).
     occursin(_SPATIAL_NUMERIC_MEASURE, name) && return false
-    nonmissingtype(eltype(col)) <: Real || return true            # String / categorical-encoded
+    T = nonmissingtype(eltype(col))
+    (T === Union{} || !(T <: Real)) && return true                # String / categorical-encoded; all missing = no name in any row
     vals = _finite_vals(col)
     isempty(vals) && return false
     all(v -> v == floor(v), vals) || return false                 # any decimal ⇒ continuous ⇒ numeric
@@ -74,7 +77,7 @@ _f_q(x, q)   = (f = _finite_vals(x); isempty(f) ? NaN : quantile(f, q))
 
 """
     track_props(img; value_name=nothing, cell_measures=String[],
-                categorical=String[], numeric=String[],
+                categorical=String[], numeric=String[], both=String[], bouts=String[],
                 include_motility=true, quantiles=(0.95, 0.05)) -> DataFrame
 
 Per-track property table keyed by `track_id` (one row per track; `track_id > 0` only). Columns:
@@ -84,6 +87,8 @@ aggregates of each requested **cell** column joined by `track_id`:
 - numeric → `{m}.mean / .median / .sum / .qUp / .qLow / .sd`
 - categorical (e.g. `live.cell.hmm.state.*`) → per-category within-track frequency `{m}.{cat}`
 - a base in `both` → the numeric aggregates, plus the frequencies when the detector reads it categorical
+- each column named in `bouts` (`{flag}.boutMean`, `{m}.{cat}.nBouts`, …; `track_bout_cols`) → that bout
+  column (docs/TRACKING.md → *Bouts*). They need the frame order, so nothing computes them unasked
 
 The numeric/categorical split is detected **automatically** from each column's decoded type +
 values (see `_is_categorical_col`): strings (e.g. `hmm.transitions = "1.3"`) and integer code sets
@@ -97,6 +102,7 @@ Compute-on-read; nothing persisted. Ports R `tracksInfo`.
 """
 function track_props(img::CciaImage; value_name::Union{AbstractString,Nothing}=nothing,
                      cell_measures=String[], categorical=String[], numeric=String[], both=String[],
+                     bouts=String[],
                      include_motility::Bool=true,
                      quantiles::Tuple{Float64,Float64}=(0.95, 0.05))::DataFrame
     vn = resolve_value_name(img, value_name)
@@ -115,15 +121,20 @@ function track_props(img::CciaImage; value_name::Union{AbstractString,Nothing}=n
     is_tracked(img; value_name = vn) || return DataFrame(track_id = Int[], num_cells = Int[], label = Int[])
 
     # read tracked cells: track_id + requested measures (label-keyed)
-    cols = unique(vcat("track_id", cell_measures))
+    lp = label_props(img; value_name=vn)
+    bout_reads = isempty(bouts) ? String[] : _track_bout_reads(lp, bouts)
+    cols = unique(vcat("track_id", cell_measures, bout_reads))
     # A `var` column (morphology / intensity, by raw or channel name) is a QUANTITY, never a code set
     # (`_is_var_measure`). Without it an integer morphology with few levels (`euler_number_mesh`) got
     # `{m}.{level}` frequencies instead of `{m}.median`, and a track gate on its median read an absent
     # column. The few-integer-levels heuristic stays for `obs` (HMM states, cluster codes).
     var_cols = _var_measure_set(img, vn)
-    cell = label_props(img; value_name=vn) |> lp -> select_cols(lp, cols) |> as_df
+    cell = select_cols(lp, cols) |> as_df
     "track_id" in names(cell) || return DataFrame(track_id = Int[], num_cells = Int[], label = Int[])
     keep = is_track_id.(cell[!, "track_id"])
+    # bouts read the whole table: a cell without a track still tells whether its frame held a target
+    bout_table = isempty(bout_reads) ? nothing : track_bout_table(cell, bouts; time_col = first(temporal_columns(lp)),
+                                                                  time_step = img_physical_sizes(img)[2])
     cell = cell[keep, :]
     cell[!, :track_id] = Int.(cell[!, "track_id"])
 
@@ -172,6 +183,8 @@ function track_props(img::CciaImage; value_name::Union{AbstractString,Nothing}=n
         end
     end
 
+    bout_table === nothing || (out = leftjoin(out, bout_table, on=:track_id))
+
     if include_motility
         tpath = img_track_props_path(img, vn)
         if isfile(tpath)
@@ -183,6 +196,15 @@ function track_props(img::CciaImage; value_name::Union{AbstractString,Nothing}=n
 
     out[!, :label] = out[!, :track_id]         # engine membership is by-`label`
     out
+end
+
+# The cell columns the named bout columns are built from, plus the frame column; none when no base exists.
+function _track_bout_reads(lp, bouts)::Vector{String}
+    time_col = temporal_columns(lp)
+    has = Set(col_names(lp; data_type=:obs))
+    bases = track_cell_measures(bouts, (); cell_cols=has)
+    (isempty(bases) || isempty(time_col)) && return String[]
+    vcat(reduce(vcat, (bout_read_cols(b, has) for b in bases)), first(time_col))
 end
 
 """
@@ -244,7 +266,8 @@ With `cell_cols` (the cell measures that exist, or the bases a caller selected) 
 of them that `col` extends by `.{suffix}` — exact, so a category that itself contains a dot (the
 cross-model hybrid `1.2_3.4`) still maps home, and a per-cell column (`live.cell.hmm.state.movement`
 asked of a cell-grained read) maps to nothing rather than to a phantom base. Without `cell_cols` the
-rule is by name alone: a numeric aggregate suffix (`.mean|.median|.sum|.qUp|.qLow|.sd`) is stripped,
+rule is by name alone: a numeric aggregate suffix (`.mean|.median|.sum|.qUp|.qLow|.sd`) is stripped, a
+bout suffix (`.nBouts|.boutMean|.boutMax|.nCensored`) too and then, unless a flag is left, its level;
 otherwise the text before the last dot is the base.
 
 Both directions use it: `track_cell_measures` (columns a plot/gate names → bases to aggregate) and
@@ -264,6 +287,7 @@ function track_aggregate_base(col::AbstractString, direct;
     end
     hit = findfirst(s -> endswith(c, s), _TRACK_NUM_AGG_SUFFIXES)
     hit !== nothing && return c[1:end-ncodeunits(_TRACK_NUM_AGG_SUFFIXES[hit])]   # strip `.agg`
+    is_track_bout_col(c) && (c = String(chopsuffix(c, _bout_suffix(c))); is_flag_measure(c) && return c)
     idx = findlast('.', c)                                                          # `{base}.{cat}` → base
     idx === nothing ? nothing : c[1:prevind(c, idx)]
 end
@@ -276,7 +300,8 @@ Per-track tables pooled across a set (`pop_df_multi`, `vcat(...; cols=:union)`):
 column there and its tracks read `missing`. That is a measured share of 0 — the track spent no time in
 the level — not a value that could not be computed. Sets it to 0.0 on every row where the base was
 measured (another of its share columns has a value); a row with none of them (the base is absent on
-that image, or the track had no cells) stays `missing`. Numeric aggregates (`.mean` …) are untouched.
+that image, or the track had no cells) stays `missing`. Numeric aggregates (`.mean` …) and bout columns
+are untouched: neither is a share.
 `bases` / `direct` as in `track_aggregate_base`.
 """
 function fill_absent_level_shares!(df::DataFrame, bases, direct)
@@ -284,7 +309,7 @@ function fill_absent_level_shares!(df::DataFrame, bases, direct)
     for c in names(df)
         b = track_aggregate_base(c, direct; cell_cols = bases)
         b === nothing && continue
-        c[ncodeunits(b)+1:end] in _TRACK_NUM_AGG_SUFFIXES && continue
+        (c[ncodeunits(b)+1:end] in _TRACK_NUM_AGG_SUFFIXES || is_track_bout_col(c)) && continue
         push!(get!(by_base, b, String[]), c)
     end
     has(v) = !(v isa Missing) && !(v isa Real && !isfinite(v))
@@ -298,6 +323,47 @@ function fill_absent_level_shares!(df::DataFrame, bases, direct)
     df
 end
 
+# Those of `cols` that are the share of a level no tracked cell of this segmentation is in: a measured 0. Its
+# base was measured here and reads as a code set, decided as `track_props` decides it (a base that is a
+# quantity on this image has no shares, so its levels stay without a value).
+function _zero_share_cols(img, vn, cols)::Vector{String}
+    isempty(cols) && return String[]
+    has = Set{String}(col_names(label_props(img; value_name = vn); data_type = :obs))
+    base = Dict{String,String}()
+    "track_id" in has && for c in cols
+        b = track_aggregate_base(c, (); cell_cols = has)
+        (b === nothing || is_track_bout_col(c) || c[ncodeunits(b)+1:end] in _TRACK_NUM_AGG_SUFFIXES) || (base[c] = b)
+    end
+    isempty(base) && return String[]
+    bases = unique(values(base))
+    cell = select_cols(label_props(img; value_name = vn), vcat("track_id", bases)) |> as_df
+    keep = is_track_id.(cell[!, "track_id"])
+    codes = Set(b for b in bases if _is_categorical_col(cell[keep, b], b))
+    String[c for c in cols if get(base, c, "") in codes]
+end
+
+"""
+    fill_unseen_level_shares!(df, imgs) -> df
+
+`fill_absent_level_shares!` for a frame that holds only some columns, or an image where no level occurs at
+all (no cell in any motif): asks each segmentation's cell table (`_zero_share_cols`). `df` has
+`uID` and `value_name`; one read from a single image has no `uID`.
+"""
+function fill_unseen_level_shares!(df::DataFrame, imgs)
+    (nrow(df) == 0 || isempty(imgs) || !("value_name" in names(df))) && return df
+    by_uid = Dict(img.uid => img for img in imgs); set_read = "uID" in names(df)
+    for g in groupby(df, set_read ? [:uID, :value_name] : [:value_name]; sort = false)
+        gone = [c for c in names(df) if any(ismissing, g[!, c])]
+        img = set_read ? get(by_uid, string(first(g.uID)), nothing) : first(imgs)
+        (img === nothing || isempty(gone)) && continue
+        for c in _zero_share_cols(img, string(first(g.value_name)), gone)
+            col = g[!, c]                                       # a view: writes land in `df`
+            for i in eachindex(col); ismissing(col[i]) && (col[i] = 0.0); end
+        end
+    end
+    df
+end
+
 """
     track_cell_measures(cols, motility_cols; cell_cols=nothing) -> Vector{String}
 
@@ -305,7 +371,8 @@ Inverse of `track_props`'s column naming: given desired **track-property** colum
 axis or a gate's channels) and the set of motility columns (free from `{vn}__tracks.h5ad`), return
 the base **cell** measures that must be aggregated to produce them — i.e. the `cell_measures` to hand
 `track_props`/`pop_df(…, "track")`. A motility column (or `track_id`/`label`/`num_cells`
-bookkeeping) needs no aggregation; `{base}.mean|median|sum|qUp|qLow|sd` → `base`; any other
+bookkeeping) needs no aggregation; `{base}.mean|median|sum|qUp|qLow|sd` → `base`; a bout column
+(`{base}[.{cat}].nBouts`) → `base`, whose bouts `track_props` builds only when handed the column too; any other
 `{base}.{cat}` (a categorical within-track frequency) → `base`. Lets the gating API request exactly
 the per-track aggregates an axis needs without enumerating every measure×aggregate. Per column the rule
 is `track_aggregate_base` (pass `cell_cols` for the exact, existence-checked form); for an image,
@@ -348,11 +415,11 @@ the `numeric` override to hand `track_props` beside `cell_measures = bases`. Ask
 already says the base is a quantity; left to `_is_categorical_col`, a small-integer obs base reads as a
 code set on some images, `track_props` emits `{base}.{level}` there, and the requested column is simply
 absent on those images. A base also named by a category frequency (`{base}.{level}`) is
-`track_both_bases`'. `nothing` / empty `cols` → none.
+`track_both_bases`'; a bout column says nothing about it. `nothing` / empty `cols` → none.
 """
 function track_numeric_bases(cols, bases)::Vector{String}
     (cols === nothing || isempty(cols)) && return String[]
-    want = String.(collect(cols))
+    want = filter(!is_track_bout_col, String.(collect(cols)))
     out = String[]
     for b in String.(collect(bases))
         named = filter(c -> startswith(c, b * "."), want)
@@ -373,7 +440,7 @@ either override alone leaves one gate's column absent (an empty population, no e
 """
 function track_both_bases(cols, bases)::Vector{String}
     (cols === nothing || isempty(cols)) && return String[]
-    want = String.(collect(cols))
+    want = filter(!is_track_bout_col, String.(collect(cols)))
     out = String[]
     for b in String.(collect(bases))
         named = filter(c -> startswith(c, b * "."), want)

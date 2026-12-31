@@ -218,6 +218,20 @@ function api_plot_attrs(req::HTTP.Request)
                                       for (n, vals) in attr_value_counts(picked)]))
 end
 
+# The images a plot request covers, as `(image, uid)`: a set's (narrowed to `imageUids`, in set order), or
+# the one image. Returns `(pairs, error response or nothing)`.
+function _plot_image_pairs(body, proj, set_uid::AbstractString)
+    if isempty(set_uid)
+        img, err = _gating_image(proj, string(get(body, "imageUid", "")))
+        return err === nothing ? ([(img, img.uid)], nothing) : (nothing, err)
+    end
+    obj = init_object(proj, set_uid)
+    obj isa CciaSet || return nothing, _gerr(400, "setUid is not a set: $set_uid")
+    want = Set(string.(get(body, "imageUids", obj.image_uids)))
+    pairs = [(im, uid) for (im, uid) in zip(obj._images, obj.image_uids) if uid in want]
+    isempty(pairs) ? (nothing, _gerr(400, "no matching images")) : (pairs, nothing)
+end
+
 # "Measure along the edge" (chartType "edge", app/src/plotting/edge_profile.jl): the picked populations'
 # measure binned by signed distance to a regionEdge run. Body adds `suffix` (the run), `bandWidth` (µm),
 # `maxDist` (µm per side, optional) and `edgeWeight` ("track" | "cell").
@@ -229,17 +243,8 @@ function _api_edge_profile(body, proj, pop_type, targets, measure, scope, group_
     w in ("track", "cell") || return _gerr(400, "edgeWeight must be track or cell")
     try
         set_uid = string(get(body, "setUid", ""))
-        pairs = if !isempty(set_uid)
-            obj = init_object(proj, set_uid)
-            obj isa CciaSet || return _gerr(400, "setUid is not a set: $set_uid")
-            want = Set(string.(get(body, "imageUids", obj.image_uids)))
-            [(im, uid) for (im, uid) in zip(obj._images, obj.image_uids) if uid in want]
-        else
-            img, err = _gating_image(proj, string(get(body, "imageUid", "")))
-            err === nothing || return err
-            [(img, img.uid)]
-        end
-        isempty(pairs) && return _gerr(400, "no matching images")
+        pairs, err = _plot_image_pairs(body, proj, set_uid)
+        err === nothing || return err
         attr_map = isempty(set_uid) || isempty(group_attrs) ? nothing :
                    image_attr_groups(first.(pairs), last.(pairs), group_attrs)
         result = edge_profile_data(first.(pairs), last.(pairs), pop_type, targets;
@@ -248,6 +253,28 @@ function _api_edge_profile(body, proj, pop_type, targets, measure, scope, group_
                                    max_dist = (md === nothing || md == 0) ? nothing : (md isa Real ? Float64(md) : NaN),
                                    weighting = Symbol(w), scope = isempty(set_uid) ? :summarised : scope,
                                    attr_map = attr_map, attr_order = group_order)
+        return 200, JSON3.write(_json_safe(result))
+    catch e
+        return _gerr(400, sprint(showerror, e))
+    end
+end
+
+# How long bouts last, as survival curves (app/src/plotting/bout_duration.jl). `statUnit` image / replicate
+# draws one curve per unit; a single image has one unit, so its bouts are pooled.
+function _api_bout_duration(body, proj, pop_type, targets, measure, scope, stat_unit, replicate_attrs, group_attrs, group_order)
+    targets === nothing && return _gerr(400, "series required (select populations to plot)")
+    measure === nothing && return _gerr(400, "measure required")
+    try
+        set_uid = string(get(body, "setUid", ""))
+        pairs, err = _plot_image_pairs(body, proj, set_uid)
+        err === nothing || return err
+        imgs, uids = first.(pairs), last.(pairs); cross = !isempty(set_uid)
+        result = bout_duration_data(imgs, uids, pop_type, targets; measure = measure,
+                                    scope = cross ? scope : :summarised,
+                                    stat_unit = cross && stat_unit != :individual ? :image : :individual,
+                                    unit_map = cross && stat_unit == :replicate ? design_replicates(imgs, uids, replicate_attrs) : nothing,
+                                    attr_map = cross && !isempty(group_attrs) ? image_attr_groups(imgs, uids, group_attrs) : nothing,
+                                    attr_order = group_order)
         return 200, JSON3.write(_json_safe(result))
     catch e
         return _gerr(400, sprint(showerror, e))
@@ -390,17 +417,8 @@ function api_plot_data(body_bytes::Vector{UInt8})
         sfx = string(something(get(body, "suffix", ""), ""))
         try
             set_uid_m = string(get(body, "setUid", ""))
-            pairs = if !isempty(set_uid_m)
-                obj = init_object(proj, set_uid_m)
-                obj isa CciaSet || return _gerr(400, "setUid is not a set: $set_uid_m")
-                want = Set(string.(get(body, "imageUids", obj.image_uids)))
-                [(im, uid) for (im, uid) in zip(obj._images, obj.image_uids) if uid in want]
-            else
-                img, err = _gating_image(proj, string(get(body, "imageUid", "")))
-                err === nothing || return err
-                [(img, img.uid)]
-            end
-            isempty(pairs) && return _gerr(400, "no matching images")
+            pairs, err = _plot_image_pairs(body, proj, set_uid_m)
+            err === nothing || return err
             attr_map = isempty(group_attrs) ? nothing : image_attr_groups(first.(pairs), last.(pairs), group_attrs)
             result = image_metric_summary(first.(pairs), last.(pairs), image_metric, chart;
                                           measure = measure, suffix = sfx,
@@ -435,6 +453,8 @@ function api_plot_data(body_bytes::Vector{UInt8})
     end
 
     chart == "edge" && return _api_edge_profile(body, proj, pop_type, targets, measure, scope, group_attrs, group_order)
+    chart == "survival" && return _api_bout_duration(body, proj, pop_type, targets, measure, scope, stat_unit,
+                                                     replicate_attrs, group_attrs, group_order)
 
     set_uid = string(get(body, "setUid", ""))
     try

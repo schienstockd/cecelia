@@ -80,6 +80,26 @@ end
     rm(proj.root; recursive = true)
 end
 
+@testset "Chain from history — a state picked only under Bouts is still read from its HMM run" begin
+    proj, uids = _history_project("t" => "RFtn9f_TKufLV")
+    img = init_object(proj.uid, uids["t"])
+    log = read_run_log(img)
+    for e in log                                     # the same clustering, its state shares picked as bouts instead
+        e["fun"] == "clustTracks.cluster" || continue
+        e["params"]["clusterMeasures"] = [startswith(string(m), "live.cell.hmm.state.") ? "bouts:$m" : m
+                                          for m in e["params"]["clusterMeasures"]
+                                          if !startswith(string(m), "live.cell.hmm.transitions.")]     # would link it too
+    end
+    write(Cecelia.run_log_path(img._dir), JSON3.write(log))
+    r = chain_from_history(proj, [uids["t"]])
+    clu = only(f for f in r["finalOutputs"] if f["fn"] == "clustTracks.cluster")
+    r = chain_from_history(proj, [uids["t"]]; keep = [clu["id"]])
+    hmm = only(_hnode(r, "behaviour.hmm"))
+    @test hmm["params"]["colName"] == "movement_3"
+    @test _hedge(r, hmm["id"], only(_hnode(r, "clustTracks.cluster"))["id"])
+    rm(proj.root; recursive = true)
+end
+
 @testset "Chain from history — a run picker reads the namespace its task writes" begin
     # Proximity profile's edge picker lists Region edge runs (`field: regionEdgeSuffixes`); the run it
     # names lives in the namespace Region edge writes, or the two steps are never wired

@@ -1,8 +1,9 @@
 # Motility metrics from the Pizzagalli / Cabini / Wortel review — plan
 
 > **Status: in progress (2026-10-31).** P0 done; P1 (#1862), P4 (#1865) and P2 (#1868) merged;
-> P3 not started — scope grew, see *P3 — what building it actually takes*. P5 (behaviour around a
-> contact) added 2026-12-31. Build order: P3a, then P5, then P3b. Plan branch history:
+> P3a built (2026-12-31; rules in `docs/TRACKING.md` → *Bouts*) without Decision 1b and without motifs: a motif's
+> run is made of windows of a set length, so it follows *Window* and *Top K motifs*, not the cell. P3b not started.
+> P5 (behaviour around a contact) added 2026-12-31. Build order: P5, then P3b. Plan branch history:
 > `docs/motility-metrics-plan`.
 
 ## Goal
@@ -54,7 +55,7 @@ No bouts anywhere. Decision 1b makes these first-class.
    population (`live.cell.speed < 2 µm/min`, gated by the user) carries the threshold. The measure is
    the generic **dwell** summary of a per-cell flag or state per track: fraction of time, number of
    bouts, mean and longest bout (minutes), and censoring counts. The same summary gives **contact
-   bouts** (`contact#<target>`), and **HMM / motif state dwell** (the state column) — three users,
+   bouts** (`contact#<target>`), and **HMM state dwell** (the state column; not motifs, see *Status*) — three users,
    so one implementation (rule of three). Follows the "question in the population" rule; folds in
    the BEHAV3D audit's run-length takeaway; supersedes `BEHAVIOUR_READOUT_PLAN.md` P2's arrest item
    and its open question 4. The fraction alone already exists: `track_props` gives
@@ -105,7 +106,7 @@ No bouts anywhere. Decision 1b makes these first-class.
    (`{m}.mean/.median/…` for numeric, `{m}.{cat}` frequency for categorical). It is the source for
    track gating and per-track plots, and it never goes stale. Dwell becomes a third aggregate family
    there: for a 0/1 flag (`contact#`, `is.aggregate`) and for each category of a categorical column
-   (`hmm.state`, `motif.class`) it adds `{m}[.{cat}].nBouts / .boutMean / .boutMax / .nCensored`.
+   (`hmm.state`, not `motif.class`) it adds `{m}[.{cat}].nBouts / .boutMean / .boutMax / .nCensored`.
    Bout lengths are in minutes, so the frame interval has to reach `track_props`. The suffixes are
    registered next to `_TRACK_NUM_AGG_SUFFIXES` so `track_aggregate_base` keeps inverting the
    names. **Arrest** needs population membership as a per-cell flag. ✋ Either `track_props` gains a
@@ -265,7 +266,7 @@ The plan treated P3 as "a suffix family in `track_props`". Reading the read path
    channels endpoint to list dwell columns for flag/categorical obs, and the axis picker to show them
    (`frontend/src/utils/measureGroups.ts` grouping). Arrest via a gated population (answered Q2) adds
    population membership as flag columns (`pop_membership_fetch`) and a picker entry per population.
-Split into P3a (1 + 2 + clustering-picker exposure, contacts/HMM/motif, and the Kaplan–Meier plot of
+Split into P3a (1 + 2 + clustering-picker exposure, contacts and HMM states, and the Kaplan–Meier plot of
 Decision 9) and P3b (gate-axis picker + population-membership flags for arrest). P3b changes the gating
 UI — needs the maintainer's eyes. Since then `popfrac:<path>` (`track_pop_fractions`,
 `tracking/track_classes.jl`) has shipped a track's share of cells in a population, so P3b reuses its

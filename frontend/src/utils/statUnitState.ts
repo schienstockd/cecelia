@@ -44,7 +44,9 @@ export const STAT_UNIT_CHARTS = ['boxplot', 'violin', 'strip', 'bar'] as const
  * and the design's replicate pools them, so n counts mice as on every other plot.
  */
 export function statUnitApplies(o: { crossImage: boolean; imageMetric: boolean; composition: boolean; chartType: string }): boolean {
-  return o.crossImage && !o.imageMetric && !o.composition && (STAT_UNIT_CHARTS as readonly string[]).includes(o.chartType)
+  // a survival curve has no points, but its bouts are pooled or kept per image all the same
+  return o.crossImage && !o.imageMetric && !o.composition &&
+    (o.chartType === 'survival' || (STAT_UNIT_CHARTS as readonly string[]).includes(o.chartType))
 }
 export const DEFAULT_IMAGE_AGG: ImageAgg = 'mean'
 

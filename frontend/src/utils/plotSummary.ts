@@ -14,6 +14,7 @@
 // when it was cut. Pure ⇒ tested.
 
 import type { PlotDataResponse, PlotSeries } from '../plots/types'
+import { boutSeriesText } from './boutDuration'
 import { stalePopsWords } from './statUnitState'
 
 export const SUMMARY_MAX_CHARS = 12_000
@@ -21,7 +22,11 @@ export const SUMMARY_MAX_CHARS = 12_000
 const num = (v: number | undefined): string =>
   v == null || !Number.isFinite(v) ? '' : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toPrecision(3)
 
-function statOf(s: PlotSeries, categories: string[] | undefined): string {
+type Noun = { one: string; many: string }
+
+function statOf(s: PlotSeries, categories: string[] | undefined, noun: Noun | null): string {
+  // a survival curve has no quartiles, and may not reach its median
+  if (s.boutCurves) return boutSeriesText(s, noun) + (noun && s.median != null ? `, the median of the ${noun.many}' own medians` : '')
   if (s.median != null) return `n=${s.n ?? ''} median=${num(s.median)} q1=${num(s.q1)} q3=${num(s.q3)}`
   if (s.value != null)  return `n=${s.n ?? ''} mean=${num(s.value)}${s.sd != null ? ` sd=${num(s.sd)}` : ''}`
   if (s.values && categories?.length) {
@@ -31,8 +36,10 @@ function statOf(s: PlotSeries, categories: string[] | undefined): string {
   return s.n != null ? `n=${s.n}` : ''
 }
 
-/** The plot as text. `imageName(uid)` names an image (the uid rides along — refs cite it). */
-export function plotSummaryText(r: PlotDataResponse, imageName: (uid: string) => string = u => u): string {
+/** The plot as text. `imageName(uid)` names an image (the uid rides along — refs cite it); `noun` = what one
+ *  dot or curve is, when the plot has one per image or replicate. */
+export function plotSummaryText(r: PlotDataResponse, imageName: (uid: string) => string = u => u,
+                                noun: Noun = { one: 'image', many: 'images' }): string {
   if (r.chartType === 'matrix' || !r.series?.length) return ''
   const head = [`measure: ${r.measure || '(population counts)'}`, `chart: ${r.chartType}`,
                 r.scope ? `scope: ${r.scope === 'summarised' ? 'pooled across images' : 'one series per image'}` : '',
@@ -41,7 +48,7 @@ export function plotSummaryText(r: PlotDataResponse, imageName: (uid: string) =>
   for (const s of r.series) {
     const img = s.uID ? `${imageName(s.uID)} (${s.uID})` : 'all'
     const pop = s.pop.startsWith(s.value_name) ? s.pop : `${s.value_name}${s.pop}`   // `pop` is manager-form (vn + path)
-    lines.push(`${pop} | ${img} | ${s.group || '-'} | ${statOf(s, r.categories)}`)
+    lines.push(`${pop} | ${img} | ${s.group || '-'} | ${statOf(s, r.categories, r.statUnit === 'image' ? noun : null)}`)
   }
   const u = r.unevenImages
   if (u) lines.push(`${u.images.length} images hold only some of a replicate's series (${u.leftOut ? 'left out' : 'still averaged in'})`)

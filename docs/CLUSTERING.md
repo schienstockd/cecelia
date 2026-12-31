@@ -98,8 +98,10 @@ The method is the task's `methodsText` (`cluster.json`). Below it:
 - **States and codes.** Text, and whole-number columns with up to 20 different values that aren't shape or intensity
   measures, enter as one share per value. That is decided per image. The share is of all the track's cells, those without a
   state included: the first frames of a track have no HMM state, so a short track's shares sum to less. A state that
-  never occurs on an image is a share of 0 there. Contact and aggregate flags count as numbers.
+  never occurs on an image is a share of 0 there. For motifs, a track too short for the window, never looked at, is 0 too. Contact and aggregate flags count as numbers.
 - **Population shares.** A picked population that is missing on an image stops the run.
+- **Bouts.** A contact or HMM state picked under *Bouts* enters as number of bouts, mean and longest bout in minutes, per
+  state ([`TRACKING.md`](TRACKING.md) → *Bouts*). A track never in it is 0 in all three; a track it was not measured on is left out.
 - **Missing measures.** A measure that one image lacks leaves out all its tracks; the log gives the count. A picked
   measure that no image has stops the run, and the log names it.
 - **Images without the segmentation.** An image whose tracks aren't in the picked populations is skipped with a

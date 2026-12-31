@@ -26,7 +26,7 @@ export const PLOT_SKETCH_KINDS = [
   'states', 'motif', 'movementPatterns', 'contacts', 'stateSignature', 'transitions', 'clusters', 'umap',
   'gate', 'image', 'tracksStar', 'trackLanes', 'trackCard', 'motifCard', 'statesCard', 'masks',
   'stateCount', 'trackCheck', 'planes', 'probability', 'curve', 'regions', 'popPositions',
-  'proximityBands', 'proximityWaves', 'proximityOrder', 'proximityImages', 'edgeProfile', 'generic',
+  'proximityBands', 'proximityWaves', 'proximityOrder', 'proximityImages', 'edgeProfile', 'survival', 'generic',
   'filmstrip', 'figure', 'clusterStates', 'clusterTransitions', 'popTree', 'resultFiles', 'scratch',
 ] as const
 export type PlotSketchKind = typeof PLOT_SKETCH_KINDS[number]
@@ -252,6 +252,10 @@ const ART: Record<PlotSketchKind, () => SketchShape[]> = {
   edgeProfile: () => [{ el: 'rect', x: 6, y: 8, w: 42, h: 42, cls: 'fill-acc' },
     path('dim', 'M6 50 L90 50'), path('ink dash', 'M48 6 L48 54'),
     path('acc thick', 'M8 16 C30 16 40 20 48 30 C56 40 66 44 88 44')],
+  // bout duration: two groups' shares still going, dropping in steps over time
+  survival: () => [path('dim', 'M8 8 L8 50 L90 50'),
+    path('acc thick', 'M8 12 L18 12 L18 24 L28 24 L28 36 L42 36 L42 45 L60 45'),
+    path('ink thick', 'M8 12 L32 12 L32 19 L52 19 L52 27 L74 27 L74 33 L88 33')],
   // the image as a row of frames, the cell moving through them
   filmstrip: () => [3, 26, 49, 72].flatMap((fx, i) => [frame(fx, 12, 21, 32),
     ...placed([path('acc fill-acc', BLOB)], fx - 6 + i * 1.2, 16 - i * 2.5, 0.32)]),

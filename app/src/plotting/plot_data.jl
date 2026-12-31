@@ -1514,6 +1514,7 @@ function _matrix_agg(df::DataFrame; mode::AbstractString,
     if mode == "profile"
         ms = String[String(m) for m in measures if String(m) in names(df)]
         isempty(ms) && error("plot_summary_data: matrix profile needs at least one measure column present in the data")
+        bouts_as_features!(df, ms)     # as the clusters were built: a track never inside is 0 min, not left out
         levels = String[]; seen = Set{String}()
         for k in catkeys; (k === nothing || k in seen) || (push!(levels, k); push!(seen, k)); end
         levels = _sort_cats(levels)
@@ -1832,6 +1833,7 @@ function _matrix_cols(measures, measure, category)
     c = String[]
     if measures !== nothing
         append!(c, String[String(m) for m in measures])
+        append!(c, bout_count_cols(measures))       # a profile reads bout lengths as clustering did
     elseif measure !== nothing
         push!(c, String(measure))
     end
@@ -1958,6 +1960,7 @@ end
 # when today's gates give other shares — the panel says so.
 function _freeze_cluster_shares!(df, imgs, pop_type, sfx)::Bool
     (_is_cluster_pop_type(pop_type) && is_track_grained(pop_type)) || return false
+    fill_unseen_level_shares!(df, imgs)     # as clustered: a state no cell of an image is in is a share of 0
     freeze_run_pop_fractions!(df, imgs, sfx; pop_type = pop_type)
 end
 

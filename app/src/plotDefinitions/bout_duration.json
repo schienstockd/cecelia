@@ -1,0 +1,25 @@
+{
+  "id": "bout_duration",
+  "label": "Bout duration",
+  "category": "profiles",
+  "sketch": "survival",
+  "answers": "How long does a contact or a state last?",
+  "modules": {
+    "behaviourAnalysis": ["live", "track", "trackclust"]
+  },
+  "family": "summary",
+  "chartTypes": ["survival"],
+  "whiteboardCompatible": true,
+  "dataSource": {
+    "popTypes": [
+      { "popType": "live",       "granularity": "cell", "label": "Tracked" },
+      { "popType": "track",      "granularity": "cell", "label": "Tracked (gated)" },
+      { "popType": "trackclust", "granularity": "cell", "label": "Track clusters" }
+    ],
+    "obsMeasurePatterns": [
+      { "match": "cell.contact#" },
+      { "match": "live.cell.hmm.state." }
+    ]
+  },
+  "scopeModes": ["per_image", "summarised", "by_attr"]
+}

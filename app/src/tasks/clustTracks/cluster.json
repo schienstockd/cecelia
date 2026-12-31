@@ -76,7 +76,7 @@
       "popType": "track",
       "multiple": true,
       "default": [],
-      "tip": "A cell measure enters as six values per track, a state as its share of the cells"
+      "tip": "Cell measures enter as six values per track, states as shares, bouts as number and minutes"
     },
     {
       "key": "minTracklength",

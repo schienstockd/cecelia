@@ -94,10 +94,11 @@ end
 
 The tracks as a TrackMate "spots in tracks" CSV (`TRACK_ID`, `FRAME` 0-based, `POSITION_X/Y` in µm), the
 `trackmate` template of the `ccia-importTracks` plugin. Track ids are the 1-based index into `tracks`.
-`order` permutes the ROWS (the row-shuffle invariance); the content is the same.
+`order` permutes the ROWS (the row-shuffle invariance); the content is the same. A frame at NaN is one
+the cell was not detected in, and gets no row.
 """
 function tracks_csv(path::AbstractString, tracks::Vector{PlantedTrack}; order = nothing)
-    rows = [(i, t - 1, tr.xy[t, 1], tr.xy[t, 2]) for (i, tr) in enumerate(tracks) for t in axes(tr.xy, 1)]
+    rows = [(i, t - 1, tr.xy[t, 1], tr.xy[t, 2]) for (i, tr) in enumerate(tracks) for t in axes(tr.xy, 1) if isfinite(tr.xy[t, 1])]
     isnothing(order) || (rows = rows[order(length(rows))])
     open(path, "w") do io
         println(io, "TRACK_ID,FRAME,POSITION_X,POSITION_Y")
