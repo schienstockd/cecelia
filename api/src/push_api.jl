@@ -62,7 +62,7 @@ function api_push_target_get(req::HTTP.Request)
     path = _push_target_path(uid)
     isfile(path) || return 200, JSON3.write((; paired = false))
     record = try
-        JSON3.read(read(path, String), Dict{String,Any})
+        Cecelia.read_state_json(path; as = Dict{String,Any})
     catch e
         # An unreadable record is treated as unpaired (self-heal via the next auto-pair) rather
         # than a 500 — a corrupt sidecar shouldn't break the chip render, and it'll be
@@ -149,7 +149,7 @@ function api_push_target_probe(body_bytes::Vector{UInt8})
     path = _push_target_path(uid)
     isfile(path) || return 200, JSON3.write((; ok = true, paired = false, alive = false))
     record = try
-        JSON3.read(read(path, String), Dict{String,Any})
+        Cecelia.read_state_json(path; as = Dict{String,Any})
     catch
         # Unreadable record ⇒ treat as unpaired (self-heal on next auto-pair). Symmetric with GET.
         return 200, JSON3.write((; ok = true, paired = false, alive = false))

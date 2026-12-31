@@ -718,6 +718,23 @@ function _dir_has_git_marker(dir::AbstractString)::Bool
     return false
 end
 
+# The text of a state file another task or process may be replacing (`write_atomic`) right now. Windows
+# refuses to open a file while it is being replaced ("Permission denied"), so there a refused open is
+# tried again for up to about 0.6 s. Any other error, and a refusal elsewhere, is thrown at once.
+# `read_file`, `windows` and `wait` are for tests.
+function _read_state_text(path::AbstractString; read_file = p -> read(p, String),
+                          windows::Bool = Sys.iswindows(), wait = sleep)::String
+    for delay in (0.01, 0.02, 0.04, 0.08, 0.16, 0.32)
+        try
+            return read_file(path)
+        catch e
+            (windows && e isa SystemError && e.errnum == Libc.EACCES) || rethrow()
+        end
+        wait(delay)
+    end
+    read_file(path)
+end
+
 """
     read_state_json(path; as = nothing) -> parsed
 
@@ -726,10 +743,13 @@ Read + parse a state file, **naming the file** if it doesn't parse. JSON3's own 
 user nothing they can act on. `_load_set` has no per-image guard, so one unreadable image ccid.json
 fails the whole project load; when that happens the message has to say which file and what to do.
 
+Waits out a replacement in progress on Windows (`_read_state_text`), so read a file that a running
+task rewrites (`run.json`) with this, not `JSON3.read(read(path, String))`.
+
 Pass `as` for a typed parse (`JSON3.read(s, T)`); the default is JSON3's untyped read.
 """
 function read_state_json(path::AbstractString; as = nothing)
-    contents = read(path, String)
+    contents = _read_state_text(path)
     try
         isnothing(as) ? JSON3.read(contents) : JSON3.read(contents, as)
     catch e

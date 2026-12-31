@@ -171,7 +171,7 @@ Load a chain template from `<project>/settings/chains/<name>.json`.
 function load_chain_template(proj::CciaProject, name::String)::ChainTemplate
     path = _template_path(proj, name)
     isfile(path) || error("Chain template not found: $path")
-    chain_template_from_raw(JSON3.read(read(path, String)); name = name)
+    chain_template_from_raw(read_state_json(path); name = name)
 end
 
 """
