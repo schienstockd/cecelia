@@ -20,10 +20,10 @@ function _neighbours_qc_findings(n_cells::Integer, n_edges::Integer, isolated_fr
             "The selection had no cells to build a neighbour graph from — check the population."))
     elseif n_edges == 0
         push!(findings, qc_finding("warn", "spatial.no_edges", "No neighbours found",
-            "Raise the radius above the cell spacing, or use a kNN graph. On a movie, frames with few cells get no links (kNN: k cells or fewer)."))
+            "Raise the radius above the cell spacing, or use a kNN graph. On a movie, a cell alone in its frame has no links."))
     elseif isolated_frac >= 0.5
         push!(findings, qc_finding("warn", "spatial.many_isolated", "Over half of cells have no neighbours",
-            "$(round(Int, isolated_frac * 100))% of cells have no links. Raise the radius, or use a kNN graph. On a movie, frames with few cells get none (kNN: k cells or fewer)."))
+            "$(round(Int, isolated_frac * 100))% of cells have no links. Raise the radius, or use a kNN graph. On a movie, a cell alone in its frame has none."))
     elseif mean_degree < SPARSE_GRAPH_MEAN_DEGREE
         md = round(mean_degree; digits = 1)
         push!(findings, qc_finding("warn", "spatial.sparse_graph"; value = md,

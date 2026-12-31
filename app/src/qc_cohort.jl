@@ -190,7 +190,8 @@ const COHORT_CATEGORICAL = Set{String}(["motionDims"])
 # out of those metrics' comparison and flagged to re-run instead (`cohort.stale`): comparing the two
 # would flag an image, or hide one, only because of when it ran. The other metrics still compare.
 # Neighbour graphs: `graph_metrics` counted a kNN graph's upper triangle only (version 1), missing about
-# a fifth of the edges and reporting a mean degree of exactly k; it now counts undirected edges (2).
+# a fifth of the edges and reporting a mean degree of exactly k; it then counted undirected edges (2).
+# From 3 the graph also links the cells of frames with few cells (`spatial_utils.EDGE_COUNT_VERSION`).
 const COHORT_METRIC_VERSIONS = Dict{String,Any}(
     fun => (key = "edgeCountVersion", legacy = 1.0, metrics = ["nEdges", "meanDegree"])
     for fun in ("spatialAnalysis.cellNeighbours", "spatialAnalysis.neighbourStats"))

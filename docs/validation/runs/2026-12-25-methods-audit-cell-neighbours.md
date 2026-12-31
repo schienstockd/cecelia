@@ -11,6 +11,10 @@ as #3388 and not fixed here (Decision 6). The QC advice for a graph without link
 can't help. No graph changes in this PR. Behaviour below Methods resolution is in
 [`docs/SPATIAL.md`](../../SPATIAL.md) → *Neighbour graph*.
 
+**Re-read after #3388 was fixed** (the text versioned at 0.2.16; the hashes are of that code): a frame with few cells
+links the cells it has, and so does a still image or a pooled graph. Rows 18, 24 and 27 and H11 describe older runs;
+the tests they name were replaced by the ones in `TestSmallAndDegenerateFrames`.
+
 An audit runs nothing on real data, so there is no command, data or numbers section: the planted checks it ran
 are named in the tables, and the ones worth keeping are tests.
 
@@ -22,7 +26,7 @@ squidpy, so its pin stands for `spatial_neighbors` and its builders. `CellNeighb
 
 ```methods-audit
 task: spatialAnalysis.cellNeighbours
-e22066f69ffd  app/src/tasks/spatialAnalysis/cellNeighbours.json#methodsText
+43ab32aedb46  app/src/tasks/spatialAnalysis/cellNeighbours.json#methodsText
 be68ae7630a1  app/src/tasks/spatialAnalysis/cellNeighbours.json#purpose
 ec773731d3f3  app/src/tasks/spatialAnalysis/cellNeighbours.json#useWhen
 4f53cda18c2b  app/src/tasks/spatialAnalysis/cellNeighbours.json#notWhen
@@ -31,7 +35,7 @@ ec773731d3f3  app/src/tasks/spatialAnalysis/cellNeighbours.json#useWhen
 7a5913fcba25  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.label
 0b9116e75408  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.default
 87a203262782  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.options
-c7b6ebadfa0c  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.tip
+c3eab8eefc06  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.tip
 4a4c62e5eb54  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.showIf
 f4367037e944  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.min
 39dfd618b677  app/src/tasks/spatialAnalysis/cellNeighbours.jl:CellNeighbours
@@ -40,18 +44,20 @@ f4367037e944  app/src/tasks/spatialAnalysis/cellNeighbours.json#params.min
 df882794a410  app/src/tasks/spatialAnalysis/cellNeighbours.jl:_graph_segments
 7916d0fa5432  app/src/tasks/spatialAnalysis/cellNeighbours.jl:_run_task
 2d68d2c7def3  app/src/tasks/spatialAnalysis/neighbour_graph_qc.jl:SPARSE_GRAPH_MEAN_DEGREE
-77f15fb61019  app/src/tasks/spatialAnalysis/neighbour_graph_qc.jl:_neighbours_qc_findings
+cd2426992dbe  app/src/tasks/spatialAnalysis/neighbour_graph_qc.jl:_neighbours_qc_findings
 db2dce848a95  app/src/tasks/spatialAnalysis/neighbour_graph_qc.jl:_edge_count_version
 231fbeec1163  app/src/tasks/spatialAnalysis/neighbour_graph_qc.jl:_window_graph_qc_findings
 791e5ef02957  app/src/tasks/spatialAnalysis/neighbour_graph_qc.jl:_write_window_graph_qc!
 f3d28c1cdda3  app/src/tasks/spatialAnalysis/cell_neighbours_run.py:run
 6eab25f08f1d  app/src/model/image.jl:img_physical_sizes
 cf4fd3fc0ab1  app/src/gating/popmanager/mixed_resolution.jl:pop_df_multi
-e8348c942d7f  python/cecelia/utils/spatial_utils.py:build_spatial_graph
+41d1548b7fa8  python/cecelia/utils/spatial_utils.py:_delaunay_links
+1f565bb6be03  python/cecelia/utils/spatial_utils.py:build_spatial_graph
 3ae4112280fc  python/cecelia/utils/spatial_utils.py:undirected_edges
-561eb455ceff  python/cecelia/utils/spatial_utils.py:graph_metrics
-a0c38ec79b66  python/cecelia/utils/spatial_utils.py:build_block_diagonal_graph
-511bc2453775  python/cecelia/utils/spatial_utils.py:build_pooled_image_graph
+e40c5c8611cd  python/cecelia/utils/spatial_utils.py:graph_metrics
+09dd58e27608  python/cecelia/utils/spatial_utils.py:graph_edge_version
+a2c0824168d7  python/cecelia/utils/spatial_utils.py:build_block_diagonal_graph
+ee86ac01f4b8  python/cecelia/utils/spatial_utils.py:build_pooled_image_graph
 6af30f055962  python/cecelia/utils/spatial_utils.py:window_grid
 040d507398c8  python/cecelia/utils/spatial_utils.py:window_tiles
 de92d042846f  python/cecelia/utils/spatial_utils.py:window_metrics

@@ -74,7 +74,7 @@ function _neighbour_stats_findings(n_cells::Integer, n_edges::Integer,
     n_cells == 0 && return [qc_finding("warn", "spatial.no_cells", "No cells",
         "No cells in the selected populations — check the population basis.")]
     n_edges == 0 && return [qc_finding("warn", "spatial.no_edges", "No neighbours found",
-        "No contacts between the selected populations in this graph — rebuild the neighbour graph with a larger radius (or k), or select populations that are actually adjacent. On a movie, frames with few cells have no links (kNN: k cells or fewer).")]
+        "No contacts between the selected populations in this graph — rebuild the neighbour graph with a larger radius (or k), or select populations that are actually adjacent. On a movie, a cell alone in its frame has no links.")]
     findings = Dict{String,Any}[]
     if coverage < 0.1
         push!(findings, qc_finding("warn", "spatial.low_coverage",

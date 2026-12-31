@@ -60,6 +60,21 @@
         @test isempty(read_qc(byid["old"], "cohort." * fun, "g")["findings"])     # the flag clears
     end
 
+    @testset "a graph from before frames with few cells were linked" begin
+        # sparse movies: the re-run graphs (3) have links the older one (2) lacks, so it is not an outlier
+        fun = "spatialAnalysis.cellNeighbours"
+        set = CciaSet(; dir = mktempdir())
+        for (uid, ne, md, ver) in [("a", 900, 3.6, 3), ("b", 910, 3.64, 3), ("c", 890, 3.56, 3), ("old", 300, 1.2, 2)]
+            img = CciaImage(; uid = uid, dir = mktempdir())
+            write_qc(img, fun, "g", Dict{String,Any}[]; metrics = Dict{String,Any}(
+                "nCells" => 500, "nEdges" => ne, "meanDegree" => md, "edgeCountVersion" => ver))
+            push!(set._images, img); push!(set.image_uids, uid)
+        end
+        doc = cohort_qc_for!(set, fun, "g")
+        @test all(mk -> doc["metrics"][mk]["excluded"] == ["old"] && isempty(doc["metrics"][mk]["outliers"]), ("nEdges", "meanDegree"))
+        @test collect(keys(doc["metrics"]["edgeCountVersion"]["outliers"])) == ["old"]
+    end
+
     @testset "a fixed-window graph's grid QC is not a stale edge count" begin
         # windows QC banks nCells/nTiles, no edges and no marker: it must not be read as legacy
         fun = "spatialAnalysis.cellNeighbours"

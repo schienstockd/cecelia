@@ -23,6 +23,7 @@ These change results when old work is re-run or re-opened:
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
+- **Neighbour graph** links cells in frames with few cells. They got none (for kNN, k cells or fewer). Re-run it on sparse movies, then the steps reading it.
 - **Cluster regions** gives cells without neighbours no region. They were put with the evenly mixed neighbourhoods. Re-run it.
 - **Distance to region edge** no longer counts the empty border of a drift-corrected movie as an edge, and fills tears that run through a whole stack. Re-run it on those.
 - **One region edge name on two segmentations** keeps two outlines. Proximity profile divided one's cells by the other's areas. Re-run both edges, then the profile.
@@ -107,7 +108,7 @@ These change results when old work is re-run or re-opened:
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
 - **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
 - **Cluster cells, tracks and regions, and Motif discovery, say that one large group can split into several**, which is likely when it holds most of the data. Results are unchanged.
-- **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
+- **Methods text for Neighbour graph** says links stay within a frame, and for runs before this version, which small frames got none. Check any Methods section written from it.
 - **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division.
 - **Tracking with *Prob. to assign track* at 1**, the highest value the form offers, runs. It crashed and wrote no tracks (#3437).
 - **Track plots with *pool to groups*** keep every track of a population picked in two segmentations. Tracks sharing an id were dropped, their headings overlaid (#3359).

@@ -31,30 +31,59 @@ GRAPH_ID_COLS = ("valueName", "label")
 UNASSIGNED = -1        # a graph node outside the analysis's population basis (the "other" bin)
 
 
+def _delaunay_links(coords):
+    """Which cells a Delaunay triangulation links, as a sparse n×n matrix, before any radius cut.
+    Cells that don't fill the space (3 cells in a stack, all in one Z-plane, all on a line) are
+    triangulated in the plane or along the line they do span: Qhull refuses them as they are."""
+    import anndata as ad
+    import squidpy as sq
+
+    centred = coords - coords.mean(axis=0)
+    _, spread, axes = np.linalg.svd(centred, full_matrices=False)
+    # below 1e-9 of the longest extent an axis is rounding noise, not thickness
+    dims = int((spread > 1e-9 * spread[0]).sum())
+    if dims < 2:
+        # on a line: each position links to the next one, and cells sharing a position to each other
+        along = coords[:, np.argmax(np.ptp(coords, axis=0))]
+        pos = np.unique(along, return_inverse=True)[1].ravel()
+        links = np.abs(pos[:, None] - pos[None, :]) <= 1
+        np.fill_diagonal(links, False)
+        return sp.csr_matrix(links)
+    sub = ad.AnnData(np.zeros((len(coords), 1), dtype=np.float32))
+    sub.obsm["spatial"] = coords if dims == coords.shape[1] else centred @ axes[:dims].T
+    sq.gr.spatial_neighbors(sub, coord_type="generic", delaunay=True)
+    return sub.obsp["spatial_connectivities"]
+
+
 def build_spatial_graph(adata, method="delaunay", radius=30.0, n_neighs=6):
     """Populate `adata.obsp['spatial_connectivities' / 'spatial_distances']` from `adata.obsm['spatial']`
     (physical coordinates). `method`: "delaunay" (radius-pruned), "knn", or "radius". Mutates `adata`,
     returns it. One squidpy entry point for the whole codebase.
 
+    Few cells link to the cells there are: kNN with k cells or fewer links each to all the others,
+    Delaunay falls back to the plane or line the cells span, and a single cell has no links.
+
     NB: pinned to squidpy <1.9 — `sq.gr.spatial_neighbors` is removed in 1.9 (see pixi.toml). Migrate
     to the `spatial_neighbors_{delaunay,knn,radius}` builders when that pin is lifted."""
     import squidpy as sq
 
-    if method == "delaunay":
-        sq.gr.spatial_neighbors(adata, coord_type="generic", delaunay=True)
-        # prune edges longer than the radius (legacy parity). Operate on the sparse `.data` (only the
-        # nonzeros) rather than boolean-indexing the matrix — the latter densifies to n×n and warns
-        # (SparseEfficiencyWarning). Rebuild connectivities (binary) from the pruned distances so both
-        # matrices stay consistent regardless of squidpy's internal ordering.
-        dist = adata.obsp["spatial_distances"].copy()
-        dist.data[dist.data > radius] = 0.0
-        dist.eliminate_zeros()
-        conn = dist.copy()
-        conn.data[:] = 1.0
-        adata.obsp["spatial_distances"] = dist
-        adata.obsp["spatial_connectivities"] = conn
+    n = adata.n_obs
+    if n < 2:
+        for key in ("spatial_connectivities", "spatial_distances"):
+            adata.obsp[key] = sp.csr_matrix((n, n))
+    elif method == "delaunay":
+        coords = np.asarray(adata.obsm["spatial"], dtype=np.float64)
+        links = _delaunay_links(coords).tocoo()
+        row, col = links.row[links.data != 0], links.col[links.data != 0]
+        # prune edges longer than the radius (legacy parity); lengths come from the cells' own
+        # coordinates, so a link of exactly the radius stays whatever plane it was triangulated in
+        dist = np.linalg.norm(coords[row] - coords[col], axis=1)
+        keep = dist <= radius
+        at = (row[keep], col[keep])
+        adata.obsp["spatial_distances"] = sp.csr_matrix((dist[keep], at), shape=(n, n))
+        adata.obsp["spatial_connectivities"] = sp.csr_matrix((np.ones(int(keep.sum())), at), shape=(n, n))
     elif method == "knn":
-        sq.gr.spatial_neighbors(adata, coord_type="generic", n_neighs=int(n_neighs))
+        sq.gr.spatial_neighbors(adata, coord_type="generic", n_neighs=min(int(n_neighs), n - 1))
     else:  # radius
         sq.gr.spatial_neighbors(adata, coord_type="generic", radius=float(radius))
     return adata
@@ -71,15 +100,23 @@ def undirected_edges(conn):
 
 
 # How `graph_metrics` counts edges: 1 = the upper triangle only (undercounts a directed kNN graph),
-# 2 = undirected, each pair linked in either direction once. Banked with the metrics so the cohort
-# check (`COHORT_METRIC_VERSIONS`, app/src/qc_cohort.jl) never compares counts made the two ways.
-# Bump it whenever the edge or degree definition changes.
-EDGE_COUNT_VERSION = 2
+# 2 = undirected, each pair linked in either direction once, 3 = as 2, on a graph whose frames with few
+# cells are linked. Banked with the metrics so the cohort check (`COHORT_METRIC_VERSIONS`,
+# app/src/qc_cohort.jl) never compares counts made two ways. Bump it whenever the edge or degree
+# definition changes, or which links are built. The links are the graph's own, so a graph carries the
+# version it was built at (`uns`); one without it was built before 3 and counts as 2 however late it is read.
+EDGE_COUNT_VERSION = 3
+_UNMARKED_GRAPH_VERSION = 2
+
+
+def graph_edge_version(adata):
+    """The `EDGE_COUNT_VERSION` a loaded graph's counts belong to: the one it was built at."""
+    return int(adata.uns.get("edgeCountVersion", _UNMARKED_GRAPH_VERSION))
 
 
 def graph_metrics(adata):
     """Objective graph metrics (undirected: each edge counted once, `undirected_edges`) for QC.
-    `edgeCountVersion` says how they were counted (`EDGE_COUNT_VERSION`)."""
+    `edgeCountVersion` says how the graph was linked and counted (`EDGE_COUNT_VERSION`)."""
     conn = adata.obsp["spatial_connectivities"]
     row, col = undirected_edges(conn)
     n = adata.n_obs
@@ -89,7 +126,7 @@ def graph_metrics(adata):
         "nEdges": int(len(row)),
         "meanDegree": float(deg.mean()) if n else 0.0,
         "isolatedFrac": float((deg == 0).sum() / n) if n else 0.0,
-        "edgeCountVersion": EDGE_COUNT_VERSION,
+        "edgeCountVersion": graph_edge_version(adata),
     }
 
 
@@ -98,9 +135,8 @@ def build_block_diagonal_graph(coords, times, method="delaunay", radius=30.0, n_
     (a cell at t=0 must not neighbour a spatially-close cell at t=50). Builds one graph per unique
     `times` value and assembles them block-diagonally, returning a csr `spatial_connectivities` matrix
     (n×n) in the SAME row order as `coords`/`times` (callers keep codes/obs aligned — no reordering).
-    A frame of fewer than 3 cells, or one the method refuses (kNN with k cells or fewer; 3D Delaunay
-    with fewer than 4, or all in one plane; 2D Delaunay with all on one line), yields an empty (isolated) block, which
-    `neighbourhood_composition` renders as a zero row (#3388). Behaviour regions — SPATIAL_REGIONS_PLAN Phase 8."""
+    A frame with few cells links the ones it has (`build_spatial_graph`); a cell alone in its frame has
+    no links, which `neighbourhood_composition` renders as a zero row. Behaviour regions — SPATIAL_REGIONS_PLAN Phase 8."""
     import anndata as ad
     import pandas as pd
 
@@ -110,15 +146,9 @@ def build_block_diagonal_graph(coords, times, method="delaunay", radius=30.0, n_
     for t in pd.unique(times):                       # first-appearance order
         idx = np.where(times == t)[0]
         order.append(idx)
-        if idx.size < 3:                             # too few for a triangulation → isolated block
-            blocks.append(sp.csr_matrix((idx.size, idx.size)))
-            continue
         sub = ad.AnnData(coords[idx].astype(np.float32)); sub.obsm["spatial"] = coords[idx]
-        try:
-            build_spatial_graph(sub, method=method, radius=radius, n_neighs=n_neighs)
-            blocks.append(sub.obsp["spatial_connectivities"].tocsr())
-        except Exception:
-            blocks.append(sp.csr_matrix((idx.size, idx.size)))
+        build_spatial_graph(sub, method=method, radius=radius, n_neighs=n_neighs)
+        blocks.append(sub.obsp["spatial_connectivities"].tocsr())
     if not order:
         return sp.csr_matrix((n, n))
     perm = np.concatenate(order)                     # block_diag rows follow `order` (= perm)
@@ -184,6 +214,7 @@ def build_pooled_image_graph(segs, phys_uid, method="delaunay", radius=30.0, n_n
         if len(time_list) == len(coords_list):
             obs_all["_t"] = np.concatenate(time_list)
         return a, obs_all
+    a.uns["edgeCountVersion"] = EDGE_COUNT_VERSION
     if per_timepoint and len(time_list) == len(coords_list):   # every segment had a temporal column
         times = np.concatenate(time_list)
         a.obsp["spatial_connectivities"] = build_block_diagonal_graph(

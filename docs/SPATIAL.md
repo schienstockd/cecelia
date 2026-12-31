@@ -25,11 +25,13 @@ The method is the task's `methodsText` (`cellNeighbours.json`). Below it:
 - **k nearest neighbours** has no distance limit. The links are one-way: a cell's k nearest need not have it
   among theirs. *Cluster regions* reads each cell's own k; *Interaction matrix*, the QC counts and the viewer
   count a pair once if either cell lists the other. So the mean degree in QC can exceed k.
-- **Frames with few cells** get no links: under 3 cells, for kNN k cells or fewer, and for Delaunay in a
-  stack under 4 cells or all cells in one Z-plane (in 2D, all on one line). Those cells count as isolated. A defect, #3388. On a still
-  image, or with *Per timepoint* off, too few cells for the method stop the run instead.
+- **Frames with few cells** link the cells there are. With k cells or fewer, kNN links each cell to all the others.
+  Delaunay needs 3 cells in 2D and 4 in a stack, not all in one plane or on one line. Cells short of that are
+  triangulated in the plane they span; on a line, each links to the next. The radius cut then applies as usual. A
+  cell alone in its frame has no links. A still image, or all frames pooled, follows the same rules. Runs before
+  0.2.16 gave such frames no links, and stopped on such a still image.
 - **Two cells at exactly the same position** (the same mask in two pooled segmentations): Delaunay leaves one
-  of them out, so it has no links. *Fixed radius* and kNN link them.
+  of them out, so it has no links, unless all cells of the frame are on one line. *Fixed radius* and kNN link them.
 - **Per timepoint** needs a frame number for every picked segmentation. If one has none, all frames are
   pooled.
 - **Fixed windows** link no cells. The grid starts at 0 µm and reaches the outermost picked cell. Its step is

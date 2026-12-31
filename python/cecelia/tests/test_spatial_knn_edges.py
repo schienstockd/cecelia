@@ -43,7 +43,7 @@ class TestUndirectedEdges(unittest.TestCase):
         self.assertEqual(m["isolatedFrac"], 0.0)
         # the keys the Julia QC reads by name (cellNeighbours.jl, neighbour_graph_qc.jl): one row per cell
         self.assertEqual(m["nCells"], 4)
-        # counted undirected — what the cohort check's version gate keys on (qc_cohort.jl)
+        # counted undirected, on a graph that doesn't say how it was built: one from before version 3
         self.assertEqual(m["edgeCountVersion"], 2)
 
     def test_graph_metrics_isolated_cells(self):
