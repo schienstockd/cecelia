@@ -521,7 +521,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     # measured by an older definition than the rest of the set (qc_cohort.jl `COHORT_METRIC_VERSIONS`)
     "cohort.stale" => (
         short = "Measured by an older version",
-        long  = "This image has {metric} {value}, older than the rest of the set, so its numbers can't be compared with the rest and were left out. Re-run this step on it."),
+        long  = "This image has {metric} {value}, older than the rest of the set, so its numbers can't be compared with the rest and were left out. Re-run this step on it, after the steps it reads."),
 
     # gating across a set's images (qc_gating.jl `gating_qc_findings`)
     "gating.missing_column" => (
