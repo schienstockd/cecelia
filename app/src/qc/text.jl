@@ -238,7 +238,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "Per-track speed correlates with track duration (ρ = {value}) — fast cells leave the volume sooner and their tracks break more often, so compare tracks of similar length rather than dropping short ones."),
     "tracking.duplicate_tracks" => (
         short = "{count} track pair(s) look like one cell",
-        long  = "Two tracks moved in near-parallel within a few µm of each other for several frames — review them in the correction worklist."),
+        long  = "Two tracks stay closer than one cell is wide, often one cell in pieces. Check them in the viewer: Edit, Tracks, Next."),
 
     # manual track correction (track_correction_qc_findings)
     "correction.large_share_edited" => (

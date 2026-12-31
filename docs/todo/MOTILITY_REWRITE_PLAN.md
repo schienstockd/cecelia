@@ -30,7 +30,7 @@ problem go away.
 | `track_length`, `track_duration`, `track_speed`, `track_displacement`, `max_displacement`, `track_straightness`, `track_displacement_ratio`, `track_outreach_ratio`, `track_overall_angle`, `track_mean_turning_angle`, `track_asphericity`, `vec_angle` | `trackLength`, `duration`, `speed`, `displacement`, `maxDisplacement`, `straightness`, `displacementRatio`, `outreachRatio`, `overallAngle`, `meanTurningAngle`, `asphericity`, `vecAngle` | `app/src/tracking/track_metrics.jl` | the `live.track.*` measures (`tracking.track_measures`); `track_windows.jl`, `track_approach.jl` |
 | `step_speeds`, `step_turning_angles` | `subtracks(i=1/2)` with `increment.cell.id=TRUE` | `app/src/tasks/tracking/track_measures.jl` | the `live.cell.*` measures (only caller: the task, `track_measures.jl` ~365) |
 | `track_msd`, `track_autocorrelation`, `drift_test`, `plane_angle_profile` | `aggregate(…, squareDisplacement)`, `aggregate(…, overallNormDot)`, `hotellingsTest`, `angleToPlane` / `distanceToPlane` | `app/src/tracking/track_diagnostics.jl` | the diagnostic checks, run on every measures run, and the Diagnostics plot |
-| `analyze_cell_pairs`, `find_duplicate_tracks`, `track_pair_drift`, `_vec_angle_deg` | `analyzeCellPairs`; QC vignette §2.3 and §3.1 | `app/src/tracking/track_correction.jl` (~807–925) | the diagnostic checks; track correction |
+| `analyze_cell_pairs`, `find_duplicate_tracks` (removed since), `track_pair_drift`, `_vec_angle_deg` | `analyzeCellPairs`; QC vignette §2.3 and §3.1 | `app/src/tracking/track_correction.jl` (~807–925) | the diagnostic checks; track correction |
 
 P1 moved every row into `app/src/tracking/port/` (`measures.jl`, `ensemble.jl`, `pairs.jl`); the File column says where each was before.
 

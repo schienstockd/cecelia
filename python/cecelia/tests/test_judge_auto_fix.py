@@ -2799,10 +2799,14 @@ class UpkeepTest(_AutoFixture):
                 self.assertEqual(len(self.calls), 1)
                 self.assertIn("couldn't list the open fix PRs", out.getvalue())
 
-    def test_the_script_runs_upkeep_on_its_own_checkout(self):
-        with mock.patch.object(self.af, "upkeep", return_value=0) as up:
-            self.assertEqual(self.af.main(["--upkeep"]), 0)
-        self.assertEqual(up.call_args.args[0], self.af._REPO)
+    def test_the_script_runs_upkeep_then_the_main_watch_on_its_own_checkout(self):
+        main_ci = self.rv._load_sibling("main_ci")
+        for night in (False, True):   # an issue is filed only when a fix run can take it
+            with self.subTest(night=night), mock.patch.object(self.af, "upkeep", return_value=0) as up, \
+                    mock.patch.object(self.af, "is_night", return_value=night), mock.patch.object(main_ci, "watch") as watch:
+                self.assertEqual(self.af.main(["--upkeep"]), 0)
+                self.assertEqual((up.call_args.args[0], watch.call_args.args[0]), (self.af._REPO, self.af._REPO))
+                self.assertEqual(watch.call_args.kwargs["file"] is not None, night)
 
 
 class RatchetsBriefTest(_AutoFixture):

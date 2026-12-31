@@ -604,7 +604,7 @@ class ViewTest(unittest.TestCase):
             live.append({"id": next(started)})
             live[-1]["sessionId"] = live[-1]["id"] + "-full"
             return live[-1]["id"], ""
-        new_a, open_a, open_b = ["--bg", "/ws"], ["attach", "aaaaaaaa"], ["attach", "bbbbbbbb"]
+        new_a, open_a, open_b = ["--bg", str(pathlib.Path("/ws"))], ["attach", "aaaaaaaa"], ["attach", "bbbbbbbb"]
         with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"), \
                 mock.patch("cecelia.effectiveness.work_view.main_checkout", return_value=pathlib.Path("/ws/main")), \
                 mock.patch("cecelia.effectiveness.work_view.session_transcripts", side_effect=lambda s: [s] if s in written else []), \
@@ -772,10 +772,11 @@ class ViewTest(unittest.TestCase):
         self.done(self.view)
         self.assertIn("2 marked done", self.shown())
         self.assertNotIn("to look over", self.shown())
-        asks = lambda at: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", recap=(at, "x"))]))
+        asks = lambda at, recap=None: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", said_at=at, recap=recap)]))
         view = self.make(asks("t1"))
         self.done(view)
         self.assertEqual(apply_notes(asks("t1"), load_notes(self.dir)), [])
+        self.assertEqual(apply_notes(asks("t1", ("t2", "You sent a test.")), load_notes(self.dir)), [])   # a recap is nothing new
         self.assertEqual(len(apply_notes(asks("t2"), load_notes(self.dir))), 1)
 
     def test_done_on_a_merged_pr_stops_its_background_session(self):

@@ -190,7 +190,9 @@ tracks and the frame.
 
 ## Open
 
-- Is an automatic repair that restores 17% worth a toggle, is the retrack design above worth trying, or neither?
+- Is an automatic repair that restores 17% worth a toggle? The retrack design above was tried and not built: it keeps 64–77% of
+  cut cells on one track instead of 56%, but at least one join in seven makes one cell of two
+  (`docs/validation/runs/2026-12-31-one-cell-tracked-twice.md`).
 - Do the 7 unclear events sort into either kind? Not needed for P0.
 - Did a repair change a result anyone reads? P1 reports track count, median duration and mean speed before
   and after on the 16 movies, so the effect of turning it on is known before release.
