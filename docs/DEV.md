@@ -250,7 +250,8 @@ the list every 15 minutes as well, so a crash loses at most that.
 After the reboot they are rows of `pixi run recital-console`, under *open before the reboot*, each with its open
 question or last recap.
 `Enter` brings one back in the background, on the model it had, and opens it in the same terminal; `d` takes one off the list.
-Nothing starts before that, and nothing is sent to a session. One you open leaves the section; the others stay for 14
+`a` brings all of them back, after a `y`, but those on hold or parked. The ones the reboot cut off, going by where their
+transcript ends and by the last save for a background command, are told to go on where they left off; the others stay idle. Nothing starts before that, and nothing else is sent to a session. One you open leaves the section; the others stay for 14
 days. `pixi run pause -- --list` prints them too, with the command that opens each in a window. The conversation comes back; what ran inside it
 (a background command, a monitor) does not.
 

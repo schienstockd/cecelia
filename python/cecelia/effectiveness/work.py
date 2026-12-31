@@ -244,6 +244,7 @@ class Snapshot(_t.NamedTuple):
     works: list[Work]
     at: _dt.datetime | None = None   # when it was read
     main_kept: str = ""              # why the main checkout is behind (`stranded.main_kept`)
+    reboot: _t.Sequence[dict] = ()   # the sessions a reboot closed, but those the night run or a park record has
 
 
 def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.Sequence[Stray] = (),
@@ -273,14 +274,17 @@ def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.
             and not any(_when(x.get("at")) >= since for x in r.get("releases") or ())]
     asked = [x for x in waiting if x not in left]
     left = [({**r, "over_at": park.delivered(r)} if why == park.DELIVERED else r, why) for r, why in left]
+    stalled, reboot = park.stalled(records, busy), before_reboot()
+    theirs = {r["session"] for r in records if park.waiting(r)} | {r["session"] for r, _ in (*stalled, *waiting)}
     works = build(prs, agent_rows(sessions, [], prs), jobs=read_jobs(since), conflicts=conflicts.pairs(prs),
-                  parked=[r for r in records if park.waiting(r)], stalled=park.stalled(records, busy), asked=asked,
+                  parked=[r for r in records if park.waiting(r)], stalled=stalled, asked=asked,
                   limit_stops=stops, since=since, left=left, strays=strays, worktrees=branch_worktrees(),
-                  reboot=before_reboot(),
+                  reboot=reboot,
                   asks={s.session_id: q for s in sessions   # the fix agent (`auto`) never waits for anyone
                         if s.session_id not in busy and not s.auto and (q := questions(s.session_id))})
     follow_holds(works, folder)
-    return Snapshot(works, _dt.datetime.now(_dt.timezone.utc), main_kept)
+    return Snapshot(works, _dt.datetime.now(_dt.timezone.utc), main_kept,
+                    [r for r in reboot if r["session"] not in theirs])
 
 
 # ── The join ────────────────────────────────────────────────────────────────────────────────
