@@ -349,6 +349,11 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(questions("abc", self.dir), ["1. Eight fixes: should I commit them?", "2. Close #3342?"])
         path.write_text(json.dumps(said) + "\n" + json.dumps(typed) + "\n", encoding="utf-8")
         self.assertEqual(questions("abc", self.dir), [])
+        for text, asked in (("Merged.\n- **NEEDS YOU: the outline's colour**", ["the outline's colour"]),
+                            ("NEEDS YOU: which colour?", ["NEEDS YOU: which colour?"])):   # once, not twice
+            said["message"]["content"][0]["text"] = text
+            path.write_text(json.dumps(said) + "\n", encoding="utf-8")
+            self.assertEqual(questions("abc", self.dir), asked)
 
     def test_a_session_is_asked_again_right_before_it_is_stopped(self):
         # an entry of `claude agents --json`, 2.1.358

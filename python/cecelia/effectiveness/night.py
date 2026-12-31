@@ -7,7 +7,8 @@ work on weeknights, the fix at the weekend (docs/todo/NIGHT_SCHEDULER_PLAN.md D1
 - **Every tick**, day or night, limit or not: the fix PRs' GitHub upkeep (`upkeep`: re-run their held
   CI jobs, set green ones to merge on their own). It only calls `gh`, so it spends no usage. And a copy of a
   parked session still listed after its stop is stopped again (`park.stop_copies`). `main` first saves which
-  sessions are open (`open_sessions.save`), for after a reboot.
+  sessions are open (`open_sessions.save`), for after a reboot, and closes those the maintainer is done with
+  (`close_done`).
 
 - **Night** (20:00 to the 06:00 cut-off, D4):
   1. the first tick tidies (`park.finish`, then `prune-worktrees --remove`);
@@ -445,6 +446,11 @@ def main(argv: _t.Sequence[str] | None = None) -> int:
         print("night: a release, resume or finish is running; next tick")
         return 0
     with lock:
+        try:   # before the tick, which skips a parked session whose window is open
+            from cecelia.effectiveness.close_done import close_done  # noqa: PLC0415 — it reads the work list, which imports this module
+            close_done()
+        except Exception as e:  # noqa: BLE001 — as above
+            print(f"night: can't close the finished sessions: {type(e).__name__}: {e}")
         tick()
     return 0
 
