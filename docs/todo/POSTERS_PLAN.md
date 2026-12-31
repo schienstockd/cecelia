@@ -1,6 +1,6 @@
 # Posters — one look, one build, one page that holds them all
 
-**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2–7 built (2026-12-22; 3, 6 and 7 come out with 0.2.15), and P3, the Posters page. Poster 8 built (2026-12-29); it comes out with 0.2.16. P4: posters A and B built (2026-12-23); A comes out with 0.2.15. Their older
+**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2–7 built (2026-12-22; 3, 6 and 7 come out with 0.2.15), and P3, the Posters page. Poster 8 built (2026-12-29) and poster 9 (2026-12-31); they come out with 0.2.16. Poster 9 shows a flag that #3605 adds, so it depends on that. P4: posters A and B built (2026-12-23); A comes out with 0.2.15. Their older
 versions and six mock-ups exist on the maintainer's machine (`~/Downloads/TMP/training-directions/`).
 Poster 6 needed the Workbench rounds (#3234), merged.
 
@@ -25,6 +25,7 @@ works we could produce more posters going forward and have them all in one place
 | 6 | How does a question become a figure? | Workbench (working something through, discussion) or analysis board (the final figures)? | built: `user-docs/posters/workbench.ts`; out from 0.2.15 |
 | 7 | What goes in the paper? | What does the board give me: figure, legend, methods, tables? | built: `user-docs/posters/paper.ts`; out from 0.2.15 |
 | 8 | Did I miss something? | Is there something in my data I haven't thought of? | built: `user-docs/posters/leads.ts`; out from 0.2.16. A made-up study (`scripts/docshots/leads_study.jl`) checked by the app's own Find leads; Claude's part is scripted and the seed chosen (Decision 3) |
+| 9 | Fix it by hand | How do I correct a cell or a track by hand, and which mistakes does tracking get over by itself? | built: `user-docs/posters/correct.ts`; out from 0.2.16 |
 | A | One record in the middle | How do the parts of the app connect? | built: `user-docs/posters/overview.ts`; out from 0.2.15 |
 | B | How is a change to Cecelia checked? | Who checks what Claude writes, and what happens to what they find? | built: `user-docs/posters/recital.ts`; under *How it is built* |
 
@@ -54,7 +55,7 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
 ## Decisions (2026-12-22; 1, 9 and 11–13 are the maintainer's answers, the rest proposed)
 
 1. **Home: a Posters page on the project site**, `https://schienstockd.github.io/cecelia/posters/`, in two groups:
-   **Using Cecelia** (1–8 and A) and **How it is built** (B). It explains the principles of both use and
+   **Using Cecelia** (1–9 and A) and **How it is built** (B). It explains the principles of both use and
    development. One tile per poster: a thumbnail, the question it answers, A1 and A3 PDF. Linked from the site's nav, from
    `user-docs/README.md`, and from the app's **Help → Learn → Posters**. Not a second help system: the in-app
    guides stay the place for step-by-step, and a poster may name a guide.
@@ -77,7 +78,7 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
 6. **Mock first, then build.** A new poster starts as a mock-up with stand-ins. The maintainer picks and corrects
    it before any capture.
 7. **Only what the app does well.** Unreleased features are left out or marked *coming*; a feature marked
-   Experimental in the app says so on the poster. Correcting outlines and tracks by hand is left off until it is more than rudimentary.
+   Experimental in the app says so on the poster. Correcting outlines and tracks by hand was left off until the viewer's Edit mode; since then it is poster 9.
 8. **Lab images may be shown** (maintainer, 2026-12-22: all images in the projects can be shown outside).
    Names of people, file paths and other projects' names stay out of every crop. Public data is credited in the
    footer from the source recorded on the image (`citation` / `doi` facts).
@@ -96,7 +97,7 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
     post. No posting schedule; the maintainer writes the posts.
 13. **Posters 3 and 6 are captured last**, once gate overlays (PRs #3225, #3229) and the Workbench rounds (#3227 and its
     follow-ups on threads and kept figures) have merged. A poster that shows something no
-    release has yet names the first version that ships it (`Poster.from`; 3, 6, 7 and A: `0.2.15`; 8: `0.2.16`; poster 7's Export menu looks different before it). It can merge any time: the site shows it once that
+    release has yet names the first version that ships it (`Poster.from`; 3, 6, 7 and A: `0.2.15`; 8 and 9: `0.2.16`; poster 7's Export menu looks different before it). It can merge any time: the site shows it once that
     version is released, and the release zip has it from that version on. That is for a poster about the new thing; one that only shows it in passing (poster 1's sidebar)
     says so in its footer. `from` holds the whole poster back, so do not retake a published one with something unreleased before that release.
 
@@ -165,7 +166,7 @@ P1 is the test, and it can fail in two ways:
   the mock-up. It says nothing about the shell. If poster 1 is turned down twice, 2–6 are not built.
 
 **The cost limit (D8).** Posters 1, 6, 7, 8 and A are mostly app screens and go out of date fastest; 2–5 are mostly about choosing a
-method. No poster waits for this test; it decides what is kept up afterwards. Which cards become screens and which stay drawings is
+method, and 9 has one screen, which it needs. No poster waits for this test; it decides what is kept up afterwards. Which cards become screens and which stay drawings is
 agreed with the maintainer per poster, before capture. Before the first release tag after poster 1
 is accepted, its shots are rerun (a step in `docs/RELEASING.md`, added in P1 and repeated at every release: a poster found stale is left out of that release's zip). If the release changed nothing inside them, the test moves to the next
 one. If repairing the shots takes more than one hour of session time, or any of the maintainer's beyond looking at
@@ -177,7 +178,7 @@ dropped (the exception to Decision 10).
 
 Prompted by a Gemini review the maintainer shared (2026-12-22). Workshops are the main use (Decision 11); the rest are ideas.
 
-- **Workshops:** A3 copies of 1–5 beside the keyboard; A on the wall for "pick one box, follow its arrows".
+- **Workshops:** A3 copies of 1–5 and 9 beside the keyboard; A on the wall for "pick one box, follow its arrows".
 - **From the page it is about:** a link to the poster in the Gate, Spatial and Behaviour pages' existing guides. Not a
   pop-up on first open: that would be one more thing in the way. A guide step has no link field today (`lib/guides/types.ts`), so this needs a small change.
 - **Talks and papers:** A as the overview figure. B explains how Cecelia is developed.
