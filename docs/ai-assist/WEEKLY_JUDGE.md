@@ -140,7 +140,9 @@ gives the time to parked work. While any session's 5-hour limit holds, nothing s
 ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md) D10).
 Every tick, day or night and under a usage limit too, also does the open fix PRs' GitHub side, which
 spends no usage (`auto_fix.py --upkeep`): it re-runs their held CI jobs (`rerun_held`; those of any other PR set to auto-merge too, such as a parked session's) and sets the
-green ones to merge on their own as a session would have (`arm_green`, below). On the night of
+green ones to merge on their own as a session would have (`arm_green`, below). It also reads the newest push run and
+nightly macOS run on `main` (`main_ci.py`): a red one is the console's first warning, and at night each failing test it
+names gets an issue (a nightly run's once two in a row name it), which the verify and fix steps take like any other. On the night of
 2026-12-18 parked sessions started until 01:45 and again from 05:00, the limit held in between, no fix
 session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix window used to re-run. `cron_pass.sh --fix` then runs, in order:
 

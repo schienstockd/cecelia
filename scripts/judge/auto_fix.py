@@ -66,7 +66,7 @@ from cecelia.effectiveness.claude_cli import (  # noqa: E402
     server_error, synthetic_limit, with_reset)
 from cecelia.effectiveness.agents import ci_state  # noqa: E402
 from cecelia.effectiveness.git_context import merged_pr_heads  # noqa: E402
-from cecelia.effectiveness.night import prune_script as _prune  # noqa: E402
+from cecelia.effectiveness.night import is_night, prune_script as _prune  # noqa: E402
 from cecelia.effectiveness.public_text import quiet_closing  # noqa: E402
 from cecelia.effectiveness.attribution import coauthor_line, footer, reply_line, trailer_lines  # noqa: E402
 from cecelia.effectiveness.claude_sessions import live_sessions, session_stamp, sessions_in  # noqa: E402
@@ -2841,13 +2841,25 @@ def resume_run(record: dict, *, limit: int | None = None, dry_run: bool = False,
 
 
 def main(argv: _t.Sequence[str] | None = None) -> int:
-    """`python scripts/judge/auto_fix.py --upkeep`: what the night tick runs (`upkeep`). The fix sessions
-    themselves start from `pixi run judge-review --auto`."""
+    """`python scripts/judge/auto_fix.py --upkeep`: what the night tick runs (`upkeep`, then `main_ci.watch`). The fix
+    sessions themselves start from `pixi run judge-review --auto`."""
     import argparse
     ap = argparse.ArgumentParser(description="The fix PRs' GitHub upkeep (re-run held jobs, arm green PRs).")
     ap.add_argument("--upkeep", action="store_true", required=True)
     ap.parse_args(argv)
-    return upkeep(_REPO, out=sys.stdout)
+    code = upkeep(_REPO, out=sys.stdout)
+    night = is_night(_dt.datetime.now().astimezone())   # when a fix run can take the issue
+    _rv._load_sibling("main_ci").watch(_REPO, out=sys.stdout, sh=default_sh, log=_main_job_log,
+                                       file=_file_main_red if night else None)
+    return code
+
+
+def _main_job_log(job: dict) -> str:
+    return _LOG_TS.sub("", job_log({"detailsUrl": job["html_url"]}, _REPO, default_sh) or "")
+
+
+def _file_main_red(found: dict) -> tuple[int | None, str]:
+    return _rv._load_sibling("agent_found").file_issue(_issues.unattended(), uids=_issues.known_uids(), **found)
 
 
 if __name__ == "__main__":
