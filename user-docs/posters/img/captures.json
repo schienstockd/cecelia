@@ -474,5 +474,44 @@
   "width": 356,
   "height": 336,
   "marks": {}
+ },
+ "p9-edit": {
+  "version": "0.2.15+",
+  "commit": "dfd6f25da",
+  "capturedAt": "2026-12-31",
+  "width": 1038,
+  "height": 417,
+  "marks": {
+   "css:.vw-edit-bar > .cc-btn@@1": [
+    0.2214,
+    0.011,
+    0.0696,
+    0.0646
+   ],
+   "css:.vw-track-future": [
+    0.4965,
+    0.3715,
+    0.0516,
+    0.0796
+   ],
+   "css:.vw-edit-row-in > .cc-btn@@4": [
+    0.4942,
+    0.1037,
+    0.0933,
+    0.0598
+   ],
+   "viewer.trackFlags": [
+    0.8072,
+    0.1037,
+    0.1822,
+    0.0598
+   ],
+   "css:.vw-edit-bar-end": [
+    0.668,
+    0.0134,
+    0.2641,
+    0.0598
+   ]
+  }
  }
 }

@@ -102,6 +102,11 @@ export interface Shot {
              /** The channel lens pinned at level-0 px `x`, `y`, radius `r` px, showing `channels` inside
               *  it, none = a spotlight (2D only): the same lens MCP `set_viewer_view` pins. */
              lens?: { x: number; y: number; r: number; channels: string[] }
+             /** The window's height in the picture, when lower than setting up the view needs (`Shot.height`). */
+             windowHeight?: number
+             /** Edit → Tracks, stepped with Next to the flag that track `flag` and track `on` may be one cell.
+              *  `removed`: a track removed before, so an edit waits (once: a copy keeps its edits). */
+             edit?: { removed: number; flag: number; on: number }
              /** The camera on level-0 px `x`, `y` at `zoom`, set
               *  with the lens through the same route; `zoom` above is wheel steps instead. `zoom` is canvas
               *  px per level-0 px (not the minimap's fit-relative ×). No `x`, `y`: about the view's centre. */
