@@ -18,10 +18,12 @@ import typing as _t
 from . import open_sessions, park, stranded, work
 from .agents import AgentRow, PrCache, session_badge
 from .claude_cli import resolve_claude_bin
+from .claude_sessions import session_transcripts
 from .console import (_ANSI_RE, _BLUISH_GREEN, _BOLD, _CONTEXT_HIGH, _CONTEXT_WARN, _DIM, _GOOD, _GREY, _MAGENTA, _ORANGE, _RED, _RESET,
                       _YELLOW, DOWN, LEFT, PGDN, PGUP, RIGHT, UP, DashboardState, _agent_detail, _auto_run_row, _clip,
                       _col, _finding_head_line, _fit, _hr, _pack, _pr_word, _wrap_desc, activity_lines, counter_lines,
                       findings_pane, mechanism_lines, scroll_step, scroll_window)
+from .git_context import main_checkout
 
 #: Seconds between two readings: each asks GitHub twice.
 REFRESH = 30.0
@@ -41,7 +43,9 @@ _CHIP = _BLUISH_GREEN + _BOLD + "\033[7m"
 #: fewer than twice that for both has no pane.
 PANE_ROWS = 9
 FINDINGS, RUNS = "f", "l"
-KEYS = "↑↓ select   Enter open, Ctrl+Z back   g GitHub   h hold   d done   f findings   l runs"
+KEYS = "Enter open, Ctrl+Z back   g PR   h hold   d done   f findings   l runs"
+#: Stands first in every footer: `n` works whatever is selected or open.
+NEW = "n new session"
 #: Stands before `KEYS` while there are sessions a reboot closed.
 ALL_BACK = "a all sessions back"
 _PANE_KEYS = {FINDINGS: "↑↓ select   f close   l runs and activity   PgUp PgDn scroll   → full text",
@@ -106,11 +110,13 @@ class WorkView:
         self._full = False       # the row's pane shows every finding with its text
         self._offset, self._page = 0, 1   # how far the pane is scrolled, and by how much a key does
         self._told = ""          # the row whose pane, with what `d` stops, is on screen
+        self._sure: tuple | None = None   # what the last key, a `d`, asked to confirm
         self._stop_lines = 0     # how many lines that takes, at the top of the pane
         self._last: dict[str, str] = {}   # the end of each such session's last reply, per reading
         self._stopping: threading.Thread | None = None
         self._bringing: threading.Thread | None = None   # `a` at work
         self._stopped: dict[str, _dt.datetime] = {}   # when `d` stopped a session, until a reading knows it
+        self._blank = ""         # the session `n` started last, until something is sent in it
         self.message = ""
 
     def _load(self) -> None:
@@ -373,7 +379,7 @@ class WorkView:
         if has_pane:
             body = [*lines, "", *self._bottom(width, room - len(lines) - 1, use_colour=use_colour)]
         keys = _PANE_KEYS.get(self._pane) or (f"{ALL_BACK}   {KEYS}" if self._closed() else KEYS)
-        foot = _clip(self.message, width) if self.message else _clip(_col(_DIM, keys, use_colour=use_colour), width)
+        foot = _clip(self.message, width) if self.message else _clip(_col(_DIM, f"{NEW}   {keys}", use_colour=use_colour), width)
         return "\n".join([*head, *body, *[""] * (room - len(body)), "", foot])
 
     # ── Keys ───────────────────────────────────────────────────────────────────────────────
@@ -390,6 +396,7 @@ class WorkView:
     def press(self, key: str) -> _t.Callable[[], None] | None:
         """Do what `key` says. What needs the terminal comes back as a call for the console to make."""
         self.message = ""
+        sure, self._sure = self._sure, None   # any other key cancels
         if key in (FINDINGS, RUNS):
             self._switch(key)
             return None
@@ -401,6 +408,8 @@ class WorkView:
             return None
         if key == "a":
             return self._all_back()
+        if key == "n":
+            return self._new()
         keys = self._place()
         if not keys:
             return None
@@ -431,7 +440,7 @@ class WorkView:
         elif key == "g":
             self._github(row)
         elif key == "d":
-            self._done(row)
+            self._done(row, sure)
         elif key == "h":
             return self._hold(row)
         return None
@@ -441,7 +450,10 @@ class WorkView:
         notes = work.load_notes(self._folder)
         return [sid for sid in row.over if not (notes.get(f"session-{sid}") or {}).get("hold")]
 
-    def _done(self, row: work.Work) -> None:
+    def _done(self, row: work.Work, sure: tuple | None) -> None:
+        """Take the row off the list, and stop the sessions over with it. One on hold, one that asks something, or whose
+        conversation is still open or was closed by a reboot, wants a second `d`: no key brings a row back. Not `_ask`,
+        which would cover the last reply the pane shows."""
         if row.pr and row.stamp == "OPEN":
             self.message = f"#{row.pr} is still open: h puts it on hold"
             return
@@ -452,13 +464,23 @@ class WorkView:
                 self.message = "d stops this session too, so its last reply has to show below first: close f, l or →, or make the window taller"
                 return
             over = []
+        what = "its session" if len(over) == 1 else f"its {len(over)} sessions"
+        ask = (row.key, row.stamp, tuple(over))   # a reading in between can change what `d` does
+        why = {work.NEEDS_YOU: "though it still waits for you", work.HOLD: "and ends its hold"}.get(row.section)
+        if row.stray and row.stray.held:   # `_hold` says how to end that one
+            why = "its worktree stays locked"
+        if (over or why or row.session_id and not row.ended) and sure != ask:
+            self._sure = ask
+            stays = why or f"its session stays {'closed' if row.reopen else 'open'}"
+            self.message = (f"d again: stops {what} and takes this row off the list (the conversation is kept)" + (f", {why}" if why else "")
+                            if over else f"d again: takes this row off the list, {stays}")
+            return
         work.save_note(row.key, {"done": row.stamp}, self._folder)
         self._note()
         self.message = said
         if not over:
             return
         # in a thread: a stop is waited for
-        what = "its session" if len(over) == 1 else f"its {len(over)} sessions"
         self.message = f"{said} · stopping {what}"
 
         def stop() -> None:
@@ -519,6 +541,39 @@ class WorkView:
             self.message = f"started: {row.title}, listed at the next reading" if short else f"can't start it: {why}"
         return start
 
+    def _attach(self, claude: str, short: str) -> None:
+        """Open a background session here. Ctrl+Z in the conversation ends this call; the session keeps running."""
+        if self._run([claude, "attach", short], check=False).returncode:
+            self.message = f"claude attach {short} failed"
+
+    def _new(self) -> _t.Callable[[], None] | None:
+        """Start an empty background session in the folder that holds the checkouts, and open it. One nothing was
+        sent in yet is opened again instead: it may hold a draft, and empty ones would pile up in the list."""
+        claude, main = resolve_claude_bin(), main_checkout()
+        if claude is None or main is None:
+            self.message = "can't find claude" if claude is None else "can't find the main checkout"
+            return None
+
+        def start() -> None:
+            print("starting a session …", flush=True)
+            agents = park.background_agents(self._run) if self._blank else []
+            if agents is None:   # it may be there still, with a draft
+                self.message = "can't list the background sessions: press n again"
+                return
+            last = next((a for a in agents if a.get("id") == self._blank), None)
+            if last is None or session_transcripts(str(last.get("sessionId"))):   # none before its first message
+                try:
+                    short, why = park.start_background([claude, "--bg"], str(main.parent), run=self._run)
+                except park.ServiceRefused:
+                    short, why = None, f"{park.REFUSED_WHY}; restart it: {park.RESTART_SERVICE}"
+                if not short:
+                    self.message = f"can't start a session: {why}"
+                    return
+                self._blank = short
+            self.message = "the new session is listed at the next reading"
+            self._attach(claude, self._blank)
+        return start
+
     def _open(self, row: work.Work) -> _t.Callable[[], None] | None:
         if row.stray:
             return self._wrap_up(row, row.stray)
@@ -539,9 +594,7 @@ class WorkView:
                         self.message = f"can't open {row.title}: {failed}"
                         return
                     open_sessions.save()   # so that it leaves the list even if it is closed before the next tick
-                # Ctrl+Z in the conversation ends this call; the session keeps running.
-                if self._run([claude, "attach", row.session_id[:8]], check=False).returncode:
-                    self.message = f"claude attach {row.session_id[:8]} failed"
+                self._attach(claude, row.session_id[:8])
             return attach
         if row.auto:
             self.message = "the automatic fix run works on it, in no window" + (" · g shows the PR" if row.pr else "")

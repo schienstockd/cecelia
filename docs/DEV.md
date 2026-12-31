@@ -669,7 +669,8 @@ session's conversation in the same terminal (`Ctrl+Z` returns to the list), brin
 *open* column says which it is, `window`, `bg`, `closed`, or `auto` for the `judge-review --auto` agent (nothing to open), and is blank once a background
 session has ended (`Enter` still opens it). `/exit` or `←` in the conversation leads to Claude Code's agent view with the
 session still running: `Esc` returns from there (`Ctrl+Z` suspends the console, `fg` brings it back); `g` opens the PR
-on GitHub, `h` holds the row (`until #123` in the reason ends the hold when that PR merges), `d` marks merged or idle work
+on GitHub, `n` opens a new, empty session here, in the folder that holds the checkouts (the last one again if nothing was sent
+in it yet), `h` holds the row (`until #123` in the reason ends the hold when that PR merges), `d` marks merged or idle work
 done. *Nobody on it* are the worktrees
 `prune-worktrees` keeps for their unsaved or unmerged work, without a session, a parked record or an open PR (looked for every
 5 min); `Enter` there starts a background session that finishes the work, after a `y`. One with a `git worktree lock` stands
@@ -678,7 +679,8 @@ until `d`, and with them the sessions that ended without a PR before the list wa
 counts as merged for that day when every PR its final result names is on `main` and its last reply asks nothing.
 `d` on one merged PR, or on its idle session, also stops that background session (`claude stop`, the conversation is
 kept), unless it works, asks something, is on hold or has other work open; the pane says so, with the end of its last reply, and only
-while that is on screen does `d` stop it. A window closes by itself once you are done with it (*Sessions close when you are done with them*); any other is yours to close. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked
+while that is on screen does `d` stop it. On a row that waits for you or is on hold, or whose session is still open or was closed by a reboot, `d` first says what it will do and
+acts on a second `d`; any other key cancels. A window closes by itself once you are done with it (*Sessions close when you are done with them*); any other is yours to close. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked
 session that did not start and an unread request ledger stand under the title. Holds and dones are files in
 `~/.cecelia-effectiveness/work/`; the rest is read anew every 30 s. `-- --work` prints the list once; without keys
 (`-- --no-follow`, Windows) the console draws the older dashboard. Design: `docs/todo/WORK_LIST_PLAN.md`.

@@ -594,6 +594,42 @@ class ViewTest(unittest.TestCase):
         self.assertIsNone(view.press("h"))
         self.assertIn("git worktree unlock", self.shown(view))
 
+    def test_n_opens_an_empty_session_and_the_same_one_until_it_is_used(self):
+        view = self.make(Snapshot(()))   # with no row to select
+        self.assertIn("n new session", self.shown(view))
+        started, live, written = iter(("aaaaaaaa", "bbbbbbbb")), [], []
+
+        def start(argv, cwd, run):
+            self.ran.append([*argv[1:], cwd])
+            live.append({"id": next(started)})
+            live[-1]["sessionId"] = live[-1]["id"] + "-full"
+            return live[-1]["id"], ""
+        new_a, open_a, open_b = ["--bg", str(pathlib.Path("/ws"))], ["attach", "aaaaaaaa"], ["attach", "bbbbbbbb"]
+        with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"), \
+                mock.patch("cecelia.effectiveness.work_view.main_checkout", return_value=pathlib.Path("/ws/main")), \
+                mock.patch("cecelia.effectiveness.work_view.session_transcripts", side_effect=lambda s: [s] if s in written else []), \
+                mock.patch.object(work.park, "background_agents", side_effect=lambda _run: live), \
+                mock.patch.object(work.park, "start_background", side_effect=start) as starts, mock.patch("builtins.print"):
+            self.ran.clear()
+            call = view.press("n")
+            self.assertEqual(self.ran, [])   # not before the console has handed the terminal over
+            call()
+            self.assertEqual(self.ran, [new_a, open_a])
+            view.press("n")()                # nothing sent in it yet
+            self.assertEqual(self.ran, [new_a, open_a, open_a])
+            written.append("aaaaaaaa-full")
+            view.press("n")()
+            self.assertEqual(self.ran[3:], [new_a, open_b])
+            with mock.patch.object(work.park, "background_agents", return_value=None):
+                view.press("n")()            # it may be there still
+            self.assertEqual(self.ran[5:], [])
+            self.assertIn("press n again", self.shown(view))
+            live.clear()                     # the unused one was closed
+            starts.side_effect = lambda argv, cwd, run: (None, "it crashed")
+            view.press("n")()
+            self.assertEqual(self.ran[5:], [])
+            self.assertIn("can't start a session: it crashed", self.shown(view))
+
     def test_enter_brings_a_session_from_before_the_reboot_back_and_then_attaches(self):
         for failed, ran, saves in ((None, [["attach", "01234567"]], 1), ("no conversation found", [], 0)):
             with self.subTest(failed=failed), \
@@ -649,11 +685,74 @@ class ViewTest(unittest.TestCase):
         self.assertNotIn("a all sessions back", self.shown())
         self.assertIsNone(self.view.press("a"))
 
+    def done(self, view):
+        """`d`, and again where it asks to be sure."""
+        view.press("d")
+        if view.message.startswith("d again"):
+            view.press("d")
+
+    def test_d_asks_once_more_before_a_row_with_a_session_goes(self):
+        row = lambda at: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", said_at=at)]))
+        view = self.make(row("t1"))
+        view.press("d")
+        self.assertIn("d again: takes this row off the list, its session stays open", self.shown(view))
+        view.press("down")                   # any other key cancels
+        view.press("d")
+        self.assertEqual(load_notes(self.dir), {})
+        view._cache.get.return_value = [row("t2")]   # it said something new in between
+        self.shown(view)
+        view.press("d")
+        self.assertEqual(load_notes(self.dir), {})
+        view.press("d")
+        self.assertEqual(list(load_notes(self.dir)), ["session-s"])
+
+    def test_d_asks_once_more_on_a_question_whose_session_has_ended(self):
+        view = self.make(Snapshot([work.Work("session-e", NEEDS_YOU, "Position check", "merge #1?", session_id="e", bg=True, ended=True, stamp="q"),
+                                   work.Work("session-f", ENDED, "Old run", session_id="f", bg=True, ended=True)]))
+        view.press("d")
+        self.assertIn("though it still waits for you", self.shown(view))
+        self.assertEqual(load_notes(self.dir), {})
+        view.press("d")
+        self.assertEqual(list(load_notes(self.dir)), ["session-e"])
+        save_note("session-e", hold_note("later"), self.dir)
+        view._note()
+        view._selected = "session-e"
+        view.press("d")                      # held: its reason would go too
+        self.assertIn("and ends its hold", self.shown(view))
+        self.assertIn("hold", load_notes(self.dir)["session-e"])
+        view._unfolded, view._selected = True, "session-f"
+        view.press("d")                      # nothing asked, nothing open
+        self.assertIn("session-f", load_notes(self.dir))
+
+    def test_d_names_the_hold_it_ends_and_not_a_lock(self):
+        pr = _merged(7, "c", dt.datetime.now(dt.timezone.utc).isoformat())
+        save_note("pr-7", hold_note("keep"), self.dir)
+        view = self.make(Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)])))
+        view._selected = "pr-7"
+        self.shown(view)
+        view.press("d")
+        self.assertRegex(view.message, "stops its session .* ends its hold")
+        stray = stranded.Stray(str(self.dir), "fix-x", "night fix #1", "changes", refs=("#1",), held="until spring")
+        view = self.make(Snapshot(_build([], strays=[stray])))
+        view.press("d")
+        self.assertIn("its worktree stays locked", self.shown(view))
+
+    def test_d_says_that_it_stops_a_session_before_it_does(self):
+        pr = _merged(7, "c", dt.datetime.now(dt.timezone.utc).isoformat())
+        view = self.make(Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)])))
+        with mock.patch.object(work, "stop_over", return_value=True) as stop:
+            view.press("d")
+            self.assertIn("d again: stops its session", self.shown(view))
+            self.assertIsNone(view._stopping)
+            view.press("d")
+            view._stopping.join(5)
+        self.assertEqual([c.args[0] for c in stop.call_args_list], ["bg-run"])
+
     def test_done_on_a_closed_session_only_marks_it(self):
         view = self.make(Snapshot(_build([_merged(4, "feat/draw", "2026-12-01T00:00:00Z")], reboot=[REBOOTED])))
         self.assertRegex(self.shown(view), r"Drawing tools +closed +draw ")
         with mock.patch.object(work, "stop_over") as stop:
-            view.press("d")
+            self.done(view)
         stop.assert_not_called()
         self.assertNotIn("Drawing tools  ", self.shown(view))
 
@@ -665,18 +764,19 @@ class ViewTest(unittest.TestCase):
         self.assertNotIn("ON HOLD", self.shown())
 
     def test_done_is_for_merged_work_and_ends_when_a_session_says_something_new(self):
-        self.view.press("d")
+        self.done(self.view)
         self.assertIn("#9 is still open", self.shown())
         self.view.press("down")
         self.view.press("down")
         self.assertEqual(self.view._selected, FOLDED)
-        self.view.press("d")
+        self.done(self.view)
         self.assertIn("2 marked done", self.shown())
         self.assertNotIn("to look over", self.shown())
-        asks = lambda at: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", recap=(at, "x"))]))
+        asks = lambda at, recap=None: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", said_at=at, recap=recap)]))
         view = self.make(asks("t1"))
-        view.press("d")
+        self.done(view)
         self.assertEqual(apply_notes(asks("t1"), load_notes(self.dir)), [])
+        self.assertEqual(apply_notes(asks("t1", ("t2", "You sent a test.")), load_notes(self.dir)), [])   # a recap is nothing new
         self.assertEqual(len(apply_notes(asks("t2"), load_notes(self.dir))), 1)
 
     def test_done_on_a_merged_pr_stops_its_background_session(self):
@@ -693,7 +793,7 @@ class ViewTest(unittest.TestCase):
             self.assertEqual(view._selected, "pr-7")
             self.assertRegex(self.shown(view), r"d stops +bg-run, whose last reply ends: Merged. The write-up is still to do")
             with mock.patch.object(work, "stop_over", return_value=ends) as stop:
-                view.press("d")
+                self.done(view)
                 view._stopping.join(5)
             self.assertEqual([c.args[0] for c in stop.call_args_list], ["bg-run"])
             self.assertIn(said, self.shown(view))
@@ -702,7 +802,7 @@ class ViewTest(unittest.TestCase):
         view = self.make(snap)
         with mock.patch.object(work, "stop_over", return_value=True) as stop:
             view._selected = FOLDED
-            view.press("d")   # many at once, their last words unseen
+            self.done(view)   # many at once, their last words unseen
             self.assertIsNone(view._stopping)
             self.assertEqual([w.key for w in view._works], ["session-bg-run"])
             for pane in ("f", None):   # not while another pane hides those words
@@ -710,7 +810,7 @@ class ViewTest(unittest.TestCase):
                     view.press(pane)
                 view._selected = "session-bg-run"
                 self.shown(view)
-                view.press("d")
+                self.done(view)
                 if pane:
                     self.assertIsNone(view._stopping)
                     self.assertNotIn("session-bg-run", load_notes(self.dir))   # it runs on, so its row stays
@@ -723,7 +823,7 @@ class ViewTest(unittest.TestCase):
         view.press("right")
         view._selected = "pr-7"
         self.shown(view)
-        view.press("d")
+        self.done(view)
         self.assertIsNone(view._stopping)
 
     def test_a_reply_that_does_not_fit_the_pane_does_not_count_as_shown(self):
@@ -735,7 +835,7 @@ class ViewTest(unittest.TestCase):
                 view._snap = None
                 screen = view.render(width, height, use_colour=False)
                 self.assertEqual("on the name." in " ".join(screen.split()), fits)
-                view.press("d")
+                self.done(view)
                 self.assertEqual(view._stopping is not None, fits)
                 if fits:
                     view._stopping.join(5)
@@ -747,7 +847,7 @@ class ViewTest(unittest.TestCase):
         view = self.make(Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)]), dt.datetime.now(dt.timezone.utc)))
         self.assertEqual(view._selected, "session-bg-run")
         with mock.patch.object(work, "stop_over", return_value=False):
-            view.press("d")
+            self.done(view)
             view._stopping.join(5)
         self.assertIn("session-bg-run", [w.key for w in view._works])
 

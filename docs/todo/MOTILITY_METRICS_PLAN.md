@@ -1,7 +1,8 @@
 # Motility metrics from the Pizzagalli / Cabini / Wortel review — plan
 
 > **Status: in progress (2026-10-31).** P0 done; P1 (#1862), P4 (#1865) and P2 (#1868) merged;
-> P3 not started — scope grew, see *P3 — what building it actually takes*. Plan branch history:
+> P3 not started — scope grew, see *P3 — what building it actually takes*. P5 (behaviour around a
+> contact) added 2026-12-31. Build order: P3a, then P5, then P3b. Plan branch history:
 > `docs/motility-metrics-plan`.
 
 ## Goal
@@ -64,7 +65,10 @@ No bouts anywhere. Decision 1b makes these first-class.
    Add `nPartners` and `timePerPartner` (min) next to the dwell columns, and leave them out when the
    target is untracked. Caveat to document: `contact_id` holds only the NEAREST partner, so
    simultaneous contacts flicker and fragment per-partner bouts. Decision 5 has the same caveat.
-2. ✋ **Tracklets = per-cell centred-window columns, window in MINUTES.** `trackMeasures` gains
+2. ✋ **Tracklets = per-cell window columns, window in MINUTES.** **Built with a TRAILING window**, which
+   ends at its cell: a centred one covers a different span at different frame rates
+   (`app/src/tracking/track_windows.jl`). The centred wording below is the original proposal.
+   `trackMeasures` gains
    `windowMinutes` (0 = off). It writes `live.cell.window.{speed,straightness,displacement}` to cell
    obs, each computed over the centred window of ⌈windowMinutes / frame interval⌉ frames (celltrackR
    `subtracks(i, overlap = i-1)` — maximal overlap). One window per `valueName` run, recorded in the
@@ -112,7 +116,7 @@ No bouts anywhere. Decision 1b makes these first-class.
    only when `min_distance#*` already exists at measure time.
 7. **Dwell is censored data and is summarised that way.** A bout that touches its track's first or
    last frame is censored: the cell left the volume, the movie ended, or tracking broke, and all three
-   look the same in the data. ✋ The gap rule is open (question 5). Per-track columns carry `nBouts` and `nCensored`. The
+   look the same in the data. The gap rule is answered (Q5: bridge). Per-track columns carry `nBouts` and `nCensored`. The
    **population-level** bout duration (plot, MCP) is a Kaplan–Meier median, never a mean of observed
    bouts. Check Beltman et al. 2009a's truncation correction before building, in case KM alone is not
    enough.
@@ -120,6 +124,80 @@ No bouts anywhere. Decision 1b makes these first-class.
    curve over time — the review's global-alignment readout, and a direct detector for a field-wide
    event (chemokine release, damage). Cheap, no storage. A per-tile φ in the landscape is optional and
    comes later.
+
+9. **How a bout is measured** (P3a; settles what Decision 7 left loose).
+   - Length = last in-frame − first in-frame + one frame interval, so a one-frame contact lasts one
+     interval, not zero.
+   - A frame that was not measured is a gap (Q5), never an out-frame. A NaN flag is one. **For contacts the
+     flag does not say so:** both routes write `contact#` = 0 where `min_distance#` is NaN, i.e. no target
+     cell was found in that frame (`cellContacts.jl`, `cell_contacts_mesh_run.py`). So a `contact#<target>`
+     bout is read together with its `min_distance#<target>`, and a non-finite distance is a gap. Without
+     this, one frame of failed target segmentation cuts a long contact into two short ones. The stored
+     columns stay as they are, so `contact#….mean` does not change.
+   - **Frames without a target are bridged up to a limit:** 1 minute, turned into missed frames per image
+     by the conversion the tracker's `maxGapMin` uses (`"timeAs": "missed"`, `"minFrames": 1`). The floor
+     of one frame means a movie slower than 30 s a frame still bridges a single one, so there the span is
+     longer than a minute; the tip gives the limit in frames for the image. With sparse targets such a
+     frame can be a real absence, and unlimited bridging would join two contacts minutes apart. A longer
+     stretch ends the bout as end-censored, and an in-frame straight after it starts a start-censored one.
+   - A missing detection of the **tracked cell** stays as Q5 has it: bridged, whatever its length, because
+     the tracker made it one track. Such gaps are not short by rule: btrack links through up to 5 missed
+     frames whatever `maxLost` says, and joining track ends follows `timeThresh` (`docs/TRACKING.md`).
+   - A bout is **start-censored** when it holds the track's first measured frame and **end-censored**
+     when it holds the last (or a target-free stretch over the limit cut it). `nCensored` counts bouts with either.
+   - `boutMean` and `boutMax` use observed lengths, censored bouts included, so both are lower bounds
+     when `nCensored > 0`. Their tips say so.
+   - The Kaplan–Meier curve takes only bouts whose **start was seen**; an unseen end is right-censored.
+     A bout already running when the track starts is more likely to be a long one, so adding it as
+     right-censored would bias the curve. How many were left out is shown beside the curve.
+   - A median the curve never reaches is reported as "not reached", with the longest time followed,
+     never as a number.
+   - No built-in long/short cut-off. A user who wants one gates tracks on `boutMax`, once P3b puts it on
+     the gate axes.
+10. **Behaviour around a contact is read per event, against cells not in contact** (P5). An event is one
+   P3a bout of a 0/1 flag on a tracked cell; `contact#<target>` is the first use.
+   - *Before* is the `aroundMinutes` ending at the last out-frame ahead of the bout, *during* is the bout's
+     in-frames, *after* is the `aroundMinutes` starting at the first out-frame behind it. The window is
+     snapped to whole frames (`window_span`); one shorter than two frames is refused with a message,
+     since a turn needs three positions.
+   - **A phase is a sub-track, and only what lies wholly inside it counts.** Speed, turning angle and
+     straightness are recomputed on the phase's own positions with the existing `Track` functions, as
+     `window_measures` does. The stored columns can't be averaged by phase: `live.cell.speed` belongs to
+     the step ending at its cell, `live.cell.angle` to the turn one cell earlier, and `live.cell.window.*`
+     to the whole window behind it, so each would leak across the boundary. The step into and the step
+     out of a contact belong to no phase.
+     The phase's `Track` keeps every position the cell has between its ends, frames without a target
+     included, and is given the frame interval: without it a turn across a missing frame would be
+     counted, which `live.cell.angle` leaves out.
+   - Shape and intensity are read per frame, so they average over the phase's frames.
+   - A side counts only when it was seen: *before* needs a seen start, *after* a seen end, and both the
+     whole window measured and free of another bout of the same flag.
+   - **Comparing groups within one phase uses every event that has that phase.** Asking a *before* value
+     to have an *after* too would drop contacts the track's end cut off, mostly long ones, and unequally
+     between groups that differ in contact length.
+   - **Comparing phases with each other uses the events that have all the phases shown**, or a phase
+     would be read on other events than its neighbour. This is the plot's second view, and its title
+     says it holds complete events only. For straightness it shows *before* and *after*, and complete means
+     those two.
+   - Which events count is decided per measure: *during* needs one frame for shape, two positions for
+     speed, three for a turn. Straightness has no *during*, since it falls with length and bouts differ
+     in length.
+   - Each view shows, per group and phase, how many events were left out and why (start not seen, end
+     not seen, too short, another contact nearby, window not fully measured). The difference readout adds
+     the events with no reference track, which the raw one keeps.
+   - **Reference:** tracks of the same population and image, measured over the same frames, with no
+     bout of that flag in them. An event with no such track has no reference. The readout is event − reference, with the raw values
+     beside it. This removes movie-wide changes over time. It does not make contacting and
+     non-contacting cells alike, and the plot's tip says so.
+   - **No column of that contacts run is offered** (`_contact_col_names`, containment and `contact_id#`
+     included), nor its `approach#`: they change around a contact by definition. HMM states, motifs and
+     `live.cell.window.*` are not offered either, since they look beyond their own frame.
+   - **No claim of attraction.** A cell wandering at random also heads for the target just before it
+     touches it, because only the ones that did are picked. So "straighter before contact" can be
+     compared between groups, and only with their speeds shown, but does not show a cell sensed its
+     target. That needs a null of its own and is not in P5.
+   - **The unit:** events average to their track, tracks to the image, then the plot's own unit setting
+     (image or replicate) applies. Events are never the n.
 
 ## Phases
 
@@ -174,7 +252,7 @@ KM dwell plot definition (population-level, per `docs/PLOTS.md`), the MCP summar
 The plan treated P3 as "a suffix family in `track_props`". Reading the read path, it is three pieces:
 1. **Pure bouts** (`tracking/track_bouts.jl`): run-lengths of a per-cell 0/1 or categorical series in
    TIME, with the answered gap rule (bridge a missing detection when in on both sides; a measured
-   out frame ends the bout) and start/end censoring; plus a Kaplan–Meier median over bouts.
+   out frame ends the bout; Decision 9 sets the limit) and start/end censoring; plus a Kaplan–Meier median over bouts.
    Unit-testable alone.
 2. **`track_props` family**: `{m}[.{cat}].nBouts/.boutMean/.boutMax/.nCensored`, registered beside
    `_TRACK_NUM_AGG_SUFFIXES` so `track_aggregate_base` inverts them (with `cell_cols` the longest-base
@@ -187,13 +265,50 @@ The plan treated P3 as "a suffix family in `track_props`". Reading the read path
    channels endpoint to list dwell columns for flag/categorical obs, and the axis picker to show them
    (`frontend/src/utils/measureGroups.ts` grouping). Arrest via a gated population (answered Q2) adds
    population membership as flag columns (`pop_membership_fetch`) and a picker entry per population.
-Split into P3a (1 + 2 + clustering-picker exposure, contacts/HMM/motif) and P3b (gate-axis picker +
-population-membership flags for arrest). P3b changes the gating UI — needs the maintainer's eyes.
+Split into P3a (1 + 2 + clustering-picker exposure, contacts/HMM/motif, and the Kaplan–Meier plot of
+Decision 9) and P3b (gate-axis picker + population-membership flags for arrest). P3b changes the gating
+UI — needs the maintainer's eyes. Since then `popfrac:<path>` (`track_pop_fractions`,
+`tracking/track_classes.jl`) has shipped a track's share of cells in a population, so P3b reuses its
+membership read and adds only the bouts.
 
 ### P4 — approach toward a target
 Decision 5. `trackMeasures` writes per-cell `approach#<target>` and the per-track index for each
 `min_distance#*` column present at measure time (re-run it after contacts). Per-track means then come
 free from `track_props`. About 3 files.
+
+### P5 — behaviour before, during and after a contact (after P3a)
+Decision 10. From the germinal-centre paper below: we have contacts per frame, but nothing lines tracks
+up on one (grepped `app/src`, `api/src`, `frontend/src`, `python/cecelia`, `docs`, 2026-12-31).
+1. **Pure events** (`tracking/track_events.jl`): P3a bouts + the track's times, positions and frame
+   interval (or one per-frame series) → before / during / after values per event, with the seen-side rule
+   and the reference. Unit-testable alone.
+2. **A plot definition** on the behaviour summary page and the Analysis board (`docs/PLOTS.md`): value
+   or difference from reference on y, split by population and group. Two views (Decision 10): **groups
+   within one phase**, the default, on every event that has the phase; and **phases side by side**, three
+   phases on x, on complete events only. Read on demand; nothing stored. The number of events, tracks and
+   images is shown per phase and group, with the events left out and why.
+3. **Tests with planted answers** (`pixi run test-harness`): tracks that slow only during contact read
+   as slower during and unchanged before and after; tracks that ignore contact read as no difference
+   from reference (the flag is planted independently of movement: with contacts from geometry, faster
+   cells meet more targets); one frame without a target cell inside a contact leaves it one event, at 15 s and at 60 s a frame; a stretch
+   over the limit does not; a missing frame inside a phase adds no turn; a movie-wide slowdown is removed by the reference; a bout cut by the track's end
+   gives no *after*, yet
+   still counts for *before* in the default view and not in the side-by-side one.
+
+The first look on real data is the maintainer's. Not in P5: grouping event curves into named patterns,
+events from three populations at once.
+
+## Why P5, and what was tested (2026-12-31)
+
+Two papers were audited; rows in [`EXTERNAL_AUDITS.md`](../ai-assist/EXTERNAL_AUDITS.md).
+
+- **Contact length and the approach to a contact are what separated the groups** in Min et al. 2026
+  ([bioRxiv](https://doi.org/10.64898/2026.09.02.748910), EZH2-mutant germinal-centre B cells):
+  similar numbers of T helper cell contacts, shorter ones in the mutant, and straighter movement before
+  contact in the wild type. Their 10-minute tracks cut long contacts short and their 7-minute cut-off
+  comes from the same data, hence Decision 9. They compare events across cells with no reference, hence
+  Decision 10.
+- **A sharp-turn measure was tried and dropped**; see *Not doing*.
 
 ## Answered (the maintainer, 2026-10-31)
 
@@ -237,6 +352,12 @@ free from `track_props`. About 3 files.
   ("measure before calling it a bug"). If it does, it becomes a `trackMeasures` option.
 - **Chemotactic index toward a fixed, user-drawn direction** — covered generically by Decision 5 with
   the structure segmented as a population.
+- **A sharp-turn measure** (largest angle between the net moves before and after a frame) — tested
+  2026-12-31 on the public [CBVCC](https://www.dp-lab.info/cbvcc/) data: 300 clips of skin T cells,
+  labelled for a sudden turn. Balanced accuracy of a logistic regression, cross-validated by source
+  movie: hand-drawn tracks 0.82 with our whole-track measures, 0.84 with windowed straightness, 0.85–0.86 with the turn
+  added (3, 5 or 8 min); simple automatic tracks 0.75, 0.73 and 0.72–0.75. All within each other's
+  intervals. The labels were pre-sorted on the hand-drawn tracks' turning angle, so that arm flatters.
 - **Rayleigh test** — Hotelling already covers unknown-direction bias; Rayleigh adds a 2D-only
   variant.
 - **Per-image internal-control normalisation** (the review's fix for movie-to-movie variation) — an
