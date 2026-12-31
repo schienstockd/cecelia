@@ -924,12 +924,13 @@ class WorkTest(_AutoFixture):
         self.assertNotIn("same tag again", self.af.tags_brief("body", 1))
         self.assertIn("same tag again", self.af.tags_brief("body", 2))
 
-    def test_a_diff_that_never_settles_goes_back_to_the_owner(self):
+    def test_a_diff_that_never_settles_is_left_for_a_later_run(self):
         rounds = self.af.RECITAL_ROUNDS
         _, out = self.work(_answer(), *[{"tags": []}] * rounds, diff=[f"d{i}" for i in range(rounds + 2)])
         self.assertFalse(any(c[:2] == ["git", "commit"] for c in self.calls))
         self.assertIn(f"its diff still changed after {rounds} recital rounds", out)
-        self.assertIn("back in your judge-review queue", out)
+        self.assertEqual(self.last_tried()["fanout-b1"]["stage"], "recital")
+        self.assertIn("a later --auto run goes on in cecelia-fix-fanout-b1", out)
         shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
     def test_a_session_past_its_dollar_cap_starts_no_further_recital_round(self):
@@ -1278,6 +1279,19 @@ class WorkTest(_AutoFixture):
                          [([self.record["bugs"][0]], tree, "https://github.com/o/r/pull/9")])
         shutil.rmtree(tree)
 
+    def test_a_failed_call_at_the_open_pr_leaves_it_for_the_next_run(self):
+        conflicting = {"statusCheckRollup": [], "mergeable": "CONFLICTING"}
+        for view, fail, said in ((self.RED, (), "CI fails on"), (conflicting, ("merge",), "resolving the conflict with main")):
+            with self.subTest(said):
+                self.auto.unlink(missing_ok=True)
+                self.views, self.conflicted = [view], "a.py\n"
+                self.work(_answer(), {"tags": []}, None, fail=fail, touch="a.py")
+                row = self.last_tried()["fanout-b1"]
+                self.assertEqual((row["outcome"], row["stage"]), ("left", "limit"))
+                self.assertIn(said, row["reason"])
+                self.assertIn("session failed", row["reason"])
+                shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
+
     def test_a_limit_after_a_repair_undid_the_fix_hands_it_back(self):
         self.views = [self.RED]
         undid = {"outcome": "fixed", "title": "fix: ci", "summary": "s",
@@ -1621,22 +1635,30 @@ class ResumeTest(_AutoFixture):
         self.assertIn("the recap failed", row["reason"])
         self.assertIn("[f] there opens a session", out)
 
-    def test_a_fix_stopped_in_its_recital_rounds_is_taken_on_twice_then_goes_to_the_owner(self):
+    def test_a_fix_stopped_by_its_cap_is_taken_on_twice_then_goes_to_the_owner(self):
+        self.taken_on_twice("(cap $3)", cap=3.0)   # each call costs 1.5
+
+    def test_a_fix_stopped_by_the_last_round_is_taken_on_twice_then_goes_to_the_owner(self):
+        self.taken_on_twice(f"after {self.af.RECITAL_ROUNDS} recital rounds", cap=100.0)
+
+    def taken_on_twice(self, why, cap):
         def run():
             self.calls, self.messages, self.prompts = [], [], []
             record = {**self.record, "bugs": self.record["bugs"][:1], "tried": self.last_tried()}
             out = io.StringIO()
             with mock.patch.object(self.af, "resume_problem", return_value=None), \
                     mock.patch.object(self.af, "surface_strays", return_value=([], [])), \
-                    mock.patch.object(self.af, "BUNDLE_USD", 3.0):   # each call costs 1.5
-                self.af.run(record, main=self.main, out=out, session=self.session(_answer(), *[{"tags": []}] * 3),
-                            sh=self.sh(diff=[f"d{i}" for i in range(6)]), auto_log=self.auto, gh=fake_gh(self.github))
+                    mock.patch.object(self.af, "BUNDLE_USD", cap):
+                self.af.run(record, main=self.main, out=out,
+                            session=self.session(_answer(), *[{"tags": []}] * self.af.RECITAL_ROUNDS),
+                            sh=self.sh(diff=[f"d{i}" for i in range(self.af.RECITAL_ROUNDS + 2)]), auto_log=self.auto, gh=fake_gh(self.github))
             return self.last_tried()["fanout-b1"], out.getvalue()
         tree = self.main.parent / "cecelia-fix-fanout-b1"
         for n in range(self.rv.MAX_RESUMES + 1):
             row, out = run()
             tree.mkdir(exist_ok=True)   # the fake bootstrap makes none
             self.assertEqual(row.get("resumes", 0), n)
+            self.assertIn(why, row["reason"])
             self.assertFalse(self.messages)   # its last diff wasn't reviewed: no commit, no PR
             again = n < self.rv.MAX_RESUMES
             self.assertEqual(row["stage"], "recital" if again else "staged")

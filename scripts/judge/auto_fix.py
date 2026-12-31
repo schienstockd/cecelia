@@ -94,7 +94,7 @@ _older = _rv._load_sibling("older")   # is a finding older than the fix?
 OUTCOMES = ("fixed", "not_real", "left")
 #: How far a stopped session's work got (`pr`: its PR is open; `ci-infra`: open, and CI couldn't run, so
 #: the next run looks again, `recheck_infra`; `limit`: open, and a follow-up was cut off, by the usage limit,
-#: the session's cap or a failed call, so the next run goes on from it once, `resume_at_pr`; `recital`: fixed, and cut
+#: the session's cap, its last recital round or a failed call, so the next run goes on from it once, `resume_at_pr`; `recital`: fixed, and cut
 #: off the same way in its recital rounds or stopped by its tags after them, so a later run goes on in its worktree,
 #: `review.stopped`): what `[f]` finds
 #: (`review._STAGED`).
@@ -166,7 +166,7 @@ OPEN_PR_CAP = 12
 RERUN_ATTEMPTS = 4
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 SESSION_USD = 10.0   # each phase's budget
-#: Recital rounds before a diff that keeps changing goes back to the owner. Interactive sessions
+#: Recital rounds one run gives a diff that keeps changing; a later run goes on (`review.MAX_RESUMES`). Interactive sessions
 #: re-run it when their diff changed: 2 rounds on 100 of 505 commits, 3 on 38, 4+ on 39 (2026-10-14).
 RECITAL_ROUNDS = 4
 #: What a session may spend in its agent before no further recital round starts, and in its fix phase
@@ -390,12 +390,12 @@ def own_brief(own: _t.Mapping[str, str]) -> str:
 def tags_brief(recital: str, n: int = 1, owed: _t.Mapping[str, Finding] = {}) -> str:
     """Phase 2: the recital of the staged diff; act on it and tag each finding, under `OWN_BRIEF` in every round. Round
     `n` > 1 reviewed the diff as the last round left it. On the last round (`RECITAL_ROUNDS`)
-    any change sends the fix back unshipped. `owed`: earlier findings still without a tag (`owed_findings`)."""
+    any change leaves the fix unshipped. `owed`: earlier findings still without a tag (`owed_findings`)."""
     again = "" if n == 1 else f" again (round {n}, after your changes for the last one)"
     kept = "" if n == 1 else ("The body opens with the earlier rounds' findings. Give one you tagged already the same "
                               "tag again, unless your answer to it changed. ")
     last = OWN_BRIEF + ("" if n < RECITAL_ROUNDS else
-                        "\n\nThis is the last round: if you change the diff now, the fix goes back to the owner unshipped. "
+                        "\n\nThis is the last round: if you change the diff now, the fix isn't shipped in this run. "
                         "Change it only for its own fault.")
     return (f"Your changes are staged and `pixi run recital` reviewed them{again}. Its body:\n\n" + recital + "\n\n"
             "Act on the findings as CLAUDE.md → *Git & commits* says: fix what should be fixed (in the same "
@@ -1838,7 +1838,7 @@ def resumable_at_pr(record: dict, main: pathlib.Path, auto_log: pathlib.Path | N
 def resume_pr_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch: str, pr: str) -> str:
     return (fix_brief(record, bugs, tree, branch) + "\n\n---\n\n"
             f"That brief was worked already: an earlier session fixed it, committed and opened {pr} "
-            "(`git log origin/main..HEAD`). The usage limit, its budget or a failed call then cut it off during a follow-up (a CI fix or a "
+            "(`git log origin/main..HEAD`). The usage limit, its budget, its last recital round or a failed call then cut it off during a follow-up (a CI fix or a "
             "recital round), which may have left uncommitted changes (`git status`, `git diff HEAD`). Don't "
             "change any file. Read the PR's commits and those changes, and report what that session would "
             "have: per key, `fixed` only where they fix it and carry its test, otherwise `left` or `not_real` "
@@ -1991,7 +1991,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     def stop(why: str, *, trusted: bool = True, stage: str = "staged", later: bool = False) -> float:
         """`trusted`: the worktree may be worked in. Not after the agent changed what runs outside its
         sandbox: a session or a commit there would run it, so `[f]` starts fresh. `stage`: how far the
-        work got (`STAGES`), for the `[f]` brief. `later`: the usage limit, the session's cap, a call or recital that
+        work got (`STAGES`), for the `[f]` brief. `later`: the usage limit, the session's cap, `RECITAL_ROUNDS`, a call or recital that
         failed or its tags stopped it, not the fix, so a later run can go on: before its PR at stage `recital` (`goes_on`); at an open PR of a job a later run picks
         up (`rechecks`), and not on a resume or with a fix undone, at stage `limit` (`resume_at_pr`)."""
         nonlocal usable
@@ -2191,7 +2191,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                 break
             diff = now
         else:
-            return stop(f"its diff still changed after {RECITAL_ROUNDS} recital rounds")
+            return stop(f"its diff still changed after {RECITAL_ROUNDS} recital rounds", later=True)
         if not _fixed_keys(answer):
             return stop("the review left none of its bugs fixed, but the diff isn't empty")
         for last in (False, True):
@@ -2411,7 +2411,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                 sh(git(hooks, "merge", "--abort"), tree)
                 return stop(f"resolving the conflict with main: {failed or (reply or {}).get('summary') or 'markers left'}"
                             + (f" (it touched {', '.join(f for f in touched if f not in files)[:120]})"
-                               if any(f not in files for f in touched) else ""), stage="pr")
+                               if any(f not in files for f in touched) else ""), stage="pr", later=bool(failed))
             say((reply or {}).get("summary", "")[:200])
             answer = updated(answer, reply, job.normalise)
             sh(git(hooks, "add", "-A"), tree)
@@ -2429,7 +2429,8 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             spent += cost
             outcome = (reply or {}).get("outcome")
             if failed or outcome == "stuck" or outcome is None:
-                return stop(f"CI fails on {pr}: {failed or (reply or {}).get('summary', '')[:200]}", stage="pr")
+                return stop(f"CI fails on {pr}: {failed or (reply or {}).get('summary', '')[:200]}", stage="pr",
+                            later=bool(failed))
             if outcome == "unrelated":
                 if rerun:
                     return stop(f"CI fails on {pr} again after a re-run; the agent calls it unrelated: "
