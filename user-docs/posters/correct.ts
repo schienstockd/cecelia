@@ -1,6 +1,6 @@
 // Poster 9: correcting a cell or a track by hand in the Viewer: how, which mistakes tracking gets over by itself
 // and which are the reader's to fix. Its screen: user-docs/shots/poster-correct.ts; its drawings: draw-correct.ts.
-// "Tracking often copes": docs/validation/runs/2026-12-31-one-cell-tracked-twice.md, on made-up cells; 4 in 10 is one-frame
+// "Tracking often copes": the validation run of 2026-12-31 (one cell tracked twice, #3605), on made-up cells; 4 in 10 is one-frame
 // cuts of real ones.
 
 import { BLIP, BROKEN_OFF, HALF, LEAPT, MISSED, NOT_A_CELL, SKIPPED, SWAPPED, TWICE } from './draw-correct.ts'
