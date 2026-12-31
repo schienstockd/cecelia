@@ -594,6 +594,42 @@ class ViewTest(unittest.TestCase):
         self.assertIsNone(view.press("h"))
         self.assertIn("git worktree unlock", self.shown(view))
 
+    def test_n_opens_an_empty_session_and_the_same_one_until_it_is_used(self):
+        view = self.make(Snapshot(()))   # with no row to select
+        self.assertIn("n new session", self.shown(view))
+        started, live, written = iter(("aaaaaaaa", "bbbbbbbb")), [], []
+
+        def start(argv, cwd, run):
+            self.ran.append([*argv[1:], cwd])
+            live.append({"id": next(started)})
+            live[-1]["sessionId"] = live[-1]["id"] + "-full"
+            return live[-1]["id"], ""
+        new_a, open_a, open_b = ["--bg", "/ws"], ["attach", "aaaaaaaa"], ["attach", "bbbbbbbb"]
+        with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"), \
+                mock.patch("cecelia.effectiveness.work_view.main_checkout", return_value=pathlib.Path("/ws/main")), \
+                mock.patch("cecelia.effectiveness.work_view.session_transcripts", side_effect=lambda s: [s] if s in written else []), \
+                mock.patch.object(work.park, "background_agents", side_effect=lambda _run: live), \
+                mock.patch.object(work.park, "start_background", side_effect=start) as starts, mock.patch("builtins.print"):
+            self.ran.clear()
+            call = view.press("n")
+            self.assertEqual(self.ran, [])   # not before the console has handed the terminal over
+            call()
+            self.assertEqual(self.ran, [new_a, open_a])
+            view.press("n")()                # nothing sent in it yet
+            self.assertEqual(self.ran, [new_a, open_a, open_a])
+            written.append("aaaaaaaa-full")
+            view.press("n")()
+            self.assertEqual(self.ran[3:], [new_a, open_b])
+            with mock.patch.object(work.park, "background_agents", return_value=None):
+                view.press("n")()            # it may be there still
+            self.assertEqual(self.ran[5:], [])
+            self.assertIn("press n again", self.shown(view))
+            live.clear()                     # the unused one was closed
+            starts.side_effect = lambda argv, cwd, run: (None, "it crashed")
+            view.press("n")()
+            self.assertEqual(self.ran[5:], [])
+            self.assertIn("can't start a session: it crashed", self.shown(view))
+
     def test_enter_brings_a_session_from_before_the_reboot_back_and_then_attaches(self):
         for failed, ran, saves in ((None, [["attach", "01234567"]], 1), ("no conversation found", [], 0)):
             with self.subTest(failed=failed), \

@@ -18,10 +18,12 @@ import typing as _t
 from . import open_sessions, park, stranded, work
 from .agents import AgentRow, PrCache, session_badge
 from .claude_cli import resolve_claude_bin
+from .claude_sessions import session_transcripts
 from .console import (_ANSI_RE, _BLUISH_GREEN, _BOLD, _CONTEXT_HIGH, _CONTEXT_WARN, _DIM, _GOOD, _GREY, _MAGENTA, _ORANGE, _RED, _RESET,
                       _YELLOW, DOWN, LEFT, PGDN, PGUP, RIGHT, UP, DashboardState, _agent_detail, _auto_run_row, _clip,
                       _col, _finding_head_line, _fit, _hr, _pack, _pr_word, _wrap_desc, activity_lines, counter_lines,
                       findings_pane, mechanism_lines, scroll_step, scroll_window)
+from .git_context import main_checkout
 
 #: Seconds between two readings: each asks GitHub twice.
 REFRESH = 30.0
@@ -41,7 +43,9 @@ _CHIP = _BLUISH_GREEN + _BOLD + "\033[7m"
 #: fewer than twice that for both has no pane.
 PANE_ROWS = 9
 FINDINGS, RUNS = "f", "l"
-KEYS = "↑↓ select   Enter open, Ctrl+Z back   g GitHub   h hold   d done   f findings   l runs"
+KEYS = "Enter open, Ctrl+Z back   g PR   h hold   d done   f findings   l runs"
+#: Stands first in every footer: `n` works whatever is selected or open.
+NEW = "n new session"
 #: Stands before `KEYS` while there are sessions a reboot closed.
 ALL_BACK = "a all sessions back"
 _PANE_KEYS = {FINDINGS: "↑↓ select   f close   l runs and activity   PgUp PgDn scroll   → full text",
@@ -111,6 +115,7 @@ class WorkView:
         self._stopping: threading.Thread | None = None
         self._bringing: threading.Thread | None = None   # `a` at work
         self._stopped: dict[str, _dt.datetime] = {}   # when `d` stopped a session, until a reading knows it
+        self._blank = ""         # the session `n` started last, until something is sent in it
         self.message = ""
 
     def _load(self) -> None:
@@ -373,7 +378,7 @@ class WorkView:
         if has_pane:
             body = [*lines, "", *self._bottom(width, room - len(lines) - 1, use_colour=use_colour)]
         keys = _PANE_KEYS.get(self._pane) or (f"{ALL_BACK}   {KEYS}" if self._closed() else KEYS)
-        foot = _clip(self.message, width) if self.message else _clip(_col(_DIM, keys, use_colour=use_colour), width)
+        foot = _clip(self.message, width) if self.message else _clip(_col(_DIM, f"{NEW}   {keys}", use_colour=use_colour), width)
         return "\n".join([*head, *body, *[""] * (room - len(body)), "", foot])
 
     # ── Keys ───────────────────────────────────────────────────────────────────────────────
@@ -401,6 +406,8 @@ class WorkView:
             return None
         if key == "a":
             return self._all_back()
+        if key == "n":
+            return self._new()
         keys = self._place()
         if not keys:
             return None
@@ -519,6 +526,39 @@ class WorkView:
             self.message = f"started: {row.title}, listed at the next reading" if short else f"can't start it: {why}"
         return start
 
+    def _attach(self, claude: str, short: str) -> None:
+        """Open a background session here. Ctrl+Z in the conversation ends this call; the session keeps running."""
+        if self._run([claude, "attach", short], check=False).returncode:
+            self.message = f"claude attach {short} failed"
+
+    def _new(self) -> _t.Callable[[], None] | None:
+        """Start an empty background session in the folder that holds the checkouts, and open it. One nothing was
+        sent in yet is opened again instead: it may hold a draft, and empty ones would pile up in the list."""
+        claude, main = resolve_claude_bin(), main_checkout()
+        if claude is None or main is None:
+            self.message = "can't find claude" if claude is None else "can't find the main checkout"
+            return None
+
+        def start() -> None:
+            print("starting a session …", flush=True)
+            agents = park.background_agents(self._run) if self._blank else []
+            if agents is None:   # it may be there still, with a draft
+                self.message = "can't list the background sessions: press n again"
+                return
+            last = next((a for a in agents if a.get("id") == self._blank), None)
+            if last is None or session_transcripts(str(last.get("sessionId"))):   # none before its first message
+                try:
+                    short, why = park.start_background([claude, "--bg"], str(main.parent), run=self._run)
+                except park.ServiceRefused:
+                    short, why = None, f"{park.REFUSED_WHY}; restart it: {park.RESTART_SERVICE}"
+                if not short:
+                    self.message = f"can't start a session: {why}"
+                    return
+                self._blank = short
+            self.message = "the new session is listed at the next reading"
+            self._attach(claude, self._blank)
+        return start
+
     def _open(self, row: work.Work) -> _t.Callable[[], None] | None:
         if row.stray:
             return self._wrap_up(row, row.stray)
@@ -539,9 +579,7 @@ class WorkView:
                         self.message = f"can't open {row.title}: {failed}"
                         return
                     open_sessions.save()   # so that it leaves the list even if it is closed before the next tick
-                # Ctrl+Z in the conversation ends this call; the session keeps running.
-                if self._run([claude, "attach", row.session_id[:8]], check=False).returncode:
-                    self.message = f"claude attach {row.session_id[:8]} failed"
+                self._attach(claude, row.session_id[:8])
             return attach
         if row.auto:
             self.message = "the automatic fix run works on it, in no window" + (" · g shows the PR" if row.pr else "")

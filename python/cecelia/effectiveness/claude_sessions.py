@@ -210,6 +210,13 @@ def recent_cwds(transcript: pathlib.Path, tail_bytes: int = TAIL_BYTES) -> tuple
     return tuple(out)
 
 
+def session_title(transcript: pathlib.Path, tail_bytes: int = RECAP_TAIL_BYTES) -> str:
+    """The title Claude Code last gave the conversation, "" before it has one. It repeats it as the transcript
+    grows."""
+    return next((str(e["aiTitle"]) for e in _tail_entries(transcript, tail_bytes)
+                 if e.get("type") == "ai-title" and e.get("aiTitle")), "")
+
+
 def transcript_stamp(transcript: pathlib.Path, tail_bytes: int = TAIL_BYTES) -> dict[str, str]:
     """`{model, version}` of the transcript's newest assistant entry (unknown fields left out).
     The live-hook twin is `mcp/cecelia_mcp/caller_hook.py`, which must stay stdlib-standalone."""
@@ -230,6 +237,16 @@ def session_transcripts(session: str, home: pathlib.Path | None = None) -> list[
     if not session or not all(c.isalnum() or c == "-" for c in session):
         return []
     return sorted((home or claude_home()).glob(f"projects/*/{session}.jsonl"))
+
+
+def titled(name: str, session: str, home: pathlib.Path | None = None) -> str:
+    """`name`, or the conversation's title where `name` is only the session's short id: Claude Code never
+    renames a background session that was started without a message."""
+    transcript = next(iter(session_transcripts(session, home)), None) if name and name == session[:8] else None
+    try:
+        return transcript and session_title(transcript) or name
+    except OSError:
+        return name
 
 
 def session_model(session: str, home: pathlib.Path | None = None) -> str:
@@ -403,7 +420,7 @@ def _transcript_session(pid: int, name: str, status: str, meta: dict, sid: str,
         return Session(pid, name, status, meta.get("cwd"), session_id=sid, context_pct=ctx)
     try:
         cwds = recent_cwds(transcript)
-        return Session(pid, name, status, cwds[0] if cwds else meta.get("cwd"), session_id=sid,
+        return Session(pid, titled(name, sid, projects.parent), status, cwds[0] if cwds else meta.get("cwd"), session_id=sid,
                        recent_cwds=cwds, recap=latest_recap(transcript), context_pct=ctx,
                        asks=ends_with_question(transcript))
     except OSError:
@@ -494,5 +511,5 @@ def job_state(short_id: str, home: pathlib.Path | None = None) -> dict:
 
 
 def session_name(session_id: str, home: pathlib.Path | None = None) -> str | None:
-    """The name Claude Code gave the session with this id (`cecelia-56`), or None."""
-    return (session_file_meta(session_id, home) or {}).get("name") or None
+    """The name Claude Code gave the session with this id (`cecelia-56`), its title for a bare id (`titled`), or None."""
+    return titled(str((session_file_meta(session_id, home) or {}).get("name") or ""), session_id, home) or None

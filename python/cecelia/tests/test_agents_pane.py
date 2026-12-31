@@ -12,6 +12,7 @@ real sessions. Pinned invariants:
 """
 from __future__ import annotations
 
+import datetime as dt
 import io
 import json
 import os
@@ -33,6 +34,7 @@ from cecelia.effectiveness.claude_sessions import (
     Session, calling_session, context_used, ends_with_question, latest_recap, live_sessions, proc_start, read_context, recent_cwds,
     save_context, session_name)
 from cecelia.effectiveness.log import unresolved_findings
+from cecelia.effectiveness.work import read_jobs
 
 
 def _stat_line(pid: int, start: str, comm: str = "claude", ppid: int = 0) -> str:
@@ -127,6 +129,22 @@ class LiveSessionsTest(_FakeHome):
         self.session(10, "500", "a", name="cecelia-56", transcript_cwds=["/ws", "/ws/wt-a", "/ws/wt-b"])
         self.assertEqual(self.live(), [Session(10, "cecelia-56", "idle", "/ws/wt-b", session_id="a",
                                                recent_cwds=("/ws/wt-b", "/ws/wt-a", "/ws"))])
+
+    def test_a_session_named_by_its_id_goes_by_its_title(self):
+        sid = "89c8ff6c-142b"
+        self.process(10, "500")
+        for name, titles, shown in (("89c8ff6c", [], "89c8ff6c"), ("89c8ff6c", ["Old", "Drawing tools"], "Drawing tools"),
+                                    ("mine", ["Drawing tools"], "mine")):
+            with self.subTest(name=name, titles=titles):
+                self.session(10, "500", sid, name=name, transcript_cwds=["/ws"])
+                with (self.home / "projects" / "-ws" / f"{sid}.jsonl").open("a", encoding="utf-8") as fh:
+                    fh.writelines(json.dumps({"type": "ai-title", "aiTitle": t}) + "\n" for t in titles)
+                self.assertEqual(self.live()[0].name, shown)
+                self.assertEqual(session_name(sid, self.home), shown)
+        job = self.home / "jobs" / "89c8ff6c" / "state.json"   # one that ended: its job has no name
+        job.parent.mkdir(parents=True)
+        job.write_text(json.dumps({"sessionId": sid, "children": [{"kind": "pr", "id": "7"}]}), encoding="utf-8")
+        self.assertEqual([j.name for j in read_jobs(dt.datetime.now(dt.timezone.utc), self.home)], ["Drawing tools"])
 
     def test_live_session_carries_its_saved_context_fill(self):
         self.process(10, "500")
