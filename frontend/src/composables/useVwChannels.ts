@@ -107,7 +107,7 @@ export function useVwChannels(d: VwChannelsDeps) {
    *
    * A preference (`settings.viewerDistinctColours`, default ON), so a fresh image opens in distinct hues —
    *  `loadVersion` applies it before the first frame. Saved view state still wins for a colour the user
-   *  PICKED; see `isToggleChannelHex` (utils/viewerProps.ts).
+   *  PICKED; see `restoreChannelLook` (utils/viewerProps.ts).
    */
   const distinctChannelColours = computed({
     get: () => settings.viewerDistinctColours,

@@ -93,6 +93,14 @@ export function viewerColormapForHex(hex: string | null | undefined): string | n
  *  colours at its Minimal tier (Schmied et al. 2024, doi:10.1038/s41592-023-01987-9). */
 const DISTINCT_CHANNEL_LEAD = ['green', 'magenta', 'cyan', 'bop orange'].map(n => NAPARI_COLORMAP_HEX[n])
 
+/** The server's colours for a channel nobody coloured, by index mod 4 (`DEFAULT_CMAPS`, api/src/image_render.jl). */
+export const SERVER_DEFAULT_HEXES = ['red', 'green', 'blue', 'yellow'].map(n => NAPARI_COLORMAP_HEX[n])
+
+/** The colormap names the server can colour (`CMAP_RGB`, api/src/image_render.jl). It sends any other
+ *  name as white, so for those its LUT is not the saved colour. */
+export const SERVER_COLORMAP_NAMES = ['red', 'green', 'blue', 'cyan', 'magenta', 'yellow', 'gray', 'grey',
+  'white', 'hilo', 'nan', 'bop blue', 'bop orange', 'bop purple']
+
 /** Hex for channel `i` under the viewer's "Distinct" toggle — `DISTINCT_CHANNEL_LEAD`, then
  *  `distinctColors` (golden-angle hues) past it. Per-index, independent of the channel count, so a
  *  movie recorded with Distinct on names the same colours whatever else changed. The viewer toggle and
@@ -103,7 +111,7 @@ export function distinctChannelHexes(n: number): string[] {
 }
 
 /** Every colour channel `c` has been under Distinct — now and before the CVD-safe lead — so a view
- *  saved with the old colours still restores as the toggle (`isToggleChannelHex`), not as a pick. */
+ *  saved with the old colours still restores as the toggle (`restoredChannelHex`), not as a pick. */
 export function distinctChannelHexesEver(c: number): string[] {
   return [distinctChannelHexes(c + 1)[c], toHex(hslCssToRgb(distinctColors(c + 1)[c]))]
 }

@@ -6,7 +6,7 @@
 //    (<attr1>_<attr2>_..._<uid|image name>.mp4; blanks dropped, unsafe chars → '_').
 
 import { safeNamePart } from './safeName'
-import { viewerColormapForHex, channelsForRender } from './viewerColormap'
+import { viewerColormapForHex, channelsForRender, colourForRender } from './viewerColormap'
 import { LABEL_OPACITY, OVERLAY_Z_TOL } from './viewerLabels'
 import { PALETTES } from '../plots/plot'
 import type { PopEyes } from './viewer/popEyes'
@@ -55,7 +55,12 @@ export type OverlaySizeUnit = 'image' | 'screen'
  *  only. Drawn by `shaders/lens.wgsl`, the viewer's own lens. */
 export interface MovieLens { x: number; y: number; r: number; channels: Record<string, string> }
 
+/** Channels the viewer drew in a multi-colour ramp (`multiColourLut`): the colour each goes by and its
+ *  stops. The recorder draws the ramp while the channel's pick is still that colour (`_pick_lut`). */
+export type ChannelRamps = Record<string, { colormap: string; colormap_lut: number[][] }>
+
 export interface BatchMovieCfg {
+  channelRamps?: ChannelRamps
   // The image versions each movie shows, in COLUMN order (docs/todo/MOVIE_COMPARE_PLAN.md). Two or
   // more record a side-by-side comparison. `valueName` is what configs saved before that carried —
   // read it through `versionsFromConfig`, never directly, so an old config keeps its version.
@@ -213,6 +218,7 @@ export interface BatchMovieRequestConfig {
   tEnd: number | null
   nameByImage: boolean
   channels: Record<string, string>
+  channelRamps?: ChannelRamps
   colourBy: string
   showTracks: boolean
   tailWidth: number
@@ -366,6 +372,7 @@ export function buildBatchMovieConfig(
     nameByImage: !!cfg.nameByImage,
     // the hex the picker shows, not its name — the renderer's name table disagrees
     channels: channelsForRender(cfg.channels),
+    ...(cfg.channelRamps ? { channelRamps: cfg.channelRamps } : {}),
     colourBy: cfg.colourBy ?? '',
     showTracks: !!cfg.showTracks,
     tailWidth: cfg.tailWidth ?? 4,
@@ -485,7 +492,16 @@ export const storeFrameEnd = (hi: number, frames: number): number | null =>
 // The view-snapshot shape we read (subset of the captured view state): per-layer colormap + visibility.
 /** The part of a view state this reads. Exported so a caller can TYPE its fetch instead of casting
  *  through `never` at the call site — two sites now read a live view into a config. */
-export interface ViewStateLike { layers?: Record<string, { colormap?: unknown; visible?: unknown }> }
+export interface ViewStateLike { layers?: Record<string, { colormap?: unknown; colormap_lut?: number[][] | null; visible?: unknown }> }
+
+/** The config patch for a colour picked on channel `ch` ('' hides it). A pick is a plain colour, so the
+ *  ramp the channel was filled with goes, even when the pick is the colour the ramp goes by. */
+export function pickBatchChannel(cfg: BatchMovieCfg, ch: string, cmap: string): Pick<BatchMovieCfg, 'channels' | 'channelRamps'> {
+  const { [ch]: _was, ...channels } = cfg.channels ?? {}
+  if (!cmap) return { channels, channelRamps: cfg.channelRamps }   // the lens may still draw it
+  const { [ch]: _ramp, ...ramps } = cfg.channelRamps ?? {}
+  return { channels: { ...cfg.channels, [ch]: cmap }, channelRamps: Object.keys(ramps).length ? ramps : undefined }
+}
 
 /** Seed a config from the FIRST selected image's live view: which channels are shown + their
  *  colormap, and which overlays are present (tracks / track-clusters / population points). Channel
@@ -500,6 +516,13 @@ export function seedConfigFromViewState(vs: ViewStateLike | null | undefined, ch
   }
   const names = Object.keys(layers)
   const out: BatchMovieCfg = { channels }
+  // hidden ones too: the lens can draw them
+  const ramps = channelNames.flatMap(ch => {
+    const l = layers[ch]
+    return typeof l?.colormap === 'string' && l.colormap_lut?.length
+      ? [[ch, { colormap: colourForRender(l.colormap), colormap_lut: l.colormap_lut }] as const] : []
+  })
+  if (ramps.length) out.channelRamps = Object.fromEntries(ramps)
   if (names.some(n => n.startsWith('(track)')))      out.showTracks = true          // whole-seg + gated ribbons
   if (names.some(n => n.startsWith('(trackclust)'))) out.showTrackclust = true
   const flow = names.some(n => n.startsWith('(flow)'))

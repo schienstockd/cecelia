@@ -581,6 +581,26 @@ end
     sp2 = _live_specs(Dict{String,Any}("layers" => Dict{String,Any}()), ["A", "B"], base, 100, 100)
     @test (sp2[2].lo, sp2[2].hi) == (5.0, 9.0)
 
+    # a channel in a multi-colour ramp (white→blue): its stops ride beside the colour it goes by
+    ramp = [(1f0, 1f0, 1f0), (0f0, 0f0, 1f0)]
+    lay(; kw...) = Dict{String,Any}("layers" => Dict{String,Any}("A" => Dict{String,Any}(String(k) => v for (k, v) in kw)))
+    rv = lay(colormap = "blue", colormap_lut = [[1, 1, 1], [0, 0, 1]])
+    live = _live_specs(rv, ["A", "B"], base, 100, 100)
+    @test live[1].lut == ramp
+    # the look's picks repeat the view's colours and keep it; a colour picked since does not
+    look(c) = Dict{String,Any}("channels" => Dict("A" => c))
+    @test _picked_specs(live, look("#0000ff"), ["A", "B"]; view = rv)[1].lut == ramp
+    @test _picked_specs(live, look("#ff0000"), ["A", "B"]; view = rv)[1].lut == _as_lut("red")
+    @test _picked_specs(live, look("#0000ff"), ["A", "B"])[1].lut == _as_lut("blue")
+    # a batch has no snapshot: its config carries the ramps it was filled with
+    batch(c) = merge(look(c), Dict{String,Any}("channelRamps" => rv["layers"]))
+    @test _picked_specs(base, batch("#0000ff"), ["A", "B"])[1].lut == ramp
+    @test _picked_specs(base, batch("#ff0000"), ["A", "B"])[1].lut == _as_lut("red")
+    # between keyframes the ramp changes with its colour, both ways
+    lut_at(a, b) = [_live_specs(s, ["A", "B"], base, 100, 100)[1].lut
+                    for s in interpolate_keyframes([Dict("viewState" => a, "steps" => 1), Dict("viewState" => b, "steps" => 2)])]
+    @test lut_at(rv, lay(colormap = "red")) == [ramp, ramp, _as_lut("red")]
+    @test lut_at(lay(colormap = "red"), rv) == [_as_lut("red"), _as_lut("red"), ramp]
 end
 
 @testset "API: title card — the track rows name what the movie draws" begin
@@ -731,6 +751,55 @@ end
             @test isempty(cby["items"])
             @test cby["range"] == [minimum(area), maximum(area)]
             @test !haskey(overlay_legend_content(img, "", nothing, nothing; value_names = [fx.value_name]).colourBy, "range")
+        finally
+            Cecelia.cecelia_conf()["dirs"]["projects"] = old
+        end
+    end
+end
+
+@testset "API: movie title card — a continuous colour-by is a colour bar over the range the movie shades on" begin
+    # Two small tables with known areas: cardB 1–9, cardM 20–30. A bar names a range only where something takes it.
+    fx = fixture_for(:cells)
+    if fx === nothing
+        @test_skip "cells fixture (missing)"
+    else
+        dir = mktempdir()
+        cp(fx.project, joinpath(dir, basename(fx.project)))
+        old = Cecelia.cecelia_conf()["dirs"]["projects"]
+        try
+            Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+            img, _ = _gating_image(basename(fx.project), fx.uid)
+            for (vn, areas) in ("cardB" => (1, 5, 9), "cardM" => (20, 25, 30))
+                write_tiny_table(joinpath(img._dir, "labelProps", "$vn.h5ad"), [(l, 0, 0) for l in 1:3];
+                                 place = l -> (l, l, areas[l]))
+                getfield(img, :label_props)[vn] = "$vn.h5ad"
+            end
+            bars(cfg; kw...) = [(s["heading"], s["ramp"]["lo"], s["ramp"]["hi"])
+                                for s in _title_card_content(img, cfg; kw...)["sections"] if haskey(s, "ramp")]
+            base = Dict{Symbol,Any}(:titleCard => Dict(:enabled => true), :showPopulations => true,
+                                    :popValueName => "cardB", :colourBy => "area")
+            with(kv...) = merge(base, Dict{Symbol,Any}(kv...))
+            @test bars(base) == [("area", 1.0, 9.0)]
+            ramp = only(s for s in _title_card_content(img, base)["sections"] if haskey(s, "ramp"))["ramp"]
+            @test hex_to_rgb.(ramp["colours"]) == collect(_heat_stops())
+            # nothing takes the column → no bar
+            @test isempty(bars(with(:showPopulations => false)))
+            @test isempty(bars(with(:colourBy => "")))
+            # a mask not coloured by it adds none; one that is shades on its own range
+            @test bars(with(:labelValueNames => ["cardM"])) == [("area", 1.0, 9.0)]
+            @test bars(with(:labelValueNames => ["cardM"], :colourLabels => true, :showPopulations => false)) ==
+                  [("area", 20.0, 30.0)]
+            both = with(:labelValueNames => ["cardM"], :colourLabels => true)
+            @test bars(both) == [("area — populations", 1.0, 9.0), ("area — mask cardM", 20.0, 30.0)]
+            @test bars(with(:labelValueNames => ["cardB"], :colourLabels => true)) == [("area", 1.0, 9.0)]
+            # the renderer agrees: cardM's largest cell is drawn at the ramp's top
+            @test mask_id_colours(img; value_name = "cardM", pop_type = "flow", all_cells = true,
+                                  colour_by = "area", scale_vns = ["cardB"])[3] == last(_heat_stops())
+            # a recorded look: the request's masks outrank the look's (a plain record that names none draws none)
+            card(; kw...) = [s["heading"] for s in _title_card_from_look(img, Dict{Symbol,Any}(:enabled => true),
+                                                                         both; kw...)["sections"] if haskey(s, "ramp")]
+            @test card(mask_vns = String[]) == ["area"]
+            @test card() == ["area — populations", "area — mask cardM"]
         finally
             Cecelia.cecelia_conf()["dirs"]["projects"] = old
         end

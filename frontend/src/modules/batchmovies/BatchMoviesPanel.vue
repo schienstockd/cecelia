@@ -27,7 +27,7 @@ import { useWsStore } from '../../stores/ws'
 import { useLogStore } from '../../stores/log'
 import { CHANNEL_COLORMAP_OPTIONS, distinctChannelOptions } from '../../utils/viewerColormap'
 import { readViewerLook } from '../../utils/viewer/viewerLook'
-import { buildBatchMovieConfig, batchMaskColour, batchMaskKeys, BATCH_POP_EDIT, batchTrackSources, defaultTrackSourceColour, movieFilename, RENDER_QUALITY_DEFAULT, type RenderQuality, defaultChannelSeed, MOVIE_CHANNELS_TOKEN, TITLE_CARD_DEFAULT, clampContour, withCustomColours, type BatchMovieCfg, type TitleCardCfg } from '../../utils/batchMovie'
+import { buildBatchMovieConfig, pickBatchChannel, batchMaskColour, batchMaskKeys, BATCH_POP_EDIT, batchTrackSources, defaultTrackSourceColour, movieFilename, RENDER_QUALITY_DEFAULT, type RenderQuality, defaultChannelSeed, MOVIE_CHANNELS_TOKEN, TITLE_CARD_DEFAULT, clampContour, withCustomColours, type BatchMovieCfg, type TitleCardCfg } from '../../utils/batchMovie'
 import { versionsFromConfig, compareSuffix, compareActionTip,
          COMPARE_LAYOUT_DEFAULT, COMPARE_CONTRAST_DEFAULT,
          segmentationsFromConfig, compareShape,
@@ -216,9 +216,7 @@ const colormapOpts = computed<SwatchOption[]>(() => withCustomColours<SwatchOpti
    ...distinctChannelOptions(channelList.value.length)],
   Object.values(channels.value)))
 function setChannel(ch: string, cmap: string) {
-  const next = { ...channels.value }
-  if (!cmap) delete next[ch]; else next[ch] = cmap
-  patch({ channels: next })
+  patch(pickBatchChannel(cfg.value, ch, cmap))
 }
 // Ordered filename tokens (attribute keys and/or the channels sentinel). The order IS the filename
 // order — the user drags the chips to reorder. Persisted per set.
@@ -454,7 +452,7 @@ async function fillFromView(force = false) {
   const cb = setUid.value ? settings.getColourBy(setUid.value) : ''
   if (cb && !cfg.value.colourBy) seed.colourBy = cb
   // the look's mask keys say its *Colour* (`batchMaskColour`) — an earlier pick here must not outrank it
-  patch({ ...seed, ...(seed.labelValueNames ? { maskColour: undefined } : {}) } as Record<string, unknown>)
+  patch({ ...seed, channelRamps: seed.channelRamps, ...(seed.labelValueNames ? { maskColour: undefined } : {}) } as Record<string, unknown>)
   seeding.value = false
 }
 // auto-seed when the selection changes and nothing's been authored yet

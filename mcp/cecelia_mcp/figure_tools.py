@@ -29,7 +29,8 @@ SPEC_DOC = """`spec` (what to show; the image supplies its store, channel names,
   - `frames`: [t, …] (sequence) — at most 64 tiles in all
   - `rows`: [{"channels": [{"c": "mem-TOM", "colour": "#ff00ff", "name": "tdTom"}, …]}, …] — one row of
     tiles per entry; `c` is a channel NAME (get_image_info) or 0-based index, `colour` #rrggbb, `name` the
-    legend's (paper) name.
+    legend's (paper) name. A saved spec may carry `lut` (a multi-colour ramp's stops) beside `colour`: leave
+    it out to draw the channel plain; it is ignored once `colour` is changed.
   - `valueName`: the image version (default the active one; prefer the denoised version when there is one)
   - `display`: omit it to use the contrast the user left the viewer on for that version (else
     {"percentiles": [1, 99.8]} over ALL tiles) | {"percentiles": [lo, hi]} | {"ranges": {"mem-TOM": [0, 68]}}

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  slabUrl, metaUrl, parseSlabShape, slabShapeError, extentUm, lutTextureBytes, sampleLut,
+  slabUrl, metaUrl, parseSlabShape, slabShapeError, extentUm, lutTextureBytes, sampleLut, compositeRgba,
   fitCamera, carryCamera, orbitDrag, orbitZoom, contrastFromSlab, slabMax, slabView, contrastCeiling,
   slabZ, loadedPlanes, heldPlanes, canMovePlanesInPlace, zControlsForLoaded, visibleExtentUm, pickTileLevel, pickVolumeLevel, labelDimsMismatch, labelLevelsShort, shownStoresChanged, changedStores, refreshMetaInPlace, LABEL_BPV,
   shouldUseBricks, CACHE_BUDGET_BYTES,
@@ -17,6 +17,17 @@ const meta = (over: Partial<ViewerMeta> = {}): ViewerMeta => ({
     { name: 'b', lo: 1, hi: 20, visible: false, lut: [[0, 0, 0], [0, 1, 0]] },
   ],
   ...over,
+})
+
+describe('compositeRgba — the overview thumbnail', () => {
+  const ch = (lut: number[][], over = {}) => ({ name: 'x', lo: 0, hi: 10, visible: true, lut, ...over })
+  it('draws each channel through its whole ramp and adds them', () => {
+    // gray_r: white at the low end, black at the high end
+    expect([...compositeRgba([[0, 10]], [ch([[1, 1, 1], [0, 0, 0]])], 2)]).toEqual([255, 255, 255, 255, 0, 0, 0, 255])
+    const red = ch([[0, 0, 0], [1, 0, 0]]), green = ch([[0, 0, 0], [0, 1, 0]])
+    expect([...compositeRgba([[10], [99]], [red, green], 1)]).toEqual([255, 255, 0, 255])
+    expect([...compositeRgba([[10], [10]], [red, { ...red, visible: false }], 1)]).toEqual([255, 0, 0, 255])
+  })
 })
 
 describe('slab + meta urls', () => {

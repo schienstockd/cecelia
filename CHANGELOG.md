@@ -81,6 +81,8 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Movie title cards show a colour bar** when the movie is coloured by a measure such as speed. They didn't say what the colours meant (#3145).
+- **Saved channel colours come back when you open an image**, those from older (napari) projects and those you picked. With Distinct colours on, the viewer showed its own (#3307).
 - **Population positions exported from a dark theme** has dark axis names and grey cells. They were nearly invisible on white (#2988).
 - **Every plot of cluster populations flags clusters picked before a re-run**, exported images and legends too: the values may be of other cells. Pick them again.
 - **Cluster names and colours** are dropped after a re-run until you pick the clusters again, on plots, in the viewer and in movies. They could name another group (#3550).
