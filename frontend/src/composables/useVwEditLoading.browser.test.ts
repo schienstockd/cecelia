@@ -76,9 +76,11 @@ describe('Tracks strip opened', () => {
   it('on a track: it is selected, at its cell nearest in time', async () => {
     net.cells = TWO
     const u = await openTracks()
-    u.e.track.wanted.value = 1; await u.settle()
+    u.e.track.want(1); await u.settle()
     expect([u.e.track.picked.value?.id, u.t.value]).toEqual([1, 2])
-    u.e.track.wanted.value = 9; await u.settle()
+    u.e.track.want(1, 3); await u.settle()              // a dot of *Track diagnostics*: at the frame it names
+    expect([u.e.track.picked.value?.id, u.t.value]).toEqual([1, 3])
+    u.e.track.want(9); await u.settle()
     expect(u.text()).toContain('Track 9 is not there any more')
   })
   it('from Cells while a mask\'s log is only being started: the picked cell\'s track is selected', async () => {

@@ -431,11 +431,10 @@ function pooled_track_frame(frames::AbstractVector{<:DataFrame};
                             group_col::Symbol = :__pool_grp)::DataFrame
     # `group_col` is the frame's index in `frames` (not among the usable ones), so a caller can map a
     # per-group result — the per-movie headings — back to the source it came from
-    use = [(i, d) for (i, d) in enumerate(frames) if nrow(d) > 0 && "track_id" in names(d)]
+    use = _poolable(frames)
     isempty(use) && return DataFrame()
     length(use) == 1 && return (d = copy(use[1][2]); d[!, group_col] = fill(use[1][1], nrow(d)); d)
-    maxid = maximum(isempty(track_ids_present(d)) ? 0 : maximum(track_ids_present(d)) for (_, d) in use)
-    stride = 10^max(3, ndigits(max(maxid, 1)))          # a round decimal stride: readable in a CSV
+    stride = _pool_stride(use)
     out = DataFrame[]
     for (i, d) in use
         e = copy(d)
@@ -446,6 +445,79 @@ function pooled_track_frame(frames::AbstractVector{<:DataFrame};
         push!(out, e)
     end
     reduce((a, b) -> vcat(a, b; cols = :union), out)
+end
+
+_poolable(frames) = [(i, d) for (i, d) in enumerate(frames) if nrow(d) > 0 && "track_id" in names(d)]
+# a round decimal stride: readable in a CSV
+function _pool_stride(use)::Int
+    maxid = maximum(isempty(track_ids_present(d)) ? 0 : maximum(track_ids_present(d)) for (_, d) in use)
+    10^max(3, ndigits(max(maxid, 1)))
+end
+
+"""
+    pooled_track_owner(frames) -> (pooled id -> (frame index, its own track id))
+
+The way back from [`pooled_track_frame`]'s ids: which input a track came from, and what it is called there.
+"""
+function pooled_track_owner(frames::AbstractVector{<:DataFrame})
+    use = _poolable(frames)
+    length(use) <= 1 && return (i = isempty(use) ? 1 : use[1][1]; id -> (i, Int(id)))
+    stride = _pool_stride(use)
+    id -> (Int(id) ÷ stride + 1, Int(id) % stride)
+end
+
+# ── What the pair and step plots draw ─────────────────────────────────────────
+#
+# Both clouds are too big to send whole (374 tracks are ~70k pairs), and the few dots worth a look are the ones an even
+# sample leaves out. So the flagged ones are drawn whatever the limit. Nothing else is favoured: the dots are exported
+# too, and a mean over them should be the mean over all.
+_plot_sample(flagged::AbstractVector{Bool}, cap::Int)::Vector{Int} =
+    sort!(union(findall(flagged), _downsample_keep(length(flagged), cap)))
+
+"""
+    track_pair_points(df, prs, flag; limit = 5000) -> (track, other, t, angle, distance, flagged)
+
+The pairs `prs` ([`analyze_cell_pairs`]) to draw. `flag(a, b)` gives `(track, other, t)` for two tracks the viewer's
+*Next* asks about as one cell tracked twice (the extra one first), else `nothing`. Of a pair not flagged, `track` is the
+shorter and `t` the first frame both have. A pair that shares no frame has no distance and is left out.
+"""
+function track_pair_points(df::DataFrame, prs, flag::Function; limit::Int = 5000)
+    use = findall(isfinite, prs.distance)
+    asked = [flag(prs.track1[r], prs.track2[r]) for r in use]
+    frames = Dict{Int,Set{Int}}()
+    for (id, t) in zip(df[!, :track_id], df[!, :centroid_t])
+        _is_untracked(id) || push!(get!(frames, Int(round(Float64(id))), Set{Int}()), Int(round(Float64(t))))
+    end
+    out = (track = Int[], other = Int[], t = Int[], angle = Float64[], distance = Float64[], flagged = Bool[])
+    for k in _plot_sample(asked .!== nothing, limit)
+        r, x = use[k], asked[k]
+        a, b = prs.track1[r], prs.track2[r]
+        track, other, t = if x === nothing
+            (length(frames[a]) < length(frames[b]) ? (a, b) : (b, a))..., minimum(intersect(frames[a], frames[b]))
+        else
+            x
+        end
+        push!(out.track, track); push!(out.other, other); push!(out.t, t)
+        push!(out.angle, prs.angle[r]); push!(out.distance, prs.distance[r]); push!(out.flagged, x !== nothing)
+    end
+    out
+end
+
+"""
+    pair_angle_trend(angle, distance; bins = 20) -> (distance, angle)
+
+The line drawn through the pair cloud: mean angle against mean distance in `bins` runs of equally many pairs, nearest
+first. Over EVERY pair, not the dots drawn.
+"""
+function pair_angle_trend(angle::AbstractVector{<:Real}, distance::AbstractVector{<:Real}; bins::Int = 20)
+    rows = findall(i -> isfinite(angle[i]) && isfinite(distance[i]), eachindex(angle, distance))
+    out = (distance = Float64[], angle = Float64[])
+    isempty(rows) && return out
+    sort!(rows; by = i -> distance[i])
+    for r in Iterators.partition(rows, cld(length(rows), bins))
+        push!(out.distance, sum(i -> distance[i], r) / length(r)); push!(out.angle, sum(i -> angle[i], r) / length(r))
+    end
+    out
 end
 
 # ── The one roll-up both the plot and the QC read ──────────────────────────────

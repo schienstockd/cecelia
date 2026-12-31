@@ -391,15 +391,6 @@ function _merge_part_findings(fs::AbstractVector)
     out
 end
 
-# The indices `_downsample` and its pair/triple variants keep: `cap` of `1:n` at an even stride, both
-# ends kept (a cap of 1 keeps the first — `range(1, n; length = 1)` throws for n > 1). `1:n` when
-# n ≤ cap or cap ≤ 0.
-function _downsample_keep(n::Int, cap::Int)::Vector{Int}
-    (n <= cap || cap <= 0) && return collect(1:n)
-    cap == 1 && return [1]
-    round.(Int, range(1, n; length = cap))
-end
-
 # Evenly-strided downsample to ≤ cap values (keeps the distribution shape; deterministic, so it is
 # test-stable and resume-safe — no RNG). Used for raw-point overlays (boxplot/violin) + strip charts,
 # so payloads stay bounded regardless of N (docs/PLOTS.md §6.2).

@@ -543,7 +543,8 @@ export const useSettingsStore = defineStore('settings', () => {
     return out
   }
   function setTrackVisibility(imageUid: string, vis: Record<string, boolean>) {
-    _trackVisStore.value = { ..._trackVisStore.value, [imageUid]: { ...vis } }
+    // a segmentation not named keeps its state
+    _trackVisStore.value = { ..._trackVisStore.value, [imageUid]: { ..._trackVisStore.value[imageUid], ...vis } }
     localStorage.setItem('cc.viewerTrackVisibility', JSON.stringify(_trackVisStore.value))
   }
 

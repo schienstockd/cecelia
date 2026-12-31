@@ -814,6 +814,8 @@ include(joinpath(@__DIR__, "suite", "result_review_update_replaced_mask.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_update_not_stale.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_update_stopped_tick.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_label_split_snake.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_step_flags_population.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_pair_sample_mean.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_label_fill_branch.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_label_fill_moved.jl"))
 # ── Boundary types + ratchet testsets ───────────────────────────────

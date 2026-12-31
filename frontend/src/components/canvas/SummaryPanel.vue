@@ -63,7 +63,8 @@ import { rectFrame, type Frame, type FrameRect } from '../../plots/frame'
 import { useViewerStore } from '../../stores/viewer'
 import { useLinkedSelectionSource, useLinkedSelectionSubscriber } from '../../composables/useLinkedSelection'
 import { useLinkedSelectionStore, linkedSourceKey } from '../../stores/linkedSelection'
-import { clickDot, selectionOutline, sourcesSelection, type BrushDot, type BrushSource, type PerSource } from '../../utils/brushSelection'
+import type { BrushDot, BrushSource } from '../../utils/brushSelection'
+import { useDotSelection } from '../../composables/useDotSelection'
 import { usePlotResize } from '../../composables/usePlotResize'
 import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
@@ -1460,29 +1461,10 @@ const linkedBrushChipOptions = computed<ChipOption[]>(() =>
     }
   }))
 
-// Dots picked on the chart (LINKED_BRUSHING_PLAN.md Option B write side): a click and a lasso /
-// rectangle both end here. The selection keeps the source of every id, so only the dots picked light
-// up; the viewer outlines one image of it (`selectionOutline`). An empty selection clears, and the
-// viewer's highlight follows (`selectionMirror.ts`).
-function selectDots(kind: 'track' | 'cell', perSource: PerSource) {
-  const scope = kind === 'track' ? 'tracks' : 'cells'
-  linkedBrushStore.set({ scope, ids: [...new Set(Object.values(perSource).flat())], source: linkedBrushSourceId.value,
-                         sourcePlotId: linkedBrushSourceId.value, perSource, pickedOnPlot: true })
-  const o = selectionOutline(perSource, projectStore.openImageUid ?? undefined)
-  if (!o) return
-  if (scope === 'cells')
-    viewer.setPickHighlight({ imageUid: o.imageUid, valueName: o.valueName, labels: o.ids, focusId: 0, origin: 'user' })
-  else
-    viewer.setTrackHighlight({ imageUid: o.imageUid, valueName: o.valueName, trackIds: o.ids, origin: 'user' })
-}
-function onPlotPointClick({ kind, additive, ...dot }: BrushDot & { kind: 'track' | 'cell'; additive: boolean }) {
-  const bag = linkedBrushStore.bag
-  const current = bag?.scope === (kind === 'track' ? 'tracks' : 'cells') ? bag.perSource ?? {} : {}
-  selectDots(kind, clickDot(current, dot, additive))
-}
-function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: BrushSource[] }) {
-  selectDots(p.kind, sourcesSelection(p.sources))
-}
+const dotSelection = useDotSelection(() => linkedBrushSourceId.value)
+const onPlotPointClick = ({ kind, additive, ...dot }: BrushDot & { kind: 'track' | 'cell'; additive: boolean }) =>
+  dotSelection.click(kind, dot, additive)
+const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] }) => dotSelection.drag(p.kind, p.sources)
 </script>
 
 <template>

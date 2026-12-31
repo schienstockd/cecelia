@@ -1051,11 +1051,20 @@ output, which pins the conventions as well as the arithmetic (see below).
 | Persistence | mean cosine between two steps `lag` apart (`track_autocorrelation`), and the lag where it hits 1/e | slow decay = directional migration; flat at 0 = none; negative = jitter |
 | Volume edge | step angle vs distance to the lower z plane (`plane_angle_profile`), 3D only | unbiased 3D motion averages **32.7°** (Beltman 2009) at every distance; a sag ONLY near the edge is a tracking artefact |
 | Drift | Hotelling's T² on step displacement vectors (`drift_test`) | a net field direction — stage drift *or* chemotaxis, the user decides |
-| Track pairs | angle vs distance between every pair of paths (`analyze_cell_pairs`) | far-apart pairs average 90°; lower = the field moves together |
+| Track pairs | angle vs distance between every pair of paths (`analyze_cell_pairs`) | far-apart pairs average 90°; lower = the field moves together. Red = the viewer's *Next* calls them one cell tracked twice |
+| Step size | each step (µm) against the same step ÷ its track's median step (`track_step_sizes`), with the two limits of the jump check drawn in | red = past both, so *Next* flags it: the track probably jumps to another cell |
 | Fürth fit | `MSD = 2N·M·(τ − P(1 − e^(−τ/P))) + 2N·σ²` on the MSD curve (`msd_furth_fit`; Fürth 1920 + Michalet 2010 noise offset) | M (µm²/frame) and P (frames) don't depend on track length; σ (µm) is the detection-noise floor under every speed and angle. Field drift adds a ballistic term and inflates P — read P only when the drift finding is absent. P well above the 1/e lag usually means noise is scrambling step directions, which σ quantifies. P is only measured inside the fitted lags: below one frame it reads `<1 f` (unresolved; M and σ still fit), past the longest lag `ok = false` and M is dropped too (the two trade off) — neither reaches the cohort |
 | Track length | Spearman ρ of per-track speed vs duration (`track_duration_bias`) | fast cells leave the volume sooner and their tracks break more often; \|ρ\| ≥ 0.3 over ≥ 30 tracks = speed partly measures track length (`tracking.duration_bias`) |
 | Alignment | order index φ = \|Σv\|/Σ\|v\| per frame (`track_order_index`; Vicsek & Zafeiris 2012) | 1 = all cells one way; a step up over time = a field-wide event. Read against the dashed chance line (`order_chance`, from each frame's own step lengths), not 0: with three steps a frame reaches ≈ 0.5 by chance |
 | Heading | per-track net XY bearing, PER MOVIE (`track_headings.jl`): Rayleigh on the angles (one-way) and on doubled angles (two-way), and radiatR's uniform / one-way / two-way von Mises models by AICc weight (Fitak & Johnsen 2017) | the arrow (one-way) or the axis (two-way) past the dashed ring = a preferred direction at p < 0.05. The two-way axis is what Alignment and Drift cannot see — their vector means cancel when cells run both ways along a fibre or vessel |
+
+**The dots of *Track pairs* and *Step size* open the viewer.** A click opens Edit → Tracks on that track, at the frame it
+is about: where the step arrives; for a pair *Next* flags, the frame *Next* goes to; for any other pair, the first frame
+both are in. A lasso selects its tracks and the viewer highlights them (`useDotSelection`, `plots/dotGestures.ts`). What
+is red is what *Next* asks (`next_flags`): the viewer's own checks on the whole segmentation, whatever population is
+drawn, without the flags called fine. It reads the stored table, so edits count after *Update measures*. The red ones are
+always among the dots drawn; the rest is an even sample, on the plot and in its CSV. Pairs are not compared above `PAIR_SCAN_MAX_TRACKS` (800)
+tracks; *Next* still finds the doubles there.
 
 **Three things that are easy to get wrong, and are pinned by the goldens:**
 

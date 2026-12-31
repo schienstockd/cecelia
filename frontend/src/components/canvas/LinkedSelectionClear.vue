@@ -1,6 +1,6 @@
 <!--
   "Clear selection · N" for the pages whose plots select dots: the button, Esc, and clearing on leaving
-  the page. In the toolbar of `SummaryCanvas` and `TabbedCanvas`. NOT in `LayoutCanvas`: that remounts
+  the page. In the toolbar of `SummaryCanvas`, `TabbedCanvas` and the Track page's canvas (`GatingPlots`). NOT in `LayoutCanvas`: that remounts
   per board tab, on every board of an export and in the headless render, and each would clear.
 
   Leaving drops only what was picked on a plot (`pickedOnPlot`); a mark from Claude or a *Show* stays.
