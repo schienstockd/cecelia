@@ -473,6 +473,85 @@ function track_group_diagnostics(g::TrackPlotGroup; max_lag::Int = 10,
                       group_col = :__pool_grp)
 end
 
+# The whole segmentation behind a source: a population can hold a part of a track, and its missing frames are not steps.
+function _whole_segmentation(src::TrackPlotSource)::TrackPlotSource
+    isempty(src.pop) && return src
+    whole = _track_plot_source(src.img, src.uid, src.value_name, "", "live")
+    whole === nothing ? src : whole
+end
+
+"""
+    next_flags(df, spatial, fine) -> (steps, twice)
+
+What the viewer's *Next* asks about in one segmentation, for a plot to colour: `steps` = [`track_step_sizes`] with
+`flagged` only where a jump is still asked about, `twice` = the two tracks of a cell tracked twice (lower id first) →
+`(track, other, t)`, the extra one first. `fine` has the keys the user called fine ([`load_fine_flags`]).
+"""
+function next_flags(df::DataFrame, spatial::Vector{String}, fine::AbstractSet{String} = Set{String}())
+    issues = filter(i -> i.kind in ("jump", "duplicate"), find_track_issues(df, spatial; gap_frames = 0, touch_frames = 0, min_len = 0))
+    asks = [flag_key(i.op, c, i.kind) for (i, c) in zip(issues, flag_cells(df, spatial, issues))]
+    issues = issues[[!(k in fine) for k in asks]]
+    twice = Dict{Tuple{Int,Int},Tuple{Int,Int,Int}}(minmax(i.track_ids...) => (i.track_ids..., Int(round(i.at_t)))
+                                                    for i in issues if i.kind == "duplicate")
+    asked = Set((only(i.track_ids), i.at_t) for i in issues if i.kind == "jump")
+    steps = track_step_sizes(df, spatial)
+    # steps in a row past the limits are one question, about the worst of them: all stay red, or none
+    r = 1
+    while r <= length(steps.flagged)
+        steps.flagged[r] || (r += 1; continue)
+        last_ = r
+        while last_ < length(steps.flagged) && steps.flagged[last_ + 1] && steps.track[last_ + 1] == steps.track[r]
+            last_ += 1
+        end
+        steps.flagged[r:last_] .= any(k -> (steps.track[k], steps.t[k]) in asked, r:last_)
+        r = last_ + 1
+    end
+    (; steps, twice)
+end
+
+"""
+    track_group_points(g, diag; limit = 5000, whole) -> (sources, pairs, steps)
+
+The dots of the *Track pairs* and *Step size* plots for one group, each naming the track it is: `source` is a place in
+`sources` (from 1), and the ids are that segmentation's own, so a dot can be opened in the viewer. What is `flagged` is
+[`next_flags`] of the whole segmentation (`whole(source)`), whatever population is drawn; of the steps, those into a cell
+of the population are drawn. `steps.cutoffs` has the movies' step limits (µm) in the order of `sources`, NaN for a movie
+with no steps; `steps.factor` is the limit in times a track's own median step.
+"""
+function track_group_points(g::TrackPlotGroup, diag; limit::Int = 5000, whole::Function = _whole_segmentation)
+    frames = [s.df for s in g.sources]
+    df, own = pooled_track_frame(frames), pooled_track_owner(frames)
+    seen = Dict{Tuple{String,String},Any}()                 # two populations of one segmentation: read once
+    asks = map(g.sources) do src
+        get!(seen, (src.uid, src.value_name)) do
+            w = whole(src)
+            next_flags(w.df, w.spatial, w.img === nothing ? Set{String}() : load_fine_flags(w.img._dir, w.value_name))
+        end
+    end
+    function flag(a, b)                                     # in pooled ids
+        (i, x), (_, y) = own(a), own(b)
+        f = get(asks[i].twice, minmax(x, y), nothing)
+        f === nothing ? nothing : f[1] == x ? (a, b, f[3]) : (b, a, f[3])
+    end
+    p = track_pair_points(df, diag.pairs, flag; limit)
+    s = (source = Int[], track = Int[], t = Float64[], step = Float64[], ratio = Float64[], flagged = Bool[])
+    for (i, src) in enumerate(g.sources)
+        drawn = Set((Int(round(Float64(id))), Float64(t)) for (id, t) in zip(src.df[!, :track_id], src.df[!, :centroid_t]) if !_is_untracked(id))
+        st = asks[i].steps
+        for r in eachindex(st.track)
+            (st.track[r], st.t[r]) in drawn || continue
+            push!(s.source, i)
+            for k in (:track, :t, :step, :ratio, :flagged); push!(s[k], st[k][r]); end
+        end
+    end
+    rows = _plot_sample(s.flagged, limit)
+    (sources = [(; imageUid = x.uid, valueName = x.value_name, pop = x.pop) for x in g.sources],
+     pairs = (; source = Int[own(id)[1] for id in p.track], track = Int[own(id)[2] for id in p.track],
+                other = Int[own(id)[2] for id in p.other], t = p.t, angle = p.angle, distance = p.distance, flagged = p.flagged),
+     steps = (; map(v -> v[rows], s)..., total = length(s.step), factor = TRACK_JUMP_FACTOR,
+                cutoffs = Float64[isfinite(a.steps.cutoff) ? a.steps.cutoff : NaN for a in asks]))
+end
+
 """
     track_group_headings(g, diag) -> Vector{NamedTuple}
 

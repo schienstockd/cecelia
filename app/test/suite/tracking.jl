@@ -76,6 +76,71 @@ end
     @test n(pooled_track_frame([frame(), bare(frame())]); group_col = :__pool_grp) == 1
 end
 
+@testset "the dots of the pair and step plots: what Next flags is always drawn, under its own track and frame" begin
+    xy = ["centroid_x", "centroid_y"]
+    # tracks 1 and 2 on one cell from frame 2 on; track 3 steps 1 µm a frame, but 40 µm into frame 5; track 4 is fast throughout
+    rows = [[(1, t, 2.0t, 0.0) for t in 0:9]; [(2, t, 2.0t + 4, 0.0) for t in 2:8];
+            [(3, t, t < 5 ? 300.0 + t : 340.0 + t, 0.0) for t in 0:9]; [(4, t, 30.0t, 900.0) for t in 0:9]]
+    frame() = DataFrame(label = Float64.(eachindex(rows)), track_id = Float64[r[1] for r in rows], centroid_t = Float64[r[2] for r in rows],
+                        centroid_x = Float64[r[3] for r in rows], centroid_y = Float64[r[4] for r in rows], volume = fill(100.0, length(rows)))
+    df = frame()
+    jump = only(filter(i -> i.kind == "jump", find_track_issues(df, xy)))
+    twice = only(filter(i -> i.kind == "duplicate", find_track_issues(df, xy)))
+
+    grp(srcs...) = Cecelia.TrackPlotGroup("g", "", "live", collect(srcs), xy, NaN)
+    src(uid, d; img = nothing, pop = "") = Cecelia.TrackPlotSource(uid, img, "seg", pop, d, xy)
+    points(g; kw...) = track_group_points(g, track_group_diagnostics(g; max_lag = 3); kw...)
+    @test length(track_step_sizes(df, xy).step) == 9 + 6 + 9 + 9                       # every step once
+    for limit in (5000, 3, 1)                                                          # whatever the limit
+        (; steps, pairs) = points(grp(src("a", df)); limit)
+        @test steps.total == 33 && length(steps.step) <= limit + 1
+        k = only(findall(steps.flagged))
+        @test (steps.track[k], steps.t[k]) == (only(jump.track_ids), jump.at_t) == (3, 5.0)
+        @test steps.step[k] ≈ 41 && steps.ratio[k] ≈ 41
+        k = only(findall(pairs.flagged))
+        @test [pairs.track[k], pairs.other[k]] == twice.track_ids == [2, 1] && pairs.t[k] == twice.at_t == 2
+    end
+    p = points(grp(src("a", df))).pairs
+    k = only(findall(i -> Set((p.track[i], p.other[i])) == Set((2, 3)), eachindex(p.track)))
+    @test p.track[k] == 2 && p.t[k] == 2 && !p.flagged[k]           # the shorter one, at the first frame both have
+
+    # a population without frames 2 to 6 of steady track 1: over the hole is not a jump, a real one still is
+    part = df[[!(id == 1 && 2 <= t <= 6) for (id, t) in zip(df.track_id, df.centroid_t)], :]
+    all_t = Dict(id => sort(Int.(df.centroid_t[df.track_id .== id])) for id in 1:4)
+    jumps(; kw...) = sort([only(i.track_ids) for i in find_track_issues(part, xy; jump_quantile = 0.5, kw...) if i.kind == "jump"])
+    @test jumps() == [1, 3] && jumps(whole = all_t) == [3]
+
+    # a flag called fine in the viewer is not red any more; the other stays
+    mktempdir() do dir
+        img = (; _dir = dir)
+        for (issue, left) in ((jump, (0, 1)), (twice, (0, 0)))
+            set_fine_flag!(dir, "seg", flag_key(issue.op, only(flag_cells(df, xy, [issue])), issue.kind), true)
+            pts = points(grp(src("a", df; img)))
+            @test (count(pts.steps.flagged), count(pts.pairs.flagged)) == left
+        end
+    end
+
+    # the line through the cloud: the mean of each run of equally many pairs, nearest first, whatever order they come in
+    tr = Cecelia.pair_angle_trend([90.0, 10, 30, NaN, 110], [8.0, 1, 3, 2, 10]; bins = 2)
+    @test tr.distance == [2, 9] && tr.angle == [20, 100]
+    @test isempty(Cecelia.pair_angle_trend(Float64[], Float64[]).angle)
+
+    # tracks that never share a frame have no distance: not a dot
+    apart = DataFrame(label = Float64.(1:6), track_id = Float64[1, 1, 1, 2, 2, 2], centroid_t = Float64.(0:5),
+                                    centroid_x = Float64.(0:5), centroid_y = zeros(6), volume = fill(100.0, 6))
+    @test isempty(points(grp(src("a", apart))).pairs.track)
+
+    # pooled movies: every dot goes back to its own movie and track number, also past a source with nothing in it
+    slow = frame(); slow.centroid_x ./= 10
+    pts = points(grp(src("a", frame()), src("none", frame()[1:0, :]), src("b", slow)))
+    @test [x.imageUid for x in pts.sources] == ["a", "none", "b"]
+    f = findall(pts.steps.flagged)
+    @test sort(collect(zip(pts.steps.source[f], pts.steps.track[f], pts.steps.t[f]))) == [(1, 3, 5.0), (3, 3, 5.0)]
+    @test pts.steps.cutoffs[1] ≈ 10 * pts.steps.cutoffs[3] && isnan(pts.steps.cutoffs[2])      # each movie its own limit
+    @test all(in(1:4), pts.pairs.track) && Set(pts.pairs.source) == Set((1, 3))
+    @test Set(points(grp(src("none", frame()[1:0, :]), src("b", slow))).steps.source) == Set(2)
+end
+
 @testset "track_pair_drift" begin
     # No global directionality: far-apart pairs average ~90°. Two perpendicular tracks, far apart —
     # ONE pair, so the mean is exactly 90 by construction rather than by luck.

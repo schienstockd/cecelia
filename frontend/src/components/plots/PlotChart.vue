@@ -19,7 +19,7 @@ import { rafCoalesce } from '../../utils/rafCoalesce'
 import { slowPaint } from '../../utils/slowPaint'
 import PlotSpinner from './PlotSpinner.vue'
 import { usePlotDark } from '../../composables/usePlotDark'
-import { pointInPoly } from '../../utils/drawGeometry'
+import { attachDotGestures } from '../../plots/dotGestures'
 import type { PlotDataResponse } from '../../plots/types'
 import type { BrushDot, BrushSource } from '../../utils/brushSelection'
 import { clientAxisRectOf } from '../../plots/plotAxisRect'
@@ -46,7 +46,6 @@ const emit = defineEmits<{
   'point-click': [BrushDot & { kind: 'track' | 'cell'; additive: boolean }]
   'point-brush': [{ kind: 'track' | 'cell'; sources: BrushSource[] }]
 }>()
-const BRUSH_MIN_PX = 4   // a shorter drag selects nothing and clears nothing
 const host = useTemplateRef<HTMLElement>('host')
 // @observablehq/plot is loosely typed for our purposes; keep it as any (its types are large).
 let Plot: any = null                                   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -93,198 +92,31 @@ async function render(pass = 0) {
   applyPlotTheme(node as SVGElement, plotDark.value)
   titleShortenedTicks(node, base._tickTitles)
   host.value.append(node)
-  // Delegated click on brushable dots (LINKED_BRUSHING_PLAN.md Option B write side). Every
-  // brushable dot carries class `cc-brush-dot` (set by the renderer) and Observable Plot binds
-  // the row object to `__data__`. `pointIdKind` on the response tells us which scope to write.
-  // Skipped when the response has no `pointIdKind` (no ids emitted) — the dots exist, but
-  // clicking them does nothing (no state to write; a listener that emits `null` would just
-  // wake up the host for no reason).
+  // Dots carry who they are when the response says what their ids name; without `pointIdKind` there is
+  // nothing to select (LINKED_BRUSHING_PLAN.md Option B write side).
   const kind = props.data?.pointIdKind
   if (kind) {
-    node.addEventListener('click', (e) => {
-      // Identity is on data-* attrs, not `__data__` — Plot binds the row INDEX (a number) to
-      // `__data__`, so reading `.pointId` off it always gives undefined. The stamping happens in
-      // the mark's `render` hook (plot.ts → `stampBrushIds`). A click on the group's background
-      // (between dots) has no data-pid, so the guard drops it.
-      const target = e.target as Element | null
-      if (!target || target.tagName !== 'circle') return
-      if (!target.parentElement?.classList?.contains('cc-brush-dot')) return
-      const pid = target.getAttribute('data-pid')
-      if (pid == null || pid === '') return
-      emit('point-click', {
-        id: Number(pid), kind, additive: e.shiftKey || e.ctrlKey || e.metaKey,
-        imageUid: target.getAttribute('data-uid') ?? '',
-        valueName: target.getAttribute('data-vn') ?? '',
-        pop: target.getAttribute('data-pop') ?? '',
-      })
+    const dotOf = (c: Element): BrushDot | null => {
+      const pid = c.getAttribute('data-pid')
+      return pid ? { id: Number(pid), imageUid: c.getAttribute('data-uid') ?? '', valueName: c.getAttribute('data-vn') ?? '',
+                     pop: c.getAttribute('data-pop') ?? '' } : null
+    }
+    attachDotGestures(node as SVGSVGElement, {
+      click: (c, additive) => { const dot = dotOf(c); if (dot) emit('point-click', { ...dot, kind, additive }) },
+      drag: dots => {
+        // Keyed by the FULL source (uid, vn, pop): on fewer, dots of two segmentations or populations on
+        // one image land in one group. A swarm can draw one id twice after a downsample, hence the Set.
+        const groups = new Map<string, { imageUid: string; valueName: string; pop: string; ids: Set<number> }>()
+        for (const c of dots) {
+          const d = dotOf(c)
+          if (!d) continue
+          const key = `${d.imageUid}\u0000${d.valueName}\u0000${d.pop}`
+          const g = groups.get(key) ?? { imageUid: d.imageUid, valueName: d.valueName, pop: d.pop, ids: new Set<number>() }
+          groups.set(key, g); g.ids.add(d.id)
+        }
+        emit('point-brush', { kind, sources: [...groups.values()].map(g => ({ ...g, ids: [...g.ids] })) })
+      },
     })
-    // A visible affordance: brushable dots take a pointer cursor. Fills a gap where dots on the
-    // boxplot look inert until you hover them; a real "grab a point" gesture needs a cue. Also
-    // set the crosshair cursor during a brush drag (see below) and hide the brush rect stroke
-    // when idle.
-    const style = document.createElement('style')
-    style.textContent = `
-      .cc-brush-dot { cursor: pointer; }
-      svg.cc-brushing, svg.cc-brushing * { cursor: crosshair !important; }
-      .cc-brush-rect,
-      .cc-brush-lasso { fill: color-mix(in srgb, currentColor 15%, transparent);
-                        stroke: currentColor; stroke-width: 1; stroke-dasharray: 3 3;
-                        pointer-events: none; }
-    `
-    node.prepend(style)
-
-    // Freeform LASSO (plain drag) + axis-aligned RECT (shift+drag) — Option B bulk write side.
-    // Lasso is the default gesture because a freeform loop is what "select this cluster" looks
-    // like on a jitter cloud; the rect stays for axis-aligned pulls (e.g. "everything above y=X").
-    //
-    // COORDINATE SPACE: all hit-testing happens in CLIENT (screen) coordinates. Reason: Observable
-    // Plot wraps each mark group in `<g transform="translate(margin.left, margin.top)">`, so a
-    // circle's `cx`/`cy` attributes are in the GROUP's local space — not the svg root's. Mixing
-    // those with mouse positions produced by `getScreenCTM().inverse()` (which land in the svg
-    // root's space) misses every dot. Client coordinates are the one space both sides can share
-    // without walking a CTM chain: mouse events already give clientX/clientY, and each circle's
-    // `getBoundingClientRect()` puts it in the same frame. The visible overlay (rect / path) is
-    // still drawn in svg-root space via inverse-CTM'd screen points, so the shape follows the
-    // cursor regardless of the group transform.
-    //
-    // `svg` is captured from module-scope `node` so the closures don't re-narrow — the listeners
-    // are attached to THIS svg instance and are removed when it is.
-    const svg = node as SVGSVGElement
-    type Pt = { x: number; y: number }         // client-space (px in the viewport)
-    type Svg = { x: number; y: number }        // svg-root user-space (for the overlay path)
-    let brushMode: 'rect' | 'lasso' | null = null
-    let brushStartClient: Pt | null = null
-    let brushTravel = 0                        // farthest the drag got from its start, client px
-    let brushRect: SVGRectElement | null = null
-    let brushStartSvg: Svg | null = null       // for drawing the rect overlay
-    let lassoPath: SVGPathElement | null = null
-    let lassoClient: Pt[] = []                 // hit-test vertices (client coords)
-    let lassoSvg: Svg[] = []                   // drawing vertices (svg-root coords)
-
-    const toSvg = (e: MouseEvent): Svg | null => {
-      const pt = svg.createSVGPoint()
-      pt.x = e.clientX; pt.y = e.clientY
-      const ctm = svg.getScreenCTM()?.inverse()
-      if (!ctm) return null
-      const p = pt.matrixTransform(ctm)
-      return { x: p.x, y: p.y }
-    }
-
-    const trackTravel = (e: MouseEvent) => {
-      if (brushStartClient)
-        brushTravel = Math.max(brushTravel, Math.hypot(e.clientX - brushStartClient.x, e.clientY - brushStartClient.y))
-    }
-
-    svg.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return
-      if ((e.target as Element).closest('.cc-brush-dot circle')) {   // click on dot handles itself
-        if (e.shiftKey) e.preventDefault()                           // Shift+click would select page text
-        return
-      }
-      const s = toSvg(e); if (!s) return
-      brushStartClient = { x: e.clientX, y: e.clientY }
-      brushTravel = 0
-      brushStartSvg = s
-      brushMode = e.shiftKey ? 'rect' : 'lasso'
-      if (brushMode === 'rect') {
-        brushRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
-        brushRect.setAttribute('class', 'cc-brush-rect')
-        brushRect.setAttribute('x', String(s.x)); brushRect.setAttribute('y', String(s.y))
-        brushRect.setAttribute('width', '0');    brushRect.setAttribute('height', '0')
-        svg.appendChild(brushRect)
-      } else {
-        lassoClient = [{ x: e.clientX, y: e.clientY }]
-        lassoSvg = [s]
-        lassoPath = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-        lassoPath.setAttribute('class', 'cc-brush-lasso')
-        lassoPath.setAttribute('d', `M ${s.x} ${s.y}`)
-        svg.appendChild(lassoPath)
-      }
-      svg.classList.add('cc-brushing')
-      e.preventDefault()
-    })
-
-    svg.addEventListener('mousemove', (e) => {
-      if (!brushMode || !brushStartSvg) return
-      trackTravel(e)
-      const s = toSvg(e); if (!s) return
-      if (brushMode === 'rect' && brushRect) {
-        const x = Math.min(brushStartSvg.x, s.x), y = Math.min(brushStartSvg.y, s.y)
-        const w = Math.abs(s.x - brushStartSvg.x), h = Math.abs(s.y - brushStartSvg.y)
-        brushRect.setAttribute('x', String(x)); brushRect.setAttribute('y', String(y))
-        brushRect.setAttribute('width', String(w)); brushRect.setAttribute('height', String(h))
-      } else if (brushMode === 'lasso' && lassoPath) {
-        // Skip points closer than ~2 client-px to the last vertex — a raw mousemove stream at
-        // sub-pixel spacing produces thousands of vertices that make point-in-polygon slower and
-        // add nothing to the shape. Threshold squared to avoid a sqrt per event.
-        const last = lassoClient[lassoClient.length - 1]
-        if ((e.clientX - last.x) ** 2 + (e.clientY - last.y) ** 2 < 4) return
-        lassoClient.push({ x: e.clientX, y: e.clientY })
-        lassoSvg.push(s)
-        lassoPath.setAttribute('d', `M ${lassoSvg[0].x} ${lassoSvg[0].y} ` +
-          lassoSvg.slice(1).map(q => `L ${q.x} ${q.y}`).join(' ') + ' Z')
-      }
-    })
-
-    // `hit` takes CLIENT coords (see COORDINATE SPACE note above). Each circle's client center is
-    // read from `getBoundingClientRect()` — one call per dot, once per drag. Identity comes from
-    // data-* attrs stamped by the mark's `render` hook (plot.ts → `stampBrushIds`), NOT from
-    // `__data__` — Plot binds the row INDEX (a number) there, not the row object.
-    const emitHits = (hit: (cx: number, cy: number) => boolean) => {
-      // Keyed by the FULL source tuple `(uid, vn, pop)` — collapsing to just `(uid, vn)` used
-      // to drop cross-vn hits on the same image (last one wins on a plain uid map), and
-      // collapsing to just `uid` was one bug further along the same line. `\u0000` separator
-      // is used only inside this map; the wire format is a plain array of tuples.
-      const groups: Record<string, { imageUid: string; valueName: string; pop: string; ids: number[] }> = {}
-      const circles = svg.querySelectorAll('g.cc-brush-dot circle, .cc-brush-dot > circle')
-      for (let i = 0; i < circles.length; i++) {
-        const c = circles[i] as SVGCircleElement
-        const r = c.getBoundingClientRect()
-        const cx = r.left + r.width / 2
-        const cy = r.top + r.height / 2
-        if (!hit(cx, cy)) continue
-        const pid = c.getAttribute('data-pid')
-        if (pid == null || pid === '') continue
-        const id = Number(pid)
-        const uid = c.getAttribute('data-uid') ?? ''
-        const vn  = c.getAttribute('data-vn')  ?? ''
-        const pop = c.getAttribute('data-pop') ?? ''
-        const key = `${uid}\u0000${vn}\u0000${pop}`
-        const g = groups[key] ?? (groups[key] = { imageUid: uid, valueName: vn, pop, ids: [] })
-        g.ids.push(id)
-      }
-      // Dedupe per group before emitting — a swarm can render the same id twice at close-by
-      // positions after downsample, and duplicates would swell the bag pointlessly.
-      const sources = Object.values(groups).map(g => ({
-        imageUid: g.imageUid, valueName: g.valueName, pop: g.pop,
-        ids: Array.from(new Set(g.ids)),
-      }))
-      emit('point-brush', { kind, sources })
-    }
-
-    const finishBrush = (e: MouseEvent) => {
-      if (!brushMode || !brushStartClient) return
-      const mode = brushMode
-      trackTravel(e)
-      const drawn = brushTravel >= BRUSH_MIN_PX      // less is a click that slipped
-      if (mode === 'rect' && brushRect) {
-        const startC = brushStartClient
-        const cx0 = Math.min(startC.x, e.clientX), cx1 = Math.max(startC.x, e.clientX)
-        const cy0 = Math.min(startC.y, e.clientY), cy1 = Math.max(startC.y, e.clientY)
-        brushRect.remove(); brushRect = null
-        // Reset mode BEFORE emitting so a downstream re-render can't re-enter mid-teardown.
-        brushMode = null; brushStartClient = null; brushStartSvg = null; svg.classList.remove('cc-brushing')
-        if (drawn) emitHits((cx, cy) => cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1)
-      } else if (mode === 'lasso' && lassoPath) {
-        const pts = lassoClient
-        lassoPath.remove(); lassoPath = null; lassoClient = []; lassoSvg = []
-        brushMode = null; brushStartClient = null; brushStartSvg = null; svg.classList.remove('cc-brushing')
-        const poly = pts.map(q => [q.x, q.y] as [number, number])
-        if (drawn) emitHits((cx, cy) => pointInPoly([cx, cy], poly))
-      }
-    }
-    svg.addEventListener('mouseup', finishBrush)
-    svg.addEventListener('mouseleave', finishBrush)
   }
   // report any setting the builder substituted (`_autoRotatedX`) — but only when it actually CHANGED.
   // The host stores this and the board stores the host's readout, so an unconditional emit makes every

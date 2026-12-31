@@ -995,11 +995,42 @@ end
 
 _dist(a::Vector{Float64}, b::Vector{Float64}) = sqrt(sum((a .- b) .^ 2))
 
+# Every step of a sorted path (µm), over a gap too. One rule for the jump flags and the plot of them (`track_step_sizes`).
+_path_steps(p) = Float64[_dist(p[i][2], p[i-1][2]) for i in 2:length(p)]
+_jump_floor(all_steps, q::Real) = isempty(all_steps) ? Inf : quantile(all_steps, clamp(Float64(q), 0.0, 1.0))
+_is_jump(s, med, factor, floor_um) = s >= factor * med && s >= floor_um
+const TRACK_JUMP_MIN_CELLS = 3       # fewer have no usual step to compare with
+
 # All within-track step distances (µm) in the image.
 function _all_steps(paths)::Vector{Float64}
     out = Float64[]
-    for (_, p) in paths, i in 2:length(p)
-        push!(out, _dist(p[i][2], p[i-1][2]))
+    for (_, p) in paths
+        append!(out, _path_steps(p))
+    end
+    out
+end
+
+"""
+    track_step_sizes(df, spatial; jump_factor, jump_quantile) -> (track, t, step, ratio, flagged, cutoff)
+
+Every step the jump check of [`find_track_issues`] judges, by its own two limits: `step` in µm, `ratio` = times the
+track's median step, `t` the frame it arrives in. `flagged` steps are past both: `jump_factor` × the median, and
+`cutoff` µm, the `jump_quantile` of all steps. `df` is one movie, its tracks whole.
+"""
+function track_step_sizes(df::DataFrame, spatial::Vector{String};
+                          jump_factor::Real = TRACK_JUMP_FACTOR, jump_quantile::Real = TRACK_JUMP_QUANTILE)
+    paths = isempty(spatial) ? Dict{Int,Vector{Tuple{Float64,Vector{Float64}}}}() : _track_paths(df, spatial)
+    floor_um = _jump_floor(_all_steps(paths), jump_quantile)
+    out = (track = Int[], t = Float64[], step = Float64[], ratio = Float64[], flagged = Bool[], cutoff = floor_um)
+    for tid in sort!(collect(keys(paths)))
+        p = paths[tid]
+        length(p) >= TRACK_JUMP_MIN_CELLS || continue
+        steps = _path_steps(p); med = median(steps)
+        med > 0 || continue
+        for (i, s) in enumerate(steps)
+            push!(out.track, tid); push!(out.t, p[i+1][1]); push!(out.step, s); push!(out.ratio, s / med)
+            push!(out.flagged, _is_jump(s, med, jump_factor, floor_um))
+        end
     end
     out
 end
@@ -1071,14 +1102,22 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
     paths = _track_paths(df, spatial)
     out   = TrackIssue[]
 
-    all_steps = _all_steps(paths)
+    # A population's cells can miss a stretch of a track: from one side of it to the other is not a step (NaN)
+    function own_steps(tid, p)
+        steps = _path_steps(p)
+        all_t = get(whole, tid, nothing)
+        all_t === nothing && return steps
+        [any(t -> p[i][1] < t < p[i+1][1], all_t) ? NaN : s for (i, s) in enumerate(steps)]
+    end
+    steps_of  = Dict(tid => own_steps(tid, p) for (tid, p) in paths)
+    all_steps = filter(isfinite, reduce(vcat, values(steps_of); init = Float64[]))
     scale = isnothing(step_scale) ? (isempty(all_steps) ? NaN : median(all_steps)) :
             Float64(step_scale)
     # No measurable motion → no defensible distance threshold. Report the count-based signature only
     # rather than inventing a µm number, which is the mistake this whole scheme replaces.
     have_scale = isfinite(scale) && scale > 0
     gap_um  = have_scale ? gap_steps * scale : 0.0
-    jump_um = isempty(all_steps) ? Inf : quantile(all_steps, clamp(Float64(jump_quantile), 0.0, 1.0))
+    jump_um = _jump_floor(all_steps, jump_quantile)
 
     # ── touch → join ──────────────────────────────────────────────────────────
     touched = _touching_tracks(df, spatial, Int(touch_frames))
@@ -1146,11 +1185,12 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
 
     # ── jump → split ──────────────────────────────────────────────────────────
     for (tid, p) in paths
-        length(p) >= 3 || continue
-        steps = [_dist(p[i][2], p[i-1][2]) for i in 2:length(p)]
-        med = median(steps)
+        length(p) >= TRACK_JUMP_MIN_CELLS || continue
+        steps = steps_of[tid]
+        all(isnan, steps) && continue
+        med = median(filter(isfinite, steps))
         med > 0 || continue
-        suspect = [i for (i, s) in enumerate(steps) if s >= jump_factor * med && s >= jump_um]
+        suspect = [i for (i, s) in enumerate(steps) if _is_jump(s, med, jump_factor, jump_um)]
         isempty(suspect) && continue
         # collapse consecutive suspect steps into ONE candidate, keeping the worst step in the run:
         # a cell that leaps out at t and back at t+1 is one bad link, not two.

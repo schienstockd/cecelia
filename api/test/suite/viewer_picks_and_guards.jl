@@ -236,6 +236,12 @@ end
             dg = diag.groups[1]
             @test !isempty(dg.msd.lag) && !isempty(dg.acor.lag) && dg.nTracks > 0
             @test haskey(dg, :findings) && haskey(dg, :summary)
+            # every dot names a track of the image, so it can be opened in the viewer
+            @test only(dg.sources).imageUid == "KDIeEm" && only(dg.sources).valueName == "B"
+            ids = Set(parse(Int, String(k)) for k in keys(JSON3.read(api_track_paths(HTTP.Request("GET",
+                "/api/tracking/paths?projectUid=testpr&imageUids=KDIeEm&valueName=B"))[2]).groups[1].paths))
+            @test !isempty(dg.steps.track) && issubset(dg.steps.track, ids) && all(==(0), dg.steps.source)
+            @test issubset(dg.pairs.track, ids) && issubset(dg.pairs.other, ids)
             # headings: one entry per MOVIE, named by its source; not assessed is null, never 0
             hd = dg.headings
             @test hd.alpha == HEADING_ALPHA && hd.minSteps == HEADING_MIN_STEPS && hd.minTracks == HEADING_MIN_TRACKS

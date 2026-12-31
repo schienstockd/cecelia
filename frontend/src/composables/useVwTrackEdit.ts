@@ -385,18 +385,20 @@ export function useVwTrackEdit(d: {
     // waits for a log being started, which loads the tracks anew; with no cell to carry over nothing has to
     if (ids.length === 1) void e.enqueue(async () => { await e.opened(); if (await fresh()) select(nowOf(ids[0])) })
   }
-  /** Opened on this track (the timeline's *Correct*): select it once the tracks are here, and go to its cell nearest in time. */
-  const wanted = ref(0)
+  /** Opened on this track (the timeline's *Correct*, a dot of *Track diagnostics*): select it once the tracks are here, and
+   *  go to its cell nearest in time to the frame asked for, or to the one on screen. */
+  const wanted = shallowRef<{ id: number; t?: number } | null>(null)
+  function want(id: number, t?: number) { wanted.value = id ? { id, t: Number.isFinite(t) ? t : undefined } : null }
   watch([wanted, ready], () => {
-    const id = wanted.value
-    if (!id || !ready.value) return
-    wanted.value = 0
+    if (!wanted.value || !ready.value) return
+    const { id, t = frame() } = wanted.value
+    wanted.value = null
     select(id)
-    const c = cells.value.reduce<TrackCell | null>((a, x) => a && Math.abs(a.t - frame()) <= Math.abs(x.t - frame()) ? a : x, null)
+    const c = cells.value.reduce<TrackCell | null>((a, x) => a && Math.abs(a.t - t) <= Math.abs(x.t - t) ? a : x, null)
     if (!c) { say(`Track ${id} is not there any more`, true); return }
     goTo(c, c.t)
   })
-  watch(on, v => { if (!v) wanted.value = 0 })
+  watch(on, v => { if (!v) wanted.value = null })
   /** Splitting the outline first is offered, never needed. */
   function splitOutline() { setStrip('cells'); d.edit().setTool('split') }
 
@@ -445,6 +447,6 @@ export function useVwTrackEdit(d: {
 
   return {
     strip, on, tool, tracks, picked, cells, here, colour, blocked, ready, canRetire, hint, box, drawn, target, flags, loose: add.loose, startTrack: add.start, addCell: add.add,
-    wanted, canUndo, undo, setStrip, setTool, breakHere, takeOut, removeTrack, giveBack, retire, splitOutline, clear, fresh, reread, hooks,
+    want, canUndo, undo, setStrip, setTool, breakHere, takeOut, removeTrack, giveBack, retire, splitOutline, clear, fresh, reread, hooks,
   }
 }

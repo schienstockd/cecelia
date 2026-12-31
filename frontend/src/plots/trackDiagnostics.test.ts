@@ -5,6 +5,7 @@ import {
   diagnosticsCsvRows, diagCurveRows, diagCloudRows, diagFitRows, furthFitRows, lengthRows, orderRows, DIAG_LABEL,
   type DiagnosticsResponse, type DiagGroup, type DiagMode,
   headingCells, headingSummary, headingLine, bestHeadingModel, roseWedges, headingOverlay,
+  trackDots, stepLimits, stepNote,
   type HeadingMovie,
 } from './trackDiagnostics'
 
@@ -18,7 +19,11 @@ const group = (over: Partial<DiagGroup> = {}): DiagGroup => ({
   msd: curve([1, 2, 3], [7.4, 9.97, 11.12]),
   acor: curve([0, 1, 2], [1, -0.1, 0.05]),
   plane: { distance: [1, 20], angle: [30, 45], expected: 32.7, angleNear: 30, angleFar: 45, suspect: false },
-  pairs: { angle: [89, 91], distance: [5, 60], shown: 2, total: 69751, meanAngleFar: 89.2, drifting: false },
+  pairs: { angle: [89, 91], distance: [5, 60], shown: 2, total: 69751, meanAngleFar: 89.2, drifting: false,
+           trend: { distance: [30], angle: [90] }, source: [0, 1], track: [3, 4], other: [5, 6], t: [0, 7], flagged: [true, false] },
+  sources: [{ imageUid: 'A', valueName: 'T', pop: '' }, { imageUid: 'B', valueName: 'T', pop: '' }],
+  steps: { source: [0, 1, 1], track: [3, 3, 4], t: [1, 2, 9], step: [20, 1, 2], ratio: [8, 1, 0.5],
+           flagged: [true, false, false], shown: 3, total: 9000, factor: 4, cutoffs: [6.25, null] },
   drift: { p: 0.31, n: 576, meanStep: [0.054, -0.019], drifting: false, stepSpacing: 10, alpha: 0.05 },
   summary: { msdSlope: 0.462, motionKind: 'confined', persistenceLag: 0.57, nDuplicatePairs: 0 },
   findings: [],
@@ -34,14 +39,14 @@ const untracked: DiagnosticsResponse = { valueName: 'x', tracked: false, groups:
 
 describe('availableModes', () => {
   it('offers every mode that has data', () => {
-    expect(availableModes(full)).toEqual(['msd', 'acor', 'plane', 'pairs'])
+    expect(availableModes(full)).toEqual(['msd', 'acor', 'plane', 'pairs', 'steps'])
   })
 
   it('drops the volume-edge mode for 2D data rather than showing an empty box', () => {
     // the plane angle is defined only in 3D, and a 2D timelapse is the common case — an absent mode
     // beats a mode that explains why it is blank
     const twoD = resp(group({ plane: { ...g1.plane!, distance: [], angle: [] } }))
-    expect(availableModes(twoD)).toEqual(['msd', 'acor', 'pairs'])
+    expect(availableModes(twoD)).toEqual(['msd', 'acor', 'pairs', 'steps'])
   })
 
   // the cohort rule: ANY group, not every one. A 2D movie pooled beside a 3D one has no plane profile,
@@ -135,7 +140,7 @@ describe('reference lines and labels', () => {
   })
 
   it('every mode has a label, a hint and two axis labels', () => {
-    for (const m of ['msd', 'acor', 'plane', 'pairs'] as DiagMode[]) {
+    for (const m of ['msd', 'acor', 'plane', 'pairs', 'steps'] as DiagMode[]) {
       expect(DIAG_LABEL[m]).toBeTruthy()
       expect(modeHint(m).length).toBeGreaterThan(10)
       const [x, y] = axisLabels(m)
@@ -217,7 +222,7 @@ describe('plot rows are tagged by group', () => {
   })
 
   it('cloud rows carry the group too', () => {
-    expect(diagCloudRows(d, 'pairs').map(r => r.g)).toEqual(['a', 'a', 'b', 'b'])
+    expect(diagCloudRows(d, 'plane').map(r => r.g)).toEqual(['a', 'a', 'b', 'b'])
     expect(diagCloudRows(d, 'msd')).toEqual([])          // wrong mode → no rows, not a crash
   })
 
@@ -236,7 +241,7 @@ describe('plot rows are tagged by group', () => {
 
 describe('a skipped pair scan is not an empty one', () => {
   const skipped = resp(group({
-    pairs: { angle: [], distance: [], shown: 0, total: 0, meanAngleFar: null,
+    pairs: { angle: [], distance: [], trend: { distance: [], angle: [] }, source: [], track: [], other: [], t: [], flagged: [], shown: 0, total: 0, meanAngleFar: null,
              drifting: false, skipped: true, maxTracks: 800 },
   }))
 
@@ -247,6 +252,32 @@ describe('a skipped pair scan is not an empty one', () => {
 
   it('says so rather than showing a cap note', () => {
     expect(pairCapNote(skipped)).toMatch(/not checked above 800 tracks/)
+  })
+})
+
+describe('dots that open in the viewer', () => {
+  it('a pair names both tracks in the movie they are in, the flagged one last (on top)', () => {
+    const dots = trackDots(full, 'pairs')
+    expect(dots.map(p => [p.src.imageUid, p.src.ids, p.t, p.x, p.y, p.flagged]))
+      .toEqual([['B', [4, 6], 7, 60, 91, false], ['A', [3, 5], 0, 5, 89, true]])
+  })
+  it('a step names its track and the frame it arrives in', () => {
+    const last = trackDots(full, 'steps').at(-1)!
+    expect([last.src, last.t, last.x, last.y]).toEqual([{ imageUid: 'A', valueName: 'T', pop: '', ids: [3] }, 1, 8, 20])
+    expect(last.title).toContain('20.0 µm, 8.0× its median step')
+  })
+  it('no dots in a mode of curves', () => {
+    expect(trackDots(full, 'msd')).toEqual([])
+    expect(trackDots(null, 'steps')).toEqual([])
+  })
+  it('the limits: one for the ratio, one per movie that has one, its µm named when it is the only one', () => {
+    expect(stepLimits(full)).toEqual([{ g: 'g1', x: 4, label: '4×' }, { g: 'g1', y: 6.25, label: '6.3 µm' }])
+    const two = resp(group({ steps: { ...g1.steps!, cutoffs: [6, 9] } }))
+    expect(stepLimits(two).map(l => l.label)).toEqual(['4×', '', ''])
+  })
+  it('says how many steps are not drawn', () => {
+    expect(stepNote(full)).toBe('3 of 9,000 steps')
+    expect(stepNote(resp(group({ steps: { ...g1.steps!, total: 3 } })))).toBe('')
   })
 })
 
@@ -275,8 +306,11 @@ describe('diagnosticsCsvRows', () => {
 
   it('exports the cloud for a scatter mode', () => {
     expect(diagnosticsCsvRows('pairs', full)).toEqual([
-      { distance: 5, angle: 89 }, { distance: 60, angle: 91 },
+      { image: 'A', segmentation: 'T', population: '', track: 3, other_track: 5, frame: 0, distance: 5, angle: 89, flagged: true },
+      { image: 'B', segmentation: 'T', population: '', track: 4, other_track: 6, frame: 7, distance: 60, angle: 91, flagged: false },
     ])
+    expect(diagnosticsCsvRows('steps', full)[2]).toEqual(
+      { image: 'B', segmentation: 'T', population: '', track: 4, frame: 9, step: 2, times_median: 0.5, flagged: false })
     expect(diagnosticsCsvRows('plane', full)[0]).toEqual({ distance: 1, angle: 30 })
   })
 
@@ -308,7 +342,7 @@ describe('Fürth, track length and alignment', () => {
   })
 
   it('offers the two new modes only when their data came back', () => {
-    expect(availableModes(resp(extra))).toEqual(['msd', 'acor', 'plane', 'pairs', 'length', 'order'])
+    expect(availableModes(resp(extra))).toEqual(['msd', 'acor', 'plane', 'pairs', 'steps', 'length', 'order'])
     expect(availableModes(full)).not.toContain('length')
   })
 

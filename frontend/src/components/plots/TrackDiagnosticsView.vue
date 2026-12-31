@@ -26,7 +26,7 @@
   re-derives a threshold from the curves — that is how a panel ends up disagreeing with the QC line
   about the same image.
 
-  Four modes, four questions:
+  One question per mode:
   - *Displacement* — MSD against lag, log-log. The slope IS the answer: 1 random walk, 2 directed,
     below 1 confined. The fitted line uses the server's slope, so the line and the printed number
     cannot differ.
@@ -37,6 +37,8 @@
     rather than an empty box — offered if ANY group has it, since a mixed cohort has one arm that can answer.
   - *Track pairs* — angle between two tracks' paths against how far apart they were. Unrelated cells
     average 90°; a lower average among the FAR pairs means the whole field moves together.
+  - *Step size* — each step against the track's own median step, with the two limits the viewer's *Next* flags a
+    jump by. Its dots and those of *Track pairs* open the viewer on that track and frame; red = *Next* flags it.
   - *Heading* — which way the tracks went, per MOVIE (a bearing means nothing across images, so a pooled
     group splits into its movies here): an area-true rose of net headings, the mean vector (one-way)
     and the mean axis (two-way), and the ring either must pass for p = α — the display radiatR
@@ -48,9 +50,14 @@ import { useDelayedLoading } from '../../composables/useDelayedLoading'
 import { ref, computed, toRef, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef } from 'vue'
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import PlotSpinner from './PlotSpinner.vue'
+import { useDotSelection } from '../../composables/useDotSelection'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import { usePlotResize } from '../../composables/usePlotResize'
 import { useViewerStore } from '../../stores/viewer'
+import { useSettingsStore } from '../../stores/settings'
+import { openViewerWindow } from '../../utils/viewerWindow'
+import { holdsDot } from '../../utils/brushSelection'
+import { attachDotGestures, stampCircles, BRUSH_DOT_CLASS } from '../../plots/dotGestures'
 import { getJson } from '../../utils/api'
 import { debouncedLatest } from '../../utils/debouncedLatest'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
@@ -66,6 +73,7 @@ import {
   cohortSummary, cohortFindings, pairCapNote, diagnosticsCsvRows, resolveTrackValueName,
   diagGroups, diagCurveRows, diagCloudRows, diagFitRows, furthFitRows, lengthRows, orderRows, DIAG_LABEL,
   headingCells, headingSummary, headingLine, roseWedges, headingOverlay,
+  trackDots, stepLimits, stepNote, type TrackDot,
   type DiagnosticsResponse, type DiagMode,
 } from '../../plots/trackDiagnostics'
 import {
@@ -118,7 +126,8 @@ const mode = computed<DiagMode | null>(() => resolveMode(data.value, props.state
 const modeOptions = computed<ChipOption[]>(() =>
   availableModes(data.value).map(m => ({ value: m, label: DIAG_LABEL[m] })))
 const summary = computed(() => (mode.value === 'heading' ? headingSummary(data.value) : cohortSummary(data.value)))
-const capNote = computed(() => (mode.value === 'pairs' ? pairCapNote(data.value) : ''))
+const capNote = computed(() => (mode.value === 'pairs' ? pairCapNote(data.value)
+                                : mode.value === 'steps' ? stepNote(data.value) : ''))
 const findings = computed(() => cohortFindings(data.value))
 const groups = computed(() => diagGroups(data.value))
 const dropped = computed(() => data.value?.dropped ?? 0)
@@ -176,6 +185,33 @@ const claudeChip = computed<{ count: number } | null>(() => {
   if (hl.imageUid !== imageUid.value || hl.valueName !== valueName.value) return null
   return { count: hl.trackIds.length }
 })
+
+// ── the dots of Track pairs and Step size: a click opens the viewer there, a lasso lights the tracks up ──
+const settings = useSettingsStore()
+const dots = computed(() => trackDots(data.value, mode.value))
+const selection = useDotSelection(() => `track-diagnostics:${imageUid.value}`)
+const dotOf = (c: SVGCircleElement): TrackDot | undefined => dots.value[Number(c.dataset.i)]
+
+function onDotClick(c: SVGCircleElement, additive: boolean) {
+  const dot = dotOf(c)
+  if (!dot) return
+  selection.clickIds('track', dot.src, additive)
+  if (additive) return
+  const { imageUid: uid, valueName: vn, ids } = dot.src
+  settings.setLabelVisibility(uid, { [vn]: true })   // Edit works on what is shown
+  openViewerWindow({ projectUid: props.projectUid, imageUid: uid, edit: 'tracks', track: ids[0], frame: dot.t })
+}
+/** Ring what is selected and fade the rest, on the circles already drawn: 10,000 dots are not redrawn for a click. */
+function markSelected() {
+  const sel = selection.current('track'), any = Object.keys(sel).length > 0
+  host.value?.querySelectorAll<SVGCircleElement>(`.${BRUSH_DOT_CLASS} circle`).forEach(c => {
+    const dot = dotOf(c)
+    const on = any && !!dot && dot.src.ids.every(id => holdsDot(sel, { ...dot.src, id }))
+    c.classList.toggle('tdv-dot-on', on)
+    c.classList.toggle('tdv-dot-off', any && !on)
+  })
+}
+watch(() => selection.current('track'), markSelected)
 
 // ── drawing ───────────────────────────────────────────────────────────────────
 const host = useTemplateRef<HTMLElement>('host')
@@ -275,14 +311,30 @@ async function render() {
     marks.push(Plot.line(pts, { x: 't', y: 'phi', z: 'g', stroke, strokeWidth: 1.5, ...fch }))
     marks.push(Plot.dot(pts, { x: 't', y: 'phi', fill, r: 2, tip: true, ...fch, channels: { group: 'label', steps: 'n', chance: 'chance' } }))
     yOpts = { ...yOpts, domain: [0, 1] }
+  } else if (m === 'steps') {
+    // sqrt: most steps are small, and the jumps still fit; a step of 0 stays on the axis
+    xOpts = { ...xOpts, type: 'sqrt', zero: true }
+    yOpts = { ...yOpts, type: 'sqrt', zero: true }
+    marks.push(...dotMarks(fch))
+    const limits = stepLimits(d), xs = limits.filter(l => l.x !== undefined), ys = limits.filter(l => l.y !== undefined)
+    const line = { stroke: TRACK_TONE.alert, strokeDasharray: '3,3', ...fch }
+    const text = { text: 'label', fill: TRACK_TONE.alert, fontSize: 10, ...fch }
+    marks.push(Plot.ruleX(xs, { x: 'x', ...line }), Plot.ruleY(ys, { y: 'y', ...line }),
+               Plot.text(xs, { x: 'x', frameAnchor: 'bottom', textAnchor: 'start', dx: 4, dy: -4, ...text }),
+               Plot.text(ys, { y: 'y', frameAnchor: 'right', dx: -4, dy: -6, ...text }))
   } else {
     const cloud = diagCloudRows(d, m)
-    marks.push(Plot.dot(cloud, { x: 'distance', y: 'angle', fill, r: 1.3, fillOpacity: 0.35, ...fch }))
-    // the trend is what the vignette reads off this plot, not the individual points
-    if (cloud.length > 5)
-      marks.push(Plot.line(cloud, { x: 'distance', y: 'angle', z: 'g', stroke: TRACK_TONE.expected,
-                                    strokeWidth: 1.5, curve: 'basis', sort: 'distance', ...fch }))
-    yOpts = { ...yOpts, domain: [0, 90] }
+    const line = { x: 'distance', y: 'angle', z: 'g', stroke: TRACK_TONE.expected, strokeWidth: 1.5, ...fch }
+    if (m === 'pairs') marks.push(...dotMarks(fch), Plot.line(cloud, { ...line, pointerEvents: 'none' }))
+    else {
+      marks.push(Plot.dot(cloud, { x: 'distance', y: 'angle', fill, r: 1.3, fillOpacity: 0.35, ...fch }))
+      // the trend is what the vignette reads off this plot, not the individual points
+      if (cloud.length > 5)
+        marks.push(Plot.line([...cloud].sort((a, b) => a.distance - b.distance),
+          Plot.windowY({ k: Math.max(5, Math.round(cloud.length / 20)) }, line)))
+    }
+    // two paths can run opposite ways; a step's angle to a plane stops at 90°
+    yOpts = { ...yOpts, domain: [0, m === 'pairs' ? 180 : 90] }
   }
 
   if (refLine) {
@@ -311,6 +363,24 @@ async function render() {
   // `applyPlotTheme`. Without this the hover is theme-ink text on a white box.
   applyPlotTheme(node, dark)
   host.value.replaceChildren(node)
+  if (dots.value.length) {
+    attachDotGestures(node as SVGSVGElement, {
+      click: onDotClick,
+      drag: cs => selection.drag('track', cs.flatMap(c => dotOf(c)?.src ?? [])),
+    })
+    if (!forceLight.value) markSelected()          // an export shows every dot
+  }
+}
+
+/** The dots that can be picked: the flagged ones red, larger and on top. */
+function dotMarks(fch: object): unknown[] {
+  const first = dots.value.findIndex(p => p.flagged)
+  const at = first < 0 ? dots.value.length : first
+  const mark = (rows: TrackDot[], from: number, look: object) => rows.length ? [Plot!.dot(rows, {
+    x: 'x', y: 'y', title: 'title', ...look, ...fch, className: BRUSH_DOT_CLASS,
+    render: stampCircles((c, i) => { c.dataset.i = String(from + i) }) as never })] : []
+  return [...mark(dots.value.slice(0, at), 0, { r: 1.8, fill: TRACK_TONE.measured, fillOpacity: 0.4 }),
+          ...mark(dots.value.slice(at), at, { r: 3, fill: TRACK_TONE.alert, fillOpacity: 0.85 })]
 }
 
 /**
@@ -411,7 +481,7 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg, stalePops: () =>
 
 <template>
   <div class="tdv">
-    <div class="tdv-ctrl cc-panel-controls">
+    <div class="tdv-ctrl cc-panel-controls" :class="{ 'tdv-ctrl--above': dots.length }">
       <!-- wraps: on a narrow panel the picker drops below the six modes instead of overflowing -->
       <div class="cc-row">
         <ChipSelect v-if="modeOptions.length" :options="modeOptions" :model-value="mode ?? ''"
@@ -441,6 +511,7 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg, stalePops: () =>
     </div>
 
     <div ref="host" class="tdv-host" :class="{ 'tdv-host--stale': redrawing }" />
+    <span v-if="dots.length" class="cc-gesture-line tdv-gestures">click opens the viewer there · drag lassoes · <kbd>Shift</kbd>-click adds</span>
     <!-- below the plot, in flow: in the overlaid controls it covered the top of the y-axis -->
     <span v-if="summary" class="cc-muted cc-fs-xs tdv-summary">{{ summary }}</span>
     <PlotSpinner v-if="loading" label="Running the checks" />
@@ -462,9 +533,15 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg, stalePops: () =>
 /* position: relative so the overlaid .tdv-ctrl (.cc-panel-controls) anchors to the plot box */
 .tdv { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .tdv-ctrl { display: flex; flex-direction: column; gap: 0.3rem; padding: 4px 6px; }
+/* over the plot they cover its top, where the jumps are, just as the pointer gets there: above it while dots can be picked */
+.tdv-ctrl--above { position: static; opacity: 1; pointer-events: auto; box-shadow: none; }
+:global(.controls-hidden .tdv-ctrl--above), :global(.capturing .tdv-ctrl--above) { display: none; }
 .tdv-pick { margin-left: auto; }
 .tdv-modes { max-width: 100%; overflow-x: auto; }
-.tdv-summary { padding: 2px 6px; }
+.tdv-summary, .tdv-gestures { padding: 2px 6px; }
+/* picked dots, by the outline the other charts give theirs */
+.tdv-host :deep(.tdv-dot-on) { stroke: currentColor; stroke-width: 1.5; fill-opacity: 1; }
+.tdv-host :deep(.tdv-dot-off) { fill-opacity: 0.08; }
 /* .tdv-findings → .cc-row for the flex row; only the wrap and inset are its own */
 .tdv-findings { flex-wrap: wrap; padding: 0 6px; }
 .tdv-finding { white-space: nowrap; }

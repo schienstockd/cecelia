@@ -988,7 +988,7 @@ function setInteractMode(v: string) {
   if ((v === 'select') !== selectModeActive.value) toggleSelectMode()
 }
 // opened to edit (Correct labels, Correct tracks): once there is a mask to edit
-watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) { setInteractMode('edit'); edit.track.setStrip(v.startsWith('tracks') && (meta.value?.nT ?? 1) > 1 ? 'tracks' : 'cells'); edit.track.wanted.value = Number(route.query.track) || 0 } })
+watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) { setInteractMode('edit'); edit.track.setStrip(v.startsWith('tracks') && (meta.value?.nT ?? 1) > 1 ? 'tracks' : 'cells'); edit.track.want(Number(route.query.track) || 0, route.query.frame === undefined ? undefined : Number(route.query.frame)) } })
 const MODES = [
   { value: 'plane', label: '2D', tip: 'One z plane — the only view that plays a whole timecourse' },
   { value: 'volume', label: '3D', tip: 'Max projection through the whole stack' },

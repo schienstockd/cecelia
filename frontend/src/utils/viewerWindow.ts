@@ -5,7 +5,7 @@
 // image version. Everything else the viewer needed — the set (for per-set prefs) and the display name
 // (for the window title) — used to travel in the URL too; that grew to five keys, and the server
 // already knows all of it. Both moved to `/api/viewer/meta` (2026-08-28); the pop-out's query is now
-// `project + image` plus optional `valueName`, `edit` and the `track` to edit.
+// `project + image` plus optional `valueName`, `edit` and the `track` to edit, at which `frame`.
 //
 import type { EditStrip } from './viewer/trackEdit'
 import { openPopoutWindow, getOpenPopoutWindow, POPOUT_WINDOW_NAMES } from '../lib/popout'
@@ -20,6 +20,8 @@ export interface ViewerWindowTarget {
   edit?: EditStrip
   /** With `edit: 'tracks'`: the track to open it on. */
   track?: number
+  /** With `track`: the frame to show it at; its cell nearest in time when it has none there. */
+  frame?: number
 }
 
 /** The query string for `/viewer-window`, without the leading `?`. Pure, so the key list is pinned by
@@ -29,6 +31,7 @@ export function viewerWindowQuery(t: ViewerWindowTarget): string {
   t.valueName && q.set('valueName', t.valueName)
   t.edit && q.set('edit', `${t.edit}-${Date.now()}`)   // a fresh value: asking again after leaving Edit works too
   t.track && q.set('track', String(t.track))
+  t.track && t.frame !== undefined && q.set('frame', String(t.frame))
   return q.toString()
 }
 

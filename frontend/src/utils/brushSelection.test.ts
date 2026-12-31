@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clickDot, selectedCount, selectionOutline, sourcesSelection, type BrushDot } from './brushSelection'
+import { clickDot, clickIds, selectedCount, selectionOutline, sourcesSelection, type BrushDot } from './brushSelection'
 
 const dot = (id: number, over: Partial<BrushDot> = {}): BrushDot => ({ imageUid: 'A', valueName: 'T', pop: '/B', id, ...over })
 
@@ -46,6 +46,16 @@ describe('selectedCount', () => {
     expect(selectedCount({ ids: [1, 2], perSource: { 'A|T|/B': [1, 2], 'B|T|/B': [1] } })).toBe(3)
     expect(selectedCount({ ids: [1, 2] })).toBe(2)
     expect(selectedCount(null)).toBe(0)
+  })
+})
+
+describe('clickIds', () => {
+  const pair = { imageUid: 'A', valueName: 'T', pop: '', ids: [1, 2] }
+  it('a pair goes in and out together', () => {
+    expect(clickIds({ 'B|T|/B': [7] }, pair, false)).toEqual({ 'A|T': [1, 2] })
+    const both = clickIds({ 'A|T': [2, 9] }, pair, true)
+    expect(both['A|T'].sort()).toEqual([1, 2, 9])
+    expect(clickIds(both, pair, true)).toEqual({ 'A|T': [9] })
   })
 })
 
