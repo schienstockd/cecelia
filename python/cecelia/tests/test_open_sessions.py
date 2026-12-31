@@ -278,9 +278,11 @@ class OpenSessionsTest(unittest.TestCase):
         for error in (None, ValueError("bad file")):
             with mock.patch.object(osess, "save", side_effect=error) as save, \
                     mock.patch.object(night, "upkeep"), mock.patch.object(night, "tick") as tick, \
+                    mock.patch("cecelia.effectiveness.close_done.close_done", side_effect=error) as close, \
                     mock.patch("sys.stdout", io.StringIO()):
                 self.assertEqual(night.main([]), 0)
             save.assert_called_once_with()
+            close.assert_called_once_with()
             tick.assert_called_once_with()
 
 

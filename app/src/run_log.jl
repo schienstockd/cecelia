@@ -185,7 +185,7 @@ function read_run_log(ccid_dir::AbstractString)::Vector{Any}
     p = run_log_path(ccid_dir)
     isfile(p) || return Any[]
     try
-        collect(JSON3.read(read(p, String), Vector{Any}))
+        collect(read_state_json(p; as = Vector{Any}))
     catch
         Any[]   # corrupt/legacy file → treat as empty rather than throwing on image load
     end

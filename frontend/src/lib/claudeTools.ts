@@ -114,6 +114,7 @@ export const CAPABILITIES: Capability[] = [
   { group: 'builds', label: 'A figure of a cell — still or strip; changes only its own', tools: ['add_figure', 'set_figure', 'delete_figure'], kiwi: false, terminal: true },
   { group: 'builds', label: 'An ROI set of events it found, to review in the viewer', tools: ['add_roi_set', 'propose_roi_label'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A gate, filter or X-but-not-Y population — marked ✦; changes only its own', tools: ['add_gate', 'add_boolean_pop', 'add_filter_pop', 'set_gate', 'delete_gate'], kiwi: false, terminal: true },
+  { group: 'builds', label: 'A copy of an image’s gates on other images — replaces only its own', tools: ['copy_gating'], kiwi: false, terminal: true },
   // cecelia-autonomous replace_gate: moves a gate set_gate refuses (yours, or one a run read), each call approved
   { group: 'builds', label: 'Redraws a gate of yours you asked it to redo — asks first, with the new count',
     tools: ['replace_gate'], kiwi: false, terminal: true },

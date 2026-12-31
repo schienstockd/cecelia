@@ -912,7 +912,7 @@ const FUN_PARAMS_BY_NAME_META_KEY = "funParamsByName"
 function _read_meta(ccid_dir::String)
     path = state_file(ccid_dir)
     isfile(path) || return nothing
-    meta = get(JSON3.read(read(path, String), Dict{String,Any}), "meta", nothing)
+    meta = get(read_state_json(path; as = Dict{String,Any}), "meta", nothing)
     meta isa AbstractDict ? meta : nothing
 end
 
@@ -936,7 +936,7 @@ function write_module_fun_params!(ccid_dir::String, fun::String, params::Abstrac
                                   value_name::AbstractString = "")
     path = state_file(ccid_dir)
     isfile(path) || return nothing
-    raw  = Dict{String,Any}(String(k) => v for (k, v) in JSON3.read(read(path, String), Dict{String,Any}))
+    raw  = Dict{String,Any}(String(k) => v for (k, v) in read_state_json(path; as = Dict{String,Any}))
     meta = Dict{String,Any}(String(k) => v for (k, v) in get(raw, "meta", Dict{String,Any}()))
     clean = Dict{String,Any}(String(k) => v for (k, v) in params)
 

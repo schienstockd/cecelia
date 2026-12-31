@@ -213,7 +213,7 @@ Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
 ### Park a session for the evening
 
 When a session is cleared to finish on its own, type `! pixi run park` in its window (no model turn),
-then close the window. From 20:00 the night scheduler (`night.timer`, `pixi run night`) resumes the parked
+then close the window, or leave it to close by itself (next section). From 20:00 the night scheduler (`night.timer`, `pixi run night`) resumes the parked
 sessions in the background, oldest first and at most 4 at once, with `claude --bg --resume`, telling it to work through the whole arc on its
 own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto --squash`, fix CI and
 conflicts, stop when merged or when it needs you.
@@ -224,7 +224,7 @@ released one you have dealt with.
 - **Recital rules:** every release and resume also tells the session to come up to `origin/main`, re-read the
   recital rules and answer every finding (`park.RULES`): they can change while it is parked. A wrong result
   only you can decide on is left uncommitted.
-- **Skipped:** a session whose window is still open (a resume would start a copy).
+- **Skipped:** a session whose window is still open (a resume would start a copy), until that has sat idle for 3 hours and closes.
 - **Usage limit:** a released session the limit stops is resumed with "continue" within 15 min of the
   reset, before any new one starts (at most 3 times a day). Nothing new starts after 06:00: night work
   the limit stopped waits for the next 20:00; work started by day is still resumed by day.
@@ -240,6 +240,18 @@ released one you have dealt with.
 - **Ledger:** what release sends is not recorded as your ask or approval.
 
 Design: [`todo/PARK_RELEASE_PLAN.md`](todo/PARK_RELEASE_PLAN.md).
+
+### Sessions close when you are done with them
+
+Two things say that you are: `! pixi run park`, and "merge when green" (or "auto-merge") typed in the session. The night
+scheduler's tick, every 15 minutes by day too, closes such a session, window or background, once it has sat idle for 3 hours
+(`effectiveness.close_done`). After "merge when green" also only when a PR of it has reached `main` since you last typed
+there, none of the PRs it worked with is open, and it asks nothing. One with a background command running, a timer from the last
+week, a usage limit or a hold in the work list stays.
+
+The terminal is back at its shell, and `claude --resume <id>` opens the conversation again; text typed but not sent is lost.
+`pixi run close-done` says which would close now, `pixi run close-done -- --now` closes them, and
+`journalctl --user -u night.service | grep close-done` lists those that did, each with its resume command.
 
 ### Reboot without losing the open sessions
 
@@ -666,7 +678,7 @@ until `d`, and with them the sessions that ended without a PR before the list wa
 counts as merged for that day when every PR its final result names is on `main` and its last reply asks nothing.
 `d` on one merged PR, or on its idle session, also stops that background session (`claude stop`, the conversation is
 kept), unless it works, asks something, is on hold or has other work open; the pane says so, with the end of its last reply, and only
-while that is on screen does `d` stop it. A window is yours to close. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked
+while that is on screen does `d` stop it. A window closes by itself once you are done with it (*Sessions close when you are done with them*); any other is yours to close. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked
 session that did not start and an unread request ledger stand under the title. Holds and dones are files in
 `~/.cecelia-effectiveness/work/`; the rest is read anew every 30 s. `-- --work` prints the list once; without keys
 (`-- --no-follow`, Windows) the console draws the older dashboard. Design: `docs/todo/WORK_LIST_PLAN.md`.

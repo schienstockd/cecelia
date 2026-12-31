@@ -68,7 +68,7 @@ function read_profile_settings(name::AbstractString = active_profile_name();
     path = profile_settings_path(name; config_root = config_root)
     isfile(path) || return Dict{String,Any}()
     try
-        return TOML.parsefile(path)
+        return TOML.parse(_read_state_text(path))
     catch
         return Dict{String,Any}()
     end
@@ -145,7 +145,7 @@ function read_profile_recents(name::AbstractString = active_profile_name();
     path = profile_recents_path(name; config_root = config_root)
     isfile(path) || return Dict{String,String}()
     try
-        Dict{String,String}(String(k) => string(v) for (k, v) in TOML.parsefile(path))
+        Dict{String,String}(String(k) => string(v) for (k, v) in TOML.parse(_read_state_text(path)))
     catch
         Dict{String,String}()
     end

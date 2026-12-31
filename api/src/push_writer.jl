@@ -121,7 +121,7 @@ function _read_push_target(project_uid::AbstractString)::Union{Dict{String,Any},
     path = _push_target_path(project_uid)
     isfile(path) || return nothing
     try
-        JSON3.read(read(path, String), Dict{String,Any})
+        Cecelia.read_state_json(path; as = Dict{String,Any})
     catch e
         @warn "_read_push_target: unreadable record" path = path exception = e
         nothing

@@ -309,7 +309,7 @@ hpc_project_settings_path(root::AbstractString)::String = joinpath(root, "settin
 """
 function read_hpc_project_settings(root::AbstractString)::Dict{String,Any}
     p = hpc_project_settings_path(root)
-    d = isfile(p) ? (try json_native(JSON3.read(read(p, String))) catch; nothing end) : nothing
+    d = isfile(p) ? (try json_native(read_state_json(p)) catch; nothing end) : nothing
     d isa AbstractDict || (d = Dict{String,Any}())
     a = _hstr(d, "account")
     # This file travels in an exported bundle, so it is someone else's text: validated on READ too.

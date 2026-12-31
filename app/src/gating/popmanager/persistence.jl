@@ -174,7 +174,7 @@ function load_pop_tree(task_dir::AbstractString, value_name::AbstractString;
                       pop_type::PopTypeArg="flow", backfill_save::Bool=true)::PopulationTree
     path = gating_path(task_dir, value_name; pop_type=pop_type)
     isfile(path) || return PopulationTree(; pop_type=pop_type, value_name=value_name)
-    m = from_tree(JSON3.read(read(path, String), Dict{String,Any}))
+    m = from_tree(read_state_json(path; as = Dict{String,Any}))
     (backfill_save && m._uid_backfilled) || return m
     # The backfill is a WRITE, and most callers load without holding `with_pop_tree_lock`. So take
     # the lock (reentrant, so a caller that already holds it is unaffected) and RE-READ the file
@@ -183,7 +183,7 @@ function load_pop_tree(task_dir::AbstractString, value_name::AbstractString;
     # landed since our read (saving our stale tree would drop it).
     with_pop_tree_lock() do
         isfile(path) || return PopulationTree(; pop_type=pop_type, value_name=value_name)
-        fresh = from_tree(JSON3.read(read(path, String), Dict{String,Any}))
+        fresh = from_tree(read_state_json(path; as = Dict{String,Any}))
         fresh._uid_backfilled && save_pop_tree!(fresh, task_dir)
         fresh
     end

@@ -337,6 +337,13 @@ minor, its slug alone is not enough; a choice kept on purpose says why (by desig
 blocks a `gh pr create|edit` body with an unpointed "left as is / out of scope / pre-existing /
 not in this PR" line (`.claude/hooks/pr_leftovers.py`).
 
+**Agents: "merge when green" ends the session.** Said by the maintainer, it means they are done with it. So before you set
+the PR to merge, settle what is left: fix the small things in it, file a wrong result as above, file a part of the request
+you did not do with `gh issue create` (one short issue), and drop the rest. After the merge, end with what landed: no question,
+no list of follow-ups, no offer. Only what stops the merge and needs them goes in a last line `NEEDS YOU: <the decision>`. Work that has to wait for
+the merge (updating a checkout, say) runs behind a background command that waits for it. The night scheduler closes the
+session after 3 idle hours, window included ([`docs/DEV.md`](docs/DEV.md) → *Sessions close when you are done with them*).
+
 **Agents: ask before every commit and before opening/pushing a PR — explicitly, each time; don't
 commit or push proactively.** A "go ahead" to do the work is not approval to commit it.
 
