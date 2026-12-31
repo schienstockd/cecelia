@@ -33,7 +33,7 @@ a8adbe584b89  app/src/tasks/behaviour/hmm_states.jl:parse_hmm_states_params
 7969ce17a8c7  app/src/tasks/behaviour/hmm_states.jl:_hmm_pops
 07ab053f6873  app/src/tasks/behaviour/hmm_states.jl:_hmm_fit_record
 96bc30bc28f3  app/src/tasks/behaviour/hmm_states.jl:_hmm_temporal
-409663f90e0d  app/src/tasks/behaviour/hmm_states.jl:_run_task
+25ccbe273aa8  app/src/tasks/behaviour/hmm_states.jl:_run_task
 8ed21cd8db4d  app/src/behaviour/hmm.jl:DiagGaussEmission
 270fc224538f  app/src/behaviour/hmm.jl:fit!
 01f620a91874  app/src/behaviour/hmm.jl:_SD_FLOOR
