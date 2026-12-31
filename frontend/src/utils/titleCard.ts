@@ -9,6 +9,8 @@
 // case, where a card needs to describe everything shown "at some point" across the keyframes.
 
 import { captureViewLegend } from './viewerOverlays'
+import { rampSection } from './viewLegend'
+import { BLUE_HEAT_ANCHORS } from '../plots/flowColors'
 
 // The movie title-card payload the recorder consumes. Channels are NOT included here — the
 // recorder adds them from the live viewer; the frontend supplies only the non-channel sections + title.
@@ -17,7 +19,13 @@ export interface TitleCardPayload {
   note: string
   durationSec: number
   title: string
-  sections: { heading: string; items: { label: string; colour: string | null }[] }[]   // null → no swatch
+  sections: TitleCardSection[]
+}
+export interface TitleCardSection {
+  heading: string
+  items: { label: string; colour: string | null }[]   // null → no swatch
+  /** a continuous colour-by: a colour bar through `colours`, labelled `lo` and `hi` at its ends */
+  ramp?: { colours: string[]; lo: number; hi: number }
 }
 
 // Build the title-card payload for a captured view — the ONE builder shared by single-record and the
@@ -38,7 +46,10 @@ export async function buildTitleCard(
   const pops = leg.populations.map(p => ({ label: p.name, colour: p.colour }))
   if (pops.length) sections.push({ heading: 'Populations', items: pops })
   const cby = (leg.colourBy?.items ?? []).filter(it => it.colour).map(it => ({ label: it.label, colour: it.colour }))
-  if (cby.length) sections.push({ heading: leg.colourBy?.column || 'Colour by', items: cby })
+  const cbyHeading = leg.colourBy?.column || 'Colour by'
+  const extent = cby.length ? undefined : rampSection(cbyHeading, leg.colourBy?.range)?.ramp?.extent
+  if (cby.length) sections.push({ heading: cbyHeading, items: cby })
+  else if (extent) sections.push({ heading: cbyHeading, items: [], ramp: { colours: [...BLUE_HEAT_ANCHORS], lo: extent[0], hi: extent[1] } })
   const attrs = image?.attr ? Object.keys(image.attr).sort().map(k => image.attr![k]?.trim()).filter(Boolean) : []
   const title = [image?.name ?? '', ...attrs].filter(Boolean).join(' — ')
   return { enabled: true, note: opts.note, durationSec: opts.durationSec, title, sections }

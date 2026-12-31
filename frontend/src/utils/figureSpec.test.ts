@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { figureSpecFromView, niceFigureBarUm, framesAsRange, applyFigureEdits, figureFrames, figureName, figureTipText, figureViewState, splitRows, isSplit } from './figureSpec'
+import { appliedChannelLut } from './viewer/viewState'
 import type { ViewerViewState } from './viewer/viewState'
 
 const vs = (over: Partial<ViewerViewState> = {}): ViewerViewState => ({
@@ -29,6 +30,20 @@ describe('figureSpecFromView', () => {
     expect(s.display.ranges['CD169-Kat']).toEqual([0, 10])                        // the on-screen contrast
     expect(s.valueName).toBe('denoised')
     expect(s.view?.camera.zoom).toBe(8)                   // the snapshot rides along, for open-at-source
+  })
+  it('carries a multi-colour ramp to the merge, not to the grey split rows, and back to the viewer', () => {
+    const lut = [[1, 1, 1], [0, 0, 1]]
+    const v = vs(); v.layers['mem-TOM'] = { ...v.layers['mem-TOM'], colormap: 'blue', colormap_lut: lut }
+    const r = figureSpecFromView(v, NAMES, { split: true })
+    if (!('spec' in r)) throw new Error('no spec')
+    expect(r.spec.rows.map(row => row.channels.map(c => c.lut))).toEqual([[lut, undefined], [undefined], [undefined]])
+    expect(figureViewState({ ...r.spec, view: undefined })!.layers['mem-TOM'].colormap_lut).toEqual(lut)
+    // a plain channel says so: applying it replaces a ramp on screen that goes by the same hex
+    const plain = figureViewState({ center: [1, 1], sizePx: 9, rows: [{ channels: [{ c: 'a', colour: '#0000ff' }] }] })!.layers.a
+    expect(appliedChannelLut({ hex: '#0000ff', lut: plain.colormap_lut }, lut)).toEqual([[0, 0, 0], [0, 0, 1]])
+    // recoloured with the old ramp left in: the figure is drawn plain, so the viewer opens it plain
+    const recoloured = figureViewState({ center: [1, 1], sizePx: 9, rows: [{ channels: [{ c: 'a', colour: '#ff0000', lut }] }] })!.layers.a
+    expect(recoloured).toMatchObject({ colormap: '#ff0000', colormap_lut: null })
   })
   it('carries the viewer look, so its overlays are drawn on the tiles — and survives an edit', () => {
     const look = { labelValueNames: ['cells'], labelContour: 1, showPopulations: true, popTypes: ['flow'] }
@@ -154,7 +169,7 @@ describe('figureViewState', () => {
     expect(r.camera.zoom * 90).toBe(r.canvas.height)          // the crop fills the canvas
     expect(r.dims.current_step.slice(0, 2)).toEqual([64, 9])
     expect(r.dims.zRange).toEqual([8, 10])
-    expect(r.layers['mem-TOM']).toEqual({ visible: true, colormap: '#ff00ff', contrast_limits: [0, 68] })
+    expect(r.layers['mem-TOM']).toEqual({ visible: true, colormap: '#ff00ff', colormap_lut: null, contrast_limits: [0, 68] })
     expect(figureViewState({ rows: [] })).toBeNull()
   })
   it('opens a turned figure turned', () => {

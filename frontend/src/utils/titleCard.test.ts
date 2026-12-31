@@ -1,5 +1,27 @@
-import { describe, it, expect } from 'vitest'
-import { unionViewSnapshot } from './titleCard'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { buildTitleCard, unionViewSnapshot } from './titleCard'
+import palettes from '../plots/palettes.json'
+
+describe('buildTitleCard — colour-by', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const card = async (colourBy: unknown) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true, populations: [], colourBy }),
+      { headers: { 'Content-Type': 'application/json' } })))
+    return buildTitleCard('p', 'i', null, { name: 'img' }, { note: '', durationSec: 3, colourBy: 'speed' })
+  }
+
+  it('a continuous measure is a colour bar over its range, in the overlays’ ramp', async () => {
+    expect((await card({ column: 'speed', items: [], range: [0.1, 18.5] })).sections).toEqual([
+      { heading: 'speed', items: [], ramp: { colours: palettes.heatRamp, lo: 0.1, hi: 18.5 } }])
+  })
+
+  it('a categorical one keeps its swatches; no range adds nothing', async () => {
+    const items = [{ value: '1', colour: '#ff0000', label: 'Fast' }]
+    expect((await card({ column: 'hmm', items })).sections).toEqual([
+      { heading: 'hmm', items: [{ label: 'Fast', colour: '#ff0000' }] }])
+    expect((await card({ column: 'speed', items: [] })).sections).toEqual([])
+  })
+})
 
 describe('unionViewSnapshot', () => {
   it('includes a layer visible in ANY keyframe, keeping a colormap from where it is shown', () => {

@@ -139,6 +139,20 @@ class TestFigureSpec(unittest.TestCase):
                     rf.validate(_spec(**kw))
                 self.assertIn(needle, str(e.exception))
 
+    def test_a_channel_is_drawn_through_its_own_ramp(self):
+        ramp = [[1, 1, 1], [0, 0, 1]]                         # white → blue, which '#0000ff' cannot say
+        s = rf.validate(_spec(rows=[dict(channels=[dict(c=0, colour='#0000ff', lut=ramp),
+                                                   dict(c=1, colour='#ff0000')])]))
+        st = rf._states(s, s['rows'][0], [(0, 0, 0, '')], {(0, 0): (0, 9), (1, 0): (0, 9)}, 2, 64)[0]
+        self.assertEqual([c['lut'] for c in st['specs']], [ramp, [[0, 0, 0], [1, 0, 0]]])
+        # recoloured, or split to white, with the old ramp left in the spec: the colour asked for
+        for colour, rgb in (('#ff0000', [1, 0, 0]), ('#ffffff', [1, 1, 1])):
+            self.assertEqual(rf._channel_lut(dict(c=0, colour=colour, lut=ramp)), [[0, 0, 0], rgb])
+        inverted = [[1, 1, 1], [0, 0, 0]]                     # gray_r goes by its first stop
+        self.assertEqual(rf._channel_lut(dict(c=0, colour='#ffffff', lut=inverted)), inverted)
+        with self.assertRaisesRegex(rf.FigureSpecError, 'lut'):
+            rf.validate(_spec(rows=[dict(channels=[dict(c=0, colour='#0000ff', lut=[[1, 1]])])]))
+
     def test_elapsed_label(self):
         # the viewer's clock by default; minutes (hours from two hours) as a style option
         self.assertEqual(rf.elapsed_label(50, 15), '0:12:30')

@@ -109,13 +109,26 @@ _cfg_int(cfg, k, default::Int) = (v = _cfg_get(cfg, k, default); v isa Integer ?
 # lo/hi stay from the props, so contrast is still whatever the viewer measured. `cfg`
 # without `channels` → specs unchanged (channels-only movie the recorder would render before this
 # override existed).
-_apply_channel_picks(specs, cfg, img, vnn::Union{Nothing,AbstractString}) =
-    specs === nothing ? specs : _picked_specs(specs, cfg, channel_names(img; value_name = vnn))
+# `view`: the viewer snapshot the picks were read from, when the request carries it (`_pick_lut`).
+_apply_channel_picks(specs, cfg, img, vnn::Union{Nothing,AbstractString}; view = nothing) =
+    specs === nothing ? specs : _picked_specs(specs, cfg, channel_names(img; value_name = vnn); view)
+
+# A picked colour as a LUT. A pick is one colour; when it is the one the viewer snapshot names for a
+# channel drawn in a multi-colour ramp (`colormap_lut`), the ramp is what the user saw.
+function _pick_lut(colour::AbstractString, ch::AbstractString, view)
+    entry = _cfg_maybe(_cfg_maybe(view, "layers"), ch)
+    ramp, name = _cfg_maybe(entry, "colormap_lut"), _cfg_maybe(entry, "colormap")
+    picked = _as_lut(String(colour))
+    ramp isa AbstractVector && !isempty(ramp) && name isa AbstractString &&
+        _as_lut(String(name)) == picked ? _as_lut(ramp) : picked
+end
 
 # `_apply_channel_picks` over the image's channel names `ch_all` — the pure half.
-function _picked_specs(specs, cfg, ch_all)
+function _picked_specs(specs, cfg, ch_all; view = nothing)
     chans = cfg isa AbstractDict ? get(cfg, :channels, get(cfg, "channels", nothing)) : nothing
     (chans isa AbstractDict && !isempty(chans)) || return specs
+    # no snapshot on the request (a batch): the ramps its config was filled with
+    view === nothing && (view = Dict{String,Any}("layers" => _cfg_maybe(cfg, "channelRamps")))
     wanted = Dict(String(k) => String(v) for (k, v) in pairs(chans))
     lens = cfg isa AbstractDict ? _cfg_maybe(cfg, "lens") : nothing
     lens_chans = lens isa AbstractDict ? _cfg_maybe(lens, "channels") : nothing
@@ -126,9 +139,9 @@ function _picked_specs(specs, cfg, ch_all)
     [begin
         s = specs[i]; ch = ch_all[i]
         if haskey(wanted, ch)
-            (; lo = s.lo, hi = s.hi, lut = _as_lut(wanted[ch]), visible = true)
+            (; lo = s.lo, hi = s.hi, lut = _pick_lut(wanted[ch], ch, view), visible = true)
         elseif haskey(in_lens, ch)
-            (; lo = s.lo, hi = s.hi, lut = _as_lut(in_lens[ch]), visible = false)
+            (; lo = s.lo, hi = s.hi, lut = _pick_lut(in_lens[ch], ch, view), visible = false)
         else
             (; lo = s.lo, hi = s.hi, lut = s.lut,             visible = false)
         end
@@ -467,7 +480,7 @@ function _prepare_single_record(task_id::AbstractString, project_uid::AbstractSt
                             specs, Int(native_h), Int(native_w))
     end
     # the batch/`look` channel picks on top of the props-derived specs (`_apply_channel_picks`)
-    specs = _apply_channel_picks(specs, look_cfg, img, vnn)
+    specs = _apply_channel_picks(specs, look_cfg, img, vnn; view = view_state)
     ov = _resolve_movie_overlays_mask(img, nothing, arr, caxes, effective_overlays,
                                        label_value_name === nothing ? vnn : String(label_value_name);
                                        mask_value_name = label_value_name === nothing ? nothing : String(label_value_name),
@@ -880,7 +893,7 @@ function _resolve_grid_cell(pu::AbstractString, iu::AbstractString, img, cfg;
                                       max_projection = z_slice === nothing)
     frame[5] === nothing || throw(ArgumentError(String(frame[5])))
     zp, arr, caxes, specs, _ = frame
-    picked_specs = _apply_channel_picks(specs, cfg, img, isempty(vn) ? nothing : vn)
+    picked_specs = _apply_channel_picks(specs, cfg, img, isempty(vn) ? nothing : vn; view = view_state)
     # If sharing, column 1 dictates the contrast for later columns (D4 of MOVIE_COMPARE_PLAN.md).
     # `first_specs === nothing` means we ARE column 1 or the first cell to be resolved — bank ours.
     # Sharing carries the colour LUT too, so a picked colormap on col 1 doesn't get re-derived per

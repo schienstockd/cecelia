@@ -13,39 +13,55 @@
 //
 // Missing shape fields on restore mean the file was written by the WebGPU viewer and its sidecar
 // block is absent — no error, just less to restore. Missing `webgpu` means the file predates the
-// browser viewer; the applier falls back to the shape block.
+// browser viewer; the applier falls back to the shape block, or to napari's own `Image` list (one entry
+// per channel, in channel order — what the napari bridge wrote).
 //
 // Pure logic plus two HTTP wrappers (through utils/api.ts), no Vue. Testable in Vitest.
 
 import { toHex } from './colour'
+import { channelColourHex, distinctChannelHexesEver, SERVER_COLORMAP_NAMES, SERVER_DEFAULT_HEXES } from './viewerColormap'
 import { getJson, postJson } from './api'
-import type { ViewerChannel, ViewerMeta, OrbitCamera } from './volumeViewer'
+import { lutFromHex, type ViewerChannel, type ViewerMeta, type OrbitCamera } from './volumeViewer'
 
-/** Palette hex of a channel (single-hue), from the last LUT stop. Empty string if unavailable.
+/** Palette hex of a channel (single-hue), from the last LUT stop — the first when the ramp ends in black
+ *  (`gray_r`), which would name an invisible colour. Empty string if unavailable.
  *
  *  Stops are 0-1 (see `lutFromHex` in volumeViewer.ts), so scale to 0-255 before `toHex`. Matches
  *  what the viewer window's Channels swatch shows (`VwChannelsSection`, which uses this) — a second
  *  table is how the viewer's SHG once came out WHITE. */
 export function channelHexFrom(lut: number[][]): string {
   if (!lut.length) return ''
-  const last = lut[lut.length - 1]
+  const end = lut[lut.length - 1]
+  const last = end?.some(v => v > 0) ? end : lut[0]
   if (!last || last.length < 3) return ''
   return toHex([last[0] * 255, last[1] * 255, last[2] * 255])
 }
 
-/** Is a saved channel hex one the viewer's "Distinct colours" toggle produces — the server default
- *  (`serverLut`) or the channel's distinct hue, current or former — rather than a colour the user picked? Autosave writes
- *  every channel's hex, so saved state alone cannot tell; a toggle colour follows the toggle on
- *  restore, a picked one wins. */
-export function isToggleChannelHex(hex: string, serverLut: number[][] | undefined, distinctHex: string | readonly string[] | undefined): boolean {
-  const h = hex.toLowerCase()
-  if (!h) return false
-  if (serverLut && channelHexFrom(serverLut).toLowerCase() === h) return true
-  return (typeof distinctHex === 'string' ? [distinctHex] : distinctHex ?? []).some(d => d.toLowerCase() === h)
+/** The stops a single hex cannot stand for — viridis, `I Blue` (white→blue), `gray_r` — or null when the
+ *  LUT is one colour fading from black. What a saved view carries beside the hex, for the server's
+ *  renderers and the next open. */
+export function multiColourLut(lut: number[][] | undefined): number[][] | null {
+  if (!lut || lut.length < 2 || !lut.some(stop => stop.slice(0, 3).some(v => v > 0))) return null
+  const last = lut[lut.length - 1]
+  const plain = lut.every((stop, i) => [0, 1, 2].every(k => Math.abs(stop[k] - last[k] * i / (lut.length - 1)) < 0.02))
+  return plain ? null : lut.map(stop => stop.slice(0, 3))
+}
+
+/** The colour to put back on channel `c` from a restored `patch`, or null to leave it to the "Distinct
+ *  colours" toggle: its hue for the channel (current or former) or the server's default. Autosave writes
+ *  every channel's hex, so a picked colour has to be told from those. Compared with the server's
+ *  DEFAULT, never with the LUT it sent: for an image with saved props that LUT is the saved colour
+ *  itself, so every saved colour would read as the toggle's. */
+export function restoredChannelHex(patch: { hex?: string; notDefault?: boolean }, c: number): string | null {
+  if (!patch.hex) return null
+  const toggle = [...distinctChannelHexesEver(c), ...(patch.notDefault ? [] : [SERVER_DEFAULT_HEXES[c % 4]])]
+  return toggle.includes(patch.hex.toLowerCase()) ? null : patch.hex
 }
 
 export interface WebgpuChannelState {
   hex: string
+  /** The whole ramp, when `hex` alone cannot stand for it (`multiColourLut`). */
+  lut?: number[][]
   lo: number
   hi: number
   visible: boolean
@@ -55,6 +71,9 @@ export interface WebgpuChannelState {
 
 export interface WebgpuBlock {
   channels: WebgpuChannelState[]
+  /** "Distinct colours" was on at the save: a server-default colour among `channels` was then picked
+   *  or restored, not left by the toggle. Absent = off, or an older snapshot. */
+  distinct?: boolean
   cam: OrbitCamera
   mode: 'plane' | 'volume'
   zPlane: number
@@ -82,6 +101,8 @@ export interface ZWindow { on: boolean; half: number }
 
 export interface ViewerLayerProps {
   colormap?: string
+  /** napari's own stops for `colormap`, 0-1 RGB(A). Absent in its older files. */
+  colormap_lut?: number[][]
   contrast_limits?: [number, number]
   visible?: boolean
 }
@@ -90,12 +111,16 @@ export interface ViewerViewState {
   camera?: { zoom?: number; center?: number[]; angles?: number[] }
   dims?: { current_step?: number[]; ndisplay?: number }
   layers?: Record<string, ViewerLayerProps>
+  /** a napari-era file: one entry per channel, in channel order */
+  Image?: ViewerLayerProps[]
   webgpu?: WebgpuBlock
 }
 
 export interface CaptureInput {
   meta: ViewerMeta
   channels: ViewerChannel[]
+  /** the "Distinct colours" toggle */
+  distinct?: boolean
   cam: OrbitCamera
   mode: 'plane' | 'volume'
   zPlane: number
@@ -109,13 +134,15 @@ export interface CaptureInput {
 
 /** Build the JSON to write. Never throws. */
 export function captureViewState(input: CaptureInput): ViewerViewState {
-  const { meta, channels, cam, mode, zPlane, zRange, zWindow, t, valueName, lensPin, lens } = input
+  const { meta, channels, distinct, cam, mode, zPlane, zRange, zWindow, t, valueName, lensPin, lens } = input
   const webgpu: WebgpuBlock = {
     channels: channels.map(ch => ({
       hex: channelHexFrom(ch.lut),
+      ...(multiColourLut(ch.lut) ? { lut: multiColourLut(ch.lut)! } : {}),
       lo: ch.lo, hi: ch.hi, visible: !!ch.visible,
       ...(ch.lens ? { lens: true } : {}),
     })),
+    ...(distinct ? { distinct: true } : {}),
     cam: { ...cam },
     mode,
     zPlane,
@@ -146,8 +173,11 @@ export function captureViewState(input: CaptureInput): ViewerViewState {
 }
 
 export interface ApplyTarget {
-  /** Mutate the ViewerMeta's `channels[c]` in-place: (lo, hi, visible, lut). */
-  applyChannel(c: number, patch: { lo?: number; hi?: number; visible?: boolean; lens?: boolean; hex?: string }): void
+  /** Mutate the ViewerMeta's `channels[c]` in-place: (lo, hi, visible, lut). `notDefault`: `hex` was
+   *  saved by something that never leaves a server default unasked (`restoredChannelHex`). `serverLut`:
+   *  the LUT the server sent IS the saved colour, exactly; `lut`: the saved stops themselves
+   *  (`restoreChannelLook`). */
+  applyChannel(c: number, patch: { lo?: number; hi?: number; visible?: boolean; lens?: boolean; hex?: string; notDefault?: boolean; serverLut?: boolean; lut?: number[][] }): void
   applyCamera(cam: OrbitCamera): void
   applyMode(mode: 'plane' | 'volume'): void
   applyZ(zPlane: number, zRange: [number, number]): void
@@ -162,7 +192,7 @@ export interface ApplyTarget {
 
 /**
  * Apply a saved snapshot to the running viewer. Uses `webgpu` when present (round-trip), otherwise
- * falls back to the legacy `layers` block (matched by channel name) + camera zoom (best-effort).
+ * falls back to napari's `Image` list (by channel index) or the `layers` block (by channel name).
  */
 export function applyViewState(
   vs: ViewerViewState | null | undefined,
@@ -174,7 +204,9 @@ export function applyViewState(
   if (w && Array.isArray(w.channels)) {
     for (let c = 0; c < w.channels.length && c < meta.channels.length; c++) {
       const s = w.channels[c]
-      target.applyChannel(c, { lo: s.lo, hi: s.hi, visible: !!s.visible, lens: !!s.lens, hex: s.hex })
+      target.applyChannel(c, { lo: s.lo, hi: s.hi, visible: !!s.visible, lens: !!s.lens, hex: s.hex,
+                               ...(s.lut?.length ? { lut: s.lut } : {}),
+                               ...(w.distinct ? { notDefault: true } : {}) })
     }
     if (w.cam) target.applyCamera({ ...w.cam })
     if (w.mode === 'plane' || w.mode === 'volume') target.applyMode(w.mode)
@@ -190,23 +222,49 @@ export function applyViewState(
     if (Number.isFinite(w.t)) target.applyT(w.t)
     return
   }
-  // Legacy-only file (no `webgpu` block): match channels by name for contrast/colormap/visible.
+  // Legacy-only file (no `webgpu` block): napari's list by channel index — one shorter than the channels
+  // is ignored, as the server does (`resolved_display_specs`) — else match by name.
+  const byIndex = Array.isArray(vs.Image) && vs.Image.length >= meta.channels.length ? vs.Image : null
   const layers = vs.layers ?? {}
   for (let c = 0; c < meta.channels.length; c++) {
-    const props = layers[meta.channels[c].name]
+    const props = byIndex ? byIndex[c] : layers[meta.channels[c].name]
     if (!props) continue
-    const patch: { lo?: number; hi?: number; visible?: boolean; hex?: string } = {}
+    const patch: { lo?: number; hi?: number; visible?: boolean; hex?: string; notDefault?: boolean; serverLut?: boolean; lut?: number[][] } = {}
     if (Array.isArray(props.contrast_limits) && props.contrast_limits.length === 2) {
       patch.lo = Number(props.contrast_limits[0])
       patch.hi = Number(props.contrast_limits[1])
     }
     if (typeof props.visible === 'boolean') patch.visible = props.visible
-    if (typeof props.colormap === 'string' && props.colormap.startsWith('#')) patch.hex = props.colormap
+    // napari-era files name the colour ('magenta'); a perceptual map (viridis) has no one hex → its saved
+    // stops, else the channel keeps its LUT
+    const hex = channelColourHex(props.colormap)
+    if (hex) { patch.hex = hex; patch.notDefault = true }   // napari had no Distinct toggle
+    // the exact colour, the hex being the picker's near one: the stops, or what the server resolved
+    if (props.colormap_lut?.length) patch.lut = props.colormap_lut
+    else if (byIndex && meta.contrastSource === 'viewer' &&
+             SERVER_COLORMAP_NAMES.includes((props.colormap ?? 'gray').toLowerCase())) patch.serverLut = true
     target.applyChannel(c, patch)
   }
   // Dims (T only — the legacy z is a step index whose meaning depends on the ndisplay we don't know).
   const step = vs.dims?.current_step
   if (Array.isArray(step) && step.length > 0 && Number.isFinite(step[0])) target.applyT(Number(step[0]))
+}
+
+/** Put the saved channel colours on `meta.channels`, over the "Distinct colours" hues, and the channels
+ *  back in the lens. `serverLuts`: the LUTs the server sent. Needs no renderer, so it runs before one is
+ *  built — volume or tiles. */
+export function restoreChannelLook(vs: ViewerViewState | null | undefined, meta: ViewerMeta, serverLuts: number[][][]): void {
+  const skip = () => {}
+  applyViewState(vs, meta, {
+    applyChannel: (c, patch) => {
+      if (patch.lens !== undefined) meta.channels[c].lens = patch.lens
+      const hex = restoredChannelHex(patch, c)
+      const exact = patch.lut ?? (patch.serverLut ? serverLuts[c] : undefined)
+      if (exact) meta.channels[c].lut = exact.map(stop => stop.slice(0, 3))
+      else if (hex) meta.channels[c].lut = lutFromHex(hex)
+    },
+    applyCamera: skip, applyMode: skip, applyZ: skip, applyT: skip,
+  })
 }
 
 // ── HTTP wrappers. Fetch-adjacent, still testable via a mocked global fetch (like the other utils).

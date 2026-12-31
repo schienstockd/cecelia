@@ -1,7 +1,23 @@
 import { describe, it, expect } from 'vitest'
-import { clampContour, LABEL_CONTOUR_MAX, buildBatchMovieConfig, resolveTrackSources, defaultTrackSourceColour, movieFilename, seedConfigFromViewState, defaultChannelSeed, MOVIE_CHANNELS_TOKEN, resolveFrameRange, storeFrameEnd, withCustomColours } from './batchMovie'
+import { clampContour, LABEL_CONTOUR_MAX, buildBatchMovieConfig, resolveTrackSources, defaultTrackSourceColour, movieFilename, seedConfigFromViewState, pickBatchChannel, defaultChannelSeed, MOVIE_CHANNELS_TOKEN, resolveFrameRange, storeFrameEnd, withCustomColours } from './batchMovie'
 import { safeNamePart } from './safeName'
 import { OVERLAY_Z_TOL } from './viewerLabels'
+
+describe('a channel the viewer draws in a multi-colour ramp', () => {
+  it('is filled into the batch config and sent with it', () => {
+    const lut = [[1, 1, 1], [0, 0, 1]]
+    const cfg = seedConfigFromViewState({ layers: { A: { colormap: 'blue', colormap_lut: lut }, B: { colormap: 'red', colormap_lut: null } } }, ['A', 'B'])
+    expect(buildBatchMovieConfig(cfg, [], {})).toMatchObject({
+      channels: { A: '#0000ff', B: '#ff0000' }, channelRamps: { A: { colormap: '#0000ff', colormap_lut: lut } } })
+  })
+  it('loses the ramp when a colour is picked, the ramp’s own included; hiding keeps it for the lens', () => {
+    const ramp = { colormap: '#0000ff', colormap_lut: [[1, 1, 1], [0, 0, 1]] }
+    const cfg = { channels: { A: 'blue', B: 'blue' }, channelRamps: { A: ramp, B: ramp } }
+    expect(pickBatchChannel(cfg, 'A', 'blue')).toEqual({ channels: { A: 'blue', B: 'blue' }, channelRamps: { B: ramp } })
+    expect(pickBatchChannel({ ...cfg, channelRamps: { A: ramp } }, 'A', 'red').channelRamps).toBeUndefined()
+    expect(pickBatchChannel(cfg, 'A', '')).toEqual({ channels: { B: 'blue' }, channelRamps: { A: ramp, B: ramp } })
+  })
+})
 
 describe('buildBatchMovieConfig', () => {
   it('sends the plane range — the max over it in 2D, the box in 3D — and null when unset', () => {

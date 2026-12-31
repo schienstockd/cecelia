@@ -1601,6 +1601,13 @@ end
 pooled_scale_segmentations(dot_vns, vn::AbstractString)::Vector{String} =
     unique(filter(!isempty, vcat(String.(dot_vns), [String(vn)])))
 
+# Whether a mask's colour-by takes the dots' pooled scale: a POPULATION mask only (the viewer's
+# `popsMaskLayer`); the all-cells and track-cluster masks keep their segmentation's own, as the viewer's
+# do. The mask (`mask_id_colours`) and the card's colour bar (`_colour_by_ramps`) both ask here.
+mask_pools_dots(dot_vns, all_cells::Bool, pop_type, pop_types)::Bool =
+    dot_vns !== nothing && !isempty(dot_vns) && !all_cells &&
+    !(string(pop_type) == "trackclust" || (pop_types !== nothing && "trackclust" in pop_types))
+
 """
     mask_id_colours(img; value_name, pop_type, pop_types = nothing, pops_filter = nothing,
                     pop_eyes = nothing, all_cells = false, all_cells_colour = OVERLAY_GREY,
@@ -1665,10 +1672,7 @@ function mask_id_colours(img; value_name::AbstractString, pop_type::PopTypeArg,
     # resolver the overlay authors use, so a labels layer coloured by "clusters" and a points layer
     # coloured by "clusters" pick the SAME hex per value — one palette, one place. `nothing` if the
     # column is absent OR colour_by wasn't asked for → falls through to the colours built above.
-    # the dots' pooled scale for a POPULATION mask only (the viewer's `popsMaskLayer`); the all-cells
-    # and track-cluster masks keep this segmentation's own, as the viewer's do
-    pooled = scale_vns !== nothing && !isempty(scale_vns) && !all_cells &&
-             !(pt == "trackclust" || (pop_types !== nothing && "trackclust" in pop_types))
+    pooled = mask_pools_dots(scale_vns, all_cells, pt, pop_types)
     if cb_col !== nothing && !isempty(id_colours)
         lp = label_props(img; value_name = vn)
         tv = _track_colour_values(img, vn, cb_col)

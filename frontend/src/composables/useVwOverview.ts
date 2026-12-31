@@ -8,7 +8,7 @@ import { useSettingsStore } from '../stores/settings'
 import { getBuffer } from '../utils/api'
 import { cameraViewL0 } from '../utils/viewerPick'
 import { overviewNeedsLoad, overviewKey } from '../utils/viewer/overviewThumb'
-import { slabUrl, slabView, MAX_CHANNELS, rotateQuarter, quarterTurns, type OrbitCamera, type ViewerMeta } from '../utils/volumeViewer'
+import { slabUrl, slabView, compositeRgba, MAX_CHANNELS, rotateQuarter, quarterTurns, type OrbitCamera, type ViewerMeta } from '../utils/volumeViewer'
 
 export interface VwOverviewDeps {
   projectUid: string
@@ -125,30 +125,7 @@ export function useVwOverview(d: VwOverviewDeps) {
     const ctx = cv.getContext('2d')
     if (!ctx) return
     const img = ctx.createImageData(w, h)
-    const px = img.data
-    const nch = chans.length
-    const specs = m.channels.slice(0, nch).map(ch => {
-      const top = ch.lut[ch.lut.length - 1] ?? [1, 1, 1]
-      return {
-        visible: ch.visible, lo: ch.lo, span: Math.max(ch.hi - ch.lo, 1),
-        r: top[0], g: top[1], b: top[2],
-      }
-    })
-    const N = w * h
-    for (let i = 0; i < N; i++) {
-      let r = 0, g = 0, b = 0
-      for (let c = 0; c < nch; c++) {
-        const s = specs[c]
-        if (!s.visible) continue
-        const v = Math.max(0, Math.min(1, (chans[c][i] - s.lo) / s.span))
-        r += v * s.r; g += v * s.g; b += v * s.b
-      }
-      const pi = i * 4
-      px[pi] = Math.min(255, r * 255) | 0
-      px[pi + 1] = Math.min(255, g * 255) | 0
-      px[pi + 2] = Math.min(255, b * 255) | 0
-      px[pi + 3] = 255
-    }
+    img.data.set(compositeRgba(chans, m.channels, w * h))
     ctx.putImageData(img, 0, 0)
   }
   let overviewDragging = false

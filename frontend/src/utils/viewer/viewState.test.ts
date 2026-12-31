@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { buildViewState, applyViewStateToBrowser } from './viewState'
+import { buildViewState, applyViewStateToBrowser, appliedChannelLut } from './viewState'
+import { mergeViewState } from './viewerRequest'
 import type { ViewerMeta, OrbitCamera } from '../volumeViewer'
 
 // A minimal meta for a hypothetical 512x512x10, 2-channel image with 0.5 µm voxels.
@@ -80,6 +81,38 @@ describe('buildViewState', () => {
     expect(at(2, true)).toBe(0)
   })
 
+  it('carries a multi-colour ramp beside the colour, and applies it back', () => {
+    const meta = fakeMeta()
+    const ramp = [[1, 1, 1], [0, 0, 1]]
+    meta.channels[0].lut = ramp
+    const vs = buildViewState({ cam: fakeCam(), meta, t: 0, zPlane: 0, ndisplay: 2, canvasW: 640, canvasH: 480, viewHalfAngle: VIEW_HALF_ANGLE })
+    expect(vs.layers.DAPI).toMatchObject({ colormap: 'blue', colormap_lut: ramp })
+    expect(vs.layers.CD3.colormap_lut).toBeNull()
+    const back = applyViewStateToBrowser({ vs, meta: fakeMeta(), currentCam: fakeCam(), canvasH: 480, viewHalfAngle: VIEW_HALF_ANGLE })
+    expect(back.channels.map(c => c.lut)).toEqual([ramp, null])
+    // a request that recolours the channel drops the ramp with the colour it belonged to
+    expect(mergeViewState(vs, { layers: { DAPI: { colormap: 'red' } } }).view.layers.DAPI.colormap_lut).toBeNull()
+    expect(mergeViewState(vs, { layers: { DAPI: { visible: false } } }).view.layers.DAPI.colormap_lut).toEqual(ramp)
+  })
+
+  it('a view of a plain colour replaces a ramp that goes by the same hex', () => {
+    const ramp = [[1, 1, 1], [0, 0, 1]], plain = [[0, 0, 0], [0, 0, 1]]
+    const viewOf = (lut: number[][]) => {
+      const meta = fakeMeta(); meta.channels[0].lut = lut
+      const vs = buildViewState({ cam: fakeCam(), meta, t: 0, zPlane: 0, ndisplay: 2, canvasW: 640, canvasH: 480, viewHalfAngle: VIEW_HALF_ANGLE })
+      return JSON.parse(JSON.stringify(vs)) as typeof vs
+    }
+    const apply = (vs: ReturnType<typeof viewOf>, current: number[][]) => appliedChannelLut(
+      applyViewStateToBrowser({ vs, meta: fakeMeta(), currentCam: fakeCam(), canvasH: 480, viewHalfAngle: VIEW_HALF_ANGLE }).channels[0], current)
+    expect(apply(viewOf(plain), ramp)).toEqual(plain)
+    expect(apply(viewOf(ramp), plain)).toEqual(ramp)
+    expect(apply(viewOf(plain), plain)).toBeNull()                 // already shown
+    // a snapshot from before ramps were kept cannot say: the LUT on screen stays
+    const old = viewOf(plain); delete old.layers.DAPI.colormap_lut
+    expect(apply(old, ramp)).toBeNull()
+    expect(apply(old, [[0, 0, 0], [1, 0, 0]])).toEqual(plain)
+  })
+
   it('emits per-channel layers with contrast + visibility + LUT-derived colormap name', () => {
     // DAPI LUT top = [0,0,1] → #0000ff → 'blue' (picker canonical over 'i blue'); CD3 = [0,1,0] → 'green'.
     // The name is what `seedConfigFromViewState` reads, so an empty channels map here is what broke
@@ -88,8 +121,8 @@ describe('buildViewState', () => {
       cam: fakeCam(), meta: fakeMeta(), t: 0, zPlane: 0, ndisplay: 2,
       canvasW: 512, canvasH: 512, viewHalfAngle: VIEW_HALF_ANGLE,
     })
-    expect(vs.layers.DAPI).toEqual({ visible: true,  contrast_limits: [100, 800], colormap: 'blue' })
-    expect(vs.layers.CD3).toEqual({  visible: false, contrast_limits: [200, 900], colormap: 'green' })
+    expect(vs.layers.DAPI).toEqual({ visible: true,  contrast_limits: [100, 800], colormap: 'blue', colormap_lut: null })
+    expect(vs.layers.CD3).toEqual({  visible: false, contrast_limits: [200, 900], colormap: 'green', colormap_lut: null })
   })
 
   it('emits the raw hex when the LUT top is not in the picker palette', () => {

@@ -777,6 +777,25 @@ export function lutTextureBytes(channels: ViewerChannel[]): Uint8Array {
   return out
 }
 
+/** Channels composited on the CPU as the shader does (contrast → LUT → add), RGBA. `bufs[c]` holds the
+ *  `n` intensities of `channels[c]`. */
+export function compositeRgba(bufs: ArrayLike<number>[], channels: ViewerChannel[], n: number): Uint8ClampedArray {
+  const lut = lutTextureBytes(channels)
+  const out = new Uint8ClampedArray(n * 4)
+  for (let i = 0; i < n; i++) out[i * 4 + 3] = 255
+  for (let c = 0; c < Math.min(bufs.length, channels.length, MAX_CHANNELS); c++) {
+    const { visible, lo, hi } = channels[c], buf = bufs[c]
+    if (!visible) continue
+    const span = Math.max(hi - lo, 1), row = c * LUT_STOPS
+    for (let i = 0; i < n; i++) {
+      const v = Math.max(0, Math.min(1, (buf[i] - lo) / span))
+      const o = (row + Math.round(v * (LUT_STOPS - 1))) * 4
+      out[i * 4] += lut[o]; out[i * 4 + 1] += lut[o + 1]; out[i * 4 + 2] += lut[o + 2]
+    }
+  }
+  return out
+}
+
 /** Linear interpolation across LUT stops at `n` ∈ [0,1]. The Julia twin is `_lut_at`. */
 export function sampleLut(stops: number[][], n: number): [number, number, number] {
   const k = stops.length

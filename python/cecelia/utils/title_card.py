@@ -18,6 +18,8 @@ Phase H, decision 4; channels are added by the recorder from the live viewer, de
         {"heading": "Channels",  "items": [{"label": "gBT", "colour": "#00ff00"}, …]},
         {"heading": "Tracks",    "items": [{"label": "T cells", "colour": "#00bfff"}]},
         {"heading": "Colour by", "items": [{"label": "Directed", "colour": "#ff1493"}, …]},
+        # a continuous colour-by: a colour bar through evenly spaced `colours`, `lo` / `hi` at its ends
+        {"heading": "speed", "items": [], "ramp": {"colours": ["#0b1a4d", …], "lo": 0.1, "hi": 18.5}},
       ],
     }
 
@@ -129,6 +131,28 @@ def _hex_rgb(value):
         return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
     except ValueError:
         return None
+
+
+def _ramp_label(value):
+    """A colour bar's end value: 3 significant digits, `1.5k` / `262.1k` / `1.5M` from 1000 up — the
+    analysis board's labels (`rampSection` in frontend/src/utils/viewLegend.ts)."""
+    v = float(value)
+    v = float(round(v)) if abs(v) >= 1000 else float(f"{v:.3g}")
+    for limit, unit in ((1e9, "G"), (1e6, "M"), (1e3, "k")):
+        if abs(v) >= limit:
+            return f"{v / limit:.1f}".removesuffix(".0") + unit
+    return f"{v:g}"
+
+
+def _ramp_pixels(colours, width, height):
+    """`colours` (evenly spaced hex stops) as a left-to-right (height, width, 3) uint8 gradient,
+    interpolated in sRGB as the overlays are shaded; None when no stop is a colour."""
+    stops = [rgb for rgb in (_hex_rgb(c) for c in (colours or [])) if rgb is not None]
+    if not stops:
+        return None
+    at = np.linspace(0, len(stops) - 1, width)
+    row = np.stack([np.interp(at, np.arange(len(stops)), [s[k] for s in stops]) for k in range(3)], axis=-1)
+    return np.broadcast_to(np.rint(row).astype(np.uint8), (height, width, 3)).copy()
 
 
 def title_frame_count(fps, duration_sec):
@@ -248,11 +272,14 @@ def render_card_frame(content, width, height):
 
     for section in (content.get("sections") or []):
         items = section.get("items") or []
-        if not items:
+        ramp = section.get("ramp")
+        bar_w = max(2, int(min(max_w, scale * 0.6)))
+        bar = _ramp_pixels(ramp.get("colours"), bar_w, max(1, swatch)) if ramp else None
+        if not items and bar is None:
             continue
         heading = str(section.get("heading") or "").strip()
         if heading:
-            y += line(x, y, heading, head_f, _FG_HEAD) + int(scale * 0.006)
+            y += line(x, y, clip(heading, head_f), head_f, _FG_HEAD) + int(scale * 0.006)
         for it in items:
             rgb = _hex_rgb(it.get("colour"))
             label_x = x
@@ -260,6 +287,18 @@ def render_card_frame(content, width, height):
                 d.rectangle([x, y + 2, x + swatch, y + 2 + swatch], fill=rgb, outline=_SWATCH_BORDER)
                 label_x = x + swatch + int(swatch * 0.5)
             d.text((label_x, y), clip(str(it.get("label") or ""), label_f), font=label_f, fill=_FG_LABEL)
+            y += row_h
+        if bar is not None:
+            y += int(scale * 0.006)
+            img.paste(Image.fromarray(bar), (x, y + 2))
+            d.rectangle([x - 1, y + 1, x + bar_w, y + 2 + bar.shape[0]], outline=_SWATCH_BORDER)
+            y += bar.shape[0] + 2 + int(swatch * 0.4)
+            lo, hi = _ramp_label(ramp["lo"]), _ramp_label(ramp["hi"])
+            if ramp["lo"] == ramp["hi"]:      # one value, drawn in the ramp's middle colour
+                d.text((x + (bar_w - d.textlength(lo, font=label_f)) / 2, y), lo, font=label_f, fill=_FG_LABEL)
+            else:
+                d.text((x, y), lo, font=label_f, fill=_FG_LABEL)
+                d.text((x + bar_w - d.textlength(hi, font=label_f), y), hi, font=label_f, fill=_FG_LABEL)
             y += row_h
         y += int(scale * 0.015)
 

@@ -131,6 +131,7 @@ export function mergeViewState(base: ViewerViewState, patch: unknown): { view: V
     if (!isObj(l)) continue
     if ('colormap' in l && l.colormap != null && !channelColourHex(l.colormap))
       errors.push(`layers.${name}.colormap ${JSON.stringify(l.colormap)} is not a channel colour: use ${CHANNEL_COLORMAP_OPTIONS.map(o => `"${o.value}"`).join(', ')} or "#rrggbb"`)
+    if (l.colormap != null) layers[name].colormap_lut = null   // the ramp of the colour it replaces
     Object.assign(layers[name], l)
   }
   const dims = { ...base.dims, ...(isObj(p.dims) ? p.dims : {}) }
