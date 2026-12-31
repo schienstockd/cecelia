@@ -692,7 +692,7 @@ class ViewTest(unittest.TestCase):
             view.press("d")
 
     def test_d_asks_once_more_before_a_row_with_a_session_goes(self):
-        row = lambda at: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", recap=(at, "x"))]))
+        row = lambda at: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", said_at=at)]))
         view = self.make(row("t1"))
         view.press("d")
         self.assertIn("d again: takes this row off the list, its session stays open", self.shown(view))
