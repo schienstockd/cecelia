@@ -23,7 +23,7 @@ from . import open_sessions, park
 from .agents import AgentRow, agent_rows, ci_state, pr_by_branch
 from .auto_run import parse_time
 from .claude_cli import resolve_claude_bin
-from .claude_sessions import claude_home, job_state, latest_recap, live_sessions, session_transcripts
+from .claude_sessions import claude_home, job_state, latest_recap, live_sessions, session_transcripts, titled
 from .git_context import branch_worktrees, git_output, merge_conflicts, merged_prs_since, pr_url_state, recent_prs
 from .park import last_reply, questions   # noqa: F401  the view reads `last_reply` here
 from .state import state_dir
@@ -170,7 +170,7 @@ def read_jobs(since: _dt.datetime, home: pathlib.Path | None = None) -> list[Job
                             if c.get("kind") == "pr" and str(c.get("id")).isdigit())
             # `blocked` alone is also a session resumed with no message: idle, nothing asked
             blocked = state.get("state") == "blocked" and state.get("needs") and _when(state.get("updatedAt")) >= since
-            job = Job(str(state["sessionId"]), str(state.get("name") or path.parent.name), prs,
+            job = Job(str(state["sessionId"]), titled(str(state.get("name") or path.parent.name), str(state["sessionId"]), home), prs,
                       str(state["needs"]) if blocked else None)
         except (KeyError, TypeError, AttributeError):   # unreadable, or not the shape we know
             continue

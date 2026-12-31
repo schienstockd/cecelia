@@ -893,7 +893,7 @@ def park(message: str | None, *, out: _t.TextIO = sys.stdout) -> int:
     worktree = session_checkout(session) or git_output("rev-parse", "--show-toplevel") or ""
     rec = park_record(session, cwd=str(meta.get("cwd") or ""), worktree=worktree,
                       branch=git_output("branch", "--show-current", cwd=worktree or None) or "",
-                      name=str(meta.get("name") or ""), message=message or DEFAULT_MESSAGE, now=_now())
+                      name=session_name(session) or "", message=message or DEFAULT_MESSAGE, now=_now())
     save(rec)
     print(f"parked {rec['name'] or session[:8]} ({rec['branch'] or 'no branch'}): released {release_when()};"
           " now with `pixi run release`. Close this window, or leave it: it closes after 3 idle hours.", file=out)

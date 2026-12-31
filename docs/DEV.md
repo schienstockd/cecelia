@@ -669,7 +669,8 @@ session's conversation in the same terminal (`Ctrl+Z` returns to the list), brin
 *open* column says which it is, `window`, `bg`, `closed`, or `auto` for the `judge-review --auto` agent (nothing to open), and is blank once a background
 session has ended (`Enter` still opens it). `/exit` or `←` in the conversation leads to Claude Code's agent view with the
 session still running: `Esc` returns from there (`Ctrl+Z` suspends the console, `fg` brings it back); `g` opens the PR
-on GitHub, `h` holds the row (`until #123` in the reason ends the hold when that PR merges), `d` marks merged or idle work
+on GitHub, `n` opens a new, empty session here, in the folder that holds the checkouts (the last one again if nothing was sent
+in it yet), `h` holds the row (`until #123` in the reason ends the hold when that PR merges), `d` marks merged or idle work
 done. *Nobody on it* are the worktrees
 `prune-worktrees` keeps for their unsaved or unmerged work, without a session, a parked record or an open PR (looked for every
 5 min); `Enter` there starts a background session that finishes the work, after a `y`. One with a `git worktree lock` stands

@@ -1,6 +1,6 @@
 # Work list — the recital console as the front door to every piece of work
 
-**Status:** P0 run and P1 built (2026-12-30), after the maintainer's go-ahead on the full trial log; P2 not started. What
+**Status:** P0 run and P1 built (2026-12-30), after the maintainer's go-ahead on the full trial log; P2 built (2026-12-31). What
 differs from the decisions below is under [As built](#as-built). **Extends:**
 [`AGENTS_PANE_PLAN.md`](AGENTS_PANE_PLAN.md). **Next to:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md),
 [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md).
@@ -8,7 +8,7 @@ differs from the decisions below is under [As built](#as-built). **Extends:**
 ## Goal
 
 The maintainer works from one list of **pieces of work**, not 15 windows and not a list of sessions. Each row says where the
-work stands, and `Enter` opens its conversation in the same terminal. A window stays for talking something through.
+work stands, and `Enter` opens its conversation in the same terminal. Talking something through needs no window either: `n` starts a conversation there.
 
 ## What the trial and the transcripts show
 
@@ -148,6 +148,7 @@ stayed listed until `d`, folded into one line because about 20 PRs merge per day
 | Work from before the list first opened is not loaded (3) | A released session that asks something is listed whatever its age; one that ended without a PR is folded under *to look over* |
 | Merged work stays listed until `d` (P0 b) | It leaves a day after the merge (the maintainer, 2026-12-30: finished work was theirs to clear by hand). The cost: a leftover that only an ended session's last report names is gone from the list with it. A hold keeps the row, which then has a day from the end of the hold; a session that still runs has its own |
 | *Ended without a PR* is any session that opened none (3) | One whose final result names only PRs on `main`, and whose last reply asks nothing, counts as merged work (`park.delivered`): it leaves a day after it ended or the last of them landed, whichever is later, and `pixi run parked` and the older dashboard no longer say it needs the maintainer. The cost is the one above, and a request put without a `?` or a `NEEDS YOU:` line goes with it. The first three such rows, 5 to 20 days old, had all finished others' PRs. Naming a PR is not finishing it, hence the day |
+| `n` asks for a line of text and a name, and makes a worktree first (P2) | `n` opens an empty background session at once, in the folder that holds the checkouts, and it makes a worktree when it has something to change, as a window does. The maintainer asked for it on 2026-12-31: windows stayed because the list could not start a conversation. `ask`, which hands a job off, was the wrong comparison. While nothing was sent in it, `n` opens the same one again, so a draft is kept and empty ones don't pile up; a console restart forgets which one that was. Tried on 2.1.358 in a pseudo-terminal: `claude --bg` starts without a message, `attach` opens it, and unsent text is there after `Ctrl+Z` and a second `attach` |
 | Files shared by worktrees without a PR (4) | Left out, as the phase allows |
 
 ## Did P1 work (three weeks after it lands)
