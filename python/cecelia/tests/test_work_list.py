@@ -604,7 +604,7 @@ class ViewTest(unittest.TestCase):
             live.append({"id": next(started)})
             live[-1]["sessionId"] = live[-1]["id"] + "-full"
             return live[-1]["id"], ""
-        new_a, open_a, open_b = ["--bg", "/ws"], ["attach", "aaaaaaaa"], ["attach", "bbbbbbbb"]
+        new_a, open_a, open_b = ["--bg", str(pathlib.Path("/ws"))], ["attach", "aaaaaaaa"], ["attach", "bbbbbbbb"]
         with mock.patch("cecelia.effectiveness.work_view.resolve_claude_bin", return_value="/bin/claude"), \
                 mock.patch("cecelia.effectiveness.work_view.main_checkout", return_value=pathlib.Path("/ws/main")), \
                 mock.patch("cecelia.effectiveness.work_view.session_transcripts", side_effect=lambda s: [s] if s in written else []), \
