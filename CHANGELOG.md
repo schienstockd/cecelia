@@ -19,6 +19,7 @@ These change results when old work is re-run or re-opened:
 
 - **Import external tracks** (plugin): the Imaris template skips the 3 lines above the header by itself. If your file has none, set Skip rows to None.
 - **Split into tissues** finds a dim section beside a saturated speck and a tiny faint one, and ignores a steady ramp in the light. Re-run affected slides.
+- **Distance to region edge** rarely counts the image border as an edge between sparse cells, and leaves out thin layers of other cells there. Distances were too short: re-run.
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
@@ -108,7 +109,7 @@ These change results when old work is re-run or re-opened:
 - **Tracking with *Prob. to assign track* at 1**, the highest value the form offers, runs. It crashed and wrote no tracks (#3437).
 - **Track plots with *pool to groups*** keep every track of a population picked in two segmentations. Tracks sharing an id were dropped, their headings overlaid (#3359).
 - **Methods text for Cell contacts (points) and Proximity profile** states two limits of older runs: a cell in both populations touches itself, and rare cells can look enriched.
-- **Methods text for Distance to region edge** says when the image border counts as an edge: sparse cells and, in older runs, drift padding. Check text written from it (#3432).
+- **Methods text for Distance to region edge** says when the image border counted as an edge in older runs: sparse cells and drift padding. Check text written from it (#3432).
 - **Methods describes tracking of a whole segmentation**: with no population picked, the report only said the step was run.
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
 - **Methods report counts only the corrections still in your data**: edits a later segmentation or tracking replaced were counted too. Export again (#3204).

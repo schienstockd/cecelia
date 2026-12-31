@@ -919,7 +919,15 @@ end
     @test occursin("fits in it; larger holes counted as outside. The image border", txt("fillHoles" => "off"))
     @test occursin("of all segmented (B) cells,", txt("regionPops" => ["B/"]))
     # the border is an edge where the outline stops short of it
-    @test endswith(d, "for example because cells were sparse, the outline has an edge there.")
+    @test endswith(d, "Where a gap stayed open, the outline has an edge there.")
+    # from 0.2.16 the distance to the border follows the cells' spacing; an older run had the fixed one
+    @test occursin("within about 20 µm of it. A wider gap at the border was closed too if the region enclosed it and " *
+                   "it was small enough, for the local density of its cells and for the other cells in it, to be a chance gap " *
+                   "between them. A gap of any width was left open where other cells filled it. Where a gap", d)
+    old = Cecelia._mr_methods_text("spatialAnalysis.regionEdge",
+        Any[_mr_run("spatialAnalysis.regionEdge", Dict{String,Any}("regionPops" => ["B/CD4"]); version = "0.2.15")])
+    @test endswith(old, "within about 20 µm of it. Where it did not, for example because cells were sparse or drift " *
+                        "correction had padded the image, the outline has an edge there.")
 end
 
 @testset "Methods report — chain-run scope lists every node with its status" begin

@@ -17,9 +17,9 @@
     { "from": "0.2.16", "showIf": {}, "text": " (in a drift-corrected movie, that of the smallest box around each frame, without the padding outside it, unless it was binned, cropped, flipped, projected, registered, resampled in Z or split into tissues afterwards)" },
     { "from": "0.2.15", "showIf": {}, "text": " was not counted as an edge where the outline came within about 20 µm" },
     { "from": "0.2.15", "showIf": { "closeRadius": { "above": 300 } }, "text": " or one fifteenth of the closing radius, whichever is more," },
-    { "from": "0.2.15", "showIf": {}, "text": " of it. Where it did not, for example because cells were sparse" },
-    { "from": "0.2.15", "until": "0.2.16", "showIf": {}, "text": " or drift correction had padded the image" },
-    { "from": "0.2.15", "showIf": {}, "text": ", the outline has an edge there." }
+    { "from": "0.2.15", "showIf": {}, "text": " of it." },
+    { "from": "0.2.15", "until": "0.2.16", "showIf": {}, "text": " Where it did not, for example because cells were sparse or drift correction had padded the image, the outline has an edge there." },
+    { "from": "0.2.16", "showIf": {}, "text": " A wider gap at the border was closed too if the region enclosed it and it was small enough, for the local density of its cells and for the other cells in it, to be a chance gap between them. A gap of any width was left open where other cells filled it. Where a gap stayed open, the outline has an edge there." }
   ],
   "purpose": "Each cell's distance to a region's edge, and whether it is inside",
   "useWhen": [

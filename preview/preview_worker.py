@@ -1567,9 +1567,11 @@ def _preview_region_edge(ctx):
     step = reu.grid_step(close_um)
     valid = zarr_utils.read_valid_box(ctx.im_path, timepoint=_preview_t(ctx) if tcols else None)
     n_px = {axis_of[c].lower(): int(ctx.axis_len.get(axis_of[c], 1)) for c in ccols}
-    window = reu.frame_window(reu.image_box_um(valid, list(n_px), n_px, sizes), extent, step)
+    box = reu.image_box_um(valid, list(n_px), n_px, sizes)
+    window = reu.frame_window(box, extent, step)
     local = coords - reu.window_origin(window, step)
-    in_frame, step = reu.region_mask(local[sel], extent, close_um, fill, window)
+    in_frame, step = reu.region_mask(local[sel], extent, close_um, fill, window,
+                                     others_um=local[~sel], box_um=box)
     mask = np.zeros(reu.grid_shape(extent, step), bool)
     mask[window] = in_frame
     plane = mask
