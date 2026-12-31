@@ -675,7 +675,8 @@ until `d`, and with them the sessions that ended without a PR before the list wa
 counts as merged for that day when every PR its final result names is on `main` and its last reply asks nothing.
 `d` on one merged PR, or on its idle session, also stops that background session (`claude stop`, the conversation is
 kept), unless it works, asks something, is on hold or has other work open; the pane says so, with the end of its last reply, and only
-while that is on screen does `d` stop it. A window closes by itself once you are done with it (*Sessions close when you are done with them*); any other is yours to close. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked
+while that is on screen does `d` stop it. On a row that waits for you or is on hold, or whose session is still open or was closed by a reboot, `d` first says what it will do and
+acts on a second `d`; any other key cancels. A window closes by itself once you are done with it (*Sessions close when you are done with them*); any other is yours to close. A session waits for you when its last reply holds a question nobody answered. A night run that died, a parked
 session that did not start and an unread request ledger stand under the title. Holds and dones are files in
 `~/.cecelia-effectiveness/work/`; the rest is read anew every 30 s. `-- --work` prints the list once; without keys
 (`-- --no-follow`, Windows) the console draws the older dashboard. Design: `docs/todo/WORK_LIST_PLAN.md`.
