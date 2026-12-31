@@ -247,7 +247,7 @@ trace_point(tt, xx, yy) =
         (Int(round(Float64(tt))), Float64(xx), Float64(yy)) : nothing
 
 read_cards_sidecar(path::String) =
-    isfile(path) ? (try JSON3.read(read(path, String), Dict{String,Any}); catch; nothing end) : nothing
+    isfile(path) ? (try Cecelia.read_state_json(path; as = Dict{String,Any}); catch; nothing end) : nothing
 
 # Round-trip through JSON so number/array types compare like-for-like with the stored stamp.
 cards_stamp_fresh(doc, shape_version::Int, stamp) =

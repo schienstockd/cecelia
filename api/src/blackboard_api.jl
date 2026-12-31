@@ -41,7 +41,7 @@ function _read_bb_outcome_telemetry(uid::AbstractString)::Dict{String,Int}
     base = Dict{String,Int}(k => 0 for k in _BB_OUTCOME_TELEMETRY_KEYS)
     isfile(p) || return base
     try
-        raw = JSON3.read(read(p, String), Dict{String,Any})
+        raw = Cecelia.read_state_json(p; as = Dict{String,Any})
         for k in _BB_OUTCOME_TELEMETRY_KEYS
             haskey(raw, k) && (base[k] = Int(raw[k]))
         end
@@ -264,7 +264,7 @@ function _read_bb_registry(uid::AbstractString)::Dict{String,Any}
     isfile(p) || return Dict{String,Any}()
     try
         Dict{String,Any}(String(k) => Dict{String,Any}(v)
-                         for (k, v) in JSON3.read(read(p, String), Dict{String,Any}))
+                         for (k, v) in Cecelia.read_state_json(p; as = Dict{String,Any}))
     catch
         Dict{String,Any}()
     end
@@ -307,7 +307,7 @@ function _read_bb_sources(uid::AbstractString)::Dict{String,String}
     p = _bb_sources_path(uid)
     isfile(p) || return Dict{String,String}()
     try
-        Dict{String,String}(String(k) => String(v) for (k, v) in JSON3.read(read(p, String), Dict{String,Any}))
+        Dict{String,String}(String(k) => String(v) for (k, v) in Cecelia.read_state_json(p; as = Dict{String,Any}))
     catch
         Dict{String,String}()
     end
@@ -447,7 +447,7 @@ function _read_bb_meta(uid::AbstractString, id::AbstractString)::Union{Dict{Stri
     p = joinpath(_bb_entry_dir(uid, id), "meta.json")
     isfile(p) || return nothing
     try
-        JSON3.read(read(p, String), Dict{String,Any})
+        Cecelia.read_state_json(p; as = Dict{String,Any})
     catch
         nothing
     end
@@ -654,7 +654,7 @@ function api_blackboard_entry_get(req::HTTP.Request)
         recorded === nothing || (attachments_out = recorded)
     else
         live = joinpath(dir, "entry.md")
-        content = isfile(live) ? read(live, String) : ""
+        content = isfile(live) ? Cecelia._read_state_text(live) : ""
     end
     entry_out = Dict{String,Any}(
         "entryId"     => id,
@@ -761,7 +761,7 @@ function api_blackboard_search(body_bytes::Vector{UInt8})
         live = joinpath(_bb_entry_dir(uid, id), "entry.md")
         isfile(live) || continue
         body_txt = try
-            read(live, String)
+            Cecelia._read_state_text(live)
         catch
             continue
         end
@@ -1149,7 +1149,7 @@ function api_blackboard_revise(body_bytes::Vector{UInt8})
 
     dir = _bb_entry_dir(uid, id)
     live = joinpath(dir, "entry.md")
-    old_content = isfile(live) ? read(live, String) : ""
+    old_content = isfile(live) ? Cecelia._read_state_text(live) : ""
     old_atts = get(meta, "attachments", Any[])
     old_atts isa AbstractVector || (old_atts = Any[])
     # a list passed in replaces the old one, but not the thread's kept figures (Decision 9)

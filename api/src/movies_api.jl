@@ -23,7 +23,7 @@ function _read_movies_registry(uid::AbstractString)::Dict{String,Any}
     isfile(p) || return Dict{String,Any}()
     try
         Dict{String,Any}(String(k) => Dict{String,Any}(v)
-                         for (k, v) in JSON3.read(read(p, String), Dict{String,Any}))
+                         for (k, v) in Cecelia.read_state_json(p; as = Dict{String,Any}))
     catch
         # A corrupt registry must not take the Movies page down with it — the movies themselves are
         # still listable, which is the whole point of keeping this as decoration.

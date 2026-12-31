@@ -584,7 +584,7 @@ function load_corrections(task_dir::AbstractString, value_name::AbstractString):
     path = corrections_path(task_dir, value_name)
     isfile(path) || return Dict{String,Any}("valueName" => String(value_name),
                                             "entries"   => Dict{String,Any}[])
-    raw = JSON3.read(read(path, String), Dict{String,Any})
+    raw = read_state_json(path; as = Dict{String,Any})
     get!(raw, "valueName", String(value_name))
     get!(raw, "entries", Dict{String,Any}[])
     raw

@@ -117,6 +117,7 @@ These change results when old work is re-run or re-opened:
 - **Find leads and the Methods report** take the "mostly" threshold into account: one that differs between images is an open question, and a changed one is stated.
 - **Claim checks on a crop, copy, bin, projection or registration** list the cleanup done on the image it was made from. They said none was done (#3355).
 - **Gate checks across a set** no longer warn about the populations *Detect aggregates* makes. The next check clears old warnings (#3357).
+- **Windows: reading a project file while it is being saved** is tried again. A chain run could show as "not found", or an image as having no past runs.
 
 ## [0.2.15] — 2026-12-23
 

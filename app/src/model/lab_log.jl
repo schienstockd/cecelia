@@ -30,7 +30,7 @@ _ll_clean(s::AbstractString)::String = strip(replace(string(s), r"[\r\n]+" => " 
 # raw markdown content of the lab log; "" when the file doesn't exist yet.
 function read_lab_log(proj::CciaProject)::String
     p = lab_log_path(proj)
-    isfile(p) ? read(p, String) : ""
+    isfile(p) ? _read_state_text(p) : ""
 end
 
 """
@@ -221,7 +221,7 @@ function _read_dismissed_doc(proj::CciaProject)::Tuple{Vector{String},Dict{Strin
     p = _dismissed_path(proj)
     isfile(p) || return (String[], Dict{String,Vector{String}}())
     try
-        raw = JSON3.read(read(p, String))
+        raw = read_state_json(p)
         raw isa AbstractVector && return (String[String(x) for x in raw], Dict{String,Vector{String}}())
         by = Dict{String,Vector{String}}(String(k) => String[String(x) for x in v]
                                          for (k, v) in pairs(raw) if v isa AbstractVector)

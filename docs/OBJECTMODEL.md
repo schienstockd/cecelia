@@ -457,6 +457,8 @@ end
 
 Every state file is written by `write_atomic` / `write_json_atomic` (`app/src/utils.jl`): serialise into a sibling temp file, then rename into place. Never `open(path, "w")` a state file — `open(..., "w")` truncates before the new bytes land, so a process death in that window (the Quit button SIGKILLs the tree, a task cancel, a crash) left a half-written file. That was unrecoverable for `ccid.json` and not confined to the image concerned: `_load_set` has no per-image guard, so **one** truncated image `ccid.json` made the whole project fail to open, every other image intact but unreachable. The `no hand-rolled state writes` testset fails on a new bare-open site.
 
+Windows refuses to open a file while it is being replaced. Read a state file that can be rewritten while the app runs (`run.json`, `runlog.json`, `ccid.json`) with `read_state_json(path)`, which tries again there, not `JSON3.read(read(path, String))`; for text or TOML use `_read_state_text(path)`.
+
 Locate the file with `state_file` rather than building the path — `state_file(obj)` for a loaded image/set/project, `state_file(meta_dir)` for a directory in hand, `state_file(proj_dir, obj_uid)` for the API layer answering from raw uids without loading the object (`obj_meta_dir` owns the `1/` segment, mirroring `img_zero_dir` for `0/`).
 
 ---
