@@ -18,7 +18,7 @@
     "dompurify": "^3.5.2",
     "feijoa": "github:schienstockd/feijoa#main",
     "marked": "^18.4.4",
-    "mermaid": "^12.4.0",
+    "mermaid": "^13.0.0",
     "pdf-lib": "^1.17.1",
     "pinia": "^4.1.1",
     "vue": "^3.5.48",
