@@ -172,6 +172,8 @@ end
 distance to the `regionEdge` run `edge` (the first run on the images when ""). One row per cell — per
 cell-frame on a movie. `scope`/`attr_map` are the summary plots' compare modes. The response lists every
 edge run on the images (`suffixes`, the run picker) and how many images lacked the run (`nSkipped`).
+A channel `measure` is matched by name across the tables that hold the run (a raw column is named by the
+first of them); one that lacks it throws, as on the summary plots.
 """
 function edge_profile_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVector, pop_type::PopTypeArg,
                            targets::AbstractVector{<:Tuple}; edge::AbstractString = "",
@@ -184,20 +186,26 @@ function edge_profile_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     chosen = isempty(edge) ? (isempty(runs) ? "" : first(runs)) : String(edge)
     frames = DataFrame[]; skipped = Set{String}()
     m = String(measure); var_cols = Set{String}()
+    dot = findfirst(==('.'), m); ns = dot === nothing ? nothing : m[1:prevind(m, dot)]
+    segs = NamedTuple[]
     for (img, uid) in zip(imgs, uids), vn in unique(String[String(t[1]) for t in targets])
         img_has_value_name(img, vn) || continue
         obs = String.(col_names(label_props(img; value_name = vn); data_type = :obs))
-        cols = isempty(chosen) ? nothing : region_edge_columns(obs, chosen; prefer_ns = (i = findfirst(==('.'), m)) === nothing ? nothing : m[1:prevind(m, i)])
+        cols = isempty(chosen) ? nothing : region_edge_columns(obs, chosen; prefer_ns = ns)
         cols === nothing && (push!(skipped, String(uid)); continue)
-        mm = _named_measure([img], vn, m)
+        push!(segs, (; img, uid, vn, obs, cols))
+    end
+    # one name for every table read, so each image gives the same marker and one that lacks it throws
+    m = only(_named_segment_cols([(s.img, s.vn) for s in segs], [m]))
+    for (; img, uid, vn, obs, cols) in segs
         union!(var_cols, _var_measure_set(img, vn))
-        want = filter(!isempty, unique(String[mm, cols[1], something(cols[2], ""), ("track_id" in obs ? "track_id" : "")]))
+        want = filter(!isempty, unique(String[m, cols[1], something(cols[2], ""), ("track_id" in obs ? "track_id" : "")]))
         pops = String[String(t[2]) for t in targets if String(t[1]) == vn]
+        # `raw_channel_names`: a measure that has to stay raw comes back as `m` too (`_pop_df_by_channel_name`)
         d = pop_df(img, pop_type, pops; value_name = vn, granularity = :cell,
-                   pop_cols = want, expand_cluster_pops = false)
+                   pop_cols = want, raw_channel_names = true, expand_cluster_pops = false)
         (nrow(d) == 0 || !(cols[1] in names(d))) && continue
         d[!, EDGE_SIGNED_COL] = signed_edge_distance(d[!, cols[1]], cols[2] === nothing ? nothing : d[!, cols[2]])
-        mm == m || rename!(d, mm => m)
         d[!, :uID] = fill(String(uid), nrow(d))
         push!(frames, d[!, intersect(["pop", "value_name", "uID", "track_id", m, EDGE_SIGNED_COL], names(d))])
     end
