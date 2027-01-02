@@ -1,7 +1,7 @@
 # Keep the dev tooling out of the app, and usable without it
 
-**Status:** P1 merged (#3632, 2027-01-02). P2 approved by the maintainer the same day; the
-first half of P2a is built, P2b and P2c are not.
+**Status:** P1 merged (#3632, 2027-01-02). P2 approved by the maintainer the same day; P2a
+is built, P2b and P2c are not.
 
 ## Goal
 
@@ -91,11 +91,13 @@ this repository.
    `repo_result_paths` reads the new place for all its callers, so there is one list.
    JSON, because the hooks run on the system `python3`, and reading TOML needs 3.11: on an older one every commit would be refused.
    For a push the settings hold the raw and array file types, the folder where arrays are allowed, the lockfiles without a size
-   limit, and the tests to run. Images stay with `repo_images`, which CI reads as well: it becomes one of Cecelia's checks. The engine holds no path of any project. A missing reviewer or check is off and the recital says so in its
+   limit, and the tests to run. Images stay with `repo_images`, which CI reads as well: the push hook asks it through
+   `push.file_check`, one more `module:function`, which gets a path and says why it is refused. The engine holds no path of any project. A missing reviewer is off and the recital says so in its
    tail line, so a typo can't switch one off unseen; an unknown key is an error. In another
    project's checkout a missing file stops the recital: it never falls back to Cecelia's prompts and log.
-7. **Project checks are plug-ins.** The settings name them as `module:function`. A check declares its slug prefix, its markers, which of them need an
-   answer before the commit, and whether it runs beside the reviewers; the engine hands it the diff, the settings, the commit,
+7. **Project checks are plug-ins.** The settings name them as `module:function`, and declare beside it the slug prefix, the markers that need an
+   answer before the commit, and whether it runs beside the reviewers: there, not in the check's module, so that the log and the
+   hook know a check without importing it. The engine hands it the diff, the settings, the commit,
    the branch and the run's own options (`--on-base-timeout`), and logs and blocks by what it declared. The closed lists of event types and slug prefixes in `log.py`, and the
    hook's own map from prefix to event, take the declared ones too.
    `test_value` is the test of this: it needs all of it. Cecelia's checks stay in Cecelia. A new project starts with none.
@@ -148,7 +150,8 @@ this repository.
 
 - **P2a, settings.** Read the paths and names above from `recital.json`; Cecelia's file reproduces today's behaviour. In two PRs:
   first the recital, the log's place and the commit hook's messages (built: `effectiveness/settings.py`), then the project's checks
-  as plug-ins, the push hook, which needs them for images, and the PR guards (`pr_leftovers`, `pr_length`, the checkout marker).
+  as plug-ins, the push hook, which needs them for images, and the PR guards (`pr_leftovers`, `pr_length`, the checkout marker)
+  (built: `checks`, `push` and `pull_requests` in `recital.json`).
   *Done when* these are the same before and after, compared as text:
   - prompts, checks run, log rows and the printed recital for a fixed set of past diffs, one with a changed test and one on a
     result path. The stub replaces the `claude` program, not the function that calls it: a stubbed function also switches off the
@@ -158,7 +161,8 @@ this repository.
   The first PR: identical on 2027-01-02, 24 files of prompts, log rows, recitals and refusals. Four diffs, two rounds each: dd98bb97b
   (a plan), 3c769485f (tooling with changed Python tests), 5fcbd50e0 (a result path), 464703243 (the viewer); nine commit messages,
   seven commands for the guard, fifteen pushed files. The script that replaces `claude` and `gh` on `PATH` is not in the repository.
-  The second PR repeats it with the plug-ins in place.
+  The second PR: the same diffs, and three more PR descriptions and a merged branch. Identical on 2027-01-02 but for two orders: the findings that need a
+  tag, as one message lists them, and the test value check's rows in the log (its run now comes before its findings, as a reviewer's does). `test_recital_settings.py` runs a made-up project with a check of its own, up to the commit hook.
 - **P2b, a folder of its own.** The move described below, engine and Cecelia's tooling apart:
   `devtools/recital/` (the engine and its hooks) and `devtools/effectiveness/` (the rest). The engine may import three app modules by
   name, `cecelia.utils.atomic_io`, `proc_tree` and `github_text`. They load with the standard library alone, and move along when
@@ -168,13 +172,13 @@ this repository.
   - the command takes `quiet_closing` from `public_text`, which also holds the project uid lookup (`loopback`);
   - `pr_length` takes `CLOSES` and `ISSUE_REF` from there too;
   - the commit hook takes `MARKER_HEADER_LINES` from `maintainability_lint`, and its names from the package root, which loads
-    `rollup`;
-  - the push hook takes `LOCKFILES` from `licence_check` and four names from `repo_images`;
+    `rollup` (any import from the package does, so the push hook's as well);
   - the commit hook loads `claude_attribution`, which captures the request ledger (`request_block`);
   - `agent_sandbox` takes the scenario vault's path from `state`, and lists Cecelia's config folders.
 
-  The same test imports the engine's hooks with `tomllib` missing, so they keep working on a system `python3` before 3.11. Today
-  the commit hook reaches it through `public_text` and `licence_check`.
+  The same test imports the engine's hooks, and calls `push.file_check`, with `tomllib` missing, so they keep working on a system `python3` before 3.11. Today
+  the commit hook and the push hook reach it through the package root and `public_text`, and so does `repo_images`, which the push hook loads only when it
+  checks a file: the root has to stop loading `rollup`.
 
   `check_reuse_on_write` (`maintainability_lint`) is Cecelia's hook and stays out of the engine.
 - **P2c, starter and proof.** `devtools/recital/starter/` holds the settings file, the four prompts without Cecelia's rules,
@@ -184,7 +188,7 @@ this repository.
   `recital.engine`, which `recital init` writes beside `core.hooksPath`. A path on one machine is never committed. Without either,
   the hook refuses the commit and prints the one command that sets it.
 
-  The hook reads the settings of the repository committed to, and refuses without them (`load(strict=True)`), as the recital does.
+  The hooks read the settings of the repository committed to or pushed from, and refuse without them (`load(strict=True)`), as the recital does.
 
   *A fresh clone* has neither setting, so Git runs no hook and a commit passes unreviewed. The starter therefore commits a small
   Claude hook that needs only the standard library: before a commit or push it checks both settings, and refuses with that
@@ -201,9 +205,13 @@ this repository.
   4. nothing is written to Cecelia's log, also when the project's `recital.json` is missing, and in a fresh clone of the repository Claude's commit is refused until `recital init`
      has run;
   5. a plan that adds a first saved file while *Stored formats* is open, and a code change that does it without a plan: both are
-     told the area is due. A plan and a change that reach no open area: neither hears about them.
+     told the area is due. A plan and a change that reach no open area: neither hears about them;
+  6. a push with a raw data file in one of its commits is refused, naming the file, by the types in the new project's own `push`; a
+     harmless push goes through.
 
-  Cases 2 and 4 run in CI with the reviewer stubbed. Cases 1, 3 and 5 call Claude, so they are run by hand, three times each,
+  Left for this step: the push refusal says "lab data" and "this repo is public" in every project.
+
+  Cases 2, 4 and 6 run in CI with the reviewer stubbed. Cases 1, 3 and 5 call Claude, so they are run by hand, three times each,
   and the counts are recorded here.
 
 **Stop if** P2a needs more than the settings file and plug-ins to keep Cecelia's behaviour the same, for example conditions
@@ -235,7 +243,9 @@ nothing here shows that they do.
    `PYTHONPATH` in `pixi.toml`, set per platform: the separator is `;` on Windows and `:` elsewhere, and one shared
    value would lose the `python/` pin on one of them. Its tests move from `python/cecelia/tests/` with it, and
    `pixi run test-py` and CI run both folders.
-2. `scripts/judge/`, `scripts/agent_eval/` and the single dev scripts stay where they are: moving them too would touch
+2. The engine's commands and hooks move to `devtools/recital/` with it, each leaving a thin caller at its old path: `scripts/recital.py`,
+   `scripts/pre_push_check.py`, `.claude/hooks/check_commit_recital.py`, `pr_length.py` and `pr_leftovers.py`.
+   `scripts/judge/`, `scripts/agent_eval/` and the other single dev scripts stay where they are: moving them too would touch
    the timers' and hooks' paths for no gain to an install.
 3. What a search for the import misses:
    - places that count folders up from the file (`parents[3]` in `agent_sandbox`, `methods_audit_check`, `night`,
@@ -246,7 +256,7 @@ nothing here shows that they do.
      `scripts/worktree_cd_guard.py`, `scripts/statusline_badge.py`, and `scripts/pre_push_check.py`, without which every
      push fails. Start from a search for `PYTHONPATH` and `sys.path`;
    - code that builds a copy of the repository: the test value check (`test_value.python_on_base`) pins `PYTHONPATH` to
-     the copy's `python/`, and takes only `python`, `app` and `scripts` from the base. `devtools/` has to be in both, or
+     the copy's `python/`, and takes only `_BASE_TREES` from the base (`python`, `app`, `scripts`, `.claude`, `recital.json`). `devtools/` has to be in both, or
      moved tests read as failing on base, or run against the changed code. The result reviewer's environment
      takes its folders from `python_path` in `recital.json`, and the `run_code` sentence beside it names `python/`;
    - checks that cover the tooling only because it sits under `python/cecelia`, and would drop it without an error. Build
@@ -255,6 +265,8 @@ nothing here shows that they do.
      `test_dev_dir_leakage_convention.py`, `scripts/mutate_changed.py`, `scripts/judge/coherence.py`,
      `scripts/judge/main_ci.py` and `inventory_coverage.py`;
    - moved tests that count folders up (`parents[3]`);
+   - `recital.json` itself: the `run` of each check, `push.file_check`, `push.tests_folder` and `python_path` are text. A stale
+     `run` stops every recital, a stale `file_check` every push;
    - the judge's worktree, where the night timer runs `main`: its environment has to pick up the new path before 20:00.
 4. The release bundle's list names what it takes, so `devtools/` is left out without an exclude; the old exclude goes.
    `mcp/tests/test_bundle_imports.py` learns what is forbidden from the excludes, so it has to forbid the modules under

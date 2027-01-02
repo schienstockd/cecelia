@@ -80,7 +80,7 @@ def main() -> int:
         # The index as a tree lets a repeat round review only what changed since the last one.
         staged_tree = None if args.stdin and not args.staged else git_output("write-tree")
         recital = run_recital(diff, claim=args.claim, staged_tree=staged_tree,
-                              on_base_timeout=args.on_base_timeout)
+                              options={"on_base_timeout": args.on_base_timeout})
     except RecitalError as e:
         # A hard failure that run_recital itself couldn't recover from — unusual, since each
         # reviewer's error is caught inside `_run_reviewer` and folded into its section.

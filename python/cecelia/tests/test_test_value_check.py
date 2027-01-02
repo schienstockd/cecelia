@@ -13,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-from cecelia.effectiveness import read_events
+from cecelia.effectiveness import read_events, recital, settings
 from cecelia.effectiveness import test_value as tv
 from cecelia.effectiveness.git_context import parse_diff
 from cecelia.effectiveness.recital import run_recital
@@ -285,6 +285,24 @@ class OnBaseTimeoutTest(unittest.TestCase):
                 self.assertEqual(tv.default_on_base(root, added, sources, lambda p: "", timeout=1),
                                  {"py": False, "fe": True, "jl": True})
 
+    def test_the_code_before_the_change_gets_the_settings_from_before_it(self):
+        # its parser refuses a key the change adds, so every added test that reads them "failed" there
+        with tempfile.TemporaryDirectory() as d:
+            root, dest = pathlib.Path(d) / "root", pathlib.Path(d) / "dest"
+            dest.mkdir()
+            for name in ("python", ".claude"):   # `app/` isn't there yet: a tree the change adds
+                (root / name).mkdir(parents=True)
+                (root / name / "a").write_text("before", encoding="utf-8")
+            (root / "recital.json").write_text("before", encoding="utf-8")
+            for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"]):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", *args], cwd=root, check=True,
+                               env={**os.environ, "CECELIA_SKIP_RECITAL_CHECK": "1"})
+            for name in ("recital.json", ".claude/a"):
+                (root / name).write_text("after", encoding="utf-8")
+            tv._export_head(root, tv._BASE_TREES, dest)
+            for name in ("recital.json", ".claude/a"):
+                self.assertEqual((dest / name).read_text(encoding="utf-8"), "before", name)
+
     def test_the_browser_vitest_run_gets_only_what_the_node_run_left(self):
         # each vitest run had the whole `timeout`, so a node + browser change could take 2× it
         seen = []
@@ -321,7 +339,7 @@ class OnBaseTimeoutTest(unittest.TestCase):
                 mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": os.devnull}):
             body = tv.run_test_value_check(_SRC + _PY_TEST, root=_REPO, mutate=lambda root: {"files": []},
                                            staged=lambda p: _PY_TEST_TEXT, result_globs=_GLOBS, branch="b",
-                                           commit="c", on_base_timeout=42)
+                                           commit="c", options={"on_base_timeout": 42})
         self.assertEqual(seen["timeout"], 42)
         self.assertIn("_Julia on base: not judged — timed out after 42 s_", body)
 
@@ -428,6 +446,12 @@ class RunCheckTest(unittest.TestCase):
         return tv.run_test_value_check(diff, root=_REPO, on_base=on_base, mutate=mutate,
                                        staged=lambda p: _PY_TEST_TEXT, result_globs=_GLOBS, branch="b", commit="c")
 
+    @staticmethod
+    def in_recital(body):
+        """The section as the recital prints it: its findings logged, each with its slug."""
+        check = next(c for c in settings.load(_REPO).checks if c.name == "test_value")
+        return recital._check_section(check, lambda: body, pr=None, commit="c", branch="b")
+
     def test_tests_only_or_docs_only_skips_both(self):
         self.assertIn("skipped", self.run_check(_PY_TEST))
 
@@ -449,12 +473,14 @@ class RunCheckTest(unittest.TestCase):
                                        head=lambda p: _VUE_TEXT,
                                        result_globs=_GLOBS, branch="fix/x", commit="c")
         self.assertIn("[**no browser test**]", body)
+        self.in_recital(body)
         rows = [e for e in read_events() if e["event"] == "test_value_finding"]
         self.assertEqual([r["payload"]["marker"] for r in rows], ["no browser test"])
 
     def test_added_tests_passing_on_base_is_a_tagged_finding(self):
         body = self.run_check(_SRC + _PY_TEST, on_base=lambda *a: {"py": False},
                               mutate=lambda root: {"files": []})
+        body = self.in_recital(body)
         self.assertRegex(body, r"- \[tv-[0-9a-f]{8}\] \*\*python/cecelia/tests/test_czi_meta\.py:4\*\*")
         rows = [e for e in read_events() if e["event"] == "test_value_finding"]
         self.assertEqual([r["payload"]["marker"] for r in rows], ["passes on base"])
@@ -566,12 +592,12 @@ class RecitalAndHookTest(unittest.TestCase):
     def test_recital_carries_the_section_and_survives_its_crash(self):
         quiet = lambda prompt: "no fanout audit needed"   # noqa: E731
         body = run_recital(_SRC, claude_runner=quiet, rounds_dir=self.rounds,
-                           test_value_check=lambda: "_Test value: run — nothing flagged_")
+                           check_runs={"test_value": lambda: "_Test value: run — nothing flagged_"})
         self.assertIn("_Test value: run — nothing flagged_", body)
 
         def crash():
             raise ValueError("bad rows")
-        body = run_recital(_SRC, claude_runner=quiet, rounds_dir=self.rounds, test_value_check=crash)
+        body = run_recital(_SRC, claude_runner=quiet, rounds_dir=self.rounds, check_runs={"test_value": crash})
         self.assertIn("ValueError: bad rows", body)
         self.assertIn("_Test value: not run — the reviewer errored_", body)
 

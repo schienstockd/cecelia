@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib.util
+import json
 import io
 import os
 import pathlib
@@ -800,7 +801,7 @@ class GuardScopeTest(unittest.TestCase):
         for name in ("cecelia", "other"):
             (self.root / name).mkdir()
             self.assertIsNotNone(self.hook._git("init", "-q", cwd=str(self.root / name)))
-        marker = self.root / "cecelia" / self.hook._CECELIA_MARKER
+        marker = self.root / "cecelia" / self.hook._RECITAL_MARKERS[1]
         marker.parent.mkdir(parents=True)
         marker.write_text("", encoding="utf-8")
         (self.root / "cecelia" / "sub").mkdir()
@@ -831,6 +832,24 @@ class GuardScopeTest(unittest.TestCase):
         self.assertIn("install-git-hooks", self.hook.guard("git commit -m x", cwd=self.cecelia))
         # A subdirectory resolves to the same toplevel.
         self.assertIsNotNone(self.hook.guard("git commit -m x", cwd=f"{self.cecelia}/sub"))
+
+    def test_another_projects_commit_is_told_its_own_command(self):
+        (pathlib.Path(self.other) / "recital.json").write_text(json.dumps(
+            {"log": "x", "reviewers": {}, "commands": {"recital": "r", "install_hooks": "recital init"}}), encoding="utf-8")
+        self.assertIn("Run `recital init` once", self.hook.guard(f"git -C {self.sh_other} commit -m x", cwd=self.cecelia))
+
+    def test_a_pr_named_by_repo_gets_the_rules_of_the_project_it_is_in(self):
+        other = pathlib.Path(self.other)
+        (other / "recital.json").write_text(json.dumps(
+            {"log": "x", "reviewers": {}, "commands": {"recital": "r", "install_hooks": "i"},
+             "pull_requests": {"max_words": 3}}), encoding="utf-8")
+        for repo, where in (("o/other", self.other), ("o/this", str(self.hook._REPO_ROOT))):
+            with mock.patch.object(self.hook, "origin_slug", side_effect=lambda d: "o/other" if d == self.other else "o/this"):
+                ((_, _, _, project),) = self.hook._pr_segments(f"gh pr create -R {repo} --body x", self.other)
+                self.assertEqual(project, where)
+                said = self.hook.length_guard(f"gh pr create -R {repo} --body 'one two three four'", self.other)
+                self.assertEqual("at most 3" in (said or ""), repo == "o/other")
+                self.assertEqual(list(self.hook._pr_segments("gh pr create -R o/third --body x", self.other)), [])
 
     def test_cecelia_commit_passes_once_hooks_installed(self):
         self.hook._git("config", "core.hooksPath", ".githooks", cwd=self.cecelia)

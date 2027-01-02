@@ -5,16 +5,18 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
-from cecelia.effectiveness import recital, settings
+from cecelia.effectiveness import licence_check, recital, settings, test_value
 from cecelia.effectiveness.log import default_log_path, read_events
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 LEAST = {"log": "~/x/events.jsonl", "reviewers": {"fanout": "prompts/fanout.md"},
          "commands": {"recital": "recital", "install_hooks": "recital init"}}
+CHECK = {"name": "odd", "title": "Odd check", "run": "checks:look", "slug": "odd", "markers": ["odd one"]}
 DIFF = ("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1,2 @@\n x = 1\n+y = 2\n")
 
 
@@ -33,7 +35,18 @@ class ParseTest(unittest.TestCase):
                              ({"log": ""}, "`log`"), ({"result_paths": "a"}, "`result_paths`"),
                              ({"result_paths": [""]}, "`result_paths`"),
                              ({"reviewers": {"result": "x"}}, "needs `result_paths`"),
-                             ({"reviewers": {"plan": "x"}}, "needs `plans`")):
+                             ({"reviewers": {"plan": "x"}}, "needs `plans`"),
+                             ({"checks": [{"name": "a", "title": "A"}]}, "`checks` 1: missing run"),
+                             ({"checks": [{**CHECK, "slugg": "x"}]}, "`checks` 1: unknown key slugg"),
+                             ({"checks": [CHECK, CHECK]}, "check `odd`: the name"),
+                             ({"checks": [{**CHECK, "name": "fanout_audit"}]}, "check `fanout_audit`: the name"),
+                             ({"checks": [{**CHECK, "slug": "conv"}]}, "check `odd`: the slug"),
+                             ({"checks": [{**CHECK, "markers": []}]}, "go together"),
+                             ({"checks": [{**CHECK, "run": "checks.odd"}]}, "`module:function`"),
+                             ({"checks": [{**CHECK, "beside_reviewers": "yes"}]}, "true or false"),
+                             ({"push": {"array_files": [".npy"]}}, "needs `array_folder`"),
+                             ({"push": {"tests": ["test_a"]}}, "needs `tests_folder`"),
+                             ({"pull_requests": {"max_words": "150"}}, "`max_words` has to be a number")):
             with self.subTest(change=change), self.assertRaisesRegex(settings.SettingsError, said):
                 settings.parse({**LEAST, **change})
         with self.assertRaisesRegex(settings.SettingsError, "missing log"):
@@ -138,9 +151,92 @@ class OtherProjectTest(unittest.TestCase):
         with self.assertRaisesRegex(recital.RecitalError, "no such prompt in .*: prompts/fanuot.md"):
             recital.run_recital(DIFF, claude_runner=lambda p: self.fail("asked"))
 
+    def test_a_check_that_is_not_there_stops_the_recital_before_a_reviewer_runs(self):
+        self.write(checks=[{**CHECK, "run": "no_such_module:look"}])
+        with self.assertRaisesRegex(recital.RecitalError, "no `no_such_module:look`"):
+            recital.run_recital(DIFF, claude_runner=lambda p: self.fail("asked"))
+
+    def in_project(self, code, *args, **env):
+        """Run `code` in the project in a process of its own: slugs and event names are read at import."""
+        return subprocess.run([sys.executable, "-c", code, *args], cwd=self.repo, capture_output=True, text=True,
+                              encoding="utf-8", env={**os.environ, "PYTHONPATH": str(ROOT / "python"), "PYTHONUTF8": "1", **env})
+
+    def test_its_own_check_is_run_logged_and_asked_for_at_the_commit(self):
+        (self.repo / "checks.py").write_text(
+            "def look(diff, branch, settings, options):\n"
+            "    assert diff.startswith('diff --git') and settings.log and options == {'deep': 1}\n"
+            "    return '- **a.py:2** \u2014 y is odd [**odd one**]\\n\\n_Odd check: run_'\n", encoding="utf-8")
+        self.write(checks=[CHECK])
+        ran = self.in_project("import sys\nfrom cecelia.effectiveness import recital\n"
+                              "recital._current_pr = lambda: None\n"
+                              "print(recital.run_recital(sys.argv[1], claude_runner=lambda p: 'no fanout audit needed',"
+                              " options={'deep': 1}))", DIFF)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        (row,) = [e for e in read_events(self.log) if e["event"] == "odd_finding"]
+        slug = row["payload"]["slug"]
+        self.assertRegex(slug, r"^odd-[0-9a-f]{8}$")
+        self.assertIn(f"- [{slug}] **a.py:2** — y is odd [**odd one**]", ran.stdout)
+        self.assertNotIn("Inventory check", ran.stdout)   # this repository's checks stay here
+
+        def commit(said):
+            (self.repo / "msg").write_text(f"subject\n\n{said}\n{ran.stdout}", encoding="utf-8")
+            return self.in_project("import runpy, sys\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')",
+                                   str(ROOT / ".claude" / "hooks" / "check_commit_recital.py"), "--commit-msg",
+                                   str(self.repo / "msg"), CLAUDECODE="")
+        refused = commit("")
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn("**odd one**", refused.stderr)
+        self.assertIn("(from `recital`)", refused.stderr)   # its own command, not this repository's
+        self.assertEqual(commit(f"[{slug}: fixed_pre_commit]").returncode, 0)
+        self.assertEqual([e["payload"]["slug"] for e in read_events(self.log) if e["event"] == "odd_finding_resolved"], [slug])
+
+    def push(self):
+        """What the push hook says to a first push of this project's HEAD."""
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True, check=True).stdout.strip()
+        return self.in_project(
+            "import io, sys\nsys.path.insert(0, sys.argv[1])\nimport pre_push_check as p\np.merged_pr_heads = lambda *a, **k: []\n"
+            "sys.stdin = io.StringIO(sys.argv[2])\nsys.argv = ['x', 'origin']\nsys.exit(p.main())",
+            str(ROOT / "scripts"), f"refs/heads/x {head} refs/heads/x {'0' * 40}")
+
+    def test_a_push_is_checked_in_its_own_repository_by_its_own_rules(self):
+        for name in ("plate.raw", "movie.czi"):   # the second is a type only this repository refuses
+            (self.repo / name).write_text("x", encoding="utf-8")
+        for args in (["add", "plate.raw", "movie.czi"], ["commit", "-q", "-m", "x"]):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", *args], cwd=self.repo, check=True,
+                           env={**os.environ, "CECELIA_SKIP_RECITAL_CHECK": "1"})
+        self.write(push={"raw_files": [".raw"], "raw_files_are": "a plate reader's file"})
+        said = self.push()
+        self.assertEqual(said.returncode, 1, said.stderr)
+        self.assertIn("plate.raw — a plate reader's file", said.stderr)
+        self.assertNotIn("movie.czi", said.stderr)
+        self.write()
+        self.assertEqual(self.push().returncode, 0)
+        (self.repo / settings.FILE).unlink()
+        said = self.push()
+        self.assertEqual(said.returncode, 1)
+        self.assertIn("no `recital.json` in", said.stderr)
+
     def test_an_unreadable_file_gives_no_result_paths(self):
         self.write(reviewrs={})
         self.assertEqual(recital.repo_result_paths(self.repo), [])
+
+
+class OneListTest(unittest.TestCase):
+    """What `recital.json` repeats from a check's own module."""
+
+    def test_the_test_value_markers_and_the_lockfiles(self):
+        said = settings.load(ROOT)
+        check = next(c for c in said.checks if c.name == "test_value")
+        self.assertEqual(check.markers, (test_value.PASSES_ON_BASE, test_value.UNTESTED, test_value.NO_BROWSER_TEST))
+        self.assertEqual(check.title, test_value.TITLE)
+        self.assertEqual(said.push.no_size_limit, licence_check.LOCKFILES)
+
+    def test_every_check_and_the_push_question_exist(self):
+        said = settings.load(ROOT)
+        for what in (*(c.run for c in said.checks), said.push.file_check):
+            self.assertTrue(callable(settings.function(what, ROOT)), what)
+        for name in said.push.tests:
+            self.assertTrue((ROOT / said.push.tests_folder / f"{name}.py").is_file(), name)
 
 
 class SameLogTest(unittest.TestCase):

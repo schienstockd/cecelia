@@ -3,7 +3,8 @@
   "commands": {
     "recital": "pixi run recital",
     "install_hooks": "pixi run install-git-hooks",
-    "file_finding": "pixi run agent-found"
+    "file_finding": "pixi run agent-found",
+    "new_worktree": "pixi run bootstrap-worktree <name>"
   },
   "reviewers": {
     "fanout": "docs/ai-assist/FANOUT_AUDIT.md",
@@ -51,5 +52,96 @@
   ],
   "reviewer_env": {
     "CECELIA_OBSERVER_NO_PAIR": "1"
+  },
+  "checks": [
+    {
+      "name": "inventory_coverage",
+      "title": "Inventory check",
+      "run": "cecelia.effectiveness.inventory_coverage:run_inventory_check"
+    },
+    {
+      "name": "maintainability_lint",
+      "title": "Maintainability lint",
+      "run": "cecelia.effectiveness.maintainability_lint:run_maintainability_lint"
+    },
+    {
+      "name": "changelog_check",
+      "title": "Changelog check",
+      "run": "cecelia.effectiveness.changelog_check:run_changelog_check"
+    },
+    {
+      "name": "licence_check",
+      "title": "Licence check",
+      "run": "cecelia.effectiveness.licence_check:run_licence_check"
+    },
+    {
+      "name": "methods_audit_check",
+      "title": "Methods audit check",
+      "run": "cecelia.effectiveness.methods_audit_check:run_methods_audit_check"
+    },
+    {
+      "name": "test_value",
+      "title": "Test value",
+      "run": "cecelia.effectiveness.test_value:run_test_value_check",
+      "slug": "tv",
+      "markers": [
+        "passes on base",
+        "untested",
+        "no browser test"
+      ],
+      "beside_reviewers": true
+    }
+  ],
+  "push": {
+    "raw_files": [
+      ".czi",
+      ".lif",
+      ".oir",
+      ".ims",
+      ".nd2",
+      ".lsm",
+      ".vsi",
+      ".tif",
+      ".tiff",
+      ".pt",
+      ".pth",
+      ".ckpt",
+      ".onnx",
+      ".safetensors"
+    ],
+    "raw_files_are": "microscopy file or model weights",
+    "array_files": [
+      ".h5ad",
+      ".npy",
+      ".npz",
+      ".h5",
+      ".hdf5",
+      ".mat",
+      ".zarr/"
+    ],
+    "array_folder": "test-data/",
+    "no_size_limit": [
+      "pixi.lock",
+      "*package-lock.json",
+      "*Manifest.toml"
+    ],
+    "file_check": "cecelia.effectiveness.repo_images:refusal",
+    "tests_folder": "python/cecelia/tests",
+    "tests": [
+      "test_doc_pointer_convention",
+      "test_main_guard_last_convention",
+      "test_architecture_docs"
+    ]
+  },
+  "pull_requests": {
+    "aim_words": 120,
+    "max_words": 150,
+    "rules": "docs/DEV.md → Pull requests",
+    "left_in": [
+      "docs/todo/*.md",
+      "docs/TODO.md",
+      "docs/FUTURE.md"
+    ],
+    "left_rules": "File each wrong result that ordinary use hits, and each defect a real run hit, that you didn't fix with `pixi run agent-found -- --where path:line --body-file <file>` (first line: the title; then `Wrong result: …` and `Who hits it: …`, or `Hit: …`) and put its #number on the line. Neither: say it is minor, and why (its tag's reason, for a recital finding). Kept on purpose: say so (by design, or the docs/todo plan that holds it). CLAUDE.md → Git & commits → *Found, not fixed*."
   }
 }
