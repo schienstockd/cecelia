@@ -22,7 +22,7 @@ These change results when old work is re-run or re-opened:
 - **Distance to region edge** rarely counts the image border as an edge between sparse cells, and leaves out thin layers of other cells there. Distances were too short: re-run.
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracking movies of 3, 103, 203, … frames** links the last frame too. Its cells had no track, and 3-frame movies got none at all. Re-run tracking on those.
-- **Tracking keeps to Allowed gap**: a cell unseen for longer starts a new track. Gaps of up to 5 frames got through at any setting. Re-run tracking; raise Allowed gap if tracks split too much.
+- **Tracking keeps to Allowed gap**: a longer gap splits the track; up to 5 missed frames got through before. Re-run tracking; raise it if tracks split too much.
 - **Tracking 2D movies** keeps a moving cell's track over missed frames, up to Allowed gap. It split at the first one, giving more, shorter tracks. Re-run tracking on 2D movies.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
