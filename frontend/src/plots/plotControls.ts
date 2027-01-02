@@ -52,6 +52,8 @@ const TABLE: Record<ChartType, VisControl[]> = {
   wave: ['legend', 'grid', 'yRange', 'palette', ...LABELS],
   // x is the signed distance (fixed by the bands): nothing to flip, log or facet
   edge: ['legend', 'grid', 'yRange', 'palette', ...LABELS],
+  // a share from 0 to 1 over minutes, one panel per state already
+  survival: ['legend', 'grid', 'yRange', 'palette', ...LABELS],
   trend: ['legend', 'logScale', 'grid', 'rotateXLabel', 'facetBy', 'yRange', 'palette', ...LABELS],
 }
 

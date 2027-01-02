@@ -477,8 +477,8 @@
  },
  "p9-edit": {
   "version": "0.2.15+",
-  "commit": "ff0266baf",
-  "capturedAt": "2026-12-31",
+  "commit": "451e8a966",
+  "capturedAt": "2027-01-02",
   "width": 1038,
   "height": 417,
   "marks": {
@@ -488,22 +488,22 @@
     0.0696,
     0.0646
    ],
-   "css:.vw-track-future": [
-    0.3767,
-    0.3505,
-    0.1175,
-    0.0702
+   "css:.vw-track-jump": [
+    0.4499,
+    0.5322,
+    0.1116,
+    0.0506
    ],
    "css:.vw-edit-row-in > .cc-btn@@4": [
-    0.4942,
+    0.5106,
     0.1037,
     0.0933,
     0.0598
    ],
    "viewer.trackFlags": [
-    0.8012,
+    0.8072,
     0.1037,
-    0.1883,
+    0.1822,
     0.0598
    ],
    "css:.vw-edit-bar-end": [
@@ -513,5 +513,13 @@
     0.0598
    ]
   }
+ },
+ "p9-steps": {
+  "version": "0.2.15+",
+  "commit": "451e8a966",
+  "capturedAt": "2027-01-02",
+  "width": 416,
+  "height": 370,
+  "marks": {}
  }
 }

@@ -60,9 +60,9 @@ describe('TrackDiagnosticsView dots', () => {
              flagged: [false, true, false], shown: 3, total: 3, factor: 4, cutoffs: [10] },
   }] }
 
-  async function shown(mode: 'pairs' | 'steps') {
+  async function shown(mode: 'pairs' | 'steps', data: unknown = reply) {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
-      String(url).includes('/diagnostics') ? reply
+      String(url).includes('/diagnostics') ? data
         : String(url).includes('/channels') ? { valueNames: ['tracks'], trackedValueNames: ['tracks'], valueName: 'tracks', columns: [] } : []),
       { headers: { 'Content-Type': 'application/json' } })))
     const opened = vi.spyOn(window, 'open').mockReturnValue(null)
@@ -109,6 +109,14 @@ describe('TrackDiagnosticsView dots', () => {
       const r = c.getBoundingClientRect()
       expect(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)).toBe(c)
     }
+  })
+
+  it('the two lines under the plot never lie over each other', async () => {
+    const g = reply.groups[0]!
+    const { el } = await shown('steps', { ...reply, groups: [{ ...g, steps: { ...g.steps, total: 30 },
+                                                               summary: { msdSlope: 1.45, motionKind: 'random walk' } }] })
+    const box = (s: string) => el.querySelector(s)!.getBoundingClientRect()
+    expect(box('.tdv-note').top).toBeGreaterThanOrEqual(box('.tdv-summary').bottom)
   })
 
   it('a lasso lights up its tracks and opens nothing', async () => {

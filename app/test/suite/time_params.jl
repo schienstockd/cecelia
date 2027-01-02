@@ -110,6 +110,11 @@ end
     @test occursin(said, Cecelia._mr_methods_text(fn, entry(old)))
     # re-run from the form: the log holds the filled minutes default too; the stored frames ran
     @test occursin(said, Cecelia._mr_methods_text(fn, entry(merge(old, Dict{String,Any}("maxGapMin" => 1.0, "maxSpeed" => 80.0)))))
+    # from 0.2.16 a track is cut at the allowed gap, and the sentence says so
+    now = entry(Dict{String,Any}("maxSpeed" => 80, "maxGapMin" => 1, "timeThreshMin" => 1.25, "minDurationMin" => 1))
+    now[1]["ceceliaVersion"] = "0.2.16"
+    @test occursin("gaps of at most 1 min (within 1–10 frames), track ends joined if within 10 µm and the shorter of that gap and 1.25 min", Cecelia._mr_methods_text(fn, now))
+    @test !occursin("5 missed frames", Cecelia._mr_methods_text(fn, now))
     # images that disagree: both frame counts; frames on some and minutes on others: no sentence
     @test occursin("within 10 µm and 1 frame (2 images) or 3 frames (1 image)",
                    Cecelia._mr_methods_text(fn, entry(old), Dict{String,Any}("timeThresh" => [(1, 2), (3, 1)])))

@@ -49,6 +49,7 @@ from cecelia.effectiveness.console import (  # noqa: E402
     poll_key, scroll_step, scroll_window)
 from cecelia.effectiveness.palette import (  # noqa: E402
     BLUE, GREY, ORANGE, REDDISH_PURPLE, SKY_BLUE, VERMILLION, YELLOW)
+from cecelia.utils.github_text import show_tags  # noqa: E402
 
 
 def _load_sibling(name: str):
@@ -107,7 +108,7 @@ def answer_bugs(gh: "_issues.Gh", bugs: _t.Sequence[dict], value: str, note: str
                            label=None if b["own"] else _issues.DECLINED_LABEL)
             b["status"] = "closed"
         else:
-            said = f"The maintainer's answer: {_backlog.show_tags(_backlog.defuse(note, uids))}" if note else \
+            said = f"The maintainer's answer: {show_tags(_backlog.defuse(note, uids))}" if note else \
                 "The maintainer's answer: go with the recommendation."
             gh("issue", "comment", str(n), "--body-file", "-",
                input=_issues.safe(said, "The maintainer answered; the answer is in the local list.", uids) + "\n")

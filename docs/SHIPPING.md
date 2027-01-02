@@ -190,7 +190,10 @@ OS-independent:
    - `app/test/suite.jl` → `release bundle ships every runtime path` asserts each entry is covered by
      the tar list in the workflow, on every CI run — so a dropped path fails on the PR;
    - **`pixi run bundle-check`** packs the bundle the workflow describes, extracts it to a temp dir,
-     and checks the entries are really in it. `bash scripts/bundle_check.sh --launch` goes further and
+     and checks the entries are really in it and that both MCP servers import from it alone
+     (`scripts/bundle_import_check.py`; CI runs the same import on a copy of what ships, and fails on a
+     shipped file that imports an excluded folder: `mcp/tests/test_bundle_imports.py`).
+     `pixi run bundle-check --launch` goes further and
      **boots the API server from the extracted tree** (isolated config dir, `:8099`, never `:8080`),
      waiting for `/api/health` — ~20 s, and the only check that catches a load-time `include` of a
      file the bundle forgot, which is exactly how #540 reached users. Worth running before a tag.

@@ -28,13 +28,13 @@ a4535f7e07ea  app/src/tasks/clustTracks/cluster.json#citations
 ffa7b2e3fbc0  app/src/tasks/clustTracks/cluster.json#params.label
 df8b2257cc4a  app/src/tasks/clustTracks/cluster.json#params.default
 3743a96c916e  app/src/tasks/clustTracks/cluster.json#params.options
-2d6acf0d5e0d  app/src/tasks/clustTracks/cluster.json#params.tip
+afbe803a3abe  app/src/tasks/clustTracks/cluster.json#params.tip
 17cf7fa11c01  app/src/tasks/clustTracks/cluster.json#params.showIf
 105ca84722cf  app/src/tasks/clustTracks/cluster.json#params.min
 e4ebeac63270  app/src/tasks/clustTracks/cluster.json#params.max
 0f9745c2b80b  app/src/tasks/clustTracks/cluster.jl:ClustTracks
 b3a0c3315973  app/src/tasks/clustTracks/cluster.jl:parse_clust_tracks_params
-73ba52ed54d9  app/src/tasks/clustTracks/cluster.jl:_run_task
+bf5f3cdb0bf0  app/src/tasks/clustTracks/cluster.jl:_run_task
 e072c0782cb7  app/src/gating/popmanager/mixed_resolution.jl:pop_segments
 724cefc7eb41  app/src/tasks/clustTracks/cluster_run.py:run
 a6d9a8540634  app/src/tasks/clustPops/cluster.jl:_str_list
@@ -71,17 +71,17 @@ be1db0ccc735  python/cecelia/utils/clustering_utils.py:_repeated_rows
 1c4db3b4f10b  python/cecelia/utils/clustering_utils.py:_cluster_distinct
 c8178f55214d  pixi.toml#pypi-dependencies.scanpy
 39562ba82407  pixi.toml#pypi-dependencies.leidenalg
-82048d718ee2  app/src/tracking/track_props.jl:track_props
-1c76b22bac61  app/src/tracking/track_props.jl:_is_categorical_col
+0d43ce2ed1b4  app/src/tracking/track_props.jl:track_props
+3ebec3a73374  app/src/tracking/track_props.jl:_is_categorical_col
 ffffd06738fe  app/src/tracking/track_props.jl:_MAX_CATEGORICAL_LEVELS
 037736a08029  app/src/tracking/track_props.jl:_SPATIAL_NUMERIC_MEASURE
 aeb3f8187a57  app/src/tracking/track_props.jl:_is_var_measure
-1a4de78b2e65  app/src/tracking/track_props.jl:track_aggregate_base
-fa7cfe516eea  app/src/tracking/track_props.jl:fill_absent_level_shares!
+8e5f01b90d2e  app/src/tracking/track_props.jl:track_aggregate_base
+143b397bc1be  app/src/tracking/track_props.jl:fill_absent_level_shares!
 19668753804f  app/src/tracking/track_classes.jl:track_pop_fractions
 ac9a9ef536d7  app/src/tracking/track_classes.jl:add_track_pop_fractions!
-e89534a56484  app/src/gating/popmanager/pop_df.jl:_pop_df_tracks
-52dd93e0bfde  app/src/gating/popmanager/pop_df.jl:_pop_df_track_gating
+7c78d7164e27  app/src/gating/popmanager/pop_df.jl:_pop_df_tracks
+6d4b6062711f  app/src/gating/popmanager/pop_df.jl:_pop_df_track_gating
 68ec73896f0f  app/src/gating/popmanager/mixed_resolution.jl:pooled_channel_columns
 59752d4bb383  python/cecelia/utils/clustering_utils.py:behaviour_axes
 ```
@@ -108,7 +108,7 @@ Status: **match**, **drift**, **unstated**, **stated elsewhere**, as in the
 | 8 | `notWhen`: tracking comes first | an untracked image is skipped with a warning (`qc.jl` `unclustered_images`) | match | probed with row 4 |
 | 9 | Suffix, resolution, UMAP and PAGA tips | engine | match | engine 8, 10, 11, 17 |
 | 10 | Track populations tip: "every selection clustered jointly" | `ct:118` | match | `gate_manual.jl` (pooled by channel name) |
-| 11 | "Cluster on" tip: cell measures "are aggregated per track automatically" | six values each | match, but silent on how many | tip says six values, and a share for a state |
+| 11 | "Cluster on" tip: cell measures "are aggregated per track automatically" | six values each | match, but silent on how many | tip says six values, a share for a state, and number and minutes for bouts |
 | 12 | Minimum track length tip: "timepoints (cells)" | row 2 | match | row 2's test |
 | 13 | Normalisation and transformation labels and tips | engine | match (corrected with `clustPops`) | engine 12–16 |
 | 14 | Reverse path tip: "Start the behaviour path at the other end" | `cu:446` | match | `test_reverse_roots_at_the_other_end` |

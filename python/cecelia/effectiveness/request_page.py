@@ -18,6 +18,7 @@ import typing as _t
 from cecelia.effectiveness import public_text
 from cecelia.effectiveness import request_block as rb
 from cecelia.effectiveness.areas import AREAS
+from cecelia.utils.github_text import show_tags
 
 ENTRY_HEADING = "### "
 KEY = re.compile(r"<!--\s*request:\s*(\S+?)\s*-->")
@@ -53,7 +54,7 @@ class Item:
         the links are written out and every `<` outside code is escaped."""
         also = "".join(f"{_ALSO}{_pr_link(a, repo)}\n" for a in self.also)
         return (f"<details>\n<summary>{_pr_link(self.lead, repo)}</summary>\n\n" + (f"{also}\n" if also else "")
-                + f"{public_text.show_tags(self.body.strip())}\n\n<!-- request: {self.key} -->\n\n</details>\n")
+                + f"{show_tags(self.body.strip())}\n\n<!-- request: {self.key} -->\n\n</details>\n")
 
 
 def _pr_link(lead: str, repo: str) -> str:

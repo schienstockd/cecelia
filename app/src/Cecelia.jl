@@ -175,7 +175,9 @@ export plot_summary_data
 export pop_positions, pop_index_by_label
 export image_metric_frame, image_metric_summary, IMAGE_METRIC_SOURCES
 export edge_profile_data, edge_profile_summary
+export bout_duration_data, bout_duration_summary
 export quiver_df, branch_segments, anisotropy_df
+export track_bouts, track_bout_table, track_bout_cols, km_curve
 export track_props, track_cell_measures, track_aggregate_base, track_aggregate_measures, track_table_cols, track_name_sets, is_tracked
 export track_classes, track_class_table, track_class_children, track_class_settings, track_class_summary, track_step_children, track_pop_fractions
 # manual track correction (docs/todo/CORRECTION_PLAN.md) — the ops engine, its journal and its QC.
@@ -358,6 +360,7 @@ include("run_log.jl")
 include("run_provenance.jl")   # run history: inputs / replaces / gates a run read, read off the task specs
 include("run_params_lookup.jl")   # run history: params by output name (`read_module_fun_params*`, `run_log_params_for_output`)
 include("label_props.jl")
+include("cell_measure_label.jl")          # a per-cell measure column in words, from the frontend's rules file
 include("gating/transforms.jl")
 include("gating/gates.jl")
 include("gating/split_gates.jl")
@@ -381,6 +384,7 @@ include("plotting/pop_positions.jl")   # every cell at its position, tagged by p
 include("tracking/track_types.jl")      # `Track` + its axis order (the measures, windows and task read it)
 include("tracking/motility/steps.jl")     # the step table + per-step values (docs/TRACKING.md → Track measure definitions)
 include("tracking/motility/measures.jl")  # per-track measures (same spec)
+include("tracking/track_bouts.jl")       # stretches of a flag or level along a track, and their survival curve (pure)
 include("tracking/track_props.jl")
 include("tracking/merged_cells.jl")     # two cells in one outline, a flag of the next file
 include("tracking/track_correction.jl")   # manual track edit ops + journal (pure; used by the task)
@@ -392,6 +396,8 @@ include("tracking/track_windows.jl")      # fixed-duration (tracklet) measures (
 include("tracking/track_approach.jl")     # approach toward a contacts target (pure; used by trackMeasures)
 include("tracking/track_cohort.jl")       # (images × population) grouping for the two track plots
 include("tracking/track_classes.jl")      # one sub-population call per track (on read; TRACK_SUBPOP_GATING_PLAN P5)
+include("plotting/bout_duration.jl")      # how long bouts last, as survival curves (needs track_bouts.jl)
+include("tracking/bout_features.jl")      # bouts as Cluster tracks features (`bouts:` tokens)
 include("behaviour/hmm.jl")
 include("rois.jl")            # ROI sets + reviews (ROI_TRIAGE_PLAN); pure guard logic for /api/rois
 include("model/set.jl")

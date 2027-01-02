@@ -12,7 +12,7 @@ class JoinNearZFaceTest(unittest.TestCase):
     def test_only_pieces_near_mid_depth_join(self):
         # 7 missed frames: linking bridges at most 5, so only a join can connect the pieces
         rows = [(t, 0.0, 0.0) for t in range(10, 20)] + [(t, 0.0, 12.0) for t in range(27, 40)]
-        pieces = [len(_tracks(rows, 50, half_depth=10.0, z=z, distThresh=40, thetaDist=20, timeThresh=8)[0])
+        pieces = [len(_tracks(rows, 50, half_depth=10.0, z=z, distThresh=40, thetaDist=20, maxLost=7, timeThresh=8)[0])
                   for z in (0.0, 3.0, 5.0, 9.0)]
         self.assertEqual(pieces, [1, 1, 2, 2])
 

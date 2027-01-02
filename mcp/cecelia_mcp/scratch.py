@@ -31,8 +31,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from cecelia.effectiveness.proc_tree import interrupt, kill_tree, popen_tree
 from cecelia.scratch.tripwire import WALK_BLIND_SPOT, changed_since
+from cecelia.utils.proc_tree import interrupt, kill_tree, popen_tree
 
 INTERRUPT_GRACE_S = 5.0
 START_TIMEOUT_S = 180.0      # first imports (pandas, anndata) plus the project listing

@@ -215,7 +215,7 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
    - Replies go out on a saved duplicate of fd 1; fd 1 itself is redirected for the call, so a print or
      a native library writing to stdout can't corrupt the protocol.
    - The worker starts in its own process group and is stopped with `kill_tree`
-     (`python/cecelia/effectiveness/proc_tree.py`, with `popen_tree` and a new `interrupt` beside it; a move to `cecelia/utils` is left for when a second user needs it), never `Popen.kill()`,
+     (`python/cecelia/utils/proc_tree.py`, with `popen_tree` and a new `interrupt` beside it), never `Popen.kill()`,
      which would leave processes the agent's code started.
    - No port and no backend plumbing are needed.
    - The plugin starts that server with the Cecelia install's Python and `PYTHONPATH=mcp:python`

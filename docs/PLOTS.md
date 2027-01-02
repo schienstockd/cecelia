@@ -175,6 +175,15 @@ untracked cell is its own unit; static data (no `track_id`) falls back to cells 
 `weighting` says so. Compare modes are the summary plots' (`_series_groups`). `plotting/edge_profile.jl`,
 `utils/edgeProfile.ts`; the population SHARE along an edge belongs to the Proximity profile, not here.
 
+**How long something lasts — the bout-duration plot.** `bout_duration.json`, `chartType: "survival"`: for a contact or an HMM
+state, the share of bouts still running after each time (Kaplan-Meier; [`TRACKING.md`](TRACKING.md) → *Bouts* has
+the definitions and limits). One series per population, and per level for a state. Always whole tracks: a track
+counts when any of its cells is in the population, with all its frames, and one in two populations counts in both. A
+"+" marks a bout that was cut short, the dashed line is 0.5, and the median is a dot on it or reads "not reached". A line
+under the chart, always shown, counts the bouts and those left out; the footer gives them per series. **Datapoint** (`statUnit`) set to image or replicate draws one curve per unit and gives the median of
+the units' medians. When a unit's own median is not reached, that median is given only if the others settle it. There is no
+test between groups. `utils/boutDuration.ts` holds the wire shape, rows and CSV.
+
 ### WHICH page a plot belongs to — explore, not define
 
 Hosting is one mechanism; *placement* is a separate decision, and it has one rule:
@@ -769,7 +778,7 @@ per-series MEAN or MEDIAN, per `imageAgg:"mean"|"median"`, one dot per image). I
 then the normal distribution builders run over those per-image means — the same trick as
 `_population_metric_frame`, but averaging a measure instead of counting membership. Images pool into ONE
 series unless grouping by an image attribute (`groupAttr`), where each attribute value stays its own
-box with its images as points. Box/beeswarm/strip/bar + a numeric measure only (v1; categorical
+box with its images as points. The bout-duration plot takes it too (a curve per image or replicate). Otherwise box/beeswarm/strip/bar + a numeric measure only (v1; categorical
 proportions per image are a follow-up). Per-plot, persisted in the panel's `ui.statUnit`/`ui.imageAgg`;
 the raw CSV export honours it (rows become the per-image means/medians). Surfaced as the **Datapoint**
 control (+ a **Per image** mean/median select when set to image) in the plot options popover.

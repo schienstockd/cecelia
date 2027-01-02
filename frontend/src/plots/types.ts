@@ -4,6 +4,7 @@ import type { HmmFitSummary } from '../utils/hmmFitNote'
 import type { HmmFitCurve } from '../utils/hmmElbow'
 import type { QcFinding } from '../lib/qc'
 import type { EdgeBand } from '../utils/edgeProfile'
+import type { BoutCurve } from '../utils/boutDuration'
 import type { ImageMetricSpec } from '../utils/imageMetricView'
 
 /**
@@ -40,6 +41,7 @@ export type ChartType =
   | 'elbow'                                                // HMM state-count comparison: fit vs number of states, from the runs' fit records
   | 'wave'                                                 // proximity profile as one line per population along the distance axis (utils/proximityWave.ts)
   | 'edge'                                                 // a measure along the signed distance to a region edge (utils/edgeProfile.ts)
+  | 'survival'                                             // how long bouts last: Kaplan-Meier curves (utils/boutDuration.ts)
 
 export interface PlotSpec {
   id: string
@@ -138,7 +140,7 @@ export interface PlotSeries {
   sem?: number         // bar: standard error of the mean (sd/√n)
   ci95?: number        // bar: half-width of the 95% CI of the mean (≈1.96·sem)
   // boxplot (Tukey): box q1..q3, whiskers lower..upper, plus mean + sample size
-  q1?: number; median?: number; q3?: number; lower?: number; upper?: number; mean?: number
+  q1?: number; median?: number | null; q3?: number; lower?: number; upper?: number; mean?: number
   n?: number
   // percent: `value` is the observed % positive; lower/upper are the Wilson bounds (asymmetric about
   // it), ci95 the wider half-width for renderers/exports that want one symmetric number
@@ -166,6 +168,13 @@ export interface PlotSeries {
   unitKeys?: string[]
   // chartType 'edge': the series' distance bands (app/src/plotting/edge_profile.jl)
   edgeBands?: EdgeBand[]
+  // chartType 'survival' (app/src/plotting/bout_duration.jl): one curve, or one per image / replicate. The series'
+  // `median` is null when not reached, `n` counts the bouts in the curves, `nLeftOut` those whose start was not seen
+  boutCurves?: BoutCurve[]
+  followed?: number | null
+  nLeftOut?: number
+  nUnits?: number
+  nTracks?: number
 }
 
 // A series target = a population on a specific segmentation, plus the pop_type it's fetched under.
@@ -308,7 +317,8 @@ export interface PlotDataResponse {
   at?: string
   // images left out of the plot: their same-named run measured something else (structure, populations,
   // bands or null) — every per-image metric source and the proximity matrix (`matching_run_images`,
-  // image_metrics.jl, plot_data.jl) — or they lack the run (edge profile, edge_profile.jl)
+  // image_metrics.jl, plot_data.jl) — or they lack the run (edge profile, edge_profile.jl) or
+  // the measure (bout duration, bout_duration.jl)
   nSkipped?: number
   popFractionsChanged?: boolean   // a track run's share rows: today's gates give other shares than it clustered on
   // proximity from a region edge: the axis is signed (negative inside, 0 = the edge), per-column band
@@ -331,6 +341,8 @@ export interface PlotDataResponse {
   bandWidth?: number
   maxDist?: number | null
   weighting?: 'track' | 'cell'
+  // chartType 'survival': one pooled curve per series ('individual') or one per image / replicate ('image')
+  statUnit?: 'individual' | 'image'
   // which null the run's p-values came from, in words — "" / absent = the plain whole-tissue shuffle;
   // set for a stratified ("Keep position along") Interaction matrix or Spatial pattern run
   // (`null_model_note`, app/src/ai/spatial.jl)

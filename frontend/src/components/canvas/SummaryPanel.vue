@@ -27,7 +27,7 @@ import { useDelayedLoading } from '../../composables/useDelayedLoading'
 import { debouncedLatest } from '../../utils/debouncedLatest'
 import { clusterAwareFetchToken } from '../../utils/popChanges'
 import { plotAxisSuffix, seriesAreGrouped } from '../../utils/csvName'
-import { backendChart, defaultNormalize, chartsForMeasure, COMPOSITION_CHARTS, plotDataToCsv, type CsvImageMeta, plotStatsToCsv, DEFAULT_VIS, emptySeriesLabels, superplotCellsCut, heatmapControls, type VisProps, type BuildOpts, facetMode, maxPointsFor } from '../../plots/plot'
+import { backendChart, defaultNormalize, chartsForMeasure, COMPOSITION_CHARTS, plotDataToCsv, type CsvImageMeta, plotStatsToCsv, DEFAULT_VIS, emptySeriesLabels, seriesNames, superplotCellsCut, heatmapControls, type VisProps, type BuildOpts, facetMode, maxPointsFor } from '../../plots/plot'
 import { zipTextFiles } from '../../utils/zip'
 import { frameSecondsByImage, sharedFrameSeconds } from '../../utils/timeAxis'
 import { centroidLabel } from '../../utils/gatingAxes'
@@ -69,12 +69,13 @@ import { usePlotResize } from '../../composables/usePlotResize'
 import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
 import type { PlotLead } from '../../utils/leadsApi'
-import { DEFAULT_STAT_UNIT, plotCaption, mergeStalePops, mergeUnevenImages, stalePopsNote, statUnitApplies, unevenImagesNote, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
+import { DEFAULT_STAT_UNIT, plotCaption, stalePopsCaption, mergeStalePops, mergeUnevenImages, stalePopsNote, statUnitApplies, unevenImagesNote, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
 import { canDividePerPopulation, imageTotalOffered, perKey, splitPerTarget } from '../../utils/perPopulation'
 import type { SummaryLegendFacts } from '../../utils/panelLegend'
 import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../../utils/experimentDesign'
 import { atTooltip, compareOptions, imageMetricLayout, metricAt, metricSelectionBody,
          type MetricCompare } from '../../utils/imageMetricView'
+import { boutCountText, boutNote } from '../../utils/boutDuration'
 import { edgeRequestFields, edgeUnitNote, type EdgeWeight } from '../../utils/edgeProfile'
 import ExportMenu from '../ExportMenu.vue'
 import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
@@ -299,8 +300,11 @@ const replicate = computed(() => replicateNoun(replicateAttrs.value))
 // the levels a point can be (each cell/track, image, the design's unit, its replicate) — the canvas's
 // "dots" picks one for every plot; a plot's own ui.statUnit overrides it (the footer line says so)
 // a plot with no measure has no cell level: each point is at least an image's count or share
+// how long contacts or states last, as survival curves (utils/boutDuration.ts)
+const isBouts = computed(() => props.spec.chartTypes.includes('survival'))
 const levels = computed(() => dotLevels(replicateAttrs.value, unitAttrs.value,
-  props.spec.dataSource.granularity === 'track' ? { one: 'track', many: 'tracks' } : { one: 'cell', many: 'cells' })
+  isBouts.value ? { one: 'bout', many: 'bouts' }
+    : props.spec.dataSource.granularity === 'track' ? { one: 'track', many: 'tracks' } : { one: 'cell', many: 'cells' })
   .filter(l => hasMeasure.value || l.value !== 'individual'))
 const canvasUnit = computed<StatUnit>(() => resolveDots(props.canvasStatUnit, levels.value,
   replicate.value ? 'replicate' : DEFAULT_STAT_UNIT))
@@ -317,10 +321,13 @@ const overridesCanvas = computed(() => !!props.ui.statUnit && statUnit.value !==
 const levelOf = (u: StatUnit) => levels.value.find(l => l.value === u) ?? { value: u, label: 'images', one: 'image', many: 'images' }
 // the n drawn, for the footer: per series, when each point is an image, a design unit or a replicate
 const unitNoun = computed(() => { const l = levelOf(statUnit.value); return { one: l.one, many: l.many } })
-const nLabel = computed(() => !canStatUnit.value || statUnit.value === 'individual' ? ''
+const nLabel = computed(() => isBouts.value || !canStatUnit.value || statUnit.value === 'individual' ? ''
   : unitCountLabel((result.value?.series ?? []).map(s => s.n ?? s.points?.length ?? 0), unitNoun.value))
 // the line every export of this plot carries under it: n, what a point is, what the test ran on
-const exportCaption = computed(() => plotCaption({ nLabel: nLabel.value, statUnit: statUnit.value,
+const boutLine = computed(() => (isBouts.value && result.value
+  ? boutNote(result.value, seriesNames(result.value, byImage.value, isTrackFamily(popType.value)),
+             result.value.statUnit === 'image' ? unitNoun.value : null) : ''))
+const exportCaption = computed(() => boutLine.value ? [boutLine.value, stalePopsCaption(result.value?.stalePops)].filter(Boolean).join(' · ') : plotCaption({ nLabel: nLabel.value, statUnit: statUnit.value,
   imageAgg: imageAgg.value, noun: unitNoun.value, test: result.value?.comparisons?.methodNote, cellsBeneath: cellsDrawn.value,
   whole: whole.value, leftOut: leftOut.value, stale: result.value?.stalePops }))
 // one read gives a shared cell to one population; the server ignores this where the populations are pooled
@@ -602,7 +609,7 @@ const hasOpts = computed(() => (groupByOpts.value.length > 0 && !composition.val
   || canStatUnit.value
   || (['histogram', 'bar', 'frequency', 'count'] as ChartType[]).includes(chartType.value))
 // friendly menu labels (the internal ChartType value stays as-is, e.g. 'strip' renders a beeswarm)
-const CHART_LABELS: Partial<Record<ChartType, string>> = { edge: 'along edge', strip: 'beeswarm', stacked100: '100% stacked', trend: 'trend (mean/t)', count: 'count', percent: '% positive' }
+const CHART_LABELS: Partial<Record<ChartType, string>> = { edge: 'along edge', survival: 'survival curve', strip: 'beeswarm', stacked100: '100% stacked', trend: 'trend (mean/t)', count: 'count', percent: '% positive' }
 const chartLabel = (c: ChartType) => CHART_LABELS[c] ?? c
 
 const crossImage = computed(() => !!props.setUid)
@@ -693,7 +700,7 @@ const validCharts = computed<ChartType[]>(() => {
   if (mt === 'categorical' && props.spec.dataSource.composition) COMPOSITION_CHARTS.forEach(c => ok.add(c))
   // heatmap (pooled grid), wave (the same run's grid as lines), count (row count) and edge are
   // measure-independent — always keep them.
-  const v = props.spec.chartTypes.filter(c => ok.has(c) || c === 'heatmap' || c === 'wave' || c === 'count' || c === 'edge')
+  const v = props.spec.chartTypes.filter(c => ok.has(c) || c === 'heatmap' || c === 'wave' || c === 'count' || c === 'edge' || c === 'survival')
   return v.length ? v : props.spec.chartTypes
 })
 watch(validCharts, v => { if (!goneNote.value && !v.includes(chartType.value)) chartType.value = v[0] })
@@ -757,6 +764,26 @@ async function fetchData(isCurrent: () => boolean, signal?: AbortSignal) {
         projectUid: props.projectUid, popType: pt, granularity: 'cell', chartType: 'edge', measure: measure.value,
         series: ownSeries.value.filter(t => t.popType === pt).map(t => ({ valueName: t.valueName, pop: t.pop })),
         ...edgeRequestFields(props.ui, param), ...groupAttrBody(),
+      }
+      applyImageSelector(body)
+      const r = await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
+      if (!isCurrent()) return
+      result.value = r
+    } catch (e) {
+      if (!isCurrent()) return
+      error.value = e instanceof Error ? e.message : String(e); result.value = null
+    }
+    return
+  }
+
+  if (isBouts.value) {
+    if (!hasMeasure.value) { result.value = null; return }     // no contact or state on these images yet
+    try {
+      const pt = ownSeries.value[0].popType
+      const body: Record<string, unknown> = {
+        projectUid: props.projectUid, popType: pt, granularity: 'cell', chartType: 'survival', measure: measure.value,
+        series: ownSeries.value.map(t => ({ valueName: t.valueName, pop: t.pop })),
+        ...statUnitBody(), ...groupAttrBody(),
       }
       applyImageSelector(body)
       const r = await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
@@ -935,12 +962,15 @@ const hasData = computed(() => {
   const r = result.value
   if (!r) return false
   if (r.chartType === 'elbow') return (r.curves?.length ?? 0) > 0
+  if (r.chartType === 'survival') return r.series.some(s => (s.n ?? 0) > 0)
   return r.chartType === 'matrix' ? (r.cells?.length ?? 0) > 0 : r.series.length > 0
 })
 // An interaction matrix reads a `neighbourStats` run, not the ticked populations, so "no data" means
 // the run is missing — name the task that produces it rather than blaming the selection.
 const emptyMessage = computed(() => isEdge.value
   ? (runOptions.value.length ? 'No cells with a distance in this run.' : `No ${props.spec.dataSource.edgeRun!.task} run on these images yet.`)
+  : isBouts.value
+  ? (hasMeasure.value ? 'No bout starts within these tracks.' : 'No contacts or HMM states on these images yet.')
   : imageMetric.value
   ? `No ${imageMetric.value.task} run on these images yet.`
   : runMatrixMode.value === 'interaction'
@@ -982,6 +1012,7 @@ const skippedNote = computed(() => {
   const n = result.value?.nSkipped ?? 0
   return n > 0 ? { text: `${n} image${n === 1 ? '' : 's'} left out`,
                    tip: isEdge.value ? 'No edge run of this name on them'
+                     : isBouts.value ? 'This measure is not on them'
                      : 'Their run of this name was set up differently (structure, populations, bands or null)' } : null
 })
 
@@ -1117,7 +1148,7 @@ async function fetchRawCsv(): Promise<string | null> {
   // a precomputed readout (interaction matrix, HMM state count) has no series — export what it drew
   if (!isPrecomputed.value && !ownSeries.value.length) return null
   if (!crossImage.value && !props.imageUid) return null
-  if (chartType.value === 'heatmap' || chartType.value === 'elbow' || chartType.value === 'wave' || isEdge.value)
+  if (chartType.value === 'heatmap' || chartType.value === 'elbow' || chartType.value === 'wave' || isEdge.value || isBouts.value)
     return result.value ? plotDataToCsv(result.value, csvMeta()) : null
   const byType = new Map<string, SeriesTarget[]>()
   for (const t of perSplit.value.plotted) (byType.get(t.popType) ?? byType.set(t.popType, []).get(t.popType)!).push(t)
@@ -1191,7 +1222,7 @@ function legendFacts(): SummaryLegendFacts | null {
     chart: chartType.value,
     series: r.series.map(s => ({ pop: s.pop, uID: s.uID, n: s.n ?? s.points?.length ?? 0 })),
     pointKind: r.pointIdKind, tracks: r.granularity === 'track' || isTrackFamily(popType.value), statUnit: canStatUnit.value ? statUnit.value : 'individual', imageAgg: imageAgg.value,
-    unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '', whole: whole.value, leftOut: leftOut.value, stale: r.stalePops,
+    unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '', whole: whole.value, leftOut: leftOut.value, stale: r.stalePops, bouts: boutLine.value || undefined,
   }
 }
 defineExpose({ getCsv, getStatsCsv, csvName, exportImage, exportSvg, legendFacts,
@@ -1234,7 +1265,7 @@ if (props.persistKey) {
 const _route = useRoute()
 // the numbers this panel is drawing, as text — what Kiwi reads when the plot is attached
 const plotSummary = computed(() => result.value
-  ? plotSummaryText(result.value, uid => projectStore.imageByUid(uid)?.name ?? uid) : '')
+  ? plotSummaryText(result.value, uid => projectStore.imageByUid(uid)?.name ?? uid, unitNoun.value) : '')
 useVisualPanel(
   () => props.persistKey ?? '',
   () => ({
@@ -1538,7 +1569,7 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
               <option v-for="l in levels" :key="l.value" :value="l.value">{{ l.label }}</option>
             </select>
           </label>
-          <label v-if="canStatUnit && statUnit !== 'individual'" class="sp-pop-row cc-muted"
+          <label v-if="canStatUnit && statUnit !== 'individual' && !isBouts" class="sp-pop-row cc-muted"
                  v-tooltip.top="`How to collapse each ${unitNoun.one} to one point`">
             <span>Per {{ unitNoun.one }}</span>
             <select v-model="imageAgg">
@@ -1762,6 +1793,7 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
                  @auto-override="autoOverrides = $event"
                  @point-click="onPlotPointClick"
                  @point-brush="onPlotPointBrush" />
+      <div v-if="isBouts && hasData" class="sp-bout-count cc-muted cc-fs-xs">{{ boutCountText(result) }}</div>
       <PlotSpinner v-if="showSpinner" label="Loading…" />
       <template v-for="m in summaryMarks" :key="m.markerId">
         <PlotPointOutMark v-if="summaryMarkStyle(m)" :mark="m" :style="summaryMarkStyle(m)!" />
@@ -1839,6 +1871,7 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
 .sp-body { position: relative; flex: 1; min-height: 200px; padding: 8px; overflow: hidden;
   display: flex; flex-direction: column; }
 /* chart takes whatever the in-flow chip strip leaves (PlotChart's root is height:100% on its own) */
+.sp-bout-count { flex: none; padding-top: 4px; }
 .sp-body > .sp-plot { flex: 1 1 0; min-height: 0; height: auto; }
 .sp-msg { display: flex; align-items: center; justify-content: center; height: 100%; padding: 12px; }
 </style>

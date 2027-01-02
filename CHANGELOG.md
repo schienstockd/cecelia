@@ -23,6 +23,9 @@ These change results when old work is re-run or re-opened:
 - **Split into tissues** finds a dim section beside a saturated speck and a tiny faint one, and ignores a steady ramp in the light. Re-run affected slides.
 - **Distance to region edge** rarely counts the image border as an edge between sparse cells, and leaves out thin layers of other cells there. Distances were too short: re-run.
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
+- **Tracking movies of 3, 103, 203, … frames** links the last frame too. Its cells had no track, and 3-frame movies got none at all. Re-run tracking on those.
+- **Tracking keeps to Allowed gap**: a longer gap splits the track; up to 5 missed frames got through before. Re-run tracking; raise it if tracks split too much.
+- **Tracking 2D movies** keeps a moving cell's track over missed frames, up to Allowed gap. It split at the first one, giving more, shorter tracks. Re-run tracking on 2D movies.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
 - **Neighbour graph** links cells in frames with few cells. They got none (for kNN, k cells or fewer). Re-run it on sparse movies, then the steps reading it.
@@ -65,6 +68,7 @@ These change results when old work is re-run or re-opened:
 - **Step through track flags in the viewer**: Previous / Next in Edit → Tracks opens each with the right tool. *Update measures* says how many it would lose.
 - **One cell tracked twice** is flagged: two tracks that stay within a cell width of each other, usually a cell in pieces. *Remove track* takes the extra one away.
 - **Plots per mouse warn about images that lack a population**, as its mean then covers other images. *Shared images only* leaves them out; Find leads uses it.
+- **Bout duration** (Behaviour, Analysis board): how long contacts or HMM states last, counting those the movie cut off. Cluster tracks takes them under *Bouts*.
 - **Drift correction warns** when Trajectory smoothing left fast motion, such as breathing, in the movie.
 
 ### Changed
@@ -84,6 +88,9 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Claude's run and scratch tools start in an installed release.** They only started in a development checkout.
+- **`pixi run chat` works in an installed release.** Its file was missing from the download.
+- **The Methods report and leads** can name cell and track measures in an installed release. A file they read was missing from the download.
 - **Movie title cards show a colour bar** when the movie is coloured by a measure such as speed. They didn't say what the colours meant (#3145).
 - **Saved channel colours come back when you open an image**, those from older (napari) projects and those you picked. With Distinct colours on, the viewer showed its own (#3307).
 - **Population positions exported from a dark theme** has dark axis names and grey cells. They were nearly invisible on white (#2988).
@@ -108,7 +115,7 @@ These change results when old work is re-run or re-opened:
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
 - **Chain: the step after Branching** gets the segmentation Branching read, not the branch network's name. Check that step in chains you already saved.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
-- **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
+- **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says. Runs from this release on keep to Allowed gap.
 - **Cluster cells, tracks and regions, and Motif discovery, say that one large group can split into several**, which is likely when it holds most of the data. Results are unchanged.
 - **Methods text for Neighbour graph** says links stay within a frame, and for runs before this version, which small frames got none. Check any Methods section written from it.
 - **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division.
@@ -120,6 +127,8 @@ These change results when old work is re-run or re-opened:
 - **Chain from history leaves hand corrections out**: they named one image's cells and tracks, and were copied into the chain for every image.
 - **Methods report counts only the corrections still in your data**: edits a later segmentation or tracking replaced were counted too. Export again (#3204).
 - **Methods report no longer describes old runs with today's method**: what has changed since is left out, or only the run's settings are listed. Export again (#3224).
+- **Track UMAP coloured by a per-track average** was empty. The cluster heatmap shows 0, not a gap, for a state an image lacks.
+- **Cluster tracks on motifs** counts an image without any motif as 0. Its tracks were left out; run it again if you had such images.
 - **Methods parameter table** no longer lists untouched settings of a repeatable group (Cellpose models, AF correction channels) as changed. Export again to update an older report (#2980).
 - **Redrawing a gate marks Cluster tracks results out of date** when they used that population's share. Applies to runs made from now on.
 - **Shape measures with few values** (Euler number) plot as amounts also when the first image or segmentation was measured without them.

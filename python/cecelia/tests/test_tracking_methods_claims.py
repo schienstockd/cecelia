@@ -63,14 +63,32 @@ class LinkingTest(unittest.TestCase):
                   for over in ({}, {'accuracy': 1.0}, {'probToAssign': 0.99})]
         self.assertEqual(joined, [False, True, True])
 
-    def test_only_joining_bridges_a_missed_frame_in_2d(self):
-        """5 µm a frame, one frame missed: the joining step is out of reach at 2 µm."""
+    def test_linking_bridges_a_missed_frame_in_2d_too(self):
+        """5 µm a frame, one frame missed: the joining step is out of reach at 2 µm (#3403)."""
         cell = [(t, 5.0 * (t - 10), 0.0) for t in range(21) if t != 10]
         frames = [t for t in range(21) if t != 10]
         self.assertEqual(_tracks(cell, 21, distThresh=2)[0], [frames])
-        self.assertEqual(_tracks(cell, 21, two_d=True, distThresh=2)[0], [frames[:10], frames[10:]])
-        slow = [(t, x / 5, y) for t, x, y in cell]
-        self.assertEqual(_tracks(slow, 21, two_d=True)[0], [frames])         # joined afterwards
+        self.assertEqual(_tracks(cell, 21, two_d=True, distThresh=2)[0], [frames])
+
+    def test_every_frame_is_linked(self):
+        """btrack stops one frame early when a step ends just before the last frame: 3, 103, 203, … frames."""
+        for n in (3, 4, 103, 104, 203):
+            for two_d in (False, True):
+                with self.subTest(frames=n, two_d=two_d):
+                    cell = [(t, float(t % 5), 0.0) for t in range(n)]
+                    self.assertEqual(_tracks(cell, n, two_d=two_d, minTimepoints=3)[0], [list(range(n))])
+
+    def test_a_cell_missed_just_before_the_last_frame_keeps_its_track(self):
+        """A step that ends early drops the predicted positions, so a steady cell came out as two tracks."""
+        for n in (12, 103):
+            with self.subTest(frames=n):
+                seen = [t for t in range(n) if t not in (n - 3, n - 2)]
+                cell = [(t, 12.0 * (t - n / 2), 0.0) for t in seen]
+                self.assertEqual(_tracks(cell, n, distThresh=1)[0], [seen])
+
+    def test_no_cells_give_no_tracks(self):
+        none = pd.DataFrame({k: np.array([]) for k in ("t", "x", "y", "z", "label_id")})
+        self.assertEqual(len(BayesianTrackingUtils(_DEFAULTS, _Log())._track(none)), 0)
 
     def test_prob_to_assign_of_1_tracks(self):
         """btrack rejects a probability of 0 and then aborts the process, so 1 stays above it (#3437)."""
@@ -88,6 +106,29 @@ class LinkingTest(unittest.TestCase):
         self.assertEqual(_tracks(jump, 20, maxSearchRadius=50, probToAssign=highest)[0], [list(range(20))])
 
 
+class AllowedGapTest(unittest.TestCase):
+    """No track misses more frames than `maxLost`, which btrack alone does not hold to
+    (`test_tracking_max_lost.py`): a longer gap is cut, and joining does not put it back."""
+
+    def _pieces(self, lost, missed, **over):
+        cell = [(t, float(t), 0.0) for t in range(40) if not 15 <= t < 15 + missed]
+        return len(_tracks(cell, 40, maxLost=lost, **over)[0])
+
+    def test_a_gap_over_the_setting_splits_the_track(self):
+        for lost in (1, 2, 3, 4):
+            for missed in range(1, 7):
+                with self.subTest(allowed=lost, missed=missed):
+                    self.assertEqual(self._pieces(lost, missed), 1 if missed <= lost else 2)
+
+    def test_time_threshold_does_not_reach_past_it(self):
+        self.assertEqual(self._pieces(1, 2, timeThresh=10), 2)
+        self.assertEqual(self._pieces(7, 7, timeThresh=10), 1)      # past btrack's own 5, by joining
+
+    def test_a_shorter_time_threshold_still_holds(self):
+        u = BayesianTrackingUtils({**_DEFAULTS, 'maxLost': 5, 'timeThresh': 2}, _Log())
+        self.assertEqual(u.time_thresh, 2)
+
+
 class JoiningTest(unittest.TestCase):
     """A join wins when exp(-d / lambda_link) beats ending one track and starting the other, each
     exp(-min(distance to the edge, theta_dist) / lambda_dist): with equal lambdas, when d is under the
@@ -97,7 +138,7 @@ class JoiningTest(unittest.TestCase):
         # linking can't cross 8 frames, so only the joining step can
         x = -_FAR + edge
         rows = [(t, x, 0.0) for t in range(10, 20)] + [(t, x, float(d)) for t in range(27, 40)]
-        return len(_tracks(rows, 50, **{'distThresh': 40, 'timeThresh': 8, **over})[0]) == 1
+        return len(_tracks(rows, 50, **{'distThresh': 40, 'timeThresh': 8, 'maxLost': 7, **over})[0]) == 1
 
     def test_far_from_the_edge(self):
         self.assertEqual([self._joined(d) for d in (9, 11)], [True, False])
@@ -119,12 +160,12 @@ class BranchingTest(unittest.TestCase):
             + [(t, 0.0, 9.0) for t in range(27, 40)])
 
     def test_two_starts_near_an_end_are_a_division(self):
-        tracks, out = _tracks(self.ROWS, 50, timeThresh=8, trackBranching=True)
+        tracks, out = _tracks(self.ROWS, 50, maxLost=7, timeThresh=8, trackBranching=True)
         self.assertEqual(len(tracks), 3)
         self.assertEqual(sorted(out.groupby("track_id").generation.first()), [0, 1, 1])
 
     def test_without_branching_the_nearer_one_is_joined(self):
-        tracks, out = _tracks(self.ROWS, 50, timeThresh=8)
+        tracks, out = _tracks(self.ROWS, 50, maxLost=7, timeThresh=8)
         self.assertEqual([len(t) for t in tracks], [24, 13])
         self.assertEqual(set(out.generation), {0})
 

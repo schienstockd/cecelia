@@ -29,6 +29,17 @@ describe('plotSummaryText', () => {
     const bar = { chartType: 'bar', measure: 'm', series: [{ pop: 'B/qc', value_name: 'B', n: 5, value: 12.5, sd: 2 }] } as unknown as PlotDataResponse
     expect(plotSummaryText(bar)).toContain('n=5 mean=12.50 sd=2.00')
   })
+  it('a survival curve says its median or that it was not reached, and what was left out', () => {
+    const curve = { unit: '', time: [], survival: [], atRisk: [], events: [], cutAt: [6], median: null, followed: 6, n: 2 }
+    const r = { chartType: 'survival', measure: 'flow.cell.contact#dc./qc', series: [
+      { pop: 'T/a', value_name: 'T', n: 2, nLeftOut: 3, median: null, followed: 6, boutCurves: [curve] },
+      { pop: 'T/b', value_name: 'T', n: 4, nLeftOut: 0, median: 3, followed: 8, boutCurves: [{ ...curve, median: 3, n: 4 }] },
+    ] } as unknown as PlotDataResponse
+    const t = plotSummaryText(r)
+    expect(t).toContain('T/a | all | - | median not reached by 6 min (2 bouts, 3 left out: start not seen)')
+    expect(t).toContain('T/b | all | - | median 3 min (4 bouts)')
+    expect(t).not.toContain('q1=')
+  })
   it('says which populations were picked before their clustering was re-run', () => {
     const r = { chartType: 'boxplot', measure: 'm', series: [box('B', 'x', 3, 5)] } as unknown as PlotDataResponse
     expect(plotSummaryText(r)).not.toContain('re-run')

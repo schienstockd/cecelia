@@ -253,9 +253,10 @@ _channel_index(varname::AbstractString) =
 
 # An intensity column, or a per-track aggregate of one (`mean_intensity_0.mean`), split into the
 # column's prefix (`nuc_mean_intensity_`), its channel index and the aggregate suffix (`.mean`, or "").
-# An aggregate is one of `_TRACK_NUM_AGG_SUFFIXES` (track_props.jl) — never any dotted tail.
+# An aggregate is one of `_TRACK_NUM_AGG_SUFFIXES` (track_props.jl) or `_TRACK_BOUT_SUFFIXES`
+# (track_bouts.jl) — never any dotted tail.
 _agg_suffix(c::AbstractString) =
-    (i = findfirst(s -> endswith(c, s), _TRACK_NUM_AGG_SUFFIXES); i === nothing ? "" : _TRACK_NUM_AGG_SUFFIXES[i])
+    (all_ = (_TRACK_NUM_AGG_SUFFIXES..., _TRACK_BOUT_SUFFIXES...); i = findfirst(s -> endswith(c, s), all_); i === nothing ? "" : all_[i])
 function _split_channel_column(c::AbstractString)
     i = _channel_index(c)
     i === nothing || return (head = replace(c, r"\d+$" => ""), idx = i, tail = "")

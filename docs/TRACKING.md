@@ -127,8 +127,8 @@ creates a track by hand (see correction, below) must follow that convention; wri
   frame to frame under `maxSearchRadius` (per STEP). Then
   `tracker.optimize()` runs the global hypothesis optimiser, which **joins finished track
   ends** under `distThresh` / `timeThresh` / `thetaDist` / `lambdaDist`. `maxSearchRadius`
-  and `maxLost` are not consulted there. The optimiser runs with **no time limit**, on
-  purpose: a GLPK timeout returns the tracks unmerged, so a limit would make results depend
+  is not consulted there, and `maxLost` only as the cap on `timeThresh` (below). The optimiser runs
+  with **no time limit**, on purpose: a GLPK timeout returns the tracks unmerged, so a limit would make results depend
   on machine speed.
 
   **What bounds it instead is a COUNT (`_check_join_load`).** btrack offers each track end
@@ -159,15 +159,17 @@ creates a track by hand (see correction, below) must follow that convention; wri
     tracker. (Open: on that run a single-frame jump was still reported by eye across two
     consecutive frames, which the cell table does not contain — check the viewer's track
     geometry rather than the params.)
-  * **`maxLost` does not bound the gaps you end up with, not even in linking.** btrack 0.7.0
-    passes `max_lost` to each track's constructor, which never stores it
-    (`btrack/src/tracklet.cc`, `Tracklet::Tracklet`), so every track lives through up to 5 missed
-    frames, the `MAX_LOST` in `btrack/include/defs.h`. On macOS it bridges further: after 4 missed frames, a cell 12 µm away stays one track there and becomes two on Linux and Windows (#3462). The setting only shapes the match score: it
-    halves after `max_lost` missed frames (`PROB_ASSIGN_EXP_DECAY`). One made-up cell: `maxLost` 1
-    bridges 2 missed frames, 3 bridges 4, 5 bridges 4 or 5, 10 bridges 5. Then the optimiser joins track ends up
-    to `timeThresh` frames and `distThresh` apart. The Methods sentence states the setting, the 5-frame ceiling and the joining limits;
-    `python/cecelia/tests/test_tracking_max_lost.py` fails when btrack fixes it, which is when the
-    sentence and the setting's tip change back.
+  * **btrack does not hold to `maxLost`; Cecelia does.** btrack 0.7.0 passes `max_lost` to each
+    track's constructor, which never stores it (`btrack/src/tracklet.cc`, `Tracklet::Tracklet`), so every
+    track lives through up to 5 missed frames, the `MAX_LOST` in `btrack/include/defs.h`. On macOS it
+    bridges further: after 4 missed frames, a cell 12 µm away stays one track there and becomes two on
+    Linux and Windows (#3462). In btrack the setting only shapes the match score, which halves after
+    `max_lost` missed frames (`PROB_ASSIGN_EXP_DECAY`). So `_track` cuts every track, steady or not, where
+    more than `maxLost` frames are missed (`cut_long_steps`, `max_gap`), and lowers `timeThresh` to
+    `maxLost` + 1 so joining can't put the gap back ✓ (#3393). Over 5 missed frames only joining
+    reaches, within `timeThresh` and `distThresh`. Runs before 0.2.16 kept the longer gaps, and their
+    Methods sentence still says so. `test_tracking_max_lost.py` fails when btrack fixes it, which is when
+    the cut may go.
 
   **Steps over missed frames.** btrack moves a track with no detection along at its last speed, for up to 5
   frames, and measures `maxSearchRadius` from that predicted position. A new cell near it was taken
@@ -204,9 +206,12 @@ creates a track by hand (see correction, below) must follow that convention; wri
   * **The search radius** is measured from the track's last position, or the predicted one during a gap.
     A detection beyond it whose best track is still open gets neither that track nor a new one in that
     frame. This needs a radius under about 17 µm, so intervals under about 13 s.
-  * **2D images: a missed frame ends the track of a moving cell while linking ✓** (#3403). Joining can
-    reconnect it, within `distThresh`; `maxGapMin` can't ✓.
-  * **The last frame is not linked** in movies of 3, 103, 203, … frames (#3404).
+  * **2D images link over missed frames as 3D ones do ✓.** btrack drops an unseen track whose predicted
+    position is outside the volume, and cells all at one z leave it no depth, so `_track` sets the volume
+    from x and y only and btrack uses its own depth for 2D. Before 0.2.16 a missed frame ended a moving
+    cell's 2D track, and only joining could reconnect it (#3403).
+  * **Every frame is linked ✓.** btrack stops one frame early when a step ends just before the last frame;
+    `_link_every_frame` takes one step over the whole movie and one more.
   * **A join** is made when d / `lambdaLink` is under (e₁ + e₂) / `lambdaDist`, with d the distance and
     e₁, e₂ how far the end and the start are from the edge, each at most `thetaDist` ✓. At the defaults
     that is under 10 µm, and less near the edge, so raising `distThresh` alone adds no joins: raise
@@ -421,6 +426,54 @@ Z-stack, so the approach index divides by the 3D path length, and the approach s
 also when speed and the other measures are in the XY plane. If the pixel size changed since the contacts run
 (its run-log `env.scale`; `old_scale_distances`), the approach columns are left out with a QC finding
 (`tracking.approach_old_scale`) until contacts are run again. A contacts run the log has no scale for is used as is.
+
+### Bouts — how often and how long a cell stays in contact, or in a state (`track_bouts.jl`)
+
+A **bout** is one uninterrupted stretch of a track inside a contact flag or an HMM state. Per track:
+`{m}.nBouts`, `.boutMean`, `.boutMax` and `.nCensored` for a flag, `{m}.{level}.nBouts` … for a state.
+Computed on read, never stored, and only when a caller names one (`track_props(…; bouts = […])`; `pop_df` passes
+the bout columns it was asked for).
+
+- **Length** is the number of frames from the first to the last × the frame interval, in minutes, bridged frames
+  included. A contact seen in one frame lasts one frame.
+- **Seen start and end.** The bout holding the track's first measured frame has no seen start, the one holding its
+  last no seen end. Such a bout is censored: it lasted at least that long. `nBouts`, `boutMean` and `boutMax` count
+  it at the length seen; `nCensored` says how many there are.
+- **The tracked cell was missed** (no cell, or no value in that frame): bridged, however long. The tracker already
+  decided how long a gap a track may have.
+- **No distance in the frame.** `contact#<target>` is stored as 0 there, although nothing was measured, so a flag's
+  bouts also read `min_distance#<target>` and `contact_id#<target>`. Contacts up to 1 min apart are one bout
+  (`BOUT_GAP_MIN`, converted to frames as the tracker's *Allowed gap* is: 3 such frames at 15 s a frame, 1 at 30 s,
+  never fewer than 1). What a longer stretch means depends on why there is no distance:
+  - *No target in the frame* (`BOUT_NO_TARGET`): no cell of the table has a distance there, or only to this very cell.
+    Nobody knows whether the contact went on, so the bout's end is unseen, and a bout right after it has its start unseen.
+  - *A target, but no distance to it* (`BOUT_FAR`): other cells have one there. *Cell contacts (meshes)* looks 50 µm
+    around a cell, so this one was further away, or got no surface. A longer stretch of it was outside: the bout's end is seen.
+  - Where every cell is further away than 50 µm, the frame reads as one without a target.
+- **A stretch with both kinds** (cell missed, and no distance): only the frames without a distance count towards that minute.
+- **States.** A frame without an HMM state is not measured, so it is bridged.
+- **Motifs have no bouts.** Motif discovery marks the best-matching windows of one length, which can overlap. A run of
+  one motif is one window, several merged or a piece of one, so its length follows *Window* and *Top K motifs*.
+- **A track never inside** has 0 bouts and no length (NaN). A track the flag was never measured on has NaN bouts.
+
+**Cluster tracks** takes them as `bouts:<measure>` (`bout_features.jl`): number, mean and longest. Two differences there:
+a track never inside gets 0 min, since clustering leaves out a track with a missing value (the cluster heatmap and the UMAP
+colours read it the same way), and `nCensored` is not
+offered, as it says where the movie ended rather than what the cell did.
+
+**The bout-duration plot** (`plotting/bout_duration.jl`, [`PLOTS.md`](PLOTS.md)) draws Kaplan-Meier curves (Kaplan & Meier
+1958, doi:10.1080/01621459.1958.10501452; `km_curve`): the share of bouts still running after each time. A bout whose end
+was not seen counts as running until then. One whose start was not seen has no known length to enter at, so it is left out
+and counted. The median is the first time at most half are still running; if the curve never gets there it is **not
+reached**, and the plot gives the longest time followed instead. Two limits:
+- It cannot see past the longest time followed, so contacts that last as long as the movie give "not reached".
+- It assumes a cell that is lost would have stayed as long as the others. Cells near the border of the field are lost
+  sooner, so where long contacts sit at the border the curve reads short.
+
+Beltman et al. 2009 (doi:10.1016/j.jim.2009.05.013) treat the same problem by fitting a duration distribution to all
+contacts, those already running included. That needs a distribution to be chosen, and is not done here.
+
+Pinned by `app/test/suite/track_bouts.jl`, `bout_duration.jl` and, on planted encounters, `harness_bouts.jl`.
 
 ### Track measure definitions
 

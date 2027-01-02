@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 
 from cecelia.effectiveness.attribution import FOOTER   # on the path: `check_commit_recital.py` loads this
-from cecelia.effectiveness.public_text import CLOSES, CODE_SPAN, ISSUE_REF
+from cecelia.effectiveness.public_text import CLOSES, ISSUE_REF
+from cecelia.utils.github_text import CODE_SPAN
 
 AIM_WORDS, MAX_WORDS = 120, 150
 #: Free words on each fixed issue's line, so a PR fixing eight still has room for `Not checked:`. As `auto_fix.SAID_WORDS`.

@@ -50,7 +50,7 @@ import run_record  # noqa: E402
 import score  # noqa: E402
 import trace_view  # noqa: E402
 from cecelia.effectiveness import claude_cli  # noqa: E402
-from cecelia.effectiveness.proc_tree import exit_on_sigterm, kill_tree, popen_tree  # noqa: E402
+from cecelia.utils.proc_tree import exit_on_sigterm, kill_tree, popen_tree  # noqa: E402
 from cecelia.utils import vn_versioning  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 from cecelia.utils.loopback import default_base_url  # noqa: E402

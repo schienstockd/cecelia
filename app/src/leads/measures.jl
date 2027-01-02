@@ -47,13 +47,13 @@ const LEAD_MEASURE_RULES = LeadMeasureRule[
 
 The family of one measure column and the families it is computed from; `nothing` when the table doesn't
 know it. A per-track aggregate (`area.mean`) is its cell measure, and an aggregate that adds up over the
-track (`.sum`) also grows with the track. `channels` are the images' channel names: an intensity column is
+track (`.sum`) also grows with the track, and so do bouts: more of them fit, and longer ones, in a longer track. `channels` are the images' channel names: an intensity column is
 known by its channel, whatever compartment or correction it is prefixed with (`CD4`, `nuc_CD4`, `af_CD4`).
 """
 function lead_measure_family(col::AbstractString; channels = ())
     tail = _agg_suffix(col)
     base = String(chopsuffix(col, tail))
-    also = tail == ".sum" ? [LEAD_DURATION] : String[]
+    also = tail == ".sum" || is_track_bout_col(col) ? [LEAD_DURATION] : String[]
     for r in LEAD_MEASURE_RULES
         occursin(r.pattern, base) &&
             return (; family = replace(base, r.pattern => r.family), from = vcat(r.from, also))

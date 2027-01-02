@@ -89,7 +89,9 @@ function clustering_features_pooled(img::CciaImage, value_name::AbstractString,
             # `x.mean` there, NaN for the rest. Forcing the kind here would hand the medoid values the
             # clustering never saw.
             frame = track_props(sib_img; value_name = vn,
-                                cell_measures = track_aggregate_measures(sib_img, vn, feats))
+                                cell_measures = track_aggregate_measures(sib_img, vn, feats),
+                                bouts = track_bout_cols(feats))
+            bouts_as_features!(frame, feats)
             "track_id" in names(frame) ||
                 error("clustering_features_pooled: no tracks for $(uid)/$(vn)")
             add_pop_fraction_cols!(frame, sib_img, vn, feats; key = :track_id)   # shares: not in track_props
@@ -98,8 +100,10 @@ function clustering_features_pooled(img::CciaImage, value_name::AbstractString,
             # Tag origin, and fill missing features with NaN so vcat aligns.
             frame[!, :_uid] .= uid
             frame[!, :_value_name] .= vn
-            for f in feats
-                Symbol(f) in propertynames(frame) || (frame[!, Symbol(f)] .= NaN)
+            gone = String[f for f in feats if !(Symbol(f) in propertynames(frame))]
+            zero_share = _zero_share_cols(sib_img, vn, gone)     # a state no cell here is in: clustered as 0
+            for f in gone
+                frame[!, Symbol(f)] .= f in zero_share ? 0.0 : NaN
             end
             push!(frames, frame)
         end

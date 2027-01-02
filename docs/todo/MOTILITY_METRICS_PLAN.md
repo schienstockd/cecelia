@@ -1,8 +1,10 @@
 # Motility metrics from the Pizzagalli / Cabini / Wortel review — plan
 
 > **Status: in progress (2026-10-31).** P0 done; P1 (#1862), P4 (#1865) and P2 (#1868) merged;
-> P3 not started — scope grew, see *P3 — what building it actually takes*. P5 (behaviour around a
-> contact) added 2026-12-31. Build order: P3a, then P5, then P3b. Plan branch history:
+> P3a built (2026-12-31; rules in `docs/TRACKING.md` → *Bouts*) without Decision 1b and without motifs: a motif's
+> run is made of windows of a set length, so it follows *Window* and *Top K motifs*, not the cell (agreed 2027-01-02). P3b not started.
+> P5 (behaviour around a contact) added 2026-12-31. Build order: P5, P3c (contacts per
+> partner, Decision 1b), P3b. Plan branch history:
 > `docs/motility-metrics-plan`.
 
 ## Goal
@@ -54,7 +56,7 @@ No bouts anywhere. Decision 1b makes these first-class.
    population (`live.cell.speed < 2 µm/min`, gated by the user) carries the threshold. The measure is
    the generic **dwell** summary of a per-cell flag or state per track: fraction of time, number of
    bouts, mean and longest bout (minutes), and censoring counts. The same summary gives **contact
-   bouts** (`contact#<target>`), and **HMM / motif state dwell** (the state column) — three users,
+   bouts** (`contact#<target>`), and **HMM state dwell** (the state column; not motifs, see *Status*) — three users,
    so one implementation (rule of three). Follows the "question in the population" rule; folds in
    the BEHAV3D audit's run-length takeaway; supersedes `BEHAVIOUR_READOUT_PLAN.md` P2's arrest item
    and its open question 4. The fraction alone already exists: `track_props` gives
@@ -63,8 +65,9 @@ No bouts anywhere. Decision 1b makes these first-class.
    gives partner-blind bouts: a T cell sliding DC1→DC2 without letting go is one bout, and per
    partner it is two. Partner identity = `contact_id#<target>` (a label) → the partner's `track_id`.
    Add `nPartners` and `timePerPartner` (min) next to the dwell columns, and leave them out when the
-   target is untracked. Caveat to document: `contact_id` holds only the NEAREST partner, so
-   simultaneous contacts flicker and fragment per-partner bouts. Decision 5 has the same caveat.
+   target is untracked. `contact_id` holds only the NEAREST partner, so simultaneous contacts would
+   flicker and fragment per-partner bouts: P3c stores every partner in range. Decision 5 has the
+   nearest-only caveat.
 2. ✋ **Tracklets = per-cell window columns, window in MINUTES.** **Built with a TRAILING window**, which
    ends at its cell: a centred one covers a different span at different frame rates
    (`app/src/tracking/track_windows.jl`). The centred wording below is the original proposal.
@@ -105,7 +108,7 @@ No bouts anywhere. Decision 1b makes these first-class.
    (`{m}.mean/.median/…` for numeric, `{m}.{cat}` frequency for categorical). It is the source for
    track gating and per-track plots, and it never goes stale. Dwell becomes a third aggregate family
    there: for a 0/1 flag (`contact#`, `is.aggregate`) and for each category of a categorical column
-   (`hmm.state`, `motif.class`) it adds `{m}[.{cat}].nBouts / .boutMean / .boutMax / .nCensored`.
+   (`hmm.state`, not `motif.class`) it adds `{m}[.{cat}].nBouts / .boutMean / .boutMax / .nCensored`.
    Bout lengths are in minutes, so the frame interval has to reach `track_props`. The suffixes are
    registered next to `_TRACK_NUM_AGG_SUFFIXES` so `track_aggregate_base` keeps inverting the
    names. **Arrest** needs population membership as a per-cell flag. ✋ Either `track_props` gains a
@@ -141,8 +144,8 @@ No bouts anywhere. Decision 1b makes these first-class.
      frame can be a real absence, and unlimited bridging would join two contacts minutes apart. A longer
      stretch ends the bout as end-censored, and an in-frame straight after it starts a start-censored one.
    - A missing detection of the **tracked cell** stays as Q5 has it: bridged, whatever its length, because
-     the tracker made it one track. Such gaps are not short by rule: btrack links through up to 5 missed
-     frames whatever `maxLost` says, and joining track ends follows `timeThresh` (`docs/TRACKING.md`).
+     the tracker made it one track. Such gaps are at most Allowed gap in tracks made from 0.2.16 on; older
+     tracks can hold longer ones, as can tracks joined by hand (`docs/TRACKING.md`).
    - A bout is **start-censored** when it holds the track's first measured frame and **end-censored**
      when it holds the last (or a target-free stretch over the limit cut it). `nCensored` counts bouts with either.
    - `boutMean` and `boutMax` use observed lengths, censored bouts included, so both are lower bounds
@@ -265,11 +268,44 @@ The plan treated P3 as "a suffix family in `track_props`". Reading the read path
    channels endpoint to list dwell columns for flag/categorical obs, and the axis picker to show them
    (`frontend/src/utils/measureGroups.ts` grouping). Arrest via a gated population (answered Q2) adds
    population membership as flag columns (`pop_membership_fetch`) and a picker entry per population.
-Split into P3a (1 + 2 + clustering-picker exposure, contacts/HMM/motif, and the Kaplan–Meier plot of
+Split into P3a (1 + 2 + clustering-picker exposure, contacts and HMM states, and the Kaplan–Meier plot of
 Decision 9) and P3b (gate-axis picker + population-membership flags for arrest). P3b changes the gating
 UI — needs the maintainer's eyes. Since then `popfrac:<path>` (`track_pop_fractions`,
 `tracking/track_classes.jl`) has shipped a track's share of cells in a population, so P3b reuses its
 membership read and adds only the bouts.
+
+#### P3c — contacts per partner (Decision 1b, after P5)
+Asked for 2027-01-02. P3a counts a cell sliding from one target to the next as one contact; this follows
+each partner (the target's `track_id`) on its own.
+1. **Every partner in range, not the nearest.** `contact_id#` holds the nearest target only, and on seven
+   B and T cell movies 32 of 116 contacts had more than one partner, 17 of them returning to an earlier
+   one: split on the nearest, a swap between two held targets reads as contacts that ended. So
+   `cellContacts` and `contactsMeshes` also store, per cell and frame, every target within the contact
+   distance (mesh route: overlapping counts, as in `contact#`), with its segmentation and `track_id` **at
+   run time**. Labels joined later would point at other cells once the target is segmented again.
+   Contacts run before this lack the list: the measures are not offered until the task is run again.
+2. **Store**: a pairs file beside the cell table (an obs column holds one number per cell). First check
+   whether the neighbour graph's format serves (`save_graph`, `spatial_graph_edges`); its radius mode is
+   the points route's list, the mesh route's surface distances are not in it. Names, clearing and run
+   delete live in `contact_targets.jl`.
+3. **Bouts**, on `track_bouts`: a partner is (segmentation, `track_id`), and its bout ends when it is seen
+   out of range, whoever is nearest. A partner not detected in a frame follows P3a's rule for a frame
+   without a target: bridged up to 1 min, after that the end is unseen.
+4. **Outputs**: `nPartners`; `timePerPartner` (min) = the mean over partners of each one's own contact
+   time, not the total ÷ partners used in old R; and a *per partner* choice on the bout-duration plot
+   (bouts with two partners may overlap). Not offered where the target is untracked. Partners in range
+   without a track are left out and their share shown; a partner whose track breaks counts twice
+   (documented).
+5. **Files**: both contact tasks, `contact_targets.jl`, `mesh_utils.py` (an all-in-range search),
+   `track_props.jl`, `track_bouts.jl`, `bout_duration.jl` + its definition, `docs/TRACKING.md`; label →
+   `track_id` through `_tracked_label_ids`.
+6. **Planted tests** (`pixi run test-harness`): a slide from one target to the next gives two; two targets
+   held for 10 min with the nearest swapping give two whole contacts and 10 min per partner; the same
+   label and `track_id` in two pooled segmentations stay two partners; a partner gap within and over the
+   limit; the target segmented again leaves the values unchanged.
+
+Look at it on a tight contact distance: at 30 µm between centres 84 of those 116 contacts were already
+running at the track's start, at 10 µm 21 of 49.
 
 ### P4 — approach toward a target
 Decision 5. `trackMeasures` writes per-cell `approach#<target>` and the per-track index for each

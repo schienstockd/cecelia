@@ -332,14 +332,14 @@ async function editTracks(page, e) {
     await bar.getByText('Update measures').waitFor({ timeout: 30000 })
   }
   const total = Number((await flags.innerText()).match(/(\d+)(?: to check|$)/m)?.[1] ?? 0) || 500
-  const there = new RegExp(`Track ${e.flag} stays on track ${e.on}:`)
+  const there = `Track ${e.flag} jumps here`
   let at = false
   for (let i = 0; i < total && !at; i++) {
     await flags.locator('[aria-label="Previous"]').click({ timeout: 10000 })
     await page.waitForTimeout(80)
-    at = there.test(await page.locator('.vw-edit-hint').innerText().catch(() => ''))
+    at = (await page.locator('.vw-edit-hint').innerText().catch(() => '')).includes(there)
   }
-  if (!at) throw new Error(`viewer: no flag that track ${e.flag} stays on track ${e.on}`)
+  if (!at) throw new Error(`viewer: no flag that track ${e.flag} jumps`)
   await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
 }
 
@@ -350,6 +350,19 @@ async function runAction(page, act) {
   else if ('press' in act) await page.keyboard.press(act.press)
   else if ('select' in act) await loc(page, act.select).selectOption({ label: act.option }, { timeout: 10000 })
   else if ('waitFor' in act) await loc(page, act.waitFor).waitFor({ state: 'visible', timeout: 15000 })
+  else if ('lasso' in act) {
+    const dots = page.locator(selector(act.lasso)[0])
+    await dots.first().waitFor({ state: 'visible', timeout: 15000 })
+    const b = await dots.evaluateAll(els => {
+      const r = els.map(e => e.getBoundingClientRect())
+      return [Math.min(...r.map(x => x.left)), Math.min(...r.map(x => x.top)), Math.max(...r.map(x => x.right)), Math.max(...r.map(x => x.bottom))]
+    })
+    const [l, t, r, d] = [b[0] - 2, b[1] - 4, b[2] + 4, b[3] + 2]
+    await page.mouse.move(l, t)
+    await page.mouse.down()
+    for (const [x, y] of [[r, t], [r, d], [l, d], [l, t]]) await page.mouse.move(x, y, { steps: 8 })
+    await page.mouse.up()
+  }
   else if ('unpress' in act) {
     const t = loc(page, act.unpress)
     if (/\bcc-btn-on\b/.test((await t.getAttribute('class', { timeout: 10000 })) ?? '')) await t.click({ timeout: 10000 })
@@ -449,9 +462,13 @@ function coveredBy(el) {
 async function capture(browser, a, shot, fixture, out, b, theme) {
   const vp = { width: shot.windowWidth ?? VIEWPORT.width, height: shot.height ?? VIEWPORT.height }
   const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: SCALE })
-  const page = await ctx.newPage()
   const errors = []
-  page.on('pageerror', e => errors.push(String(e).slice(0, 200)))
+  const tab = async () => {
+    const p = await ctx.newPage()
+    p.on('pageerror', e => errors.push(String(e).slice(0, 200)))
+    return p
+  }
+  let page = await tab()
   const problems = []
   try {
     await signIn(page, a.base, a.configDir)
@@ -468,12 +485,16 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     if (shot.stored) await page.evaluate(o => { for (const k in o) localStorage.setItem(k, o[k]) }, shot.stored)
     // the name the instance shows, as doc-fixture measured it (the spec's is what a copy is renamed to)
     const name = shot.image ? fixture?.facts?.[`${shot.project}.${shot.image}.name`] ?? b.fixture.projects[shot.project].images[shot.image] : undefined
-    if (shot.viewer) await viewerReady(page, a.base, proj.uid, image, { ...shot.viewer, name }, problems)
-    else if (shot.route) await land(page, shot.route, shot.scope ?? '', image ? [image] : [])
-    else await settle(page)
+    const act = async () => { for (const x of shot.actions ?? []) await runAction(page, x) }
+    if (shot.route) await land(page, shot.route, shot.scope ?? '', image ? [image] : [])
+    if (shot.viewer) {
+      // picked on the page, shown in the viewer: its own window, as leaving the page drops what was picked
+      if (shot.route) { await closeDialogs(page); await act(); page = await tab() }
+      await viewerReady(page, a.base, proj.uid, image, { ...shot.viewer, name }, problems)
+    } else if (!shot.route) await settle(page)
     Object.assign(vp, page.viewportSize())
     await closeDialogs(page)
-    for (const act of shot.actions ?? []) await runAction(page, act)
+    if (!(shot.viewer && shot.route)) await act()
     await settle(page, 60000)            // what the last action or the landing started (a plot loading)
     if (shot.exported) await showExported(page, shot.exported)
     await page.addStyleTag({ content: FREEZE })

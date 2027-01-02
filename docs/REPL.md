@@ -430,7 +430,7 @@ Feature names (var_names) or obs column names.
 ### `track_props`
 
 track_props(img; value_name=nothing, cell_measures=String[],
-                categorical=String[], numeric=String[],
+                categorical=String[], numeric=String[], both=String[], bouts=String[],
                 include_motility=true, quantiles=(0.95, 0.05)) -> DataFrame
 
 Per-track property table keyed by `track_id` (one row per track; `track_id > 0` only). Columns:
@@ -440,6 +440,8 @@ aggregates of each requested **cell** column joined by `track_id`:
 - numeric → `{m}.mean / .median / .sum / .qUp / .qLow / .sd`
 - categorical (e.g. `live.cell.hmm.state.*`) → per-category within-track frequency `{m}.{cat}`
 - a base in `both` → the numeric aggregates, plus the frequencies when the detector reads it categorical
+- each column named in `bouts` (`{flag}.boutMean`, `{m}.{cat}.nBouts`, …; `track_bout_cols`) → that bout
+  column (docs/TRACKING.md → *Bouts*). They need the frame order, so nothing computes them unasked
 
 The numeric/categorical split is detected **automatically** from each column's decoded type +
 values (see `_is_categorical_col`): strings (e.g. `hmm.transitions = "1.3"`) and integer code sets
@@ -459,7 +461,8 @@ Inverse of `track_props`'s column naming: given desired **track-property** colum
 axis or a gate's channels) and the set of motility columns (free from `{vn}__tracks.h5ad`), return
 the base **cell** measures that must be aggregated to produce them — i.e. the `cell_measures` to hand
 `track_props`/`pop_df(…, "track")`. A motility column (or `track_id`/`label`/`num_cells`
-bookkeeping) needs no aggregation; `{base}.mean|median|sum|qUp|qLow|sd` → `base`; any other
+bookkeeping) needs no aggregation; `{base}.mean|median|sum|qUp|qLow|sd` → `base`; a bout column
+(`{base}[.{cat}].nBouts`) → `base`, whose bouts `track_props` builds only when handed the column too; any other
 `{base}.{cat}` (a categorical within-track frequency) → `base`. Lets the gating API request exactly
 the per-track aggregates an axis needs without enumerating every measure×aggregate. Per column the rule
 is `track_aggregate_base` (pass `cell_cols` for the exact, existence-checked form); for an image,
