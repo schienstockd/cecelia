@@ -4,7 +4,8 @@
 > P3a built (2026-12-31; rules in `docs/TRACKING.md` → *Bouts*) without Decision 1b and without motifs: a motif's
 > run is made of windows of a set length, so it follows *Window* and *Top K motifs*, not the cell (agreed 2027-01-02). P3b not started.
 > P5 (behaviour around a contact) built 2027-01-02 (rules in `docs/TRACKING.md` → *Around a contact*; *As built*
-> under P5). Next: P3c (contacts per partner, Decision 1b), then P3b. Plan branch history:
+> under P5). P3c (contacts per partner, Decision 1b) built 2027-01-02 (rules in `docs/TRACKING.md` →
+> *Contacts per partner*; *As built* under P3c). Next: P3b. Plan branch history:
 > `docs/motility-metrics-plan`.
 
 ## Goal
@@ -277,9 +278,8 @@ membership read and adds only the bouts.
 #### P3c — contacts per partner (Decision 1b, after P5)
 Asked for 2027-01-02. P3a counts a cell sliding from one target to the next as one contact; this follows
 each partner (the target's `track_id`) on its own.
-1. **Every partner in range, not the nearest.** `contact_id#` holds the nearest target only, and on seven
-   B and T cell movies 32 of 116 contacts had more than one partner, 17 of them returning to an earlier
-   one: split on the nearest, a swap between two held targets reads as contacts that ended. So
+1. **Every partner in range, not the nearest.** `contact_id#` holds the nearest target only, and split
+   on the nearest, a swap between two held targets reads as contacts that ended. So
    `cellContacts` and `contactsMeshes` also store, per cell and frame, every target within the contact
    distance (mesh route: overlapping counts, as in `contact#`), with its segmentation and `track_id` **at
    run time**. Labels joined later would point at other cells once the target is segmented again.
@@ -304,8 +304,22 @@ each partner (the target's `track_id`) on its own.
    label and `track_id` in two pooled segmentations stay two partners; a partner gap within and over the
    limit; the target segmented again leaves the values unchanged.
 
-Look at it on a tight contact distance: at 30 µm between centres 84 of those 116 contacts were already
-running at the track's start, at 10 µm 21 of 49.
+**As built (2027-01-02)**, where the text above left a choice or the code had its own view:
+- **Store**: not the neighbour graph's format. It is undirected, needs a Python writer, and has no place for the
+  frames a target was found in, without which "out of range" and "not detected" look the same. The list is a JSON sidecar
+  of the cell table like the HMM fit record's, so renaming, deleting, exporting and importing a segmentation already cover it.
+  It holds no distances. Nothing is listed where the target is untracked.
+- **Cost**, planted: 100,000 cells over 100 frames, tracked, add 0.05 s and 0.15 MB to a run at 10 µm, and 0.2 s and 0.5 MB at
+  50 µm (730,000 pairs). A still of 120,000 untracked cells adds nothing. By surface, 500 cells against 500 take 1.7 s a
+  frame; the list adds 0.3 s at 10 µm and 3.5 s at 50 µm.
+- A track that touched only targets without a track has no `nPartners`, rather than 0.
+- Cluster tracks gets its own chip (`partners:<contact>`), so a saved `bouts:<contact>` still means what it did.
+- **Checked** on copies of seven real movies at 30, 15 and 10 µm: partners, time per partner and every bout equal a separate
+  calculation from positions and tracks, and the columns and plots there before are unchanged. That shows the code runs,
+  not how those cells behave. By surface it ran on planted cells only. The first look on real data is the maintainer's.
+- `timePerPartner` counts cut contacts at the length seen, as `boutMean` does (Decision 9), and `nPartners` can grow with
+  track length (Decision 3). `docs/TRACKING.md` says both.
+- The plot is *each contact* by default. The definition JSON needed no change.
 
 ### P4 — approach toward a target
 Decision 5. `trackMeasures` writes per-cell `approach#<target>` and the per-track index for each

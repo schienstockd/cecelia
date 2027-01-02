@@ -1255,7 +1255,7 @@ function buildBoutDuration(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts):
   const f = panels ? { fx: 'group' } : {}
   const medians = r.series.filter(s => (s.n ?? 0) > 0 && s.median != null)
     .map(s => ({ series: keyOf(s), group: s.group ?? '', x: s.median as number, y: 0.5,
-                 tip: `${keyOf(s)}: ${boutSeriesText(s, null)}` }))
+                 tip: `${keyOf(s)}: ${boutSeriesText(s, null, r.boutPer)}` }))
   const opts: Record<string, unknown> = {
     ...THEME, color, marginTop: legendTopPad(legend.domain.length, o), ...userRangeClip(o),
     style: { background: bg, color: fg, fontFamily: FONT, fontSize: `${o.fontSize || 11}px` },

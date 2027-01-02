@@ -134,7 +134,7 @@ function track_props(img::CciaImage; value_name::Union{AbstractString,Nothing}=n
     keep = is_track_id.(cell[!, "track_id"])
     # bouts read the whole table: a cell without a track still tells whether its frame held a target
     bout_table = isempty(bout_reads) ? nothing : track_bout_table(cell, bouts; time_col = first(temporal_columns(lp)),
-                                                                  time_step = img_physical_sizes(img)[2])
+                                                                  time_step = img_physical_sizes(img)[2], props_path = lp.path)
     cell = cell[keep, :]
     cell[!, :track_id] = Int.(cell[!, "track_id"])
 
@@ -267,7 +267,7 @@ of them that `col` extends by `.{suffix}` — exact, so a category that itself c
 cross-model hybrid `1.2_3.4`) still maps home, and a per-cell column (`live.cell.hmm.state.movement`
 asked of a cell-grained read) maps to nothing rather than to a phantom base. Without `cell_cols` the
 rule is by name alone: a numeric aggregate suffix (`.mean|.median|.sum|.qUp|.qLow|.sd`) is stripped, a
-bout suffix (`.nBouts|.boutMean|.boutMax|.nCensored`) too and then, unless a flag is left, its level;
+bout suffix (`.nBouts|.boutMean|.boutMax|.nCensored`, a contact's `.nPartners|.timePerPartner`) too and then, unless a flag is left, its level;
 otherwise the text before the last dot is the base.
 
 Both directions use it: `track_cell_measures` (columns a plot/gate names → bases to aggregate) and

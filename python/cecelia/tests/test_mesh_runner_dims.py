@@ -4,7 +4,9 @@ A 2D label image is meshed as outlines (mesh_utils.Outline), so both runners run
 and on a Z-projected label set; only an axis layout that is neither 2D nor 3D is refused, before any
 label frame is read. A and B with different axes are still refused (B is read with A's axes)."""
 import importlib.util
+import json
 import os
+import tempfile
 import unittest
 
 import numpy as np
@@ -152,6 +154,25 @@ class TestRunners2D(unittest.TestCase):
         self.assertEqual(df.loc[1, "flow.cell.contact_id#nuc"], 5.0)
         self.assertAlmostEqual(df.loc[1, "flow.cell.min_distance#nuc"], 0.5)    # 1 px at 0.5 µm/px
         self.assertEqual(df.loc[1, "flow.cell.contact#nuc"], 1.0)
+
+    def test_contacts_lists_every_tracked_target_in_range(self):
+        """Both nuclei are in range of the speck: the column names the nearest, the list has both. A target
+        without tracks gets no pairs but is reported as meshed; an absent one is neither."""
+        a, b = _two_d_labels()
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "pairs.json")
+            df = self._run("cell_contacts_mesh_run",
+                           {"imPath": "im", "aLabelPath": "a", "bLabelPath": "b", "aLabels": [1],
+                            "targets": [{"target": "nuc", "bLabels": [5, 6], "partners": True},
+                                        {"target": "small", "bLabels": [6]},
+                                        {"target": "none", "bLabels": [99], "partners": True}],
+                            "physicalSizes": [1.0, 1.0], "maxContactDist": 6.0, "propsPath": "props",
+                            "pairsOutPath": out},
+                           {"im": np.zeros((2, 40, 60)), "a": a, "b": b})
+            with open(out, encoding="utf-8") as f:
+                got = json.load(f)
+        self.assertEqual(df.loc[1, "flow.cell.contact_id#nuc"], 5.0)
+        self.assertEqual(got, {"pairs": {"nuc": [[1, 5], [1, 6]]}, "meshed": {"nuc": [5, 6], "small": [6]}})
 
     def test_contacts_speck_inside_a_nucleus(self):
         """Specks and nuclei are two segmentations: a speck inside nucleus 5 near 6's edge is 5's."""

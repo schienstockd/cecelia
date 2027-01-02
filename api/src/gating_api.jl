@@ -758,6 +758,8 @@ function api_gating_channels(req::HTTP.Request)
             cellobs  = _intersect_cols_across_vns(multi_vns,
                 v -> col_names(label_props(img; value_name = v); data_type = :obs))
         end
+        # contacts whose run listed the partners: on any of the segmentations, a track without one has no value
+        partnered = Set(c for v in (do_intersect ? multi_vns : [scope_vn]) for c in Cecelia.contact_partner_flags(img_label_props_path(img, v)))
         _, display = _channel_display_names(img, channel_columns(lpc))
         tpath = img_track_props_path(img, scope_vn)
         tobs  = isfile(tpath) ? col_names(label_props(tpath); data_type = :obs) : String[]
@@ -791,8 +793,9 @@ function api_gating_channels(req::HTTP.Request)
             trackAggregates = ["mean", "median", "sum", "qUp", "qLow", "sd"],  # see track_props
             # cluster-tracks features: each track's share of cells in a flow pop (`popfrac:<path>`)
             popFractions = Cecelia.track_pop_fraction_options(img, scope_vn),
-            # …and its bouts of a contact or HMM state (`bouts:<measure>`)
-            boutFeatures = Cecelia.bout_feature_token.(Cecelia.bout_measures(cellobs)),
+            # …and its bouts of a contact or HMM state (`bouts:<measure>`), or its partners in a contact (`partners:<measure>`)
+            boutFeatures = vcat(Cecelia.bout_feature_token.(Cecelia.bout_measures(cellobs)),
+                                Cecelia.partner_feature_token.(filter(in(partnered), cellobs))),
             clusterSuffixes = tsfx,
             clusterFeatures = _clust_features(tpath, tsfx, tfam; chans_of = Cecelia.run_channel_names(img, scope_vn), own_uid = img.uid),
             clusterMembers  = tmem,         # uIDs clustered together (partOf) that still carry the run

@@ -105,8 +105,42 @@ function _clear_contacts!(img, value_name, pop_type, targets, labels; on_log = _
     end
     label_props(path) |> drop_obs(["$(pop_type).cell.$(k)#$(t)" for t in old for k in CONTAINMENT_COLS]) |>
         add_obs(out) |> save!
+    prune_stale_contact_partners!(path, ["$(pop_type).cell.contact#$(t)" for t in old]; on_log)
     drop_stale_approach!(img, value_name, pop_type, old; on_log)
     on_log("[INFO] Emptied the earlier run's contact columns of $(join(old, ", "))")
+    nothing
+end
+
+# What a contact run of `value_name`'s cells against the cells `targets` (`(value_name, label)`) lists its partners
+# from: the targets' tracks and frames, `nothing` when none has a track.
+_contact_partner_targets(img, targets) = (; cells = targets, found = contact_target_tracks(img, targets))
+
+# Every target within `max_dist` of the cells `rows`, which `_nearest_contacts` (cellContacts.jl) found in contact:
+# `(label, row of bCoords)` pairs. Same frames, same own-cell rule.
+function _contacts_in_range(aCoords, aLabels, aT, bCoords, bT, rows, max_dist; keys::Tuple)
+    timed = aT !== nothing && bT !== nothing
+    bs = _rows_by_frame(size(bCoords, 1), timed ? bT : nothing); out = Tuple{Int,Int}[]
+    for (t, as) in _rows_by_frame(length(rows), timed ? aT[rows] : nothing)
+        js = bs[t]; tree = KDTree(permutedims(bCoords[js, :]))
+        for r in rows[as]
+            own(k) = keys[2][js[k]] == keys[1][r]
+            near = filter!(!own, inrange(tree, aCoords[r, :], max_dist))
+            # exactly at the limit the two searches can round apart: the nearest counts, as the flag says
+            isempty(near) && (near = first(knn(tree, aCoords[r, :], 1, false, own)))
+            append!(out, ((aLabels[r], js[k]) for k in near))
+        end
+    end
+    out
+end
+
+# Record who the cells of `value_name` were in contact with: `pairs` of `(label, index into `t.cells`)`.
+function _save_partners!(img, value_name, pop_type, target, pairs, t; on_log = _ -> nothing)
+    path = img_label_props_path(img, value_name)
+    own = is_tracked(img; value_name) ? (d = label_props(path) |> select_cols(["track_id"]) |> as_df;
+        Dict(l => (String(value_name), id) for (l, id) in _tracked_label_ids(d.label, d.track_id))) : Dict{Int,Tuple{String,Int}}()
+    rec = contact_partner_record(pairs, t.cells, t.found, own)
+    save_contact_partners!(path, "$(pop_type).cell.contact#$(target)", rec)
+    rec["tracked"] && on_log("[INFO] $(target): $(length(rec["partners"])) target track(s) in contact")
     nothing
 end
 

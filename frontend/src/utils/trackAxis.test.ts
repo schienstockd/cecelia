@@ -85,6 +85,12 @@ describe('boutGroup — Cluster tracks "Bouts" chips', () => {
     expect(g!.opts.map(o => o.label)).toEqual(['Contact · /qc/T', 'HMM state · movement'])
     expect(g!.opts[1]!.value).toBe('bouts:live.cell.hmm.state.movement')
   })
+  it('offers partners beside bouts, where a contacts run followed them', () => {
+    const gs = boutGroup(['bouts:flow.cell.contact#flow./qc/T', 'partners:flow.cell.contact#flow./qc/T'])
+    expect(gs.map(g => [g.title, g.opts.map(o => [o.label, o.value])])).toEqual([
+      ['Bouts', [['Contact · /qc/T', 'bouts:flow.cell.contact#flow./qc/T']]],
+      ['Partners', [['Contact · /qc/T', 'partners:flow.cell.contact#flow./qc/T']]]])
+  })
   it('is absent when the server offers none', () => {
     expect(boutGroup(undefined)).toEqual([])
     expect(boutGroup(['area'])).toEqual([])

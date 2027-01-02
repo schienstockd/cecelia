@@ -13,7 +13,9 @@ imPath (for dims), aLabelPath / bLabelPath (label zarrs), aLabels (member label 
 meshed once per timepoint and split per target), physicalSizes [sz,sy,sx], maxContactDist (µm),
 checkContained (bool — also write `contained_by#` (0–1, how enclosed by the target) / `contains_n#`,
 `mesh_utils.enclosure_per_target`),
-popType, propsPath (A's labelProps to write), qcOutPath.
+popType, propsPath (A's labelProps to write), qcOutPath, pairsOutPath. A target with `partners` true (it is tracked)
+also gets every (A, B) pair in contact, written to pairsOutPath with its B labels that got a surface; the
+Julia side turns them into the record of partners (`contact_partners.jl`).
 """
 
 import numpy as np
@@ -37,6 +39,7 @@ def run(params):
     targets   = [(str(t["target"]), set(int(x) for x in t.get("bLabels", [])))
                  for t in script_utils.get_param(params, "targets", default=[])]
     targets   = [(name, labs) for name, labs in targets if labs]
+    partners  = {str(t["target"]) for t in script_utils.get_param(params, "targets", default=[]) if t.get("partners")}
     b_labels  = set().union(*(labs for _, labs in targets)) if targets else set()
     phys      = np.asarray(script_utils.get_param(params, "physicalSizes", default=[1.0, 1.0, 1.0]), dtype=float)
     max_dist  = float(script_utils.get_param(params, "maxContactDist", default=10.0))
@@ -81,6 +84,8 @@ def run(params):
     # targets with at least one B mesh at some timepoint; the rest (every cell below min_voxels, or
     # absent from the B zarr) get no columns and are reported back for the QC warning
     meshed = set()
+    pairs = {name: set() for name, _ in targets if name in partners}
+    b_meshed = {name: set() for name, _ in targets}
 
     for t in range(n_t):
         a_vol = a_frame(t)
@@ -95,8 +100,13 @@ def run(params):
         same = params["aLabelPath"] == params["bLabelPath"]
         overlap = dict(same_labels=True) if same else dict(a_vol=a_vol, b_vol=b_vol)
         meshed |= {name for name, labs in targets if any(bl in labs for bl in b_meshes)}
-        for name, nearest in mesh_utils.nearest_surface_per_target(
-                a_meshes, b_meshes, targets, **overlap).items():
+        per_target = mesh_utils.nearest_surface_per_target(a_meshes, b_meshes, targets, **overlap)
+        for name, labs in targets:
+            of_target = {bl: m for bl, m in b_meshes.items() if bl in labs}
+            b_meshed[name] |= of_target.keys()
+            if name in pairs:
+                pairs[name] |= mesh_utils.surfaces_in_range(a_meshes, of_target, per_target[name], max_dist, **overlap)
+        for name, nearest in per_target.items():
             for al, (d, bl) in nearest.items():
                 if d < min_dist[name][al]:
                     min_dist[name][al] = d
@@ -141,6 +151,11 @@ def run(params):
             view.drop_obs([f"{pop_type}.cell.{k}#{name}" for name, _ in targets if name in meshed
                            for k in ("contained_by", "contains_n")])
         view.add_obs(pd.DataFrame(cols)).save()
+
+    if params.get("pairsOutPath") is not None:
+        write_json_atomic(params["pairsOutPath"],
+                          {"pairs": {name: sorted(p) for name, p in pairs.items() if name in meshed},
+                           "meshed": {name: sorted(b) for name, b in b_meshed.items() if b}})
 
     # "in contact" with ANY target — what the single pooled column used to report
     n_contact = int(in_any.sum())

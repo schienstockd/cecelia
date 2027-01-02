@@ -790,3 +790,14 @@ json_native(x::JSON3.Array)  = Any[json_native(v) for v in x]
 _col_or(v::AbstractVector, d::Float64) = Float64[x isa Real ? Float64(x) : d for x in v]
 # Whole column as text, a non-string (missing/nothing) as "".
 _col_str(v::AbstractVector) = String[x isa AbstractString ? String(x) : "" for x in v]
+
+# compress sorted unique ints into a compact range string: [0,1,2,3] → "0-3", [0,2,3] → "0, 2-3".
+function _int_ranges(xs::Vector{Int})::String
+    isempty(xs) && return ""
+    parts = String[]; s = xs[1]; p = xs[1]
+    for x in xs[2:end]
+        x == p + 1 ? (p = x) : (push!(parts, s == p ? "$s" : "$s-$p"); s = x; p = x)
+    end
+    push!(parts, s == p ? "$s" : "$s-$p")
+    join(parts, ", ")
+end

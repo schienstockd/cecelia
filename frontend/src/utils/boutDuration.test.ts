@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import * as Plot from '@observablehq/plot'
-import { boutSteps, boutCuts, boutNote, boutMedianText, boutDurationCsv, survivalAt, type BoutCurve } from './boutDuration'
+import { boutSteps, boutCuts, boutNote, boutCountText, boutEmptyText, boutMedianText, boutPerOptions, boutDurationCsv, partnerLeftOut, survivalAt, type BoutCurve } from './boutDuration'
 import { statUnitApplies } from './statUnitState'
 import { summaryLegend } from './panelLegend'
 import { buildPlotOptions, plotDataToCsv, seriesNames, DEFAULT_VIS, type BuildOpts } from '../plots/plot'
@@ -57,7 +57,53 @@ describe('the line under the plot', () => {
   })
 })
 
+describe('a contact per partner', () => {
+  const lists = (ready: number, rerun = 0, untracked = 0) => ({ partnerLists: { ready, rerun, untracked } })
+  const per = (ss: PlotSeries[], l = lists(1)) => response(ss, { boutPer: 'partner', ...l })
+  const counted = per([series('/A', { nInRange: 30, nNoTrack: 3 }), series('/B', { nInRange: 10, nNoTrack: 0 })], lists(3, 2, 1))
+  it('counts partner bouts, and says what nobody can follow', () => {
+    expect(boutCountText(counted)).toBe('6 partner bouts · 4 left out: already running when the track started')
+    expect(boutNote(per([series('/A')]), ['A'], null)).toBe('median 4 min (3 partner bouts, 2 left out: start not seen)')
+    expect(partnerLeftOut(counted)).toEqual(['8% of targets in range left out: not tracked',
+      '2 images left out: run contacts again', '1 image left out: target not tracked'])
+  })
+  it('rounds no loss away, and says nothing per contact', () => {
+    const share = (nNoTrack: number) => partnerLeftOut(per([series('/A', { nInRange: 1000, nNoTrack })]))
+    expect([share(0), share(2), share(999), share(1000)].map(t => t[0]?.split(' ')[0])).toEqual([undefined, '<1%', '>99%', '100%'])
+    expect(partnerLeftOut(response([series('/A')], lists(1, 1)))).toEqual([])
+  })
+  it('is offered where a list was kept, and shows why not where it was not', () => {
+    const opts = (l: object, picked: 'contact' | 'partner' = 'contact') => boutPerOptions(response([], l), picked).map(o => [o.value, !!o.disabled])
+    expect(opts(lists(1, 1))).toEqual([['contact', false], ['partner', false]])
+    expect(opts(lists(0, 2))).toEqual([['contact', false], ['partner', true]])
+    expect(opts(lists(0, 0, 2))).toEqual([])
+    expect(opts({})).toEqual([])
+    expect(opts(lists(0, 2), 'partner')).toEqual([['contact', false], ['partner', false]])    // a pick can be taken back
+    expect(boutEmptyText(per([], lists(0, 1, 1)))).toBe('Run contacts again to follow each partner.')
+    expect(boutEmptyText(per([], lists(0, 0, 1)))).toBe('Track the target cells, then run contacts again.')
+    expect(boutEmptyText(per([], lists(1)))).toBe('No bout starts within these tracks.')
+    expect(boutEmptyText(per([series('/C', { n: 0, nInRange: 50, nNoTrack: 50 })], lists(1, 1))))
+      .toBe('No bout starts within these tracks. 100% of targets in range left out: not tracked. 1 image left out: run contacts again.')
+    expect(boutEmptyText(response([], lists(0, 1)))).toBe('No bout starts within these tracks.')
+  })
+  it('stands in the figure legend and the CSV', () => {
+    const l = summaryLegend('A', { plot: 'Bout duration', measure: 'live.cell.contact#flow./T', chart: 'survival', series: [{ pop: 'T/A', n: 3 }],
+      statUnit: 'individual', imageAgg: 'mean', unitNoun: mouse, test: '', bouts: 'median 4 min (3 partner bouts)', partners: partnerLeftOut(counted) })
+    expect(l).toContain('Each target cell touched counts on its own. 8% of targets in range left out: not tracked.')
+    expect(l).not.toContain('n = ')
+    const { header, rows } = boutDurationCsv(counted)
+    expect(rows[0]!.slice(-2)).toEqual([30, 3])
+    expect(header.slice(-2)).toEqual(['series_targets_in_range', 'series_targets_not_tracked'])
+    expect(boutDurationCsv(response([series('/A')])).header).not.toContain('series_targets_in_range')
+  })
+})
+
 describe('the chart', () => {
+  it('names partner bouts on the median, as the line under it does', () => {
+    const tips = (r: PlotDataResponse) => JSON.stringify((buildPlotOptions(Plot, r, o) as { marks: { data?: unknown }[] }).marks.map(m => m.data))
+    expect(tips(response([series('/A')], { boutPer: 'partner' }))).toContain('(3 partner bouts')
+    expect(tips(response([series('/A')]))).toContain('(3 bouts')
+  })
   const o = { chartType: 'survival', byImage: false, normalize: false, errorMetric: 'ci95', colorOf: () => '#123456', ...DEFAULT_VIS } as unknown as BuildOpts
   it('draws, with one panel per state', () => {
     const r = response([series('/A', { group: '1' }), series('/A', { group: '2' })])

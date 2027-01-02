@@ -14,7 +14,7 @@ const curve = (unit = '') => ({ unit, time: [1, 3, 6], survival: [5 / 6, 5 / 12,
                                 cutAt: [2, 5], median: 3, followed: 6, n: 6 })
 const flat = { unit: '', time: [], survival: [], atRisk: [], events: [], cutAt: [4, 8], median: null, followed: 8, n: 2 }
 
-async function open(o: { obs: string[]; ui?: Record<string, unknown>; props?: Record<string, unknown>; series?: unknown[]; statUnit?: string }) {
+async function open(o: { obs: string[]; ui?: Record<string, unknown>; props?: Record<string, unknown>; series?: unknown[]; statUnit?: string; reply?: Record<string, unknown> }) {
   const sent: Record<string, unknown>[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const u = String(url)
@@ -23,7 +23,7 @@ async function open(o: { obs: string[]; ui?: Record<string, unknown>; props?: Re
       : u.includes('/api/plot_data') ? { chartType: 'survival', measure: CONTACT, measureType: 'numeric', granularity: 'track',
           statUnit: o.statUnit ?? 'individual', series: o.series ?? [
             { pop: 'T/A', value_name: 'T', uID: '', group: '', n: 6, median: 3, followed: 6, nLeftOut: 4, nUnits: 1, boutCurves: [curve()] },
-            { pop: 'T/B', value_name: 'T', uID: '', group: '', n: 2, median: null, followed: 8, nLeftOut: 0, nUnits: 1, boutCurves: [flat] }] }
+            { pop: 'T/B', value_name: 'T', uID: '', group: '', n: 2, median: null, followed: 8, nLeftOut: 0, nUnits: 1, boutCurves: [flat] }], ...o.reply }
       : {}
     return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
   }))
@@ -64,7 +64,38 @@ describe('Bout duration panel', () => {
     expect(box.bottom).toBeLessThanOrEqual(body.bottom)
     expect(host.querySelector('.plot-host')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.top + 1)
     // what is drawn at that spot is the line itself, not an overlay or a hover-only footer
-    expect(document.elementFromPoint(box.left + 20, box.top + box.height / 2)).toBe(el)
+    expect(document.elementFromPoint(box.left + 20, box.top + box.height / 2)).toBe(el.firstElementChild)
+  })
+  const lists = (ready: number, rerun = 0) => ({ partnerLists: { ready, rerun, untracked: 0 } })
+  const perSelect = (host: HTMLElement) => host.querySelector<HTMLSelectElement>('select[aria-label="One bout is"]')
+  it('follows each partner when asked, and shows what it leaves out without hovering', async () => {
+    const { host, sent } = await open({ obs: [CONTACT], ui: { boutPer: 'partner' }, reply: { boutPer: 'partner', ...lists(3, 2),
+      series: [{ pop: 'T/A', value_name: 'T', uID: '', group: '', n: 6, median: 3, followed: 6, nLeftOut: 4, nUnits: 1, nInRange: 50, nNoTrack: 9, boutCurves: [curve()] }] } })
+    expect(sent.at(-1)).toMatchObject({ measure: CONTACT, boutPer: 'partner' })
+    expect(perSelect(host)!.value).toBe('partner')
+    await pointerAway()
+    const lines = [...host.querySelectorAll<HTMLElement>('.sp-bout-count > div')]
+    expect(lines.map(l => l.textContent)).toEqual(['6 partner bouts · 4 left out: already running when the track started',
+      '18% of targets in range left out: not tracked', '2 images left out: run contacts again'])
+    for (const l of lines) {
+      const b = l.getBoundingClientRect()
+      expect(document.elementFromPoint(b.left + 20, b.top + b.height / 2)).toBe(l)
+    }
+  })
+  it('asks again when the choice changes, and per contact as before', async () => {
+    const { host, sent } = await open({ obs: [CONTACT], reply: { boutPer: 'contact', ...lists(1) } })
+    expect(sent.at(-1)).not.toHaveProperty('boutPer')
+    const s = perSelect(host)!, asked = sent.length
+    s.value = 'partner'; s.dispatchEvent(new Event('change'))
+    for (let i = 0; i < 80 && sent.length === asked; i++) await new Promise(r => setTimeout(r, 25))
+    expect(sent.at(-1)).toMatchObject({ boutPer: 'partner' })
+  })
+  it('says to run contacts again where the run kept no list', async () => {
+    const old = await open({ obs: [CONTACT], reply: { boutPer: 'contact', ...lists(0, 1) } })
+    const o = perSelect(old.host)!.querySelectorAll('option')[1]!
+    expect([o.disabled, o.textContent!.trim()]).toEqual([true, 'each partner (run contacts again)'])
+    const { host } = await open({ obs: [CONTACT], ui: { boutPer: 'partner' }, reply: { boutPer: 'partner', ...lists(0, 1), series: [] } })
+    expect(host.querySelector('.sp-msg')!.textContent).toBe('Run contacts again to follow each partner.')
   })
   it('sends the datapoint setting across images', async () => {
     const { sent } = await open({ obs: [CONTACT], ui: { statUnit: 'image' }, statUnit: 'image',

@@ -39,7 +39,7 @@ a319401ef39a  app/src/tasks/spatialAnalysis/cellContacts.json#params.min
 619aec5871fc  app/src/tasks/spatialAnalysis/cellContacts.jl:_centroid_matrix
 638cebd37b39  app/src/tasks/spatialAnalysis/cellContacts.jl:_nearest_contacts
 648baf7ecd18  app/src/tasks/spatialAnalysis/cellContacts.jl:_target_cloud
-69c17a7a5bf6  app/src/tasks/spatialAnalysis/cellContacts.jl:_run_task
+25f70c829074  app/src/tasks/spatialAnalysis/cellContacts.jl:_run_task
 9b4571fa4e2c  app/src/tasks/spatialAnalysis/contact_targets.jl:_contact_target
 f3067cf52932  app/src/tasks/spatialAnalysis/contact_targets.jl:_contact_target_groups
 e6bd512271af  app/src/tasks/spatialAnalysis/contact_targets.jl:_log_stale_combined

@@ -260,7 +260,8 @@ function _api_edge_profile(body, proj, pop_type, targets, measure, scope, group_
 end
 
 # How long bouts last, as survival curves (app/src/plotting/bout_duration.jl). `statUnit` image / replicate
-# draws one curve per unit; a single image has one unit, so its bouts are pooled.
+# draws one curve per unit; a single image has one unit, so its bouts are pooled. `boutPer` "partner" counts a
+# contact once per target track touched.
 function _api_bout_duration(body, proj, pop_type, targets, measure, scope, stat_unit, replicate_attrs, group_attrs, group_order)
     targets === nothing && return _gerr(400, "series required (select populations to plot)")
     measure === nothing && return _gerr(400, "measure required")
@@ -270,6 +271,7 @@ function _api_bout_duration(body, proj, pop_type, targets, measure, scope, stat_
         err === nothing || return err
         imgs, uids = first.(pairs), last.(pairs); cross = !isempty(set_uid)
         result = bout_duration_data(imgs, uids, pop_type, targets; measure = measure,
+                                    per = Symbol(something(get(body, "boutPer", nothing), "contact")),
                                     scope = cross ? scope : :summarised,
                                     stat_unit = cross && stat_unit != :individual ? :image : :individual,
                                     unit_map = cross && stat_unit == :replicate ? design_replicates(imgs, uids, replicate_attrs) : nothing,

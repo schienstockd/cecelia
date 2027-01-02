@@ -69,6 +69,7 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
     prune_stale_clustfeatures!(new_props; on_log = on_log)
     prune_stale_hmmfit!(new_props; on_log = on_log)
     prune_stale_motif_features!(new_props; on_log = on_log)
+    prune_stale_contact_partners!(new_props; on_log = on_log)
     prune_stale_cell_run_qc!(img, p.outputValueName; on_log = on_log)
 
     # QC (advisory; img.label_props in-memory isn't refreshed here yet, so by path)

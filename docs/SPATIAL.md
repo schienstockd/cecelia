@@ -52,7 +52,10 @@ The method is the task's `methodsText` (`cellContacts.json`). Below it:
 - **Distance** is between cell centres in µm, X and Y, plus Z when the cell table has it, each axis by its own
   pixel size. Two touching cells are about one cell diameter apart, so the threshold is a centre distance, not a
   gap. A distance equal to the threshold counts. A stack with no Z spacing runs at 1 µm per plane.
-- **Only the nearest target cell** is recorded, however far it is. The columns don't say how many are in reach.
+- **Only the nearest target cell** is in the columns, however far it is. They don't say how many are in reach.
+- **Every tracked target in reach** is also listed, so a contact can be followed per partner
+  ([`TRACKING.md`](TRACKING.md) → *Contacts per partner*). *Cell contacts (meshes)* does the same. Contacts run before
+  this have no list: run them again.
 - **A cell in both populations** never finds itself: it gets its nearest other cell of that target, or no distance
   when it is the only one in its frame. The same label number in another segmentation is another cell. *Cell
   contacts (meshes)* does the same.
@@ -61,7 +64,7 @@ The method is the task's `methodsText` (`cellContacts.json`). Below it:
 - **No target cell in a frame:** the distance is empty, `contact_id` 0 and `contact` 0, so the cell counts as not
   in contact in a share. Cells outside Population A are empty in every column.
 - **A target without any cells** is skipped with a QC warning, also when it is the only one. Columns an earlier run
-  wrote for it are emptied: no distance, not in contact. Its approach measures are removed.
+  wrote for it are emptied: no distance, not in contact. Its approach measures and its list of partners are removed.
 - **Frame numbers on one side only:** all frames are searched together, and the log says so.
 - **A 2D and a 3D segmentation** can't be compared: the run fails.
 - **Image border.** Nothing is corrected: a cell near the border can have a nearer partner outside the image.

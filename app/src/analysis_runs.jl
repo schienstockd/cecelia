@@ -341,6 +341,7 @@ end
 function _contacts_delete!(img, run; on_log = _ -> nothing)
     pt, t = split(run.key, "#"; limit = 2)
     label_props(img_label_props_path(img, run.value_name)) |> drop_obs(_contact_cols(pt, t)) |> save!
+    prune_stale_contact_partners!(img_label_props_path(img, run.value_name); on_log)
     tp = img_track_props_path(img, run.value_name)
     approach_track_col(pt, t) in _run_obs_cols(tp) &&
         (label_props(tp) |> drop_obs([approach_track_col(pt, t)]) |> save!)
