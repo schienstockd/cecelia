@@ -54,6 +54,8 @@ export type Action =
   | { setting: string; value: boolean | number | string }
   /** Pick an option of a `<select>` by its label (a page's segmentation). */
   | { select: Anchor; option: string }
+  /** Drag a loop round every dot the anchor matches, on a plot that takes a lasso. */
+  | { lasso: Anchor }
 
 /** One screenshot, taken by scripts/docshots/capture.mjs from an ISOLATED instance and composed into a
  *  page's image by scripts/docshots/compose.mjs (crop + pointer drawn on top, so the look can change
@@ -74,7 +76,8 @@ export interface Shot {
    *  `at` (fractions of the canvas), so single cells read on the page; `channels` = the ones shown (by
    *  name), every other switched off; `gated` = the gated populations drawn; `mask` = the segmentation
    *  outlined (default `cells`); `tracks` = the segmentations whose tracks are drawn; `time` = the
-   *  timepoint (0-based) of a time-lapse; `tail` = how many frames of each track are drawn behind it. */
+   *  timepoint (0-based) of a time-lapse; `tail` = how many frames of each track are drawn behind it.
+   *  With a `route`, the page comes first and `actions` run there: what was picked on it shows in the viewer. */
   viewer?: { plane?: number; outlines?: boolean; gated?: boolean; zoom?: number; at?: [number, number]; channels?: string[];
              mask?: string; tracks?: string[]; time?: number; tail?: number
              /** The 3D view, square on: the whole stack, no plane. */
@@ -106,9 +109,9 @@ export interface Shot {
              playback?: false
              /** The window's height in the picture, when lower than setting up the view needs (`Shot.height`). */
              windowHeight?: number
-             /** Edit → Tracks, stepped with Next to the flag that track `flag` and track `on` may be one cell.
+             /** Edit → Tracks, stepped through its flags to the flag that track `flag` jumps.
               *  `removed`: a track removed before, so an edit waits (once: a copy keeps its edits). */
-             edit?: { removed: number; flag: number; on: number }
+             edit?: { removed: number; flag: number }
              /** The camera on level-0 px `x`, `y` at `zoom`, set
               *  with the lens through the same route; `zoom` above is wheel steps instead. `zoom` is canvas
               *  px per level-0 px (not the minimap's fit-relative ×). No `x`, `y`: about the view's centre. */

@@ -550,8 +550,8 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg, stalePops: () =>
 .tdv-host { flex: 1; min-height: 0; overflow: hidden; }
 /* the chart on screen is about to be replaced — say so (docs/UI.md → *Plot loading state*) */
 .tdv-host--stale > :deep(*) { opacity: 0.45; }
-.tdv-note { position: absolute; right: 6px; bottom: 4px; }
+.tdv-note { align-self: flex-end; padding: 2px 6px; }
 /* BIDIR PR #4b Decision 19 residual — matches `.sp-claude-chip` in SummaryPanel. Top-right so it
-   doesn't collide with the diagnostic-mode ChipSelect (top-left) or the cap note (bottom-right). */
+   doesn't collide with the diagnostic-mode ChipSelect (top-left). */
 .tdv-claude-chip { position: absolute; top: 6px; right: 6px; z-index: 5; }
 </style>
