@@ -287,3 +287,34 @@ The floor-aware version is the ratio of the EXCESS — `(first − floor) / (fin
 flow.cyto is a genuinely large number and for a stalled run would be ~1.0. `lossFloors` is in the
 manifest and `flow_training_qc_findings` already receives the QC dict, so this is a question of
 picking a threshold on evidence, not of plumbing. Don't change it without a run that should warn.
+
+### Score a label set against a reference label set
+
+We cannot answer "how good is this segmentation?" against a mask somebody designates as the truth.
+Our own GUI already says so: `frontend/src/lib/guides/maturityRecords.ts` → `segment-an-image` is at
+beta with *"A tiny annotated 3D stack run with real weights in CI: count and IoU golden"* as its next
+step, and `frontend/src/lib/callForDatasets.ts` asks users for the annotated stacks it would need.
+
+Both halves exist and neither is pointed at a reference:
+
+- `python/cecelia/utils/label_compare.py` matches two masks by IoU (`MATCH_IOU = 0.5`, Kirillov et
+  al. 2019) — but its only caller is the task preview's model comparison
+  (`preview/preview_worker.py`), which matches each candidate model against *the model in the form*.
+  There is no designated truth, so the number says "these two agree", not "this one is right".
+- `scripts/agent_eval/score.py` reports precision / recall / F1 and region Dice — but it matches
+  **centroids within a distance**, not masks by overlap, it reads tables rather than label stores,
+  and it is script-only: nothing in the app can reach it.
+
+So the shape of the work is: one scorer that takes two label stores, matches by IoU, and reports
+counts + precision/recall/F1 (+ Dice) — lifted out of the eval scripts rather than written again —
+behind a task spec and handler, banking a QC sidecar like every other task, with one result view.
+
+**Open, and why this is not started.** Which reference a user actually has is undecided. A hand-
+corrected mask of the same image is the one every project already holds, but it is not independent —
+it was made *from* the segmentation being scored, so the score is an agreement number with a
+flattering bias, which is exactly the circularity the S2Q audit found in someone else's paper
+(`docs/ai-assist/EXTERNAL_AUDITS.md` → S2Q). A genuinely independent reference means annotated
+stacks we do not have yet, which is what the call for datasets is for. Decide the reference before
+building the scorer; the metric is the easy half.
+
+Surfaced 2027-01-02 by the S2Q audit, as the one capability that audit found we lack.
