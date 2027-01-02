@@ -75,7 +75,7 @@ import type { SummaryLegendFacts } from '../../utils/panelLegend'
 import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../../utils/experimentDesign'
 import { atTooltip, compareOptions, imageMetricLayout, metricAt, metricSelectionBody,
          type MetricCompare } from '../../utils/imageMetricView'
-import { boutCountText, boutNote } from '../../utils/boutDuration'
+import { boutCountText, boutEmptyText, boutNote, boutPerOptions, partnerLeftOut, type BoutPer } from '../../utils/boutDuration'
 import { EVENT_VIEWS, contactFlags, eventAxisLabel, eventDimsNote, eventEmptyText, eventLines, eventNote, eventTitle, eventView, hasDuring, withMovement,
          type EventReadout, type EventView } from '../../utils/contactEvents'
 import { edgeRequestFields, edgeUnitNote, type EdgeWeight } from '../../utils/edgeProfile'
@@ -116,6 +116,7 @@ const props = defineProps<{
         perPop?: string       // one of the picked populations, dividing the others per image (utils/perPopulation.ts)
         bandWidth?: number; maxDist?: number; edgeWeight?: EdgeWeight   // measure along the edge (utils/edgeProfile.ts)
         eventFlag?: string; eventView?: EventView; eventReadout?: EventReadout; aroundMinutes?: number   // around a contact (utils/contactEvents.ts)
+        boutPer?: BoutPer   // bout duration of a contact
         metricPop?: string    // per-image metric: which of the run's populations (or pairs) to plot
         statsPair?: string    // legacy name of metricPop, from boards saved before the pair plot became a metric
         metricAt?: string     // sliced per-image metric (proximity): the held band, or population
@@ -336,7 +337,7 @@ const nLabel = computed(() => isBouts.value || !canStatUnit.value || statUnit.va
 const boutLine = computed(() => (isBouts.value && result.value
   ? boutNote(result.value, seriesNames(result.value, byImage.value, isTrackFamily(popType.value)),
              result.value.statUnit === 'image' ? unitNoun.value : null) : ''))
-const exportCaption = computed(() => boutLine.value ? [boutLine.value, stalePopsCaption(result.value?.stalePops)].filter(Boolean).join(' · ')
+const exportCaption = computed(() => boutLine.value ? [boutLine.value, ...partnerLeftOut(result.value), stalePopsCaption(result.value?.stalePops)].filter(Boolean).join(' · ')
   : [isEvents.value && hasData.value ? eventNote(result.value) : '', unitCaption.value].filter(Boolean).join(' · '))
 // the small points under a replicate's: around a contact they are its images' means already
 const beneath = computed(() => (isEvents.value ? 'images' : 'cells'))
@@ -498,6 +499,11 @@ const flagOpts = computed(() => (isEvents.value ? contactFlags(obsCols.value) : 
 const eventFlag = computed<string>({
   get: () => (props.ui.eventFlag && (flagOpts.value.includes(props.ui.eventFlag) || props.keepMissingPicks) ? props.ui.eventFlag : flagOpts.value[0] ?? ''),
   set: v => (props.ui.eventFlag = v) })
+// bout duration of a contact: each contact, or each partner in it
+const boutPer = computed<BoutPer>({
+  get: () => (isBouts.value && props.ui.boutPer === 'partner' && contactFlags([measure.value]).length ? 'partner' : 'contact'),
+  set: v => (props.ui.boutPer = v) })
+const boutPerOpts = computed(() => (isBouts.value && contactFlags([measure.value]).length ? boutPerOptions(result.value, boutPer.value) : []))
 const phaseView = computed<EventView>({ get: () => eventView(props.ui.eventView, measure.value), set: v => (props.ui.eventView = v) })
 const viewOpts = computed(() => EVENT_VIEWS.filter(v => v.value !== 'during' || hasDuring(measure.value)))
 const eventReadout = computed<EventReadout>({ get: () => props.ui.eventReadout ?? 'value', set: v => (props.ui.eventReadout = v) })
@@ -820,6 +826,7 @@ async function fetchData(isCurrent: () => boolean, signal?: AbortSignal) {
       const pt = ownSeries.value[0].popType
       const body: Record<string, unknown> = {
         projectUid: props.projectUid, popType: pt, granularity: 'cell', chartType: 'survival', measure: measure.value,
+        ...(boutPer.value === 'partner' ? { boutPer: boutPer.value } : {}),
         series: ownSeries.value.map(t => ({ valueName: t.valueName, pop: t.pop })),
         ...statUnitBody(), ...groupAttrBody(),
       }
@@ -974,7 +981,7 @@ watch([() => ownSeries.value.map(t => `${t.popType}:${t.valueName}${t.pop}`).joi
        // the run (interaction matrix / per-image metric) and the metric's population are fetch inputs
        // too — without them a run picked in the header changed nothing until another setting did
        statsSuffix, metricPop, () => props.ui.metricAt, metricCompare, maxPoints, bandWidth, maxDist, edgeWeight,
-       eventFlag, phaseView, eventReadout, around],
+       eventFlag, phaseView, eventReadout, around, boutPer],
       scheduleFetch)
 onMounted(scheduleFetch)
 
@@ -1022,7 +1029,7 @@ const hasData = computed(() => {
 const emptyMessage = computed(() => isEdge.value
   ? (runOptions.value.length ? 'No cells with a distance in this run.' : `No ${props.spec.dataSource.edgeRun!.task} run on these images yet.`)
   : isBouts.value
-  ? (hasMeasure.value ? 'No bout starts within these tracks.' : 'No contacts or HMM states on these images yet.')
+  ? (hasMeasure.value ? boutEmptyText(result.value) : 'No contacts or HMM states on these images yet.')
   : isEvents.value
   ? (colsReady.value ? eventEmptyText(result.value, flagOpts.value.length > 0) : '')
   : imageMetric.value
@@ -1289,6 +1296,7 @@ function legendFacts(): SummaryLegendFacts | null {
     series: r.series.map(s => ({ pop: s.pop, uID: s.uID, n: s.n ?? s.points?.length ?? 0 })),
     pointKind: r.pointIdKind, tracks: r.granularity === 'track' || isTrackFamily(popType.value), statUnit: canStatUnit.value ? statUnit.value : 'individual', imageAgg: imageAgg.value,
     unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '', whole: whole.value, leftOut: leftOut.value, stale: r.stalePops, bouts: boutLine.value || undefined,
+    ...(boutLine.value && r.boutPer === 'partner' ? { partners: partnerLeftOut(r) } : {}),
     ...(isEvents.value && hasData.value ? { events: { note: eventNote(r), view: r.eventView, difference: r.eventReadout === 'difference' } } : {}),
   }
 }
@@ -1313,6 +1321,7 @@ const plotSettings = (): PlotSettings => ({
   bins: setting(bins),
   ...(isEvents.value ? { contact: setting(eventFlag, () => [...flagOpts.value]), phase: setting(phaseView, () => viewOpts.value.map(v => v.value)),
                          readout: setting(eventReadout, () => ['value', 'difference']), aroundMinutes: setting(around) } : {}),
+  ...(boutPerOpts.value.length ? { boutPer: setting(boutPer, () => boutPerOpts.value.filter(o => !o.disabled).map(o => o.value)) } : {}),
   // the plot's populations as "valueName/pop" (get_populations' names), written as this plot's
   // family, as the picker would tag them
   ...(props.ownPops ? { pops: { multi: true, get: () => props.series.map(t => `${t.valueName}${t.pop}`),
@@ -1614,6 +1623,10 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
               v-tooltip.bottom="'All phases: only contacts that have them all'">
         <option v-for="v in viewOpts" :key="v.value" :value="v.value">{{ v.label }}</option>
       </select>
+      <select v-if="boutPerOpts.length" v-model="boutPer" class="sp-poptype" aria-label="One bout is"
+              v-tooltip.bottom="'One bout is a contact, or the time with one partner'">
+        <option v-for="o in boutPerOpts" :key="o.value" :value="o.value" :disabled="o.disabled">{{ o.label }}</option>
+      </select>
       <select v-if="validCharts.length > 1" v-model="chartType" class="sp-chart"
               v-tooltip.bottom="'Chart type'">
         <option v-for="c in validCharts" :key="c" :value="c">{{ chartLabel(c) }}</option>
@@ -1885,7 +1898,10 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
                  @auto-override="autoOverrides = $event"
                  @point-click="onPlotPointClick"
                  @point-brush="onPlotPointBrush" />
-      <div v-if="isBouts && hasData" class="sp-bout-count cc-muted cc-fs-xs">{{ boutCountText(result) }}</div>
+      <div v-if="isBouts && hasData" class="sp-bout-count cc-muted cc-fs-xs">
+        <div>{{ boutCountText(result) }}</div>
+        <div v-for="l in partnerLeftOut(result)" :key="l">{{ l }}</div>
+      </div>
       <div v-if="isEvents && hasData" class="sp-bout-count cc-muted cc-fs-xs">
         <div v-for="l in eventLines(result)" :key="l">{{ l }}</div>
       </div>

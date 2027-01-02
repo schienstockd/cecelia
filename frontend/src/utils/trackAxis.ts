@@ -93,12 +93,17 @@ export function popFractionGroup(tokens: readonly string[] | undefined): { title
  *  it and for how long (`bouts:<measure>`, app/src/tracking/bout_features.jl). */
 export const BOUT_PREFIX = 'bouts:'
 
-/** The "Bouts" chip group for Cluster tracks: one chip per token the server offers (`boutFeatures` from
- *  `/api/gating/channels`), in the measure's words. Empty → no group. */
+/** …and for the partners of a contact (`partners:<flag>`): offered where the contacts run followed them. */
+export const PARTNER_PREFIX = 'partners:'
+
+/** The "Bouts" and "Partners" chip groups for Cluster tracks: one chip per token the server offers (`boutFeatures`
+ *  from `/api/gating/channels`), in the measure's words. Empty → no group. */
 export function boutGroup(tokens: readonly string[] | undefined): { title: string; opts: { label: string; value: string; tip: string }[] }[] {
-  const opts = (tokens ?? []).filter(t => t.startsWith(BOUT_PREFIX)).map(t => {
-    const m = t.slice(BOUT_PREFIX.length)
-    return { label: cellMeasureLabel(m), value: t, tip: 'Bouts per track, their mean and longest (min)' }
-  })
-  return opts.length ? [{ title: 'Bouts', opts }] : []
+  const group = (title: string, prefix: string, tip: string) => {
+    const opts = (tokens ?? []).filter(t => t.startsWith(prefix))
+      .map(t => ({ label: cellMeasureLabel(t.slice(prefix.length)), value: t, tip }))
+    return opts.length ? [{ title, opts }] : []
+  }
+  return [...group('Bouts', BOUT_PREFIX, 'Bouts per track, their mean and longest (min)'),
+          ...group('Partners', PARTNER_PREFIX, 'Partners per track, and the time seen with each (min)')]
 }

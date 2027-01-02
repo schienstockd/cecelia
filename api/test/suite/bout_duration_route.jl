@@ -28,7 +28,7 @@ import Cecelia.DataFrames: DataFrame, nrow
 
         body = Dict{String,Any}("projectUid" => "testpr", "imageUid" => fx.uid, "popType" => "live", "granularity" => "track",
                                 "chartType" => "survival", "measure" => C, "series" => [Dict("valueName" => vn, "pop" => "_tracked")])
-        ask(extra) = (r = _post(api_plot_data, merge(body, extra)); (r[1], JSON3.read(r[2], Dict{String,Any})))
+        ask(extra) = let a = _post(api_plot_data, merge(body, extra)); (a[1], JSON3.read(a[2], Dict{String,Any})); end
         st, r = ask(Dict{String,Any}())
         @test st == 200 && r["chartType"] == "survival"
         s = only(r["series"])
@@ -45,6 +45,23 @@ import Cecelia.DataFrames: DataFrame, nrow
             got = _cluster_map_values(img, vn, tpath, c, length(ids); labels = ids)
             @test any(isfinite, got) && isequal(got, Float32[get(want, l, NaN) for l in ids])
         end
+        # per partner: a contacts run without the list has to be run again; with it, one bout per target track
+        feats() = JSON3.read(api_gating_channels(HTTP.Request("GET", "/api/gating/channels?projectUid=testpr&imageUid=$(fx.uid)&valueName=$vn&popType=track"))[2], Dict{String,Any})["boutFeatures"]
+        per(extra = Dict()) = ask(merge(Dict{String,Any}("boutPer" => "partner"), extra))
+        @test r["boutPer"] == "contact" && r["partnerLists"] == Dict{String,Any}("ready" => 0, "untracked" => 0, "rerun" => 1)
+        st, r = per()
+        @test st == 200 && isempty(r["series"]) && r["nSkipped"] == 0 && r["partnerLists"]["rerun"] == 1 && !("partners:" * C in feats())
+        inside = Int.(d.label)[flag .== 1]; frames = Cecelia._fold_ints(d.centroid_t)
+        rec(tracked) = tracked ? Dict{String,Any}("tracked" => true, "self" => "", "untracked" => Dict("1" => Cecelia._fold_ints(inside)),
+            "partners" => [Dict{String,Any}("valueName" => "T", "trackId" => i, "frames" => frames, "cells" => Cecelia._fold_ints(inside)) for i in (4, 9)]) :
+            Dict{String,Any}("tracked" => false)
+        Cecelia.save_contact_partners!(lp.path, C, rec(true))
+        st, r = per(); q = only(r["series"])
+        @test st == 200 && r["boutPer"] == "partner" && r["partnerLists"]["ready"] == 1 && "partners:" * C in feats()
+        @test q["n"] == 2multi && q["nTracks"] == s["nTracks"] && q["nInRange"] == 3q["nNoTrack"] > 0
+        Cecelia.save_contact_partners!(lp.path, C, rec(false))
+        @test per()[2]["partnerLists"]["untracked"] == 1 && !("partners:" * C in feats())
+        @test per(Dict("measure" => "live.cell.hmm.state.h"))[1] == 400 && ask(Dict{String,Any}("boutPer" => "cell"))[1] == 400
         # what has no bouts is refused by name, as is a plot without a measure or populations
         st, r = ask(Dict{String,Any}("measure" => "area"))
         @test st == 400 && occursin("area", r["error"])

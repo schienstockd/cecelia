@@ -475,6 +475,34 @@ contacts, those already running included. That needs a distribution to be chosen
 
 Pinned by `app/test/suite/track_bouts.jl`, `bout_duration.jl` and, on planted encounters, `harness_bouts.jl`.
 
+### Contacts per partner (`contact_partners.jl`)
+
+`contact#<target>` asks whether a cell touches *any* target, and `contact_id#<target>` names only the nearest. A cell that
+slides from one target to the next therefore has one bout. Per partner it has two. A **partner** is a target track: its
+segmentation and `track_id`.
+
+- **The list.** Both contact tasks record every target in range of every cell, with its track and frame as they were when the
+  task ran, in `{vn}.contactpartners.json` beside the cell table (one entry per `contact#` column; replaced, emptied and
+  deleted with it). Tracking or segmenting the target again changes nothing until contacts are run again. Contacts run
+  before there was a list have none, and have to be run again.
+- **Bouts** follow the rules above with one change: what counts is whether *this* partner is in range. Found out of range, its
+  bout ends, whoever else is touched. Not found in a frame, that is a frame without a target: up to 1 min is bridged, after
+  that the end is unseen. So a partner missed for one frame gives one partner bout, and two contacts when another
+  target was seen in that frame.
+- **Per track**, for a contact: `{m}.nPartners`, and `{m}.timePerPartner` (min), the mean over partners of each one's own time
+  in contact. That is not the time in contact ÷ partners: two targets held together for 10 min give 10 min each. Like
+  `boutMean`, it counts a contact the track's ends cut short at the length seen, so it is at least that long, and a longer
+  track can meet more partners. A track that touched nobody has 0 partners and no time. Cluster tracks takes both as `partners:<contact>`, reading no time as 0.
+- **A target without a track** cannot be followed. It is left out, and the plot shows its share of the targets in range. A
+  track that touched only such targets has no value, not 0 partners. Where the whole target is untracked, none of this is offered.
+- **A partner whose track breaks counts twice**: the two pieces are two tracks. More breaks give more partners and less time
+  with each, so compare groups only where the target is tracked equally well.
+- A cell is not its own partner, also not through a second outline on its own track.
+
+The bout-duration plot does either (*each contact* / *each partner*). Two partner bouts of one cell can overlap in time.
+
+Pinned by `app/test/suite/contact_partners.jl` and, on planted encounters, `harness_partners.jl`.
+
 ### Around a contact — a measure before, during and after it (`track_events.jl`)
 
 An **event** is one bout of a 0/1 flag on a track (*Bouts* above). Around it the track is cut into three **phases**:

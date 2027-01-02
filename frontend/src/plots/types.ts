@@ -4,7 +4,7 @@ import type { HmmFitSummary } from '../utils/hmmFitNote'
 import type { HmmFitCurve } from '../utils/hmmElbow'
 import type { QcFinding } from '../lib/qc'
 import type { EdgeBand } from '../utils/edgeProfile'
-import type { BoutCurve } from '../utils/boutDuration'
+import type { BoutCurve, BoutPer } from '../utils/boutDuration'
 import type { EventCount, EventReadout, EventRow, EventView } from '../utils/contactEvents'
 import type { ImageMetricSpec } from '../utils/imageMetricView'
 
@@ -179,6 +179,9 @@ export interface PlotSeries {
   nLeftOut?: number
   nUnits?: number
   nTracks?: number
+  // per partner: the targets in range over all the tracks' cells, and those of them without a track
+  nInRange?: number
+  nNoTrack?: number
 }
 
 // A series target = a population on a specific segmentation, plus the pop_type it's fetched under.
@@ -324,6 +327,10 @@ export interface PlotDataResponse {
   // image_metrics.jl, plot_data.jl) — or they lack the run (edge profile, edge_profile.jl) or
   // the measure (bout duration, bout_duration.jl; around a contact, contact_events.jl)
   nSkipped?: number
+  // chartType 'survival' of a contact: what one bout is, and how many images can be followed per partner, have an
+  // untracked target, or need their contacts run again first
+  boutPer?: BoutPer
+  partnerLists?: { ready: number; untracked: number; rerun: number }
   popFractionsChanged?: boolean   // a track run's share rows: today's gates give other shares than it clustered on
   // proximity from a region edge: the axis is signed (negative inside, 0 = the edge), per-column band
   // edges aligned with `xLabels` (null = open)

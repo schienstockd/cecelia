@@ -71,6 +71,7 @@ function prune_stale_track_runs!(img, vn::AbstractString; on_log = _ -> nothing)
     prune_stale_hmm_qc!(img, vn; on_log)
     prune_stale_motif_features!(props; on_log)
     prune_stale_motif_qc!(img, vn; on_log)
+    prune_stale_contact_partners!(props; on_log)
     prune_stale_contact_qc!(img, vn; on_log)      # contacts and aggregates of tracked cells
     prune_stale_aggregate_qc!(img, vn; on_log)
     nothing

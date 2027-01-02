@@ -62,6 +62,8 @@ end
 """A Cluster tracks bout feature (`bouts:<measure>`, tracking/bout_features.jl) as the Methods text names it."""
 function bout_feature_phrase(token::AbstractString)::String
     m = bout_feature_measure(token)
+    is_partner_feature(token) &&
+        return "the tracked target cells a track was in contact with ($(methods_measure_phrase(m)); number, and mean time with each in minutes)"
     gap = is_flag_measure(m) ? "; up to $(_mr_number(BOUT_GAP_MIN, "min")), or one frame, without a target cell in view did not end one" : ""
     "bouts of $(methods_measure_phrase(m)) (number, mean and longest in minutes, 0 without one$gap)"
 end

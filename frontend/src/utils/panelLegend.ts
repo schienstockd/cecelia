@@ -47,6 +47,8 @@ export interface SummaryLegendFacts {
   stale?: StalePops
   /** A survival plot: each series' median, bouts and what was left out (`boutNote`). */
   bouts?: string
+  /** …of a contact per partner: what it leaves out (`partnerLeftOut`). */
+  partners?: string[]
   /** Around a contact: what was drawn, and the contacts shown and left out (`eventNote`). */
   events?: { note: string; view?: string; difference: boolean }
 }
@@ -116,7 +118,8 @@ export function summaryLegend(letter: string, f: SummaryLegendFacts): string {
     : `${one} is the ${IMAGE_AGG_WORD[f.imageAgg].one} of ${a(noun.one)}`
   // a composition (stacked bars) carries no per-series n: say nothing rather than "n = 0"
   if (f.bouts) parts.push(`${f.bouts[0]!.toUpperCase()}${f.bouts.slice(1)}.`)
-  else if (f.series.some(s => s.n > 0)) parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
+  if (f.partners) parts.push('Each target cell touched counts on its own.', ...f.partners.map(t => `${t}.`))
+  if (!f.bouts && f.series.some(s => s.n > 0)) parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
   if (f.events) {
     const when = f.events.view === 'phases' ? 'Before, during and after each contact' : `${f.events.view![0]!.toUpperCase()}${f.events.view!.slice(1)} each contact`
     parts.push(`${when}${f.events.difference ? ', minus the tracks without contact at the same time' : ''}: ${f.events.note}.`)

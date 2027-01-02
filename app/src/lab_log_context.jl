@@ -198,17 +198,6 @@ function _strip_channel(short::AbstractString)::String
     isempty(base) ? String(short) : base
 end
 
-# compress sorted unique ints into a compact range string: [0,1,2,3] → "0-3", [0,2,3] → "0, 2-3".
-function _int_ranges(xs::Vector{Int})::String
-    isempty(xs) && return ""
-    parts = String[]; s = xs[1]; p = xs[1]
-    for x in xs[2:end]
-        x == p + 1 ? (p = x) : (push!(parts, s == p ? "$s" : "$s-$p"); s = x; p = x)
-    end
-    push!(parts, s == p ? "$s" : "$s-$p")
-    join(parts, ", ")
-end
-
 const _SEV_RANK = Dict("ok" => 0, "warn" => 1, "fail" => 2)
 const _MAX_DIGEST_DETAILS = 8   # cap the per-module finding-detail lines so a big cohort can't flood the entry
 

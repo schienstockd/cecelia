@@ -501,6 +501,7 @@ include(joinpath(@__DIR__, "suite", "channel_names_legacy_register.jl"))   # RES
 include(joinpath(@__DIR__, "suite", "channel_names_zen_ch_style.jl"))   # RESULT-REVIEW repro: ZEN names kept without acquisition settings
 include(joinpath(@__DIR__, "suite", "track_level_shares_pooled.jl"))   # RESULT-REVIEW repro: absent HMM level = 0 share
 include(joinpath(@__DIR__, "suite", "track_bouts.jl"))                  # stretches of a flag or level, their columns and survival curve
+include(joinpath(@__DIR__, "suite", "contact_partners.jl"))             # the record of who a cell was in contact with, and the mesh route's
 include(joinpath(@__DIR__, "suite", "bout_duration.jl"))                # survival curves of them (uses _bout_image from track_bouts.jl)
 include(joinpath(@__DIR__, "suite", "track_events.jl"))                 # a track before, during and after a bout
 include(joinpath(@__DIR__, "suite", "contact_events.jl"))               # the plot of them (uses _bout_image from track_bouts.jl)

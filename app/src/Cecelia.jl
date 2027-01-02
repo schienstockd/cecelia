@@ -387,6 +387,7 @@ include("tracking/track_types.jl")      # `Track` + its axis order (the measures
 include("tracking/motility/steps.jl")     # the step table + per-step values (docs/TRACKING.md → Track measure definitions)
 include("tracking/motility/measures.jl")  # per-track measures (same spec)
 include("tracking/track_bouts.jl")       # stretches of a flag or level along a track, and their survival curve (pure)
+include("tracking/contact_partners.jl")  # every target in range, by its track: what a contact run records, and its bouts per partner
 include("tracking/track_props.jl")
 include("tracking/merged_cells.jl")     # two cells in one outline, a flag of the next file
 include("tracking/track_correction.jl")   # manual track edit ops + journal (pure; used by the task)

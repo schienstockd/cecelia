@@ -71,7 +71,7 @@ be1db0ccc735  python/cecelia/utils/clustering_utils.py:_repeated_rows
 1c4db3b4f10b  python/cecelia/utils/clustering_utils.py:_cluster_distinct
 c8178f55214d  pixi.toml#pypi-dependencies.scanpy
 39562ba82407  pixi.toml#pypi-dependencies.leidenalg
-0d43ce2ed1b4  app/src/tracking/track_props.jl:track_props
+3c69e6284322  app/src/tracking/track_props.jl:track_props
 3ebec3a73374  app/src/tracking/track_props.jl:_is_categorical_col
 ffffd06738fe  app/src/tracking/track_props.jl:_MAX_CATEGORICAL_LEVELS
 037736a08029  app/src/tracking/track_props.jl:_SPATIAL_NUMERIC_MEASURE

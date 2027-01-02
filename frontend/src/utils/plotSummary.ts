@@ -14,7 +14,7 @@
 // when it was cut. Pure ⇒ tested.
 
 import type { PlotDataResponse, PlotSeries } from '../plots/types'
-import { boutSeriesText } from './boutDuration'
+import { boutSeriesText, partnerLeftOut } from './boutDuration'
 import { eventNote } from './contactEvents'
 import { stalePopsWords } from './statUnitState'
 
@@ -25,9 +25,9 @@ const num = (v: number | undefined): string =>
 
 type Noun = { one: string; many: string }
 
-function statOf(s: PlotSeries, categories: string[] | undefined, noun: Noun | null): string {
+function statOf(s: PlotSeries, categories: string[] | undefined, noun: Noun | null, boutPer?: PlotDataResponse['boutPer']): string {
   // a survival curve has no quartiles, and may not reach its median
-  if (s.boutCurves) return boutSeriesText(s, noun) + (noun && s.median != null ? `, the median of the ${noun.many}' own medians` : '')
+  if (s.boutCurves) return boutSeriesText(s, noun, boutPer) + (noun && s.median != null ? `, the median of the ${noun.many}' own medians` : '')
   if (s.median != null) return `n=${s.n ?? ''} median=${num(s.median)} q1=${num(s.q1)} q3=${num(s.q3)}`
   if (s.value != null)  return `n=${s.n ?? ''} mean=${num(s.value)}${s.sd != null ? ` sd=${num(s.sd)}` : ''}`
   if (s.values && categories?.length) {
@@ -49,8 +49,10 @@ export function plotSummaryText(r: PlotDataResponse, imageName: (uid: string) =>
   for (const s of r.series) {
     const img = s.uID ? `${imageName(s.uID)} (${s.uID})` : 'all'
     const pop = s.pop.startsWith(s.value_name) ? s.pop : `${s.value_name}${s.pop}`   // `pop` is manager-form (vn + path)
-    lines.push(`${pop} | ${img} | ${s.group || '-'} | ${statOf(s, r.categories, r.statUnit === 'image' ? noun : null)}`)
+    lines.push(`${pop} | ${img} | ${s.group || '-'} | ${statOf(s, r.categories, r.statUnit === 'image' ? noun : null, r.boutPer)}`)
   }
+  if (r.boutPer === 'partner')
+    lines.push(['a contact counts once for each target cell touched', ...partnerLeftOut(r)].join('; '))
   if (r.eventCounts?.length)
     lines.push(`${r.eventView === 'phases' ? 'before, during and after' : r.eventView} a contact${r.eventReadout === 'difference' ? ', difference from tracks without contact' : ''}: ${eventNote(r)}`)
   const u = r.unevenImages

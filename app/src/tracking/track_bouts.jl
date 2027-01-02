@@ -156,10 +156,12 @@ level_bout_states(vals::AbstractVector, level::AbstractString)::Vector{BoutFrame
 # ── Column names ──────────────────────────────────────────────────────────────────────────────────
 
 # per-track bout columns: `{flag}{suffix}`, or `{column}.{level}{suffix}` for a categorical column
-const _TRACK_BOUT_SUFFIXES = (".nBouts", ".boutMean", ".boutMax", ".nCensored")
+# …and a contact flag's own, which need the partners its run recorded (contact_partners.jl)
+const _TRACK_PARTNER_SUFFIXES = (".nPartners", ".timePerPartner")
+const _TRACK_BOUT_SUFFIXES = (".nBouts", ".boutMean", ".boutMax", ".nCensored", _TRACK_PARTNER_SUFFIXES...)
 _bout_suffix(c::AbstractString) =
     (i = findfirst(s -> endswith(c, s), _TRACK_BOUT_SUFFIXES); i === nothing ? "" : _TRACK_BOUT_SUFFIXES[i])
-"""Is `col` a per-track bout column (`….nBouts`, `….boutMean`, `….boutMax`, `….nCensored`)?"""
+"""Is `col` a per-track bout column (`….nBouts`, `….boutMean`, `….boutMax`, `….nCensored`, and of a contact `….nPartners`, `….timePerPartner`)?"""
 is_track_bout_col(col::AbstractString)::Bool = !isempty(_bout_suffix(col))
 """The bout columns among `cols` — what a per-track read hands `track_props` as `bouts`."""
 track_bout_cols(cols)::Vector{String} =
@@ -182,6 +184,7 @@ bout_read_cols(base::AbstractString, has)::Vector{String} =
 function _bout_level(col::AbstractString, base::AbstractString)
     base == MOTIF_CLASS_COL && return nothing
     suf = _bout_suffix(col)
+    suf in _TRACK_PARTNER_SUFFIXES && contact_companion_cols(base) === nothing && return nothing
     mid = chopsuffix(chopprefix(String(col), base), suf)
     is_flag_measure(base) ? (isempty(mid) ? ("", suf) : nothing) :
         (startswith(mid, ".") && ncodeunits(mid) > 1 ? (String(mid[2:end]), suf) : nothing)
@@ -204,16 +207,22 @@ The bouts of every track in a cell table (`label`, `track_id`, `time_col`, `base
 `contact_companion_cols`), sorted by track. The WHOLE table: which frames held a target is read off every cell. `measured` = at least one frame says inside or outside; `calls` = `bout_frame_calls`.
 """
 function bouts_by_track(cells, base::AbstractString, level::AbstractString; time_col::AbstractString, gap::Integer)
+    states = _bout_states(cells, base, level, time_col)
+    times = _bout_times(cells, time_col)
+    [(; track_id = t, measured = _bout_measured(times, states, rows), bouts = track_bouts(times[rows], states[rows]; gap),
+        calls = bout_frame_calls(times[rows], states[rows]; gap)) for (t, rows) in _bout_track_rows(cells)]
+end
+
+# each track's rows in a cell table, sorted by track; its cells' frames; and whether any frame said inside or outside
+function _bout_track_rows(cells)::Vector{Tuple{Int,Vector{Int}}}
     rows = Dict{Int,Vector{Int}}()
     for (i, t) in enumerate(cells[!, "track_id"])
         is_track_id(t) && push!(get!(rows, Int(t), Int[]), i)
     end
-    states = _bout_states(cells, base, level, time_col)
-    times = Float64[_bout_finite(t) ? Float64(t) : NaN for t in cells[!, time_col]]
-    [(; track_id = t, measured = any(i -> isfinite(times[i]) && states[i] in (BOUT_IN, BOUT_OUT, BOUT_FAR), rows[t]),
-        bouts = track_bouts(times[rows[t]], states[rows[t]]; gap),
-        calls = bout_frame_calls(times[rows[t]], states[rows[t]]; gap)) for t in sort!(collect(keys(rows)))]
+    [(t, rows[t]) for t in sort!(collect(keys(rows)))]
 end
+_bout_times(cells, time_col)::Vector{Float64} = Float64[_bout_finite(t) ? Float64(t) : NaN for t in cells[!, time_col]]
+_bout_measured(times, states, rows)::Bool = any(i -> isfinite(times[i]) && states[i] in (BOUT_IN, BOUT_OUT, BOUT_FAR), rows)
 
 # One bout column's value for a track. Observed lengths, so the mean and the longest are lower bounds
 # while `nCensored` > 0. A measured track that was never inside has 0 bouts and no length.
@@ -227,18 +236,28 @@ function _bout_value(tr, suffix::AbstractString, time_step::Real)::Float64
 end
 
 """
-    track_bout_table(cells, cols; time_col, time_step) -> DataFrame
+    track_bout_table(cells, cols; time_col, time_step, props_path = nothing) -> DataFrame
 
 `track_id` plus each bout column of `cols` that `cells` can give, in minutes where it is a length. A
-column whose base is not in `cells` is left out; a level that never occurs has 0 bouts.
+column whose base is not in `cells` is left out; a level that never occurs has 0 bouts. The partner columns of a
+contact need the record beside `props_path` (`read_contact_partners`) and are left out without one.
 """
-function track_bout_table(cells, cols; time_col::AbstractString, time_step::Real)::DataFrame
+function track_bout_table(cells, cols; time_col::AbstractString, time_step::Real, props_path = nothing)::DataFrame
     has = Set(names(cells)); gap = bout_gap_frames(time_step)
     out = DataFrame(track_id = sort!(unique(Int[Int(t) for t in cells[!, "track_id"] if is_track_id(t)])))
     done = Dict{Tuple{String,String},Any}()
     for c in unique(String.(collect(cols)))
         base = track_aggregate_base(c, (); cell_cols = has); base === nothing && continue
         lv = _bout_level(c, base); lv === nothing && continue
+        if lv[2] in _TRACK_PARTNER_SUFFIXES
+            props_path === nothing && continue
+            trs = get!(done, (base, "partners")) do
+                p = read_contact_partners(props_path, base, cells).partners
+                p === nothing ? nothing : partner_bouts_by_track(cells, base, p; time_col, gap)
+            end
+            trs === nothing || (out[!, c] = Float64[_partner_value(tr, lv[2], time_step) for tr in trs])
+            continue
+        end
         trs = get!(() -> bouts_by_track(cells, base, lv[1]; time_col, gap), done, (base, lv[1]))
         out[!, c] = Float64[_bout_value(tr, lv[2], time_step) for tr in trs]     # same track order
     end

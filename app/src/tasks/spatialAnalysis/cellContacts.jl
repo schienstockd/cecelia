@@ -11,7 +11,7 @@
 # the B population set. All Julia (membership + centroids + physical sizes), no Python round-trip.
 #
 # One column set PER TARGET: several picked B populations give one distance each, not one distance to
-# the nearest of any (#1734). Grouping + naming live in `contact_targets.jl`, shared with the mesh route.
+# the nearest of any (#1734). Grouping, naming and the list of partners live in `contact_targets.jl`, shared with the mesh route.
 #
 # Per timepoint on a timecourse: an A cell's nearest B is searched only among B cells in the SAME frame
 # (`centroid_t`), as the mesh route does — x/y/z alone would pair a cell with where another cell was
@@ -121,13 +121,11 @@ function _run_task(::CellContacts, img::CciaImage, params::Dict{String,Any};
     p = parse_cell_contacts_params(params)
     (isempty(p.popsA) || isempty(p.popsB)) &&
         (on_log("[ERROR] cellContacts: select both an A population and a B population"); return nothing)
-    # segmentation = the A populations' own value_name (each picker value is value_name-prefixed); no
-    # separate dropdown (legacy parity — cellContacts never had one). A is annotated in this seg.
+    # segmentation = the A populations' own value_name (each picker value is value_name-prefixed)
     value_name = pops_value_name(p.popsA)
     # A / B may each be a MIX of pop types (flow gates, clusters, regions, tracked cells) — resolve
     # membership across types (pop_df_multi), then namespace the output columns by the A/B cell kind
-    # (tracked → live.cell.*, else flow.cell.*). Was hardcoded to pop_type="flow", so tracked cells
-    # never resolved and always wrote flow.cell.contact.
+    # (tracked → live.cell.*, else flow.cell.*).
     pop_type   = pop_namespace(img, p.popsA; value_name = value_name)
     pop_type_b = pop_namespace(img, p.popsB)      # the COMBINED set's; each target group takes its own
     on_progress(1, 3)
@@ -150,7 +148,7 @@ function _run_task(::CellContacts, img::CciaImage, params::Dict{String,Any};
 
     out = DataFrame("label" => aLabels)
     findings = Dict{String,Any}[]
-    targets = String[]; skipped = String[]
+    targets = String[]; skipped = String[]; partners = Dict{String,Any}()
     in_any = falses(length(aLabels))            # within the threshold of ANY target = the pooled answer
     for refs in groups
         target = _contact_target(pop_namespace(img, refs), refs)
@@ -166,13 +164,16 @@ function _run_task(::CellContacts, img::CciaImage, params::Dict{String,Any};
         # nearest B for each A (KDTree over B, query A), per frame on a timecourse — distances in µm
         (aT === nothing) == (bT === nothing) || on_log("[WARN] cellContacts: only one side has " *
             "timepoints for $(target) — searching across all frames")
-        min_dist, contactid = _nearest_contacts(aCoords, aT, bCoords, bLabels, bT;
-                                                keys = ([(value_name, l) for l in aLabels], bKeys))
+        keys = ([(value_name, l) for l in aLabels], bKeys)
+        min_dist, contactid = _nearest_contacts(aCoords, aT, bCoords, bLabels, bT; keys)
         contact = Float64.(min_dist .<= p.maxContactDist)
         out[!, "$(pop_type).cell.contact#$(target)"]      = contact
         out[!, "$(pop_type).cell.min_distance#$(target)"] = min_dist
         out[!, "$(pop_type).cell.contact_id#$(target)"]   = contactid
         in_any .|= contact .> 0
+        t = _contact_partner_targets(img, bKeys)
+        touching = t.found === nothing ? Int[] : findall(>(0), contact)
+        partners[target] = (_contacts_in_range(aCoords, aLabels, aT, bCoords, bT, touching, p.maxContactDist; keys), t)
         push!(targets, target)
         on_log("[INFO] cellContacts: $(Int(sum(contact)))/$(length(aLabels)) A cells in contact with " *
                "$(target) (≤$(p.maxContactDist)µm).")
@@ -182,6 +183,7 @@ function _run_task(::CellContacts, img::CciaImage, params::Dict{String,Any};
     # containment is a mesh-route measure on the same column set (CONTAINMENT_COLS, contact_targets.jl)
     stale = ["$(pop_type).cell.$(k)#$(t)" for t in targets for k in CONTAINMENT_COLS]
     label_props(props_path) |> drop_obs(stale) |> add_obs(out) |> save!
+    foreach(t -> _save_partners!(img, value_name, pop_type, t, partners[t]...; on_log), targets)
     drop_stale_approach!(img, value_name, pop_type, targets; on_log = on_log)
 
     # cohort metrics stay comparable with earlier runs: "in contact" = with ANY target, which is exactly

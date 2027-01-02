@@ -8,6 +8,7 @@
 # physical sizes; Python (`cell_contacts_mesh_run.py`) does the mask I/O + meshing + surface distance.
 # One column set per target population, as the points route (`_contact_target_groups`, #1734);
 # `combineTargets` pools every B pop into one set. B is meshed once and split per target in Python.
+# Where the target is tracked, every target cell in contact is also recorded, by its track, as the points route does.
 # `checkContained` adds `.contained_by#<target>` (0–1: the share of a thin shell round the A cell that
 # is the target's label — how enclosed it is) and `.contains_n#<target>` (target cells this A cell
 # encloses) — on label voxels, so an engulfed fragment in a vacuole that is open in some planes still
@@ -79,7 +80,8 @@ function _run_task(::ContactsMeshes, img::CciaImage, params::Dict{String,Any};
             push!(skipped, target)
             continue
         end
-        push!(targets, Dict{String,Any}("target" => target, "bLabels" => Int.(bMem.label)))
+        t = _contact_partner_targets(img, [(vnB, l) for l in Int.(bMem.label)])
+        push!(targets, Dict{String,Any}("target" => target, "bLabels" => Int.(bMem.label), "partners" => t.found !== nothing))
     end
     _clear_contacts!(img, vnA, pop_type, skipped, Int.(aMem.label); on_log)
     isempty(targets) && (on_log("[ERROR] contactsMeshes: no B cells for $(p.popsB)"); return nothing)
@@ -87,6 +89,7 @@ function _run_task(::ContactsMeshes, img::CciaImage, params::Dict{String,Any};
 
     (sizes, _) = img_physical_sizes(img)
     qc_out_path = joinpath(task_run_dir(img._dir), "contacts_mesh_qc.json")
+    pairs_path = joinpath(task_run_dir(img._dir), "contacts_mesh_pairs.json")
     target_names = String[t["target"] for t in targets]
     on_log("[INFO] contactsMeshes: $(nrow(aMem)) A vs $(join(target_names, ", ")), ≤$(p.maxContactDist)µm")
     on_progress(2, 3)
@@ -98,12 +101,21 @@ function _run_task(::ContactsMeshes, img::CciaImage, params::Dict{String,Any};
         "physicalSizes" => sizes, "maxContactDist" => p.maxContactDist,
         "checkContained" => p.checkContained,
         "popType" => pop_type, "propsPath" => img_label_props_path(img, vnA),
-        "qcOutPath" => qc_out_path)
+        "qcOutPath" => qc_out_path, "pairsOutPath" => pairs_path)
 
     ok = run_py("tasks/spatialAnalysis/cell_contacts_mesh_run.py", task_params, task_run_dir(img._dir);
                 on_log = on_log, on_progress = on_progress, on_process = on_process)
     ok || (on_log("[ERROR] contactsMeshes: Python runner failed"); return nothing)
     drop_stale_approach!(img, vnA, pop_type, target_names; on_log = on_log)
+
+    found = JSON3.read(read(pairs_path, String), Dict{String,Any})
+    for (name, meshed) in found["meshed"]
+        # a target cell that got no surface was not there to be touched, as for the contact flag
+        t = _contact_partner_targets(img, [(vnB, Int(l)) for l in meshed])
+        ab = get(found["pairs"], name, [])
+        row = Dict(l => i for (i, (_, l)) in enumerate(t.cells))
+        _save_partners!(img, vnA, pop_type, name, [(Int(a), row[Int(b)]) for (a, b) in ab], t; on_log)
+    end
 
     empty = String[]
     try

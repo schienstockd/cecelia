@@ -174,21 +174,58 @@ def nearest_surface_per_target(a_meshes, b_meshes, targets, a_vol=None, b_vol=No
     return out
 
 
-def overlap_hosts(a_vol, a_labels, b_vol, b_labels):
-    """`{a_label: b_label}` for each listed A cell whose voxels overlap any listed B cell: the B covering
-    most of its voxels (ties → the lower B label). A and B are label images of the same shape."""
+def _overlaps(a_vol, a_labels, b_vol, b_labels):
+    """`[(a_label, b_label, n_voxels)]`, sorted, of every listed A and B cell that share voxels."""
     wanted_a = np.fromiter((int(l) for l in a_labels), dtype=np.int64)
     wanted_b = np.fromiter((int(l) for l in b_labels), dtype=np.int64)
     both = (a_vol > 0) & (b_vol > 0)
     a, b = a_vol[both].astype(np.int64), b_vol[both].astype(np.int64)
     keep = np.isin(a, wanted_a) & np.isin(b, wanted_b)
     if not keep.any():
-        return {}
+        return []
     pairs, counts = np.unique(np.stack([a[keep], b[keep]], axis=1), axis=0, return_counts=True)
+    return [(al, bl, n) for (al, bl), n in zip(pairs.tolist(), counts.tolist())]
+
+
+def overlap_hosts(a_vol, a_labels, b_vol, b_labels):
+    """`{a_label: b_label}` for each listed A cell whose voxels overlap any listed B cell: the B covering
+    most of its voxels (ties → the lower B label). A and B are label images of the same shape."""
     out, best = {}, {}
-    for (al, bl), n in zip(pairs.tolist(), counts.tolist()):   # sorted by (a, b): first max wins ties
+    for al, bl, n in _overlaps(a_vol, a_labels, b_vol, b_labels):   # sorted by (a, b): first max wins ties
         if n > best.get(al, 0):
             best[al], out[al] = n, bl
+    return out
+
+
+def surfaces_in_range(a_meshes, b_meshes, nearest, max_dist, a_vol=None, b_vol=None, same_labels=False):
+    """`{(a_label, b_label)}` for EVERY B cell each A cell is in contact with: surfaces within ``max_dist`` µm
+    (`_surface_distance`'s definition) or, given the label images, shared voxels. ``nearest`` is
+    `nearest_surface_per_target`'s answer for these B meshes: an A cell whose nearest is out of range has none, and
+    the nearest itself is always in. ``same_labels`` as in `nearest_surface`."""
+    from scipy.spatial import cKDTree
+
+    touching = {al: bl for al, (d, bl) in nearest.items() if bl is not None and d <= max_dist}
+    out = set(touching.items())
+    if not touching:
+        return out
+    if a_vol is not None and b_vol is not None:
+        out |= {(al, bl) for al, bl, _ in _overlaps(a_vol, touching, b_vol, b_meshes)}
+    b_labels = list(b_meshes)
+    lo = np.array([b_meshes[bl].vertices.min(axis=0) for bl in b_labels])
+    hi = np.array([b_meshes[bl].vertices.max(axis=0) for bl in b_labels])
+    trees = {}
+    for al in touching:
+        va = a_meshes[al].vertices
+        # boxes further apart than max_dist hold no vertex pair within it
+        gap = np.maximum(0, np.maximum(lo - va.max(axis=0), va.min(axis=0) - hi))
+        for i in np.flatnonzero(np.linalg.norm(gap, axis=1) <= max_dist * (1 + 1e-9)):
+            bl = b_labels[i]
+            if (al, bl) in out or (same_labels and al == bl):
+                continue
+            if i not in trees:
+                trees[i] = cKDTree(b_meshes[bl].vertices)
+            if trees[i].query(va, k=1)[0].min() <= max_dist:
+                out.add((al, bl))
     return out
 
 

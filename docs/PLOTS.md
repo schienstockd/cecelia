@@ -182,7 +182,9 @@ counts when any of its cells is in the population, with all its frames, and one 
 "+" marks a bout that was cut short, the dashed line is 0.5, and the median is a dot on it or reads "not reached". A line
 under the chart, always shown, counts the bouts and those left out; the footer gives them per series. **Datapoint** (`statUnit`) set to image or replicate draws one curve per unit and gives the median of
 the units' medians. When a unit's own median is not reached, that median is given only if the others settle it. There is no
-test between groups. `utils/boutDuration.ts` holds the wire shape, rows and CSV.
+test between groups. For a contact, *each partner* in the header (`boutPer: "partner"`) counts one bout per target track
+touched ([`TRACKING.md`](TRACKING.md) → *Contacts per partner*); the lines under the chart then also give the share of
+targets left out for having no track, and the images whose contacts must be run again. `utils/boutDuration.ts` holds the wire shape, rows and CSV.
 
 **Around a contact.** `contact_events.json`, `dataSource.contactEvents`: a movement, shape or intensity measure before, during
 or after a contact, or all three side by side ([`TRACKING.md`](TRACKING.md) → *Around a contact* has the rules). Box, beeswarm or bar. Across

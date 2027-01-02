@@ -625,6 +625,46 @@ class TestMeshUtils2D(unittest.TestCase):
         a[1, 2:8] = 5              # 3 px each: a tie goes to the lower label
         self.assertEqual(overlap_hosts(a, [5], b, {1, 2}), {5: 1})
 
+    def test_every_surface_in_range(self):
+        """One cell among five: two within the distance, one exactly on it, one beyond, one it overlaps."""
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface_per_target, surfaces_in_range
+        b = np.zeros((40, 40), dtype=np.int32)
+        b[18:22, 24:28] = 1        # 2 px right of the cell
+        b[12:15, 18:22] = 2        # 3 px above it
+        b[26:30, 18:22] = 3        # 4 px below it
+        b[18:22, 8:12] = 4         # 6 px left
+        b[21:23, 20:22] = 5        # shares two of its pixels
+        a = np.zeros_like(b)
+        a[18:22, 18:22] = 7
+        ma, mb = build_label_meshes(a, [7], [1.0, 1.0]), build_label_meshes(b, range(1, 6), [1.0, 1.0])
+
+        def within(d, vols=True):
+            kw = dict(a_vol=a, b_vol=b) if vols else {}
+            near = nearest_surface_per_target(ma, mb, [("b", set(mb))], **kw)["b"]
+            return {bl for al, bl in surfaces_in_range(ma, mb, near, d, **kw)}
+        self.assertEqual(within(4.0), {1, 2, 3, 5})
+        self.assertEqual(within(3.5), {1, 2, 5})
+        self.assertEqual(within(0.0), {5})          # overlap is contact whatever the outlines' distance
+        self.assertEqual(within(100.0), {1, 2, 3, 4, 5})
+
+    def test_everything_inside_a_cell_is_in_range(self):
+        """Two cells deep inside another, 4 px from its outline: both are in contact, not only the larger."""
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface_per_target, surfaces_in_range
+        a, b = np.zeros((20, 20), dtype=np.int32), np.zeros((20, 20), dtype=np.int32)
+        a[1:19, 1:19] = 7
+        b[5:9, 5:9], b[12:15, 12:15] = 1, 2
+        ma, mb = build_label_meshes(a, [7], [1.0, 1.0]), build_label_meshes(b, [1, 2], [1.0, 1.0])
+        near = nearest_surface_per_target(ma, mb, [("b", {1, 2})], a_vol=a, b_vol=b)["b"]
+        self.assertEqual(surfaces_in_range(ma, mb, near, 1.0, a_vol=a, b_vol=b), {(7, 1), (7, 2)})
+
+    def test_surface_in_range_leaves_the_cell_itself_out(self):
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface_per_target, surfaces_in_range
+        v = np.zeros((10, 30), dtype=np.int32)
+        v[2:6, 0:4], v[2:6, 6:10] = 1, 2
+        m = build_label_meshes(v, [1, 2], [1.0, 1.0])
+        near = nearest_surface_per_target(m, m, [("b", {1, 2})], same_labels=True)["b"]
+        self.assertEqual(surfaces_in_range(m, m, near, 3.0, same_labels=True), {(1, 2), (2, 1)})
+
     def test_overlap_host_for_label_one(self):
         """Label 1 is a cell like any other, on either side: an A cell 1 lying wholly inside B cell 2
         is hosted by 2, one inside B cell 1 by 1 (docstring: the B covering most of its voxels)."""

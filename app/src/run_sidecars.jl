@@ -1,6 +1,7 @@
 # Per-run manifest sidecars beside a label-props table: `{props}.{kind}.json`, a JSON object keyed by
-# run (clustering suffix, motif value_name, HMM colName). Three families share the shape —
-# `clustfeatures` (clustering), `motiffeatures` (motif discovery), `hmmfit` (HMM states) — and these
+# run (clustering suffix, motif value_name, HMM colName, contact flag). Four families share the shape —
+# `clustfeatures` (clustering), `motiffeatures` (motif discovery), `hmmfit` (HMM states),
+# `contactpartners` (contacts) — and these
 # helpers are the ONE reader / merge-writer / key-dropper for all of them. A family keeps its own
 # key rules (clustfeatures' family-qualified and legacy keys) on top of the raw dict read here.
 
