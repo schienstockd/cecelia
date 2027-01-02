@@ -40,6 +40,8 @@ uninstall.ps1
 
 # ── the app itself ───────────────────────────────────────────────────────────────────────────────
 app.py
+# `pixi run chat`, the start without the GUI (docs/INSTALL.md)
+chat.py
 # app.py (and the MCP) import it at launch: reaching the server on http or https.
 python/cecelia/utils/loopback.py
 api/src/server.jl
@@ -62,6 +64,9 @@ frontend/src/plots/palettes.json
 # it at import and app/src/figures.jl `figure_style_schema` reads it per style request — missing ⇒
 # every figure render and the style editor fail.
 frontend/src/lib/figureStyle.json
+# Measure columns in words, shared with the frontend. app/src/ai/methods_text.jl reads it on the first
+# per-cell or track measure it names — missing ⇒ the Methods report and a lead's text throw.
+frontend/src/lib/cellMeasureRules.json
 # The agent Plot spec whitelist, shared with the canvas. python/cecelia/scratch/plot_spec.py reads it on
 # the scratch kernel's first save_plot — missing ⇒ every save_plot raises FileNotFoundError.
 frontend/src/plots/scratchPlotSpec.json

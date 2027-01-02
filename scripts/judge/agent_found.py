@@ -53,7 +53,8 @@ sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import auto_run  # noqa: E402
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads, parse_diff  # noqa: E402
 from cecelia.effectiveness.log import append_event  # noqa: E402
-from cecelia.effectiveness.public_text import defuse, leaks, show_tags  # noqa: E402
+from cecelia.effectiveness.public_text import defuse, leaks  # noqa: E402
+from cecelia.utils.github_text import show_tags  # noqa: E402
 
 
 def _load_sibling(name: str):

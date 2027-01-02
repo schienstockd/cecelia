@@ -44,7 +44,7 @@ from pathlib import Path
 
 from cecelia.effectiveness.git_context import parse_diff, repo_root
 from cecelia.effectiveness.recital import is_result_path, repo_result_paths
-from cecelia.effectiveness.proc_tree import exit_on_sigterm, run_tree
+from cecelia.utils.proc_tree import exit_on_sigterm, run_tree
 from cecelia.effectiveness.test_value import GRACE_S, cache_get, cache_put, content_key
 
 # the checkout being mutated is the one this runs in (a copy of the script works on any checkout)

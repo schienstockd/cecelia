@@ -35,7 +35,7 @@ import subprocess
 import sys
 
 from cecelia.effectiveness import agent_sandbox, claude_cli
-from cecelia.effectiveness.proc_tree import run_tree
+from cecelia.utils.proc_tree import run_tree
 from cecelia.utils import vn_versioning
 from cecelia.utils.atomic_io import write_atomic, write_json_atomic
 

@@ -42,7 +42,7 @@ import typing as _t
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
-from cecelia.effectiveness.proc_tree import run_tree  # noqa: E402
+from cecelia.utils.proc_tree import run_tree  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 

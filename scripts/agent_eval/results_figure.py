@@ -33,7 +33,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from cecelia.effectiveness.proc_tree import run_tree
+from cecelia.utils.proc_tree import run_tree
 from cecelia.utils.atomic_io import write_atomic, write_json_atomic
 
 HERE = pathlib.Path(__file__).resolve().parent

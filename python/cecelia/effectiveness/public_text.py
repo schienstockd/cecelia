@@ -14,7 +14,8 @@ import re
 import tomllib
 import typing as _t
 
-CODE_SPAN = re.compile(r"(```.*?```|`[^`\n]*`)", re.S)
+from cecelia.utils.github_text import CODE_SPAN
+
 MENTION = re.compile(r"(?<![\w`])@[A-Za-z0-9][\w-]*(?:/[\w.-]+)?")
 #: What closes an issue on GitHub when the PR description, or a commit that reaches main, says it.
 CLOSES = re.compile(r"\b(fix(?:es|ed)?|close[sd]?|resolve[sd]?)(\s*:?\s+)"
@@ -134,14 +135,6 @@ def _is_uid_like(t: str) -> bool:
 
 def _uid_like(text: str) -> list[str]:
     return [t for t in _SIX.findall(text) if _is_uid_like(t)]
-
-
-def show_tags(text: str) -> str:
-    """`text` with every `<` outside code escaped: GitHub drops a tag it doesn't know, so a placeholder
-    (`<path>`, `<uid>`) or a quoted `<name>` would vanish from the page."""
-    parts = CODE_SPAN.split(text)
-    parts[::2] = [p.replace("<", "&lt;") for p in parts[::2]]
-    return "".join(parts)
 
 
 def closes(body: str) -> set[int]:

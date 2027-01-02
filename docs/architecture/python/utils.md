@@ -3,7 +3,7 @@
 > **Generated** by `scripts/architecture/python_extract.py` — do not edit; run `pixi run arch-diagrams`.
 
 
-`cecelia.utils` is 66 modules, 25.3k lines. Which ones carry the weight, and how they lean on each other.
+`cecelia.utils` is 68 modules, 26.2k lines. Which ones carry the weight, and how they lean on each other.
 
 ## The 20 most-imported modules
 
@@ -11,8 +11,8 @@ Box: module and how many repo files import it. Arrow `a → b`: a imports b. Onl
 
 ```mermaid
 flowchart TB
+  atomic_io["atomic_io<br/><small>imported by 65</small>"]
   script_utils["script_utils<br/><small>imported by 65</small>"]
-  atomic_io["atomic_io<br/><small>imported by 63</small>"]
   zarr_utils["zarr_utils<br/><small>imported by 46</small>"]
   ome_xml_utils["ome_xml_utils<br/><small>imported by 33</small>"]
   dim_utils["dim_utils<br/><small>imported by 28</small>"]
@@ -29,8 +29,8 @@ flowchart TB
   measure_utils["measure_utils<br/><small>imported by 4</small>"]
   slice_utils["slice_utils<br/><small>imported by 4</small>"]
   coastal_utils["coastal_utils<br/><small>imported by 3</small>"]
+  github_text["github_text<br/><small>imported by 3</small>"]
   ims_meta["ims_meta<br/><small>imported by 3</small>"]
-  mesh_utils["mesh_utils<br/><small>imported by 3</small>"]
   script_utils --> atomic_io
   script_utils --> cpu_utils
   zarr_utils --> ome_xml_utils
@@ -55,7 +55,6 @@ flowchart TB
   correction_utils --> zarr_utils
   measure_utils --> atomic_io
   measure_utils --> label_props_utils
-  measure_utils --> mesh_utils
   measure_utils --> zarr_utils
   coastal_utils --> cpu_utils
   coastal_utils --> gpu_utils
@@ -75,7 +74,7 @@ None.
 |---|---|---|
 | `script_params` | `cecelia.utils.script_utils` | 60 |
 | `get_logfile_utils` | `cecelia.utils.script_utils` | 57 |
-| `write_json_atomic` | `cecelia.utils.atomic_io` | 53 |
+| `write_json_atomic` | `cecelia.utils.atomic_io` | 55 |
 | `read_axes` | `cecelia.utils.zarr_utils` | 34 |
 | `open_as_zarr` | `cecelia.utils.zarr_utils` | 33 |
 | `DimUtils` | `cecelia.utils.dim_utils` | 28 |
@@ -87,22 +86,22 @@ None.
 | `save_meta_in_zarr` | `cecelia.utils.ome_xml_utils` | 15 |
 | `write_calibration` | `cecelia.utils.zarr_utils` | 15 |
 | `write_multiscale_pyramid` | `cecelia.utils.zarr_utils` | 15 |
+| `carry_intensity_gain` | `cecelia.utils.zarr_utils` | 13 |
 | `read_timepoint` | `cecelia.utils.zarr_utils` | 12 |
 | `channel_indices` | `cecelia.utils.script_utils` | 9 |
 | `cast_to_store` | `cecelia.utils.zarr_utils` | 9 |
 | `carry_valid_box` | `cecelia.utils.zarr_utils` | 8 |
+| `write_atomic` | `cecelia.utils.atomic_io` | 6 |
 | `write_h5ad_atomic` | `cecelia.utils.atomic_io` | 6 |
 | `store_axes` | `cecelia.utils.zarr_utils` | 6 |
 | `atomic_path` | `cecelia.utils.atomic_io` | 5 |
-| `write_atomic` | `cecelia.utils.atomic_io` | 5 |
 | `torch_device` | `cecelia.utils.gpu_utils` | 5 |
+| `read_intensity_gain` | `cecelia.utils.zarr_utils` | 5 |
+| `read_valid_box` | `cecelia.utils.zarr_utils` | 5 |
 | `scale_centroids` | `cecelia.utils.label_props_utils` | 4 |
 | `default_base_url` | `cecelia.utils.loopback` | 4 |
 | `channel_index` | `cecelia.utils.script_utils` | 4 |
 | `fortify` | `cecelia.utils.zarr_utils` | 4 |
-| `native_dtype` | `cecelia.utils.zarr_utils` | 4 |
-| `read_valid_box` | `cecelia.utils.zarr_utils` | 4 |
-| `write_label_pyramid` | `cecelia.utils.zarr_utils` | 4 |
 
 ## Class hierarchies
 

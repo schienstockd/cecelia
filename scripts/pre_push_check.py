@@ -43,7 +43,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads  # noqa: E402
 from cecelia.effectiveness.licence_check import LOCKFILES  # noqa: E402
-from cecelia.effectiveness.proc_tree import run_tree  # noqa: E402
+from cecelia.utils.proc_tree import run_tree  # noqa: E402
 from cecelia.effectiveness.repo_images import IMAGE_DIRS, VIDEO_EXTS, image_allowed, is_image  # noqa: E402
 
 

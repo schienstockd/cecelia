@@ -536,6 +536,7 @@ end
         # HERE (pointing at the list) instead of at a user's first launch.
         @test rel(Cecelia.PREVIEW_WORKER) in required
         @test rel(Cecelia.FIGURE_STYLE_FILE) in required
+        @test rel(Cecelia.CELL_MEASURE_RULES_FILE) in required
 
         for p in required
             @test covered(p)

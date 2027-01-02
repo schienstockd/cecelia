@@ -26,22 +26,21 @@ flowchart LR
     runners__spatialAnalysis["runners: spatialAnalysis<br/><small>7 files · 1.0k lines</small>"]
     runners__tracking["runners: tracking<br/><small>4 files · 0.2k lines</small>"]
   end
-  MCP_server__cecelia_mcp_["MCP server (cecelia_mcp)<br/><small>23 files · 8.7k lines</small>"]
-  cecelia_utils["cecelia.utils<br/><small>66 files · 25.3k lines</small>"]
-  cecelia_writers["cecelia.writers<br/><small>4 files · 1.2k lines</small>"]
-  cecelia_client["cecelia_client<br/><small>1 files · 0.3k lines</small>"]
-  dev_tooling__effectiveness_["dev tooling (effectiveness)<br/><small>33 files · 10.8k lines</small>"]
+  MCP_server__cecelia_mcp_["MCP server (cecelia_mcp)<br/><small>23 files · 8.8k lines</small>"]
+  cecelia_utils["cecelia.utils<br/><small>68 files · 26.2k lines</small>"]
+  cecelia_writers["cecelia.writers<br/><small>4 files · 1.3k lines</small>"]
+  cecelia_client["cecelia_client<br/><small>1 files · 0.4k lines</small>"]
+  dev_tooling__effectiveness_["dev tooling (effectiveness)<br/><small>37 files · 12.8k lines</small>"]
   preview_worker["preview worker<br/><small>1 files · 1.8k lines</small>"]
+  dev_tooling__effectiveness_ -->|12| cecelia_utils
   runners__importImages -->|12| cecelia_utils
-  dev_tooling__effectiveness_ -->|9| cecelia_utils
+  MCP_server__cecelia_mcp_ -->|9| cecelia_utils
   runners__editImages -->|9| cecelia_utils
-  MCP_server__cecelia_mcp_ -->|8| cecelia_utils
   runners__segment -->|8| cecelia_utils
   runners__spatialAnalysis -->|7| cecelia_utils
   runners__cleanupImages -->|6| cecelia_utils
   cecelia_writers -->|4| cecelia_utils
   runners__tracking -->|4| cecelia_utils
-  MCP_server__cecelia_mcp_ -->|2| dev_tooling__effectiveness_
   runners__opticalFlow -->|2| cecelia_utils
   MCP_server__cecelia_mcp_ -->|1| cecelia_client
   cecelia_client -->|1| cecelia_utils

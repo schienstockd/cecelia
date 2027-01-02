@@ -4,8 +4,9 @@
 # It builds the tarball the way `.github/workflows/release.yml` does — by reading the file list OUT
 # of that workflow, so this cannot drift from what a real release ships — extracts it into a
 # throwaway directory, and checks that everything in scripts/bundle_required_paths.txt actually
-# arrived. With --launch it then starts the API server FROM the extracted tree on a spare port with
-# an isolated config dir, and waits for /api/health.
+# arrived and that both MCP servers import from it (scripts/bundle_import_check.py). With --launch it
+# then starts the API server FROM the extracted tree on a spare port with an isolated config dir, and
+# waits for /api/health.
 #
 # That last step is the one that matters: #540 shipped a bundle whose file list looked fine and whose
 # server died at load because `pluto/` was not in it. A structural check alone would not have caught
@@ -15,10 +16,12 @@
 # workflow on every CI run. This script checks the bundle that list produces — the list can be right
 # while the tar goes wrong, so both exist.
 #
-#   scripts/bundle_check.sh                 # build + extract + structural check (fast)
-#   scripts/bundle_check.sh --launch        # …and boot the server from the bundle, hit /api/health
-#   scripts/bundle_check.sh --build         # rebuild frontend/dist first (npm ci && npm run build)
-#   scripts/bundle_check.sh --keep          # leave the work dir behind and print its path
+# Through pixi, not plain bash: the MCP servers need the environment's packages.
+#
+#   pixi run bundle-check                   # build + extract + structural and import checks (fast)
+#   pixi run bundle-check --launch          # …and boot the server from the bundle, hit /api/health
+#   pixi run bundle-check --build           # rebuild frontend/dist first (npm ci && npm run build)
+#   pixi run bundle-check --keep            # leave the work dir behind and print its path
 #
 # Ports: the launch uses CECELIA_PORT (default 8099) — never 8080/5173/7655/7656/7660, so a running
 # dev server is untouched. It kills only the process it started.
@@ -35,7 +38,7 @@ for arg in "$@"; do
     --launch) LAUNCH=1 ;;
     --build)  BUILD=1 ;;
     --keep)   KEEP=1 ;;
-    -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -57,16 +60,7 @@ trap cleanup EXIT
 
 # ── 1. the file list, read from the workflow ─────────────────────────────────────────────────────
 say "reading the tar file list from $(basename "$WORKFLOW")"
-FILES="$(awk '
-  /tar -czf out\/cecelia\.tar\.gz/ { grabbing = 1 }
-  grabbing {
-    line = $0
-    cont = (line ~ /\\[[:space:]]*$/)
-    sub(/\\[[:space:]]*$/, "", line)
-    sub(/.*tar -czf[[:space:]]+out\/cecelia\.tar\.gz/, "", line)
-    printf "%s ", line
-    if (!cont) exit
-  }' "$WORKFLOW")"
+FILES="$(python "$ROOT/scripts/bundle_import_check.py" --tar-args)"
 # shellcheck disable=SC2086
 set -- $FILES              # word-split into $@ — the list is plain paths, no spaces
 [ "$#" -gt 0 ] || { echo "could not parse the tar file list from $WORKFLOW" >&2; exit 1; }
@@ -117,6 +111,10 @@ if [ "$missing" -gt 0 ]; then
   echo "$missing required path(s) missing from the bundle — add them to the tar list in $WORKFLOW" >&2
   exit 1
 fi
+
+say "importing both MCP servers from the bundle alone"
+python "$ROOT/scripts/bundle_import_check.py" "$INSTALL" || {
+  echo "an install could not start its MCP servers (scripts/bundle_import_check.py)" >&2; exit 1; }
 
 if [ "$LAUNCH" = 0 ]; then
   say "bundle looks complete"
