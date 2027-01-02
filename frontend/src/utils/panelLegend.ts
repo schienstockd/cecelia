@@ -47,6 +47,8 @@ export interface SummaryLegendFacts {
   stale?: StalePops
   /** A survival plot: each series' median, bouts and what was left out (`boutNote`). */
   bouts?: string
+  /** Around a contact: what was drawn, and the contacts shown and left out (`eventNote`). */
+  events?: { note: string; view?: string; difference: boolean }
 }
 
 const CHART_WORDS: Record<string, string> = {
@@ -115,6 +117,10 @@ export function summaryLegend(letter: string, f: SummaryLegendFacts): string {
   // a composition (stacked bars) carries no per-series n: say nothing rather than "n = 0"
   if (f.bouts) parts.push(`${f.bouts[0]!.toUpperCase()}${f.bouts.slice(1)}.`)
   else if (f.series.some(s => s.n > 0)) parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
+  if (f.events) {
+    const when = f.events.view === 'phases' ? 'Before, during and after each contact' : `${f.events.view![0]!.toUpperCase()}${f.events.view!.slice(1)} each contact`
+    parts.push(`${when}${f.events.difference ? ', minus the tracks without contact at the same time' : ''}: ${f.events.note}.`)
+  }
   if (f.whole) parts.push(`Shared ${f.whole} count in each population.`)
   if (f.leftOut) parts.push(`${leftOutWords(f.leftOut)}.`)
   if (f.stale) parts.push(staleSentence(f.stale))

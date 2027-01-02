@@ -16,13 +16,14 @@
 // buildPlotOptions takes the Plot module as a parameter so this module carries no eager dependency
 // on @observablehq/plot (PlotChart.vue lazy-imports it and passes it in).
 import { replicateOf, superplotCellTop, superplotColours, superplotOn } from './superplot'
-import { pairedLinkRows, pairedLinksOn } from './pairedLinks'
+import { linkDots, pairedLinkRows, pairedLinksOn } from './pairedLinks'
 import { pointOffsets, sinaOffsets, type PointLayout } from './pointLayout'
 import type { PlotDataResponse, PlotSeries, ChartType, MatrixCell, ComparisonsResult, StatsComparisonPair, RawRow } from './types'
 import { isRunMatrixMode } from './types'
 import { rescaleRows01 } from '../utils/heatmapScale'
 import { elbowRows, ELBOW_METRIC_LABEL, type ElbowMetric } from '../utils/hmmElbow'
 import { waveRows, insideExtent, waveValueLabel, waveValues, type WaveValue } from '../utils/proximityWave'
+import { contactEventsCsv } from '../utils/contactEvents'
 import { boutSteps, boutCuts, boutSeriesText, boutDurationCsv } from '../utils/boutDuration'
 import { edgeLineRows, edgeShareRows, edgeExtent, edgeProfileCsv } from '../utils/edgeProfile'
 import { frameAxisLabel, timeAxisUnit } from '../utils/timeAxis'
@@ -373,6 +374,7 @@ export interface BuildOpts extends VisProps {
   errorMetric: 'sd' | 'sem' | 'ci95'     // bar error bars
   colorOf: (s: PlotSeries) => string     // series colour from the host
   nonNegative?: boolean                  // floor numeric error bars / whiskers at 0
+  zeroLine?: boolean                     // a line at 0 on the measure axis, for a difference
   smooth?: number                        // trend line: rolling-mean window (1 = raw)
   trend?: boolean                        // render as a geom_smooth line over an ordered X (time series)
   interval?: boolean                     // trend line: draw the ±95% confidence ribbon
@@ -687,6 +689,10 @@ export function buildPlotOptions(Plot: PlotModule, r: PlotDataResponse, o: Build
   // at every facet boundary — drop it and keep only the shared bottom baseline (the y-axis ticks still
   // render on the leftmost facet).
   if (Array.isArray(opts.marks)) {
+    if (o.zeroLine) {
+      const line = { stroke: 'currentColor', strokeOpacity: 0.5, strokeDasharray: '3,3' }
+      ;(opts.marks as unknown[]).unshift(o.rotate ? Plot.ruleX([0], line) : Plot.ruleY([0], line))
+    }
     (opts.marks as unknown[]).push(Plot.frame({ anchor: 'bottom', stroke: 'currentColor', strokeWidth: 1 }))
     // (a facet request on a chart that cannot facet draws one frame — it keeps its left axis line)
     if (!faceted(o) || NON_FACETING_CHARTS.has(o.chartType))
@@ -1326,7 +1332,7 @@ function measureExtent(r: PlotDataResponse): { min: number; max: number } | null
 // distribution charts (box/violin/strip/bar): the measure lives on the value axis, so we manage its
 // full domain — include 0, +5% headroom, blank bound filled from the data extent. The stats annotations'
 // band is reserved later, once the margins (hence the axis length in pixels) are final — reserveStatsBand.
-function distDomain(ext: { min: number; max: number }, o: Pick<BuildOpts, 'yMin' | 'yMax' | 'logScale' | 'nonNegative'>): number[] | null {
+function distDomain(ext: { min: number; max: number }, o: Pick<BuildOpts, 'yMin' | 'yMax' | 'logScale' | 'nonNegative' | 'zeroLine'>): number[] | null {
   const uMin = parseFloat(o.yMin), uMax = parseFloat(o.yMax)
   if (o.logScale) {
     const lo = Number.isFinite(uMin) && uMin > 0 ? uMin : ext.min
@@ -1334,11 +1340,11 @@ function distDomain(ext: { min: number; max: number }, o: Pick<BuildOpts, 'yMin'
     return hi > lo ? [lo, hi] : null
   }
   const lo = Number.isFinite(uMin) ? uMin : (o.nonNegative ? 0 : Math.min(0, ext.min))
-  const hi = Number.isFinite(uMax) ? uMax : ext.max + (ext.max - lo) * 0.05
+  const hi = Number.isFinite(uMax) ? uMax : Math.max(ext.max + (ext.max - lo) * 0.05, o.zeroLine ? 0 : -Infinity)
   return hi > lo ? [lo, hi] : null
 }
 
-type CellAxisOpts = Pick<BuildOpts, 'chartType' | 'superplot' | 'yMin' | 'yMax' | 'logScale' | 'nonNegative'>
+type CellAxisOpts = Pick<BuildOpts, 'chartType' | 'superplot' | 'yMin' | 'yMax' | 'logScale' | 'nonNegative' | 'zeroLine'>
 const cellsDrawn = (r: PlotDataResponse, o: CellAxisOpts) => POINT_CHARTS.has(o.chartType) && superplotOn(r.series, o.superplot)
 
 /** Are SuperPlot cells cut off by the auto axis top? Only when the cells set the top (not a box above
@@ -1352,9 +1358,16 @@ export function superplotCellsCut(r: PlotDataResponse, o: CellAxisOpts): boolean
 }
 
 // the extent the chart draws: a SuperPlot's auto top covers most of its cells, not just the means
-// (plots/superplot.ts → superplotCellTop), and the stats brackets sit above that, not inside the cloud
+// (plots/superplot.ts → superplotCellTop), and the stats brackets sit above that, not inside the cloud.
+// Around a contact the small points are a few image means, so all are on the axis; a difference also has
+// room for the error bar below its bar
 function drawnExtent(r: PlotDataResponse, o: CellAxisOpts): { min: number; max: number } | null {
   const ext = measureExtent(r)
+  if (ext && r.eventView) {
+    const low = o.zeroLine ? r.series.flatMap(s => (typeof s.value === 'number' ? [s.value - (s.sd ?? s.ci95 ?? s.sem ?? 0)] : [])) : []
+    const v = [ext.min, ext.max, ...low, ...(cellsDrawn(r, o) ? r.series.flatMap(s => s.cellPoints ?? []) : [])].filter(Number.isFinite)
+    return { min: Math.min(...v), max: Math.max(...v) }
+  }
   if (!ext || !cellsDrawn(r, o) || Number.isFinite(parseFloat(o.yMax))) return ext
   const top = superplotCellTop(r.series)
   return top != null && top > ext.max ? { ...ext, max: top } : ext
@@ -1682,7 +1695,7 @@ function superplotCellMarks(Plot: PlotModule, cells: SpCellRow[], o: BuildOpts, 
 // in the unit's SuperPlot colour when the cells are drawn
 type LinkRow = { unit: string; xi: number; xj: number; value: number; unitFill?: string }
 function pairedLinkMarks(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts, dots: LinkRow[], a: ReturnType<typeof axM>) {
-  const links = pairedLinksOn(r, o) ? pairedLinkRows(dots) : []
+  const links = pairedLinksOn(r, o) ? pairedLinkRows(linkDots(r, dots)) : []
   return links.length ? [Plot.line(links, { [a.pos]: 'xj', [a.meas]: 'value', z: 'unit',
                                             stroke: (d: LinkRow) => d.unitFill ?? 'currentColor',
                                             strokeOpacity: 0.5, strokeWidth: 1 })] : []
@@ -2190,6 +2203,10 @@ export function plotDataToCsv(r: PlotDataResponse, meta?: CsvImageMeta): string 
                  cells.map(c => [c.y, c.x, c.value, c.count ?? c.n]))
     }
     case 'raw': {
+      if (r.eventRows) {
+        const e = contactEventsCsv(r), ev = csvImageCols(e.uids.map(u => [u]), meta, e.header)
+        return tbl([e.header[0]!, ...ev.header, ...e.header.slice(1)], e.rows.map((x, i) => [x[0], ...ev.cells([e.uids[i]!]), ...x.slice(1)]))
+      }
       // one row per datapoint (cell/track) with the identity needed to re-plot elsewhere. We keep ONLY
       // columns that actually carry data — an identity column that's empty for every row (single-image
       // uID, a population summary's label, a groupBy that wasn't applied) is dropped so the CSV holds no

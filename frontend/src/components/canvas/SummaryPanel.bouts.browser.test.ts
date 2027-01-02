@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h, provide, reactive } from 'vue'
 import { routeLocationKey } from 'vue-router'
 import SummaryPanel from './SummaryPanel.vue'
-import { frames, mountInto } from '../../test/browser/mount'
+import { frames, mountInto, pointerAway } from '../../test/browser/mount'
 import spec from '../../../../app/src/plotDefinitions/bout_duration.json'
 import type { PlotSpec } from '../../plots/types'
 
@@ -56,6 +56,7 @@ describe('Bout duration panel', () => {
   })
   it('shows how many bouts are left out without hovering', async () => {
     const { host } = await open({ obs: [CONTACT] })
+    await pointerAway()
     const el = host.querySelector('.sp-bout-count')!
     expect(el.textContent).toBe('8 bouts · 4 left out: already running when the track started')
     const box = el.getBoundingClientRect(), body = host.querySelector('.sp-body')!.getBoundingClientRect()

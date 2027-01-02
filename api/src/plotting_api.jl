@@ -281,6 +281,36 @@ function _api_bout_duration(body, proj, pop_type, targets, measure, scope, stat_
     end
 end
 
+# A measure before, during and after a contact (app/src/plotting/contact_events.jl). Body adds `contactEvents`:
+# `{flag, around (min), view ("before" | "during" | "after" | "phases"), readout ("value" | "difference")}`. A dot is
+# an image or replicate across images and a track on one image, never an event.
+function _api_contact_events(body, proj, pop_type, targets, measure, chart, stat_unit, replicate_attrs, group_attrs, group_order, image_agg; kw...)
+    targets === nothing && return _gerr(400, "series required (select populations to plot)")
+    measure === nothing && return _gerr(400, "measure required")
+    chart in ("boxplot", "points", "bar") || return _gerr(400, "around a contact plots as boxplot, points or bar")
+    image_agg in (:mean, :median) || return _gerr(400, "imageAgg must be mean or median around a contact")
+    ev = body["contactEvents"]
+    flag = ev isa AbstractDict ? string(something(get(ev, "flag", nothing), "")) : ""
+    isempty(flag) && return _gerr(400, "contactEvents needs the contact's `flag`")
+    around = get(ev, "around", nothing)
+    around isa Real && around > 0 || return _gerr(400, "contactEvents needs `around`, in minutes")
+    try
+        set_uid = string(get(body, "setUid", ""))
+        pairs, err = _plot_image_pairs(body, proj, set_uid)
+        err === nothing || return err
+        imgs, uids = first.(pairs), last.(pairs); cross = !isempty(set_uid)
+        result = contact_event_data(imgs, uids, pop_type, targets, chart; flag, measure, around, cross, image_agg,
+                                    view = string(get(ev, "view", "before")), readout = string(get(ev, "readout", "value")),
+                                    unit_map = cross && stat_unit == :replicate ? design_replicates(imgs, uids, replicate_attrs) : nothing,
+                                    attr_map = cross && !isempty(group_attrs) ? image_attr_groups(imgs, uids, group_attrs) : nothing,
+                                    attr_order = group_order, kw...)
+        get(kw, :stats_enabled, false) && _record_stats_event(proj, result)
+        return 200, JSON3.write(_json_safe(result))
+    catch e
+        return _gerr(400, sprint(showerror, e))
+    end
+end
+
 # ── POST /api/plot_data — server-side aggregation for one summary panel ────────────
 # Body: { projectUid, popType, granularity ("cell"|"track"),
 #         chartType ("histogram"|"frequency"|"bar"|"boxplot"), measure, bins?, normalize?,
@@ -455,6 +485,9 @@ function api_plot_data(body_bytes::Vector{UInt8})
     chart == "edge" && return _api_edge_profile(body, proj, pop_type, targets, measure, scope, group_attrs, group_order)
     chart == "survival" && return _api_bout_duration(body, proj, pop_type, targets, measure, scope, stat_unit,
                                                      replicate_attrs, group_attrs, group_order)
+    get(body, "contactEvents", nothing) === nothing ||
+        return _api_contact_events(body, proj, pop_type, targets, measure, chart, stat_unit, replicate_attrs, group_attrs,
+                                   group_order, image_agg; raw, max_points = max_pts, shared_images, stats_enabled, stats_test, stats_paired)
 
     set_uid = string(get(body, "setUid", ""))
     try

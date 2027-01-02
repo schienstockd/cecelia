@@ -184,6 +184,13 @@ under the chart, always shown, counts the bouts and those left out; the footer g
 the units' medians. When a unit's own median is not reached, that median is given only if the others settle it. There is no
 test between groups. `utils/boutDuration.ts` holds the wire shape, rows and CSV.
 
+**Around a contact.** `contact_events.json`, `dataSource.contactEvents`: a movement, shape or intensity measure before, during
+or after a contact, or all three side by side ([`TRACKING.md`](TRACKING.md) → *Around a contact* has the rules). Box, beeswarm or bar. Across
+images a dot is an image or a replicate; *each track* is not offered there. The contact and the phase are picked in the header, *Around* and
+value or difference in the options. Lines under the chart, always shown, count the contacts shown and left out, with the reasons, and give
+the plain values behind a difference and the speeds behind a straightness. The CSV has every contact, those left out included.
+`utils/contactEvents.ts` holds the wire shape and the words.
+
 ### WHICH page a plot belongs to — explore, not define
 
 Hosting is one mechanism; *placement* is a separate decision, and it has one rule:

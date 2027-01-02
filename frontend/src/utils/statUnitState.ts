@@ -105,10 +105,12 @@ export function unitCountLabel(ns: number[], noun: { one: string; many: string }
  * `stale`: plotted populations whose clusters were picked before a re-run, said for any unit.
  * `leftOut`: how many images are left out for holding only some of a replicate's populations.
  * `cellsBeneath`: the SuperPlot cell layer is drawn (box/strip, toggle on) — not whenever the unit is a replicate.
+ * `beneath`: what its points are when they are not cells.
  */
 export function plotCaption(o: {
   nLabel: string; statUnit: StatUnit; imageAgg: ImageAgg; noun: { one: string; many: string }; test?: string
   cellsBeneath?: boolean
+  beneath?: string
   whole?: 'cells' | 'tracks'
   leftOut?: number
   stale?: StalePops
@@ -117,7 +119,7 @@ export function plotCaption(o: {
   const stale = o.stale ? stalePopsWords(o.stale) : ''
   if (!o.nLabel || o.statUnit === 'individual') return [whole, stale].filter(Boolean).join(' · ')
   const points = `${o.noun.one} ${IMAGE_AGG_WORD[o.imageAgg].many}`
-  const parts = [o.nLabel, o.cellsBeneath ? `${points}, cells beneath` : points]
+  const parts = [o.nLabel, o.cellsBeneath ? `${points}, ${o.beneath ?? 'cells'} beneath` : points]
   if (o.test) parts.push(`${o.test} on the ${points}`)
   if (whole) parts.push(whole)
   if (o.leftOut) parts.push(leftOutWords(o.leftOut))

@@ -176,8 +176,10 @@ export pop_positions, pop_index_by_label
 export image_metric_frame, image_metric_summary, IMAGE_METRIC_SOURCES
 export edge_profile_data, edge_profile_summary
 export bout_duration_data, bout_duration_summary
+export contact_event_data, contact_event_summary
 export quiver_df, branch_segments, anisotropy_df
 export track_bouts, track_bout_table, track_bout_cols, km_curve
+export track_events
 export track_props, track_cell_measures, track_aggregate_base, track_aggregate_measures, track_table_cols, track_name_sets, is_tracked
 export track_classes, track_class_table, track_class_children, track_class_settings, track_class_summary, track_step_children, track_pop_fractions
 # manual track correction (docs/todo/CORRECTION_PLAN.md) — the ops engine, its journal and its QC.
@@ -392,11 +394,13 @@ include("tracking/fine_flags.jl")         # flags the user called fine, known by
 include("tracking/motility/ensemble.jl")  # MSD, autocorrelation, plane angle, drift test, cell pairs (same spec)
 include("tracking/track_headings.jl")     # per-movie heading circular stats (radiatR port; the battery reads it)
 include("tracking/track_diagnostics.jl")  # track QC battery roll-up (pure; the plot AND the task QC)
+include("tracking/track_events.jl")       # a track before, during and after a bout (pure; needs track_bouts.jl and motility/)
 include("tracking/track_windows.jl")      # fixed-duration (tracklet) measures (pure; used by trackMeasures)
 include("tracking/track_approach.jl")     # approach toward a contacts target (pure; used by trackMeasures)
 include("tracking/track_cohort.jl")       # (images × population) grouping for the two track plots
 include("tracking/track_classes.jl")      # one sub-population call per track (on read; TRACK_SUBPOP_GATING_PLAN P5)
 include("plotting/bout_duration.jl")      # how long bouts last, as survival curves (needs track_bouts.jl)
+include("plotting/contact_events.jl")     # a measure before, during and after a contact (needs track_events.jl)
 include("tracking/bout_features.jl")      # bouts as Cluster tracks features (`bouts:` tokens)
 include("behaviour/hmm.jl")
 include("rois.jl")            # ROI sets + reviews (ROI_TRIAGE_PLAN); pure guard logic for /api/rois

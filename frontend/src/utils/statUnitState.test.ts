@@ -69,6 +69,10 @@ describe('plotCaption — the line under an exported summary plot', () => {
                          test: 'Mann-Whitney U (two-sided)', cellsBeneath: true }))
       .toBe('n = 5 vs 3 mice · mouse means, cells beneath · Mann-Whitney U (two-sided) on the mouse means')
   })
+  it('names the small points when they are not cells', () => {
+    expect(plotCaption({ nLabel: 'n = 5 mice', statUnit: 'replicate', imageAgg: 'mean', noun: mice, cellsBeneath: true, beneath: 'images' }))
+      .toBe('n = 5 mice · mouse means, images beneath')
+  })
   it('SuperPlot off (or a chart without the cell layer): the caption does not claim cells', () => {
     expect(plotCaption({ nLabel: 'n = 5 vs 3 mice', statUnit: 'replicate', imageAgg: 'mean', noun: mice, cellsBeneath: false }))
       .toBe('n = 5 vs 3 mice · mouse means')

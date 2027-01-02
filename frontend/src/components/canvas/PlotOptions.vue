@@ -125,7 +125,7 @@ const has = (s: OptionSection) => props.sections.includes(s) && SECTION_ROWS[s].
     <CollapsibleSection v-if="has('points')" label="Points" max-height="none"
                         accordion="plotOptions.openSection" section="points">
       <div class="po-body">
-        <div v-if="can('superplot')" class="po-row cc-muted cc-fs-xs" v-tooltip.top="'Each replicate\'s cells under its mean'"><span>SuperPlot</span>
+        <div v-if="can('superplot')" class="po-row cc-muted cc-fs-xs" v-tooltip.top="'Each replicate\'s points under its mean'"><span>SuperPlot</span>
           <CcToggle aria-label="SuperPlot" :model-value="vis.superplot !== false" @update:model-value="set({ superplot: $event })" /></div>
         <div v-if="can('subsample')" class="po-row cc-muted cc-fs-xs" v-tooltip.top="`At most ${SUBSAMPLE_POINTS} points per series; off draws all`"><span>Subsample</span>
           <CcToggle aria-label="Subsample" :model-value="vis.subsample !== false" @update:model-value="set({ subsample: $event })" /></div>

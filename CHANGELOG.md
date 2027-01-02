@@ -69,6 +69,7 @@ These change results when old work is re-run or re-opened:
 - **One cell tracked twice** is flagged: two tracks that stay within a cell width of each other, usually a cell in pieces. *Remove track* takes the extra one away.
 - **Plots per mouse warn about images that lack a population**, as its mean then covers other images. *Shared images only* leaves them out; Find leads uses it.
 - **Bout duration** (Behaviour, Analysis board): how long contacts or HMM states last, counting those the movie cut off. Cluster tracks takes them under *Bouts*.
+- **Around a contact** (Behaviour, Analysis board): speed, turning, straightness, shape or intensity before, during and after a contact, against cells without one.
 - **Drift correction warns** when Trajectory smoothing left fast motion, such as breathing, in the movie.
 
 ### Changed

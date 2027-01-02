@@ -5,6 +5,7 @@ import type { HmmFitCurve } from '../utils/hmmElbow'
 import type { QcFinding } from '../lib/qc'
 import type { EdgeBand } from '../utils/edgeProfile'
 import type { BoutCurve } from '../utils/boutDuration'
+import type { EventCount, EventReadout, EventRow, EventView } from '../utils/contactEvents'
 import type { ImageMetricSpec } from '../utils/imageMetricView'
 
 /**
@@ -123,6 +124,9 @@ export interface PlotSpec {
     // the plot reads a `spatialAnalysis.regionEdge` run (by name, the header's run picker); `task` names it
     // for the empty state
     edgeRun?: { task: string }
+    // a measure before, during and after a contact (utils/contactEvents.ts): the panel adds the contact, the phase
+    // and the minutes around it to the request
+    contactEvents?: boolean
   }
   scopeModes?: ('per_image' | 'summarised')[]
   params?: PlotParam[]
@@ -318,7 +322,7 @@ export interface PlotDataResponse {
   // images left out of the plot: their same-named run measured something else (structure, populations,
   // bands or null) — every per-image metric source and the proximity matrix (`matching_run_images`,
   // image_metrics.jl, plot_data.jl) — or they lack the run (edge profile, edge_profile.jl) or
-  // the measure (bout duration, bout_duration.jl)
+  // the measure (bout duration, bout_duration.jl; around a contact, contact_events.jl)
   nSkipped?: number
   popFractionsChanged?: boolean   // a track run's share rows: today's gates give other shares than it clustered on
   // proximity from a region edge: the axis is signed (negative inside, 0 = the edge), per-column band
@@ -343,6 +347,17 @@ export interface PlotDataResponse {
   weighting?: 'track' | 'cell'
   // chartType 'survival': one pooled curve per series ('individual') or one per image / replicate ('image')
   statUnit?: 'individual' | 'image'
+  // around a contact (app/src/plotting/contact_events.jl): the phase(s) and readout drawn, what stands behind each
+  // series and what is left out, the shortest and longest window measured (min), and with `raw` every contact
+  eventView?: EventView
+  eventReadout?: EventReadout
+  eventFlag?: string
+  eventCounts?: EventCount[]
+  spans?: number[]
+  eventRows?: EventRow[]
+  // how the images' tracks are read, for a movement measure: in the plane or in 3D
+  nInPlane?: number
+  nIn3D?: number
   // which null the run's p-values came from, in words — "" / absent = the plain whole-tissue shuffle;
   // set for a stratified ("Keep position along") Interaction matrix or Spatial pattern run
   // (`null_model_note`, app/src/ai/spatial.jl)

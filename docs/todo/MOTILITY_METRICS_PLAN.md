@@ -3,8 +3,8 @@
 > **Status: in progress (2026-10-31).** P0 done; P1 (#1862), P4 (#1865) and P2 (#1868) merged;
 > P3a built (2026-12-31; rules in `docs/TRACKING.md` → *Bouts*) without Decision 1b and without motifs: a motif's
 > run is made of windows of a set length, so it follows *Window* and *Top K motifs*, not the cell (agreed 2027-01-02). P3b not started.
-> P5 (behaviour around a contact) added 2026-12-31. Build order: P5, P3c (contacts per
-> partner, Decision 1b), P3b. Plan branch history:
+> P5 (behaviour around a contact) built 2027-01-02 (rules in `docs/TRACKING.md` → *Around a contact*; *As built*
+> under P5). Next: P3c (contacts per partner, Decision 1b), then P3b. Plan branch history:
 > `docs/motility-metrics-plan`.
 
 ## Goal
@@ -330,6 +330,17 @@ up on one (grepped `app/src`, `api/src`, `frontend/src`, `python/cecelia`, `docs
    over the limit does not; a missing frame inside a phase adds no turn; a movie-wide slowdown is removed by the reference; a bout cut by the track's end
    gives no *after*, yet
    still counts for *before* in the default view and not in the side-by-side one.
+
+**As built (2027-01-02)**, where the text above left a choice or the code had its own view:
+- The default view shows one phase at a time, picked in the header, not three panels at once.
+- Across images a dot is an image or a replicate; "each track" is offered on a single image only, as the unit rule says.
+- *Around* starts at 2 min.
+- The test between phases is paired, since each dot has all of them, and is made within each population. Grouped by an image
+  attribute, the test is between the groups, within each population and phase. On one image it warns that the n is tracks.
+- Movement is read in the plane or in 3D as the stored `live.cell.speed` was. On the project it was checked on, tracks of
+  one set had been measured both ways, which the plot now says.
+- A measure that comes out empty in a full window counts as *window not fully measured*, in a contact as *too short*.
+- The plot states no claim (no claim strip): a claim is checked against a stored column, and this has none.
 
 The first look on real data is the maintainer's. Not in P5: grouping event curves into named patterns,
 events from three populations at once.

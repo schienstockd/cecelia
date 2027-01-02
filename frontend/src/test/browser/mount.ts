@@ -4,6 +4,7 @@
 // they need. Plan: docs/todo/GUI_TESTING_PLAN.md (Decision 2).
 import { createApp, type App, type Component } from 'vue'
 import { createPinia } from 'pinia'
+import { userEvent } from 'vitest/browser'
 import { installAppPlugins } from '../../appPlugins'
 
 const mounted: Array<() => void> = []
@@ -39,4 +40,15 @@ export async function scrollTo(el: Element, top: number, left?: number): Promise
   el.scrollTop = top
   if (left !== undefined) el.scrollLeft = left
   await frames(3)
+}
+
+/** Move the mouse to the bottom right corner. It stays where the last test left it, also across files, so a test
+ *  of what shows *without* hovering moves it off its component first. */
+export async function pointerAway(): Promise<void> {
+  const corner = document.createElement('div')
+  corner.style.cssText = 'position:fixed;right:0;bottom:0;width:4px;height:4px;z-index:99999'
+  document.body.appendChild(corner)
+  await userEvent.hover(corner)
+  corner.remove()
+  await frames(2)
 }

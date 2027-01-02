@@ -356,6 +356,7 @@ include(joinpath(@__DIR__, "suite", "blackboard_plot_notes.jl"))
 # landscape P3 — per-tile track summary).
 include(joinpath(@__DIR__, "suite", "pop_tree_and_landscape.jl"))
 include(joinpath(@__DIR__, "suite", "bout_duration_route.jl"))   # contact bouts: the survival plot and the picker features
+include(joinpath(@__DIR__, "suite", "contact_events_route.jl"))   # a measure before, during and after a contact
 
 # ── BIDIR plot registry testset (PR #8) ───────────────────────────────────────
 # One testset covering `api/src/plots_registry_api.jl`: register/deregister/list, last-writer-wins
