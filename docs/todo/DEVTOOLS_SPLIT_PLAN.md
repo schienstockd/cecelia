@@ -1,11 +1,12 @@
-# Keep the dev tooling out of the app's package
+# Keep the dev tooling out of the app, and usable without it
 
-**Status:** P1 built (2027-01-02); P2 waits for the maintainer (Decision 5).
+**Status:** P1 merged (#3632, 2027-01-02). P2 is a plan only and waits for the maintainer (Decision 5).
 
 ## Goal
 
 The recital, judge, console and night tooling lives in `python/cecelia/effectiveness/`, inside the package the app
-ships. The release leaves that folder out. The app must run without it, and the layout should make that obvious.
+ships. The release leaves that folder out. The app must run without it (P1), and the
+maintainer should be able to start a new project with the same recital, docs and guardrails from the first day (P2).
 
 ## The bug
 
@@ -41,45 +42,178 @@ of the app: `atomic_io`, `loopback`, and, in `scripts/judge/fixture_requests.py`
    `cecelia.utils`, as `atomic_io` already does.
 2. **Move the helpers, don't ship the folder.** Dropping the release's exclude would fix the bug in one line, but would
    put about 13,500 lines of our process code in every install to get four functions.
-3. **Same repository.** A second one would need two PRs and a version bump for most changes, and has no second user.
+3. **Same repository for now** (Decision 10 says until when). A second one would need two PRs and a version bump for most changes, and has no second user.
    In the 30 days to 2027-01-02, 106 of 634 commits on `main` touched the tooling.
 4. **No compatibility module at an old path.** Every importer is in this repository, so each is updated in the move.
 5. **P2 waits for the maintainer's go.** It renames files that parallel sessions edit daily.
 
 ## P1: the app runs without the folder
 
-1. Move `proc_tree.py` whole to `python/cecelia/utils/proc_tree.py` (standard library only) and update every importer,
-   `docs/inventory/PYTHON.md`, and `AGENT_SCRATCH_PLAN.md`, which put this move off until a second user needed it.
-2. Move `show_tags` and the `CODE_SPAN` pattern it uses to `python/cecelia/utils/github_text.py`. `public_text`
-   imports both from there, and the callers of `show_tags` take it from its new home. The rest of `public_text` (the
-   scrubber, the uid lookups) stays.
-3. One check, `scripts/bundle_import_check.py <root>`: in a fresh process, with the editable install's finder removed
-   and only `<root>/python` and `<root>/mcp` on the path, import both MCP servers, and fail if an import fails or any
-   loaded `cecelia` or `cecelia_mcp` module comes from outside `<root>`. The script also holds the one Python reader of
-   the tar list in `release.yml`; `bundle_check.sh` uses it in place of its own `awk`. The Julia test
-   (`release bundle ships every runtime path`) keeps its reader: it runs without Python.
-4. It runs in two places:
-   - a test in `mcp/tests/` (CI: `pixi run test-mcp`) that copies `python/` and `mcp/` to a temporary folder without the
-     paths `release.yml` excludes, read from that file, and runs the check on the copy;
-   - `scripts/bundle_check.sh`, on the bundle it extracted. It needs the pixi environment (the `mcp` package), so
-     `docs/RELEASING.md`, `docs/SHIPPING.md` and the script's own usage text call it as `pixi run bundle-check` rather
-     than with plain `bash`.
-5. The same test reads every Python file in that copy, plus `app/`, `preview/`, `pluto/` and `app.py`, and fails on an import
-   of an excluded module. It covers task scripts the servers never load, and imports inside functions. It uses `imports()` from
-   `scripts/architecture/python_extract.py` rather than a second import walker. Join the module and the names it yields
-   (`from cecelia import effectiveness` arrives in two parts), and cover a relative import in a package's `__init__.py`,
-   which it resolves one level short.
-6. A `CHANGELOG.md` line: in an installed release the agent's run and scratch tools didn't start.
-7. Found while building: two files were missing from the release list, `chat.py` (`pixi run chat`) and
-   `frontend/src/lib/cellMeasureRules.json` (the Methods report, leads). Both are in it now, and in
-   `scripts/bundle_required_paths.txt`.
+Merged in #3632:
 
-**Done when** the new test fails on `main`'s two imports and passes after the move, `bundle-check` passes, and both servers
-import from the extracted bundle. Publishing a release is the maintainer's call.
+- `proc_tree`, and `show_tags` with `CODE_SPAN` (`github_text`), are in `cecelia.utils`.
+- `scripts/bundle_import_check.py` imports both MCP servers from a bundle alone, and holds the one Python reader of the tar list.
+  `pixi run bundle-check` runs it on the real bundle, `mcp/tests/test_bundle_imports.py` on a copy of what ships, in CI.
+- The same test fails on a shipped Python file that imports an excluded module, inside a function too. `scripts/` is not read.
+- `chat.py` and `cellMeasureRules.json` were missing from the release list and are in it.
 
-## P2: a folder of its own
+## P2: the recital runs in a repository that isn't Cecelia
 
-1. `python/cecelia/effectiveness/` → `devtools/effectiveness/`, imported as `effectiveness`; `devtools/` joins
+Not built. Nothing starts before the maintainer has read this and says go (Decision 5).
+
+**Why.** The maintainer wants the same way of working from the first day of a new project, instead of building it up again
+along the way. Moving the folder (the first version of this phase) is not enough for that: the code has to stop assuming
+this repository.
+
+### What ties it here (read on `main` at 451e8a966)
+
+| Part | State |
+|---|---|
+| Log, git helpers, findings parser, Claude CLI calls, `shell_text`, `proc_tree` | General, apart from names: the log folder `~/.cecelia-effectiveness`, `CECELIA_*` variables |
+| `recital.py` | General logic. Fixed in code: the four prompt paths, the plan folder, the `frontend/node_modules` link, the `python/` path, and the list of checks, which it imports by name |
+| Commit hook, PR guards | General logic. Messages and the checkout test name Cecelia's commands and files |
+| Push hook (`scripts/pre_push_check.py`) | General logic. Fixed in code: microscopy file endings, `test-data/`; imports `repo_images` and `licence_check` |
+| Fanout and plan prompts | Mostly general questions |
+| Convention and result prompts | General method around Cecelia's own rules and file list |
+| `inventory_coverage`, `licence_check` | General method, Cecelia's paths in a table |
+| `maintainability_lint` | A general linter holding mostly Cecelia's rules |
+| `changelog_check`, `methods_audit_check`, `test_value` | Cecelia's: its task specs, its audits, its three test suites |
+| Console and agents pane, park | General in aim; not in this phase (Decision 8) |
+| Judge, night, request ledger | Cecelia's process; stay |
+
+### Decisions
+
+6. **One engine, one settings file per project.** `recital.json` at the repository root names the reviewers that run and
+   their prompt files, the plan folder, the result paths, what a push refuses, the log folder, the command shown in
+   messages, and the project's own checks. The result paths move there from the `result-paths` block in `RESULT_REVIEW.md`, and
+   `repo_result_paths` reads the new place for all its callers, so there is one list.
+   JSON, because the hooks run on the system `python3`, and reading TOML needs 3.11: on an older one every commit would be refused.
+   For a push the settings hold the raw and array file types, the folder where arrays are allowed, the lockfiles without a size
+   limit, and the tests to run. Images stay with `repo_images`, which CI reads as well: it becomes one of Cecelia's checks. The engine holds no path of any project. A missing reviewer or check is off and the recital says so in its
+   tail line, so a typo can't switch one off unseen; an unknown key is an error.
+7. **Project checks are plug-ins.** The settings name them as `module:function`. A check declares its slug prefix, its markers, which of them need an
+   answer before the commit, and whether it runs beside the reviewers; the engine hands it the diff, the settings, the commit,
+   the branch and the run's own options (`--on-base-timeout`), and logs and blocks by what it declared. The closed lists of event types and slug prefixes in `log.py`, and the
+   hook's own map from prefix to event, take the declared ones too.
+   `test_value` is the test of this: it needs all of it. Cecelia's checks stay in Cecelia. A new project starts with none.
+8. **First the recital, the hook and the log.** The console and park follow when the second project asks for them; the judge
+   and the night scheduler don't move.
+9. **Each project has its own log.** One shared file would mix two projects' counts. Cecelia's log keeps its place and
+   format, so its history and charts are unchanged.
+10. **Decouple here, split out later.** The engine moves to its own repository when the second project starts, not before:
+    until then there is one user and a second repository only adds a version to keep in step. This revises Decision 3.
+11. **The starter holds the process, not Cecelia's rules.** Rules here came from bugs that happened. Copied into another
+    project they are noise, and a reviewer with irrelevant rules gives false findings. What carries over is the list of
+    areas that needed rules (*The areas* below): the starter asks the questions, the project gives the answers.
+12. **An area is answered, or open with a trigger; never filled in to look complete.** An open area names the event that
+    makes it due. An invented rule is worse than an open question, because the reviewers enforce it.
+
+### The areas
+
+`GUARDRAILS.md` in the starter, one row per area. An answer goes where a reviewer or a check reads it, so that it is used.
+
+| Area | The question | Due | The answer goes in | In Cecelia |
+|---|---|---|---|---|
+| Scope | What is this for, and what is it not? | day one | `CLAUDE.md` | object model, not immunology |
+| Wrong results | Which output would mislead someone without an error, and which files make it? Which numbers carry a unit? | day one | result paths in `recital.json` | measures, tracking, statistics |
+| Boundaries | What are the parts, and which may call which? | day one | `CLAUDE.md`, then an import test | Julia app, Python tasks, frontend |
+| Private data | What must never reach a commit, a log or a public page? | day one | the push hook | lab images, project ids, home paths |
+| Undo | What can't be undone, and who may start it? | day one | `CLAUDE.md` | user projects, the maintainer's running servers |
+| Checking | How do we know that a result is right, apart from tests passing? | first result | testing section | known-answer fixtures, a look at real images |
+| One way in | What is read, written or decided in more than one place, settings included? | second place that does it | convention prompt, inventory | images only through `zarr_utils` |
+| Stored formats | What will old files need when the format changes? | first saved file | `CLAUDE.md` | versioned fields, zarr v2 and v3 |
+| Copies that go stale | What is stored twice (a cache, a summary), and what refreshes the copy? | first cache or derived file | convention prompt | browser cache of image tiles, Blackboard entries |
+| Speed and size | How big does real data get, and what must stay responsive? | first data of real size | `CLAUDE.md`, a test at that size | whole-slide images, GPU memory |
+| Platforms | Where must it run, and what is tested there? | first user on another system | CI | Windows paths, macOS runners |
+| Interface | Which elements and words are reused? | second screen | inventory | shared tables, buttons, short texts |
+| Release | What does an installed copy contain, and who starts it once? | first release | a test on the bundle | the MCP servers in v0.2.15 |
+
+**How it is used**
+
+- *Setup.* `recital init` copies the table. A setup prompt has Claude go through the day-one rows with the maintainer, one at
+  a time and in the project's terms, and write each answer to its place. Claude proposes only what the code or the
+  maintainer's words support; otherwise the row stays open.
+- *While building.* The plan reviewer reads the open rows for a plan, the convention reviewer for a code change, and each says
+  when an area is now due. Both, because a first saved file often comes in a small commit without a plan. Only then: a list of
+  open rows on every commit would be skipped over. The note has its own marker, `area due`, and needs an answer before the commit:
+  the row is filled in, or the reason why not yet. *Platforms*, *Speed and size* and *Release* can come due without a diff that
+  shows it. Whoever notices says so; at the latest the push hook names those still open when a version tag is pushed.
+- *From a bug.* A real bug is sorted into an area first. The rule names the bug and the place that enforces it, a test or
+  check where one can, a prompt line otherwise. A bug that fits no area adds a row.
+
+### Steps
+
+- **P2a, settings.** Read the paths and names above from `recital.json`; Cecelia's file reproduces today's behaviour.
+  *Done when* these are the same before and after, compared as text:
+  - prompts, checks run, log rows and the printed recital for a fixed set of past diffs, one with a changed test and one on a
+    result path. The stub replaces the `claude` program, not the function that calls it: a stubbed function also switches off the
+    test value check, the staged copy and the repeat rounds;
+  - what the commit hook and the push hook accept and refuse, with their messages, for a fixed set of messages and files.
+- **P2b, a folder of its own.** The move described below, engine and Cecelia's tooling apart:
+  `devtools/recital/` (the engine and its hooks) and `devtools/effectiveness/` (the rest). The engine may import three app modules by
+  name, `cecelia.utils.atomic_io`, `proc_tree` and `github_text`. They load with the standard library alone, and move along when
+  the engine gets its own repository; a copy now would be a second version to keep in step.
+  A test reads the engine, the recital command and the hook files, and fails on any other import from `effectiveness` or
+  `cecelia`. Known today, each to be cut first:
+  - the command takes `quiet_closing` from `public_text`, which also holds the project uid lookup (`loopback`);
+  - `pr_length` takes `CLOSES` and `ISSUE_REF` from there too;
+  - the commit hook takes `MARKER_HEADER_LINES` from `maintainability_lint`, and its names from the package root, which loads
+    `rollup`;
+  - the push hook takes `LOCKFILES` from `licence_check` and four names from `repo_images`;
+  - the commit hook loads `claude_attribution`, which captures the request ledger (`request_block`);
+  - `agent_sandbox` takes the scenario vault's path from `state`, and lists Cecelia's config folders.
+
+  `check_reuse_on_write` (`worktree_cd_guard`, `maintainability_lint`) is Cecelia's hook and stays out of the engine.
+- **P2c, starter and proof.** `devtools/recital/starter/` holds the settings file, the four prompts without Cecelia's rules,
+  a short `CLAUDE.md` (branches and PRs, recital before commit, plans before big builds, where a note goes, how a bug becomes
+  a rule), an empty inventory, `GUARDRAILS.md` with its setup prompt, and the hook files. `recital init <folder>` copies it and never overwrites a file.
+  *How a hook finds the engine:* the checkout's own `devtools/` if it has one, otherwise the path in the clone's local Git setting
+  `recital.engine`, which `recital init` writes beside `core.hooksPath`. A path on one machine is never committed. Without either,
+  the hook refuses the commit and prints the one command that sets it.
+
+  *A fresh clone* has neither setting, so Git runs no hook and a commit passes unreviewed. The starter therefore commits a small
+  Claude hook that needs only the standard library: before a commit or push it checks both settings, and refuses with that
+  command when one is missing. A commit typed outside Claude stays unguarded until `recital init` has run in that clone; the
+  starter's `CLAUDE.md` and README say so.
+
+  *Proof*, in an empty Git repository outside this one, without pixi, the engine read from this checkout:
+  1. a change that fixes one of two copies of the same bug: the fanout reviewer names the other copy;
+  2. the commit is refused until that finding has an answer, and accepted with one;
+  3. a harmless change: no finding needs an answer;
+  4. nothing is written to Cecelia's log, and in a fresh clone of the repository Claude's commit is refused until `recital init`
+     has run;
+  5. a plan that adds a first saved file while *Stored formats* is open, and a code change that does it without a plan: both are
+     told the area is due. A plan and a change that reach no open area: neither hears about them.
+
+  Cases 2 and 4 run in CI with the reviewer stubbed. Cases 1, 3 and 5 call Claude, so they are run by hand, three times each,
+  and the counts are recorded here.
+
+**Stop if** P2a needs more than the settings file and plug-ins to keep Cecelia's behaviour the same, for example conditions
+on the project's name inside the engine. Then the parts are not separable this way, and a new project is better served by
+copying the prompts and the hook.
+
+**The areas against history** (2027-01-02). Two random samples of 40 from the roughly 1,000 commits on `main` that say "fix" in their
+subject (seeds 20270102 and 20270103, the second without merges or repeats), sorted by one reader, Claude, from their descriptions.
+Limit set before the first: at most 8 that fit no area. Four in each sample were no bug.
+
+| | First table | Table above |
+|---|---|---|
+| Bugs sorted | 36 | 36 |
+| Fit no area | **11** | **7** |
+| One way in / Interface / Wrong results | 6 / 6 / 6 | 9 / 8 / 3 |
+| Stored formats / Platforms / Checking | 2 / 4 / 1 | 4 / 0 / 0 |
+| Copies that go stale / Speed and size | (not rows yet) | 1 / 2 |
+| Undo / Release | 0 / 0 | 1 / 1 |
+
+The first sample had three stale copies and two speed or memory bugs without a row, so both became rows; *Settings* had none and
+went into *One way in*. The second sample passes, by one. What still fits nowhere is mostly the tooling's own bugs and plain
+coding errors. *Scope*, *Boundaries* and *Private data* had none in either sample: they are there to prevent a wrong start, and
+nothing here shows that they do.
+
+### The move (P2b)
+
+1. `python/cecelia/effectiveness/` → `devtools/recital/` and `devtools/effectiveness/`, imported as `recital` and
+   `effectiveness`; `devtools/` joins
    `PYTHONPATH` in `pixi.toml`, set per platform: the separator is `;` on Windows and `:` elsewhere, and one shared
    value would lose the `python/` pin on one of them. Its tests move from `python/cecelia/tests/` with it, and
    `pixi run test-py` and CI run both folders.
@@ -106,15 +240,17 @@ import from the extracted bundle. Publishing a release is the maintainer's call.
    - the judge's worktree, where the night timer runs `main`: its environment has to pick up the new path before 20:00.
 4. The release bundle's list names what it takes, so `devtools/` is left out without an exclude; the old exclude goes.
    `mcp/tests/test_bundle_imports.py` learns what is forbidden from the excludes, so it has to forbid the modules under
-   `devtools/` as well, or a shipped file could import `effectiveness` unseen.
+   `devtools/` as well, or a shipped file could import `recital` or `effectiveness` unseen.
    Leave out the dev-only scripts that still ship (`recital.py`, `peer_audit/`, the worktree guard) after checking that no
    `pixi` task documented for installs runs them.
 
-**Start when** the maintainer says so, with no parked session or open PR editing the folder. **Done when** these have
+**Start when** the maintainer says so, with no parked session or open PR editing the folder. **P2b is done when** these have
 run from the new place: a recital whose test value check judged a changed tooling test, a commit and a push through the hooks,
 `pixi run agents`, and one real night; and every hit of that search is either shown to still
 read the folder or noted as not needing to.
 
 ## Not doing
 
-- A package others can install, or support for another agent CLI. Look again when a second repository needs the recital.
+- The judge, night scheduler or request ledger for other projects.
+- Support for an agent CLI other than Claude Code.
+- A published package, before the second project exists.
