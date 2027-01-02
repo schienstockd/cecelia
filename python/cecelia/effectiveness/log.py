@@ -38,6 +38,8 @@ import re
 import threading
 import typing as _t
 
+from . import settings
+
 SCHEMA_VERSION = 1
 
 #: The full closed event taxonomy from docs/todo/EFFECTIVENESS_LOG_PLAN.md §Event taxonomy.
@@ -198,8 +200,6 @@ OUTCOME_DISPLAY_ORDER: tuple[str, ...] = (
     "no_outcome",
 )
 
-_DEFAULT_LOG_PATH = "~/.cecelia-effectiveness/events.jsonl"
-
 
 class LogPathError(RuntimeError):
     """Raised when the log directory can't be created or written to."""
@@ -236,11 +236,11 @@ def is_errored_run(payload: dict) -> bool:
 
 
 def default_log_path() -> pathlib.Path:
-    """Log-file path — env var `CECELIA_EFFECTIVENESS_LOG` if set, else `~/.cecelia-effectiveness/events.jsonl`.
+    """Log-file path — env var `CECELIA_EFFECTIVENESS_LOG` if set, else `log` in `recital.json`.
 
     Returns a `pathlib.Path`. The file may not exist yet; caller doesn't need to check.
     """
-    raw = os.environ.get("CECELIA_EFFECTIVENESS_LOG") or _DEFAULT_LOG_PATH
+    raw = os.environ.get("CECELIA_EFFECTIVENESS_LOG") or settings.load().log
     return pathlib.Path(raw).expanduser()
 
 

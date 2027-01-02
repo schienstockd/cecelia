@@ -51,14 +51,8 @@ from .licence_check import run_licence_check
 from .methods_audit_check import run_methods_audit_check
 from .maintainability_lint import run_maintainability_lint
 from .log import SLUG_PATTERN, append_event  # SLUG_PATTERN re-exported: the commit hook imports it here
+from .settings import SettingsError, load as load_settings
 from cecelia.utils.atomic_io import write_json_atomic
-
-#: Path to each reviewer's spec doc. `claude -p` reads it itself — the reviewer prompt is
-#: the single source of truth.
-_FANOUT_DOC = "docs/ai-assist/FANOUT_AUDIT.md"
-_CONVENTION_DOC = "docs/ai-assist/CONVENTION_CHECK.md"
-_RESULT_DOC = "docs/ai-assist/RESULT_REVIEW.md"
-_PLAN_DOC = "docs/ai-assist/PLAN_REVIEW.md"
 
 
 #: Heads a reviewer's section when it errored: the recital still prints, stamp included, but that
@@ -316,11 +310,10 @@ def _default_runner(prompt: str, timeout: float = 180.0, *, cwd: str | None = No
     Windows. A 2026-09-30 inventory backfill (long markdown lines) died with `E2BIG` here.
     """
     claude_bin = _resolve_claude_bin()
-    # Reviewer turns load the user's MCP servers; `CECELIA_OBSERVER_NO_PAIR` (read by
-    # `mcp/cecelia_mcp/client.py`, inherited by MCP children) stops a throwaway turn re-pairing
-    # the user's project. Siblings: `scripts/judge/verify.py`, `scripts/agent_eval/run_overnight.py`.
+    # Reviewer turns load the user's MCP servers, which inherit `reviewer_env`: here it stops a throwaway
+    # turn re-pairing the user's project (`CECELIA_OBSERVER_NO_PAIR`). Siblings: `scripts/judge/verify.py`, `scripts/agent_eval/run_overnight.py`.
     # `env` replaces the whole environment (a sandboxed agent's `agent_env`, credentials stripped).
-    env = {**(env if env is not None else {**os.environ, "CECELIA_OBSERVER_NO_PAIR": "1"}), **LAST_MESSAGE_ENV}
+    env = {**(env if env is not None else {**os.environ, **load_settings().reviewer_env}), **LAST_MESSAGE_ENV}
     try:
         # `run_tree`: a timeout kills claude's MCP servers and the tools it started too, not claude alone
         result = run_tree(
@@ -487,7 +480,7 @@ def _probe_note(probed: list[list[str]]) -> str | None:
     files = ", ".join(f"`{f}`" for f in hot)
     return (f"_Repeat probing: {files} got a new reproduced input in {PROBE_ROUNDS} or more rounds on "
             "this change. If each fix added a branch for a made-up input, stop adding branches: "
-            "`docs/ai-assist/RESULT_REVIEW.md` → *When rounds don't converge*._")
+            f"`{load_settings().reviewers['result']}` → *When rounds don't converge*._")
 
 
 def _run_reviewer(
@@ -674,10 +667,6 @@ def _review_section(
     return f"_{title} (evidence):_\n\n{cleaned}\n\n_{title}: run_"
 
 
-#: The fenced block in `RESULT_REVIEW.md` that lists the result paths, one glob per line.
-_RESULT_PATHS_FENCE = re.compile(r"^```result-paths\n(.*?)^```", re.M | re.S)
-#: Never a result path, even under a listed directory.
-_NOT_RESULT_PATHS = ("*/test/*", "*/tests/*", "*.test.ts", "*.md")
 #: Where the staged tree is copied for the reviewer: beside the sandbox's other agent checkouts, outside
 #: `~` and `.git/` (both write-denied). One folder per worktree (its git dir's hash), the latest only.
 RESULT_TREE_ROOT = WORKTREE_ROOT / "result-review"
@@ -687,21 +676,18 @@ RESULT_REVIEW_TOOLS = "Read,Grep,Glob,Write,Edit,Bash"
 RESULT_REVIEW_TIMEOUT = 1200.0
 
 
-def result_paths(doc_text: str) -> list[str]:
-    """The globs in `RESULT_REVIEW.md`'s `result-paths` block; [] when the block is missing."""
-    m = _RESULT_PATHS_FENCE.search(doc_text)
-    return [ln.strip() for ln in m.group(1).splitlines() if ln.strip()] if m else []
-
-
 def is_result_path(path: str, globs: _t.Sequence[str]) -> bool:
-    """`path` matches a result glob and none of `_NOT_RESULT_PATHS`."""
-    return any(fnmatch.fnmatch(path, g) for g in globs) and not any(fnmatch.fnmatch(path, x) for x in _NOT_RESULT_PATHS)
+    """`path` matches a result glob and none of the settings' `never_result_paths`."""
+    return any(fnmatch.fnmatch(path, g) for g in globs) \
+        and not any(fnmatch.fnmatch(path, x) for x in load_settings().never_result_paths)
 
 
 def repo_result_paths(root: pathlib.Path | None = None) -> list[str]:
-    """The result globs `RESULT_REVIEW.md` lists in the checkout at `root` (default: this repo)."""
-    doc = (root or _repo_root()) / _RESULT_DOC
-    return result_paths(doc.read_text(encoding="utf-8")) if doc.is_file() else []
+    """The result globs `recital.json` lists in the checkout at `root` (default: this repo); [] when it can't be read."""
+    try:
+        return list(load_settings(root or _repo_root()).result_paths)
+    except SettingsError:
+        return []
 
 
 def touched_result_paths(diff: str, globs: _t.Sequence[str]) -> list[str]:
@@ -710,19 +696,19 @@ def touched_result_paths(diff: str, globs: _t.Sequence[str]) -> list[str]:
 
 
 def _export_staged_tree(root: pathlib.Path, dest: pathlib.Path) -> None:
-    """The index (what is about to be committed) as plain files under `dest`, plus the worktree's
-    `frontend/node_modules` linked in so a vitest repro runs. The reviewer writes only here."""
+    """The index (what is about to be committed) as plain files under `dest`, plus the settings'
+    `linked_folders` (`node_modules`, so a repro there runs). The reviewer writes only here."""
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
     subprocess.run(["git", "checkout-index", "-a", "-f", f"--prefix={dest}{os.sep}"], cwd=root,
                    check=True, capture_output=True, encoding="utf-8")
-    modules = root / "frontend" / "node_modules"
-    if modules.is_dir() and (dest / "frontend").is_dir():
-        try:
-            (dest / "frontend" / "node_modules").symlink_to(modules, target_is_directory=True)
-        except OSError:  # no symlink rights (Windows without developer mode): vitest repros can't run
-            pass
+    for folder in load_settings(root).linked_folders:
+        if (root / folder).is_dir() and (dest / folder).parent.is_dir():
+            try:
+                (dest / folder).symlink_to(root / folder, target_is_directory=True)
+            except OSError:  # no symlink rights (Windows without developer mode): repros there can't run
+                pass
 
 
 def _result_prompt(doc_path: str, diff: str, claim: str | None, tree: pathlib.Path, python: str) -> str:
@@ -733,8 +719,7 @@ def _result_prompt(doc_path: str, diff: str, claim: str | None, tree: pathlib.Pa
         f"Read `{doc_path}` and follow the 'Reviewer prompt' section verbatim against the staged diff "
         f"below. Output ONLY the finding bullets (or the no-findings line).\n\n{said}\n\n"
         f"Your working directory `{tree}` is a copy of the repository with the change applied; write "
-        f"only inside it. Python: `{python} <script>` (PYTHONPATH already points at `python/`). "
-        f"Frontend: `cd frontend && npx vitest run <file>`.\n\n---\n\n{diff}"
+        f"only inside it. {load_settings().run_code.replace('{python}', python)}\n\n---\n\n{diff}"
     )
 
 
@@ -751,6 +736,7 @@ def run_result_review(
     """The third reviewer, gated on result paths; repeat rounds as `_run_reviewer`.
     `claude_runner` (tests) replaces the spawn and skips the tree export."""
     title = "Result review"
+    settings = load_settings()
     root = _repo_root()
     touched = touched_result_paths(diff, repo_result_paths(root))
     if not touched:
@@ -782,7 +768,9 @@ def run_result_review(
                                                "--settings", json.dumps(SANDBOX_SETTINGS),
                                                "--tools", RESULT_REVIEW_TOOLS, "--strict-mcp-config",
                                                "--no-session-persistence"],
-                                   env=agent_env(PYTHONPATH=str(tree / "python")))
+                                   env=agent_env(**settings.reviewer_env, **(
+                                       {"PYTHONPATH": os.pathsep.join(str(tree / p) for p in settings.python_path)}
+                                       if settings.python_path else {})))
 
     return _run_reviewer(
         event_name="result_review_run",
@@ -791,20 +779,18 @@ def run_result_review(
         mechanism="result",
         title=title,
         tail_none="no result review needed",
-        doc_path=_RESULT_DOC,
+        doc_path=settings.reviewers["result"],
         diff=diff,
         claude_runner=runner,
         pr=pr,
         commit=commit,
         branch=branch,
-        prompt=_result_prompt(_RESULT_DOC, diff, claim, tree, sys.executable),
+        prompt=_result_prompt(settings.reviewers["result"], diff, claim, tree, sys.executable),
         run_extra={"paths": touched[:20], "repro_dir": str(tree / "_review")},
         rounds=rounds,
     )
 
 
-#: A parked plan (`docs/todo/README.md`). Briefs (`*_PROMPT.md`) live in `docs/archive/` and never match.
-_PLAN_GLOB = "docs/todo/*_PLAN.md"
 #: The reviewer reads code, docs, history and other worktrees; it writes nothing.
 PLAN_REVIEW_TOOLS = "Read,Grep,Glob,Bash"
 #: It reads the plan, its brief, the overlapping plans and the code they name: minutes, like the result review.
@@ -812,9 +798,11 @@ PLAN_REVIEW_TIMEOUT = 1200.0
 
 
 def touched_plans(diff: str) -> list[str]:
-    """The parked plans the diff adds lines to. A deletion or a pure rename has nothing to review."""
+    """The parked plans (the settings' `plans`) the diff adds lines to. A deletion or a pure rename has
+    nothing to review."""
+    plans = load_settings().plans
     return [f.path for f in _parse_diff(diff)
-            if fnmatch.fnmatch(f.path, _PLAN_GLOB) and not f.is_deleted and f.added]
+            if fnmatch.fnmatch(f.path, plans) and not f.is_deleted and f.added]
 
 
 def run_plan_review(
@@ -846,7 +834,7 @@ def run_plan_review(
                                                "--settings", json.dumps(SANDBOX_SETTINGS),
                                                "--tools", PLAN_REVIEW_TOOLS, "--strict-mcp-config",
                                                "--no-session-persistence"],
-                                   env=agent_env())
+                                   env=agent_env(**load_settings().reviewer_env))
 
     return _run_reviewer(
         event_name="plan_review_run",
@@ -855,7 +843,7 @@ def run_plan_review(
         mechanism="plan",
         title=title,
         tail_none="no plan review needed",
-        doc_path=_PLAN_DOC,
+        doc_path=load_settings().reviewers["plan"],
         diff=diff,
         claude_runner=runner,
         pr=pr,
@@ -929,6 +917,10 @@ def run_recital(
     `gh pr list --head <branch>` — findings land pre-commit and usually have `pr: null`,
     branch resolves that at render time.
     """
+    try:
+        settings = load_settings(strict=True)
+    except SettingsError as e:
+        raise RecitalError(str(e)) from e
     runner = claude_runner or _default_runner
     pr = _current_pr()
     commit = _current_head_sha()
@@ -961,7 +953,7 @@ def run_recital(
             mechanism="fanout",
             title="Fanout audit",
             tail_none="no fanout audit needed",
-            doc_path=_FANOUT_DOC,
+            doc_path=settings.reviewers["fanout"],
             diff=diff,
             claude_runner=runner,
             pr=pr,
@@ -978,7 +970,7 @@ def run_recital(
             mechanism="convention",
             title="Convention check",
             tail_none="no convention check needed",
-            doc_path=_CONVENTION_DOC,
+            doc_path=settings.reviewers["convention"],
             diff=diff,
             claude_runner=runner,
             pr=pr,
@@ -995,8 +987,13 @@ def run_recital(
         return run_plan_review(diff, claude_runner=claude_runner, pr=pr, commit=commit, branch=branch,
                                rounds=rounds)
 
+    def off(title: str) -> str:
+        return f"_{title}: off — no such reviewer in `recital.json`_"
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as reviewers:
-        reviews = [reviewers.submit(f) for f in (fanout, convention, result, plan)]
+        reviews = [reviewers.submit(*((run,) if name in settings.reviewers else (off, title)))
+                   for name, title, run in (("fanout", "Fanout audit", fanout), ("convention", "Convention check", convention),
+                                            ("result", "Result review", result), ("plan", "Plan review", plan))]
         inventory_section = run_inventory_check(diff, pr=pr, commit=commit, branch=branch)
         lint_section = run_maintainability_lint(diff, pr=pr, commit=commit, branch=branch)
         changelog_section = run_changelog_check(diff, pr=pr, commit=commit, branch=branch)

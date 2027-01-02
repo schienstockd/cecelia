@@ -1,7 +1,7 @@
 # Result review — the pre-commit reviewer for silent wrong results
 
-**What this file is:** the prompt the result reviewer runs with, how it runs, and the list of
-result paths that trigger it. Cited from [`CLAUDE.md`](../../CLAUDE.md) → *Git & commits*. Design
+**What this file is:** the prompt the result reviewer runs with, how it runs, and which
+files trigger it. Cited from [`CLAUDE.md`](../../CLAUDE.md) → *Git & commits*. Design
 and backtest: [`../todo/RESULT_REVIEW_PLAN.md`](../todo/RESULT_REVIEW_PLAN.md).
 
 **Why this exists:** the fanout audit and the convention check look for drift. Neither asks whether
@@ -12,7 +12,7 @@ each with a failing test. It also found 2 live bugs in PRs nobody had reported a
 ## How it runs
 
 `pixi run recital` runs it as a third reviewer, after the fanout audit and the convention check,
-**only when the staged diff touches a result path** (list below):
+**only when the staged diff touches a result path** (*Result paths* below):
 
 1. The staged tree is exported to `<temp dir>/cecelia-eval/result-review/<worktree>/<diff hash>/`. That
    is a copy, so the reviewer can write and run repros without touching the worktree. The worktree's
@@ -68,40 +68,14 @@ three reviewers. The pointer would have fired on the third of those five rounds.
 
 ## Result paths
 
-A diff touching any of these runs the review. `*` matches across `/`. The list is seeded from the
+A diff touching a file that `result_paths` in [`recital.json`](../../recital.json) matches runs the review. `*` matches
+across `/`. The list is seeded from the
 result-affecting rows of [`../todo/HARDENING_SURFACES.md`](../todo/HARDENING_SURFACES.md) and from the
 backtest: 2 of its 4 bugs sat in frontend code that feeds a result. Widen it when a result bug
 lands outside it. The nightly verify step prints those (`verify-*.log`): live
-wrong results in a file this list
-doesn't match. That is the list's recall check.
+wrong results in a file the list doesn't match. That is the list's recall check.
 
-```result-paths
-app/src/tasks/*
-app/src/gating/*
-app/src/tracking/*
-app/src/behaviour/*
-app/src/model/*
-app/src/label_props.jl
-app/src/label_correction.jl
-app/src/label_edits.jl
-app/src/label_update.jl
-app/src/segmentation.jl
-app/src/spatial.jl
-app/src/rois.jl
-app/src/anisotropy.jl
-app/src/cell_cards.jl
-app/src/correction_staleness.jl
-python/cecelia/utils/*
-api/src/gating_api.jl
-api/src/label_edits_api.jl
-api/src/viewer_api.jl
-frontend/src/tasks/*
-frontend/src/utils/viewerPick.ts
-frontend/src/stores/gating.ts
-```
-
-Never matched, even under a listed directory: tests (`*/test/*`, `*/tests/*`, `*.test.ts`) and
-markdown.
+Never matched, even under a listed directory (`never_result_paths`): tests and markdown.
 
 ## Reviewer prompt
 

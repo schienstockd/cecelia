@@ -98,6 +98,7 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "python"))
 from cecelia.effectiveness import OUTCOME_VOCABULARY, append_event, read_events  # noqa: E402
 from cecelia.effectiveness.log import RETIRED_OUTCOMES, unresolved_findings  # noqa: E402
+from cecelia.effectiveness.settings import SettingsError, command as _settings_command, load as _load_settings  # noqa: E402
 from cecelia.effectiveness.shell_text import join_continued_lines, mask_heredocs, mask_quoted  # noqa: E402
 from cecelia.effectiveness.recital import (  # noqa: E402
     MARKERS, RESULT_NOT_RUN, SLUG_PATTERN, STAMP_RE, TAGGABLE_ADVISORY, outside_code, recital_body_path,
@@ -169,15 +170,26 @@ _BARE_OUTCOME_TAGS = re.compile(
 )
 
 
+def _command(name: str) -> str:
+    """What the author types, as this checkout's `recital.json` names it."""
+    return _settings_command(name, _REPO_ROOT)
+
+
+def _filed_with() -> str:
+    """` with <the filing command>`, or "" in a project that has none."""
+    command = _command("file_finding")
+    return f" with {command}" if command else ""
+
+
 def _outcome_help() -> str:
     """Build the help text listing every outcome, so a new vocabulary entry appears here for free."""
-    lines = ["Slug-paired form (from `pixi run recital`):"]
+    lines = [f"Slug-paired form (from {_command('recital')}):"]
     for tag in sorted(_STANDALONE_OUTCOMES):
         lines.append(f"  - `[<slug>: {tag}]`  # e.g. `[fanout-abcd1234: {tag}]`")
     for tag in sorted(_REASON_OUTCOMES - {"filed"}):
         lines.append(f"  - `[<slug>: {tag}: <reason>]`")
-    lines.append("  - `[<slug>: filed: #N]`  # a wrong result ordinary use hits, in a file this branch doesn't change, filed "
-                 "with `pixi run agent-found`")
+    lines.append("  - `[<slug>: filed: #N]`  # a wrong result ordinary use hits, in a file this branch doesn't change, filed"
+                 f"{_filed_with()}")
     lines.append("Legacy bare form (no slug):")
     for tag in sorted(_STANDALONE_OUTCOMES):
         lines.append(f"  - `[{tag}]`")
@@ -190,9 +202,10 @@ def _outcome_help() -> str:
 #: (`cd path && git commit …`), and so do global options (`git -c k=v commit`).
 _GIT_COMMIT_SEGMENT = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+[^\s;&|-]\S*)?)*\s+commit\b" + attribution.SEGMENT_REST)
 
-#: `_run` events the SHA-anchored check considers. A recital run always emits both; findings-
-#: carrying commits must have at least one row with `commit == HEAD-at-hook-time`.
-_RUN_EVENTS = frozenset({"fanout_audit_run", "convention_check_run"})
+#: `_run` events the SHA-anchored check considers; findings-carrying commits must have at least one row
+#: with `commit == HEAD-at-hook-time`. Any reviewer's counts, since a project may run only some
+#: (`recital.json`): each that is on logs a row, also when it had nothing to read.
+_RUN_EVENTS = frozenset({"fanout_audit_run", "convention_check_run", "result_review_run", "plan_review_run"})
 
 _EXIT_ALLOW = 0
 _EXIT_BLOCK = 2  # PreToolUse convention: non-zero = block; stderr shown to Claude.
@@ -280,7 +293,7 @@ def foreign_stamp(message: str, head_sha: str | None, branch: str | None) -> str
                 f"the message carries recital output for a different change ({m.group(0)}; "
                 f"this commit is {branch or '?'}@{(head_sha or '?')[:12]}). A recital file "
                 "shared with another session gets spliced, and an old body goes stale — re-run "
-                "`pixi run recital` and append the body it saves to "
+                f"{_command('recital')} and append the body it saves to "
                 "`$(git rev-parse --absolute-git-dir)/recital-body.md`. Bypass in emergencies with "
                 "`CECELIA_SKIP_RECITAL_CHECK=1 git commit …`."
             )
@@ -329,8 +342,8 @@ def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str 
         return None
     no_number = [s for s, r in filed if not re.match(r"#\d+\b", r)]
     if no_number:
-        return (f"`filed` with no issue number: {', '.join(no_number)}. File a wrong result that ordinary use hits with "
-                "`pixi run agent-found`, then tag `[<slug>: filed: #N]`.")
+        return (f"`filed` with no issue number: {', '.join(no_number)}. File a wrong result that ordinary use hits"
+                f"{_filed_with()}, then tag `[<slug>: filed: #N]`.")
     changed = _branch_changed_files()
     if changed is None:
         return None
@@ -441,7 +454,7 @@ def check(command: str) -> str | None:
             return (
                 f"Recital carries {findings} reviewer finding(s) but no matching "
                 f"`_run` row is in the effectiveness log for HEAD {head_sha[:8]}. Run "
-                "`pixi run recital` against the current tree, then retry — a hand-typed "
+                f"{_command('recital')} against the current tree, then retry — a hand-typed "
                 "recital body without a real reviewer invocation is what this check exists "
                 "to catch. After a rebase, re-run recital: the parent SHA changed. "
                 "Bypass in emergencies with `CECELIA_SKIP_RECITAL_CHECK=1 git commit …`."
@@ -543,18 +556,18 @@ def agent_recital_gate(message: str) -> str | None:
         return None
     if not _has_matching_run(head_sha, branch):
         return (f"no recital run is logged for this change (HEAD {head_sha[:8]}, branch "
-                f"{branch or '?'}). Run `pixi run recital` on the staged diff and append its output "
+                f"{branch or '?'}). Run {_command('recital')} on the staged diff and append its output "
                 "— never copy another commit's check trailer. For a throwaway commit (a WIP to "
                 "rebase), `CECELIA_SKIP_RECITAL_CHECK=1 git commit …`.")
     if STAMP_RE.search(message) is None:
         body = recital_body_path()
         where = f"`{body}`" if body else "`$(git rev-parse --absolute-git-dir)/recital-body.md`"
         return ("recital ran for this change, but its body is not in the message (no "
-                f"`_Recital stamp:` line). Append {where} — `pixi run recital` saves its body "
+                f"`_Recital stamp:` line). Append {where} — {_command('recital')} saves its body "
                 "there — to the message and commit again.")
     if RESULT_NOT_RUN.search(message):
         return ("the result review did not run (its reviewer errored, often a usage limit). This "
-                "change touches a result path, so it needs that review. Run `pixi run recital` again "
+                f"change touches a result path, so it needs that review. Run {_command('recital')} again "
                 "once the reviewer can run, and append the new body.")
     return None
 
@@ -689,6 +702,11 @@ def commit_msg_main(message_path: str) -> int:
     """
     if os.environ.get("CECELIA_SKIP_RECITAL_CHECK") == "1" or _in_sequencer_commit():
         return _EXIT_ALLOW
+    try:
+        _load_settings(_REPO_ROOT)   # the log's place is in there: unread, every finding would look answered
+    except SettingsError as e:
+        print(f"check_commit_recital: BLOCKED — {e}", file=sys.stderr)
+        return 1
     message = _read_message(message_path)
     reason = agent_recital_gate(message) or check(message) or reviewer_test_gate(message)
     if reason is not None:
@@ -804,8 +822,8 @@ def guard(command: str, cwd: str | None) -> str | None:
         in_repo = _git("rev-parse", "--git-dir", cwd=where) is not None
         if in_repo and hooks_path != _HOOKS_PATH:
             return (f"the recital git hook isn't active in this clone (`core.hooksPath` is "
-                    f"{hooks_path or 'unset'}, needs `{_HOOKS_PATH}`). Run `pixi run "
-                    "install-git-hooks` once, then retry.")
+                    f"{hooks_path or 'unset'}, needs `{_HOOKS_PATH}`). Run "
+                    f"{_command('install_hooks')} once, then retry.")
     return None
 
 

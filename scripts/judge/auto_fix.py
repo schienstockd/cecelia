@@ -194,6 +194,7 @@ SECRET_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]
 EXEC_SURFACE = (".git", ".githooks", ".claude", ".mcp.json")
 #: What an unattended PR may not touch (a `/` suffix: the directory; `CLAUDE.md`: at any depth).
 PROTECTED = (".github/", ".githooks/", ".claude/", ".mcp.json", "pixi.toml", "pixi.lock", "CLAUDE.md",
+             "recital.json",   # which reviewers its own recital runs, and with what environment
              "scripts/judge/auto_fix.py", "scripts/judge/deps_fix.py", "python/cecelia/effectiveness/agent_sandbox.py")
 
 

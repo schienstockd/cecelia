@@ -94,7 +94,7 @@ _LINKED_AT = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/blob/([0-9a-f]
 #: unchanged and None when nobody knows one.
 OnMain = _t.Callable[[str], "tuple[str, str | None]"]
 #: Our own tooling: what goes wrong there is filed only when it broke a real night, commit or score.
-OWN_TOOLS = re.compile(r"^(?:scripts|\.claude|\.githooks|\.github|docs/ai-assist|python/cecelia/effectiveness)/")
+OWN_TOOLS = re.compile(r"^(?:scripts|\.claude|\.githooks|\.github|docs/ai-assist|python/cecelia/effectiveness)/|^recital\.json$")
 #: The full finding behind an issue, which stays in the local log: `{number, text}`.
 EVIDENCE_EVENT = "issue_evidence"
 #: What of one the log keeps.

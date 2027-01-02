@@ -123,7 +123,7 @@ take), unless a real run hit it. When it has the cause of an older open issue on
 are added there and it closes; if that one is closed by then, being fixed or the maintainer's own, it stays open and names it. A `fix`
 or `decide` becomes a comment of at most 60 words; the evidence and the rest stay in `backlog.json`, and
 `judge-review` shows them. A wrong result in a file the result review never runs on is printed in the log, so
-`RESULT_REVIEW.md`'s path list can be widened.
+`result_paths` in `recital.json` can be widened.
 
 `pixi run judge-verify -- --only 3135,3327` prints the answers for those issues and writes nothing. The pinned model is
 `claude_cli.MEASURED_MODEL`, as for recital's reviewers. An agent gets $2; the run's cap counts one that never said
@@ -254,7 +254,7 @@ GraphQL's *Something went wrong*) is tried again, after checking the branch's PR
 counts as fixed only once its PR is green and mergeable. Then it sets the PR to merge on its own
 (`arm_merge`: `gh pr merge --auto --squash`, so GitHub merges once `main`'s required checks pass, macOS's
 too once #3453 restores them), unless the fix changes what is drawn (`visual`), a bug of it is a wrong result or has no
-impact tag (`merges_itself`), or its diff touches a file that can change results (the list in [`RESULT_REVIEW.md`](RESULT_REVIEW.md)) or our own tooling (the judge, recital, the
+impact tag (`merges_itself`), or its diff touches a file that can change results (`result_paths` in [`recital.json`](../../recital.json)) or our own tooling (the judge, recital, the
 night, their hooks and prompts), or can't be read (`kept_for_owner`, asked of GitHub again before it is set): those wait for you, a comment on the PR says why. A `ci-infra` PR that turns green later
 (`recheck_infra`) is set the same way. Every tick sets any green, mergeable fix PR whose bugs are all
 `fixed` with `merges` on their `auto_fix.jsonl` rows and isn't set yet (`arm_green`): one that went

@@ -1,0 +1,148 @@
+"""`recital.json` and its reader (`cecelia.effectiveness.settings`): a typo is an error, a reviewer
+left out is off and said to be, and the recital's own code names no path of this project."""
+import ast
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from cecelia.effectiveness import recital, settings
+from cecelia.effectiveness.log import default_log_path, read_events
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+LEAST = {"log": "~/x/events.jsonl", "reviewers": {"fanout": "prompts/fanout.md"},
+         "commands": {"recital": "recital", "install_hooks": "recital init"}}
+DIFF = ("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1,2 @@\n x = 1\n+y = 2\n")
+
+
+class ParseTest(unittest.TestCase):
+    def test_this_repositorys_file_names_documents_that_exist(self):
+        said = settings.load(ROOT)
+        self.assertEqual(set(said.reviewers), set(settings.REVIEWERS))
+        for doc in said.reviewers.values():
+            self.assertTrue((ROOT / doc).is_file(), doc)
+
+    def test_what_is_wrong_is_named(self):
+        for change, said in (({"reviewer": {}}, "unknown key reviewer"),
+                             ({"reviewers": {"fanuot": "x"}}, "fanuot"),
+                             ({"commands": {"recital": "x"}}, "install_hooks"),
+                             ({"commands": {**LEAST["commands"], "instal": "x"}}, "instal"),
+                             ({"log": ""}, "`log`"), ({"result_paths": "a"}, "`result_paths`"),
+                             ({"result_paths": [""]}, "`result_paths`"),
+                             ({"reviewers": {"result": "x"}}, "needs `result_paths`"),
+                             ({"reviewers": {"plan": "x"}}, "needs `plans`")):
+            with self.subTest(change=change), self.assertRaisesRegex(settings.SettingsError, said):
+                settings.parse({**LEAST, **change})
+        with self.assertRaisesRegex(settings.SettingsError, "missing log"):
+            settings.parse({k: v for k, v in LEAST.items() if k != "log"})
+        self.assertEqual(settings.parse(LEAST).reviewers, LEAST["reviewers"])
+
+
+class OtherProjectTest(unittest.TestCase):
+    """A repository that isn't this one, with its own `recital.json`."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = pathlib.Path(tmp.name).resolve() / "other"
+        (self.repo / "src").mkdir(parents=True)
+        (self.repo / "prompts").mkdir()
+        (self.repo / "prompts" / "fanout.md").write_text("look for copies", encoding="utf-8")
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(self.repo / "src")
+        self.log = self.repo / "log" / "events.jsonl"
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("CECELIA_EFFECTIVENESS_LOG", None)
+        self.write()
+
+    def write(self, **change):
+        (self.repo / settings.FILE).write_text(json.dumps({**LEAST, "log": str(self.log), **change}), encoding="utf-8")
+        settings._read.cache_clear()
+
+    def test_its_log_is_its_own(self):
+        self.assertEqual(default_log_path(), self.log)
+        os.environ["CECELIA_EFFECTIVENESS_LOG"] = "/elsewhere.jsonl"
+        self.assertEqual(default_log_path(), pathlib.Path("/elsewhere.jsonl"))
+
+    def test_only_its_reviewers_run_and_the_others_are_said_to_be_off(self):
+        prompts = []
+
+        def fake(prompt):
+            prompts.append(prompt)
+            return "no fanout audit needed"
+
+        with mock.patch.object(recital, "_current_pr", return_value=None):
+            body = recital.run_recital(DIFF, claude_runner=fake)
+        self.assertEqual(len(prompts), 1)
+        self.assertTrue(prompts[0].startswith("Read `prompts/fanout.md` and follow"))
+        for title in ("Convention check", "Result review", "Plan review"):
+            self.assertIn(f"_{title}: off — no such reviewer in `recital.json`_", body)
+        self.assertIn("fanout_audit_run", [e["event"] for e in read_events(self.log)])
+
+    def test_a_broken_file_stops_the_recital_and_still_gives_a_message(self):
+        self.write(reviewrs={})
+        with self.assertRaisesRegex(recital.RecitalError, "unknown key reviewrs"):
+            recital.run_recital(DIFF, claude_runner=lambda p: self.fail("asked"))
+        self.assertIn("unknown key reviewrs", settings.command("recital"))
+
+    def test_a_command_it_does_not_have_is_left_out_of_a_message(self):
+        self.assertEqual(settings.command("recital"), "`recital`")
+        self.assertEqual(settings.command("file_finding"), "")
+
+    def test_without_the_file_it_gets_no_recital_rather_than_this_projects(self):
+        (self.repo / settings.FILE).unlink()
+        with self.assertRaisesRegex(recital.RecitalError, "no `recital.json` in"):
+            recital.run_recital(DIFF, claude_runner=lambda p: self.fail("asked"))
+        self.assertEqual(settings.load(), settings.load(ROOT))   # the console's log, from any folder
+
+    def test_a_worktree_of_this_clone_from_before_the_file_reads_this_ones(self):
+        (self.repo / settings.FILE).unlink()
+        with mock.patch.object(settings, "main_checkout", return_value=ROOT):   # git's answer in any worktree of one clone
+            self.assertEqual(settings.load(strict=True), settings.load(ROOT))
+
+    def test_a_copy_of_the_code_without_git_reads_its_own(self):
+        # as the test value check and the result review make them: linked or exported files, no `.git`
+        copy = self.repo.parent / "copy"
+        pkg = copy / "python" / "cecelia" / "effectiveness"
+        pkg.mkdir(parents=True)
+        (copy / settings.FILE).write_text(json.dumps({**LEAST, "log": "/the/copy's"}), encoding="utf-8")
+        os.chdir(copy)
+        with mock.patch.object(settings, "__file__", str(pkg / "settings.py")):
+            self.assertEqual(settings.load().log, "/the/copy's")
+
+    def test_a_prompt_that_is_not_there_stops_the_recital(self):
+        self.write(reviewers={"fanout": "prompts/fanuot.md"})
+        with self.assertRaisesRegex(recital.RecitalError, "no such prompt: prompts/fanuot.md"):
+            recital.run_recital(DIFF, claude_runner=lambda p: self.fail("asked"))
+
+    def test_an_unreadable_file_gives_no_result_paths(self):
+        self.write(reviewrs={})
+        self.assertEqual(recital.repo_result_paths(self.repo), [])
+
+
+class SameLogTest(unittest.TestCase):
+    def test_the_nights_shell_scripts_name_the_same_folder(self):
+        log = settings.load(ROOT).log.replace("~", "$HOME", 1)
+        for script in ("scripts/judge/cron_pass.sh", "scripts/agent_eval/cron_night.sh"):
+            self.assertIn(f"${{CECELIA_EFFECTIVENESS_LOG:-{log}}}", (ROOT / script).read_text(encoding="utf-8"), script)
+
+
+class NoProjectNamesTest(unittest.TestCase):
+    def test_the_recitals_code_holds_no_path_of_this_project(self):
+        tree = ast.parse(pathlib.Path(recital.__file__).read_text(encoding="utf-8"))
+        docs = {id(n.body[0].value) for n in ast.walk(tree)
+                if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr)}
+        found = [(n.lineno, n.value) for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                 and id(n) not in docs and any(x in n.value for x in ("docs/", "frontend", "pixi run", "app/src", "cecelia"))]
+        self.assertEqual(found, [], "put it in recital.json (effectiveness/settings.py)")
+
+
+if __name__ == "__main__":
+    unittest.main()

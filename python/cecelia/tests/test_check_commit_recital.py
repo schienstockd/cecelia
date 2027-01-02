@@ -355,6 +355,15 @@ class SHAAnchoredCheckTest(unittest.TestCase):
         append_event("fanout_audit_run", {"duration_s": 1.0}, commit=head, branch="feat/x")
         self.assertIsNone(self.hook.check(self._msg_with_finding()))
 
+    def test_any_reviewers_run_counts(self):   # a project may run only some of them
+        for i, event in enumerate(("convention_check_run", "result_review_run", "plan_review_run")):
+            with self.subTest(event=event):
+                head = str(i) * 40
+                self._patch_head(head)
+                self.assertIsNotNone(self.hook.check(self._msg_with_finding()))
+                append_event(event, {"duration_s": 0.0}, commit=head, branch="feat/x")
+                self.assertIsNone(self.hook.check(self._msg_with_finding()))
+
     def test_findings_with_no_run_at_all_blocks(self):
         head = "c" * 40
         self._patch_head(head)
