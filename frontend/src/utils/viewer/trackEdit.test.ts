@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { filterPayloadByLabels, filterPayloadByTracks, filterPayloadByTrackSource, SEG_STRIDE, trackIdHex, type OverlayPayload } from '../viewerOverlays'
-import { dimSegments, familyWarning, linkWarning, shownTracks, trackCells, trackCommand, trackMaskLayer, trackOf, trackPaths, updateFun, withTrackChanges, type TrackChanges } from './trackEdit'
+import { dimSegments, familyWarning, jumpPath, linkWarning, shownTracks, trackCells, trackCommand, trackMaskLayer, trackOf, trackPaths, updateFun, withTrackChanges, type TrackChanges } from './trackEdit'
 
 const payload = (over: Partial<OverlayPayload> = {}): OverlayPayload => ({
   nCells: 3, nDropped: 0, axes: ['x', 'y'], hasT: true, pops: [], colourColumns: [], colourBy: null, values: [1, 2, 3], trackStamp: 'S',
@@ -61,6 +61,14 @@ it('the past ends at this frame and the future starts from it', () => {
   const cells = [0, 1, 3].map(t => ({ label: t, t, x: t, y: 0, z: 0 }))
   expect(trackPaths(cells, 1)).toEqual({ past: 'M0 0L1 0', future: 'M1 0L3 0', pastDots: 'M0 0h0M1 0h0', futureDots: 'M3 0h0' })
   expect(trackPaths(cells, 5).future).toBe('')
+})
+it('a jump of the selected track is drawn while the track still makes that step', () => {
+  // 3-4-0 µm over a missed frame; voxels of 1, 1, 2 µm
+  const at = (x: number) => shownTracks('T', 0, payload({ cells: { label: [1, 2, 3], t: [0, 1, 3], x: [0, 0, x], y: [0, 0, 4], z: [0, 0, 0], track: [1, 1, 1] } }))!
+  const path = (x: number, jumps: [number, number, number][]) => { const s = at(x); return jumpPath(s, 1, trackCells(s, 1, [1, 1, 2]), jumps) }
+  expect(path(3, [[1, 3, 5]])).toBe('M0.5 0.5L3.5 4.5')
+  expect(path(0, [[1, 3, 5]])).toBe('')                            // another cell in that frame now
+  expect([path(3, [[2, 3, 5]]), path(3, [[1, 1, 5]]), path(3, [])]).toEqual(['', '', ''])
 })
 it('only the colour of a line is darkened', () => {
   const data = new Float32Array(SEG_STRIDE).fill(1), out = dimSegments({ data, firstAt: new Int32Array(1), endAt: new Int32Array(1), count: 1 }, 0.5)

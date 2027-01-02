@@ -13,6 +13,7 @@
 // window unload; a stale write from a crashed session is harmless — the writer overwrites on first
 // emit and the region shape is `null` until then.
 
+import type { TrackJump } from '../utils/viewerOverlays'
 import { defineStore, acceptHMRUpdate } from 'pinia'
 import { ref, watch, type Ref } from 'vue'
 import type { VisibleRegion } from '../utils/viewer/visibleRegion'
@@ -185,6 +186,8 @@ export interface TrackHighlight {
   valueName: string
   trackIds: number[]
   updateId: number
+  /** The steps of these tracks drawn in red (`trackJumps`). */
+  jumps?: TrackJump[]
   /** Optional caption for the pointer — set by Claude's `mark_tracks` MCP tool (BIDIR PR #4). A
    *  visible label overlay is a follow-up; today the field just rides along in the bag so a
    *  future consumer (correction cockpit, plot balloon) can name what the highlight is FOR. */
@@ -526,6 +529,12 @@ export const useViewerStore = defineStore('viewer', () => {
     _writeJson(K_TRACK_HIGHLIGHT, stamped)
   }
 
+  /** The highlighted tracks' jumps on this segmentation: red where the track still makes that step (`jumpTest`). */
+  function jumpsOn(imageUid: string, valueName: string): TrackJump[] | undefined {
+    const hl = trackHighlight.value
+    return hl?.imageUid === imageUid && hl.valueName === valueName ? hl.jumps : undefined
+  }
+
   /** ViewerWindow calls this whenever meta lands (image open / valueName pick), so the sidebar
    *  panel can flag mask rows whose stored spatial dims no longer match the current image
    *  version. `null` clears (no viewer open). */
@@ -680,7 +689,7 @@ export const useViewerStore = defineStore('viewer', () => {
 
   return { openImage, visibleRegion, previewBox, setPreviewBox, cropPick, setCropPick, viewState, pendingViewState, previewLabels, previewImages, liveLabels, scratchLayers,
            modelCompare, setModelCompare, compareAction, sendCompareAction,
-           trackHighlight, labelsDimMismatch, pickHighlight, pickSelectionTick,
+           trackHighlight, jumpsOn, labelsDimMismatch, pickHighlight, pickSelectionTick,
            uiMarks, freeformMarks, plotMarks, tileMarks,
            setOpenImage, setVisibleRegion, setViewState, setPendingViewState,
            consumePendingViewState, setPreviewLabels, setPreviewImages, setLiveLabels, setScratchLayer, setTrackHighlight,

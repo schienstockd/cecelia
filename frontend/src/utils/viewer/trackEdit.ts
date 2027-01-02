@@ -3,7 +3,7 @@
 // cell is in which track is the server's answer (`api/src/track_edits_api.jl`); nothing here works one out.
 // docs/todo/TRACK_DIRECT_PLAN.md → T2; layout and wording: docs/todo/track-direct/mock.html.
 import type { ViewerMeta } from '../volumeViewer'
-import { drawsTracksOf, labelRows, SEG_STRIDE, trackIdHex, zPlaneOf, type OverlayPayload, type SegmentBuffer } from '../viewerOverlays'
+import { drawsTracksOf, jumpTest, labelRows, SEG_STRIDE, trackIdHex, zPlaneOf, type OverlayPayload, type SegmentBuffer, type TrackJump } from '../viewerOverlays'
 import type { MaskPopLayer } from '../maskPopTable'
 import { MEDIA_BG, OVERLAY_GREY, WHITE } from '../../plots/fixedColours'
 import { readableOn, tokenColour } from '../colour'
@@ -199,6 +199,14 @@ export const updateFun = (s: Pick<LabelEditState, 'updateWith'>): string => s.up
 export const trackNumberColour = (hex: string): string => readableOn(hex, MEDIA_BG)
 export const trackNameColour = (hex: string): string =>
   readableOn(hex, tokenColour('--cc-surface-2', MEDIA_BG), undefined, tokenColour('--cc-text', WHITE))
+
+/** The jumps of track `id` (`jumpTest`) as an SVG path. `cells` are `trackCells`, whose z is a plane, so lengths come from the payload. */
+export function jumpPath(s: ShownTracks, id: number, cells: readonly TrackCell[], jumps: readonly TrackJump[] | undefined): string {
+  const rows = s.byTrack.get(id) ?? [], c = s.payload.cells, is = jumpTest(jumps ?? [])
+  const d = (v: number[] | undefined, i: number) => (v?.[rows[i]] ?? 0) - (v?.[rows[i - 1]] ?? 0)
+  return cells.flatMap((to, i) => i && is(id, to.t, Math.hypot(d(c.x, i), d(c.y, i), d(c.z, i)))
+    ? [`M${cells[i - 1].x} ${cells[i - 1].y}L${to.x} ${to.y}`] : []).join('')
+}
 
 /** More cells in view than this: only the selected track is numbered. */
 export const NUMBERS_MAX = 200
