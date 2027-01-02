@@ -54,6 +54,17 @@ describe('Bout duration panel', () => {
     expect(line.width).toBeGreaterThan(100)
     expect(line.bottom).toBeLessThanOrEqual(host.getBoundingClientRect().bottom + 1)
   })
+  it('shows how many bouts are left out without hovering', async () => {
+    const { host } = await open({ obs: [CONTACT] })
+    const el = host.querySelector('.sp-bout-count')!
+    expect(el.textContent).toBe('8 bouts · 4 left out: already running when the track started')
+    const box = el.getBoundingClientRect(), body = host.querySelector('.sp-body')!.getBoundingClientRect()
+    expect(box.height).toBeGreaterThan(8)
+    expect(box.bottom).toBeLessThanOrEqual(body.bottom)
+    expect(host.querySelector('.plot-host')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.top + 1)
+    // what is drawn at that spot is the line itself, not an overlay or a hover-only footer
+    expect(document.elementFromPoint(box.left + 20, box.top + box.height / 2)).toBe(el)
+  })
   it('sends the datapoint setting across images', async () => {
     const { sent } = await open({ obs: [CONTACT], ui: { statUnit: 'image' }, statUnit: 'image',
       props: { setUid: 's', imageUids: ['u1', 'u2'], scope: 'summarised' } })

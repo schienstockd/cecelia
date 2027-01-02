@@ -73,6 +73,14 @@ export function boutNote(r: Pick<PlotDataResponse, 'series'> | null | undefined,
   return ss.map((s, i) => (ss.length > 1 ? `${labels[i] ?? s.pop}: ` : '') + boutSeriesText(s, noun)).join(' · ')
 }
 
+/** How many bouts the curves rest on and how many they leave out, over all series: shown without hovering,
+ *  since most can be left out where contacts outlast the tracks. */
+export function boutCountText(r: Pick<PlotDataResponse, 'series'> | null | undefined): string {
+  const sum = (of: (s: PlotSeries) => number | null | undefined) => (r?.series ?? []).reduce((a, s) => a + (of(s) ?? 0), 0)
+  const n = sum(s => s.n), out = sum(s => s.nLeftOut)
+  return `${n} ${n === 1 ? 'bout' : 'bouts'}${out ? ` · ${out} left out: already running when the track started` : ''}`
+}
+
 /** The CSV of what the chart drew: one row per curve × drop, or one with no time for a curve that has none. */
 export function boutDurationCsv(r: PlotDataResponse): { header: string[]; rows: unknown[][] } {
   return {

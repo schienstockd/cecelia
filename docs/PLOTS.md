@@ -179,8 +179,8 @@ untracked cell is its own unit; static data (no `track_id`) falls back to cells 
 state, the share of bouts still running after each time (Kaplan-Meier; [`TRACKING.md`](TRACKING.md) → *Bouts* has
 the definitions and limits). One series per population, and per level for a state. Always whole tracks: a track
 counts when any of its cells is in the population, with all its frames, and one in two populations counts in both. A
-"+" marks a bout that was cut short, the dashed line is 0.5, and the median is a dot on it or reads "not reached". The footer counts
-the bouts and those left out. **Datapoint** (`statUnit`) set to image or replicate draws one curve per unit and gives the median of
+"+" marks a bout that was cut short, the dashed line is 0.5, and the median is a dot on it or reads "not reached". A line
+under the chart, always shown, counts the bouts and those left out; the footer gives them per series. **Datapoint** (`statUnit`) set to image or replicate draws one curve per unit and gives the median of
 the units' medians. When a unit's own median is not reached, that median is given only if the others settle it. There is no
 test between groups. `utils/boutDuration.ts` holds the wire shape, rows and CSV.
 

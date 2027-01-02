@@ -75,7 +75,7 @@ import type { SummaryLegendFacts } from '../../utils/panelLegend'
 import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../../utils/experimentDesign'
 import { atTooltip, compareOptions, imageMetricLayout, metricAt, metricSelectionBody,
          type MetricCompare } from '../../utils/imageMetricView'
-import { boutNote } from '../../utils/boutDuration'
+import { boutCountText, boutNote } from '../../utils/boutDuration'
 import { edgeRequestFields, edgeUnitNote, type EdgeWeight } from '../../utils/edgeProfile'
 import ExportMenu from '../ExportMenu.vue'
 import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
@@ -1793,6 +1793,7 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
                  @auto-override="autoOverrides = $event"
                  @point-click="onPlotPointClick"
                  @point-brush="onPlotPointBrush" />
+      <div v-if="isBouts && hasData" class="sp-bout-count cc-muted cc-fs-xs">{{ boutCountText(result) }}</div>
       <PlotSpinner v-if="showSpinner" label="Loading…" />
       <template v-for="m in summaryMarks" :key="m.markerId">
         <PlotPointOutMark v-if="summaryMarkStyle(m)" :mark="m" :style="summaryMarkStyle(m)!" />
@@ -1870,6 +1871,7 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
 .sp-body { position: relative; flex: 1; min-height: 200px; padding: 8px; overflow: hidden;
   display: flex; flex-direction: column; }
 /* chart takes whatever the in-flow chip strip leaves (PlotChart's root is height:100% on its own) */
+.sp-bout-count { flex: none; padding-top: 4px; }
 .sp-body > .sp-plot { flex: 1 1 0; min-height: 0; height: auto; }
 .sp-msg { display: flex; align-items: center; justify-content: center; height: 100%; padding: 12px; }
 </style>
