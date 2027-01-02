@@ -502,6 +502,11 @@ include(joinpath(@__DIR__, "suite", "channel_names_zen_ch_style.jl"))   # RESULT
 include(joinpath(@__DIR__, "suite", "track_level_shares_pooled.jl"))   # RESULT-REVIEW repro: absent HMM level = 0 share
 include(joinpath(@__DIR__, "suite", "track_bouts.jl"))                  # stretches of a flag or level, their columns and survival curve
 include(joinpath(@__DIR__, "suite", "bout_duration.jl"))                # survival curves of them (uses _bout_image from track_bouts.jl)
+include(joinpath(@__DIR__, "suite", "track_events.jl"))                 # a track before, during and after a bout
+include(joinpath(@__DIR__, "suite", "contact_events.jl"))               # the plot of them (uses _bout_image from track_bouts.jl)
+include(joinpath(@__DIR__, "suite", "result_review_contact_events_paired_tracks.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_contact_events_one_image_n.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_contact_events_shared_images.jl"))
 include(joinpath(@__DIR__, "suite", "acq_camera_unlisted.jl"))   # RESULT-REVIEW repro: a camera's unlisted channels
 # test-acquisition check over a set (acq_check.jl): seeded facts, each rule firing and not
 include(joinpath(@__DIR__, "suite", "acq_check.jl"))

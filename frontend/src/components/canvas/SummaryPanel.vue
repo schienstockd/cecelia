@@ -76,6 +76,8 @@ import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../.
 import { atTooltip, compareOptions, imageMetricLayout, metricAt, metricSelectionBody,
          type MetricCompare } from '../../utils/imageMetricView'
 import { boutCountText, boutNote } from '../../utils/boutDuration'
+import { EVENT_VIEWS, contactFlags, eventAxisLabel, eventDimsNote, eventEmptyText, eventLines, eventNote, eventTitle, eventView, hasDuring, withMovement,
+         type EventReadout, type EventView } from '../../utils/contactEvents'
 import { edgeRequestFields, edgeUnitNote, type EdgeWeight } from '../../utils/edgeProfile'
 import ExportMenu from '../ExportMenu.vue'
 import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
@@ -113,6 +115,7 @@ const props = defineProps<{
         lead?: PlotLead       // the lead this plot was opened for (find leads), for its claim
         perPop?: string       // one of the picked populations, dividing the others per image (utils/perPopulation.ts)
         bandWidth?: number; maxDist?: number; edgeWeight?: EdgeWeight   // measure along the edge (utils/edgeProfile.ts)
+        eventFlag?: string; eventView?: EventView; eventReadout?: EventReadout; aroundMinutes?: number   // around a contact (utils/contactEvents.ts)
         metricPop?: string    // per-image metric: which of the run's populations (or pairs) to plot
         statsPair?: string    // legacy name of metricPop, from boards saved before the pair plot became a metric
         metricAt?: string     // sliced per-image metric (proximity): the held band, or population
@@ -167,13 +170,17 @@ const colsFor = ref('')
 const colsReady = computed(() => colsFor.value === colsKey())
 // channelMeasures: the image's markers (by name), shape and the spec's own measures, grouped for the
 // searchable picker — a multiplex panel's 40 channels are unreadable as one flat <select>.
-const measurePicks = computed(() => props.spec.dataSource.channelMeasures && varCols.value.length
+// a measure before, during and after a contact (utils/contactEvents.ts)
+const isEvents = computed(() => !!props.spec.dataSource.contactEvents)
+const columnPicks = computed(() => props.spec.dataSource.channelMeasures && varCols.value.length
   ? summaryMeasurePicks({ columns: varCols.value, channels: channelCols.value, obsColumns: obsCols.value,
                           channelNames: channelNames.value,
                           // `categoricalMeasures`: the HMM states and cluster labels sit beside the markers
                           options: [...(props.spec.dataSource.measureOptions ?? []),
                                     ...(props.spec.dataSource.categoricalMeasures ? obsCols.value.filter(c => CATEGORICAL_OBS.test(c)) : [])] })
   : null)
+const measurePicks = computed(() => isEvents.value
+  ? withMovement(columnPicks.value, props.spec.dataSource.measureOptions ?? [], measureLabel) : columnPicks.value)
 const measureOpts = computed<string[]>(() => {
   const ds = props.spec.dataSource
   if (measurePicks.value) return measurePicks.value.flatMap(g => g.options.map(o => o.value))
@@ -302,12 +309,14 @@ const replicate = computed(() => replicateNoun(replicateAttrs.value))
 // a plot with no measure has no cell level: each point is at least an image's count or share
 // how long contacts or states last, as survival curves (utils/boutDuration.ts)
 const isBouts = computed(() => props.spec.chartTypes.includes('survival'))
+// events across images are one dot per image or replicate: neither an event nor a track is an independent sample
+const eventUnits = computed(() => isEvents.value && crossImage.value)
 const levels = computed(() => dotLevels(replicateAttrs.value, unitAttrs.value,
   isBouts.value ? { one: 'bout', many: 'bouts' }
     : props.spec.dataSource.granularity === 'track' ? { one: 'track', many: 'tracks' } : { one: 'cell', many: 'cells' })
-  .filter(l => hasMeasure.value || l.value !== 'individual'))
+  .filter(l => (hasMeasure.value && !eventUnits.value) || l.value !== 'individual'))
 const canvasUnit = computed<StatUnit>(() => resolveDots(props.canvasStatUnit, levels.value,
-  replicate.value ? 'replicate' : DEFAULT_STAT_UNIT))
+  replicate.value ? 'replicate' : eventUnits.value ? 'image' : DEFAULT_STAT_UNIT))
 const statUnit = computed<StatUnit>({
   get: () => resolveDots(props.ui.statUnit, levels.value, canvasUnit.value),
   set: v => (props.ui.statUnit = v),
@@ -327,8 +336,12 @@ const nLabel = computed(() => isBouts.value || !canStatUnit.value || statUnit.va
 const boutLine = computed(() => (isBouts.value && result.value
   ? boutNote(result.value, seriesNames(result.value, byImage.value, isTrackFamily(popType.value)),
              result.value.statUnit === 'image' ? unitNoun.value : null) : ''))
-const exportCaption = computed(() => boutLine.value ? [boutLine.value, stalePopsCaption(result.value?.stalePops)].filter(Boolean).join(' · ') : plotCaption({ nLabel: nLabel.value, statUnit: statUnit.value,
-  imageAgg: imageAgg.value, noun: unitNoun.value, test: result.value?.comparisons?.methodNote, cellsBeneath: cellsDrawn.value,
+const exportCaption = computed(() => boutLine.value ? [boutLine.value, stalePopsCaption(result.value?.stalePops)].filter(Boolean).join(' · ')
+  : [isEvents.value && hasData.value ? eventNote(result.value) : '', unitCaption.value].filter(Boolean).join(' · '))
+// the small points under a replicate's: around a contact they are its images' means already
+const beneath = computed(() => (isEvents.value ? 'images' : 'cells'))
+const unitCaption = computed(() => plotCaption({ nLabel: nLabel.value, statUnit: statUnit.value,
+  imageAgg: imageAgg.value, noun: unitNoun.value, test: result.value?.comparisons?.methodNote, cellsBeneath: cellsDrawn.value, beneath: beneath.value,
   whole: whole.value, leftOut: leftOut.value, stale: result.value?.stalePops }))
 // one read gives a shared cell to one population; the server ignores this where the populations are pooled
 const wholePopsBody = () => props.ui.wholePops && !props.collapseSeries && ownSeries.value.length > 1 ? { wholePops: true } : {}
@@ -445,6 +458,7 @@ async function loadObsCols() {
 watch([() => props.imageUid, () => distinctValueNames(ownSeries.value).join(','), () => granularity.value,
        () => isBranchGrained(popType.value)], loadObsCols, { immediate: true })
 const groupByOpts = computed<string[]>(() => {
+  if (isEvents.value) return []        // the phases are this plot's split
   // temporal cols live in obsm (not obs) but ARE groupable (the per-timepoint QC/consistency view),
   // so they count as "present" for spec hints alongside the discovered categorical obs columns.
   const present = new Set([...obsCols.value, ...temporalCols.value])
@@ -479,7 +493,31 @@ const goneMeasure = computed(() => {
   return gonePick(props.ui.measure, discovered ? measureOpts.value : [...varCols.value, ...obsCols.value], pickColsReady.value)
 })
 const goneGroupBy = computed(() => gonePick(props.ui.groupBy, [...obsCols.value, ...temporalCols.value], pickColsReady.value))
-const goneNote = computed(() => goneMeasure.value ? `${measureLabel(goneMeasure.value)} is gone`
+// ── around a contact ──
+const flagOpts = computed(() => (isEvents.value ? contactFlags(obsCols.value) : []))
+const eventFlag = computed<string>({
+  get: () => (props.ui.eventFlag && (flagOpts.value.includes(props.ui.eventFlag) || props.keepMissingPicks) ? props.ui.eventFlag : flagOpts.value[0] ?? ''),
+  set: v => (props.ui.eventFlag = v) })
+const phaseView = computed<EventView>({ get: () => eventView(props.ui.eventView, measure.value), set: v => (props.ui.eventView = v) })
+const viewOpts = computed(() => EVENT_VIEWS.filter(v => v.value !== 'during' || hasDuring(measure.value)))
+const eventReadout = computed<EventReadout>({ get: () => props.ui.eventReadout ?? 'value', set: v => (props.ui.eventReadout = v) })
+const around = computed<number>({
+  get: () => { const v = Number(props.ui.aroundMinutes); return v > 0 ? v : Number(param('aroundMinutes', 2)) },
+  set: v => (props.ui.aroundMinutes = v) })
+const eventsBody = (raw = false): Record<string, unknown> => {
+  const pt = ownSeries.value[0].popType
+  const body: Record<string, unknown> = {
+    projectUid: props.projectUid, popType: pt, granularity: 'cell', chartType: backendChart(chartType.value).chartType, measure: measure.value,
+    series: ownSeries.value.filter(t => t.popType === pt).map(t => ({ valueName: t.valueName, pop: t.pop })),
+    contactEvents: { flag: eventFlag.value, view: phaseView.value, readout: eventReadout.value, around: around.value },
+    ...(maxPoints.value != null ? { maxPoints: maxPoints.value } : {}),
+    ...statUnitBody(), ...groupAttrBody(), ...(raw ? { raw: true } : statsBody()),
+  }
+  applyImageSelector(body)
+  return body
+}
+const goneFlag = computed(() => gonePick(props.ui.eventFlag, flagOpts.value, pickColsReady.value && isEvents.value))
+const goneNote = computed(() => goneFlag.value ? `${cellMeasureLabel(goneFlag.value)} is gone` : goneMeasure.value ? `${measureLabel(goneMeasure.value)} is gone`
   : goneGroupBy.value ? `Split by ${groupByLabel(goneGroupBy.value)} is gone` : '')
 
 // TIME SERIES: grouping by a TEMPORAL column (t) → a geom_smooth LOESS line over time (thousands of
@@ -606,7 +644,7 @@ const optsOpen = ref(false)
 const optsBtn = useTemplateRef<HTMLElement>('optsBtn')
 const hasOpts = computed(() => (groupByOpts.value.length > 0 && !composition.value)
   || chartType.value === 'heatmap' || chartType.value === 'elbow' || chartType.value === 'wave' || isEdge.value
-  || canStatUnit.value
+  || canStatUnit.value || isEvents.value
   || (['histogram', 'bar', 'frequency', 'count'] as ChartType[]).includes(chartType.value))
 // friendly menu labels (the internal ChartType value stays as-is, e.g. 'strip' renders a beeswarm)
 const CHART_LABELS: Partial<Record<ChartType, string>> = { edge: 'along edge', survival: 'survival curve', strip: 'beeswarm', stacked100: '100% stacked', trend: 'trend (mean/t)', count: 'count', percent: '% positive' }
@@ -796,6 +834,19 @@ async function fetchData(isCurrent: () => boolean, signal?: AbortSignal) {
     return
   }
 
+  if (isEvents.value) {
+    if (!eventFlag.value) { result.value = null; return }     // no contact on these images yet
+    try {
+      const r = await postJson<PlotDataResponse>('/api/plot_data', eventsBody(), { signal })
+      if (!isCurrent()) return
+      result.value = r
+    } catch (e) {
+      if (!isCurrent()) return
+      error.value = e instanceof Error ? e.message : String(e); result.value = null
+    }
+    return
+  }
+
   // the wave line reads the same run-backed grid as the heatmap (one request, drawn as lines)
   if (chartType.value === 'heatmap' || (chartType.value === 'wave' && isRunMatrix.value)) {
     try {
@@ -922,7 +973,8 @@ watch([() => ownSeries.value.map(t => `${t.popType}:${t.valueName}${t.pop}`).joi
        () => !!props.vis?.statsEnabled, () => props.vis?.statsTest ?? 'auto', () => !!props.vis?.statsPaired,
        // the run (interaction matrix / per-image metric) and the metric's population are fetch inputs
        // too — without them a run picked in the header changed nothing until another setting did
-       statsSuffix, metricPop, () => props.ui.metricAt, metricCompare, maxPoints, bandWidth, maxDist, edgeWeight],
+       statsSuffix, metricPop, () => props.ui.metricAt, metricCompare, maxPoints, bandWidth, maxDist, edgeWeight,
+       eventFlag, phaseView, eventReadout, around],
       scheduleFetch)
 onMounted(scheduleFetch)
 
@@ -956,7 +1008,7 @@ watch(readout, n => emit('readout', n), { immediate: true, deep: true })
 const byImage = computed(() => crossImage.value && (props.scope ?? 'per_image') === 'per_image')
 
 /** The header (and the export's name): the heading a Workbench unit carries, else the spec's label. */
-const panelTitle = computed(() => panelHeading(props.ui, props.spec?.label || 'Summary'))
+const panelTitle = computed(() => { const t = panelHeading(props.ui, props.spec?.label || 'Summary'); return isEvents.value ? eventTitle(t, phaseView.value) : t })
 const vis = computed<VisProps>(() => props.vis ?? DEFAULT_VIS)
 const hasData = computed(() => {
   const r = result.value
@@ -971,6 +1023,8 @@ const emptyMessage = computed(() => isEdge.value
   ? (runOptions.value.length ? 'No cells with a distance in this run.' : `No ${props.spec.dataSource.edgeRun!.task} run on these images yet.`)
   : isBouts.value
   ? (hasMeasure.value ? 'No bout starts within these tracks.' : 'No contacts or HMM states on these images yet.')
+  : isEvents.value
+  ? (colsReady.value ? eventEmptyText(result.value, flagOpts.value.length > 0) : '')
   : imageMetric.value
   ? `No ${imageMetric.value.task} run on these images yet.`
   : runMatrixMode.value === 'interaction'
@@ -1013,6 +1067,7 @@ const skippedNote = computed(() => {
   return n > 0 ? { text: `${n} image${n === 1 ? '' : 's'} left out`,
                    tip: isEdge.value ? 'No edge run of this name on them'
                      : isBouts.value ? 'This measure is not on them'
+                     : isEvents.value ? 'This contact or measure is not on them'
                      : 'Their run of this name was set up differently (structure, populations, bands or null)' } : null
 })
 
@@ -1059,17 +1114,26 @@ const pointBrushActive = computed<Set<number> | Map<string, Set<number>> | undef
   return new Set(b.ids)
 })
 
+const eventBuildOpts = computed<Partial<BuildOpts>>(() => {
+  const r = result.value
+  if (!isEvents.value || !r) return {}
+  // what was drawn, from the reply: the controls may already ask for something else
+  const diff = r.eventReadout === 'difference'
+  return { zeroLine: diff, ...(diff ? { logScale: false } : {}),
+           labY: vis.value.labY || eventAxisLabel(r.measure ?? '', measureLabel(r.measure ?? ''), r.eventReadout ?? 'value', r.eventView ?? 'before') }
+})
 const buildOpts = computed<BuildOpts>(() => ({
   chartType: chartType.value, byImage: byImage.value, normalize: normalize.value,
   trackFamily: isTrackFamily(popType.value),
   errorMetric: errorMetric.value, colorOf: props.seriesColor,
-  nonNegative: true,               // the measures plotted here are non-negative
+  nonNegative: result.value?.eventReadout !== 'difference',   // the measures plotted here are non-negative
   trend: timeSeries.value, smooth: smooth.value, interval: interval.value,
   timeScale: timeSeries.value ? (timeScale.value ?? undefined) : undefined,
   ...vis.value,                    // logScale, legend, pointSize, pointOpacity, statsShowNs, statsUseStars
   heatmapScale: zscore.value ? 'zscore' : 'minmax', heatmapValues: heatmapValues.value,
   elbowMetric: elbowMetric.value,
   waveValue: waveValue.value,
+  ...eventBuildOpts.value,
   brushActiveIds: pointBrushActive.value ?? null,
   // For single-image panels the server strips per-series uID (by_image=false), so the plot's
   // per-dot pointUid ends up "" and the (uid, vn) source key collapses to `|vn`. The panel
@@ -1150,6 +1214,8 @@ async function fetchRawCsv(): Promise<string | null> {
   if (!crossImage.value && !props.imageUid) return null
   if (chartType.value === 'heatmap' || chartType.value === 'elbow' || chartType.value === 'wave' || isEdge.value || isBouts.value)
     return result.value ? plotDataToCsv(result.value, csvMeta()) : null
+  if (isEvents.value)
+    return eventFlag.value ? plotDataToCsv(await postJson<PlotDataResponse>('/api/plot_data', eventsBody(true)), csvMeta()) : null
   const byType = new Map<string, SeriesTarget[]>()
   for (const t of perSplit.value.plotted) (byType.get(t.popType) ?? byType.set(t.popType, []).get(t.popType)!).push(t)
   const requests = [...byType.entries()].map(async ([pt, targets]) => {
@@ -1223,6 +1289,7 @@ function legendFacts(): SummaryLegendFacts | null {
     series: r.series.map(s => ({ pop: s.pop, uID: s.uID, n: s.n ?? s.points?.length ?? 0 })),
     pointKind: r.pointIdKind, tracks: r.granularity === 'track' || isTrackFamily(popType.value), statUnit: canStatUnit.value ? statUnit.value : 'individual', imageAgg: imageAgg.value,
     unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '', whole: whole.value, leftOut: leftOut.value, stale: r.stalePops, bouts: boutLine.value || undefined,
+    ...(isEvents.value && hasData.value ? { events: { note: eventNote(r), view: r.eventView, difference: r.eventReadout === 'difference' } } : {}),
   }
 }
 defineExpose({ getCsv, getStatsCsv, csvName, exportImage, exportSvg, legendFacts,
@@ -1244,6 +1311,8 @@ const plotSettings = (): PlotSettings => ({
   errorMetric: setting(errorMetric, () => ['sd', 'sem', 'ci95']),
   normalize: setting(normalize),
   bins: setting(bins),
+  ...(isEvents.value ? { contact: setting(eventFlag, () => [...flagOpts.value]), phase: setting(phaseView, () => viewOpts.value.map(v => v.value)),
+                         readout: setting(eventReadout, () => ['value', 'difference']), aroundMinutes: setting(around) } : {}),
   // the plot's populations as "valueName/pop" (get_populations' names), written as this plot's
   // family, as the picker would tag them
   ...(props.ownPops ? { pops: { multi: true, get: () => props.series.map(t => `${t.valueName}${t.pop}`),
@@ -1537,6 +1606,14 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
         <option v-if="goneMeasure" disabled :value="goneMeasure">{{ measureLabel(goneMeasure) }} (gone)</option>
         <option v-for="m in measureOpts" :key="m" :value="m">{{ measureLabel(m) }}</option>
       </select>
+      <select v-if="flagOpts.length > 1" v-model="eventFlag" class="sp-poptype" v-tooltip.bottom="'Which contact'">
+        <option v-if="goneFlag" disabled :value="goneFlag">{{ cellMeasureLabel(goneFlag) }} (gone)</option>
+        <option v-for="f in flagOpts" :key="f" :value="f">{{ cellMeasureLabel(f) }}</option>
+      </select>
+      <select v-if="isEvents" v-model="phaseView" class="sp-poptype" aria-label="Phase"
+              v-tooltip.bottom="'All phases: only contacts that have them all'">
+        <option v-for="v in viewOpts" :key="v.value" :value="v.value">{{ v.label }}</option>
+      </select>
       <select v-if="validCharts.length > 1" v-model="chartType" class="sp-chart"
               v-tooltip.bottom="'Chart type'">
         <option v-for="c in validCharts" :key="c" :value="c">{{ chartLabel(c) }}</option>
@@ -1662,6 +1739,20 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
               <CcToggle aria-label="Cell values" v-model="heatmapValues" />
             </div>
           </template>
+          <template v-if="isEvents">
+            <label class="sp-pop-row cc-muted" v-tooltip.top="'Length of before and after'">
+              <span>Around (min)</span>
+              <input type="number" min="0.1" step="0.5" v-model.number.lazy="around" aria-label="Around (min)" />
+            </label>
+            <label class="sp-pop-row cc-muted"
+                   v-tooltip.top="'Difference: minus cells without contact at the same time, which may differ anyway'">
+              <span>Show</span>
+              <select v-model="eventReadout" aria-label="Show">
+                <option value="value">value</option>
+                <option value="difference">difference</option>
+              </select>
+            </label>
+          </template>
           <template v-if="isEdge">
             <label class="sp-pop-row cc-muted" v-tooltip.top="'Width of each distance band'">
               <span>Band (µm)</span>
@@ -1759,6 +1850,7 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
            Icon-only, text on hover: a wrapped sentence here made the footer row grow. -->
       <PlotNotice v-if="statsNote" class="sp-foot-note" icon-only :text="statsNote.text" :tip="statsNote.tip" />
       <PlotNotice v-if="skippedNote" class="sp-foot-note" icon-only :text="skippedNote.text" :tip="skippedNote.tip" />
+      <PlotNotice v-if="isEvents && eventDimsNote(result)" class="sp-foot-note" icon-only :text="eventDimsNote(result)!.text" :tip="eventDimsNote(result)!.tip" />
       <PlotNotice v-if="densityNote" class="sp-foot-note" icon-only :text="densityNote.text" :tip="densityNote.tip" />
       <PlotNotice v-if="sharesNote" class="sp-foot-note" icon-only :text="sharesNote.text" :tip="sharesNote.tip" />
       <PlotNotice v-if="nullNote" class="sp-foot-note" icon-only tone="muted" :text="nullNote.text" :tip="nullNote.tip" />
@@ -1769,12 +1861,12 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
                   tip="This measure has no values for those series" />
       <PlotNotice v-else-if="fitNote" class="sp-foot-note" icon-only :tone="fitNote.tone" :text="fitNote.text" :tip="fitNote.tip" />
       <span v-if="isEdge && edgeUnitNote(result)" class="sp-n cc-muted cc-fs-xs">{{ edgeUnitNote(result) }}</span>
-      <span v-if="footLine" class="sp-n cc-muted cc-fs-xs" v-tooltip.top="cellsDrawn ? `${footLine} — cells beneath in their ${unitNoun.one}'s colour` : footLine">{{ footLine }}</span>
+      <span v-if="footLine" class="sp-n cc-muted cc-fs-xs" v-tooltip.top="cellsDrawn ? `${footLine} — ${beneath} beneath in their ${unitNoun.one}'s colour` : footLine">{{ footLine }}</span>
       <PlotNotice v-if="belowReplicate" class="sp-foot-note" icon-only :text="belowReplicate.text" :tip="belowReplicate.tip" />
       <PlotNotice v-if="unevenNote" class="sp-foot-note" icon-only :text="unevenNote.text" :tip="unevenNote.tip" />
       <PlotNotice v-if="staleNote" class="sp-foot-note" icon-only :text="staleNote.text" :tip="staleNote.tip" />
       <!-- a claim stated from this plot, and what the record checks found (claim recital) -->
-      <ClaimStrip v-if="setUid && !isPrecomputed" :project-uid="projectUid" :set-uid="setUid" :series="ownSeries"
+      <ClaimStrip v-if="setUid && !isPrecomputed && !isEvents" :project-uid="projectUid" :set-uid="setUid" :series="ownSeries"
                   :measure="hasMeasure ? measure : ''" :group-attrs="crossImage ? (groupAttr ?? []) : []"
                   :replicate-attrs="replicateAttrs" :ui="ui" />
       <!-- per-plot export is dropped in a slot (the whole page exports to PDF); keep it when floating -->
@@ -1794,6 +1886,9 @@ const onPlotPointBrush = (p: { kind: 'track' | 'cell'; sources: BrushSource[] })
                  @point-click="onPlotPointClick"
                  @point-brush="onPlotPointBrush" />
       <div v-if="isBouts && hasData" class="sp-bout-count cc-muted cc-fs-xs">{{ boutCountText(result) }}</div>
+      <div v-if="isEvents && hasData" class="sp-bout-count cc-muted cc-fs-xs">
+        <div v-for="l in eventLines(result)" :key="l">{{ l }}</div>
+      </div>
       <PlotSpinner v-if="showSpinner" label="Loading…" />
       <template v-for="m in summaryMarks" :key="m.markerId">
         <PlotPointOutMark v-if="summaryMarkStyle(m)" :mark="m" :style="summaryMarkStyle(m)!" />

@@ -470,6 +470,43 @@ contacts, those already running included. That needs a distribution to be chosen
 
 Pinned by `app/test/suite/track_bouts.jl`, `bout_duration.jl` and, on planted encounters, `harness_bouts.jl`.
 
+### Around a contact — a measure before, during and after it (`track_events.jl`)
+
+An **event** is one bout of a 0/1 flag on a track (*Bouts* above). Around it the track is cut into three **phases**:
+
+- *During* is the bout's first to last frame. *Before* is the **Around** minutes that end at the last frame outside ahead
+  of it, *after* those that start at the first frame outside behind it. Around is taken as whole frames of each image
+  (`window_span`). Shorter than two frames is refused, since a turn needs three positions.
+- **Only what lies wholly inside a phase counts.** Speed, turning angle and straightness are computed again on the phase's
+  positions; the stored columns belong to the step or turn that ends at a cell, so they would bring in the phase before.
+  The step into and the step out of a contact are in no phase. A missing frame adds no turn.
+- Movement is read in the plane or in 3D as the image's stored `live.cell.speed` was, so Speed here and in every other plot
+  agree. Where images differ, the plot says so: a speed in the plane is the lower one.
+- Shape and intensity are the mean over the phase's frames.
+- Straightness has no *during*: it falls with length, and contacts differ in length. It is shown with the speeds.
+
+**What is left out**, counted with the reason on the plot: *start not seen* and *end not seen* (*Bouts*), *another contact
+nearby* (one within Around), *window not fully measured* (the track does not reach its far end, a stretch of it is longer
+than a minute without a target, or it holds no value), *too short* (too few frames in contact for the measure).
+
+**The reference** is the mean over the tracks of the same population and image that have no such contact, each on the same
+frames; a track counts when it has a cell at both ends of them. *Difference* is the event minus its reference. That takes
+out what the whole movie does over time (drift, bleaching, slowing down). It does not make cells with and without contact
+alike: a cell that meets targets may be a faster one.
+
+**Two views.** *Before*, *during* or *after* alone compares groups, on every event that has the phase. *All phases* takes only
+the events that have all of them, or each phase would be read on other events; the title says so. Its test is between phases, paired, within each
+population; grouped by an image attribute it is between the groups, within each population and phase.
+
+**The unit.** Events average to their track, tracks to their image, then to the replicate. An event is never the n. On one
+image each dot is a track.
+
+A cell that wanders at random also heads for a target just before it touches it, because only the ones that did are looked
+at. So none of this shows that a cell was attracted. The columns of a contacts run, HMM states, motifs and
+`live.cell.window.*` are not offered: they change around a contact by definition, or look beyond their own frame.
+
+Pinned by `app/test/suite/track_events.jl`, `contact_events.jl` and, on planted contacts, `harness_contact_events.jl`.
+
 ### Track measure definitions
 
 This is the specification the motility functions are written against: formula, units, the value when a

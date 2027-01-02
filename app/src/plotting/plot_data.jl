@@ -317,9 +317,9 @@ end
 # compare within a population only — "a" in one and "a" in another say nothing about each other; the
 # result carries `lettersScope = "population"` and the renderer draws each family in its series colour.
 # A 2-group population gets letters from its one pair, so no population drops out of the letter view.
-# One population = the plain test, unchanged.
-function _stats_within_pops(groups, measure::AbstractString, test::Symbol; paired::Bool = false)
-    pkey(g) = (g.vn, g.sid, g.grp)
+# One population = the plain test, unchanged. `by_level = false`: the `group_by` levels are the groups compared.
+function _stats_within_pops(groups, measure::AbstractString, test::Symbol; paired::Bool = false, by_level::Bool = true)
+    pkey(g) = (g.vn, g.sid, by_level ? g.grp : "")
     pk = pkey.(groups)
     keys = unique(pk)
     # one population, or series that never took the attribute (each population a single box): the
@@ -337,7 +337,8 @@ function _stats_within_pops(groups, measure::AbstractString, test::Symbol; paire
         push!(parts, r)
     end
     isempty(parts) && return nothing
-    length(parts) == 1 && return only(parts)
+    # only one population could be tested: still its own family, so nothing pairs across to the others
+    length(parts) == 1 && return by_level ? only(parts) : merge(only(parts), Dict{String,Any}("lettersScope" => "population"))
     pairs = Dict{String,Any}[]
     letters = String[]
     for r in parts
@@ -354,7 +355,11 @@ function _stats_within_pops(groups, measure::AbstractString, test::Symbol; paire
     end
     tests = unique(String[r["test"] for r in parts])
     groups_out = reduce(vcat, [r["groups"] for r in parts])
-    Dict{String,Any}(
+    # the levels of one population can hold the same units, where attribute groups never do
+    kinds = unique(String[r["pairing"] for r in parts])
+    how = by_level ? Dict{String,Any}() : Dict{String,Any}("pairing" => length(kinds) == 1 ? only(kinds) : "partial",
+                                                           "paired" => all(r -> get(r, "paired", false), parts))
+    merge(how, Dict{String,Any}(
         "test"            => length(tests) == 1 ? only(tests) : join(tests, "+"),
         "groups"          => groups_out,
         "n"               => reduce(vcat, [r["n"] for r in parts]),
@@ -371,7 +376,7 @@ function _stats_within_pops(groups, measure::AbstractString, test::Symbol; paire
         "letters"         => letters,
         "lettersScope"    => "population",
         "findings"        => _merge_part_findings(reduce(vcat, [r["findings"] for r in parts])),
-    )
+    ))
 end
 
 # One finding per code across the per-population parts: each part's copy carries its own counts in
@@ -1023,11 +1028,14 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
                       attr_map::Union{Nothing,AbstractDict}=nothing,
                       pop_order=nothing, attr_order=nothing,
                       level_runs::Union{Nothing,AbstractDict}=nothing,
-                      stats_enabled::Bool=false, stats_test::Symbol=:auto, stats_paired::Bool=false)::Dict{String,Any}
+                      stats_enabled::Bool=false, stats_test::Symbol=:auto, stats_paired::Bool=false,
+                      stats_across_groups::Bool=false)::Dict{String,Any}
+    # `stats_across_groups`: the `group_by` levels are what is compared, within each population.
     # grouped by image attribute: the boxes are population × attribute group, so test the attribute
     # groups within each population (`_stats_within_pops`); otherwise the populations ARE the comparison.
     # Pooled series (`collapse_series`) never carry the attribute — they are the groupBy levels alone.
-    stats_fn = (attr_map !== nothing && !collapse_series) ? _stats_within_pops : _stats_from_series
+    stats_fn = (attr_map !== nothing && !collapse_series) ? _stats_within_pops :
+               stats_across_groups ? (a...; kw...) -> _stats_within_pops(a...; by_level = false, kw...) : _stats_from_series
     cells_df = nothing    # set when the replicate is the unit: the cells under each replicate mean
     # the replicate keys a raw export must not write as uIDs (`_replicate_frame`): key → replicate + images
     rep_units = Dict{String,@NamedTuple{replicate::String, images::Vector{String}}}()

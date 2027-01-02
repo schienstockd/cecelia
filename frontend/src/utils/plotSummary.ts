@@ -15,6 +15,7 @@
 
 import type { PlotDataResponse, PlotSeries } from '../plots/types'
 import { boutSeriesText } from './boutDuration'
+import { eventNote } from './contactEvents'
 import { stalePopsWords } from './statUnitState'
 
 export const SUMMARY_MAX_CHARS = 12_000
@@ -50,6 +51,8 @@ export function plotSummaryText(r: PlotDataResponse, imageName: (uid: string) =>
     const pop = s.pop.startsWith(s.value_name) ? s.pop : `${s.value_name}${s.pop}`   // `pop` is manager-form (vn + path)
     lines.push(`${pop} | ${img} | ${s.group || '-'} | ${statOf(s, r.categories, r.statUnit === 'image' ? noun : null)}`)
   }
+  if (r.eventCounts?.length)
+    lines.push(`${r.eventView === 'phases' ? 'before, during and after' : r.eventView} a contact${r.eventReadout === 'difference' ? ', difference from tracks without contact' : ''}: ${eventNote(r)}`)
   const u = r.unevenImages
   if (u) lines.push(`${u.images.length} images hold only some of a replicate's series (${u.leftOut ? 'left out' : 'still averaged in'})`)
   if (r.stalePops) lines.push(`${stalePopsWords(r.stalePops)}: the values may be of other cells`)

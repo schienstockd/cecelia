@@ -91,6 +91,36 @@ function track_bouts(frames::AbstractVector{<:Real}, states::AbstractVector{Bout
 end
 
 """
+    bout_frame_calls(frames, states; gap) -> Vector{Tuple{Int,Symbol}}
+
+What each frame of ONE track counts as under `track_bouts`' rules, in frame order, once per frame: `:in`, `:out`
+(measured outside, or `BOUT_FAR` in a stretch long enough to be outside), `:unknown` (in a stretch without a
+distance over `gap` that says nothing) or `:bridged` (too short a stretch to count, or not measured).
+"""
+function bout_frame_calls(frames::AbstractVector{<:Real}, states::AbstractVector{BoutFrame}; gap::Integer)
+    length(frames) == length(states) || throw(ArgumentError("one state per frame"))
+    ord = sort!([i for i in eachindex(frames) if isfinite(frames[i])]; by = i -> (frames[i], Int(states[i])))
+    out = Tuple{Int,Symbol}[]
+    stretch = Tuple{Int,BoutFrame}[]        # places in `out` since the last measured distance
+    function settle!()
+        far = count(x -> x[2] == BOUT_FAR, stretch); none = length(stretch) - far
+        length(stretch) > gap && for (k, s) in stretch
+            out[k] = (out[k][1], s == BOUT_FAR && far > gap ? :out : none <= gap < far ? :bridged : :unknown)
+        end
+        empty!(stretch)
+    end
+    for i in ord
+        f = round(Int, frames[i])
+        !isempty(out) && out[end][1] == f && continue       # a second cell of the track: the lower state won
+        s = states[i]
+        push!(out, (f, s == BOUT_IN ? :in : s == BOUT_OUT ? :out : :bridged))
+        s in (BOUT_NO_TARGET, BOUT_FAR) ? push!(stretch, (length(out), s)) : s == BOUT_UNMEASURED || settle!()
+    end
+    settle!()
+    out
+end
+
+"""
     flag_bout_states(flag) -> Vector{BoutFrame}
     flag_bout_states(flag, distance, frames, nearest, labels) -> Vector{BoutFrame}
 
@@ -168,10 +198,10 @@ function _bout_states(cells, base::AbstractString, level::AbstractString, time_c
 end
 
 """
-    bouts_by_track(cells, base, level; time_col, gap) -> Vector{(; track_id, measured, bouts)}
+    bouts_by_track(cells, base, level; time_col, gap) -> Vector{(; track_id, measured, bouts, calls)}
 
 The bouts of every track in a cell table (`label`, `track_id`, `time_col`, `base` and, for a contact, its
-`contact_companion_cols`), sorted by track. The WHOLE table: which frames held a target is read off every cell. `measured` = at least one frame says inside or outside.
+`contact_companion_cols`), sorted by track. The WHOLE table: which frames held a target is read off every cell. `measured` = at least one frame says inside or outside; `calls` = `bout_frame_calls`.
 """
 function bouts_by_track(cells, base::AbstractString, level::AbstractString; time_col::AbstractString, gap::Integer)
     rows = Dict{Int,Vector{Int}}()
@@ -181,7 +211,8 @@ function bouts_by_track(cells, base::AbstractString, level::AbstractString; time
     states = _bout_states(cells, base, level, time_col)
     times = Float64[_bout_finite(t) ? Float64(t) : NaN for t in cells[!, time_col]]
     [(; track_id = t, measured = any(i -> isfinite(times[i]) && states[i] in (BOUT_IN, BOUT_OUT, BOUT_FAR), rows[t]),
-        bouts = track_bouts(times[rows[t]], states[rows[t]]; gap)) for t in sort!(collect(keys(rows)))]
+        bouts = track_bouts(times[rows[t]], states[rows[t]]; gap),
+        calls = bout_frame_calls(times[rows[t]], states[rows[t]]; gap)) for t in sort!(collect(keys(rows)))]
 end
 
 # One bout column's value for a track. Observed lengths, so the mean and the longest are lower bounds
