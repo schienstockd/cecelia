@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h, provide, reactive } from 'vue'
 import { routeLocationKey } from 'vue-router'
 import SummaryPanel from './SummaryPanel.vue'
-import { frames, mountInto } from '../../test/browser/mount'
+import { frames, mountInto, pointerAway } from '../../test/browser/mount'
 import spec from '../../../../app/src/plotDefinitions/contact_events.json'
 import type { PlotSpec } from '../../plots/types'
 
@@ -51,6 +51,7 @@ describe('Around a contact panel', () => {
   })
   it('shows how many contacts are left out, and why, without hovering', async () => {
     const { host } = await open()
+    await pointerAway()
     const el = host.querySelector('.sp-bout-count')!
     expect([...el.children].map(c => c.textContent)).toEqual(['3 contacts, 3 tracks, 2 images', '99 left out: 84 start not seen, 15 another contact nearby'])
     const line = el.lastElementChild!.getBoundingClientRect(), body = host.querySelector('.sp-body')!.getBoundingClientRect()
