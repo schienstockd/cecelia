@@ -25,7 +25,8 @@ verdict (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md Decision 4).
 
 A run the account's usage limit stopped carries `rateLimited` = {message, resetAt} in record.json (and
 so on its blackboard entry), and the runner exits 75 (`EX_TEMPFAIL`): what the copy holds is where the
-limit cut it off, not the agent's result.
+limit cut it off, not the agent's result. One an API server error cut off carries `apiError` (the CLI's
+message) the same way, and exits 1.
 """
 from __future__ import annotations
 
@@ -106,7 +107,8 @@ def build_command(claude: str, mcp_path: pathlib.Path, budget_usd: float, model:
 def summarise_trace(path: pathlib.Path, source_project: str) -> dict:
     calls: dict[str, int] = {}
     leaks, errors, model, final, cut_off = 0, 0, None, {}, None
-    for e in trace_view.events(str(path)):
+    evs = trace_view.events(str(path))
+    for e in evs:
         if e["kind"] == "init":
             model = e["model"]
         elif e["kind"] == "call":
@@ -122,8 +124,9 @@ def summarise_trace(path: pathlib.Path, source_project: str) -> dict:
             cut_off = e["rateLimited"]   # the CLI's limit turn: counts only when no result event came
     return {"model": model, "costUsd": final.get("cost"), "turns": final.get("turns"), "toolCalls": calls,
             "toolCallsTotal": sum(calls.values()), "toolErrors": errors,
-            "sourceProjectReads": leaks, "finalMessage": final.get("text", ""),
-            "rateLimited": final.get("rateLimited") if final else cut_off}
+            "sourceProjectReads": leaks, "finalMessage": trace_view.answer_text(final.get("text", ""), [e["text"] for e in evs if e["kind"] == "text"]),
+            "rateLimited": final.get("rateLimited") if final else cut_off,
+            "apiError": trace_view.api_error(evs)}
 
 
 def _get(api_url: str, path: str, params: dict):
@@ -330,7 +333,8 @@ def launch(a, prep: dict, viewers: dict | None = None) -> dict:
     rec = {"startedAt": stamp, "startedAtUtc": started_utc, "codeSha": code_sha, "wallS": wall, "exitCode": rc, "timedOut": timed_out,
            "guide": a.guide or None, "checklist": a.check or [], "knowledgeOn": bool(a.knowledge), "discovery": a.discovery, "brief": a.brief, "prompt": prompt, "budgetUsd": a.budget_usd, "copy": info,
            "trace": trace, "canary": canary, "viewers": viewers,
-           "rateLimited": claude_cli.rate_limit_note(trace["rateLimited"]) if trace["rateLimited"] else None}
+           "rateLimited": claude_cli.rate_limit_note(trace["rateLimited"]) if trace["rateLimited"] else None,
+           "apiError": None if trace["rateLimited"] else trace["apiError"]}
     rec["agent"], rec["reference"] = {}, {}
     for im in info["images"]:
         for key, (proj, img) in (("agent", (info["projectUid"], im["imageUid"])),
@@ -430,12 +434,12 @@ def main(argv=None) -> int:
     print(json.dumps({"copy": rec["copy"]["projectUid"], "wallS": rec["wallS"], "costUsd": t["costUsd"],
                       "toolCalls": t["toolCallsTotal"], "toolErrors": t["toolErrors"],
                       "canaryOk": rec["canary"]["intact"],
-                      "rateLimited": rec.get("rateLimited")}))
+                      "rateLimited": rec.get("rateLimited"), "apiError": rec.get("apiError")}))
     if not rec["canary"]["intact"]:
         return 1
     if rec.get("rateLimited"):
         return claude_cli.EX_TEMPFAIL
-    return 0 if rec["exitCode"] == 0 else 1
+    return 0 if rec["exitCode"] == 0 and not rec.get("apiError") else 1
 
 
 if __name__ == "__main__":

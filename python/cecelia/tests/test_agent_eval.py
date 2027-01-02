@@ -165,10 +165,10 @@ class TestScore(unittest.TestCase):
 class TestRunner(unittest.TestCase):
     def test_result_line(self):
         msg = 'All done.\n\nRESULT {"valueName": "agent1", "stateColumn": "live.cell.hmm.state.agent1"}\n'
-        self.assertEqual(runner.parse_result_line(msg)["valueName"], "agent1")
-        self.assertEqual(runner.parse_result_line("`RESULT {\"valueName\": \"x\"}`")["valueName"], "x")
-        self.assertIsNone(runner.parse_result_line("no answer"))
-        self.assertIsNone(runner.parse_result_line("RESULT {not json"))
+        self.assertEqual(runner.trace_view.parse_result_line(msg)["valueName"], "agent1")
+        self.assertEqual(runner.trace_view.parse_result_line("`RESULT {\"valueName\": \"x\"}`")["valueName"], "x")
+        self.assertIsNone(runner.trace_view.parse_result_line("no answer"))
+        self.assertIsNone(runner.trace_view.parse_result_line("RESULT {not json"))
 
     def test_tool_errors_counted_from_stream(self):
         ev = lambda err: json.dumps({"type": "user", "message": {"content": [   # noqa: E731
@@ -275,6 +275,21 @@ class TestRunnerRateLimit(unittest.TestCase):
         self.assertIn("RATE-LIMITED, not scored", md)
         self.assertIn("| Scores | not scored (usage limit) |", md)
         self.assertEqual(code, 75)
+
+    def test_a_run_a_server_error_cut_off_is_recorded_not_scored(self):
+        for defer in (False, True):
+            rec, md, scored, code = self._run(_trace(final=_BROKEN), defer_scoring=defer)
+            self.assertEqual((rec["scored"], rec["apiError"], rec["rateLimited"], rec["headline"]),
+                             (False, _BROKE, None, None))
+            scored.assert_not_called()
+            self.assertIn("API ERROR, not scored", md)
+            self.assertIn("| Scores | not scored (API error) |", md)
+            self.assertEqual(code, 0)       # recorded: the night stores it and goes on
+
+    def test_an_answer_declared_before_a_server_error_is_scored(self):
+        rec, _, scored, _ = self._run(_trace(("text", 'RESULT {"valueName": "agent1"}'), final=_BROKEN))
+        self.assertIsNone(rec["apiError"])
+        self.assertEqual(scored.call_args.args[1], {"valueName": "agent1"})
 
     def test_a_finished_run_is_scored(self):
         rec, md, scored, code = self._run(_trace())
@@ -465,6 +480,11 @@ class TestCanary(unittest.TestCase):
 _LIMIT = "You've hit your session limit · resets 1:40am (Australia/Sydney)"
 _LIMITED = {"type": "result", "subtype": "success", "is_error": True, "total_cost_usd": 0.8, "num_turns": 4,
             "result": _LIMIT}
+
+
+_BROKE = "API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment."
+_BROKEN = {"type": "result", "subtype": "success", "is_error": True, "total_cost_usd": 0.8, "num_turns": 4,
+           "result": _BROKE}
 
 
 def _trace(*items, final: dict | None = None) -> str:
@@ -776,6 +796,15 @@ class TestRunRecord(unittest.TestCase):
         self.assertTrue(md.startswith("**Stopped by the usage limit:** You've hit your session limit"))
         self.assertIsNone(self._decisions()["rateLimited"])
 
+    def test_a_run_a_server_error_cut_off_says_so_and_the_error_is_not_the_agents_last_word(self):
+        out, md = self._write([("text", "Gating now.")], final=_BROKEN)
+        self.assertTrue(out["title"].endswith("· stopped by an API error"))
+        self.assertIn(f"**Stopped by an API server error:** {_BROKE}", md)
+        self.assertNotIn("final message", md)
+        out, md = self._write([("text", "Gating now.")])
+        self.assertNotIn("API", out["title"])
+        self.assertNotIn("server error", md)
+
     def test_a_run_cut_off_before_its_result_event_says_so(self):
         cut = {"type": "assistant", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": _LIMIT}]}}
         with tempfile.TemporaryDirectory() as d:
@@ -838,6 +867,29 @@ class TestRunRecord(unittest.TestCase):
             with mock.patch.object(run_record.subprocess, "run",
                                    return_value=proc(0, {"result": 'Sure. {"d01": "it looked right"}'})):
                 self.assertEqual(run_record.ask_why(root, "S1", dec), {"d01": "it looked right"})
+
+    def test_the_app_run_summary_carries_a_server_error_the_run_ended_on(self):
+        run_app = _load("run_app")
+        cut = {"type": "assistant", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": _BROKE}]}}
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "trace.jsonl"
+            for text, want in ((_trace(final=_BROKEN), _BROKE), (json.dumps(cut) + "\n", _BROKE),
+                               (json.dumps(cut) + "\n" + _trace(("text", "Going on.")), None), (_trace(), None)):
+                path.write_text(text, encoding="utf-8")
+                got = run_app.summarise_trace(path, "SRC")
+                self.assertEqual((got["apiError"], got["rateLimited"]), (want, None))
+
+    def test_an_app_run_that_declared_its_answer_before_a_server_error_keeps_it(self):
+        run_app = _load("run_app")
+        answer = 'Done.\nRESULT {"valueName": "agent1"}'
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "trace.jsonl"
+            path.write_text(_trace(("text", answer), final=_BROKEN), encoding="utf-8")
+            got = run_app.summarise_trace(path, "SRC")
+        self.assertEqual((got["apiError"], got["finalMessage"]), (None, answer))
+        out, md = self._write([("text", answer)], final=_BROKEN)
+        self.assertNotIn("API", out["title"] + md)
+        self.assertIn("agent1", md)
 
     def test_the_app_run_summary_carries_the_limit(self):
         run_app = _load("run_app")

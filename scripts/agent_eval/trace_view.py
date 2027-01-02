@@ -9,7 +9,27 @@ import argparse
 import json
 import sys
 
-from cecelia.effectiveness.claude_cli import limit_resets_at, rate_limit, synthetic_limit, with_reset
+from cecelia.effectiveness.claude_cli import limit_resets_at, rate_limit, server_error, synthetic_limit, with_reset
+
+RESULT_PREFIX = "RESULT "
+
+
+def parse_result_line(text: str) -> dict | None:
+    """The agent's declared answer: the last `RESULT {json}` line of `text`."""
+    for line in reversed((text or "").splitlines()):
+        line = line.strip().strip("`")
+        if line.startswith(RESULT_PREFIX):
+            try:
+                return json.loads(line[len(RESULT_PREFIX):])
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
+def answer_text(final: str, texts: list[str]) -> str:
+    """The message that declares the run's answer, the last one that does, else its final message: the answer
+    can come before the last message."""
+    return next((t for t in (final, *reversed(texts)) if parse_result_line(t)), final)
 
 
 def _result_text(content) -> str:
@@ -38,9 +58,9 @@ def events(path: str) -> list[dict]:
 
 def events_from_lines(raws: list[str]) -> list[dict]:
     """Stream-json lines (a whole trace, or one turn's slice of it) in order, one dict per item: `init` {model, sessionId, tools, mcp}, `text` {text,
-    rateLimited when it is the CLI's `<synthetic>` limit turn}, `call` {id, name, input}, `result` {id,
+    rateLimited when it is the CLI's `<synthetic>` limit turn, apiError when it is its server-error turn}, `call` {id, name, input}, `result` {id,
     text, isError, images: [base64 PNG]}, `final` {subtype, cost, turns, text, rateLimited (the CLI's message when the run ended on the usage limit, else
-    None)}. A `rateLimited` message carries the stream's exact reset as `|<epoch>` when a refusal
+    None), apiError (the same for a server error)}. A `rateLimited` message carries the stream's exact reset as `|<epoch>` when a refusal
     before it gave one (`claude_cli.with_reset`). Tool names lose their `mcp__<server>__` prefix."""
     out, resets = [], None
     for raw in raws:
@@ -55,11 +75,13 @@ def events_from_lines(raws: list[str]) -> list[dict]:
             out.append({"kind": "init", "model": ev.get("model"), "sessionId": ev.get("session_id"),
                         "tools": len(ev.get("tools") or []),
                         "mcp": [(s.get("name"), s.get("status")) for s in ev.get("mcp_servers") or []]})
+        broke = None if ev.get("parent_tool_use_id") else server_error(ev)
         for b in (ev.get("message") or {}).get("content") or []:
             if not isinstance(b, dict):
                 continue
             if b.get("type") == "text":
-                out.append({"kind": "text", "text": b["text"], **({"rateLimited": with_reset(cut, resets)} if (cut := synthetic_limit(ev)) else {})})
+                out.append({"kind": "text", "text": b["text"], **({"rateLimited": with_reset(cut, resets)} if (cut := synthetic_limit(ev)) else {}),
+                            **({"apiError": broke} if broke else {})})
             elif b.get("type") == "tool_use":
                 out.append({"kind": "call", "id": b.get("id"), "name": b.get("name", "?").split("__")[-1],
                             "input": b.get("input") or {}})
@@ -72,8 +94,16 @@ def events_from_lines(raws: list[str]) -> list[dict]:
         if ev.get("type") == "result":
             out.append({"kind": "final", "subtype": ev.get("subtype"), "cost": ev.get("total_cost_usd"),
                         "turns": ev.get("num_turns"), "text": ev.get("result") or "",
-                        "rateLimited": with_reset(cut, resets) if (cut := rate_limit(ev)) else None})
+                        "rateLimited": with_reset(cut, resets) if (cut := rate_limit(ev)) else None, "apiError": broke})
     return out
+
+
+def api_error(evs: list[dict]) -> str | None:
+    """The server error that cut the run off: its last text, call or final result is one. None when the
+    agent went on after it, or had already declared its answer: the error only cut off a closing note."""
+    if any(parse_result_line(e["text"]) for e in evs if e["kind"] in ("text", "final")):
+        return None
+    return next((e.get("apiError") for e in reversed(evs) if e["kind"] in ("text", "call", "final")), None)
 
 
 def lines(path: str, width: int) -> list[str]:
@@ -82,13 +112,13 @@ def lines(path: str, width: int) -> list[str]:
         if e["kind"] == "init":
             out.append(f"INIT model={e['model']} tools={e['tools']} mcp={e['mcp']}")
         elif e["kind"] == "text":
-            out.append(("RATE-LIMITED " if e.get("rateLimited") else "TEXT ") + e["text"][: width * 3])
+            out.append(("RATE-LIMITED " if e.get("rateLimited") else "API-ERROR " if e.get("apiError") else "TEXT ") + e["text"][: width * 3])
         elif e["kind"] == "call":
             out.append(f"CALL {e['name']} {json.dumps(e['input'])[:width]}")
         elif e["kind"] == "result":
             out.append(f"  {'ERR ' if failed(e['isError'], e['text']) else ''}→ {e['text'][:width]}")
         elif e["kind"] == "final":
-            limited = " RATE-LIMITED" if e["rateLimited"] else ""
+            limited = " RATE-LIMITED" if e["rateLimited"] else " API-ERROR" if e["apiError"] else ""
             out.append(f"RESULT {e['subtype']}{limited} cost=${e['cost']} turns={e['turns']}\n{e['text']}")
     return out
 

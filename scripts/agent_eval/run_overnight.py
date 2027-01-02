@@ -15,10 +15,13 @@ A run the account's usage limit stopped (the stream's `result` event is a 429 / 
 recorded with `rateLimited` = {message, resetAt} and `scored: false` — no headline, no scores, so
 it never reads as an agent that did nothing — and the runner exits 75 (`EX_TEMPFAIL`).
 
+A run an API server error cut off before it answered is unscored too, with `apiError` = the CLI's message;
+the runner exits 0, since the next run may well work.
+
 One arm of a paired comparison (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md Decision 4) runs with
 `--defer-scoring`: it finishes with `scored: false`, `deferred: true`, no headline and no scores, so
 nothing about the planted answer is printed or written until every arm's verdict is in; scoring it
-afterwards is `score_outputs(run.json, parse_result_line(finalMessage))`, which for a scenario set
+afterwards is `score_outputs(run.json, trace_view.parse_result_line(finalMessage))`, which for a scenario set
 `score_scenario.py --run-root` does. `--off-limits PATH` (repeat)
 read-denies the comparison's other arms' dev dirs and run roots to the agent, Bash and `Read` both;
 the scenario vault is denied to every agent already (`agent_sandbox.SANDBOX_SETTINGS`).
@@ -57,11 +60,11 @@ def _load(path: pathlib.Path, key: str):
 score = _load(HERE / "score.py", "agent_eval_score")
 setup = _load(HERE / "setup.py", "agent_eval_setup")
 set_brief = _load(HERE / "set_brief.py", "agent_eval_set_brief")
+trace_view = _load(HERE / "trace_view.py", "trace_view")
 
 
 # ── prompt ───────────────────────────────────────────────────────────────────────────────────────
 
-RESULT_PREFIX = "RESULT "
 
 
 def render_brief(kind: str, run: dict, brief_file: str | None = None) -> str:
@@ -75,18 +78,6 @@ def render_brief(kind: str, run: dict, brief_file: str | None = None) -> str:
     with open(BRIEFS / f"{kind}.md", encoding="utf-8") as f:
         text = f.read()
     return text.format(project_name="agent-eval", project_uid=run["projectUid"], n_images=len(run["images"]))
-
-
-def parse_result_line(final_message: str) -> dict | None:
-    """The agent's declared answer: the last `RESULT {json}` line of its final message."""
-    for line in reversed((final_message or "").splitlines()):
-        line = line.strip().strip("`")
-        if line.startswith(RESULT_PREFIX):
-            try:
-                return json.loads(line[len(RESULT_PREFIX):])
-            except json.JSONDecodeError:
-                return None
-    return None
 
 
 # ── spawn ────────────────────────────────────────────────────────────────────────────────────────
@@ -251,11 +242,13 @@ def headline(scores: dict) -> dict:
 
 def render_record(rec: dict) -> str:
     h, nav, c = rec["headline"], rec["navigation"], rec["canary"]
-    limited, deferred = rec.get("rateLimited"), rec.get("deferred") and not rec.get("rateLimited")
+    limited, broke = rec.get("rateLimited"), rec.get("apiError")
+    deferred = rec.get("deferred") and not limited and not broke
 
     def f(v):
         return "—" if v is None else f"{v:.3f}"
-    lines = [f"# Agent run — {rec['startedAt']}" + (" — RATE-LIMITED, not scored" if limited else "")
+    lines = [f"# Agent run — {rec['startedAt']}" + (" — RATE-LIMITED, not scored" if limited else
+                                                    " — API ERROR, not scored" if broke else "")
              + (" — scoring deferred" if deferred else ""), "",
              f"Brief **{rec['brief']}** · fixture **{rec['fixtureKind']}** · {rec['claudeVersion']}"
              f"{' · ' + rec['model'] if rec['model'] else ''} · HEAD `{rec['sha'][:8]}`", ""]
@@ -265,6 +258,11 @@ def render_record(rec: dict) -> str:
                   "Not scored — what it left is where the limit cut it off, not the agent's result. "
                   "Leave it out of any comparison.", ""]
         scored = ["| Scores | not scored (usage limit) |"]
+    elif broke:
+        lines += [f"**An API server error cut this run off**: {broke}", "",
+                  "Not scored — what it left is where the error cut it off, not the agent's result. "
+                  "Leave it out of any comparison.", ""]
+        scored = ["| Scores | not scored (API error) |"]
     elif deferred:
         lines += ["**Scoring deferred**: this run is one arm of a paired comparison, scored with the "
                   "others after the last arm's verdict.", ""]
@@ -282,7 +280,7 @@ def render_record(rec: dict) -> str:
     if not c["intact"]:
         lines += ["## Canary", "", "```json", json.dumps(c, indent=1)[:3000], "```", ""]
     lines += ["## Tasks run", ""] + [f"- `{uid}`: {', '.join(t) or '—'}" for uid, t in nav["tasksRun"].items()]
-    if not rec.get("rateLimited"):   # a limited run's last message is the CLI's refusal, shown above
+    if not limited and not broke:   # a cut-off run's last message is the CLI's, shown above
         lines += ["", "## Final message", "", "```", (rec["finalMessage"] or "")[-3000:], "```", ""]
     return "\n".join(lines)
 
@@ -354,12 +352,14 @@ def run(a, runner=default_runner) -> dict:
         sig.rate_limited = claude_cli.limit_in_text(stderr)
     # the answer can come before the last message (`StreamSignals.texts`); this agent needs background
     # commands for its long pipelines, so they stay on
-    answer = next((t for t in (sig.final_message, *reversed(sig.texts)) if parse_result_line(t)), sig.final_message)
-    declared = parse_result_line(answer)
-    # cut short by quota: what it left is not the agent's result, so it is not scored; a deferred
-    # arm is scored later, with the comparison's other arms
+    answer = trace_view.answer_text(sig.final_message, sig.texts)
+    declared = trace_view.parse_result_line(answer)
+    # an answer already declared stands: the error only cut off a closing note
+    api_error = sig.api_error if declared is None and not sig.rate_limited else None
+    # cut short by quota or a server error: what it left is not the agent's result, so it is not scored;
+    # a deferred arm is scored later, with the comparison's other arms
     deferred = bool(getattr(a, "defer_scoring", False))
-    scores = None if sig.rate_limited or deferred else score_outputs(state, declared)
+    scores = None if sig.rate_limited or api_error or deferred else score_outputs(state, declared)
     with open(pathlib.Path(state["fixtureDir"]) / "fixture.json", encoding="utf-8") as f:
         fixture_kind = json.load(f)["kind"]
     rec = {
@@ -370,6 +370,7 @@ def run(a, runner=default_runner) -> dict:
         "claudeVersion": subprocess.run([cmd[0], "--version"], capture_output=True, text=True).stdout.strip(),
         "scored": scores is not None, "deferred": deferred,
         "rateLimited": claude_cli.rate_limit_note(sig.rate_limited) if sig.rate_limited else None,
+        "apiError": api_error,
         "declared": declared, "headline": headline(scores) if scores is not None else None, "scores": scores,
         "canary": score.check_canary(state["snapshot"], score.snapshot(state["projectDir"])),
         "navigation": {"costUsd": sig.cost_usd, "turns": sig.turns, "toolCalls": len(sig.tool_calls),
@@ -381,7 +382,7 @@ def run(a, runner=default_runner) -> dict:
     with write_atomic(root / "record.md") as f:
         f.write(render_record(rec))
     print(json.dumps({"record": str(root / "record.md"), "headline": rec["headline"],
-                      "rateLimited": rec["rateLimited"], "canaryIntact": rec["canary"]["intact"],
+                      "rateLimited": rec["rateLimited"], "apiError": rec["apiError"], "canaryIntact": rec["canary"]["intact"],
                       "costUsd": sig.cost_usd}, default=float))
     return rec
 
@@ -413,6 +414,8 @@ def main(argv=None) -> int:
         print(f"usage limit — lifts {rec['rateLimited']['resetAt']}; the run is recorded, not scored",
               file=sys.stderr)
         return claude_cli.EX_TEMPFAIL
+    if rec.get("apiError"):
+        print(f"API server error; the run is recorded, not scored: {rec['apiError']}", file=sys.stderr)
     return 0
 
 

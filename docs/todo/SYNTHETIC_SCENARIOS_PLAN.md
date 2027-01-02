@@ -376,7 +376,7 @@ Spec:
   found, and did a planted null stay null? The scorer never recomputes a conclusion from the arm's
   masks.
   - The agent's conclusion comes from the existing `RESULT {json}` line through
-    `parse_result_line` (`run_overnight.py`), passed as `declared` into `score_outputs`. Its JSON
+    `parse_result_line` (`trace_view.py`), passed as `declared` into `score_outputs`. Its JSON
     grows conclusion fields (effect, direction, statistic, n and its unit); no second parser.
   - A second score asks whether the conclusion is **supported by the arm's own outputs**: the
     stated direction and statistic must match the arm's own stats table or claim check. A lucky

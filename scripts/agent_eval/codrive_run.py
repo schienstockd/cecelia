@@ -41,6 +41,7 @@ import run_app  # noqa: E402
 import run_record  # noqa: E402
 import score  # noqa: E402
 import trace_view  # noqa: E402
+from cecelia.effectiveness import claude_cli  # noqa: E402
 from cecelia.utils.proc_tree import exit_on_sigterm  # noqa: E402
 from cecelia.utils.atomic_io import write_atomic, write_json_atomic  # noqa: E402
 from cecelia.utils.loopback import default_base_url  # noqa: E402
@@ -213,12 +214,15 @@ def verdict(expect: list, calls: list[dict] | None, checks: list[dict]) -> str:
 def split_turns(lines: list[str], marks: list[int], asks: list[str]) -> list[dict]:
     """The trace cut into turns: `codrive_record.exchanges` on the trace's events with a `user` event
     put in at each line the harness sent a turn at (stream-json does not echo the sends). Every call is
-    a Cecelia call: the agent has no other tools (`run_app.build_command`)."""
+    a Cecelia call: the agent has no other tools (`run_app.build_command`). The CLI's own limit and
+    server-error messages are left out: the agent didn't say them."""
     evs: list[dict] = []
     for i, (start, ask) in enumerate(zip(marks, asks)):
         end = marks[i + 1] if i + 1 < len(marks) else len(lines)
         evs.append({"kind": "user", "text": ask, "ts": ""})
         for e in trace_view.events_from_lines(lines[start:end]):
+            if e["kind"] == "text" and (e.get("rateLimited") or e.get("apiError")):
+                continue
             evs.append({**e, "server": "cecelia", "ts": ""} if e["kind"] == "call" else {**e, "ts": ""})
     return codrive_record.exchanges(evs)
 
@@ -299,6 +303,15 @@ def build_cmd(claude: str, mcp_path: pathlib.Path, budget_usd: float, model: str
 
 # ── the record ───────────────────────────────────────────────────────────────────────────────────
 
+def _cut(result: dict) -> str | None:
+    """What cut a turn off before the agent had answered (its `result` event): the budget cap, the usage limit
+    or an API server error; else None."""
+    if result.get("subtype") == "error_max_budget_usd":
+        return "error_max_budget_usd"
+    why = claude_cli.rate_limit(result) or claude_cli.server_error(result)
+    return run_record._short(why, 200) if why else None
+
+
 def summarise(script: dict, session: dict, checks: dict[int, list[dict]],
               deaf: dict[int, dict] | None = None) -> list[dict]:
     """One row per scripted turn: its ask, expected tools, the calls it made, the checks, its verdict, and
@@ -311,9 +324,8 @@ def summarise(script: dict, session: dict, checks: dict[int, list[dict]],
         calls = [{"name": c["name"], "isError": c["isError"], "result": c["result"]}
                  for c in exs[i]["calls"]] if done and i < len(exs) else None
         cs = checks.get(i, [])
-        # a turn the budget cap ended (`subtype: error_max_budget_usd`) was cut, not answered: judged on its
-        # calls so far it would read as the tool's fault. Its failed calls are still listed.
-        cut = "error_max_budget_usd" if done and session["results"][i].get("subtype") == "error_max_budget_usd" else None
+        # judged on its calls so far, a cut turn would read as the tool's fault; its failed calls are still listed
+        cut = _cut(session["results"][i]) if done else None
         rows.append({"turn": i + 1, "ask": t["ask"], "expect": [" or ".join(g) for g in _groups(t["expect"])],
                      "called": [c["name"] for c in calls] if calls is not None else [],
                      "errors": [f"{c['name']}: {run_record._short(c['result'], 200)}" for c in calls or [] if failed(c)],
@@ -342,7 +354,7 @@ def render(rec: dict) -> str:
                 f" ({c['detail']})" for c in t["checks"]] or ["- no checks"]
         out += [f"- error {e}" for e in t["errors"]]
         if t.get("cut"):
-            out.append(f"- **the session ended inside this turn** (`{t['cut']}`): judged as not reached")
+            out.append(f"- **this turn was cut off** ({t['cut']}): judged as not reached")
         if t.get("windowsDeafBefore"):
             out.append(f"- **viewer windows did not answer before this turn** ({t['windowsDeafBefore']}): a "
                        "viewer verdict here measures the windows, not the tool")

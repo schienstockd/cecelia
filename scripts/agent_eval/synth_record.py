@@ -61,7 +61,8 @@ def render(rec: dict, scored: dict | None, record_md: str) -> str:
 
 def title_of(rec: dict) -> str:
     return (f"Agent run (synthetic tier, {rec.get('brief', '?')} brief) {rec.get('startedAt', '')}".strip()
-            + (" · stopped by usage limit" if rec.get("rateLimited") else ""))
+            + (" · stopped by usage limit" if rec.get("rateLimited") else
+               " · stopped by an API error" if rec.get("apiError") else ""))
 
 
 def write(root: pathlib.Path, api: str | None, dry_run: pathlib.Path | None = None) -> dict:
@@ -69,7 +70,7 @@ def write(root: pathlib.Path, api: str | None, dry_run: pathlib.Path | None = No
     rec = json.loads((root / "record.json").read_text(encoding="utf-8"))
     scored_path = root / "scored.json"
     scored = json.loads(scored_path.read_text(encoding="utf-8")) if scored_path.is_file() else None
-    if rec.get("deferred") and scored is None and not rec.get("rateLimited"):
+    if rec.get("deferred") and scored is None and not (rec.get("rateLimited") or rec.get("apiError")):
         raise NotScoredYet(f"{root} is a deferred arm with no scored.json: score the comparison first")
     title, content = title_of(rec), render(rec, scored, (root / "record.md").read_text(encoding="utf-8"))
     out = {"title": title, "scored": scored is not None}

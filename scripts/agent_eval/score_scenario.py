@@ -11,7 +11,7 @@ The layers are `score.py`'s; this module reads an arm's outputs and hands them o
 - `contacts` the arm declared (a contact column on its tracked segmentation): key-space contact runs;
 - the set's `conclusions`: what the arm stated, and whether its own outputs support it.
 
-What the arm declares is its `RESULT {json}` line (`run_overnight.parse_result_line`), kept in its
+What the arm declares is its `RESULT {json}` line (`trace_view.parse_result_line`), kept in its
 `record.json` as `declared`; a chain arm has no record and passes `--declared FILE`. Fields, all optional:
 
     {"valueName": "tcells", "stateColumn": "...",

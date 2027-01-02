@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 from cecelia.effectiveness import agent_sandbox, state
+from cecelia.tests.test_park import SERVER_ERROR_ROW
 
 
 def _rule_root(rule_path: str) -> pathlib.Path | None:
@@ -132,6 +133,20 @@ class StreamTest(unittest.TestCase):
         prose = {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [
             {"type": "text", "text": "You've hit your session limit, the API said."}]}}
         self.assertIsNone(agent_sandbox.parse_stream_json(json.dumps(prose) + "\n" + json.dumps(done)).rate_limited)
+
+    def test_a_run_a_server_error_cut_off_says_so_unless_the_agent_went_on(self):
+        said = SERVER_ERROR_ROW["message"]["content"][0]["text"]
+        streamed = {"type": "assistant", "message": SERVER_ERROR_ROW["message"]}   # without the transcript's own fields
+        ended = {"type": "result", "is_error": True, "result": said}
+        went_on = {"type": "assistant", "message": {"model": "claude-opus-5-5", "content": [
+            {"type": "tool_use", "name": "Bash", "input": {}}]}}
+        done = {"type": "result", "is_error": False, "result": "done"}
+        subagents = {**streamed, "parent_tool_use_id": "toolu_1"}
+        for rows, want in (([SERVER_ERROR_ROW], said), ([streamed], said), ([streamed, ended], said),
+                           ([done, streamed], said), ([streamed, went_on], None), ([streamed, done], None),
+                           ([went_on, subagents], None)):
+            sig = agent_sandbox.parse_stream_json("\n".join(json.dumps(x) for x in rows))
+            self.assertEqual((sig.api_error, sig.rate_limited), (want, None), rows)
 
     def test_a_refusals_exact_reset_rides_on_the_message(self):
         msg = "You've hit your weekly limit · resets Oct 30, 9am (Australia/Sydney)"
