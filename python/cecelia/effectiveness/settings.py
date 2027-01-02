@@ -58,27 +58,37 @@ def load(root: pathlib.Path | None = None, *, strict: bool = False) -> Settings:
     """The settings of the checkout at `root` (default: the one the process is in), else those of the
     checkout this module is in: the log's readers (console, status line) run from any folder.
 
+    In a worktree of this module's own clone it is the module's own file, whatever the worktree holds: the
+    Bash guard runs the main checkout's code there, and a branch's newer file has keys that code doesn't know.
+
     `strict`: another project's checkout without the file is an error, so a project that isn't set up
-    never gets this one's prompts and log (a worktree of this clone from before the file is fine), and so
-    is a prompt doc that isn't there: a reviewer without its instructions would still answer."""
+    never gets this one's prompts and log, and so is a prompt doc that isn't there: a reviewer without
+    its instructions would still answer."""
     here = checkout_root((pathlib.Path(root) if root else pathlib.Path.cwd()).resolve())
     # By the file, not `.git`: the test value check and the result review run code in copies without one.
     own = next((d for d in pathlib.Path(__file__).resolve().parents if (d / FILE).is_file()), None)
-    if here and (here / FILE).is_file():
+    if own and (here in (None, own) or _clone(here) == _clone(own)):
+        path = own / FILE
+    elif here and (here / FILE).is_file():
         path = here / FILE
-    elif strict and here and (own is None or main_checkout(str(here)) != main_checkout(str(own))):
-        raise SettingsError(f"no `{FILE}` in {here}")
-    elif own:
+    elif own and not strict:
         path = own / FILE
     else:
-        raise SettingsError(f"no `{FILE}` at the repository's root")
+        raise SettingsError(f"no `{FILE}` in {here}" if here else f"no `{FILE}` at the repository's root")
     try:
         said = _read(path, path.stat().st_mtime_ns)
     except OSError as e:
         raise SettingsError(f"{path}: {e}") from e
-    if strict and (gone := [d for d in said.reviewers.values() if not (path.parent / d).is_file()]):
-        raise SettingsError(f"{path}: no such prompt: {', '.join(gone)}")
+    at = here or path.parent   # where a reviewer runs, so where it reads its prompt
+    if strict and (gone := [d for d in said.reviewers.values() if not (at / d).is_file()]):
+        raise SettingsError(f"{path}: no such prompt in {at}: {', '.join(gone)}")
     return said
+
+
+@functools.lru_cache(maxsize=64)
+def _clone(checkout: pathlib.Path) -> pathlib.Path:
+    """What every worktree of one clone shares: its main checkout (`checkout` itself outside git)."""
+    return main_checkout(str(checkout)) or checkout
 
 
 @functools.lru_cache(maxsize=8)

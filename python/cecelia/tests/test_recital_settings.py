@@ -102,10 +102,26 @@ class OtherProjectTest(unittest.TestCase):
             recital.run_recital(DIFF, claude_runner=lambda p: self.fail("asked"))
         self.assertEqual(settings.load(), settings.load(ROOT))   # the console's log, from any folder
 
-    def test_a_worktree_of_this_clone_from_before_the_file_reads_this_ones(self):
-        (self.repo / settings.FILE).unlink()
-        with mock.patch.object(settings, "main_checkout", return_value=ROOT):   # git's answer in any worktree of one clone
-            self.assertEqual(settings.load(strict=True), settings.load(ROOT))
+    def test_in_any_worktree_of_its_clone_the_code_reads_its_own_file(self):
+        # the Bash guard: the main checkout's code, in a worktree whose file is older (none) or newer
+        clone, tree = self.repo.parent / "clone", self.repo.parent / "tree"
+        pkg = clone / "python" / "cecelia" / "effectiveness"
+        pkg.mkdir(parents=True)
+        git = ["git", "-C", str(clone), "-c", "user.name=t", "-c", "user.email=t@example.org"]
+        subprocess.run(["git", "init", "-q", str(clone)], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True,
+                       env={**os.environ, "CECELIA_SKIP_RECITAL_CHECK": "1"})
+        subprocess.run([*git, "worktree", "add", "-q", str(tree)], check=True)
+        (clone / settings.FILE).write_text(json.dumps({**LEAST, "log": "/the/clone's"}), encoding="utf-8")
+        os.chdir(tree)
+        with mock.patch.object(settings, "__file__", str(pkg / "settings.py")):
+            self.assertEqual(settings.load().log, "/the/clone's")
+            (tree / settings.FILE).write_text(json.dumps({**LEAST, "a_later_key": 1}), encoding="utf-8")
+            self.assertEqual(settings.load().log, "/the/clone's")
+            with self.assertRaisesRegex(settings.SettingsError, "no such prompt in .*tree: prompts/fanout.md"):
+                settings.load(strict=True)   # a reviewer reads its prompt in the worktree
+            os.chdir(self.repo)
+            self.assertEqual(settings.load().log, str(self.log))   # another project keeps its own
 
     def test_a_copy_of_the_code_without_git_reads_its_own(self):
         # as the test value check and the result review make them: linked or exported files, no `.git`
@@ -119,7 +135,7 @@ class OtherProjectTest(unittest.TestCase):
 
     def test_a_prompt_that_is_not_there_stops_the_recital(self):
         self.write(reviewers={"fanout": "prompts/fanuot.md"})
-        with self.assertRaisesRegex(recital.RecitalError, "no such prompt: prompts/fanuot.md"):
+        with self.assertRaisesRegex(recital.RecitalError, "no such prompt in .*: prompts/fanuot.md"):
             recital.run_recital(DIFF, claude_runner=lambda p: self.fail("asked"))
 
     def test_an_unreadable_file_gives_no_result_paths(self):
