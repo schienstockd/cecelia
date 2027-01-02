@@ -422,6 +422,54 @@ also when speed and the other measures are in the XY plane. If the pixel size ch
 (its run-log `env.scale`; `old_scale_distances`), the approach columns are left out with a QC finding
 (`tracking.approach_old_scale`) until contacts are run again. A contacts run the log has no scale for is used as is.
 
+### Bouts — how often and how long a cell stays in contact, or in a state (`track_bouts.jl`)
+
+A **bout** is one uninterrupted stretch of a track inside a contact flag or an HMM state. Per track:
+`{m}.nBouts`, `.boutMean`, `.boutMax` and `.nCensored` for a flag, `{m}.{level}.nBouts` … for a state.
+Computed on read, never stored, and only when a caller names one (`track_props(…; bouts = […])`; `pop_df` passes
+the bout columns it was asked for).
+
+- **Length** is the number of frames from the first to the last × the frame interval, in minutes, bridged frames
+  included. A contact seen in one frame lasts one frame.
+- **Seen start and end.** The bout holding the track's first measured frame has no seen start, the one holding its
+  last no seen end. Such a bout is censored: it lasted at least that long. `nBouts`, `boutMean` and `boutMax` count
+  it at the length seen; `nCensored` says how many there are.
+- **The tracked cell was missed** (no cell, or no value in that frame): bridged, however long. The tracker already
+  decided how long a gap a track may have.
+- **No distance in the frame.** `contact#<target>` is stored as 0 there, although nothing was measured, so a flag's
+  bouts also read `min_distance#<target>` and `contact_id#<target>`. Contacts up to 1 min apart are one bout
+  (`BOUT_GAP_MIN`, converted to frames as the tracker's *Allowed gap* is: 3 such frames at 15 s a frame, 1 at 30 s,
+  never fewer than 1). What a longer stretch means depends on why there is no distance:
+  - *No target in the frame* (`BOUT_NO_TARGET`): no cell of the table has a distance there, or only to this very cell.
+    Nobody knows whether the contact went on, so the bout's end is unseen, and a bout right after it has its start unseen.
+  - *A target, but no distance to it* (`BOUT_FAR`): other cells have one there. *Cell contacts (meshes)* looks 50 µm
+    around a cell, so this one was further away, or got no surface. A longer stretch of it was outside: the bout's end is seen.
+  - Where every cell is further away than 50 µm, the frame reads as one without a target.
+- **A stretch with both kinds** (cell missed, and no distance): only the frames without a distance count towards that minute.
+- **States.** A frame without an HMM state is not measured, so it is bridged.
+- **Motifs have no bouts.** Motif discovery marks the best-matching windows of one length, which can overlap. A run of
+  one motif is one window, several merged or a piece of one, so its length follows *Window* and *Top K motifs*.
+- **A track never inside** has 0 bouts and no length (NaN). A track the flag was never measured on has NaN bouts.
+
+**Cluster tracks** takes them as `bouts:<measure>` (`bout_features.jl`): number, mean and longest. Two differences there:
+a track never inside gets 0 min, since clustering leaves out a track with a missing value (the cluster heatmap and the UMAP
+colours read it the same way), and `nCensored` is not
+offered, as it says where the movie ended rather than what the cell did.
+
+**The bout-duration plot** (`plotting/bout_duration.jl`, [`PLOTS.md`](PLOTS.md)) draws Kaplan-Meier curves (Kaplan & Meier
+1958, doi:10.1080/01621459.1958.10501452; `km_curve`): the share of bouts still running after each time. A bout whose end
+was not seen counts as running until then. One whose start was not seen has no known length to enter at, so it is left out
+and counted. The median is the first time at most half are still running; if the curve never gets there it is **not
+reached**, and the plot gives the longest time followed instead. Two limits:
+- It cannot see past the longest time followed, so contacts that last as long as the movie give "not reached".
+- It assumes a cell that is lost would have stayed as long as the others. Cells near the border of the field are lost
+  sooner, so where long contacts sit at the border the curve reads short.
+
+Beltman et al. 2009 (doi:10.1016/j.jim.2009.05.013) treat the same problem by fitting a duration distribution to all
+contacts, those already running included. That needs a distribution to be chosen, and is not done here.
+
+Pinned by `app/test/suite/track_bouts.jl`, `bout_duration.jl` and, on planted encounters, `harness_bouts.jl`.
+
 ### Track measure definitions
 
 This is the specification the motility functions are written against: formula, units, the value when a

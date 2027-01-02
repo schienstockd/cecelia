@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { splitTrackAxis, trackAxisColumn, measureColumnLabel, popFractionGroup, TRACK_AGG_DEFAULT } from './trackAxis'
+import { splitTrackAxis, trackAxisColumn, measureColumnLabel, popFractionGroup, boutGroup, TRACK_AGG_DEFAULT } from './trackAxis'
 
 // what `/api/gating/channels` returns for a track pop type (api/src/gating_api.jl)
 const AGGS = ['mean', 'median', 'sum', 'qUp', 'qLow', 'sd']
@@ -75,5 +75,18 @@ describe('popFractionGroup — Cluster tracks "Populations" chips', () => {
   it('no group without tokens', () => {
     expect(popFractionGroup(undefined)).toEqual([])
     expect(popFractionGroup(['area'])).toEqual([])
+  })
+})
+
+describe('boutGroup — Cluster tracks "Bouts" chips', () => {
+  it('names each measure in words and keeps the token as the value', () => {
+    const [g] = boutGroup(['bouts:flow.cell.contact#flow./qc/T', 'bouts:live.cell.hmm.state.movement'])
+    expect(g!.title).toBe('Bouts')
+    expect(g!.opts.map(o => o.label)).toEqual(['Contact · /qc/T', 'HMM state · movement'])
+    expect(g!.opts[1]!.value).toBe('bouts:live.cell.hmm.state.movement')
+  })
+  it('is absent when the server offers none', () => {
+    expect(boutGroup(undefined)).toEqual([])
+    expect(boutGroup(['area'])).toEqual([])
   })
 })

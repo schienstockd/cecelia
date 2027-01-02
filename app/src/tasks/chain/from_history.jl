@@ -217,6 +217,7 @@ function _reads_made(b_params, b_leaves, a)::Bool
     for (k, s) in _keyed_strings(b_params)
         l = get(b_leaves, k, nothing)
         (l === nothing || l.writes) && continue
+        is_bout_feature(s) && (s = bout_feature_measure(s))     # `bouts:<column>` reads that column
         any(c -> c[2] == s && (isempty(c[1]) || isempty(b_sets) || c[1] in b_sets), a.columns) && return true
         l.type == "popSelection" || continue
         ls, path = _split_pop_ref(s, own)

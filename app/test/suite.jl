@@ -500,6 +500,8 @@ include(joinpath(@__DIR__, "suite", "channel_names_legacy_pick_read.jl"))   # RE
 include(joinpath(@__DIR__, "suite", "channel_names_legacy_register.jl"))   # RESULT-REVIEW repro: … on a register output
 include(joinpath(@__DIR__, "suite", "channel_names_zen_ch_style.jl"))   # RESULT-REVIEW repro: ZEN names kept without acquisition settings
 include(joinpath(@__DIR__, "suite", "track_level_shares_pooled.jl"))   # RESULT-REVIEW repro: absent HMM level = 0 share
+include(joinpath(@__DIR__, "suite", "track_bouts.jl"))                  # stretches of a flag or level, their columns and survival curve
+include(joinpath(@__DIR__, "suite", "bout_duration.jl"))                # survival curves of them (uses _bout_image from track_bouts.jl)
 include(joinpath(@__DIR__, "suite", "acq_camera_unlisted.jl"))   # RESULT-REVIEW repro: a camera's unlisted channels
 # test-acquisition check over a set (acq_check.jl): seeded facts, each rule firing and not
 include(joinpath(@__DIR__, "suite", "acq_check.jl"))
@@ -821,6 +823,11 @@ include(joinpath(@__DIR__, "suite", "result_review_step_flags_population.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_pair_sample_mean.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_label_fill_branch.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_label_fill_moved.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_bouts_far_target.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_bouts_heatmap_zero.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_bouts_motif_window.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_bouts_never_examined.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_bouts_own_target.jl"))
 # ── Boundary types + ratchet testsets ───────────────────────────────
 # Four sections pinning type / convention boundaries across the code base: label_props
 # boundary types (add_obs type refusals), typed params ratchet (every _run_task reads

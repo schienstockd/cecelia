@@ -397,7 +397,7 @@ function _track_colour_reads(g::TrackPlotGroup, shown_keys, owner, color_by::Abs
         bases = track_aggregate_measures(s.img, s.value_name, [color_by])
         built = !isempty(bases)            # an aggregate or category share WE computed, not a stored column
         tp = track_props(s.img; value_name = s.value_name, cell_measures = bases,
-                         numeric = track_numeric_bases([color_by], bases))
+                         numeric = track_numeric_bases([color_by], bases), bouts = track_bout_cols([color_by]))
         (color_by in names(tp)) || continue
         col = tp[!, color_by]
         # the ONE measure-type detector (`track_props`' own) — `eltype <: Real` is not it: a joined

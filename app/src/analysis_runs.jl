@@ -239,7 +239,7 @@ end
 
 # ── HMM: one run per colName, across segmentations ─────────────────────────────────────────────
 
-const _HMM_STATE_PREFIX = "live.cell.hmm.state."   # also read by plot_data.jl, hmm_fit_curve.jl, ai/behaviour_clusters.jl
+const _HMM_STATE_PREFIX = "live.cell.hmm.state."   # also read by plot_data.jl, hmm_fit_curve.jl, bout_features.jl, ai/behaviour_clusters.jl
 const _HMM_TRANS_PREFIX = "live.cell.hmm.transitions."
 
 function _hmm_list(img)

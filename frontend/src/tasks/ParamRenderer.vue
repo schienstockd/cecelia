@@ -37,7 +37,7 @@ import SearchSelect from '../components/SearchSelect.vue'
 import { popPickGroups } from '../utils/searchSelect'
 import { measureGroups, isTrackPopType, isDefaultObsMeasure } from '../utils/measureGroups'
 import { cellMeasureLabel, rawNameTip } from '../utils/cellMeasureLabel'
-import { popFractionGroup } from '../utils/trackAxis'
+import { boutGroup, popFractionGroup } from '../utils/trackAxis'
 import { channelLabel, channelColumnName, migrateColumnSelection } from '../utils/channelNames'
 import { consumerField, type ValueNameNamespace } from '../utils/taskOutput'
 import ChipSelect, { type ChipOption } from '../components/ChipSelect.vue'
@@ -527,7 +527,7 @@ async function loadCols() {
   try {
     const d = await getJson<{ columns?: string[]; obsColumns?: string[]; channelNames?: string[]
       channels?: string[]; cellMeasures?: string[]; cellObsMeasures?: string[]; trackAggregates?: string[]
-      popFractions?: string[] }>(
+      popFractions?: string[]; boutFeatures?: string[] }>(
       '/api/gating/channels', { query: { projectUid, imageUid: img.uid, valueName, popType,
                                         valueNames: scopedVns.length >= 2 ? scopedVns.join(',') : undefined } }) ?? {}
     // latest-wins: `scope` covers every query arg, so a reply for any other scope is the previous
@@ -574,7 +574,9 @@ async function loadCols() {
         return { label, value, tip: rawNameTip(c, label) || undefined }
       }) })),
       // Cluster tracks: a track's share of cells in a population (`popfrac:<path>`)
-      ...(track ? popFractionGroup(d.popFractions) : [])]
+      ...(track ? popFractionGroup(d.popFractions) : []),
+      // …and how often and how long it was in contact or in a state (`bouts:<measure>`)
+      ...(track ? boutGroup(d.boutFeatures) : [])]
     const migrated = migrateColumnSelection(chipArr(), rename)
     if (migrated) emit('update:modelValue', migrated)
   } catch { /* no columns available yet */ }

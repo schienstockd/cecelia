@@ -87,12 +87,14 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     # aggregates its own column and the matrix pools `CD4.mean`, one marker per column whatever the
     # channel order — docs/todo/CHANNEL_NAMES_PLAN.md
     popfrac = filter(is_pop_fraction, p.clusterMeasures)     # "Populations": a track's share in a pop
-    ch = pooled_channel_columns(imgs, p.popsToCluster, filter(!is_pop_fraction, p.clusterMeasures),
-                                filter(!is_pop_fraction, p.transformMeasures))
+    bouts = filter(is_bout_feature, p.clusterMeasures)       # "Bouts": how often and how long a track was in it
+    is_token(m) = is_pop_fraction(m) || is_bout_feature(m)   # built below, not a column of any table
+    ch = pooled_channel_columns(imgs, p.popsToCluster, filter(!is_token, p.clusterMeasures),
+                                filter(!is_token, p.transformMeasures))
     isempty(ch.problems) ||
         (on_log("[ERROR] clustTracks: channels don't match across images — $(join(ch.problems, "; "))"); return nothing)
     p = parse_clust_tracks_params(merge(params, Dict{String,Any}(
-        "clusterMeasures" => ch.cols[1], "transformMeasures" => vcat(ch.cols[2], filter(is_pop_fraction, p.transformMeasures)))))
+        "clusterMeasures" => ch.cols[1], "transformMeasures" => vcat(ch.cols[2], filter(is_token, p.transformMeasures)))))
 
     on_log("[INFO] clustTracks: $(length(imgs)) image(s), pops=$(p.popsToCluster), " *
            "features=$(p.clusterMeasures), suffix=$(p.valueNameSuffix)")
@@ -134,6 +136,7 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     # plots use to map them back; a bare prefix match would also claim a base `{f}.x`'s columns).
     sel_bases = Set(cell_measures); present_cols = String[]
     fill_absent_level_shares!(df, sel_bases, mot_set)   # a level absent on an image is a 0 share
+    fill_unseen_level_shares!(df, imgs)                 # …also on an image where no level occurs
     cols_of = Dict{String,Vector{String}}(f => [f] for f in popfrac)   # each pick → the columns it produced
     for f in p.clusterMeasures
         cols = f in mot_set ? (f in names(df) ? [f] : String[]) :
@@ -144,12 +147,14 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     gaps = add_track_pop_fractions!(df, imgs, popfrac)       # a missing pop would read as 0 %: refuse
     isempty(gaps) || (on_log("[ERROR] clustTracks: population shares — $(join(gaps, "; "))"); return nothing)
     append!(present_cols, popfrac)
+    merge!(cols_of, add_track_bouts!(df, imgs, bouts))
+    foreach(t -> append!(present_cols, cols_of[t]), bouts)
     present_cols = unique(present_cols)
     # the Methods text names every pick, so one that gives no column stops the run
-    absent = filter(f -> isempty(cols_of[f]), p.clusterMeasures)
+    absent = filter(f -> isempty(cols_of[f]), vcat(p.clusterMeasures, bouts))
     isempty(absent) ||
         (on_log("[ERROR] clustTracks: no track has $(join(absent, ", ")) — run the step that makes it, or take it off the list"); return nothing)
-    tf = cluster_transform_cols(p.transformation, p.transformMeasures, vcat(p.clusterMeasures, popfrac),
+    tf = cluster_transform_cols(p.transformation, p.transformMeasures, vcat(p.clusterMeasures, popfrac, bouts),
                                 m -> get(cols_of, m, String[]))
     tf.error === nothing || (on_log("[ERROR] clustTracks: $(tf.error)"); return nothing)
 
@@ -213,9 +218,11 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     # segment's sidecar (docs/todo/TRACK_BEHAVIOUR_AXES_PLAN.md, Decision 4)
     axes = isfile(axes_out_path) ? JSON3.read(read(axes_out_path, String), Dict{String,Any}) : nothing
     at = string(Dates.now())                  # one stamp for the whole run
+    labels = merge(pop_fraction_labels(popfrac),
+                   Dict(c => bout_col_label(c, bout_feature_measure(t)) for t in bouts for c in cols_of[t]))
     for seg in segments
         _write_clust_features!(seg["propsPath"], p.valueNameSuffix, present_cols, clustered;
-                               behaviour_axes = axes, at = at, labels = pop_fraction_labels(popfrac),
+                               behaviour_axes = axes, at = at, labels = labels,
                                pop_fractions = pop_fraction_record(df, seg["uID"], seg["valueName"], popfrac),
                                transform_cols = tf.cols)
     end

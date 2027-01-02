@@ -18,7 +18,7 @@ init_cecelia!()
 
 @testset verbose=true "Cecelia downstream harness" begin
     # track measures first: it includes the plant and fixture helpers the other phases use
-    for phase in ("track_measures", "behaviour", "phenotypes", "groups", "structure", "interactions")
+    for phase in ("track_measures", "behaviour", "phenotypes", "groups", "structure", "interactions", "bouts")
         include(joinpath(@__DIR__, "suite", "harness_$phase.jl"))
     end
 end

@@ -31,46 +31,6 @@ function _mr_unit(p)::String
     u in _MR_UNITS ? u : ""
 end
 
-# Measure columns in words, from the rules file the frontend reads (`cellMeasureLabel`, `measureWords`):
-# a per-cell measure (`flow.cell.edge_dist#tissue` → "Edge distance · tissue") and the few track /
-# morphology columns whose key is not already their name (`measureWords`). `cellMeasureRules.cases.json`
-# pins both languages to the same answers.
-const CELL_MEASURE_RULES_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "frontend", "src", "lib",
-                                                  "cellMeasureRules.json"))
-const _CELL_MEASURE_RULES = Ref{Any}(nothing)
-function _cell_measure_rules()
-    _CELL_MEASURE_RULES[] === nothing &&
-        (_CELL_MEASURE_RULES[] = JSON3.read(read(CELL_MEASURE_RULES_FILE, String)))
-    _CELL_MEASURE_RULES[]
-end
-
-"""
-    cell_measure_label(col) -> Union{String,Nothing}
-
-A per-cell measure column `<ns>.cell.<measure>[#<suffix>]` in words, as the app shows it: a contact
-target drops its namespace, a spatial measure banked under `live.` carries "(tracked)". `nothing` when
-the column is not one the rules know.
-"""
-function cell_measure_label(col)::Union{String,Nothing}
-    m = match(r"^([A-Za-z]+)\.cell\.([^#]+)(?:#(.+))?$", string(col))
-    m === nothing && return nothing
-    ns, measure, suffix = m.captures
-    rules = _cell_measure_rules()
-    rule = get(rules.rules, Symbol(measure), nothing)
-    if rule !== nothing
-        target = get(rule, :target, false) === true
-        run = suffix === nothing ? "" : target ? replace(suffix, r"^(?:flow|live)\." => "") : suffix
-        base = isempty(run) ? String(rule.label) : String(rule.label) * string(get(rule, :joiner, " · ")) * run
-        return ns == "live" && rule.kind == "spatial" ? base * " (tracked)" : base
-    end
-    suffix === nothing || return nothing
-    for t in rules.tailRules
-        startswith(measure, t.prefix) && ncodeunits(measure) > ncodeunits(t.prefix) &&
-            return "$(t.label) · $(measure[ncodeunits(t.prefix)+1:end])"
-    end
-    nothing
-end
-
 # Is `s` a column whose words are ours to spell: a namespaced one (`live.track.speed`), a shape, position or
 # track-id column (`LEAD_MEASURE_RULES`), or one named by channel index? Anything else is a name someone gave,
 # a channel's above all (pickers hold an intensity by channel name: `CD4`, `nuc_CD4`, `CD4.mean`).
@@ -97,6 +57,13 @@ function methods_measure_phrase(col)::String
     w isa AbstractString && return String(w)
     s = replace(s, r"([a-z0-9])([A-Z])" => s"\1 \2")
     lowercase(replace(s, "_" => " "))
+end
+
+"""A Cluster tracks bout feature (`bouts:<measure>`, tracking/bout_features.jl) as the Methods text names it."""
+function bout_feature_phrase(token::AbstractString)::String
+    m = bout_feature_measure(token)
+    gap = is_flag_measure(m) ? "; up to $(_mr_number(BOUT_GAP_MIN, "min")), or one frame, without a target cell in view did not end one" : ""
+    "bouts of $(methods_measure_phrase(m)) (number, mean and longest in minutes, 0 without one$gap)"
 end
 
 """
@@ -153,7 +120,7 @@ function _mr_value_text(v, p; shares = String[], among = String[])::String
     if t == "labelPropsColsSelection"
         cols = string.(_mr_list(v))
         named = pop_fraction_labels(union(filter(is_pop_fraction, cols), shares))   # `popfrac:/qc/fast` → "fast share"
-        return _mr_join(String[get(() -> methods_measure_phrase(c), named, c) for c in cols])
+        return _mr_join(String[is_bout_feature(c) ? bout_feature_phrase(c) : get(() -> methods_measure_phrase(c), named, c) for c in cols])
     end
     t == "channelSelection" && return _mr_join(String[string(x) for x in _mr_list(v)])
     t == "valueNameSelection" && return string(v) == VERSIONED_DEFAULT_VAL ? "raw" : string(v)

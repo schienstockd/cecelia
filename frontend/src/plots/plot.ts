@@ -23,6 +23,7 @@ import { isRunMatrixMode } from './types'
 import { rescaleRows01 } from '../utils/heatmapScale'
 import { elbowRows, ELBOW_METRIC_LABEL, type ElbowMetric } from '../utils/hmmElbow'
 import { waveRows, insideExtent, waveValueLabel, waveValues, type WaveValue } from '../utils/proximityWave'
+import { boutSteps, boutCuts, boutSeriesText, boutDurationCsv } from '../utils/boutDuration'
 import { edgeLineRows, edgeShareRows, edgeExtent, edgeProfileCsv } from '../utils/edgeProfile'
 import { frameAxisLabel, timeAxisUnit } from '../utils/timeAxis'
 import { attrCsvHeaders, attrKeysOf } from '../utils/attrFilter'
@@ -620,6 +621,8 @@ export function buildPlotOptions(Plot: PlotModule, r: PlotDataResponse, o: Build
   if (o.chartType === 'wave') return fitAxisTitles(buildProximityWave(Plot, r, o), o)
   // a measure along the signed distance to a region edge: bands, not series positions
   if (o.chartType === 'edge') return buildEdgeProfile(Plot, r, o)   // fits its own titles + headers
+  // how long bouts last: survival curves, not series positions
+  if (o.chartType === 'survival') return buildBoutDuration(Plot, r, o)
   // time series (measure/count over an ordered column, e.g. t) → a geom_smooth line, not thousands
   // of bars/boxes.
   if (o.trend && r.groupBy) return fitAxisTitles(buildTrendLine(Plot, r, o), o)
@@ -1224,6 +1227,56 @@ function buildEdgeProfile(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): 
   fitAxisTitles(opts, o)
   fitFacetHeaders(opts, panels ? [...new Set(r.series.map(keyOf))] : [], o)
   return opts
+}
+
+// ── bout duration (utils/boutDuration.ts; app/src/plotting/bout_duration.jl) ───────────────────
+// The share of bouts still going against minutes, stepping down where bouts ended, with a tick where one was
+// cut short. One panel per state. With images or replicates as the unit each has a thin curve of its
+// own and the dot is the median of their medians; it sits on the one-half line, and is absent when not reached.
+function buildBoutDuration(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): Record<string, unknown> | null {
+  const dims = dimsOf(r.series, o.byImage, !!o.trackFamily)
+  const panels = dims.grp
+  const keyOf = (s: PlotSeries) => keyFor(s, { ...dims, grp: false })
+  const steps = boutSteps(r.series, keyOf)
+  if (!steps.length) return null
+  const pal = paletteRange(o, new Set(r.series.map(keyOf)).size)
+  let color = colourScale(r.series, keyOf, o.colorOf)
+  if (pal) color = { ...color, range: pal }
+  else if (coloursCollide(color)) color = { ...color, range: categoricalColours(color.domain.length) }
+  const { ink: fg, ground: bg } = plotTheme(!!o.darkTheme)
+  const legend = dedupLegend(color)
+  const thin = r.statUnit === 'image'
+  const f = panels ? { fx: 'group' } : {}
+  const medians = r.series.filter(s => (s.n ?? 0) > 0 && s.median != null)
+    .map(s => ({ series: keyOf(s), group: s.group ?? '', x: s.median as number, y: 0.5,
+                 tip: `${keyOf(s)}: ${boutSeriesText(s, null)}` }))
+  const opts: Record<string, unknown> = {
+    ...THEME, color, marginTop: legendTopPad(legend.domain.length, o), ...userRangeClip(o),
+    style: { background: bg, color: fg, fontFamily: FONT, fontSize: `${o.fontSize || 11}px` },
+    x: { label: o.labX || 'Time since start (min)', grid: o.grid, domain: [0, Math.max(...steps.map(p => p.x)) || 1] },
+    y: { label: o.labY || 'share still going', grid: o.grid,
+         domain: distDomain({ min: 0, max: 1 }, { ...o, logScale: false, nonNegative: true }) ?? [0, 1] },
+    ...(panels ? { fx: { label: null } } : {}),
+    marks: [
+      Plot.ruleY([0.5], { stroke: 'currentColor', strokeOpacity: 0.4, strokeDasharray: '3 3' }),
+      Plot.line(steps, { x: 'x', y: 'y', z: 'curve', stroke: 'series', curve: 'step-after', ...f,
+                         strokeWidth: thin ? 1.25 : 2, strokeOpacity: thin ? 0.6 : 1 }),
+      Plot.dot(boutCuts(r.series, keyOf), { x: 'x', y: 'y', stroke: 'series', symbol: 'plus', r: 3, ...f }),
+      Plot.dot(medians, { x: 'x', y: 'y', fill: 'series', stroke: bg, r: 4, ...f, tip: true, title: 'tip' }),
+      Plot.frame({ anchor: 'left', stroke: 'currentColor', strokeWidth: 1 }),
+      Plot.frame({ anchor: 'bottom', stroke: 'currentColor', strokeWidth: 1 }),
+    ],
+    _legend: legend,
+  }
+  fitAxisTitles(opts, o)
+  fitFacetHeaders(opts, panels ? [...new Set(r.series.map(s => s.group ?? ''))] : [], o)
+  return opts
+}
+
+/** Each series' name as the legend builds it, its state included — for the line under the plot. */
+export function seriesNames(r: Pick<PlotDataResponse, 'series'>, byImage: boolean, tracks = false): string[] {
+  const dims = dimsOf(r.series, byImage, tracks)
+  return r.series.map(s => keyFor(s, dims))
 }
 
 // ── HMM state-count elbow (docs/todo/HMM_FIT_QUALITY_PLAN.md, P3) ───────────────
@@ -2074,6 +2127,10 @@ export function plotDataToCsv(r: PlotDataResponse, meta?: CsvImageMeta): string 
     case 'edge': {
       const e = edgeProfileCsv(r)
       return tbl(e.header, e.rows)
+    }
+    case 'survival': {
+      const b = boutDurationCsv(r)
+      return tbl(b.header, b.rows)
     }
     case 'elbow':
       // one row per recorded run: the family it belongs to, its K and every fit number. `mixed` says the

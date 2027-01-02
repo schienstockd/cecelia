@@ -45,6 +45,8 @@ export interface SummaryLegendFacts {
   leftOut?: number
   /** Plotted populations whose clusters were picked before a re-run. */
   stale?: StalePops
+  /** A survival plot: each series' median, bouts and what was left out (`boutNote`). */
+  bouts?: string
 }
 
 const CHART_WORDS: Record<string, string> = {
@@ -52,6 +54,7 @@ const CHART_WORDS: Record<string, string> = {
   bar: 'Bars show the mean',
   violin: 'Violins show the distribution',
   histogram: 'Histogram',
+  survival: 'Kaplan-Meier curves of the share still going, from bouts whose start was seen; ticks mark bouts cut short',
 }
 
 /** What a stacked bar is split by, as a reader says it. A run's own name (`movement_3`) stays in the
@@ -110,7 +113,8 @@ export function summaryLegend(letter: string, f: SummaryLegendFacts): string {
   const point = f.statUnit === 'individual' ? `${one} is ${a(noun.one)}`
     : `${one} is the ${IMAGE_AGG_WORD[f.imageAgg].one} of ${a(noun.one)}`
   // a composition (stacked bars) carries no per-series n: say nothing rather than "n = 0"
-  if (f.series.some(s => s.n > 0)) parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
+  if (f.bouts) parts.push(`${f.bouts[0]!.toUpperCase()}${f.bouts.slice(1)}.`)
+  else if (f.series.some(s => s.n > 0)) parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
   if (f.whole) parts.push(`Shared ${f.whole} count in each population.`)
   if (f.leftOut) parts.push(`${leftOutWords(f.leftOut)}.`)
   if (f.stale) parts.push(staleSentence(f.stale))
