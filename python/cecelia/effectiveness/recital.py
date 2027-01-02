@@ -34,6 +34,7 @@ from __future__ import annotations
 import concurrent.futures
 import fnmatch
 import hashlib
+import inspect
 import json
 import os
 import pathlib
@@ -44,21 +45,9 @@ import sys
 import time
 import typing as _t
 
-from .inventory_coverage import run_inventory_check
-from .test_value import TITLE as _TEST_VALUE_TITLE, run_test_value_check
-from .changelog_check import run_changelog_check
-from .licence_check import run_licence_check
-from .methods_audit_check import run_methods_audit_check
-from .maintainability_lint import run_maintainability_lint
-from .log import SLUG_PATTERN, append_event  # SLUG_PATTERN re-exported: the commit hook imports it here
+from .log import SLUG_EVENTS, SLUG_PATTERN, append_event  # SLUG_PATTERN re-exported: the commit hook imports it here
+from .settings import Check, SettingsError, declared_checks, function as settings_function, load as load_settings
 from cecelia.utils.atomic_io import write_json_atomic
-
-#: Path to each reviewer's spec doc. `claude -p` reads it itself — the reviewer prompt is
-#: the single source of truth.
-_FANOUT_DOC = "docs/ai-assist/FANOUT_AUDIT.md"
-_CONVENTION_DOC = "docs/ai-assist/CONVENTION_CHECK.md"
-_RESULT_DOC = "docs/ai-assist/RESULT_REVIEW.md"
-_PLAN_DOC = "docs/ai-assist/PLAN_REVIEW.md"
 
 
 #: Heads a reviewer's section when it errored: the recital still prints, stamp included, but that
@@ -96,13 +85,14 @@ class RecitalError(RuntimeError):
 
 #: The outcome-tag-requiring markers per mechanism, per CLAUDE.md → Git & commits (only these
 #: produce `_finding` rows, keeping the pending↔resolution contract 1:1 with the hook's tag-count
-#: check). The hook's `_FINDING_MARKERS` is built from this.
+#: check). The hook's `_FINDING_MARKERS` is built from this. The project's own checks add theirs
+#: (`settings.Check`); they have no advisory ones.
 MARKERS: dict[str, tuple[str, ...]] = {
     "fanout": ("confirmed",),
     "convention": ("should reuse", "wrong home"),
     "result": ("reproduced",),
-    "test_value": ("passes on base", "untested", "no browser test"),   # mechanical: test_value.py
     "plan": ("wrong claim", "already exists", "design flaw"),
+    **{c.name: c.markers for c in declared_checks() if c.markers},
 }
 
 #: Advisory markers — no `_finding` row, but still a finding the reader should see: each becomes an
@@ -111,7 +101,6 @@ ADVISORY_MARKERS: dict[str, tuple[str, ...]] = {
     "fanout": ("plausible",),
     "convention": ("potential duplicate",),
     "result": ("inferred", "display"),
-    "test_value": (),
     "plan": ("scope", "answered", "unverified"),
 }
 
@@ -119,7 +108,7 @@ ADVISORY_MARKERS: dict[str, tuple[str, ...]] = {
 #: like a `MARKERS` one (its row carries `tag_required`, which the hook reads: `log.needs_tag`). A
 #: finding nobody answers at commit is how a real bug ships unnoticed.
 TAGGABLE_ADVISORY: dict[str, tuple[str, ...]] = {"fanout": ("plausible",), "convention": (), "result": ("inferred",),
-                                                 "test_value": (), "plan": ()}
+                                                 "plan": ()}
 
 _ADVISORY_TAG_NOTE = "_{Marker} notes need an outcome tag too: check each in the code, then answer it by its slug._"
 
@@ -186,7 +175,7 @@ def _slug(mechanism: str, file: str, line: int, marker: str, desc: str = "") -> 
     if line == 0:
         key += f"|{desc}"
     digest = hashlib.sha1(key.encode("utf-8")).hexdigest()[:8]
-    prefix = {"fanout": "fanout", "convention": "conv", "test_value": "tv"}.get(mechanism, mechanism)
+    prefix = "conv" if mechanism == "convention" else next((p for p, n in SLUG_EVENTS.items() if n == mechanism), mechanism)
     return f"{prefix}-{digest}"
 
 
@@ -242,7 +231,7 @@ def slugged_findings(body: str) -> list[Finding]:
         text = _SLUG_LEAD_RE.sub("", line)
         slug = line[m.end(1) + 1:m.end() - 2]
         for mechanism in MARKERS:
-            f = _parse_bullet(text, mechanism, (*MARKERS[mechanism], *TAGGABLE_ADVISORY[mechanism]))
+            f = _parse_bullet(text, mechanism, (*MARKERS[mechanism], *TAGGABLE_ADVISORY.get(mechanism, ())))
             if f is not None:
                 out.append(f._replace(slug=slug))
                 break
@@ -253,7 +242,7 @@ def _inject_slugs(output: str, mechanism: str) -> str:
     """Prefix each finding bullet — and each `TAGGABLE_ADVISORY` one — with its slug, so the author
     can copy it verbatim into a `[slug: outcome]` pair. The reviewer's own text is kept as-is (ranges
     and all). Bullets already carrying a slug are skipped by `_BULLET_RE`."""
-    markers = (*MARKERS[mechanism], *TAGGABLE_ADVISORY[mechanism])
+    markers = (*MARKERS[mechanism], *TAGGABLE_ADVISORY.get(mechanism, ()))
 
     def _sub(m: re.Match) -> str:
         f = _parse_bullet(m.group(1), mechanism, markers)
@@ -316,11 +305,10 @@ def _default_runner(prompt: str, timeout: float = 180.0, *, cwd: str | None = No
     Windows. A 2026-09-30 inventory backfill (long markdown lines) died with `E2BIG` here.
     """
     claude_bin = _resolve_claude_bin()
-    # Reviewer turns load the user's MCP servers; `CECELIA_OBSERVER_NO_PAIR` (read by
-    # `mcp/cecelia_mcp/client.py`, inherited by MCP children) stops a throwaway turn re-pairing
-    # the user's project. Siblings: `scripts/judge/verify.py`, `scripts/agent_eval/run_overnight.py`.
+    # Reviewer turns load the user's MCP servers, which inherit `reviewer_env`: here it stops a throwaway
+    # turn re-pairing the user's project (`CECELIA_OBSERVER_NO_PAIR`). Siblings: `scripts/judge/verify.py`, `scripts/agent_eval/run_overnight.py`.
     # `env` replaces the whole environment (a sandboxed agent's `agent_env`, credentials stripped).
-    env = {**(env if env is not None else {**os.environ, "CECELIA_OBSERVER_NO_PAIR": "1"}), **LAST_MESSAGE_ENV}
+    env = {**(env if env is not None else {**os.environ, **load_settings().reviewer_env}), **LAST_MESSAGE_ENV}
     try:
         # `run_tree`: a timeout kills claude's MCP servers and the tools it started too, not claude alone
         result = run_tree(
@@ -487,7 +475,7 @@ def _probe_note(probed: list[list[str]]) -> str | None:
     files = ", ".join(f"`{f}`" for f in hot)
     return (f"_Repeat probing: {files} got a new reproduced input in {PROBE_ROUNDS} or more rounds on "
             "this change. If each fix added a branch for a made-up input, stop adding branches: "
-            "`docs/ai-assist/RESULT_REVIEW.md` → *When rounds don't converge*._")
+            f"`{load_settings().reviewers['result']}` → *When rounds don't converge*._")
 
 
 def _run_reviewer(
@@ -674,10 +662,6 @@ def _review_section(
     return f"_{title} (evidence):_\n\n{cleaned}\n\n_{title}: run_"
 
 
-#: The fenced block in `RESULT_REVIEW.md` that lists the result paths, one glob per line.
-_RESULT_PATHS_FENCE = re.compile(r"^```result-paths\n(.*?)^```", re.M | re.S)
-#: Never a result path, even under a listed directory.
-_NOT_RESULT_PATHS = ("*/test/*", "*/tests/*", "*.test.ts", "*.md")
 #: Where the staged tree is copied for the reviewer: beside the sandbox's other agent checkouts, outside
 #: `~` and `.git/` (both write-denied). One folder per worktree (its git dir's hash), the latest only.
 RESULT_TREE_ROOT = WORKTREE_ROOT / "result-review"
@@ -687,21 +671,18 @@ RESULT_REVIEW_TOOLS = "Read,Grep,Glob,Write,Edit,Bash"
 RESULT_REVIEW_TIMEOUT = 1200.0
 
 
-def result_paths(doc_text: str) -> list[str]:
-    """The globs in `RESULT_REVIEW.md`'s `result-paths` block; [] when the block is missing."""
-    m = _RESULT_PATHS_FENCE.search(doc_text)
-    return [ln.strip() for ln in m.group(1).splitlines() if ln.strip()] if m else []
-
-
 def is_result_path(path: str, globs: _t.Sequence[str]) -> bool:
-    """`path` matches a result glob and none of `_NOT_RESULT_PATHS`."""
-    return any(fnmatch.fnmatch(path, g) for g in globs) and not any(fnmatch.fnmatch(path, x) for x in _NOT_RESULT_PATHS)
+    """`path` matches a result glob and none of the settings' `never_result_paths`."""
+    return any(fnmatch.fnmatch(path, g) for g in globs) \
+        and not any(fnmatch.fnmatch(path, x) for x in load_settings().never_result_paths)
 
 
 def repo_result_paths(root: pathlib.Path | None = None) -> list[str]:
-    """The result globs `RESULT_REVIEW.md` lists in the checkout at `root` (default: this repo)."""
-    doc = (root or _repo_root()) / _RESULT_DOC
-    return result_paths(doc.read_text(encoding="utf-8")) if doc.is_file() else []
+    """The result globs `recital.json` lists in the checkout at `root` (default: this repo); [] when it can't be read."""
+    try:
+        return list(load_settings(root or _repo_root()).result_paths)
+    except SettingsError:
+        return []
 
 
 def touched_result_paths(diff: str, globs: _t.Sequence[str]) -> list[str]:
@@ -710,19 +691,19 @@ def touched_result_paths(diff: str, globs: _t.Sequence[str]) -> list[str]:
 
 
 def _export_staged_tree(root: pathlib.Path, dest: pathlib.Path) -> None:
-    """The index (what is about to be committed) as plain files under `dest`, plus the worktree's
-    `frontend/node_modules` linked in so a vitest repro runs. The reviewer writes only here."""
+    """The index (what is about to be committed) as plain files under `dest`, plus the settings'
+    `linked_folders` (`node_modules`, so a repro there runs). The reviewer writes only here."""
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
     subprocess.run(["git", "checkout-index", "-a", "-f", f"--prefix={dest}{os.sep}"], cwd=root,
                    check=True, capture_output=True, encoding="utf-8")
-    modules = root / "frontend" / "node_modules"
-    if modules.is_dir() and (dest / "frontend").is_dir():
-        try:
-            (dest / "frontend" / "node_modules").symlink_to(modules, target_is_directory=True)
-        except OSError:  # no symlink rights (Windows without developer mode): vitest repros can't run
-            pass
+    for folder in load_settings(root).linked_folders:
+        if (root / folder).is_dir() and (dest / folder).parent.is_dir():
+            try:
+                (dest / folder).symlink_to(root / folder, target_is_directory=True)
+            except OSError:  # no symlink rights (Windows without developer mode): repros there can't run
+                pass
 
 
 def _result_prompt(doc_path: str, diff: str, claim: str | None, tree: pathlib.Path, python: str) -> str:
@@ -733,8 +714,7 @@ def _result_prompt(doc_path: str, diff: str, claim: str | None, tree: pathlib.Pa
         f"Read `{doc_path}` and follow the 'Reviewer prompt' section verbatim against the staged diff "
         f"below. Output ONLY the finding bullets (or the no-findings line).\n\n{said}\n\n"
         f"Your working directory `{tree}` is a copy of the repository with the change applied; write "
-        f"only inside it. Python: `{python} <script>` (PYTHONPATH already points at `python/`). "
-        f"Frontend: `cd frontend && npx vitest run <file>`.\n\n---\n\n{diff}"
+        f"only inside it. {load_settings().run_code.replace('{python}', python)}\n\n---\n\n{diff}"
     )
 
 
@@ -751,6 +731,7 @@ def run_result_review(
     """The third reviewer, gated on result paths; repeat rounds as `_run_reviewer`.
     `claude_runner` (tests) replaces the spawn and skips the tree export."""
     title = "Result review"
+    settings = load_settings()
     root = _repo_root()
     touched = touched_result_paths(diff, repo_result_paths(root))
     if not touched:
@@ -782,7 +763,9 @@ def run_result_review(
                                                "--settings", json.dumps(SANDBOX_SETTINGS),
                                                "--tools", RESULT_REVIEW_TOOLS, "--strict-mcp-config",
                                                "--no-session-persistence"],
-                                   env=agent_env(PYTHONPATH=str(tree / "python")))
+                                   env=agent_env(**settings.reviewer_env, **(
+                                       {"PYTHONPATH": os.pathsep.join(str(tree / p) for p in settings.python_path)}
+                                       if settings.python_path else {})))
 
     return _run_reviewer(
         event_name="result_review_run",
@@ -791,20 +774,18 @@ def run_result_review(
         mechanism="result",
         title=title,
         tail_none="no result review needed",
-        doc_path=_RESULT_DOC,
+        doc_path=settings.reviewers["result"],
         diff=diff,
         claude_runner=runner,
         pr=pr,
         commit=commit,
         branch=branch,
-        prompt=_result_prompt(_RESULT_DOC, diff, claim, tree, sys.executable),
+        prompt=_result_prompt(settings.reviewers["result"], diff, claim, tree, sys.executable),
         run_extra={"paths": touched[:20], "repro_dir": str(tree / "_review")},
         rounds=rounds,
     )
 
 
-#: A parked plan (`docs/todo/README.md`). Briefs (`*_PROMPT.md`) live in `docs/archive/` and never match.
-_PLAN_GLOB = "docs/todo/*_PLAN.md"
 #: The reviewer reads code, docs, history and other worktrees; it writes nothing.
 PLAN_REVIEW_TOOLS = "Read,Grep,Glob,Bash"
 #: It reads the plan, its brief, the overlapping plans and the code they name: minutes, like the result review.
@@ -812,9 +793,11 @@ PLAN_REVIEW_TIMEOUT = 1200.0
 
 
 def touched_plans(diff: str) -> list[str]:
-    """The parked plans the diff adds lines to. A deletion or a pure rename has nothing to review."""
+    """The parked plans (the settings' `plans`) the diff adds lines to. A deletion or a pure rename has
+    nothing to review."""
+    plans = load_settings().plans
     return [f.path for f in _parse_diff(diff)
-            if fnmatch.fnmatch(f.path, _PLAN_GLOB) and not f.is_deleted and f.added]
+            if fnmatch.fnmatch(f.path, plans) and not f.is_deleted and f.added]
 
 
 def run_plan_review(
@@ -846,7 +829,7 @@ def run_plan_review(
                                                "--settings", json.dumps(SANDBOX_SETTINGS),
                                                "--tools", PLAN_REVIEW_TOOLS, "--strict-mcp-config",
                                                "--no-session-persistence"],
-                                   env=agent_env())
+                                   env=agent_env(**load_settings().reviewer_env))
 
     return _run_reviewer(
         event_name="plan_review_run",
@@ -855,7 +838,7 @@ def run_plan_review(
         mechanism="plan",
         title=title,
         tail_none="no plan review needed",
-        doc_path=_PLAN_DOC,
+        doc_path=load_settings().reviewers["plan"],
         diff=diff,
         claude_runner=runner,
         pr=pr,
@@ -891,6 +874,31 @@ def recital_body_path(cwd: str | None = None) -> pathlib.Path | None:
     return d / RECITAL_BODY_FILE if d else None
 
 
+def _check_call(check: Check, root: pathlib.Path | None = None) -> _t.Callable[..., str]:
+    """`check.run`, taking every argument a check may ask for and passing on those its signature names."""
+    fn = settings_function(check.run, root)
+    asks = inspect.signature(fn).parameters
+    return lambda diff, **given: fn(diff, **{k: v for k, v in given.items() if k in asks})
+
+
+def _check_section(check: Check, run: _t.Callable[[], str], *, pr: str | None, commit: str | None,
+                   branch: str | None) -> str:
+    """One check's section, each of its findings logged and given its slug. A check that breaks says so
+    there: it must not cost the commit its recital."""
+    try:
+        section = run()
+    except Exception as e:  # noqa: BLE001
+        return (f"_{check.title} (evidence):_\n\n> **{ERROR_MARKER}** — {type(e).__name__}: {e}"
+                f"\n\n_{check.title}: {ERRORED_TAIL}_")
+    if not check.markers:
+        return section
+    for f in _parse_findings(section, check.name):
+        append_event(f"{check.name}_finding",
+                     {"file": f.file, "line": f.line, "desc": f.desc, "slug": f.slug, "marker": f.marker},
+                     pr=pr, commit=commit, branch=branch)
+    return _inject_slugs(section, check.name)
+
+
 def run_recital(
     diff: str,
     *,
@@ -898,8 +906,8 @@ def run_recital(
     claim: str | None = None,
     staged_tree: str | None = None,
     rounds_dir: pathlib.Path | None = None,
-    test_value_check: _t.Callable[[], str] | None = None,
-    on_base_timeout: float | None = None,
+    check_runs: _t.Mapping[str, _t.Callable[[], str]] | None = None,
+    options: _t.Mapping[str, _t.Any] | None = None,
 ) -> str:
     """Spawn the reviewers, emit `_run` events, return the formatted recital body. `claim` is what
     the result review is told the change is for (marked unverified).
@@ -908,11 +916,9 @@ def run_recital(
       change (branch @ parent SHA) reuses each reviewer's last section when the tree is unchanged,
       else reviews only the change since then. None (a diff from stdin that isn't the staged one) = every round is a full one.
     - `rounds_dir`: where the rounds are kept; default `<git dir>/recital-rounds` (tests pass one).
-    - `test_value_check`: the test value section's producer (`test_value.run_test_value_check`), run in
-      a thread beside the reviewers. Default: the real one, unless `claude_runner` is injected (a test),
-      where it is skipped unless given.
-    - `on_base_timeout`: seconds the test value check's whole on-base round gets (default
-      `test_value.ON_BASE_CAP_S`); a language still running, or not reached, when it is spent is `not judged`.
+    - `check_runs`: check name → what stands in for it (tests). With `claude_runner` injected, a check that
+      runs beside the reviewers is skipped unless given here: those are the slow ones.
+    - `options`: this run's own settings, handed to every check that asks for `options`.
 
     - `diff`: the staged diff string (from `git diff --staged`).
     - `claude_runner`: optional; injected in tests to bypass real subprocess. Signature:
@@ -929,6 +935,12 @@ def run_recital(
     `gh pr list --head <branch>` — findings land pre-commit and usually have `pr: null`,
     branch resolves that at render time.
     """
+    try:
+        settings = load_settings(strict=True)
+        # resolved before anything is spent: a check that isn't there stops the recital, never goes missing
+        calls = {c.name: _check_call(c) for c in settings.checks}
+    except SettingsError as e:
+        raise RecitalError(str(e)) from e
     runner = claude_runner or _default_runner
     pr = _current_pr()
     commit = _current_head_sha()
@@ -939,16 +951,21 @@ def run_recital(
     rounds = Rounds(rounds_dir, f"{branch or '?'}@{commit or '?'}", staged_tree) \
         if staged_tree and rounds_dir else None
 
-    # Mechanical but slow (Julia, mutmut): started first so it runs while the reviewers do.
-    if test_value_check is None and claude_runner is None:
-        test_value_check = lambda: run_test_value_check(diff, result_globs=repo_result_paths(),   # noqa: E731
-                                                        pr=pr, commit=commit, branch=branch,
-                                                        on_base_timeout=on_base_timeout)
-    test_value = None
-    if test_value_check is not None:
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-        test_value = pool.submit(test_value_check)
-        pool.shutdown(wait=False)
+    def check_run(c: Check) -> _t.Callable[[], str]:
+        if given := (check_runs or {}).get(c.name):
+            return given
+        if c.beside_reviewers and claude_runner is not None:
+            return lambda: f"_{c.title}: skipped — not run_"
+        return lambda: calls[c.name](diff, pr=pr, commit=commit, branch=branch, settings=settings, options=options or {})
+
+    def check_section(c: Check) -> str:
+        return _check_section(c, check_run(c), pr=pr, commit=commit, branch=branch)
+
+    # The slow ones first, so they run while the reviewers do.
+    beside = [c for c in settings.checks if c.beside_reviewers]
+    slow = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(beside)))
+    sections = {c.name: slow.submit(check_section, c) for c in beside}
+    slow.shutdown(wait=False)
 
     # The four reviewers are independent read-only passes over the same diff, each with its own
     # rounds file and (result review) its own tree copy: run them at once, so a commit waits for the
@@ -961,7 +978,7 @@ def run_recital(
             mechanism="fanout",
             title="Fanout audit",
             tail_none="no fanout audit needed",
-            doc_path=_FANOUT_DOC,
+            doc_path=settings.reviewers["fanout"],
             diff=diff,
             claude_runner=runner,
             pr=pr,
@@ -978,7 +995,7 @@ def run_recital(
             mechanism="convention",
             title="Convention check",
             tail_none="no convention check needed",
-            doc_path=_CONVENTION_DOC,
+            doc_path=settings.reviewers["convention"],
             diff=diff,
             claude_runner=runner,
             pr=pr,
@@ -995,23 +1012,14 @@ def run_recital(
         return run_plan_review(diff, claude_runner=claude_runner, pr=pr, commit=commit, branch=branch,
                                rounds=rounds)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as reviewers:
-        reviews = [reviewers.submit(f) for f in (fanout, convention, result, plan)]
-        inventory_section = run_inventory_check(diff, pr=pr, commit=commit, branch=branch)
-        lint_section = run_maintainability_lint(diff, pr=pr, commit=commit, branch=branch)
-        changelog_section = run_changelog_check(diff, pr=pr, commit=commit, branch=branch)
-        licence_section = run_licence_check(diff, pr=pr, commit=commit, branch=branch)
-        methods_audit_section = run_methods_audit_check(diff, pr=pr, commit=commit, branch=branch)
-        fanout_section, convention_section, result_section, plan_section = [r.result() for r in reviews]
-    if test_value is None:
-        test_value_section = f"_{_TEST_VALUE_TITLE}: skipped — not run_"
-    else:
-        try:
-            test_value_section = test_value.result()
-        except Exception as e:   # a broken check must not cost the commit its recital
-            test_value_section = (f"_{_TEST_VALUE_TITLE} (evidence):_\n\n> **{ERROR_MARKER}** — {type(e).__name__}: {e}"
-                                  f"\n\n_{_TEST_VALUE_TITLE}: {ERRORED_TAIL}_")
+    def off(title: str) -> str:
+        return f"_{title}: off — no such reviewer in `recital.json`_"
 
-    return (f"{fanout_section}\n\n{convention_section}\n\n{result_section}\n\n{plan_section}\n\n{inventory_section}\n\n{lint_section}\n\n{changelog_section}"
-            f"\n\n{licence_section}\n\n{methods_audit_section}"
-            f"\n\n{test_value_section}\n\n{recital_stamp(branch, commit)}")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as reviewers:
+        reviews = [reviewers.submit(*((run,) if name in settings.reviewers else (off, title)))
+                   for name, title, run in (("fanout", "Fanout audit", fanout), ("convention", "Convention check", convention),
+                                            ("result", "Result review", result), ("plan", "Plan review", plan))]
+        quick = {c.name: check_section(c) for c in settings.checks if not c.beside_reviewers}
+        review_sections = [r.result() for r in reviews]
+    checked = [quick[c.name] if c.name in quick else sections[c.name].result() for c in settings.checks]
+    return "\n\n".join((*review_sections, *checked, recital_stamp(branch, commit)))

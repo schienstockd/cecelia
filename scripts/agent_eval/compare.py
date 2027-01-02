@@ -213,7 +213,7 @@ def setup(a, generate=None, do_import=None) -> dict:
 def _declared(arm: dict, rec: dict) -> dict | None:
     if arm["tier"] == "synthetic":
         return rec.get("declared")
-    from run_overnight import parse_result_line  # noqa: PLC0415
+    from trace_view import parse_result_line  # noqa: PLC0415
     return parse_result_line((rec.get("trace") or {}).get("finalMessage") or "")
 
 
@@ -244,6 +244,9 @@ def score(a, score_root=None) -> dict:
         row = {"tier": arm["tier"], "brief": arm["brief"], "costUsd": cost}
         if rec.get("rateLimited"):
             out[arm["name"]] = {**row, "scored": False, "why": "stopped by the usage limit"}
+            continue
+        if rec.get("apiError"):
+            out[arm["name"]] = {**row, "scored": False, "why": "cut off by an API server error"}
             continue
         declared = set_brief.map_conclusions(_declared(arm, rec), cmp["qmap"])
         root = pathlib.Path(arm["root"]) if arm["tier"] == "synthetic" else _app_score_root(arm)

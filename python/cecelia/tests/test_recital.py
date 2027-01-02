@@ -25,6 +25,7 @@ Uses the `claude_runner` seam to bypass real subprocess calls — same pattern a
 """
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import tempfile
@@ -693,9 +694,8 @@ class ResultReviewTest(unittest.TestCase):
 
     def test_frontend_code_that_feeds_a_result_is_gated_in(self):
         # Two of the backtest's four bugs were frontend: a task form's defaults and the viewer picker.
-        from cecelia.effectiveness.recital import _RESULT_DOC, result_paths, touched_result_paths
-        doc = (pathlib.Path(__file__).resolve().parents[3] / _RESULT_DOC).read_text(encoding="utf-8")
-        globs = result_paths(doc)
+        from cecelia.effectiveness.recital import repo_result_paths, touched_result_paths
+        globs = repo_result_paths(pathlib.Path(__file__).resolve().parents[3])
         for path in ("frontend/src/tasks/paramValues.ts", "frontend/src/utils/viewerPick.ts",
                      "python/cecelia/utils/coastal_utils.py", "app/src/tasks/segment/coastal.json"):
             self.assertEqual(touched_result_paths(_diff_of(path), globs), [path], path)
@@ -1031,6 +1031,11 @@ class RepeatRoundTest(unittest.TestCase):
         self.repo = pathlib.Path(self._tmp.name) / "repo"
         self.repo.mkdir()
         self._git("init", "-q")
+        said = pathlib.Path(__file__).resolve().parents[3] / "recital.json"   # without one the recital doesn't run
+        (self.repo / "recital.json").write_text(said.read_text(encoding="utf-8"), encoding="utf-8")
+        for doc in json.loads(said.read_text(encoding="utf-8"))["reviewers"].values():
+            (self.repo / doc).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / doc).write_text("the prompt", encoding="utf-8")
         cwd = os.getcwd()
         os.chdir(self.repo)  # `_tree_delta` runs git in the process cwd, as recital does
         self.addCleanup(os.chdir, cwd)

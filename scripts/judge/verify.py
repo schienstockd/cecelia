@@ -395,8 +395,8 @@ def main(argv: list[str] | None = None) -> int:
     if any((done.get("repros") or {}).values()):
         print(f"judge-verify: {sum(done['repros'].values())} edited repro tests checked, {done['repros']['back']} wrong results back")
     if done.get("outside"):
-        print("judge-verify: wrong results the result review never runs on (widen `result-paths` in "
-              "docs/ai-assist/RESULT_REVIEW.md if the file computes results): " + ", ".join(done["outside"]))
+        print("judge-verify: wrong results the result review never runs on (widen `result_paths` in "
+              "recital.json if the file computes results): " + ", ".join(done["outside"]))
     return _judge.limit_exit("judge-verify", done["limited"]) if done["limited"] else 0
 
 

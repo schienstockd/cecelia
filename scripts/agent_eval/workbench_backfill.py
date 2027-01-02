@@ -58,13 +58,14 @@ def _result_json(text: str) -> dict:
 def add_calls(evs: list[dict]) -> list[dict]:
     """Every add call in order: {n, id, ts, setUid, projectUid, entry, section, ok, added, error, files:
     [{file, title}], you, said, finished}. `n` counts every add call (refused ones too); `finished` is
-    false for a call with no later message of yours yet (left for the next run)."""
+    false for a call with no later message or command of yours yet (left for the next run)."""
     results = {e["id"]: e for e in evs if e["kind"] == "result"}
     out: list[dict] = []
     you, user_seen = "", 0
     for e in evs:
-        if e["kind"] == "user":
-            you, user_seen = e["text"], user_seen + 1
+        if e["kind"] in ("user", "generated"):       # a slash command ends the exchange too, but isn't your words
+            you = e["text"] if e["kind"] == "user" else "" if e["label"] else you
+            user_seen += 1
             for c in out:
                 c["finished"] = True if c["_user"] < user_seen else c["finished"]
             continue

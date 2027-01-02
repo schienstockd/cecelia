@@ -202,10 +202,26 @@ def pending(record: dict) -> list[dict]:
     return [it for it in items_of(record) if not (it["kind"] == "work" and by_id[it["ref"]].get("in_hand"))]
 
 
+#: Most bugs one fix session takes. Smaller than `verify.GROUP_MAX` (8), which stays the cap for verify
+#: agents: those cost $0.20-0.75 and either answer or don't, while a fix session has to carry every bug
+#: of its bundle through one recital. Measured over `auto_fix.jsonl` since 1 Dec, the share of fix
+#: sessions that strand a worktree instead of opening a PR climbs with the bundle: 16% at 1-3 bugs, 29%
+#: at 4-5, 55% at 6-8. Bundles of 4-5 still reach a PR 71% of the time, so the cut is above them.
+FIX_GROUP_MAX = 5
+
+
+def _capped(groups: _t.Iterable[_t.Sequence[dict]], most: int) -> _t.Iterator[list[dict]]:
+    """`groups` re-split so none is longer than `most`. `verify.groups` caps at its own `GROUP_MAX`, which is
+    larger, so a group of one file's bugs can arrive whole and overrun a fix bundle on its own."""
+    for g in groups:
+        for i in range(0, len(g), most):
+            yield list(g[i:i + most])
+
+
 def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = ()) -> list[dict]:
     """`items` with work items joined into one `bundle` per fix session: bugs of one cause (`issues.CAUSES`)
     when it has two or more, wherever they are in the app; then those of one area (`areas.issue_area`), at most
-    `verify.GROUP_MAX`, those on one file side by side; in no area, only those that share a file. Bugs whose fix
+    `FIX_GROUP_MAX`, those on one file side by side; in no area, only those that share a file. Bugs whose fix
     waits for the owner (not `backlog.merges_alone`, or in a file `kept_for_owner` names) go in bundles of their own, so their PR holds up no other fix.
     A bundle sits where its first bug was and keeps the work list's order inside; `apart` (bug ids the
     owner split) stay single."""
@@ -220,12 +236,12 @@ def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = 
         for cause in _backlog._issues.CAUSES:
             same = [b for b in rest if b.get("shared_cause") == cause]
             if len(same) > 1:
-                taken += [same[i:i + _verify.GROUP_MAX] for i in range(0, len(same), _verify.GROUP_MAX)]
+                taken += [same[i:i + FIX_GROUP_MAX] for i in range(0, len(same), FIX_GROUP_MAX)]
                 rest = [b for b in rest if b not in same]
-        for g in _verify.groups(rest):
+        for g in _capped(_verify.groups(rest), FIX_GROUP_MAX):
             area = next((b["area"] for b in g if b["area"] != _backlog._issues._areas.OTHER), None)
             had = room.get((area, alone)) if area else None
-            if had is None or len(had) + len(g) > _verify.GROUP_MAX:
+            if had is None or len(had) + len(g) > FIX_GROUP_MAX:
                 had = []
                 taken.append(had)
                 if area:

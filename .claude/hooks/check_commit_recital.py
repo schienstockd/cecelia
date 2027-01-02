@@ -97,7 +97,8 @@ import sys
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "python"))
 from cecelia.effectiveness import OUTCOME_VOCABULARY, append_event, read_events  # noqa: E402
-from cecelia.effectiveness.log import RETIRED_OUTCOMES, unresolved_findings  # noqa: E402
+from cecelia.effectiveness.log import RETIRED_OUTCOMES, SLUG_EVENTS, unresolved_findings  # noqa: E402
+from cecelia.effectiveness.settings import FILE as SETTINGS_FILE, PullRequests, SettingsError, command as _settings_command, load as _load_settings  # noqa: E402
 from cecelia.effectiveness.shell_text import join_continued_lines, mask_heredocs, mask_quoted  # noqa: E402
 from cecelia.effectiveness.recital import (  # noqa: E402
     MARKERS, RESULT_NOT_RUN, SLUG_PATTERN, STAMP_RE, TAGGABLE_ADVISORY, outside_code, recital_body_path,
@@ -169,15 +170,26 @@ _BARE_OUTCOME_TAGS = re.compile(
 )
 
 
+def _command(name: str, where: str | None = None) -> str:
+    """What the author types, as `recital.json` of the project at `where` (default: the one the process is in) names it."""
+    return _settings_command(name, pathlib.Path(where) if where else None)
+
+
+def _filed_with() -> str:
+    """` with <the filing command>`, or "" in a project that has none."""
+    command = _command("file_finding")
+    return f" with {command}" if command else ""
+
+
 def _outcome_help() -> str:
     """Build the help text listing every outcome, so a new vocabulary entry appears here for free."""
-    lines = ["Slug-paired form (from `pixi run recital`):"]
+    lines = [f"Slug-paired form (from {_command('recital')}):"]
     for tag in sorted(_STANDALONE_OUTCOMES):
         lines.append(f"  - `[<slug>: {tag}]`  # e.g. `[fanout-abcd1234: {tag}]`")
     for tag in sorted(_REASON_OUTCOMES - {"filed"}):
         lines.append(f"  - `[<slug>: {tag}: <reason>]`")
-    lines.append("  - `[<slug>: filed: #N]`  # a wrong result ordinary use hits, in a file this branch doesn't change, filed "
-                 "with `pixi run agent-found`")
+    lines.append("  - `[<slug>: filed: #N]`  # a wrong result ordinary use hits, in a file this branch doesn't change, filed"
+                 f"{_filed_with()}")
     lines.append("Legacy bare form (no slug):")
     for tag in sorted(_STANDALONE_OUTCOMES):
         lines.append(f"  - `[{tag}]`")
@@ -190,9 +202,10 @@ def _outcome_help() -> str:
 #: (`cd path && git commit …`), and so do global options (`git -c k=v commit`).
 _GIT_COMMIT_SEGMENT = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+[^\s;&|-]\S*)?)*\s+commit\b" + attribution.SEGMENT_REST)
 
-#: `_run` events the SHA-anchored check considers. A recital run always emits both; findings-
-#: carrying commits must have at least one row with `commit == HEAD-at-hook-time`.
-_RUN_EVENTS = frozenset({"fanout_audit_run", "convention_check_run"})
+#: `_run` events the SHA-anchored check considers; findings-carrying commits must have at least one row
+#: with `commit == HEAD-at-hook-time`. Any reviewer's counts, since a project may run only some
+#: (`recital.json`): each that is on logs a row, also when it had nothing to read.
+_RUN_EVENTS = frozenset({"fanout_audit_run", "convention_check_run", "result_review_run", "plan_review_run"})
 
 _EXIT_ALLOW = 0
 _EXIT_BLOCK = 2  # PreToolUse convention: non-zero = block; stderr shown to Claude.
@@ -219,17 +232,8 @@ def _parse_pairs(command: str) -> list[tuple[str, str, str]]:
 
 def _finding_event_for_slug(slug: str) -> str | None:
     """Map a slug prefix to its `_finding_resolved` event name."""
-    if slug.startswith("fanout-"):
-        return "fanout_audit_finding_resolved"
-    if slug.startswith("conv-"):
-        return "convention_check_finding_resolved"
-    if slug.startswith("result-"):
-        return "result_review_finding_resolved"
-    if slug.startswith("tv-"):
-        return "test_value_finding_resolved"
-    if slug.startswith("plan-"):
-        return "plan_review_finding_resolved"
-    return None
+    name = SLUG_EVENTS.get(slug.partition("-")[0])
+    return f"{name}_finding_resolved" if name else None
 
 
 def _same_change(row: dict, head_sha: str, branch: str | None) -> bool:
@@ -280,7 +284,7 @@ def foreign_stamp(message: str, head_sha: str | None, branch: str | None) -> str
                 f"the message carries recital output for a different change ({m.group(0)}; "
                 f"this commit is {branch or '?'}@{(head_sha or '?')[:12]}). A recital file "
                 "shared with another session gets spliced, and an old body goes stale — re-run "
-                "`pixi run recital` and append the body it saves to "
+                f"{_command('recital')} and append the body it saves to "
                 "`$(git rev-parse --absolute-git-dir)/recital-body.md`. Bypass in emergencies with "
                 "`CECELIA_SKIP_RECITAL_CHECK=1 git commit …`."
             )
@@ -329,8 +333,8 @@ def filed_problem(pairs: list[tuple[str, str, str]], branch: str | None) -> str 
         return None
     no_number = [s for s, r in filed if not re.match(r"#\d+\b", r)]
     if no_number:
-        return (f"`filed` with no issue number: {', '.join(no_number)}. File a wrong result that ordinary use hits with "
-                "`pixi run agent-found`, then tag `[<slug>: filed: #N]`.")
+        return (f"`filed` with no issue number: {', '.join(no_number)}. File a wrong result that ordinary use hits"
+                f"{_filed_with()}, then tag `[<slug>: filed: #N]`.")
     changed = _branch_changed_files()
     if changed is None:
         return None
@@ -441,7 +445,7 @@ def check(command: str) -> str | None:
             return (
                 f"Recital carries {findings} reviewer finding(s) but no matching "
                 f"`_run` row is in the effectiveness log for HEAD {head_sha[:8]}. Run "
-                "`pixi run recital` against the current tree, then retry — a hand-typed "
+                f"{_command('recital')} against the current tree, then retry — a hand-typed "
                 "recital body without a real reviewer invocation is what this check exists "
                 "to catch. After a rebase, re-run recital: the parent SHA changed. "
                 "Bypass in emergencies with `CECELIA_SKIP_RECITAL_CHECK=1 git commit …`."
@@ -543,18 +547,18 @@ def agent_recital_gate(message: str) -> str | None:
         return None
     if not _has_matching_run(head_sha, branch):
         return (f"no recital run is logged for this change (HEAD {head_sha[:8]}, branch "
-                f"{branch or '?'}). Run `pixi run recital` on the staged diff and append its output "
+                f"{branch or '?'}). Run {_command('recital')} on the staged diff and append its output "
                 "— never copy another commit's check trailer. For a throwaway commit (a WIP to "
                 "rebase), `CECELIA_SKIP_RECITAL_CHECK=1 git commit …`.")
     if STAMP_RE.search(message) is None:
         body = recital_body_path()
         where = f"`{body}`" if body else "`$(git rev-parse --absolute-git-dir)/recital-body.md`"
         return ("recital ran for this change, but its body is not in the message (no "
-                f"`_Recital stamp:` line). Append {where} — `pixi run recital` saves its body "
+                f"`_Recital stamp:` line). Append {where} — {_command('recital')} saves its body "
                 "there — to the message and commit again.")
     if RESULT_NOT_RUN.search(message):
         return ("the result review did not run (its reviewer errored, often a usage limit). This "
-                "change touches a result path, so it needs that review. Run `pixi run recital` again "
+                f"change touches a result path, so it needs that review. Run {_command('recital')} again "
                 "once the reviewer can run, and append the new body.")
     return None
 
@@ -689,6 +693,11 @@ def commit_msg_main(message_path: str) -> int:
     """
     if os.environ.get("CECELIA_SKIP_RECITAL_CHECK") == "1" or _in_sequencer_commit():
         return _EXIT_ALLOW
+    try:
+        _load_settings()   # the log's place is in there: unread, every finding would look answered
+    except SettingsError as e:
+        print(f"check_commit_recital: BLOCKED — {e}", file=sys.stderr)
+        return 1
     message = _read_message(message_path)
     reason = agent_recital_gate(message) or check(message) or reviewer_test_gate(message)
     if reason is not None:
@@ -705,11 +714,10 @@ def commit_msg_main(message_path: str) -> int:
 #: Ways a `git commit` command skips or redirects the commit-msg hook.
 _SKIPS_HOOKS = re.compile(r"(?:^|\s)(?:--no-verify|-n)(?=\s|$)|core\.hooksPath")
 
-#: What makes a toplevel "a cecelia checkout": the file `.githooks/commit-msg` execs (this one).
-#: Present in the primary and every worktree, absent from any other repo — a bare `.githooks/`
-#: dir is a common convention elsewhere, so it alone would mis-claim foreign repos. A cecelia
-#: branch from before this hook existed has no git hook to dodge, so allowing it is right too.
-_CECELIA_MARKER = pathlib.Path(".claude") / "hooks" / "check_commit_recital.py"
+#: What makes a toplevel a checkout the recital guards: its settings file, or this hook's own file in a
+#: worktree from before the settings. Any other repo has neither: a bare `.githooks/` dir is a common
+#: convention, so it alone would mis-claim one.
+_RECITAL_MARKERS = (pathlib.Path(SETTINGS_FILE), pathlib.Path(".claude") / "hooks" / "check_commit_recital.py")
 
 #: A `cd` / `cd <dir>` step in `mask_quoted` text — its argument runs to the next separator.
 _CD_STEP = re.compile(r"(?:^|[;&|(\n])\s*cd(?:[ \t]+([^;&|)\n]*))?(?=[;&|)\n]|$)")
@@ -770,10 +778,10 @@ def _commit_target(command: str, start: int, segment: str, cwd: str | None) -> s
     return where
 
 
-def _is_cecelia_checkout(target: str) -> bool:
-    """True if `target` sits inside a cecelia clone or worktree (see `_CECELIA_MARKER`)."""
+def _has_recital(target: str) -> bool:
+    """True if `target` sits inside a clone or worktree with the recital (see `_RECITAL_MARKERS`)."""
     top = _git("rev-parse", "--show-toplevel", cwd=target)
-    return top is not None and (pathlib.Path(top) / _CECELIA_MARKER).is_file()
+    return top is not None and any((pathlib.Path(top) / m).is_file() for m in _RECITAL_MARKERS)
 
 
 def guard(command: str, cwd: str | None) -> str | None:
@@ -793,7 +801,7 @@ def guard(command: str, cwd: str | None) -> str | None:
     for m in itertools.chain(*map(_GIT_COMMIT_SEGMENT.finditer, (command, mask_heredocs(command)))):
         seg = m.group(0)
         target = _commit_target(command, m.start(), seg, cwd)
-        if target is not None and not _is_cecelia_checkout(target):
+        if target is not None and not _has_recital(target):
             continue
         where = cwd if target is None else target
         if _SKIPS_HOOKS.search(seg):
@@ -804,39 +812,43 @@ def guard(command: str, cwd: str | None) -> str | None:
         in_repo = _git("rev-parse", "--git-dir", cwd=where) is not None
         if in_repo and hooks_path != _HOOKS_PATH:
             return (f"the recital git hook isn't active in this clone (`core.hooksPath` is "
-                    f"{hooks_path or 'unset'}, needs `{_HOOKS_PATH}`). Run `pixi run "
-                    "install-git-hooks` once, then retry.")
+                    f"{hooks_path or 'unset'}, needs `{_HOOKS_PATH}`). Run "
+                    f"{_command('install_hooks', where)} once, then retry.")
     return None
 
 
-def _cecelia_targets(pattern: re.Pattern, command: str, cwd: str | None):
+def _recital_targets(pattern: re.Pattern, command: str, cwd: str | None):
     """`(segment, dir)` for each `pattern` segment that runs in a cecelia checkout."""
     for m in pattern.finditer(command):
         target = _commit_target(command, m.start(), m.group(0), cwd)
-        if target is not None and _is_cecelia_checkout(target):
+        if target is not None and _has_recital(target):
             yield m.group(0), target
 
 
 def stamp_commits(command: str, cwd: str | None, event: dict) -> None:
     """Record the calling model for the `commit-msg` hook of each cecelia checkout committed to
     (`claude_attribution`: the git hook's env can't tell a subagent's model from its parent's)."""
-    for _, target in _cecelia_targets(_GIT_COMMIT_SEGMENT, command, cwd):
+    for _, target in _recital_targets(_GIT_COMMIT_SEGMENT, command, cwd):
         attribution.record(event, target)
 
 
 def _pr_segments(command: str, cwd: str | None):
-    """`(segment, dir, offset)` for each PR-writing segment that acts on this repo: run in a cecelia checkout,
-    or naming its GitHub repo with `-R` from anywhere. `dir` is None when the text doesn't pin it down."""
-    own = None
+    """`(segment, dir, offset, project)` for each PR-writing segment that acts on a repo with the recital: run in
+    its checkout, or naming its GitHub repo with `-R`: the one the command runs in, or this hook's own from
+    anywhere. `dir` is None when the text doesn't pin it down; `project` is where its rules are read."""
+    slugs = None
     for m in attribution.GH_PR_SEGMENT.finditer(command):
         seg, repo = _close_paren(m.group(0)), attribution.repo_flag(m.group(0))
         target = _commit_target(command, m.start(), seg, cwd)
         if repo:
-            own = own or origin_slug(str(_REPO_ROOT)) or ""
-            if repo.lower() == own.lower():
-                yield seg, target, m.start()
-        elif target is None or _is_cecelia_checkout(target):
-            yield seg, target, m.start()
+            if slugs is None:
+                known = ([cwd] if cwd and _has_recital(cwd) else []) + [str(_REPO_ROOT)]
+                slugs = [((origin_slug(d) or "").lower(), d) for d in known]
+            project = next((d for slug, d in slugs if slug == repo.lower()), None)
+            if project:
+                yield seg, target, m.start(), project
+        elif target is None or _has_recital(target):
+            yield seg, target, m.start(), target or cwd
 
 
 def _close_paren(segment: str) -> str:
@@ -868,7 +880,7 @@ def read_guard(command: str, cwd: str | None) -> str | None:
     The guard runs first, so a file an earlier step writes would be judged by what was there before it. A segment inside
     quoted text or a heredoc (a search for `gh pr create`, a doc) is not a command and passes."""
     shown = mask_quoted(command)
-    found = [(*x, attribution._PULLS_ENDPOINT) for x in _pr_segments(command, cwd)]
+    found = [(*x[:3], attribution._PULLS_ENDPOINT) for x in _pr_segments(command, cwd)]
     found += [(*x, attribution.REPLY_ENDPOINT) for x in _reply_segments(command, cwd)]
     for seg, target, at, endpoint in found:
         if not shown.startswith("gh", at):
@@ -888,10 +900,18 @@ def read_guard(command: str, cwd: str | None) -> str | None:
     return None
 
 
+def _pr_rules(target: str | None) -> PullRequests:
+    """What the project at `target` asks of a PR description; the defaults when its file can't be read."""
+    try:
+        return _load_settings(pathlib.Path(target) if target else None).pull_requests
+    except SettingsError:
+        return PullRequests()
+
+
 def length_guard(command: str, cwd: str | None) -> str | None:
     """None to allow, else how far over the limit this PR description is (`pr_length`)."""
-    for seg, target, _ in _pr_segments(command, cwd):
-        reason = pr_length.problem(attribution._body(seg, target or cwd or os.getcwd()))
+    for seg, target, _, project in _pr_segments(command, cwd):
+        reason = pr_length.problem(attribution._body(seg, target or cwd or os.getcwd()), _pr_rules(project))
         if reason is not None:
             return reason
     return None
@@ -901,7 +921,7 @@ def pr_footer_guard(command: str, cwd: str | None, event: dict) -> str | None:
     """None to allow, else why this `gh pr create|edit` / `gh api …/pulls` body doesn't name the
     model writing it."""
     stamp = None
-    for seg, target, _ in _pr_segments(command, cwd):
+    for seg, target, _, _ in _pr_segments(command, cwd):
         stamp = stamp if stamp is not None else attribution.caller_stamp(event)
         reason = attribution.pr_body_problem(seg, target or cwd or os.getcwd(), stamp)
         if reason is not None:
@@ -912,8 +932,8 @@ def pr_footer_guard(command: str, cwd: str | None, event: dict) -> str | None:
 def leftover_guard(command: str, cwd: str | None) -> str | None:
     """None to allow, else which lines of this `gh pr create|edit` / `gh api …/pulls` body say a
     defect was left unfixed without naming its issue, slug or reason (`pr_leftovers`)."""
-    for seg, target, _ in _pr_segments(command, cwd):
-        reason = leftovers.problem(attribution._body(seg, target or cwd or os.getcwd()))
+    for seg, target, _, project in _pr_segments(command, cwd):
+        reason = leftovers.problem(attribution._body(seg, target or cwd or os.getcwd()), _pr_rules(project))
         if reason is not None:
             return reason
     return None
@@ -923,7 +943,7 @@ def record_requests(command: str, cwd: str | None, event: dict) -> None:
     """Record the ask behind each `gh pr create` into a cecelia checkout in the request ledger's
     local store (`claude_attribution.record_request`). Never blocks: any error is swallowed."""
     try:
-        for seg, target, _ in _pr_segments(command, cwd):
+        for seg, target, _, _ in _pr_segments(command, cwd):
             if target is not None:
                 attribution.record_request(seg, target, event)
     except Exception:  # noqa: BLE001 — fail open

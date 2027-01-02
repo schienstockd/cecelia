@@ -1870,7 +1870,7 @@ class AutoMergeTest(_AutoFixture):
                           *((f, "the judge's own tooling") for f in (
                               "scripts/judge/older.py", "scripts/judge/backlog.py", "scripts/recital.py", "scripts/judge/verify.py",
                               "python/cecelia/effectiveness/recital.py", "python/cecelia/effectiveness/night.py",
-                              ".claude/hooks/check_commit_recital.py", ".githooks/commit-msg", "docs/ai-assist/RESULT_REVIEW.md"))):
+                              ".claude/hooks/check_commit_recital.py", ".githooks/commit-msg", "docs/ai-assist/RESULT_REVIEW.md", "recital.json"))):
             with self.subTest(path=path):
                 self.assertEqual(self.rv._backlog.kept_for_owner(["docs/UI.md", path]), f"it touches {path} ({why})")
         self.assertEqual(self.rv._backlog.kept_for_owner(["frontend/src/components/A.vue", "app/test/suite/x.jl"]), "")
@@ -2004,14 +2004,14 @@ class ExpireTest(_AutoFixture):
     NOW = time.time()   # the files git_tree writes are new: as old as this, for `age_files=False`
     OLD = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 45 * 86400))
 
-    def stranded(self, ts=OLD, age_files=True):
+    def stranded(self, ts=OLD, age_files=True, reason="Stopped before the PR: …"):
         tree = self.git_tree()
         if age_files:   # the changed file, as old as the row
             then = self.NOW - 40 * 86400
             os.utime(tree / "a.py", (then, then))
         b = self.record["bugs"][0]
         self.rv.append_auto({"record": self.record["date"], "ref": b["id"], "key": b["key"], "outcome": "left",
-                             "reason": "Stopped before the PR: …", "pr_url": "", "tree": str(tree),
+                             "reason": reason, "pr_url": "", "tree": str(tree),
                              "stage": "staged"}, self.auto)
         rows = [json.loads(ln) for ln in self.auto.read_text(encoding="utf-8").splitlines()]
         rows[-1]["ts"] = ts
@@ -2087,6 +2087,28 @@ class ExpireTest(_AutoFixture):
                                      text=True, encoding="utf-8", check=True).stdout.strip()
             (pathlib.Path(git_dir) / "locked").write_text("mine\n", encoding="utf-8")   # what `git worktree lock` writes
             self.assertTrue(self.in_use(tree))
+
+    def test_a_fix_held_by_a_protected_test_is_removed_but_stays_the_owners(self):
+        """It touched no `PROTECTED` file, so only its stop says a later run would stop there again: the
+        repro guard refuses the commit whoever runs it. Both wordings count, and each sits inside a
+        longer reason, so a prefix match would miss them."""
+        for said in (f"Stopped before the PR: {self.af.NEEDS_OWNER}: `app/test/suite/x.jl` holds the repro.",
+                     "Stopped before the PR: `git commit` failed: check_commit_recital: BLOCKED — This "
+                     "commit changes the result review's own test: - `app/test/suite/x.jl`"):
+            with self.subTest(said=said[:60]):
+                self.setUp()
+                tree = self.stranded(reason=said)
+                gone, out = self.expire()
+                self.assertEqual(gone, [tree.name])
+                row = self.last_tried()["fanout-b1"]
+                self.assertEqual(row["outcome"], "left")         # not `expired`: not back in the queue
+                self.assertIn("result-review repro", row["reason"])
+                self.assertIn("stays yours", out)
+                self.assertEqual(self.taken(), [])
+
+    def test_an_ordinary_stop_is_not_read_as_one_the_owner_must_lift(self):
+        self.assertFalse(self.af.needs_owner("Stopped before the PR: its diff still changed after recital round 2."))
+        self.assertTrue(self.af.needs_owner(f"Stopped before the PR: {self.af.NEEDS_OWNER}: `a.jl`."))
 
     def test_a_fenced_fix_is_removed_but_stays_the_owners(self):
         tree = self.stranded()

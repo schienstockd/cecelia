@@ -316,6 +316,12 @@ class BackfillTest(unittest.TestCase):
         t.you("thanks")
         self.assertEqual(self.run_on(t)["sections"], 1)
 
+    def test_a_slash_command_ends_the_exchange_but_is_never_quoted_as_yours(self):
+        command = "<command-message>workbench-backfill</command-message>\n<command-name>/workbench-backfill</command-name>"
+        t = Transcript().you("go").add(["a/h.png"]).you(command).add(["a/i.png"]).you("<bash-input>ls</bash-input>")
+        calls = wb.add_calls(wb.cr.events(str(t.write(self.tmp))))
+        self.assertEqual([(c["you"], c["finished"]) for c in calls], [("go", True), ("", True)])
+
     def test_nothing_to_backfill_makes_no_entry(self):
         other = self.api.entry("Threshold", "### s01 · q\n")
         t = Transcript().you("go").add(["a/x.png"], added=["U1"], entry=other, section="s01").you("next")

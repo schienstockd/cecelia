@@ -16,7 +16,8 @@ import subprocess
 import tempfile
 import uuid
 
-from cecelia.effectiveness.claude_cli import limit_resets_at, rate_limit, synthetic_limit, with_reset
+from cecelia.effectiveness.claude_cli import (limit_resets_at, rate_limit, server_error, synthetic_limit,
+                                             with_reset)
 from cecelia.effectiveness.state import scenario_vault_dir
 
 #: The keyring's, ssh-agent's and gpg-agent's sockets (Linux): out of Bash's reach.
@@ -178,6 +179,9 @@ class StreamSignals:
     #: The CLI's message when the run ended on the account's usage limit (`claude_cli.rate_limit`):
     #: the run was cut short by quota, so what it left is not the agent's result.
     rate_limited: str | None = None
+    #: The CLI's message when the run's last word is a server error (`claude_cli.server_error`), None when
+    #: the agent went on after it: cut short too.
+    api_error: str | None = None
 
 
 def tool_uses(ev: dict) -> list[dict]:
@@ -199,8 +203,8 @@ def _texts(ev: dict) -> list[str]:
 def parse_stream_json(stdout: str) -> StreamSignals:
     """Every `tool_use` block and text in order, plus the terminal `result` event's cost, turns, text and
     whether it was a usage-limit refusal (the CLI's `<synthetic>` limit turn when no result came), with
-    the refusal's exact reset appended when the stream carried one (`with_reset`). A malformed line is
-    counted in `parse_errors` and skipped."""
+    the refusal's exact reset appended when the stream carried one (`with_reset`), or a server error
+    (`api_error`). A malformed line is counted in `parse_errors` and skipped."""
     sig = StreamSignals()
     resets = None
     for line in stdout.splitlines():
@@ -218,6 +222,8 @@ def parse_stream_json(stdout: str) -> StreamSignals:
         sig.texts += _texts(ev)
         resets = limit_resets_at(ev) or resets
         sig.rate_limited = sig.rate_limited or synthetic_limit(ev)   # a run cut off with no result event
+        if ev.get("type") == "result" or (ev.get("type") == "assistant" and not ev.get("parent_tool_use_id")):
+            sig.api_error = server_error(ev)
         if ev.get("type") == "result":
             sig.cost_usd = float(ev.get("total_cost_usd") or 0.0)
             sig.turns += int(ev.get("num_turns") or 0)   # counted afresh per result event; the cost is a total

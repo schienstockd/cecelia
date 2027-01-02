@@ -38,7 +38,12 @@ import re
 import threading
 import typing as _t
 
+from . import settings
+
 SCHEMA_VERSION = 1
+
+#: The project's own checks, from `recital.json`. Read once: a process stays in one project.
+_CHECKS = settings.declared_checks()
 
 #: The full closed event taxonomy from docs/todo/EFFECTIVENESS_LOG_PLAN.md §Event taxonomy.
 #: `_finding_resolved` variants added by FINDINGS_EMISSION_PLAN.md P3 — written by the commit
@@ -77,16 +82,6 @@ EVENT_TYPES = frozenset({
     "plan_review_finding",
     "plan_review_finding_resolved",
     "plan_review_advisory",
-    #: Test value check — mechanical recital step (`test_value.py`, TEST_VALUE_PLAN.md → P4): the
-    #: change's added tests run on the code before it (`passes on base`), mutants on its changed
-    #: result lines (`untested`), and a `fix/*` rendering change with no browser test (`no browser
-    #: test`). `_run` payload: `on_base` ({"py"|"jl"|"fe": failed}, `unjudged`), `mutated` (per file:
-    #: results, survived, note), `no_browser_test`, `findings`, `duration_s`, `errors`. `_finding` = one
-    #: bullet (outcome tag required). Answered at the commit; read afterwards
-    #: only by the P4 review.
-    "test_value_run",
-    "test_value_finding",
-    "test_value_finding_resolved",
     "ratchet_hit",
     "human_override",
     "retrospective_miss",
@@ -97,12 +92,6 @@ EVENT_TYPES = frozenset({
     #: no emitter yet — target: post-2026-10-24 when four weeks of _finding_resolved data
     #: have accumulated and the burden trend becomes readable.
     "attention_tick",
-    #: Inventory check — mechanical (not a reviewer subagent) third recital step: warns when
-    #: the staged diff adds a shared file no `docs/inventory/*.md` names, or a route missing
-    #: from `docs/API.md`. Payload: `new_shared_files`, `new_routes`, `warnings_emitted`,
-    #: `files` + `routes` (what was warned), `duration_s`. See
-    #: `python/cecelia/effectiveness/inventory_coverage.py`.
-    "inventory_coverage_run",
     #: A platform error an unattended agent run hit — a tool error or a backend error in the run's
     #: window (`scripts/agent_eval/run_findings.py`). The nightly intake files them as issues, one per
     #: `key` (`agent_found.file_logged`). Payload: `key` ("run-" + 10 hex), `tool`, `error`, `desc`, `run` (the run's directory
@@ -132,25 +121,6 @@ EVENT_TYPES = frozenset({
     #: `line`, `marker`, `desc`, `older` (shown to predate the fix), `how`, `command`, `output`, `base`; `why` when it
     #: isn't. A second row of an older one says where it went: `issue`, or `dropped` with the reason.
     "base_check",
-    #: Maintainability lint — mechanical fourth recital step: warns when the staged diff pushes a
-    #: task file past 200 lines or adds incident history to a source comment. Payload:
-    #: `files_checked`, `warnings_emitted`, `findings` (check / path / line / detail),
-    #: `duration_s`. See `python/cecelia/effectiveness/maintainability_lint.py`.
-    "maintainability_lint_run",
-    #: Changelog check — mechanical recital step: warns when the staged diff changes a task default
-    #: and neither the diff nor the branch touched CHANGELOG.md. Payload: `defaults_changed`,
-    #: `warnings_emitted`, `changelog_noted`, `findings` (path / line / old / new / key),
-    #: `duration_s`. See `python/cecelia/effectiveness/changelog_check.py`.
-    "changelog_check_run",
-    #: Licence check — mechanical recital step: when the staged diff touches a lockfile, lists the new
-    #: or relicensed packages whose licence isn't plainly GPL-3+ compatible. Payload: `lockfiles`,
-    #: `packages_checked`, `warnings_emitted`, `findings` (path / name / kind / version / licence /
-    #: verdict), `duration_s`. See `python/cecelia/effectiveness/licence_check.py`.
-    "licence_check_run",
-    #: Methods audit check — mechanical recital step: names the methods audits whose hashed input the
-    #: staged diff changes. Payload: `audits_checked`, `warnings_emitted`, `findings` (task / path /
-    #: refs), `duration_s`. See `python/cecelia/effectiveness/methods_audit_check.py`.
-    "methods_audit_check_run",
     #: Retired 2026-09-30 (replaced by `inventory_coverage_run`); no emitter. Kept so the rows
     #: already in the log stay valid members of the closed taxonomy.
     "citation_currency_run",
@@ -160,11 +130,14 @@ EVENT_TYPES = frozenset({
     "claude_md_eval_pass",
     "claude_md_eval_suite",
     "claude_md_eval_ablation",
-})
+    #: The project's own checks (`settings.Check`): each says what its `_run` row carries in its module.
+}) | {f"{c.name}_{row}" for c in _CHECKS
+      for row in ("run", *(("finding", "finding_resolved") if c.markers else ()))}
 
 #: A finding slug as recital's `_slug` writes it — the one grammar recital, the commit hook and the
 #: maintainability lint's repro-marker check match on.
-SLUG_PATTERN = r"(?:fanout|conv|result|tv|plan)-[0-9a-f]{8}"
+SLUG_EVENTS = {**settings.REVIEWER_SLUGS, **{c.slug: c.name for c in _CHECKS if c.slug}}   # prefix → what its rows start with
+SLUG_PATTERN = rf"(?:{'|'.join(SLUG_EVENTS)})-[0-9a-f]{{8}}"
 
 #: The comment a committed result-review repro carries (`docs/ai-assist/RESULT_REVIEW.md`). The commit
 #: hook guards a file by it; the maintainability lint flags a marker this won't match.
@@ -197,8 +170,6 @@ OUTCOME_DISPLAY_ORDER: tuple[str, ...] = (
     "unresolved",
     "no_outcome",
 )
-
-_DEFAULT_LOG_PATH = "~/.cecelia-effectiveness/events.jsonl"
 
 
 class LogPathError(RuntimeError):
@@ -236,11 +207,11 @@ def is_errored_run(payload: dict) -> bool:
 
 
 def default_log_path() -> pathlib.Path:
-    """Log-file path — env var `CECELIA_EFFECTIVENESS_LOG` if set, else `~/.cecelia-effectiveness/events.jsonl`.
+    """Log-file path — env var `CECELIA_EFFECTIVENESS_LOG` if set, else `log` in `recital.json`.
 
     Returns a `pathlib.Path`. The file may not exist yet; caller doesn't need to check.
     """
-    raw = os.environ.get("CECELIA_EFFECTIVENESS_LOG") or _DEFAULT_LOG_PATH
+    raw = os.environ.get("CECELIA_EFFECTIVENESS_LOG") or settings.load().log
     return pathlib.Path(raw).expanduser()
 
 
@@ -342,11 +313,8 @@ def read_events(log_path: pathlib.Path | None = None) -> _t.Iterator[dict]:
 
 
 #: Per-finding rows the recital writes, and the rows the commit hook writes when a slug is tagged.
-FINDING_EVENTS = frozenset({"fanout_audit_finding", "convention_check_finding", "result_review_finding",
-                            "test_value_finding", "plan_review_finding"})
-RESOLVED_EVENTS = frozenset({"fanout_audit_finding_resolved", "convention_check_finding_resolved",
-                             "result_review_finding_resolved", "test_value_finding_resolved",
-                             "plan_review_finding_resolved"})
+FINDING_EVENTS = frozenset(f"{name}_finding" for name in SLUG_EVENTS.values())
+RESOLVED_EVENTS = frozenset(f"{event}_resolved" for event in FINDING_EVENTS)
 
 
 def latest_resolutions_by_slug(events: _t.Iterable[dict],

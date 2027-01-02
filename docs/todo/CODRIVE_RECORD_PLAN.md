@@ -35,7 +35,12 @@ get this ([`AGENT_RUN_REVIEW_PLAN.md`](AGENT_RUN_REVIEW_PLAN.md)); co-driven ses
    session can't leave out the step that went wrong.
 3. **One section per exchange** — your message, then what Claude read, pointed at, wrote and said
    until your next message. Not per action: the observer mostly reads and points, so the unit that
-   carries meaning is the exchange. A shared capture is its own section.
+   carries meaning is the exchange. A shared capture is its own section. A slash command that
+   prompts Claude (`/gate-review`), a brief code wrote or a headless run's prompt is not your message
+   (`request_block`, as in the request ledger): what it led to is a `command` section headed by its name.
+   What Claude Code handles itself (`/model`, a `!` shell line) stays in the exchange around it (an old
+   transcript that kept `/compact` as plain text can't be told apart, and opens one); with none
+   open, the calls after it get a `command` section of their own.
 4. **Only exchanges that touched Cecelia become sections** — a Cecelia tool call (`cecelia-observer`,
    `cecelia-autonomous`), a shared capture, or a `#fix`. Coding in the same session is counted in the
    header, not shown.

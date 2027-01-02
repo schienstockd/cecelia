@@ -38,7 +38,7 @@ Lessons:
    run row, finding rows, and outcome tags. There is no separate system.
 2. **Per commit**, but only when the staged diff touches a result path (Decision 3), and skipped on
    a re-round when the staged diff is unchanged.
-3. **Result paths** live in one list in `RESULT_REVIEW.md`, seeded from `HARDENING_SURFACES.md`, plus
+3. **Result paths** live in one list (`result_paths` in `recital.json`), seeded from `HARDENING_SURFACES.md`, plus
    the frontend code that feeds a result: task forms and param seeding, pickers, viewer selection.
 4. **Input:** the staged diff and a one-line claim. The claim is the commit subject, marked
    unverified. The author's reasoning is withheld. The reviewer must check every caller, not just
@@ -60,7 +60,7 @@ Lessons:
 **P1: mechanism**
 - `recital.py`: the `result_review` reviewer, path gate and diff-hash skip.
 - Events: `result_review_run` / `_finding` / `_advisory`.
-- `docs/ai-assist/RESULT_REVIEW.md`: prompt, mechanism and path list.
+- `docs/ai-assist/RESULT_REVIEW.md`: prompt and mechanism. The path list is in `recital.json`.
 - Hook: outcome tags for `reproduced`.
 - `scripts/judge/bugs.py`: `"result"` as a sweep source.
 - Root `CLAUDE.md` *Git & commits*, `GOVERNANCE_INDEX.md`, `EFFECTIVENESS_METHODOLOGY.md`.

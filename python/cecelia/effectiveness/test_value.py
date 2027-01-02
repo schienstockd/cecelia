@@ -27,7 +27,7 @@ equivalent (it changes nothing a caller can see). The tag says which; the reason
 two-week review reads (TEST_VALUE_PLAN.md → P4). Nothing looks at either again after
 the commit: a test gap is answered there.
 
-`run_test_value_check` is what recital calls; it runs in a thread beside the reviewers. The
+`run_test_value_check` is what recital calls (`checks` in `recital.json`); it runs in a thread beside the reviewers. The
 subprocess seams (`on_base`, `mutate`) are injectable, so tests never start Julia or mutmut.
 """
 from __future__ import annotations
@@ -49,10 +49,10 @@ import typing as _t
 
 from .git_context import FileDiff, git_dir, git_output, parse_diff, repo_root
 from .log import append_event
+from .settings import Settings
 from cecelia.utils.atomic_io import write_json_atomic
 from cecelia.utils.proc_tree import run_tree
 
-MECHANISM = "test_value"
 TITLE = "Test value"
 PASSES_ON_BASE = "passes on base"
 UNTESTED = "untested"
@@ -232,9 +232,10 @@ def _head_text(root: pathlib.Path, path: str) -> str:
 
 
 def _export_head(root: pathlib.Path, trees: _t.Sequence[str], dest: pathlib.Path) -> None:
-    """`trees` as they are at HEAD, under `dest`; every other top-level entry of the checkout linked in
+    """`trees` as they are at HEAD, under `dest` (one the change adds isn't there); every other top-level entry of the checkout linked in
     (fixtures, configs), `.git` and `.pixi` excepted. What both on-base runs stand on."""
-    tar = subprocess.run(["git", "archive", "--format=tar", "HEAD", *trees], cwd=root,
+    there = (git_output("ls-tree", "--name-only", "HEAD", cwd=str(root)) or "").splitlines()
+    tar = subprocess.run(["git", "archive", "--format=tar", "HEAD", *(t for t in trees if t in there)], cwd=root,
                          capture_output=True, check=True).stdout
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
         t.extractall(dest, filter="data")
@@ -244,7 +245,8 @@ def _export_head(root: pathlib.Path, trees: _t.Sequence[str], dest: pathlib.Path
 
 
 #: The trees a Python on-base run takes from HEAD; the rest of the checkout is linked in.
-_BASE_TREES = ("python", "app", "scripts")
+#: The hooks and the settings file too: both match the `python/` they were committed with.
+_BASE_TREES = ("python", "app", "scripts", ".claude", "recital.json")
 
 
 def _run_capped(cmd: _t.Sequence[str], timeout: float, **kw) -> subprocess.CompletedProcess:
@@ -259,7 +261,7 @@ def _run_capped(cmd: _t.Sequence[str], timeout: float, **kw) -> subprocess.Compl
 def python_on_base(root: pathlib.Path, tests: dict[str, list[str]], staged: _t.Callable[[str], str],
                    timeout: float = ON_BASE_CAP_S) -> bool:
     """True when at least one of `tests` fails (or cannot import) on HEAD's code. HEAD's `python/`,
-    `app/` and `scripts/` are exported (tests load `scripts/` modules by path, so a linked one would be
+    `app/`, `scripts/`, `.claude/` and `recital.json` are exported (tests load `scripts/` and hook modules by path, so a linked one would be
     the change's); the staged test files go on top; the rest of the checkout is linked in, since tests
     find fixtures three levels above their file."""
     with tempfile.TemporaryDirectory(prefix="test_value_base_") as tmp:
@@ -274,8 +276,9 @@ def python_on_base(root: pathlib.Path, tests: dict[str, list[str]], staged: _t.C
 
 
 #: The trees a frontend on-base run takes from HEAD (`scripts/` for `lib/chromium.mjs`, which the
-#: browser config imports); the rest of the checkout is linked in, `frontend/node_modules` among it.
-_FE_BASE_TREES = ("frontend", "scripts")
+#: browser config imports; `app/` and `user-docs/` for the task specs and pages tests import); the rest of the
+#: checkout is linked in, `frontend/node_modules` among it.
+_FE_BASE_TREES = ("frontend", "scripts", "app", "user-docs")
 
 
 def _vitest(cwd: pathlib.Path, files: _t.Sequence[str], config: str | None = None,
@@ -291,7 +294,7 @@ def _vitest(cwd: pathlib.Path, files: _t.Sequence[str], config: str | None = Non
 def frontend_on_base(root: pathlib.Path, tests: _t.Sequence[str], staged: _t.Callable[[str], str],
                      timeout: float = ON_BASE_CAP_S) -> bool:
     """True when at least one of the vitest files `tests` fails (or cannot import) on HEAD's code. HEAD's
-    `frontend/` and `scripts/` are exported and the staged test files go on top; `node_modules` and the
+    `_FE_BASE_TREES` are exported and the staged test files go on top; `node_modules` and the
     rest of the checkout are linked in. Browser tests need a browser config at HEAD: a change that adds
     the harness itself `CannotJudge`."""
     with tempfile.TemporaryDirectory(prefix="test_value_base_") as tmp:
@@ -575,11 +578,18 @@ def run_test_value_check(
     pr: str | None = None,
     commit: str | None = None,
     branch: str | None = None,
-    on_base_timeout: float | None = None,
+    settings: Settings | None = None,
+    options: _t.Mapping[str, _t.Any] | None = None,
 ) -> str:
-    """Run both checks on the staged diff, emit `test_value_run` + one `test_value_finding` per bullet,
-    return the markdown section. `on_base_timeout`: the on-base round's total budget (default `ON_BASE_CAP_S`)."""
-    from .recital import Finding, _parse_findings, _inject_slugs, is_result_path  # recital imports this module
+    """Run the checks on the staged diff, emit `test_value_run`, return the markdown section; the recital logs its
+    bullets as findings. `settings` says which files are result paths. `options["on_base_timeout"]`: the
+    on-base round's total budget in seconds (default `ON_BASE_CAP_S`).
+
+    The row's payload: `on_base` ({"py"|"jl"|"fe": failed}, `unjudged`), `mutated` (per file: results, survived,
+    note), `mutation_timeout`, `no_browser_test`, `findings`, `duration_s`, `errors`."""
+    from .recital import is_result_path
+    on_base_timeout = (options or {}).get("on_base_timeout")
+    result_globs = result_globs or (settings.result_paths if settings else ())
     start = time.monotonic()
     root = root or repo_root()
     files = parse_diff(diff)
@@ -625,18 +635,13 @@ def run_test_value_check(
             errors.append(f"mutation: {type(e).__name__}: {e}")
 
     text = "\n".join(bullets)
-    findings: list[Finding] = _parse_findings(text, MECHANISM)
-    for f in findings:
-        append_event("test_value_finding",
-                     {"file": f.file, "line": f.line, "desc": f.desc, "slug": f.slug, "marker": f.marker},
-                     pr=pr, commit=commit, branch=branch)
-    payload.update(duration_s=round(time.monotonic() - start, 2), findings=len(findings),
+    payload.update(duration_s=round(time.monotonic() - start, 2), findings=len(bullets),
                    **({"errors": errors} if errors else {}))
     append_event("test_value_run", payload, pr=pr, commit=commit, branch=branch)
 
     if not added and "mutated" not in payload and "mutation_timeout" not in payload and not errors and not browser:
         return f"_{TITLE}: skipped — no added tests with a source change, no result path_"
-    body = "\n\n".join(x for x in (_inject_slugs(text, MECHANISM) if text else "", *notes,
+    body = "\n\n".join(x for x in (text, *notes,
                                    *(f"> **test value check error** — {e}" for e in errors)) if x)
     tail = "run" + ("" if bullets or "mutation_timeout" in payload else " — nothing flagged")
     return (f"_{TITLE} (evidence):_\n\n{body}\n\n_{TITLE}: {tail}_" if body else f"_{TITLE}: {tail}_")

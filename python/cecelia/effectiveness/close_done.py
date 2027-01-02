@@ -13,6 +13,9 @@ work list. After one that `pixi run judge-review` opened, its queue shows the ne
 Closing is SIGTERM to the `claude` process: it ends as on `/exit`, the terminal is back at its shell, and
 `claude --resume <id>` opens the conversation again. Text typed but not sent is lost: nothing outside the window shows it.
 
+`end_session` is the same end said by hand, on any session, whatever it is doing: `d` on its row in the work list
+(`work_view`). The rules above are what a script may decide alone; the maintainer needs none of them.
+
 Runs in every tick of the night scheduler (`night.main`), day and night. `pixi run close-done` prints what it would close.
 """
 from __future__ import annotations
@@ -24,12 +27,14 @@ import os
 import pathlib
 import re
 import signal
+import subprocess
 import sys
 import time
 import typing as _t
 
 from cecelia.effectiveness import park, work
 from cecelia.effectiveness.auto_run import parse_time
+from cecelia.effectiveness.claude_cli import resolve_claude_bin
 from cecelia.effectiveness.claude_sessions import (Session, live_sessions, local_command, proc_start,
                                                    session_file_meta, session_transcripts, typed_by_a_person)
 from cecelia.effectiveness.git_context import merged_prs_since, origin_slug, pr_url_state, recent_prs
@@ -124,12 +129,15 @@ def why_done(s: Session, *, now: _dt.datetime, records: _t.Sequence[dict], notes
 
 
 def close_window(s: Session, home: pathlib.Path | None = None, proc: pathlib.Path = _PROC,
-                 kill: _t.Callable[[int, int], None] = os.kill) -> bool:
+                 kill: _t.Callable[[int, int], None] = os.kill, *, busy: bool = False) -> bool:
     """End the window's `claude`: whether it has ended. Its session file is read again first: it may have been typed in,
-    or its pid may be another program's by now."""
+    or its pid may be another program's by now. `busy` ends one mid-turn too — only for an end the maintainer
+    asked for (`end_session`); the pid is still checked, so it can never be another program's."""
     meta = session_file_meta(s.session_id, home) or {}
     started = str(meta.get("procStart"))
-    if meta.get("pid") != s.pid or meta.get("status") != "idle" or proc_start(s.pid, proc) != started:
+    if meta.get("pid") != s.pid or proc_start(s.pid, proc) != started:
+        return False
+    if not busy and meta.get("status") != "idle":
         return False
     try:
         kill(s.pid, signal.SIGTERM)
@@ -141,6 +149,49 @@ def close_window(s: Session, home: pathlib.Path | None = None, proc: pathlib.Pat
             return False
         time.sleep(0.2)
     return True
+
+
+class Ended(_t.NamedTuple):
+    """What `end_session` did with the session."""
+    stopped: bool   # nothing runs it any more
+    how: str        # what happened to what ran it, for the line the console shows
+
+
+def end_session(session_id: str, *, run: park.Runner = subprocess.run, home: pathlib.Path | None = None,
+                proc: pathlib.Path = _PROC, kill: _t.Callable[[int, int], None] = os.kill,
+                folder: pathlib.Path | None = None, parked: pathlib.Path | None = None) -> Ended:
+    """End a session the maintainer is done with, whatever it is doing. Three things hold a session, and each
+    would bring its row back on its own, so all three go: what runs it is stopped (a background run, a window
+    mid-turn too), its park record is closed so no release or resume starts it again, and its work note says
+    `FINISHED`, which no reading of it can undo. The conversation stays: `claude --resume <id>`.
+
+    All of it happens or none of it: the record is closed and the end noted only once nothing runs the session —
+    which includes where liveness cannot be read at all (no `/proc`) — so a `d` that could not stop it leaves
+    everything as it was and its row on the list. A hidden row whose session can still act is the state this verb
+    exists to end. `Ended.stopped` says which it was; `how` says what happened. The end lapses of itself if the
+    session is brought back later (`work.follow_ends`)."""
+    running = live_sessions(home, proc)
+    live = next((s for s in running or () if s.session_id == session_id), None)
+    if running is None:
+        stopped, how = False, "could not tell what runs it"   # no `/proc` to read: macOS, Windows
+    elif live is None:
+        stopped, how = True, "nothing was running it"
+    elif live.bg:
+        claude = resolve_claude_bin()
+        short = next((str(a["id"]) for a in park.background_agents(run) or () if a.get("id")
+                      and a.get("sessionId") == session_id), None)
+        stopped = bool(claude and short and park.stop_run(short, claude, run))
+        how = "stopped its background run" if stopped else "its background run did not stop"
+    else:
+        stopped = close_window(live, home, proc, kill, busy=True)
+        how = "closed its window" if stopped else "its window did not close"
+    if stopped:
+        park.unpark(session_id, parked)
+        # to the microsecond: `follow_ends` weighs this against transcript times, which carry fractions of a
+        # second, and a whole second rounded down would read the session's last word as said after the end
+        work.save_note(f"session-{session_id}",
+                       {work.FINISHED: _dt.datetime.now().astimezone().isoformat()}, folder)
+    return Ended(stopped, how)
 
 
 def close_done(*, dry: bool = False, out: _t.TextIO = sys.stdout, now: _dt.datetime | None = None,

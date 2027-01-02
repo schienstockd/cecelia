@@ -1,6 +1,6 @@
 # Work list — the recital console as the front door to every piece of work
 
-**Status:** P0 run and P1 built (2026-12-30), after the maintainer's go-ahead on the full trial log; P2 built (2026-12-31). What
+**Status:** P0 run and P1 built (2026-12-30), after the maintainer's go-ahead on the full trial log; P2 built (2026-12-31); P3 (`d` ends a session) built 2027-01-02. What
 differs from the decisions below is under [As built](#as-built). **Extends:**
 [`AGENTS_PANE_PLAN.md`](AGENTS_PANE_PLAN.md). **Next to:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md),
 [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md).
@@ -113,6 +113,29 @@ Agent view shows background sessions only. It has no plans, no holds, no PR with
   background session. Making the worktree takes minutes, so it runs outside the console's loop, and a stored "starting"
   record gives it a row meanwhile. Built only once P1 is in use: `pixi run ask` starts work the
   same way and was never used.
+- **P3 — `d` ends a session** (2027-01-02). What a session leaves is read in several places, and each reading builds its
+  row on its own: a process running it, an open park record, Claude Code's job file, and the record of what a reboot closed.
+  `d` on a session's own row stops what runs it and closes its park record (`close_done.end_session`), then writes the end as
+  a fact in the row's note (`work.FINISHED`) rather than as the stamp a "done" compares against — and it is the note, not the
+  stopping, that takes the row off the readings nothing else touches: the reboot and job records stay where they are. Before
+  it, a `d` there was answered against whichever reading had built the row that minute — a stamp that moved on its own — so
+  the row came back, and the session stayed able to act. The row is the session's whatever built it, so `d` is routed by its
+  key (`work.session_of`) and not by `session_id`, which a parked row leaves empty: such a session may never have run in the
+  background, so there is nothing for `Enter` to open, and a `d` read as an ordinary "done" there would leave the record
+  waiting for the night run to release again. A record that never had a session (`pixi run ask --park`) is keyed by its name
+  instead, which `park.unpark` also matches; there is then no conversation, so none is offered. The note lasts until the
+  session does something again: brought back with `claude --resume` it is work like any other, and `follow_ends` forgets the
+  end at the next reading — were it only set aside while a process runs, the note would hide the session the moment it
+  stopped again. What counts is weighed against the session itself, not against a row of its own: its transcript, a park
+  record made since, the time a reboot closed it. A row is the wrong thing to weigh it on, because a session on an open PR
+  is shown on that PR's row, parking is a command rather than a turn, and while the console is shut there are no readings at
+  all. Nothing since the end means the process that was stopped, on its way out. The whole act is all or nothing — the
+  record is closed and the end noted only once nothing runs the session, which includes not being able to read that at all
+  (no `/proc`: macOS, Windows) — so a `d` that could not stop it leaves everything as it was, and the console can say its
+  row stays. None of `close_done`'s rules hold the end back:
+  those say what a script may decide alone, and the maintainer needs none of them. On a PR's row `d` keeps its old meaning:
+  a PR is not theirs to end, and its stamp (the PR's state) does not move once merged, which is the only state `d` is
+  allowed on.
 - **Dropped: approving with a key.** With `Enter` the yes is typed into the conversation. A key would need a yes tied to the
   commit seen, and its own rules for sessions that closed or changed since.
 
@@ -143,13 +166,13 @@ stayed listed until `d`, folded into one line because about 20 PRs merge per day
 | The six leftovers as fixtures (P1) | None: P0 (b) took out the rule they would have tested. The trial's misses are tests |
 | Section names *needs you*, *moving*, *tonight* (3) | *waiting for you*, *running*, *parked*, which the maintainer asked for: *moving* read as written by an AI |
 | The list beside the findings dashboard | One screen (2026-12-30): the dashboard's parts are a pane under the list, `f` and `l`. Three layouts were drawn from the live sessions; side by side needs about 130 columns, and questions on a second line made the fullest screen. Gone: the log's path and the context bars (the percent stays) |
-| `d` only marks a row done (P1) | On a PR merged into `main` or its idle session it also stops that background session, when it is idle, asks nothing and has no other PR or branch open. The nightly tidy (`park.finish`) stops released sessions only; any other stayed under *idle* until stopped in agent view. Not from the folded line: a request without a `?` isn't seen by the rule, so the pane shows the end of the session's last reply, and `d` stops it only while that is on screen (else it marks the PR alone, and leaves the session's own row). Later commits or edits on the merged branch aren't looked at: `prune-worktrees` keeps them as a branch or patch, and the conversation stays |
+| `d` only marks a row done (P1, superseded by P3 for a session's own row) | On a PR merged into `main` or its idle session it also stops that background session, when it is idle, asks nothing and has no other PR or branch open. The nightly tidy (`park.finish`) stops released sessions only; any other stayed under *idle* until stopped in agent view. Not from the folded line: a request without a `?` isn't seen by the rule, so the pane shows the end of the session's last reply, and `d` stops it only while that is on screen (else it marks the PR alone, and leaves the session's own row). Later commits or edits on the merged branch aren't looked at: `prune-worktrees` keeps them as a branch or patch, and the conversation stays |
 | A worktree before its PR is a row, and one with no session on it is *stuck* (2, 3) | Its own section, *nobody on it*: worktrees with unsaved or unmerged work but no session, parked record or open PR; one whose session a reboot closed shows on that row until its `d`. Two finished night fixes stood unseen on 2026-12-30. The survey is `prune-worktrees`' own. A process running in one, or no `/proc` (macOS, Windows), hides it. `Enter` starts a session that finishes one, and it asks before it commits. For a stopped night fix `judge-review`'s `[f]` does that too, with the bugs' full brief, but its queue hides a fix the night run can still resume; the night run does not go on in a worktree that someone is in (`auto_fix._in_use`). A hold on something without a worktree (a dated reminder, a park record moved out of the parked folder) still has no row |
 | Work from before the list first opened is not loaded (3) | A released session that asks something is listed whatever its age; one that ended without a PR is folded under *to look over* |
 | Merged work stays listed until `d` (P0 b) | It leaves a day after the merge (the maintainer, 2026-12-30: finished work was theirs to clear by hand). The cost: a leftover that only an ended session's last report names is gone from the list with it. A hold keeps the row, which then has a day from the end of the hold; a session that still runs has its own |
 | *Ended without a PR* is any session that opened none (3) | One whose final result names only PRs on `main`, and whose last reply asks nothing, counts as merged work (`park.delivered`): it leaves a day after it ended or the last of them landed, whichever is later, and `pixi run parked` and the older dashboard no longer say it needs the maintainer. The cost is the one above, and a request put without a `?` or a `NEEDS YOU:` line goes with it. The first three such rows, 5 to 20 days old, had all finished others' PRs. Naming a PR is not finishing it, hence the day |
 | `n` asks for a line of text and a name, and makes a worktree first (P2) | `n` opens an empty background session at once, in the folder that holds the checkouts, and it makes a worktree when it has something to change, as a window does. The maintainer asked for it on 2026-12-31: windows stayed because the list could not start a conversation. `ask`, which hands a job off, was the wrong comparison. While nothing was sent in it, `n` opens the same one again, so a draft is kept and empty ones don't pile up; a console restart forgets which one that was. Tried on 2.1.358 in a pseudo-terminal: `claude --bg` starts without a message, `attach` opens it, and unsent text is there after `Ctrl+Z` and a second `attach` |
-| `d` acts at once (P1) | On a row that waits for the maintainer or is on hold, or whose session is open or was closed by a reboot, it wants a second `d` (the maintainer, 2026-12-31): no key brings a row back, though a live session returns once it says something new. Left at one press: an ended session that asks nothing, a parked record, a worktree nobody is on, and the folded line, which stops no session |
+| `d` acts at once (P1, superseded by P3 for a session's own row) | On a row that waits for the maintainer or is on hold, or whose session is open or was closed by a reboot, it wants a second `d` (the maintainer, 2026-12-31): no key brings a row back, though a live session returns once it says something new. Left at one press: a worktree nobody is on, and the folded line, which stops no session. Since P3 every session's own row wants a second `d` — an ended one that asks nothing and a parked record included — because the second press ends the session; that row then returns only if the session is resumed |
 | Files shared by worktrees without a PR (4) | Left out, as the phase allows |
 
 ## Did P1 work (three weeks after it lands)

@@ -35,7 +35,8 @@ stays in the queue, shows the reason on its card, and isn't tried again. A sessi
 removed, so the next run tries it again, up to `review.AUTO_ATTEMPTS` sessions; a guard, commit or
 push that stops leaves the worktree for the owner, and the bug `left`, so nothing is pushed twice.
 A worktree left like that and untouched for `STRANDED_DAYS` is removed at the start of a run, its
-diff kept as a patch (`expire_stranded`), and its bugs taken afresh.
+diff kept as a patch (`expire_stranded`), and its bugs taken afresh — unless a fresh session would
+only stop where this one did: a `PROTECTED` file, or a result-review repro (`needs_owner`).
 """
 from __future__ import annotations
 
@@ -177,7 +178,8 @@ RECITAL_ROUNDS = 4
 BUNDLE_USD, EXTRA_BUG_USD, MOST_USD = 10.0, 2.0, 20.0
 #: Days a stopped fix's worktree may sit untouched (no PR, no commit, no edit) before a run removes it
 #: (`expire_stranded`). Its diff is kept as a patch beside `auto_fix.jsonl`; the bug goes back to the
-#: `--auto` queue, unless its fix touched `PROTECTED` (it would stop there again: it stays the owner's).
+#: `--auto` queue, unless its fix touched `PROTECTED` or needs a result-review repro changed
+#: (`needs_owner`): it would stop there again, so it stays the owner's.
 STRANDED_DAYS = 14
 TIMEOUT_SEC = 3 * 3600
 #: Bundles an unattended run has in hand at once. Only one holds `_SLOT` (its agent, its recital, its
@@ -194,6 +196,7 @@ SECRET_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]
 EXEC_SURFACE = (".git", ".githooks", ".claude", ".mcp.json")
 #: What an unattended PR may not touch (a `/` suffix: the directory; `CLAUDE.md`: at any depth).
 PROTECTED = (".github/", ".githooks/", ".claude/", ".mcp.json", "pixi.toml", "pixi.lock", "CLAUDE.md",
+             "recital.json",   # which reviewers its own recital runs, and with what environment
              "scripts/judge/auto_fix.py", "scripts/judge/deps_fix.py", "python/cecelia/effectiveness/agent_sandbox.py")
 
 
@@ -329,6 +332,15 @@ def owed_line(owed: _t.Mapping[str, Finding]) -> str:
 _COMMIT_HOOK = _REPO / ".claude" / "hooks" / "check_commit_recital.py"
 #: How a stop over one starts: only the maintainer may say that such a test is wrong.
 NEEDS_OWNER = "needs the maintainer: changes a protected test"
+#: How a stop reads that only the maintainer can lift: the fix needs a result-review repro changed. The
+#: session says so itself (`NEEDS_OWNER`), or, when its own check missed it, the commit hook refuses. Both
+#: are quoted inside a longer reason ("Stopped before the PR: ..."), so this looks for them anywhere in it.
+OWNER_STOPS = (NEEDS_OWNER, "changes the result review's own test")
+
+
+def needs_owner(reason: str) -> bool:
+    """A stopped fix a later run would only stop at again, though it touched no `PROTECTED` file."""
+    return any(s in reason for s in OWNER_STOPS)
 
 
 def held_tests(tree: pathlib.Path, sh: _t.Callable) -> list[str]:
@@ -2502,9 +2514,10 @@ def expire_stranded(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = def
     """Remove the worktrees `--auto` stopped in before a PR (stage `staged` or `recital`) that nobody touched for
     `days`, and their branches. Before it removes one, its changes go to `expired/<tree>-<date>.patch`
     beside `auto_fix.jsonl`. Its bugs are logged `expired`, so the next run takes them afresh, or
-    `left` (no tree) when the fix touched `PROTECTED`: a new session would only stop there again. A
-    worktree that isn't this repo's, has commits of its own, or a process in it, stays. Returns the
-    worktrees removed."""
+    `left` (no tree) when a new session would only stop where this one did: the fix touched `PROTECTED`,
+    or it needs a result-review repro changed, which the commit hook refuses whoever runs it
+    (`needs_owner`). A worktree that isn't this repo's, has commits of its own, or a process in it,
+    stays. Returns the worktrees removed."""
     now = time.time() if now is None else now
     cutoff = now - days * 86400
     log = auto_log or _rv._backlog.auto_path()
@@ -2524,6 +2537,7 @@ def expire_stranded(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = def
         changed = (sh([*plain, "diff", "--name-only", "HEAD"], tree).stdout or "").split("\n") \
             + (sh([*plain, "ls-files", "--others", "--exclude-standard"], tree).stdout or "").split("\n")
         fenced = [n for n in changed if n and protected(n)]
+        held = [r for r in rows if needs_owner(str(r.get("reason") or ""))]
         patch = log.parent / "expired" / f"{tree.name}-{_dt.date.fromtimestamp(now).isoformat()}.patch"
         if why := _prune().save_patch(str(tree), patch, branch):
             print(f"  {_col(GREY, 'kept', use_colour=colour)}  {tree.name} · {why}", file=out, flush=True)
@@ -2535,12 +2549,15 @@ def expire_stranded(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = def
         for r in rows:
             why = (f"Its worktree sat untouched {age} days and was removed; the diff is in {patch}. "
                    + (f"It touched {', '.join(fenced[:3])}, which --auto never pushes: yours to take."
-                      if fenced else "The next --auto run takes it afresh."))
+                      if fenced else "It needs a result-review repro changed, which no unattended run may do: "
+                      "yours to take." if held else "The next --auto run takes it afresh."))
             _rv.append_auto({"record": r["record"], "ref": r["ref"], "key": r["key"],
-                             "outcome": "left" if fenced else "expired", "reason": why, "pr_url": ""}, log)
+                             "outcome": "left" if fenced or held else "expired", "reason": why,
+                             "pr_url": ""}, log)
         gone.append(tree.name)
         print(f"  {_col(GREY, 'expired', use_colour=colour)}  {tree.name} · {age} days untouched"
-              + (" · fenced, stays yours" if fenced else " · back in the --auto queue"), file=out, flush=True)
+              + (" · fenced, stays yours" if fenced else " · needs a repro changed, stays yours" if held
+                 else " · back in the --auto queue"), file=out, flush=True)
     return gone
 
 

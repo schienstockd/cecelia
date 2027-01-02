@@ -123,7 +123,7 @@ take), unless a real run hit it. When it has the cause of an older open issue on
 are added there and it closes; if that one is closed by then, being fixed or the maintainer's own, it stays open and names it. A `fix`
 or `decide` becomes a comment of at most 60 words; the evidence and the rest stay in `backlog.json`, and
 `judge-review` shows them. A wrong result in a file the result review never runs on is printed in the log, so
-`RESULT_REVIEW.md`'s path list can be widened.
+`result_paths` in `recital.json` can be widened.
 
 `pixi run judge-verify -- --only 3135,3327` prints the answers for those issues and writes nothing. The pinned model is
 `claude_cli.MEASURED_MODEL`, as for recital's reviewers. An agent gets $2; the run's cap counts one that never said
@@ -181,13 +181,13 @@ The script and its step go when the four weeks are over.
 **Areas.** Every issue has one `area:` label, set when it is filed from its file (`cecelia.effectiveness.areas`, the table the weekly chart
 uses too, with finer rows for AF correction, drift, smoothing, tissue detection, behaviour states,
 spatial analysis and the methods text).
-A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 8 issues of one cause (below) or one area and looks
+A label changed on GitHub wins. No rule matches: `area: other`. A fix session takes up to 5 issues of one cause (below) or one area and looks
 for a cause they share first; in `other`, only those on one file. Issues whose fix changes a result, by their label or their file, go in a session of
 their own, so their PR, which waits for you, holds up no other fix.
 
 **Causes.** An issue can also have one `cause:` label: the kind of mistake, whatever part of the app it is in (`issues.CAUSES`, each with the
 definition verify sorts by). Verify sets it when most of an issue's places clearly fit one, and leaves it out otherwise; one set on GitHub
-wins. Two or more open bugs of one cause come first as a session of their own, up to 8, before the rest go by area. The session is told the cause,
+wins. Two or more open bugs of one cause come first as a session of their own, up to 5, before the rest go by area. The session is told the cause,
 to use the helper the correct places already use, and to add a test that catches a new place that skips it. Result-changing fixes
 stay apart here too. The causes come from sorting the issues open on 31 December 2026 twice, separately; only groups both sorts found are on the list.
 
@@ -254,7 +254,7 @@ GraphQL's *Something went wrong*) is tried again, after checking the branch's PR
 counts as fixed only once its PR is green and mergeable. Then it sets the PR to merge on its own
 (`arm_merge`: `gh pr merge --auto --squash`, so GitHub merges once `main`'s required checks pass, macOS's
 too once #3453 restores them), unless the fix changes what is drawn (`visual`), a bug of it is a wrong result or has no
-impact tag (`merges_itself`), or its diff touches a file that can change results (the list in [`RESULT_REVIEW.md`](RESULT_REVIEW.md)) or our own tooling (the judge, recital, the
+impact tag (`merges_itself`), or its diff touches a file that can change results (`result_paths` in [`recital.json`](../../recital.json)) or our own tooling (the judge, recital, the
 night, their hooks and prompts), or can't be read (`kept_for_owner`, asked of GitHub again before it is set): those wait for you, a comment on the PR says why. A `ci-infra` PR that turns green later
 (`recheck_infra`) is set the same way. Every tick sets any green, mergeable fix PR whose bugs are all
 `fixed` with `merges` on their `auto_fix.jsonl` rows and isn't set yet (`arm_green`): one that went
@@ -272,6 +272,11 @@ names the worktree, and `[f]` opens a session on that work instead of a fresh wo
 the agent changed what runs outside its sandbox: then `[f]` starts fresh). Sessions run with
 `PYTHONDONTWRITEBYTECODE=1` (`agent_sandbox.agent_env`): their own commit hook imports
 `.claude/hooks/*.py`, and the `__pycache__` that left once stopped every fix of a run at the first guard.
+A stopped fix whose worktree nobody touches for `STRANDED_DAYS` (14) is removed by the next run
+(`expire_stranded`), its diff kept as a patch beside `auto_fix.jsonl`, and its bugs go back in the
+`--auto` queue — unless a later run would only stop in the same place: the fix touched a `PROTECTED`
+file, or it needs a result-review repro changed (`needs_owner`, which the commit hook refuses whoever
+runs it). Then the bugs stay yours, `left`.
 **`--resume-stopped`** takes such worktrees up again: one whose surface holds nothing but bytecode caches
 (`resume_problem`: this repo's worktree, no commits, anything else refused) gets the caches deleted, a
 recap session that reports the fix the stopped session never did (it changes no file), then recital, commit
@@ -389,7 +394,11 @@ once.
    you exit it. `[w] won't fix` closes the issue. A bug you started a session for isn't offered again for 7 days, or
    while its PR is open.
 
-   Bugs of one cause, then of one area, come as one card, up to 8 (`review.bundles`; *Areas* and *Causes*, above). `[f]` starts one session on all of them, in one
+   Bugs of one cause, then of one area, come as one card, up to 5 (`review.FIX_GROUP_MAX`; *Areas* and *Causes*, above).
+   A verify agent still takes 8 (`verify.GROUP_MAX`): it costs $0.20-0.75 and either answers or doesn't, while a fix
+   session carries every bug of its bundle through one recital. Over `auto_fix.jsonl` since 1 December, the share of
+   fix sessions that strand a worktree instead of opening a PR rises with the bundle — 16% at 1-3 bugs, 29% at 4-5,
+   55% at 6-8 — so the cut is above the 4-5 band, which still reaches a PR 71% of the time. `[f]` starts one session on all of them, in one
    worktree (`fix-bundle-<first key>`): it fixes the real ones, one `- Fixes #N: **fixed** — <what now works>` line each, and ends by saying which it
    left and why. `[s] one by one` splits the bundle for this session. The bugs an `--auto` session called `not_real`
    come as one card too: `[w]` closes them all.

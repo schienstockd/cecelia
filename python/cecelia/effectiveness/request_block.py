@@ -215,9 +215,14 @@ def _raw_text(content) -> str:
 def _human(entry: dict) -> bool:
     """`typed_by_a_person`, less a headless run's prompt (`promptSource: sdk`, no `origin`) and the
     housekeeping slash commands (`/compact`), which carry no `origin` either."""
-    if not typed_by_a_person(entry) or entry.get("promptSource") == "sdk" or entry.get("entrypoint") == "sdk-cli":
+    if not typed_by_a_person(entry) or is_headless(entry):
         return False
     return not _LOCAL_COMMAND.search(_raw_text((entry.get("message") or {}).get("content")))
+
+
+def is_headless(entry: dict) -> bool:
+    """A user line of a headless run (`claude -p`): a script sent it."""
+    return entry.get("promptSource") == "sdk" or entry.get("entrypoint") == "sdk-cli"
 
 
 def prompt_text(content) -> str:

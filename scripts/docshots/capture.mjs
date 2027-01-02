@@ -21,6 +21,7 @@
 //   - a viewer shot's state, read back after it was set, is not the one asked for: another image, plane,
 //     channels, outlines or gated populations (each shot starts a fresh context, but the viewer keeps
 //     some settings per image, and a click that toggles instead of sets leaves the last shot's state);
+//   - it asks for cell-track ribbons and the image has tracks whose population is gone (orphan_tracks.mjs);
 //   - the page's colour scheme, read back when the screenshot is taken, is not the one asked for (a
 //     profile's own scheme adopted on a reload would otherwise slip one dark shot into a light set).
 //
@@ -42,6 +43,7 @@ import { pathToFileURL } from 'node:url'
 import { chromium, findChromium, mainCommit, repo, screenVersion } from '../lib/chromium.mjs'
 import { launchViewerBrowser } from '../lib/hidden_display.mjs'
 import { closeDialogs, land, openProject, openViewerWindow, refuseSlotZero, selectProfile, settle, signIn, vue } from '../lib/app_page.mjs'
+import { orphanTracksProblem } from './orphan_tracks.mjs'
 
 const dir = join(repo, 'user-docs', 'shots')
 const { SHOT_SETS } = await import(pathToFileURL(join(dir, 'index.ts')).href)
@@ -286,6 +288,9 @@ async function viewerReady(page, base, projectUid, imageUid, v, problems) {
   if (got.gated === null ? !!v.gated : got.gated !== !!v.gated) problems.push(`viewer: gated populations ${got.gated ? 'shown' : 'hidden'}, asked ${v.gated ? 'shown' : 'hidden'}`)
   if (!!got.clusters !== !!v.clusters) problems.push(`viewer: cell clusters ${got.clusters ? 'shown' : 'hidden'}, asked ${v.clusters ? 'shown' : 'hidden'}`)
   if (!!got.ribbons !== !!v.ribbons) problems.push(`viewer: cell-track ribbons ${got.ribbons ? 'shown' : 'hidden'}, asked ${v.ribbons ? 'shown' : 'hidden'}`)
+  // the switch is on whether or not a population owns the tracks
+  const orphaned = v.ribbons ? await orphanTracksProblem(page, projectUid, imageUid) : null
+  if (orphaned) problems.push(orphaned)
   if (got.volume !== !!v.volume) problems.push(`viewer: in ${got.volume ? '3D' : '2D'}, asked ${v.volume ? '3D' : '2D'}`)
   if (v.name && !got.text.includes(v.name)) problems.push(`viewer: does not show image "${v.name}"`)
   if (recompact || v.compact) await channelMenu('Compact every channel')

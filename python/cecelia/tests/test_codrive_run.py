@@ -156,6 +156,14 @@ class TestTurns(unittest.TestCase):
         self.assertEqual(rows[1]["cut"], "error_max_budget_usd")
         self.assertEqual(rows[1]["called"], ["get_viewer_screenshot"])   # what it did before the cut stays listed
 
+    def test_a_turn_the_api_or_the_limit_cut_off_is_not_reached_and_the_error_is_not_the_agents_words(self):
+        for said in ("API Error: 500 Internal server error.", "You've hit your session limit · resets 3pm"):
+            turn = [json.dumps({"type": "assistant", "message": {"model": "<synthetic>", "content": [
+                {"type": "text", "text": said}]}}) + "\n"]
+            session = {"lines": turn, "marks": [0], "results": [{"type": "result", "is_error": True, "result": said}]}
+            row = codrive_run.summarise(self.SCRIPT, session, {})[0]
+            self.assertEqual((row["verdict"], row["cut"], row["said"]), ("not reached", said, ""))
+
     def test_a_failed_check_is_wrong_state_and_no_reading_is_unchecked(self):
         ok_call = [{"name": "add_roi_set", "isError": False, "result": "{}"}]
         self.assertEqual(codrive_run.verdict(["add_roi_set"], ok_call, [{"ok": False}]), "wrong state")

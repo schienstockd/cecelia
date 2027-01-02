@@ -13,8 +13,8 @@ files on disk; a file with unstaged edits on top is skipped (what is on disk is 
 `--at` mutates the given lines of HEAD's files, no diff: a test-gap fix checks its
 function with it. `--budget` starts no Julia mutant and no file after
 that many seconds, and kills a file still running `--grace` seconds later, mutmut's workers and test
-runners included (its row: timed out); `--json` writes the rows. Result files are the `result-paths` globs of
-`docs/ai-assist/RESULT_REVIEW.md`, as recital reads them (`is_result_path`). Per file:
+runners included (its row: timed out); `--json` writes the rows. Result files are the `result_paths` globs of
+`recital.json`, as recital reads them (`is_result_path`). Per file:
 
 - Julia (`app/src/**.jl`, included into module Cecelia): `scripts/julia_mutate.jl --lines <changed>
   --known-failures` against the `app/test/suite/*.jl` files that name a changed function (or that the

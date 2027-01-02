@@ -6,6 +6,8 @@ An exchange is one message of yours and everything Claude did until your next on
 (*looked at*), what it pointed at in the app (*pointed at*), what it wrote (*wrote*), calls that
 failed (*tried first*), the pictures tools returned, and what it said. Only exchanges with a Cecelia
 tool call, a capture you shared, or a `#fix` become sections; the rest are counted in the header.
+A slash command, or a brief code wrote, is not your message: it starts a `command` exchange, headed by
+its name. What Claude Code handled itself (`/model`, a `!` shell line) starts none while one is open.
 `#fix` anywhere in your message marks a correction of the section before it — you still give the
 verdict, as on any section.
 
@@ -33,9 +35,10 @@ sys.path.insert(0, str(HERE))
 
 import run_record  # noqa: E402 — the run record's API helpers, capture upload and quoting
 import trace_view  # noqa: E402
+from cecelia.effectiveness import request_block  # noqa: E402 — what counts as typed, as in the request ledger
 from cecelia.effectiveness.claude_sessions import (  # noqa: E402
-    calling_session, claude_home, session_transcripts, typed_by_a_person)
-from cecelia.effectiveness.public_text import PASTE_TAG, PASTED, REMINDER  # noqa: E402
+    calling_session, claude_home, local_command, session_transcripts, typed_by_a_person)
+from cecelia.effectiveness.public_text import PASTE_TAG, PASTED, REMINDER, hide_pastes  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
 from cecelia.utils.atomic_io import write_atomic, write_json_atomic  # noqa: E402
 from cecelia.utils.loopback import default_base_url  # noqa: E402
@@ -55,6 +58,8 @@ def _wrote(call: dict) -> bool:
 FIX_RE = re.compile(r"(?<![\w#])#fix\b", re.IGNORECASE)
 SHARED_RE = re.compile(r"\[cecelia\] shared capture (cap-[0-9T]+-[0-9a-f]+) from project (\w+)")
 USER_MAX, SAID_MAX = 1500, 1200
+_COMMAND = re.compile(r"<command-name>\s*(.*?)\s*</command-name>", re.DOTALL)
+_COMMAND_ARGS = re.compile(r"<command-args>\s*(.*?)\s*</command-args>", re.DOTALL)
 
 
 # ── transcript → events ──────────────────────────────────────────────────────────────────────────
@@ -72,8 +77,30 @@ def _split_tool(name: str) -> tuple[str, str]:
     return (server, parts[-1])
 
 
+def _generated(ev: dict, blocks: list) -> str | None:
+    """None for a message you typed; else what stands in its place: the slash command, "generated brief",
+    "headless prompt", or "" for what Claude Code handled itself (`/model`, a `!` shell line, their output):
+    that asks Claude for nothing."""
+    text = "\n".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+    text = hide_pastes(REMINDER.sub("", text)).strip()   # a transcript you pasted is not a command you ran
+    if not text:
+        return None
+    if request_block.is_headless(ev):
+        return "headless prompt"
+    if local_command(ev):
+        return ""
+    if not request_block.is_generated(text):
+        return None
+    if name := _COMMAND.search(text):
+        args = _COMMAND_ARGS.search(text)
+        return f"{name[1]} {args[1] if args else ''}".strip()
+    if request_block.GENERATED_BRIEF.search(text):
+        return "generated brief"
+    return text if text.startswith("/") else ""
+
+
 def events(path: str) -> list[dict]:
-    """The transcript in order: `user` {text, ts}, `shared` {captureId, projectUid, ts}, `text` {text},
+    """The transcript in order: `user` {text, ts}, `generated` {label, ts} (`_generated`), `shared` {captureId, projectUid, ts}, `text` {text},
     `call` {id, server, name, input}, `result` {id, text, isError, images: [{data, mediaType}]}, and one
     `init` {sessionId, model}. Sub-agent (`isSidechain`) and meta lines are left out."""
     out, init = [], {}
@@ -94,6 +121,9 @@ def events(path: str) -> list[dict]:
                 init["model"] = msg["model"]
             content = msg.get("content")
             blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+            if you and (label := _generated(ev, blocks)) is not None:
+                out.append({"kind": "generated", "label": label, "ts": ts})
+                continue
             for b in blocks:
                 if not isinstance(b, dict):
                     continue
@@ -143,18 +173,26 @@ def _call_text(call: dict) -> str:
 
 
 def exchanges(evs: list[dict], since: str | None = None, until: str | None = None) -> list[dict]:
-    """The session cut at each message of yours (or capture you shared). Each exchange:
-    {kind: ask|fix|shared, ts, you, captureId?, calls: [call + result], said: [text], other: n}."""
+    """The session cut at each message of yours, capture you shared, slash command that prompts Claude or generated brief. Each
+    exchange: {kind: ask|fix|shared|command, ts, you, label, captureId?, calls: [call + result], said: [text],
+    other: n}. A `command` has no words of yours (`you` ""), only its `label`, and is left out when it led to
+    no tool call. What Claude Code handled itself stays in the exchange
+    around it, and opens a `command` only when there is none."""
     results = {e["id"]: e for e in evs if e["kind"] == "result"}
     out: list[dict] = []
     cur = None
     for e in evs:
-        if e["kind"] in ("user", "shared"):
+        if e["kind"] in ("user", "shared", "generated"):
             if not _in_window(e["ts"], since, until):
                 cur = None
                 continue
-            cur = {"kind": "shared" if e["kind"] == "shared" else ("fix" if FIX_RE.search(e["text"]) else "ask"),
-                   "ts": e["ts"], "you": e.get("text", ""), "captureId": e.get("captureId"),
+            made = e["kind"] == "generated"
+            if made and not e["label"] and cur is not None:
+                continue
+            label = (e["label"] or "local command") if made else ""
+            cur = {"kind": "shared" if e["kind"] == "shared" else "fix" if FIX_RE.search(e.get("text") or label)
+                   else "command" if made else "ask",
+                   "ts": e["ts"], "you": e.get("text", ""), "label": label, "captureId": e.get("captureId"),
                    "projectUid": e.get("projectUid"), "calls": [], "said": [], "other": 0}
             out.append(cur)
         elif cur is None:
@@ -167,7 +205,7 @@ def exchanges(evs: list[dict], since: str | None = None, until: str | None = Non
                 cur["calls"].append({**e, "result": r["text"], "isError": r["isError"], "images": r["images"]})
             else:
                 cur["other"] += 1
-    return out
+    return [ex for ex in out if ex["kind"] != "command" or ex["calls"] or ex["other"]]
 
 
 def recorded(ex: dict) -> bool:
@@ -220,7 +258,7 @@ def sections(exs: list[dict]) -> list[dict]:
 def heading(s: dict) -> str:
     if s["kind"] == "shared":
         return f"### {s['id']} · you shared · {s['captureId']}"
-    first = next((ln for ln in s["you"].splitlines() if ln.strip() and ln.strip() != PASTED),
+    first = next((ln for ln in (s["you"] or s.get("label", "")).splitlines() if ln.strip() and ln.strip() != PASTED),
                  "").replace("·", "-")
     tag = f"fix · corrects {s['corrects']}" if s.get("corrects") else s["kind"]
     return f"### {s['id']} · {tag} · {run_record._short(first, 70)}"
@@ -256,8 +294,8 @@ def render(meta: dict, secs: list[dict], caps: dict) -> str:
         lines.append("**Also called into:** " + ", ".join(f"`{u}` ×{n}" for u, n in meta["projects"].items()
                                                          if u != meta["projectUid"]))
     lines += ["", "Written by `codrive_record.py` from the session transcript, not by Claude. One section per "
-              "exchange that touched Cecelia. A `fix` section is where you corrected Claude; give each "
-              "section a verdict.", "", "## Exchanges", ""]
+              "exchange that touched Cecelia. A `fix` section is where you corrected Claude; a `command` section "
+              "began with a slash command or a brief code wrote. Give each section a verdict.", "", "## Exchanges", ""]
     for s in secs:
         lines.append(heading(s))
         if s["you"]:

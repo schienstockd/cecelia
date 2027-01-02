@@ -27,7 +27,7 @@ _CECELIA_MARKER = pathlib.Path(".claude") / "hooks" / "check_commit_recital.py"
 
 def _checkout_of(path: pathlib.Path) -> pathlib.Path | None:
     """The cecelia checkout holding `path` (any worktree, not only this hook's), or None."""
-    from cecelia.effectiveness.worktree_cd_guard import checkout_root
+    from cecelia.effectiveness.git_context import checkout_root
     root = checkout_root(path.parent)
     return root if root is not None and (root / _CECELIA_MARKER).is_file() else None
 

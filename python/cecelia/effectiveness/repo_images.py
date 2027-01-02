@@ -42,3 +42,10 @@ def is_image(path: str) -> bool:
 def image_allowed(path: str) -> bool:
     """`path` (repo-relative, `/`-separated) may hold an image."""
     return path.startswith(IMAGE_DIRS) or path in ALLOWED_ELSEWHERE
+
+
+def refusal(path: str) -> str | None:
+    """Why the push hook refuses `path` (`push.file_check` in `recital.json`), or None."""
+    if (is_image(path) or path.lower().endswith(VIDEO_EXTS)) and not image_allowed(path):
+        return f"image or video outside {', '.join(IMAGE_DIRS)} and the plans' named evidence"
+    return None
