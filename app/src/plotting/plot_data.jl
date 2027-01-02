@@ -1965,12 +1965,17 @@ function _named_plot_cols(imgs, value_name, cols; pop_type = nothing, also = ())
     (cols === nothing || isempty(imgs)) && return cols
     # a branch plot reads the SKELETON table (`{vn}__branch.h5ad`), on the images that have one; `also`: the
     # other skeletons on the plot, which may have been measured with fewer channels
-    r = if pop_type !== nothing && is_branch_grained(pop_type)
+    if pop_type !== nothing && is_branch_grained(pop_type)
         segs = reduce(vcat, (_branch_segments(imgs, vn) for vn in unique([value_name, also...])))
-        resolve_segment_channel_columns(segs, cols; branch = true)
+        _named_segment_cols(segs, cols; branch = true)
     else
-        resolve_segment_channel_columns([(img, resolve_value_name(img, value_name)) for img in imgs], cols)
+        _named_segment_cols([(img, resolve_value_name(img, value_name)) for img in imgs], cols)
     end
+end
+
+# the same over explicit `(img, value_name)` tables, for a plot that doesn't read every image
+function _named_segment_cols(segs, cols; branch::Bool = false)
+    r = resolve_segment_channel_columns(segs, cols; branch)
     isempty(r.problems) ||
         throw(ArgumentError("channels don't match across images — " * join(r.problems, "; ")))
     r.names

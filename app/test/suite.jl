@@ -141,6 +141,7 @@ include(joinpath(@__DIR__, "suite", "result_review_region_edge_text.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_waves.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_edge_profile_stale_ns.jl"))
 include(joinpath(@__DIR__, "suite", "edge_profile.jl"))
+include(joinpath(@__DIR__, "suite", "edge_profile_channels.jl"))   # one marker on every pooled image
 include(joinpath(@__DIR__, "suite", "plot_quantity_every_image.jl"))   # a measure's kind, from every image
 include(joinpath(@__DIR__, "suite", "proximity_single_population.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_reference_superset.jl"))
