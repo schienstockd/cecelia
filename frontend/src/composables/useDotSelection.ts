@@ -1,6 +1,7 @@
 // Dots picked on a chart (LINKED_BRUSHING_PLAN.md Option B write side): a click, a lasso and a rectangle all end in
 // `select`. The selection keeps the source of every id, so only the dots picked light up; the viewer outlines one
 // image of it (`selectionOutline`). An empty selection clears, and the viewer's highlight follows (`selectionMirror.ts`).
+import type { TrackJump } from '../utils/viewerOverlays'
 import { useLinkedSelectionStore } from '../stores/linkedSelection'
 import { useProjectStore } from '../stores/project'
 import { useViewerStore } from '../stores/viewer'
@@ -8,8 +9,10 @@ import { clickDot, clickIds, selectionOutline, sourcesSelection, type BrushDot, 
 
 export type DotKind = 'track' | 'cell'
 
-/** `source`: which plot this is, as `useLinkedSelectionSource` names it. */
-export function useDotSelection(source: () => string) {
+/** `source`: which plot this is, as `useLinkedSelectionSource` names it. `jumps`: the steps of the tracks the viewer
+ *  draws that it should draw in red. */
+export function useDotSelection(source: () => string,
+                                jumps?: (shown: { imageUid: string; valueName: string; ids: number[] }) => TrackJump[]) {
   const linked = useLinkedSelectionStore(), viewer = useViewerStore(), project = useProjectStore()
   const scopeOf = (kind: DotKind) => kind === 'track' ? 'tracks' as const : 'cells' as const
   /** What is selected now, of this kind. */
@@ -23,7 +26,7 @@ export function useDotSelection(source: () => string) {
     if (kind === 'cell')
       viewer.setPickHighlight({ imageUid: o.imageUid, valueName: o.valueName, labels: o.ids, focusId: 0, origin: 'user' })
     else
-      viewer.setTrackHighlight({ imageUid: o.imageUid, valueName: o.valueName, trackIds: o.ids, origin: 'user' })
+      viewer.setTrackHighlight({ imageUid: o.imageUid, valueName: o.valueName, trackIds: o.ids, jumps: jumps?.(o), origin: 'user' })
   }
   return {
     select, current,

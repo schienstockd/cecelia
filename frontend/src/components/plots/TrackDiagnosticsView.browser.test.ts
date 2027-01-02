@@ -122,6 +122,7 @@ describe('TrackDiagnosticsView dots', () => {
     at('mousemove', r.left + 1, r.bottom - 1); at('mouseup', r.left + 1, r.bottom - 1); await frames(2)
     expect([...v.selection.bag!.ids].sort()).toEqual([1, 2])
     expect([...v.viewer.trackHighlight!.trackIds].sort()).toEqual([1, 2])
+    expect(v.viewer.trackHighlight!.jumps).toEqual([[1, 2, 30]])    // the flagged step, so the viewer draws it in red
     expect(v.settings.getTrackVisibility('img1', ['tracks'])).toEqual({ tracks: true })    // a highlight in a hidden layer shows nothing
     expect(v.opened).not.toHaveBeenCalled()
   })

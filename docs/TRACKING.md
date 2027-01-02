@@ -1144,13 +1144,15 @@ output, which pins the conventions as well as the arithmetic (see below).
 | Alignment | order index φ = \|Σv\|/Σ\|v\| per frame (`track_order_index`; Vicsek & Zafeiris 2012) | 1 = all cells one way; a step up over time = a field-wide event. Read against the dashed chance line (`order_chance`, from each frame's own step lengths), not 0: with three steps a frame reaches ≈ 0.5 by chance |
 | Heading | per-track net XY bearing, PER MOVIE (`track_headings.jl`): Rayleigh on the angles (one-way) and on doubled angles (two-way), and radiatR's uniform / one-way / two-way von Mises models by AICc weight (Fitak & Johnsen 2017) | the arrow (one-way) or the axis (two-way) past the dashed ring = a preferred direction at p < 0.05. The two-way axis is what Alignment and Drift cannot see — their vector means cancel when cells run both ways along a fibre or vessel |
 
-**The dots of *Track pairs* and *Step size* open the viewer.** A click opens Edit → Tracks on that track, at the frame it
-is about: where the step arrives; for a pair *Next* flags, the frame *Next* goes to; for any other pair, the first frame
-both are in. A lasso selects its tracks and the viewer highlights them (`useDotSelection`, `plots/dotGestures.ts`). What
-is red is what *Next* asks (`next_flags`): the viewer's own checks on the whole segmentation, whatever population is
-drawn, without the flags called fine. It reads the stored table, so edits count after *Update measures*. The red ones are
-always among the dots drawn; the rest is an even sample, on the plot and in its CSV. Pairs are not compared above `PAIR_SCAN_MAX_TRACKS` (800)
-tracks; *Next* still finds the doubles there.
+**The dots of *Track pairs* and *Step size* open the viewer.** A click opens Edit → Tracks on that track, at the frame
+it is about: where the step arrives; for a pair *Next* flags, the frame *Next* goes to; for any other pair, the first
+frame both are in. A lasso selects its tracks and the viewer highlights them (`useDotSelection`,
+`plots/dotGestures.ts`), their jumps in red (`trackJumps`), also a jump across missed frames, which no track line draws
+otherwise. A step is red while it has the length it was flagged with (`jumpTest`), so a mended one is not. What is red
+is what *Next* asks (`next_flags`): the viewer's own checks on the whole segmentation, whatever population is drawn,
+without the flags called fine. It reads the stored table, so edits count after *Update measures*. The red ones are
+always among the dots drawn; the rest is an even sample, on the plot and in its CSV. Pairs are not compared above
+`PAIR_SCAN_MAX_TRACKS` (800) tracks; *Next* still finds the doubles there.
 
 **Three things that are easy to get wrong, and are pinned by the goldens:**
 

@@ -14,6 +14,7 @@
 // the QC doc. What lives here is presentation: which modes have data, the fitted line to draw over the
 // MSD points, and the axis/labelling arithmetic.
 
+import type { TrackJump } from '../utils/viewerOverlays'
 import type { StalePops } from './types'
 import type { TrackGroupMeta } from './trackGroups'
 import type { BrushSource } from '../utils/brushSelection'
@@ -321,6 +322,17 @@ export function trackDots(d: DiagnosticsResponse | null, mode: DiagMode | null):
     })
   })
   return [...out.filter(p => !p.flagged), ...out.filter(p => p.flagged)]
+}
+
+/** The steps of these tracks that *Next* flags, red in the viewer, whichever mode the tracks were picked in. */
+export function trackJumps(d: DiagnosticsResponse | null, src: Omit<BrushSource, 'pop'>): TrackJump[] {
+  const ids = new Set(src.ids), at = new Map<string, TrackJump>()
+  for (const p of trackDots(d, 'steps')) {
+    const [track] = p.src.ids
+    if (p.flagged && p.src.imageUid === src.imageUid && p.src.valueName === src.valueName && ids.has(track))
+      at.set(`${track}:${p.t}`, [track, p.t, p.y])
+  }
+  return [...at.values()]
 }
 
 /** The two limits a flagged step is past: `x` times the track's own median, `y` µm for each movie. Named where a

@@ -7,6 +7,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { overlayPlaneWindow, trackIdHex } from '../../utils/viewerOverlays'
+import { TRACK_JUMP } from '../../plots/fixedColours'
 import { NUMBERS_MAX, trackPaths, trackNumberColour, type TrackCell } from '../../utils/viewer/trackEdit'
 
 type Matrix = [number, number, number, number, number, number]
@@ -18,6 +19,8 @@ const props = defineProps<{
   numbers: (TrackCell & { track: number })[]
   /** the selected track, 0 for none */
   track: number
+  /** the selected track's jumps (`jumpPath`), drawn in red */
+  jump?: string
   plane: number
   /** planes away from this one a cell still gets its number */
   zTol: number
@@ -46,6 +49,7 @@ const labels = computed(() => {
         <path class="vw-track-edge" :d="paths.past" />
         <path class="vw-track-white" :d="paths.past" />
         <path class="vw-track-line" :d="paths.past" :stroke="core" />
+        <path v-if="jump" class="vw-track-jump" :d="jump" :stroke="TRACK_JUMP" />
         <path class="vw-track-dot-edge" :d="paths.futureDots + paths.pastDots" />
         <path class="vw-track-dot" :d="paths.futureDots + paths.pastDots" />
       </template>
@@ -62,7 +66,7 @@ const labels = computed(() => {
 .vw-track-svg path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
 .vw-track-edge { stroke: var(--cc-hud-halo); stroke-width: 10; }
 .vw-track-white { stroke: var(--cc-hud-text); stroke-width: 7; }
-.vw-track-line { stroke-width: 3.5; }
+.vw-track-line, .vw-track-jump { stroke-width: 3.5; }
 .vw-track-future-edge { stroke: var(--cc-hud-halo); stroke-width: 7; }
 .vw-track-future { stroke: var(--cc-hud-text); stroke-width: 3; stroke-dasharray: 4 7; }
 .vw-track-dot-edge { stroke: var(--cc-hud-halo); stroke-width: 8; }
