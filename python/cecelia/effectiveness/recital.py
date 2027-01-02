@@ -281,7 +281,7 @@ from .git_context import current_pr as _current_pr  # noqa: E402  (kept near use
 from .git_context import git_dir as _git_dir  # noqa: E402
 from .git_context import git_output as _git_output  # noqa: E402
 from .agent_sandbox import SANDBOX_SETTINGS, WORKTREE_ROOT, agent_env  # noqa: E402
-from .proc_tree import run_tree  # noqa: E402
+from cecelia.utils.proc_tree import run_tree  # noqa: E402
 from .git_context import parse_diff as _parse_diff  # noqa: E402
 from .git_context import repo_root as _repo_root  # noqa: E402
 

@@ -85,6 +85,9 @@ These change results when old work is re-run or re-opened:
 
 ### Fixed
 
+- **Claude's run and scratch tools start in an installed release.** They only started in a development checkout.
+- **`pixi run chat` works in an installed release.** Its file was missing from the download.
+- **The Methods report and leads** can name cell and track measures in an installed release. A file they read was missing from the download.
 - **Movie title cards show a colour bar** when the movie is coloured by a measure such as speed. They didn't say what the colours meant (#3145).
 - **Saved channel colours come back when you open an image**, those from older (napari) projects and those you picked. With Distinct colours on, the viewer showed its own (#3307).
 - **Population positions exported from a dark theme** has dark axis names and grey cells. They were nearly invisible on white (#2988).

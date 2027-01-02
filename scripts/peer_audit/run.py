@@ -22,7 +22,7 @@ import tempfile
 from cecelia.effectiveness import agent_sandbox
 from cecelia.effectiveness.claude_cli import (
     LAST_MESSAGE_ENV, RateLimited, failure_text, limit_exit, read_result, resolve_claude_bin)
-from cecelia.effectiveness.proc_tree import run_tree
+from cecelia.utils.proc_tree import run_tree
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]

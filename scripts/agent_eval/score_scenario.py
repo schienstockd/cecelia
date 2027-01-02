@@ -40,7 +40,7 @@ import tempfile
 
 import numpy as np
 
-from cecelia.effectiveness.proc_tree import run_tree
+from cecelia.utils.proc_tree import run_tree
 from cecelia.utils import zarr_utils
 from cecelia.utils.atomic_io import write_json_atomic
 

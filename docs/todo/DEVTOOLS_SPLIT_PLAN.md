@@ -1,6 +1,6 @@
 # Keep the dev tooling out of the app's package
 
-**Status:** parked (2027-01-02), nothing built. P1 fixes a bug in the published release and goes first; P2 waits (Decision 5).
+**Status:** P1 built (2027-01-02); P2 waits for the maintainer (Decision 5).
 
 ## Goal
 
@@ -9,12 +9,12 @@ ships. The release leaves that folder out. The app must run without it, and the 
 
 ## The bug
 
-Two files of the app's MCP servers import from the folder the release excludes (`.github/workflows/release.yml`,
+Before P1, two files of the app's MCP servers imported from the folder the release excludes (`.github/workflows/release.yml`,
 `--exclude=python/cecelia/effectiveness`):
 
-- `mcp/cecelia_mcp/scratch.py` takes `interrupt`, `kill_tree` and `popen_tree` from `proc_tree` (#2786).
+- `mcp/cecelia_mcp/scratch.py` took `interrupt`, `kill_tree` and `popen_tree` from `proc_tree` (#2786).
   `autonomous_server.py` imports `scratch`.
-- `mcp/cecelia_mcp/issue_report.py` takes `show_tags` from `public_text` (#3419). `server.py` imports `issue_report`.
+- `mcp/cecelia_mcp/issue_report.py` took `show_tags` from `public_text` (#3419). `server.py` imports `issue_report`.
 
 Both servers were imported from a copy of `python/` and `mcp/` without the excluded folders:
 
@@ -26,11 +26,11 @@ Both servers were imported from a copy of `python/` and `mcp/` without the exclu
 The published v0.2.15 `cecelia.tar.gz` has no file under `python/cecelia/effectiveness`.
 
 **Why nothing caught it.** `scripts/bundle_required_paths.txt` lists files that must be present, and
-`mcp/cecelia_mcp/server.py` is; nothing imports it from the bundle. `pixi run bundle-check` is run by hand, and its
+`mcp/cecelia_mcp/server.py` is; nothing imported it from the bundle. `pixi run bundle-check` is run by hand, and its
 `--launch` boots the API server only. A first try at reproducing it passed too: the environment's editable install
 of `cecelia` supplied the missing folder from another checkout. A check has to rule that out.
 
-These two are the only imports of `cecelia.effectiveness` in shipped app code (`mcp/`, `app/`, `api/`, `preview/`,
+These two were the only imports of `cecelia.effectiveness` in shipped app code (`mcp/`, `app/`, `api/`, `preview/`,
 `pluto/`, `app.py`, the rest of `python/`). The other way round, `effectiveness/` and `scripts/judge/` use little
 of the app: `atomic_io`, `loopback`, and, in `scripts/judge/fixture_requests.py` only, `vn_versioning` and
 `label_props_utils`. `scripts/agent_eval/` uses more of it (label tables, zarr, tracking), because it scores the app.
@@ -70,6 +70,9 @@ of the app: `atomic_io`, `loopback`, and, in `scripts/judge/fixture_requests.py`
    (`from cecelia import effectiveness` arrives in two parts), and cover a relative import in a package's `__init__.py`,
    which it resolves one level short.
 6. A `CHANGELOG.md` line: in an installed release the agent's run and scratch tools didn't start.
+7. Found while building: two files were missing from the release list, `chat.py` (`pixi run chat`) and
+   `frontend/src/lib/cellMeasureRules.json` (the Methods report, leads). Both are in it now, and in
+   `scripts/bundle_required_paths.txt`.
 
 **Done when** the new test fails on `main`'s two imports and passes after the move, `bundle-check` passes, and both servers
 import from the extracted bundle. Publishing a release is the maintainer's call.
@@ -102,6 +105,8 @@ import from the extracted bundle. Publishing a release is the maintainer's call.
    - moved tests that count folders up (`parents[3]`);
    - the judge's worktree, where the night timer runs `main`: its environment has to pick up the new path before 20:00.
 4. The release bundle's list names what it takes, so `devtools/` is left out without an exclude; the old exclude goes.
+   `mcp/tests/test_bundle_imports.py` learns what is forbidden from the excludes, so it has to forbid the modules under
+   `devtools/` as well, or a shipped file could import `effectiveness` unseen.
    Leave out the dev-only scripts that still ship (`recital.py`, `peer_audit/`, the worktree guard) after checking that no
    `pixi` task documented for installs runs them.
 

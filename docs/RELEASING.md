@@ -206,8 +206,9 @@ gate G8 of 0.3.0).
    A poster with `asOf` (`recital.ts`) has no screens to retake: read its cards against the docs its head names, redo its
    numbers and console frame, and move `asOf` and the dates in `foot`;
    not redone and no longer true, it comes out of `user-docs/posters/index.ts`.
-6. **`bash scripts/bundle_check.sh --build --launch`** — packs the bundle `release.yml` will pack,
-   extracts it, and boots the API server from it on `:8099` (~1 min, leaves the running app alone).
+6. **`pixi run bundle-check --build --launch`** — packs the bundle `release.yml` will pack,
+   extracts it, imports both MCP servers from it, and boots the API server from it on `:8099`
+   (~1 min, leaves the running app alone).
    Pass `--build`: without it the bundle carries whatever `frontend/dist` is already on disk, which
    is a build artefact unrelated to your working tree — before the v0.1.3 check it was five days and
    six merged UI PRs stale, and the check passed anyway, because no required path lives under

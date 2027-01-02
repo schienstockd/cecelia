@@ -503,7 +503,7 @@ class MutationTimeoutTest(unittest.TestCase):
         minute (writing its pid), then sleeps itself. `nested`: the grandchild starts in its own session
         through `run_tree`, as mutate_changed.py starts mutmut, so only a forwarded kill reaches it."""
         sleeper = f"import os, time; open({str(self.pid)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
-        start = ("from cecelia.effectiveness.proc_tree import exit_on_sigterm, run_tree\n"
+        start = ("from cecelia.utils.proc_tree import exit_on_sigterm, run_tree\n"
                  "exit_on_sigterm()\n"
                  f"run_tree([sys.executable, '-c', {sleeper!r}], timeout=None)\n") if nested else (
                  f"subprocess.Popen([sys.executable, '-c', {sleeper!r}])\ntime.sleep(60)\n")

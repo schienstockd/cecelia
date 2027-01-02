@@ -41,7 +41,7 @@ from cecelia.utils.loopback import default_base_url, open_url  # noqa: E402 — 
 
 import trace_view  # noqa: E402
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
-from cecelia.effectiveness.proc_tree import exit_on_sigterm  # noqa: E402
+from cecelia.utils.proc_tree import exit_on_sigterm  # noqa: E402
 from cecelia.effectiveness.state import state_dir, try_lock  # noqa: E402
 
 PROJECTS = HERE / "guide_projects.json"

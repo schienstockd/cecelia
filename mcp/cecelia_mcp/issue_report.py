@@ -26,8 +26,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlencode
 
-from cecelia.effectiveness.public_text import show_tags
 from cecelia.utils.atomic_io import write_atomic
+from cecelia.utils.github_text import show_tags
 
 REPO_URL = "https://github.com/schienstockd/cecelia"
 
