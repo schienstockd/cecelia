@@ -546,6 +546,9 @@ These change results when old work is re-run:
   now tiles itself.
 - **HPC pool renamed** (#1632). The reserved `network` pool is now `hpc`; your settings are
   migrated on start.
+- **Bit depth to 32-bit float** keeps the image's values. With Rescale = None every value above 1
+  was flattened to 1.0, which destroys an ordinary 16-bit image. Re-run any float conversion, and
+  anything measured from one.
 
 ### Added
 

@@ -77,6 +77,27 @@ class EditImagesCastTest(unittest.TestCase):
         out = m._rescale_frame(v, 0, np.array([0.0]), np.array([10.0]), np.uint8, 0, 255)
         np.testing.assert_array_equal(out, [[0, 15, 255]])         # 0.6 / 10 * 255 = 15.3
 
+    def test_dtype_float_cast_keeps_the_source_range(self):
+        """`rescale='none'` to float32 is a cast, not a clip: _TARGETS' [0, 1] is what `auto` maps
+        INTO. Clipping there flattened every uint16 value above 1 to 1.0."""
+        m = _load('dtype_run')
+        src = np.array([[0, 1, 37, 4095, 65535]], np.uint16)
+        out = m._cast_frame(src, np.float32, 0.0, 1.0)
+        self.assertEqual(out.dtype, np.float32)
+        np.testing.assert_array_equal(out, [[0, 1, 37, 4095, 65535]])
+        # negatives survive too — the reason a float target exists (dtype.json useWhen)
+        signed = np.array([[-12.5, 0.0, 900.25]], np.float32)
+        np.testing.assert_array_equal(m._cast_frame(signed, np.float32, 0.0, 1.0), signed)
+
+    def test_dtype_saturation_is_counted_for_integer_targets(self):
+        m = _load('dtype_run')
+        src = np.array([[0, 255, 256, 70000]], np.int32)
+        self.assertEqual(m._n_saturated(src, np.uint8, 0, 255), 2)
+        self.assertEqual(m._n_saturated(src, np.uint16, 0, 65535), 1)
+        self.assertEqual(m._n_saturated(src, np.float32, 0.0, 1.0), 0)   # a float target never clips
+        # a source that fits inside the target answers 0 without scanning (no frame-sized temporaries)
+        self.assertEqual(m._n_saturated(np.array([[0, 255]], np.uint8), np.uint16, 0, 65535), 0)
+
 
 if __name__ == '__main__':
     unittest.main()
