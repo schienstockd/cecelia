@@ -17,7 +17,7 @@ import palettesJson from '../plots/palettes.json'
 import SHADER_CONSTANTS from '../lib/webgpu/shaders/constants.json'
 import { parseOverlays } from './overlayLayers'
 import { channelLegend, type LegendItem } from './viewLegend'
-import { WHITE, OVERLAY_GREY } from '../plots/fixedColours'
+import { WHITE, OVERLAY_GREY, TRACK_JUMP } from '../plots/fixedColours'
 import { categoryColours, categoryKey, compareCategories } from '../plots/categoryColours'
 import { postJson, tryApi } from './api'
 
@@ -825,6 +825,14 @@ export type TrackColorMode = 'track' | 'speed' | 'solid' | 'pop' | 'cell' | 'sub
 export const TRACK_COLOR_MODES: readonly TrackColorMode[] =
   palettesJson.trackColorModes as readonly TrackColorMode[]
 
+/** A step that looks like a jump to another cell: the track, the frame it arrives in, its length in µm. */
+export type TrackJump = [track: number, t: number, um: number]
+/** Is the step into frame `t` of `track`, `um` long, still that jump? The length says so: a mended step has another. */
+export function jumpTest(jumps: readonly TrackJump[]): (track: number, t: number, um: number) => boolean {
+  const at = new Map(jumps.map(([track, t, um]) => [`${track}:${t}`, um]))
+  return (track, t, um) => { const was = at.get(`${track}:${t}`); return was !== undefined && Math.abs(was - um) < 0.01 * was }
+}
+
 /** What the viewer needs to draw ribbons AND label the legend. `sources` mirrors the ticked track
  *  eyes (one entry per input payload that actually contributed segments), so the panel can print a
  *  vn → colour swatch key. `speedRange` is µm per hop (Δt = 1 frame), or null when the mode is not
@@ -873,6 +881,8 @@ export function buildMultiTrackBuffer(
   payloads: readonly {
     vn: string; payload: OverlayPayload; colour?: string; popColour?: string
     stepRgb?: ((row: number, track: number) => [number, number, number]) | null
+    /** steps drawn in `TRACK_JUMP`, whatever the mode, and over a gap */
+    jumps?: readonly TrackJump[]
     /** collect this source's head dot colours (`MultiTrackResult.heads`) */
     heads?: boolean
   }[],
@@ -912,18 +922,21 @@ export function buildMultiTrackBuffer(
 
   // Interim segment records — carry `source` and `speedSq` so the colour pass below (which needs
   // the whole-set min/max for the speed mode) can run after the segments are enumerated.
-  interface Seg { ai: number; bi: number; end: number; source: number; speedSq: number }
+  interface Seg { ai: number; bi: number; end: number; source: number; speedSq: number; jump: boolean }
   const segs: Seg[] = []
+  const jumps = payloads.map(p => p.jumps?.length ? jumpTest(p.jumps) : null)
   for (const idxs of byTrack.values()) {
     if (idxs.length < 2) continue
     idxs.sort((p, q) => rows[p].t - rows[q].t)
     for (let k = 1; k < idxs.length; k++) {
       const a = idxs[k - 1], b = idxs[k]
       const ta = Math.round(rows[a].t), tb = Math.round(rows[b].t)
-      if (tb - ta !== 1) continue     // a gap the tracker bridged; don't draw across it
       const dx = rows[b].x - rows[a].x, dy = rows[b].y - rows[a].y
       const dz = rows[b].z - rows[a].z
-      segs.push({ ai: a, bi: b, end: tb, source: rows[b].source, speedSq: dx * dx + dy * dy + dz * dz })
+      const gap = tb - ta !== 1, jump = jumps[rows[b].source]?.(rows[b].raw, tb, Math.hypot(dx, dy, dz)) ?? false
+      if (gap && !jump) continue     // a gap the tracker bridged; don't draw across it, unless the jump is there
+      // a hop over a gap is no speed per frame: NaN stays out of the range
+      segs.push({ ai: a, bi: b, end: tb, source: rows[b].source, jump, speedSq: gap ? NaN : dx * dx + dy * dy + dz * dz })
     }
   }
   if (!segs.length) return EMPTY_MULTI
@@ -975,13 +988,15 @@ export function buildMultiTrackBuffer(
     return heatUnit(u)
   }
 
+  const jumpRgb = hexToUnit(TRACK_JUMP)
   const data = new Float32Array(segs.length * SEG_STRIDE)
   const sourceCounts: number[] = payloads.map(() => 0)
   const heads: (Map<number, [number, number, number]> | null)[] = payloads.map(p => (p.heads ? new Map() : null))
   const arrived: Set<number>[] = payloads.map(() => new Set())
   for (let n = 0; n < segs.length; n++) {
     const s = segs[n], a = rows[s.ai], b = rows[s.bi]
-    const rgb = mode === 'speed' ? speedRgb(s.speedSq)
+    const rgb = s.jump ? jumpRgb
+              : mode === 'speed' ? speedRgb(s.speedSq)
               : mode === 'solid' ? solidRgb(s.source)
               : mode === 'pop' ? popRgb(s.source)
               : mode === 'cell' ? cellRgb(b)

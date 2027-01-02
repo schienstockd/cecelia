@@ -59,7 +59,7 @@ import { useVwChannels } from '../composables/useVwChannels'
 import { useVwBoxTools } from '../composables/useVwBoxTools'
 import { useVwTrackChanges } from '../composables/useVwTrackChanges'
 import { useVwEditMode } from '../composables/useVwEditMode'
-import { dimSegments } from '../utils/viewer/trackEdit'
+import { dimSegments, jumpPath } from '../utils/viewer/trackEdit'
 import { useVwRendererConfig } from '../composables/useVwRendererConfig'
 import { useVwReadout } from '../composables/useVwReadout'
 import { useVwOverview } from '../composables/useVwOverview'
@@ -1250,7 +1250,7 @@ function rebuildOverlays() {
 
   // Edit's Tracks strip draws the one set being edited, whatever the eyes say, and the selected track itself
   const editing = edit.track.on.value ? edit.track.tracks.value : null
-  if (editing) sources.push({ vn: editing.valueName, payload: editing.payload })
+  if (editing) sources.push({ vn: editing.valueName, payload: editing.payload, jumps: viewerStore.jumpsOn(imageUid, editing.valueName) })
   for (const [vn, payload] of editing ? [] : trackPayloads.value.entries()) {
     // If trackclust ribbons are also being drawn for THIS vn, suppress the plain per-vn ribbon —
     // trackclust splits the same tracks by cluster pop, so drawing both stacks two ribbons per
@@ -1261,7 +1261,7 @@ function rebuildOverlays() {
     // trackclust pops (empty payload → not cached) still shows the plain ribbon.
     if (trackclustOn && trackclustPayloads.value.has(vn)) continue
     const p = narrowByHighlight(vn, payload, { allowFallback: true })
-    if (p) sources.push({ vn, payload: p, colour: overrides[vn], heads: true })  // head dots: `trackHeadLayers`
+    if (p) sources.push({ vn, payload: p, colour: overrides[vn], heads: true, jumps: viewerStore.jumpsOn(imageUid, vn) })  // head dots: `trackHeadLayers`
   }
   // Cell-track ribbons: every population layer's track-drawable pops — every segmentation, every pop
   // type that is on, not just the pop manager's. Same suppression rule as the per-vn plain ribbons
@@ -1288,7 +1288,7 @@ function rebuildOverlays() {
         ? stepRgbFor(trackColorMode.value, trackClassInfo.value.get(popKey(lvn, layer.popType, pop.path)), p, layer.payload.pops)
         : null
       sources.push({ vn: key, payload: p, colour: overrides[key] ?? pop.colour,
-                     popColour: pop.colour, stepRgb })
+                     popColour: pop.colour, stepRgb, jumps: viewerStore.jumpsOn(imageUid, lvn) })
     }
   }
   if (trackclustOn && !editing) {
@@ -1310,7 +1310,7 @@ function rebuildOverlays() {
         if (!p) continue
         const key = trackPopSourceKey(tcVn, 'trackclust', pop.path)
         sources.push({ vn: key, payload: p, colour: overrides[key] ?? pop.colour,
-                       popColour: pop.colour })
+                       popColour: pop.colour, jumps: viewerStore.jumpsOn(imageUid, tcVn) })
       }
     }
   }
@@ -3385,6 +3385,10 @@ const edit = useVwEditMode({
   redraw: () => frame.redraw(), leave: () => setInteractMode('view'),
   changes: trackChanges, onTracks: ended => { if (dropReplacedTracks(ended)) void loadOverlays().then(loadTracks); else rebuildOverlays() },
 })
+const editJump = computed(() => {
+  const s = edit.track.tracks.value, { line, track } = edit.track.drawn.value
+  return s && line ? jumpPath(s, track, line.cells, viewerStore.jumpsOn(imageUid, s.valueName)) : ''
+})
 const drawnMaskTable = computed(() => edit.trackTable.value ?? maskTable.value)
 /** Is the picture on the canvas the timepoint and plane asked for? Until it loads, the one before stays up. */
 function frameIsCurrent(): boolean {
@@ -4883,7 +4887,7 @@ onUnmounted(() => {
                         top: (rulerScreen.a.y + rulerScreen.b.y) / 2 + 'px' }">{{ rulerScreen.label }}</span>
       </div>
       <VwTrackOverlay v-if="edit.track.on.value && mode === 'plane'" :matrix="edit.matrix.value" :size="canvasSize"
-                      v-bind="edit.track.drawn.value" :plane="zPlane" :z-tol="spec.pointZTol" />
+                      v-bind="edit.track.drawn.value" :jump="editJump" :plane="zPlane" :z-tol="spec.pointZTol" />
       <VwEditOverlay v-if="editMode && mode === 'plane'" :matrix="edit.matrix.value" :strokes="edit.strokes.value"
                      :brush="edit.brushAt.value"
                      :ghost="edit.ghost.value?.runs ?? null" :hint="edit.hint.value" :note="edit.note.value" />

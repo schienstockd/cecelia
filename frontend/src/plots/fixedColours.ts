@@ -35,6 +35,8 @@ export const TRACK_TONE = {
   expected: '#e8a33d',   // the expectation / fit, and "needs attention" marks
   alert:    '#d9534f',   // an overlap, a reference line
 } as const
+/** A jump on a track in the viewer: `alert`, bright enough to tell from the reds tracks are drawn in on a dark image. */
+export const TRACK_JUMP = '#ff2020'
 
 // ── cluster map (UMAP) — the unclustered grey and the whole-cloud backdrop ─────────────────────────────
 export const UNCLUSTERED = '#555a6e'

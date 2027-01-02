@@ -5,7 +5,7 @@ import {
   diagnosticsCsvRows, diagCurveRows, diagCloudRows, diagFitRows, furthFitRows, lengthRows, orderRows, DIAG_LABEL,
   type DiagnosticsResponse, type DiagGroup, type DiagMode,
   headingCells, headingSummary, headingLine, bestHeadingModel, roseWedges, headingOverlay,
-  trackDots, stepLimits, stepNote,
+  trackDots, trackJumps, stepLimits, stepNote,
   type HeadingMovie,
 } from './trackDiagnostics'
 
@@ -265,6 +265,16 @@ describe('dots that open in the viewer', () => {
     const last = trackDots(full, 'steps').at(-1)!
     expect([last.src, last.t, last.x, last.y]).toEqual([{ imageUid: 'A', valueName: 'T', pop: '', ids: [3] }, 1, 8, 20])
     expect(last.title).toContain('20.0 µm, 8.0× its median step')
+  })
+  it('the jumps of the picked tracks: flagged steps only, of that movie and those tracks', () => {
+    const d = resp(group({ steps: { ...g1.steps!, source: [0, 0, 1, 0], track: [3, 3, 3, 9], t: [1, 2, 5, 6], step: [20, 1, 21, 22],
+                                    ratio: [8, 1, 8, 8], flagged: [true, false, true, true] } }))
+    expect(trackJumps(d, { imageUid: 'A', valueName: 'T', ids: [3, 4] })).toEqual([[3, 1, 20]])
+    expect(trackJumps(d, { imageUid: 'B', valueName: 'T', ids: [3, 4] })).toEqual([[3, 5, 21]])
+    expect(trackJumps(d, { imageUid: 'A', valueName: 'U', ids: [3] })).toEqual([])
+  })
+  it('a jump in two groups is one jump', () => {
+    expect(trackJumps(resp(group({ key: 'a' }), group({ key: 'b' })), { imageUid: 'A', valueName: 'T', ids: [3] })).toEqual([[3, 1, 20]])
   })
   it('no dots in a mode of curves', () => {
     expect(trackDots(full, 'msd')).toEqual([])

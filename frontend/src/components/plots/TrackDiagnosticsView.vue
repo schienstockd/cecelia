@@ -73,7 +73,7 @@ import {
   cohortSummary, cohortFindings, pairCapNote, diagnosticsCsvRows, resolveTrackValueName,
   diagGroups, diagCurveRows, diagCloudRows, diagFitRows, furthFitRows, lengthRows, orderRows, DIAG_LABEL,
   headingCells, headingSummary, headingLine, roseWedges, headingOverlay,
-  trackDots, stepLimits, stepNote, type TrackDot,
+  trackDots, trackJumps, stepLimits, stepNote, type TrackDot,
   type DiagnosticsResponse, type DiagMode,
 } from '../../plots/trackDiagnostics'
 import {
@@ -189,7 +189,7 @@ const claudeChip = computed<{ count: number } | null>(() => {
 // ── the dots of Track pairs and Step size: a click opens the viewer there, a lasso lights the tracks up ──
 const settings = useSettingsStore()
 const dots = computed(() => trackDots(data.value, mode.value))
-const selection = useDotSelection(() => `track-diagnostics:${imageUid.value}`)
+const selection = useDotSelection(() => `track-diagnostics:${imageUid.value}`, o => trackJumps(data.value, o))
 const dotOf = (c: SVGCircleElement): TrackDot | undefined => dots.value[Number(c.dataset.i)]
 
 function onDotClick(c: SVGCircleElement, additive: boolean) {

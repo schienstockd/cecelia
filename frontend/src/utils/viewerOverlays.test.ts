@@ -8,10 +8,10 @@ import {
   filterPayloadByLabels, filterPayloadByTracks, filterPayloadByTrackSource,
   WHOLE_SEG_TRACK_SOURCE, seedRendererOverlays, setOverlayWindow, overlayPlaneWindow,
   isTrackDrawable, zPlaneOf, timeOrder, labelRows, trackedLabelCount, UNTRACKED_DIM, PICK_DIM,
-  POINT_STRIDE, SEG_STRIDE, type OverlayPayload, type TrackColorMode,
+  POINT_STRIDE, SEG_STRIDE, type OverlayPayload, type TrackColorMode, type TrackJump,
 } from './viewerOverlays'
 import type { ViewerMeta } from './volumeViewer'
-import { WHITE } from '../plots/fixedColours'
+import { TRACK_JUMP, WHITE } from '../plots/fixedColours'
 import palettesJson from '../plots/palettes.json'
 
 const meta = (over: Partial<ViewerMeta> = {}): ViewerMeta => ({
@@ -474,6 +474,39 @@ describe('buildMultiTrackBuffer — the colour each source is drawn in', () => {
                  values: [0, 1, 0, 1] }
     expect(buildMultiTrackBuffer([{ vn: 'T', payload: cb }], meta(), PAL, 'cell').sources.map(s => s.drawn))
       .toEqual([null])
+  })
+})
+
+describe('buildMultiTrackBuffer — jumps in red', () => {
+  // track 5 misses frame 2; track 6 is a neighbour with the same frames
+  const two = (): OverlayPayload => ({
+    ...payload(), nCells: 7,
+    cells: { label: [1, 2, 3, 4, 5, 6, 7], t: [0, 1, 3, 4, 0, 1, 2], x: [0, 1, 30, 31, 0, 1, 2], y: [0, 0, 0, 0, 5, 5, 5],
+             z: [0, 0, 0, 0, 0, 0, 0], track: [5, 5, 5, 5, 6, 6, 6] },
+  })
+  const red = hexToUnit(TRACK_JUMP).map(v => v.toFixed(3)).join()
+  const hops = (jumps: TrackJump[] | undefined, mode: TrackColorMode = 'track') => {
+    const r = buildMultiTrackBuffer([{ vn: 'T', payload: two(), jumps }], meta({ nT: 5 }), ['#00ff00'], mode)
+    const d = r.segments.data
+    return { range: r.speedRange, hops: Array.from({ length: r.segments.count }, (_, i) => i * SEG_STRIDE).map(o =>
+      [d[o], d[o + 3], d[o + 10], [d[o + 6], d[o + 7], d[o + 8]].map(v => v.toFixed(3)).join() === red]) }
+  }
+  it('only the step that arrives in that frame, on that track', () => {
+    expect(hops([[6, 1, 1]]).hops.filter(h => h[3])).toEqual([[0, 1, 1, true]])
+    expect(hops(undefined).hops.some(h => h[3])).toBe(false)
+  })
+  it('a jump over a missed frame is drawn; the gap alone is not', () => {
+    expect(hops(undefined).hops.some(h => h[1] === 30)).toBe(false)
+    expect(hops([[5, 3, 29]]).hops.filter(h => h[1] === 30)).toEqual([[1, 30, 3, true]])
+  })
+  it('mended: the step into that frame has another length, so it is no jump, and the gap is a gap again', () => {
+    expect(hops([[5, 3, 12]])).toEqual(hops(undefined))
+  })
+  it('red in every colour mode, and the hop over a gap leaves the speed range alone', () => {
+    const jumps: TrackJump[] = [[5, 3, 29]]
+    for (const mode of ['speed', 'solid', 'pop', 'cell', 'subpop', 'class'] as const)
+      expect(hops(jumps, mode).hops.filter(h => h[3])).toEqual([[1, 30, 3, true]])
+    expect(hops(jumps, 'speed').range).toEqual(hops(undefined, 'speed').range)
   })
 })
 
