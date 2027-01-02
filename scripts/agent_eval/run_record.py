@@ -26,7 +26,7 @@ id is kept in the run's `record.json` — rather than adding a second; verdicts 
 A run the account's usage limit stopped (the trace's `result` event is a 429 / limit refusal) is said
 in the title, at the top of the entry and in the `agentRun` marker (`rateLimited`): its decisions are
 where the limit cut it off, not a finished run, and the CLI's refusal is not shown as the agent's last
-message. A why turn the limit refuses (or that fails) is said in the entry, not left blank.
+message. One an API server error cut off is said the same way (title and top). A why turn the limit refuses (or that fails) is said in the entry, not left blank.
 """
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ def pair_calls(evs: list[dict]) -> list[dict]:
     results = {e["id"]: e for e in evs if e["kind"] == "result"}
     out = []
     for e in evs:
-        if e["kind"] == "text" and e["text"].strip() and not e.get("rateLimited"):   # the CLI's limit turn, not the agent's
+        if e["kind"] == "text" and e["text"].strip() and not (e.get("rateLimited") or e.get("apiError")):   # the CLI's own turn, not the agent's
             out.append({"kind": "text", "text": e["text"].strip()})
         elif e["kind"] == "call":
             r = results.get(e["id"]) or {"text": "", "isError": False, "images": []}
@@ -256,10 +256,15 @@ def decisions(trace_path: str, images: list[dict]) -> dict:
     final = next((e for e in reversed(evs) if e["kind"] == "final"), None)
     # no result event: the CLI's `<synthetic>` limit turn, when it cut the run off
     limited = final.get("rateLimited") if final else next((e["rateLimited"] for e in evs if e.get("rateLimited")), None)
-    if final and final["text"].strip() and not limited:     # a limit refusal is the CLI's, not the agent's
+    api_error = None if limited else trace_view.api_error(evs)
+    last = ""   # the agent's last word, not the CLI's: after a server error, the answer it had already declared
+    if final and not limited:
+        last = (trace_view.answer_text("", [e["text"] for e in evs if e["kind"] == "text"])
+                if final["apiError"] else final["text"]).strip()
+    if last:
         sections.append({"key": ("report", "final", (), ""), "step": "report", "fn": "final message",
                          "images": [], "units": [{"did": "the run's last message", "outcome": {}}],
-                         "lookedAt": looked, "said": [final["text"].strip()], "triedFirst": tried,
+                         "lookedAt": looked, "said": [last], "triedFirst": tried,
                          "pictures": pics})
     for n, s in enumerate(sections, 1):
         s["id"] = f"d{n:02d}"
@@ -267,7 +272,7 @@ def decisions(trace_path: str, images: list[dict]) -> dict:
     init = next((e for e in evs if e["kind"] == "init"), {})
     return {"sessionId": init.get("sessionId"), "model": init.get("model"), "sections": sections,
             "toolErrors": errors, "cost": final and final["cost"], "turns": final and final["turns"],
-            "rateLimited": limited or None}
+            "rateLimited": limited or None, "apiError": api_error}
 
 
 # ── the entry ────────────────────────────────────────────────────────────────────────────────────
@@ -325,6 +330,10 @@ def render(run: dict, rec: dict, dec: dict, why: dict | None, caps: dict, notes:
     if dec.get("rateLimited"):
         lines += [f"**Stopped by the usage limit:** {_short(dec['rateLimited'], 300)} — the decisions below "
                   "are where the limit cut the run off, not a finished run. Leave it out of any comparison.",
+                  ""]
+    elif dec.get("apiError"):
+        lines += [f"**Stopped by an API server error:** {_short(dec['apiError'], 300)} — the decisions below "
+                  "are where the error cut the run off, not a finished run. Leave it out of any comparison.",
                   ""]
     lines += [*checklist,
              f"**Guide:** `{rec['guide']}`" if rec.get("guide") else "**Guide:** none — a free brief",
@@ -584,7 +593,8 @@ def write(root: pathlib.Path, api: str | None, projects_dir: pathlib.Path | None
     set_name = source_set_name(projects_dir, source_uid, [im["sourceImageUid"] for im in images]) \
         if projects_dir else ""
     title = title_of(run, rec, root.name, set_name or source_uid) + \
-        (" · stopped by usage limit" if dec.get("rateLimited") else "")
+        (" · stopped by usage limit" if dec.get("rateLimited") else
+         " · stopped by an API error" if dec.get("apiError") else "")
     caps: dict[str, list[str]] = {}
     attach = []
     if dry_run:

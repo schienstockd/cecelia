@@ -189,6 +189,66 @@ class CodriveRecordTest(unittest.TestCase):
             cr.write(p, None, self.tmp / "dry2", records=self.tmp / "r2")
 
 
+class GeneratedTextTest(unittest.TestCase):
+    """What code put in your place is never quoted as your message, and what it led to is still recorded."""
+    COMMAND = ("<command-message>gate-review is running…</command-message>\n<command-name>/gate-review</command-name>\n"
+               "<command-args>the spleen set</command-args>")
+    BRIEF = "Work bug #3354 from the judge's list of open issues.\n\nWhere: y"
+
+    def _build(self, *lines):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "sess1.jsonl"
+            p.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+            meta, secs = cr.build(p)
+            return meta, secs, cr.render(meta, secs, {})
+
+    def _look(self, tid, ts):
+        return _asst([_call(tid, _OBS + "list_images", {"project_uid": "P1"})], ts)
+
+    def test_a_command_or_brief_that_leads_to_calls_is_a_section_without_your_words(self):
+        headless = _user("Track the cells.", "2026-10-20T01:00:00Z", entrypoint="sdk-cli")
+        for line, head in ((_user(self.COMMAND, "2026-10-20T01:00:00Z"), "/gate-review the spleen set"),
+                           (_user(self.BRIEF, "2026-10-20T01:00:00Z"), "generated brief"),
+                           (_user("/gate-review", "2026-10-20T01:00:00Z"), "/gate-review"),
+                           (headless, "headless prompt")):
+            _, secs, md = self._build(line, self._look("t1", "2026-10-20T01:00:01Z"))
+            self.assertEqual([(s["kind"], s["you"], len(s["calls"])) for s in secs], [("command", "", 1)])
+            self.assertIn(f"### s01 · command · {head}\n", md)
+            self.assertNotIn("**You:**", md)
+
+    def test_shell_lines_and_idle_commands_open_no_exchange(self):
+        meta, secs, md = self._build(
+            _user("check the gates", "2026-10-20T01:00:00Z"),
+            _user("<bash-input>pixi run park</bash-input>", "2026-10-20T01:00:01Z"),
+            _user("<bash-stdout>parked</bash-stdout><bash-stderr></bash-stderr>", "2026-10-20T01:00:02Z"),
+            self._look("t1", "2026-10-20T01:00:03Z"),
+            _user("<command-name>/compact</command-name>\n<command-args></command-args>", "2026-10-20T01:00:04Z"),
+            _user("<local-command-stdout>Compacted</local-command-stdout>", "2026-10-20T01:00:05Z"))
+        self.assertEqual(meta["exchanges"], 1)
+        self.assertEqual([(s["you"], len(s["calls"])) for s in secs], [("check the gates", 1)])
+        self.assertNotIn("bash-", md)
+
+    def test_work_after_a_command_claude_code_handled_stays_with_your_message(self):
+        _, secs, _ = self._build(
+            _user("check the gates", "2026-10-20T01:00:00Z"), self._look("t1", "2026-10-20T01:00:01Z"),
+            _user("<command-name>/model</command-name>\n<command-args></command-args>", "2026-10-20T01:00:02Z"),
+            _user("<local-command-stdout>Set model</local-command-stdout>", "2026-10-20T01:00:03Z"),
+            self._look("t2", "2026-10-20T01:00:04Z"))
+        self.assertEqual([(s["kind"], s["you"], len(s["calls"])) for s in secs], [("ask", "check the gates", 2)])
+
+    def test_a_session_opened_by_a_shell_line_keeps_its_calls(self):
+        _, secs, _ = self._build(_user("<bash-input>ls</bash-input>", "2026-10-20T01:00:00Z"),
+                                 self._look("t1", "2026-10-20T01:00:01Z"))
+        self.assertEqual([(s["kind"], s["you"]) for s in secs], [("command", "")])
+
+    def test_a_pasted_transcript_does_not_hide_your_message(self):
+        _, secs, _ = self._build(
+            _user('why did this fail?\n<pasted_content id="1">\n<bash-stdout>x</bash-stdout>\n</pasted_content id="1">',
+                  "2026-10-20T01:00:00Z"), self._look("t1", "2026-10-20T01:00:01Z"))
+        self.assertEqual(secs[0]["kind"], "ask")
+        self.assertTrue(secs[0]["you"].startswith("why did this fail?"))
+
+
 class WroteTest(unittest.TestCase):
     def test_a_gate_preview_is_not_a_write(self):
         # `dry_run=True` on a gate tool previews and writes nothing — "Looked at", never "Wrote"

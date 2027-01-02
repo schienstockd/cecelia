@@ -131,6 +131,10 @@ not read as an agent that did nothing; leave it out of any comparison. The runne
 (`EX_TEMPFAIL`); `cron_night.sh` still stores that record, then skips the night's remaining briefs
 (they would hit the same limit) and exits 75. Record `schemaVersion` 2.
 
+**Nor is one an API server error cut off** (`claude_cli.server_error`): `scored: false`, `apiError` = the
+CLI's message, *API ERROR, not scored*, and `compare.py` leaves the arm out. An answer the agent had already
+declared stands and is scored, in both tiers (`trace_view.answer_text`). `run_overnight.py` exits 0, so the night goes on to its next brief.
+
 ### P1 — fixture generator + ground truth + scorer — **built**
 - `scripts/agent_eval/fixture.py`: seeded 2D+t, 192×192 px at 0.8 µm/px, 40 frames at 30 s, 18 cells,
   1 channel (`cells`), two regimes (migrating 5 µm/min persistent / arrested 0.3 µm/min), ≥ 8 frames
@@ -216,7 +220,8 @@ comparison posts only after its last arm's verdict (`SYNTHETIC_SCENARIOS_PLAN.md
 `pixi run guide-run` (`guide_run.py`, above); the old crontab wrapper `cron_app.sh` is gone. A run the
 usage limit stopped carries `rateLimited: {message, resetAt}` in `record.json`, its blackboard entry
 says so in the title (*· stopped by usage limit*), at the top and in the `agentRun` marker, the CLI's
-refusal is not shown as the agent's last message, and `run_app.py` exits 75. A post-run why the limit
+refusal is not shown as the agent's last message, and `run_app.py` exits 75. One a server error cut off
+carries `apiError`, says so in the title and at the top, and exits 1. A post-run why the limit
 refuses (or that fails) is said in the entry (*Explained after the run: not answered — …*), never an
 empty why.
 

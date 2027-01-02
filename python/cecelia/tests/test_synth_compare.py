@@ -231,6 +231,21 @@ class TestCompareDriver(unittest.TestCase):
             self.assertEqual(out[app["name"]]["costUsd"], 2.0)
             self.assertTrue((cmp_dir / "driver" / "scores.json").is_file())
 
+    def test_an_arm_a_server_error_cut_off_is_left_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            cmp_dir, cmp = self._set_up(d)
+            for arm in cmp["arms"]:
+                pathlib.Path(arm["root"]).mkdir(parents=True)
+                (pathlib.Path(arm["root"]) / "record.json").write_text(
+                    json.dumps({"apiError": "API Error: 500 Internal server error."}), encoding="utf-8")
+                (pathlib.Path(arm["root"]) / "run.json").write_text(
+                    json.dumps({"projectUid": "Cp", "projectDir": "/x/Cp", "images": []}), encoding="utf-8")
+            scored = mock.Mock(return_value={"headline": {}, "conclusions": {"by_truth": {}}})
+            with contextlib.redirect_stdout(io.StringIO()):
+                out = compare.score(mock.Mock(dir=str(cmp_dir)), score_root=scored)
+            scored.assert_not_called()
+            self.assertEqual({(r["scored"], r["why"]) for r in out.values()}, {(False, "cut off by an API server error")})
+
     def test_posting_waits_for_the_scores_and_goes_to_each_arms_own_instance(self):
         with tempfile.TemporaryDirectory() as d:
             cmp_dir, cmp = self._set_up(d)
@@ -289,6 +304,15 @@ class TestSynthRecord(unittest.TestCase):
             self.assertEqual(body["agentRun"]["images"], [{"sourceImageUid": "i1", "imageUid": "i1"}])
             rec = json.loads((root / "record.json").read_text(encoding="utf-8"))
             self.assertEqual(rec["blackboard"]["entryId"], "bb-1")              # a re-run revises it
+
+    def test_a_deferred_arm_a_server_error_cut_off_posts_unscored(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._root(d, scored=False)
+            rec = json.loads((root / "record.json").read_text(encoding="utf-8"))
+            (root / "record.json").write_text(json.dumps({**rec, "apiError": "API Error: 500"}), encoding="utf-8")
+            out = synth_record.write(root, None, pathlib.Path(d) / "out")
+            self.assertFalse(out["scored"])
+            self.assertTrue(out["title"].endswith("· stopped by an API error"))
 
     def test_dry_run_writes_the_entry(self):
         with tempfile.TemporaryDirectory() as d:

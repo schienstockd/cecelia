@@ -180,7 +180,7 @@ class TestRunAppPostsNothing(unittest.TestCase):
                                            claude="claude", budget_usd=1.0, model=None, timeout_s=5, guide="",
                                            check=[], source_set="", ask_why=False)
             info = {"projectUid": "C", "setUid": "S", "images": [{"imageUid": "c1", "sourceImageUid": "I"}]}
-            trace = {"rateLimited": None, "costUsd": 0, "toolCallsTotal": 0, "toolErrors": 0}
+            trace = {"rateLimited": None, "apiError": None, "costUsd": 0, "toolCallsTotal": 0, "toolErrors": 0}
             with mock.patch.object(run_app, "ensure_ai_on"), \
                     mock.patch.object(run_app.app_project, "build", return_value=info), \
                     mock.patch.object(run_app, "subprocess", types.SimpleNamespace(   # the agent and `git`

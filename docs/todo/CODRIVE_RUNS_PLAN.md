@@ -164,8 +164,8 @@ The analysis is not scored.
   - One run, at most $3.
   - Each wrong tool, tool error or wrong state is filed as an issue, one fix per PR, and so is a
     failed call listed on a turn that another call then met.
-    Not filed against a tool: the verdict of a turn the budget cap ended inside (`cut`:
-    `error_max_budget_usd` only; its verdict is `not reached`, and its failed calls are still filed),
+    Not filed against a tool: the verdict of a turn cut off by the budget cap, the usage limit or an API
+    server error (`cut`; its verdict is `not reached`, and its failed calls are still filed),
     and a viewer turn whose windows were already deaf before it (`windowsDeafBefore`): that is the
     harness's to trace. Windows that answered before a turn and not after it (`windowsDeaf` only)
     are filed against that turn's last viewer call.
