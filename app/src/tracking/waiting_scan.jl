@@ -129,7 +129,8 @@ end
 
 The flags of a scan (`issues`) with those only the waiting edits show: `new` (`new_cell_issues`) and `touches`
 (`waiting_touches`). A touch goes before a gap that proposes the same join, as in `find_track_issues`, and, when it is
-`relinked`, before the scan's touch, whose advice is for tracks nobody has changed. `unfinished`: the flags no scan finds
+`relinked`, before the scan's touch, whose advice is for tracks nobody has changed. A cell still round both cells of a
+touch is not flagged as `merged` too. `unfinished`: the flags no scan finds
 again once *Update measures* has run. `outline_fixed`: the touches that are `fixed` and that
 the scan, with the sizes as drawn, no longer sees as one object. `joint`: op → the cells still round two, for each of
 `touches`.
@@ -140,7 +141,8 @@ function with_waiting_flags(issues::AbstractVector{TrackIssue}, new::AbstractVec
     scan_touch, scan_any = joins("touch"), joins("touch", "gap")
     kept = filter(w -> w.relinked || !(w.issue.op in scan_touch), touches)
     ops  = Set(w.issue.op for w in kept)
-    rest = filter(i -> !(i.kind in ("gap", "touch") && i.op in ops), issues)
+    named = Set(c.label for w in touches for c in w.joint)
+    rest = filter(i -> !(i.kind in ("gap", "touch") && i.op in ops) && !(i.kind == "merged" && only(_op_labels(i.op)) in named), issues)
     (; issues = sort!(TrackIssue[new; [w.issue for w in kept]; rest]; by = i -> -i.severity, alg = MergeSort),
        unfinished = TrackIssue[new; [w.issue for w in kept if !(w.issue.op in scan_any)]],
        outline_fixed = TrackIssue[w.issue for w in kept if w.fixed && !(w.issue.op in scan_touch)],

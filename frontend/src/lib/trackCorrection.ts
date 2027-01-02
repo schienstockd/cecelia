@@ -17,7 +17,7 @@ export interface FlagCell { label: number; t: number }
 
 /** A candidate from the detector. `op` is submittable as-is — nothing translates it. */
 export interface TrackIssue {
-  kind: 'gap' | 'touch' | 'jump' | 'short' | 'duplicate' | 'new'
+  kind: 'gap' | 'touch' | 'merged' | 'jump' | 'short' | 'duplicate' | 'new'
   op: TrackOp
   trackIds: number[]
   atT: number
@@ -77,6 +77,7 @@ export function issueKey(i: TrackIssue): string {
 export const KIND_LABEL: Record<string, string> = {
   gap:       'Gap',
   touch:     'Touching',
+  merged:    'Two in one',
   jump:      'Jump',
   short:     'Too short',
   duplicate: 'Tracked twice',
@@ -95,6 +96,7 @@ export interface TrackThresholds {
   gapSteps?: number
   touchFrames?: number
   twiceFrames?: number
+  mergedSize?: number
   jumpFactor?: number
   jumpQuantile?: number
   minLen?: number
@@ -109,6 +111,8 @@ export const THRESHOLD_FIELDS: { key: keyof TrackThresholds; label: string; tip:
     tip: 'Flag a break to link: how long two touching cells may be one object; 0 turns it off' },
   { key: 'twiceFrames',  label: 'twice frames', step: 1,
     tip: 'Flag one cell tracked twice: frames two tracks stay within a cell width; 0 = off' },
+  { key: 'mergedSize',   label: 'size ×',      step: 0.5,
+    tip: 'Flag two cells in one: this many × its usual size as a neighbour disappears; 0 = off' },
   { key: 'jumpFactor',   label: 'jump ×',      step: 0.5,
     tip: "Flag a jump to break at: a step this many × the track's OWN median step" },
   { key: 'jumpQuantile', label: 'jump top',    step: 0.005,

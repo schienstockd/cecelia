@@ -488,7 +488,7 @@ What the viewer's *Next* asks about in one segmentation, for a plot to colour: `
 `(track, other, t)`, the extra one first. `fine` has the keys the user called fine ([`load_fine_flags`]).
 """
 function next_flags(df::DataFrame, spatial::Vector{String}, fine::AbstractSet{String} = Set{String}())
-    issues = filter(i -> i.kind in ("jump", "duplicate"), find_track_issues(df, spatial; gap_frames = 0, touch_frames = 0, min_len = 0))
+    issues = filter(i -> i.kind in ("jump", "duplicate"), find_track_issues(df, spatial; gap_frames = 0, touch_frames = 0, merged_size = 0, min_len = 0))
     asks = [flag_key(i.op, c, i.kind) for (i, c) in zip(issues, flag_cells(df, spatial, issues))]
     issues = issues[[!(k in fine) for k in asks]]
     twice = Dict{Tuple{Int,Int},Tuple{Int,Int,Int}}(minmax(i.track_ids...) => (i.track_ids..., Int(round(i.at_t)))

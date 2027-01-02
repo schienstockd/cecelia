@@ -447,6 +447,68 @@ end
     @test [i.kind for i in short] == ["touch"]
 end
 
+@testset "track issues — two cells in one outline → take the cell out" begin
+    xy = ["centroid_x", "centroid_y"]
+    merged(df; kw...) = filter(i -> i.kind == "merged", find_track_issues(df, xy; kw...))
+    # track 1 is 100 in size (11.3 µm wide) and `size` at t=6, where its neighbour, track 2 or no track, is missing
+    function swallowed(; size = 250.0, neighbour = 150.0, apart = 15.0, id = 2, gone = [6])
+        df = _issue_df([(1, 0, 13, 0.0, 0.0), (2, 0, 13, apart, 0.0)])
+        df[!, :volume] = [r.track_id == 2 ? neighbour : r.centroid_t == 6 ? size : 100.0 for r in eachrow(df)]
+        df = df[.!(df.track_id .== 2 .&& in.(df.centroid_t, Ref(gone))), :]
+        df.track_id[df.track_id .== 2] .= id
+        df
+    end
+    i = only(merged(swallowed()))
+    @test i.op == Dict{String,Any}("op" => "points.remove", "labels" => [7])        # track 1's cell at t=6
+    @test i.track_ids == [1] && i.at_t == 6.0 && i.centroid == [0.0, 0.0] && i.severity == 2.5
+    @test occursin("2.5×", i.reason) && occursin("split it", i.advice)
+    @test [(c.label, c.t) for c in only(flag_cells(swallowed(), xy, [i]))] == [(7, 6)]
+
+    @test isempty(merged(swallowed(size = 249.0)))                                  # not 2.5 × its usual size
+    @test length(merged(swallowed(size = 249.0); merged_size = 2)) == 1 && isempty(merged(swallowed(); merged_size = 0))
+    @test isempty(merged(swallowed(gone = Int[])))                                  # the neighbour is still there
+    @test isempty(merged(swallowed(neighbour = 70.0)))                              # 80 of the 150 gained is not its
+    @test length(merged(swallowed(apart = 22.0))) == 1 && isempty(merged(swallowed(apart = 23.0)))   # two diameters
+    @test length(merged(swallowed(id = NaN))) == 1 && isempty(merged(swallowed(id = NaN, gone = Int[])))   # in no track
+    @test isempty(merged(filter(r -> r.centroid_t > 4, swallowed())))               # one frame before it says too little
+    @test isempty(merged(select(swallowed(), [:label, :track_id, :centroid_t, :centroid_x, :centroid_y])))
+
+    # of a population: track 2 is still there, outside it; an untracked neighbour can't be asked
+    @test isempty(merged(swallowed(); whole = Dict(1 => collect(0:12), 2 => collect(0:12))))
+    @test isempty(merged(swallowed(id = NaN); whole = Dict(1 => collect(0:12))))
+    @test length(merged(swallowed(); merged_size = 1)) == 1
+    # an untracked neighbour (13.8 µm wide) is still there when a cell is within half its width of where it was
+    for (moved, n) in ((6.0, 0), (8.0, 1))
+        df = swallowed(id = NaN, gone = Int[])
+        df.centroid_x[isnan.(df.track_id) .&& df.centroid_t .== 6] .+= moved
+        @test length(merged(df)) == n
+    end
+    # a small piece left where it was is not it: 74 of 150
+    for (left, n) in ((74.0, 1), (76.0, 0))
+        df = swallowed(id = NaN, gone = Int[])
+        df.volume[isnan.(df.track_id) .&& df.centroid_t .== 6] .= left
+        @test length(merged(df)) == n
+    end
+    # a third cell, tracked beside the neighbour before, moves to where that was: the neighbour is still gone
+    third = swallowed()
+    append!(third, DataFrame(label = 101:113, centroid_t = 0.0:12.0, track_id = 3.0, centroid_x = [t == 6 ? 15.0 : 40.0 for t in 0:12],
+                             centroid_y = 0.0, volume = 150.0))
+    @test only(merged(third)).op["labels"] == [7]
+    # cells more than 4 frames away say nothing about what is usual
+    @test isempty(merged(filter(r -> r.track_id == 2 || r.centroid_t in (0, 1, 6, 11, 12), swallowed())))
+
+    # the frames of a touch have that flag; the same cell swallowing another neighbour beside them has its own
+    @test isempty(merged(_touch_df(merged = 260.0)))
+    for f in (3, 4, 9)
+        df = _issue_df([(1, 0, 5, 0.0, 0.1), (2, 0, 14, 6.0, 0.1), (3, 8, 6, 0.0, 0.1), (4, 0, 14, 18.0, 0.1)])
+        df[!, :volume] = [r.track_id == 4 ? 150.0 : r.track_id != 2 ? 100.0 : r.centroid_t == f ? 250.0 :
+                          5 <= r.centroid_t < 8 ? 350.0 : 100.0 for r in eachrow(df)]
+        df = df[.!(df.track_id .== 4 .&& df.centroid_t .== f), :]
+        @test "touch" in [i.kind for i in find_track_issues(df, xy)]
+        @test [(only(i.track_ids), i.at_t) for i in merged(df)] == [(2, f)]
+    end
+end
+
 @testset "track issues — one cell tracked twice → remove" begin
     xy = ["centroid_x", "centroid_y"]
     twice(df; kw...) = filter(i -> i.kind == "duplicate", find_track_issues(df, xy; kw...))

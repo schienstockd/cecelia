@@ -202,7 +202,7 @@ export rasterise_brush, paint_label, erase_label, split_label, interpolate_shape
 # finding what needs correcting — the triage worklist (old R had no equivalent)
 export TrackIssue, find_track_issues, track_issues_for, issue_to_dict, add_cell_volumes!, track_frames
 export flag_cells, flag_key, load_fine_flags, set_fine_flag!, fine_flags_path
-export TRACK_GAP_MAX_FRAMES, TRACK_GAP_STEPS, TRACK_TOUCH_MAX_FRAMES, TRACK_TWICE_FRAMES, TRACK_JUMP_FACTOR, TRACK_JUMP_QUANTILE
+export TRACK_GAP_MAX_FRAMES, TRACK_GAP_STEPS, TRACK_TOUCH_MAX_FRAMES, TRACK_TWICE_FRAMES, TRACK_MERGED_SIZE, TRACK_JUMP_FACTOR, TRACK_JUMP_QUANTILE
 export track_step_scale, analyze_cell_pairs, track_pair_drift
 export track_path_dicts
 # ── Track diagnostics (celltrackR QC battery) ─────────────────────────────────
@@ -382,6 +382,7 @@ include("tracking/track_types.jl")      # `Track` + its axis order (the measures
 include("tracking/motility/steps.jl")     # the step table + per-step values (docs/TRACKING.md → Track measure definitions)
 include("tracking/motility/measures.jl")  # per-track measures (same spec)
 include("tracking/track_props.jl")
+include("tracking/merged_cells.jl")     # two cells in one outline, a flag of the next file
 include("tracking/track_correction.jl")   # manual track edit ops + journal (pure; used by the task)
 include("tracking/fine_flags.jl")         # flags the user called fine, known by their cells
 include("tracking/motility/ensemble.jl")  # MSD, autocorrelation, plane angle, drift test, cell pairs (same spec)

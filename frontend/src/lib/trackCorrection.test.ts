@@ -27,7 +27,7 @@ describe('issueKey', () => {
 
 describe('KIND_LABEL', () => {
   it('covers every signature the detector emits', () => {
-    for (const k of ['gap', 'touch', 'jump', 'short', 'duplicate']) expect(KIND_LABEL[k]).toBeTruthy()
+    for (const k of ['gap', 'touch', 'merged', 'jump', 'short', 'duplicate']) expect(KIND_LABEL[k]).toBeTruthy()
   })
 })
 

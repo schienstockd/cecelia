@@ -861,6 +861,13 @@ to C's: the same tracks as a swap and a join (the ids can differ). Some flags ar
 cut into pieces, so look before applying. Limits: `TRACK_TOUCH_*` in `track_correction.jl`; *touch frames* in *Flagging*, 0 turns it off.
 Numbers: `docs/validation/runs/2026-12-24-cut-and-touching-cells.md`.
 
+**Two cells in one outline are flagged too** (kind `merged`, `app/src/tracking/merged_cells.jl`): a tracked cell at least 2.5 × its
+usual size (the median of 4 frames before and after; *size ×*, 0 = off), with a neighbour of about the gained size that is there in
+the frame before or after the ones it is that big in, and gone in this one (no cell of half its size or more at its place either, whatever its track). Each frame is a flag of its own; the frames of a touch have that one. The
+viewer offers *Split outline* on it, the timeline only taking the cell out of its track. Of 46 judged by eye, 28 were two cells in one and 9 were not;
+milder ones are missed. A cell **cut** in pieces can't be found this way: a cell that shrinks as another appears is mostly two
+coming apart again. Numbers: `docs/validation/runs/2027-01-02-two-cells-in-one.md`.
+
 **One cell tracked twice is flagged too** (kind `duplicate`). btrack sees positions only, so each piece of a cell that
 stays in pieces gets its own track; an extra track under *Minimum duration* is dropped, a longer one stays. The flag asks about two
 tracks closer than 0.8 mean cell diameters in at least 5 frames (*twice frames*) and 80% of the frames they share, and

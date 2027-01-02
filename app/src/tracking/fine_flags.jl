@@ -14,7 +14,7 @@ const FlagCell = @NamedTuple{label::Int, t::Int, pos::Vector{Float64}}
 
 The cells each flag asks about, read from its op: for a join the last cell of the first track and the first of
 the second, for a split the cells either side of the step, for a removal the track's first and last (and for a cell
-tracked twice, after those, the one where the two tracks come together), for a cell without a track that cell. `df` is the
+tracked twice, after those, the one where the two tracks come together), for cells by themselves (a new one, a merged one) those. `df` is the
 frame the issues were found in (µm). An op it can't place gives no cells.
 """
 function flag_cells(df::DataFrame, spatial::Vector{String}, issues::AbstractVector{TrackIssue})::Vector{Vector{FlagCell}}
@@ -30,13 +30,13 @@ function flag_cells(df::DataFrame, spatial::Vector{String}, issues::AbstractVect
               t = Int(round(Float64(ts[r]))), pos = Float64[Float64(c[r]) for c in coords]))
     end
     foreach(cells -> sort!(cells; by = c -> (c.t, c.label)), values(by_track))
-    alone = Set(Int(l) for i in issues if i.op["op"] == "points.add" for l in _op_labels(i.op))
+    alone = Set(Int(l) for i in issues for l in _op_labels(i.op))
     by_label = Dict{Int,FlagCell}()
     isempty(alone) || for r in eachindex(labs)
         l = Int(round(Float64(labs[r])))
         l in alone && (by_label[l] = (label = l, t = Int(round(Float64(ts[r]))), pos = Float64[Float64(c[r]) for c in coords]))
     end
-    [i.op["op"] == "points.add" ? [by_label[l] for l in _op_labels(i.op) if haskey(by_label, l)] :
+    [!isempty(_op_labels(i.op)) ? [by_label[l] for l in _op_labels(i.op) if haskey(by_label, l)] :
      vcat(_op_cells(i.op, by_track), i.kind == "duplicate" && i.op["op"] == "track.remove" ?
           filter(c -> c.t == i.at_t, get(by_track, first(i.track_ids), FlagCell[])) : FlagCell[]) for i in issues]
 end
