@@ -48,6 +48,7 @@ end
         shown = table(filter(r -> !(r[1] in gone), rows), size)
         r = with_waiting_flags(find_track_issues(shown, xy; min_len = 1), TrackIssue[], waiting_touches(stored, shown, xy))
         op = Dict{String,Any}("op" => "track.join", "trackIds" => [4, 5])
+        @test !any(i -> i.kind == "merged", r.issues)                     # the touch names them
         (first.(values.(r.joint[op])), [i.op for i in r.outline_fixed] == [op])
     end
     @test after(l -> one(l) ? 32 : 16) == (302:309, false)

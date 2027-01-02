@@ -719,7 +719,7 @@ end
 
 """One suspicious thing found in a tracking result, with the op that would fix it."""
 struct TrackIssue
-    kind::String                    # "gap" | "touch" | "duplicate" | "jump" | "short" | "new" (`new_cell_issues`)
+    kind::String                    # "gap" | "touch" | "merged" | "duplicate" | "jump" | "short" | "new" (`new_cell_issues`)
     op::Dict{String,Any}            # a ready-to-submit op (TRACK_OP_KINDS)
     track_ids::Vector{Int}
     at_t::Float64                   # the timepoint to show
@@ -1053,7 +1053,7 @@ function track_step_scale(df::DataFrame, spatial::Vector{String})::Float64
 end
 
 """
-    find_track_issues(df, spatial; gap_frames, gap_steps, touch_frames, twice_frames, jump_factor,
+    find_track_issues(df, spatial; gap_frames, gap_steps, touch_frames, twice_frames, merged_size, jump_factor,
                       jump_quantile, min_len, step_scale) -> Vector{TrackIssue}
 
 Scan a corrected-or-not cell table for tracks that look wrong, most suspicious first. `df` needs
@@ -1063,7 +1063,7 @@ shared `scale_centroids!` — do not multiply by hand).
 Distances are in units of the image's own median step (`track_step_scale`), not µm — see the note on
 `TRACK_GAP_STEPS`. Pass `step_scale` to override it (e.g. to reuse one scale across a set).
 
-Five signatures, each with the op that fixes it:
+Six signatures, each with the op that fixes it:
 
   • **gap** → `track.join`. Track A ends, track B starts within `gap_frames` frames and
     `gap_steps` × the median step. The most common btrack failure by far: one cell whose segmentation
@@ -1072,6 +1072,9 @@ Five signatures, each with the op that fixes it:
     `touch_frames` as K shrinks again: two cells segmented as one while they touched. Needs a `volume`
     column (`add_cell_volumes!`). Which cell is which afterwards is a guess: where colour could tell, about
     half had changed places. The join is the same either way; if they did, `track.swap` K and C first.
+  • **merged** → `points.remove` of the cell. Its outline holds a neighbour too (`_merged_cells`, `merged_size`, 0 = off):
+    one flag a frame, none for the frames of a touch. The op only takes the cell out of its track; splitting the
+    outline is the better repair, and no track op.
   • **duplicate** → `track.remove` of the shorter track. Two tracks that stay closer than a cell is wide for
     `twice_frames` or more (0 = off): one cell in pieces, each with its own track, or two cells that stick
     together. Needs `volume`. When each track has a stretch the other lacks, removing one would lose it:
@@ -1093,6 +1096,7 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
                            gap_steps::Real      = TRACK_GAP_STEPS,
                            touch_frames::Real   = TRACK_TOUCH_MAX_FRAMES,
                            twice_frames::Real   = TRACK_TWICE_FRAMES,
+                           merged_size::Real    = TRACK_MERGED_SIZE,
                            whole::AbstractDict  = Dict{Int,Vector{Int}}(),      # see `_twice_tracked`
                            jump_factor::Real    = TRACK_JUMP_FACTOR,
                            jump_quantile::Real  = TRACK_JUMP_QUANTILE,
@@ -1134,6 +1138,17 @@ function find_track_issues(df::DataFrame, spatial::Vector{String};
             "places, link $(x.a) to track $(x.k) at t=$(x.t_split) and $(x.k) to track $(x.c)."))
     end
     touch_pairs = Set((x.a, x.c) for x in touched)     # flagged once, by the kind that says more
+
+    # ── merged → take the cell out ─────────────────────────────────────────────
+    in_touch = Set((x.k, t) for x in touched for t in (x.t_end + 1):(x.t_split - 1))
+    for x in _merged_cells(df, spatial, merged_size; whole)
+        (x.track, x.t) in in_touch && continue
+        push!(out, TrackIssue("merged",
+            Dict{String,Any}("op" => "points.remove", "labels" => [Int(df[x.row, :label])]),
+            [x.track], Float64(x.t), Float64[df[x.row, Symbol(c)] for c in spatial], x.ratio,
+            "$(round(x.ratio; digits = 1))× its usual size at t=$(x.t), and a neighbour is gone",
+            "Track $(x.track)'s cell at t=$(x.t) may be two cells in one outline. If so, split it in Cells. Or take it out of the track."))
+    end
 
     # ── duplicate → remove, or split ──────────────────────────────────────────
     twice = _twice_tracked(df, spatial, Int(twice_frames); whole)

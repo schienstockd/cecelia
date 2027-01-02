@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TrackIssue } from '../../lib/trackCorrection'
-import { flagTarget, flagText, flagTip, lostText, movePlace, noPlace, stepPlace } from './trackFlags'
+import { flagTarget, flagText, flagTip, isJointOutline, lostText, movePlace, noPlace, stepPlace } from './trackFlags'
 
 type Cell = [label: number, t: number]
 const flag = (kind: TrackIssue['kind'], op: TrackIssue['op'], cells: Cell[], over: Partial<TrackIssue> = {}): TrackIssue =>
@@ -59,6 +59,12 @@ it('the tip names the strip\'s tools, not the timeline\'s', () => {
   expect(flagTip({ ...touch, joint: [] })).not.toContain('split')
   for (const f of [A, B, flag('short', { op: 'track.remove', trackIds: [6] }, [[60, 1]])]) expect(flagTip({ ...f, advice: 'x' })).not.toMatch(/swap|join|split|^x$/i)
   expect(flagTip(flag('new', { op: 'points.add', labels: [9] }, [[9, 3]], { advice: 'Link it' }))).toBe('Start a track with it, or link a track to it')
+})
+it('two cells in one: opens on that cell, which can be split there', () => {
+  const two = flag('merged', { op: 'points.remove', labels: [66] }, [[66, 6]], { trackIds: [6], advice: 'x' })
+  expect(flagTarget(two)).toEqual({ track: 6, cell: { label: 66, t: 6 }, tool: 'select' })
+  expect([flagText(stepPlace(noPlace([two]), 1)), flagTip(two)]).toEqual(['Track 6 may be two cells in one here', 'If so, press Split outline'])
+  expect([{ label: 66, t: 6 }, { label: 65, t: 5 }, null].map(c => isJointOutline(two, c))).toEqual([true, false, false])
 })
 it('says what is wrong with which track', () => {
   const text = (f: TrackIssue) => flagText(stepPlace(noPlace([f]), 1))

@@ -2978,7 +2978,7 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
   track has a cell in this frame. It works before the track's first cell too, where Link refuses, and the track keeps its id and mother
   (`composables/useVwTrackAdd.ts`).
   It is drawn past solid, future dashed, white with a dark edge; the other tracks are thin and dimmed. Before a Link that takes a mother away, or leaves
-  the track beside its own daughters, is saved the hint line says so (Draw and *Add to track* too, for a mother past her division), and after one that cut off an end the row offers it to the other track (`isJointOutline`: *Split outline* is there at a touch flag, on the frames where both cells are in one outline). Every request sends the stamp of
+  the track beside its own daughters, is saved the hint line says so (Draw and *Add to track* too, for a mother past her division), and after one that cut off an end the row offers it to the other track (`isJointOutline`: *Split outline* is there at a touch flag, on the frames where both cells are in one outline, and at a two-in-one flag's cell). Every request sends the stamp of
   the tracks drawn. When the server names others, the selection is dropped and the new ones are loaded first, and an edit
   (a drawn outline too) pressed while another window's was still loading is refused, so no click acts on tracks nobody has seen. Outside the strip the waiting edits lie on everything drawn or counted from the tracks (dots,
   ribbons, colour by track, *tracked* counts: `storedLayers` in `composables/useVwOverlayLook.ts`). Measured values stay as stored until *Update measures*: the
@@ -2989,7 +2989,7 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
   *Update measures* starts comes with the state (`updateFun`, `utils/viewer/trackEdit.ts`).
   At the row's end: how many **flags** are left, Previous / Next (`,` / `.`) and *Fine*, which *Flag again* or Undo takes back until the next step or edit (`composables/useVwTrackFlags.ts`;
   it is not in the log). What a flag is about stands on the image, in the viewer's own words (`flagText`, `flagTip`); the timeline has the server's. A gap or touch opens on the second track's first cell with Link from the first, a jump on the first frame
-  after it (then `B`), a new cell with its outline and the two buttons above. The Track page's *Correct tracks* and the
+  after it (then `B`), two cells in one outline on that cell with *Split outline*, a new cell with its outline and the two buttons above. The Track page's *Correct tracks* and the
   timeline's *Correct* open the window on this strip (`edit` in `utils/viewerWindow.ts`), *Correct* on the picked track at its cell nearest in time (`track`). After each edit the flags are looked for again beside the edit queue; an answer counts only
   for the `seq` and `stamp` the state names, and Previous / Next wait for it. The place in the list is kept by the flag's cells
   or tracks (`movePlace`, `utils/viewer/trackFlags.ts`). *Update measures* first says how many flags would be lost

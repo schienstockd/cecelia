@@ -11,7 +11,7 @@ export function flagTarget(f: TrackIssue): { track: number; cell: FlagCell; tool
   // a join is made on the first cell of the second track, a split on the first cell after the jump
   // two tracks on one cell: where they come together, which can be long after the first cell
   const cell = (op === 'track.join' || op === 'track.split' ? cells[1] : f.kind === 'duplicate' ? cells[2] ?? cells[0] : cells[0]) ?? { label: 0, t: Math.round(f.atT) }
-  return { track: trackId ?? trackIds?.[0] ?? 0, cell, tool: op === 'track.join' ? 'link' : 'select' }
+  return { track: trackId ?? trackIds?.[0] ?? f.trackIds[0] ?? 0, cell, tool: op === 'track.join' ? 'link' : 'select' }
 }
 
 const labels = (f: TrackIssue) => (f.cells ?? []).map(c => c.label).join()
@@ -61,6 +61,7 @@ function flagWhat(f: TrackIssue): string {
   const { track } = flagTarget(f), other = f.op.trackIds?.[1]
   switch (f.kind) {
     case 'touch': return `Track ${track} touches another cell and may be mixed up with it`
+    case 'merged': return `Track ${track} may be two cells in one here`
     case 'gap': return other ? `Track ${track} ends, and track ${other} starts close by` : `Track ${track} ends early`
     case 'jump': return `Track ${track} jumps here`
     case 'short': return `Track ${track} is very short`
@@ -86,6 +87,7 @@ export function flagText({ flags, current: f, left }: FlagPlace): string {
 export function flagTip(f: TrackIssue): string {
   if (f.kind === 'touch') return 'Click the cell it goes on with. If the cells changed places, link the other track too.' +
     (f.joint?.length ? ` To split their outline, go to frame ${Math.max(...f.joint.map(c => c.t))} and select it (V).` : '')
+  if (f.kind === 'merged') return 'If so, press Split outline'
   if (f.kind === 'gap') return 'If it is the same cell, click it to link it'
   if (f.kind === 'jump') return 'If it is another cell from here on, press B'
   if (f.kind === 'duplicate') return f.op.op === 'track.split'
@@ -96,9 +98,9 @@ export function flagTip(f: TrackIssue): string {
   return f.advice ?? ''
 }
 
-/** Is this cell the one outline round both cells of a touch flag? */
+/** Is this cell the one outline round both cells of a touch or merged flag? */
 export const isJointOutline = (f: TrackIssue | null, cell: FlagCell | null | undefined): boolean =>
-  !!cell && !!f?.joint?.some(c => c.label === cell.label && c.t === cell.t)
+  !!cell && !!(f?.kind === 'merged' ? f.cells : f?.joint)?.some(c => c.label === cell.label && c.t === cell.t)
 
 /** How many flags *Update measures* would lose, or why that isn't known (yet). */
 export type FlagsLost = number | 'checking' | 'failed'

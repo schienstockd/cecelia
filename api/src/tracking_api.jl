@@ -108,12 +108,13 @@ function api_track_issues(req::HTTP.Request)
         # The thresholds are resolved ONCE and echoed back in the response. The panel seeds its knobs
         # from what the server used and sends only what the user moved, so the measured defaults live
         # exactly here — on the Julia constants — and are never copied into TypeScript to drift.
-        add_cell_volumes!(df, img_label_props_path(img, vn), pixel_res;   # what the touching-cells flag compares
+        add_cell_volumes!(df, img_label_props_path(img, vn), pixel_res;   # what the touching and merged cell flags compare
                           counts = waiting === nothing ? Dict{Int,Int}() : Dict(l => c.n for (l, c) in waiting.drawn))
         thr = (; gapFrames    = Int(_num("gapFrames", Float64(TRACK_GAP_MAX_FRAMES))),
                  gapSteps     = _num("gapSteps", TRACK_GAP_STEPS),
                  touchFrames  = Int(_num("touchFrames", Float64(TRACK_TOUCH_MAX_FRAMES))),
                  twiceFrames  = Int(_num("twiceFrames", Float64(TRACK_TWICE_FRAMES))),
+                 mergedSize   = _num("mergedSize", TRACK_MERGED_SIZE),
                  jumpFactor   = _num("jumpFactor", TRACK_JUMP_FACTOR),
                  jumpQuantile = _num("jumpQuantile", TRACK_JUMP_QUANTILE),
                  minLen       = Int(_num("minLen", Float64(MIN_USEFUL_TRACK_LENGTH))))
@@ -125,6 +126,7 @@ function api_track_issues(req::HTTP.Request)
             gap_steps     = thr.gapSteps,
             touch_frames  = thr.touchFrames,
             twice_frames  = thr.twiceFrames,
+            merged_size   = thr.mergedSize,
             whole         = whole,
             jump_factor   = thr.jumpFactor,
             jump_quantile = thr.jumpQuantile,
