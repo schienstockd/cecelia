@@ -18,19 +18,20 @@ export const CORRECT: Poster = {
   sub: 'For the few cells and tracks no setting gets right. Every fix is saved at once, and Undo takes it back.',
   question: 'How do I correct a cell or a track by hand?',
   rows: [
-    { widths: [1.45, 1], share: 0.01, blocks: [
+    { widths: [1.9, 1, 0.85], share: 0.01, blocks: [
       { kind: 'screen', name: 'screen', shot: 'p9-edit', pins: [
         { n: 1, mark: 'css:.vw-edit-bar > .cc-btn@@1', side: 'r' },
-        { n: 2, mark: 'css:.vw-track-future', side: 'l' },
-        { n: 3, mark: 'css:.vw-edit-row-in > .cc-btn@@4', side: 'r' },
+        { n: 2, mark: 'css:.vw-track-jump', side: 'b' },
+        { n: 3, mark: 'css:.vw-edit-row-in > .cc-btn@@4', side: 'r', shift: 1 },
         { n: 4, mark: 'viewer.trackFlags', side: 'l' },
-        { n: 5, mark: 'css:.vw-edit-bar-end', side: 'l' }] },
+        { n: 5, mark: 'css:.vw-edit-bar-end', side: 'l', shift: 0.3 }] },
       { kind: 'steps', name: 'steps', steps: [
         { title: 'Open Edit', text: 'Tick one image. **Correct labels** on the Segment page, or **Correct tracks** on the Track page.' },
         { title: 'Click the cell', text: 'In **Tracks** that selects its track: solid behind it, dashed ahead.' },
         { title: 'Say what it should be', text: 'The row above the image has everything you can do to it.' },
         { title: 'Go through the list', text: '**Next** goes to the next track that looks wrong. Nothing wrong with it? **Fine**.' },
-        { title: 'Update measures', text: 'Your fixes go into the mask, the tracks and the numbers. Undo ends here.' }] }] },
+        { title: 'Update measures', text: 'Your fixes go into the mask, the tracks and the numbers. Undo ends here.' }] },
+      { kind: 'card', name: 'jumps', title: 'All the jumps at once', text: '**Track diagnostics**, **Step size**. Lasso the red dots: those steps are red in the Viewer.', shot: 'p9-steps' }] },
     { widths: [1], blocks: [{ kind: 'group', name: 'cells', title: 'The outline is wrong: you fix it', colour: 'step',
       note: 'in Cells, one frame at a time. Start here: many wrong tracks come from a wrong outline', rows: row(
         fix('pieces', 'One cell in pieces', 'Click one, Shift+click the rest, **Merge**.', PIECED),

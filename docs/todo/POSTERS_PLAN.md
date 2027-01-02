@@ -1,6 +1,6 @@
 # Posters — one look, one build, one page that holds them all
 
-**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2–7 built (2026-12-22; 3, 6 and 7 come out with 0.2.15), and P3, the Posters page. Poster 8 built (2026-12-29) and poster 9 (2026-12-31); they come out with 0.2.16. Poster 9 shows a flag that #3605 adds, so it depends on that. P4: posters A and B built (2026-12-23); A comes out with 0.2.15. Their older
+**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2–7 built (2026-12-22; 3, 6 and 7 come out with 0.2.15), and P3, the Posters page. Poster 8 built (2026-12-29) and poster 9 (2026-12-31); they come out with 0.2.16. Poster 9 shows a jump in red from *Track diagnostics* (#3630), so it depends on that. P4: posters A and B built (2026-12-23); A comes out with 0.2.15. Their older
 versions and six mock-ups exist on the maintainer's machine (`~/Downloads/TMP/training-directions/`).
 Poster 6 needed the Workbench rounds (#3234), merged.
 

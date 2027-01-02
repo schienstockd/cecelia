@@ -64,6 +64,9 @@ intravital pair, each citing its own sample.
 or cell clusters, the dots' `pointSize`, and a `camera` (level-0 px and zoom) and channel `lens`, the
 last two set through the route MCP `set_viewer_view` uses, after every control has been clicked (the
 lens's chip covers the side panel). A lens pinned by an earlier shot is cleared first.
+A viewer shot with a `route` does its `actions` on that page first (a `lasso` round a plot's dots), then opens the
+viewer in its own window, as a person has it. Capture viewer shots of one image one after another: the view is set
+through the instance, so two at once move each other's camera.
 Viewer shots draw on a hidden display (Linux with GNOME Shell), so no window opens and the focus stays
 where it was; `CECELIA_SHOW_VIEWER=1` shows the window, to watch a shot.
 
