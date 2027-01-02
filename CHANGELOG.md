@@ -23,6 +23,9 @@ These change results when old work is re-run or re-opened:
 - **Split into tissues** finds a dim section beside a saturated speck and a tiny faint one, and ignores a steady ramp in the light. Re-run affected slides.
 - **Distance to region edge** rarely counts the image border as an edge between sparse cells, and leaves out thin layers of other cells there. Distances were too short: re-run.
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
+- **Tracking movies of 3, 103, 203, … frames** links the last frame too. Its cells had no track, and 3-frame movies got none at all. Re-run tracking on those.
+- **Tracking keeps to Allowed gap**: a longer gap splits the track; up to 5 missed frames got through before. Re-run tracking; raise it if tracks split too much.
+- **Tracking 2D movies** keeps a moving cell's track over missed frames, up to Allowed gap. It split at the first one, giving more, shorter tracks. Re-run tracking on 2D movies.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
 - **Neighbour graph** links cells in frames with few cells. They got none (for kNN, k cells or fewer). Re-run it on sparse movies, then the steps reading it.
@@ -109,7 +112,7 @@ These change results when old work is re-run or re-opened:
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
 - **Chain: the step after Branching** gets the segmentation Branching read, not the branch network's name. Check that step in chains you already saved.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
-- **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says.
+- **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says. Runs from this release on keep to Allowed gap.
 - **Cluster cells, tracks and regions, and Motif discovery, say that one large group can split into several**, which is likely when it holds most of the data. Results are unchanged.
 - **Methods text for Neighbour graph** says links stay within a frame, and for runs before this version, which small frames got none. Check any Methods section written from it.
 - **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division.

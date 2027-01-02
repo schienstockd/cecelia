@@ -73,17 +73,17 @@ STEADY_DETECTIONS = 5
 STEADY_FRACTION = 4
 
 
-def _long_steps(df: pd.DataFrame, limit: float) -> np.ndarray:
+def _long_steps(df: pd.DataFrame, limit: float, max_gap: float = np.inf) -> np.ndarray:
     """True on each row of `df` (sorted by track, then time) that lies over `limit` µm from the row before
-    it in the same track, unless the cell was moving there steadily."""
+    it in the same track, unless the cell was moving there steadily, or over `max_gap` frames after it."""
     track, t = df["track_id"].to_numpy(), df["t"].to_numpy(dtype=float)
     pos = df[list(_POS_COLS)].to_numpy(dtype=float)
     same = np.r_[False, track[1:] == track[:-1]]
     step = np.r_[0.0, np.linalg.norm(np.diff(pos, axis=0), axis=1)]
-    cut = np.zeros(len(df), dtype=bool)
+    cut = same & (np.diff(t, prepend=t[:1]) > max_gap)
     starts = np.flatnonzero(~same)
     # btrack compares in float32: a step exactly at the limit is not over it
-    for i in np.flatnonzero(same & (step > limit + 1e-3)):
+    for i in np.flatnonzero(same & ~cut & (step > limit + 1e-3)):
         last = i - 1
         # only the detections since the track's start or its latest cut say how this cell moves
         piece = max(starts[np.searchsorted(starts, last, side="right") - 1], np.flatnonzero(cut[:i]).max(initial=0))
@@ -96,17 +96,21 @@ def _long_steps(df: pd.DataFrame, limit: float) -> np.ndarray:
     return cut
 
 
-def cut_long_steps(track_df: pd.DataFrame, limit: float, min_timepoints: int = 1) -> tuple[pd.DataFrame, int]:
+def cut_long_steps(track_df: pd.DataFrame, limit: float, min_timepoints: int = 1,
+                   max_gap: float = np.inf) -> tuple[pd.DataFrame, int]:
     """Cut every track at the steps `_long_steps` finds; returns the table and the number of cuts.
 
     btrack moves a track with no detection along at its last speed and measures the search radius
     from that predicted position, so after a few missed frames it can take a cell several radii from
-    where the track was last seen. The piece before a cut keeps the track's id and mother; each later
-    piece is a new root (its parent and root are itself, generation 0) and the last one keeps the daughters. When that one is shorter than `min_timepoints`,
-    so about to be dropped, its daughters become roots.
+    where the track was last seen. It also keeps an unseen track for 5 frames whatever `max_lost` says,
+    so steps over `max_gap` frames are cut too, steady or not.
+
+    The piece before a cut keeps the track's id and mother; each later piece is a new root (its parent
+    and root are itself, generation 0) and the last one keeps the daughters. When that one is shorter
+    than `min_timepoints`, so about to be dropped, its daughters become roots.
     """
     df = track_df.sort_values(["track_id", "t"], kind="stable").reset_index(drop=True)
-    cut = _long_steps(df, limit)
+    cut = _long_steps(df, limit, max_gap)
     if not cut.any():
         return track_df, 0
 
@@ -197,7 +201,10 @@ class BayesianTrackingUtils:
         self.theta_time          = params["thetaTime"]
         self.theta_dist          = params["thetaDist"]
         self.dist_thresh         = params["distThresh"]
-        self.time_thresh         = params["timeThresh"]
+        # frames from one detection to the next when `max_lost` are missed between them; joining
+        # track ends may not reach further, or it would put back the gaps `_track` cuts
+        self.max_gap             = self.max_lost + 1
+        self.time_thresh         = min(params["timeThresh"], self.max_gap)
         self.segmentation_miss_rate = params["segmentationMissRate"]
 
         self.props_path = os.path.join(self.task_dir, "labelProps", f"{self.value_name}.h5ad")
@@ -335,7 +342,11 @@ class BayesianTrackingUtils:
             tracker.configure(cfg)
             tracker.max_search_radius = self.max_search_radius
             tracker.append(objects)
-            tracker.track(step_size=100)
+            if len(centroid_df) and np.ptp(centroid_df["z"]) == 0:
+                # btrack drops an unseen track predicted outside the volume, and a flat one has no
+                # inside; given x and y only, it uses its own depth for 2D
+                tracker.volume = tuple((centroid_df[k].min(), centroid_df[k].max()) for k in ("x", "y"))
+            self._link_every_frame(tracker, centroid_df["t"].to_numpy())
             self._check_join_load(tracker.tracks)
             # No time limit, on purpose. A GLPK timeout returns the tracks unmerged, so a limit
             # would make results depend on machine speed. Pass `options={}` explicitly: with no
@@ -349,10 +360,22 @@ class BayesianTrackingUtils:
         track_df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=cols)
         track_df = track_df.rename(columns={"ID": "track_id"}).dropna(axis=0)
         limit = max(self.max_search_radius, self.dist_thresh)
-        track_df, n_cut = cut_long_steps(track_df, limit, self.min_timepoints)
+        track_df, n_cut = cut_long_steps(track_df, limit, self.min_timepoints, self.max_gap)
         if n_cut:
-            self.log.log(f">> Cut {n_cut} steps over {limit:g} µm, made while a cell was missed")
+            self.log.log(f">> Cut {n_cut} steps over {limit:g} µm or {self.max_lost} missed frames")
         return track_df.drop(columns=list(_POS_COLS))
+
+    @staticmethod
+    def _link_every_frame(tracker, t: np.ndarray):
+        """Link from the first to the last frame with a cell.
+
+        btrack calls a run complete when the NEXT frame to link is the last one (`step`,
+        src/tracker.cc), and `track` stops there: after its first step of one frame, or after any
+        `step_size` frames. A step longer than the movie leaves only the first case (3 frames); the
+        extra step links that last frame, and nothing when none is left.
+        """
+        tracker.track(step_size=int(np.ptp(t)) + 1 if len(t) else 1)
+        tracker.step(1)
 
     def _check_join_load(self, tracklets):
         """Stop before the optimiser when `distThresh`/`timeThresh` hand it more joins than it can solve.

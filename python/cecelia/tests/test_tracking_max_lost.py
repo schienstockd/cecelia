@@ -1,9 +1,9 @@
 """How long btrack keeps an unseen cell, whatever `maxLost` says — `BayesianTrackingUtils._btrack_config`.
 
 btrack 0.7.0's `Tracklet` constructor takes `max_lost` and never stores it (btrack/src/tracklet.cc), so a
-track lives for `MAX_LOST` = 5 missed frames (btrack/include/defs.h). The tracking Methods sentence and
-the Allowed gap tip say so. If these fail after a btrack update, the setting works again: change both
-back (docs/TRACKING.md, "btrack runs TWO phases").
+track lives for `MAX_LOST` = 5 missed frames (btrack/include/defs.h). `_track` cuts
+the longer gaps afterwards (`AllowedGapTest`). If these fail after a btrack update, that cut may not be
+needed (docs/TRACKING.md, "btrack runs TWO phases").
 """
 import os
 import unittest

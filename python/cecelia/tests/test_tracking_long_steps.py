@@ -4,9 +4,11 @@ btrack moves a track with no detection along at its last speed and searches arou
 position, so it can take a cell several radii from where the track was last seen (docs/TRACKING.md,
 "Steps over missed frames").
 """
+import inspect
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -72,6 +74,14 @@ class LongStepsTest(unittest.TestCase):
         """Without the cut it is one track. If this fails after a btrack update, the cut may not be needed."""
         got, _ = _run(dist_thresh=100)      # the limit is the larger of the two: nothing is cut
         self.assertEqual(got[got.y.between(300, 310)].track_id.nunique(), 1)
+
+    def test_tracking_cuts_with_its_own_minimum_length(self):
+        """`cut_long_steps` needs the run's `minTimepoints` to know which last pieces are dropped."""
+        import cecelia.utils.tracking_utils as tu
+        with mock.patch.object(tu, "cut_long_steps", wraps=tu.cut_long_steps) as cut:
+            _run()
+        args = inspect.signature(cut_long_steps).bind(*cut.call_args.args, **cut.call_args.kwargs).arguments
+        self.assertEqual((args["min_timepoints"], args["max_gap"]), (5, 4))     # 3 missed = 4 frames on
 
     def test_steps_at_the_limit_stay_and_a_table_with_none_over_it_is_unchanged(self):
         df = _table([(1, 1, 1, 0, 0, 0.0), (1, 1, 1, 0, 3, 20.0), (2, 2, 2, 0, 0, 500.0)])
