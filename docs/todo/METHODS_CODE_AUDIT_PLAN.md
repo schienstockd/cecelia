@@ -266,7 +266,7 @@ Counted from the entries' *Hypotheses* tables, and from the PR's findings where 
 The formulas and units the old sentences stated mostly held. What was missing was what a reader needs to
 judge the result. The audits filed 45 issues. Among the open ones that can change a published number:
 
-- **Tracking:** cells are lost well below the maximum speed (#3405), and in 2D after one missed frame (#3403).
+- **Tracking:** cells are lost well below the maximum speed (#3405). In 2D they were also lost after one missed frame (#3403, fixed in 0.2.16).
   The same cells can give different tracks on a Mac than on Linux or Windows (#3462).
 - **Clustering:** rare states can merge at the default resolution (#3387).
 - **Spatial:** a documented limit, with no open issue: drift padding still counts as an edge

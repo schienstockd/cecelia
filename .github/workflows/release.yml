@@ -97,10 +97,10 @@ jobs:
             --exclude=app/test --exclude=api/test --exclude=mcp/tests --exclude=python/cecelia/tests \
             --exclude=python/cecelia/effectiveness \
             --exclude=scripts/judge --exclude=scripts/agent_eval --exclude=scripts/docshots \
-            api app pluto preview mcp python scripts app.py pixi.toml pixi.lock VERSION \
+            api app pluto preview mcp python scripts app.py chat.py pixi.toml pixi.lock VERSION \
             frontend/dist frontend/src/lib/kiwiRef.schema.json frontend/src/plots/palettes.json \
             frontend/src/plots/scratchPlotSpec.json \
-            frontend/src/lib/figureStyle.json frontend/src/lib/webgpu/shaders notebooks share \
+            frontend/src/lib/figureStyle.json frontend/src/lib/cellMeasureRules.json frontend/src/lib/webgpu/shaders notebooks share \
             install.sh install.ps1 uninstall.sh uninstall.ps1 README.md LICENSE THIRD_PARTY.md docs
           # SHA-256 beside the bundle, so the in-app updater and the installers can verify what they
           # downloaded. `cd out` first: sha256sum records the path it was GIVEN, and a digest naming

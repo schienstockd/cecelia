@@ -49,8 +49,8 @@ import typing as _t
 
 from .git_context import FileDiff, git_dir, git_output, parse_diff, repo_root
 from .log import append_event
-from .proc_tree import run_tree
 from cecelia.utils.atomic_io import write_json_atomic
+from cecelia.utils.proc_tree import run_tree
 
 MECHANISM = "test_value"
 TITLE = "Test value"

@@ -50,9 +50,9 @@ import typing as _t
 
 from cecelia.effectiveness import auto_run, open_sessions, park
 from cecelia.effectiveness.park import CUTOFF, NIGHT_START, is_weekend
-from cecelia.effectiveness.proc_tree import run_tree
 from cecelia.effectiveness.state import expired_dir, saved_patch, state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
+from cecelia.utils.proc_tree import run_tree
 
 #: D1: parked sessions running at once.
 MAX_PARKED = 4

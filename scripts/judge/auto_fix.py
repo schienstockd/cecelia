@@ -60,7 +60,7 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import agent_sandbox, auto_run  # noqa: E402
-from cecelia.effectiveness.proc_tree import kill_tree, popen_tree, run_tree  # noqa: E402
+from cecelia.utils.proc_tree import kill_tree, popen_tree, run_tree  # noqa: E402
 from cecelia.effectiveness.claude_cli import (  # noqa: E402
     RateLimited, failure_text, limit_in_text, limit_resets_at, models, rate_limit, read_result, reset_at, resolve_claude_bin,
     server_error, synthetic_limit, with_reset)

@@ -36,10 +36,11 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.git_context import git_output, is_changed_file  # noqa: E402
 from cecelia.effectiveness.log import append_event, read_events  # noqa: E402
-from cecelia.effectiveness.public_text import closes, defuse, show_tags  # noqa: E402
+from cecelia.effectiveness.public_text import closes, defuse  # noqa: E402
 from cecelia.effectiveness.recital import is_result_path, repo_result_paths  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
+from cecelia.utils.github_text import show_tags  # noqa: E402
 
 
 def _load_sibling(name: str):
