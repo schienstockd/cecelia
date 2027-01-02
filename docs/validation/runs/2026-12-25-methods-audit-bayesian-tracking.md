@@ -20,23 +20,23 @@ make this entry stale. `test_tracking_methods_claims.py` and `test_tracking_max_
 
 ```methods-audit
 task: tracking.bayesian_tracking
-9c4faa8ee279  app/src/tasks/tracking/bayesian_tracking.json#methodsText
+bc049f73ea40  app/src/tasks/tracking/bayesian_tracking.json#methodsText
 fab09bddd76a  app/src/tasks/tracking/bayesian_tracking.json#purpose
 44066e8fbbe0  app/src/tasks/tracking/bayesian_tracking.json#useWhen
 57ae73b6ade7  app/src/tasks/tracking/bayesian_tracking.json#notWhen
 86bc1bc4bb0f  app/src/tasks/tracking/bayesian_tracking.json#citations
 8ce1be3819fa  app/src/tasks/tracking/bayesian_tracking.json#requires
-c303ae8c7df2  app/src/tasks/tracking/bayesian_tracking.json#params.label
+452e265160aa  app/src/tasks/tracking/bayesian_tracking.json#params.label
 f47f72344180  app/src/tasks/tracking/bayesian_tracking.json#params.default
 2632fa526825  app/src/tasks/tracking/bayesian_tracking.json#params.unit
-fa23dc49a190  app/src/tasks/tracking/bayesian_tracking.json#params.tip
+b8bcb8aff1b9  app/src/tasks/tracking/bayesian_tracking.json#params.tip
 7b8c868c3af6  app/src/tasks/tracking/bayesian_tracking.json#params.max
 838b40c84620  app/src/tasks/tracking/bayesian_tracking.json#params.timeAs
 bc20f9fd929a  app/src/tasks/tracking/bayesian_tracking.json#params.minFrames
 12be114e41a1  app/src/tasks/tracking/bayesian_tracking.json#params.maxFrames
 d8e19e26977b  app/src/tasks/tracking/bayesian_tracking.json#params.floorKey
 940d6c5d63e8  app/src/tasks/tracking/bayesian_tracking.json#params.emptyText
-8b1246332c9e  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
+ac5730964631  app/src/tasks/tracking/bayesian_track_measures.json#methodsText
 4f53cda18c2b  app/src/tasks/tracking/bayesian_track_measures.json#citations
 bf32a34df042  app/src/tasks/tracking/cell_config.json#TrackerConfig
 7d051f210e63  pixi.toml#pypi-dependencies.btrack
@@ -54,11 +54,11 @@ e20a849c3f23  app/src/tasks/tracking/bayesian_tracking_steps.jl:_btrack_run
 5cd617463968  app/src/tasks/tracking/bayesian_tracking_run.py:run
 c59a29a3e702  python/cecelia/utils/tracking_utils.py:MAX_JOINS_PER_TRACKLET
 b8ad947e733d  python/cecelia/utils/tracking_utils.py:MIN_DIST_THRESH
-292e201bdf6b  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils.__init__
+bb9a8662bf66  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils.__init__
 0f795414355d  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils.track_objects
 92c561f5c8ad  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._centroids_from_view
 365e333b542a  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._btrack_config
-5347ac198365  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._track
+97a6868c4157  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._track
 31ce1513da9a  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._link_every_frame
 34300525236c  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._check_join_load
 36848cf2b2cd  python/cecelia/utils/tracking_utils.py:BayesianTrackingUtils._write_back
@@ -106,8 +106,11 @@ is left to #3437 and the tip warns.
 **Since fixed (#3437):** the probability of not assigning is never under 0.0001, so 1 runs, and the tip no longer warns;
 `prob_to_assign_of_1_tracks`. The two hashes that changed were re-checked against the text.
 
-**Since fixed (#3393, #3404):** *Allowed gap* is now *Gap tolerance* and its tip says it is not a limit (rows 2, 8).
-Every frame is linked (row 21; `every_frame_is_linked`). The hashes that changed were re-checked against the text.
+**Since fixed (#3393, #3404):** a track is cut where more frames are missed than *Allowed gap*, and joins stay within it;
+the sentence (from 0.2.16) and tips say so (rows 2, 8, 11; `AllowedGapTest`).
+Every frame is linked (row 21; `every_frame_is_linked`).
+2D tracks are linked over missed frames (#3403, row 18; `linking_bridges_a_missed_frame_in_2d_too`), and the 2D
+sentence is kept only for runs before 0.2.16. The hashes that changed were re-checked against the text.
 
 ### C2 — behaviour no text stated, now in the `methodsText`
 

@@ -141,8 +141,8 @@ No bouts anywhere. Decision 1b makes these first-class.
      frame can be a real absence, and unlimited bridging would join two contacts minutes apart. A longer
      stretch ends the bout as end-censored, and an in-frame straight after it starts a start-censored one.
    - A missing detection of the **tracked cell** stays as Q5 has it: bridged, whatever its length, because
-     the tracker made it one track. Such gaps are not short by rule: btrack links through up to 5 missed
-     frames whatever `maxLost` says, and joining track ends follows `timeThresh` (`docs/TRACKING.md`).
+     the tracker made it one track. Such gaps are at most Allowed gap in tracks made from 0.2.16 on; older
+     tracks can hold longer ones, as can tracks joined by hand (`docs/TRACKING.md`).
    - A bout is **start-censored** when it holds the track's first measured frame and **end-censored**
      when it holds the last (or a target-free stretch over the limit cut it). `nCensored` counts bouts with either.
    - `boutMean` and `boutMax` use observed lengths, censored bouts included, so both are lower bounds

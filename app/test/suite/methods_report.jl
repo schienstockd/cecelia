@@ -693,9 +693,15 @@ end
     for on in (false, true)
         t = txt(one, "trackBranching" => on)
         @test occursin("could be recorded as a division", t) == on
-        @test occursin("can be lost below the maximum speed. In 2D images only joining bridges", t)
+        @test occursin("can be lost below the maximum speed.", t)
         # the composite says the same about the linking, then its measures
         @test startswith(txt(both, "trackBranching" => on), t * " ")
+    end
+    # before 0.2.16 a missed frame ended a moving cell's 2D track while linking
+    for (v, said) in ("0.2.15" => true, "0.2.16" => false), fn in (one, both)
+        run = _mr_run(fn, Dict{String,Any}("popsToTrack" => ["T/qc"], "maxSpeed" => 80, "trackBranching" => false))
+        run["ceceliaVersion"] = v
+        @test occursin("speed. In 2D images only joining bridges", Cecelia._mr_methods_text(fn, Any[run])) == said
     end
 end
 

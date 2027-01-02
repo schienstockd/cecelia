@@ -127,8 +127,8 @@ creates a track by hand (see correction, below) must follow that convention; wri
   frame to frame under `maxSearchRadius` (per STEP). Then
   `tracker.optimize()` runs the global hypothesis optimiser, which **joins finished track
   ends** under `distThresh` / `timeThresh` / `thetaDist` / `lambdaDist`. `maxSearchRadius`
-  and `maxLost` are not consulted there. The optimiser runs with **no time limit**, on
-  purpose: a GLPK timeout returns the tracks unmerged, so a limit would make results depend
+  is not consulted there, and `maxLost` only as the cap on `timeThresh` (below). The optimiser runs
+  with **no time limit**, on purpose: a GLPK timeout returns the tracks unmerged, so a limit would make results depend
   on machine speed.
 
   **What bounds it instead is a COUNT (`_check_join_load`).** btrack offers each track end
@@ -159,15 +159,17 @@ creates a track by hand (see correction, below) must follow that convention; wri
     tracker. (Open: on that run a single-frame jump was still reported by eye across two
     consecutive frames, which the cell table does not contain — check the viewer's track
     geometry rather than the params.)
-  * **`maxLost` does not bound the gaps you end up with, not even in linking.** btrack 0.7.0
-    passes `max_lost` to each track's constructor, which never stores it
-    (`btrack/src/tracklet.cc`, `Tracklet::Tracklet`), so every track lives through up to 5 missed
-    frames, the `MAX_LOST` in `btrack/include/defs.h`. On macOS it bridges further: after 4 missed frames, a cell 12 µm away stays one track there and becomes two on Linux and Windows (#3462). The setting (*Gap tolerance*) only shapes the match score: it
-    halves after `max_lost` missed frames (`PROB_ASSIGN_EXP_DECAY`). One made-up cell: `maxLost` 1
-    bridges 2 missed frames, 3 bridges 4, 5 bridges 4 or 5, 10 bridges 5. Then the optimiser joins track ends up
-    to `timeThresh` frames and `distThresh` apart. The Methods sentence states the setting, the 5-frame ceiling and the joining limits;
-    `python/cecelia/tests/test_tracking_max_lost.py` fails when btrack fixes it, which is when the
-    sentence and the setting's tip change back.
+  * **btrack does not hold to `maxLost`; Cecelia does.** btrack 0.7.0 passes `max_lost` to each
+    track's constructor, which never stores it (`btrack/src/tracklet.cc`, `Tracklet::Tracklet`), so every
+    track lives through up to 5 missed frames, the `MAX_LOST` in `btrack/include/defs.h`. On macOS it
+    bridges further: after 4 missed frames, a cell 12 µm away stays one track there and becomes two on
+    Linux and Windows (#3462). In btrack the setting only shapes the match score, which halves after
+    `max_lost` missed frames (`PROB_ASSIGN_EXP_DECAY`). So `_track` cuts every track, steady or not, where
+    more than `maxLost` frames are missed (`cut_long_steps`, `max_gap`), and lowers `timeThresh` to
+    `maxLost` + 1 so joining can't put the gap back ✓ (#3393). Over 5 missed frames only joining
+    reaches, within `timeThresh` and `distThresh`. Runs before 0.2.16 kept the longer gaps, and their
+    Methods sentence still says so. `test_tracking_max_lost.py` fails when btrack fixes it, which is when
+    the cut may go.
 
   **Steps over missed frames.** btrack moves a track with no detection along at its last speed, for up to 5
   frames, and measures `maxSearchRadius` from that predicted position. A new cell near it was taken
@@ -204,8 +206,10 @@ creates a track by hand (see correction, below) must follow that convention; wri
   * **The search radius** is measured from the track's last position, or the predicted one during a gap.
     A detection beyond it whose best track is still open gets neither that track nor a new one in that
     frame. This needs a radius under about 17 µm, so intervals under about 13 s.
-  * **2D images: a missed frame ends the track of a moving cell while linking ✓** (#3403). Joining can
-    reconnect it, within `distThresh`; `maxGapMin` can't ✓.
+  * **2D images link over missed frames as 3D ones do ✓.** btrack drops an unseen track whose predicted
+    position is outside the volume, and cells all at one z leave it no depth, so `_track` sets the volume
+    from x and y only and btrack uses its own depth for 2D. Before 0.2.16 a missed frame ended a moving
+    cell's 2D track, and only joining could reconnect it (#3403).
   * **Every frame is linked ✓.** btrack stops one frame early when a step ends just before the last frame;
     `_link_every_frame` takes one step over the whole movie and one more.
   * **A join** is made when d / `lambdaLink` is under (e₁ + e₂) / `lambdaDist`, with d the distance and

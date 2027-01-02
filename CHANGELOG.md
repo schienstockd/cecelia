@@ -22,6 +22,8 @@ These change results when old work is re-run or re-opened:
 - **Distance to region edge** rarely counts the image border as an edge between sparse cells, and leaves out thin layers of other cells there. Distances were too short: re-run.
 - **Cluster cells / tracks on few-valued measures** (contact flags, HMM states) keeps identical cells or tracks in one cluster. Close values can still split: lower the resolution. Re-run these.
 - **Tracking movies of 3, 103, 203, … frames** links the last frame too. Its cells had no track, and 3-frame movies got none at all. Re-run tracking on those.
+- **Tracking keeps to Allowed gap**: a cell unseen for longer starts a new track. Gaps of up to 5 frames got through at any setting. Re-run tracking; raise Allowed gap if tracks split too much.
+- **Tracking 2D movies** keeps a moving cell's track over missed frames, up to Allowed gap. It split at the first one, giving more, shorter tracks. Re-run tracking on 2D movies.
 - **Tracks no longer jump while a cell is missed**: a step over the search radius splits the track, unless the cell moved steadily. Some fast cells split too. Re-run tracking.
 - **Proximity profile band labels** keep every decimal (2.25 µm read "2.2"); bands under 0.1 µm wide could share a label and be merged. Re-run profiles with such edges.
 - **Cluster regions** gives cells without neighbours no region. They were put with the evenly mixed neighbourhoods. Re-run it.
@@ -70,7 +72,6 @@ These change results when old work is re-run or re-opened:
 - **Clustering and Motif discovery start about 10 seconds sooner** from the second run on. Results are unchanged.
 - **A stale result no longer counts as done**: re-run a step and pages made from its old result turn amber in the sidebar, and "next" points back to them.
 - **Methods reports cite the right Cellpose paper**: each run cites the paper for the model it used. Export again to update an older report.
-- **Tracking: *Allowed gap* is now *Gap tolerance***: it sets how long an unseen cell stays a good match, not the longest gap. Results are unchanged.
 - **Methods text for Track measures** defines each measure and says 2D or 3D.
 - **Methods report, Cluster cells**: the sentence now states the pooling, scaling, transform, neighbour graph, UMAP and left-out cells; results are unchanged.
 - **Methods report, Cluster tracks and Cluster regions**: the text states what was clustered; regions on a cell graph cite CODEX. Results are unchanged.
@@ -105,7 +106,7 @@ These change results when old work is re-run or re-opened:
 - **Correction forms no longer bring back edits already applied**: the form now opens empty of edits, and empties once you run it.
 - **Chain: the step after Branching** gets the segmentation Branching read, not the branch network's name. Check that step in chains you already saved.
 - **Denoising with a per-channel model** that lacks a picked channel says which channels it covers, instead of failing with an internal error. The Methods report now describes the step.
-- **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap (now *Gap tolerance*) says.
+- **Tracking's Methods sentence states the gaps tracks really keep**: btrack bridges up to 5 missed frames, whatever Allowed gap says. Runs from this release on keep to Allowed gap.
 - **Cluster cells, tracks and regions, and Motif discovery, say that one large group can split into several**, which is likely when it holds most of the data. Results are unchanged.
 - **Methods text for Neighbour graph** says links stay within a frame, and which small frames get none. Check any Methods section written from it (#3388).
 - **Methods text and tips for Bayesian tracking** say what decides a link, a join and a division.

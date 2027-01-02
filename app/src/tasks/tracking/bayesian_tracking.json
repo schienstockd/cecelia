@@ -4,9 +4,13 @@
   "label": "Bayesian tracking",
   "citations": ["10.3389/fcomp.2021.734559"],
   "methodsText": [
-    "{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, matches fading over gaps of {maxGapMin} with at most 5 missed frames bridged, track ends joined if within {distThresh} and {timeThreshMin}, tracks of at least {minDurationMin}). ",
+    "{popsToTrack} cells were tracked with btrack (maximum speed {maxSpeed}, ",
+    {"until": "0.2.16", "text": "matches fading over gaps of {maxGapMin} with at most 5 missed frames bridged, track ends joined if within {distThresh} and {timeThreshMin}"},
+    {"from": "0.2.16", "text": "gaps of at most {maxGapMin}, track ends joined if within {distThresh} and the shorter of that gap and {timeThreshMin}"},
+    ", tracks of at least {minDurationMin}). ",
     {"showIf": {"trackBranching": true}, "text": "Two later starts within those limits could be recorded as a division, whatever their distance or direction. "},
-    "Each population's centroids were linked with a constant-velocity motion model, so a cell far from its predicted position can be lost below the maximum speed. In 2D images only joining bridges a moving cell's missed frames."
+    "Each population's centroids were linked with a constant-velocity motion model, so a cell far from its predicted position can be lost below the maximum speed.",
+    {"until": "0.2.16", "text": " In 2D images only joining bridges a moving cell's missed frames."}
   ],
   "purpose": "Link segmented cells across frames into tracks",
   "useWhen": [
@@ -63,7 +67,7 @@
     },
     {
       "key": "maxGapMin",
-      "label": "Gap tolerance (min)",
+      "label": "Allowed gap (min)",
       "unit": "min",
       "type": "float",
       "timeAs": "missed",
@@ -75,7 +79,7 @@
       "default": 1,
       "framesKey": "maxLost",
       "framesDefault": 3,
-      "tip": "How long an unseen cell stays a good match; not a limit, btrack bridges up to 5 frames"
+      "tip": "Longest a cell may go unseen within a track; a longer gap splits it"
     },
     {
       "key": "trackBranching",
@@ -191,7 +195,7 @@
           "default": 1.25,
           "framesKey": "timeThresh",
           "framesDefault": 5,
-          "tip": "Longest gap two track ends may be joined across after linking"
+          "tip": "Longest gap two track ends may be joined across; never more than Allowed gap"
         },
         {
           "key": "segmentationMissRate",
