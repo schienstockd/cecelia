@@ -322,7 +322,7 @@ export interface PlotDataResponse {
   // images left out of the plot: their same-named run measured something else (structure, populations,
   // bands or null) — every per-image metric source and the proximity matrix (`matching_run_images`,
   // image_metrics.jl, plot_data.jl) — or they lack the run (edge profile, edge_profile.jl) or
-  // the measure (bout duration, bout_duration.jl)
+  // the measure (bout duration, bout_duration.jl; around a contact, contact_events.jl)
   nSkipped?: number
   popFractionsChanged?: boolean   // a track run's share rows: today's gates give other shares than it clustered on
   // proximity from a region edge: the axis is signed (negative inside, 0 = the edge), per-column band
