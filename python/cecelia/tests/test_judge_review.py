@@ -349,7 +349,7 @@ class BundleTest(_ReviewFixture):
         self.assertEqual(self.items(), [("bundle", "#1", ["#1", "#2"])])
 
     def test_a_cause_with_more_bugs_than_one_session_takes_is_split(self):
-        cause, most = next(iter(self.rv._issues.CAUSES)), self.rv._verify.GROUP_MAX
+        cause, most = next(iter(self.rv._issues.CAUSES)), self.rv.FIX_GROUP_MAX
         self.list(*(listed(n, file=f"f{n}.py", labels=("agent-found", "hit", f"cause: {cause}")) for n in range(1, most + 3)))
         self.assertEqual([len(refs) for _, _, refs in self.items()], [most, 2])
 
@@ -364,9 +364,12 @@ class BundleTest(_ReviewFixture):
         self.assertIn("── #1 · work", out)
         self.assertEqual([n for n in (1, 2) if self.kept(n)], [1])
 
-    def test_no_bundle_is_bigger_than_a_verify_group(self):
-        most = self.rv._verify.GROUP_MAX
-        self.list(*(listed(n) for n in range(1, most + 3)))
+    def test_no_bundle_is_bigger_than_a_fix_group_even_when_one_file_holds_them_all(self):
+        """A fix session takes fewer bugs than a verify agent: `verify.groups` caps at its own, larger
+        `GROUP_MAX`, so one file's bugs can arrive as a group that overruns a bundle by itself."""
+        most = self.rv.FIX_GROUP_MAX
+        self.assertLess(most, self.rv._verify.GROUP_MAX)
+        self.list(*(listed(n) for n in range(1, most + 3)))       # every bug in the one file
         self.assertEqual([len(refs) for _, _, refs in self.items()], [most, 2])
 
     def test_fix_now_briefs_one_session_on_every_bug_and_records_each(self):
