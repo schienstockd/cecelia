@@ -27,6 +27,7 @@ import sys
 import typing as _t
 
 from cecelia.effectiveness import claude_sessions
+from cecelia.effectiveness.git_context import checkout_root
 from cecelia.effectiveness.shell_text import join_continued_lines, mask_comments
 
 #: Tokens after which the next word is in command position.
@@ -86,14 +87,6 @@ def _pipes_next(rest: _t.Sequence[str]) -> bool:
         if tok in {"|", "|&"}:
             return True
     return False
-
-
-def checkout_root(path: pathlib.Path) -> pathlib.Path | None:
-    """The nearest folder at or above `path` holding `.git` (a dir, or a worktree's file)."""
-    for p in (path, *path.parents):
-        if (p / ".git").exists():
-            return p
-    return None
 
 
 def _resolve(target: str, cwd: pathlib.Path) -> pathlib.Path:

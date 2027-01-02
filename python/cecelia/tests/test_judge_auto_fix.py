@@ -1870,7 +1870,7 @@ class AutoMergeTest(_AutoFixture):
                           *((f, "the judge's own tooling") for f in (
                               "scripts/judge/older.py", "scripts/judge/backlog.py", "scripts/recital.py", "scripts/judge/verify.py",
                               "python/cecelia/effectiveness/recital.py", "python/cecelia/effectiveness/night.py",
-                              ".claude/hooks/check_commit_recital.py", ".githooks/commit-msg", "docs/ai-assist/RESULT_REVIEW.md"))):
+                              ".claude/hooks/check_commit_recital.py", ".githooks/commit-msg", "docs/ai-assist/RESULT_REVIEW.md", "recital.json"))):
             with self.subTest(path=path):
                 self.assertEqual(self.rv._backlog.kept_for_owner(["docs/UI.md", path]), f"it touches {path} ({why})")
         self.assertEqual(self.rv._backlog.kept_for_owner(["frontend/src/components/A.vue", "app/test/suite/x.jl"]), "")

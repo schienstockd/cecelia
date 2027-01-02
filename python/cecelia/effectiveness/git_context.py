@@ -147,6 +147,14 @@ def is_changed_file(path: str, changed: set[str]) -> bool:
     return any(c == path or c.endswith("/" + path) for c in changed)
 
 
+def checkout_root(path: Path) -> Path | None:
+    """The nearest folder at or above `path` holding `.git` (a dir, or a worktree's file)."""
+    for p in (path, *path.parents):
+        if (p / ".git").exists():
+            return p
+    return None
+
+
 def repo_root() -> Path:
     """`git rev-parse --show-toplevel`, or cwd as a last resort (not a repo, `git` missing)."""
     git = shutil.which("git")

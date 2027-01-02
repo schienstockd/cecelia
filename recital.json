@@ -1,0 +1,55 @@
+{
+  "log": "~/.cecelia-effectiveness/events.jsonl",
+  "commands": {
+    "recital": "pixi run recital",
+    "install_hooks": "pixi run install-git-hooks",
+    "file_finding": "pixi run agent-found"
+  },
+  "reviewers": {
+    "fanout": "docs/ai-assist/FANOUT_AUDIT.md",
+    "convention": "docs/ai-assist/CONVENTION_CHECK.md",
+    "result": "docs/ai-assist/RESULT_REVIEW.md",
+    "plan": "docs/ai-assist/PLAN_REVIEW.md"
+  },
+  "plans": "docs/todo/*_PLAN.md",
+  "result_paths": [
+    "app/src/tasks/*",
+    "app/src/gating/*",
+    "app/src/tracking/*",
+    "app/src/behaviour/*",
+    "app/src/model/*",
+    "app/src/label_props.jl",
+    "app/src/label_correction.jl",
+    "app/src/label_edits.jl",
+    "app/src/label_update.jl",
+    "app/src/segmentation.jl",
+    "app/src/spatial.jl",
+    "app/src/rois.jl",
+    "app/src/anisotropy.jl",
+    "app/src/cell_cards.jl",
+    "app/src/correction_staleness.jl",
+    "python/cecelia/utils/*",
+    "api/src/gating_api.jl",
+    "api/src/label_edits_api.jl",
+    "api/src/viewer_api.jl",
+    "frontend/src/tasks/*",
+    "frontend/src/utils/viewerPick.ts",
+    "frontend/src/stores/gating.ts"
+  ],
+  "never_result_paths": [
+    "*/test/*",
+    "*/tests/*",
+    "*.test.ts",
+    "*.md"
+  ],
+  "run_code": "Python: `{python} <script>` (PYTHONPATH already points at `python/`). Frontend: `cd frontend && npx vitest run <file>`.",
+  "python_path": [
+    "python"
+  ],
+  "linked_folders": [
+    "frontend/node_modules"
+  ],
+  "reviewer_env": {
+    "CECELIA_OBSERVER_NO_PAIR": "1"
+  }
+}

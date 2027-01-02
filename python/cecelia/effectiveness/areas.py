@@ -17,7 +17,7 @@ from cecelia.effectiveness.git_context import PR_SUBJECT, git_output
 RULES: tuple[tuple[str, str], ...] = (
     ("Release & install", r"^pixi\.(toml|lock)$|installer|constructor|docs/(install|releasing|shipping|milestones)\.md"
                           r"|changelogsection|^\.github/workflows/release|^install\.(sh|ps1)$|citation\.cff"),
-    ("Dev process", r"effectiveness/|^scripts/judge/|^\.claude/|^\.githooks/|^\.github/|docs/ai-assist/|docs/dev\.md"
+    ("Dev process", r"effectiveness/|^recital\.json$|^scripts/judge/|^\.claude/|^\.githooks/|^\.github/|docs/ai-assist/|docs/dev\.md"
                     r"|recital|judge|park_|request_|worktree|maturity|fixture_accept|test_value|^scripts/"),
     ("Notebooks & HPC", r"notebook|pluto|/hpc/|hpc_|\bhpc\b|slurm|custom_module"),
     ("Agents & AI", r"^mcp/|agent|scratch|cecelia_client|workbench|codrive|observer|claude|/ai/|_ai\b|lablog|lab_log"
