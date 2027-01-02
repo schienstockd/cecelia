@@ -15,7 +15,7 @@ import time
 import unittest
 from unittest import mock
 
-from cecelia.effectiveness import git_context, stranded, work
+from cecelia.effectiveness import close_done, git_context, stranded, work, work_view
 from cecelia.effectiveness.night import prune_script
 from cecelia.effectiveness.agents import AgentRow, PrCache
 from cecelia.effectiveness.claude_sessions import Session
@@ -691,38 +691,150 @@ class ViewTest(unittest.TestCase):
         if view.message.startswith("d again"):
             view.press("d")
 
-    def test_d_asks_once_more_before_a_row_with_a_session_goes(self):
+    def ends(self, stopped=True, how="stopped its background run"):
+        """`close_done.end_session`, stubbed: the real one reaches this machine's sessions and state dir. It
+        writes the note here too, so a view test sees what the row does after it (`test_close_done` has the rest)."""
+        def end(session_id, *, folder=None, **_kw):
+            if stopped:
+                save_note(f"session-{session_id}", {work.FINISHED: "2027-01-02T09:00:00+11:00"}, folder)
+            return close_done.Ended(stopped, how)
+        return mock.patch.object(work_view.close_done, "end_session", side_effect=end)
+
+    def test_d_on_a_sessions_own_row_ends_it_and_nothing_it_left_brings_the_row_back(self):
         row = lambda at: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", said_at=at)]))
         view = self.make(row("t1"))
-        view.press("d")
-        self.assertIn("d again: takes this row off the list, its session stays open", self.shown(view))
-        view.press("down")                   # any other key cancels
-        view.press("d")
-        self.assertEqual(load_notes(self.dir), {})
-        view._cache.get.return_value = [row("t2")]   # it said something new in between
-        self.shown(view)
-        view.press("d")
-        self.assertEqual(load_notes(self.dir), {})
-        view.press("d")
+        with self.ends() as end:
+            view.press("d")
+            self.assertIn("d again: ends this session", view.message)
+            self.assertIn("claude --resume s", view.message)
+            view.press("down")                   # any other key cancels
+            view.press("d")
+            self.assertEqual(load_notes(self.dir), {})
+            end.assert_not_called()
+            view.press("d")
+            view._stopping.join(5)
+        self.assertEqual([c.args[0] for c in end.call_args_list], ["s"])
         self.assertEqual(list(load_notes(self.dir)), ["session-s"])
+        # each reading of what it left carries its own stamp, which moves on its own; none of them lists it again
+        notes = load_notes(self.dir)
+        asked = Snapshot(_build([], asked=[({"session": "s", "name": "w"}, "post the issues?")]))
+        self.assertEqual(apply_notes(asked, notes), [])
+        parked = Snapshot(_build([], parked=[{"session": "s", "name": "w"}]))
+        self.assertEqual(apply_notes(parked, notes), [])
+        reboot = [{"session": "s", "name": "w", "last_seen": "t9"}]
+        self.assertEqual(apply_notes(Snapshot(_build([], reboot=reboot), reboot=reboot), notes), [])
+
+    ENDED_AT = "2027-01-02T09:00:00+11:00"
+
+    def ended(self, said=""):
+        """A session ended at `ENDED_AT`, with `said` as when its transcript last had a word in it."""
+        save_note("session-s", {work.FINISHED: self.ENDED_AT}, self.dir)
+        return mock.patch.object(work, "said_at", lambda _s, home=None: said)
+
+    def test_an_end_stands_while_the_session_it_stopped_has_done_nothing_since(self):
+        """The stopped process can linger a moment, and its old record and transcript stay where they are.
+        None of that is a resume: read as one it would undo the end, and `d` would have to be pressed twice."""
+        note = {work.FINISHED: self.ENDED_AT}
+        old = [{"session": "s", "name": "w", "parked_at": "2027-01-01T20:00:00+11:00"}]
+        with self.ended(said="2027-01-02T08:59:00+11:00"):
+            work.follow_ends(self.dir, old, [{"session": "s", "last_seen": "2027-01-02T08:30:00+11:00"}])
+        self.assertEqual(load_notes(self.dir), {"session-s": note})
+
+    def test_the_end_of_a_session_that_spoke_again_is_forgotten_for_good(self):
+        """Once it is forgotten every later reading lists the session, which is the point: were the end only
+        set aside while a process ran, the note would hide it again the moment that process stopped."""
+        with self.ended(said="2027-01-02T09:30:00+11:00"):
+            work.follow_ends(self.dir)
+        self.assertEqual(load_notes(self.dir), {})
+        reboot = [{"session": "s", "name": "w", "last_seen": "2027-01-02T10:00:00+11:00"}]
+        snap = Snapshot(_build([], reboot=reboot), reboot=reboot)
+        self.assertEqual([w.key for w in apply_notes(snap, load_notes(self.dir))], ["session-s"])
+
+    def test_an_end_is_weighed_against_the_session_not_against_a_row_it_may_not_have(self):
+        """The three ways a session back at work has no `session-<id>` row to be weighed on: the console was
+        shut the whole time, it was parked by a command rather than a turn, or it is on an open PR's row."""
+        for what, said, records, reboot in (
+                ("worked in while the console was shut", "2027-01-02T09:30:00+11:00", [], []),
+                ("parked again, which is no turn", "", [{"session": "s", "parked_at": "2027-01-02T09:30:00+11:00"}], []),
+                ("closed by a reboot", "", [], [{"session": "s", "last_seen": "2027-01-02T09:30:00+11:00"}])):
+            with self.subTest(what), self.ended(said=said):
+                work.follow_ends(self.dir, records, reboot)
+                self.assertEqual(load_notes(self.dir), {}, what)
+
+    def test_an_unreadable_transcript_does_not_cost_the_whole_reading(self):
+        """`said_at` is read for every ended session. One transcript removed between the glob and the open
+        would otherwise end `gather`, and the console would keep its old list — the siblings all guard it."""
+        note = {work.FINISHED: self.ENDED_AT}
+        save_note("session-s", note, self.dir)
+        def gone(*_a, **_kw):
+            raise OSError("went away")
+        with mock.patch.object(work, "last_said_at", gone), \
+                mock.patch.object(work, "session_transcripts", lambda *_a, **_k: [pathlib.Path("x.jsonl")]):
+            work.follow_ends(self.dir)
+        self.assertEqual(load_notes(self.dir), {"session-s": note})
+
+    def test_gather_forgets_the_end_of_a_session_that_parked_itself_again(self):
+        """The wiring: `follow_ends` runs with every reading, and is given the records that reading read."""
+        again = {"session": "s", "name": "w", "parked_at": "2027-01-02T09:30:00+11:00", "branch": ""}
+        with self.ended(), mock.patch.multiple(
+                work, recent_prs=lambda **_k: [], merged_prs_since=lambda *_a, **_k: [], live_sessions=lambda: [],
+                before_reboot=lambda: [], read_jobs=lambda _s: []), \
+                mock.patch.multiple(work.park, load=lambda: [again], waiting=lambda _r: True,
+                                    waiting_on_you=lambda *_a, **_k: []):
+            snap = work.gather(Conflicts(lambda *_: []), self.dir)
+        self.assertEqual(load_notes(self.dir), {})
+        self.assertEqual([w.key for w in apply_notes(snap, load_notes(self.dir))], ["session-s"])
+
+    def test_d_on_a_parked_ask_that_never_started_offers_no_conversation_to_resume(self):
+        """`pixi run ask --park` stores a record with no session, so the row is keyed by its name. `d` still
+        ends it — `park.unpark` matches the name — but there is no conversation, so none is offered."""
+        snap = Snapshot(_build([], parked=[{"session": "", "name": "ask-1a2b3c"}]))
+        self.assertEqual([w.key for w in snap.works], ["session-ask-1a2b3c"])
+        view = self.make(snap)
+        with self.ends(how="nothing was running it") as end:
+            view.press("d")
+            self.assertIn("d again: ends this session", view.message)
+            self.assertNotIn("--resume", view.message)
+            view.press("d")
+            view._stopping.join(5)
+        self.assertEqual([c.args[0] for c in end.call_args_list], ["ask-1a2b3c"])
+        self.assertEqual(apply_notes(snap, load_notes(self.dir)), [])
+
+    def test_d_ends_a_parked_session_though_its_row_has_nothing_to_open(self):
+        """A parked session may never have run in the background, so `build` leaves its row nothing for `Enter`
+        to open. The row is still that session's, and `d` there has to end it, not stamp it done — a stamped
+        park record stays waiting, and the night run releases it again."""
+        snap = Snapshot(_build([], parked=[{"session": "s", "name": "w"}]))
+        self.assertEqual([(w.key, w.session_id) for w in snap.works], [("session-s", "")])
+        view = self.make(snap)
+        with self.ends() as end:
+            view.press("d")
+            self.assertIn("d again: ends this session", view.message)
+            view.press("d")
+            view._stopping.join(5)
+        self.assertEqual([c.args[0] for c in end.call_args_list], ["s"])
+        self.assertEqual(apply_notes(snap, load_notes(self.dir)), [])
 
     def test_d_asks_once_more_on_a_question_whose_session_has_ended(self):
         view = self.make(Snapshot([work.Work("session-e", NEEDS_YOU, "Position check", "merge #1?", session_id="e", bg=True, ended=True, stamp="q"),
                                    work.Work("session-f", ENDED, "Old run", session_id="f", bg=True, ended=True)]))
-        view.press("d")
-        self.assertIn("though it still waits for you", self.shown(view))
-        self.assertEqual(load_notes(self.dir), {})
-        view.press("d")
-        self.assertEqual(list(load_notes(self.dir)), ["session-e"])
-        save_note("session-e", hold_note("later"), self.dir)
+        save_note("session-f", hold_note("later"), self.dir)
         view._note()
-        view._selected = "session-e"
-        view.press("d")                      # held: its reason would go too
-        self.assertIn("and ends its hold", self.shown(view))
-        self.assertIn("hold", load_notes(self.dir)["session-e"])
-        view._unfolded, view._selected = True, "session-f"
-        view.press("d")                      # nothing asked, nothing open
-        self.assertIn("session-f", load_notes(self.dir))
+        with self.ends(how="nothing was running it"):
+            view.press("d")
+            self.assertIn("though it still waits for you", self.shown(view))
+            self.assertEqual(list(load_notes(self.dir)), ["session-f"])
+            view.press("d")
+            view._stopping.join(5)
+            self.assertEqual(sorted(load_notes(self.dir)), ["session-e", "session-f"])
+            view._selected = "session-f"
+            self.shown(view)
+            view.press("d")                      # held: its reason would go too
+            self.assertIn("and ends its hold", self.shown(view))
+            self.assertIn("hold", load_notes(self.dir)["session-f"])
+            view.press("d")
+            view._stopping.join(5)
+        self.assertEqual(load_notes(self.dir)["session-f"], {work.FINISHED: "2027-01-02T09:00:00+11:00"})
 
     def test_d_names_the_hold_it_ends_and_not_a_lock(self):
         pr = _merged(7, "c", dt.datetime.now(dt.timezone.utc).isoformat())
@@ -737,24 +849,29 @@ class ViewTest(unittest.TestCase):
         view.press("d")
         self.assertIn("its worktree stays locked", self.shown(view))
 
-    def test_d_says_that_it_stops_a_session_before_it_does(self):
+    def test_d_says_that_it_ends_a_session_before_it_does(self):
         pr = _merged(7, "c", dt.datetime.now(dt.timezone.utc).isoformat())
         view = self.make(Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)])))
-        with mock.patch.object(work, "stop_over", return_value=True) as stop:
+        with self.ends() as end:
             view.press("d")
-            self.assertIn("d again: stops its session", self.shown(view))
+            self.assertIn("d again: ends this session", self.shown(view))
             self.assertIsNone(view._stopping)
+            end.assert_not_called()
             view.press("d")
             view._stopping.join(5)
-        self.assertEqual([c.args[0] for c in stop.call_args_list], ["bg-run"])
+        self.assertEqual([c.args[0] for c in end.call_args_list], ["bg-run"])
 
-    def test_done_on_a_closed_session_only_marks_it(self):
-        view = self.make(Snapshot(_build([_merged(4, "feat/draw", "2026-12-01T00:00:00Z")], reboot=[REBOOTED])))
+    def test_d_on_a_closed_session_ends_it_and_a_stops_offering_it(self):
+        snap = Snapshot(_build([_merged(4, "feat/draw", "2026-12-01T00:00:00Z")], reboot=[REBOOTED]), reboot=[REBOOTED])
+        view = self.make(snap)
         self.assertRegex(self.shown(view), r"Drawing tools +closed +draw ")
-        with mock.patch.object(work, "stop_over") as stop:
+        self.assertIn("a all sessions back", self.shown(view))
+        with self.ends(how="nothing was running it") as end:
             self.done(view)
-        stop.assert_not_called()
+            view._stopping.join(5)
+        self.assertEqual([c.args[0] for c in end.call_args_list], [REBOOTED["session"]])
         self.assertNotIn("Drawing tools  ", self.shown(view))
+        self.assertEqual(view._closed(), [])   # `a` brings back every session a reboot closed: not an ended one
 
     def test_h_holds_a_row_with_its_reason_and_ends_the_hold(self):
         self.view.press("h")()
@@ -763,7 +880,7 @@ class ViewTest(unittest.TestCase):
         self.view.press("h")
         self.assertNotIn("ON HOLD", self.shown())
 
-    def test_done_is_for_merged_work_and_ends_when_a_session_says_something_new(self):
+    def test_done_is_for_merged_work_and_ends_when_a_pr_changes(self):
         self.done(self.view)
         self.assertIn("#9 is still open", self.shown())
         self.view.press("down")
@@ -772,12 +889,9 @@ class ViewTest(unittest.TestCase):
         self.done(self.view)
         self.assertIn("2 marked done", self.shown())
         self.assertNotIn("to look over", self.shown())
-        asks = lambda at, recap=None: Snapshot(_build([], [AgentRow("w", "idle", None, None, session_id="s", said_at=at, recap=recap)]))
-        view = self.make(asks("t1"))
-        self.done(view)
-        self.assertEqual(apply_notes(asks("t1"), load_notes(self.dir)), [])
-        self.assertEqual(apply_notes(asks("t1", ("t2", "You sent a test.")), load_notes(self.dir)), [])   # a recap is nothing new
-        self.assertEqual(len(apply_notes(asks("t2"), load_notes(self.dir))), 1)
+        closed = lambda state: Snapshot(_build([_pr(5, "e", state=state)]))
+        self.assertEqual(apply_notes(closed("CLOSED"), {"pr-5": {"done": "CLOSED"}}), [])
+        self.assertEqual(len(apply_notes(closed("OPEN"), {"pr-5": {"done": "CLOSED"}})), 1)   # reopened: that is news
 
     def test_done_on_a_merged_pr_stops_its_background_session(self):
         pr = _merged(7, "c", dt.datetime.now(dt.timezone.utc).isoformat())   # beside the real clock: off the list a day later
@@ -800,7 +914,7 @@ class ViewTest(unittest.TestCase):
             self.assertEqual([w.key for w in view._works], [] if ends else ["session-bg-run"])
             work.save_note("pr-7", None, self.dir)
         view = self.make(snap)
-        with mock.patch.object(work, "stop_over", return_value=True) as stop:
+        with self.ends() as end:
             view._selected = FOLDED
             self.done(view)   # many at once, their last words unseen
             self.assertIsNone(view._stopping)
@@ -816,21 +930,17 @@ class ViewTest(unittest.TestCase):
                     self.assertNotIn("session-bg-run", load_notes(self.dir))   # it runs on, so its row stays
                     view.press(pane)
             view._stopping.join(5)
-        self.assertEqual([c.args[0] for c in stop.call_args_list], ["bg-run"])
+        self.assertEqual([c.args[0] for c in end.call_args_list], ["bg-run"])
         work.save_note("pr-7", None, self.dir)
         work.save_note("session-bg-run", work.hold_note("keep it"), self.dir)
-        view = self.make(snap)
-        view.press("right")
-        view._selected = "pr-7"
-        self.shown(view)
-        self.done(view)
-        self.assertIsNone(view._stopping)
+        held = work.Work("pr-7", MERGED, "PR 7", pr=7, over=("bg-run",), stamp="MERGED")
+        self.assertEqual(self.make(snap)._ends(held), [])   # on hold: `d` on the PR leaves its session alone
 
     def test_a_reply_that_does_not_fit_the_pane_does_not_count_as_shown(self):
         pr = _merged(7, "c")
         view = self.make(Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)])))
         with mock.patch.object(work, "last_reply", return_value=["word " * 70 + "please decide on the name."]), \
-                mock.patch.object(work, "stop_over", return_value=True):
+                self.ends():
             for width, height, fits in ((100, 40, True), (24, 30, False)):
                 view._snap = None
                 screen = view.render(width, height, use_colour=False)
@@ -846,9 +956,11 @@ class ViewTest(unittest.TestCase):
         pr = _merged(7, "c", dt.datetime.now(dt.timezone.utc).isoformat())   # beside the real clock: off the list a day later
         view = self.make(Snapshot(_build([pr], [_on(pr, "bg-run", bg=True)]), dt.datetime.now(dt.timezone.utc)))
         self.assertEqual(view._selected, "session-bg-run")
-        with mock.patch.object(work, "stop_over", return_value=False):
+        with self.ends(stopped=False, how="its background run did not stop"):
             self.done(view)
             view._stopping.join(5)
+        self.assertIn("did not stop, so its row stays", view.message)
+        self.assertEqual(load_notes(self.dir), {})   # a hidden row whose session can still act is the state `d` ends
         self.assertIn("session-bg-run", [w.key for w in view._works])
 
     def test_the_selected_row_is_one_bar_across_the_screen(self):

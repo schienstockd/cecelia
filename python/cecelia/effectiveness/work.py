@@ -23,7 +23,8 @@ from . import open_sessions, park
 from .agents import AgentRow, agent_rows, ci_state, pr_by_branch
 from .auto_run import parse_time
 from .claude_cli import resolve_claude_bin
-from .claude_sessions import claude_home, job_state, latest_recap, live_sessions, session_transcripts, titled
+from .claude_sessions import (claude_home, job_state, last_said_at, latest_recap, live_sessions,
+                              session_transcripts, titled)
 from .git_context import branch_worktrees, git_output, merge_conflicts, merged_prs_since, pr_url_state, recent_prs
 from .park import last_reply, questions   # noqa: F401  the view reads `last_reply` here
 from .state import state_dir
@@ -78,6 +79,20 @@ class Work:
 
 
 # ── What the maintainer said ────────────────────────────────────────────────────────────────
+
+#: A note's field for a session the maintainer ended (`close_done.end_session`): when they did. A fact, not a
+#: stamp like "done" — the session is over, so no reading of what it left can bring its row back. It lasts until
+#: the session does something again: `claude --resume` brings one back, and from then on it is work like any
+#: other, so `follow_ends` forgets the end. A session silent since is the one that was stopped, on its way out.
+FINISHED = "finished"
+
+
+def session_of(key: str) -> str:
+    """The session a row's own key names, or "" for a PR's or a worktree's row. Not `Work.session_id`, which is
+    the conversation `Enter` opens and is empty on a parked row: that session may never have run in the
+    background, so there is nothing to open, but the row is still its own and `d` there still ends it."""
+    return key[len("session-"):] if key.startswith("session-") else ""
+
 
 def notes_dir() -> pathlib.Path:
     return state_dir() / "work"
@@ -141,6 +156,33 @@ def follow_holds(works: _t.Iterable[Work], folder: pathlib.Path | None = None) -
             if not (notes.get(w.key) or {}).get("hold"):
                 save_note(w.key, notes[old], folder)
             save_note(old, None, folder)
+
+
+def said_at(session: str, home: pathlib.Path | None = None) -> str:
+    """When anything was last said in `session`, over its transcripts; "" if nothing was, or none can be read:
+    a reading of the list is worth more than one unreadable transcript, as in `before_reboot`."""
+    try:
+        return max((last_said_at(t) for t in session_transcripts(session, home)), default="")
+    except OSError:
+        return ""
+
+
+def follow_ends(folder: pathlib.Path | None = None, records: _t.Sequence[dict] = (),
+                reboot: _t.Sequence[dict] = (), home: pathlib.Path | None = None) -> None:
+    """Forget the end of a session that has done something since: `claude --resume` brings a conversation back,
+    and work done in it is work like any other. Each `FINISHED` note is weighed against the session itself —
+    its last reply, a park record made since, the moment a reboot closed it — and not against a row of its own,
+    which it has none of while it is on an open PR's row, and none at all while the console is closed. That
+    costs one transcript tail per ended session a reading, beside the `gh` calls `gather` already makes."""
+    notes = load_notes(folder)
+    parked = {r["session"]: r.get("parked_at") for r in records if r.get("session")}
+    closed = {r["session"]: r.get("last_seen") for r in reboot if r.get("session")}
+    for key, note in notes.items():
+        if not (end := note.get(FINISHED)) or not (session := session_of(key)):
+            continue
+        since = max(_when(x) for x in (said_at(session, home), parked.get(session), closed.get(session)))
+        if since > _when(end):
+            save_note(key, {k: v for k, v in note.items() if k != FINISHED} or None, folder)
 
 
 def settle(folder: pathlib.Path | None = None, off_main: _t.Container[int] = (),
@@ -283,6 +325,7 @@ def gather(conflicts: Conflicts, folder: pathlib.Path | None = None, strays: _t.
                   asks={s.session_id: q for s in sessions   # the fix agent (`auto`) never waits for anyone
                         if s.session_id not in busy and not s.auto and (q := questions(s.session_id))})
     follow_holds(works, folder)
+    follow_ends(folder, records, reboot)
     return Snapshot(works, _dt.datetime.now(_dt.timezone.utc), main_kept,
                     [r for r in reboot if r["session"] not in theirs])
 
@@ -365,11 +408,14 @@ def _reached_main(pr: dict, by_branch: _t.Mapping[str, dict]) -> bool:
 
 def apply_notes(snap: Snapshot, notes: _t.Mapping[str, dict]) -> list[Work]:
     """The rows in the order of `SECTIONS`, with the maintainer's holds on them and without what they
-    marked done or what merged, or was let go from a hold since, more than `MERGED_STAYS` ago. A "done" ends when the row has changed;
-    `settle` ends a hold."""
+    marked done or ended, or what merged, or was let go from a hold since, more than `MERGED_STAYS` ago. A "done" ends when the row has changed;
+    a session they ended (`FINISHED`) stays gone whichever reading of what it left builds the row, until
+    `follow_ends` sees it act again; `settle` ends a hold."""
     out = []
     for work in snap.works:
         note = notes.get(work.key) or {}
+        if note.get(FINISHED):
+            continue
         if note.get("done") is not None and note["done"] == work.stamp:
             continue
         if note.get("hold"):
