@@ -153,14 +153,14 @@ function _mode_smooth(seq::Vector{Int}, w::Int, iters::Int)
     cur
 end
 
-# Deterministic HMM initialisation: order observations by the first measurement, split into K
+# Deterministic HMM initialisation: order observations by measurement `m`, split into K
 # contiguous quantile bins, seed each state's emission from its bin's mean/sd. Transition matrix
-# is diagonal-heavy (0.9 self), initial distribution uniform. Deterministic → reproducible fit,
-# from this one start: another first measure can end in another local optimum (#3395).
-function _init_hmm(obs::Vector{Vector{Float64}}, K::Int)
+# is diagonal-heavy (0.9 self), initial distribution uniform. One `m` can end in a poorer local optimum
+# than another, so `_fit_best_start` tries each.
+function _init_hmm(obs::Vector{Vector{Float64}}, K::Int, m::Int)
     N = length(obs)
     D = length(first(obs))
-    perm = sortperm([o[1] for o in obs])
+    perm = sortperm([o[m] for o in obs])
     bins = [Int[] for _ in 1:K]
     for (rank, idx) in enumerate(perm)
         b = min(K, 1 + (rank - 1) * K ÷ N)
@@ -193,6 +193,29 @@ end
 # iterations — a fit that hit `max_iter` still climbing is not a finished fit.
 const _BW_ATOL = 1e-5
 _bw_converged(evo::AbstractVector) = length(evo) >= 2 && (evo[end] - evo[end-1]) < _BW_ATOL
+
+# Baum–Welch from one start per measurement; the fit with the highest log-likelihood is kept. Fits within
+# `_START_TIE` of each other are one optimum reached twice: the earlier start stays, so rounding never picks.
+# A start can fail (a state left without cells) where another fits, so only all of them failing is an error.
+const _START_TIE = 1e-2
+function _fit_best_start(obs::Vector{Vector{Float64}}, K::Int; seq_ends, max_iter::Int)
+    best = nothing; failure = nothing
+    for m in 1:(K == 1 ? 1 : length(first(obs)))      # every start of a 1-state model is the same
+        try
+            est, evo = baum_welch(_init_hmm(obs, K, m), obs;
+                                  seq_ends=seq_ends, max_iterations=max_iter, atol=_BW_ATOL)
+            # the trajectory's last entry is the likelihood BEFORE the final M-step — score the estimate itself
+            ll = DensityInterface.logdensityof(est, obs; seq_ends=seq_ends)
+            isfinite(ll) || error("HMM fit: the log-likelihood is not finite")
+            (best === nothing || ll > best.ll + _START_TIE) && (best = (; est, evo, ll))
+        catch e
+            e isa Union{ArgumentError,ErrorException} || rethrow()
+            failure === nothing && (failure = e)
+        end
+    end
+    best === nothing && throw(failure)
+    best
+end
 
 """
     hmm_n_params(K, D) -> Int
@@ -233,7 +256,8 @@ identified by `group_cols`, ordered within a track by `time_col`) and return a p
 with no speed/angle) are excluded from the fit and returned as `missing`.
 
 Preprocessing order: order-within-track → drop NA/Inf → per-track noise filter (running mean) →
-global normalise → global scale → fit → Viterbi decode.
+global normalise → global scale → fit (best of one start per measure) → Viterbi decode. The order of
+`measures` changes nothing.
 
 `return_fit=true` returns `(; states, fit)` instead, `fit` = `hmm_fit_stats` of the final estimate
 (`nothing` when nothing was fitted). The log-likelihood is of the PREPROCESSED observations, so two
@@ -268,7 +292,9 @@ function hmm_fit_states(df::DataFrame, measures::AbstractVector{<:AbstractString
                         scale_measures::AbstractVector{<:AbstractString}=String[],
                         post_filter::Int=0, post_iterations::Int=1,
                         max_iter::Int=200, return_fit::Bool=false)
-    measures = String.(collect(measures))
+    # One fixed order, so the pick order can't reach the fit. Speed first: states are numbered by the first
+    # measure's mean, so 1 = slowest whatever else is modelled.
+    measures = sort(String.(collect(measures)); by = m -> (m != "live.cell.speed", m))
     _require_cols(df, vcat(measures, String[String(time_col)], String.(group_cols)),
                   "hmm_fit_states")
     n = nrow(df)
@@ -315,14 +341,14 @@ function hmm_fit_states(df::DataFrame, measures::AbstractVector{<:AbstractString
     _normalise_scale!(obs, measures, normalise, scale_measures)
     seq_ends = cumsum(length.(seqs))
 
-    hmm0 = _init_hmm(obs, num_states)
-    est, evo = baum_welch(hmm0, obs; seq_ends=seq_ends, max_iterations=max_iter, atol=_BW_ATOL)
-    # the trajectory's last entry is the likelihood BEFORE the final M-step — score the estimate itself
-    fit = return_fit ? hmm_fit_stats(DensityInterface.logdensityof(est, obs; seq_ends=seq_ends),
-                                     num_states, length(measures), length(obs);
+    est, evo, ll = _fit_best_start(obs, num_states; seq_ends=seq_ends, max_iter=max_iter)
+    fit = return_fit ? hmm_fit_stats(ll, num_states, length(measures), length(obs);
                                      iterations=length(evo), converged=_bw_converged(evo)) : nothing
     q = viterbi(est, obs; seq_ends=seq_ends)
     q = q isa Tuple ? first(q) : q
+    # number the states by their mean of the first measure (then the next), whichever start won
+    number = invperm(sortperm([d.mu for d in est.dists]))
+    q = [number[Int(k)] for k in q]
 
     # scatter per sequence (so post-filter smoothing stays within a track)
     start = 1

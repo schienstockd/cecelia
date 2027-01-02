@@ -732,7 +732,10 @@ end
         Any[_mr_run(fn, Dict{String,Any}("pops" => ["T/qc/_tracked"], ps...))])
     s = txt("behaviour.hmm_states")
     @test startswith(s, "Behaviour states were fitted with a 2-state hidden Markov model on speed and angle of qc cells, ")
-    @test occursin("ranked by the first of these measures", s) && endswith(s, "do not carry over between runs.")
+    @test occursin("iterations from one start per measure, equal groups of cells ranked by it, keeping the fit with the highest log-likelihood, and the most likely", s) && endswith(s, "do not carry over between runs.")
+    old = Cecelia._mr_methods_text("behaviour.hmm_states", Any[_mr_run("behaviour.hmm_states",
+        Dict{String,Any}("pops" => ["T/qc/_tracked"]); version = "0.2.15")])
+    @test occursin("iterations from a single start, equal groups of cells ranked by the first of these measures, and the most likely", old)
     # filters are off at 0 and at 1
     @test !occursin("window", s) && !occursin("window", txt("behaviour.hmm_states", "noiseFilterMeasurements" => 1, "postFiltering" => 1, "postIterations" => 3))
     @test occursin("a centred window of 5 cells (an even number", txt("behaviour.hmm_states", "noiseFilterMeasurements" => 5))
@@ -856,15 +859,23 @@ end
     # docs/validation/runs/2026-12-25-methods-audit-cell-neighbours.md
     txt(ps...) = Cecelia._mr_methods_text("spatialAnalysis.cellNeighbours",
         Any[_mr_run("spatialAnalysis.cellNeighbours", Dict{String,Any}("pops" => ["B/CD4"], ps...))])
-    frames = " In time-lapse images, cells were linked only within a frame, and a frame with "
+    frames = " In time-lapse images, cells were linked only within a frame"
     @test txt() == "A neighbour graph of CD4 cells was built for each image by Delaunay triangulation of the cell " *
-                   "centroids, with links longer than 30 µm removed." * frames * "fewer than 3 cells (4 in a z-stack) has no links."
+                   "centroids, with links longer than 30 µm removed." * frames * "."
     @test endswith(txt("neighbourMethod" => "radius", "neighbourRadius" => 12.5),
-                   " by linking cells whose centroids are within 12.5 µm of each other." * frames * "fewer than 3 cells has no links.")
-    # what a small frame gets depends on k (#3388)
+                   " by linking cells whose centroids are within 12.5 µm of each other." * frames * ".")
+    # a frame with too few cells for k links the ones it has
     knn(k) = txt("neighbourMethod" => "knn", "nNeighbours" => k)
-    @test endswith(knn(6), "to its nearest 6 neighbours by centroid distance." * frames * "6 cells or fewer has no links.")
-    @test endswith(knn(1), "to its nearest 1 neighbour by centroid distance." * frames * "fewer than 3 cells has no links.")
+    @test endswith(knn(6), "to its nearest 6 neighbours by centroid distance." * frames * ", and in a frame with 6 cells or fewer each cell was linked to all others.")
+    @test endswith(knn(1), "to its nearest 1 neighbour by centroid distance." * frames * ".")
+    # a run from before 0.2.16 left small frames without links, and still says so
+    old(ps...) = Cecelia._mr_methods_text("spatialAnalysis.cellNeighbours",
+        Any[_mr_run("spatialAnalysis.cellNeighbours", Dict{String,Any}("pops" => ["B/CD4"], ps...); version = "0.2.15")])
+    @test endswith(old(), frames * ", and a frame with fewer than 3 cells (4 in a z-stack) has no links.")
+    @test endswith(old("neighbourMethod" => "radius"), frames * ", and a frame with fewer than 3 cells has no links.")
+    @test endswith(old("neighbourMethod" => "knn"), frames * ", and a frame with 6 cells or fewer has no links.")
+    @test endswith(old("neighbourMethod" => "knn", "nNeighbours" => 1), frames * ", and a frame with fewer than 3 cells has no links.")
+    @test endswith(old("perTimepoint" => false), "so a cell can neighbour itself in another frame.")
     # frames pooled: said, and nothing about links staying within a frame
     p = txt("perTimepoint" => false)
     @test endswith(p, "the cells of all frames were linked together, so a cell can neighbour itself in another frame.")

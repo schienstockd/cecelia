@@ -125,6 +125,8 @@ function _run_task(::HmmStates, imgs::Vector{CciaImage}, params::Dict{String,Any
                                  noise_filter=p.noiseFilterMeasurements, normalise=normalise,
                                  scale_measures=p.scaleMeasurements, post_filter=p.postFiltering,
                                  post_iterations=p.postIterations, return_fit=true)
+    skipped = unpooled_images(imgs, df, p.pops; on_log = on_log)
+    fitted  = contributing_uids(uids, df, p.modelMeasurements; on_log = on_log)
     n_decoded = count(!ismissing, states)
     on_log("[INFO] decoded $n_decoded/$(length(states)) cells into " *
            "$(length(unique(skipmissing(states)))) states")
@@ -155,12 +157,12 @@ function _run_task(::HmmStates, imgs::Vector{CciaImage}, params::Dict{String,Any
                 # carries many HMM runs (a K = 2…5 sweep), and a vn-only key let each run overwrite
                 # the last run's QC.
                 m = category_dist_metrics(vals)
-                # no fit → no record for THIS run, and an earlier run's record under the same
+                # no fit, or no cell of this segmentation in it → no record for THIS run, and an earlier run's record under the same
                 # colName must not stand beside the column just written
                 sidecar = hmm_fit_path(props)
-                fit === nothing ?
+                fit === nothing || m.n == 0 ?
                     drop_props_sidecar_keys!(sidecar, read_props_sidecar(sidecar), [String(p.colName)]) :
-                    put_props_sidecar_entry!(sidecar, p.colName, _hmm_fit_record(p, fit, uids))
+                    put_props_sidecar_entry!(sidecar, p.colName, _hmm_fit_record(p, fit, fitted))
                 write_qc(img, "behaviour.hmm_states", "$(vn).$(p.colName)",
                          hmm_states_qc_findings(m; fit = fit); runSuffix = string(p.colName), labelSet = string(vn),
                          metrics = Dict{String,Any}("nDecoded" => m.n, "nStates" => m.n_distinct,
@@ -175,7 +177,7 @@ function _run_task(::HmmStates, imgs::Vector{CciaImage}, params::Dict{String,Any
 
     # `stateColumn` is threaded into the transitions step by the `behaviour.hmm` composite.
     Dict{String,Any}("colName" => p.colName, "numStates" => p.numStates,
-                     "images" => length(imgs), "stateColumn" => state_col,
-                     "decoded" => n_decoded,
+                     "images" => length(fitted), "stateColumn" => state_col,
+                     "decoded" => n_decoded, "skipped" => skipped,   # images with no cells → run log
                      "fit" => fit === nothing ? nothing : Dict{String,Any}(String(k) => v for (k, v) in pairs(fit)))
 end

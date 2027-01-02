@@ -231,6 +231,16 @@ end
         @test specs[4] == (0.0, 194.0, "#ffff00", true)
     end
 
+    # a ramp one hex cannot stand for: the browser saves its stops beside the hex, and they win
+    mktempdir() do d
+        p = joinpath(d, "props.json")
+        write(p, JSON3.write((; webgpu = (; channels = [
+            (; visible = true, hex = "#0000ff", lut = [[1, 1, 1], [0, 0, 1]], lo = 0, hi = 9),
+            (; visible = true, hex = "#0000ff", lo = 0, hi = 9)]))))
+        @test [s.lut for s in resolved_display_specs(p, 2)] ==
+              [[(1f0, 1f0, 1f0), (0f0, 0f0, 1f0)], [(0f0, 0f0, 0f0), (0f0, 0f0, 1f0)]]
+    end
+
     # A file with NEITHER shape returns nothing (fall through to sampled-contrast fallback).
     mktempdir() do d
         p = joinpath(d, "props.json")

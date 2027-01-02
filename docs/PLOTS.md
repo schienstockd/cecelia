@@ -166,7 +166,8 @@ by signed distance to a `spatialAnalysis.regionEdge` run (`signed_edge_distance`
 symmetrically from the edge (band k holds |d| ∈ [k·w, (k+1)·w) on either side), so 0 is always a band
 boundary. Numeric → mean per band, the spread a ribbon; categorical → shares per band, stacked, a panel per
 series. The run is picked like any run-backed plot (`suffix`, options from the response's `suffixes`); an
-image without that run is left out and counted in `nSkipped`; band
+image without that run is left out and counted in `nSkipped`. A marker is matched by channel name across the
+images that have the run; one without it is an error naming the image, as on the summary plots. Band
 width, max distance per side and the unit sit in the panel's options. **Unit: track by default** — on a movie
 each row is a cell-FRAME, so a cell-frame mean lets a cell dwelling 100 frames in a band count 100 times; track
 weighting averages each track's own value within the band first (n = tracks, spread between tracks). An

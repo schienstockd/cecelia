@@ -18,8 +18,9 @@ font stack.
                           ``circles`` stay in image pixels, the scale bar and labels stay upright
     ``z``               : centre plane; ``zHalf`` planes either side are max-projected (default 0)
     ``frames``          : timepoints (``sequence``); ``t`` + ``planes`` (``zstack``)
-    ``rows``            : ``[{label?, channels: [{c, colour, name?}]}]`` — one row of tiles per entry;
-                          ``colour`` is ``#rrggbb`` (a channel's LUT runs black → colour); ``name`` is
+    ``rows``            : ``[{label?, channels: [{c, colour, lut?, name?}]}]`` — one row of tiles per entry;
+                          ``colour`` is ``#rrggbb`` (a channel's LUT runs black → colour, or through
+                          the 0-1 RGB stops of ``lut`` while ``colour`` is that ramp's own); ``name`` is
                           the legend's display name (default ``channelNames[c]``)
     ``display``         : ``{percentiles: [lo, hi]}`` (default ``[1, 99.8]``) measured over ALL tiles, or
                           ``{ranges: {"<c>": [lo, hi]}}`` explicitly. ``perTile: true`` opts into a range
@@ -74,6 +75,22 @@ def _hex(colour):
     return [int(s[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
 
 
+def _channel_lut(ch):
+    """The stops a channel is drawn through: its own ``lut`` while ``colour`` is still the colour that
+    ramp goes by (its last stop, the first when it ends in black: ``channelHexFrom``, viewerProps.ts),
+    else black → ``colour``. A spec recoloured by hand keeps a ``lut`` that no longer applies."""
+    lut = ch.get('lut')
+    plain = [[0, 0, 0], _hex(ch.get('colour', '#ffffff'))]
+    if not lut:
+        return plain
+    if not isinstance(lut, list) or not all(
+            isinstance(p, list) and len(p) == 3 and all(isinstance(v, (int, float)) for v in p) for p in lut):
+        raise FigureSpecError('rows[].channels[].lut: expected a list of [r, g, b] stops, 0-1')
+    goes_by = lut[-1] if any(v > 0 for v in lut[-1]) else lut[0]
+    same = 'colour' not in ch or all(abs(a - b) < 0.01 for a, b in zip(goes_by, plain[1]))
+    return lut if same else plain
+
+
 TIME_FORMATS = ('clock', 'min')
 
 
@@ -122,6 +139,7 @@ def validate(spec):
             raise FigureSpecError('rows[].channels: each row needs at least one channel')
         for ch in r['channels']:
             _hex(ch.get('colour', '#ffffff'))
+            _channel_lut(ch)
     s['layout'] = s.get('layout') or 'strip'
     if s['layout'] not in LAYOUTS:
         raise FigureSpecError(f'layout {s["layout"]!r}: expected one of {", ".join(LAYOUTS)}')
@@ -259,16 +277,16 @@ def _with_look_overlays(states, s, cols):
 
 def _states(s, row, cols, ranges, nc, canvas):
     """One renderer state per column for ``row``: a 2D head-on view of the crop, only the row's channels
-    visible, each black → its colour."""
+    visible, each through its LUT."""
     cy, cx = (float(v) for v in s['center'])
-    want = {int(ch['c']): ch.get('colour', '#ffffff') for ch in row['channels']}
+    want = {int(ch['c']): _channel_lut(ch) for ch in row['channels']}
     states = []
     for i, (t, zl, zh, _) in enumerate(cols):
         specs = []
         for c in range(nc):
             if c in want:
                 lo, hi = ranges[(c, i)]
-                specs.append({'lo': lo, 'hi': max(hi, lo + 1), 'lut': [[0, 0, 0], _hex(want[c])], 'visible': True})
+                specs.append({'lo': lo, 'hi': max(hi, lo + 1), 'lut': want[c], 'visible': True})
             else:
                 specs.append({'lo': 0, 'hi': 1, 'lut': [], 'visible': False})
         states.append({'t': t, 'ndisplay': 2, 'zRange': [max(0, zl), zh], 'snapH': canvas,

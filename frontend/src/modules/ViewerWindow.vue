@@ -52,7 +52,7 @@ import { reconcilePopEyes, reconcileRibbonEyes, samePopEyes, setAllPopEyes, solo
          eyeTurnedOn, type PopEyes, type ListedPop } from '../utils/viewer/popEyes'
 import { toggleFlip } from '../utils/viewer/channelCards'
 import { scratchLayerOf, scratchLayerForVersion, scratchImageChannel, scratchLayerOnT, scratchLayerOnZ, type ScratchView } from '../utils/viewer/scratchLayers'
-import { buildViewState, applyViewStateToBrowser, type ViewerViewState } from '../utils/viewer/viewState'
+import { buildViewState, applyViewStateToBrowser, appliedChannelLut, type ViewerViewState } from '../utils/viewer/viewState'
 import { usePlotResize, observeBoxChanges } from '../composables/usePlotResize'
 import { useVwPlayback } from '../composables/useVwPlayback'
 import { useVwChannels } from '../composables/useVwChannels'
@@ -94,7 +94,7 @@ import { adapterNameText, collectGpuDiagnostics, groupAdapterDiags, probeWebGpu 
 import { markViewerAttempt, clearViewerAttempt, viewerCrashedLastTime } from '../utils/viewerCrashGuard'
 import {
   metaUrl, slabUrl, slabShapeError, extentUm, fitCamera, carryCamera, rotateQuarter, quarterTurns, orbitDrag, panDrag, orbitZoom, contrastFromSlab,
-  slabMax, slabView, slabZ, loadedPlanes, heldPlanes, canMovePlanesInPlace, zControlsForLoaded, visibleExtentUm, lutFromHex, pickVolumeLevel, pickTileLevel,
+  slabMax, slabView, slabZ, loadedPlanes, heldPlanes, canMovePlanesInPlace, zControlsForLoaded, visibleExtentUm, pickVolumeLevel, pickTileLevel,
   labelDimsMismatch, labelLevelsShort, changedStores, refreshMetaInPlace, newerEditSeqs,
   VIEW_HALF_ANGLE, MAX_CHANNELS,
   type ViewerMeta, type OrbitCamera,
@@ -106,8 +106,7 @@ import type { PlaybackHint } from '../utils/pageTable'
 import {
   playHealthSummary, trimSamples, type PlayHealthSample,
 } from '../utils/playHealth'
-import { distinctChannelHexesEver } from '../utils/viewerColormap'
-import { captureViewState, applyViewState, loadViewerProps, saveViewerProps, isToggleChannelHex, channelHexFrom } from '../utils/viewerProps'
+import { captureViewState, applyViewState, loadViewerProps, saveViewerProps, restoreChannelLook } from '../utils/viewerProps'
 import {
   screenToImagePx, cameraViewL0, l0BoxToScreen, l0BoxCorners, BOX_EDGES,
 } from '../utils/viewerPick'
@@ -988,7 +987,7 @@ function setInteractMode(v: string) {
   if ((v === 'select') !== selectModeActive.value) toggleSelectMode()
 }
 // opened to edit (Correct labels, Correct tracks): once there is a mask to edit
-watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) { setInteractMode('edit'); edit.track.setStrip(v.startsWith('tracks') && (meta.value?.nT ?? 1) > 1 ? 'tracks' : 'cells'); edit.track.wanted.value = Number(route.query.track) || 0 } })
+watch(() => meta.value && !starting.value ? String(route.query.edit ?? '') : '', v => { if (v) { setInteractMode('edit'); edit.track.setStrip(v.startsWith('tracks') && (meta.value?.nT ?? 1) > 1 ? 'tracks' : 'cells'); edit.track.want(Number(route.query.track) || 0, route.query.frame === undefined ? undefined : Number(route.query.frame)) } })
 const MODES = [
   { value: 'plane', label: '2D', tip: 'One z plane — the only view that plays a whole timecourse' },
   { value: 'volume', label: '3D', tip: 'Max projection through the whole stack' },
@@ -3939,7 +3938,7 @@ const propsSink = debouncedSave(async () => {
   const m = meta.value
   if (!m || !settings.viewerAutoSaveLayerProps) return
   const vs = captureViewState({
-    meta: m, channels: m.channels, cam: cam.value,
+    meta: m, channels: m.channels, distinct: distinctChannelColours.value, cam: cam.value,
     mode: mode.value, zPlane: zPlane.value, zRange: zRange.value,
     zWindow: { on: zWindowOn.value, half: zWindowHalf.value },
     t: t.value, valueName: valueName.value, lensPin: lensSavedPin.value,
@@ -4021,7 +4020,7 @@ async function loadVersion(refit: boolean) {
   if (saved) {
     propsSink.duringRestore(() => {
       applyViewState(saved, m, {
-        applyChannel: () => { /* deferred to the post-alloc apply below */ },
+        applyChannel: () => { /* colour + lens: just below; the rest: post-alloc */ },
         applyCamera:  () => { /* deferred */ },
         applyMode:    md => { mode.value = md },
         applyZ:       (zp, zr) => {
@@ -4043,13 +4042,16 @@ async function loadVersion(refit: boolean) {
         applyLensPin: restoreLensPin,
         applyT:       () => { /* deferred — T is post-alloc, no pipeline effect */ },
       })
+      // A saved toggle colour follows the toggle (already applied above); a picked one wins. Here, not
+      // post-alloc: tile mode has no post-alloc restore.
+      restoreChannelLook(saved, meta.value ?? m, initialLUTs.value)
     })
   }
   // `reallocate(false)` creates the right renderer (tile vs volume via `ensureRenderer`), sets
   // image, sets channels, and kicks off the first fetch. Same code the mode-swap path uses, so the
   // two entry points cannot drift apart.
   await reallocate(false)
-  // Post-alloc restore: channels + camera + T. Only applies to volume mode — tile mode has no
+  // Post-alloc restore: channel contrast + camera + T. Only applies to volume mode — tile mode has no
   // per-channel contrast surface or camera pose hooked into the sink today (VIEWER_TILES_PLAN.md →
   // open). Wrapped in `duringRestore` again so the autosave watchers below don't echo it back.
   const r = renderer.value
@@ -4062,11 +4064,6 @@ async function loadVersion(refit: boolean) {
           if (patch.lo !== undefined) ch.lo = patch.lo
           if (patch.hi !== undefined) ch.hi = patch.hi
           if (patch.visible !== undefined) ch.visible = patch.visible
-          if (patch.lens !== undefined) ch.lens = patch.lens
-          // A saved toggle colour follows the toggle (already applied above); a picked one wins —
-          // otherwise every image opened before the default flipped would keep its old colours.
-          if (patch.hex && !isToggleChannelHex(patch.hex, initialLUTs.value[c], distinctChannelHexesEver(c)))
-            ch.lut = lutFromHex(patch.hex)
         },
         applyCamera: c => { cam.value = { ...c } },
         applyMode:   () => { /* handled pre-alloc */ },
@@ -4314,9 +4311,7 @@ watch(() => [viewerStore.pendingViewState?.updateId, !!meta.value, !!canvas.valu
       dst.lo = src.lo
       dst.hi = src.hi
       dst.visible = src.visible
-      // the colour the view names, as the Channels picker sets it (`setChannelColour`); an unchanged
-      // one keeps the LUT as is — the server's own stops can be more than black→colour
-      if (src.hex && src.hex !== channelHexFrom(dst.lut).toLowerCase()) dst.lut = lutFromHex(src.hex)
+      dst.lut = appliedChannelLut(src, dst.lut) ?? dst.lut
     }
     // An explicit view asking for several channels outranks one-at-a-time, as "All on" does.
     if (m.channels.filter(ch => ch.visible).length > 1) soloChannel.value = false

@@ -2,6 +2,7 @@ import type { useSettingsStore } from '../../stores/settings'
 import { useViewerStore } from '../../stores/viewer'
 import { useLogStore } from '../../stores/log'
 import { openViewerWindow } from '../viewerWindow'
+import { OVERLAY_TICK_KEY, encodeOverlayTick } from './overlayTick'
 import { buildFocusViewState } from './focusOnCell'
 import { getJson, tryApi, type ApiResult } from '../api'
 
@@ -14,6 +15,16 @@ export interface ShowTracksDeps {
   settings: Pick<ReturnType<typeof useSettingsStore>, 'getTrackVisibility' | 'setTrackVisibility'>
   /** publish these tracks as the shared linked selection (scope `tracks`), under `source` */
   publishTrackSelection: (imageUid: string, valueName: string, trackIds: number[], source: string) => void
+}
+
+/** Turn a segmentation's tracks on, on the image the viewer has open: a highlight only narrows what is drawn.
+ *  The viewer is told (`cc.viewerOverlaysTick`) only when they were off. A tick each time loaded the tracks once more
+ *  beside the highlight's own rebuild, and the two raced: the viewer drew the highlight before this one. */
+export function turnOnTracks(settings: ShowTracksDeps['settings'], imageUid: string, valueName: string): void {
+  const cur = settings.getTrackVisibility(imageUid, [valueName])
+  if (cur[valueName]) return
+  settings.setTrackVisibility(imageUid, { ...cur, [valueName]: true })
+  if (typeof localStorage !== 'undefined') localStorage.setItem(OVERLAY_TICK_KEY, encodeOverlayTick({ imageUid, scope: 'all' }))
 }
 
 /**
@@ -86,22 +97,7 @@ export async function showTracksInViewer(
   deps.publishTrackSelection(imageUid, valueName, [...trackIds], source)
 
   // 3. Enable this segmentation's ribbons (the highlight NARROWS; the source has to exist).
-  // Only poke `cc.viewerOverlaysTick` when we ACTUALLY flipped visibility — an unconditional
-  // tick fires a `loadTracks` in the popup every Show, and that extra rebuild raced with the
-  // trackHighlight storage event so the popup filtered on the PREVIOUS highlight before the
-  // current one arrived (the "shows the tracks I selected before the current one" report on
-  // 2026-09-07). When visibility is already on the highlight alone is enough — one rebuild,
-  // seeded from the highlight event, using the fresh ids.
-  const uid = deps.openImageUid
-  if (uid) {
-    const cur = settings.getTrackVisibility(uid, [valueName])
-    if (!cur[valueName]) {
-      settings.setTrackVisibility(uid, { ...cur, [valueName]: true })
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('cc.viewerOverlaysTick', `${uid}:${Date.now()}`)
-      }
-    }
-  }
+  if (deps.openImageUid) turnOnTracks(settings, deps.openImageUid, valueName)
 
   // 4. Fit + jump — best effort. See TSV showInViewer for the design notes; the bbox is over
   // every requested track's points and t goes to the middle of the union window so the most

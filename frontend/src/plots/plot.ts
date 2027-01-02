@@ -30,6 +30,7 @@ import { attrCsvHeaders, attrKeysOf } from '../utils/attrFilter'
 import { needsXRotation } from './autoOverride'
 import { rotatedXLayout, fitTickLabels, facetHeaderMaxPx, FACET_PADDING_INNER, AXIS_TITLE_STYLE, TICK_PAD_PX, yTitleRoomPx } from './axisLabelFit'
 import { plotTheme, PLOT_INK_DARK } from './overlays'
+import { stampCircles } from './dotGestures'
 import { categoryColours } from './categoryColours'
 import { seriesPopLabels } from '../utils/popName'
 
@@ -1809,37 +1810,23 @@ function barChart(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
   }
 }
 
-// Compose a `render` mark hook that stamps identity (pointId / pointUid / pointVn / pointPop)
-// onto each rendered <circle> as data-* attributes. Reason: Observable Plot binds ROW INDEX (a
-// number) to `<circle>.__data__`, not the row object we passed in — so a click/brush delegate
-// that reads `d.pointId` off `__data__` gets `undefined` for every dot. The delegate reads the
-// attrs instead. `index` is the mark's per-facet indices into the SOURCE data array (`rows`),
-// so `rows[index[i]]` maps back to the i-th rendered circle's source row. Runs AFTER the
-// default render (call `next` first, then stamp) so we don't have to reimplement anything.
+// Stamps identity (pointId / pointUid / pointVn / pointPop) onto each rendered <circle> as data-* attributes,
+// for `PlotChart`'s click and lasso (`dotGestures.ts` says why not `__data__`).
 //
 // `pointPop` gets its own attr because `(uid, vn)` alone doesn't discriminate two populations
 // under the same segmentation — a lasso on pop B would light every T dot that happens to share
 // a numeric track_id. The brush emit reads it back off the circle so the perSource key
 // includes pop; the renderer's `matches()` prefers the specific `(uid, vn, pop)` key and only
 // falls back to `(uid, vn)` for writers that don't know the pop (Show button, MCP mark_*).
-function stampBrushIds<T extends { pointId: number | null; pointUid: string; pointVn: string; pointPop: string }>(rows: T[]) {
-  return (index: number[], scales: unknown, values: unknown, dimensions: unknown,
-          context: unknown, next: (...a: unknown[]) => SVGGElement | null) => {
-    const g = next(index, scales, values, dimensions, context)
-    if (!g) return g
-    const circles = g.querySelectorAll('circle')
-    for (let i = 0; i < circles.length && i < index.length; i++) {
-      const row = rows[index[i]]
-      if (!row) continue
-      const c = circles[i]
-      if (row.pointId != null) c.setAttribute('data-pid', String(row.pointId))
-      c.setAttribute('data-uid', row.pointUid ?? '')
-      c.setAttribute('data-vn',  row.pointVn  ?? '')
-      c.setAttribute('data-pop', row.pointPop ?? '')
-    }
-    return g
-  }
-}
+const stampBrushIds = (rows: { pointId: number | null; pointUid: string; pointVn: string; pointPop: string }[]) =>
+  stampCircles((c, i) => {
+    const row = rows[i]
+    if (!row) return
+    if (row.pointId != null) c.setAttribute('data-pid', String(row.pointId))
+    c.setAttribute('data-uid', row.pointUid ?? '')
+    c.setAttribute('data-vn',  row.pointVn  ?? '')
+    c.setAttribute('data-pop', row.pointPop ?? '')
+  })
 
 // ── numeric: boxplot (Tukey, precomputed) + jittered raw-point overlay ────────────
 function boxplot(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,

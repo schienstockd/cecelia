@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest'
+// the server's source, read as text
+import IMAGE_RENDER from '../../../api/src/image_render.jl?raw'
+import VIEWER_WINDOW from '../modules/ViewerWindow.vue?raw'
 import {
-  captureViewState, applyViewState, channelHexFrom, isToggleChannelHex, propsUrl,
+  captureViewState, applyViewState, channelHexFrom, propsUrl, restoredChannelHex, restoreChannelLook,
   type ApplyTarget, type ViewerViewState,
 } from './viewerProps'
-import type { ViewerChannel, ViewerMeta, OrbitCamera } from './volumeViewer'
+import { viewerColormapHex, SERVER_COLORMAP_NAMES, SERVER_DEFAULT_HEXES } from './viewerColormap'
+import { lutFromHex, type ViewerChannel, type ViewerMeta, type OrbitCamera } from './volumeViewer'
 
 function mkMeta(channels: ViewerChannel[]): ViewerMeta {
   return {
@@ -27,16 +31,15 @@ describe('channelHexFrom', () => {
   })
 })
 
-describe('isToggleChannelHex', () => {
-  const server = [[0, 0, 0], [0, 1, 0]]   // #00ff00
+describe('restoredChannelHex', () => {
   it('the server default and the distinct hue are toggle colours, case-insensitive', () => {
-    expect(isToggleChannelHex('#00FF00', server, '#3366cc')).toBe(true)
-    expect(isToggleChannelHex('#3366CC', server, '#3366cc')).toBe(true)
+    expect(restoredChannelHex({ hex: '#FF0000' }, 0)).toBeNull()
+    expect(restoredChannelHex({ hex: '#FF00FF' }, 1)).toBeNull()   // channel 2's distinct hue
   })
   it('any other hex is a user pick', () => {
-    expect(isToggleChannelHex('#ff00ff', server, '#3366cc')).toBe(false)
-    expect(isToggleChannelHex('#ff00ff', undefined, undefined)).toBe(false)
-    expect(isToggleChannelHex('', server, '#3366cc')).toBe(false)
+    expect(restoredChannelHex({ hex: '#ff00ff' }, 0)).toBe('#ff00ff')
+    expect(restoredChannelHex({ hex: '#ff0000', notDefault: true }, 0)).toBe('#ff0000')
+    expect(restoredChannelHex({ hex: '' }, 0)).toBeNull()
   })
 })
 
@@ -198,6 +201,123 @@ describe('applyViewState', () => {
     expect(dapi.patch.visible).toBe(false); expect(dapi.patch.hex).toBe('#abcdef')
     expect(calls.channel.find(x => x.c === 1)).toBeUndefined()   // GFP has no viewer entry — skipped
     expect(calls.t).toBe(8)
+  })
+
+  it('restores a channel colour a napari-era file saved by name', () => {
+    const hexOf = (colormap: string) => {
+      const { target, calls } = mkTarget()
+      applyViewState({ layers: { DAPI: { contrast_limits: [1, 2], colormap } } }, meta, target)
+      return calls.channel.find(x => x.c === 0)!.patch.hex
+    }
+    expect(hexOf('magenta')).toBe('#ff00ff')
+    expect(hexOf('bop orange')).toBe('#ff7f0e')
+    expect(hexOf('gray')).toBe('#d4d4d4')       // the picker's gray, not white
+    expect(hexOf('viridis')).toBeUndefined()    // no single hue: the channel keeps its colour
+  })
+
+  // What the viewer puts on each channel under Distinct colours (null = the toggle's own hue).
+  const four = mkMeta(['a', 'b', 'c', 'd'].map(name => ({ name, lo: 0, hi: 1, visible: true, lut: [[0, 0, 0], [1, 1, 1]] })))
+  const shown = (vs: ViewerViewState) => {
+    const { target, calls } = mkTarget()
+    applyViewState(JSON.parse(JSON.stringify(vs)), four, target)
+    return calls.channel.map(x => restoredChannelHex(x.patch, x.c))
+  }
+  // the file the napari bridge wrote: entries in channel order, no names, no `layers`
+  const napari = (...maps: string[]): ViewerViewState => ({
+    Image: maps.map(colormap => ({ opacity: 1, blending: 'additive', visible: true, gamma: 1, contrast_limits: [5, 60], colormap })),
+    dims: { current_step: [42, 6, 255, 255] },
+  } as ViewerViewState)
+  const resave = (hexes: (string | null)[], distinct: boolean) => captureViewState({
+    meta: four, distinct, cam: CAM, mode: 'plane', zPlane: 0, zRange: [0, 1], t: 0, valueName: '',
+    channels: hexes.map((h, c) => ({ ...four.channels[c], lut: [[0, 0, 0], [1, 3, 5].map(i => parseInt((h ?? '#123456').slice(i, i + 2), 16) / 255)] })),
+  })
+
+  it('restores the colours of a napari file, by channel order', () => {
+    expect(shown(napari('cyan', 'cyan', 'magenta', 'yellow'))).toEqual(['#00ffff', '#00ffff', '#ff00ff', '#ffff00'])
+    // red / green / blue were saved colours too, not this viewer's toggle
+    expect(shown(napari('red', 'green', 'blue', 'gray'))).toEqual(['#ff0000', '#00ff00', '#0000ff', '#d4d4d4'])
+    // fewer entries than channels: the server ignores the list too
+    expect(shown(napari('cyan', 'cyan'))).toEqual([])
+  })
+
+  it('keeps them when the viewer has saved the image and it is opened again', () => {
+    for (const maps of [['cyan', 'cyan', 'magenta', 'yellow'], ['red', 'green', 'blue', 'gray']]) {
+      const first = shown(napari(...maps))
+      expect(shown(resave(first, true))).toEqual(first)
+    }
+  })
+
+  it('leaves a colour the toggle or the server set to the toggle', () => {
+    expect(shown(resave(SERVER_DEFAULT_HEXES, false))).toEqual([null, null, null, null])
+    expect(shown(resave(['#00ff00', '#ff00ff', '#00ffff', '#ff7f0e'], true))).toEqual([null, null, null, null])
+  })
+
+  it('knows the colours the server gives an image without saved ones', () => {
+    const names = [...IMAGE_RENDER.match(/const DEFAULT_CMAPS = \[(.*)\]/)![1].matchAll(/"(\w+)"/g)].map(m => m[1])
+    expect(names.map(n => viewerColormapHex(n))).toEqual(SERVER_DEFAULT_HEXES)
+  })
+
+  // channels under Distinct (all #123456 here), opened with what the server sent for the file
+  const opened = (vs: ViewerViewState, luts: number[][][], contrastSource: 'viewer' | 'sampled' = 'viewer') => {
+    const m = { ...mkMeta(luts.map((_, c) => ({ name: `c${c}`, lo: 0, hi: 1, visible: true, lut: lutFromHex('#123456') }))), contrastSource }
+    restoreChannelLook(vs, m, luts)
+    return m.channels.map(ch => ch.lut)
+  }
+
+  it('shows a napari file in the exact colours the server resolved, not the picker’s near ones', () => {
+    // CMAP_RGB (image_render.jl)
+    const luts = ['#20adf8', '#f8ad20', '#ffffff', '#ff00ff'].map(lutFromHex)
+    const file = napari('bop blue', 'bop orange', 'gray', 'magenta')
+    expect(opened(file, luts)).toEqual(luts)
+    // the server could not read the list: its LUTs are defaults, the names still say the colour
+    expect(opened(file, luts, 'sampled').map(channelHexFrom)).toEqual(['#1e6fff', '#ff7f0e', '#d4d4d4', '#ff00ff'])
+    // napari's own stops, however many, when they fade from black
+    const saved = { Image: [{ colormap: 'bop purple', colormap_lut: [[0, 0, 0, 1], [0.29, 0.063, 0.29, 1], [0.58, 0.125, 0.58, 1]] }] }
+    expect(opened(saved, [[[0, 0, 0], [0.29, 0.063, 0.29], [0.58, 0.125, 0.58]]])).toEqual([[[0, 0, 0], [0.29, 0.063, 0.29], [0.58, 0.125, 0.58]]])
+  })
+
+  it('takes the name, not the white the server sends for a name it does not know', () => {
+    const white = [0, 1, 2, 3].map(() => lutFromHex('#ffffff'))
+    expect(opened(napari('I Blue', 'I Red', 'I Green', 'viridis'), white).map(channelHexFrom))
+      .toEqual(['#0000ff', '#ff0000', '#00ff00', '#123456'])
+    const table = IMAGE_RENDER.match(/const CMAP_RGB = Dict\(([\s\S]*?)\n\)/)![1]
+    expect([...table.matchAll(/"([^"]+)"\s*=>/g)].map(m => m[1])).toEqual(SERVER_COLORMAP_NAMES)
+  })
+
+  it('keeps a multi-colour ramp whole: opened, saved by the viewer, opened again', () => {
+    const ramps = { viridis: [[0.27, 0, 0.33], [0.13, 0.57, 0.55], [0.99, 0.91, 0.14]], gray_r: [[1, 1, 1], [0, 0, 0]], 'I Blue': [[1, 1, 1], [0, 0, 1]] }
+    const luts = Object.values(ramps)
+    const file = { Image: Object.entries(ramps).map(([colormap, colormap_lut]) => ({ colormap, colormap_lut })) }
+    expect(opened(file, luts)).toEqual(luts)
+    const m = mkMeta(luts.map((lut, c) => ({ name: `c${c}`, lo: 0, hi: 1, visible: true, lut })))
+    const saved = captureViewState({ meta: m, channels: m.channels, distinct: true, cam: CAM, mode: 'plane',
+                                     zPlane: 0, zRange: [0, 0], t: 0, valueName: '' })
+    expect(opened(JSON.parse(JSON.stringify(saved)), luts)).toEqual(luts)
+    // the one colour it goes by elsewhere is never an invisible black
+    expect(saved.webgpu!.channels.map(ch => ch.hex)).toEqual(['#fce824', '#ffffff', '#0000ff'])
+    // a plain colour is saved as its hex alone
+    expect(resave(['#abcdef'], true).webgpu!.channels[0]).not.toHaveProperty('lut')
+  })
+
+  it('puts the lens channels back', () => {
+    const m = mkMeta([0, 1].map(c => ({ name: `c${c}`, lo: 0, hi: 1, visible: true, lut: lutFromHex('#123456') })))
+    const vs = captureViewState({ meta: m, cam: CAM, mode: 'plane', zPlane: 0, zRange: [0, 0], t: 0, valueName: '',
+                                  channels: [m.channels[0], { ...m.channels[1], lens: true }] })
+    restoreChannelLook(vs, m, m.channels.map(ch => ch.lut))
+    expect(m.channels.map(ch => !!ch.lens)).toEqual([false, true])
+  })
+
+  it('puts a picked colour back and leaves the rest to the toggle', () => {
+    const vs = resave(['#abcdef', '#00ff00', '#00ffff', '#ff00ff'], false)
+    const luts = ['#abcdef', '#00ff00', '#00ffff', '#ff00ff'].map(lutFromHex)
+    expect(opened(vs, luts).map(channelHexFrom)).toEqual(['#abcdef', '#123456', '#123456', '#ff00ff'])
+  })
+
+  it('the viewer restores colours and lens channels before it builds a renderer, so tiled images get them too', () => {
+    const load = VIEWER_WINDOW.slice(VIEWER_WINDOW.indexOf('async function loadVersion('))
+    const at = load.indexOf('restoreChannelLook(')
+    expect(at).toBeGreaterThan(load.indexOf('applyChannelColours(m, true)'))
+    expect(at).toBeLessThan(load.indexOf('await reallocate(false)'))
   })
 
   it('null/undefined viewState is a no-op', () => {

@@ -61,6 +61,8 @@ function _run_task(task::MotifDiscovery, imgs::Vector{CciaImage}, params::Dict{S
     missing_cols = setdiff(feature_cols, names(df))
     isempty(missing_cols) ||
         (on_log("[ERROR] Motif discovery: pooled frame is missing $(missing_cols) — run HMM states / track measures first"); return nothing)
+    skipped = unpooled_images(imgs, df, p.pops; on_log = on_log)
+    pooled  = contributing_uids(uids, df, feature_cols; on_log = on_log)
     on_log("[INFO] Pooled $(nrow(df)) cells across the set")
     on_progress(2, 5)
 
@@ -90,9 +92,7 @@ function _run_task(task::MotifDiscovery, imgs::Vector{CciaImage}, params::Dict{S
            "$(count(!isnothing, instance_id_by_cell)) / $(nrow(df)) cells")
     on_progress(4, 5)
 
-    class_col    = MOTIF_CLASS_COL
-    distance_col = MOTIF_DISTANCE_COL
-    instance_col = MOTIF_INSTANCE_ID_COL
+    class_col, distance_col, instance_col = _MOTIF_CELL_COLS
     sequence_col = MOTIF_SEQUENCE_COL
 
     df[!, :_motif_class]       = class_by_cell
@@ -127,15 +127,15 @@ function _run_task(task::MotifDiscovery, imgs::Vector{CciaImage}, params::Dict{S
             end
             # categorical obs (class name) via the Python-backed writer; missing → left unset.
             # Legacy `motif.class.{vn}` name dropped in the same call for the same reason as above.
-            cat_labels = Int[Int(l) for l in vsub.label]
             cat_values = Any[x === nothing ? nothing : String(x) for x in vsub._motif_class]
             ok_cat = write_categorical_obs(cell_props_path,
-                [(name = class_col, labels = cat_labels, values = cat_values)];
+                [(name = class_col, labels = Int.(vsub.label), values = cat_values)];
                 drop = vcat([class_col], String["$(class_col).$(vn)"]),
                 on_log = on_log, on_process = on_process)
             ok_cat || (on_log("[WARN] categorical class write failed: $(img.uid)/$vn"); continue)
-            _write_motif_features!(cell_props_path, suffix, feature_cols, uids;
-                                   resolution_locked_at = resolved_at)
+            sidecar = _motiffeatures_path(cell_props_path)
+            !(img.uid in pooled) ? drop_props_sidecar_keys!(sidecar, read_props_sidecar(sidecar), [suffix]) :
+                _write_motif_features!(cell_props_path, suffix, feature_cols, pooled; resolution_locked_at = resolved_at)
 
             # per-track sequence: order each track's cells by t, drop unassigned, join with "_".
             track_path = img_track_props_path(img, string(vn))
@@ -189,7 +189,8 @@ function _run_task(task::MotifDiscovery, imgs::Vector{CciaImage}, params::Dict{S
     on_log("[INFO] Motif discovery done → $class_col ($n_ok image-segmentations written)")
 
     Dict{String,Any}("suffix"     => suffix,
-                     "images"     => length(imgs),
+                     "images"     => length(pooled),
+                     "skipped"    => skipped,   # images with no cells → run log
                      "cells"      => nrow(df),
                      "classes"    => length(class_names),
                      "topK"       => p.topK,

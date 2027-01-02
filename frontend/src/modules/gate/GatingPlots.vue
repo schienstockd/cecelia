@@ -32,6 +32,7 @@ import { useViewerStore, type TrackHighlight, type PickHighlight } from '../../s
 import { assistantMarkOn } from '../../utils/viewer/markLifetime'
 import { escapeClearsSelection } from '../../utils/typingTarget'
 import { useWindowListener } from '../../composables/useKeepAlive'
+import LinkedSelectionClear from '../../components/canvas/LinkedSelectionClear.vue'
 import CanvasArrangeButtons from '../../components/canvas/CanvasArrangeButtons.vue'
 import CanvasExportMenu from '../../components/canvas/CanvasExportMenu.vue'
 import CellSelectionTools from '../../components/CellSelectionTools.vue'
@@ -727,6 +728,8 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                 v-tooltip.bottom="`Clear Claude's highlighted ${isTrack ? 'tracks' : 'cells'} (Esc)`">
           Clear marks · {{ assistantMarkCount }}
         </button>
+        <!-- the dots picked on a track plot (Track diagnostics) -->
+        <LinkedSelectionClear v-if="isTrack" />
         <CanvasArrangeButtons :count="panels.length" :cols="tileCols" :snap="snap"
                               @update:cols="tileCols = $event" @update:snap="snap = $event"
                               @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"

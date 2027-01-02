@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { cvdSeparation, CVD_TARGET } from './cvd'
-import { viewerColormapHex, viewerColormapForHex, CHANNEL_COLORMAP_OPTIONS, distinctChannelHexes, distinctChannelOptions, distinctChannelHexesEver } from './viewerColormap'
-import { isToggleChannelHex } from './viewerProps'
+import { viewerColormapHex, viewerColormapForHex, CHANNEL_COLORMAP_OPTIONS, distinctChannelHexes, distinctChannelOptions } from './viewerColormap'
+import { restoredChannelHex } from './viewerProps'
 
 describe('viewerColormapHex', () => {
   it('maps single-hue channel colormaps', () => {
@@ -93,8 +93,8 @@ describe('distinctChannelHexes', () => {
 describe('distinctChannelHexesEver — a view saved before the CVD-safe lead still reads as the toggle', () => {
   it('recognises the former golden-angle colour and the current one, not a picked colour', () => {
     // channel 2 under the former Distinct default (golden-angle hues): #3ce26e
-    expect(isToggleChannelHex('#3CE26E', undefined, distinctChannelHexesEver(1))).toBe(true)
-    expect(isToggleChannelHex(viewerColormapHex('magenta')!, undefined, distinctChannelHexesEver(1))).toBe(true)
-    expect(isToggleChannelHex('#123456', undefined, distinctChannelHexesEver(1))).toBe(false)
+    expect(restoredChannelHex({ hex: '#3CE26E' }, 1)).toBeNull()
+    expect(restoredChannelHex({ hex: viewerColormapHex('magenta')! }, 1)).toBeNull()
+    expect(restoredChannelHex({ hex: '#123456' }, 1)).toBe('#123456')
   })
 })

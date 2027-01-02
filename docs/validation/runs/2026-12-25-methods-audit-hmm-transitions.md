@@ -21,7 +21,7 @@ ee117f120d46  app/src/tasks/behaviour/hmm_transitions.json#params.label
 a38292aba686  app/src/tasks/behaviour/hmm_transitions.json#params.default
 07b390e0c7e1  app/src/tasks/behaviour/hmm_transitions.json#params.tip
 027cc298959a  app/src/tasks/behaviour/hmm_transitions.jl:parse_hmm_transitions_params
-ccf9eddd468b  app/src/tasks/behaviour/hmm_transitions.jl:_run_task
+93868c08c551  app/src/tasks/behaviour/hmm_transitions.jl:_run_task
 96bc30bc28f3  app/src/tasks/behaviour/hmm_states.jl:_hmm_temporal
 66ecd02bc043  app/src/behaviour/hmm.jl:_normalise_state_col
 f8fef0c720b9  app/src/behaviour/hmm.jl:hmm_transitions

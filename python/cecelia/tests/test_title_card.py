@@ -68,6 +68,45 @@ class RenderCardFrameTests(unittest.TestCase):
         self.assertEqual(arr.shape, (120, 200, 3))
 
 
+class RampSectionTests(unittest.TestCase):
+    """A continuous colour-by has no swatches: the card draws a colour bar labelled at both ends."""
+
+    COLOURS = ["#0000ff", "#00ff00", "#ff0000"]
+
+    def _card(self, lo, hi):
+        return tc.render_card_frame({"sections": [
+            {"heading": "speed", "items": [], "ramp": {"colours": self.COLOURS, "lo": lo, "hi": hi}}]}, 600, 400)
+
+    def test_bar_runs_from_the_low_to_the_high_colour(self):
+        arr = self._card(0.1, 18.5).astype(int)
+
+        def mean_x(rgb):
+            near = abs(arr - np.array(rgb)).max(axis=2) < 12
+            self.assertTrue(near.any(), rgb)
+            return np.nonzero(near)[1].mean()
+        low, mid, high = mean_x((0, 0, 255)), mean_x((0, 255, 0)), mean_x((255, 0, 0))
+        self.assertLess(low, mid)
+        self.assertLess(mid, high)
+
+    def test_labels_name_the_range(self):
+        # the same bar with other ends differs only in its labels
+        self.assertTrue((self._card(0.1, 18.5) != self._card(0.1, 99)).any())
+        self.assertTrue((self._card(0.1, 18.5) != self._card(5, 18.5)).any())
+
+    def test_label_text(self):
+        # the analysis board's labels for the same numbers (viewLegend.test.ts, rampSection)
+        for value, text in ((0.12345, "0.123"), (18.5, "18.5"), (1500, "1.5k"), (262144, "262.1k"),
+                            (3, "3"), (0, "0"), (-1500, "-1.5k"), (2e6, "2M")):
+            self.assertEqual(tc._ramp_label(value), text)
+
+    def test_one_value_and_tiny_frames_render(self):
+        self.assertEqual(self._card(3, 3).shape, (400, 600, 3))
+        for w, h in ((2, 2), (31, 31)):
+            arr = tc.render_card_frame({"sections": [{"heading": "a_long_measure", "ramp": {
+                "colours": self.COLOURS, "lo": 0, "hi": 1}}]}, w, h)
+            self.assertEqual(arr.shape, (h, w, 3))
+
+
 class FontScaleTests(unittest.TestCase):
     """The card's type must not change size with the frame's ASPECT RATIO.
 

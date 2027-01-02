@@ -42,7 +42,7 @@ end
     # way out (python/cecelia/tests/test_neighbour_graph_definition.py)
     for args in ((100, 0, 0.0), (100, 40, 0.7))
         advice = only(Cecelia._neighbours_qc_findings(args...))["long"]
-        @test !occursin("Delaunay", advice) && occursin("radius", advice) && occursin("frames with few cells", advice)
+        @test !occursin("Delaunay", advice) && occursin("radius", advice) && occursin("alone in its frame", advice)
     end
     # sparse graph: a radius-pruned Delaunay at mean degree 2.2 made region clustering meaningless
     sparse = only(Cecelia._neighbours_qc_findings(100, 110, 0.1, 2.2))

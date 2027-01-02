@@ -449,6 +449,8 @@ function _kf_blend(a, b, f::Real)
     out = Dict{String,Any}()
     for k in union(keys(a), keys(b))
         av = get(a, k, nothing); bv = get(b, k, nothing)
+        # a layer's ramp belongs to its `colormap` and steps with it: absent = that colour has none
+        k == "colormap_lut" && (out[k] = f >= 1 ? bv : av; continue)
         out[k] = av === nothing ? bv : bv === nothing ? av :
                  k in _KF_DISCRETE ? (f >= 1 ? bv : av) : _kf_lerp(av, bv, f)
     end
@@ -519,7 +521,10 @@ function viewstate_to_render_args(vs::AbstractDict, channel_names::AbstractVecto
             else
                 (Float64(fallback[1]), Float64(fallback[2]))
             end
-            cmap = cmap_raw === nothing ? fallback[3] : lowercase(String(cmap_raw))
+            # a ramp the name cannot stand for rides beside it (`multiColourLut`, viewerProps.ts)
+            ramp = get(entry, "colormap_lut", nothing)
+            cmap = ramp isa AbstractVector && !isempty(ramp) ? _as_lut(ramp) :
+                   cmap_raw === nothing ? fallback[3] : lowercase(String(cmap_raw))
             push!(specs, (lo, hi, cmap, vis))
         elseif default_specs !== nothing && i <= length(default_specs)
             d = default_specs[i]

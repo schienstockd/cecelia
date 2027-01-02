@@ -127,7 +127,7 @@ The method is the task's `methodsText` (`cluster.json`). The graph it reads: [`S
 - **Count other cells** off: the shares are of the picked populations only, so a cell among mostly other
   cells looks like one among picked cells, and a cell with only other cells around it gets no region.
 - **Cells without neighbours** in the counted populations have no neighbourhood, so they get no region. Their shares
-  and local diversity are 0. The log says how many. Cells of small frames are among them (#3388). When no cell has a
+  and local diversity are 0. The log says how many. A cell alone in its frame is one of them. When no cell has a
   neighbour, the run stops.
 - **Each distinct neighbourhood enters Leiden once**, so the rare mixes at the edge of a region weigh as much as its
   common ones, and a region that holds most cells can split (*Shared engine*). Keeping the cell counts in the graph split

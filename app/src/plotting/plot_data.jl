@@ -391,15 +391,6 @@ function _merge_part_findings(fs::AbstractVector)
     out
 end
 
-# The indices `_downsample` and its pair/triple variants keep: `cap` of `1:n` at an even stride, both
-# ends kept (a cap of 1 keeps the first — `range(1, n; length = 1)` throws for n > 1). `1:n` when
-# n ≤ cap or cap ≤ 0.
-function _downsample_keep(n::Int, cap::Int)::Vector{Int}
-    (n <= cap || cap <= 0) && return collect(1:n)
-    cap == 1 && return [1]
-    round.(Int, range(1, n; length = cap))
-end
-
 # Evenly-strided downsample to ≤ cap values (keeps the distribution shape; deterministic, so it is
 # test-stable and resume-safe — no RNG). Used for raw-point overlays (boxplot/violin) + strip charts,
 # so payloads stay bounded regardless of N (docs/PLOTS.md §6.2).
@@ -1977,12 +1968,17 @@ function _named_plot_cols(imgs, value_name, cols; pop_type = nothing, also = ())
     (cols === nothing || isempty(imgs)) && return cols
     # a branch plot reads the SKELETON table (`{vn}__branch.h5ad`), on the images that have one; `also`: the
     # other skeletons on the plot, which may have been measured with fewer channels
-    r = if pop_type !== nothing && is_branch_grained(pop_type)
+    if pop_type !== nothing && is_branch_grained(pop_type)
         segs = reduce(vcat, (_branch_segments(imgs, vn) for vn in unique([value_name, also...])))
-        resolve_segment_channel_columns(segs, cols; branch = true)
+        _named_segment_cols(segs, cols; branch = true)
     else
-        resolve_segment_channel_columns([(img, resolve_value_name(img, value_name)) for img in imgs], cols)
+        _named_segment_cols([(img, resolve_value_name(img, value_name)) for img in imgs], cols)
     end
+end
+
+# the same over explicit `(img, value_name)` tables, for a plot that doesn't read every image
+function _named_segment_cols(segs, cols; branch::Bool = false)
+    r = resolve_segment_channel_columns(segs, cols; branch)
     isempty(r.problems) ||
         throw(ArgumentError("channels don't match across images — " * join(r.problems, "; ")))
     r.names

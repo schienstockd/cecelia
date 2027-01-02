@@ -152,7 +152,8 @@ end
 #     per channel, INDEX-ORDERED. Written by the napari bridge; still the case for pre-P5 versions
 #     and every image whose viewer state predates the browser viewer.
 #  2. **Browser viewer**: `webgpu: {channels: [{visible, hex, lo, hi}, …]}` — same INDEX ORDER, but
-#     the colour is a plain `#rrggbb` hex ramp (no LUT) and lo/hi live top-level rather than under
+#     the colour is a plain `#rrggbb` hex ramp — plus `lut`, the stops, for a ramp one hex cannot
+#     stand for (`multiColourLut`, viewerProps.ts) — and lo/hi live top-level rather than under
 #     a `contrast_limits` pair. Written by the browser viewer's autosave (P5+). A sibling `layers`
 #     dict carries the same fields keyed BY NAME, but this reader has no channel-name list so
 #     `webgpu.channels` is what it can walk in order.
@@ -187,7 +188,9 @@ function layer_display_specs(props_path::AbstractString)
                     hi  = get(e, :hi, 1.0)
                     hex = get(e, :hex, "gray")
                     vis = Bool(get(e, :visible, true))
-                    push!(specs, (Float64(lo), Float64(hi), lowercase(String(hex)), vis))
+                    lut = get(e, :lut, nothing)
+                    colour = (lut !== nothing && !isempty(lut)) ? _as_lut(lut) : lowercase(String(hex))
+                    push!(specs, (Float64(lo), Float64(hi), colour, vis))
                 end
                 return specs
             end

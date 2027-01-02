@@ -28,15 +28,18 @@
 //    renderer's 2D branch computes a crop from `center` + `zoom` — so this only affects animations
 //    authored from the volume mode.
 
-import { visibleExtentUm, rotateQuarter, quarterTurns, type ViewerMeta, type OrbitCamera } from '../volumeViewer'
+import { visibleExtentUm, lutFromHex, rotateQuarter, quarterTurns, type ViewerMeta, type OrbitCamera } from '../volumeViewer'
 import { viewerColormapForHex, channelColourHex } from '../viewerColormap'
-import { toHex } from '../colour'
+import { channelHexFrom, multiColourLut } from '../viewerProps'
 import type { RecordedLens } from './channelLens'
 
 export interface ViewerLayerState {
   visible: boolean
   contrast_limits?: [number, number]
   colormap: string | null
+  /** The whole ramp, when `colormap` alone cannot stand for it (`multiColourLut`): it wins over the name.
+   *  null = a plain colour; absent = a snapshot from before ramps were kept, which cannot say. */
+  colormap_lut?: number[][] | null
 }
 
 export interface ViewerViewState {
@@ -143,15 +146,14 @@ export function buildViewState(input: BuildViewStateInput): ViewerViewState {
 
   const layers: Record<string, ViewerLayerState> = {}
   for (const ch of meta.channels ?? []) {
-    // Top LUT stop → hex → picker name, else the hex itself. Same reading as ViewerWindow's
-    // `channelHex()`; kept short rather than shared because the two callers don't otherwise want
-    // each other's imports.
-    const top = ch.lut?.[ch.lut.length - 1]
-    const hex = top ? toHex(top.map(v => v * 255)) : null
+    // LUT → hex → picker name, else the hex itself.
+    const hex = channelHexFrom(ch.lut ?? []) || null
+    const ramp = multiColourLut(ch.lut)   // null = plain, said so (`appliedChannelLut`)
     layers[ch.name] = {
       visible: !!ch.visible,
       contrast_limits: [Number(ch.lo), Number(ch.hi)],
       colormap: viewerColormapForHex(hex) ?? hex,
+      colormap_lut: ramp,
     }
   }
 
@@ -175,8 +177,19 @@ export interface AppliedViewState {
   /** The snapshot's loaded planes (`dims.zRange`), or null when it does not carry them. */
   zRange: [number, number] | null
   ndisplay: 2 | 3
-  /** `hex`: the colour the snapshot names for the channel (`channelColourHex`), or null = keep its LUT. */
-  channels: Array<{ name: string; lo: number; hi: number; visible: boolean; hex: string | null }>
+  /** `hex`: the colour the snapshot names for the channel (`channelColourHex`), or null = keep its LUT.
+   *  `lut`: the snapshot's `colormap_lut`. Both are read through `appliedChannelLut`. */
+  channels: Array<{ name: string; lo: number; hi: number; visible: boolean; hex: string | null; lut?: number[][] | null }>
+}
+
+/** The LUT a channel drawn in `current` takes from an applied view, or null to keep it: the view's ramp,
+ *  else its colour. A view that names the colour already shown keeps the LUT, unless it says the colour
+ *  is plain and a ramp is on screen (white→blue and plain blue go by the same hex). */
+export function appliedChannelLut(src: { hex: string | null; lut?: number[][] | null }, current: number[][]): number[][] | null {
+  if (src.lut) return src.lut.map(stop => [...stop])
+  if (!src.hex) return null
+  const same = src.hex === channelHexFrom(current).toLowerCase()
+  return same && !(src.lut === null && multiColourLut(current)) ? null : lutFromHex(src.hex)
 }
 
 export interface ApplyViewStateInput {
@@ -247,6 +260,7 @@ export function applyViewStateToBrowser(input: ApplyViewStateInput): AppliedView
       hi: Number.isFinite(Number(hi)) ? Number(hi) : ch.hi,
       visible: l.visible ?? ch.visible,
       hex: channelColourHex(l.colormap),
+      lut: l.colormap_lut,
     }
   })
 

@@ -16,11 +16,21 @@
 
 import type { StalePops } from './types'
 import type { TrackGroupMeta } from './trackGroups'
+import type { BrushSource } from '../utils/brushSelection'
 
 export interface DiagCurve { lag: number[]; value: (number | null)[]; sem: (number | null)[]; n: number[] }
 export interface DiagCloud { distance: number[]; angle: number[] }
 
 export interface DiagFinding { code: string; level: string; short: string; long: string; detail?: string }
+
+/** The movies of a group: what a dot's `source` (from 0) points into. */
+export interface DiagSource { imageUid: string; valueName: string; pop: string }
+
+/** The dots of the step plot. `flagged`: the viewer's *Next* stops there; `cutoffs`: µm, one per source. */
+export interface DiagSteps {
+  source: number[]; track: number[]; t: number[]; step: number[]; ratio: number[]; flagged: boolean[]
+  shown: number; total: number; factor: number; cutoffs: (number | null)[]
+}
 
 /** One (images × population) group's battery — the whole of the old single-image response. */
 export interface DiagGroup extends TrackGroupMeta {
@@ -28,7 +38,13 @@ export interface DiagGroup extends TrackGroupMeta {
   msd?: DiagCurve
   acor?: DiagCurve
   plane?: DiagCloud & { expected: number; angleNear: number | null; angleFar: number | null; suspect: boolean }
+  sources?: DiagSource[]
+  steps?: DiagSteps
   pairs?: { angle: number[]; distance: number[]; shown: number; total: number
+            // who each dot is, `t` the frame to look at, `flagged`: *Next* calls them one cell tracked twice
+            // mean angle along the distance, over every pair (the dots are a sample)
+            trend: DiagCloud
+            source: number[]; track: number[]; other: number[]; t: number[]; flagged: boolean[]
             meanAngleFar: number | null; drifting: boolean
             // the pair scan is O(tracks²) and is skipped above `maxTracks` — see PAIR_SCAN_MAX_TRACKS
             skipped?: boolean; maxTracks?: number }
@@ -80,13 +96,14 @@ export interface DiagnosticsResponse {
 export const diagGroups = (d: DiagnosticsResponse | null): DiagGroup[] =>
   (d?.groups ?? []).filter(g => g.tracked !== false)
 
-export type DiagMode = 'msd' | 'acor' | 'plane' | 'pairs' | 'length' | 'order' | 'heading'
+export type DiagMode = 'msd' | 'acor' | 'plane' | 'pairs' | 'steps' | 'length' | 'order' | 'heading'
 
 export const DIAG_LABEL: Record<DiagMode, string> = {
   msd: 'Displacement',
   acor: 'Persistence',
   plane: 'Volume edge',
   pairs: 'Track pairs',
+  steps: 'Step size',
   length: 'Track length',
   order: 'Alignment',
   heading: 'Heading',
@@ -111,6 +128,7 @@ export function availableModes(d: DiagnosticsResponse | null): DiagMode[] {
   // a skipped scan has no cloud AND no verdict — offering the mode would show an empty box that
   // reads as "no pairs are suspicious"
   if (any(g => !!g.pairs?.angle.length && !g.pairs.skipped)) out.push('pairs')
+  if (any(g => !!g.steps?.step.length)) out.push('steps')
   if (any(g => (g.durationBias?.speed.length ?? 0) > 2)) out.push('length')
   if (any(g => !!g.order?.t.length)) out.push('order')
   if (headingCells(d).length) out.push('heading')
@@ -169,6 +187,7 @@ export function modeHint(mode: DiagMode): string {
     case 'acor':  return 'How long a cell keeps its direction — flat at 0 means none'
     case 'plane': return 'Angles dipping only near the edge = tracking artefact'
     case 'pairs': return 'Far-apart pairs should average 90° — lower means the field moves together'
+    case 'steps': return 'Red = past both lines: the track probably jumps to another cell'
     case 'length': return 'A trend means speed partly measures track length'
     case 'order':  return 'Above the dashed line = cells share a direction; on it = chance'
     case 'heading': return 'Arrow (one way) or axis (two ways) past the ring = a preferred direction'
@@ -198,6 +217,7 @@ export function axisLabels(mode: DiagMode): [string, string] {
     case 'acor':  return ['lag (frames)', 'autocorrelation']
     case 'plane': return ['distance to edge (µm)', 'step angle (°)']
     case 'pairs': return ['distance between tracks (µm)', 'angle between paths (°)']
+    case 'steps': return ['step ÷ the track’s median step', 'step (µm)']
     case 'length': return ['track duration (frames)', 'mean speed (µm/frame)']
     case 'order':  return ['frame', 'order index φ']
     case 'heading': return ['', '']
@@ -264,16 +284,53 @@ export function diagCurveRows(
     curvePoints(mode === 'msd' ? g.msd : g.acor).map(p => ({ ...p, g: g.key, label: g.label })))
 }
 
-/** Cloud rows for a mode, tagged by group. Same contract as `diagCurveRows`. */
+/** The volume-edge dots, or the line through the pair cloud, tagged by group. Same contract as `diagCurveRows`. */
 export function diagCloudRows(
   d: DiagnosticsResponse | null, mode: DiagMode,
 ): { distance: number; angle: number; g: string; label: string }[] {
   if (mode !== 'plane' && mode !== 'pairs') return []
   return diagGroups(d).flatMap(g => {
-    const c = mode === 'plane' ? g.plane : g.pairs
+    const c = mode === 'plane' ? g.plane : g.pairs?.trend
     const dist = c?.distance ?? []
     const ang = c?.angle ?? []
     return dist.map((distance, i) => ({ distance, angle: ang[i], g: g.key, label: g.label }))
+  })
+}
+
+/** A dot that can be opened in the viewer: `x`/`y` as drawn, `src.ids` the track, or the two of a pair. */
+export interface TrackDot { x: number; y: number; g: string; src: BrushSource; t: number; flagged: boolean; title: string }
+
+/** The dots of *Track pairs* or *Step size*, the flagged ones last so they lie on top. */
+export function trackDots(d: DiagnosticsResponse | null, mode: DiagMode | null): TrackDot[] {
+  if (mode !== 'pairs' && mode !== 'steps') return []
+  const out = diagGroups(d).flatMap(g => {
+    const p = g.pairs, s = g.steps
+    const c = mode === 'pairs'
+      ? p && { ...p, x: p.distance, y: p.angle, ids: (i: number) => [p.track[i], p.other[i]],
+               line: (i: number) => `Tracks ${p.track[i]} and ${p.other[i]}\n${p.distance[i].toFixed(1)} µm apart, ${Math.round(p.angle[i])}°` +
+                                    (p.flagged[i] ? '\nProbably one cell tracked twice' : '') }
+      : s && { ...s, x: s.ratio, y: s.step, ids: (i: number) => [s.track[i]],
+               line: (i: number) => `Track ${s.track[i]}\n${s.step[i].toFixed(1)} µm, ${s.ratio[i].toFixed(1)}× its median step` +
+                                    (s.flagged[i] ? '\nProbably jumps to another cell' : '') }
+    if (!c) return []
+    return c.x.flatMap((x, i): TrackDot[] => {
+      const src = g.sources?.[c.source[i]]
+      if (!src || !fin(x) || !fin(c.y[i])) return []
+      return [{ x, y: c.y[i], g: g.key, src: { ...src, ids: c.ids(i) }, t: c.t[i], flagged: c.flagged[i],
+                title: `${c.line(i)}\nFrame ${c.t[i]}` }]
+    })
+  })
+  return [...out.filter(p => !p.flagged), ...out.filter(p => p.flagged)]
+}
+
+/** The two limits a flagged step is past: `x` times the track's own median, `y` µm for each movie. Named where a
+ *  group has one movie; several get a line each and no number. */
+export function stepLimits(d: DiagnosticsResponse | null): { g: string; x?: number; y?: number; label: string }[] {
+  return diagGroups(d).flatMap(g => {
+    if (!g.steps) return []
+    const ys = g.steps.cutoffs.filter((c): c is number => fin(c))
+    return [{ g: g.key, x: g.steps.factor, label: `${g.steps.factor}×` },
+            ...ys.map(y => ({ g: g.key, y, label: ys.length === 1 ? `${y.toFixed(1)} µm` : '' }))]
   })
 }
 
@@ -457,6 +514,14 @@ export function pairCapNote(d: DiagnosticsResponse | null): string {
   return `${shown.toLocaleString()} of ${total.toLocaleString()} pairs`
 }
 
+/** What the step plot shows and how much of it is red. */
+export function stepNote(d: DiagnosticsResponse | null): string {
+  const ss = diagGroups(d).flatMap(g => g.steps ? [g.steps] : [])
+  const sum = (f: (s: DiagSteps) => number) => ss.reduce((a, s) => a + f(s), 0)
+  const shown = sum(s => s.shown), total = sum(s => s.total)
+  return total > shown ? `${shown.toLocaleString()} of ${total.toLocaleString()} steps` : ''
+}
+
 /** CSV rows for the shown mode — the numbers behind the picture, one row per drawn point. */
 export function diagnosticsCsvRows(mode: DiagMode, d: DiagnosticsResponse | null): Record<string, unknown>[] {
   const gs = diagGroups(d)
@@ -481,12 +546,24 @@ export function diagnosticsCsvRows(mode: DiagMode, d: DiagnosticsResponse | null
     return gs.flatMap(g => curvePoints(mode === 'msd' ? g.msd : g.acor)
       .map(p => ({ ...tag(g), lag: p.lag, value: p.value, sem: p.sem ?? '', n: p.n })))
   }
-  return gs.flatMap(g => {
-    const c = mode === 'plane' ? g.plane : g.pairs
-    const dist = c?.distance ?? []
-    const ang = c?.angle ?? []
-    return dist.map((distance, i) => ({ ...tag(g), distance, angle: ang[i] }))
-  })
+  // a track number alone names a cell only within one image, segmentation and population
+  const whose = (g: DiagGroup, source: number) => {
+    const s = g.sources?.[source]
+    return s && g.sources!.length > 1 ? { image: s.imageUid, segmentation: s.valueName, population: s.pop } : {}
+  }
+  if (mode === 'pairs')
+    return gs.flatMap(g => (g.pairs?.distance ?? []).map((distance, i) => {
+      const p = g.pairs!
+      return { ...tag(g), ...whose(g, p.source[i]), track: p.track[i], other_track: p.other[i], frame: p.t[i],
+               distance, angle: p.angle[i], flagged: p.flagged[i] }
+    }))
+  if (mode === 'steps')
+    return gs.flatMap(g => (g.steps?.step ?? []).map((step, i) => {
+      const s = g.steps!
+      return { ...tag(g), ...whose(g, s.source[i]), track: s.track[i], frame: s.t[i], step,
+               times_median: s.ratio[i], flagged: s.flagged[i] }
+    }))
+  return gs.flatMap(g => (g.plane?.distance ?? []).map((distance, i) => ({ ...tag(g), distance, angle: g.plane!.angle[i] })))
 }
 
 /**

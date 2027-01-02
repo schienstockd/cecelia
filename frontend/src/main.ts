@@ -11,7 +11,7 @@ import { useSettingsStore } from './stores/settings'
 import { useLogStore } from './stores/log'
 import { useLinkedSelectionStore } from './stores/linkedSelection'
 import { useViewerStore } from './stores/viewer'
-import { mirrorSelectionClears } from './utils/viewer/selectionMirror'
+import { mirrorSelectionClears, showHighlightedTracks } from './utils/viewer/selectionMirror'
 import { installRoLoopTrace } from './utils/roLoopTrace'
 import { popoutRouteOfWindow } from './lib/popout'
 import { applyColourScheme, parseColourScheme, COLOUR_SCHEME_KEY } from './utils/colourScheme'
@@ -177,5 +177,6 @@ if (import.meta.env.DEV) {
 }
 
 mirrorSelectionClears(useLinkedSelectionStore(pinia), useViewerStore(pinia))
+showHighlightedTracks(useViewerStore(pinia), useSettingsStore(pinia))
 
 app.mount('#app')

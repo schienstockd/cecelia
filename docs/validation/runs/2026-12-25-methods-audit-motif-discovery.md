@@ -11,6 +11,10 @@ per-track `motif.sequence` repeats a motif once per frame (#3402). None is fixed
 changes in this PR. *Target classes* and *Lock resolution* do nothing, and their tips now say so. Detail below
 Methods resolution is in [`docs/DATAMODEL.md`](../../DATAMODEL.md) → *Motif discovery output*.
 
+**Re-read 2027-01-01**, when #3401 was fixed: row 21 and H7 describe the code before that. Speed and turning angle
+are now z-scored and each HMM state is its own 0/1 series before the DTW. The text says so for runs from 0.2.16 on, and
+keeps the old sentence for earlier ones; the test is now `test_classes_follow_each_measure`.
+
 ## Inputs (hashed — `python scripts/methods_audit_stale.py` re-checks them)
 
 The search and the DTW run in pinned packages. Their `pixi.toml` pins are lower bounds, so a lockfile bump
@@ -19,7 +23,7 @@ leidenalg 0.12.0. The QC note (row 10) isn't hashed: `QC_TEXT` holds every task'
 
 ```methods-audit
 task: behaviour.motif_discovery
-e416c75de528  app/src/tasks/behaviour/motif_discovery.json#methodsText
+9f6500a3ac34  app/src/tasks/behaviour/motif_discovery.json#methodsText
 ee79c42a2b32  app/src/tasks/behaviour/motif_discovery.json#purpose
 43d6b35abcee  app/src/tasks/behaviour/motif_discovery.json#useWhen
 efe83d11f3c1  app/src/tasks/behaviour/motif_discovery.json#notWhen
@@ -39,7 +43,7 @@ c4fb951ef433  app/src/tasks/behaviour/motif_discovery/translate.jl:_motif_window
 398e99ea4297  app/src/tasks/behaviour/motif_discovery/translate.jl:_motif_task_params
 fcd98b49c4c8  app/src/tasks/behaviour/motif_discovery/translate.jl:_motif_temporal
 31b4857130e8  app/src/tasks/behaviour/motif_discovery/run.jl:parse_motif_discovery_params
-eef0d529b417  app/src/tasks/behaviour/motif_discovery/run.jl:_run_task
+87a3068e7833  app/src/tasks/behaviour/motif_discovery/run.jl:_run_task
 6f11bb31467b  app/src/tasks/task/time_params.jl:time_param_frames
 ebafb7d0f4f2  app/src/ai/methods_text.jl:_mr_frame_bounds
 95dece1e5e73  app/src/tracking/motility/steps.jl:step_speeds
@@ -47,11 +51,12 @@ e05077498550  app/src/tracking/motility/steps.jl:step_turning_angles
 d713be1aaf45  app/src/tracking/motility/steps.jl:_turn_angle
 513d03a0ef41  app/src/qc.jl:_CLUSTER_SEED
 1b15920781df  app/src/tasks/behaviour/motif_discovery_run.py:_per_track_mp
-86d9b2d1f877  app/src/tasks/behaviour/motif_discovery_run.py:_extract_window
-db434b91f1c1  app/src/tasks/behaviour/motif_discovery_run.py:_pairwise_dtw
+325d7d871e30  app/src/tasks/behaviour/motif_discovery_run.py:_grouping_features
+1d2909ab3704  app/src/tasks/behaviour/motif_discovery_run.py:_extract_window
+d7addd7b053e  app/src/tasks/behaviour/motif_discovery_run.py:_pairwise_dtw
 c730ea85000e  app/src/tasks/behaviour/motif_discovery_run.py:_leiden_cluster
 4b2cc0ca2f01  app/src/tasks/behaviour/motif_discovery_run.py:_medoid_distances
-70c8423cdc78  app/src/tasks/behaviour/motif_discovery_run.py:run
+7a283f9d655b  app/src/tasks/behaviour/motif_discovery_run.py:run
 303830bf3285  pixi.toml#pypi-dependencies.stumpy
 9484bfd6b6cf  pixi.toml#pypi-dependencies.dtaidistance
 39562ba82407  pixi.toml#pypi-dependencies.leidenalg

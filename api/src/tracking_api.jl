@@ -356,9 +356,10 @@ end
 # or per-step arithmetic, so pooling is the concatenation. The one exception is handled where it belongs:
 # `track_group_diagnostics` keeps the pair scan inside one movie.
 #
-# The pair cloud is DOWNSAMPLED by a stride and reports its total — 374 tracks is ~70k pairs, and
-# shipping all of them to draw a scatter nobody reads at that density is a slow page for nothing. The cap
-# is per group, so a two-arm plot is not half a plot.
+# The pair and step clouds are SAMPLED and report their totals — 374 tracks is ~70k pairs, and shipping all
+# of them to draw a scatter nobody reads at that density is a slow page for nothing. What *Next* flags is
+# always among them (`track_group_points`), with the track and frame each dot is. The cap is per group, so a
+# two-arm plot is not half a plot. `source` counts from 0 into the group's `sources`.
 function api_track_diagnostics(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     groups, dropped, vn, err = _track_plot_groups(q)
@@ -374,11 +375,8 @@ function api_track_diagnostics(req::HTTP.Request)
             d = track_group_diagnostics(g; max_lag = Int(_num("maxLag", 10.0)),
                                           step_spacing = Int(_num("stepSpacing", Float64(DRIFT_STEP_SPACING))))
             d === nothing && continue
-            pr     = d.pairs                      # a DataFrame; `api/` does not `using DataFrames`
-            npairs = length(pr.angle)
-            stride = max(1, cld(npairs, max(cap, 1)))
-            rows   = 1:stride:npairs
-            push!(out, (; _track_group_meta(g)..., tracked = true,
+            pts = track_group_points(g, d; limit = max(cap, 1))
+            push!(out, (; _track_group_meta(g)..., tracked = true, sources = pts.sources,
                 nTracks = d.summary.nTracks,
                 msd  = (; lag = d.msd.lag, value = d.msd.msd, sem = d.msd.sem, n = d.msd.n),
                 acor = (; lag = d.acor.lag, value = d.acor.acor, sem = d.acor.sem, n = d.acor.n),
@@ -387,12 +385,13 @@ function api_track_diagnostics(req::HTTP.Request)
                            angleNear = d.plane.verdict.mean_angle_near,
                            angleFar  = d.plane.verdict.mean_angle_far,
                            suspect   = d.plane.verdict.suspect),
-                pairs = (; angle = Float64[pr.angle[r] for r in rows],
-                           distance = Float64[pr.distance[r] for r in rows],
-                           shown = length(rows), total = npairs,
+                pairs = (; pts.pairs..., source = pts.pairs.source .- 1,
+                           trend = pair_angle_trend(d.pairs.angle, d.pairs.distance),
+                           shown = length(pts.pairs.angle), total = count(isfinite, d.pairs.distance),
                            meanAngleFar = d.drift.pairs.mean_angle_far,
                            drifting = d.drift.pairs.drifting,
                            skipped = d.summary.pairsSkipped, maxTracks = PAIR_SCAN_MAX_TRACKS),
+                steps = (; pts.steps..., source = pts.steps.source .- 1, shown = length(pts.steps.step)),
                 drift = (; p = d.drift.test.p, statistic = d.drift.test.statistic, n = d.drift.test.n,
                            meanStep = d.drift.test.mean_step, drifting = d.drift.test.drifting,
                            stepSpacing = d.drift.test.step_spacing, alpha = DRIFT_ALPHA),

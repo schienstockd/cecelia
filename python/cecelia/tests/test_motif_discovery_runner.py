@@ -197,11 +197,15 @@ def _two_kinds(measure):
         for start in (6, 25):
             angle = 60 + 30 * np.sin(np.arange(WINDOW)) + rng.normal(0, 8, WINDOW)
             s[start:start + WINDOW] = np.column_stack([
-                [1, 2, 3, 4, 4, 3, 2, 1],
+                np.array([1, 2, 3, 4, 4, 3, 2, 1]) + (8 if measure == 'speed' and k % 2 else 0),
                 angle + (60 if measure == 'angle' and k % 2 else 0),
                 np.full(WINDOW, 3.0 if measure == 'state' and k % 2 else 1.0)])
         streams.append(s)
     return streams
+
+
+def _rescaled(streams, speed, angle):
+    return [s * np.array([speed, angle, 1.0]) for s in streams]
 
 
 def _purity(cls):
@@ -226,7 +230,9 @@ class MotifMethodsTextTest(unittest.TestCase):
             'pair': (_planted_pair(), 2, 3), 'gap': (_planted_pair(third_copy=True), 2, 3),
             'short12': (_short_tracks(12), 50, 3), 'short13': (_short_tracks(13), 50, 3),
             'target2': (noise, 40, 2), 'target12': (noise, 40, 12),
-            'angle': (_two_kinds('angle'), 40, 3), 'state': (_two_kinds('state'), 40, 3)})
+            'angle': (_two_kinds('angle'), 40, 3), 'state': (_two_kinds('state'), 40, 3),
+            'speed': (_two_kinds('speed'), 40, 3),
+            'units': (_rescaled(_two_kinds('state'), 1 / 64, 1 / 128), 40, 3)})
 
     def _labelled(self, name):
         return [t for t, c in enumerate(self.got[name][1][0]) if c]
@@ -249,10 +255,42 @@ class MotifMethodsTextTest(unittest.TestCase):
         self.assertEqual(stats['nSurvivors'], 40)
         self.assertEqual(cls, self.got['target12'][1])
 
-    def test_classes_follow_the_angle_and_miss_the_state(self):
-        # Pins what the text says of the unscaled distances; the state line flips once #3401 scales them.
-        self.assertGreater(_purity(self.got['angle'][1]), 0.9)
-        self.assertLess(_purity(self.got['state'][1]), 0.8)
+    def test_classes_follow_each_measure(self):
+        for measure in ('angle', 'speed', 'state'):
+            with self.subTest(measure):
+                self.assertGreater(_purity(self.got[measure][1]), 0.9)
+
+    def test_classes_do_not_depend_on_the_units(self):
+        self.assertEqual(self.got['units'][1], self.got['state'][1])
+
+
+@unittest.skipUnless(_RUNNER.is_file(), f'runner not present at {_RUNNER}')
+class GroupingFeaturesTest(unittest.TestCase):
+    """The scales the DTW compares on. Loads only `_grouping_features` (no STUMPY), so in-process is safe."""
+
+    def _features(self, speed, angle, hmm, tracked):
+        import importlib.util
+        import pandas as pd
+        spec = importlib.util.spec_from_file_location('motif_discovery_run', _RUNNER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod._grouping_features(pd.DataFrame({'speed': speed, 'angle': angle, 'hmm': hmm}), np.array(tracked))
+
+    def test_z_scores_over_tracked_cells_and_states_without_order(self):
+        nan = np.nan
+        # the last cell is untracked: it moves neither mean nor SD, and its state gets no column
+        f = self._features([1, 3, nan, 1000], [0, 180, 90, 5], [1, 3, 2, 9], [0, 1, 2])
+        self.assertEqual(f.shape, (4, 2 + 3))
+        np.testing.assert_allclose(f[:3, 0], [-1, 1, nan])
+        np.testing.assert_allclose(f[:3, 1], np.array([-90, 90, 0]) / np.sqrt(5400))
+        gap = lambda i, j: np.linalg.norm(f[i, 2:] - f[j, 2:])
+        for i, j in ((0, 1), (0, 2), (1, 2)):
+            self.assertAlmostEqual(gap(i, j), np.sqrt(2))
+
+    def test_a_measure_without_spread_counts_for_nothing(self):
+        f = self._features([0.1] * 3, [10, 20, 30], [1, 1, np.nan], [0, 1, 2])
+        np.testing.assert_array_equal(f[:, 0], 0)
+        self.assertTrue(np.isnan(f[2, 2]))       # a cell without a state is still missing
 
 
 @unittest.skipUnless(_RUNNER.is_file(), f'runner not present at {_RUNNER}')

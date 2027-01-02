@@ -618,12 +618,49 @@ function _legend_colour_segmentations(img, config)::Vector{String}
     pooled_scale_segmentations(dot_segmentations(img, plan, vn, true; pop_type = _cfg_str(config, "popType", "flow")), vn)
 end
 
+# The colour bars a movie's card needs for a continuous colour-by: one card section per range the
+# movie shades on, `ramp` = the heat stops with the range's ends. Only what takes the column counts —
+# the dots, a mask coloured by it (`mask_vns`, those the movie draws), and track-cluster ribbons in
+# "cell" mode — each over the segmentations its renderer pools (`viewer_overlay_closure`,
+# `mask_id_colours`). They usually agree: one bar, headed by the column. Where they don't, each bar
+# says whose it is, as one bar would mislabel the others' colours.
+function _colour_by_ramps(img, config, column::AbstractString, mask_vns)::Vector{Dict{String,Any}}
+    ov = _overlays_raw_from_config(config, !isempty(mask_vns))
+    ov === nothing && return Dict{String,Any}[]
+    plan = overlay_track_plan(ov)
+    vn, pt = String(_config_pop_segmentation(config)), String(ov["popType"])
+    dots = dot_segmentations(img, plan, vn, Bool(ov["showPopulations"]); pop_type = pt)
+    range_of(vns) = _legend_range(img, column, () -> vns)
+    dot_range = isempty(dots) ? nothing : range_of(dots)
+    drawn = Tuple{String,Any}[("populations", dot_range)]
+    if get(ov, "maskColourBy", false)
+        for m in mask_vns
+            scope = mask_pop_scope(plan, vn, m, pt, nothing, Bool(ov["allCells"]))
+            pooled = mask_pools_dots(dots, scope.all_cells, pt, scope.pop_types)
+            push!(drawn, ("mask $m", range_of(pooled ? pooled_scale_segmentations(dots, m) : [m])))
+        end
+    end
+    if ov["trackColorMode"] == "cell"
+        for v in unique(String[p["valueName"] for p in _config_overlay_pops(img, config) if p["ribbon"]])
+            push!(drawn, ("$v track clusters", dot_range === nothing ? range_of([v]) : dot_range))
+        end
+    end
+    filter!(d -> d[2] !== nothing, drawn)
+    ranges = unique(last.(drawn))
+    stops = [rgb_to_hex(c) for c in _heat_stops()]
+    [Dict{String,Any}(
+         "heading" => length(ranges) == 1 ? String(column) :
+                      "$column — " * join([n for (n, q) in drawn if q == r], ", "),
+         "items" => Dict{String,Any}[],
+         "ramp" => Dict{String,Any}("colours" => stops, "lo" => r[1], "hi" => r[2])) for r in ranges]
+end
+
 # Assemble the Julia-side title-card content for an image under a movie config (Phase H). Title = image
 # name + its attribute values ("MERTK — mouse 1 — location B"); the Populations / Tracks / Colour-by
 # sections all come from the CANONICAL `overlay_legend_content` helper. CHANNELS are NOT added here — the
 # recorder adds them from the live viewer (the only place channel colour lives). Returns `nothing` when
-# the card is disabled/absent so the recorder skips it.
-function _title_card_content(img, config)
+# the card is disabled/absent so the recorder skips it. `mask_vns` = the masks the movie draws.
+function _title_card_content(img, config; mask_vns = _config_compare_segmentations(config))
     tc = get(config, :titleCard, nothing)
     (tc === nothing || !(tc isa AbstractDict) || !Bool(get(tc, :enabled, false))) && return nothing
 
@@ -666,14 +703,15 @@ function _title_card_content(img, config)
     end
     append!(items, _track_source_items(config, img))
     isempty(items) || push!(sections, Dict{String,Any}("heading" => "Populations", "items" => items))
-    # Colour-by — value → pop colour + name for the colour-by measure.
+    # Colour-by — value → pop colour + name for the colour-by measure, or a colour bar for a continuous one.
     column = String(get(config, :colourBy, ""))
     if !isempty(column)
         segs   = _legend_colour_segmentations(img, config)
         legend = overlay_legend_content(img, column, nothing, get(config, :colourOverrides, nothing);
                                         value_names = isempty(segs) ? nothing : segs)
         items  = [Dict{String,Any}("label" => it["label"], "colour" => it["colour"]) for it in legend.colourBy["items"]]
-        isempty(items) || push!(sections, Dict{String,Any}("heading" => "Colour by", "items" => items))
+        isempty(items) ? append!(sections, _colour_by_ramps(img, config, column, mask_vns)) :
+                         push!(sections, Dict{String,Any}("heading" => "Colour by", "items" => items))
     end
 
     Dict{String,Any}(
@@ -690,12 +728,13 @@ end
 # card listed no populations or tracks. The look carries the overlay flags the recorder draws from,
 # so its sections come from the same `_title_card_content` the batch uses. Keeps the client's title,
 # note, duration and any "Channels" section it built (the animation's keyframe union); the recorder
-# still adds the live channels for a single record.
-function _title_card_from_look(img, card::AbstractDict, look::AbstractDict)::Dict{String,Any}
+# still adds the live channels for a single record. `mask_vns`: the masks the request draws
+# (default: the look's).
+function _title_card_from_look(img, card::AbstractDict, look::AbstractDict; mask_vns = nothing)::Dict{String,Any}
     cfg = Dict{Symbol,Any}(Symbol(k) => v for (k, v) in pairs(look))
     cfg[:titleCard] = Dict{Symbol,Any}(:enabled => true)
     out = Dict{String,Any}(String(k) => v for (k, v) in pairs(card))
-    content = _title_card_content(img, cfg)
+    content = _title_card_content(img, cfg; mask_vns = something(mask_vns, _config_compare_segmentations(cfg)))
     content === nothing && return out
     chans = Any[s for s in something(get(card, :sections, nothing), get(card, "sections", Any[]))
                 if _wstr_any(s, :heading, "heading") == "Channels"]

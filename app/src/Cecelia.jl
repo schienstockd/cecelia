@@ -212,6 +212,7 @@ export track_msd, msd_log_slope, msd_motion_kind, track_autocorrelation, persist
        msd_furth_fit, track_duration_bias, track_order_index, order_chance
 export plane_angle_profile, plane_artefact, drift_test
 export track_diagnostics, track_diagnostics_for, track_diagnostic_findings, pooled_track_frame
+export pooled_track_owner, track_step_sizes, track_pair_points, pair_angle_trend, next_flags, track_group_points
 export track_net_headings, heading_test, heading_models, track_headings, HEADING_MIN_STEPS,
        HEADING_ALPHA, HEADING_MIN_TRACKS, rayleigh_critical_R
 export window_measures, track_window_measures, window_span, WINDOW_CELL_COLS, WINDOW_TRACK_COLS,

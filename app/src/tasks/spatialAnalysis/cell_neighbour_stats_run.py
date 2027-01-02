@@ -66,7 +66,7 @@ def run(params):
     if coverage == 0.0:
         log.log("[ERROR] neighbourStats: none of the selected cells are in this graph — was the graph "
                 "built over these segmentations?")
-        _dump(qc_path, _empty_qc(a.n_obs))
+        _dump(qc_path, _empty_qc(a.n_obs, spatial_utils.graph_edge_version(a)))
         return
     log.log(f">> {int((codes >= 0).sum())}/{len(codes)} graph cells in the selected populations "
             f"({coverage * 100:.1f}%)")
@@ -142,11 +142,12 @@ def run(params):
     log.log(">> neighbourStats done")
 
 
-def _empty_qc(n_cells):
-    # an early exit: no contacts counted, but by the current definition, so it carries the same
-    # edge-count marker `graph_metrics` does (the cohort check reads a missing one as the legacy count)
+def _empty_qc(n_cells, edge_version=spatial_utils.EDGE_COUNT_VERSION):
+    # an early exit: no contacts counted, but it carries the same edge-count marker `graph_metrics` would
+    # (the cohort check reads a missing one as the legacy count, and the newest in a set as current): the
+    # loaded cell graph's own version, or the current one when there is no such graph
     return {"nCells": n_cells, "nEdges": 0, "meanDegree": 0.0, "coverage": 0.0,
-            "edgeCountVersion": spatial_utils.EDGE_COUNT_VERSION}
+            "edgeCountVersion": edge_version}
 
 
 def _dump(path, obj):

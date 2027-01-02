@@ -8,9 +8,11 @@ import { niceScaleBar } from './stillOverlay'
 import type { ViewerViewState } from './viewer/viewState'
 import type { BatchMovieCfg } from './batchMovie'
 import { WHITE } from '../plots/fixedColours'
+import { channelHexFrom } from './viewerProps'
 
 export type FigureLayout = 'strip' | 'grid'
-export interface FigureChannel { c: string; colour: string; name?: string }
+/** `lut`: the channel's whole ramp when `colour` alone cannot stand for it (`multiColourLut`). */
+export interface FigureChannel { c: string; colour: string; name?: string; lut?: number[][] }
 export interface FigureSpec {
   kind: 'sequence'
   valueName?: string
@@ -63,7 +65,7 @@ export function figureSpecFromView(vs: ViewerViewState | null | undefined, chann
   for (const name of channelNames) {
     const l = vs.layers[name]
     if (!l || l.visible === false || typeof l.colormap !== 'string') continue
-    channels.push({ c: name, colour: colourForRender(l.colormap) })
+    channels.push({ c: name, colour: colourForRender(l.colormap), ...(l.colormap_lut?.length ? { lut: l.colormap_lut } : {}) })
     if (l.contrast_limits) ranges[name] = [l.contrast_limits[0], l.contrast_limits[1]]
   }
   if (!channels.length) return { error: 'No channel is visible' }
@@ -139,7 +141,7 @@ type Row = { channels: FigureChannel[] }
 export function splitRows(merge: FigureChannel[], split: boolean): Row[] {
   const rows: Row[] = [{ channels: merge.map(c => ({ ...c })) }]
   if (split && merge.length > 1) {
-    for (const c of merge) rows.push({ channels: [{ ...c, colour: WHITE }] })
+    for (const { lut: _ramp, ...c } of merge) rows.push({ channels: [{ ...c, colour: WHITE }] })
   }
   return rows
 }
@@ -204,13 +206,16 @@ export function figureViewState(spec: Record<string, unknown> | null | undefined
   const CANVAS = 720
   const ranges = ((spec.display as { ranges?: Record<string, [number, number]> } | undefined)?.ranges) ?? {}
   const layers: ViewerViewState['layers'] = {}
-  for (const row of (spec.rows as { channels: { c: string | number; colour?: string }[] }[] | undefined) ?? []) {
+  for (const row of (spec.rows as { channels: { c: string | number; colour?: string; lut?: number[][] }[] }[] | undefined) ?? []) {
     for (const ch of row.channels) {
       const name = String(ch.c)
       if (layers[name]) continue
       const r = ranges[name]
+      // the ramp only while `colour` is still its own, as the renderer draws it (`_channel_lut`,
+      // render_figure.py); else black → colour: null (plain), not absent (`ViewerLayerState.colormap_lut`)
+      const ramp = ch.lut && (!ch.colour || channelHexFrom(ch.lut).toLowerCase() === ch.colour.toLowerCase()) ? ch.lut : null
       // no range of its own (measured per figure): the viewer keeps the contrast it has
-      layers[name] = { visible: true, colormap: ch.colour ?? null, ...(r ? { contrast_limits: [r[0], r[1]] as [number, number] } : {}) }
+      layers[name] = { visible: true, colormap: ch.colour ?? null, colormap_lut: ramp, ...(r ? { contrast_limits: [r[0], r[1]] as [number, number] } : {}) }
     }
   }
   return {

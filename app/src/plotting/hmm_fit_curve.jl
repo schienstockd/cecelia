@@ -9,11 +9,14 @@
 # on this one. Information criteria are reported but do not choose K (Pohle et al. 2017,
 # doi:10.1007/s13253-017-0283-8) — the reader looks for where the gain per extra state flattens.
 
-# what makes two runs comparable — everything about the fit except numStates
-_hmm_family_key(e::AbstractDict) = JSON3.write((
-    pops = sort!(String[string(p) for p in get(e, "pops", String[])]),
-    measures = String[string(m) for m in get(e, "modelMeasurements", String[])],
-    prep = get(e, "preprocessing", nothing)))
+# what makes two runs comparable — everything about the fit except numStates. Lists are sorted: the order
+# populations and measures are picked in changes nothing in the fit.
+_hmm_unordered(v) = v isa AbstractVector ? sort!(String[string(x) for x in v]) : v
+_hmm_family_key(e::AbstractDict) = _gate_canon(Dict{String,Any}(
+    "pops" => _hmm_unordered(get(e, "pops", String[])),
+    "measures" => _hmm_unordered(get(e, "modelMeasurements", String[])),
+    "prep" => Dict{String,Any}(String(k) => _hmm_unordered(v)
+                               for (k, v) in something(get(e, "preprocessing", nothing), Dict()))))
 
 _hmm_short_measure(m::AbstractString) = replace(String(m), r"^live\.(?:cell|track)\." => "")
 
