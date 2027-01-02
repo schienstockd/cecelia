@@ -34,6 +34,7 @@ from __future__ import annotations
 import concurrent.futures
 import fnmatch
 import hashlib
+import inspect
 import json
 import os
 import pathlib
@@ -44,14 +45,8 @@ import sys
 import time
 import typing as _t
 
-from .inventory_coverage import run_inventory_check
-from .test_value import TITLE as _TEST_VALUE_TITLE, run_test_value_check
-from .changelog_check import run_changelog_check
-from .licence_check import run_licence_check
-from .methods_audit_check import run_methods_audit_check
-from .maintainability_lint import run_maintainability_lint
-from .log import SLUG_PATTERN, append_event  # SLUG_PATTERN re-exported: the commit hook imports it here
-from .settings import SettingsError, load as load_settings
+from .log import SLUG_EVENTS, SLUG_PATTERN, append_event  # SLUG_PATTERN re-exported: the commit hook imports it here
+from .settings import Check, SettingsError, declared_checks, function as settings_function, load as load_settings
 from cecelia.utils.atomic_io import write_json_atomic
 
 
@@ -90,13 +85,14 @@ class RecitalError(RuntimeError):
 
 #: The outcome-tag-requiring markers per mechanism, per CLAUDE.md → Git & commits (only these
 #: produce `_finding` rows, keeping the pending↔resolution contract 1:1 with the hook's tag-count
-#: check). The hook's `_FINDING_MARKERS` is built from this.
+#: check). The hook's `_FINDING_MARKERS` is built from this. The project's own checks add theirs
+#: (`settings.Check`); they have no advisory ones.
 MARKERS: dict[str, tuple[str, ...]] = {
     "fanout": ("confirmed",),
     "convention": ("should reuse", "wrong home"),
     "result": ("reproduced",),
-    "test_value": ("passes on base", "untested", "no browser test"),   # mechanical: test_value.py
     "plan": ("wrong claim", "already exists", "design flaw"),
+    **{c.name: c.markers for c in declared_checks() if c.markers},
 }
 
 #: Advisory markers — no `_finding` row, but still a finding the reader should see: each becomes an
@@ -105,7 +101,6 @@ ADVISORY_MARKERS: dict[str, tuple[str, ...]] = {
     "fanout": ("plausible",),
     "convention": ("potential duplicate",),
     "result": ("inferred", "display"),
-    "test_value": (),
     "plan": ("scope", "answered", "unverified"),
 }
 
@@ -113,7 +108,7 @@ ADVISORY_MARKERS: dict[str, tuple[str, ...]] = {
 #: like a `MARKERS` one (its row carries `tag_required`, which the hook reads: `log.needs_tag`). A
 #: finding nobody answers at commit is how a real bug ships unnoticed.
 TAGGABLE_ADVISORY: dict[str, tuple[str, ...]] = {"fanout": ("plausible",), "convention": (), "result": ("inferred",),
-                                                 "test_value": (), "plan": ()}
+                                                 "plan": ()}
 
 _ADVISORY_TAG_NOTE = "_{Marker} notes need an outcome tag too: check each in the code, then answer it by its slug._"
 
@@ -180,7 +175,7 @@ def _slug(mechanism: str, file: str, line: int, marker: str, desc: str = "") -> 
     if line == 0:
         key += f"|{desc}"
     digest = hashlib.sha1(key.encode("utf-8")).hexdigest()[:8]
-    prefix = {"fanout": "fanout", "convention": "conv", "test_value": "tv"}.get(mechanism, mechanism)
+    prefix = "conv" if mechanism == "convention" else next((p for p, n in SLUG_EVENTS.items() if n == mechanism), mechanism)
     return f"{prefix}-{digest}"
 
 
@@ -236,7 +231,7 @@ def slugged_findings(body: str) -> list[Finding]:
         text = _SLUG_LEAD_RE.sub("", line)
         slug = line[m.end(1) + 1:m.end() - 2]
         for mechanism in MARKERS:
-            f = _parse_bullet(text, mechanism, (*MARKERS[mechanism], *TAGGABLE_ADVISORY[mechanism]))
+            f = _parse_bullet(text, mechanism, (*MARKERS[mechanism], *TAGGABLE_ADVISORY.get(mechanism, ())))
             if f is not None:
                 out.append(f._replace(slug=slug))
                 break
@@ -247,7 +242,7 @@ def _inject_slugs(output: str, mechanism: str) -> str:
     """Prefix each finding bullet — and each `TAGGABLE_ADVISORY` one — with its slug, so the author
     can copy it verbatim into a `[slug: outcome]` pair. The reviewer's own text is kept as-is (ranges
     and all). Bullets already carrying a slug are skipped by `_BULLET_RE`."""
-    markers = (*MARKERS[mechanism], *TAGGABLE_ADVISORY[mechanism])
+    markers = (*MARKERS[mechanism], *TAGGABLE_ADVISORY.get(mechanism, ()))
 
     def _sub(m: re.Match) -> str:
         f = _parse_bullet(m.group(1), mechanism, markers)
@@ -879,6 +874,31 @@ def recital_body_path(cwd: str | None = None) -> pathlib.Path | None:
     return d / RECITAL_BODY_FILE if d else None
 
 
+def _check_call(check: Check, root: pathlib.Path | None = None) -> _t.Callable[..., str]:
+    """`check.run`, taking every argument a check may ask for and passing on those its signature names."""
+    fn = settings_function(check.run, root)
+    asks = inspect.signature(fn).parameters
+    return lambda diff, **given: fn(diff, **{k: v for k, v in given.items() if k in asks})
+
+
+def _check_section(check: Check, run: _t.Callable[[], str], *, pr: str | None, commit: str | None,
+                   branch: str | None) -> str:
+    """One check's section, each of its findings logged and given its slug. A check that breaks says so
+    there: it must not cost the commit its recital."""
+    try:
+        section = run()
+    except Exception as e:  # noqa: BLE001
+        return (f"_{check.title} (evidence):_\n\n> **{ERROR_MARKER}** — {type(e).__name__}: {e}"
+                f"\n\n_{check.title}: {ERRORED_TAIL}_")
+    if not check.markers:
+        return section
+    for f in _parse_findings(section, check.name):
+        append_event(f"{check.name}_finding",
+                     {"file": f.file, "line": f.line, "desc": f.desc, "slug": f.slug, "marker": f.marker},
+                     pr=pr, commit=commit, branch=branch)
+    return _inject_slugs(section, check.name)
+
+
 def run_recital(
     diff: str,
     *,
@@ -886,8 +906,8 @@ def run_recital(
     claim: str | None = None,
     staged_tree: str | None = None,
     rounds_dir: pathlib.Path | None = None,
-    test_value_check: _t.Callable[[], str] | None = None,
-    on_base_timeout: float | None = None,
+    check_runs: _t.Mapping[str, _t.Callable[[], str]] | None = None,
+    options: _t.Mapping[str, _t.Any] | None = None,
 ) -> str:
     """Spawn the reviewers, emit `_run` events, return the formatted recital body. `claim` is what
     the result review is told the change is for (marked unverified).
@@ -896,11 +916,9 @@ def run_recital(
       change (branch @ parent SHA) reuses each reviewer's last section when the tree is unchanged,
       else reviews only the change since then. None (a diff from stdin that isn't the staged one) = every round is a full one.
     - `rounds_dir`: where the rounds are kept; default `<git dir>/recital-rounds` (tests pass one).
-    - `test_value_check`: the test value section's producer (`test_value.run_test_value_check`), run in
-      a thread beside the reviewers. Default: the real one, unless `claude_runner` is injected (a test),
-      where it is skipped unless given.
-    - `on_base_timeout`: seconds the test value check's whole on-base round gets (default
-      `test_value.ON_BASE_CAP_S`); a language still running, or not reached, when it is spent is `not judged`.
+    - `check_runs`: check name → what stands in for it (tests). With `claude_runner` injected, a check that
+      runs beside the reviewers is skipped unless given here: those are the slow ones.
+    - `options`: this run's own settings, handed to every check that asks for `options`.
 
     - `diff`: the staged diff string (from `git diff --staged`).
     - `claude_runner`: optional; injected in tests to bypass real subprocess. Signature:
@@ -919,6 +937,8 @@ def run_recital(
     """
     try:
         settings = load_settings(strict=True)
+        # resolved before anything is spent: a check that isn't there stops the recital, never goes missing
+        calls = {c.name: _check_call(c) for c in settings.checks}
     except SettingsError as e:
         raise RecitalError(str(e)) from e
     runner = claude_runner or _default_runner
@@ -931,16 +951,21 @@ def run_recital(
     rounds = Rounds(rounds_dir, f"{branch or '?'}@{commit or '?'}", staged_tree) \
         if staged_tree and rounds_dir else None
 
-    # Mechanical but slow (Julia, mutmut): started first so it runs while the reviewers do.
-    if test_value_check is None and claude_runner is None:
-        test_value_check = lambda: run_test_value_check(diff, result_globs=repo_result_paths(),   # noqa: E731
-                                                        pr=pr, commit=commit, branch=branch,
-                                                        on_base_timeout=on_base_timeout)
-    test_value = None
-    if test_value_check is not None:
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-        test_value = pool.submit(test_value_check)
-        pool.shutdown(wait=False)
+    def check_run(c: Check) -> _t.Callable[[], str]:
+        if given := (check_runs or {}).get(c.name):
+            return given
+        if c.beside_reviewers and claude_runner is not None:
+            return lambda: f"_{c.title}: skipped — not run_"
+        return lambda: calls[c.name](diff, pr=pr, commit=commit, branch=branch, settings=settings, options=options or {})
+
+    def check_section(c: Check) -> str:
+        return _check_section(c, check_run(c), pr=pr, commit=commit, branch=branch)
+
+    # The slow ones first, so they run while the reviewers do.
+    beside = [c for c in settings.checks if c.beside_reviewers]
+    slow = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(beside)))
+    sections = {c.name: slow.submit(check_section, c) for c in beside}
+    slow.shutdown(wait=False)
 
     # The four reviewers are independent read-only passes over the same diff, each with its own
     # rounds file and (result review) its own tree copy: run them at once, so a commit waits for the
@@ -994,21 +1019,7 @@ def run_recital(
         reviews = [reviewers.submit(*((run,) if name in settings.reviewers else (off, title)))
                    for name, title, run in (("fanout", "Fanout audit", fanout), ("convention", "Convention check", convention),
                                             ("result", "Result review", result), ("plan", "Plan review", plan))]
-        inventory_section = run_inventory_check(diff, pr=pr, commit=commit, branch=branch)
-        lint_section = run_maintainability_lint(diff, pr=pr, commit=commit, branch=branch)
-        changelog_section = run_changelog_check(diff, pr=pr, commit=commit, branch=branch)
-        licence_section = run_licence_check(diff, pr=pr, commit=commit, branch=branch)
-        methods_audit_section = run_methods_audit_check(diff, pr=pr, commit=commit, branch=branch)
-        fanout_section, convention_section, result_section, plan_section = [r.result() for r in reviews]
-    if test_value is None:
-        test_value_section = f"_{_TEST_VALUE_TITLE}: skipped — not run_"
-    else:
-        try:
-            test_value_section = test_value.result()
-        except Exception as e:   # a broken check must not cost the commit its recital
-            test_value_section = (f"_{_TEST_VALUE_TITLE} (evidence):_\n\n> **{ERROR_MARKER}** — {type(e).__name__}: {e}"
-                                  f"\n\n_{_TEST_VALUE_TITLE}: {ERRORED_TAIL}_")
-
-    return (f"{fanout_section}\n\n{convention_section}\n\n{result_section}\n\n{plan_section}\n\n{inventory_section}\n\n{lint_section}\n\n{changelog_section}"
-            f"\n\n{licence_section}\n\n{methods_audit_section}"
-            f"\n\n{test_value_section}\n\n{recital_stamp(branch, commit)}")
+        quick = {c.name: check_section(c) for c in settings.checks if not c.beside_reviewers}
+        review_sections = [r.result() for r in reviews]
+    checked = [quick[c.name] if c.name in quick else sections[c.name].result() for c in settings.checks]
+    return "\n\n".join((*review_sections, *checked, recital_stamp(branch, commit)))

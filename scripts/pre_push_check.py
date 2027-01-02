@@ -10,20 +10,19 @@ Lets the push through when the branch has an open PR, no PR yet, when the push d
 when it re-pushes the exact head the PR ended at, or when `gh` can't answer (offline is not a
 reason to block).
 
-2. Files that may be lab data, or too big. The repo is public and a push cannot be taken back, so the
+2. Files that may be data, or too big. A push to a public repo cannot be taken back, so the
 check runs here, not in CI. Every file a pushed commit adds or changes (not only the branch's end
-state: a file added then deleted is still in the history) is refused when it is:
-- a vendor microscopy file or model weights (`.czi`, `.lif`, `.tif`, `.pt`, … — `_RAW_EXT`), anywhere;
-- an array store (`.zarr/`, `.h5ad`, `.npy`, `.h5`, … — `_ARRAY_EXT`) outside `test-data/`, where the
-  synthetic fixtures live;
-- an image or video where `cecelia/effectiveness/repo_images.py` doesn't allow one (user-docs, the app
-  icons, a plan's named evidence) — the same rule CI's image convention test holds, checked before
-  the push instead of after;
-- over 2 MB (lockfiles exempt).
+state: a file added then deleted is still in the history) is refused when it is one of these, as `push` in
+`recital.json` says (`settings.Push`):
+- a raw data file, anywhere;
+- an array file outside the one folder for them;
+- a file the project's own check refuses (here `repo_images.refusal`: an image or video where no page or the app
+  shows it, the same rule CI's image convention test holds, checked before the push instead of after);
+- over 2 MB (the files without a size limit exempt).
 `CECELIA_PUSH_ALLOW="<path> <dir>/"` lets the named paths (or everything under a `dir/`) through once
 a person has looked at them.
 
-3. A broken repo convention: `CONVENTIONS`, the tests that most often turn CI's Python job red
+3. A broken repo convention: `push.tests`, the tests that most often turn CI's Python job red
 (docs/ai-assist/EXTERNAL_AUDITS.md, Agent Orchestrator row). About 4 s here, a red PR otherwise. They read the working tree, so they run only when the push is of the commit checked out, and the
 message says when uncommitted changes may be the cause. A run that can't start or finish lets the push through:
 CI runs them too. `CECELIA_PUSH_RED=1` pushes anyway (work in progress).
@@ -39,18 +38,16 @@ import subprocess
 import sys
 from typing import Callable, Iterable
 
-_REPO = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(_REPO / "python"))
-from cecelia.effectiveness.git_context import git_output, merged_pr_heads  # noqa: E402
-from cecelia.effectiveness.licence_check import LOCKFILES  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "python"))
+from cecelia.effectiveness.git_context import git_output, merged_pr_heads, repo_root  # noqa: E402
+from cecelia.effectiveness.settings import SettingsError, command, function, load  # noqa: E402
 from cecelia.utils.proc_tree import run_tree  # noqa: E402
-from cecelia.effectiveness.repo_images import IMAGE_DIRS, VIDEO_EXTS, image_allowed, is_image  # noqa: E402
 
 
 def refusals(stdin_lines: list[str], prs_for: Callable[[str], list[dict] | None]) -> list[str]:
     """One message per pushed branch that must not be pushed. `stdin_lines` is what git hands a
     pre-push hook: `<local ref> <local sha> <remote ref> <remote sha>` per ref."""
-    out = []
+    out, new = [], command("new_worktree")
     for line in stdin_lines:
         parts = line.split()
         if len(parts) != 4:
@@ -68,31 +65,31 @@ def refusals(stdin_lines: list[str], prs_for: Callable[[str], list[dict] | None]
         p = done[0]
         out.append(f"pre-push: PR #{p['number']} from `{branch}` is already {p['state'].lower()} — this "
                    "push would bring the branch back with commits no PR shows.\n"
-                   "  Branch fresh off origin/main (`pixi run bootstrap-worktree <name>`, or "
+                   f"  Branch fresh off origin/main ({f'{new}, or ' if new else ''}"
                    "`git switch -c <new> origin/main` + cherry-pick) and open a new PR.\n"
                    "  Reopened the PR on purpose? Reopen it on GitHub first, then push.")
     return out
 
 
-#: Vendor microscopy files and model weights: never in the repo, wherever they sit.
-_RAW_EXT = (".czi", ".lif", ".oir", ".ims", ".nd2", ".lsm", ".vsi", ".tif", ".tiff",
-            ".pt", ".pth", ".ckpt", ".onnx", ".safetensors")
-#: Array stores: the synthetic fixtures under test-data/ are some; anywhere else they are output.
-_ARRAY_EXT = (".h5ad", ".npy", ".npz", ".h5", ".hdf5", ".mat")
 _MAX_BYTES = 2 * 1024 * 1024
 _SHOW = 12
 
 
 def file_refusal(path: str, size: int) -> str | None:
     """Why `path` (`size` bytes) must not be pushed, or None."""
+    push = load().push
     low = path.lower()
-    if low.endswith(_RAW_EXT):
-        return "microscopy file or model weights"
-    if (low.endswith(_ARRAY_EXT) or ".zarr/" in low) and not path.startswith("test-data/"):
-        return "array data outside test-data/"
-    if (is_image(path) or low.endswith(VIDEO_EXTS)) and not image_allowed(path):
-        return f"image or video outside {', '.join(IMAGE_DIRS)} and the plans' named evidence"
-    if size > _MAX_BYTES and not any(fnmatch.fnmatch(path, g) for g in LOCKFILES):
+
+    def one_of(types: tuple[str, ...]) -> bool:
+        return any(t in low if t.endswith("/") else low.endswith(t) for t in types)
+
+    if one_of(push.raw_files):
+        return push.raw_files_are
+    if one_of(push.array_files) and not path.startswith(push.array_folder):
+        return f"array data outside {push.array_folder}"
+    if push.file_check and (why := function(push.file_check)(path)):
+        return why
+    if size > _MAX_BYTES and not any(fnmatch.fnmatch(path, g) for g in push.no_size_limit):
         return f"{size / 1024 / 1024:.1f} MB"
     return None
 
@@ -140,16 +137,20 @@ def pushed_files(stdin_lines: list[str], remote: str, cwd: str | None = None) ->
     return out
 
 
-#: The convention tests worth the wait before every push: standard library only (the hook runs under the system's
-#: `python3`, not the pixi environment), seconds each, and they fail for what someone else's file says about yours.
-CONVENTIONS = ("test_doc_pointer_convention", "test_main_guard_last_convention", "test_architecture_docs")
-_TESTS = _REPO / "python" / "cecelia" / "tests"
 _CONVENTION_TIMEOUT = 60
 
 
-def convention_refusals(stdin_lines: list[str], *, cwd: str | None = None, tests: pathlib.Path = _TESTS,
-                        names: Iterable[str] = CONVENTIONS) -> list[str]:
-    """One message when a push of the checked-out commit breaks one of `names`, or none."""
+def convention_refusals(stdin_lines: list[str], *, cwd: str | None = None, tests: pathlib.Path | None = None,
+                        names: Iterable[str] = ()) -> list[str]:
+    """One message when a push of the checked-out commit breaks one of `names` in `tests`, or none. Default: the
+    project's `push.tests`. Worth the wait before every push: standard library only (the hook runs under the
+    system's `python3`), seconds each, and they fail for what someone else's file says about yours."""
+    push = load().push
+    names = tuple(names) or push.tests
+    if not names:
+        return []
+    folder = push.tests_folder
+    tests = tests or repo_root() / folder
     head = (git_output("rev-parse", "HEAD", cwd=cwd) or "").strip()
     pushed = [parts[1] for line in stdin_lines if len(parts := line.split()) == 4 and parts[2].startswith("refs/heads/")]
     if not head or head not in pushed:
@@ -169,7 +170,7 @@ def convention_refusals(stdin_lines: list[str], *, cwd: str | None = None, tests
     dirty = ("  The working tree has uncommitted changes, and the check read those.\n"
              if (git_output("status", "--porcelain", "--untracked-files=no", cwd=cwd) or "").strip() else "")
     return [f"pre-push: a repo convention is broken, and CI would fail on it:\n{shown}{more}\n{dirty}"
-            f"  Again: cd python/cecelia/tests && python3 -m unittest {' '.join(names)}\n"
+            f"  Again: cd {folder} && python3 -m unittest {' '.join(names)}\n"
             "  Work in progress: CECELIA_PUSH_RED=1 git push …"]
 
 
@@ -179,12 +180,22 @@ _CONVENTION_LINES = 40
 
 def main() -> int:
     lines = sys.stdin.read().splitlines()
-    msgs = refusals(lines, lambda b: merged_pr_heads(b, cwd=str(_REPO), state="all"))
+    try:
+        return _main(lines)
+    except SettingsError as e:   # unread rules refuse nothing, so nothing is pushed
+        print(f"pre-push: {e}", file=sys.stderr)
+        return 1
+
+
+def _main(lines: list[str]) -> int:
+    load(strict=True)   # a project without the file is told so, never checked by another one's rules
+    repo = str(repo_root())   # git runs the hook in the checkout pushed from; this file may be another one's
+    msgs = refusals(lines, lambda b: merged_pr_heads(b, cwd=repo, state="all"))
     remote = sys.argv[1] if len(sys.argv) > 1 else "origin"
-    msgs += file_refusals(pushed_files(lines, remote, cwd=str(_REPO)),
+    msgs += file_refusals(pushed_files(lines, remote, cwd=repo),
                           os.environ.get("CECELIA_PUSH_ALLOW", "").split())
     if not msgs and not os.environ.get("CECELIA_PUSH_RED"):
-        msgs += convention_refusals(lines, cwd=str(_REPO))
+        msgs += convention_refusals(lines, cwd=repo)
     for m in msgs:
         print(m, file=sys.stderr)
     return 1 if msgs else 0

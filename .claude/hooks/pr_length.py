@@ -1,5 +1,5 @@
-"""A PR description is short: `MAX_WORDS` at most, `AIM_WORDS` to aim for, and each issue it fixes has a line saying
-what now works (docs/DEV.md → Pull requests).
+"""A PR description is short, and each issue it fixes has a line saying what now works. How short, and where the
+project writes its rules: `pull_requests` in `recital.json`.
 
 Wired into the Bash guard in `check_commit_recital.py` (`length_guard`). Not counted: the attribution
 footer, lines that only name issues (`Refs #12`), the first `FIX_WORDS` words on a fixed issue's line, code blocks and
@@ -10,9 +10,9 @@ import re
 
 from cecelia.effectiveness.attribution import FOOTER   # on the path: `check_commit_recital.py` loads this
 from cecelia.effectiveness.public_text import CLOSES, ISSUE_REF
+from cecelia.effectiveness.settings import PullRequests, load
 from cecelia.utils.github_text import CODE_SPAN
 
-AIM_WORDS, MAX_WORDS = 120, 150
 #: Free words on each fixed issue's line, so a PR fixing eight still has room for `Not checked:`. As `auto_fix.SAID_WORDS`.
 FIX_WORDS = 40
 _NOT_COUNTED = re.compile(r"```.*?(?:```|\Z)|<!--.*?-->", re.S)
@@ -47,14 +47,16 @@ def bare_fixes(body: str) -> list[str]:
     return [ln.strip() for ln in _NOT_COUNTED.sub("", body).splitlines() if _said(ln) == []]
 
 
-def problem(body: str | None) -> str | None:
+def problem(body: str | None, rules: PullRequests | None = None) -> str | None:
     """None when `body` is short enough and says what each fixed issue was, else what to change."""
+    rules = rules or load().pull_requests
+    see = f" {rules.rules}." if rules.rules else ""
     if bare := bare_fixes(body or ""):
         return (f"this PR description says {', '.join(f'`{ln}`' for ln in bare)} and not what was fixed. Write one line per issue: "
-                f"`{FIX_LINE}`, and don't say it again below. docs/DEV.md → Pull requests.")
+                f"`{FIX_LINE}`, and don't say it again below.{see}")
     n = words(body or "")
-    if n <= MAX_WORDS:
+    if n <= rules.max_words:
         return None
-    return (f"this PR description has {n} words, at most {MAX_WORDS} (aim for {AIM_WORDS}). Say what changes for the user, then "
+    return (f"this PR description has {n} words, at most {rules.max_words} (aim for {rules.aim_words}). Say what changes for the user, then "
             "only the lines that apply: `Results:`, `Look at:`, `Not checked:`, `Left: #N`. Cut test counts, function "
-            "names and review rounds: the commit message has them. Two changes in it: open two PRs. docs/DEV.md → Pull requests.")
+            f"names and review rounds: the commit message has them. Two changes in it: open two PRs.{see}")
