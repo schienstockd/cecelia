@@ -253,6 +253,18 @@ The terminal is back at its shell, and `claude --resume <id>` opens the conversa
 `pixi run close-done` says which would close now, `pixi run close-done -- --now` closes them, and
 `journalctl --user -u night.service | grep close-done` lists those that did, each with its resume command.
 
+**To end one yourself, press `d` on its row** in `pixi run recital-console` — its last reply has to show in the pane below,
+and a second `d` confirms. None of the rules above hold it back then: a question, a usage limit, a hold, a turn still
+running, all end with it. `d` does three things at once (`close_done.end_session`): what runs it stops, its park record
+closes so no release or resume starts it again, and its row goes off the list whichever reading of what it left would build
+it — `a` (all sessions back) leaves it closed too. The conversation stays: `claude --resume <id>`, and a session you bring
+back that way is listed again as soon as it does anything, because it is work again. The whole act is all or nothing:
+nothing is undone while something still runs the session, or where that cannot be read at all (no `/proc`), so a stop that
+fails leaves everything as it was and keeps the row, rather than hiding a session that can still act.
+
+On a PR's row `d` means something else, and keeps its older meaning: you have read that report, so the row goes until the
+PR's state changes. A PR is not yours to end; a session is.
+
 ### Reboot without losing the open sessions
 
 `pixi run pause` saves which Claude Code sessions are open and names the ones a reboot would interrupt (working, a

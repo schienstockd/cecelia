@@ -15,7 +15,7 @@ import subprocess
 import threading
 import typing as _t
 
-from . import open_sessions, park, stranded, work
+from . import close_done, open_sessions, park, stranded, work
 from .agents import AgentRow, PrCache, session_badge
 from .claude_cli import resolve_claude_bin
 from .claude_sessions import session_transcripts
@@ -43,7 +43,9 @@ _CHIP = _BLUISH_GREEN + _BOLD + "\033[7m"
 #: fewer than twice that for both has no pane.
 PANE_ROWS = 9
 FINDINGS, RUNS = "f", "l"
-KEYS = "Enter open, Ctrl+Z back   g PR   h hold   d done   f findings   l runs"
+#: `{d}` is what `d` does to the selected row: "done" takes a PR's row off the list, "end session" ends a
+#: session for good (`_end`). The two are one key because both mean "I am through with this".
+KEYS = "Enter open, Ctrl+Z back   g PR   h hold   d {d}   f findings   l runs"
 #: Stands first in every footer: `n` works whatever is selected or open.
 NEW = "n new session"
 #: Stands before `KEYS` while there are sessions a reboot closed.
@@ -378,7 +380,9 @@ class WorkView:
         body = lines
         if has_pane:
             body = [*lines, "", *self._bottom(width, room - len(lines) - 1, use_colour=use_colour)]
-        keys = _PANE_KEYS.get(self._pane) or (f"{ALL_BACK}   {KEYS}" if self._closed() else KEYS)
+        row = self._row_at()
+        named = KEYS.format(d="end session" if row is not None and work.session_of(row.key) else "done")
+        keys = _PANE_KEYS.get(self._pane) or (f"{ALL_BACK}   {named}" if self._closed() else named)
         foot = _clip(self.message, width) if self.message else _clip(_col(_DIM, f"{NEW}   {keys}", use_colour=use_colour), width)
         return "\n".join([*head, *body, *[""] * (room - len(body)), "", foot])
 
@@ -450,19 +454,50 @@ class WorkView:
         notes = work.load_notes(self._folder)
         return [sid for sid in row.over if not (notes.get(f"session-{sid}") or {}).get("hold")]
 
+    def _end(self, row: work.Work, sid: str, sure: tuple | None) -> None:
+        """`d` on a session's own row: end that session (`close_done.end_session`). Its last reply has to show below
+        first — what it asks is what ending it answers — and a second `d` confirms. A session, unlike a PR, is the
+        maintainer's to end, so "off the list" and "over" are one act: nothing they left brings its row back. `sid` is
+        the session the row's key names, which a parked row carries in its key alone (`work.session_of`)."""
+        if self._stopping is not None and self._stopping.is_alive():
+            self.message = "still ending one"
+            return
+        if self._told != row.key:
+            self.message = "d ends this session, so its last reply has to show below first: close f, l or →, or make the window taller"
+            return
+        ask = (row.key, row.stamp, ())   # a reading in between can change what `d` does
+        if sure != ask:
+            self._sure = ask
+            why = {work.NEEDS_YOU: ", though it still waits for you", work.HOLD: ", and ends its hold"}.get(row.section, "")
+            runs = "nothing brings it back" if row.ended else "it stops, and no release or reboot brings it back"
+            # a parked ask that never started has its name in the key, where a session has its id: nothing to resume
+            kept = "" if sid == row.session_name else f"; the conversation is kept: claude --resume {sid}"
+            self.message = f"d again: ends this session{why} and takes its row off the list for good — {runs}{kept}"
+            return
+        said = f"ended: {row.title}"
+        self.message = f"{said} · ending it"
+
+        def end() -> None:
+            how = close_done.end_session(sid, run=self._run, folder=self._folder)
+            if how.stopped:
+                self._stopped[sid] = _dt.datetime.now(_dt.timezone.utc)
+            self._note()
+            self.message = f"{said} · {how.how}" if how.stopped else f"{row.title}: {how.how}, so its row stays"
+        self._stopping = threading.Thread(target=end, daemon=True)
+        self._stopping.start()
+
     def _done(self, row: work.Work, sure: tuple | None) -> None:
-        """Take the row off the list, and stop the sessions over with it. One on hold, one that asks something, or whose
-        conversation is still open or was closed by a reboot, wants a second `d`: no key brings a row back. Not `_ask`,
-        which would cover the last reply the pane shows."""
+        """Take a PR's or a worktree's row off the list, and stop the sessions over with it — a session's own row goes
+        to `_end` instead, parked ones included: its key names the session even where there is nothing to open. The row comes back when it changes (its `stamp`), which for a PR is its state. One on hold or
+        with a session to stop wants a second `d`. Not `_ask`, which would cover the last reply the pane shows."""
         if row.pr and row.stamp == "OPEN":
             self.message = f"#{row.pr} is still open: h puts it on hold"
             return
+        if sid := work.session_of(row.key):
+            return self._end(row, sid, sure)
         # only where the pane shows what each last said: a request without a `?` looks like nothing asked
         over, said = self._ends(row), f"done: {row.title}"
         if over and self._told != row.key:
-            if row.key == f"session-{row.session_id}":   # done would hide it while it runs on
-                self.message = "d stops this session too, so its last reply has to show below first: close f, l or →, or make the window taller"
-                return
             over = []
         what = "its session" if len(over) == 1 else f"its {len(over)} sessions"
         ask = (row.key, row.stamp, tuple(over))   # a reading in between can change what `d` does
@@ -490,8 +525,6 @@ class WorkView:
                     self._stopped[sid] = _dt.datetime.now(_dt.timezone.utc)
                 else:
                     left += 1
-            if left and row.session_id and row.key == f"session-{row.session_id}":
-                work.save_note(row.key, None, self._folder)   # it still runs: keep its row
             self._note()
             self.message = f"{said} · " + (f"{left} of {len(over)} still open: working, asking or waiting for something, or the stop failed" if left
                                            else f"stopped {what}")
@@ -607,7 +640,7 @@ class WorkView:
         return None
 
     def _closed(self) -> list[dict]:
-        """The records of the sessions a reboot closed, without those on hold or marked done."""
+        """The records of the sessions a reboot closed, without those on hold, ended or marked done."""
         records = self._snap.reboot if self._snap is not None else ()
         if not records:
             return []
@@ -615,6 +648,7 @@ class WorkView:
         held = {w.session_id for w in self._works if w.section == work.HOLD}
         mine = {r["session"]: notes.get(f"session-{r['session']}") or {} for r in records}
         return [r for r in records if r["session"] not in held and not mine[r["session"]].get("hold")
+                and not mine[r["session"]].get(work.FINISHED)
                 and mine[r["session"]].get("done") != str(r.get("last_seen") or "")]
 
     def _all_back(self) -> _t.Callable[[], None] | None:
