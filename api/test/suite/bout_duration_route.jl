@@ -1,7 +1,7 @@
 # The bout-duration plot over HTTP (`/api/plot_data`, chartType "survival") and the bout features the
 # Cluster tracks picker is offered (`/api/gating/channels` → `boutFeatures`), on a tracked fixture with a
 # contact planted into its cell table.
-import DataFrames: DataFrame, nrow
+import Cecelia.DataFrames: DataFrame, nrow
 
 @testset "API: contact bouts — plot route and picker features" begin
   fx = fixture_for(:cells, :tracked, Symbol("track-table"))
